@@ -105,7 +105,9 @@ fn kind_detection_matrix_labels_and_alias_order() {
 
 #[tokio::test]
 async fn detect_finds_the_first_real_archive_segment() {
-    let root = fixture_root("ARC-01");
+    // AppState roots are canonicalized at boot; on Windows canonicalize adds
+    // the `\\?\` prefix, so callers must pass a canonical root to detect().
+    let root = fs::canonicalize(fixture_root("ARC-01")).unwrap();
 
     let request = archive::detect(&root, "sample.zip").await.unwrap();
     assert_eq!(request.archive_rel, "sample.zip");
