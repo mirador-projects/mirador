@@ -198,9 +198,15 @@ fn legacy_runtime_record_fields_are_ignored() {
     let lock = InstanceLock::acquire_code(base, "legacy23").unwrap();
     std::fs::create_dir_all(run_dir(base)).unwrap();
     let path = run_dir(base).join("legacy23.toml");
+    let lock_path = lock
+        .path()
+        .display()
+        .to_string()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
     let text = format!(
         "code = \"legacy23\"\npid = 1\nstarted_unix = 5\nversion = \"test\"\nroot = \"/tmp/root\"\nlock_path = \"{}\"\nmain_origin = \"http://127.0.0.1:9000\"\nmain_port = 9000\nhtml_port = 9001\nsettings_origin = \"\"\ntrusted = true\nsecurity_level = 0\n",
-        lock.path().display()
+        lock_path
     );
     std::fs::write(&path, text).unwrap();
     let read = read_runtime_record(base, "legacy23").expect("legacy record must stay readable");

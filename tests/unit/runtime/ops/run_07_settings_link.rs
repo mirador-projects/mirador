@@ -215,7 +215,14 @@ fn link_paths_and_origin_reachability_helpers() {
     )));
     drop(listener);
     assert!(!origin_reachable(&format!("http://127.0.0.1:{port}")));
-    for malformed in ["", "not-an-origin", "http://", "://127.0.0.1:1"] {
+    for malformed in [
+        "",
+        "not-an-origin",
+        "http://",
+        "http://:80",
+        "ftp://127.0.0.1:1",
+        "://127.0.0.1:1",
+    ] {
         assert!(!origin_reachable(malformed), "{malformed:?}");
     }
 

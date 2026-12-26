@@ -159,6 +159,9 @@ pub fn origin_reachable(origin: &str) -> bool {
     let Some((scheme, rest)) = origin.split_once("://") else {
         return false;
     };
+    if scheme != "http" && scheme != "https" {
+        return false;
+    }
     let host_port = rest.split('/').next().unwrap_or(rest);
     let default_port = if scheme == "https" { 443 } else { 80 };
     let (host, port) = if let Some(rest) = host_port.strip_prefix('[') {
@@ -177,6 +180,9 @@ pub fn origin_reachable(origin: &str) -> bool {
     } else {
         (host_port.to_string(), default_port)
     };
+    if host.is_empty() {
+        return false;
+    }
     let Ok(addresses) = (host.as_str(), port).to_socket_addrs() else {
         return false;
     };
