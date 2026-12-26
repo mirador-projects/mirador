@@ -83,6 +83,7 @@ pub(super) fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     Some(&tag[start..end])
 }
 
+#[cfg(unix)]
 pub(super) fn collect_nav_names(value: &serde_json::Value, out: &mut Vec<String>) {
     for node in value.as_array().into_iter().flatten() {
         if let Some(name) = node.get("name").and_then(|value| value.as_str()) {

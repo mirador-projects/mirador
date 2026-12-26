@@ -3,6 +3,7 @@
 use crate::common::*;
 use axum::http::StatusCode;
 use mirador::plugin::{PluginHost, PreviewKind};
+#[cfg(unix)]
 use mirador::server::AppState;
 
 fn nav_fixture() -> Fixture {
@@ -257,6 +258,7 @@ async fn lazy_dir_rejects_traversal_hidden_skipped_and_symlink_paths() {
     }
     let app = router(app_state(fixture.root()));
 
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut bad = vec![
         "..".to_string(),
         "../".to_string(),
@@ -308,6 +310,7 @@ async fn lazy_dir_rejects_traversal_hidden_skipped_and_symlink_paths() {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn nav_partial_and_unreadable_errors() {
     let fixture = nav_fixture();
