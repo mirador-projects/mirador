@@ -67,6 +67,11 @@ pub(super) async fn read_save_form(
             }
         } else if let Some(command) = name.strip_prefix("formatter_file_") {
             if command.is_empty() || !crate::plugin::is_supported_system_tool(command) {
+                // Consume the current multipart part before the early 400.
+                // Returning while the client is still sending this part can
+                // reset the connection before it reads the response (seen on
+                // Linux CI with the global settings upload form).
+                let _ = field.bytes().await;
                 return Err(settings_save_early_error(
                     state,
                     wants_json,
