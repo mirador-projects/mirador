@@ -1,0 +1,312 @@
+// UI-06: navigation overlay, more/info menus, shared dismiss stack and focus.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { withServer, withPage, sleep } from '../../support/harness.mjs';
+import { click, mouseClick, press, inject } from './_interaction-common.mjs';
+
+/** Contract test for the shared dismiss stack module (no DOM framework needed). */
+async function layersContract(t) {
+  const listeners = new Map();
+  globalThis.document = {
+    addEventListener(type, fn) { listeners.set(type, fn); },
+    removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
+  };
+  globalThis.Node = class Node {};
+  const { pushLayer, closeTopLayer } = await import('../../../web/src/ui/layers.ts');
+  const node = () => new globalThis.Node();
+  const keydown = (key) => {
+    const event = { key, defaultPrevented: false, prevented: false, stopped: false, preventDefault() { this.prevented = true; this.defaultPrevented = true; }, stopImmediatePropagation() { this.stopped = true; } };
+    listeners.get('keydown')?.(event);
+    return event;
+  };
+  const outside = (target) => listeners.get('click')?.({ target });
+
+  const log = [];
+  const aNode = node();
+  const bNode = node();
+  const offA = pushLayer({ id: 'a', contains: (target) => target === aNode, onDismiss: (reason) => log.push(`a:${reason}`) });
+  const ev1 = keydown('Escape');
+  t.eq('pushLayer single layer: Escape dismisses and consumes the event', [log.join(','), ev1.prevented, ev1.stopped], ['a:escape', true, true]);
+  t.eq('pushLayer removes its document listeners when the stack empties', [listeners.has('keydown'), listeners.has('click')], [false, false]);
+  t.eq('returned unregister function is a function', typeof offA, 'function');
+  offA();
+
+  log.length = 0;
+  pushLayer({ id: 'no-esc', dismissOnEscape: false, contains: () => false, onDismiss: (reason) => log.push(`no-esc:${reason}`) });
+  const ev2 = keydown('Escape');
+  t.eq('dismissOnEscape=false leaves the layer and the key untouched', [log.length, ev2.prevented], [0, false]);
+  t.eq('closeTopLayer(escape) respects dismissOnEscape=false', closeTopLayer('escape'), false);
+  t.eq('closeTopLayer(outside) still dismisses a non-Esc layer', [closeTopLayer('outside'), log.join(',')], [true, 'no-esc:outside']);
+
+  log.length = 0;
+  pushLayer({ id: 'one', onDismiss: (reason) => log.push(`one:${reason}`) });
+  pushLayer({ id: 'two', onDismiss: (reason) => log.push(`two:${reason}`) });
+  keydown('Escape');
+  t.eq('multi-layer Escape closes only the top layer', log.join(','), 'two:escape');
+  keydown('Escape');
+  t.eq('second Escape closes the remaining layer', log.join(','), 'two:escape,one:escape');
+  keydown('Escape');
+  t.eq('Escape with an empty stack is a no-op', [log.length, listeners.has('keydown')], [2, false]);
+
+  log.length = 0;
+  const offA2 = pushLayer({ id: 'lower', contains: (target) => target === aNode, onDismiss: (reason) => log.push(`lower:${reason}`) });
+  const offB2 = pushLayer({ id: 'upper', contains: (target) => target === bNode, onDismiss: (reason) => log.push(`upper:${reason}`) });
+  outside(aNode);
+  t.eq('outside click inside a lower layer first dismisses the upper layer', log.join(','), 'upper:outside');
+  outside(node());
+  t.eq('outside click dismisses remaining non-modal layers top-down', log.join(','), 'upper:outside,lower:outside');
+  offA2(); offB2();
+
+  log.length = 0;
+  pushLayer({ id: 'under-modal', contains: () => false, onDismiss: (reason) => log.push(`under:${reason}`) });
+  pushLayer({ id: 'modal', modal: true, contains: (target) => target === bNode, onDismiss: (reason) => log.push(`modal:${reason}`) });
+  outside(bNode);
+  t.eq('outside click inside the modal does not dismiss it', log.join(','), '');
+  outside(node());
+  t.eq('modal layer blocks an outside click from reaching layers below', log.join(','), 'modal:outside');
+  t.eq('the layer under a dismissed modal is still registered', closeTopLayer('escape'), true);
+  t.eq('dismissing the modal reveals the layer below', log.join(','), 'modal:outside,under:escape');
+
+  log.length = 0;
+  pushLayer({ id: 'dup', onDismiss: (reason) => log.push(`first:${reason}`) });
+  pushLayer({ id: 'dup', onDismiss: (reason) => log.push(`second:${reason}`) });
+  keydown('Escape');
+  t.eq('duplicate layer id replaces the earlier registration', log.join(','), 'second:escape');
+  keydown('Escape');
+  t.eq('duplicate replacement leaves only one layer to dismiss', log.length, 1);
+
+  log.length = 0;
+  pushLayer({ id: 'pass-through', contains: () => false, dismissOnOutside: false, onDismiss: (reason) => log.push(`pass:${reason}`) });
+  pushLayer({ id: 'below', contains: (target) => target === aNode, onDismiss: (reason) => log.push(`below:${reason}`) });
+  outside(node());
+  t.eq('dismissOnOutside=false keeps its layer but lets the click continue to lower layers', log.join(','), 'below:outside');
+}
+
+export async function run(t, ctx) {
+  await layersContract(t);
+  await writeFile(join(ctx.fixtureRoot, 'm00.md'), '# m00\n').catch(() => {});
+  for (let i = 0; i < 40; i += 1) {
+    await writeFile(join(ctx.fixtureRoot, `m${String(i).padStart(2, '0')}.md`), `# m${i}\n`);
+  }
+  await withServer({ root: ctx.fixtureRoot }, async (server) => {
+    await withPage(ctx.browser, async (page) => {
+      // ---- desktop navigation overlay -------------------------------------------------
+      await page.setViewport(1440, 900);
+      await page.goto(`${server.url}/doc.md`);
+      await page.waitFor(`window.__miradorIslands?.mounted.includes('nav') && window.__miradorIslands?.mounted.includes('islandhead')`, 3000);
+      const before = await page.evaluate(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const panel = document.getElementById('nav-panel'); return { card: { width: card.width, left: card.left, top: card.top }, display: getComputedStyle(panel).display, hidden: panel.getAttribute('aria-hidden'), expanded: document.getElementById('nav-toggle').getAttribute('aria-expanded'), navOpen: document.documentElement.dataset.navOpen ?? null }; })()`);
+      t.eq('closed navigation is hidden and not marked open', [before.display, before.hidden, before.expanded, before.navOpen], ['none', 'true', 'false', null]);
+      await click(page, '#nav-toggle');
+      const opened = await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'false' && document.documentElement.dataset.navOpen === '1' && document.activeElement?.id === 'nav-close'`, 3000);
+      t.eq('opening navigation focuses the close button and marks html[data-nav-open]', opened, true);
+      await page.waitFor(`document.querySelector('.nav-file.is-active') !== null`, 3000);
+      const openState = await page.evaluate(`(() => {
+        const panel = document.getElementById('nav-panel');
+        const rect = panel.getBoundingClientRect();
+        const style = getComputedStyle(panel);
+        const card = document.querySelector('.content-card').getBoundingClientRect();
+        const active = panel.querySelector('.nav-file.is-active');
+        return {
+          width: Math.round(rect.width), left: Math.round(rect.left), top: Math.round(rect.top), height: Math.round(rect.height),
+          position: style.position, display: style.display, maxHeight: style.maxHeight,
+          card: { width: card.width, left: card.left, top: card.top },
+          expanded: document.getElementById('nav-toggle').getAttribute('aria-expanded'),
+          active: active?.textContent.trim(), current: active?.getAttribute('aria-current'), scene: active?.getAttribute('data-loading-scene'),
+          closeLabel: document.getElementById('nav-close')?.getAttribute('aria-label'),
+        };
+      })()`);
+      t.eq('desktop navigation is a 300px fixed island at 16/84', [openState.width, openState.left, openState.top, openState.position, openState.display], [300, 16, 84, 'fixed', 'flex']);
+      t.eq('opening navigation does not squeeze the content card', [openState.card.width, openState.card.left, openState.card.top], [before.card.width, before.card.left, before.card.top]);
+      t.eq('toggle reports aria-expanded and the active file is aria-current=page', [openState.expanded, openState.active, openState.current, openState.scene], ['true', 'doc.md', 'page', 'preview']);
+      t.eq('navigation close button has an accessible label', openState.closeLabel, '关闭导航');
+      await press(page, 'Escape');
+      const closed = await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true' && document.documentElement.dataset.navOpen === '0' && document.activeElement?.id === 'nav-toggle'`, 2000);
+      t.eq('Escape closes navigation and returns focus to the toggle', closed, true);
+
+      await click(page, '#nav-toggle');
+      await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'false'`, 2000);
+      await mouseClick(page, 1000, 500);
+      const outsideClosed = await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true'`, 2000);
+      const outsideFocus = await page.evaluate(`document.activeElement === document.body`);
+      t.eq('outside click closes the navigation overlay', outsideClosed, true);
+      t.eq('outside click does not restore focus to the toggle (recorded behavior)', outsideFocus, true);
+
+      await click(page, '#nav-toggle');
+      await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'false'`, 2000);
+      await click(page, '#nav-close');
+      t.eq('close button closes navigation and returns focus to the toggle', await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true' && document.activeElement?.id === 'nav-toggle'`, 2000), true);
+
+      // ---- mobile drawer + scrim ------------------------------------------------------
+      await page.setViewport(390, 844);
+      await page.goto(`${server.url}/doc.md`);
+      await page.waitFor(`window.__miradorIslands?.mounted.includes('nav')`, 3000);
+      const mobileBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); return { width: card.width, left: card.left }; })()`);
+      await click(page, '#nav-toggle');
+      await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'false'`, 2000);
+      await page.waitFor(`getComputedStyle(document.getElementById('nav-scrim')).display === 'block'`, 1500);
+      const mobile = await page.evaluate(`(() => {
+        const panel = document.getElementById('nav-panel');
+        const rect = panel.getBoundingClientRect();
+        const scrim = document.getElementById('nav-scrim');
+        const card = document.querySelector('.content-card').getBoundingClientRect();
+        return { width: Math.round(rect.width), left: Math.round(rect.left), top: Math.round(rect.top), height: Math.round(rect.height), scrim: getComputedStyle(scrim).display, scrimBg: getComputedStyle(scrim).backgroundColor, z: Number(getComputedStyle(panel).zIndex), scrimZ: Number(getComputedStyle(scrim).zIndex), card: { width: card.width, left: card.left } };
+      })()`);
+      t.eq('mobile navigation is a 292px left drawer with scrim above the page', [mobile.width, mobile.left, mobile.top, mobile.height, mobile.scrim, mobile.scrimBg], [292, 0, 0, 844, 'block', 'rgba(0, 0, 0, 0.32)']);
+      t.eq('mobile drawer stacks above the scrim without squeezing the content', [mobile.z > mobile.scrimZ, mobile.card.width, mobile.card.left], [true, mobileBefore.width, mobileBefore.left]);
+      await mouseClick(page, 370, 800);
+      t.eq('clicking the mobile scrim closes the drawer', await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true'`, 2000), true);
+
+      // ---- active file is scrolled into view ------------------------------------------
+      await page.setViewport(1440, 900);
+      await page.goto(`${server.url}/m39.md`);
+      await page.waitFor(`window.__miradorIslands?.mounted.includes('nav')`, 3000);
+      await click(page, '#nav-toggle');
+      await page.waitFor(`document.querySelector('.nav-file.is-active')?.textContent.trim() === 'm39.md'`, 3000);
+      const scrolled = await page.waitFor(`(() => {
+        const panel = document.getElementById('nav-panel');
+        const active = panel.querySelector('.nav-file.is-active');
+        if (!active || panel.scrollTop <= 0) return false;
+        const pr = panel.getBoundingClientRect();
+        const ar = active.getBoundingClientRect();
+        return ar.top >= pr.top - 1 && ar.bottom <= pr.bottom + 1;
+      })()`, 3000);
+      t.eq('current file is scrolled into the visible navigation area', scrolled, true);
+      await press(page, 'Escape');
+      await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true'`, 1500);
+
+      // ---- more / info menus on mobile ------------------------------------------------
+      await page.setViewport(390, 844);
+      await page.goto(`${server.url}/doc.md`);
+      await page.waitFor(`window.__miradorIslands?.mounted.includes('islandhead') && window.__miradorIslands?.mounted.includes('more')`, 3000);
+      await page.waitFor(`document.querySelector('.island-head')?.classList.contains('is-collapsed')`, 2500);
+      const head = await page.evaluate(`(() => {
+        const el = document.querySelector('.island-head');
+        const more = el.querySelector('.island-more');
+        const info = el.querySelector('.island-meta-menu');
+        return {
+          collapsed: el.classList.contains('is-collapsed'), metaCollapsed: el.classList.contains('is-meta-collapsed'),
+          inlineActions: el.querySelectorAll('.island-actions .action').length,
+          panelActions: Array.from(more.querySelectorAll('.more-panel .action')).map((node) => node.textContent.trim()),
+          moreDisplay: getComputedStyle(more).display, infoDisplay: getComputedStyle(info).display,
+          moreLabel: more.querySelector('.more-btn')?.getAttribute('aria-label'), infoLabel: info.querySelector('.more-btn')?.getAttribute('aria-label'),
+          metaPanel: Array.from(info.querySelectorAll('.meta-panel-body .island-meta-item')).map((node) => node.textContent.trim()),
+          moreExpanded: more.querySelector('.more-btn')?.getAttribute('aria-expanded'), panelHidden: more.querySelector('.more-panel')?.hidden,
+        };
+      })()`);
+      t.eq('narrow island head pre-collapses actions and metadata into labeled menus', [head.collapsed, head.metaCollapsed, head.inlineActions, head.moreDisplay, head.infoDisplay, head.moreLabel, head.infoLabel], [true, true, 0, 'flex', 'flex', '更多', '文件信息']);
+      t.eq('collapsed menu lists every action in order', head.panelActions, ['搜索', '复制', '下载', '源码', '导出图片', '导出 PDF', '导出 HTML']);
+      t.eq('info menu carries every metadata chip', [head.metaPanel.length, head.metaPanel[0], head.metaPanel.some((chip) => chip === 'UTF-8'), head.metaPanel.some((chip) => chip.endsWith(' 行'))], [5, 'Markdown', true, true]);
+
+      await click(page, '.island-more .more-btn');
+      await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
+      const moreOpen = await page.evaluate(`(() => { const panel = document.querySelector('.island-more .more-panel'); const rect = panel.getBoundingClientRect(); return { expanded: document.querySelector('.island-more .more-btn').getAttribute('aria-expanded'), labels: Array.from(panel.querySelectorAll('.action')).map((node) => node.textContent.trim()), inside: rect.left >= -0.5 && rect.right <= innerWidth + 0.5, width: Math.round(rect.width) }; })()`);
+      t.eq('more menu opens with aria-expanded and stays inside the viewport', [moreOpen.expanded, moreOpen.labels.length, moreOpen.inside, moreOpen.width > 0], ['true', 7, true, true]);
+
+      await click(page, '.island-meta-menu .more-btn');
+      const exclusive = await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true && document.querySelector('.island-meta-menu .meta-panel')?.hidden === false`, 1500);
+      t.eq('opening the info menu dismisses the more menu (mutually exclusive)', exclusive, true);
+      await page.evaluate(`document.querySelector('.island-meta-menu .more-btn').focus()`);
+      await press(page, 'Escape');
+      const infoClosed = await page.waitFor(`document.querySelector('.island-meta-menu .meta-panel')?.hidden === true && document.querySelector('.island-meta-menu .more-btn')?.getAttribute('aria-expanded') === 'false'`, 1500);
+      const infoFocus = await page.evaluate(`document.activeElement?.matches('.island-meta-menu .more-btn') === true`);
+      t.eq('Escape closes the info menu and keeps focus on its trigger', [infoClosed, infoFocus], [true, true]);
+
+      // Escape while focus sits inside the panel: focus falls back to body.
+      await click(page, '.island-more .more-btn');
+      await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
+      await page.evaluate(`document.querySelector('.island-more .more-panel #find-open').focus()`);
+      await press(page, 'Escape');
+      const focusLost = await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true && document.activeElement === document.body`, 1500);
+      t.eq('Escape with focus inside the more panel closes it without restoring a trigger (recorded)', focusLost, true);
+
+      await click(page, '.island-more .more-btn');
+      await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
+      await click(page, '.island-more .more-panel #find-open');
+      const normalAction = await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true && document.getElementById('find-panel')?.hidden === false`, 1500);
+      t.eq('a normal action inside the more menu runs and closes the menu', normalAction, true);
+      await click(page, '#find-panel .find-close');
+
+      // Download action keeps the menu open for 650ms before closing.
+      await click(page, '.island-more .more-btn');
+      await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
+      const downloadAt = Date.now();
+      await click(page, '.island-more .more-panel a.action[href*="download=1"]');
+      await sleep(300);
+      const stillOpen = await page.evaluate(`document.querySelector('.island-more .more-panel')?.hidden === false`);
+      const closedDelay = await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true`, 2000);
+      const elapsed = Date.now() - downloadAt;
+      t.eq('download action delays closing the more menu by about 650ms', [stillOpen, closedDelay, elapsed >= 600 && elapsed <= 1800], [true, true, true]);
+
+      // export-png keeps the menu open until the synthetic download anchor click
+      // would otherwise count as an outside click; pause that anchor here.
+      await page.evaluate(`window.__origAnchorClick = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { window.__lastSyntheticAnchor = this.href; };`);
+      await click(page, '.island-more .more-btn');
+      await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
+      await click(page, '.island-more .more-panel #export-png');
+      const pngOpen = await page.waitFor(`document.querySelector('.loading-overlay')?.dataset.dock === 'bottom'`, 8000);
+      const pngState = await page.evaluate(`({ hidden: document.querySelector('.island-more .more-panel')?.hidden, message: document.querySelector('.loading-message')?.textContent || '', dock: document.querySelector('.loading-overlay')?.dataset.dock || '' })`);
+      t.eq('export-png starts the docked export card without closing the more menu', [pngOpen, pngState.hidden, pngState.dock, pngState.message.includes('正在导出')], [true, false, 'bottom', true]);
+      await page.waitFor(`document.querySelector('.loading-overlay') === null`, 8000);
+      await press(page, 'Escape');
+      t.eq('Escape closes the more menu left open by export-png', await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true`, 2000), true);
+      await page.evaluate(`HTMLAnchorElement.prototype.click = window.__origAnchorClick;`);
+      // flashDone locks export buttons for 500ms after completion.
+      await page.waitFor(`(() => { const btn = document.querySelector('.island-more #export-png'); return btn && !btn.disabled && !btn.classList.contains('is-done'); })()`, 2500);
+
+      // Recorded default: completing export clicks a body-level download anchor,
+      // which the shared dismiss stack treats as an outside click.
+      await click(page, '.island-more .more-btn');
+      await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
+      await click(page, '.island-more .more-panel #export-png');
+      const autoClosed = await page.waitFor(`(() => { const btn = document.querySelector('.island-more .more-panel #export-png'); return !!btn && btn.classList.contains('is-done') && document.querySelector('.island-more .more-panel')?.hidden === true; })()`, 8000);
+      t.eq('without interception the synthetic download click closes the more menu when export completes (recorded)', autoClosed, true);
+
+      // Outside click and resize round-trip.
+      await click(page, '.island-more .more-btn');
+      await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
+      await mouseClick(page, 320, 500);
+      t.eq('outside click closes the more menu', await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true`, 1500), true);
+
+      await click(page, '.island-more .more-btn');
+      await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
+      await page.setViewport(1440, 900);
+      const wide = await page.waitFor(`(() => { const head = document.querySelector('.island-head'); return !head.classList.contains('is-collapsed') && !head.classList.contains('is-meta-collapsed'); })()`, 2000);
+      const wideState = await page.evaluate(`(() => { const head = document.querySelector('.island-head'); const more = head.querySelector('.island-more'); return { inline: head.querySelectorAll('.island-actions .action').length, panel: more.querySelectorAll('.more-panel .action').length, moreDisplay: getComputedStyle(more).display, moreWidth: Math.round(more.getBoundingClientRect().width), expanded: more.querySelector('.more-btn').getAttribute('aria-expanded'), metaInline: head.querySelectorAll('.island-meta .island-meta-item').length }; })()`);
+      t.eq('resizing wide restores inline actions and metadata and hides the collapsed menu', [wide, wideState.inline, wideState.panel, wideState.moreDisplay, wideState.moreWidth, wideState.metaInline], [true, 7, 0, 'none', 0, 5]);
+      await page.setViewport(390, 844);
+      const narrow = await page.waitFor(`document.querySelector('.island-head')?.classList.contains('is-collapsed') && document.querySelector('.island-head')?.classList.contains('is-meta-collapsed')`, 2000);
+      const narrowState = await page.evaluate(`(() => { const head = document.querySelector('.island-head'); const more = head.querySelector('.island-more'); const actions = more.querySelector('.page-actions'); return { inline: head.querySelectorAll('.island-actions .action').length, panel: more.querySelectorAll('.more-panel .action').length, metaPanel: head.querySelectorAll('.island-meta-menu .meta-panel-body .island-meta-item').length, actionsHidden: actions.hidden, panelHeight: Math.round(more.querySelector('.more-panel').getBoundingClientRect().height), expanded: more.querySelector('.more-btn').getAttribute('aria-expanded') }; })()`);
+      t.eq('resizing narrow moves actions and metadata back into the collapsed menus', [narrow, narrowState.inline, narrowState.panel, narrowState.metaPanel], [true, 0, 7, 5]);
+      // Recorded defect: expand() on the wide pass leaves .page-actions[hidden]
+      // and collapse() never clears it, so the menu body is empty after the
+      // round trip even though all 7 actions were moved back.
+      t.eq('recorded: narrow→wide→narrow leaves the more menu action body hidden until a fresh collapse', [narrowState.actionsHidden, narrowState.panelHeight < 20, narrowState.expanded], [true, true, 'false']);
+
+      // ---- multi-layer stack through real overlays ------------------------------------
+      await page.setViewport(1200, 900);
+      await page.goto(`${server.url}/doc.md`);
+      await page.waitFor(`window.__miradorIslands?.mounted.includes('appearance') && window.__miradorIslands?.mounted.includes('search') && window.__miradorIslands?.mounted.includes('toc')`, 3000);
+      await click(page, '#appearance-toggle');
+      await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false`, 1500);
+      await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))`);
+      await page.waitFor(`document.getElementById('search-pop')?.hidden === false`, 1500);
+      await press(page, 'Escape');
+      const firstEsc = await page.waitFor(`document.getElementById('search-pop')?.hidden === true && document.getElementById('appearance-pop')?.hidden === false`, 1500);
+      await press(page, 'Escape');
+      const secondEsc = await page.waitFor(`document.getElementById('appearance-pop')?.hidden === true && document.activeElement?.id === 'appearance-toggle'`, 1500);
+      t.eq('nested appearance + search layers close one per Escape and restore focus', [firstEsc, secondEsc], [true, true]);
+
+      await click(page, '.toc-rail-btn');
+      await page.waitFor(`document.querySelector('.toc-pop') !== null`, 1500);
+      const tocOpen = await page.evaluate(`(() => { const pop = document.querySelector('.toc-pop').getBoundingClientRect(); return { expanded: document.querySelector('.toc-rail-btn').getAttribute('aria-expanded'), inside: pop.left >= 0 && pop.right <= innerWidth + 0.5 && pop.top >= -0.5 && pop.bottom <= innerHeight + 0.5, links: document.querySelectorAll('.toc-pop .toc-link').length }; })()`);
+      t.eq('TOC popover opens as its own layer inside the viewport', [tocOpen.expanded, tocOpen.inside, tocOpen.links >= 2], ['true', true, true]);
+      await press(page, 'Escape');
+      const tocClosed = await page.waitFor(`document.querySelector('.toc-pop') === null && document.activeElement?.classList.contains('toc-rail-btn')`, 1500);
+      t.eq('Escape closes the TOC popover and restores focus to the rail button', [tocClosed, await page.evaluate(`document.querySelector('.toc-rail-btn')?.getAttribute('aria-expanded') === 'false'`)], [true, true]);
+      await click(page, '.toc-rail-btn');
+      await page.waitFor(`document.querySelector('.toc-pop') !== null`, 1500);
+      await mouseClick(page, 600, 500);
+      t.eq('outside click closes the TOC popover', await page.waitFor(`document.querySelector('.toc-pop') === null`, 1500), true);
+    });
+  });
+}

@@ -3,28 +3,19 @@
 use super::*;
 
 /// Archive-page notices live in one top-right reminder marker in the island
-/// head. Several notices (skipped entries, Trust-followed links, depth limit)
-/// merge into the same bubble; with JS disabled the native `<details>` summary
-/// still opens it. `#233`.
+/// head. Several notices (skipped entries, depth limit) merge into the same
+/// bubble; with JS disabled the native `<details>` summary still opens it.
+/// `#233`.
 pub(super) fn archive_notices_html(
     view: Option<&ArchiveView>,
     at_limit: bool,
     max_depth: u32,
 ) -> String {
     let mut items: Vec<(&'static str, &'static str, String)> = Vec::new();
-    if let Some(view) = view {
-        if let Some(text) = view.skipped.notice() {
-            items.push(("archive-notice", "已跳过部分条目", text));
-        }
-        // Trusted archives that materialized links spell out the security cost
-        // instead of looking like a sandboxed preview.
-        if let Some(text) = view.followed.notice() {
-            items.push((
-                "archive-notice archive-link-notice",
-                "链接文件已按信任模式处理",
-                text,
-            ));
-        }
+    if let Some(view) = view
+        && let Some(text) = view.skipped.notice()
+    {
+        items.push(("archive-notice", "已跳过部分条目", text));
     }
     // On the deepest allowed layer any archive file is an ordinary download:
     // a deeper path through it is a plain 404.

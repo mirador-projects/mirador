@@ -1,0 +1,80 @@
+$ node tests/run-feature.mjs UI-07 --jobs 1
+exit 0
+
+  ok   six loading scenes are declared in order
+  ok   isLoadingScene accepts every declared scene
+  ok   isLoadingScene rejects unknown and empty values
+  ok   error stage markup carries the error icon
+  ok   scene extract renders an inline labelled SVG frame
+  ok   scene extract has no external resource or script
+  ok   scene format renders an inline labelled SVG frame
+  ok   scene format has no external resource or script
+  ok   scene search renders an inline labelled SVG frame
+  ok   scene search has no external resource or script
+  ok   scene preview renders an inline labelled SVG frame
+  ok   scene preview has no external resource or script
+  ok   scene export renders an inline labelled SVG frame
+  ok   scene export has no external resource or script
+  ok   scene generic renders an inline labelled SVG frame
+  ok   scene generic has no external resource or script
+  ok   unknown scene falls back to the generic frame
+  ok   fast navigation lands on the document
+  ok   fast navigation below the anti-flash delay shows no overlay
+  ok   slow preview navigation lands
+  ok   slow preview navigation shows one status card with the preview scene
+  ok   navigation overlay waits for the ~180ms anti-flash delay
+  ok   navigation overlay runs the shared fade-in and preview scene animations
+  ok   navigation overlay is a compact centered fixed card over a full-screen scrim
+  ok   pagehide clears the overlay and hides it before the snapshot
+  ok   history back restores the directory
+  ok   bfcache/history restore leaves no stale loading overlay
+  ok   restored page does not re-show the overlay
+  ok   stalled navigation still lands
+  ok   stalled navigation overlay auto-recovers on the 15s fallback timeout before pagehide
+  ok   a same-URL link never schedules the navigation overlay timer
+  ok   new-tab, download, hash and data-zip links never arm the navigation overlay
+  ok   search-more link navigates
+  ok   search-more link never arms the navigation overlay
+  ok   custom-copy navigation lands
+  ok   data-loading overrides the copy and data-loading-scene overrides the scene
+  ok   external link navigates away normally
+  ok   external navigation never shows the loading overlay
+  ok   GET form submission navigates with its query
+  ok   marked GET form shows the preview overlay after the delay
+  ok   POST form lands on the method-not-allowed error page
+  ok   marked POST form shows the generic overlay and copy
+  ok   formtarget=_blank form never arms the overlay on the current page
+  ok   archive entry navigation lands on the rendered document
+  ok   archive entry navigation uses the extract scene and copy
+  ok   search form lands on the search page
+  ok   search form navigation uses the search scene and copy
+  ok   slow format shows a non-cancellable format card after the delay
+  ok   format completes and removes the overlay
+  ok   format overlay uses the format scene animation and is recorded once
+  ok   PNG export shows the docked export scene with a determinate progress bar
+  ok   PNG export completes and removes the docked card
+  ok   offline export shows an indeterminate progress bar with an accessible value text
+  ok   offline export completes and removes the docked card
+  ok   folder zip shows a cancellable generic loading card and focuses 取消
+  ok   cancel button aborts folder zip preparation and removes the overlay
+  ok   Escape cancels folder zip preparation through the dismiss stack
+  ok   failed zip prepare keeps the same card in error tone with an error icon and 关闭 action
+  ok   error-tone card stays until dismissed
+  ok   Escape dismisses the error-tone card through the layer stack
+  ok   folder zip timeout switches the same card to error tone with 压缩超时，请重试 and 关闭
+  ok   folder zip timeout test drove the real 120000ms timer
+  ok   folder zip timeout error card stays until dismissed
+  ok   Escape dismisses the folder zip timeout error card
+[UI-07] PASS=64 FAIL=0
+Features: 1  assertions: 64 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 17.2s
+
+$ cargo test --test unit_ui ui_07
+exit 0
+
+test interaction::ui_07_loading::navigation_loading_constants_and_whitelist_are_stable ... ok
+test interaction::ui_07_loading::loading_scenes_cover_six_inline_svg_frames_and_error_stage ... ok
+test interaction::ui_07_loading::loading_css_keeps_static_reduced_motion_frame_and_hides_on_print ... ok
+test interaction::ui_07_loading::error_and_empty_state_links_carry_navigation_scenes ... ok
+test interaction::ui_07_loading::server_marks_navigations_forms_rows_and_archives ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 63 filtered out; finished in 0.12s

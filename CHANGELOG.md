@@ -1,7 +1,106 @@
 # Changelog
 
 > 项目自 2026-12-19 起由 `mdview` 更名为 `mirador`（不做旧名兼容）；以下 3.3.0 及
-> 更早版本记录、`docs/releases/`、`docs/archive/` 与 ADR 正文保留当时的旧名与示例。
+> 更早版本记录保留当时的旧名与示例。旧 `docs/releases/`、`docs/archive/`、ADR 与
+> 旧验收报告已随 2026-12-26 功能维度重建移除，可在 Git 历史中追溯。
+
+## 未发布
+
+### 简化：移除 Trust、安全模式与 HTML 第二 origin
+
+- **Workspace Trust 整套移除**：删除 `trust.toml`、`--trust`/`--untrusted`、TTY 信任询问、
+  未信任 Markdown 拦截面与一次性 open token、Trust 设置页/Trust 列表；`security_level`
+  0–3 与 `--safe` 安全模式一并删除。旧 `trust.toml` 不再读取或改写，旧 `settings.toml`
+  的 `safe`/`html_port` 与旧运行记录字段按未知键忽略。
+- **HTML 同源交付**：删除 HTML 第二 origin、`--html-port`/`html_port`、静态镜像与 302
+  交接；HTML/XHTML（含归档内）统一在主 origin 原字节返回，脚本正常运行；Markdown 继续
+  默认严格 CSP（nonce，禁内联脚本）；设置页继续使用独立 origin 与会话。
+- **归档根内边界**：删除 Trusted/Skip 双策略与宿主路径读取特例。归档内相对且不越出归档根
+  的软链接可浏览，绝对/越界链接与特殊条目跳过并计数；硬链接仅指向归档根内已解压普通文件；
+  读取始终做 canonical 包含校验；删除 Trust 链接提示。加密归档跨第二 origin 的 entry
+  pass 删除，同源解锁后的一次性放行保留并改名 `unlock_pass`。
+- **导出与插件**：离线导出/单文件 HTML 不再受 Trust/safe/open 限制，只受相关插件与大小
+  限制；离线包始终跟随 root/归档根内链接，单次下载 token 保留。插件能力删除
+  `core.trust`；格式化始终允许系统工具；导出前端删除 open token/禁用分支。
+- **设置页**：运行单元页删除 `html_port`、`safe`、Trust 配置行、HTML 端口行与相关帮助；
+  全局页删除 Trust 行、Trust 列表与 `trust_revision`；全局保存仍对 `plugins.toml` 与上传
+  工具做事务回滚。
+- **修复**：`settings-link` 的 ready 文件与错误文本改为私有原子写入（0600），避免高并发下
+  启动方读到空文件导致链接输出为空。
+- **测试基础设施**：headless Chrome 的下载统一定向到系统临时目录（CDP
+  `Browser.setDownloadBehavior`），浏览器关闭时清理，不再写入用户 `~/Downloads`；
+  调试可设 `MIRADOR_KEEP_DOWNLOADS=1` 保留。
+- **功能点/测试**：删除 SEC-01/02，重写 SEC-03/06 与 SET-02/SET-06，安全子类
+  `trust` 改名 `boundary`；功能点 **95 → 93**。全量本地验收通过：578 项 Rust 测试
+  （9 ignored）、93 个集成场景 / 9146 条断言、全部工程门禁、性能、基线探针与产物冒烟。
+
+### 真实大文件用例与 7z 预算错误修复
+
+- **PLG-06 真实大文件格式化**：删除 42 B 的 `big.rs` + 假 rustfmt 塞空行的模拟用例；测试运行时生成
+  真实大 Rust 源（5403 行 / 421,361 B，约 411 KiB；全部 5400 条 `pub const` 行故意未规范化），
+  经真实 rustfmt 1.12.0 格式化输出 5408 行 / 394,409 B，自然同时越过 `>256 KiB` 与 `>5000 行`
+  两个阈值；真实 Chrome 验证整份文件被重排（输出中与输入不同的行 >5000、规范化 `ITEM_*` 恰 5400 条、
+  无 `pub   const` 残留）、500 行分块、完整结束标记、minimap 与切回原文。
+- **ARC-03/ARC-06 真实大归档**：运行时生成真实多 MB ZIP / tar.gz、真实大 Markdown/文本条目与真实大文件夹；
+  用 `--archive-max-bytes`、`--archive-max-entry-bytes`、`--archive-max-extracted-bytes`、
+  `--archive-max-entries`、`--folder-zip-max-bytes` 压低到真实数据附近验证预算（413 与具体上限文案）、
+  大容器/条目下载逐字节一致、大条目真实渲染/分块/轻量、真实大文件夹 ZIP 成功与超限。
+- **7z 预算错误修复**：真实大 7z 用例暴露单条目/解压总量/条目数超限被包成 `Other` 的问题——HTTP 400
+  且页面/JSON 泄漏 `7z 解压失败: Other(...)`。`extract_7z` 现在保留原始 `ArchiveError`，
+  `seven_z_error` 将 `EntryLimitExceeded`/`TotalSizeLimitExceeded` 映射为 `TooLarge`，统一 413 与
+  干净的具体上限文案；`MaxMemLimited` 仍按规范 400 内存提示。新增真实约 3.1 MB 7z 单元用例覆盖。
+- 全量验收更新：**578** 项 Rust 测试（9 ignored）、**93** 功能点 / **9146** 条断言、
+  1468 条分支矩阵、`ALL LOCAL CHECKS PASSED`；大文件仍只在测试运行时生成，仓库未新增 >1 MB 文件。
+
+### 文件夹打包下载超时用例
+
+- **UI-07 120 秒超时动态覆盖**：此前规范只把文件夹 zip 的 120s 超时分支列为未动态触发的已知边界。新增真实 Chrome 用例
+  （`_interaction-07.mjs`）：在测试页内把真实 `120000ms` 计时器缩短到 300ms 并挂起 `prepare=1`，断言超时后同一加载卡片进入
+  error 态、文案「压缩超时，请重试」、`关闭` 获得焦点、静态错误图标且无场景动画，320ms 后仍保持，按 Esc 关闭；
+  真实 `const ZIP_TIMEOUT = 120000;` 由 `unit_ui ui_07` 静态断言固定。未改生产代码、文案或动画。
+- UI-07 断言 **60 → 64**，功能分支矩阵 **1467 → 1468**；全量验收：**578** 项 Rust 测试（9 ignored）、
+  **93** 功能点 / **9146** 条断言、`ALL LOCAL CHECKS PASSED`。
+- **全量偶发失败修复（仅测试）**：截图/浏览器验收暴露两处既有偶发失败——`browserDownload` 取下载目录第一份文件，
+  会被 Chrome 后台组件下载（`downloads.html`）干扰；现改为按调用方传入的 `expected` 文件名等待（ARC-01/06 传
+  `sample.zip`/`docs.zip`/`sub.zip`）。UI-05 长 TOC 点击在 keep-active-visible 副作用结算前就取坐标，列表可能
+  在按下前再次滚动；现先等最后一项与目标链接可见再 `realClick`，失败断言输出明细。修复后连续 3 次全量
+  exit 0（93 功能点 / 9146 断言 / 1468 分支行 / 1420 文档链接），定向并行压力 18/18 通过；生产代码未改。
+
+### 运行单元与工具链
+
+- **`instances` 五列表格**：终端下只保留运行单元、主地址、设置页地址、根目录、配置目录；
+  窄终端在单元格内换行，极窄时五字段堆叠；不截断路径，不显示截断提示或“下一步”命令。
+  TSV 与 `--json` 保持脚本兼容字段。
+- **工具链固定**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5；
+  CI 测试/审计/发布使用 1.101.0，MSRV 1.93 由独立 job 验证。
+
+### 修复
+
+- **第二 origin 隐藏项收紧**：未信任 HTML 的静态第二 origin 对以 `.` 开头的路径段与
+  `SKIP_DIRS`（`.git`、`node_modules` 等）返回 404；普通可见文件/资源保持可读，主 origin
+  与 Trusted 文件夹 ZIP 隐藏项行为不变。
+- **配置损坏保护与权限**：`settings.toml` 单字段类型错误或 `[plugins]` 个别非法值只丢弃
+  对应字段并提示，其他合法设置保留；损坏文件覆盖前把原始字节备份为不覆盖旧备份的
+  `settings.toml.bak`（必要时 `.bak.1`…）；`settings.toml`、`trust.toml`、`plugins.toml`
+  在 Unix 下统一 0600 写入。
+- **全局保存事务化**：Trust/plugins 写入失败时在锁内恢复旧配置、清理临时文件并删除本次
+  新建的上传工具，不再出现返回 500 但部分配置已生效。
+- **归档 Markdown 离线导出**：从归档最内层解压树构建离线包，ZIP 含入口 `index.html`、
+  可达文档/资源与 `_mirador/*`；`files` 改为实际 ZIP 条目数，修正 CSS 资产重复计数。
+- **保存并重启请求清理**：陈旧运行时清理保留 live code 的待处理
+  `run/<code>.restart.toml`，只清理 dead/旧运行码的请求；`instances`/其他 `run` 不再误删
+  正在等待主进程消费的重启请求。
+
+### 测试与文档
+
+- **功能维度重建**：以 14 个功能大类、22 个功能小类、95 个功能点重建规范、夹具、Rust
+  单元/契约测试与真实二进制/浏览器集成测试；功能目录见 `docs/features/README.md`，
+  1554 条分支矩阵、95 个集成场景。
+- **旧资产移除**：旧文档（ADR、研究、手册、参考、旧报告/证据、预览样例）、旧测试套件、
+  golden、旧夹具与源码内嵌 `#[cfg(test)]` 测试全部移除；工程门禁保留并接入
+  `tests/run-all.sh`（含功能追踪、依赖审计、基线探针与产物冒烟）。
+- 新体系全量本地验收通过：609 项 Rust 单元/契约测试（10 个隔离 helper ignored）、95 个
+  集成场景 / 10280 条断言、全部静态门禁、审计、性能、基线探针与产物冒烟。
 
 ## 4.2.0（2026-12-23）
 
@@ -124,8 +223,7 @@
 
 - 全量：`ALL LOCAL CHECKS PASSED`；Rust **380** 项（224 单元 + 4 + 6 + 5 + 1 + 2 + 138）；
   16 个 feature 模块 **1791** 项断言通过；TTY 10、性能 4、artifact 7；三 OS CI 全绿。
-- 证据与验收报告：`docs/testing/evidence/2026-12-22/` 与
-  [`docs/testing/reports/2026-12-22-4.1.0-feedback.md`](docs/testing/reports/2026-12-22-4.1.0-feedback.md)。
+- 证据与验收报告：旧证据与旧报告已随历史文档移除，可在 Git 历史中追溯。
 
 ## 4.0.0（2026-12-22）
 
@@ -164,8 +262,7 @@
 ### 测试
 
 - Rust 333 项（194 单元 + 1 golden + 138 渲染兼容）；15 个 feature 模块 1054 项断言；
-  TTY Trust 10、源码性能 4、artifact 冒烟 7；三 OS PR CI 全绿。详见
-  [`docs/releases/4.0.0.md`](docs/releases/4.0.0.md)。
+  TTY Trust 10、源码性能 4、artifact 冒烟 7；三 OS PR CI 全绿。旧版发布说明已随历史文档移除。
 
 ## 3.7.0（2026-12-20）
 
@@ -1001,8 +1098,7 @@ HTML 文件 Trust 门控、压缩包虚拟目录、目录行布局与导航容�
 
 ## 2.0.0（2026-10-20）
 
-Rust 重写。旧 Python 单文件实现已删除，历史台账见
-[`docs/archive/python/selftest-python.md`](docs/archive/python/selftest-python.md)。
+Rust 重写。旧 Python 单文件实现已删除；历史台账已随旧文档移除，可在 Git 历史中追溯。
 
 ### 新增
 

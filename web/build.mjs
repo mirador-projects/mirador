@@ -10,7 +10,7 @@ await build({
   minify: true,
   sourcemap: false,
   format: 'iife',
-  // 浏览器基线 Chromium 111（ADR 0046）。JS 与 CSS 都走这个 target：
+  // 浏览器基线 Chromium 111。JS 与 CSS 都走这个 target：
   // 低于该版本的语法会被降级，不会把基线外语法带进产物。
   target: ['chrome111'],
   outdir,
@@ -93,7 +93,7 @@ await writeFile(`${outdir}/hlworker.js`, workerBootstrap);
 
 // VS Code's vendor CSS stays in source form under assets/; minify it into the
 // same OUT_DIR so the server ships the same bytes it has always shipped, just
-// smaller. Keep the files separate: ADR 0012 keeps markdown.css/highlight.css
+// smaller. Keep the files separate: markdown.css/highlight.css stay
 // independent from the app shell stylesheet.
 for (const name of ['markdown', 'highlight']) {
   const source = await readFile(new URL(`../assets/${name}.css`, import.meta.url), 'utf8');

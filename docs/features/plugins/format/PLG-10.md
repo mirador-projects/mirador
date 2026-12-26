@@ -1,0 +1,69 @@
+---
+id: PLG-10
+fixture: tests/fixtures/plugins/format/PLG-10
+unit: tests/unit_plugins.rs::format::plg_10_limits_upload_scope
+integration: tests/integration/plugins/format.mjs
+---
+
+# PLG-10 格式化输出、并发、超时与上传限制
+
+## 行为
+
+格式化资源限制由多个来源与字段组成：
+
+| 限制 | 默认 | 约束 | 落盘位置 | 生效方式 |
+|---|---|---|---|---|
+| 格式化输出上限 | 32 MB (`32M`) | > 0（0 不表示不限制） | 运行单元 `settings.toml` 的 `format_max_output_bytes`；CLI `--format-max-output-bytes` | 保存并重启/启动时 `PluginHost::with_format_limits(limits.format)` |
+| 格式化并发数 | 2 | 1–16 | 运行单元 `settings.toml` 的 `format_max_concurrency`；CLI `--format-max-concurrency` | 同上（`FormatGate` 信号量，启动时固定） |
+| 格式化上传上限 | 256 MB (`256M`) | > 0 | 全局 `plugins.toml` 的 `format_max_upload_bytes`（字符串大小） | 全局设置页保存时立即用于同一次上传校验；后续上传读取新值 |
+
+`Limits::validate` 对格式化输出上限 0 报「格式化输出上限必须大于 0」，并发 0 报「格式化并发数必须大于 0」，并发 >16 报「格式化并发数不能超过 16」；CLI 启动前通过 clap/校验拒绝并退出非零。`--format-max-output-bytes` 与 `--format-max-concurrency` 持久化进运行单元 `settings.toml`（无 CLI 覆盖标记）；设置页「资源限制」组将大小字段拆为 `format_max_output_bytes_value` + `format_max_output_bytes_unit`（B/K/M/G），并发为 `format_max_concurrency`；保存后写 `settings.toml`，但运行中进程的 gate/输出上限不热更新，需保存并重启（in-place 保存不改变当前限制）。
+
+运行期行为：输出上限是系统格式化器单次 stdout 字节上限（等于上限通过，+1 字节失败 422 `output`）；并发 gate 满时新请求立即 `busy`；超时由 provider `timeout_ms`（system 5000ms、manifest 可配 100–60000ms）控制；`--max-preview` 与 32 MiB 硬上限只限制 `/_format` 内容长度（见 PLG-07），不替代输出上限，也不影响内置 Prettier（浏览器内运行，不计入并发/输出上限）。
+
+全局设置页「格式化器与工具」显示每个受支持命令的 `formatter_path_<command>` 路径输入、`formatter_file_<command>` 文件上传（`<command>` 为 9 个受支持 command）与 `format_max_upload_bytes_value`/`_unit`。上传的可执行文件写入 `<配置目录>/tools/<command>-<内容哈希>`（`save_uploaded_tool`），并把路径写入 `plugins.toml` 的 `[formatter_paths]`；上传文件大小超过当次保存解析出的上传上限 → 413「可执行文件超过上传上限（X）」且不写 `tools/`；同一次保存里把上限调高到足够大可以放行该上传（用表单提交的新上限校验）；`format_max_upload_bytes` 非法/0 会被拒绝或回退默认（见 PLG-04 配置校验）。全局保存使用 `plugins_revision` 与 CSRF 校验（不再有 trust 字段/revision）。
+
+`--from <源单元>` 会复制源单元的 `settings.toml`（含 `[plugins]` 开关与运行限制字段）并复制/重写托管的 TLS 文件；不会复制全局 `plugins.toml` 中的 `formatter_paths` 或上传上限（它们仍是共享配置目录下的全局配置，目标单元若在同一配置目录仍会共享该全局文件；若全局文件被移除，`--from` 目标不会“继承”任何工具路径）。
+
+## 分支矩阵
+
+| 分支 | 输入/状态 | 期望 | 自动化 |
+|---|---|---|---|
+| 默认值与校验 | `Limits::default`；输出 0；并发 0/17；并发 1/16 | 32 MB / 2；校验文案精确；1 与 16 通过；`size_label(32M)`=「32 MB」 | 单元 |
+| CLI 校验 | `--format-max-output-bytes 0/abc`、`--format-max-concurrency 0/17` | 进程非零退出并在 stderr 给出对应文案；不启动服务 | 集成 |
+| CLI 生效 | `--format-max-output-bytes 8 --format-max-concurrency 1 --max-preview 8` | 9 字节内容被 max-preview 413 拒绝；8 字节内容 200；`BIGOUT` 输出 9 字节 → 422 `output`（消息 8 字节）；慢请求占满并发 → 第二个 422 `busy`；首个完成返回 | 单元 + 集成 |
+| 设置页保存重启 | 设置 8 B / 1 并发并保存 | `settings.toml` 立即写入 `format_max_output_bytes = "8"` 与 `format_max_concurrency = 1`；重启前 9 字节仍 200（旧限制）；重启后 9 字节 422 `output`、8 字节 200、并发满 `busy`；设置页回显 8 B / 1 | 集成 |
+| 上传上限默认/校验 | 全局 `plugins.toml` 缺省、16M、0、bad | 默认 256M；16M → 16 MB；0/bad 回退 256M 且有诊断；设置页显示 256 + M | 单元 + 集成 |
+| 上传超限 | 上次上限默认 256M；同次保存写 16 B 并上传 75 字节脚本 | 413「可执行文件超过上传上限（16 字节）」；不创建 `tools/`；`plugins.toml` 不变 | 集成 |
+| 同次调高 | 同一次保存写 1024 B 并上传 | 303；`plugins.toml` 写 `format_max_upload_bytes = "1024"`；`tools/biome-<hash>` 写入且字节一致 | 集成 |
+| 上传字段映射 | 全局页面 HTML | 出现 `formatter_path_*`、`formatter_file_*`、`format_max_upload_bytes_value/_unit`、csrf 与 `plugins_revision`（无 trust 字段）；运行单元页只有输出/并发字段 | 单元（静态契约）+ 集成 |
+| 限制区分 | `--max-preview 8` vs 输出上限 8 vs 32 MiB 硬限 vs 33 MiB body vs 上传上限 | 各自 413/422 与文案不同：预览 8 触发 413 preview；输出 9 字节触发 422 output；32 MiB+1 触发 413 preview 硬限；34 MiB body 触发 413「请求体过大」；上传超限 413「可执行文件超过上传上限」 | 单元 + 集成（PLG-07/10） |
+| `--from` 作用域 | 源单元有 `[plugins] ext-highlight=false` 与全局 `formatter_paths`；移除全局文件后 `--from` 创建目标 | 目标 `settings.toml` 含 `ext-highlight = false`、无 `formatter_paths`；源码页无 rustfmt provider（不继承全局工具路径）且无高亮资源；开关被继承 | 集成 |
+| 全局上传/输出上限存储位置 | 配置文件 | 输出/并发在运行单元 `settings.toml`；上传上限只存在全局 `plugins.toml`（运行单元设置无此字段）；CLI 限制写入 `settings.toml` | 单元 + 集成 |
+
+## 验证映射
+
+- 夹具：[`tests/fixtures/plugins/format/PLG-10/README.md`](../../../../tests/fixtures/plugins/format/PLG-10/README.md)（`data.json`、`tiny.json`、`demo.rs`、`plain.txt`；假 `biome`、慢请求标记、上传脚本与配置在临时目录生成）。
+- 单元测试：`tests/unit_plugins.rs::format::plg_10_limits_upload_scope`（`tests/unit/plugins/format/plg_10_limits_upload_scope.rs`）：默认值/校验文案、`with_format_limits` 的实际输出/并发、CLI/settings/global 字段映射、上传上限配置校验、`--from` 静态契约、夹具与格式插件规格。
+- 集成测试：`tests/integration/plugins/format.mjs` 的 `PLG-10`：CLI 拒绝、CLI 限制运行、设置页保存/重启生效与重启前滞后、全局设置页上传默认/超限/同次调高/字节与哈希落盘、`--from` 继承开关但不继承全局路径。
+- 实现入口：[`src/limits.rs`](../../../../src/limits.rs)（`Limits`、`FormatLimits`、默认值与校验）、[`src/settings.rs`](../../../../src/settings.rs)（运行单元字段与 `limits()`）、[`src/server/settings_ui/form.rs`](../../../../src/server/settings_ui/form.rs)、[`src/server/settings_ui/form_helpers.rs`](../../../../src/server/settings_ui/form_helpers.rs)、[`src/server/settings_ui/global.rs`](../../../../src/server/settings_ui/global.rs)、[`src/plugin/config.rs`](../../../../src/plugin/config.rs)、[`src/server/boot.rs`](../../../../src/server/boot.rs)、[`src/server/settings_ui/process.rs`](../../../../src/server/settings_ui/process.rs)、[`src/main.rs`](../../../../src/main.rs)（`--from`）。
+
+## 实现入口
+
+- `Limits::validate`/`FormatLimits`：输出上限 >0、并发 1–16、默认 32M/2；`TEXT_FORMAT_*` 文本默认。
+- `PluginHost::with_format_limits`/`FormatGate`：每次启动按有效限制构造 gate；输出上限用于 stdout 判定，并发用于 `try_acquire`。
+- `settings_ui/form.rs`/`page_form.rs`/`form_helpers.rs`：资源限制字段解析、数值+单位渲染、错误定位。
+- `settings_ui/global.rs`：上传上限解析、同次保存校验、`formatter_file_*` 读取、`save_uploaded_tool`、`plugins.toml` 事务、revision/CSRF。
+- `plugin/config.rs`：`load_plugin_config`、`format_max_upload_limit`、`validated_upload_limit`、`prepare_plugin_config_update`。
+- `main.rs`：`--from` 复制运行单元 `settings.toml` 与托管 TLS 文件，不复制全局 `plugins.toml`。
+
+## 已知边界
+
+- **字段映射现状**：输出上限与并发数在运行单元 `settings.toml`/CLI/设置页；上传上限只在全局 `plugins.toml` 与全局设置页，运行单元 `settings.toml` 不含 `format_max_upload_bytes`。上传上限不参与系统格式化执行，只限制设置页上传可执行文件的大小。上传文件只有 `formatter_file_<受支持 command>` 字段；未知命令不被接受。
+- **in-place 保存后限制滞后**：保存（不重启）会写入 `settings.toml` 并刷新设置页字段，但当前主进程与设置进程的 gate/输出上限仍是启动时的值；必须「保存并重启」后新限制才生效。测试先 in-place 保存并验证 9 字节仍成功，再重启验证 422。
+- **上传上限的同次保存语义**：解析表单时先得到新上限，再用该上限校验同次上传；因此把上限调高与上传放在同一保存可成功，调低并上传超限则整次保存 413 且不写 `tools/`。之前已保存的上限不会用于本次校验。
+- **`--from` 与全局工具路径**：`--from` 复制的是源运行单元 `settings.toml`（其中含 `[plugins]` 开关与运行限制）和托管 TLS 文件；不复制 `config/plugins.toml`。但在同一配置目录下，全局 `plugins.toml` 依旧被所有单元共享，因此只有在全局文件被移除/改动时才能观察到“未继承路径”；自动化采用该方式验证。
+- `--max-preview` 与 `/_format` 的 32 MiB 硬上限、33 MiB 请求体上限、输出上限、上传上限彼此独立（详见 PLG-07）；`--max-preview` 同时决定源码页是否进入轻量模式（PLG-06），这不是格式化限制。
+- `PluginHost` 的 gate 在进程启动时创建一次（`with_format_limits`）；运行中修改 `settings.toml` 或 `plugins.toml` 不会热更新限制，必须重启。上传上限则在每次上传请求时重新读取配置。
+- 输出上限按字节数比较 stdout；格式化器 stderr 不计入输出上限；stdin 写入失败但 stdout 非空时不视为超限。
+- 校验错误在弹窗内展示并保留表单值；测试只覆盖了 CLI 与设置页成功/超限路径，设置页字段级客户端校验的其他行为归设置类（SET-07/08）规范。

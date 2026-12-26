@@ -1,0 +1,59 @@
+{
+  "generated_for": "2026-12-27 simplify trust removal",
+  "repo": "/Users/hpy/dev/PROJECTS/vibes/md-preview",
+  "pages": {
+    "directory-1440": {
+      "title": "mirador-visual-root-RMVXlb · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:61337/"
+    },
+    "document-1440": {
+      "title": "guide.md · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:61337/docs/guide.md"
+    },
+    "document-390": {
+      "title": "guide.md · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:61337/docs/guide.md"
+    },
+    "source-1440": {
+      "title": "sample.rs · 源码 · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:61337/src/sample.rs"
+    },
+    "search-1440": {
+      "title": "搜索 mirador · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:61337/search?__mirador=search&q=mirador"
+    },
+    "empty-1440": {
+      "title": "empty · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:61337/empty/"
+    },
+    "error-404": {
+      "title": "页面不存在 · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:61337/missing-file.md"
+    },
+    "settings-run-1440": {
+      "title": "设置 · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:61386/settings?__mirador=settings"
+    },
+    "settings-global-1440": {
+      "title": "全局设置 · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:61395/settings?__mirador=settings"
+    }
+  },
+  "terminal": [
+    "instances-120.txt",
+    "instances-80.txt",
+    "instances-60.txt",
+    "instances-40.txt",
+    "instances.tsv",
+    "instances.json"
+  ]
+}

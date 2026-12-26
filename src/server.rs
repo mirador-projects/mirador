@@ -43,7 +43,6 @@ use crate::plugins::media as media_plugin;
 use crate::render::render_markdown_with_sourcepos;
 use crate::settings::{self, EffectiveSettings, StoredSettings};
 use crate::settings_link;
-use crate::trust::{self, TrustState};
 use crate::util::random_hex;
 
 mod archive_unlock;
@@ -70,8 +69,8 @@ pub use boot::run;
 use boot::{format_addr, shutdown_signal};
 use browse::{handle_archive, list_dir};
 use content::{
-    format_source, html_trusted_document, interstitial_page, mode_error, offline_package,
-    render_page, serve_file, serve_plain_fallback, serve_raw,
+    format_source, html_document, offline_package, render_page, serve_file, serve_plain_fallback,
+    serve_raw,
 };
 use dirzip::{directory_zip, serve_dir_zip_token};
 use mime::*;
@@ -81,9 +80,7 @@ use page::{
     html_page, icon, island_head_html, page_crumbs, root_name,
 };
 use paths::*;
-use routing::{handle, handle_file, handle_static, html_origin};
-#[cfg(test)]
-use routing::{host_without_port, html_redirect_location};
+use routing::{handle, handle_file};
 use search::{page_search_dir, search, search_scope_input};
 pub use settings_ui::{
     GLOBAL_SETTINGS_CODE, global_settings_app, run_global_settings_process, run_settings_process,
@@ -91,13 +88,11 @@ pub use settings_ui::{
 };
 use source::source_page;
 use tls::TlsListener;
-#[cfg(test)]
-use tls::https_redirect_response;
 pub use tls::load_tls;
 
 use http::{
     empty_response, file_response, html_response, json_response, plain_error, redirect, see_other,
-    see_other_with_headers, temporary_redirect, text_response,
+    see_other_with_headers, text_response,
 };
 
 const IMAGE_EXT: &[&str] = &[
@@ -246,7 +241,6 @@ const SVG_SANDBOX_CSP: &str = "sandbox allow-top-navigation-by-user-activation";
 pub struct RunningState {
     pub root: PathBuf,
     pub main_port: u16,
-    pub html_port: Option<u16>,
 }
 
 #[derive(Clone)]
@@ -259,8 +253,6 @@ pub struct RuntimeSnapshot {
     pub startup: EffectiveSettings,
     /// What the process is actually serving right now; save-only never touches it.
     pub running: RunningState,
-    pub trusted: bool,
-    pub security_level: u8,
     pub listening_tls: bool,
     /// Canonical working directory captured at startup: the default `--root`
     /// when neither a profile value nor an explicit flag provides one. The
@@ -303,7 +295,6 @@ pub struct AppState {
     pub root: PathBuf,
     pub runtime: Option<Arc<RuntimeSettings>>,
     pub plugins: Arc<PluginHost>,
-    pub safe: bool,
     pub no_search: bool,
     pub max_preview: u64,
     pub export_max_bytes: u64,
@@ -314,12 +305,7 @@ pub struct AppState {
     /// Maximum archive nesting layers, with the outermost archive counted as
     /// layer 1 (default 2 = one nested archive; configurable 1..=5).
     pub archive_max_depth: u32,
-    pub trust: TrustState,
     pub verbose: bool,
-    /// Port of the read-only HTML origin used for untrusted HTML. `None` means
-    /// the second listener is unavailable (trusted/safe, or every port busy);
-    /// untrusted HTML then falls back to the source page.
-    pub html_port: Option<u16>,
     /// Actual bound main and settings listener ports, used for settings
     /// preflight validation (skipping sockets held by this process).
     pub main_port: Option<u16>,
@@ -327,7 +313,6 @@ pub struct AppState {
     pub archives: ArchiveStore,
     /// Cookie-scoped in-memory unlock grants for encrypted archives (#215).
     pub archive_unlocks: archive::ArchiveUnlocks,
-    tokens: Arc<Mutex<HashMap<String, TokenEntry>>>,
     zip_tokens: Arc<Mutex<HashMap<String, ZipToken>>>,
     cache: Arc<Mutex<HashMap<PathBuf, CacheEntry>>>,
 }
@@ -345,13 +330,6 @@ struct ZipToken {
 
 const ZIP_TOKEN_TTL: Duration = Duration::from_secs(600);
 const MAX_ZIP_TOKENS: usize = 8;
-const MAX_OPEN_TOKENS: usize = 1024;
-
-#[derive(Debug, Clone)]
-struct TokenEntry {
-    path: String,
-    expires: Instant,
-}
 
 #[derive(Debug, Clone)]
 struct CacheEntry {
@@ -365,18 +343,11 @@ struct CacheEntry {
 }
 
 impl AppState {
-    pub fn new(
-        root: PathBuf,
-        safe: bool,
-        no_search: bool,
-        max_preview: u64,
-        trust: TrustState,
-    ) -> Self {
+    pub fn new(root: PathBuf, no_search: bool, max_preview: u64) -> Self {
         Self {
             root,
             runtime: None,
             plugins: Arc::new(PluginHost::builtins()),
-            safe,
             no_search,
             max_preview,
             export_max_bytes: DEFAULT_EXPORT_MAX_BYTES,
@@ -384,14 +355,11 @@ impl AppState {
             export_max_depth: DEFAULT_EXPORT_MAX_DEPTH,
             limits: Limits::default(),
             archive_max_depth: crate::cli::DEFAULT_ARCHIVE_MAX_DEPTH,
-            trust,
             verbose: false,
-            html_port: None,
             main_port: None,
             tls: false,
             archives: ArchiveStore::new(),
             archive_unlocks: archive::ArchiveUnlocks::new(),
-            tokens: Arc::new(Mutex::new(HashMap::new())),
             zip_tokens: Arc::new(Mutex::new(HashMap::new())),
             cache: Arc::new(Mutex::new(HashMap::new())),
         }
@@ -422,11 +390,6 @@ impl AppState {
         self
     }
 
-    pub fn with_html_port(mut self, port: Option<u16>) -> Self {
-        self.html_port = port;
-        self
-    }
-
     pub fn with_listen_ports(mut self, main_port: u16) -> Self {
         self.main_port = Some(main_port);
         self
@@ -445,31 +408,6 @@ impl AppState {
     pub fn with_plugins(mut self, plugins: Arc<PluginHost>) -> Self {
         self.plugins = plugins;
         self
-    }
-
-    fn store_token(&self, rel: &str) -> String {
-        let token = random_nonce();
-        let now = Instant::now();
-        let mut tokens = self.tokens.lock().unwrap();
-        tokens.retain(|_, entry| entry.expires > now);
-        while tokens.len() >= MAX_OPEN_TOKENS {
-            let Some(oldest) = tokens
-                .iter()
-                .min_by_key(|(_, entry)| entry.expires)
-                .map(|(key, _)| key.clone())
-            else {
-                break;
-            };
-            tokens.remove(&oldest);
-        }
-        tokens.insert(
-            token.clone(),
-            TokenEntry {
-                path: rel.to_string(),
-                expires: now + Duration::from_secs(60),
-            },
-        );
-        token
     }
 
     fn store_zip_token(
@@ -512,14 +450,6 @@ impl AppState {
         );
         Some(token)
     }
-
-    fn consume_token(&self, token: &str, rel: &str) -> bool {
-        let mut tokens = self.tokens.lock().unwrap();
-        match tokens.remove(token) {
-            Some(entry) => entry.path == rel && entry.expires > Instant::now(),
-            None => false,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -550,20 +480,8 @@ pub fn app(state: AppState) -> Router {
     .layer(CompressionLayer::new())
 }
 
-/// Read-only static server for the HTML origin. It deliberately has no mirador
-/// routes: no search, no nav JSON, no embedded assets. Everything under the
-/// root is served as raw bytes with its real MIME, and HTML runs as a normal
-/// top-level document on this separate origin.
-pub fn app_static(state: AppState) -> Router {
-    Router::new()
-        .fallback(handle_static)
-        .with_state(state.clone())
-        .layer(middleware::from_fn_with_state(state, log_request))
-        .layer(CompressionLayer::new())
-}
-
 /// `--verbose` access log. Request paths are enough to tell whether the browser
-/// asked for CSS; one-time trust tokens are redacted so logs can be shared.
+/// asked for CSS; one-time archive tokens are redacted so logs can be shared.
 async fn log_request(State(state): State<AppState>, request: Request, next: Next) -> Response {
     if !state.verbose {
         return next.run(request).await;
@@ -614,10 +532,7 @@ fn loggable_uri(uri: &Uri) -> String {
             Some((name, value)) => (name, Some(value)),
             None => (part, None),
         };
-        if name.eq_ignore_ascii_case("open")
-            || name.eq_ignore_ascii_case("token")
-            || name.eq_ignore_ascii_case("access")
-        {
+        if name.eq_ignore_ascii_case("token") || name.eq_ignore_ascii_case("access") {
             redacted.push_str(name);
             redacted.push_str("=***");
         } else if let Some(value) = value {
@@ -637,27 +552,18 @@ fn internal_marker(query: &HashMap<String, String>) -> Option<&str> {
     query.get(INTERNAL_QUERY_KEY).map(String::as_str)
 }
 
-fn csp_header(level: u8, nonce: &str) -> Option<String> {
-    if level == 2 {
-        return None;
-    }
-    let (img_extra, style_extra, font_extra) = match level {
-        3 => (
-            " http://localhost:* http://127.0.0.1:*",
-            " http://localhost:* http://127.0.0.1:*",
-            " http://localhost:* http://127.0.0.1:*",
-        ),
-        1 => (" http:", " http:", " http:"),
-        _ => ("", "", ""),
-    };
-    Some(format!(
-        "default-src 'none'; img-src 'self' https: data:{img_extra}; \
-         media-src 'self' https: data:{img_extra}; script-src 'nonce-{nonce}'; \
-         style-src 'self' 'unsafe-inline' https: data:{style_extra}; \
-         font-src 'self' https: data:{font_extra}; frame-src 'none'; \
+/// Strict Content-Security-Policy shared by every mirador page shell: script
+/// execution is limited to the per-response nonce, and only the highlight
+/// Worker may load from `'self'`. Settings pages append `frame-ancestors 'none'`.
+fn csp_header(nonce: &str) -> String {
+    format!(
+        "default-src 'none'; img-src 'self' https: data:; \
+         media-src 'self' https: data:; script-src 'nonce-{nonce}'; \
+         style-src 'self' 'unsafe-inline' https: data:; \
+         font-src 'self' https: data:; frame-src 'none'; \
          worker-src 'self'; \
          form-action 'self'; connect-src 'self'; base-uri 'none'; object-src 'none'"
-    ))
+    )
 }
 
 fn random_nonce() -> String {
@@ -704,6 +610,3 @@ fn format_size(bytes: u64) -> String {
         format!("{rounded:.1} {}", UNITS[unit])
     }
 }
-
-#[cfg(test)]
-mod tests;

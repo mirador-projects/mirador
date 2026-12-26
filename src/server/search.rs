@@ -56,7 +56,6 @@ pub(super) async fn search(
         let root = state.root.clone();
         let needle = q.clone();
         let max_preview = state.max_preview;
-        let safe = state.safe;
         let limits = state.limits.search;
         let content_search = state.plugins.service(ServiceKind::ContentSearch);
         let scope_arg = scope.clone();
@@ -65,7 +64,6 @@ pub(super) async fn search(
                 &root,
                 &needle,
                 max_preview,
-                safe,
                 scope_arg.as_deref(),
                 cursor,
                 content_search,
@@ -713,7 +711,6 @@ pub(super) fn search_files(
     root: &Path,
     needle: &str,
     max_preview: u64,
-    safe: bool,
     scope_raw: Option<&str>,
     cursor: usize,
     content_search: bool,
@@ -782,9 +779,6 @@ pub(super) fn search_files(
                 continue;
             }
             if !entry.file_type().is_file() {
-                continue;
-            }
-            if safe && !allowed_in_safe_mode(entry.path()) {
                 continue;
             }
             scanned += 1;

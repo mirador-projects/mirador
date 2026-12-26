@@ -1,30 +1,105 @@
-# tests/ —— 测试与夹具
+# tests/ —— 按功能点组织的规范、夹具与测试
 
-测试按功能模块组织，入口是 `tests/run-feature.mjs`。每个模块一个 `tests/features/<module>.test.mjs`，对应夹具 `tests/fixtures/<module>/README.md` 与 `root/`。
+本目录只按「功能大类 → 功能小类 → 功能点」组织。功能树来自 [`tests/feature-taxonomy.json`](feature-taxonomy.json)，功能目录见 [`docs/features/README.md`](../docs/features/README.md)。每个功能点固定拥有四份产物：
 
-| 文件/目录 | 作用 | 命令 |
-|---|---|---|
-| `run-feature.mjs` | 模块 feature 测试运行器；按模块或全部并行运行，`--jobs N` 控制并发 | `node tests/run-feature.mjs markdown` / `node tests/run-feature.mjs --jobs 4` |
-| `features/harness.mjs` | 启动真实二进制、临时复制夹具、`fetchText` 与 headless Chrome CDP 封装 | — |
-| `features/*.test.mjs` | 16 个模块的真实浏览器/HTTP 测试：`markdown` `directory` `search` `source` `encoding` `layout` `navigation` `html` `archives` `media` `export` `security` `settings` `plugins` `limits` `baseline` | `node tests/run-feature.mjs <module>` |
-| `fixtures/` | 模块夹具：每个目录 `README.md` + `root/`，索引见 [`fixtures/README.md`](fixtures/README.md) | 直接 `--root tests/fixtures/<module>/root` |
-| `render_compat.rs` / `golden.rs` / `golden/` | 渲染契约与 32 条 golden 逐字节快照 | `cargo test` |
-| `archive_special_entries.rs` / `archive_folder_zip.rs` / `directory_empty.rs` | 压缩包链接/设备/FIFO 跳过、虚拟目录文件夹打包下载、空目录空态的服务端路由断言 | `cargo test` |
-| `baseline-probe.mjs` | 在真实浏览器里跑 Chromium 111/109/105 基线自检页 | `node tests/baseline-probe.mjs --profile=111` |
-| `format-probe.mjs` | 逐个打开 `/format/` 全部 33 个格式化夹具（含 Java）、触发格式化、检查多行/溢出并生成 PNG 截图 | `node tests/format-probe.mjs <out-dir>` |
-| `format-stress.mjs` | 可选大文件格式化压力探针：1–5 MB JSON/JS/Markdown/Java 与本机 PATH 工具，检查耗时、分块渲染与超时；夹具固定写到 `tests/tmp-format-stress/`（git 忽略，可 `--dir` 覆盖），可直接对该目录启动服务 | `MIRADOR_BIN=<mirador> node tests/format-stress.mjs` |
-| `perf-source.mjs` | 源码页性能预算（100KB/1MB/10MB/1MB Rust） | `node tests/perf-source.mjs` |
-| `trust-tty.sh` + `trust-tty.exp` | 真实 pty 下的 Trust 询问/持久化/非 TTY 默认 | `bash tests/trust-tty.sh` |
-| `smoke-artifact.sh` | 对已构建 release 二进制做目录/渲染/资产/下载/CSP 冒烟 | `bash tests/smoke-artifact.sh target/release/mirador` |
-| `visual-walkthrough.mjs` | 可选视觉巡检：生成临时夹具、截取 34 个状态并检查溢出/字体/Console/网络 | `node tests/visual-walkthrough.mjs` |
-| `check-doc-links.mjs` | 检查 Markdown 内部链接 | `node tests/check-doc-links.mjs` |
-| `check-css-baseline.mjs` | 检查 Chromium 111 CSS 基线与两份深色色板 | `node tests/check-css-baseline.mjs` |
-| `check-js-baseline.mjs` | 检查构建 target `chrome111` 与 >111 JS/Web API | `node tests/check-js-baseline.mjs` |
-| `check-code-standards.mjs` + `code-size-baseline.json` | 检查生产/测试文件行数与生产函数长度；超限项基线只许下降，`--update` 只收紧，`--update --allow-growth` 显式接受新增/增长 | `node tests/check-code-standards.mjs` |
-| `run-all.sh` | 依次执行类型检查、fmt/clippy、cargo 测试、文档链接、CSS/JS 基线、代码规模门禁、全部模块 feature 测试（默认并行）、TTY Trust、性能与产物冒烟，并输出各阶段耗时 | `bash tests/run-all.sh` |
+| 产物 | 位置 |
+|---|---|
+| 规范 | `docs/features/<category>/<subcategory>/<ID>.md` |
+| 夹具 | `tests/fixtures/<category>/<subcategory>/<ID>/{README.md,root/}` |
+| 单元/契约测试 | `tests/unit_<category>.rs` → `tests/unit/<category>/<subcategory>.rs` → `mod <module>` |
+| 集成脚本 | `tests/integration/<category>/<subcategory>.mjs` → `features` 中 `id: '<ID>'` 的场景 |
 
-## 开发流程中的测试
+## 运行
 
-改某个功能时先看 `docs/reference/features.md` 的 `F-xx` 与该模块夹具 `README.md`，然后修改/新增 `tests/features/<module>.test.mjs`。模块测试必须只需要自己的夹具目录（必要时在临时副本生成大文件/证书/批量语料），不要依赖其他模块的夹具或固定日期/版本目录。新模块只需新增 `tests/features/<name>.test.mjs` 与 `tests/fixtures/<name>/{README.md,root/}`，运行器自动发现。
+```bash
+# 单个功能 / 小类 / 大类 / 全部
+node tests/run-feature.mjs RUN-10
+node tests/run-feature.mjs runtime/ops
+node tests/run-feature.mjs runtime
+node tests/run-feature.mjs
+node tests/run-feature.mjs --list
 
-全量验收：`bash tests/run-all.sh`。最近结果见 [`../docs/testing/selftest.md`](../docs/testing/selftest.md)；测试方法和手工验收见 [`../docs/testing/agent-guide.md`](../docs/testing/agent-guide.md)。
+# 只跑某个功能大类的 Rust 测试
+cargo test --test unit_runtime
+
+# 校验并重建功能索引
+node tests/check-feature-map.mjs
+node tests/check-feature-map.mjs --write
+```
+
+集成运行器按「小类」拆成独立子进程并行执行（默认最多 4 个）；每个场景由运行器调用 `copyFixture` 把所属夹具的 `root/` 复制到临时目录，结束后清理。场景通过 `ctx.fixtureRoot` 使用副本，绝不修改 `tests/fixtures/` 源文件。
+
+## 集成脚本约定
+
+`tests/integration/<category>/<subcategory>.mjs`：
+
+```js
+import { withServer, withPage } from '../../support/harness.mjs';
+
+export const features = [
+  {
+    id: 'RUN-10',
+    title: 'instances 输出（TTY/TSV/JSON）',
+    browser: false, // 纯 CLI/HTTP 场景设为 false，避免启动 Chrome
+    // ignoreCertificateErrors: true, // 仅自签 TLS 场景
+    async run(t, ctx) {
+      // t(name, ok, detail), t.eq, t.includes, t.excludes, t.finish 由 runner 调用
+      await withServer({ root: ctx.fixtureRoot }, async (server) => {
+        // ...
+      });
+    },
+  },
+];
+```
+
+- 模块只在函数内做事，**不得有顶层副作用**（父进程会先 import 一次做发现）。
+- 场景自己负责在 `finally` / `withServer` 中停进程、关页面；`withPage(browser, fn, {width,height})` 会自动关闭页面。
+- `browser !== false` 的场景由 runner 在模块级启动一次 headless Chrome；纯 CLI 场景请显式 `browser: false`。
+- 使用真实二进制、真实 HTTP、真实 Chrome 与真实临时配置目录；不要 mock 业务实现。时序等待用状态轮询（`waitFor`）而不是固定 sleep。
+- 浏览器触发的下载由 harness 定向到系统临时目录并在浏览器关闭时清理，不写入用户的 `~/Downloads`；调试时可设 `MIRADOR_KEEP_DOWNLOADS=1` 保留并打印路径。
+- 断言名写清楚行为与分支；每个场景至少有一个断言。
+- 夹具的 `root/` 必须能直接作为 `--root` 启动；需要大文件/证书/多实例/链接/特殊文件时在临时目录生成，不把生成物写进仓库。
+- 旧夹具只按新功能分支审计后复用；旧测试与旧 README 只能作为发现行为的线索，事实以当前源码和实际运行结果为准。
+
+## 单元/契约测试约定
+
+- 每个大类一个 Cargo 测试目标：`tests/unit_<category>.rs`，用 `#[path = "unit/<category>/<subcategory>.rs"] mod <subcategory>;` 引入小类文件。
+- 每个功能点在小类文件中有一个 `mod <feature_module>`（例如 `mod run_10_instances_output`），与规范 frontmatter 的 `unit` 字段一致。
+- 纯函数/类型/渲染/编码/配置/插件宿主等优先在 Rust 层覆盖分支；HTTP 路由与浏览器交互在集成场景覆盖。
+- 单元测试可以直接构造公开类型、调用公开函数、读临时目录；不得修改仓库文件。
+- 不新增生产代码仅为了测试；如果行为有疑问，先以实际运行结果为准并在规范「已知边界」记录，同时告知 Lead。
+
+## 规范约定
+
+每个 `docs/features/.../<ID>.md` 必须有 frontmatter：
+
+```yaml
+---
+id: RUN-10
+fixture: tests/fixtures/runtime/ops/RUN-10
+unit: tests/unit_runtime.rs::ops::run_10_instances_output
+integration: tests/integration/runtime/ops.mjs
+---
+```
+
+正文固定包含 `## 行为`、`## 分支矩阵`（至少两行数据）、`## 验证映射`；可加 `## 实现入口`、`## 已知边界`。分支矩阵写清触发条件、期望结果与自动化层级（单元/HTTP/浏览器/静态检查）。文档基于当前代码与实测行为编写，不引用旧文档作为事实来源。
+
+## 夹具约定
+
+- 一个功能点一个目录，固定 `README.md` + `root/`，不按日期/版本/Issue 命名。
+- `README.md` 说明覆盖分支、动态生成内容、运行命令与规范链接。
+- 多个功能点可以包含相同的小样例文件，但不要跨夹具目录引用；测试只依赖自己的夹具和临时生成的输入。
+- 旧夹具内容只有在符合新功能分支时才复制/规范化复用，否则删除。
+
+## 工程门禁
+
+以下脚本属于工程质量门禁，不属于按功能重建的验收测试，继续保留并在 `run-all.sh` / CI 中运行：
+
+- `npm --prefix web run typecheck`、`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`
+- `tests/check-doc-links.mjs`、`tests/check-css-baseline.mjs`、`tests/check-js-baseline.mjs`
+- `tests/check-code-standards.mjs`（含 `tests/code-size-baseline.json`）
+- `tests/check-feature-map.mjs`（功能、规范、夹具、单元、集成追踪）
+- `tests/perf-source.mjs`、`tests/smoke-artifact.sh`、`tests/baseline-probe.mjs`
+- 依赖审计：`cargo audit` / `cargo deny check advisories licenses bans sources`
+
+历史测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）在本轮新套件通过后删除；不在这里维护旧编号或旧链接。

@@ -1,1 +1,0 @@
-export function Card({title,items}){return <section className="card"><h2>{title}</h2><ul>{items.map((item)=><li key={item.id}><span>{item.name}</span><strong>{item.count}</strong></li>)}</ul></section>}

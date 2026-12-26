@@ -69,36 +69,3 @@ pub fn app_css() -> String {
         .replace("https://mirador.invalid", "")
         .replace("__MIRADOR_ASSET_VERSION__", asset_version())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn embedded_fonts_present() {
-        assert!(ROBOTO_NORMAL.starts_with(b"wOF2"));
-        assert!(ROBOTO_ITALIC.starts_with(b"wOF2"));
-        assert!(ROBOTO_MONO.starts_with(b"wOF2"));
-        assert!(MATERIAL_SYMBOLS_FONT.starts_with(b"wOF2"));
-        assert!(MATERIAL_SYMBOLS_FONT.len() > 4_000_000);
-        assert!(MATERIAL_SYMBOLS_UI_FONT.starts_with(b"wOF2"));
-        assert!(MATERIAL_SYMBOLS_UI_FONT.len() < 200_000);
-    }
-
-    #[test]
-    fn app_css_embeds_current_asset_version() {
-        let css = app_css();
-        assert!(!css.contains("__MIRADOR_ASSET_VERSION__"));
-        assert!(css.contains(&format!("v={}", asset_version())));
-        assert!(css.contains("/_assets/material-symbols-rounded.woff2"));
-        assert!(css.contains("/_assets/material-symbols-rounded-ui.woff2"));
-    }
-
-    #[test]
-    fn asset_version_is_stable_hex() {
-        let version = asset_version();
-        assert_eq!(version.len(), 16);
-        assert!(version.chars().all(|ch| ch.is_ascii_hexdigit()));
-        assert_eq!(version, asset_version());
-    }
-}

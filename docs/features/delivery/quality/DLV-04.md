@@ -1,0 +1,51 @@
+---
+id: DLV-04
+fixture: tests/fixtures/delivery/quality/DLV-04
+unit: tests/unit_delivery.rs::quality::dlv_04_engineering_gates
+integration: tests/integration/delivery/quality.mjs
+---
+
+# DLV-04 工程门禁与依赖审计
+
+## 行为
+
+功能测试按功能点重建的同时，工程门禁保留并接入本地 `tests/run-all.sh` 与 PR CI：
+
+| 门禁 | 命令 | 作用 |
+|---|---|---|
+| Web 类型检查 | `npm --prefix web run typecheck` | `tsc --noEmit` |
+| Rust 格式 | `cargo fmt --all --check` | 统一格式 |
+| Rust lint | `cargo clippy --all-targets --locked -- -D warnings` | 拒绝警告 |
+| Rust 测试 | `cargo test --locked` | 新功能单元/契约测试 + 剩余纯工程单测 |
+| 功能可追踪 | `node tests/check-feature-map.mjs` | 功能树、规范、夹具、单元、集成一一对应 |
+| 文档链接 | `node tests/check-doc-links.mjs` | 内部 Markdown 链接可解析 |
+| 代码规模 | `node tests/check-code-standards.mjs` | 生产文件 ≤1000 行、测试文件 ≤1500 行、生产函数 ≤150 行；超限登记且只许下降 |
+| 依赖审计 | `cargo audit`；`cargo deny check advisories licenses bans sources` | 漏洞、许可证、禁用源 |
+| 产物冒烟 | `bash tests/smoke-artifact.sh target/release/mirador` | 无仓库依赖的发布二进制基础行为 |
+
+`tests/run-all.sh` 依次执行上述门禁、构建 release、运行全部功能集成套件、111 基线探针、源码性能预算和产物冒烟。CI 的 `test` job 在 Linux 跑完整链路（另含 Windows Rust 测试/构建），`msrv`、`baseline`、`audit` 独立 job 分别验证最低 Rust、旧 Chromium 与依赖审计。`deny.toml` 定义许可证/禁用项策略。
+
+## 分支矩阵
+
+| 分支 | 条件 | 期望 | 自动化 |
+|---|---|---|---|
+| 类型/格式/lint | 前端或 Rust 违规 | typecheck/fmt/clippy 失败 | 集成（真实运行）+ CI |
+| 功能追踪 | 缺少规范/夹具/单元/集成或索引过期 | `check-feature-map.mjs` 失败并列出 ID 与期望路径 | 集成（真实运行） |
+| 代码规模 | 新增超限文件/函数或未收紧基线 | 失败；超限项只能下降 | 集成（真实运行） |
+| 文档链接 | 新文档死链 | `check-doc-links.mjs` 失败 | 集成 |
+| 依赖审计 | 漏洞/许可证/禁用源 | `cargo audit`/`cargo deny` 失败 | run-all + CI |
+| 本地/CI 对齐 | 本机与 CI 命令 | 本地 run-all 覆盖 CI test/audit 的主要命令；差异仅 MSRV、旧 Chromium、平台矩阵 | 静态 + CI |
+| 产物冒烟 | release 二进制 | 目录、Markdown、资产、下载、CSP、nosniff 通过 | run-all/CI |
+
+## 验证映射
+
+- 夹具：[`tests/fixtures/delivery/quality/DLV-04/README.md`](../../../../tests/fixtures/delivery/quality/DLV-04/README.md)。
+- 单元测试：`tests/unit_delivery.rs::quality::dlv_04_engineering_gates`（脚本/工作流/配置接线、门禁清单、旧的被删路径不得再被引用）。
+- 集成测试：`tests/integration/delivery/quality.mjs` 的 `DLV-04`（真实运行 typecheck、fmt、功能追踪、文档链接、代码规模；静态核对 clippy/audit/deny 接线）。
+- 实现入口：[`tests/run-all.sh`](../../../../tests/run-all.sh)、[`.github/workflows/ci.yml`](../../../../.github/workflows/ci.yml)、[`tests/check-feature-map.mjs`](../../../../tests/check-feature-map.mjs)、[`tests/check-doc-links.mjs`](../../../../tests/check-doc-links.mjs)、[`tests/check-code-standards.mjs`](../../../../tests/check-code-standards.mjs)、[`deny.toml`](../../../../deny.toml)。
+
+## 已知边界
+
+- `cargo audit`/`cargo deny` 需要已安装对应工具和可用的漏洞库/registry 数据；本地 run-all 与 CI audit job 都显式执行，功能集成场景不重复拉取漏洞库，只验证接线与配置。
+- 代码规模门禁允许测试文件最多 1500 行；新功能按小类拆分文件，避免单文件继续膨胀。
+- 旧的按模块聚合套件、golden、旧内联测试和大段历史文档已移除；门禁不再为旧资产保留豁免。

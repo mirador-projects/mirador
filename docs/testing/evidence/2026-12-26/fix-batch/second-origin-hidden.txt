@@ -1,0 +1,14 @@
+second origin hidden/skip-dir exposure (real binary, untrusted root)
+main origin: http://127.0.0.1:53349
+second origin: http://127.0.0.1:53348
+
+second origin requests:
+GET /.git/config -> 404 (expected 404) "这个文件不存在，或已被移动"
+GET /.hidden/secret.txt -> 404 (expected 404) "这个文件不存在，或已被移动"
+GET /node_modules/pkg.js -> 404 (expected 404) "这个文件不存在，或已被移动"
+GET /visible/nested.txt -> 200 (expected 200) bytes=15
+GET /index.html -> 200 (expected 200) bytes=50
+GET /app.css -> 200 (expected 200) bytes=29
+
+main origin hidden direct path remains readable (unchanged):
+GET main/.git/config -> 200 bytes=36

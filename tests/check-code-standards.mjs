@@ -3,7 +3,7 @@
 //
 // 阈值：
 //   - 生产文件 1000 行：src/**/*.rs、build.rs、web/src/**/*.{ts,tsx,css}、assets/*.css
-//   - 测试文件 1500 行：tests/**（不含 tests/fixtures/ 与 tests/golden/）
+//   - 测试文件 1500 行：tests/**（不含 tests/fixtures/）
 //   - 生产函数 150 行：Rust 非测试 fn（去注释/字符串后花括号配平）、
 //     TS 函数/方法/箭头函数（TypeScript AST）；测试文件不做函数长度检查
 //
@@ -62,12 +62,13 @@ function toPosix(path) {
   return path.replaceAll('\\', '/');
 }
 
-// 只扫描 git 跟踪且当前存在的工作区文件：node_modules、target、未入库的临时产物
-// 不会影响结果；已删除但尚未暂存的路径仍会出现在 ls-files 中。
+// 扫描 git 跟踪的当前工作区文件，以及未跟踪但未被 .gitignore 排除的新文件，
+// 这样本轮新建的规范/测试在提交前也会被门禁检查；node_modules、target 与
+// 明确忽略的临时产物不会进入结果。
 function listTrackedFiles() {
   let out;
   try {
-    out = execFileSync('git', ['ls-files', '-z'], {
+    out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       cwd: ROOT,
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
@@ -84,7 +85,7 @@ function listTrackedFiles() {
 }
 
 const PRODUCTION_FILE = /^(?:src\/.*\.rs|build\.rs|web\/src\/.*\.(?:ts|tsx|css)|assets\/[^/]+\.css)$/;
-const TEST_FILE = /^tests\/(?!fixtures\/|golden\/)/;
+const TEST_FILE = /^tests\/(?!fixtures\/)/;
 
 function isProductionFile(rel) {
   return PRODUCTION_FILE.test(rel);

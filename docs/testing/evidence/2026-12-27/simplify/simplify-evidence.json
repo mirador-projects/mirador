@@ -1,0 +1,47 @@
+{
+  "report": "docs/testing/reports/2026-12-27-simplify-trust-removal.md",
+  "visual_story": {
+    "manifest": "manifest.json",
+    "screenshots": [
+      "directory-1440.png",
+      "document-1440.png",
+      "document-390.png",
+      "source-1440.png",
+      "search-1440.png",
+      "empty-1440.png",
+      "error-404.png",
+      "settings-run-1440.png",
+      "settings-global-1440.png"
+    ]
+  },
+  "functional": {
+    "file": "simplify-evidence.txt",
+    "screenshot": "archive-html-main-origin.png",
+    "checks": [
+      "runtime record has no html_port/trusted/security_level",
+      "HTML main-origin raw 200 text/html, no CSP/disposition/mirador shell, bytes equal disk",
+      "Markdown renders directly with strict nonce CSP",
+      "HTML ?raw=1 source page with CSP and ?download=1 attachment",
+      "real root symlinks outside root are 403 without leaking; in-root symlink readable",
+      "archive in-root symlink/hardlink readable; out-of-root symlink/hardlink/absolute link not readable",
+      "archive skip notice counts 3 skipped links and has no Trust link notice",
+      "archive HTML raw on main origin; archive Markdown renders directly",
+      "offline export prepares/downloads without trust or open token; replay 410",
+      "archive offline prepare works without trust/open token",
+      "browser executes HTML JS and archive HTML JS on main origin",
+      "browser renders Markdown and CSP blocks its raw inline script"
+    ]
+  },
+  "prototype": [
+    "prototype/settings-run-overview.png",
+    "prototype/settings-run-content.png",
+    "prototype/settings-run-fields.png",
+    "prototype/settings-global-overview.png"
+  ],
+  "acceptance": {
+    "file": "run-all-summary.txt",
+    "command": "bash tests/run-all.sh",
+    "exit": 0,
+    "result": "ALL LOCAL CHECKS PASSED"
+  }
+}

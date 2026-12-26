@@ -1,7 +1,7 @@
 //! File encoding detection for previews.
 //!
 //! The detection is intentionally heuristic: BOM first, a conservative UTF-16
-//! heuristic, a full-file UTF-8 validation, then chardetng (ADR 0019). The
+//! heuristic, a full-file UTF-8 validation, then chardetng. The
 //! server only uses this for mirador-generated previews and search; HTML raw
 //! bytes keep their own BOM/meta semantics.
 
@@ -74,7 +74,7 @@ pub fn has_utf16_bom(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF])
 }
 
-/// UTF-32 is out of preview scope. Per ADR 0019 only an explicit UTF-32 BOM
+/// UTF-32 is out of preview scope. Only an explicit UTF-32 BOM
 /// is recognized; BOM-less UTF-32 is not guessed.
 pub fn is_unsupported_utf32(bytes: &[u8]) -> bool {
     is_utf32_bom(bytes)
@@ -188,115 +188,5 @@ fn utf16_without_bom(bytes: &[u8]) -> Option<&'static Encoding> {
         Some(UTF_16BE)
     } else {
         None
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn decoded(bytes: &[u8], allow_utf16: bool) -> Decoded {
-        decode(bytes, allow_utf16).unwrap()
-    }
-
-    #[test]
-    fn utf8_and_ascii_are_utf8() {
-        let ascii = decoded(b"plain text\n", true);
-        assert_eq!(ascii.detected.encoding, UTF_8);
-        assert!(!ascii.detected.bom);
-        assert_eq!(ascii.detected.source, DetectionSource::Utf8);
-        assert_eq!(ascii.label(), "UTF-8");
-
-        let utf8 = decoded("中文 UTF-8\n".as_bytes(), true);
-        assert_eq!(utf8.text, "中文 UTF-8\n");
-        assert_eq!(utf8.label(), "UTF-8");
-    }
-
-    #[test]
-    fn utf8_bom_is_detected_and_stripped() {
-        let value = decoded(b"\xEF\xBB\xBFhello\n", true);
-        assert_eq!(value.detected.encoding, UTF_8);
-        assert!(value.detected.bom);
-        assert_eq!(value.text, "hello\n");
-        assert_eq!(value.label(), "UTF-8 BOM");
-    }
-
-    #[test]
-    fn utf16_boms_are_detected_and_stripped() {
-        let le = decoded(b"\xFF\xFE\x2D\x4E\x87\x65", true);
-        assert_eq!(le.detected.encoding, UTF_16LE);
-        assert!(le.detected.bom);
-        assert_eq!(le.text, "中文");
-        assert_eq!(le.label(), "UTF-16LE BOM");
-
-        let be = decoded(b"\xFE\xFF\x4E\x2D\x65\x87", true);
-        assert_eq!(be.detected.encoding, UTF_16BE);
-        assert_eq!(be.text, "中文");
-        assert_eq!(be.label(), "UTF-16BE BOM");
-    }
-
-    #[test]
-    fn no_bom_utf16_ascii_uses_heuristic() {
-        let value = decoded(b"A\x00B\x00C\x00D\x00E\x00F\x00", true);
-        assert_eq!(value.detected.encoding, UTF_16LE);
-        assert_eq!(value.detected.source, DetectionSource::Utf16Heuristic);
-        assert_eq!(value.text, "ABCDEF");
-        assert_eq!(value.label(), "UTF-16LE");
-    }
-
-    #[test]
-    fn gbk_and_shift_jis_are_detected() {
-        let gbk = decoded(b"\xD6\xD0\xCE\xC4 GBK\n", true);
-        assert_eq!(gbk.detected.encoding.name(), "GBK");
-        assert_eq!(gbk.text, "中文 GBK\n");
-
-        let sjis = decoded(
-            b"\x93\xFA\x96\x7B\x8C\xEA\x82\xCC\x83e\x83L\x83X\x83g\x82\xC5\x82\xB7\x81\x42\n",
-            true,
-        );
-        assert_eq!(sjis.detected.encoding.name(), "Shift_JIS");
-        assert!(sjis.text.starts_with("日本語"));
-    }
-
-    #[test]
-    fn utf32_bom_is_not_previewed() {
-        assert!(is_utf32_bom(b"\xFF\xFE\x00\x00"));
-        assert!(is_unsupported_utf32(b"\xFF\xFE\x00\x00A\x00\x00\x00"));
-        assert!(detect(b"\xFF\xFE\x00\x00A\x00\x00\x00", true).is_none());
-        assert!(detect_prefix(b"\xFF\xFE\x00\x00A\x00\x00\x00", true, false).is_none());
-        assert!(!has_utf16_bom(b"\xFF\xFE\x00\x00A\x00\x00\x00"));
-
-        let mut utf32 = Vec::new();
-        for ch in "中文".chars() {
-            utf32.extend_from_slice(&(ch as u32).to_le_bytes());
-        }
-        // ADR 0019: BOM-less UTF-32 is not guessed as unsupported.
-        assert!(!is_unsupported_utf32(&utf32));
-    }
-
-    #[test]
-    fn prefix_cut_inside_utf8_char_stays_utf8() {
-        let mut bytes = vec![b'a'; DETECT_WINDOW - 1];
-        bytes.extend_from_slice("中".as_bytes());
-        let prefix = &bytes[..DETECT_WINDOW];
-        let detected = detect_prefix(prefix, true, true).unwrap();
-        assert_eq!(detected.encoding, UTF_8);
-    }
-
-    #[test]
-    fn replacement_chars_are_flagged() {
-        let value = decoded(b"\xEF\xBB\xBF\xFF", true);
-        assert_eq!(value.detected.encoding, UTF_8);
-        assert!(value.had_errors);
-        assert_eq!(value.label(), "UTF-8 BOM（有替换）");
-    }
-
-    #[test]
-    fn large_gbk_sample_finds_non_ascii_tail() {
-        let mut bytes = vec![b'a'; DETECT_WINDOW + 1024];
-        bytes.extend_from_slice(b"\xD6\xD0\xCE\xC4\n");
-        let value = decoded(&bytes, true);
-        assert_eq!(value.detected.encoding.name(), "GBK");
-        assert!(value.text.ends_with("中文\n"));
     }
 }

@@ -1,0 +1,59 @@
+{
+  "generated_for": "2026-12-26 feature-dimension rebuild",
+  "repo": "/Users/hpy/dev/PROJECTS/vibes/md-preview",
+  "pages": {
+    "directory-1440": {
+      "title": "mirador-visual-root-2oLZqU · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:53243/"
+    },
+    "document-1440": {
+      "title": "guide.md · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:53243/docs/guide.md"
+    },
+    "document-390": {
+      "title": "guide.md · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:53243/docs/guide.md"
+    },
+    "source-1440": {
+      "title": "sample.rs · 源码 · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:53243/src/sample.rs"
+    },
+    "search-1440": {
+      "title": "搜索 mirador · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:53243/search?__mirador=search&q=mirador"
+    },
+    "empty-1440": {
+      "title": "empty · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:53243/empty/"
+    },
+    "error-404": {
+      "title": "页面不存在 · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:53243/missing-file.md"
+    },
+    "settings-run-1440": {
+      "title": "设置 · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:53298/settings?__mirador=settings"
+    },
+    "settings-global-1440": {
+      "title": "全局设置 · mirador",
+      "errors": [],
+      "url": "http://127.0.0.1:53305/settings?__mirador=settings"
+    }
+  },
+  "terminal": [
+    "instances-120.txt",
+    "instances-80.txt",
+    "instances-60.txt",
+    "instances-40.txt",
+    "instances.tsv",
+    "instances.json"
+  ]
+}

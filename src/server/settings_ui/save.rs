@@ -81,10 +81,8 @@ pub(super) fn apply_saved_snapshot(
     let new_effective = EffectiveSettings {
         host: stored.host.clone().unwrap_or_else(|| current.host.clone()),
         port: stored.port.unwrap_or(current.port),
-        html_port: stored.html_port,
         plugins: stored.plugins.clone(),
         root: new_root,
-        safe: stored.safe.unwrap_or(current.safe),
         max_preview: stored
             .max_preview
             .clone()
@@ -157,30 +155,6 @@ pub(super) fn apply_saved_snapshot(
         .get_mut(session_token)
     {
         session.flash = remember_saved.then_some(SettingsFlash::Saved);
-    }
-}
-
-/// Startup snapshot plus saved baseline used to preserve untouched auto ports
-/// during a save.
-pub(super) struct SaveBaseline {
-    has_profile: bool,
-    snapshot_before: RuntimeSnapshot,
-    baseline_before: crate::settings::StoredSettings,
-}
-
-pub(super) fn load_save_baseline(runtime: &Arc<RuntimeSettings>) -> SaveBaseline {
-    let has_profile = true;
-    let stored_before = settings::load_stored_from(&runtime.instance.settings_path());
-    let snapshot_before = runtime.snapshot.lock().unwrap().clone();
-    let baseline_before = settings_baseline(
-        &stored_before,
-        snapshot_before.default_root.as_deref(),
-        &snapshot_before.running.root.to_string_lossy(),
-    );
-    SaveBaseline {
-        has_profile,
-        snapshot_before,
-        baseline_before,
     }
 }
 
@@ -288,9 +262,7 @@ pub(super) async fn validate_save_request(
 pub(super) async fn parse_stored_form(
     state: &AppState,
     form: &HashMap<String, String>,
-    snapshot_before: &RuntimeSnapshot,
-    baseline_before: &crate::settings::StoredSettings,
-    has_profile: bool,
+    snapshot: &RuntimeSnapshot,
     failure: &SaveFailure<'_>,
 ) -> Result<crate::settings::StoredSettings, Response> {
     let mut stored = match settings_from_form(form) {
@@ -301,7 +273,7 @@ pub(super) async fn parse_stored_form(
                 .await);
         }
     };
-    stored.plugins = snapshot_before.effective.plugins.clone();
+    stored.plugins = snapshot.effective.plugins.clone();
     if form_checkbox(form, "plugins_form") {
         for record in &state.plugins.records {
             if record.descriptor.kind == crate::plugin::PluginKind::Core {
@@ -315,9 +287,6 @@ pub(super) async fn parse_stored_form(
             }
         }
     }
-    // An untouched auto port keeps its "auto" meaning even though the form
-    // showed the actual bound port; only a different number is an edit.
-    preserve_auto_ports(&mut stored, snapshot_before, baseline_before, has_profile);
     if let Err(message) = validate_listen_preflight(state, &stored).await {
         return Err(failure
             .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
@@ -509,20 +478,8 @@ pub(super) async fn settings_save(
         form: &form,
         json: wants_json,
     };
-    // Keep this destructuring compact so settings_save stays within the line gate.
-    #[rustfmt::skip]
-    let SaveBaseline { has_profile, snapshot_before, baseline_before } =
-        load_save_baseline(&runtime);
-    let mut stored = match parse_stored_form(
-        &state,
-        &form,
-        &snapshot_before,
-        &baseline_before,
-        has_profile,
-        &failure,
-    )
-    .await
-    {
+    let snapshot = runtime.snapshot.lock().unwrap().clone();
+    let mut stored = match parse_stored_form(&state, &form, &snapshot, &failure).await {
         Ok(stored) => stored,
         Err(response) => return response,
     };

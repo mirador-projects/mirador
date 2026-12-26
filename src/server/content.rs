@@ -1,18 +1,5 @@
 use super::*;
 
-pub(super) async fn mode_error(
-    state: &AppState,
-    mode: ServeMode,
-    status: StatusCode,
-    message: &str,
-    is_head: bool,
-) -> Response {
-    match mode {
-        ServeMode::Preview => error_page(state, status, message, is_head).await,
-        ServeMode::Static => plain_error(status, message, is_head),
-    }
-}
-
 #[derive(Deserialize)]
 pub(super) struct FormatRequest {
     provider: String,
@@ -34,9 +21,6 @@ pub(super) async fn format_source(
     }
     if request.method() != Method::POST {
         return text_response(StatusCode::METHOD_NOT_ALLOWED, "这个操作暂时不支持");
-    }
-    if state.safe {
-        return text_response(StatusCode::FORBIDDEN, "安全模式下不调用外部格式化器");
     }
     let body = match axum::body::to_bytes(request.into_body(), 33 * 1024 * 1024).await {
         Ok(bytes) => bytes,
@@ -185,35 +169,17 @@ fn doc_page_head(
     } else {
         name
     };
-    let offline_open_token = if state.trust.trusted || state.safe {
-        None
-    } else {
-        Some(state.store_token(rel))
-    };
-    let mut html_action = PageAction::button("export-html", "导出 HTML", "file-code")
+    let html_action = PageAction::button("export-html", "导出 HTML", "file-code")
         .class("export-action")
         .aria("导出 HTML")
         .data("export-max-bytes", state.export_max_bytes.to_string())
         .data("export-max-pages", state.export_max_pages.to_string())
         .data("export-max-depth", state.export_max_depth.to_string())
-        .data(
-            "export-follow-links",
-            if state.trust.trusted && !state.safe {
-                "1"
-            } else {
-                "0"
-            },
-        )
+        .data("export-follow-links", "1")
         .data(
             "export-offline-url",
             format!("/{encoded}?__mirador=offline"),
         );
-    if let Some(token) = offline_open_token {
-        html_action = html_action.data("export-offline-open", token);
-    }
-    if state.safe {
-        html_action = html_action.data("export-offline-disabled", "1");
-    }
     PageHead::new("doc-head", &crumbs, name)
         .meta(PageMeta::with_icon("description", "Markdown").class("doc-kind"))
         .meta(PageMeta::with_icon("database", format_size(size)))
@@ -343,8 +309,8 @@ pub(super) async fn serve_raw(
     stream_file(state, path, &content_type, size, false, &[], is_head).await
 }
 
-/// Source preview is unavailable (plugin disabled or safe mode): never inline
-/// HTML/XHTML raw bytes on the main origin, return inert text instead.
+/// Inert `text/plain` fallback for text files (and `?raw=1` HTML) when the
+/// source preview plugin is disabled: never inline HTML/XHTML raw bytes here.
 pub(super) async fn serve_plain_fallback(
     state: &AppState,
     path: &Path,
@@ -370,7 +336,7 @@ pub(super) async fn streaming_charset(
     encoding::detect_prefix(&prefix, true, truncated).map(|detected| detected.charset())
 }
 
-pub(super) async fn html_trusted_document(
+pub(super) async fn html_document(
     state: &AppState,
     path: &Path,
     size: u64,
@@ -428,30 +394,22 @@ pub(super) async fn offline_package(
     query: &HashMap<String, String>,
     is_head: bool,
 ) -> Response {
-    if state.safe {
-        return error_page(
-            state,
-            StatusCode::FORBIDDEN,
-            "当前模式下不能导出离线包",
-            is_head,
-        )
-        .await;
-    }
+    offline_package_with_source(state, rel, None, query, is_head).await
+}
+
+/// Build the offline package for one Markdown entry. `source` optionally
+/// overrides the package root for virtual archive entries: the innermost
+/// extraction tree root and the entry path relative to that tree. The token
+/// still binds to the virtual `rel`, and the download name derives from it.
+pub(super) async fn offline_package_with_source(
+    state: &AppState,
+    rel: &str,
+    source: Option<(PathBuf, String)>,
+    query: &HashMap<String, String>,
+    is_head: bool,
+) -> Response {
     if let Some(token) = query.get("token") {
         return serve_dir_zip_token(state, rel, token, is_head).await;
-    }
-    let allowed = state.trust.trusted
-        || query
-            .get("open")
-            .is_some_and(|token| state.consume_token(token, rel));
-    if !allowed {
-        return error_page(
-            state,
-            StatusCode::FORBIDDEN,
-            "当前模式下不能导出离线包",
-            is_head,
-        )
-        .await;
     }
     if query.get("prepare").map(|value| value == "1") != Some(true) {
         return json_response(
@@ -462,9 +420,10 @@ pub(super) async fn offline_package(
     if is_head {
         return plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", true);
     }
-    let root = state.root.clone();
-    let entry_rel = rel.to_string();
-    let follow_links = state.trust.trusted;
+    let (root, entry_rel) = match source {
+        Some((root, entry_rel)) => (root, entry_rel),
+        None => (state.root.clone(), rel.to_string()),
+    };
     let style = query
         .get("style")
         .cloned()
@@ -478,7 +437,7 @@ pub(super) async fn offline_package(
         .cloned()
         .unwrap_or_else(|| crate::theme::default_palette().to_string());
     let built = match tokio::task::spawn_blocking(move || {
-        crate::offline::build_zip(&root, &entry_rel, follow_links, &style, &theme, &palette)
+        crate::offline::build_zip(&root, &entry_rel, &style, &theme, &palette)
     })
     .await
     {
@@ -516,38 +475,4 @@ pub(super) async fn offline_package(
         StatusCode::OK,
         serde_json::json!({ "token": token, "name": name, "size": size, "files": files }),
     )
-}
-
-pub(super) async fn interstitial_page(state: &AppState, rel: &str, is_head: bool) -> Response {
-    let token = state.store_token(rel);
-    let encoded = encode_path(rel);
-    let cancel = match rel.rfind('/') {
-        Some(index) => format!("/{}/", encode_path(&rel[..index])),
-        None => "/".to_string(),
-    };
-    let body = format!(
-        "<div class=\"content-card\"><div class=\"trust-panel\"><div class=\"trust-icon\">{lock}</div>\
-         <h1>此目录尚未受信任</h1><p>仍要打开吗？</p>\
-         <p class=\"trust-path\">{rel}</p><div class=\"trust-actions\">\
-         <a class=\"action\" href=\"{cancel}\" data-loading-scene=\"generic\">取消</a>\
-         <a class=\"action primary\" href=\"/{encoded}?open={token}\" data-loading-scene=\"preview\">仍要打开</a></div></div></div>",
-        lock = icon("lock"),
-        rel = escape_html(rel)
-    );
-    html_page(
-        state,
-        StatusCode::OK,
-        Page {
-            title: "此目录尚未受信任".to_string(),
-            rel: rel.to_string(),
-            query: String::new(),
-            kind: PageKind::Other,
-            body,
-            topbar_title: None,
-            gap_crumb: None,
-            island_head: None,
-        },
-        is_head,
-    )
-    .await
 }

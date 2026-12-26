@@ -1,0 +1,469 @@
+// EXP-03: single-file HTML resource embedding, theme/fonts and file:// runtime.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { withServer, sleep } from '../../support/harness.mjs';
+import {
+  click,
+  installDownloadCapture,
+  resetDownloadCapture,
+  waitForDownload,
+  downloadMeta,
+  downloadText,
+  writeExportFile,
+  startSingleExport,
+  waitForExportDialog,
+  dialogSnapshot,
+  parseRuntimePages,
+  exportLinks,
+  captureRequests,
+  fixtureBytes,
+} from './_web-helpers.mjs';
+
+async function mountExport(page, url) {
+  await page.goto(url);
+  const mounted = await page.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 6000);
+  if (!mounted) throw new Error(`export island did not mount on ${url}`);
+}
+
+function fontFaces(html) {
+  return html.match(/@font-face\s*\{[^}]*\}/g) || [];
+}
+
+async function writeHugeCode(ctx) {
+  await writeFile(join(ctx.fixtureRoot, 'huge-code.md'), `# Huge\n\n\`\`\`python\n${'x = 1\n'.repeat(50000)}\`\`\`\n`);
+}
+
+async function cleanLightExport(t, ctx, server) {
+  return ctx.withPage(async (page) => {
+    await page.setViewport(1440, 900);
+    await mountExport(page, `${server.url}/doc.md`);
+    await page.evaluate(`localStorage.setItem('mirador-theme', 'light'); localStorage.setItem('mirador-palette', 'tide')`);
+    await page.reload();
+    await page.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 5000);
+    t.eq('clean export starts from light/tide', await page.evaluate(`({ theme: document.documentElement.dataset.theme, palette: document.documentElement.dataset.palette })`), { theme: 'light', palette: 'tide' });
+    await installDownloadCapture(page);
+    await startSingleExport(page);
+    await waitForDownload(page, 1, 15000);
+    const meta = await downloadMeta(page, 0);
+    const html = await downloadText(page, 0);
+    t.eq('single-file export downloads doc.html', [meta.name, meta.type.includes('text/html'), html.startsWith('<!doctype html>')], ['doc.html', true, true]);
+    t.eq('clean export shows no confirmation dialog and removes the dock', [await page.evaluate(`document.querySelector('.export-confirm') === null`), await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2500)], [true, true]);
+
+    t.eq('standalone root carries zh-CN, no-export-js, current theme/palette and only the title', [
+      html.includes('<html lang="zh-CN" class="no-export-js" data-theme="light" data-palette="tide">'),
+      html.includes('<title>doc</title>'),
+      html.includes('<meta charset="utf-8">'),
+    ], [true, true, true]);
+    t.eq('standalone keeps the article body without app chrome', [
+      html.includes('<div class="doc-prose" data-mirador-markdown="1"><article class="markdown-body">'),
+      !html.includes('class="topbar"'),
+      !html.includes('class="crumbs"'),
+      !html.includes('class="toc-rail"') && !html.includes('class="toc-island"'),
+      !html.includes('island-head') && !html.includes('page-head'),
+      !html.includes('id="export-png"') && !html.includes('id="export-html"'),
+    ], [true, true, true, true, true, true]);
+
+    const pic = (await fixtureBytes(ctx, 'pic.png')).toString('base64');
+    const photo = (await fixtureBytes(ctx, 'photo.jpg')).toString('base64');
+    const gif = (await fixtureBytes(ctx, 'anim.gif')).toString('base64');
+    const svg = (await fixtureBytes(ctx, 'vector.svg')).toString('base64');
+    const webp = (await fixtureBytes(ctx, 'pixel.webp')).toString('base64');
+    const dataUri = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    t.eq('same-origin PNG/JPEG/GIF/SVG/WebP bytes become exact data URIs', [
+      html.includes(`data:image/png;base64,${pic}`),
+      html.includes(`data:image/jpeg;base64,${photo}`),
+      html.includes(`data:image/gif;base64,${gif}`),
+      html.includes(`data:image/svg+xml;base64,${svg}`),
+      html.includes(`data:image/webp;base64,${webp}`),
+    ], [true, true, true, true, true]);
+    t.eq('existing data URIs are preserved unchanged', html.includes(dataUri), true);
+    t.eq('picture/source/srcset are rewritten to data URIs', [
+      html.includes(`<source srcset="data:image/png;base64,${pic} 1x, data:image/jpeg;base64,${photo} 2x"`),
+      html.includes(`srcset="data:image/png;base64,${pic} 1x, data:image/jpeg;base64,${photo} 2x"`),
+      !html.includes('srcset="pic.png'),
+      !html.includes('src="/pic.png"'),
+    ], [true, true, true, true]);
+    t.eq('raw s, tables and blockquotes survive in the article', [
+      html.includes('<s>删除线语义</s>'),
+      html.includes('<table>'),
+      html.includes('<blockquote'),
+      html.includes('id="root-section"'),
+    ], [true, true, true, true]);
+    t.eq('no Material Symbols font or server asset URL is embedded', [
+      !html.includes('Material Symbols'),
+      !html.includes('material-symbols-rounded.woff2'),
+      !html.includes('/_assets/'),
+      !html.includes('mirador.invalid'),
+    ], [true, true, true, true]);
+
+    const faces = fontFaces(html);
+    t.eq('the doc embeds Roboto normal/italic/mono only', [
+      faces.length,
+      faces.filter((face) => face.includes('font-family: "Roboto"') || face.includes('font-family:"Roboto"')).length,
+      faces.some((face) => face.includes('font-style: italic')),
+      faces.some((face) => face.includes('Roboto Mono')),
+      faces.every((face) => face.includes('data:font/woff2;base64,')),
+    ], [3, 2, true, true, true]);
+    t.eq('light export prunes other palettes and dark selectors', [
+      !html.includes('[data-palette="moss"]'),
+      !html.includes('[data-palette="rose"]'),
+      !html.includes('[data-theme="dark"]'),
+      !html.includes('prefers-color-scheme: dark'),
+    ], [true, true, true, true]);
+    t.eq('export CSS skips app print rules and keeps its own print fallback', [
+      html.includes('@page { margin: 16mm 14mm; }'),
+      html.includes('table-layout: fixed !important'),
+      html.includes('overflow-wrap: anywhere !important'),
+      html.includes('min-width: 0 !important'),
+      html.includes('html.no-export-js .copy-btn { display: none; }'),
+      html.includes('html { color-scheme: light; }'),
+      !html.includes('.topbar') && !html.includes('@media print{html{color-scheme:light}'),
+    ], [true, true, true, true, true, true, true]);
+    t.eq('code blocks are rebuilt with language bar, highlighting and copy button', [
+      html.includes('class="code-bar"'),
+      html.includes('class="copy-btn"'),
+      html.includes('class="language-python hljs"'),
+      html.includes('var __MIRADOR_PAGES_LIST'),
+      html.includes('hashchange'),
+    ], [true, true, true, true, true]);
+
+    const pages = parseRuntimePages(html);
+    t.eq('recursive clean export embeds five Markdown pages (dedupe + directory listing)', [
+      pages?.length,
+      pages?.every((page) => page.kind === 'markdown'),
+      pages?.map((page) => page.id),
+      pages?.[0]?.html,
+    ], [5, true, [1, 2, 3, 4, 5], '']);
+
+    const fileUrl = await writeExportFile(ctx, 'doc.html', html);
+    const requests = await captureRequests(page);
+    await page.goto(fileUrl);
+    const booted = await page.waitFor(`document.documentElement.classList.contains('no-export-js') === false && document.body.textContent.includes('单文件导出')`, 5000);
+    t.eq('exported file opens offline, runs its runtime and drops no-export-js', booted, true);
+    const links = await exportLinks(page);
+    t.eq('internal docs become in-file hash routes; anchors keep #p1-; raw/download/view/root/text/external stay absolute', [
+      links['Guide']?.startsWith('#p'),
+      links['Child']?.startsWith('#p'),
+      links['Dir']?.startsWith('#p'),
+      links['Anchor'],
+      links['External'],
+      links['Home'],
+      links['Raw'],
+      links['Download'],
+      links['View'],
+      links['Marker'],
+      links['Text'],
+    ], [
+      true,
+      true,
+      true,
+      '#p1-root-section',
+      'https://example.com/docs',
+      `${server.url}/`,
+      `${server.url}/guide.md?raw=1`,
+      `${server.url}/guide.md?download=1`,
+      `${server.url}/guide.md?view=1`,
+      `${server.url}/guide.md?__mirador=export`,
+      `${server.url}/note.txt`,
+    ]);
+    const mediaState = await page.evaluate(`(() => ({
+      chrome: ['.topbar', '.crumbs', '.toc', '.island-head', '.page-head', '#export-png'].filter((sel) => document.querySelector(sel)).length,
+      images: Array.from(document.querySelectorAll('img[src]')).every((img) => img.src.startsWith('data:')),
+      sources: Array.from(document.querySelectorAll('source')).every((source) => (source.getAttribute('srcset') || '').trim().startsWith('data:')),
+      stylesheets: document.querySelectorAll('link[rel="stylesheet"]').length,
+      fontFamilies: Array.from(document.fonts).map((face) => face.family),
+      fontsReady: document.fonts.status,
+      zoomHref: document.querySelector('a.zoom')?.getAttribute('href') || '',
+    }))()`);
+    t.eq('offline document has no app chrome, only data images and embedded fonts', [
+      mediaState.chrome,
+      mediaState.images,
+      mediaState.sources,
+      mediaState.stylesheets,
+      mediaState.fontFamilies.includes('Roboto') && mediaState.fontFamilies.includes('Roboto Mono'),
+      mediaState.zoomHref,
+    ], [0, true, true, 0, true, `${server.url}/pic.png`]);
+
+    await page.evaluate(`document.execCommand = () => true;`);
+    await click(page, '.copy-btn');
+    const copied = await page.waitFor(`document.querySelector('.copy-label')?.textContent === '已复制' && document.querySelector('.copy-btn')?.dataset.copyState === 'copied'`, 2000);
+    const copyState = await page.evaluate(`(() => { const button = document.querySelector('.copy-btn'); return { aria: button?.getAttribute('aria-label'), path: button?.querySelector('svg path')?.getAttribute('d'), animation: getComputedStyle(button.querySelector('svg')).animationName }; })()`);
+    t.eq('offline copy button shows copied state, check glyph and pop animation', [copied, copyState.aria, copyState.path, copyState.animation], [true, '已复制', 'M20 6 9 17l-5-5', 'copy-feedback-pop']);
+    t.eq('offline copy button returns to idle after its feedback timer', await page.waitFor(`document.querySelector('.copy-btn')?.dataset.copyState === 'idle' && document.querySelector('.copy-label')?.textContent === '复制' && document.querySelector('.copy-btn')?.getAttribute('aria-label') === '复制代码' && document.querySelector('.copy-btn svg rect') !== null`, 5000), true);
+
+    await page.evaluate(`(() => { const link = Array.from(document.querySelectorAll('a[href^="#p"]')).find((a) => a.textContent.trim() === 'Guide'); link?.click(); })()`);
+    t.eq('in-file navigation shows the linked Guide page', await page.waitFor(`location.hash.startsWith('#p') && document.body.textContent.includes('详情内容') && !document.body.textContent.includes('单文件导出')`, 3000), true);
+    const external = requests.filter((url) => !url.startsWith('file:') && !url.startsWith('data:'));
+    t.eq('offline document makes zero external requests', external, []);
+    return { html, fileUrl };
+  });
+}
+
+async function darkMossAndPlain(t, ctx, page, server) {
+  await page.setViewport(1440, 900);
+  await mountExport(page, `${server.url}/doc.md`);
+  await page.evaluate(`localStorage.setItem('mirador-theme', 'dark'); localStorage.setItem('mirador-palette', 'moss')`);
+  await page.reload();
+  await page.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 5000);
+  await installDownloadCapture(page);
+  await startSingleExport(page);
+  await waitForDownload(page, 1, 15000);
+  const html = await downloadText(page, 0);
+  t.eq('dark/moss export writes the current theme and palette and prunes others', [
+    html.includes('data-theme="dark"') && html.includes('data-palette="moss"'),
+    html.includes('[data-palette="moss"]'),
+    html.includes('[data-theme="dark"]'),
+    !html.includes('[data-palette="rose"]'),
+  ], [true, true, true, true]);
+  const fileUrl = await writeExportFile(ctx, 'dark.html', html);
+  await page.goto(fileUrl);
+  await page.waitFor(`document.body.textContent.includes('单文件导出')`, 5000);
+  const tokens = await page.evaluate(`(() => { const style = getComputedStyle(document.documentElement); return { primary: style.getPropertyValue('--md-sys-color-primary').trim(), surface: style.getPropertyValue('--md-sys-color-surface').trim(), bodyBg: getComputedStyle(document.body).backgroundColor }; })()`);
+  t.eq('dark/moss CSS actually applies offline', [tokens.primary, tokens.surface, tokens.bodyBg], ['#96d5a6', '#101510', 'rgb(16, 21, 16)']);
+
+  // No emphasis/code in plain.md: only the regular Roboto face is embedded.
+  await mountExport(page, `${server.url}/plain.md`);
+  await installDownloadCapture(page);
+  await startSingleExport(page);
+  await waitForDownload(page, 1, 12000);
+  const plain = await downloadText(page, 0);
+  const faces = fontFaces(plain);
+  t.eq('plain document embeds only Roboto normal', [faces.length, faces[0]?.includes('Roboto'), faces.some((face) => face.includes('Roboto Mono') || face.includes('italic'))], [1, true, false]);
+  t.eq('plain export keeps content and no dialog', [plain.includes('没有强调、没有代码'), plain.includes('class="doc-prose"')], [true, true]);
+}
+
+async function noJsOfflineFile(t, ctx, fileUrl) {
+  await ctx.withPage(async (page) => {
+    await page.send('Emulation.setScriptExecutionDisabled', { value: true });
+    await page.goto(fileUrl);
+    const state = await page.evaluate(`({
+      noJs: document.documentElement.classList.contains('no-export-js'),
+      readable: document.body.textContent.includes('单文件导出') && document.body.textContent.includes('print("offline")'),
+      copyHidden: Array.from(document.querySelectorAll('.copy-btn')).every((el) => getComputedStyle(el).display === 'none'),
+      copies: document.querySelectorAll('.copy-btn').length,
+      chrome: document.querySelectorAll('.topbar, .toc, .island-head').length,
+    })`);
+    t.eq('exported file without JS keeps the root readable and hides copy buttons', state, { noJs: true, readable: true, copyHidden: true, copies: 1, chrome: 0 });
+    await page.send('Emulation.setScriptExecutionDisabled', { value: false });
+  });
+}
+
+async function rawExport(t, ctx, server) {
+  await ctx.withPage(async (page) => {
+    await page.setViewport(1440, 900);
+    await mountExport(page, `${server.url}/raw.md`);
+    await installDownloadCapture(page);
+    await startSingleExport(page);
+    await waitForDownload(page, 1, 12000);
+    const html = await downloadText(page, 0);
+    t.eq('raw HTML export keeps inline script, onclick handler and copy runtime', [
+      html.includes('document.body.dataset.raw = "1"'),
+      html.includes('onclick='),
+      html.includes('copy-btn'),
+    ], [true, true, true]);
+    const fileUrl = await writeExportFile(ctx, 'raw.html', html);
+    const requests = await captureRequests(page);
+    await page.goto(fileUrl);
+    t.eq('raw export script executes offline', await page.waitFor(`document.body.dataset.raw === '1'`, 3000), true);
+    await page.evaluate(`document.querySelector('button[onclick]')?.click()`);
+    t.eq('raw export inline handler still works offline', await page.waitFor(`document.querySelector('button[onclick]')?.dataset.clicked === '1'`, 2000), true);
+    t.eq('raw offline file makes no external requests', requests.filter((url) => !url.startsWith('file:') && !url.startsWith('data:')), []);
+  });
+}
+
+async function htmlPageExport(t, ctx, server) {
+  await ctx.withPage(async (page) => {
+    await page.setViewport(1440, 900);
+    await mountExport(page, `${server.url}/html-doc.md`);
+    await installDownloadCapture(page);
+    await startSingleExport(page);
+    await waitForExportDialog(page, 12000);
+    const dialog = await dialogSnapshot(page);
+    t.eq('HTML page export warns about external scripts and media before downloading', [
+      dialog.subtitle.includes('2 个脚本'),
+      dialog.subtitle.includes('2 个音视频'),
+      dialog.groups.length,
+      dialog.copy,
+      await page.evaluate(`window.__downloads.length`),
+    ], [true, true, 0, false, 0]);
+    await click(page, '#export-confirm-continue');
+    await waitForDownload(page, 1, 15000);
+    const html = await downloadText(page, 0);
+    t.eq('HTML page CSS is inlined; classic script is embedded; module/non-JS scripts stay absolute', [
+      !html.includes('assets/style.css'),
+      html.includes('.imported-probe'),
+      html.includes('document.body.dataset.classic'),
+      html.includes('assets/module.js') && html.includes(server.url),
+      html.includes('assets/data.json'),
+      html.includes('data:image/jpeg;base64,') && html.includes('data:image/png;base64,'),
+    ], [true, true, true, true, true, true]);
+
+    const fileUrl = await writeExportFile(ctx, 'html-page.html', html);
+    await page.goto(fileUrl);
+    await page.waitFor(`document.body.textContent.includes('HTML 资源')`, 5000);
+    const htmlLink = await page.evaluate(`Array.from(document.querySelectorAll('a[href^="#p"]')).find((a) => a.textContent.trim() === 'Page')?.getAttribute('href') || ''`);
+    await page.evaluate(`(() => { const link = Array.from(document.querySelectorAll('a[href^="#p"]')).find((a) => a.textContent.trim() === 'Page'); link?.click(); })()`);
+    const switched = await page.waitFor(`document.body.classList.contains('embedded-html') && document.getElementById('page-marker') !== null`, 3000);
+    const state = await page.evaluate(`(() => {
+      const marker = document.getElementById('page-marker');
+      const styleProbe = document.getElementById('style-probe');
+      const imported = document.getElementById('imported-probe');
+      const moduleScript = Array.from(document.scripts).find((script) => script.type === 'module');
+      const dataScript = Array.from(document.scripts).find((script) => script.type === 'application/json');
+      const classic = Array.from(document.scripts).find((script) => !script.src && script.textContent.includes('document.body.dataset.classic'));
+      return {
+        title: document.title,
+        lang: document.documentElement.lang,
+        ran: document.body.dataset.classic,
+        classic: Boolean(classic),
+        markerColor: getComputedStyle(marker).color,
+        bodyBg: getComputedStyle(document.body).backgroundImage,
+        importedBg: getComputedStyle(imported).backgroundImage,
+        styleBg: styleProbe.style.backgroundImage,
+        video: document.querySelector('video')?.getAttribute('src'),
+        audio: document.querySelector('audio')?.getAttribute('src'),
+        iframe: document.querySelector('iframe')?.getAttribute('src'),
+        module: moduleScript?.getAttribute('src'),
+        data: dataScript?.getAttribute('src'),
+        links: document.querySelectorAll('link[rel="stylesheet"]').length,
+        styles: document.querySelectorAll('style').length,
+        guide: Array.from(document.querySelectorAll('a')).find((a) => a.textContent.trim() === 'Guide from HTML')?.getAttribute('href'),
+      };
+    })()`);
+    t.eq('switching to the embedded HTML page restores head/body/scripts and inline CSS', [
+      switched,
+      htmlLink.startsWith('#p'),
+      state.title,
+      state.lang,
+      state.ran,
+      state.classic,
+      state.markerColor,
+    ], [true, true, '嵌入 HTML 页', 'zh-CN', '1', true, 'rgb(12, 34, 56)']);
+    t.eq('embedded CSS, @import and style-attribute URLs all became data URIs', [
+      state.bodyBg.includes('data:image/png;base64,'),
+      state.importedBg.includes('data:image/jpeg;base64,'),
+      state.styleBg.includes('data:image/png;base64,'),
+      state.links,
+      state.styles >= 2,
+    ], [true, true, true, 0, true]);
+    t.eq('media/iframe are absolutised while module and non-JS scripts stay external and typed', [
+      state.video,
+      state.audio,
+      state.iframe,
+      state.module,
+      state.data,
+      state.guide?.startsWith('#p'),
+    ], [
+      `${server.url}/anim.gif`,
+      `${server.url}/anim.gif`,
+      `${server.url}/sub/child.md`,
+      `${server.url}/assets/module.js`,
+      `${server.url}/assets/data.json`,
+      true,
+    ]);
+  });
+}
+
+async function missingMediaExport(t, ctx, server) {
+  await ctx.withPage(async (page) => {
+    await page.setViewport(1440, 900);
+    await mountExport(page, `${server.url}/missing-media.md`);
+    await installDownloadCapture(page);
+    await startSingleExport(page);
+    await waitForExportDialog(page, 12000);
+    const dialog = await dialogSnapshot(page);
+    t.eq('missing image and video trigger the partial-export dialog', [dialog.subtitle.includes('1 张图片'), dialog.subtitle.includes('1 个音视频'), dialog.groups.length, await page.evaluate(`window.__downloads.length`)], [true, true, 0, 0]);
+    await click(page, '#export-confirm-continue');
+    await waitForDownload(page, 1, 15000);
+    const html = await downloadText(page, 0);
+    t.eq('failed image keeps its absolute URL; raw Markdown media stays as authored today (known boundary)', [
+      html.includes(`src="${server.url}/missing.png"`),
+      html.includes('src="anim.gif"') && !html.includes(`src="${server.url}/anim.gif"`),
+    ], [true, true]);
+  });
+}
+
+async function externalImages(t, ctx, server) {
+  await ctx.withPage(async (page) => {
+    await page.setViewport(1440, 900);
+    await mountExport(page, `${server.url}/doc.md`);
+    await installDownloadCapture(page);
+    // Unreachable external URLs exercise the "best effort CORS/fetch fails"
+    // branch portably. A reachable CORS-enabled cross-origin fetch is recorded
+    // as a known test-environment boundary in the spec.
+    await page.evaluate(`(() => { const article = document.querySelector('.markdown-body'); article.insertAdjacentHTML('beforeend', '<img id="ext-ok" src="http://127.0.0.1:1/ok.png" alt="ok"><img id="ext-no" src="http://127.0.0.1:1/nocors.png" alt="no">'); })()`);
+    await startSingleExport(page);
+    await waitForExportDialog(page, 12000);
+    const dialog = await dialogSnapshot(page);
+    t.eq('unreachable external images stay outside the package and count as missing', [dialog.subtitle.includes('2 张图片'), dialog.groups.length, await page.evaluate(`window.__downloads.length`)], [true, 0, 0]);
+    await click(page, '#export-confirm-continue');
+    await waitForDownload(page, 1, 15000);
+    const html = await downloadText(page, 0);
+    t.eq('failed external images keep their absolute URLs', [
+      html.includes('src="http://127.0.0.1:1/ok.png"'),
+      html.includes('src="http://127.0.0.1:1/nocors.png"'),
+    ], [true, true]);
+  });
+}
+
+async function hugeCodeExport(t, ctx, server) {
+  await ctx.withPage(async (page) => {
+    await page.setViewport(1440, 900);
+    await mountExport(page, `${server.url}/huge-code.md`);
+    await installDownloadCapture(page);
+    await startSingleExport(page);
+    await waitForDownload(page, 1, 25000);
+    const html = await downloadText(page, 0);
+    t.eq('over-256K code block skips highlighting without blocking export', [
+      html.includes('data-highlight-skipped="1"'),
+      html.includes('高亮已关闭'),
+      html.includes('class="code-bar"'),
+      html.includes('class="copy-btn"'),
+      !html.includes('class="hljs language-python"'),
+    ], [true, true, true, true, true]);
+  });
+}
+
+async function budgetExport(t, ctx) {
+  await withServer({ root: ctx.fixtureRoot, extraArgs: ['--export-max-bytes', '1'] }, async (server) => {
+    await ctx.withPage(async (page) => {
+      await page.setViewport(1440, 900);
+      await mountExport(page, `${server.url}/image-only.md`);
+      await installDownloadCapture(page);
+      await startSingleExport(page);
+      await waitForExportDialog(page, 12000);
+      const dialog = await dialogSnapshot(page);
+      t.eq('--export-max-bytes 1 reports the budget group and B-unit setting', [
+        dialog.subtitle.includes('1 张图片未内嵌'),
+        dialog.subtitle.includes('超出导出大小上限'),
+        dialog.groups.length,
+        dialog.groups[0]?.title,
+        dialog.groups[0]?.hint,
+      ], [true, true, 1, '部分资源超出导出资源上限', '导出资源上限：当前 1 B（可在设置页「导出」分组调整）']);
+      await click(page, '#export-confirm-continue');
+      await waitForDownload(page, 1, 15000);
+      const html = await downloadText(page, 0);
+      const pic = (await fixtureBytes(ctx, 'pic.png')).toString('base64');
+      t.eq('over-budget image falls back to its absolute URL', [
+        html.includes(`src="${server.url}/pic.png"`),
+        !html.includes(`data:image/png;base64,${pic}`),
+      ], [true, true]);
+    });
+  });
+}
+
+export async function run(t, ctx) {
+  await writeHugeCode(ctx);
+  let clean = null;
+  await withServer({ root: ctx.fixtureRoot }, async (server) => {
+    clean = await cleanLightExport(t, ctx, server);
+    await ctx.withPage(async (page) => { await darkMossAndPlain(t, ctx, page, server); });
+    await noJsOfflineFile(t, ctx, clean.fileUrl);
+    await rawExport(t, ctx, server);
+    await htmlPageExport(t, ctx, server);
+    await missingMediaExport(t, ctx, server);
+    await externalImages(t, ctx, server);
+    await hugeCodeExport(t, ctx, server);
+  });
+  await budgetExport(t, ctx);
+}

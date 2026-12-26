@@ -10,9 +10,7 @@ use super::document::{DocumentHead, document_head};
 
 use super::settings_help;
 
-use super::settings_runtime::{
-    PortField, displayed_port, displayed_port_string, preserve_auto_ports, runtime_status_html,
-};
+use super::settings_runtime::{displayed_port, displayed_port_string, runtime_status_html};
 
 pub use super::*;
 
@@ -28,6 +26,7 @@ pub use process::*;
 mod global;
 pub use global::*;
 mod form;
+mod global_tx;
 use form::*;
 pub(crate) use form::{remove_managed_tls_files, settings_from_form, split_size_display};
 mod plugins;

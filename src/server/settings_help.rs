@@ -48,28 +48,12 @@ const FIELD_HELP: &[HelpEntry] = &[
         note: "取值范围 0–65535（小于 1024 通常需要管理员权限）。留空时自动分配；页面显示实际绑定的端口。",
     },
     HelpEntry {
-        key: "html_port",
-        title: "HTML 第二 origin 端口",
-        meaning: "未信任根目录中的 HTML 通过独立端口打开，与主站点隔离。此项为该端口，留空时自动分配。",
-        default: "留空自动（主端口 +1）",
-        advice: "留空自动",
-        note: "端口被占用时启动报错，请用 --html-port 换一个端口；信任根目录或开启安全模式时不启用。",
-    },
-    HelpEntry {
         key: "root",
         title: "根目录",
         meaning: "mirador 对外提供的根目录。仅此目录内的文件可被浏览、搜索与导出。",
         default: "启动时所在目录",
         advice: "单独的只读资料目录",
-        note: "保存后写入运行单元配置；当前运行不改根目录。重启后，Trust 与安全级别按新根目录的配置生效。",
-    },
-    HelpEntry {
-        key: "safe",
-        title: "安全模式",
-        meaning: "只开放 Markdown、图片与 HTML 源码；压缩包、文本和源码文件不可见。HTML 只显示源码，不执行。",
-        default: "关闭",
-        advice: "浏览来源不明的目录时开启",
-        note: "开启后压缩包不可见，搜索范围相应缩小。",
+        note: "保存后写入运行单元配置；当前运行不改根目录。重启后按新根目录生效。",
     },
     HelpEntry {
         key: "max_preview",
@@ -94,22 +78,6 @@ const FIELD_HELP: &[HelpEntry] = &[
         default: "关闭（允许搜索）",
         advice: "目录较大且无需搜索时开启",
         note: "搜索按批进行，不会一次扫描整个根目录。",
-    },
-    HelpEntry {
-        key: "trusted",
-        title: "信任当前根目录",
-        meaning: "信任后，该目录的 HTML 会在主站点直接执行脚本（无 CSP），并可读取全站数据；文件夹打包下载与压缩包软链接跟随也会启用。不信任时，HTML 在独立端口隔离打开，不能打包下载。",
-        default: "跟随该根目录已有的 Trust 配置",
-        advice: "仅对自己可控的目录开启",
-        note: "决定内容是否执行，不是访问限制：未信任时仍可查看源码与下载原文件。",
-    },
-    HelpEntry {
-        key: "security_level",
-        title: "安全级别",
-        meaning: "CSP（内容安全策略）的严格程度：0 最严格；1 允许 HTTP 图片/样式/字体；2 关闭 CSP；3 额外允许 localhost 的 HTTP 资源。",
-        default: "0 · Strict",
-        advice: "保持 0；仅在本地开发确有需要时放宽",
-        note: "数字越大限制越松；2 会关闭 CSP，不建议在共享或局域网环境使用。",
     },
     HelpEntry {
         key: "export_max_bytes",
@@ -221,7 +189,7 @@ const FIELD_HELP: &[HelpEntry] = &[
         meaning: "文件夹打包下载时生成的临时 zip 大小上限。超出后无法打包下载。",
         default: "256 MB",
         advice: "可提高到 1 GB",
-        note: "仅在可信根目录且未开启安全模式时可用。",
+        note: "",
     },
     HelpEntry {
         key: "format_max_upload_bytes",
@@ -302,7 +270,7 @@ const PLUGIN_HELP: &[PluginHelpEntry] = &[
     },
     PluginHelpEntry {
         id: "core-security",
-        meaning: "提供 Trust 拦截、安全级别、安全模式与路径边界检查。",
+        meaning: "提供 CSP、nonce 与路径边界检查。",
         note: "",
     },
     PluginHelpEntry {
@@ -317,7 +285,7 @@ const PLUGIN_HELP: &[PluginHelpEntry] = &[
     },
     PluginHelpEntry {
         id: "core-settings",
-        meaning: "提供命令行参数、配置持久化、TLS、安全级别与重启。",
+        meaning: "提供命令行参数、配置持久化、TLS 与重启。",
         note: "",
     },
     PluginHelpEntry {
@@ -338,11 +306,11 @@ const PLUGIN_HELP: &[PluginHelpEntry] = &[
     PluginHelpEntry {
         id: "ext-archive",
         meaning: "以虚拟目录方式浏览 ZIP、tar 与 7z 压缩包内容。关闭后不再提供压缩包预览。",
-        note: "安全模式下不提供压缩包预览。",
+        note: "",
     },
     PluginHelpEntry {
         id: "ext-html",
-        meaning: "提供 HTML 原文预览与未信任根目录的隔离打开方式。",
+        meaning: "提供 HTML 原文预览与源码查看。",
         note: "",
     },
     PluginHelpEntry {

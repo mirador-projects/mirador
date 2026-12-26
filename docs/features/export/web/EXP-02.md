@@ -1,0 +1,61 @@
+---
+id: EXP-02
+fixture: tests/fixtures/export/web/EXP-02
+unit: tests/unit_export.rs::web::exp_02_png_pdf_print_styles
+integration: tests/integration/export/web.mjs
+---
+
+# EXP-02 PNG/PDF 导出与打印样式
+
+## 行为
+
+### PNG
+
+点击 `#export-png` 后，`renderCanvas` 先等待 `document.fonts.ready`，再等待正文内图片（加载完成/失败立即结束，最长 `IMAGE_WAIT_MS=3000ms`），克隆 `.markdown-body`、移除代码复制条/媒体预览/回顶节点、把已加载图片重画为 PNG data URI，并在隐藏容器里测量克隆体高度。缩放系数取 `floor(min(MAX_SCALE=2, 16000/宽, 16000/高, sqrt(120000000/(宽×高))) × 2)/2`：常规文档 2x；高度 8k–16k 时降为 1.5x 或 1x；小于 1 时抛「文档过长」，按钮提示「文档太长，请改用导出 PDF」，不下载。PNG 始终使用浅色 token 与白色背景（`#ffffff`；深色页面也一样），但色板取当前 `resolvedPalette()`，因此深色页面 + moss 色板导出的 PNG 仍使用浅色 moss 主色（实测像素 `rgb(47,106,67)`）。
+
+渲染时先把 `@font-face` 换成当前正文实际需要的 Roboto 子集（正体、斜体、Mono），再把收集到的 `collectCss()` 与克隆体包进 `foreignObject` SVG，经 `Image` 载入后画到 canvas；`canvas.toBlob('image/png')` 生成 Blob。下载文件名是 `safeName(data-export-name).png`（去掉 `\/:*?"<>|` 与控制字符，保留 CJK/空格，空名回退 `document`）。完成后 `flashDone` 给按钮加 `is-done`、切成 check 图标并禁用 500ms，期间再次点击不会重复导出；随后恢复原图标与可用状态。loading dock 位于底部，随阶段更新「正在导出… N%」与 `准备字体/等待图片/复制正文/测量高度/收集样式/绘制画布/排版分页/编码图片`；完成或失败后移除并恢复按钮。
+
+`--export-max-bytes` 等上限仅影响单文件 HTML/离线包，不影响 PNG/PDF 的生成；PNG 不会修改页面。
+
+### PDF 与打印
+
+`#export-pdf` 直接调用 `window.print()`，由浏览器打印；`@media print` 隐藏顶栏、面包屑、导航、页头/岛头、TOC（轨/内联/浮岛）、媒体预览、回顶、代码条、滚动条、查找面板与 loading 遮罩，强制 `color-scheme: light`、白底与浅色 token（即使屏幕是深色主题 + moss 色板），保留正文的标题、段落、列表、引用、代码、图片与表格。打印下 `pre,blockquote,table,img` 与 `tr,li` 避免跨页拆分（表格本身可拆，`tr` 不拆），标题 `break-after: avoid`；宽表用固定布局 `table-layout: fixed`、`min-width: 0`、`white-space: normal`、`overflow-wrap: anywhere`、`word-break: break-word`，`.table-scroll` 溢出可见，长 JDBC URL 折行且不裁列；页面边距 `@page { margin: 16mm 14mm }`。目录、搜索、错误页打印时同样隐藏外壳并保留各自内容（目录行、搜索结果、错误标题与建议）。`Page.printToPDF` 输出 `%PDF-`。
+
+无 JS 时导出动作由 `html.no-js .export-action` 隐藏，正文仍可读。
+
+## 分支矩阵
+
+| 分支 | 输入/状态 | 期望 | 自动化 |
+|---|---|---|---|
+| PNG 2x + 白底 + 当前色板 | 深色 + moss 页面，注入 moss 主色块与红色图片 | 下载 `doc.png`（PNG 魔数）；宽 2×正文；角像素白；色块像素 `rgb(47,106,67)`；红图像素存在 | 浏览器 |
+| PNG 文件名 | `导出 笔记.md` | 下载名 `导出 笔记.png` | 浏览器 |
+| 图片等待上限 | 注入被暂停的慢图 | dock 显示「等待图片」4%、按钮禁用、打印下隐藏；约 3 秒后完成 `doc.png` | 浏览器 + 单元 |
+| 图片加载失败 | `media.md` 的缺失图片 | 立即按 load-error 结束，不等待 3 秒；无 toast | 浏览器 |
+| 长文档缩降级 | 临时生成 `mid.md`(≈8k 高)/`tall.md`(≈11k 高) | 1.5x / 1x；宽高不超过 16000；PNG 仍有效 | 浏览器 |
+| 超长失败 | 临时生成 `huge.md`(≈55k 高) | toast「文档太长，请改用导出 PDF」；无下载；按钮恢复 | 浏览器 |
+| 常量与算法 | 源码 | `MAX_SIDE=16000`、`MAX_AREA=120000000`、`MAX_SCALE=2`、`IMAGE_WAIT_MS=3000`、`DONE_MS=500`；`floor(limit*2)/2`、`<1` 抛错；`toBlob('image/png')`、`toDataURL` 重画图片 | 单元 |
+| done 锁 | PNG / 单文件 HTML | 完成后 `is-done` + disabled + check；约 500ms 后恢复；锁内点击不重复下载 | 浏览器 |
+| loading dock | PNG / 单文件 HTML | 底部卡片、场景 export、阶段文案、进度；完成后移除、按钮恢复 | 浏览器 |
+| PDF 按钮 | 点击 `#export-pdf` | `window.print()` 被调用一次 | 浏览器 + 单元 |
+| 打印外壳 | 文档页 print 媒体 | 隐藏 topbar/面包屑/导航/TOC/岛头/媒体/回顶/滚动条/代码条/查找/loading；白底浅色文字 | 浏览器 + 单元 |
+| 打印分页 | 含代码/引用/图片/列表/表格的 doc | pre/blockquote/img/li/tr `break-inside: avoid`，table 可拆；标题 `break-after: avoid` | 浏览器 + 单元 |
+| 宽表打印 | `jdbc-table.md` print | fixed、overflow visible、单元格不裁、文档不横向溢出、长 URL 折行；生成 PDF | 浏览器 |
+| 目录/搜索/错误页打印 | `/`、`/search`、缺失文件 | 隐藏外壳，保留行/结果/错误卡与白底；均生成 PDF | 浏览器 + 单元 |
+| 无 JS | 脚本禁用 | 导出动作隐藏；正文可读 | 浏览器 + 单元 |
+
+## 验证映射
+
+- 夹具：[`tests/fixtures/export/web/EXP-02/README.md`](../../../../tests/fixtures/export/web/EXP-02/README.md)，含 `doc.md`、`jdbc-table.md`（复用旧宽表样例）、`media.md`、`导出 笔记.md`、`red.png` 与复制的小图片。
+- 动态输入：集成场景在临时 root 生成 `mid.md` / `tall.md` / `huge.md`，通过 CDP Fetch 暂停 `slow.png` 请求验证 3 秒上限；不写入仓库。
+- 单元：`tests/unit_export.rs::web::exp_02_png_pdf_print_styles`，锁定 PNG 常量/缩放/错误文案/下载与 done 锁、打印 CSS 规则、服务端打印目标标记、宽表/搜索/错误页内容与 CJK 文件名。
+- 集成：`tests/integration/export/web.mjs` 的 `EXP-02`（`_web-02.mjs`），真实 Chrome 的 Blob/图像解码、像素取色、3 秒等待、降级/失败、打印媒体计算样式与 `Page.printToPDF`。
+- 实现入口：[`web/src/islands/export.ts`](../../../../web/src/islands/export.ts)（`renderCanvas`、`renderPng`、`safeName`、`flashDone`、`download`、`exportExtraCss`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（常量、字体/样式收集）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（按钮绑定、进度、toast）、[`web/src/styles/m3.css`](../../../../web/src/styles/m3.css)、[`web/src/styles/m3-components.css`](../../../../web/src/styles/m3-components.css)、[`web/src/styles/shell.css`](../../../../web/src/styles/shell.css)、[`web/src/styles/loading.css`](../../../../web/src/styles/loading.css)。
+
+## 已知边界
+
+- 接近 `MAX_SIDE` 的长文档导出可能很慢：一次高度约 15932px 的探测在 20 秒内未完成下载，而 10982px（1x）与 8012px（1.5x）约 0.5 秒完成、55532px 立即失败。测试使用 8k/11k/55k 三档覆盖降级与失败，不锁定近 16000px 的耗时。
+- `MAX_AREA` 在本站正文宽度（约 1200px）下不会先于 `MAX_SIDE` 触发，因此由源码契约与缩放公式覆盖，没有单独的浏览器边界样例。
+- 图片等待 3 秒超时后 PNG 仍会生成，但尚未加载完成的图片不会进入画布（克隆体保留原始地址，SVG 作为图片渲染时不会回源加载外部图片）。测试只断言导出完成与耗时。
+- 打印验收基于计算样式与整页 `Page.printToPDF` 字节头/大小，不做逐页视觉或分页位置比对；不同浏览器打印引擎的分页差异不在自动化范围。
+- 打印 CSS 中 `table` 明确设置 `break-inside: auto`（便于宽表跨页），只有 `tr/li` 避免拆分；这与 `pre/blockquote/img` 的避免拆分不同。
+- PDF 按钮的验证通过替换 `window.print` 计数完成；无头 Chrome 不弹出系统打印对话框。真实 PDF 生成由 `Page.printToPDF` 在 print 媒体下单独验证。

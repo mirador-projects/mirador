@@ -1,0 +1,22 @@
+# SRC-02 大文件分块、Worker 高亮与软换行
+
+- 规范：[`docs/features/source/view/SRC-02.md`](../../../../../docs/features/source/view/SRC-02.md)
+- 运行命令：
+  - `cargo test --test unit_source src_02`
+  - `node tests/run-feature.mjs SRC-02`
+- 夹具根：`tests/fixtures/source/view/SRC-02/root/`；可直接作为 `--root` 启动。大文件由测试在夹具临时副本中生成（不会写入仓库）。
+
+## 覆盖分支
+
+- 分块阈值：`size > 256 KB` 且 `split('\n').count() > 500`；`>256 KB` 但 ≤500 行、>500 行但 ≤256 KB、恰好 256 KB、500 行带尾换行（split 后 501 项）与 499 行/500 行无尾换行的边界。
+- 分块标记：每 500 行 `<section class="source-chunk" data-start data-rows style="--rows:...">`，`<pre class="gutter">` 无锚点、`<pre class="code">`，完整文本不截断与分块提示。
+- 客户端：懒生成 gutter 锚点、`content-visibility`/`contain-intrinsic` 的 `@supports` 回退、按请求空闲逐块高亮、快速跳转跳过非邻接块、>256K 字符块交 Worker（成功/3 秒超时/错误回落纯文本）、Markdown 按行高亮、软换行（`data-soft-wrap=1`、span 闭合重开、gutter 等高、`#L` 覆盖层、resize 重排）。
+- 浏览器：分块懒加载、可见块高亮、无横向溢出、行号对齐、`#L` 定位、无 JS 时全文可读但无分块锚点。
+
+## 夹具文件
+
+- `small.rs`：普通源码/高亮基线。
+- `soft.rs`：首行 >4096 字符且含跨行块注释，用于软换行拆行与 hljs span 闭合重开。
+- `emphasis.md`：按行高亮 Markdown 的对照样例。
+- `longline.txt`：简单超长行。
+- 测试期临时生成：`chunk.txt`、`exact500.txt`、`lines499.txt`、`lines500-nonl.txt`、`large450.txt`、`smallmany.txt`、`exact256k.txt`、`exact256k-plus.txt`、`idle-big.rs`、`worker-big.rs`、`tall.txt` 等。

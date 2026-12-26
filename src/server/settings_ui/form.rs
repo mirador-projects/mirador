@@ -186,16 +186,6 @@ pub(crate) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
     let port: u16 = text("port")
         .parse()
         .map_err(|_| "端口必须是 0–65535 的整数".to_string())?;
-    let html_port_raw = text("html_port");
-    let html_port = if html_port_raw.is_empty() {
-        None
-    } else {
-        Some(
-            html_port_raw
-                .parse::<u16>()
-                .map_err(|_| "HTML 第二 origin 端口必须是 0–65535 的整数，或留空".to_string())?,
-        )
-    };
     let root_raw = text("root");
     if root_raw.is_empty() {
         return Err("根目录不能为空".to_string());
@@ -232,10 +222,8 @@ pub(crate) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
     let stored = StoredSettings {
         host: Some(host),
         port: Some(port),
-        html_port,
         plugins: Default::default(),
         root: Some(root.to_string_lossy().to_string()),
-        safe: Some(form_checkbox(form, "safe")),
         max_preview: Some(max_preview),
         export_max_bytes: Some(export_max_bytes),
         export_max_pages: Some(export_max_pages),

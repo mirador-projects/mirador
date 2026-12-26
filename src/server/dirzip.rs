@@ -24,15 +24,6 @@ pub(super) async fn directory_zip(
     query: &HashMap<String, String>,
     is_head: bool,
 ) -> Response {
-    if state.safe || !state.trust.trusted {
-        return error_page(
-            state,
-            StatusCode::FORBIDDEN,
-            "当前模式下不能打包下载文件夹",
-            is_head,
-        )
-        .await;
-    }
     let zip_rel = normalize_dir_rel(rel.trim_end_matches('/'));
     let folder = folder_zip_name(state, &zip_rel);
     if query.contains_key("prepare") {

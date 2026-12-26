@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Enforce the browser CSS baseline: Chromium 111 (ADR 0046).
+// Enforce the browser CSS baseline: Chromium 111.
 //
 // ≤111 syntax (color-mix/@container/:has/dvh/overflow: clip/...) is allowed
 // directly. Features newer than 111 must be gated or omitted so 111 kernels

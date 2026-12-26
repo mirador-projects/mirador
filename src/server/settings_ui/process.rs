@@ -48,8 +48,6 @@ pub(super) async fn prepare_settings_run(
         .effective
         .clone()
         .ok_or_else(|| anyhow::anyhow!("运行记录缺少当前生效配置"))?;
-    let trusted = record.trusted.unwrap_or(false);
-    let security_level = record.security_level.unwrap_or(0);
     let root = PathBuf::from(&record.root);
     let config_dir = record
         .config_dir
@@ -109,10 +107,7 @@ pub(super) async fn prepare_settings_run(
             running: RunningState {
                 root: root.clone(),
                 main_port: record.main_port,
-                html_port: record.html_port,
             },
-            trusted,
-            security_level,
             listening_tls: tls_acceptor.is_some(),
             default_root: record.default_root.clone(),
         })),
@@ -122,26 +117,19 @@ pub(super) async fn prepare_settings_run(
         instance: runtime_ctx.clone(),
         save_lock: Arc::new(tokio::sync::Mutex::new(())),
     });
-    let state = AppState::new(
-        root,
-        effective.safe,
-        effective.no_search,
-        max_preview_bytes,
-        TrustState::new(trusted, security_level),
-    )
-    .with_verbose(effective.verbose)
-    .with_tls(tls_acceptor.is_some())
-    .with_export_limits(
-        export_max_bytes,
-        effective.export_max_pages,
-        effective.export_max_depth,
-    )
-    .with_limits(limits)
-    .with_archive_max_depth(effective.archive_max_depth)
-    .with_listen_ports(record.main_port)
-    .with_html_port(record.html_port)
-    .with_runtime(runtime.clone())
-    .with_plugins(plugins);
+    let state = AppState::new(root, effective.no_search, max_preview_bytes)
+        .with_verbose(effective.verbose)
+        .with_tls(tls_acceptor.is_some())
+        .with_export_limits(
+            export_max_bytes,
+            effective.export_max_pages,
+            effective.export_max_depth,
+        )
+        .with_limits(limits)
+        .with_archive_max_depth(effective.archive_max_depth)
+        .with_listen_ports(record.main_port)
+        .with_runtime(runtime.clone())
+        .with_plugins(plugins);
     Ok(SettingsRun {
         state,
         runtime,
@@ -168,7 +156,16 @@ pub(super) fn write_ready_file(
     if let Some(parent) = ready_file.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    std::fs::write(ready_file, ready_text)?;
+    // The launcher polls this file and a concurrent reader must never observe
+    // a truncated/empty link. Write a private temp file and rename it into
+    // place so readers see either no file or the complete link.
+    crate::fsutil::write_atomic(
+        ready_file,
+        ready_text.as_bytes(),
+        crate::fsutil::WriteMode::Private,
+        crate::fsutil::AtomicFallback::Memory,
+    )
+    .map_err(|error| anyhow::anyhow!("无法写入设置就绪文件: {}", error.to_message()))?;
     Ok(())
 }
 

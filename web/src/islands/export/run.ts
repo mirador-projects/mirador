@@ -74,7 +74,7 @@ function createExportProgress(
 /** Single-file HTML export: build, warn about omissions, then download. */
 async function runSingleHtmlExport(
   name: string,
-  options: { maxBytes: number; maxPages: number; maxDepth: number; followLinks: boolean },
+  options: { maxBytes: number; maxPages: number; maxDepth: number },
   htmlButton: HTMLButtonElement | null,
   progress: ExportProgress,
 ): Promise<void> {
@@ -87,7 +87,6 @@ async function runSingleHtmlExport(
       options.maxBytes,
       options.maxPages,
       options.maxDepth,
-      options.followLinks,
       progress.update,
     );
     const warning = exportIssuesMessage(
@@ -131,8 +130,6 @@ async function runOfflineExport(
     prepare.searchParams.set('prepare', '1');
     prepare.searchParams.set('theme', resolvedTheme());
     prepare.searchParams.set('palette', resolvedPalette());
-    const openToken = htmlButton?.dataset.exportOfflineOpen;
-    if (openToken) prepare.searchParams.set('open', openToken);
     progress.update(0, '生成离线包', { indeterminate: true });
     const response = await fetch(prepare.toString(), { credentials: 'same-origin' });
     const data = await response.json().catch(() => ({})) as {
@@ -201,7 +198,6 @@ export function mountExport(): void {
   const exportMaxBytes = readExportMaxBytes(htmlButton);
   const exportMaxPages = readExportMaxPages(htmlButton);
   const exportMaxDepth = readExportMaxDepth(htmlButton);
-  const followExportLinks = htmlButton?.dataset.exportFollowLinks === '1';
   const downloadLink = document.querySelector<HTMLAnchorElement>(
     '.island-actions a.action[href*="?download=1"], .more-panel a.action[href*="?download=1"]',
   );
@@ -235,7 +231,6 @@ export function mountExport(): void {
           maxBytes: exportMaxBytes,
           maxPages: exportMaxPages,
           maxDepth: exportMaxDepth,
-          followLinks: followExportLinks,
         },
         htmlButton,
         progress,
@@ -251,4 +246,3 @@ export function mountExport(): void {
 
   bindPngExport(pngButton, name, progress);
 }
-

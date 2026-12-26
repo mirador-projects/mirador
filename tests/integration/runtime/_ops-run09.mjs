@@ -1,0 +1,237 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fetchText, newSettingsLink, startServer, waitHttp } from '../../support/harness.mjs';
+import {
+  cleanUrl,
+  existsSync,
+  fieldValue,
+  linkFileForUnit,
+  openLink,
+  postSettings,
+  readFile,
+  readRecord,
+  readRecords,
+  readUnitRecord,
+  realpath,
+  runCli,
+  selectedValue,
+  settingsPage,
+  settingsPing,
+  sleep,
+  statusOnly,
+  waitFor,
+  waitForCodeChange,
+  waitForUnitRecord,
+} from './_ops-helpers.mjs';
+
+export const feature = {
+  id: 'RUN-09',
+  title: '设置进程生命周期、会话退出与保存并重启',
+  async run(t, ctx) {
+    const binary = ctx.binary;
+    const configDir = join(ctx.fixtureTempDir, 'config');
+    const unit = 'lifecycle';
+    let server;
+    try {
+      server = await startServer({
+        root: ctx.fixtureRoot,
+        unitName: unit,
+        configDir,
+      });
+      const canonicalCfg = await realpath(configDir);
+      const unitConfigDir = join(canonicalCfg, 'instances', unit);
+      const linkFile = linkFileForUnit(configDir, unit);
+      const settingsPath = join(unitConfigDir, 'settings.toml');
+
+      // --- session exit page (HTTP) ---
+      const firstLink = newSettingsLink(server);
+      const firstOrigin = new URL(firstLink).origin;
+      let opened = await openLink(firstLink);
+      t.eq('fresh link opens a session', opened.status, 303);
+      let page = await settingsPage(firstOrigin, opened.cookie);
+      t.eq('settings page loads with a session', page.status, 200);
+      t.eq('settings ping is ok with a session', (await settingsPing(firstOrigin, opened.cookie)).text, 'ok');
+      t.eq('settings ping without a session is 404', (await settingsPing(firstOrigin)).status, 404);
+
+      await sleep(250);
+      const lockResponse = await fetch(`${firstOrigin}/settings/lock?__mirador=settings`, {
+        method: 'POST',
+        headers: { cookie: opened.cookie },
+      });
+      t.eq('settings/lock returns 204', lockResponse.status, 204);
+      // Wait past the scheduled 300ms removal before polling; a GET in that
+      // window refreshes last_seen and would cancel the pending lock.
+      await sleep(500);
+      const ended = await settingsPage(firstOrigin, opened.cookie);
+      t.eq('locked session sees the session-ended page', ended.status, 404);
+      t.includes('session-ended page explains the invalid link', ended?.text || '', '设置链接已失效');
+      t.includes('session-ended page names the run-unit command', ended?.text || '', `mirador settings-link ${unit}`);
+      t.includes('session-ended page uses the ended card', ended?.text || '', 'settings-session-ended');
+      t.excludes('session-ended page hides the settings form', ended?.text || '', 'id="settings-page"');
+      t.eq('session lock keeps the link file', existsSync(linkFile), true);
+      const afterLock = await openLink(firstLink);
+      t.eq('link still opens after a session exit', afterLock.status, 303);
+      t.eq('new session after lock loads the page', (await settingsPage(firstOrigin, afterLock.cookie)).status, 200);
+
+      // --- browser session exit page ---
+      await ctx.withPage(async (browserPage) => {
+        await browserPage.goto(firstLink);
+        t.eq('browser loads the run-unit settings page', await browserPage.waitFor("document.getElementById('settings-page') !== null", 5000), true);
+        t.eq('settings island mounts', await browserPage.waitFor("window.__miradorIslands?.mounted.includes('settings')", 5000), true);
+        await sleep(250);
+        const lockStatus = await browserPage.evaluate(
+          "fetch('/settings/lock?__mirador=settings', { method: 'POST', credentials: 'include' }).then((response) => response.status)",
+        );
+        t.eq('browser pagehide lock returns 204', lockStatus, 204);
+        await sleep(550);
+        await browserPage.reload();
+        t.eq(
+          'browser reload shows the session-ended page',
+          await browserPage.waitFor("document.querySelector('.settings-session-ended') !== null", 5000),
+          true,
+        );
+        const endedText = await browserPage.evaluate("document.querySelector('.settings-session-ended')?.textContent || ''");
+        t.includes('browser ended page explains the invalid link', endedText, '设置链接已失效');
+        t.includes('browser ended page names the run-unit command', endedText, `mirador settings-link ${unit}`);
+        t.eq('browser ended page hides the settings form', await browserPage.evaluate("document.getElementById('settings-page') === null"), true);
+        await browserPage.goto(firstLink);
+        t.eq('browser can reopen the still-active link', await browserPage.waitFor("document.getElementById('settings-page') !== null", 5000), true);
+      });
+
+      // --- plain save keeps link and session; does not change serving until restart ---
+      const link2 = newSettingsLink(server);
+      const origin2 = new URL(link2).origin;
+      const opened2 = await openLink(link2);
+      t.eq('link for save test opens', opened2.status, 303);
+      const cookie2 = opened2.cookie;
+      const page2 = await settingsPage(origin2, cookie2);
+      t.eq('settings page loads before save', page2.status, 200);
+      const oldCode = server.runtimeCode;
+      const oldRecord = await waitForUnitRecord(configDir, unit);
+      t.eq('runtime record code matches server state', oldRecord?.code, oldCode);
+      const oldPort = oldRecord?.main_port;
+      const beforeLite = await fetchText(`${server.url}/small.txt`);
+      t.eq('max-preview not applied before restart', beforeLite.text.includes('data-source-lite="1"'), false);
+
+      const saveOnly = await postSettings(origin2, cookie2, page2.text, {
+        action: 'save',
+        max_preview_value: '2',
+        max_preview_unit: 'K',
+      });
+      t.eq('plain save redirects with 303', saveOnly.status, 303);
+      t.eq('plain save returns to the clean URL', saveOnly.location, '/settings?__mirador=settings');
+      let savedToml = await readFile(settingsPath, 'utf8');
+      t.includes('plain save persists max_preview', savedToml, 'max_preview = "2K"');
+      t.eq('plain save keeps the link file', existsSync(linkFile), true);
+      const savedPage = await settingsPage(origin2, cookie2);
+      t.eq('plain save keeps the session', savedPage.status, 200);
+      t.includes('plain save shows the saved notice', savedPage.text, '设置已保存。');
+      t.eq('plain save shows the new preview value', fieldValue(savedPage.text, 'max_preview_value'), '2');
+      t.eq('plain save shows the new preview unit', selectedValue(savedPage.text, 'max_preview_unit'), 'K');
+      const afterSaveLite = await fetchText(`${server.url}/small.txt`);
+      t.eq('plain save does not apply the new max-preview yet', afterSaveLite.text.includes('data-source-lite="1"'), false);
+      t.eq('plain save keeps the same runtime code', (await readUnitRecord(configDir, unit)).code, oldCode);
+
+      // --- save and restart: new code, same unit/port, old link/session invalid ---
+      const pageForRestart = await settingsPage(origin2, cookie2);
+      t.eq('settings page reloads after plain save', pageForRestart.status, 200);
+      const restart = await postSettings(origin2, cookie2, pageForRestart.text, {
+        action: 'restart',
+        max_preview_value: '2',
+        max_preview_unit: 'K',
+      });
+      t.eq('save-and-restart redirects with 303', restart.status, 303);
+      t.eq('save-and-restart returns to the clean URL', restart.location, '/settings?__mirador=settings');
+      const newRecord = await waitForCodeChange(configDir, unit, oldCode, { timeout: 12000 });
+      t.eq('save-and-restart hands over to a new runtime code', Boolean(newRecord), true);
+      t.eq('new runtime code differs from the old one', newRecord?.code !== oldCode, true);
+      t.eq('new record keeps the run-unit profile', newRecord?.profile, unit);
+      t.eq('new record keeps the config directory', newRecord?.config_dir, unitConfigDir);
+      t.eq('new record serves the same main port', Number(newRecord?.main_port), oldPort);
+      t.eq('old runtime record is gone', await readRecord(configDir, oldCode), null);
+      t.eq('restart brings the server back', await waitHttp(`${server.url}/`, 10000), true);
+      const afterRestartLite = await fetchText(`${server.url}/small.txt`);
+      t.eq('save-and-restart applies the saved max-preview', afterRestartLite.text.includes('data-source-lite="1"'), true);
+      const linkRemoved = await waitFor(async () => !existsSync(linkFile), { timeout: 5000 });
+      t.eq('save-and-restart removes the old link file', linkRemoved !== null, true);
+      const oldLinkOpen = await openLink(link2);
+      t.eq('old link is unusable after restart', oldLinkOpen.status !== 303, true, String(oldLinkOpen.status));
+      const oldSessionAfterRestart = await statusOnly(cleanUrl(origin2), { headers: { cookie: cookie2 } });
+      t.eq(
+        'old session is unusable after restart',
+        oldSessionAfterRestart === 404 || String(oldSessionAfterRestart).startsWith('ERR'),
+        true,
+        String(oldSessionAfterRestart),
+      );
+
+      // A new link works and shows the saved values.
+      const link3 = newSettingsLink(server);
+      const origin3 = new URL(link3).origin;
+      const opened3 = await openLink(link3);
+      t.eq('new link after restart opens a session', opened3.status, 303);
+      const afterPage = await settingsPage(origin3, opened3.cookie);
+      t.eq('new link after restart loads the page', afterPage.status, 200);
+      t.eq('new page shows the saved preview value', fieldValue(afterPage.text, 'max_preview_value'), '2');
+      t.eq('new page shows the saved preview unit', selectedValue(afterPage.text, 'max_preview_unit'), 'K');
+      const unitNameMatch = /id="settings-unit-name"[^>]*>([^<]*)</.exec(afterPage.text);
+      t.eq('new page shows the run-unit name', unitNameMatch ? unitNameMatch[1] : '', unit);
+      const newLinkRecord = await readFile(linkFile, 'utf8');
+      t.includes('new link file is active after restart', newLinkRecord, 'hash =');
+
+      // --- external restart request, then old-code request boundary ---
+      const codeAfterRestart = newRecord.code;
+      const restartRequest = join(configDir, 'run', `${codeAfterRestart}.restart.toml`);
+      await writeFile(restartRequest, `profile = "${unit}"\n`);
+      const externalRecord = await waitForCodeChange(configDir, unit, codeAfterRestart, { timeout: 12000 });
+      t.eq('external restart request starts a new process', Boolean(externalRecord), true);
+      t.eq('external restart rotates the runtime code', externalRecord?.code !== codeAfterRestart, true);
+      await waitHttp(`${server.url}/`, 10000);
+      t.eq('external restart request file is consumed', existsSync(restartRequest), false);
+      t.eq('server answers after external restart', (await fetch(`${server.url}/`)).status, 200);
+
+      const staleRequest = join(configDir, 'run', `${codeAfterRestart}.restart.toml`);
+      await writeFile(staleRequest, `profile = "${unit}"\n`);
+      await sleep(350);
+      t.eq(
+        'old-code restart request does not restart the new process',
+        (await readUnitRecord(configDir, unit))?.code,
+        externalRecord?.code,
+      );
+      const instancesAfterStale = runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: configDir });
+      t.eq('instances runs while the stale request exists', instancesAfterStale.status, 0);
+      t.eq('instances cleanup removes the stale restart request', existsSync(staleRequest), false);
+      await sleep(250);
+      t.eq(
+        'removing the stale request leaves the running code unchanged',
+        (await readUnitRecord(configDir, unit))?.code,
+        externalRecord?.code,
+      );
+      t.eq('server still answers after stale request cleanup', (await fetch(`${server.url}/`)).status, 200);
+
+      // --- main process exit: settings process exits and cleans link/locks/record ---
+      const finalLink = newSettingsLink(server);
+      const finalOrigin = new URL(finalLink).origin;
+      const finalOpened = await openLink(finalLink);
+      t.eq('final link opens before main exit', finalOpened.status, 303);
+      const finalRecord = await waitForUnitRecord(configDir, unit);
+      const finalCode = finalRecord.code;
+      const finalLinkFile = linkFileForUnit(configDir, unit);
+      t.eq('final link file exists before main exit', existsSync(finalLinkFile), true);
+      await server.stop();
+      server = null;
+      const settingsGone = await waitFor(async () => String(await statusOnly(cleanUrl(finalOrigin))).startsWith('ERR'), { timeout: 8000 });
+      t.eq('settings process exits after the main process stops', settingsGone !== null, true);
+      const finalLinkRemoved = await waitFor(async () => !existsSync(finalLinkFile), { timeout: 5000 });
+      t.eq('main exit removes the settings link file', finalLinkRemoved !== null, true);
+      const recordsGone = await waitFor(async () => (await readRecords(configDir)).length === 0, { timeout: 5000 });
+      t.eq('main exit removes the runtime record', recordsGone !== null, true);
+      t.eq('main exit removes the runtime record file', existsSync(join(configDir, 'run', `${finalCode}.toml`)), false);
+      t.eq('main exit removes the instance lock', existsSync(join(configDir, 'run', 'locks', `${finalCode}.lock`)), false);
+      const settingsLockGone = await waitFor(async () => !existsSync(join(configDir, 'run', 'locks', `settings-${finalCode}.lock`)), { timeout: 4000 });
+      t.eq('settings process lock is removed after main exit', settingsLockGone !== null, true);
+      t.eq('instances is empty after main exit', JSON.parse(runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: configDir }).stdout), []);
+    } finally {
+      if (server) await server.stop().catch(() => {});
+    }
+  },
+};

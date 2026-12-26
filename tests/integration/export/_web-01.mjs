@@ -1,0 +1,205 @@
+// EXP-01: export entry points, menu, more-panel hand-off and permission combos.
+import { withServer } from '../../support/harness.mjs';
+import {
+  click,
+  press,
+  mouseClick,
+  installDownloadCapture,
+  waitForDownload,
+  downloadMeta,
+  openExportMenu,
+  startSingleExport,
+  waitUntil,
+  sleep,
+} from './_web-helpers.mjs';
+
+async function mountExport(page, url) {
+  await page.goto(url);
+  const mounted = await page.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 5000);
+  if (!mounted) throw new Error(`export island did not mount on ${url}`);
+}
+
+async function menuAndFocus(t, page, server) {
+  await page.setViewport(1440, 900);
+  await mountExport(page, `${server.url}/doc.md`);
+  const actions = await page.evaluate(`Array.from(document.querySelectorAll('.island-actions .action')).map((el) => el.id || el.getAttribute('href'))`);
+  t.eq('Markdown actions keep the server order up to the export buttons', actions, [
+    'find-open',
+    'copy-file',
+    '/doc.md?download=1',
+    '/doc.md?raw=1',
+    'export-png',
+    'export-pdf',
+    'export-html',
+  ]);
+  t.eq('export buttons carry the expected labels', await page.evaluate(`['export-png','export-pdf','export-html'].map((id) => document.getElementById(id)?.textContent.trim())`), ['导出图片', '导出 PDF', '导出 HTML']);
+
+  await click(page, '#export-html');
+  const opened = await page.waitFor(`document.getElementById('export-menu')?.hidden === false && document.activeElement?.id === 'export-single'`, 2500);
+  const menu = await page.evaluate(`(() => {
+    const root = document.getElementById('export-menu');
+    const button = document.getElementById('export-html');
+    return {
+      role: root?.getAttribute('role'),
+      label: root?.getAttribute('aria-label'),
+      items: Array.from(root?.querySelectorAll('[role="menuitem"]') || []).map((item) => ({ id: item.id, text: item.textContent.trim() })),
+      haspopup: button?.getAttribute('aria-haspopup'),
+      controls: button?.getAttribute('aria-controls'),
+      expanded: button?.getAttribute('aria-expanded'),
+    };
+  })()`);
+  t.eq('export menu opens as a labelled menu and focuses the first item', [opened, menu.role, menu.label, menu.items.map((item) => item.id), menu.haspopup, menu.controls, menu.expanded], [
+    true,
+    'menu',
+    '导出 HTML',
+    ['export-single', 'export-offline'],
+    'menu',
+    'export-menu',
+    'true',
+  ]);
+  t.eq('menu items describe single-file HTML and the offline package', [menu.items[0].text.includes('单文件 HTML'), menu.items[1].text.includes('离线包')], [true, true]);
+
+  await press(page, 'ArrowDown');
+  t.eq('ArrowDown moves to the offline item', await page.waitFor(`document.activeElement?.id === 'export-offline'`, 1000), true);
+  await press(page, 'ArrowDown');
+  t.eq('ArrowDown wraps back to the first item', await page.waitFor(`document.activeElement?.id === 'export-single'`, 1000), true);
+  await press(page, 'ArrowUp');
+  t.eq('ArrowUp wraps to the last item', await page.waitFor(`document.activeElement?.id === 'export-offline'`, 1000), true);
+  await press(page, 'Escape');
+  t.eq('Escape closes the menu and returns focus to the export button', await page.waitFor(`document.getElementById('export-menu')?.hidden === true && document.activeElement?.id === 'export-html'`, 1500), true);
+  t.eq('aria-expanded returns to false after Escape', await page.evaluate(`document.getElementById('export-html')?.getAttribute('aria-expanded')`), 'false');
+
+  await openExportMenu(page);
+  await mouseClick(page, 1400, 880);
+  t.eq('outside click closes the menu', await page.waitFor(`document.getElementById('export-menu')?.hidden === true`, 1500), true);
+  t.eq('outside click leaves focus outside the hidden menu', await page.evaluate(`Boolean(document.activeElement?.closest('#export-menu'))`), false);
+
+  await openExportMenu(page);
+  await page.setViewport(1200, 900);
+  t.eq('window resize closes the menu', await page.waitFor(`document.getElementById('export-menu')?.hidden === true`, 1500), true);
+  await page.setViewport(1440, 900);
+  await openExportMenu(page);
+  await page.evaluate(`document.querySelector('.content-card')?.dispatchEvent(new Event('scroll'))`);
+  t.eq('scrolling the page closes the menu', await page.waitFor(`document.getElementById('export-menu')?.hidden === true`, 1500), true);
+}
+
+async function busyBlocksReopenAndRestores(t, page, server) {
+  await page.setViewport(1440, 900);
+  await mountExport(page, `${server.url}/doc.md`);
+  await installDownloadCapture(page);
+
+  let held = null;
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*__mirador=export*', requestStage: 'Request' }] });
+  page.cdp.on('Fetch.requestPaused', (params) => {
+    if (params.request.url.includes('/guide.md') && !held) {
+      held = params.requestId;
+      return;
+    }
+    page.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
+  });
+
+  await startSingleExport(page);
+  const showing = await page.waitFor(`(() => { const overlay = document.querySelector('.loading-overlay'); return Boolean(overlay && overlay.dataset.dock === 'bottom' && document.querySelector('.loading-stage')?.dataset.scene === 'export'); })()`, 5000);
+  t.eq('busy export shows the docked progress card', showing, true);
+  t.eq('linked-document fetch is held while busy', await waitUntil(() => held !== null, 3000), true);
+  t.eq('all export buttons are disabled while busy', await page.evaluate(`['export-png','export-pdf','export-html'].every((id) => document.getElementById(id).disabled === true)`), true);
+  t.eq('busy export keeps the export menu closed', await page.evaluate(`document.getElementById('export-menu')?.hidden === true`), true);
+  await page.evaluate(`document.getElementById('export-html').click()`);
+  await sleep(80);
+  t.eq('clicking the disabled export button cannot reopen the menu', await page.evaluate(`document.getElementById('export-menu')?.hidden === true`), true);
+
+  await page.send('Fetch.continueRequest', { requestId: held });
+  await page.send('Fetch.disable');
+  held = null;
+  await waitForDownload(page, 1, 12000);
+  const meta = await downloadMeta(page, 0);
+  t.eq('export completes with a single HTML blob', [meta.name, meta.type.includes('text/html'), meta.size > 1000], ['doc.html', true, true]);
+  t.eq('completion removes the loading dock', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+  t.eq('the HTML button shows its done lock after export', await page.evaluate(`document.getElementById('export-html').classList.contains('is-done') && document.getElementById('export-html').disabled`), true);
+  t.eq('the HTML button recovers after the done lock', await page.waitFor(`document.getElementById('export-html').disabled === false && !document.getElementById('export-html').classList.contains('is-done')`, 2000), true);
+}
+
+async function morePanelExportButtons(t, page, server) {
+  await page.setViewport(760, 900);
+  await mountExport(page, `${server.url}/doc.md`);
+  const collapsed = await page.waitFor(`document.querySelector('.island-head')?.classList.contains('is-collapsed')`, 2500);
+  t.eq('narrow header folds actions into the more panel', collapsed, true);
+  t.eq('export buttons move into the more panel', await page.evaluate(`['export-png','export-pdf','export-html'].every((id) => document.getElementById(id).parentElement.classList.contains('page-actions'))`), true);
+  await installDownloadCapture(page);
+
+  await click(page, '.island-more .more-btn');
+  await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 2000);
+  await click(page, '#export-png');
+  await waitForDownload(page, 1, 12000);
+  t.eq('PNG in the more panel keeps the panel open while exporting', await page.evaluate(`document.querySelector('.island-more .more-panel').hidden === false && document.querySelector('.island-more .more-btn').getAttribute('aria-expanded') === 'true'`), true);
+  t.eq('PNG completes with doc.png', (await downloadMeta(page, 0)).name, 'doc.png');
+  t.eq('PNG button recovers while the more panel stays open', await page.waitFor(`document.getElementById('export-png').disabled === false && document.querySelector('.island-more .more-panel').hidden === false`, 2500), true);
+
+  await page.evaluate(`window.__printCalls = 0; window.print = () => { window.__printCalls += 1; };`);
+  await click(page, '#export-pdf');
+  t.eq('PDF in the more panel closes the panel and calls window.print()', await page.waitFor(`document.querySelector('.island-more .more-panel').hidden === true && document.querySelector('.island-more .more-btn').getAttribute('aria-expanded') === 'false' && window.__printCalls === 1`, 2000), true);
+
+  await click(page, '.island-more .more-btn');
+  await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 2000);
+  const delayed = await page.evaluate(`(async () => {
+    const link = document.querySelector('.island-more .more-panel a[href*="?download=1"]');
+    link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    const start = performance.now();
+    link.click();
+    const immediate = document.querySelector('.island-more .more-panel').hidden;
+    const immediateDone = link.classList.contains('is-done');
+    while (performance.now() - start < 2500) {
+      if (document.querySelector('.island-more .more-panel').hidden) return { immediate, immediateDone, elapsed: performance.now() - start };
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    return { immediate, immediateDone, elapsed: -1 };
+  })()`);
+  t.eq('download link in the more panel stays open briefly, flashes done, then closes after about 650ms', [delayed.immediate, delayed.immediateDone, delayed.elapsed >= 480 && delayed.elapsed <= 2500], [false, true, true]);
+
+  // Known boundary: export-html lives in the hidden more panel when the panel
+  // closes, so the export menu is anchored to the zero-sized button (8, 8).
+  await click(page, '.island-more .more-btn');
+  await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 2000);
+  await click(page, '#export-html');
+  t.eq('export menu opens from the more panel', await page.waitFor(`document.getElementById('export-menu')?.hidden === false`, 2000), true);
+  const menuPos = await page.evaluate(`(() => { const menu = document.getElementById('export-menu'); return { left: parseFloat(menu.style.left), top: parseFloat(menu.style.top), panelHidden: document.querySelector('.island-more .more-panel').hidden, buttonLeft: Math.round(document.getElementById('export-html').getBoundingClientRect().left), active: document.activeElement?.id }; })()`);
+  t.eq('opening the export menu from the more panel computes the position while the panel closes (known boundary)', [menuPos.panelHidden, menuPos.buttonLeft, menuPos.active, menuPos.left >= 8 && menuPos.left <= 1440 && menuPos.top >= 8 && menuPos.top <= 900], [true, 0, 'export-single', true]);
+  await press(page, 'Escape');
+  await page.waitFor(`document.getElementById('export-menu')?.hidden === true`, 1500);
+  await page.setViewport(1440, 900);
+}
+
+async function noJsAndNonMarkdown(t, ctx, server) {
+  await ctx.withPage(async (page) => {
+    await page.send('Emulation.setScriptExecutionDisabled', { value: true });
+    await page.goto(`${server.url}/doc.md`);
+    const state = await page.evaluate(`({
+      noJs: document.documentElement.classList.contains('no-js'),
+      actions: Array.from(document.querySelectorAll('.export-action')).map((el) => getComputedStyle(el).display),
+      menu: Boolean(document.getElementById('export-menu')),
+      text: document.body.textContent.includes('Export Entry'),
+    })`);
+    t.eq('without JS the export actions are hidden and the document stays readable', [state.noJs, state.actions.length, state.actions.every((display) => display === 'none'), state.menu, state.text], [true, 3, true, false, true]);
+    await page.send('Emulation.setScriptExecutionDisabled', { value: false });
+  });
+
+  await ctx.withPage(async (page) => {
+    for (const uri of ['/', '/sub/', '/page.html', '/plain.txt', '/doc.md?raw=1']) {
+      await page.goto(`${server.url}${uri}`);
+      const state = await page.evaluate(`({ actions: document.querySelectorAll('.export-action').length, menu: Boolean(document.getElementById('export-menu')), text: document.body.textContent.trim().length })`);
+      t.eq(`non-Markdown or source page ${uri} exposes no export controls`, state, { actions: 0, menu: false, text: state.text });
+      t.eq(`non-Markdown or source page ${uri} still has content`, state.text > 0, true);
+    }
+  });
+}
+
+export async function run(t, ctx) {
+  await withServer({ root: ctx.fixtureRoot }, async (server) => {
+    await ctx.withPage(async (page) => {
+      await menuAndFocus(t, page, server);
+      await busyBlocksReopenAndRestores(t, page, server);
+      await morePanelExportButtons(t, page, server);
+    });
+    await noJsAndNonMarkdown(t, ctx, server);
+  });
+}

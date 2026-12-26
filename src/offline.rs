@@ -620,13 +620,12 @@ struct PackagePlan {
     needs_mono: bool,
 }
 
-/// Walk the entry document's link graph, collecting documents (when
-/// `follow_links`) and assets, and note which font styles are needed.
+/// Walk the entry document's link graph, collecting in-root documents and
+/// assets, and note which font styles are needed.
 fn collect_package_sources(
     root: &Path,
     root_canon: &Path,
     entry_rel: &str,
-    follow_links: bool,
 ) -> (Vec<(String, DocKind)>, BTreeSet<String>, bool, bool) {
     let mut docs: Vec<(String, DocKind)> = Vec::new();
     let mut assets: BTreeSet<String> = BTreeSet::new();
@@ -687,13 +686,10 @@ fn collect_package_sources(
             };
             if let Some(target_path) = safe_file(root, root_canon, &target) {
                 match doc_kind(&target) {
-                    Some(target_kind) if follow_links => {
+                    Some(target_kind) => {
                         if seen_docs.insert(target.clone()) {
                             queue.push_back((target.clone(), target_kind));
                         }
-                    }
-                    Some(_) => {
-                        // Untrusted roots do not follow linked documents.
                     }
                     None => {
                         if seen_assets.insert(target.clone()) {
@@ -717,8 +713,7 @@ fn collect_package_sources(
                         }
                     }
                 }
-            } else if follow_links
-                && safe_dir(root, root_canon, &target).is_some()
+            } else if safe_dir(root, root_canon, &target).is_some()
                 && seen_docs.insert(target.clone())
             {
                 queue.push_back((target.clone(), DocKind::Dir));
@@ -881,23 +876,24 @@ fn write_package_zip(
         .prefix("mirador-offline-")
         .suffix(".zip")
         .tempfile()?;
-    let files_count = page_entries.len() + plan.assets.len();
+    let mut files_count = 0usize;
     {
         let mut writer = zip::ZipWriter::new(temp.as_file_mut());
         let file_options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated)
             .unix_permissions(0o644);
         for (name, bytes) in &page_entries {
-            if name.ends_with(".css") && plan.assets.contains(name) {
-                // rewritten CSS already in page_entries
-            }
             writer
                 .start_file(name, file_options)
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
             writer.write_all(bytes)?;
+            files_count += 1;
         }
         for rel in &plan.assets {
-            if rel.to_ascii_lowercase().ends_with(".css") && page_entries.contains_key(rel) {
+            let target = plan.map.get(rel).cloned().unwrap_or_else(|| rel.clone());
+            // Rewritten CSS assets already live in page_entries under their
+            // mapped target; never write or count them a second time.
+            if rel.to_ascii_lowercase().ends_with(".css") && page_entries.contains_key(&target) {
                 continue;
             }
             let Some(path) = safe_file(root, root_canon, rel) else {
@@ -906,11 +902,11 @@ fn write_package_zip(
             let Ok(mut file) = std::fs::File::open(path) else {
                 continue;
             };
-            let target = plan.map.get(rel).cloned().unwrap_or_else(|| rel.clone());
             writer
                 .start_file(&target, file_options)
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
             std::io::copy(&mut file, &mut writer)?;
+            files_count += 1;
         }
         writer
             .finish()
@@ -929,7 +925,6 @@ fn write_package_zip(
 pub fn build_zip(
     root: &Path,
     entry_rel: &str,
-    follow_links: bool,
     _style: &str,
     theme: &str,
     palette: &str,
@@ -937,7 +932,7 @@ pub fn build_zip(
     let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let entry_rel = entry_rel.trim_start_matches('/').to_string();
     let (docs, assets, needs_italic, needs_mono) =
-        collect_package_sources(root, &root_canon, &entry_rel, follow_links);
+        collect_package_sources(root, &root_canon, &entry_rel);
     let map = package_path_map(&docs, &assets, &entry_rel);
     let plan = PackagePlan {
         docs,
@@ -954,5 +949,3 @@ mod html;
 mod rewrite;
 use html::*;
 use rewrite::*;
-#[cfg(test)]
-mod tests;

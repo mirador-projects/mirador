@@ -1,13 +1,13 @@
 use super::*;
+use std::path::Component;
 
 pub(super) fn extract_archive(
     request: &ArchiveRequest,
     dest: &Path,
     limits: ArchiveLimits,
-    links: LinkPolicy,
     password: Option<&str>,
 ) -> Result<ExtractedMeta, ArchiveError> {
-    let mut budget = Budget::with_limits(limits, links);
+    let mut budget = Budget::with_limits(limits);
     match request.kind {
         ArchiveKind::Zip => extract_zip(&request.path, dest, &mut budget, password)?,
         ArchiveKind::Tar => extract_tar(&request.path, dest, &mut budget)?,
@@ -20,7 +20,6 @@ pub(super) fn extract_archive(
         bytes: budget.bytes,
         entries: budget.entries,
         skipped: budget.skipped,
-        followed: budget.followed,
     })
 }
 
@@ -77,8 +76,8 @@ pub(super) fn entry_relative_path(
 /// directory, creating missing ones. Returns `Ok(false)` when an existing
 /// parent component is a symlink (or a non-directory), so no entry is ever
 /// written through a link materialized by an earlier archive entry. Without
-/// this guard a trusted archive could pair `dir -> /host` with `dir/file` and
-/// turn extraction into a host write.
+/// this guard a crafted archive could pair `dir` with a link entry and a
+/// `dir/file` entry to escape the extraction root.
 pub(super) fn ensure_real_parent(root: &Path, rel: &Path) -> Result<bool, ArchiveError> {
     let Some(parent) = rel.parent() else {
         return Ok(true);
@@ -184,14 +183,24 @@ pub(super) fn read_link_target(reader: &mut dyn Read) -> io::Result<Option<Vec<u
     Ok((target.len() <= MAX_SYMLINK_TARGET).then_some(target))
 }
 
-/// Materialize a trusted symlink with the target bytes exactly as stored in
-/// the archive (relative, absolute or host path). Returns `false` when the
-/// target is invalid, too long, or the current platform cannot create the
-/// link; the caller then counts the entry as skipped.
+/// Materialize a symlink whose target stays inside the archive root. The
+/// target is interpreted relative to the entry's parent directory (standard
+/// symlink semantics) and normalized lexically: absolute or backslash targets
+/// and targets whose `..` climbs past the archive root are refused. The parent
+/// path must be real directories (never a symlink). Returns `false` when the
+/// target is invalid, too long, escapes the root or the platform cannot create
+/// the link; the caller then counts the entry as skipped.
 #[cfg(unix)]
 pub(super) fn write_symlink(root: &Path, rel: &Path, target: &[u8]) -> bool {
     use std::os::unix::ffi::OsStrExt;
     if target.is_empty() || target.contains(&0) || target.len() > MAX_SYMLINK_TARGET {
+        return false;
+    }
+    if target.contains(&b'\\') {
+        return false;
+    }
+    let target_path = Path::new(OsStr::from_bytes(target));
+    if target_path.is_absolute() || !symlink_target_in_root(rel, target_path) {
         return false;
     }
     if !matches!(ensure_real_parent(root, rel), Ok(true)) {
@@ -199,6 +208,28 @@ pub(super) fn write_symlink(root: &Path, rel: &Path, target: &[u8]) -> bool {
     }
     let path = root.join(rel);
     std::os::unix::fs::symlink(OsStr::from_bytes(target), &path).is_ok()
+}
+
+/// Lexically resolve `target` relative to the parent of `rel` and report
+/// whether the result stays under the archive root. Absolute targets and too
+/// many `..` components are rejected so an archive cannot turn extraction into
+/// a host link.
+fn symlink_target_in_root(rel: &Path, target: &Path) -> bool {
+    let mut depth = rel.parent().map_or(0, |parent| parent.components().count());
+    for component in target.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if depth == 0 {
+                    return false;
+                }
+                depth -= 1;
+            }
+            Component::Normal(_) => depth += 1,
+            Component::RootDir | Component::Prefix(_) => return false,
+        }
+    }
+    true
 }
 
 #[cfg(not(unix))]
@@ -358,17 +389,13 @@ pub(super) fn extract_zip(
         };
         budget.add_entry(&rel)?;
         if let Some(kind) = skip {
-            if kind == SkipKind::Symlink
-                && budget.follows_links()
-                && file.size() <= MAX_SYMLINK_TARGET as u64
-            {
+            if kind == SkipKind::Symlink {
                 let target = read_link_target(&mut file).map_err(|error| {
                     ArchiveError::new(format!("ZIP 软链接目标读取失败: {error}"))
                 })?;
                 if let Some(target) = target
                     && write_symlink(dest, &rel, &target)
                 {
-                    budget.follow(kind);
                     continue;
                 }
             }
@@ -438,10 +465,11 @@ pub(super) fn extract_tar_xz(
     extract_tar_reader(decoder, "tar.xz", dest, budget)
 }
 
-/// Materialize a trusted tar symlink or hard link entry. Symlinks keep their
-/// stored target verbatim; hard links only resolve against regular files that
-/// are already inside the extraction root. Returns `false` when the entry
-/// cannot be followed and must be counted as skipped.
+/// Materialize a tar symlink or hard link entry. Symlinks only materialize
+/// when their stored target normalizes inside the archive root; hard links
+/// only resolve against regular files that are already inside the extraction
+/// root. Returns `false` when the entry cannot be written and must be counted
+/// as skipped.
 pub(super) fn follow_tar_link<R: Read>(
     entry: &mut tar::Entry<'_, R>,
     dest: &Path,
@@ -504,8 +532,7 @@ pub(super) fn extract_tar_reader<R: Read>(
         };
         budget.add_entry(&rel)?;
         if let Some(skip_kind) = skip {
-            if budget.follows_links() && follow_tar_link(&mut entry, dest, &rel, skip_kind) {
-                budget.follow(skip_kind);
+            if follow_tar_link(&mut entry, dest, &rel, skip_kind) {
                 continue;
             }
             budget.skip(skip_kind);
@@ -542,6 +569,12 @@ pub(super) fn seven_z_error(error: sevenz_rust2::Error, password_supplied: bool)
         {
             ArchiveError::bad_password()
         }
+        sevenz_rust2::Error::EntryLimitExceeded { max, .. } => {
+            ArchiveError::too_large(format!("压缩包条目超过 {max} 个"))
+        }
+        sevenz_rust2::Error::TotalSizeLimitExceeded { max, .. } => {
+            ArchiveError::too_large(format!("压缩包解压后超过 {} 上限", size_label(max)))
+        }
         sevenz_rust2::Error::MaxMemLimited { .. } => ArchiveError::new("7z 解压内存超过上限"),
         other => ArchiveError::new(format!("7z 解压失败: {other}")),
     }
@@ -564,6 +597,15 @@ pub(super) fn extract_7z(
         Some(password) => sevenz_rust2::Password::from(password),
         None => sevenz_rust2::Password::empty(),
     };
+    // The 7z callback API only returns `sevenz_rust2::Error`, which would
+    // flatten our budget/path errors into `Other("...")` and lose TooLarge.
+    // Keep the original ArchiveError here and surface it after decompression
+    // stops; the returned 7z error is only a sentinel in that case.
+    let mut callback_error: Option<ArchiveError> = None;
+    let mut record_error = |error: ArchiveError| {
+        callback_error = Some(error);
+        sevenz_rust2::Error::Other("archive extraction aborted".into())
+    };
     let result = sevenz_rust2::decompress_with_extract_fn_password_and_limits(
         file,
         dest,
@@ -573,26 +615,29 @@ pub(super) fn extract_7z(
             if entry.is_anti_item || entry.name.is_empty() {
                 return Ok(true);
             }
-            let Some(rel) = entry_relative_path(&entry.name, entry.is_directory)
-                .map_err(|error| sevenz_rust2::Error::Other(error.message.into()))?
-            else {
-                return Ok(true);
+            let rel = match entry_relative_path(&entry.name, entry.is_directory) {
+                Ok(Some(rel)) => rel,
+                Ok(None) => return Ok(true),
+                Err(error) => return Err(record_error(error)),
             };
-            budget
-                .add_entry(&rel)
-                .map_err(|error| sevenz_rust2::Error::Other(error.message.into()))?;
+            if let Err(error) = budget.add_entry(&rel) {
+                return Err(record_error(error));
+            }
             if let Some(kind) = seven_z_special_kind(entry) {
-                if kind == SkipKind::Symlink
-                    && budget.follows_links()
-                    && entry.size <= MAX_SYMLINK_TARGET as u64
-                {
-                    let target = read_link_target(reader).map_err(|error| {
-                        sevenz_rust2::Error::Other(format!("7z 软链接目标读取失败: {error}").into())
-                    })?;
-                    if let Some(target) = target
-                        && write_symlink(&root, &rel, &target)
-                    {
-                        budget.follow(kind);
+                if kind == SkipKind::Symlink {
+                    let target = match read_link_target(reader) {
+                        Ok(Some(target)) => target,
+                        Ok(None) => {
+                            budget.skip(kind);
+                            return Ok(true);
+                        }
+                        Err(error) => {
+                            return Err(record_error(ArchiveError::new(format!(
+                                "7z 软链接目标读取失败: {error}"
+                            ))));
+                        }
+                    };
+                    if write_symlink(&root, &rel, &target) {
                         return Ok(true);
                     }
                 }
@@ -600,8 +645,9 @@ pub(super) fn extract_7z(
                 return Ok(true);
             }
             if entry.is_directory {
-                create_dir_entry(&root, &rel)
-                    .map_err(|error| sevenz_rust2::Error::Other(error.message.into()))?;
+                if let Err(error) = create_dir_entry(&root, &rel) {
+                    return Err(record_error(error));
+                }
                 return Ok(true);
             }
             let mtime = entry
@@ -618,12 +664,13 @@ pub(super) fn extract_7z(
                         error.message,
                     )));
                 }
-                Err(error) => {
-                    return Err(sevenz_rust2::Error::Other(error.message.into()));
-                }
+                Err(error) => return Err(record_error(error)),
             }
             Ok(true)
         },
     );
+    if let Some(error) = callback_error {
+        return Err(error);
+    }
     result.map_err(|error| seven_z_error(error, password.is_some()))
 }

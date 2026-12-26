@@ -102,18 +102,6 @@ pub(super) async fn sniff_text(path: &Path, allow_bom: bool) -> Option<bool> {
     Some(!prefix.contains(&0))
 }
 
-pub(super) fn allowed_in_safe_mode(path: &Path) -> bool {
-    let ext = path
-        .extension()
-        .and_then(OsStr::to_str)
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    ext == "md"
-        || ext == "markdown"
-        || html_plugin::is_html_path(path)
-        || IMAGE_EXT.contains(&ext.as_str())
-}
-
 pub(super) fn is_text_ext(ext: &str) -> bool {
     TEXT_EXT.contains(&ext)
 }
@@ -150,9 +138,8 @@ pub(super) fn guess_binary_mime(ext: &str) -> String {
 }
 
 pub(super) fn content_type_with_charset(info: &FileInfo, charset: Option<&str>) -> String {
-    // HTML/XHTML files keep their own BOM/meta/XML declaration encoding
-    // (ADR 0019); never force a charset on trusted raw documents or their
-    // downloads/subresources.
+    // HTML/XHTML files keep their own BOM/meta/XML declaration encoding;
+    // never force a charset on raw documents or their downloads/subresources.
     if is_html_mime(&info.mime) {
         return info.mime.clone();
     }
@@ -214,7 +201,7 @@ pub(super) fn raw_mime(path: &Path, info: &FileInfo) -> String {
         "txt" => "text/plain; charset=utf-8",
         "wasm" => "application/wasm",
         _ => {
-            // The static HTML origin is a real file server: prefer the
+            // Subresources and raw responses are real files: prefer the
             // extension MIME (e.g. .xhtml) over `classify`'s generic text MIME.
             // An extensionless file keeps `classify`'s text/binary decision.
             if ext.is_empty() {

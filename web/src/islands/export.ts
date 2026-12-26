@@ -15,7 +15,6 @@ async function collectExportPages(
   article: HTMLElement,
   maxPages: number,
   maxDepth: number,
-  followLinks: boolean,
   budget: ExportBudget,
   issues: ExportIssues,
   advance: (value: number, label: string) => void,
@@ -45,7 +44,6 @@ async function collectExportPages(
 
   while (queue.length > 0) {
     const current = queue.shift()!;
-    if (!followLinks) continue;
     const rootNode: ParentNode = current.kind === 'markdown' ? current.markdown! : current.htmlDoc!;
     const links = collectDocLinks(rootNode, current.base);
     for (const link of links) {
@@ -187,7 +185,6 @@ export async function buildStandaloneHtml(
   maxBytes: number,
   maxPages: number,
   maxDepth: number,
-  followLinks: boolean,
   onProgress?: (value: number, label: string) => void,
 ): Promise<BuildResult> {
   const issues = createExportIssues();
@@ -203,7 +200,7 @@ export async function buildStandaloneHtml(
     onProgress(lastProgress, label);
   };
   advance(0.05, '读取正文');
-  const pages = await collectExportPages(article, maxPages, maxDepth, followLinks, budget, issues, advance);
+  const pages = await collectExportPages(article, maxPages, maxDepth, budget, issues, advance);
   await embedPageResources(pages, budget, issues, advance);
 
   advance(0.8, '生成样式');
@@ -805,11 +802,6 @@ export function createExportMenu(button: HTMLButtonElement): ExportMenu {
 
   const single = makeItem('single', '单文件 HTML', '当前文档与图片，导出为单个 HTML 文件');
   const offline = makeItem('offline', '离线包', '当前文档和可达资源，打包为 ZIP 文件');
-  if (button.dataset.exportOfflineDisabled === '1' || !button.dataset.exportOfflineUrl) {
-    offline.disabled = true;
-    const desc = offline.querySelector<HTMLElement>('.export-choice-desc');
-    if (desc) desc.textContent = '当前模式下不可用';
-  }
 
   document.body.appendChild(root);
   button.setAttribute('aria-haspopup', 'menu');

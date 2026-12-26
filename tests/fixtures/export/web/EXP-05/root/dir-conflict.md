@@ -1,0 +1,3 @@
+# Dir conflict
+
+[Pages](pages/)

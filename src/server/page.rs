@@ -656,7 +656,7 @@ fn instance_info_html(state: &AppState) -> String {
 
 /// highlight.js only matters when the page actually renders code: source pages
 /// always, Markdown pages only when the server-rendered body has a `<pre>`
-/// block. Directory/search/trust pages skip the 1 MB bundle.
+/// block. Directory/search/error pages skip the 1 MB bundle.
 fn highlight_assets(
     state: &AppState,
     page: &Page,
@@ -817,10 +817,7 @@ pub(super) async fn html_page(
         current_path = escape_html(current_path),
         body = page.body
     );
-    let mut extra_headers = Vec::new();
-    if let Some(csp) = csp_header(state.trust.security_level, &nonce) {
-        extra_headers.push(("Content-Security-Policy", csp));
-    }
+    let extra_headers = vec![("Content-Security-Policy", csp_header(&nonce))];
     html_response(status, html, is_head, &extra_headers)
 }
 
@@ -858,7 +855,7 @@ pub(super) async fn error_page_titled(
     };
     let body = format!(
         "<div class=\"content-card\"><div class=\"empty-state\" data-error-page=\"1\">\
-         <div class=\"trust-icon\">{error_icon}</div><h1>{title}</h1>\
+         <div class=\"error-icon\">{error_icon}</div><h1>{title}</h1>\
          <p>{message}</p>{advice_html}<div class=\"page-actions\">\
          <a class=\"action primary\" href=\"/\" data-history-back data-history-fallback=\"/\" data-loading-scene=\"generic\">{back_icon}<span>返回上一页</span></a>\
          <a class=\"action\" href=\"/\" data-loading-scene=\"generic\">{home_icon}<span>返回首页</span></a></div></div></div>",

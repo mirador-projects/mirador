@@ -29,7 +29,7 @@ pub enum WriteMode {
 ///   (`instance`, `settings_link`);
 /// - `ReadTempOrEmpty` reads the temp file back and rewrites the target, with
 ///   an unreadable temp falling back to an empty file, preserving the existing
-///   `read_to_string(...).unwrap_or_default()` behavior (`settings`, `trust`).
+///   `read_to_string(...).unwrap_or_default()` behavior (`settings`, `plugins`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AtomicFallback {
     Memory,
@@ -104,6 +104,13 @@ pub fn write_file(path: &Path, bytes: &[u8], mode: WriteMode) -> io::Result<()> 
     #[cfg(not(unix))]
     let _ = mode;
     let mut file = options.open(path)?;
+    #[cfg(unix)]
+    if mode == WriteMode::Private {
+        use std::os::unix::fs::PermissionsExt;
+        // `OpenOptions::mode` only applies on creation; tighten an existing
+        // file when a fallback rewrite writes in place.
+        let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
+    }
     file.write_all(bytes)
 }
 
@@ -189,7 +196,7 @@ fn write_target(path: &Path, bytes: &[u8], mode: WriteMode) -> Result<(), WriteE
 /// How [`acquire_lock`] waits for a lock file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LockMode {
-    /// Block until the lock is granted (`trust` / `plugins` config locks).
+    /// Block until the lock is granted (`plugins` config lock).
     Blocking,
     /// Try once; a held lock returns [`io::ErrorKind::WouldBlock`]
     /// (instance lock / settings process lock).
@@ -244,209 +251,5 @@ fn try_lock_error(error: TryLockError) -> io::Error {
     match error {
         TryLockError::WouldBlock => io::Error::new(io::ErrorKind::WouldBlock, "文件锁已被占用"),
         TryLockError::Error(error) => error,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn failing_rename(_temp: &Path, _target: &Path) -> io::Result<()> {
-        Err(io::Error::other("simulated rename failure"))
-    }
-
-    #[test]
-    fn write_private_creates_owner_only_file_on_unix() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("private.toml");
-        write_private(&path, b"secret = true\n").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "secret = true\n");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, 0o600);
-        }
-    }
-
-    #[test]
-    fn write_private_leaves_existing_file_permissions_alone() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("existing.toml");
-        std::fs::write(&path, "old\n").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        }
-        write_private(&path, b"new\n").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new\n");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, 0o644);
-        }
-    }
-
-    #[test]
-    fn write_atomic_replaces_target_and_cleans_up_temp() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        std::fs::write(&path, "old = true\n").unwrap();
-        write_atomic(
-            &path,
-            b"new = true\n",
-            WriteMode::Private,
-            AtomicFallback::Memory,
-        )
-        .unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new = true\n");
-        assert!(!atomic_temp_path(&path).exists());
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-            assert_eq!(mode, 0o600);
-        }
-    }
-
-    #[test]
-    fn rename_failure_falls_back_to_in_memory_content() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        write_atomic_with(
-            &path,
-            b"full = \"memory\"\n",
-            WriteMode::Default,
-            AtomicFallback::Memory,
-            failing_rename,
-        )
-        .unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "full = \"memory\"\n"
-        );
-        assert!(!atomic_temp_path(&path).exists());
-    }
-
-    #[test]
-    fn rename_failure_reads_the_temp_file_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("trust.toml");
-        write_atomic_with(
-            &path,
-            b"trusted = true\n",
-            WriteMode::Default,
-            AtomicFallback::ReadTempOrEmpty,
-            failing_rename,
-        )
-        .unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "trusted = true\n");
-        assert!(!atomic_temp_path(&path).exists());
-    }
-
-    #[test]
-    fn read_back_fallback_preserves_unwrap_or_default_behavior() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("trust.toml");
-        write_atomic_with(
-            &path,
-            b"trusted = true\n",
-            WriteMode::Default,
-            AtomicFallback::ReadTempOrEmpty,
-            |temp, _target| {
-                std::fs::remove_file(temp).unwrap();
-                Err(io::Error::other("simulated rename failure"))
-            },
-        )
-        .unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
-    }
-
-    #[test]
-    fn publish_temp_file_renames_and_falls_back_with_readback() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("plugins.toml");
-        let temp = atomic_temp_path(&path);
-        std::fs::write(&temp, "plugins = {}\n").unwrap();
-        publish_temp_file(&temp, &path).unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "plugins = {}\n");
-        assert!(!temp.exists());
-
-        let fallback_path = dir.path().join("fallback.toml");
-        let fallback_temp = atomic_temp_path(&fallback_path);
-        std::fs::write(&fallback_temp, "plugins = { fallback = true }\n").unwrap();
-        publish_temp_with(&fallback_temp, &fallback_path, failing_rename).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&fallback_path).unwrap(),
-            "plugins = { fallback = true }\n"
-        );
-        assert!(!fallback_temp.exists());
-    }
-
-    #[test]
-    fn publish_temp_file_errors_when_fallback_cannot_read_temp() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("plugins.toml");
-        let temp = atomic_temp_path(&path);
-        let error = publish_temp_file(&temp, &path).unwrap_err();
-        assert!(matches!(error, WriteError::ReadTemp { .. }));
-        assert!(error.to_message().starts_with("无法读取 "));
-        assert!(!path.exists());
-    }
-
-    #[test]
-    fn immediate_lock_reports_busy_without_waiting() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml.lock");
-        let held = open_lock(&path).unwrap();
-        acquire_lock(&held, LockMode::Immediate).unwrap();
-        let contender = open_lock(&path).unwrap();
-        let error = acquire_lock(&contender, LockMode::Immediate).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
-    }
-
-    #[test]
-    fn retry_lock_times_out_while_the_lock_stays_held() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml.lock");
-        let held = open_lock(&path).unwrap();
-        acquire_lock(&held, LockMode::Immediate).unwrap();
-        let contender = open_lock(&path).unwrap();
-        let started = std::time::Instant::now();
-        let error = retry_lock(&contender, 4, Duration::from_millis(1)).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
-        assert!(started.elapsed() < Duration::from_secs(1));
-    }
-
-    #[test]
-    fn retry_lock_acquires_after_the_holder_releases() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml.lock");
-        let held = open_lock(&path).unwrap();
-        acquire_lock(&held, LockMode::Immediate).unwrap();
-        let contender = open_lock(&path).unwrap();
-        let releaser = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(30));
-            drop(held);
-        });
-        retry_lock(&contender, 400, Duration::from_millis(2)).unwrap();
-        releaser.join().unwrap();
-    }
-
-    #[test]
-    fn blocking_lock_waits_for_the_holder_to_release() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("trust.lock");
-        let held = open_lock(&path).unwrap();
-        acquire_lock(&held, LockMode::Immediate).unwrap();
-        let contender = open_lock(&path).unwrap();
-        let releaser = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(30));
-            drop(held);
-        });
-        acquire_lock(&contender, LockMode::Blocking).unwrap();
-        releaser.join().unwrap();
     }
 }

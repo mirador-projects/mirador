@@ -1,41 +1,23 @@
-//! Running-state values shown by the settings page (actual ports, editable
-//! root, per-root trust resolution). Split out of `settings_ui.rs` to keep the
-//! page handler readable and the file-size baseline in check.
+//! Running-state values shown by the settings page (actual main port and
+//! editable root). Split out of `settings_ui.rs` to keep the page handler
+//! readable and the file-size baseline in check.
 
 use super::*;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PortField {
-    Main,
-    Html,
+fn startup_port(snapshot: &RuntimeSnapshot) -> Option<u16> {
+    Some(snapshot.startup.port)
 }
 
-fn startup_port(snapshot: &RuntimeSnapshot, field: PortField) -> Option<u16> {
-    match field {
-        PortField::Main => Some(snapshot.startup.port),
-        PortField::Html => snapshot.startup.html_port,
-    }
+fn effective_port(snapshot: &RuntimeSnapshot) -> Option<u16> {
+    Some(snapshot.effective.port)
 }
 
-fn effective_port(snapshot: &RuntimeSnapshot, field: PortField) -> Option<u16> {
-    match field {
-        PortField::Main => Some(snapshot.effective.port),
-        PortField::Html => snapshot.effective.html_port,
-    }
+fn actual_port(snapshot: &RuntimeSnapshot) -> Option<u16> {
+    Some(snapshot.running.main_port)
 }
 
-fn actual_port(snapshot: &RuntimeSnapshot, field: PortField) -> Option<u16> {
-    match field {
-        PortField::Main => Some(snapshot.running.main_port),
-        PortField::Html => snapshot.running.html_port,
-    }
-}
-
-fn baseline_port(baseline: &StoredSettings, field: PortField) -> Option<u16> {
-    match field {
-        PortField::Main => baseline.port,
-        PortField::Html => baseline.html_port,
-    }
+fn baseline_port(baseline: &StoredSettings) -> Option<u16> {
+    baseline.port
 }
 
 /// Requested value that the form edits: the saved profile value when one
@@ -44,31 +26,28 @@ fn baseline_port(baseline: &StoredSettings, field: PortField) -> Option<u16> {
 /// if the on-demand settings process is restarted before the main process.
 fn editor_port(
     snapshot: &RuntimeSnapshot,
-    field: PortField,
     baseline: &StoredSettings,
     has_profile: bool,
 ) -> Option<u16> {
-    let stored = baseline_port(baseline, field);
+    let stored = baseline_port(baseline);
     if has_profile {
         stored
     } else {
-        effective_port(snapshot, field)
+        effective_port(snapshot)
     }
 }
 
-/// Value rendered in a port input. The page starts from what the running
-/// process actually bound (main-port fallback, auto-assigned HTML / settings
-/// ports); a save-only edit that changes the requested configuration is
-/// rendered instead until a restart applies it.
+/// Value rendered in the port input. The page starts from what the running
+/// process actually bound; a save-only edit that changes the requested
+/// configuration is rendered instead until a restart applies it.
 pub(super) fn displayed_port(
     snapshot: &RuntimeSnapshot,
-    field: PortField,
     baseline: &StoredSettings,
     has_profile: bool,
 ) -> Option<u16> {
-    let editor = editor_port(snapshot, field, baseline, has_profile);
-    if editor == startup_port(snapshot, field) {
-        actual_port(snapshot, field).or(editor)
+    let editor = editor_port(snapshot, baseline, has_profile);
+    if editor == startup_port(snapshot) {
+        actual_port(snapshot).or(editor)
     } else {
         editor
     }
@@ -76,30 +55,12 @@ pub(super) fn displayed_port(
 
 pub(super) fn displayed_port_string(
     snapshot: &RuntimeSnapshot,
-    field: PortField,
     baseline: &StoredSettings,
     has_profile: bool,
 ) -> String {
-    displayed_port(snapshot, field, baseline, has_profile)
+    displayed_port(snapshot, baseline, has_profile)
         .map(|port| port.to_string())
         .unwrap_or_default()
-}
-
-/// Keep an untouched auto `html_port` (left empty) as "auto" instead of
-/// persisting the actual port that happened to be bound.
-/// The rendered fields show the actual number, so compare against that
-/// baseline: only a different number is a real edit.
-pub(super) fn preserve_auto_ports(
-    stored: &mut StoredSettings,
-    snapshot: &RuntimeSnapshot,
-    baseline: &StoredSettings,
-    has_profile: bool,
-) {
-    let auto = editor_port(snapshot, PortField::Html, baseline, has_profile).is_none();
-    let shown = displayed_port(snapshot, PortField::Html, baseline, has_profile);
-    if auto && stored.html_port == shown {
-        stored.html_port = None;
-    }
 }
 
 fn status_row(id: &str, label: &str, value: &str, hint: &str) -> String {
@@ -131,29 +92,14 @@ fn status_path_row(id: &str, label: &str, path: &str) -> String {
 fn running_status_rows(snapshot: &RuntimeSnapshot) -> String {
     let running = &snapshot.running;
     let running_root = running.root.to_string_lossy().to_string();
-    let html_value = match running.html_port {
-        Some(port) => status_row(
-            "settings-running-html-port",
-            "HTML 第二 origin 端口",
-            &port.to_string(),
-            "",
-        ),
-        None => status_row(
-            "settings-running-html-port",
-            "HTML 第二 origin 端口",
-            "—",
-            "",
-        ),
-    };
     format!(
-        "{}{}{}",
+        "{}{}",
         status_row(
             "settings-running-main-port",
             "监听端口",
             &running.main_port.to_string(),
             "",
         ),
-        html_value,
         status_path_row("settings-running-root", "根目录", &running_root),
     )
 }
@@ -161,7 +107,6 @@ fn running_status_rows(snapshot: &RuntimeSnapshot) -> String {
 /// Right half of the runtime card: the profile values the next start will use,
 /// plus a summary of what still needs a restart.
 fn saved_status_section(
-    state: &AppState,
     snapshot: &RuntimeSnapshot,
     has_saved: bool,
     baseline: &crate::settings::StoredSettings,
@@ -175,10 +120,6 @@ fn saved_status_section(
         .port
         .map(|port| port.to_string())
         .unwrap_or_default();
-    let saved_html = baseline
-        .html_port
-        .map(|port| port.to_string())
-        .unwrap_or_else(|| "自动".to_string());
     let mut pending: Vec<&str> = Vec::new();
     let mut rows = String::new();
     if saved_root != running.root.to_string_lossy() {
@@ -198,19 +139,6 @@ fn saved_status_section(
             "",
         ));
     }
-    if baseline.html_port.is_some()
-        && baseline.html_port != running.html_port
-        && !state.safe
-        && !state.trust.trusted
-    {
-        pending.push("HTML 第二 origin 端口");
-        rows.push_str(&status_row(
-            "settings-saved-html-port",
-            "HTML 第二 origin 端口",
-            &saved_html,
-            "",
-        ));
-    }
     if pending.is_empty() {
         return String::new();
     }
@@ -225,12 +153,11 @@ fn saved_status_section(
 /// running process cannot change without a restart, so the page must show both
 /// the actual values and the profile values that the next start will use.
 pub(super) fn runtime_status_html(
-    state: &AppState,
     snapshot: &RuntimeSnapshot,
     has_saved: bool,
     baseline: &crate::settings::StoredSettings,
 ) -> String {
-    let saved_section = saved_status_section(state, snapshot, has_saved, baseline);
+    let saved_section = saved_status_section(snapshot, has_saved, baseline);
     let grid_class = if saved_section.is_empty() {
         "settings-config-grid is-single"
     } else {
@@ -250,86 +177,4 @@ pub(super) fn runtime_status_html(
         running_rows = running_status_rows(snapshot),
         saved_section = saved_section,
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use clap::Parser;
-
-    fn snapshot(cli: &Cli, main_port: u16, html_port: Option<u16>) -> RuntimeSnapshot {
-        let root = PathBuf::from("/srv/site");
-        let effective = EffectiveSettings::from_cli(cli, &root);
-        RuntimeSnapshot {
-            startup: effective.clone(),
-            effective,
-            running: RunningState {
-                root,
-                main_port,
-                html_port,
-            },
-            trusted: false,
-            security_level: 0,
-            listening_tls: false,
-            default_root: None,
-        }
-    }
-
-    #[test]
-    fn displayed_port_prefers_actual_values_then_pending_saves() {
-        let cli =
-            Cli::try_parse_from(["mirador", "--port", "8000", "--html-port", "8002"]).unwrap();
-        let snapshot = snapshot(&cli, 8001, Some(8003));
-        let baseline = StoredSettings {
-            port: Some(8000),
-            html_port: Some(8002),
-            ..StoredSettings::default()
-        };
-        assert_eq!(
-            displayed_port(&snapshot, PortField::Main, &baseline, true),
-            Some(8001)
-        );
-        assert_eq!(
-            displayed_port(&snapshot, PortField::Html, &baseline, true),
-            Some(8003)
-        );
-        // A save-only edit remains the editable value after a settings-process
-        // restart (startup snapshot is still 8000, saved profile is 9000).
-        let mut saved = baseline.clone();
-        saved.port = Some(9000);
-        assert_eq!(
-            displayed_port(&snapshot, PortField::Main, &saved, true),
-            Some(9000)
-        );
-        // Ephemeral instances have no saved profile baseline.
-        assert_eq!(
-            displayed_port(&snapshot, PortField::Main, &saved, false),
-            Some(8001)
-        );
-    }
-
-    #[test]
-    fn auto_ports_stay_auto_until_the_actual_value_is_edited() {
-        let cli = Cli::try_parse_from(["mirador", "--port", "8000"]).unwrap();
-        let snapshot = snapshot(&cli, 8001, Some(8002));
-        let baseline = StoredSettings {
-            port: Some(8000),
-            ..StoredSettings::default()
-        };
-        let mut stored = StoredSettings {
-            port: Some(8001),
-            html_port: Some(8002),
-            ..StoredSettings::default()
-        };
-        preserve_auto_ports(&mut stored, &snapshot, &baseline, true);
-        assert_eq!(stored.port, Some(8001));
-        assert_eq!(stored.html_port, None);
-        let mut edited = StoredSettings {
-            port: Some(8001),
-            html_port: Some(9002),
-            ..StoredSettings::default()
-        };
-        preserve_auto_ports(&mut edited, &snapshot, &baseline, true);
-        assert_eq!(edited.html_port, Some(9002));
-    }
 }

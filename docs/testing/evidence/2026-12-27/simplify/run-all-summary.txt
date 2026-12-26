@@ -1,0 +1,146 @@
+$ bash tests/run-all.sh
+exit 0
+
+== web typecheck ==
+== rust fmt ==
+== rust clippy ==
+== rust tests ==
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.12s
+test result: ok. 50 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.76s
+test result: ok. 75 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.25s
+test result: ok. 60 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.33s
+test result: ok. 48 passed; 0 failed; 9 ignored; 0 measured; 0 filtered out; finished in 2.59s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 68 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== feature traceability ==
+feature map OK: 14 categories, 22 subcategories, 93 features, 1456 branch rows, 93 integration scenarios
+== doc links ==
+doc links: ok (1391 checked)
+== css baseline ==
+css baseline: ok (12 stylesheets, Chromium 111+)
+== js baseline ==
+js baseline: ok (target chrome111, API baseline 111+)
+== code standards ==
+code standards: ok（生产文件135个、测试文件264个、生产函数1820个；超限文件0项、超限函数0项，与基线一致）
+== dependency audit ==
+advisories ok, bans ok, licenses ok, sources ok
+== build release binary ==
+== feature integration suites ==
+== feature: ARC-01 格式识别、虚拟路径、目录与下载 ==
+== feature: ARC-02 嵌套深度、惰性展开与页面提示 ==
+== feature: ARC-03 安全、预算、解压缓存与错误分类 ==
+== feature: ARC-04 链接、特殊条目与根内边界 ==
+== feature: ARC-05 加密压缩包、密码弹窗与解锁会话 ==
+== feature: ARC-06 压缩包内预览、导航/搜索边界与文件夹打包 ==
+== feature: BRW-01 目录列表、排序与行布局 ==
+== feature: BRW-02 目录行交互、更多菜单与文件图标 ==
+== feature: BRW-03 空目录四态与读取边界 ==
+== feature: BRW-04 面包屑与返回原行定位 ==
+== feature: BRW-05 文件夹打包下载与 token ==
+== feature: BRW-06 目录/文件路由、MIME 与下载 ==
+== feature: BRW-07 导航分层预载、脊柱与安全校验 ==
+== feature: BRW-08 导航交互、缓存、懒加载与容错 ==
+== feature: DLV-01 构建、预构建与单文件离线资源 ==
+== feature: DLV-02 工具链固定、CI 矩阵与发布/产物冒烟 ==
+== feature: DLV-03 Chromium 111 基线与 CSS/JS 静态检查 ==
+== feature: DLV-04 工程门禁与依赖审计 ==
+== feature: DLV-05 性能预算与测试基础设施 ==
+  ok   performance run covers 100 KB text
+  ok   performance run covers 1 MB text
+  ok   performance run covers 10 MB text
+  ok   performance run covers 1 MB Rust
+== feature: ENC-01 编码检测顺序、解码、标签与预览/搜索 ==
+== feature: ENC-02 raw/下载/子资源 charset 与二进制嗅探 ==
+== feature: EXP-01 导出入口、按钮、菜单与权限 ==
+== feature: EXP-02 PNG/PDF 导出与打印样式 ==
+== feature: EXP-03 单文件 HTML：资源内嵌、主题字体与离线运行 ==
+== feature: EXP-04 单文件 HTML：链接文档递归、部分确认与复制反馈 ==
+== feature: EXP-05 离线包导出、token 与安全边界 ==
+== feature: MD-05 文档页布局、代码条与图片放大 ==
+== feature: MD-06 文档行定位与搜索落点 ==
+== feature: MD-07 大 Markdown 轻量源码 ==
+== feature: MD-01 CommonMark 基础语义与代码/列表/引用 ==
+== feature: MD-02 表格、删除线、任务、脚注、告警、定义、emoji/上下标/高亮/数学 ==
+== feature: MD-03 链接/图片 URL 重写、协议白名单与自动链接 ==
+== feature: MD-04 裸 HTML 透传、标题锚点、front matter 与扩展名 ==
+== feature: MED-01 媒体识别、原字节、MIME 与安全边界 ==
+== feature: MED-02 媒体预览岛、目录播放列表与图片/音视频控制 ==
+== feature: MED-03 键盘、焦点、全屏、关闭动画与减动效 ==
+== feature: PLG-05 格式化提供者、优先级与候选链 ==
+== feature: PLG-06 源码页格式化入口与临时格式化 UI ==
+== feature: PLG-07 /_format 契约、系统格式化与错误分类 ==
+== feature: PLG-08 Prettier Worker、Java 与语言覆盖 ==
+== feature: PLG-09 内容保持门、保守兜底与失败恢复 ==
+== feature: PLG-10 格式化输出、并发、超时与上传限制 ==
+== feature: PLG-01 插件宿主组合、依赖、Effect 回滚与状态机 ==
+== feature: PLG-02 内置插件贡献、禁用回退与页面联动 ==
+== feature: PLG-03 系统工具探测、外部 manifest 与插件目录 ==
+== feature: PLG-04 插件开关、作用域、设置页卡片与诊断 ==
+== feature: RUN-01 CLI 命令拓扑、默认值与参数校验 ==
+== feature: RUN-02 运行单元命名、目录与配置持久化 ==
+== feature: RUN-03 run 启动、同名运行中与停止后重跑 ==
+== feature: RUN-04 --from 复制运行单元与托管 TLS ==
+== feature: RUN-05 运行锁、单实例与陈旧运行时清理 ==
+== feature: RUN-06 监听绑定、端口规则与启动校验顺序 ==
+== feature: RUN-07 settings-link 运行单元链接 ==
+== feature: RUN-08 settings-link --global 与全局设置进程 ==
+== feature: RUN-09 设置进程生命周期、会话退出与保存并重启 ==
+== feature: RUN-10 instances 输出（TTY/TSV/JSON） ==
+== feature: SCH-01 入口、范围、扫描与名称/内容匹配 ==
+== feature: SCH-02 当前目录优先、排序与分组 ==
+== feature: SCH-03 分批扫描、游标、限制与继续搜索 ==
+== feature: SCH-04 计数、截断、空态与无 JS ==
+== feature: SCH-05 结果链接、行定位与搜索交互 ==
+== feature: SEC-03 CSP、nonce 与安全响应头 ==
+== feature: SEC-04 路径归一化、符号链接与特殊文件 ==
+== feature: SEC-05 内部 URL 标记与真实文件优先 ==
+== feature: SEC-06 HTML/XHTML 顶层、源码、下载与同源交付 ==
+== feature: SEC-07 子资源 MIME、SVG sandbox 与安全响应头 ==
+== feature: SEC-08 路由方法、错误页、状态码、缓存与压缩 ==
+== feature: SEC-09 TLS 服务、Secure Cookie 与同端口 308 ==
+== feature: SET-01 settings.toml 优先级、容错与原子保存 ==
+== feature: SET-02 全局设置保存事务与回滚 ==
+== feature: SET-03 plugins.toml 共享、诊断与 revision ==
+== feature: SET-04 设置链接交换、会话 Cookie 与 lock/ping ==
+== feature: SET-05 运行单元设置页字段与页面外壳 ==
+== feature: SET-06 全局设置页字段、格式化器与工具上传 ==
+== feature: SET-07 设置表单解析与两端字段校验 ==
+== feature: SET-08 保存确认、revision 冲突、错误恢复与反馈 ==
+== feature: SET-09 设置帮助、折叠与无 JS ==
+== feature: SET-10 TLS 配置编辑、证书上传与生效 ==
+== feature: SRC-01 源码页入口、页头、操作与行号/行锚点 ==
+== feature: SRC-02 大文件分块、Worker 高亮与软换行 ==
+== feature: SRC-03 超大文件轻量模式 ==
+== feature: SRC-04 查找、复制、下载、minimap 与滚动条 ==
+== feature: UI-06 导航浮层、更多/信息菜单、层叠与焦点 ==
+== feature: UI-07 Loading 遮罩、场景、生命周期与导航 loading ==
+== feature: UI-08 无 JS 与 app.js 失败降级 ==
+== feature: UI-09 可访问性、键盘、减少动态效果与打印 ==
+== feature: UI-10 字体、图标、资产按需加载、压缩与零外链 ==
+== feature: UI-11 文案与信息架构 ==
+== feature: UI-01 页面外壳、顶栏、面包屑、主岛与 PageHead ==
+== feature: UI-02 响应式断点、移动折叠与触屏 ==
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+== feature: UI-04 主题、六色板与外观浮层 ==
+== feature: UI-05 TOC 三形态、scroll-spy 与细轨 ==
+Features: 93  assertions: 9047 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 123.0s
+== baseline probe 111 ==
+== source performance ==
+  ok   100 KB text: 148 ms (budget 1500 ms)
+  ok   1 MB text: 135 ms (budget 1500 ms)
+  ok   10 MB text: 172 ms (budget 3000 ms)
+  ok   1 MB Rust: 101 ms (budget 1500 ms)
+== artifact smoke ==
+PASS=7 FAIL=0
+ALL LOCAL CHECKS PASSED

@@ -21,5 +21,4 @@ pub mod server;
 pub mod settings;
 pub mod settings_link;
 pub mod theme;
-pub mod trust;
 mod util;

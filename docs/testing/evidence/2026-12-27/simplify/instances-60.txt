@@ -1,0 +1,11 @@
+运行单元   主地址     设置页地址     根目录      配置目录
+visual-un  http://12  http://127.0.  /private/v  /private/va
+it         7.0.0.1:6  0.1:61386      ar/folders  r/folders/y
+           1337                      /yy/sm1ft6  y/sm1ft6td7
+                                     td7r1_1vb4  r1_1vb4k9ph
+                                     k9phljq800  ljq80000gn/
+                                     00gn/T/mir  T/mirador-c
+                                     ador-visua  onfig-a4v6S
+                                     l-root-RMV  L/instances
+                                     Xlb         /visual-uni
+                                                 t

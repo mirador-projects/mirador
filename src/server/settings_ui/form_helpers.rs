@@ -10,8 +10,7 @@ pub(super) fn size_values_equal(left: &str, right: &str) -> bool {
     }
 }
 /// The value each setting would have without this run's explicit CLI flags:
-/// the profile's saved value, otherwise the built-in default. A stored
-/// `html_port` of `None` means "auto", which is also the default.
+/// the profile's saved value, otherwise the built-in default.
 pub(super) fn settings_baseline(
     stored: &crate::settings::StoredSettings,
     default_root: Option<&str>,
@@ -21,7 +20,6 @@ pub(super) fn settings_baseline(
     crate::settings::StoredSettings {
         host: stored.host.clone().or(Some(defaults.host)),
         port: stored.port.or(Some(defaults.port)),
-        html_port: stored.html_port,
         plugins: stored.plugins.clone(),
         // Older runtime records predate `default_root`; fall back to the
         // effective root so we never invent an override.
@@ -30,7 +28,6 @@ pub(super) fn settings_baseline(
             .clone()
             .or_else(|| default_root.map(str::to_string))
             .or_else(|| Some(effective_root.to_string())),
-        safe: stored.safe.or(Some(defaults.safe)),
         max_preview: stored.max_preview.clone().or(Some(defaults.max_preview)),
         export_max_bytes: stored
             .export_max_bytes

@@ -65,7 +65,6 @@ export class SettingsController extends SettingsSession {
           action: payload.action === "restart" ? "restart" : "save",
           settings_revision: payload.settings_revision,
           plugins_revision: payload.plugins_revision,
-          trust_revision: payload.trust_revision,
         };
       } else if (
         payload &&
@@ -125,7 +124,6 @@ export class SettingsController extends SettingsSession {
     for (const name of [
       "settings_revision",
       "plugins_revision",
-      "trust_revision",
     ] as const) {
       const value = outcome[name];
       if (typeof value !== "string") continue;

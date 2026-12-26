@@ -1,0 +1,24 @@
+{
+  "report": "docs/testing/reports/2026-12-27-real-large-cases.md",
+  "targeted": {
+    "file": "large-cases.txt",
+    "command": "node tests/run-feature.mjs PLG-06 ARC-03 ARC-06 --jobs 1",
+    "features": 3,
+    "assertions": 410
+  },
+  "unit_7z": {
+    "file": "large-7z-unit.txt",
+    "command": "cargo test --test unit_archives real_large_7z -- --nocapture"
+  },
+  "acceptance": {
+    "file": "run-all-summary.txt",
+    "command": "bash tests/run-all.sh",
+    "exit": 0,
+    "result": "ALL LOCAL CHECKS PASSED",
+    "features": 93,
+    "assertions": 9142,
+    "rust_passed": 578,
+    "rust_ignored": 9
+  },
+  "large_data_policy": "generated into temp directories at test time; no >1 MB files added under tests/ or docs/"
+}

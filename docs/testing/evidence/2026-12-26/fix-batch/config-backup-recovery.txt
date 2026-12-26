@@ -1,0 +1,17 @@
+settings.toml corruption recovery (real binary)
+
+case: one invalid field + one invalid [plugins] entry
+valid max_preview kept: true
+valid format-prettier kept: true
+invalid archive_max_depth dropped/defaulted: true
+invalid plugin entry dropped: true
+backup equals original bytes: true
+settings.toml mode: 600
+settings.toml.bak mode: 600
+trust.toml mode: 600
+stderr warning: warning: could not parse settings /private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-evidence-config-VWFL7J/instances/recover/settings.toml: ignored invalid field `archive_max_depth` | warning: could not parse settings /private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-evidence-config-VWFL7J/instances/recover/settings.toml: ignored invalid field `plugins.format-prettier-java`
+
+case: syntax-invalid TOML
+backup equals corrupt original bytes: true
+canonical rewrite valid: true
+settings.toml mode: 600

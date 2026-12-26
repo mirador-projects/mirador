@@ -12,9 +12,9 @@ pub(super) fn plugin() -> Box<dyn Plugin> {
             "ext-html",
             "HTML 文件处理",
             PluginKind::Builtin,
-            &["core.fs", "core.trust", "core.csp"],
+            &["core.fs", "core.csp"],
             &["ext.html"],
-            "处理 HTML 文件：信任目录直接打开，未信任目录用独立端口隔离。",
+            "处理 HTML 文件：直接打开原文件并支持源码预览。",
         ),
         vec![Contribution::Preview(PreviewKind::Html, 800)],
     )
@@ -34,7 +34,7 @@ fn is_xhtml_path(path: &Path) -> bool {
 }
 
 /// `.html` / `.htm` and the XHTML family (`.xhtml` / `.xht`) share the same
-/// Trust gate, second-origin handoff and source preview.
+/// main-origin delivery and source preview.
 pub(crate) fn is_html_path(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())

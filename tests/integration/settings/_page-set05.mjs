@@ -1,0 +1,286 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { withServer } from '../../support/harness.mjs';
+import {
+  cleanUrl,
+  decodeEntities,
+  fetchText,
+  formValues,
+  newSettingsLink,
+  openRunSession,
+  postForm,
+  postJson,
+  realpath,
+  waitMounted,
+} from './_page-helpers.mjs';
+
+const GROUPS = ['服务', '内容与预览', '导出', '资源限制', 'TLS 与诊断', '插件与能力'];
+const ALLOWED_FIELDS = [
+  'host', 'port', 'root', 'no_search', 'verbose',
+  'max_preview', 'max_preview_value', 'max_preview_unit',
+  'export_max_bytes', 'export_max_bytes_value', 'export_max_bytes_unit',
+  'export_max_pages', 'export_max_depth', 'archive_max_depth',
+  'archive_max_bytes', 'archive_max_bytes_value', 'archive_max_bytes_unit',
+  'archive_max_extracted_bytes', 'archive_max_extracted_bytes_value', 'archive_max_extracted_bytes_unit',
+  'archive_max_entries', 'archive_max_entry_bytes', 'archive_max_entry_bytes_value', 'archive_max_entry_bytes_unit',
+  'archive_cache_bytes', 'archive_cache_bytes_value', 'archive_cache_bytes_unit',
+  'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file',
+  'folder_zip_max_bytes', 'folder_zip_max_bytes_value', 'folder_zip_max_bytes_unit',
+  'format_max_output_bytes', 'format_max_output_bytes_value', 'format_max_output_bytes_unit',
+  'format_max_concurrency',
+  'tls_cert_path', 'tls_cert_file', 'tls_key_path', 'tls_key_file',
+  'plugins_form', 'csrf', 'settings_revision',
+];
+const FORBIDDEN_FIELDS = [
+  'html_port', 'safe', 'trusted', 'security_level', 'formatter_path_biome', 'format_max_upload_bytes',
+  'port_tries', 'settings_port', 'profile_name', 'plugins_revision', 'trust_revision',
+  'settings_port', 'formatter_file_biome',
+];
+
+function formFieldNames(html) {
+  const names = new Set();
+  for (const match of html.matchAll(/<input\b[^>]*\bname="([^"]+)"/g)) names.add(decodeEntities(match[1]));
+  for (const match of html.matchAll(/<select\b[^>]*\bname="([^"]+)"/g)) names.add(decodeEntities(match[1]));
+  return names;
+}
+
+export const set05 = {
+  id: 'SET-05',
+  title: '运行单元设置页字段与页面外壳',
+  async run(t, ctx) {
+    const root = await realpath(ctx.fixtureRoot);
+    await withServer({ root: ctx.fixtureRoot, unitName: 'set-05', noSettings: true }, async (server) => {
+      const session = await openRunSession(server);
+      const clean = session.clean;
+      const cookie = session.cookie;
+      const page = await fetchText(clean, { headers: { cookie } });
+      const html = page.text;
+
+      // --- route boundary and headers ----------------------------------------
+      t.eq('main origin /settings with marker is 404', (await fetch(`${server.url}/settings?__mirador=settings`)).status, 404);
+      t.eq('settings origin unmarked /settings is 404', (await fetch(`${new URL(clean).origin}/settings`)).status, 404);
+      t.eq('settings origin rejects PUT on /settings', (await fetch(clean, { method: 'PUT' })).status, 405);
+      t.eq('settings page GET is 200', page.status, 200);
+      const csp = page.headers.get('content-security-policy') || '';
+      const scriptSrc = /script-src ([^;]+)/.exec(csp)?.[1] || '';
+      t.includes('page CSP wraps frame-ancestors none', csp, "default-src 'none'");
+      t.includes('page CSP restricts frame ancestors', csp, "frame-ancestors 'none'");
+      t.includes('page CSP uses a nonce script-src', csp, "script-src 'nonce-");
+      t.excludes('page CSP has no script self', csp, "script-src 'self'");
+      t.excludes('page CSP script-src has no unsafe-inline', scriptSrc, 'unsafe-inline');
+      t.eq('page X-Frame-Options is DENY', page.headers.get('x-frame-options'), 'DENY');
+      t.eq('page Referrer-Policy is same-origin', page.headers.get('referrer-policy'), 'same-origin');
+      t.eq('page keeps no-store and nosniff', [page.headers.get('cache-control'), page.headers.get('x-content-type-options')], ['no-store', 'nosniff']);
+      const head = await fetch(clean, { method: 'HEAD', headers: { cookie } });
+      t.eq('HEAD page is 200 with an empty body', [head.status, (await head.text()).length], [200, 0]);
+      t.eq('HEAD content-length matches the GET body bytes', Number(head.headers.get('content-length')), Buffer.byteLength(html));
+
+      // --- shell, title, marker, no topbar -----------------------------------
+      t.includes('title is 设置 · mirador', html, '<title>设置 · mirador</title>');
+      t.includes('page is noindex', html, '<meta name="robots" content="noindex,nofollow">');
+      t.includes('html starts in no-js standalone shell', html, 'class="no-js settings-standalone-html"');
+      t.includes('body declares page=settings', html, 'data-page="settings"');
+      t.includes('body islands list is only settings', html, 'data-islands="settings"');
+      t.includes('heading is 设置', html, '<h1>设置</h1>');
+      t.excludes('standalone page has no site topbar', html, 'class="topbar"');
+      t.excludes('standalone page has no site shell', html, 'class="app"');
+      t.excludes('standalone page has no external stylesheet', html, 'rel="stylesheet" href="http');
+      t.excludes('standalone page has no external script', html, '<script src="http');
+      t.eq('settings island script is embedded and marked', /\/_assets\/app\.js\?__mirador=asset&v=[0-9a-f]+/.test(html), true);
+
+      // --- six collapsed groups and nested plugin groups ---------------------
+      const groupTitles = [...html.matchAll(/<details class="settings-group settings-disclosure[^"]*"[^>]*>[\s\S]*?<span class="settings-summary-title">([^<]+)<\/span>/g)].map((match) => match[1]);
+      t.eq('six collapsible settings groups in order', groupTitles, GROUPS);
+      t.eq('settings groups start collapsed', [...html.matchAll(/<details class="settings-group settings-disclosure[^"]*"[^>]*\bopen\b/g)].length, 0);
+      const summaries = [...html.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>/g)].map((match) => match[1]);
+      t.eq('no help tooltip trigger sits in a group summary', summaries.some((summary) => summary.includes('data-tip')), false);
+      t.eq('plugins panel has three nested plugin groups', ['核心能力', '内容与预览', '格式化器'].every((title) => html.includes(`<span class="plugin-group-title">${title}</span>`)), true);
+      t.eq('nested plugin groups start collapsed', [...html.matchAll(/<details class="plugin-group"[^>]*\bopen\b/g)].length, 0);
+      t.includes('resource limits explains positive-only values', html, '数值必须大于 0，0 不表示不限制');
+      t.includes('export subgroup', html, '导出最大页数');
+      t.includes('search subgroup', html, '搜索单批最多扫描文件数');
+      t.includes('service summary describes listening address, port and root', html, '监听地址、端口与根目录');
+      t.excludes('service summary has no HTML second origin', html, '监听地址、端口、HTML 第二 origin 与根目录');
+      t.includes('content summary describes preview, archive depth and search', html, '预览上限、压缩包嵌套深度与搜索');
+      t.excludes('content summary has no safe mode', html, '安全模式、预览上限、压缩包嵌套深度与搜索');
+
+      // --- field coverage and exclusions -------------------------------------
+      const names = formFieldNames(html);
+      const missing = ALLOWED_FIELDS.filter((name) => !names.has(name));
+      t.eq('all run-unit fields are rendered', missing, []);
+      const forbidden = FORBIDDEN_FIELDS.filter((name) => names.has(name));
+      t.eq('run-unit page omits global/trust/unsupported fields', forbidden, []);
+      t.eq('run-unit page has no global upload limit', html.includes('format_max_upload_bytes'), false);
+      t.eq('run-unit page has no Trust editor', html.includes('settings-trust-list'), false);
+      t.eq('run-unit page has no plugin provider block', html.includes('插件提供者'), false);
+      t.eq('run-unit page has no formatter path controls', /name="formatter_path_/.test(html), false);
+      t.eq('run-unit page keeps a plugin switch for every non-core card', html.includes('name="plugin:format-prettier"') && html.includes('name="plugin:ext-highlight"'), true);
+      t.eq('core plugins are listed without switches', html.includes('plugin:core-fs'), false);
+
+      // --- buttons, form wiring, TLS absence ----------------------------------
+      t.includes('form posts multipart to the clean route', html, '<form class="settings-form" method="post" enctype="multipart/form-data" action="/settings?__mirador=settings">');
+      t.eq('save and save-and-restart buttons are present', [...html.matchAll(/<button class="action[^"]*" type="submit" name="action" value="(save|restart)">([^<]+)<\/button>/g)].map((m) => [m[1], m[2]]), [['save', '保存'], ['restart', '保存并重启']]);
+      t.eq('csrf and settings revision hidden inputs are present', Boolean(formValues(html).csrf) && Boolean(formValues(html).settings_revision), true);
+      t.eq('TLS helper does not offer clear when TLS is unconfigured', html.includes('name="tls_clear"'), false);
+      t.includes('TLS section shows the HTTP state', html, '当前监听：HTTP。未配置 TLS。');
+      t.includes('TLS section keeps path pickers', html, 'name="tls_cert_file"');
+
+      // --- instance card, runtime card and baseline echo ----------------------
+      const values = formValues(html);
+      t.includes('instance card is present', html, 'id="settings-config-banner"');
+      t.includes('instance card names the unit', html, 'id="settings-unit-name">set-05<');
+      t.includes('instance card shows the config dir', html, `id="settings-config-path"`);
+      t.includes('instance card shares config paths', html, '共享配置');
+      t.includes('instance card has a plugins path copy button', html, 'data-copy-config="#settings-plugins-path"');
+      t.excludes('instance card has no trust path copy button', html, 'data-copy-config="#settings-trust-path"');
+      t.excludes('instance card has no Trust row', html, 'Trust 与安全级别');
+      t.excludes('runtime card has no HTML second origin row', html, 'settings-running-html-port');
+      t.includes('runtime card is present', html, 'id="settings-runtime-banner"');
+      t.includes('runtime card shows the listening port', html, `id="settings-running-main-port">${server.port}<`);
+      t.includes('runtime card shows the root', html, 'id="settings-running-root"');
+      t.eq('runtime card has no pending section before a save', html.includes('已保存待重启'), false);
+      t.eq('initial form values echo the running instance', {
+        host: values.host, port: values.port,
+        root: values.root, maxValue: values.max_preview_value, maxUnit: values.max_preview_unit,
+        maxBase: values.max_preview, exportValue: values.export_max_bytes_value, exportUnit: values.export_max_bytes_unit,
+        exportPages: values.export_max_pages, exportDepth: values.export_max_depth,
+        archiveDepth: values.archive_max_depth, archiveBytes: values.archive_max_bytes_value,
+        searchScan: values.search_scan_files, formatConcurrency: values.format_max_concurrency,
+        noSearch: values.no_search ?? null,
+      }, {
+        host: '127.0.0.1', port: String(server.port), root,
+        maxValue: '20', maxUnit: 'M', maxBase: '20M', exportValue: '50', exportUnit: 'M',
+        exportPages: '200', exportDepth: '16', archiveDepth: '2', archiveBytes: '200',
+        searchScan: '2000', formatConcurrency: '2', noSearch: null,
+      });
+      const baseline = JSON.parse(decodeEntities(/id="settings-unit-baseline" value="([^"]*)"/.exec(html)?.[1] || '{}'));
+      t.eq('baseline JSON covers defaults and root', {
+        host: baseline.host, port: baseline.port, root: baseline.root,
+        max_preview: baseline.max_preview, archive_max_bytes: baseline.archive_max_bytes,
+      }, { host: '127.0.0.1', port: String(server.port), root, max_preview: '20M', archive_max_bytes: '200M' });
+      t.eq('baseline JSON omits removed safe/html_port keys', ['safe', 'html_port'].filter((key) => key in baseline), []);
+
+      // --- plain save flash, JSON save without page flash ----------------------
+      const plainSave = await postForm(clean, cookie, { ...values, action: 'save' }, { accept: 'text/html' });
+      t.eq('plain form save redirects with 303', [plainSave.status, plainSave.headers.get('location')], [303, '/settings?__mirador=settings']);
+      const flashPage = await fetchText(clean, { headers: { cookie } });
+      t.includes('one-shot flash shows the saved notice', flashPage.text, 'id="settings-saved-status" role="status">设置已保存。');
+      t.eq('saved settings.toml has no removed safe/html_port keys', [formValues(flashPage.text).safe, formValues(flashPage.text).html_port], [undefined, undefined]);
+      const noFlashPage = await fetchText(clean, { headers: { cookie } });
+      t.eq('flash is consumed by the next page load', noFlashPage.text.includes('设置已保存。'), false);
+      const jsonSave = await postJson(clean, cookie, { ...formValues(noFlashPage.text), action: 'save' });
+      t.eq('JSON save returns ok/save/redirect and a revision', [jsonSave.status, jsonSave.body.ok, jsonSave.body.action, jsonSave.body.redirect, typeof jsonSave.body.settings_revision], [200, true, 'save', '/settings?__mirador=settings', 'string']);
+      const afterJson = await fetchText(clean, { headers: { cookie } });
+      t.eq('JSON save does not write a page flash', afterJson.text.includes('设置已保存。'), false);
+      t.eq('JSON save updates the revision hidden value', formValues(afterJson.text).settings_revision, jsonSave.body.settings_revision);
+
+      // --- HTML escaping on error re-render and custom host ---------------------
+      const revBefore = formValues(afterJson.text).settings_revision;
+      const settingsBefore = await readFile(server.settingsPath, 'utf8');
+      const badRoot = `<script>alert("root")</script>`;
+      const badRootSave = await postForm(clean, cookie, {
+        ...formValues(afterJson.text), action: 'save', root: badRoot, max_preview_value: '33',
+      }, { accept: 'text/html' });
+      const badRootHtml = await badRootSave.text();
+      t.eq('invalid root re-render answers 400', badRootSave.status, 400);
+      t.excludes('escape: raw script never reappears', badRootHtml, `<script>alert("root")</script>`);
+      t.includes('escape: root value is entity encoded', badRootHtml, '&lt;script&gt;alert(&quot;root&quot;)&lt;/script&gt;');
+      t.includes('escape: dialog error is entity encoded', badRootHtml, 'data-confirm-field="root"');
+      t.includes('error re-render preserves other edited fields', badRootHtml, 'name="max_preview_value" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="33"');
+      t.includes('error re-render marks the dialog to reopen', badRootHtml, 'data-open-confirm="1" data-confirm-action="save" data-confirm-field="root"');
+      t.includes('error re-render keeps the dialog message', badRootHtml, '根目录不存在或无法访问：&lt;script&gt;alert(&quot;root&quot;)&lt;/script&gt;');
+      t.eq('failed save leaves settings.toml unchanged', await readFile(server.settingsPath, 'utf8'), settingsBefore);
+      t.eq('form revision is still the same after failed save', formValues(badRootHtml).settings_revision, revBefore);
+      const badHost = 'bad<script> host';
+      const badHostSave = await postForm(clean, cookie, {
+        ...formValues(badRootHtml), action: 'save', root, host: badHost,
+      }, { accept: 'text/html' });
+      const badHostHtml = await badHostSave.text();
+      t.eq('invalid host re-render answers 400', badHostSave.status, 400);
+      t.excludes('custom host raw script is escaped', badHostHtml, 'bad<script> host');
+      t.includes('custom host option is escaped', badHostHtml, 'bad&lt;script&gt; host');
+      t.includes('custom host error is shown in the dialog', badHostHtml, '监听地址不能为空，也不能包含空白字符');
+      t.includes('custom host stays selected in the option', badHostHtml, '<option value="bad&lt;script&gt; host" selected>');
+
+      // --- session ended page --------------------------------------------------
+      const ended = await fetchText(clean);
+      t.eq('session-ended page is 404', ended.status, 404);
+      t.includes('session-ended page keeps the standalone shell', ended.text, '<h1>设置</h1>');
+      t.includes('session-ended page names the unit', ended.text, 'mirador settings-link set-05');
+      t.excludes('session-ended page omits the form', ended.text, 'class="settings-form"');
+    });
+
+    // --- pending restart card after a save-only root change ------------------
+    await withServer({ root: ctx.fixtureRoot, unitName: 'set-05-pending', noSettings: true }, async (server) => {
+      const session = await openRunSession(server);
+      const clean = session.clean;
+      const cookie = session.cookie;
+      const first = await fetchText(clean, { headers: { cookie } });
+      const values = formValues(first.text);
+      t.eq('page has no HTML second origin port input', ['html_port', 'safe'].filter((name) => name in values), []);
+
+      const altPath = join(ctx.fixtureTempDir, 'set-05-alt-root');
+      await mkdir(altPath, { recursive: true });
+      const altRoot = await realpath(altPath);
+      await writeFile(join(altRoot, 'only-alt.txt'), 'alt only\n');
+      const changed = await postJson(clean, cookie, {
+        ...values, action: 'save', root: altRoot,
+      });
+      t.eq('pending root save succeeds', changed.status, 200);
+      const pending = await fetchText(clean, { headers: { cookie } });
+      t.includes('pending card appears after a save-only change', pending.text, '已保存待重启');
+      t.includes('pending card lists the saved root', pending.text, `id="settings-saved-root"`);
+      t.excludes('pending card has no HTML second origin row', pending.text, 'settings-saved-html-port');
+      t.excludes('pending page has no HTML second origin text', pending.text, 'HTML 第二 origin');
+      t.excludes('pending card omits unchanged main port', pending.text, 'id="settings-saved-main-port"');
+      t.includes('running card still shows the old root', pending.text, `id="settings-running-root" title="${root}"`);
+      t.includes('saved pending card shows the alt root', pending.text, `id="settings-saved-root" title="${altRoot}"`);
+      t.eq('form fields echo the saved pending root', formValues(pending.text).root, altRoot);
+      t.eq('save-only does not switch the running main service', (await fetchText(`${server.url}/doc.md`)).status, 200);
+      t.eq('save-only root is not served before restart', (await fetch(`${server.url}/only-alt.txt`)).status, 404);
+    });
+
+    // --- root path escaping in the runtime card ------------------------------
+    const weirdPath = join(ctx.fixtureTempDir, 'weird & <root>');
+    await mkdir(weirdPath, { recursive: true });
+    const weirdRoot = await realpath(weirdPath);
+    await writeFile(join(weirdRoot, 'doc.md'), '# weird\n');
+    await withServer({ root: weirdRoot, unitName: 'set-05-weird', noSettings: true }, async (server) => {
+      const session = await openRunSession(server);
+      const page = await fetchText(session.clean, { headers: { cookie: session.cookie } });
+      const runningRoot = /id="settings-running-root"[^>]*>([^<]*)</.exec(page.text)?.[1] || '';
+      t.eq('runtime card escapes path characters', runningRoot, weirdRoot.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'));
+      t.excludes('raw rpc path markup never appears', page.text, 'weird & <root>');
+    });
+
+    // --- no-JS native details -------------------------------------------------
+    await withServer({ root: ctx.fixtureRoot, unitName: 'set-05-nojs', noSettings: true }, async (server) => {
+      const link = newSettingsLink(server);
+      const page = await ctx.browser.openPage();
+      try {
+        await page.setViewport(1440, 900);
+        await page.send('Emulation.setScriptExecutionDisabled', { value: true });
+        await page.goto(link);
+        t.eq('no-JS page keeps the no-js class', await page.evaluate('document.documentElement.className'), 'no-js settings-standalone-html');
+        t.eq('no-JS page has no island runtime', await page.evaluate('typeof window.__miradorIslands'), 'undefined');
+        const closed = await page.evaluate("document.querySelectorAll('details.settings-group').length + ':' + document.querySelectorAll('details.settings-group[open]').length");
+        t.eq('no-JS page renders all six groups closed', closed, '6:0');
+        const toggled = await page.evaluate(`(() => {
+          const groups = [...document.querySelectorAll('details.settings-group')];
+          const service = groups.find((item) => item.querySelector('.settings-summary-title')?.textContent === '服务');
+          service.querySelector('summary').click();
+          const opened = service.open;
+          service.querySelector('summary').click();
+          const closed = service.open;
+          const plugins = groups.find((item) => item.querySelector('.settings-summary-title')?.textContent === '插件与能力');
+          plugins.querySelector('summary').click();
+          return { opened, closed, plugins: plugins.open, formFields: service.querySelectorAll('input, select').length };
+        })()`);
+        t.eq('no-JS native details expand and collapse', [toggled.opened, toggled.closed, toggled.plugins], [true, false, true]);
+        t.eq('no-JS expanded group exposes its controls', toggled.formFields > 0, true);
+      } finally {
+        await page.close();
+      }
+    });
+  },
+};

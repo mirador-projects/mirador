@@ -54,7 +54,7 @@ export function docKindFromPath(pathname: string): ExportDocKind | null {
 }
 
 export function isInternalDocQuery(url: URL): boolean {
-  return ['raw', 'download', 'view', 'open', '__mirador'].some((key) => url.searchParams.has(key));
+  return ['raw', 'download', 'view', '__mirador'].some((key) => url.searchParams.has(key));
 }
 
 export function parseDocLink(rawHref: string, docBase: string): ParsedDocLink {

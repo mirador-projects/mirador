@@ -1,0 +1,592 @@
+{
+  "categories": [
+    {
+      "slug": "runtime",
+      "title": "运行单元与启动",
+      "subcategories": [
+        {
+          "slug": "cli",
+          "title": "CLI 与启动",
+          "features": [
+            {
+              "id": "RUN-01",
+              "title": "CLI 命令拓扑、默认值与参数校验"
+            },
+            {
+              "id": "RUN-02",
+              "title": "运行单元命名、目录与配置持久化"
+            },
+            {
+              "id": "RUN-03",
+              "title": "run 启动、同名运行中与停止后重跑"
+            },
+            {
+              "id": "RUN-04",
+              "title": "--from 复制运行单元与托管 TLS"
+            },
+            {
+              "id": "RUN-05",
+              "title": "运行锁、单实例与陈旧运行时清理"
+            },
+            {
+              "id": "RUN-06",
+              "title": "监听绑定、端口规则与启动校验顺序"
+            }
+          ]
+        },
+        {
+          "slug": "ops",
+          "title": "实例与设置链接",
+          "features": [
+            {
+              "id": "RUN-07",
+              "title": "settings-link 运行单元链接"
+            },
+            {
+              "id": "RUN-08",
+              "title": "settings-link --global 与全局设置进程"
+            },
+            {
+              "id": "RUN-09",
+              "title": "设置进程生命周期、会话退出与保存并重启"
+            },
+            {
+              "id": "RUN-10",
+              "title": "instances 输出（TTY/TSV/JSON）"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "settings",
+      "title": "设置页与配置",
+      "subcategories": [
+        {
+          "slug": "config",
+          "title": "配置持久化",
+          "features": [
+            {
+              "id": "SET-01",
+              "title": "settings.toml 优先级、容错与原子保存"
+            },
+            {
+              "id": "SET-02",
+              "title": "全局设置保存事务与回滚"
+            },
+            {
+              "id": "SET-03",
+              "title": "plugins.toml 共享、诊断与 revision"
+            }
+          ]
+        },
+        {
+          "slug": "page",
+          "title": "设置页与保存",
+          "features": [
+            {
+              "id": "SET-04",
+              "title": "设置链接交换、会话 Cookie 与 lock/ping"
+            },
+            {
+              "id": "SET-05",
+              "title": "运行单元设置页字段与页面外壳"
+            },
+            {
+              "id": "SET-06",
+              "title": "全局设置页字段、格式化器与工具上传"
+            },
+            {
+              "id": "SET-07",
+              "title": "设置表单解析与两端字段校验"
+            },
+            {
+              "id": "SET-08",
+              "title": "保存确认、revision 冲突、错误恢复与反馈"
+            },
+            {
+              "id": "SET-09",
+              "title": "设置帮助、折叠与无 JS"
+            },
+            {
+              "id": "SET-10",
+              "title": "TLS 配置编辑、证书上传与生效"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "plugins",
+      "title": "插件与格式化",
+      "subcategories": [
+        {
+          "slug": "host",
+          "title": "插件宿主",
+          "features": [
+            {
+              "id": "PLG-01",
+              "title": "插件宿主组合、依赖、Effect 回滚与状态机"
+            },
+            {
+              "id": "PLG-02",
+              "title": "内置插件贡献、禁用回退与页面联动"
+            },
+            {
+              "id": "PLG-03",
+              "title": "系统工具探测、外部 manifest 与插件目录"
+            },
+            {
+              "id": "PLG-04",
+              "title": "插件开关、作用域、设置页卡片与诊断"
+            }
+          ]
+        },
+        {
+          "slug": "format",
+          "title": "临时格式化",
+          "features": [
+            {
+              "id": "PLG-05",
+              "title": "格式化提供者、优先级与候选链"
+            },
+            {
+              "id": "PLG-06",
+              "title": "源码页格式化入口与临时格式化 UI"
+            },
+            {
+              "id": "PLG-07",
+              "title": "/_format 契约、系统格式化与错误分类"
+            },
+            {
+              "id": "PLG-08",
+              "title": "Prettier Worker、Java 与语言覆盖"
+            },
+            {
+              "id": "PLG-09",
+              "title": "内容保持门、保守兜底与失败恢复"
+            },
+            {
+              "id": "PLG-10",
+              "title": "格式化输出、并发、超时与上传限制"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "security",
+      "title": "安全、HTTP 与 HTML",
+      "subcategories": [
+        {
+          "slug": "boundary",
+          "title": "边界与响应安全",
+          "features": [
+            {
+              "id": "SEC-03",
+              "title": "CSP、nonce 与安全响应头"
+            },
+            {
+              "id": "SEC-04",
+              "title": "路径归一化、符号链接与特殊文件"
+            },
+            {
+              "id": "SEC-05",
+              "title": "内部 URL 标记与真实文件优先"
+            }
+          ]
+        },
+        {
+          "slug": "http",
+          "title": "HTTP 与 HTML",
+          "features": [
+            {
+              "id": "SEC-06",
+              "title": "HTML/XHTML 顶层、源码、下载与同源交付"
+            },
+            {
+              "id": "SEC-07",
+              "title": "子资源 MIME、SVG sandbox 与安全响应头"
+            },
+            {
+              "id": "SEC-08",
+              "title": "路由方法、错误页、状态码、缓存与压缩"
+            },
+            {
+              "id": "SEC-09",
+              "title": "TLS 服务、Secure Cookie 与同端口 308"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "browse",
+      "title": "目录与导航",
+      "subcategories": [
+        {
+          "slug": "directory",
+          "title": "目录浏览",
+          "features": [
+            {
+              "id": "BRW-01",
+              "title": "目录列表、排序与行布局"
+            },
+            {
+              "id": "BRW-02",
+              "title": "目录行交互、更多菜单与文件图标"
+            },
+            {
+              "id": "BRW-03",
+              "title": "空目录四态与读取边界"
+            },
+            {
+              "id": "BRW-04",
+              "title": "面包屑与返回原行定位"
+            },
+            {
+              "id": "BRW-05",
+              "title": "文件夹打包下载与 token"
+            },
+            {
+              "id": "BRW-06",
+              "title": "目录/文件路由、MIME 与下载"
+            }
+          ]
+        },
+        {
+          "slug": "nav",
+          "title": "全站导航",
+          "features": [
+            {
+              "id": "BRW-07",
+              "title": "导航分层预载、脊柱与安全校验"
+            },
+            {
+              "id": "BRW-08",
+              "title": "导航交互、缓存、懒加载与容错"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "markdown",
+      "title": "Markdown 渲染",
+      "subcategories": [
+        {
+          "slug": "render",
+          "title": "渲染语义",
+          "features": [
+            {
+              "id": "MD-01",
+              "title": "CommonMark 基础语义与代码/列表/引用"
+            },
+            {
+              "id": "MD-02",
+              "title": "表格、删除线、任务、脚注、告警、定义、emoji/上下标/高亮/数学"
+            },
+            {
+              "id": "MD-03",
+              "title": "链接/图片 URL 重写、协议白名单与自动链接"
+            },
+            {
+              "id": "MD-04",
+              "title": "裸 HTML 透传、标题锚点、front matter 与扩展名"
+            }
+          ]
+        },
+        {
+          "slug": "document",
+          "title": "文档页",
+          "features": [
+            {
+              "id": "MD-05",
+              "title": "文档页布局、代码条与图片放大"
+            },
+            {
+              "id": "MD-06",
+              "title": "文档行定位与搜索落点"
+            },
+            {
+              "id": "MD-07",
+              "title": "大 Markdown 轻量源码"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "source",
+      "title": "源码与文本",
+      "subcategories": [
+        {
+          "slug": "view",
+          "title": "源码页",
+          "features": [
+            {
+              "id": "SRC-01",
+              "title": "源码页入口、页头、操作与行号/行锚点"
+            },
+            {
+              "id": "SRC-02",
+              "title": "大文件分块、Worker 高亮与软换行"
+            },
+            {
+              "id": "SRC-03",
+              "title": "超大文件轻量模式"
+            },
+            {
+              "id": "SRC-04",
+              "title": "查找、复制、下载、minimap 与滚动条"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "search",
+      "title": "搜索",
+      "subcategories": [
+        {
+          "slug": "query",
+          "title": "搜索与结果",
+          "features": [
+            {
+              "id": "SCH-01",
+              "title": "入口、范围、扫描与名称/内容匹配"
+            },
+            {
+              "id": "SCH-02",
+              "title": "当前目录优先、排序与分组"
+            },
+            {
+              "id": "SCH-03",
+              "title": "分批扫描、游标、限制与继续搜索"
+            },
+            {
+              "id": "SCH-04",
+              "title": "计数、截断、空态与无 JS"
+            },
+            {
+              "id": "SCH-05",
+              "title": "结果链接、行定位与搜索交互"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "encoding",
+      "title": "编码检测",
+      "subcategories": [
+        {
+          "slug": "detect",
+          "title": "检测与消费",
+          "features": [
+            {
+              "id": "ENC-01",
+              "title": "编码检测顺序、解码、标签与预览/搜索"
+            },
+            {
+              "id": "ENC-02",
+              "title": "raw/下载/子资源 charset 与二进制嗅探"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "archives",
+      "title": "压缩包",
+      "subcategories": [
+        {
+          "slug": "browse",
+          "title": "压缩包浏览",
+          "features": [
+            {
+              "id": "ARC-01",
+              "title": "格式识别、虚拟路径、目录与下载"
+            },
+            {
+              "id": "ARC-02",
+              "title": "嵌套深度、惰性展开与页面提示"
+            },
+            {
+              "id": "ARC-03",
+              "title": "安全、预算、解压缓存与错误分类"
+            },
+            {
+              "id": "ARC-04",
+              "title": "链接、特殊条目与根内边界"
+            },
+            {
+              "id": "ARC-05",
+              "title": "加密压缩包、密码弹窗与解锁会话"
+            },
+            {
+              "id": "ARC-06",
+              "title": "压缩包内预览、导航/搜索边界与文件夹打包"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "media",
+      "title": "媒体预览",
+      "subcategories": [
+        {
+          "slug": "preview",
+          "title": "媒体预览",
+          "features": [
+            {
+              "id": "MED-01",
+              "title": "媒体识别、原字节、MIME 与安全边界"
+            },
+            {
+              "id": "MED-02",
+              "title": "媒体预览岛、目录播放列表与图片/音视频控制"
+            },
+            {
+              "id": "MED-03",
+              "title": "键盘、焦点、全屏、关闭动画与减动效"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "export",
+      "title": "导出",
+      "subcategories": [
+        {
+          "slug": "web",
+          "title": "浏览器导出",
+          "features": [
+            {
+              "id": "EXP-01",
+              "title": "导出入口、按钮、菜单与权限"
+            },
+            {
+              "id": "EXP-02",
+              "title": "PNG/PDF 导出与打印样式"
+            },
+            {
+              "id": "EXP-03",
+              "title": "单文件 HTML：资源内嵌、主题字体与离线运行"
+            },
+            {
+              "id": "EXP-04",
+              "title": "单文件 HTML：链接文档递归、部分确认与复制反馈"
+            },
+            {
+              "id": "EXP-05",
+              "title": "离线包导出、token 与安全边界"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "ui",
+      "title": "界面外壳与交互",
+      "subcategories": [
+        {
+          "slug": "shell",
+          "title": "外壳与主题",
+          "features": [
+            {
+              "id": "UI-01",
+              "title": "页面外壳、顶栏、面包屑、主岛与 PageHead"
+            },
+            {
+              "id": "UI-02",
+              "title": "响应式断点、移动折叠与触屏"
+            },
+            {
+              "id": "UI-03",
+              "title": "固定主岛、内部滚动、自定义滚动条与回顶"
+            },
+            {
+              "id": "UI-04",
+              "title": "主题、六色板与外观浮层"
+            },
+            {
+              "id": "UI-05",
+              "title": "TOC 三形态、scroll-spy 与细轨"
+            }
+          ]
+        },
+        {
+          "slug": "interaction",
+          "title": "交互与降级",
+          "features": [
+            {
+              "id": "UI-06",
+              "title": "导航浮层、更多/信息菜单、层叠与焦点"
+            },
+            {
+              "id": "UI-07",
+              "title": "Loading 遮罩、场景、生命周期与导航 loading"
+            },
+            {
+              "id": "UI-08",
+              "title": "无 JS 与 app.js 失败降级"
+            },
+            {
+              "id": "UI-09",
+              "title": "可访问性、键盘、减少动态效果与打印"
+            },
+            {
+              "id": "UI-10",
+              "title": "字体、图标、资产按需加载、压缩与零外链"
+            },
+            {
+              "id": "UI-11",
+              "title": "文案与信息架构"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "delivery",
+      "title": "交付与质量",
+      "subcategories": [
+        {
+          "slug": "build",
+          "title": "构建与交付",
+          "features": [
+            {
+              "id": "DLV-01",
+              "title": "构建、预构建与单文件离线资源"
+            },
+            {
+              "id": "DLV-02",
+              "title": "工具链固定、CI 矩阵与发布/产物冒烟"
+            },
+            {
+              "id": "DLV-03",
+              "title": "Chromium 111 基线与 CSS/JS 静态检查"
+            }
+          ]
+        },
+        {
+          "slug": "quality",
+          "title": "质量门禁",
+          "features": [
+            {
+              "id": "DLV-04",
+              "title": "工程门禁与依赖审计"
+            },
+            {
+              "id": "DLV-05",
+              "title": "性能预算与测试基础设施"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -150,16 +150,22 @@ pub struct PreparedPluginConfigUpdate {
 }
 
 impl PreparedPluginConfigUpdate {
-    pub fn commit(mut self) -> Result<(), String> {
+    /// Write the staged config while keeping the plugins lock held, so a caller
+    /// coordinating multiple config files can roll back before releasing it.
+    pub fn write(&self) -> Result<(), String> {
         fsutil::write_atomic(
             &self.path,
             self.text.as_bytes(),
-            WriteMode::Default,
+            WriteMode::Private,
             crate::fsutil::AtomicFallback::ReadTempOrEmpty,
         )
-        .map_err(|error| error.to_message())?;
+        .map_err(|error| error.to_message())
+    }
+
+    pub fn commit(mut self) -> Result<(), String> {
+        let result = self.write();
         drop(self.lock.take());
-        Ok(())
+        result
     }
 }
 

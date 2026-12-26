@@ -76,24 +76,17 @@ fn nav_file_kind(path: &Path) -> &'static str {
 
 #[derive(Clone, Copy)]
 struct NavLinkOptions {
-    safe: bool,
     html_preview: bool,
-    source_preview: bool,
     markdown_preview: bool,
     archive_preview: bool,
 }
 
 fn nav_link_scene(path: &Path, options: NavLinkOptions) -> Option<&'static str> {
-    if options.archive_preview && !options.safe && archive::ArchiveKind::detect(path).is_some() {
+    if options.archive_preview && archive::ArchiveKind::detect(path).is_some() {
         return Some("extract");
     }
     if html_plugin::is_html_path(path) {
-        let opens_page = if options.safe {
-            options.html_preview || !options.source_preview
-        } else {
-            options.html_preview
-        };
-        return opens_page.then_some("preview");
+        return options.html_preview.then_some("preview");
     }
     match nav_file_kind(path) {
         "doc" if options.markdown_preview => Some("preview"),
@@ -157,12 +150,7 @@ fn nav_dir_relative(raw: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-fn read_nav_entries(
-    root: &Path,
-    dir: &Path,
-    safe: bool,
-    partial: &mut bool,
-) -> std::io::Result<Vec<NavEntry>> {
+fn read_nav_entries(root: &Path, dir: &Path, partial: &mut bool) -> std::io::Result<Vec<NavEntry>> {
     let read_dir = std::fs::read_dir(dir)?;
     let mut entries = Vec::new();
     for entry in read_dir {
@@ -193,9 +181,6 @@ fn read_nav_entries(
         if !is_dir && !file_type.is_file() {
             continue;
         }
-        if !is_dir && safe && !allowed_in_safe_mode(&entry.path()) {
-            continue;
-        }
         entries.push(NavEntry {
             is_dir,
             rel: nav_rel_path(root, &entry.path()),
@@ -221,7 +206,7 @@ fn nav_children(
     links: NavLinkOptions,
     partial: &mut bool,
 ) -> std::io::Result<Vec<NavNode>> {
-    let entries = read_nav_entries(root, dir, links.safe, partial)?;
+    let entries = read_nav_entries(root, dir, partial)?;
     let mut nodes = Vec::with_capacity(entries.len());
     for entry in entries {
         if entry.is_dir {
@@ -354,9 +339,7 @@ pub(super) async fn nav(
     let root = state.root.clone();
     let root_label = root.display().to_string();
     let links = NavLinkOptions {
-        safe: state.safe,
         html_preview: state.plugins.preview(PreviewKind::Html),
-        source_preview: state.plugins.preview(PreviewKind::Source),
         markdown_preview: state.plugins.preview(PreviewKind::Markdown),
         archive_preview: state.plugins.preview(PreviewKind::Archive),
     };

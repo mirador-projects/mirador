@@ -1,0 +1,335 @@
+// PLG-06 real large-file formatting scenario.
+//
+// Kept in a `_` helper (runner/feature-map skip it, same split as
+// archives/_browse-*.mjs) so tests/integration/plugins/format.mjs stays under
+// the 1500-line test-file budget. The main PLG-06 scenario calls
+// runLargeFormatScenario() after its fake-rustfmt server block.
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { delimiter, join } from 'node:path';
+import { withServer } from '../../support/harness.mjs';
+import {
+  clickFormat,
+  fetchLog,
+  installFetchLog,
+  installOverlayRecorder,
+  makeDir,
+  overlayEvents,
+  postFormat,
+  writeText,
+} from './_support.mjs';
+
+// The large result is not a committed fixture and is not padded with blank
+// lines: this scenario generates real Rust source at runtime in a temp root
+// and formats it with the real rustfmt from the Rust toolchain (PATH). The
+// default rustfmt config is used (no rustfmt.toml); the system-rustfmt
+// provider runs `rustfmt --emit stdout --edition 2024` (server fallback: 2021).
+const LARGE_FORMAT_ITEMS = 5400;
+const LARGE_FORMAT_MARKER = 'LARGE_FORMAT_END_MARKER';
+const LARGE_SOURCE_MIN_BYTES = 350 * 1024;
+const LARGE_RESULT_MIN_CHARS = 256 * 1024;
+const LARGE_RESULT_MIN_LINES = 5000;
+const LARGE_RESULT_CHUNK_LINES = 500;
+
+/**
+ * Real Rust source: 5403 non-empty lines (421,361 bytes, ~411 KiB). Every one
+ * of the 5400 `pub const` item lines is deliberately misformatted, and the
+ * header function is unformatted too, so real rustfmt rewrites content across
+ * the whole file instead of only the first line. The unique marker is the last
+ * line. Real rustfmt output is 5408 lines / 394,409 bytes (~385 KiB), so it
+ * crosses BOTH chunk thresholds (>256 KiB and >5000 lines) without lowering
+ * anything.
+ */
+function generateLargeRustSource() {
+  const lines = [
+    '//! Generated large Rust source for PLG-06; formatted end-to-end by real rustfmt.',
+    'fn main(){let first=ITEM_0001;println!("{first}");}',
+  ];
+  for (let index = 1; index <= LARGE_FORMAT_ITEMS; index += 1) {
+    const id = String(index).padStart(4, '0');
+    lines.push(`pub   const   ITEM_${id} : &str ="large-format-fixture-item-${id}-0123456789" ;`);
+  }
+  lines.push(`// ${LARGE_FORMAT_MARKER}`);
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Locate the real rustfmt on the test runner's PATH. The large-file scenario
+ * must never silently skip or fall back to a stub: a missing rustfmt fails loudly.
+ */
+function findRealRustfmt() {
+  const name = process.platform === 'win32' ? 'rustfmt.exe' : 'rustfmt';
+  for (const dir of (process.env.PATH || '').split(delimiter).filter(Boolean)) {
+    const candidate = join(dir, name);
+    if (!existsSync(candidate)) continue;
+    const version = spawnSync(candidate, ['--version'], { encoding: 'utf8', timeout: 15000 });
+    if (version.status === 0) {
+      return { dir, version: version.stdout.trim() };
+    }
+  }
+  throw new Error(
+    'PLG-06 requires the real rustfmt from the Rust toolchain on PATH (for example `rustup component add rustfmt`); the large-file formatting case must not be skipped.',
+  );
+}
+
+/**
+ * Run the real large-file E2E: real rustfmt over /_format (asserting both
+ * chunk thresholds on the real output) and through the real Chrome source page
+ * (system-rustfmt entry, chunked formatted view, complete content, gutter,
+ * minimap refresh, no overlay flash, toggle back).
+ */
+export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
+  const realRustfmt = findRealRustfmt();
+  const largeRoot = join(ctx.fixtureTempDir, 'large-root');
+  await makeDir(largeRoot);
+  const largeSource = generateLargeRustSource();
+  const largePath = join(largeRoot, 'large.rs');
+  await writeText(largePath, largeSource);
+  const largeFile = await stat(largePath);
+  const generatedLines = largeSource.split('\n').slice(0, -1);
+  t.eq('generated large Rust source is a real file over 350 KiB', largeFile.size > LARGE_SOURCE_MIN_BYTES, true);
+  t.eq(
+    'generated large Rust source has over 5400 non-empty lines',
+    [generatedLines.length > 5400, generatedLines.every((line) => line.trim().length > 0)],
+    [true, true],
+  );
+  t.eq('generated large Rust source ends with the unique marker', generatedLines[generatedLines.length - 1], `// ${LARGE_FORMAT_MARKER}`);
+  t.includes('large-file scenario uses the real toolchain rustfmt', realRustfmt.version, 'rustfmt');
+
+  await withServer(
+    {
+      root: largeRoot,
+      configDir,
+      env: { PATH: `${realRustfmt.dir}${delimiter}${bin}` },
+      unitName: 'plg06large',
+      noSettings: true,
+    },
+    async (server) => {
+      // Warm the real rustfmt process and pin the real formatting result:
+      // it must cross BOTH the 256 KiB and the 5000-line chunk thresholds.
+      const direct = await postFormat(server, {
+        provider: 'system-rustfmt',
+        filename: 'large.rs',
+        content: largeSource,
+      });
+      t.eq('real rustfmt formats the generated large source over /_format', direct.status, 200);
+      const formattedBody = direct.text.replace(/\r?\n$/, '');
+      const formattedLines = formattedBody.split('\n');
+      t.eq('real rustfmt output exceeds 256 KiB', direct.text.length > LARGE_RESULT_MIN_CHARS, true);
+      t.eq('real rustfmt output exceeds 5000 lines', formattedLines.length > LARGE_RESULT_MIN_LINES, true);
+      t.eq('real rustfmt output has no blank-line padding', formattedLines.every((line) => line.trim().length > 0), true);
+      t.eq('real rustfmt output ends with the unique marker', formattedLines[formattedLines.length - 1], `// ${LARGE_FORMAT_MARKER}`);
+      const inputLineSet = new Set(largeSource.split('\n'));
+      const changedOutputLines = formattedLines.filter((line) => !inputLineSet.has(line)).length;
+      t.eq(
+        'real rustfmt rewrites item lines across the whole file, not just the header',
+        [
+          changedOutputLines > 5000,
+          formattedLines.filter((line) => /^pub const ITEM_\d{4}: &str = /.test(line)).length,
+          largeSource.split('\n').filter((line) => line.startsWith('pub   const')).length,
+          formattedBody.includes('pub   const'),
+        ],
+        [true, LARGE_FORMAT_ITEMS, LARGE_FORMAT_ITEMS, false],
+      );
+      t.includes(
+        'real rustfmt rewrites a middle item',
+        formattedBody,
+        'pub const ITEM_2700: &str = "large-format-fixture-item-2700-0123456789";',
+      );
+      t.eq(
+        'real rustfmt output keeps the real const items',
+        [
+          formattedBody.includes('pub const ITEM_0001: &str = "large-format-fixture-item-0001-0123456789";'),
+          formattedBody.includes('pub const ITEM_5400: &str = "large-format-fixture-item-5400-0123456789";'),
+        ],
+        [true, true],
+      );
+      t.eq(
+        'real rustfmt rewrites the unformatted header instead of echoing the input',
+        [
+          direct.text !== largeSource,
+          formattedBody.startsWith(
+            '//! Generated large Rust source for PLG-06; formatted end-to-end by real rustfmt.\nfn main() {\n    let first = ITEM_0001;\n    println!("{first}");\n}',
+          ),
+        ],
+        [true, true],
+      );
+
+      await ctx.withPage(async (page) => {
+        await page.goto(`${server.url}/large.rs`);
+        await page.waitFor("document.querySelector('.source-wrap.source-chunked') !== null", 6000);
+        await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
+        const entry = await page.evaluate(`(() => {
+          const source = document.querySelector('.source-wrap');
+          const button = document.getElementById('format-toggle');
+          return {
+            provider: source?.dataset.formatProvider || '',
+            engine: source?.dataset.formatEngine || '',
+            candidates: Array.from(JSON.parse(source?.dataset.formatCandidates || '[]')).map((item) => item.provider),
+            button: !!button,
+            label: button?.querySelector('span:not(.icon)')?.textContent || '',
+            sourceLines: Number(source?.dataset.sourceLines || 0),
+            originalChunks: document.querySelectorAll('.source-wrap:not(.source-format-view) .source-chunk').length,
+          };
+        })()`);
+        t.eq('large source page exposes system-rustfmt', [entry.provider, entry.engine, entry.candidates], ['system-rustfmt', 'system', ['system-rustfmt']]);
+        t.eq('large source page renders the format button', [entry.button, entry.label], [true, '格式化']);
+        t.eq(
+          'large original source page is chunked as well',
+          [
+            entry.sourceLines > LARGE_RESULT_MIN_LINES,
+            entry.originalChunks,
+            entry.originalChunks === Math.ceil(entry.sourceLines / LARGE_RESULT_CHUNK_LINES),
+          ],
+          [true, Math.ceil(entry.sourceLines / LARGE_RESULT_CHUNK_LINES), true],
+        );
+
+        // Wait until the minimap has painted the original source, then snapshot.
+        const minimapPainted = `(() => {
+          const canvas = document.querySelector('.minimap canvas');
+          if (!canvas || !canvas.width || !canvas.height) return false;
+          const probe = document.createElement('canvas');
+          probe.width = canvas.width;
+          probe.height = canvas.height;
+          return canvas.toDataURL() !== probe.toDataURL();
+        })()`;
+        t.eq('large source minimap paints before formatting', await page.waitFor(minimapPainted, 5000), true);
+        const beforeMini = await page.evaluate("document.querySelector('.minimap canvas')?.toDataURL() || ''");
+        await installFetchLog(page);
+        await installOverlayRecorder(page);
+        await page.evaluate(`(() => {
+          window.__formatEvents = 0;
+          document.addEventListener('mirador:source-format-change', () => { window.__formatEvents += 1; });
+        })()`);
+        await clickFormat(page);
+        t.eq('real large format renders a chunked formatted view', await page.waitFor("document.querySelector('.source-format-view.source-chunked') !== null", 12000), true);
+        const expectedChunks = Math.ceil(formattedLines.length / LARGE_RESULT_CHUNK_LINES);
+        t.eq(
+          'chunked formatted view is complete',
+          await page.waitFor(`document.querySelectorAll('.source-format-view .source-chunk').length === ${expectedChunks}`, 5000),
+          true,
+        );
+        const largeInfo = await page.evaluate(`(() => {
+          const view = document.querySelector('.source-format-view');
+          const chunks = Array.from(view.querySelectorAll('.source-chunk'));
+          const fullText = chunks.map((chunk) => chunk.querySelector('.code code')?.textContent || '').join('\\n');
+          const original = document.querySelector('.source-wrap:not(.source-format-view)');
+          const originalText = Array.from(original?.querySelectorAll('.source-chunk .code code') || []).map((code) => code.textContent || '').join('');
+          const button = document.getElementById('format-toggle');
+          return {
+            classes: view.className,
+            chunks: chunks.length,
+            starts: chunks.slice(0, 3).map((chunk) => chunk.dataset.start),
+            rows: chunks.slice(0, 3).map((chunk) => chunk.dataset.rows),
+            lastStart: chunks[chunks.length - 1]?.dataset.start,
+            lastRows: chunks[chunks.length - 1]?.dataset.rows,
+            firstGutter: chunks[0].querySelector('.gutter')?.textContent || '',
+            fullText,
+            chars: fullText.length,
+            lines: fullText.split('\\n').length,
+            anchors: view.querySelectorAll('.gutter a[id^="L"]').length,
+            sourceFormatted: document.body.dataset.sourceFormatted || '',
+            originalHidden: original?.hidden === true,
+            originalChunks: original?.querySelectorAll('.source-chunk').length ?? -1,
+            originalText,
+            label: button?.querySelector('span:not(.icon)')?.textContent || '',
+            pressed: button?.getAttribute('aria-pressed') || '',
+            tip: button?.dataset.tip || '',
+            ariaDisabled: button?.getAttribute('aria-disabled') || '',
+            events: window.__formatEvents,
+          };
+        })()`);
+        t.eq('real large formatted view has the expected classes', largeInfo.classes, 'source-wrap source-format-view source-chunked');
+        t.eq('real large formatted view sets the formatted marker', largeInfo.sourceFormatted, '1');
+        t.eq('real large formatted view uses 500-line chunks', [largeInfo.starts[0], largeInfo.starts[1], largeInfo.rows[0], largeInfo.rows[1]], ['1', '501', '500', '500']);
+        t.eq('chunk count matches the real formatted line count', [largeInfo.chunks, largeInfo.lines, expectedChunks], [expectedChunks, formattedLines.length, expectedChunks]);
+        t.eq(
+          'last chunk records its start line and row count',
+          [largeInfo.lastStart, largeInfo.lastRows],
+          [
+            String((expectedChunks - 1) * LARGE_RESULT_CHUNK_LINES + 1),
+            String(formattedLines.length - (expectedChunks - 1) * LARGE_RESULT_CHUNK_LINES),
+          ],
+        );
+        t.eq('first formatted chunk gutter lists 500 line numbers', [largeInfo.firstGutter.split('\n').length, largeInfo.firstGutter.startsWith('1\n2\n3\n')], [500, true]);
+        t.eq('formatted chunked view has no anchor ids (known boundary)', largeInfo.anchors, 0);
+        t.eq('real formatted DOM exceeds 256 KiB and 5000 lines', [largeInfo.chars > LARGE_RESULT_MIN_CHARS, largeInfo.lines > LARGE_RESULT_MIN_LINES], [true, true]);
+        t.eq('real formatted DOM matches the /_format rustfmt result completely', largeInfo.fullText, formattedBody);
+        t.eq('real formatted DOM ends with the unique marker', largeInfo.fullText.endsWith(`\n// ${LARGE_FORMAT_MARKER}`), true);
+        t.eq(
+          'formatted view contains normalized lines throughout the file',
+          [
+            largeInfo.fullText.includes('pub const ITEM_2700: &str = "large-format-fixture-item-2700-0123456789";'),
+            largeInfo.fullText.includes('pub const ITEM_5400: &str = "large-format-fixture-item-5400-0123456789";'),
+            largeInfo.fullText.includes('pub   const'),
+          ],
+          [true, true, false],
+        );
+        t.eq('original source is hidden while formatted', largeInfo.originalHidden, true);
+        t.eq(
+          'large source stays present under the formatted view',
+          [
+            largeInfo.originalChunks > 5,
+            largeInfo.originalText.includes(`// ${LARGE_FORMAT_MARKER}`),
+            largeInfo.originalText.includes('pub   const   ITEM_5400 : &str ='),
+          ],
+          [true, true, true],
+        );
+        t.eq('toggle switches to original with the large result', [largeInfo.label, largeInfo.pressed, largeInfo.tip, largeInfo.ariaDisabled], ['原文', 'true', '原文', '']);
+        t.eq('large format change event dispatches once', largeInfo.events, 1);
+        const largeFetch = await fetchLog(page);
+        t.eq('large format issues exactly one server request', largeFetch.length, 1);
+        t.includes('large format request uses the internal format marker', largeFetch[0]?.url || '', '/_format?__mirador=format');
+        t.eq('large format request is a POST', largeFetch[0]?.method, 'POST');
+        t.includes('large format request names system-rustfmt', largeFetch[0]?.body || '', '"provider":"system-rustfmt"');
+        t.includes('large format request names large.rs', largeFetch[0]?.body || '', '"filename":"large.rs"');
+        t.eq(
+          'large format uploads the whole generated source',
+          [largeFetch[0]?.body.length > LARGE_SOURCE_MIN_BYTES, largeFetch[0]?.body.includes(LARGE_FORMAT_MARKER)],
+          [true, true],
+        );
+        t.eq('real large format never flashes an overlay', (await overlayEvents(page)).length, 0);
+        t.eq(
+          'first visible formatted chunk is lazily highlighted',
+          await page.waitFor("document.querySelector('.source-format-view .source-chunk')?.dataset.highlightReady === '1'", 5000),
+          true,
+        );
+        t.eq('large formatted view refreshes the minimap', await page.waitFor(`(document.querySelector('.minimap canvas')?.toDataURL() || '') !== ${JSON.stringify(beforeMini)}`, 5000), true);
+
+        await clickFormat(page);
+        t.eq(
+          'large formatted view toggles back to the original source',
+          await page.waitFor("document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap')?.hidden === false", 4000),
+          true,
+        );
+        const restored = await page.evaluate(`(() => {
+          const original = document.querySelector('.source-wrap');
+          const chunks = Array.from(original.querySelectorAll('.source-chunk'));
+          const text = chunks.map((chunk) => chunk.querySelector('.code code')?.textContent || '').join('');
+          const button = document.getElementById('format-toggle');
+          return {
+            formatted: document.body.dataset.sourceFormatted || '',
+            chunks: chunks.length,
+            text,
+            label: button?.querySelector('span:not(.icon)')?.textContent || '',
+            pressed: button?.getAttribute('aria-pressed') || '',
+            events: window.__formatEvents,
+          };
+        })()`);
+        t.eq('toggling off clears formatted mode and restores the button', [restored.formatted, restored.label, restored.pressed, restored.events], ['', '格式化', 'false', 2]);
+        t.eq(
+          'toggling off restores the original large source',
+          [
+            restored.chunks,
+            restored.text.length > LARGE_SOURCE_MIN_BYTES,
+            restored.text.includes(`// ${LARGE_FORMAT_MARKER}`),
+            restored.text.includes('pub   const   ITEM_5400 : &str ='),
+          ],
+          [entry.originalChunks, true, true, true],
+        );
+        t.eq('toggling off issues no new format request', (await fetchLog(page)).length, 1);
+      }, { width: 1440, height: 900 });
+    },
+  );
+}
