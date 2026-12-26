@@ -88,7 +88,7 @@ export const features = [
                   .map((line) => line.trim().split(/\s+/)[0])
                   .join('');
                 const showsName = (name) => run.text.includes(name) || firstColumn.includes(name);
-                t.eq(`TTY at ${cols} shows both instances`, showsName('team-alpha') && showsName('beta'), true,
+                t(`TTY at ${cols} shows both instances`, showsName('team-alpha') && showsName('beta'),
                   JSON.stringify({ firstColumn, tail: run.text.slice(0, 400) }));
                 t.includes(`TTY at ${cols} shows unstarted settings`, run.text, '未启动');
                 if (cols >= 46) {

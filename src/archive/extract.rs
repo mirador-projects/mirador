@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(unix)]
 use std::path::Component;
 
 pub(super) fn extract_archive(

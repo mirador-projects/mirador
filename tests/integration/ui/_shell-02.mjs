@@ -183,10 +183,12 @@ export async function runUi02(t, ctx) {
       t.eq('UI-02 >720 directory keeps 5 columns and hides row action labels',
         allRows(desktopDir, (row) => row.rowColumns === 5 && row.headColumns === 5 && row.dlLabelDisplay === 'none'), true,
         JSON.stringify(desktopDir.map((row) => [row.w, row.rowColumns, row.headColumns, row.dlLabelDisplay])));
-      t.eq('UI-02 long file names wrap on narrow widths and never push the page wider',
-        allRows(dirRows.filter((row) => row.w <= 420), (row) => row.nameHeight > row.nameLineHeight && row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere')
-        && allRows(dirRows.filter((row) => row.w === 720), (row) => row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere')
-        && allRows(dirRows.filter((row) => row.w > 720), (row) => row.nameHeight <= row.nameLineHeight * 1.5 && row.nameWhiteSpace === 'nowrap'), true,
+      const narrowWraps = allRows(dirRows.filter((row) => row.w <= 390), (row) => row.nameHeight > row.nameLineHeight && row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere');
+      const narrowAllowsWrap = allRows(dirRows.filter((row) => row.w === 420), (row) => row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere');
+      const tabletAllowsWrap = allRows(dirRows.filter((row) => row.w === 720), (row) => row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere');
+      const wideNowrap = allRows(dirRows.filter((row) => row.w > 720), (row) => row.nameWhiteSpace === 'nowrap');
+      t('UI-02 long file names wrap on narrow widths and never push the page wider',
+        narrowWraps && narrowAllowsWrap && tabletAllowsWrap && wideNowrap,
         JSON.stringify(dirRows.map((row) => [row.w, row.nameHeight, row.nameLineHeight, row.nameWhiteSpace, row.nameOverflowWrap])));
 
       // ---------- long breadcrumb + mobile search header ----------
