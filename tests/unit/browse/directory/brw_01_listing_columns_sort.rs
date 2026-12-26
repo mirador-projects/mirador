@@ -24,6 +24,7 @@ fn listing() -> Fixture {
     fixture.write("z.rs", "fn main() {}\n");
     fixture.write("中文 名称.md", "# 中文\n");
     fixture.write_bytes("带 空格.png", b"\x89PNG\r\n\x1a\n");
+    #[cfg(unix)]
     fixture.write("a\"b?c%d.txt", "weird name\n");
     fixture
 }
@@ -104,12 +105,28 @@ async fn listing_uses_fixed_five_columns_and_folder_first_name_order() {
 
     let rows = row_tags(&html);
     // Directories first, then files, each group lowercased-name ascending.
+    #[cfg(unix)]
     let expected = [
         "alpha",
         "beta",
         "中文目录",
         ".env",
         "a&quot;b?c%d.txt",
+        "a#b.md",
+        "a&amp;b.txt",
+        "a.md",
+        "b.md",
+        "notes.txt",
+        "z.rs",
+        "中文 名称.md",
+        "带 空格.png",
+    ];
+    #[cfg(not(unix))]
+    let expected = [
+        "alpha",
+        "beta",
+        "中文目录",
+        ".env",
         "a#b.md",
         "a&amp;b.txt",
         "a.md",
@@ -177,6 +194,7 @@ async fn special_names_encode_links_and_escape_attributes() {
     fixture.write("a#b.md", "# hash\n");
     fixture.write("a&b.txt", "amp\n");
     fixture.write_bytes("带 空格.png", b"\x89PNG\r\n\x1a\n");
+    #[cfg(unix)]
     fixture.write("a\"b?c%d.txt", "weird name\n");
     let app = router(app_state(fixture.root()));
 
@@ -192,10 +210,14 @@ async fn special_names_encode_links_and_escape_attributes() {
         html.contains("href=\"/%E5%B8%A6%20%E7%A9%BA%E6%A0%BC.png\""),
         "{html}"
     );
-    // Quotes, question mark and percent sign are escaped/encoded in both href and text.
-    assert!(html.contains("href=\"/a%22b%3Fc%25d.txt\""), "{html}");
-    assert!(html.contains("data-file=\"a&quot;b?c%d.txt\""), "{html}");
-    assert!(html.contains("title=\"a&quot;b?c%d.txt\""), "{html}");
+    // Quotes, question mark and percent sign are invalid in Windows names;
+    // they are escaped/encoded in both href and text on Unix.
+    #[cfg(unix)]
+    {
+        assert!(html.contains("href=\"/a%22b%3Fc%25d.txt\""), "{html}");
+        assert!(html.contains("data-file=\"a&quot;b?c%d.txt\""), "{html}");
+        assert!(html.contains("title=\"a&quot;b?c%d.txt\""), "{html}");
+    }
     assert!(!html.contains("href=\"//"), "{html}");
 
     // Every encoded directory is addressable and nests without double slashes.
@@ -223,12 +245,14 @@ async fn special_names_encode_links_and_escape_attributes() {
         images.text()
     );
 
-    for encoded in [
+    let mut encoded_paths = vec![
         "/a%23b.md",
         "/a&b.txt",
-        "/a%22b%3Fc%25d.txt",
         "/%E5%B8%A6%20%E7%A9%BA%E6%A0%BC.png",
-    ] {
+    ];
+    #[cfg(unix)]
+    encoded_paths.push("/a%22b%3Fc%25d.txt");
+    for encoded in encoded_paths {
         let reply = nav_page(&app, encoded).await;
         assert_eq!(reply.status, StatusCode::OK, "{encoded}");
     }

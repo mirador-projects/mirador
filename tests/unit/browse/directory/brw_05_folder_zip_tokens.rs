@@ -141,6 +141,7 @@ async fn folder_zip_streams_hidden_real_content_and_skips_links_and_special_file
 async fn folder_zip_filename_sanitizes_unicode_and_header_metacharacters() {
     let fixture = Fixture::new("root");
     fixture.write("中文 目录/文件.md", "# 中文\n");
+    #[cfg(unix)]
     fixture.write("q\"x;y/z.txt", "z\n");
     let app = router(app_state(fixture.root()));
 
@@ -166,26 +167,29 @@ async fn folder_zip_filename_sanitizes_unicode_and_header_metacharacters() {
         "{names:?}"
     );
 
-    let quoted = call(
-        &app,
-        Method::GET,
-        &format!("/{}/?download=zip", url_segment("q\"x;y")),
-    )
-    .await;
-    assert_eq!(quoted.status, StatusCode::OK);
-    let disposition = quoted.disposition();
-    assert!(
-        !disposition.contains('\r') && !disposition.contains('\n'),
-        "{disposition}"
-    );
-    assert!(
-        disposition.contains("filename=\"q_x_y.zip\""),
-        "{disposition}"
-    );
-    assert!(
-        disposition.contains("filename*=UTF-8''q%22x%3By%2Ezip"),
-        "{disposition}"
-    );
+    #[cfg(unix)]
+    {
+        let quoted = call(
+            &app,
+            Method::GET,
+            &format!("/{}/?download=zip", url_segment("q\"x;y")),
+        )
+        .await;
+        assert_eq!(quoted.status, StatusCode::OK);
+        let disposition = quoted.disposition();
+        assert!(
+            !disposition.contains('\r') && !disposition.contains('\n'),
+            "{disposition}"
+        );
+        assert!(
+            disposition.contains("filename=\"q_x_y.zip\""),
+            "{disposition}"
+        );
+        assert!(
+            disposition.contains("filename*=UTF-8''q%22x%3By%2Ezip"),
+            "{disposition}"
+        );
+    }
 }
 
 #[tokio::test]

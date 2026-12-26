@@ -513,17 +513,20 @@ async fn max_preview_never_forces_attachment_and_explicit_download_does() {
 #[tokio::test]
 async fn content_disposition_is_ascii_fallback_plus_rfc5987_and_sanitized() {
     let fixture = route_fixture();
-    let names = [
+    let mut names: Vec<(&str, &str, &str)> = vec![
         (
             "报告 2024.txt",
             "__ 2024.txt",
             "%E6%8A%A5%E5%91%8A%202024%2Etxt",
         ),
-        ("a\"b\r\nc;d.txt", "a_b__c_d.txt", "a%22b%0D%0Ac%3Bd%2Etxt"),
         ("😀.txt", "_.txt", "%F0%9F%98%80%2Etxt"),
+    ];
+    #[cfg(unix)]
+    names.extend([
+        ("a\"b\r\nc;d.txt", "a_b__c_d.txt", "a%22b%0D%0Ac%3Bd%2Etxt"),
         ("   ", "download", "%20%20%20"),
         ("\"\"", "__", "%22%22"),
-    ];
+    ]);
     for (index, (name, fallback, encoded)) in names.iter().enumerate() {
         fixture.write(name, &format!("payload {index}\n"));
         let app = router(app_state(fixture.root()));
