@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mirador::instance::{InstanceLocation, location_for_run_unit};
 #[cfg(unix)]
 use mirador::instance::RuntimeContext;
+use mirador::instance::{InstanceLocation, location_for_run_unit};
 use mirador::settings::{
     EffectiveSettings, StoredSettings, apply_stored, effective_from_stored, explicit_flags,
     load_stored_from, save_stored_to,
