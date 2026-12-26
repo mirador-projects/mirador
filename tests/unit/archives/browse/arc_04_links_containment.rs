@@ -807,7 +807,7 @@ fn writes_refuse_to_traverse_or_overwrite_materialized_symlinks() {
 
     // Case alias of an existing symlink: on a case-insensitive filesystem the
     // guard refuses to write through the link; on a case-sensitive filesystem
-    // the names are distinct files and extraction succeeds; Windows rejects
+    // the names are distinct entries and extraction succeeds; Windows rejects
     // the duplicate key before any write.
     let probe = dir.path().join("case-probe");
     fs::write(&probe, "x").unwrap();
@@ -850,15 +850,25 @@ fn writes_refuse_to_traverse_or_overwrite_materialized_symlinks() {
             );
             assert_eq!(error.copy().title, "压缩包内路径不安全");
         } else {
+            // Case-sensitive filesystem: alias and ALIAS are distinct entries.
             let extracted = store.get(&request).unwrap();
             assert_eq!(
                 fs::read_link(extracted.root.join("alias")).unwrap(),
                 Path::new("docs/ok.md")
             );
-            assert_eq!(
-                fs::read_to_string(extracted.root.join("ALIAS")).unwrap(),
-                "PWN!"
-            );
+            if variant == "file" {
+                assert_eq!(
+                    fs::read_to_string(extracted.root.join("ALIAS")).unwrap(),
+                    "PWN!"
+                );
+            } else {
+                assert!(
+                    fs::symlink_metadata(extracted.root.join("ALIAS"))
+                        .unwrap()
+                        .is_dir(),
+                    "case-sensitive {variant}: ALIAS should be a real directory"
+                );
+            }
         }
     }
 }

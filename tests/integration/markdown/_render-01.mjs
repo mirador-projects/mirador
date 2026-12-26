@@ -155,7 +155,7 @@ export async function runMd01(t, ctx) {
     t.includes('MD-01 CRLF heading renders', crlf.text, 'id="crlf-doc"');
     t.includes('MD-01 CRLF line break text', crlf.text, 'line one\n');
     t.includes('MD-01 CRLF second line', crlf.text, 'line two</p>');
-    const nul = await fetchText(`${server.url}/nul.md`);
+    const nul = await fetchText(`${server.url}/nul-char.md`);
     t.excludes('MD-01 NUL is not leaked into HTML', nul.text, '\u0000');
     t.includes('MD-01 NUL becomes replacement character', nul.text, 'a\uFFFDb');
 
