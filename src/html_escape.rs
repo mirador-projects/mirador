@@ -22,16 +22,3 @@ pub(crate) fn escape_html_into(out: &mut String, value: &str) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn escapes_text_and_attribute_characters() {
-        assert_eq!(escape_html("<b>\"'&.md"), "&lt;b&gt;&quot;&#39;&amp;.md");
-        let mut out = String::from("prefix:");
-        escape_html_into(&mut out, "a & b");
-        assert_eq!(out, "prefix:a &amp; b");
-    }
-}

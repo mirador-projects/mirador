@@ -1,0 +1,2 @@
+<script>alert("x")</script> & <b>bold</b>
+line2

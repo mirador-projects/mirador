@@ -1,0 +1,10 @@
+archive Markdown offline export (real binary)
+
+prepare: status=200 name=a.zip files=5 size=404591
+download: status=200 content-type=application/zip disposition=attachment; filename="a.zip"; filename*=UTF-8''a%2Ezip bytes=404591
+entries=_mirador/highlight.min.js,_mirador/offline.css,docs/b.md.html,docs/pic.png,index.html
+index_has_archive_a=True
+index_has_pic=True
+index_has_b=True
+files field equals actual entry count: true
+token reuse: status=410

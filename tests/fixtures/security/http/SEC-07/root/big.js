@@ -1,0 +1,13 @@
+/* bigjsneedle */
+window.bigJs_0 = 0;
+window.bigJs_1 = 1;
+window.bigJs_2 = 2;
+window.bigJs_3 = 3;
+window.bigJs_4 = 4;
+window.bigJs_5 = 5;
+window.bigJs_6 = 6;
+window.bigJs_7 = 7;
+window.bigJs_8 = 8;
+window.bigJs_9 = 9;
+window.bigJs_10 = 10;
+window.bigJs_11 = 11;

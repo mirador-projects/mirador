@@ -7,9 +7,11 @@ Closes #
 ## 验证
 
 - [ ] `cargo test --locked`
+- [ ] `node tests/check-feature-map.mjs`
 - [ ] `bash tests/run-all.sh`
-- [ ] 文档 / `CHANGELOG.md` / `docs/releases/<tag>.md` 已更新（如需要）
-- [ ] 新增/修改的行为有对应断言或浏览器验收
+- [ ] 受影响功能点的规范、夹具、单元测试与集成场景已同步更新
+- [ ] `CHANGELOG.md` 已更新（如需要）；全量后已生成截图/GIF 证据与验收报告
+- [ ] 新增/修改的行为有对应断言或浏览器验收；文案/界面改动已通过用户审核
 
 ## 风险与回滚
 

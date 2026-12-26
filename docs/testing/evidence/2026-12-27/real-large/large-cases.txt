@@ -1,0 +1,418 @@
+$ node tests/run-feature.mjs PLG-06 ARC-03 ARC-06 --jobs 1
+exit 0
+
+  ok   --archive-max-bytes 0 is rejected
+  ok   --archive-max-bytes 0 error names the field
+  ok   --archive-max-extracted-bytes 0 is rejected
+  ok   --archive-max-extracted-bytes 0 error names the field
+  ok   --archive-max-entries 0 is rejected
+  ok   --archive-max-entries 0 error names the field
+  ok   --archive-max-entry-bytes 0 is rejected
+  ok   --archive-max-entry-bytes 0 error names the field
+  ok   --archive-cache-bytes 0 is rejected
+  ok   --archive-cache-bytes 0 error names the field
+  ok   high-dict tar.xz status
+  ok   high-dict tar.xz title
+  ok   high-dict tar.xz memory copy
+  ok   high-dict tar.xz advice
+  ok   high-dict tar.xz hides mem_limit
+  ok   high-dict tar.xz hides raw decoder text
+  ok   multi-disk zip status
+  ok   multi-disk zip title
+  ok   multi-disk zip advice
+  ok   multi-disk zip hides raw decoder text
+  ok   multi-disk zip is not a password prompt
+  ok   multi-disk zip is not a password error
+  ok   corrupt encrypted zip status
+  ok   corrupt encrypted zip title
+  ok   corrupt encrypted zip hides raw EOCD text
+  ok   corrupt encrypted zip hides content
+  ok   evil zip status
+  ok   evil zip path-safety title
+  ok   evil zip explains the escape
+  ok   duplicate tar is rejected
+  ok   duplicate tar explains the duplicate path
+  ok   duplicate zip extracts because the decoder deduplicates names
+  ok   duplicate zip lists the deduplicated name
+  ok   duplicate zip keeps the last entry content
+  ok   unsupported 7z version status
+  ok   unsupported 7z version title
+  ok   unsupported 7z version hides raw error
+  ok   unsupported zip method status
+  ok   unsupported zip method generic title
+  ok   unsupported zip method hides raw decoder text
+  ok   garbage 7z status
+  ok   garbage 7z generic title
+  ok   garbage 7z hides raw signature text
+  ok   broken zip is classified corrupt
+  ok   broken tar.gz is classified corrupt
+  ok   under-declared zip status
+  ok   under-declared zip generic title
+  ok   nested budget error is 413
+  ok   budget error title
+  ok   budget error keeps the concrete size
+  ok   budget error offers history back
+  ok   budget error offers home
+  ok   archive without budget errors still previews
+  ok   unlock JSON encrypted-multidisk.zip/ status
+  ok   unlock JSON encrypted-multidisk.zip/ status field
+  ok   unlock JSON encrypted-multidisk.zip/ title
+  ok   unlock JSON encrypted-multidisk.zip/ sets no cookie
+  ok   unlock JSON encrypted-multidisk.zip/ hides raw decoder text
+  ok   unlock JSON encrypted-multidisk.zip/ has advice
+  ok   unlock JSON encrypted-corrupt.zip/ status
+  ok   unlock JSON encrypted-corrupt.zip/ status field
+  ok   unlock JSON encrypted-corrupt.zip/ title
+  ok   unlock JSON encrypted-corrupt.zip/ sets no cookie
+  ok   unlock JSON encrypted-corrupt.zip/ hides raw decoder text
+  ok   unlock JSON encrypted-corrupt.zip/ has advice
+  ok   unlock JSON high-dict.tar.xz/ status
+  ok   unlock JSON high-dict.tar.xz/ status field
+  ok   unlock JSON high-dict.tar.xz/ title
+  ok   unlock JSON high-dict.tar.xz/ sets no cookie
+  ok   unlock JSON high-dict.tar.xz/ hides raw decoder text
+  ok   unlock JSON high-dict.tar.xz/ has advice
+  ok   unlock JSON unsupported-version.7z/ status
+  ok   unlock JSON unsupported-version.7z/ status field
+  ok   unlock JSON unsupported-version.7z/ title
+  ok   unlock JSON unsupported-version.7z/ sets no cookie
+  ok   unlock JSON unsupported-version.7z/ hides raw decoder text
+  ok   unlock JSON unsupported-version.7z/ has advice
+  ok   unlock JSON garbage.7z/ status
+  ok   unlock JSON garbage.7z/ status field
+  ok   unlock JSON garbage.7z/ title
+  ok   unlock JSON garbage.7z/ sets no cookie
+  ok   unlock JSON garbage.7z/ hides raw decoder text
+  ok   unlock JSON garbage.7z/ has advice
+  ok   unlock JSON nested-budget.zip/big.tar/ status
+  ok   unlock JSON nested-budget.zip/big.tar/ status field
+  ok   unlock JSON nested-budget.zip/big.tar/ title
+  ok   unlock JSON nested-budget.zip/big.tar/ sets no cookie
+  ok   unlock JSON nested-budget.zip/big.tar/ hides raw decoder text
+  ok   unlock JSON nested-budget.zip/big.tar/ has advice
+  ok   budget --archive-max-bytes 100 returns 413
+  ok   budget --archive-max-bytes 100 title
+  ok   budget --archive-max-bytes 100 concrete message
+  ok   budget --archive-max-bytes 100 is not a plain 404
+  ok   budget --archive-max-entries 2 returns 413
+  ok   budget --archive-max-entries 2 title
+  ok   budget --archive-max-entries 2 concrete message
+  ok   budget --archive-max-entries 2 is not a plain 404
+  ok   budget --archive-max-entry-bytes 30 returns 413
+  ok   budget --archive-max-entry-bytes 30 title
+  ok   budget --archive-max-entry-bytes 30 concrete message
+  ok   budget --archive-max-entry-bytes 30 is not a plain 404
+  ok   budget --archive-max-extracted-bytes 300 returns 413
+  ok   budget --archive-max-extracted-bytes 300 title
+  ok   budget --archive-max-extracted-bytes 300 concrete message
+  ok   budget --archive-max-extracted-bytes 300 is not a plain 404
+  ok   tiny cache still serves archive entries
+  ok   tiny cache keeps serving the same entry
+  ok   tiny cache still lists the archive root
+  ok   generated real large ZIP is stored multi-MB content with end markers
+  ok   generated real 24-entry ZIP and tar.gz sit above the lowered budgets
+  ok   real ZIP budget --archive-max-bytes 2M returns 413
+  ok   real ZIP budget --archive-max-bytes 2M title
+  ok   real ZIP budget --archive-max-bytes 2M concrete message
+  ok   real ZIP budget --archive-max-bytes 2M is not a plain 404
+  ok   real ZIP budget --archive-max-entry-bytes 1M returns 413
+  ok   real ZIP budget --archive-max-entry-bytes 1M title
+  ok   real ZIP budget --archive-max-entry-bytes 1M concrete message
+  ok   real ZIP budget --archive-max-entry-bytes 1M is not a plain 404
+  ok   real ZIP budget --archive-max-extracted-bytes 2M returns 413
+  ok   real ZIP budget --archive-max-extracted-bytes 2M title
+  ok   real ZIP budget --archive-max-extracted-bytes 2M concrete message
+  ok   real ZIP budget --archive-max-extracted-bytes 2M is not a plain 404
+  ok   real 24-entry ZIP over --archive-max-entries 20 returns 413
+  ok   real 24-entry ZIP entry-count message
+  ok   real 24-entry ZIP entry-count error hides the entry list
+  ok   real tar.gz budget --archive-max-bytes 2M returns 413
+  ok   real tar.gz budget --archive-max-bytes 2M title
+  ok   real tar.gz budget --archive-max-bytes 2M concrete message
+  ok   real tar.gz budget --archive-max-entry-bytes 1M returns 413
+  ok   real tar.gz budget --archive-max-entry-bytes 1M title
+  ok   real tar.gz budget --archive-max-entry-bytes 1M concrete message
+  ok   real tar.gz budget --archive-max-extracted-bytes 2M returns 413
+  ok   real tar.gz budget --archive-max-extracted-bytes 2M title
+  ok   real tar.gz budget --archive-max-extracted-bytes 2M concrete message
+  ok   real large ZIP container download is an attachment
+  ok   real large ZIP container Content-Length equals disk size
+  ok   real large ZIP container bytes match disk
+  ok   real large ZIP container arrives intact through default HTTP compression
+  ok   real large tar.gz container download Content-Length and bytes match disk
+  ok   real 1.5 MiB ZIP entry download returns exact bytes
+  ok   real 24-entry ZIP keeps each entry payload separable
+  ok   tiny cache still serves a real 1.5 MiB ZIP entry twice
+  ok   tiny cache real ZIP entry keeps its exact Content-Length
+  ok   tiny cache still serves a real 1.75 MiB tar.gz entry
+  ok   tiny cache still lists the real large archives
+[ARC-03] PASS=145 FAIL=0
+  ok   generated real large Markdown is >300 KiB, 600+ lines, with an end marker
+  ok   generated real large text is >300 KiB, 500+ lines, with an end marker
+  ok   generated real large folder holds ~4 MiB of real text with end markers
+  ok   archive Markdown renders an article
+  ok   archive Markdown rewrites its relative image
+  ok   archive Markdown keeps its download action
+  ok   archive Markdown ?raw=1 source page
+  ok   archive Markdown ?raw=1 anchors lines
+  ok   HTML entry stays raw
+  ok   HTML entry has no mirador shell
+  ok   HTML entry redirects nowhere
+  ok   HTML entry ?raw=1 source page
+  ok   HTML entry source preview points at the main archive path
+  ok   HTML entry source preview has no second-origin link
+  ok   /xhtml.zip/page.xhtml raw xhtml
+  ok   /xhtml.zip/page.xhtml raw content
+  ok   /xhtml.zip/page.xhtml ?raw=1 is a source page
+  ok   /xhtml.zip/page.xhtml source preview points to the archive path
+  ok   /xhtml.zip/page.xhtml source label
+  ok   /xhtml.zip/page.xht raw xhtml
+  ok   /xhtml.zip/page.xht raw content
+  ok   /xhtml.zip/page.xht ?raw=1 is a source page
+  ok   /xhtml.zip/page.xht source preview points to the archive path
+  ok   /xhtml.zip/page.xht source label
+  ok   /sample.epub/OEBPS/chapter1.xhtml raw xhtml
+  ok   /sample.epub/OEBPS/chapter1.xhtml raw content
+  ok   /sample.epub/OEBPS/chapter1.xhtml ?raw=1 is a source page
+  ok   /sample.epub/OEBPS/chapter1.xhtml source preview points to the archive path
+  ok   /sample.epub/OEBPS/chapter1.xhtml source label
+  ok   manifest.mf stays source-only
+  ok   types snippet.py is a source page
+  ok   types plain.txt is a source page
+  ok   types data.json is a source page
+  ok   types pic.png inline media
+  ok   types clip.mp3 inline media
+  ok   types clip.mp4 inline media
+  ok   types blob.bin is inline octet-stream
+  ok   archive listing exposes the audio media hook
+  ok   archive listing exposes the video media hook
+  ok   folder row offers folder zip
+  ok   folder row keeps the data-zip hook
+  ok   folder page lists hidden files
+  ok   folder page filters hidden directories
+  ok   archive root folder zip downloads
+  ok   root folder zip contains folders.zip/
+  ok   root folder zip contains folders.zip/docs/
+  ok   root folder zip contains folders.zip/docs/a.md
+  ok   root folder zip contains folders.zip/docs/sub/b.md
+  ok   root folder zip contains folders.zip/empty/
+  ok   root folder zip contains folders.zip/.hidden/
+  ok   root folder zip contains folders.zip/.hidden/secret.md
+  ok   root folder zip contains folders.zip/.env
+  ok   root folder zip contains folders.zip/root.txt
+  ok   root folder zip keeps hidden-dir content
+  ok   root folder zip keeps dotfile content
+  ok   root folder zip entries share the archive prefix
+  ok   virtual folder zip downloads as its folder name
+  ok   docs folder zip contains docs/
+  ok   docs folder zip contains docs/a.md
+  ok   docs folder zip contains docs/pic.png
+  ok   docs folder zip contains docs/sub/
+  ok   docs folder zip contains docs/sub/b.md
+  ok   docs folder zip comes from the cache subtree, not the real docs dir
+  ok   docs folder zip entries share the folder prefix
+  ok   nested virtual folder zip contains its subtree
+  ok   empty virtual folder zip contains only its prefix
+  ok   folder zip prepare returns name and token
+  ok   folder zip token is bound to its folder (/folders.zip/?download=zip&token=8bcea0b49e0865c9242697d6234ad3ae)
+  ok   folder zip token is bound to its folder (/folders.zip/docs/sub/?download=zip&token=8bcea0b49e0865c9242697d6234ad3ae)
+  ok   folder zip token is bound to its folder (/docs/?download=zip&token=8bcea0b49e0865c9242697d6234ad3ae)
+  ok   folder zip token download succeeds
+  ok   folder zip token is single use
+  ok   single archive entry download stays an attachment
+  ok   search for archive-only content Inner%20note yields no results
+  ok   search for archive-only content Inner%20note does not mention archives
+  ok   search for archive-only content Deepest%20markdown yields no results
+  ok   search for archive-only content Deepest%20markdown does not mention archives
+  ok   search for archive-only content hidden%20dir%20secret yields no results
+  ok   search for archive-only content hidden%20dir%20secret does not mention archives
+  ok   real files still match search
+  ok   stale archive search scope redirects to canonical global search
+  ok   canonical search form has no dir input
+  ok   archive page /sample.zip/docs/ has no virtual dir search input
+  ok   archive page /sample.zip/docs/a.md has no virtual dir search input
+  ok   archive page /nested.zip/inner.zip/ has no virtual dir search input
+  ok   real directory page keeps its search scope
+  ok   nav archive node sample.zip is a real binary leaf
+  ok   nav archive node folders.zip is a real binary leaf
+  ok   nav archive node nested.zip is a real binary leaf
+  ok   nav archive node types.zip is a real binary leaf
+  ok   nav archive node trusted-links.tar.gz is a real binary leaf
+  ok   nav never contains archive-only entry inner.zip
+  ok   nav never contains archive-only entry deep.zip
+  ok   nav never contains archive-only entry deepest.zip
+  ok   nav never contains archive-only entry note.md
+  ok   nav never contains archive-only entry inside.md
+  ok   nav never contains archive-only entry manifest.mf
+  ok   nav never contains archive-only entry secret.md
+  ok   nav never contains archive-only entry classes.dex
+  ok   nav has no virtual archive paths
+  ok   nav still contains real docs
+  ok   archive Markdown export renders a page
+  ok   non-Markdown archive export is 404
+  ok   archive offline without prepare is 400 JSON
+  ok   archive offline prepare reports the entry and image count
+  ok   archive offline zip contains the entry page and its referenced image
+  ok   archive offline prepare files count matches the zip entries
+  ok   archive offline entry page carries content and package-relative links
+  ok   archive offline zip stays isolated from the real root and unreferenced entries
+  ok   archive offline token is single use
+  ok   nested archive offline prepare uses the innermost extraction tree
+  ok   nested archive offline zip contains entry, linked doc and image
+  ok   nested archive offline files count matches the zip entries
+  ok   nested archive offline links stay package-relative
+  ok   nested archive offline zip omits unreferenced inner/outer entries
+  ok   nested archive offline token is single use
+  ok   empty virtual folder reuses the shared direction-A state
+  ok   empty virtual folder keeps the archive container download
+  ok   deep nested entry breadcrumb href="/"
+  ok   deep nested entry breadcrumb href="/nested.zip/"
+  ok   deep nested entry breadcrumb href="/nested.zip/inner.zip/"
+  ok   deep nested entry breadcrumb href="/nested.zip/inner.zip/docs/"
+  ok   deep nested entry breadcrumb href="/nested.zip/inner.zip/docs/sub/"
+  ok   deep nested entry breadcrumb <span class="current">b.md</span>
+  ok   deep nested entry renders content
+  ok   archive with out-of-root links shows one skip notice and no link hint
+  ok   clean archive renders no notice marker
+  ok   real 330 KiB archive Markdown renders fully under the default preview limit
+  ok   real 370 KiB archive text page is chunked and carries the end marker
+  ok   real 330 KiB Markdown download returns the exact entry bytes
+  ok   real 370 KiB text download returns the exact entry bytes
+  ok   real large entries ZIP container download matches generated bytes
+  ok   browser archive Markdown opens from the virtual directory
+  ok   browser archive Markdown image resolves
+  ok   browser archive Markdown breadcrumb chain
+  ok   browser archive HTML opens on the main origin
+  ok   browser archive HTML scripts run in place
+  ok   browser folder row exposes the dirzip wiring
+  ok   browser folder-zip click downloads the nested subtree
+  ok   browser folder-zip download content
+  ok   browser folder-zip loading overlay is removed afterwards
+  ok   browser empty virtual folder shows the shared empty state
+  ok   browser empty-folder parent returns to the virtual root
+  ok   --max-preview turns oversized archive Markdown into the lightweight source page
+  ok   oversized archive entry still downloads explicitly
+  ok   folder zip over the limit is 413 HTML
+  ok   folder zip prepare over the limit is 413 JSON
+  ok   real folder zip over the limit is also 413
+  ok   --max-preview 100K turns the real 330 KiB archive Markdown into the lightweight source page
+  ok   oversized real Markdown still downloads the exact original bytes
+  ok   oversized real text stays complete in the lightweight source page
+  ok   oversized real text still downloads the exact original bytes
+  ok   real large folder zip over --folder-zip-max-bytes 2M is 413 HTML
+  ok   real large folder zip prepare over 2M is 413 JSON
+  ok   real large folder zip under 8M downloads as a ZIP attachment
+  ok   real large folder zip is above the rejected 2M limit and below 8M
+  ok   real large folder zip lists the folder and both real files
+  ok   real large folder zip keeps big.txt size, bytes and end marker
+  ok   real large folder zip keeps second.txt size, bytes and end marker
+  ok   real large folder zip contains only the large-folder subtree
+[ARC-06] PASS=160 FAIL=0
+  ok   formatter warms up before UI checks
+  ok   plain text has no format toggle
+  ok   plain text shows no missing-formatter notice
+  ok   plain text has no provider attrs
+  ok   original line anchor is targeted before formatting
+  ok   fast format shows no loading overlay
+  ok   formatted view starts with whitespace-only change
+  ok   original source is hidden while formatted
+  ok   body marks formatted mode
+  ok   toggle label switches to original
+  ok   original line ids are parked while formatted
+  ok   formatted view carries #L anchors
+  ok   hash line target moves to formatted view
+  ok   format change event dispatches once
+  ok   busy attribute is cleared after formatting
+  ok   one server format request is issued
+  ok   format request uses internal marker
+  ok   format request uses POST
+  ok   format request names primary provider
+  ok   format request names filename
+  ok   fast format never shows the loading overlay
+  ok   find marks the formatted view
+  ok   toggling off restores original view
+  ok   find re-marks the original source
+  ok   toggling off issues no new format request
+  ok   second open uses cached formatted result
+  ok   cached formatted view reuses the first result
+  ok   cached toggle issues no new request
+  ok   slow format shows the delayed loading overlay
+  ok   overlay explains formatting in product copy
+  ok   overlay uses the format scene
+  ok   overlay has exactly one scene
+  ok   format button is busy while running
+  ok   slow format completes
+  ok   slow overlay shows then hides
+  ok   slow format issues exactly one request
+  ok   slow formatted view restores button label
+  ok   failing formatter opens the failure dialog
+  ok   failure dialog uses product title
+  ok   failure dialog shows classified message
+  ok   failure dialog keeps the original visible
+  ok   failure dialog does not create a formatted view
+  ok   failure dialog hides raw stderr
+  ok   failure dialog hides stderr token
+  ok   failure dialog has no settings command or long hint
+  ok   failure dialog offers keep and optional conservative actions
+  ok   failure dialog focuses a dialog action
+  ok   failed attempt issues one request
+  ok   closing failure dialog returns focus to format button
+  ok   keeping original leaves source untouched
+  ok   retry after failure opens the dialog again
+  ok   retry issues a fresh request
+  ok   generated large Rust source is a real file over 350 KiB
+  ok   generated large Rust source has over 5400 non-empty lines
+  ok   generated large Rust source ends with the unique marker
+  ok   large-file scenario uses the real toolchain rustfmt
+  ok   real rustfmt formats the generated large source over /_format
+  ok   real rustfmt output exceeds 256 KiB
+  ok   real rustfmt output exceeds 5000 lines
+  ok   real rustfmt output has no blank-line padding
+  ok   real rustfmt output ends with the unique marker
+  ok   real rustfmt rewrites item lines across the whole file, not just the header
+  ok   real rustfmt rewrites a middle item
+  ok   real rustfmt output keeps the real const items
+  ok   real rustfmt rewrites the unformatted header instead of echoing the input
+  ok   large source page exposes system-rustfmt
+  ok   large source page renders the format button
+  ok   large original source page is chunked as well
+  ok   large source minimap paints before formatting
+  ok   real large format renders a chunked formatted view
+  ok   chunked formatted view is complete
+  ok   real large formatted view has the expected classes
+  ok   real large formatted view sets the formatted marker
+  ok   real large formatted view uses 500-line chunks
+  ok   chunk count matches the real formatted line count
+  ok   last chunk records its start line and row count
+  ok   first formatted chunk gutter lists 500 line numbers
+  ok   formatted chunked view has no anchor ids (known boundary)
+  ok   real formatted DOM exceeds 256 KiB and 5000 lines
+  ok   real formatted DOM matches the /_format rustfmt result completely
+  ok   real formatted DOM ends with the unique marker
+  ok   formatted view contains normalized lines throughout the file
+  ok   original source is hidden while formatted
+  ok   large source stays present under the formatted view
+  ok   toggle switches to original with the large result
+  ok   large format change event dispatches once
+  ok   large format issues exactly one server request
+  ok   large format request uses the internal format marker
+  ok   large format request is a POST
+  ok   large format request names system-rustfmt
+  ok   large format request names large.rs
+  ok   large format uploads the whole generated source
+  ok   real large format never flashes an overlay
+  ok   first visible formatted chunk is lazily highlighted
+  ok   large formatted view refreshes the minimap
+  ok   large formatted view toggles back to the original source
+  ok   toggling off clears formatted mode and restores the button
+  ok   toggling off restores the original large source
+  ok   toggling off issues no new format request
+  ok   lite source marks container and body
+  ok   lite source has no format toggle
+  ok   lite source has no provider attrs
+  ok   lite source islands omit source-related islands
+  ok   lite source has no minimap or highlight assets
+  ok   oversized markdown uses lite source without format entry
+[PLG-06] PASS=105 FAIL=0
+Features: 3  assertions: 410 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 9.2s

@@ -1,0 +1,3 @@
+# Solo
+
+Single media directory.

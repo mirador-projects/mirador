@@ -1,0 +1,26 @@
+# RUN-01 · CLI 命令拓扑、默认值与参数校验
+
+本夹具只提供最小可浏览 root（`hello.md` 与 `notes.txt`），供真实二进制做参数校验与默认值落盘检查。配置目录、空闲端口与失败场景均在临时目录动态生成，不写入仓库。
+
+## 覆盖内容
+
+- 无子命令、未知子命令/参数、`--help`/`--version`、公开与内部隐藏命令的可见性。
+- `run` 选项与 `instances`/`settings-link` 的隔离；`--from` 只属于 `run`。
+- 默认值集合（host/port/预览/导出/13 项资源限制/运行开关）。
+- `--max-preview` 与 `--export-max-*` 的 0/K/M/G/非法/溢出解析。
+- 13 项资源限制必须大于 0、搜索与格式化上限、压缩包深度 1–5。
+- 已移除的 `--trust`/`--untrusted`/`--safe`/`--html-port`/`--security-level` 被 clap 拒绝；TLS 证书/私钥成对校验。
+
+## 动态生成
+
+- 临时 `MIRADOR_CONFIG_DIR`、随机空闲端口与失败时的配置目录残留断言。
+- 自签 TLS 证书仅在 RUN-04/RUN-06 场景需要时临时生成。
+
+## 运行
+
+```bash
+node tests/run-feature.mjs RUN-01
+cargo test --test unit_runtime run_01_cli_topology
+```
+
+规范：[`docs/features/runtime/cli/RUN-01.md`](../../../../../docs/features/runtime/cli/RUN-01.md)。

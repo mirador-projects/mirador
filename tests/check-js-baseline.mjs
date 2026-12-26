@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Enforce the Chromium 111 baseline on the web build and JS source (ADR 0046).
+// Enforce the Chromium 111 baseline on the web build and JS source.
 //
 // CSS has its own gate-aware check; this script guards the build target and
 // rejects JS/Web APIs newer than Chromium 111 that have no capability check.

@@ -323,19 +323,10 @@ body[data-page="other"] .content-card { box-shadow: none; }
 @media (hover: hover) {
   .search-more:hover, .search-more-wrap .action:hover { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); box-shadow: var(--md-sys-elevation-1); }
 }
-.trust-actions .action, .empty-state:not([data-empty-kind]) .action { padding: 8px 20px; min-height: 40px; font-size: 14px; }
-.trust-panel { color: var(--md-sys-color-on-surface); }
-.trust-panel h1, .empty-state:not([data-empty-kind]) h1 { color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-headline-small); font-weight: 600; }
-.trust-panel p, .empty-state:not([data-empty-kind]) { color: var(--md-sys-color-on-surface-variant); }
-.trust-path {
-  display: inline-block; padding: 6px 12px;
-  border-radius: var(--md-sys-shape-corner-small);
-  background: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface);
-  font-family: var(--md-ref-typeface-code); font-size: 13px;
-}
+.empty-state:not([data-empty-kind]) .action { padding: 8px 20px; min-height: 40px; font-size: 14px; }
+.empty-state:not([data-empty-kind]) h1 { color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-headline-small); font-weight: 600; }
+.empty-state:not([data-empty-kind]) { color: var(--md-sys-color-on-surface-variant); }
 .empty-state:not([data-empty-kind]) > .icon.material-symbols-rounded { width: 48px; height: 48px; font-size: 48px; margin-bottom: 12px; color: var(--md-sys-color-outline); opacity: 1; }
-.trust-actions { gap: 12px; margin-top: 20px; }
 
 /* 页面头 / 搜索 */
 .page-head, .doc-head, .search-head {
@@ -792,7 +783,7 @@ body[data-page="other"] .content-card { box-shadow: none; }
   .content-card { border-radius: var(--md-sys-shape-corner-medium); }
   .action span:not(.icon) { display: none; }
   .action .icon.material-symbols-rounded { display: inline-flex; }
-  .trust-actions .action span:not(.icon), .empty-state .action span:not(.icon), .search-more-wrap .action span:not(.icon) { display: inline; }
+  .empty-state .action span:not(.icon), .search-more-wrap .action span:not(.icon) { display: inline; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

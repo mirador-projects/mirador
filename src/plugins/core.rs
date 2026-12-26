@@ -35,11 +35,11 @@ pub(super) fn plugins() -> Vec<Box<dyn Plugin>> {
         builtin_plugin(
             descriptor(
                 "core-security",
-                "Trust 与安全边界",
+                "安全边界",
                 PluginKind::Core,
                 &["core.runtime"],
-                &["core.trust", "core.csp", "core.path"],
-                "Trust、安全级别、安全模式与路径边界的校验。",
+                &["core.csp", "core.path"],
+                "CSP、nonce 与路径边界的校验。",
             ),
             vec![],
         ),
@@ -72,7 +72,7 @@ pub(super) fn plugins() -> Vec<Box<dyn Plugin>> {
                 PluginKind::Core,
                 &["core.runtime"],
                 &["core.settings"],
-                "命令行参数、配置保存、TLS、安全级别与重启。",
+                "命令行参数、配置保存、TLS 与重启。",
             ),
             vec![],
         ),

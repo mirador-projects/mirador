@@ -1,0 +1,30 @@
+PASS  runtime record has no html_port/trusted/security_level :: ["code","profile","pid","started_unix","version","root","default_root","config_id","config_dir","settings_path","lock_path","main_origin","main_port","settings_origin","host","port","max_preview","export_max_bytes","export_max_pages","export_max_depth","archive_max_bytes","archive_max_extracted_bytes","archive_max_entries","archive_max_entry_bytes","archive_cache_bytes","search_scan_files","search_scan_time_ms","search_max_groups","search_max_hits","search_hits_per_file","folder_zip_max_bytes","format_max_output_bytes","format_max_concurrency","archive_max_depth","no_search","verbose"]
+PASS  HTML main-origin raw 200 text/html
+PASS  HTML has no CSP / disposition / mirador shell
+PASS  HTML bytes match disk
+PASS  Markdown renders directly (no trust gate)
+PASS  Markdown page has strict nonce CSP
+PASS  HTML ?raw=1 is source page with CSP
+PASS  HTML ?download=1 is attachment
+PASS  real root symlink outside root is 403 and leaks nothing
+PASS  real root file symlink outside root is 403
+PASS  real root in-root symlink is readable/rendered
+PASS  archive root lists in-root links and skip notice
+PASS  archive root has no Trust link notice
+PASS  archive in-root symlink is readable
+PASS  archive in-root hardlink is readable
+PASS  archive out-of-root symlink-outside.txt is not readable
+PASS  archive out-of-root hardlink-outside.txt is not readable
+PASS  archive out-of-root symlink-absolute.txt is not readable
+PASS  archive HTML is main-origin raw
+PASS  archive Markdown renders directly
+PASS  offline prepare works without trust/open token
+PASS  offline zip downloads with single-use token
+PASS  offline zip token replay is 410
+PASS  archive offline prepare works without trust/open token
+PASS  browser executes HTML JS on main origin
+PASS  browser renders Markdown and CSP blocks raw inline script
+PASS  browser executes archive HTML JS on main origin
+
+server: http://127.0.0.1:61962
+record keys: code, profile, pid, started_unix, version, root, default_root, config_id, config_dir, settings_path, lock_path, main_origin, main_port, settings_origin, host, port, max_preview, export_max_bytes, export_max_pages, export_max_depth, archive_max_bytes, archive_max_extracted_bytes, archive_max_entries, archive_max_entry_bytes, archive_cache_bytes, search_scan_files, search_scan_time_ms, search_max_groups, search_max_hits, search_hits_per_file, folder_zip_max_bytes, format_max_output_bytes, format_max_concurrency, archive_max_depth, no_search, verbose

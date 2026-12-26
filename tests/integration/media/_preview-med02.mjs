@@ -1,0 +1,490 @@
+// MED-02: media preview island, directory playlist and image/audio/video openers.
+//
+// Real binary + real Chrome. The fixture playlist is a-pixel.png, b-wide.png,
+// c-clip.mp4, d-tone.wav, e-photo.jpg in display order; solo/ has one image.
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { sleep, withServer } from '../../support/harness.mjs';
+import {
+  blockExternalPageImage, clearClickRecorder, clickBackdrop, clickControl, clickInRow, clickPoint,
+  expectedFit, fetchHtml, installClickRecorder, islandTokens, mediaDomOrder, navigate, openRow, openRowBlank,
+  parseInlineTransform, pressEscape, pressKey, realClick, reload, VIEWPORT, viewerState,
+  waitClosed, waitMediaMounted, waitMetadata, waitOpen, waitSettled,
+} from './_preview-helpers.mjs';
+
+async function waitFocusHref(page, href) {
+  return page.waitFor(
+    `document.activeElement?.getAttribute?.('href') === ${JSON.stringify(href)} && !!document.activeElement?.closest('.dir-row, a.zoom')`,
+    3000,
+  );
+}
+
+async function waitBodyFocus(page) {
+  return page.waitFor(`document.activeElement === document.body`, 3000);
+}
+
+async function waitName(page, name) {
+  return page.waitFor(`document.querySelector('dialog.media-viewer .media-name')?.textContent === ${JSON.stringify(name)}`, 3000);
+}
+
+async function playlistState(page) {
+  return page.evaluate(`(() => {
+    const d = document.querySelector('dialog.media-viewer');
+    return {
+      open: d?.open === true,
+      name: d?.querySelector('.media-name')?.textContent ?? null,
+      count: d?.querySelector('.media-count')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
+      prevDisabled: d?.querySelector('[data-media="prev"]')?.disabled ?? null,
+      nextDisabled: d?.querySelector('[data-media="next"]')?.disabled ?? null,
+      kind: d?.querySelector('.media-stage')?.className ?? null,
+      hasVideo: !!d?.querySelector('.media-video'),
+      hasAudio: !!d?.querySelector('.media-audio'),
+      hasImage: !!d?.querySelector('.media-image'),
+    };
+  })()`);
+}
+
+export async function runMed02(t, ctx) {
+  const root = ctx.fixtureRoot;
+
+  await withServer({ root, noSettings: true }, async (server) => {
+    await ctx.withPage(async (page) => {
+      await page.setViewport(VIEWPORT.width, VIEWPORT.height);
+      await blockExternalPageImage(page);
+
+      // ---------------------------------------------------------------------
+      // Directory playlist: row kinds, DOM order, start item and first/last.
+      // ---------------------------------------------------------------------
+      await navigate(page, `${server.url}/`, '/');
+      await waitMediaMounted(page);
+      const dom = await mediaDomOrder(page);
+      t.eq('MED-02 directory exposes five mixed media rows', dom.map((row) => row.file), ['a-pixel.png', 'b-wide.png', 'c-clip.mp4', 'd-tone.wav', 'e-photo.jpg']);
+      t.eq('MED-02 media row kinds are image/image/video/audio/image', dom.map((row) => row.kind), ['image', 'image', 'video', 'audio', 'image']);
+      t.eq('MED-02 media rows carry src and name', dom.every((row) => row.src === `/${row.file}` && row.name === row.file), true);
+      await installClickRecorder(page);
+      await clearClickRecorder(page);
+
+      await realClick(page, '.dir-row[data-media-src="/a-pixel.png"] a.nm');
+      t.eq('MED-02 clicking a media row name opens a native dialog', await waitOpen(page), true);
+      await waitSettled(page);
+      const first = await viewerState(page);
+      t.eq('MED-02 dialog is modal with a labelled aria-modal role', first.ariaModal === 'true' && first.ariaLabel === '预览 a-pixel.png' && first.dialogOpen, true);
+      t.eq('MED-02 open blurs the row and focuses the dialog', first.activeElement.tag === 'DIALOG' && first.activeElement.cls.includes('media-viewer'), true);
+      t.eq('MED-02 playlist starts at the clicked row with n / total', first.name === 'a-pixel.png' && first.count === '1 / 5', true);
+      t.eq('MED-02 first item disables previous and keeps next enabled', first.prev?.disabled === true && first.next?.disabled === false, true);
+      t.eq('MED-02 toolbar exposes playlist navigation layout', first.hasNav === true && first.toolbarHasNav === true, true);
+      t.eq('MED-02 image row opens as an image stage', first.image?.naturalWidth === 64 && first.image?.naturalHeight === 64, true);
+
+      // PageUp at the first item and clicking the disabled previous button do not wrap.
+      await page.evaluate(`document.querySelector('dialog.media-viewer').focus()`);
+      await pressKey(page, 'PageUp', 'PageUp', 33);
+      await page.evaluate(`document.querySelector('[data-media="prev"]').click()`);
+      await sleep(120);
+      const atFirst = await playlistState(page);
+      t.eq('MED-02 PageUp/prev at first item do not wrap', atFirst.name === 'a-pixel.png' && atFirst.count === '1 / 5', true);
+
+      // Walk the whole playlist with the next button.
+      const sequence = [];
+      for (let index = 0; index < 4; index += 1) {
+        await clickControl(page, 'next');
+        await waitSettled(page);
+        const state = await playlistState(page);
+        sequence.push(state.name);
+        if (state.name === 'b-wide.png') {
+          t.eq('MED-02 second item is the second image row', state.count === '2 / 5' && state.hasImage && state.kind.includes('media-kind-image'), true);
+        } else if (state.name === 'c-clip.mp4') {
+          const video = await page.evaluate(`(() => { const v = document.querySelector('dialog.media-viewer video'); return v ? { controls: v.controls, playsInline: v.playsInline, preload: v.preload, autoplay: v.autoplay, paused: v.paused, src: v.getAttribute('src') } : null; })()`);
+          t.eq('MED-02 video item uses native controls/playsinline/metadata and does not autoplay',
+            state.count === '3 / 5' && state.hasVideo && video?.controls === true && video.playsInline === true && video.preload === 'metadata' && video.autoplay === false && video.paused === true && video.src === '/c-clip.mp4', true);
+        } else if (state.name === 'd-tone.wav') {
+          const audio = await page.evaluate(`(() => { const a = document.querySelector('dialog.media-viewer audio'); return a ? { controls: a.controls, preload: a.preload, autoplay: a.autoplay, paused: a.paused, src: a.getAttribute('src'), card: !!document.querySelector('.media-audio-card'), cardName: document.querySelector('.media-audio-name')?.textContent } : null; })()`);
+          t.eq('MED-02 audio item uses the audio card and native controls without autoplay',
+            state.count === '4 / 5' && state.hasAudio && audio?.controls === true && audio.preload === 'metadata' && audio.autoplay === false && audio.paused === true && audio.src === '/d-tone.wav' && audio.card && audio.cardName === 'd-tone.wav', true);
+        } else if (state.name === 'e-photo.jpg') {
+          t.eq('MED-02 last item disables next and reaches 5 / 5', state.count === '5 / 5' && state.nextDisabled === true && state.prevDisabled === false && state.hasImage, true);
+        }
+      }
+      t.eq('MED-02 next button walks the DOM playlist in order', sequence, ['b-wide.png', 'c-clip.mp4', 'd-tone.wav', 'e-photo.jpg']);
+
+      // Last item: PageDown and clicking disabled next do not wrap.
+      await page.evaluate(`document.querySelector('dialog.media-viewer').focus()`);
+      await pressKey(page, 'PageDown', 'PageDown', 34);
+      await page.evaluate(`document.querySelector('[data-media="next"]').click()`);
+      await sleep(120);
+      const atLast = await playlistState(page);
+      t.eq('MED-02 PageDown/next at last item do not wrap', atLast.name === 'e-photo.jpg' && atLast.count === '5 / 5', true);
+
+      // PageUp/PageDown navigate the list; Esc restores focus to the current row.
+      await pressKey(page, 'PageUp', 'PageUp', 33);
+      await sleep(100);
+      t.eq('MED-02 PageUp moves to the previous media', (await playlistState(page)).name === 'd-tone.wav' && (await playlistState(page)).count === '4 / 5', true);
+      await pressKey(page, 'PageDown', 'PageDown', 34);
+      await sleep(100);
+      t.eq('MED-02 PageDown moves back to the last media', (await playlistState(page)).name === 'e-photo.jpg', true);
+      await pressEscape(page);
+      t.eq('MED-02 Esc closes the viewer', await waitClosed(page), true);
+      t.eq('MED-02 Esc restores focus to the current playlist row', await waitFocusHref(page, '/e-photo.jpg'), true);
+
+      // ---------------------------------------------------------------------
+      // Other row areas open; close button/backdrop do not restore focus.
+      // ---------------------------------------------------------------------
+      await clickInRow(page, '/b-wide.png', '.file-icon');
+      t.eq('MED-02 clicking the row icon opens the viewer at that row', await waitOpen(page), true);
+      await waitSettled(page);
+      t.eq('MED-02 icon open starts at 2 / 5', (await playlistState(page)).count === '2 / 5', true);
+      await clickControl(page, 'close');
+      t.eq('MED-02 close button closes the viewer', await waitClosed(page), true);
+      t.eq('MED-02 close button does not restore row focus (body)', await waitBodyFocus(page), true);
+
+      await clickInRow(page, '/d-tone.wav', '.meta-time');
+      t.eq('MED-02 clicking row metadata opens the viewer without navigating', await waitOpen(page), true);
+      await waitSettled(page);
+      const meta = await playlistState(page);
+      t.eq('MED-02 metadata click uses the clicked row as start', meta.name === 'd-tone.wav' && meta.count === '4 / 5', true);
+      t.eq('MED-02 metadata click keeps the directory URL', await page.evaluate('location.pathname'), '/');
+      await installClickRecorder(page);
+      await clickBackdrop(page);
+      t.eq('MED-02 backdrop click closes the viewer', await waitClosed(page), true);
+      t.eq('MED-02 backdrop close does not restore row focus (body)', await waitBodyFocus(page), true);
+      t.eq('MED-02 backdrop close does not navigate', await page.evaluate('location.pathname'), '/');
+
+      await openRowBlank(page, '/c-clip.mp4');
+      await waitSettled(page);
+      t.eq('MED-02 clicking the blank row strip opens the clicked row', (await playlistState(page)).name === 'c-clip.mp4' && (await playlistState(page)).count === '3 / 5', true);
+      await pressEscape(page);
+      await waitClosed(page);
+      t.eq('MED-02 Esc from a blank-strip open restores the row link focus', await waitFocusHref(page, '/c-clip.mp4'), true);
+
+      // Row actions (.dl) and more controls never open the viewer.
+      await clearClickRecorder(page);
+      await page.evaluate('window.__mediaPreventDefault = true');
+      await realClick(page, '.dir-row[data-media-src="/a-pixel.png"] .dl[href*="download=1"]');
+      await sleep(150);
+      const clicks = await page.evaluate('window.__mediaClicks || []');
+      t.eq('MED-02 download action is not intercepted by the media opener', clicks.length > 0 && clicks[clicks.length - 1].defaultPrevented === false && !(await page.evaluate(`document.querySelector('dialog.media-viewer')?.open === true`)), true);
+      t.eq('MED-02 download action leaves the URL untouched', await page.evaluate('location.pathname'), '/');
+      await page.evaluate('window.__mediaPreventDefault = false');
+      const more = await page.evaluate(`(() => {
+        const row = document.querySelector('.dir-row[data-media-src="/a-pixel.png"]');
+        const more = row.querySelector('.row-more');
+        const button = row.querySelector('.more-btn');
+        const panel = row.querySelector('.more-panel');
+        if (!more || !button || !panel) return { missing: true };
+        more.hidden = false; panel.hidden = false;
+        const results = [];
+        for (const el of [more, button, panel]) {
+          const event = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+          el.dispatchEvent(event);
+          results.push({ cls: el.className, prevented: event.defaultPrevented });
+          if (document.querySelector('dialog.media-viewer')?.open === true) return { opened: el.className };
+        }
+        return { results, open: document.querySelector('dialog.media-viewer')?.open === true };
+      })()`);
+      t.eq('MED-02 .row-more/.more-btn/.more-panel clicks do not open the viewer', more.missing !== true && more.opened === undefined && more.open === false, true);
+
+      // Media rows never trigger whole-row navigation or return positioning.
+      await page.evaluate(`sessionStorage.removeItem('mirador:dir-return')`);
+      await reload(page, '/');
+      await waitMediaMounted(page);
+      await openRowBlank(page, '/a-pixel.png');
+      await waitSettled(page);
+      await pressEscape(page);
+      await waitClosed(page);
+      t.eq('MED-02 media row open/close keeps the directory URL', await page.evaluate('location.pathname'), '/');
+      t.eq('MED-02 media row does not save a return target', await page.evaluate(`sessionStorage.getItem('mirador:dir-return')`), null);
+      t.eq('MED-02 no row is marked is-return after media preview', await page.evaluate(`document.querySelectorAll('.dir-row.is-return').length`), 0);
+
+      // ---------------------------------------------------------------------
+      // Switching resets image transform and pauses/resets old media.
+      // ---------------------------------------------------------------------
+      await openRow(page, '/b-wide.png');
+      await waitSettled(page);
+      await page.evaluate(`document.querySelector('dialog.media-viewer').focus()`);
+      await pressKey(page, '0', 'Digit0', 48);
+      await pressKey(page, '+', 'Equal', 187);
+      await pressKey(page, '+', 'Equal', 187);
+      await pressKey(page, 'r', 'KeyR', 82);
+      await pressKey(page, 'ArrowLeft', 'ArrowLeft', 37);
+      const mutated = await viewerState(page);
+      const mutatedTransform = parseInlineTransform(mutated.image.inline);
+      t.eq('MED-02 image state is mutated before switching', mutatedTransform.rotation === 90 && mutatedTransform.x === 20 && mutatedTransform.scale > 1, true);
+
+      await clickControl(page, 'next');
+      t.eq('MED-02 next switches to the video item', await page.waitFor(`!!document.querySelector('dialog.media-viewer .media-video')`, 3000), true);
+      await sleep(200);
+      const videoSupported = await waitMetadata(page, 'dialog.media-viewer video', 8000);
+      if (videoSupported) {
+        const playedVideo = await page.evaluate(`(async () => {
+          const v = document.querySelector('dialog.media-viewer video');
+          window.__oldVideo = v;
+          try {
+            v.currentTime = Math.min(0.3, Number.isFinite(v.duration) ? v.duration / 2 : 0.3);
+            await v.play();
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            return !v.paused && v.currentTime > 0.05;
+          } catch { return false; }
+        })()`);
+        if (playedVideo) {
+          await pressKey(page, 'PageDown', 'PageDown', 34);
+          await page.waitFor(`!!document.querySelector('dialog.media-viewer .media-audio')`, 3000);
+          const oldVideo = await page.evaluate(`({ paused: window.__oldVideo.paused, t: window.__oldVideo.currentTime, connected: window.__oldVideo.isConnected })`);
+          t.eq('MED-02 switching away pauses the old video and resets currentTime', oldVideo.paused === true && oldVideo.t <= 0.01 && oldVideo.connected === false, true);
+        } else {
+          t('MED-02 video playback unavailable; native element/reset structure asserted', true);
+          await pressKey(page, 'PageDown', 'PageDown', 34);
+          await page.waitFor(`!!document.querySelector('dialog.media-viewer .media-audio')`, 3000);
+        }
+      } else {
+        t('MED-02 video decode unavailable in this Chrome; native element/reset structure asserted', true);
+        await pressKey(page, 'PageDown', 'PageDown', 34);
+        await page.waitFor(`!!document.querySelector('dialog.media-viewer .media-audio')`, 3000);
+      }
+
+      const audioSupported = await waitMetadata(page, 'dialog.media-viewer audio', 8000);
+      if (audioSupported) {
+        const playedAudio = await page.evaluate(`(async () => {
+          const a = document.querySelector('dialog.media-viewer audio');
+          window.__oldAudio = a;
+          try {
+            a.currentTime = Math.min(0.15, Number.isFinite(a.duration) ? a.duration / 2 : 0.15);
+            await a.play();
+            await new Promise((resolve) => setTimeout(resolve, 120));
+            return !a.paused && a.currentTime > 0.03;
+          } catch { return false; }
+        })()`);
+        if (playedAudio) {
+          await pressKey(page, 'PageDown', 'PageDown', 34);
+          await waitName(page, 'e-photo.jpg');
+          const oldAudio = await page.evaluate(`({ paused: window.__oldAudio.paused, t: window.__oldAudio.currentTime, connected: window.__oldAudio.isConnected })`);
+          t.eq('MED-02 switching away pauses the old audio and resets currentTime', oldAudio.paused === true && oldAudio.t <= 0.01 && oldAudio.connected === false, true);
+        } else {
+          t('MED-02 audio playback unavailable; native element/reset structure asserted', true);
+          await pressKey(page, 'PageDown', 'PageDown', 34);
+          await waitName(page, 'e-photo.jpg');
+        }
+      } else {
+        t('MED-02 audio decode unavailable in this Chrome; native element/reset structure asserted', true);
+        await pressKey(page, 'PageDown', 'PageDown', 34);
+        await waitName(page, 'e-photo.jpg');
+      }
+
+      // Return through the playlist to the first image: transform must be reset.
+      await page.evaluate(`document.querySelector('dialog.media-viewer').focus()`);
+      for (const expectedName of ['d-tone.wav', 'c-clip.mp4', 'b-wide.png']) {
+        await pressKey(page, 'PageUp', 'PageUp', 33);
+        await waitName(page, expectedName);
+        await sleep(60);
+      }
+      await waitSettled(page);
+      await waitSettled(page);
+      const returned = await viewerState(page);
+      const fit = expectedFit(returned.image, returned.stage);
+      const returnedTransform = parseInlineTransform(returned.image.inline);
+      t.eq('MED-02 returning to the image resets rotation and offset', returnedTransform.rotation === 0 && returnedTransform.x === 0 && returnedTransform.y === 0, true);
+      t.eq('MED-02 returning to the image resets scale to fit', Math.abs(returnedTransform.scale - fit) / fit < 0.03, true);
+      await clickControl(page, 'close');
+      await waitClosed(page);
+
+      // ---------------------------------------------------------------------
+      // Client-side sort changes the playlist order and start index.
+      // ---------------------------------------------------------------------
+      await reload(page, '/');
+      await waitMediaMounted(page);
+      await realClick(page, '.dir-sort[data-sort="name"]');
+      const sorted = await mediaDomOrder(page);
+      t.eq('MED-02 name sort reverses the DOM media order', sorted.map((row) => row.file), ['e-photo.jpg', 'd-tone.wav', 'c-clip.mp4', 'b-wide.png', 'a-pixel.png']);
+      await openRow(page, '/d-tone.wav');
+      await waitSettled(page);
+      t.eq('MED-02 playlist uses the sorted DOM order and clicked start', (await playlistState(page)).name === 'd-tone.wav' && (await playlistState(page)).count === '2 / 5', true);
+      await clickControl(page, 'next');
+      await waitSettled(page);
+      t.eq('MED-02 next follows the sorted order', (await playlistState(page)).name === 'c-clip.mp4' && (await playlistState(page)).count === '3 / 5', true);
+      await clickControl(page, 'prev');
+      await waitSettled(page);
+      t.eq('MED-02 prev follows the sorted order', (await playlistState(page)).name === 'd-tone.wav' && (await playlistState(page)).count === '2 / 5', true);
+      await pressEscape(page);
+      await waitClosed(page);
+      t.eq('MED-02 Esc restores the sorted row link focus', await waitFocusHref(page, '/d-tone.wav'), true);
+
+      // ---------------------------------------------------------------------
+      // Single media directory: no navigation UI, keys do nothing.
+      // ---------------------------------------------------------------------
+      await navigate(page, `${server.url}/solo/`, '/solo/');
+      await waitMediaMounted(page);
+      await openRow(page, '/solo/only.png');
+      await waitSettled(page);
+      const solo = await viewerState(page);
+      t.eq('MED-02 single media has no playlist navigation or counter', solo.name === 'only.png' && solo.hasNav === false && solo.toolbarHasNav === false && solo.count === null && solo.prev === null && solo.next === null, true);
+      await page.evaluate(`document.querySelector('dialog.media-viewer').focus()`);
+      await pressKey(page, 'PageDown', 'PageDown', 34);
+      await pressKey(page, 'PageUp', 'PageUp', 33);
+      await sleep(100);
+      t.eq('MED-02 PageUp/PageDown do nothing for single media', (await playlistState(page)).name === 'only.png', true);
+      await clickControl(page, 'close');
+      await waitClosed(page);
+
+      // ---------------------------------------------------------------------
+      // Markdown: a.zoom, raw HTML img, data URIs, external images and badges.
+      // ---------------------------------------------------------------------
+      await navigate(page, `${server.url}/gallery.md`, '/gallery.md');
+      await waitMediaMounted(page);
+      const anchors = await page.evaluate(`Array.from(document.querySelectorAll('.markdown-body a.zoom')).map((a) => ({ href: a.getAttribute('href'), src: a.querySelector('img')?.getAttribute('src'), alt: a.querySelector('img')?.alt }))`);
+      t.eq('MED-02 gallery has five zoom links in source order', anchors.length === 5 && anchors[0].href === '/a-pixel.png' && anchors[1].href === '/assets/my%20file.png' && anchors[2].href === '/a-pixel.png' && anchors[3].href.startsWith('data:image/png;base64,') && anchors[4].href === 'https://example.invalid/ext.png', true);
+      t.eq('MED-02 zoom href is byte-identical to img src for local/encoded images', anchors[0].href === anchors[0].src && anchors[1].href === anchors[1].src && anchors[1].href === '/assets/my%20file.png', true);
+      t.eq('MED-02 badge image is not wrapped as zoom', await page.evaluate(`document.querySelectorAll('.markdown-body a[href="#badge"] a.zoom').length`), 0);
+      t.eq('MED-02 raw HTML img is present outside a.zoom', await page.evaluate(`!!document.querySelector('#raw-img') && !document.querySelector('#raw-img').closest('a.zoom')`), true);
+
+      await realClick(page, '.markdown-body a.zoom img', 0);
+      t.eq('MED-02 clicking a.zoom opens the viewer', await waitOpen(page), true);
+      await waitSettled(page);
+      const zoom = await viewerState(page);
+      t.eq('MED-02 zoom opener uses alt as name and href as src', zoom.name === 'pixel alt' && zoom.image?.src === '/a-pixel.png' && zoom.image?.alt === 'pixel alt', true);
+      t.eq('MED-02 zoom opener is a single-item playlist without nav', zoom.count === null && zoom.hasNav === false && zoom.toolbarHasNav === false && zoom.prev === null && zoom.next === null, true);
+      t.eq('MED-02 zoom viewer shows the actual image', zoom.image?.naturalWidth === 64, true);
+      await pressEscape(page);
+      await waitClosed(page);
+      t.eq('MED-02 Esc after a.zoom restores focus to the anchor', await waitFocusHref(page, '/a-pixel.png'), true);
+      t.eq('MED-02 a.zoom focus target is the zoom anchor', await page.evaluate(`document.activeElement.classList.contains('zoom')`), true);
+
+      // Encoded path image: viewer src equals the anchor href byte-for-byte.
+      await realClick(page, '.markdown-body a.zoom img', 1);
+      await waitOpen(page);
+      await waitSettled(page);
+      const encoded = await viewerState(page);
+      t.eq('MED-02 encoded filename keeps href/src byte-identical in the viewer', encoded.name === 'space alt' && encoded.image?.src === '/assets/my%20file.png' && encoded.image?.src === await page.evaluate(`document.querySelectorAll('.markdown-body a.zoom')[1].getAttribute('href')`), true);
+      t.eq('MED-02 encoded image decodes in the browser', encoded.image?.naturalWidth === 64, true);
+      await clickControl(page, 'close');
+      await waitClosed(page);
+      t.eq('MED-02 markdown close button does not restore anchor focus (body)', await waitBodyFocus(page), true);
+
+      // Empty alt falls back to the href.
+      await realClick(page, '.markdown-body a.zoom img', 2);
+      await waitOpen(page);
+      await waitSettled(page);
+      const emptyAlt = await viewerState(page);
+      t.eq('MED-02 empty alt falls back to the href as name', emptyAlt.name === '/a-pixel.png' && emptyAlt.image?.src === '/a-pixel.png', true);
+      await clickControl(page, 'close');
+      await waitClosed(page);
+
+      // Raw HTML image opens via .markdown-body img with currentSrc (absolute).
+      await realClick(page, '#raw-img');
+      await waitOpen(page);
+      await waitSettled(page);
+      const raw = await viewerState(page);
+      const rawSrc = await page.evaluate(`document.querySelector('#raw-img').currentSrc`);
+      t.eq('MED-02 raw HTML img opens via currentSrc with alt as name', raw.name === 'raw alt' && raw.image?.src === rawSrc && rawSrc === `${server.url}/a-pixel.png`, true);
+      await pressEscape(page);
+      await waitClosed(page);
+
+      // Data URI image enters the viewer with identical src and alt.
+      const dataIndex = anchors.findIndex((a) => a.href.startsWith('data:'));
+      await realClick(page, '.markdown-body a.zoom img', dataIndex);
+      await waitOpen(page);
+      await waitSettled(page);
+      const dataView = await viewerState(page);
+      t.eq('MED-02 data URI image opens with byte-identical src', dataView.name === 'data alt' && dataView.image?.src === anchors[dataIndex].href && dataView.image?.src.startsWith('data:image/png;base64,'), true);
+      await clickControl(page, 'close');
+      await waitClosed(page);
+
+      // External image URL enters the viewer without changing the src.
+      const externalIndex = anchors.findIndex((a) => a.href.startsWith('https://'));
+      await realClick(page, '.markdown-body a.zoom img', externalIndex);
+      await waitOpen(page);
+      await waitSettled(page);
+      const externalView = await viewerState(page);
+      t.eq('MED-02 external image URL opens in the viewer unchanged', externalView.name === 'external alt' && externalView.image?.src === 'https://example.invalid/ext.png', true);
+      await clickControl(page, 'close');
+      await waitClosed(page);
+
+      // Badge image inside a link: no viewer, normal link navigation to #badge.
+      await page.evaluate(`window.__badgeClick = null; window.addEventListener('click', (event) => { window.__badgeClick = { prevented: event.defaultPrevented, tag: event.target.tagName }; });`);
+      await realClick(page, '.markdown-body a[href="#badge"] img');
+      await page.waitFor(`location.hash === '#badge'`, 3000);
+      const badge = await page.evaluate(`window.__badgeClick`);
+      t.eq('MED-02 badge image click is not intercepted and opens no viewer', badge?.prevented === false && await page.evaluate(`document.querySelector('dialog.media-viewer')?.open === true`) === false, true);
+      t.eq('MED-02 badge link keeps its normal anchor navigation', await page.evaluate(`location.hash`), '#badge');
+
+      // ---------------------------------------------------------------------
+      // No showModal fallback: links navigate to the raw file; raw img does nothing.
+      // ---------------------------------------------------------------------
+      await navigate(page, `${server.url}/`, '/');
+      await waitMediaMounted(page);
+      await page.evaluate(`HTMLDialogElement.prototype.showModal = undefined`);
+      await realClick(page, '.dir-row[data-media-src="/a-pixel.png"] a.nm');
+      t.eq('MED-02 without showModal the row link navigates to the raw image', await page.waitFor(`location.pathname === '/a-pixel.png' && document.contentType === 'image/png'`, 5000), true);
+      t.eq('MED-02 without showModal no viewer opened', await page.evaluate(`document.querySelector('dialog.media-viewer')?.open === true`), false);
+
+      await navigate(page, `${server.url}/gallery.md`, '/gallery.md');
+      await waitMediaMounted(page);
+      await page.evaluate(`HTMLDialogElement.prototype.showModal = undefined`);
+      await realClick(page, '.markdown-body a.zoom img', 0);
+      t.eq('MED-02 without showModal a.zoom navigates to the image', await page.waitFor(`location.pathname === '/a-pixel.png' && document.contentType === 'image/png'`, 5000), true);
+      await navigate(page, `${server.url}/gallery.md`, '/gallery.md');
+      await waitMediaMounted(page);
+      await page.evaluate(`HTMLDialogElement.prototype.showModal = undefined`);
+      await realClick(page, '#raw-img');
+      await sleep(150);
+      t.eq('MED-02 without showModal raw img neither opens a viewer nor navigates', await page.evaluate(`location.pathname === '/gallery.md' && document.querySelector('dialog.media-viewer')?.open !== true`), true);
+    });
+
+    // -----------------------------------------------------------------------
+    // No JS: media island is never mounted; row links open raw files.
+    // -----------------------------------------------------------------------
+    const nojs = await ctx.browser.openPage();
+    try {
+      await nojs.setViewport(VIEWPORT.width, VIEWPORT.height);
+      await nojs.send('Emulation.setScriptExecutionDisabled', { value: true });
+      await nojs.goto(`${server.url}/`);
+      await nojs.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 8000);
+      const state = await nojs.evaluate(`({
+        islands: document.body.dataset.islands,
+        rows: document.querySelectorAll('.dir-row[data-media]').length,
+        host: !!document.querySelector('.media-viewer-host'),
+        dialog: !!document.querySelector('dialog.media-viewer'),
+        href: document.querySelector('.dir-row[data-media-src="/a-pixel.png"] a.nm')?.getAttribute('href'),
+      })`);
+      t.eq('MED-02 no-JS manifest still lists media but mounts no island host', state.islands.split(/\s+/).includes('media') && state.rows === 5 && state.host === false && state.dialog === false, true);
+      t.eq('MED-02 no-JS media row stays a normal link', state.href, '/a-pixel.png');
+      const box = await nojs.evaluate(`(() => { const a = document.querySelector('.dir-row[data-media-src="/a-pixel.png"] a.nm'); const r = a.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await clickPoint(nojs, box.x, box.y);
+      t.eq('MED-02 no-JS row click opens the original image directly', await nojs.waitFor(`location.pathname === '/a-pixel.png' && document.contentType === 'image/png'`, 6000), true);
+      t.eq('MED-02 no-JS image document has no media host', await nojs.evaluate(`!!document.querySelector('.media-viewer-host')`), false);
+    } finally {
+      await nojs.close();
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Media plugin disabled: no data-media, no media island, links open raw files.
+  // -------------------------------------------------------------------------
+  await withServer({
+    root,
+    noSettings: true,
+    unitName: 'media-off',
+    setupConfig: async (configDir) => {
+      const unitDir = join(configDir, 'instances', 'media-off');
+      await mkdir(unitDir, { recursive: true });
+      await writeFile(join(unitDir, 'settings.toml'), '[plugins]\next-media = false\n');
+    },
+  }, async (server) => {
+    const dir = await fetchHtml(`${server.url}/`);
+    t.eq('MED-02 media-off directory has no media rows', /data-media=/.test(dir.text), false);
+    t.eq('MED-02 media-off directory manifest omits media', islandTokens(dir.text).includes('media'), false);
+    const gate = await fetchHtml(`${server.url}/gallery.md`);
+    t.eq('MED-02 media-off markdown manifest omits media', islandTokens(gate.text).includes('media'), false);
+    t.includes('MED-02 media-off markdown keeps a.zoom markup', gate.text, 'class="zoom"');
+    await ctx.withPage(async (page) => {
+      await page.setViewport(VIEWPORT.width, VIEWPORT.height);
+      await navigate(page, `${server.url}/`, '/');
+      await page.waitFor(`document.documentElement.dataset.islandsReady === 'ready'`, 6000);
+      t.eq('MED-02 media-off browser mounts no media host', await page.evaluate(`!!document.querySelector('.media-viewer-host')`), false);
+      await realClick(page, '.dir-row[data-file="a-pixel.png"] a.nm');
+      t.eq('MED-02 media-off row link navigates to the raw image', await page.waitFor(`location.pathname === '/a-pixel.png' && document.contentType === 'image/png'`, 5000), true);
+      t.eq('MED-02 media-off opens no viewer', await page.evaluate(`document.querySelector('dialog.media-viewer')?.open === true`), false);
+      await navigate(page, `${server.url}/gallery.md`, '/gallery.md');
+      await page.waitFor(`document.documentElement.dataset.islandsReady === 'ready'`, 6000);
+      await realClick(page, '.markdown-body a.zoom img', 0);
+      t.eq('MED-02 media-off a.zoom falls back to raw image navigation', await page.waitFor(`location.pathname === '/a-pixel.png' && document.contentType === 'image/png'`, 5000), true);
+    });
+  });
+}

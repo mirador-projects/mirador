@@ -1,0 +1,76 @@
+---
+id: SET-04
+fixture: tests/fixtures/settings/page/SET-04
+unit: tests/unit_settings.rs::page::set_04_link_session_lock
+integration: tests/integration/settings/page.mjs
+---
+
+# SET-04 设置链接交换、会话 Cookie 与 lock/ping
+
+## 行为
+
+设置页面只存在于按需启动的设置 origin；主 origin 没有 `/settings` 与 `/settings/lock`
+路由（缺失文件路径 404，POST 走普通路由方法检查 405）。链接由
+`mirador settings-link <运行单元名>` 生成，`GET /settings?__mirador=settings&access=<token>`
+校验后返回 303 到干净 URL `?__mirador=settings`，同时设置会话 Cookie 并带
+`Referrer-Policy: no-referrer`。Cookie 名为
+`mirador_settings_session_<运行单元码 sha256 前 6 字节>`，`Path=/settings`、`HttpOnly`、
+`SameSite=Strict`；仅 TLS 监听（HTTPS）时追加 `Secure`。
+
+链接在 10 分钟 TTL 内可重复交换，每次交换产生独立会话，旧会话在链接未替换前继续有效。
+重新生成链接会替换 `settings-link.toml` 的哈希并重启设置进程，旧 access 与旧会话都失效；
+校验时错误 token 不消费链接，过期链接会删除链接文件并使已有会话失效。没有有效会话时：
+`?ping=1` 返回 404；普通 GET 返回 404 结束页，文案为
+`设置链接已失效，请重新运行 mirador settings-link <运行单元> 生成新链接。`，页面不渲染表单。
+有效会话的 `?ping=1` 返回 200 `text/plain` `ok`。
+
+`POST /settings/lock?__mirador=settings` 只接受 POST（其它方法 405，无标记 404，无 Cookie
+仍返回 204 且不影响其它会话）。带会话时若距 `last_seen` 不足 150ms 则忽略本次锁定（避免
+reload 误杀），空闲后接受并以约 300ms 延迟删除会话。前端在 `pagehide` 用
+`navigator.sendBeacon`（退化 `fetch keepalive`）调用 lock；reload 保留会话并跳过锁定；
+`pageshow.persisted` 触发 reload；会话计时到 `data-session-ms` 时把页面替换为结束卡片；
+提交保存期间禁止锁定，普通保存成功后恢复锁定，保存并重启由服务端撤销链接并清空会话。
+
+## 分支矩阵
+
+| 分支 | 输入/状态 | 期望 | 自动化 |
+|---|---|---|---|
+| 链接交换 | 有效 access，GET | 303 到干净 URL；Cookie 属性完整；HTTP 无 Secure；链接保留 | 单元 + 集成 |
+| 重复打开 | 同一链接二次 GET | 两次 303，各发独立会话，两个 Cookie 都可用 | 单元 + 集成 |
+| 新链接替换 | 重新生成链接 | 旧 access 404、旧会话 404，新链接/会话可用 | 单元 + 集成 |
+| 错误/过期 access | 错 token / 过期记录 | 错误 token 404 且链接保留；过期 404 且链接被删除 | 单元 + 集成 |
+| 无会话访问 | 无 Cookie 或旧 Cookie | 404 结束页、运行单元命令文案、无表单 | 单元 + 集成 |
+| ping | 有/无会话、带/不带标记 | 200 `ok`（`text/plain`、nosniff、长度 2）/ 404 | 单元 + 集成 |
+| lock 节流 | 页面加载后 150ms 内 POST | 204，不删除会话 | 单元 + 集成 |
+| lock 生效 | 空闲后 POST | 204；约 300ms 后会话失效，页面 404 | 单元 + 集成 |
+| lock 边界 | 无 Cookie、非 POST、无标记 | 204 不影响他人 / 405 / 404 | 单元 + 集成 |
+| TLS Cookie | HTTPS 监听 | `Set-Cookie` 含 `Secure` | 单元 + 集成 |
+| 浏览器生命周期 | reload、离开、bfcache、计时到期 | reload 保留；离开锁定；persisted pageshow reload；到期显示结束卡片 | 集成 |
+| keepUnlocked | 确认框打开后取消再离开 | 实测会话保持（见已知边界） | 集成 |
+
+## 验证映射
+
+- 夹具：[`tests/fixtures/settings/page/SET-04/README.md`](../../../../tests/fixtures/settings/page/SET-04/README.md)。
+- 单元测试：`tests/unit_settings.rs::page::set_04_link_session_lock`（链接 TTL/替换/过期、
+  Cookie 属性、路由边界、lock 节流与延迟删除、TLS Secure、固定严格 CSP + frame 防线）。
+- 集成测试：`tests/integration/settings/page.mjs` 的 `SET-04`（真实二进制链接、真实浏览器
+  `pagehide`/beacon、reload、bfcache 模拟、计时 UI 与取消确认框边界）。
+- 实现入口：[`src/settings_link.rs`](../../../../src/settings_link.rs)、
+  [`src/server/settings_ui/process.rs`](../../../../src/server/settings_ui/process.rs)、
+  [`src/server/settings_ui/editor.rs`](../../../../src/server/settings_ui/editor.rs)、
+  [`src/server/settings_ui/save.rs`](../../../../src/server/settings_ui/save.rs)、
+  [`web/src/islands/settings-session.ts`](../../../../web/src/islands/settings-session.ts)、
+  [`web/src/islands/settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)。
+
+## 已知边界
+
+- **疑似缺陷**：打开保存确认弹窗即把 `keepUnlocked` 置真（提交入口在确认/校验之前设置），
+  取消弹窗或直接离开都不会恢复；实测此时离开页面 `pagehide` 不再发送 lock，会话保留到
+  链接过期或进程退出。普通保存成功与保存并重启不受此影响（实测保存后再离开会锁定）。
+- 设置链接校验/锁定发生在独立设置进程；CLI 重新生成链接时会先停掉旧设置进程，因此“新链接
+  使旧会话失效”同时包含内存会话消失与链接哈希不匹配两层原因。单元测试在单进程内直接
+  替换 `settings-link.toml` 覆盖了哈希失配路径。
+- `?ping=1` 在有效会话下不刷新 `last_seen`，因此不会阻止 lock；页面 GET 会刷新 `last_seen`。
+- lock 的延迟删除是服务端内存行为：进程退出、链接到期或会话过期同样会使 Cookie 失效。
+- 会话到期 UI 由前端 `data-session-ms` 计时触发，不额外请求服务端；到期时页面替换为前端
+  生成的结束卡片（`.settings-ended-message`，不带服务端 `settings-session-ended` 类）。

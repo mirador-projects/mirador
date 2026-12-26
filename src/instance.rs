@@ -356,16 +356,10 @@ pub struct RuntimeRecord {
     pub lock_path: String,
     pub main_origin: String,
     pub main_port: u16,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub html_port: Option<u16>,
     pub settings_origin: String,
     pub settings_port: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective: Option<crate::settings::EffectiveSettings>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trusted: Option<bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub security_level: Option<u8>,
 }
 
 pub struct RuntimeFileGuard {
@@ -435,6 +429,12 @@ pub fn cleanup_stale_runtime(base: &Path) {
             let _ = std::fs::remove_file(&path);
             continue;
         }
+        // Restart requests are cross-process mailboxes, not runtime records.
+        // They are handled after `live_codes` is known so a live process can
+        // consume its pending request.
+        if name.ends_with(".restart.toml") {
+            continue;
+        }
         if !name.ends_with(".toml") || name.ends_with(".link.toml") {
             continue;
         }
@@ -461,6 +461,12 @@ pub fn cleanup_stale_runtime(base: &Path) {
             let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
                 continue;
             };
+            if let Some(code) = name.strip_suffix(".restart.toml") {
+                if !live_codes.iter().any(|live| live == code) {
+                    let _ = std::fs::remove_file(&path);
+                }
+                continue;
+            }
             if let Some(code) = name.strip_suffix(".link.toml")
                 && !live_codes.iter().any(|live| live == code)
             {
@@ -525,7 +531,7 @@ pub fn list_live_instances(base: &Path) -> Vec<RuntimeRecord> {
         if path
             .file_name()
             .and_then(|value| value.to_str())
-            .is_some_and(|name| name.ends_with(".link.toml"))
+            .is_some_and(|name| name.ends_with(".link.toml") || name.ends_with(".restart.toml"))
         {
             continue;
         }
@@ -549,6 +555,3 @@ pub fn list_live_instances(base: &Path) -> Vec<RuntimeRecord> {
     });
     records
 }
-
-#[cfg(test)]
-mod tests;

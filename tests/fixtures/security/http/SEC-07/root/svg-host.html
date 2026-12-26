@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>SVG host</title></head>
+<body>
+<img id="svg-pic" src="evil.svg" width="20" height="20" alt="svg probe">
+<p id="svg-status">pending</p>
+<script>
+  const img = document.getElementById('svg-pic');
+  const set = () => { document.getElementById('svg-status').textContent = 'loaded:' + img.naturalWidth; };
+  img.addEventListener('load', set);
+  img.addEventListener('error', () => { document.getElementById('svg-status').textContent = 'error'; });
+  if (img.complete && img.naturalWidth) set();
+</script>
+</body></html>

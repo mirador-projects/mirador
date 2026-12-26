@@ -23,10 +23,8 @@ async fn bind_main_listener(cli: &Cli) -> anyhow::Result<(tokio::net::TcpListene
 #[allow(clippy::too_many_arguments)]
 fn build_runtime(
     effective: EffectiveSettings,
-    trust: TrustState,
     state: &AppState,
     port: u16,
-    html_port: Option<u16>,
     tls: bool,
     default_root: Option<String>,
     instance_ctx: &Arc<RuntimeContext>,
@@ -38,10 +36,7 @@ fn build_runtime(
             running: RunningState {
                 root: state.root.clone(),
                 main_port: port,
-                html_port,
             },
-            trusted: trust.trusted,
-            security_level: trust.security_level,
             listening_tls: tls,
             default_root,
         })),
@@ -58,17 +53,12 @@ fn runtime_record(
     instance_ctx: &RuntimeContext,
     main_origin: String,
     port: u16,
-    html_port: Option<u16>,
     runtime: &RuntimeSettings,
     default_root: Option<String>,
 ) -> instance::RuntimeRecord {
-    let (effective_snapshot, trusted_snapshot, security_snapshot) = {
+    let effective_snapshot = {
         let snapshot = runtime.snapshot.lock().unwrap();
-        (
-            snapshot.effective.clone(),
-            snapshot.trusted,
-            snapshot.security_level,
-        )
+        snapshot.effective.clone()
     };
     instance::RuntimeRecord {
         code: instance_ctx.code.clone(),
@@ -83,23 +73,18 @@ fn runtime_record(
         lock_path: instance_ctx.lock_path.to_string_lossy().to_string(),
         main_origin,
         main_port: port,
-        html_port,
         settings_origin: String::new(),
         settings_port: None,
         effective: Some(effective_snapshot),
-        trusted: Some(trusted_snapshot),
-        security_level: Some(security_snapshot),
         default_root,
     }
 }
 
-/// Serve both listeners until a signal, restart request or listener failure,
+/// Serve the main listener until a signal, restart request or listener failure,
 /// then drain the remaining tasks.
 #[allow(clippy::too_many_arguments)]
 async fn serve_until_stop(
     app: Router,
-    html_app: Option<Router>,
-    html_listener: Option<tokio::net::TcpListener>,
     listener: tokio::net::TcpListener,
     tls: Option<tokio_rustls::TlsAcceptor>,
     restart_signal: Arc<tokio::sync::Notify>,
@@ -119,25 +104,6 @@ async fn serve_until_stop(
                     .await
             } else {
                 axum::serve(listener, app)
-                    .with_graceful_shutdown(async move {
-                        let _ = rx.recv().await;
-                    })
-                    .await
-            }
-        });
-    }
-    if let (Some(html_listener), Some(html_app)) = (html_listener, html_app) {
-        let mut rx = shutdown_tx.subscribe();
-        let acceptor = tls.clone();
-        tasks.spawn(async move {
-            if let Some(acceptor) = acceptor {
-                axum::serve(TlsListener::new(html_listener, acceptor), html_app)
-                    .with_graceful_shutdown(async move {
-                        let _ = rx.recv().await;
-                    })
-                    .await
-            } else {
-                axum::serve(html_listener, html_app)
                     .with_graceful_shutdown(async move {
                         let _ = rx.recv().await;
                     })
@@ -196,7 +162,6 @@ pub async fn run(
     max_preview: u64,
     export_max_bytes: u64,
     limits: Limits,
-    trust: TrustState,
     tls: Option<tokio_rustls::TlsAcceptor>,
     effective: EffectiveSettings,
     instance_ctx: Arc<RuntimeContext>,
@@ -211,7 +176,7 @@ pub async fn run(
         .ok()
         .and_then(|dir| std::fs::canonicalize(dir).ok())
         .map(|dir| dir.to_string_lossy().to_string());
-    let mut state = AppState::new(root, cli.safe, cli.no_search, max_preview, trust)
+    let mut state = AppState::new(root, cli.no_search, max_preview)
         .with_verbose(cli.verbose)
         .with_tls(tls.is_some())
         .with_export_limits(export_max_bytes, cli.export_max_pages, cli.export_max_depth)
@@ -220,23 +185,11 @@ pub async fn run(
         .with_plugins(plugins);
 
     let (listener, port) = bind_main_listener(&cli).await?;
-
-    // Untrusted HTML runs on its own origin. Trusted roots keep the plain
-    // top-level raw path, and --safe never starts the second listener. The HTML
-    // port is only checked when it actually takes effect at startup.
-    let (html_listener, html_port) = if !cli.safe && !trust.trusted {
-        let (listener, html_port) = bind_html(&cli, port).await?;
-        (Some(listener), Some(html_port))
-    } else {
-        (None, None)
-    };
-    state = state.with_html_port(html_port).with_listen_ports(port);
+    state = state.with_listen_ports(port);
     let runtime = Arc::new(build_runtime(
         effective,
-        trust,
         &state,
         port,
-        html_port,
         tls.is_some(),
         default_root.clone(),
         &instance_ctx,
@@ -245,18 +198,10 @@ pub async fn run(
     state = state.with_runtime(runtime.clone());
 
     let app = app(state.clone());
-    let html_app = html_listener.as_ref().map(|_| app_static(state.clone()));
 
     let scheme = if tls.is_some() { "https" } else { "http" };
     let main_origin = format!("{scheme}://{}", format_addr(&cli.host, port));
-    let runtime_record = runtime_record(
-        &instance_ctx,
-        main_origin,
-        port,
-        html_port,
-        &runtime,
-        default_root,
-    );
+    let runtime_record = runtime_record(&instance_ctx, main_origin, port, &runtime, default_root);
     let runtime_guard = match instance::write_runtime(&instance_ctx.base_dir, &runtime_record) {
         Ok(guard) => Some(guard),
         Err(error) => {
@@ -268,23 +213,13 @@ pub async fn run(
         &cli,
         &state.root,
         max_preview,
-        state.trust,
         port,
-        html_port,
         tls.is_some(),
         instance_ctx.as_ref(),
     );
 
-    let (restart_requested, restart_profile) = serve_until_stop(
-        app,
-        html_app,
-        html_listener,
-        listener,
-        tls,
-        restart_signal,
-        &instance_ctx,
-    )
-    .await?;
+    let (restart_requested, restart_profile) =
+        serve_until_stop(app, listener, tls, restart_signal, &instance_ctx).await?;
     drop(runtime_guard);
     Ok(if restart_requested {
         RunOutcome::Restart {
@@ -293,31 +228,6 @@ pub async fn run(
     } else {
         RunOutcome::Stopped
     })
-}
-
-/// Bind the HTML second origin when untrusted HTML actually uses it. A
-/// conflicting port is a startup error that asks for `--html-port`.
-pub(super) async fn bind_html(
-    cli: &Cli,
-    main_port: u16,
-) -> anyhow::Result<(tokio::net::TcpListener, u16)> {
-    let port = cli.html_port.unwrap_or_else(|| main_port.saturating_add(1));
-    if port == main_port {
-        anyhow::bail!("HTML 第二 origin 端口 {port} 已被占用，请用 --html-port 换一个端口");
-    }
-    let addr = format_addr(&cli.host, port);
-    let listener = match tokio::net::TcpListener::bind(&addr).await {
-        Ok(listener) => listener,
-        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
-            anyhow::bail!("HTML 第二 origin 端口 {port} 已被占用，请用 --html-port 换一个端口")
-        }
-        Err(error) => anyhow::bail!("无法绑定 HTML 第二 origin 端口 {addr}: {error}"),
-    };
-    let actual = listener
-        .local_addr()
-        .map(|addr| addr.port())
-        .unwrap_or(port);
-    Ok((listener, actual))
 }
 
 pub(super) fn format_addr(host: &str, port: u16) -> String {
@@ -333,9 +243,7 @@ pub(super) fn print_banner(
     cli: &Cli,
     root: &Path,
     max_preview: u64,
-    trust: TrustState,
     port: u16,
-    html_port: Option<u16>,
     tls: bool,
     instance_ctx: &RuntimeContext,
 ) {
@@ -365,19 +273,6 @@ pub(super) fn print_banner(
     println!("  listen:      {scheme}://{}", format_addr(&cli.host, port));
     println!("  unit:        {}", instance_ctx.unit_name());
     println!("  config:      {}", instance_ctx.config_dir().display());
-    if !cli.safe && !trust.trusted {
-        match html_port {
-            Some(html_port) => {
-                println!(
-                    "  html:        {scheme}://{}",
-                    format_addr(&cli.host, html_port)
-                );
-            }
-            None => {
-                println!("  html:        (未启动，未信任 HTML 回退源码页)");
-            }
-        }
-    }
     println!(
         "  max preview: {}",
         if max_preview == 0 {
@@ -386,13 +281,10 @@ pub(super) fn print_banner(
             format_size(max_preview)
         }
     );
-    println!("  safe:        {}", on_off(cli.safe));
     println!("  search:      {}", on_off(!cli.no_search));
-    println!("  trust:       {}", trust.describe());
-    println!("  security:    {}", security_label(trust.security_level));
     if cli.host == "0.0.0.0" || cli.host == "::" {
         eprintln!(
-            "warning: listening on {} exposes the root to the network; use --host 127.0.0.1 or --safe when appropriate",
+            "warning: listening on {} exposes the root to the network; use --host 127.0.0.1 for local-only access",
             cli.host
         );
     }
@@ -400,16 +292,6 @@ pub(super) fn print_banner(
 
 pub(super) fn on_off(value: bool) -> &'static str {
     if value { "on" } else { "off" }
-}
-
-pub(super) fn security_label(level: u8) -> &'static str {
-    match level {
-        0 => "0 Strict",
-        1 => "1 Allow HTTP",
-        2 => "2 Disable (not recommended)",
-        3 => "3 Allow localhost HTTP",
-        _ => "unknown",
-    }
 }
 
 pub(super) async fn shutdown_signal() {

@@ -1,0 +1,494 @@
+use axum::http::StatusCode;
+use mirador::limits::Limits;
+
+use super::harness::{FormData, Harness, Options};
+
+fn assert_invalid(reply: &super::harness::Reply, field: Option<&str>, message: &str) {
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let payload = reply.json();
+    assert_eq!(payload["ok"], false);
+    assert_eq!(
+        payload["field"].as_str(),
+        field,
+        "unexpected field mapping for {message}: {}",
+        reply.body
+    );
+    assert!(
+        payload["error"].as_str().unwrap_or("").contains(message),
+        "expected {message:?} in {}",
+        reply.body
+    );
+}
+
+#[tokio::test]
+async fn parses_service_sizes_legacy_flat_fields_and_rejects_bad_input() {
+    let h = Harness::new();
+    let cookie = h.login().await;
+
+    let mut structured = h.valid_form();
+    structured.set("max_preview_value", "20".to_string());
+    structured.set("max_preview_unit", "m".to_string());
+    structured.set("export_max_bytes_value", "0".to_string());
+    structured.set("export_max_bytes_unit", "G".to_string());
+    let saved = h.post(&cookie, &structured, true, &[]).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let stored = h.stored();
+    assert_eq!(stored.max_preview.as_deref(), Some("20M"));
+    assert_eq!(stored.export_max_bytes.as_deref(), Some("0"));
+
+    let mut legacy = h.valid_form();
+    legacy.remove("max_preview_value");
+    legacy.remove("max_preview_unit");
+    legacy.remove("export_max_bytes_value");
+    legacy.remove("export_max_bytes_unit");
+    legacy.set("max_preview", "11K");
+    legacy.set("export_max_bytes", "50M");
+    let saved = h.post(&cookie, &legacy, true, &[]).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    assert_eq!(h.stored().max_preview.as_deref(), Some("11K"));
+    assert_eq!(h.stored().export_max_bytes.as_deref(), Some("50M"));
+
+    let mut both = h.valid_form();
+    both.set("max_preview", "99M");
+    both.set("max_preview_value", "12");
+    both.set("max_preview_unit", "K");
+    let saved = h.post(&cookie, &both, true, &[]).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    assert_eq!(h.stored().max_preview.as_deref(), Some("12K"));
+
+    let before = h.read_settings();
+    let file = h.base_dir.join("not-a-dir.txt");
+    std::fs::write(&file, "file").unwrap();
+    type Case = (
+        &'static str,
+        Box<dyn Fn(&mut FormData)>,
+        Option<&'static str>,
+        &'static str,
+    );
+    let cases: Vec<Case> = vec![
+        (
+            "missing root",
+            Box::new(|f: &mut FormData| f.set("root", "/definitely/missing-root".to_string())),
+            Some("root"),
+            "根目录不存在或无法访问",
+        ),
+        (
+            "empty root",
+            Box::new(|f: &mut FormData| f.set("root", String::new())),
+            Some("root"),
+            "根目录不能为空",
+        ),
+        (
+            "file root",
+            {
+                let p = file.to_string_lossy().to_string();
+                Box::new(move |f: &mut FormData| f.set("root", p.clone()))
+            },
+            Some("root"),
+            "根目录不是目录",
+        ),
+        (
+            "empty host",
+            Box::new(|f: &mut FormData| f.set("host", String::new())),
+            Some("host"),
+            "监听地址不能为空，也不能包含空白字符",
+        ),
+        (
+            "blank host",
+            Box::new(|f: &mut FormData| f.set("host", "127.0.0.1 bad".to_string())),
+            Some("host"),
+            "监听地址不能为空，也不能包含空白字符",
+        ),
+        (
+            "unresolvable host",
+            Box::new(|f: &mut FormData| f.set("host", "no-such-host.invalid".to_string())),
+            Some("host"),
+            "监听地址无法解析：no-such-host.invalid",
+        ),
+        (
+            "port text",
+            Box::new(|f: &mut FormData| f.set("port", "abc".to_string())),
+            Some("port"),
+            "端口必须是 0–65535 的整数",
+        ),
+        (
+            "port high",
+            Box::new(|f: &mut FormData| f.set("port", "70000".to_string())),
+            Some("port"),
+            "端口必须是 0–65535 的整数",
+        ),
+        (
+            "port negative",
+            Box::new(|f: &mut FormData| f.set("port", "-1".to_string())),
+            Some("port"),
+            "端口必须是 0–65535 的整数",
+        ),
+        (
+            "size malformed",
+            Box::new(|f: &mut FormData| f.set("max_preview_value", "25Msdhjsad".to_string())),
+            Some("max_preview_value"),
+            "--max-preview 必须是 0 或正整数",
+        ),
+        (
+            "size empty",
+            Box::new(|f: &mut FormData| f.set("max_preview_value", String::new())),
+            Some("max_preview_value"),
+            "--max-preview 不能为空",
+        ),
+        (
+            "size unit",
+            Box::new(|f: &mut FormData| f.set("max_preview_unit", "T".to_string())),
+            Some("max_preview_value"),
+            "单位必须是 B/K/M/G",
+        ),
+        (
+            "export size",
+            Box::new(|f: &mut FormData| f.set("export_max_bytes_value", "12X".to_string())),
+            Some("export_max_bytes_value"),
+            "--export-max-bytes 必须是 0 或正整数",
+        ),
+        (
+            "export pages",
+            Box::new(|f: &mut FormData| f.set("export_max_pages", "abc".to_string())),
+            Some("export_max_pages"),
+            "导出最大页数必须是整数",
+        ),
+        (
+            "export depth",
+            Box::new(|f: &mut FormData| f.set("export_max_depth", String::new())),
+            Some("export_max_depth"),
+            "导出最大深度必须是整数",
+        ),
+        (
+            "archive depth zero",
+            Box::new(|f: &mut FormData| f.set("archive_max_depth", "0".to_string())),
+            Some("archive_max_depth"),
+            "压缩包最大嵌套深度必须是 1–5 的整数",
+        ),
+        (
+            "archive depth high",
+            Box::new(|f: &mut FormData| f.set("archive_max_depth", "6".to_string())),
+            Some("archive_max_depth"),
+            "压缩包最大嵌套深度必须是 1–5 的整数",
+        ),
+        (
+            "archive bytes zero",
+            Box::new(|f: &mut FormData| f.set("archive_max_bytes_value", "0".to_string())),
+            None,
+            "压缩包最大体积上限必须大于 0",
+        ),
+        (
+            "folder zip zero",
+            Box::new(|f: &mut FormData| f.set("folder_zip_max_bytes_value", "0".to_string())),
+            None,
+            "文件夹打包临时 zip 上限必须大于 0",
+        ),
+        (
+            "format output zero",
+            Box::new(|f: &mut FormData| f.set("format_max_output_bytes_value", "0".to_string())),
+            None,
+            "格式化输出上限必须大于 0",
+        ),
+        (
+            "concurrency high",
+            Box::new(|f: &mut FormData| f.set("format_max_concurrency", "17".to_string())),
+            Some("format_max_concurrency"),
+            "格式化并发数不能超过 16",
+        ),
+        (
+            "entries empty",
+            Box::new(|f: &mut FormData| f.set("archive_max_entries", String::new())),
+            Some("archive_max_entries"),
+            "压缩包最多条目数不能为空",
+        ),
+        (
+            "scan files empty",
+            Box::new(|f: &mut FormData| f.set("search_scan_files", String::new())),
+            Some("search_scan_files"),
+            "搜索单批最多扫描文件数不能为空",
+        ),
+        (
+            "max hits zero",
+            Box::new(|f: &mut FormData| f.set("search_max_hits", "0".to_string())),
+            Some("search_max_hits"),
+            "搜索结果最多条数必须大于 0",
+        ),
+    ];
+    for (label, mutate, field, message) in cases {
+        let mut form = h.valid_form();
+        mutate(&mut form);
+        let reply = h.post(&cookie, &form, true, &[]).await;
+        let payload = reply.json();
+        assert_eq!(
+            reply.status,
+            StatusCode::BAD_REQUEST,
+            "{label}: {}",
+            reply.body
+        );
+        assert_eq!(payload["ok"], false, "{label}");
+        assert_eq!(payload["field"].as_str(), field, "{label}: {}", reply.body);
+        assert!(
+            payload["error"].as_str().unwrap_or("").contains(message),
+            "{label}: expected {message:?} in {}",
+            reply.body
+        );
+    }
+    assert_eq!(
+        h.read_settings(),
+        before,
+        "invalid payloads must not write settings.toml"
+    );
+}
+
+#[tokio::test]
+async fn resource_limits_defaults_overrides_and_archive_depth() {
+    let h = Harness::new();
+    let cookie = h.login().await;
+    let base = h.valid_form();
+    let saved = h.post(&cookie, &base, true, &[]).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let stored = h.stored();
+    assert_eq!(stored.search_max_groups, Some(40));
+    assert_eq!(stored.archive_max_entries, Some(20000));
+    assert_eq!(stored.format_max_concurrency, Some(2));
+    assert_eq!(stored.archive_max_depth, Some(2));
+    assert_eq!(stored.limits().unwrap(), Limits::default());
+
+    let mut custom = h.valid_form();
+    for (name, value) in [
+        ("archive_max_bytes_value", "150"),
+        ("archive_max_bytes_unit", "M"),
+        ("archive_max_extracted_bytes_value", "2"),
+        ("archive_max_extracted_bytes_unit", "G"),
+        ("archive_max_entries", "1234"),
+        ("archive_max_entry_bytes_value", "50"),
+        ("archive_max_entry_bytes_unit", "M"),
+        ("archive_cache_bytes_value", "3"),
+        ("archive_cache_bytes_unit", "G"),
+        ("search_scan_files", "1800"),
+        ("search_scan_time_ms", "900"),
+        ("search_max_groups", "25"),
+        ("search_max_hits", "150"),
+        ("search_hits_per_file", "4"),
+        ("folder_zip_max_bytes_value", "128"),
+        ("folder_zip_max_bytes_unit", "M"),
+        ("format_max_output_bytes_value", "16"),
+        ("format_max_output_bytes_unit", "M"),
+        ("format_max_concurrency", "3"),
+        ("archive_max_depth", "3"),
+    ] {
+        custom.set(name, value.to_string());
+    }
+    let saved = h.post(&cookie, &custom, true, &[]).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    let stored = h.stored();
+    let limits = stored.limits().unwrap();
+    assert_eq!(limits.archive.max_bytes, 150 * 1024 * 1024);
+    assert_eq!(limits.archive.max_extracted_bytes, 2 * 1024 * 1024 * 1024);
+    assert_eq!(limits.archive.max_entries, 1234);
+    assert_eq!(limits.archive.max_entry_bytes, 50 * 1024 * 1024);
+    assert_eq!(limits.archive.cache_bytes, 3 * 1024 * 1024 * 1024);
+    assert_eq!(limits.search.scan_files, 1800);
+    assert_eq!(limits.search.scan_time_ms, 900);
+    assert_eq!(limits.search.max_groups, 25);
+    assert_eq!(limits.search.max_hits, 150);
+    assert_eq!(limits.search.hits_per_file, 4);
+    assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
+    assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
+    assert_eq!(limits.format.max_concurrency, 3);
+    assert_eq!(stored.archive_max_depth, Some(3));
+    assert_eq!(stored.search_max_groups, Some(25));
+    assert_eq!(stored.folder_zip_max_bytes.as_deref(), Some("128M"));
+
+    for depth in ["1", "5"] {
+        let mut form = h.valid_form();
+        form.set("archive_max_depth", depth.to_string());
+        let reply = h.post(&cookie, &form, true, &[]).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::OK,
+            "depth {depth}: {}",
+            reply.body
+        );
+    }
+    for depth in ["0", "6", "abc", ""] {
+        let mut form = h.valid_form();
+        form.set("archive_max_depth", depth.to_string());
+        let reply = h.post(&cookie, &form, true, &[]).await;
+        assert_invalid(
+            &reply,
+            Some("archive_max_depth"),
+            "压缩包最大嵌套深度必须是 1–5 的整数",
+        );
+    }
+    let mut omitted = h.valid_form();
+    omitted.remove("archive_max_depth");
+    let reply = h.post(&cookie, &omitted, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(h.stored().archive_max_depth, Some(2));
+}
+
+#[tokio::test]
+async fn listen_preflight_checks_main_port_and_skips_own_port() {
+    let h = Harness::new();
+    let cookie = h.login().await;
+    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let busy_port = busy.local_addr().unwrap().port();
+    let mut form = h.valid_form();
+    form.set("port", busy_port.to_string());
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    assert_invalid(
+        &reply,
+        Some("port"),
+        &format!("无法监听 127.0.0.1:{busy_port}，端口可能被占用"),
+    );
+    drop(busy);
+
+    let mut bad_host = h.valid_form();
+    bad_host.set("host", "no-such-host.invalid");
+    let reply = h.post(&cookie, &bad_host, true, &[]).await;
+    assert_invalid(
+        &reply,
+        Some("host"),
+        "监听地址无法解析：no-such-host.invalid",
+    );
+
+    // The running main port is skipped even when this harness does not bind it.
+    let own = Harness::with(Options {
+        port: 8137,
+        ..Options::default()
+    });
+    let cookie = own.login().await;
+    assert_eq!(own.page(&cookie).await.status, StatusCode::OK);
+    let mut form = own.valid_form();
+    form.set("port", "8137");
+    let reply = own.post(&cookie, &form, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(own.stored().port, Some(8137));
+}
+
+#[tokio::test]
+async fn plugin_switches_removal_preservation_and_core_skip() {
+    let h = Harness::new();
+    let cookie = h.login().await;
+    let mut form = h.valid_form();
+    form.set("plugins_form", "1");
+    form.set("plugin:ext-highlight", "on");
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let plugins = h.stored().plugins;
+    assert_eq!(plugins.get("format-prettier"), Some(&false));
+    assert_eq!(plugins.get("ext-highlight"), None);
+    assert_eq!(plugins.get("core-fs"), None);
+
+    // Without plugins_form the snapshot's plugin overrides are preserved.
+    h.runtime
+        .snapshot
+        .lock()
+        .unwrap()
+        .effective
+        .plugins
+        .insert("format-prettier".to_string(), false);
+    let mut form = h.valid_form();
+    form.remove("plugins_form");
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(h.stored().plugins.get("format-prettier"), Some(&false));
+
+    // Checked switches are removed from overrides; core plugins cannot be disabled.
+    let mut form = h.valid_form();
+    form.set("plugins_form", "1");
+    form.set("plugin:format-prettier", "on");
+    form.set("plugin:ext-highlight", "on");
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let plugins = h.stored().plugins;
+    assert_eq!(plugins.get("format-prettier"), None);
+    assert_eq!(plugins.get("ext-highlight"), None);
+    assert_eq!(plugins.get("core-fs"), None);
+}
+
+#[tokio::test]
+async fn tls_absolute_paths_pairing_and_invalid_material() {
+    let h = Harness::new();
+    let cookie = h.login().await;
+    let before = h.read_settings();
+    let suffix = std::process::id();
+    let missing_cert = std::env::temp_dir().join(format!("mirador-missing-cert-{suffix}.pem"));
+    let missing_key = std::env::temp_dir().join(format!("mirador-missing-key-{suffix}.pem"));
+    let _ = std::fs::remove_file(&missing_cert);
+    let _ = std::fs::remove_file(&missing_key);
+    let missing_cert = missing_cert.to_string_lossy().to_string();
+    let missing_key = missing_key.to_string_lossy().to_string();
+
+    let mut form = h.valid_form();
+    form.set("tls_cert_path", "certs/cert.pem");
+    form.set("tls_key_path", "certs/key.pem");
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    assert_invalid(
+        &reply,
+        Some("tls_cert_path"),
+        "TLS 证书路径必须是服务器上的绝对路径",
+    );
+
+    let mut form = h.valid_form();
+    form.set("tls_cert_path", missing_cert.clone());
+    form.set("tls_key_path", "certs/key.pem");
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    assert_invalid(
+        &reply,
+        Some("tls_key_path"),
+        "TLS 私钥路径必须是服务器上的绝对路径",
+    );
+
+    let mut form = h.valid_form();
+    form.set("tls_cert_path", missing_cert.clone());
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    assert_invalid(
+        &reply,
+        Some("tls_cert_path"),
+        "启用 TLS 需要同时提供证书和私钥",
+    );
+
+    let mut form = h.valid_form();
+    form.set("tls_key_path", missing_key.clone());
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    assert_invalid(
+        &reply,
+        Some("tls_cert_path"),
+        "启用 TLS 需要同时提供证书和私钥",
+    );
+
+    let mut form = h.valid_form();
+    form.set("tls_cert_path", missing_cert.clone());
+    form.set("tls_key_path", missing_key.clone());
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    let payload = reply.json();
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    assert_eq!(payload["field"], "tls_cert_path");
+    assert!(payload["error"].as_str().unwrap().contains("TLS 配置无效"));
+    assert!(
+        payload["error"]
+            .as_str()
+            .unwrap()
+            .contains("无法读取 TLS 证书")
+    );
+
+    let bogus_cert = h.base_dir.join("bogus-cert.pem");
+    let bogus_key = h.base_dir.join("bogus-key.pem");
+    std::fs::write(&bogus_cert, "not a certificate").unwrap();
+    std::fs::write(&bogus_key, "not a key").unwrap();
+    let mut form = h.valid_form();
+    form.set("tls_cert_path", bogus_cert.to_string_lossy());
+    form.set("tls_key_path", bogus_key.to_string_lossy());
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    let payload = reply.json();
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    assert_eq!(payload["field"], "tls_cert_path");
+    assert!(payload["error"].as_str().unwrap().contains("TLS 配置无效"));
+    assert_eq!(
+        h.read_settings(),
+        before,
+        "failed TLS saves must not write settings.toml"
+    );
+}

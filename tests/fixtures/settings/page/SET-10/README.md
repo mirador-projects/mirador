@@ -1,0 +1,31 @@
+# SET-10 · TLS 配置编辑、证书上传与生效
+
+夹具 root 提供 `doc.md`、`small.txt` 与 `page.html`（HTML 统一由主 origin 原字节返回）。
+自签证书、私钥与不匹配密钥对由 `createSelfSignedCert` 在临时目录生成，不写入仓库。
+
+## 覆盖分支
+
+- TLS 编辑器四种状态显示与 `tls_clear` 条件：HTTP 未配置、HTTPS 已配置、保存待切换为
+  HTTPS、保存待移除 TLS；`tls_clear` 显示时其帮助触发器同现。
+- 手动路径、上传（`tls/cert.pem`/`key.pem`，0700/0600、无 `.tmp` 残留）、混合（上传证书 +
+  手动密钥）、清除（删除托管文件并清空配置）；成对、绝对路径、1MB 上传、不匹配校验。
+- 服务端保存 TLS 不立即切换：主/设置页仍为 HTTP，页面显示待重启；重启后主 origin 与设置页
+  都切换 HTTPS；设置链接为 `https://` 且 Cookie 带 `Secure`。HTML 始终由主 origin 原字节返回，
+  不再有第二 origin。
+- 全局设置页始终 HTTP（即使运行单元已配置 TLS）；TLS 路径边界与 `--from` 后的页面显示
+  （仅验证页面相关，不重复运行单元复制规则）。
+
+## 动态内容
+
+- 证书用 `openssl` 生成到临时目录；浏览器以 `ignoreCertificateErrors: true` 启动（仅本
+  场景）；Node 侧 HTTPS 断言使用 `node:https` 忽略证书校验。
+- 配置目录、`tls/` 文件与重启后的新链接均在场景内生成并清理。
+
+## 运行
+
+```bash
+node tests/run-feature.mjs SET-10
+cargo test --test unit_settings set_10
+```
+
+规范：[`docs/features/settings/page/SET-10.md`](../../../../../docs/features/settings/page/SET-10.md)。

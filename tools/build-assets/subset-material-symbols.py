@@ -9,7 +9,7 @@ Requires: pip install fonttools brotli
 
 Usage:
   python3 tools/build-assets/subset-material-symbols.py
-  node -e "..." # update the :is([data-icon=...]) list in app.css if the script reports missing names
+  # update the :is([data-icon=...]) list in web/src/styles/*.css if the script reports missing names
 """
 
 from pathlib import Path
@@ -22,7 +22,7 @@ from fontTools.ttLib import TTFont
 ROOT = Path(__file__).resolve().parents[2]
 FULL = ROOT / "assets/fonts/material-symbols-rounded.woff2"
 OUT = ROOT / "assets/fonts/material-symbols-rounded-ui.woff2"
-CSS = ROOT / "web/src/styles/app.css"
+STYLE_DIR = ROOT / "web/src/styles"
 
 EXTRA = {
     # meta_symbol() outputs and other dynamic icon references
@@ -70,12 +70,15 @@ def main():
     if missing:
         print(f"skip names missing from full font: {', '.join(missing)}")
 
-    css = CSS.read_text(encoding="utf-8")
+    css = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in sorted(STYLE_DIR.glob("*.css"))
+    )
     css_names = set(re.findall(r'\.icon\.material-symbols-rounded:is\((.*?)\)\s*\{', css, re.S))
     css_icon_names = set(re.findall(r'\[data-icon="([a-z0-9_]+)"\]', " ".join(css_names)))
     not_in_css = [name for name in icon_names if name not in css_icon_names]
     if not_in_css:
-        print(f"add to app.css UI selector: {', '.join(not_in_css)}")
+        print(f"add to a UI selector in web/src/styles/*.css: {', '.join(not_in_css)}")
 
     letters = [chr(code) for code in range(ord("a"), ord("z") + 1)]
     extra_glyphs = ["space", "period", "underscore", "hyphen"]

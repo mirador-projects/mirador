@@ -1,0 +1,21 @@
+# RUN-07 · settings-link 运行单元链接
+
+夹具 root 含 `doc.md` 与 `notes.txt`。运行单元、设置进程、链接文件、会话 Cookie 与第二个运行单元均在临时配置目录动态生成。
+
+## 覆盖内容
+
+- 不存在/未运行的运行单元报错；无效名字同样找不到实例。
+- 链接输出格式、10 分钟 TTL、哈希落盘（0600，不保存明文 token）、`settings_origin`/`settings_port` 写回。
+- 重复打开链接、会话 Cookie 属性、设置页独立外壳与运行单元名隔离。
+- 重新生成链接替换旧设置进程与旧链接；旧会话失效。
+- 配置隔离：两个运行单元的链接、设置进程 origin 与会话互不通用。
+- 过期链接被拒绝并清理链接文件；设置进程自身 TTL 关闭语义。
+
+## 运行
+
+```bash
+node tests/run-feature.mjs RUN-07
+cargo test --test unit_runtime run_07_settings_link
+```
+
+规范：[`docs/features/runtime/ops/RUN-07.md`](../../../../../docs/features/runtime/ops/RUN-07.md)。

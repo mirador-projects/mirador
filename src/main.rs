@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use clap::Parser;
 use mirador::fsutil::{self, LockMode};
-use mirador::{cli, instance, instances_cli, server, settings, trust};
+use mirador::{cli, instance, instances_cli, server, settings};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -32,7 +32,7 @@ async fn main() -> anyhow::Result<()> {
                 None => Err(anyhow::anyhow!("找不到运行中的实例 {code}")),
             };
             if let Err(error) = result {
-                let _ = std::fs::write(ready_file, format!("ERROR:{error}"));
+                write_ready_error(&ready_file, &error);
                 return Err(error);
             }
             return Ok(());
@@ -95,7 +95,6 @@ async fn main() -> anyhow::Result<()> {
         None => None,
         Some((cert, key)) => Some(server::load_tls(cert, key)?),
     };
-    let trust = trust::resolve(&cli, &root)?;
     let mut effective = settings::EffectiveSettings::from_cli(&cli, &root);
     effective.plugins = stored.plugins.clone();
     settings::save_stored_to(&location.settings_path(), &effective.to_stored())?;
@@ -117,7 +116,6 @@ async fn main() -> anyhow::Result<()> {
         max_preview,
         export_max_bytes,
         limits,
-        trust,
         tls,
         effective,
         runtime_context.clone(),
@@ -259,10 +257,22 @@ fn settings_link_cli(name: &Option<String>, global: bool) -> anyhow::Result<()> 
 async fn settings_serve_global_cli(ready_file: std::path::PathBuf) -> anyhow::Result<()> {
     let base = settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
     if let Err(error) = server::run_global_settings_process(base, ready_file.clone()).await {
-        let _ = std::fs::write(&ready_file, format!("ERROR:{error}"));
+        write_ready_error(&ready_file, &error);
         return Err(error);
     }
     Ok(())
+}
+
+/// Publish a settings-process startup error through the same atomic/private
+/// ready-file path used for successful links, so the launcher never reads a
+/// partially written message.
+fn write_ready_error(ready_file: &std::path::Path, error: &anyhow::Error) {
+    let _ = fsutil::write_atomic(
+        ready_file,
+        format!("ERROR:{error}").as_bytes(),
+        fsutil::WriteMode::Private,
+        fsutil::AtomicFallback::Memory,
+    );
 }
 
 fn settings_link_global_command() -> anyhow::Result<()> {

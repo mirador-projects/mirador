@@ -1,0 +1,385 @@
+import { mkdir, readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createSelfSignedCert, readRuntimeRecords, withServer } from '../../support/harness.mjs';
+import {
+  checkBox,
+  fetchText,
+  formValues,
+  httpsFetchText,
+  httpsOpenLink,
+  httpsRequest,
+  newGlobalSettingsLink,
+  newSettingsLink,
+  openPage,
+  openRunSession,
+  openSettingsLink,
+  postJson,
+  realpath as real,
+  setFileBytes,
+  setValue,
+  waitFor,
+  waitMounted,
+  waitToast,
+  waitUntil,
+} from './_page-helpers.mjs';
+
+async function openTls(page) {
+  return page.evaluate(`(() => {
+    const group = [...document.querySelectorAll('details.settings-group')].find((d) => d.querySelector('.settings-summary-title')?.textContent === 'TLS 与诊断');
+    if (!group) return false;
+    group.open = true;
+    return true;
+  })()`);
+}
+
+async function tlsPageState(page) {
+  return page.evaluate(`(() => {
+    const current = [...document.querySelectorAll('.settings-path')].map((el) => el.textContent).find((text) => text.includes('当前监听')) || '';
+    const value = (name) => document.querySelector('[name="' + name + '"]')?.value ?? null;
+    const disabled = (name) => Boolean(document.querySelector('[name="' + name + '"]')?.disabled);
+    const pickerDisabled = (name) => Boolean(document.querySelector('[name="' + name + '"]')?.closest('.path-picker')?.classList.contains('is-disabled'));
+    const clear = document.querySelector('[name="tls_clear"]');
+    return {
+      current,
+      certPath: value('tls_cert_path'),
+      keyPath: value('tls_key_path'),
+      hasClear: Boolean(clear),
+      clearChecked: Boolean(clear?.checked),
+      clearHelp: Boolean(document.querySelector('[data-help-trigger="tls_clear"]')),
+      clearLabel: clear?.closest('label')?.textContent?.trim() || '',
+      certDisabled: disabled('tls_cert_path'),
+      keyDisabled: disabled('tls_key_path'),
+      certFileDisabled: disabled('tls_cert_file'),
+      keyFileDisabled: disabled('tls_key_file'),
+      certPickerDisabled: pickerDisabled('tls_cert_path'),
+      keyPickerDisabled: pickerDisabled('tls_key_path'),
+    };
+  })()`);
+}
+
+async function waitToastGone(page) {
+  return waitUntil(() => page.evaluate("document.getElementById('mirador-toast') === null"), { timeout: 3000, interval: 80 });
+}
+
+async function waitForFile(predicate, timeout = 5000) {
+  return waitUntil(async () => {
+    try { return await predicate(); } catch { return false; }
+  }, { timeout, interval: 80 });
+}
+
+async function waitEnded(page, timeout = 6000) {
+  return waitFor(page, "document.querySelector('.settings-session-ended') !== null || document.body.innerText.includes('设置链接已失效')", timeout);
+}
+
+export const set10 = {
+  id: 'SET-10',
+  title: 'TLS 配置编辑、证书上传与生效',
+  ignoreCertificateErrors: true,
+  async run(t, ctx) {
+    const root = await real(ctx.fixtureRoot);
+    const configPath = join(ctx.fixtureTempDir, 'set-10-config');
+    await mkdir(configPath, { recursive: true });
+    const configDir = await real(configPath);
+    const certDirA = join(ctx.fixtureTempDir, 'set-10-cert-a');
+    const certDirB = join(ctx.fixtureTempDir, 'set-10-cert-b');
+    await mkdir(certDirA, { recursive: true });
+    await mkdir(certDirB, { recursive: true });
+    const pairA = createSelfSignedCert(certDirA);
+    const pairB = createSelfSignedCert(certDirB);
+    const certPemA = await readFile(pairA.cert, 'utf8');
+    const keyPemA = await readFile(pairA.key, 'utf8');
+    const instanceDir = join(configDir, 'instances', 'set-10');
+
+    await withServer({
+      root: ctx.fixtureRoot,
+      unitName: 'set-10',
+      noSettings: true,
+      configDir,
+    }, async (server) => {
+      const settingsPath = join(instanceDir, 'settings.toml');
+      const tlsDir = join(instanceDir, 'tls');
+      const readSettings = () => readFile(settingsPath, 'utf8');
+      const session = await openRunSession(server);
+      const clean = session.clean;
+      const cookie = session.cookie;
+      const link = session.link;
+      let values = formValues((await fetchText(clean, { headers: { cookie } })).text);
+      const tlsFiles = async () => {
+        try { return (await readdir(tlsDir)).sort(); } catch { return []; }
+      };
+      const postTls = (overrides, files = []) => postJson(clean, cookie, { ...values, action: 'save', ...overrides }, { files });
+      const refresh = async () => {
+        values = formValues((await fetchText(clean, { headers: { cookie } })).text);
+      };
+
+      // ---------- HTTP: TLS validation errors and temp cleanup --------------
+      const settingsBeforeTls = await readSettings();
+      const bigUpload = await postTls({}, [{ name: 'tls_cert_file', filename: 'big.pem', bytes: new Uint8Array(1024 * 1024 + 16), type: 'application/x-pem-file' }]);
+      t.eq('TLS upload over 1 MB answers 413', [bigUpload.status, bigUpload.body.error], [413, 'TLS 文件不能超过 1 MB']);
+      t.eq('oversized TLS upload writes no tls file', await tlsFiles(), []);
+      const clearAndUpload = await postTls({ tls_clear: 'on' }, [{ name: 'tls_cert_file', filename: 'cert.pem', bytes: certPemA, type: 'application/x-pem-file' }]);
+      t.eq('clear and upload together is rejected', [clearAndUpload.status, clearAndUpload.body.error, clearAndUpload.body.field], [400, '不要同时选择 TLS 文件和移除配置', 'tls_cert_path']);
+      const certOnly = await postTls({}, [{ name: 'tls_cert_file', filename: 'cert.pem', bytes: certPemA, type: 'application/x-pem-file' }]);
+      t.eq('uploading only a certificate fails pairing', [certOnly.status, certOnly.body.error, certOnly.body.field], [400, '启用 TLS 需要同时提供证书和私钥', 'tls_cert_path']);
+      const keyOnly = await postTls({}, [{ name: 'tls_key_file', filename: 'key.pem', bytes: keyPemA, type: 'application/x-pem-file' }]);
+      t.eq('uploading only a key fails pairing', [keyOnly.status, keyOnly.body.error, keyOnly.body.field], [400, '启用 TLS 需要同时提供证书和私钥', 'tls_cert_path']);
+      const mismatch = await postTls({}, [
+        { name: 'tls_cert_file', filename: 'cert.pem', bytes: certPemA, type: 'application/x-pem-file' },
+        { name: 'tls_key_file', filename: 'key.pem', bytes: await readFile(pairB.key, 'utf8'), type: 'application/x-pem-file' },
+      ]);
+      t.eq('mismatched cert/key pair is rejected with a TLS error', [mismatch.status, mismatch.body.error.includes('TLS 配置无效'), mismatch.body.field], [400, true, 'tls_cert_path']);
+      t.eq('failed TLS uploads clean temp/final files and keep settings unchanged', [await tlsFiles(), await readSettings() === settingsBeforeTls], [[], true]);
+      t.eq('manual non-absolute TLS paths are rejected by the server', (await postTls({ tls_cert_path: 'certs/cert.pem', tls_key_path: 'certs/key.pem' })).body.error, 'TLS 证书路径必须是服务器上的绝对路径');
+
+      // ---------- browser: unconfigured state, managed upload, save-only ----
+      const page = await openPage(ctx.browser, link);
+      let tlsPage = null;
+      try {
+        await waitMounted(page);
+        await openTls(page);
+        const state1 = await tlsPageState(page);
+        t.eq('unconfigured TLS editor shows HTTP state and empty inputs', [state1.current, state1.certPath, state1.keyPath, state1.hasClear, state1.clearHelp], ['当前监听：HTTP。未配置 TLS。', '', '', false, false]);
+        await page.evaluate(`[...document.querySelectorAll('details.settings-group')].find((d) => d.querySelector('.settings-summary-title')?.textContent === '内容与预览').open = true`);
+        await setValue(page, 'input[name="max_preview_value"]', '21');
+        await setFileBytes(page, 'input[name="tls_cert_file"]', 'cert.pem', 0, { text: certPemA, type: 'application/x-pem-file' });
+        await setFileBytes(page, 'input[name="tls_key_file"]', 'key.pem', 0, { text: keyPemA, type: 'application/x-pem-file' });
+        t.eq('file picker labels show the chosen files', await page.evaluate("[...document.querySelectorAll('#settings-page .path-picker-label')].map((el) => el.textContent)"), ['cert.pem', 'key.pem']);
+        await page.evaluate("document.querySelector('button[value=\"save\"]').click()");
+        t.eq('TLS upload save opens the confirmation dialog', await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === true", 3000), true);
+        const confirmText = await page.evaluate("document.getElementById('settings-confirm-changes-list').innerText");
+        t.includes('confirmation lists the text edit', confirmText, '预览上限（max-preview）');
+        t.eq('observed boundary: confirmation does not list uploaded TLS files', confirmText.includes('TLS'), false);
+        await page.evaluate("document.getElementById('settings-confirm-confirm').click()");
+        t.eq('TLS upload save shows the success toast', await waitToast(page), true);
+        t.eq('managed TLS files land in the instance tls directory', await waitForFile(async () => JSON.stringify(await tlsFiles()) === JSON.stringify(['cert.pem', 'key.pem'])), true);
+        if (process.platform !== 'win32') {
+          const modes = [await stat(join(tlsDir, 'cert.pem')), await stat(join(tlsDir, 'key.pem')), await stat(tlsDir)];
+          t.eq('managed TLS files are private (0600, dir 0700)', modes.map((item) => item.mode & 0o777), [0o600, 0o600, 0o700]);
+        }
+        const managedToml = await readSettings();
+        t.includes('settings.toml points at the managed cert', managedToml, `tls_cert = ${JSON.stringify(join(tlsDir, 'cert.pem'))}`);
+        t.includes('settings.toml points at the managed key', managedToml, `tls_key = ${JSON.stringify(join(tlsDir, 'key.pem'))}`);
+        t.eq('managed upload does not switch the running main service to TLS', (await fetch(`${server.url}/doc.md`, { redirect: 'manual' })).status, 200);
+        const stillHttp = await fetch(`${server.url}/page.html`, { redirect: 'manual' });
+        t.eq('HTML is served raw from the main origin on HTTP before restart', [stillHttp.status, (stillHttp.headers.get('content-type') || '').includes('text/html')], [200, true]);
+        await waitToastGone(page);
+        await page.reload();
+        await waitMounted(page);
+        await openTls(page);
+        const state3 = await tlsPageState(page);
+        t.eq('save-only TLS shows the pending HTTPS state and clear option', [state3.current, state3.hasClear, state3.clearHelp, state3.certPath, state3.keyPath], [
+          '当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。', true, true, join(tlsDir, 'cert.pem'), join(tlsDir, 'key.pem'),
+        ]);
+        t.eq('TLS section help trigger appears with the clear checkbox', state3.clearLabel.includes('移除 TLS 配置（改回 HTTP）'), true);
+
+        // ---------- manual pair, mixed upload + manual key, clear linkage -----
+        await refresh();
+        const manualB = await postTls({ tls_cert_path: pairB.cert, tls_key_path: pairB.key });
+        t.eq('manual absolute cert/key pair saves', manualB.status, 200);
+        t.eq('manual pair persists external paths', [(await readSettings()).includes(`tls_cert = ${JSON.stringify(pairB.cert)}`), (await readSettings()).includes(`tls_key = ${JSON.stringify(pairB.key)}`)], [true, true]);
+        t.eq('observed boundary: switching to manual paths leaves previously managed files behind', await tlsFiles(), ['cert.pem', 'key.pem']);
+        await refresh();
+        const mixed = await postTls({ tls_cert_path: '', tls_key_path: pairA.key }, [{ name: 'tls_cert_file', filename: 'cert.pem', bytes: certPemA, type: 'application/x-pem-file' }]);
+        t.eq('mixed uploaded cert + manual key saves', mixed.status, 200);
+        const mixedToml = await readSettings();
+        t.includes('mixed save stores the managed cert path', mixedToml, `tls_cert = ${JSON.stringify(join(tlsDir, 'cert.pem'))}`);
+        t.includes('mixed save keeps the external key path', mixedToml, `tls_key = ${JSON.stringify(pairA.key)}`);
+        t.eq('mixed save writes the uploaded cert content', await readFile(join(tlsDir, 'cert.pem'), 'utf8'), certPemA);
+        t.eq('mixed save leaves no temp files', (await tlsFiles()).filter((name) => name.endsWith('.tmp')), []);
+
+        await page.reload();
+        await waitMounted(page);
+        await openTls(page);
+        t.eq('mixed TLS still shows the pending HTTPS state', (await tlsPageState(page)).current, '当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。');
+        await checkBox(page, 'input[name="tls_clear"]', true);
+        const disabled = await tlsPageState(page);
+        t.eq('checking tls_clear disables all TLS path/file controls', [
+          disabled.certDisabled, disabled.keyDisabled, disabled.certFileDisabled, disabled.keyFileDisabled,
+          disabled.certPickerDisabled, disabled.keyPickerDisabled,
+        ], [true, true, true, true, true, true]);
+        await checkBox(page, 'input[name="tls_clear"]', false);
+        t.eq('unchecking tls_clear re-enables TLS controls', [await page.evaluate("document.querySelector('[name=tls_cert_path]').disabled"), await page.evaluate("document.querySelector('[name=tls_cert_path]').closest('.path-picker').classList.contains('is-disabled')")], [false, false]);
+        await checkBox(page, 'input[name="tls_clear"]', true);
+        await page.evaluate("document.querySelector('button[value=\"save\"]').click()");
+        await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === true", 3000);
+        const clearChanges = await page.evaluate("document.getElementById('settings-confirm-changes-list').innerText");
+        t.eq('clear confirmation lists the TLS section change', [clearChanges.includes('TLS 与诊断'), clearChanges.includes('移除 TLS 配置（改回 HTTP）'), clearChanges.includes('开启')], [true, true, true]);
+        await page.evaluate("document.getElementById('settings-confirm-confirm').click()");
+        t.eq('clear save shows the success toast', await waitToast(page), true);
+        t.eq('clear save removes managed cert/key files and the tls directory', await waitForFile(async () => (await tlsFiles()).length === 0 && !(await readdir(instanceDir)).includes('tls')), true);
+        t.eq('clear save clears tls fields from settings.toml', await waitForFile(async () => !(await readSettings()).includes('tls_')), true);
+        t.eq('clear keeps external TLS files untouched', [await stat(pairA.cert).then(() => true).catch(() => false), await stat(pairA.key).then(() => true).catch(() => false)], [true, true]);
+        await waitToastGone(page);
+        await page.reload();
+        await waitMounted(page);
+        await openTls(page);
+        const cleared = await tlsPageState(page);
+        t.eq('after clearing, the editor returns to the unconfigured state', [cleared.current, cleared.hasClear, cleared.certPath, cleared.keyPath], ['当前监听：HTTP。未配置 TLS。', false, '', '']);
+
+        // ---------- configure manual pairA and restart into HTTPS -------------
+        await refresh();
+        const manualA = await postTls({ tls_cert_path: pairA.cert, tls_key_path: pairA.key });
+        t.eq('manual pairA saves before restart', manualA.status, 200);
+        await page.reload();
+        await waitMounted(page);
+        await openTls(page);
+        t.eq('editor shows the pending manual HTTPS switch', (await tlsPageState(page)).current, '当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。');
+        await page.evaluate("document.querySelector('button[value=\"restart\"]').click()");
+        t.eq('restart ends the old session', await waitEnded(page), true);
+        const httpsUp = await waitUntil(async () => {
+          try { const res = await httpsRequest(`https://127.0.0.1:${server.port}/doc.md`, { headers: { accept: 'text/html' } }); return res.status === 200; } catch { return false; }
+        }, { timeout: 12000, interval: 120 });
+        t.eq('restart switches the main origin to HTTPS', httpsUp, true);
+        const plainRedirect = await fetch(`http://127.0.0.1:${server.port}/doc.md`, { redirect: 'manual' }).catch(() => null);
+        t.eq('plain HTTP on the TLS port redirects to HTTPS', [plainRedirect?.status, plainRedirect?.headers.get('location')], [308, `https://127.0.0.1:${server.port}/doc.md`]);
+
+        const tlsLink = newSettingsLink(server);
+        t.eq('settings link becomes HTTPS after restart', tlsLink.startsWith('https://'), true);
+        const tlsOpened = await httpsOpenLink(tlsLink);
+        t.eq('HTTPS link exchange answers 303', tlsOpened.status, 303);
+        t.includes('HTTPS settings cookie carries Secure', tlsOpened.setCookie, '; Secure');
+        t.eq('HTTPS settings cookie name prefix', /^mirador_settings_session_[0-9a-f]{12}=/.test(tlsOpened.cookie), true);
+        const tlsClean = `${new URL(tlsLink).origin}/settings?__mirador=settings`;
+        const tlsPageResponse = await httpsFetchText(tlsClean, { cookie: tlsOpened.cookie });
+        t.eq('HTTPS settings page loads', tlsPageResponse.status, 200);
+        t.eq('HTTPS settings page is the standalone shell', [tlsPageResponse.text.includes('data-islands="settings"'), tlsPageResponse.text.includes('class="topbar"')], [true, false]);
+        tlsPage = await openPage(ctx.browser, tlsLink);
+        await waitMounted(tlsPage);
+        await openTls(tlsPage);
+        const state2 = await tlsPageState(tlsPage);
+        t.eq('HTTPS editor shows the live configured state', [state2.current, state2.certPath, state2.keyPath, state2.hasClear, state2.clearHelp], [
+          `当前监听：HTTPS。已配置证书 ${pairA.cert}，私钥 ${pairA.key}。`, pairA.cert, pairA.key, true, true,
+        ]);
+        const docHttps = await httpsRequest(`https://127.0.0.1:${server.port}/doc.md`, { headers: { accept: 'text/html' } });
+        t.eq('HTTPS settings session context still serves pages', docHttps.status, 200);
+
+        // HTML stays on the single main origin after TLS is live.
+        const mainHtml = await httpsRequest(`https://127.0.0.1:${server.port}/page.html`, { headers: { accept: 'text/html' } });
+        t.eq('HTTPS main origin serves HTML raw with no second origin', [mainHtml.status, (mainHtml.headers['content-type'] || '').includes('text/html'), mainHtml.text.includes('main-origin-html')], [200, true, true]);
+
+        // global settings stays HTTP even when run units use TLS
+        const globalLink = newGlobalSettingsLink(server);
+        t.eq('global settings link stays HTTP with TLS run units', globalLink.startsWith('http://'), true);
+        const globalOpened = await openSettingsLink(globalLink);
+        t.eq('global HTTP session opens without Secure', [globalOpened.status, globalOpened.setCookie.includes('Secure')], [303, false]);
+        const globalPage = await fetchText(`${new URL(globalLink).origin}/settings?__mirador=settings`, { headers: { cookie: globalOpened.cookie } });
+        t.eq('global settings page loads over HTTP', [globalPage.status, globalPage.text.includes('<title>全局设置 · mirador</title>')], [200, true]);
+
+        // --from copies external TLS paths unchanged (page-visible boundary)
+        await withServer({
+          root: ctx.fixtureRoot,
+          unitName: 'set-10-copy',
+          configDir,
+          noSettings: true,
+          extraArgs: ['--from', 'set-10'],
+        }, async (copy) => {
+          const copyLink = newSettingsLink(copy);
+          t.eq('--from copy also starts HTTPS', copyLink.startsWith('https://'), true);
+          const copyOpened = await httpsOpenLink(copyLink);
+          const copyClean = `${new URL(copyLink).origin}/settings?__mirador=settings`;
+          const copyPage = await httpsFetchText(copyClean, { cookie: copyOpened.cookie });
+          const copyHtml = copyPage.text;
+          t.eq('--from copy settings page loads over HTTPS', copyPage.status, 200);
+          t.includes('--from copy keeps the external certificate path', copyHtml, `value="${pairA.cert.replaceAll('&', '&amp;')}"`);
+          t.includes('--from copy keeps the external key path', copyHtml, `value="${pairA.key.replaceAll('&', '&amp;')}"`);
+          t.eq('--from copy does not duplicate external cert files into its own tls dir', await readdir(join(configDir, 'instances', 'set-10-copy', 'tls')).catch(() => []), []);
+          t.includes('--from copy page shows the live HTTPS state', copyHtml, '当前监听：HTTPS。已配置证书');
+        });
+
+        // ---------- clear TLS while HTTPS is live, then restart back to HTTP --
+        await page.close();
+        await openTls(tlsPage);
+        await checkBox(tlsPage, 'input[name="tls_clear"]', true);
+        await tlsPage.evaluate("document.querySelector('button[value=\"save\"]').click()");
+        t.eq('clearing live TLS opens confirmation', await waitFor(tlsPage, "document.getElementById('settings-confirm-dialog')?.open === true", 3000), true);
+        await tlsPage.evaluate("document.getElementById('settings-confirm-confirm').click()");
+        t.eq('clearing live TLS shows the success toast', await waitToast(tlsPage), true);
+        t.eq('clearing live TLS removes tls fields from settings.toml', await waitForFile(async () => !(await readSettings()).includes('tls_')), true);
+        await waitToastGone(tlsPage);
+        await tlsPage.reload();
+        await waitMounted(tlsPage);
+        await openTls(tlsPage);
+        const pendingHttp = await tlsPageState(tlsPage);
+        t.eq('live HTTPS page shows the pending removal state', [pendingHttp.current, pendingHttp.hasClear], ['当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。', false]);
+        t.eq('HTTPS keeps serving until restart', (await httpsRequest(`https://127.0.0.1:${server.port}/doc.md`, { headers: { accept: 'text/html' } })).status, 200);
+        const stillTlsLink = newSettingsLink(server);
+        t.eq('new settings link stays HTTPS before restart', stillTlsLink.startsWith('https://'), true);
+        const stillTlsOpened = await httpsOpenLink(stillTlsLink);
+        t.eq('still-HTTPS link opens a Secure session', [stillTlsOpened.status, stillTlsOpened.setCookie.includes('; Secure')], [303, true]);
+        await tlsPage.close();
+
+        // observed boundary: a fresh settings process re-seeds TLS from the running
+        // main process instead of the pending removal saved in settings.toml.
+        const reseedPage = await openPage(ctx.browser, stillTlsLink);
+        await waitMounted(reseedPage);
+        await openTls(reseedPage);
+        const reseeded = await tlsPageState(reseedPage);
+        t.eq('observed boundary: a new settings process re-seeds TLS from the running process', [
+          reseeded.current, reseeded.certPath, reseeded.keyPath, reseeded.hasClear,
+        ], [`当前监听：HTTPS。已配置证书 ${pairA.cert}，私钥 ${pairA.key}。`, pairA.cert, pairA.key, true]);
+        await reseedPage.evaluate("document.querySelector('button[value=\"restart\"]').click()");
+        t.eq('re-seeded TLS fields count as a change against the cleared baseline', await waitFor(reseedPage, "document.getElementById('settings-confirm-dialog')?.open === true", 3000), true);
+        const reseedChanges = await reseedPage.evaluate("document.getElementById('settings-confirm-changes-list').innerText");
+        t.includes('re-seeded confirmation lists the TLS certificate field', reseedChanges, 'TLS 证书服务器路径');
+        const codeBeforeReseedRestart = (await readRuntimeRecords(configDir)).find((record) => record.profile === 'set-10')?.code;
+        await reseedPage.evaluate("document.getElementById('settings-confirm-confirm').click()");
+        t.eq('restart from the re-seeded page ends its session', await waitEnded(reseedPage), true);
+        const reseedRestarted = await waitUntil(async () => {
+          const records = await readRuntimeRecords(configDir);
+          return records.some((record) => record.profile === 'set-10' && record.code && record.code !== codeBeforeReseedRestart);
+        }, { timeout: 12000, interval: 150 });
+        t.eq('re-seeded restart registers a new runtime', reseedRestarted, true);
+        const httpsAgain = await waitUntil(async () => {
+          try { const res = await httpsRequest(`https://127.0.0.1:${server.port}/doc.md`, { headers: { accept: 'text/html' } }); return res.status === 200; } catch { return false; }
+        }, { timeout: 12000, interval: 120 });
+        t.eq('observed boundary: restarting from the re-seeded page re-enables TLS', [httpsAgain, await waitForFile(async () => (await readSettings()).includes('tls_cert ='))], [true, true]);
+        await reseedPage.close();
+
+        // ---------- normal flow: clear then restart from the same process -----
+        const backLink = newSettingsLink(server);
+        const backOpened = await httpsOpenLink(backLink);
+        t.eq('second HTTPS session opens before clearing', [backOpened.status, backOpened.setCookie.includes('; Secure')], [303, true]);
+        const backPage = await openPage(ctx.browser, backLink);
+        await waitMounted(backPage);
+        await openTls(backPage);
+        t.eq('second HTTPS editor shows the configured state', (await tlsPageState(backPage)).current, `当前监听：HTTPS。已配置证书 ${pairA.cert}，私钥 ${pairA.key}。`);
+        await checkBox(backPage, 'input[name="tls_clear"]', true);
+        await backPage.evaluate("document.querySelector('button[value=\"save\"]').click()");
+        t.eq('second clear opens confirmation', await waitFor(backPage, "document.getElementById('settings-confirm-dialog')?.open === true", 3000), true);
+        await backPage.evaluate("document.getElementById('settings-confirm-confirm').click()");
+        t.eq('second clear shows the success toast', await waitToast(backPage), true);
+        t.eq('second clear removes tls fields', await waitForFile(async () => !(await readSettings()).includes('tls_')), true);
+        await waitToastGone(backPage);
+        await backPage.reload();
+        await waitMounted(backPage);
+        await openTls(backPage);
+        t.eq('pending removal is shown before restarting from the same process', (await tlsPageState(backPage)).current, '当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。');
+        const codeBeforeHttpRestart = (await readRuntimeRecords(configDir)).find((record) => record.profile === 'set-10')?.code;
+        await backPage.evaluate("document.querySelector('button[value=\"restart\"]').click()");
+        t.eq('restart back to HTTP ends the old session', await waitEnded(backPage), true);
+        const httpRestarted = await waitUntil(async () => {
+          const records = await readRuntimeRecords(configDir);
+          return records.some((record) => record.profile === 'set-10' && record.code && record.code !== codeBeforeHttpRestart);
+        }, { timeout: 12000, interval: 150 });
+        t.eq('HTTP restart registers a new runtime', httpRestarted, true);
+        const httpBack = await waitUntil(async () => {
+          try { const res = await fetch(`http://127.0.0.1:${server.port}/doc.md`, { redirect: 'manual' }); return res.status === 200; } catch { return false; }
+        }, { timeout: 12000, interval: 120 });
+        t.eq('restart applies the TLS removal and main origin is HTTP again', httpBack, true);
+        const httpLink = newSettingsLink(server);
+        t.eq('settings link returns to HTTP after clearing TLS', httpLink.startsWith('http://'), true);
+        const httpOpened = await openSettingsLink(httpLink);
+        t.eq('HTTP session after clearing omits Secure and opens', [httpOpened.status, httpOpened.setCookie.includes('Secure')], [303, false]);
+        const httpClean = `${new URL(httpLink).origin}/settings?__mirador=settings`;
+        const httpPage = await fetchText(httpClean, { headers: { cookie: httpOpened.cookie } });
+        t.eq('settings page shows the unconfigured HTTP state after restart', [httpPage.status, httpPage.text.includes('当前监听：HTTP。未配置 TLS。')], [200, true]);
+        t.eq('settings page no longer offers tls_clear', httpPage.text.includes('name="tls_clear"'), false);
+        t.eq('external TLS files remain after clearing configuration', [await stat(pairA.cert).then(() => true).catch(() => false), await stat(pairA.key).then(() => true).catch(() => false)], [true, true]);
+        await backPage.close();
+      } finally {
+        await page.close().catch(() => {});
+        if (tlsPage) await tlsPage.close().catch(() => {});
+      }
+    });
+  },
+};

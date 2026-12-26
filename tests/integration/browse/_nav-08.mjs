@@ -1,0 +1,456 @@
+// BRW-08: navigation island interaction, caching, lazy loading and error recovery.
+import { chmod, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { withServer, sleep } from '../../support/harness.mjs';
+import {
+  realClick,
+  realClickAt,
+  waitForMounted,
+  pressEscape,
+  installNavProbe,
+  setNavControl,
+  readNavLog,
+  clearNavLog,
+  touchStart,
+  touchEnd,
+  seedTree,
+  seedEmptyDirs,
+} from './_helpers.mjs';
+
+async function waitForLog(page, predicate, timeout = 4000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const log = await readNavLog(page);
+    if (predicate(log)) return log;
+    await sleep(25);
+  }
+  return null;
+}
+
+async function openNav(page) {
+  await realClick(page, '#nav-toggle');
+  return page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'false'`, 2000);
+}
+
+async function navRowPoint(page, name) {
+  return page.evaluate(`(() => {
+    const rows = Array.from(document.querySelectorAll('#nav-panel .nav-row'));
+    const el = rows.find((row) => row.textContent.trim() === ${JSON.stringify(name)});
+    if (!el) return null;
+    el.scrollIntoView({ block: 'center' });
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height), text: el.textContent.trim() };
+  })()`);
+}
+
+async function waitNavRow(page, name, timeout = 3000) {
+  return page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === ${JSON.stringify(name)})`, timeout);
+}
+
+async function clickNav(page, name) {
+  await waitNavRow(page, name);
+  const point = await navRowPoint(page, name);
+  if (!point || point.w === 0) throw new Error(`nav row not visible: ${name}`);
+  await realClickAt(page, point);
+  return point;
+}
+
+async function tapNav(page, name) {
+  await waitNavRow(page, name);
+  const point = await navRowPoint(page, name);
+  if (!point || point.w === 0) throw new Error(`nav row not visible: ${name}`);
+  await touchStart(page, point);
+  await sleep(20);
+  await touchEnd(page);
+  return point;
+}
+
+async function openDirs(page) {
+  return page.evaluate(`Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row span:last-child')).map((el) => el.textContent)`);
+}
+
+async function closeNav(page) {
+  await pressEscape(page);
+  return page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true'`, 1500);
+}
+
+async function resetExpanded(page) {
+  await page.evaluate(`localStorage.removeItem('mirador-nav-expanded')`);
+}
+
+async function outsidePoint(page) {
+  return page.evaluate(`(() => {
+    const host = document.querySelector('.markdown-body') || document.querySelector('.content-card');
+    if (!host) return { x: 2, y: 2 };
+    const r = host.getBoundingClientRect();
+    for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.25], [0.25, 0.7]]) {
+      const x = Math.round(r.left + r.width * fx);
+      const y = Math.round(r.top + r.height * fy);
+      const el = document.elementFromPoint(x, y);
+      if (el && !el.closest('a, button, .nav-panel')) return { x, y };
+    }
+    return { x: 2, y: 2 };
+  })()`);
+}
+
+export async function runBrw08(t, ctx) {
+  const root = ctx.fixtureRoot;
+  await seedEmptyDirs(root, ['other1/other2/other3/empty3', 'l1/l2/l3/empty3']);
+  const extraMany = {};
+  for (let index = 3; index < 40; index += 1) {
+    extraMany[`many/file-${String(index).padStart(2, '0')}.md`] = `# f${index}\n`;
+  }
+  await seedTree(root, extraMany);
+
+  try {
+    await withServer({ root, noSettings: true }, async (server) => {
+      const base = server.url;
+
+      await ctx.withPage(async (page) => {
+        await page.setViewport(1440, 900);
+        await installNavProbe(page);
+
+        // ---------- Default closed, open focus, aria, fixed overlay ----------
+        await page.goto(`${base}/root.md`);
+        await waitForMounted(page, 'nav');
+        t.eq('BRW-08 nav island is in the shell manifest and reports no errors', await page.evaluate(`({ inManifest: document.body.dataset.islands.split(' ').includes('nav'), mounted: window.__miradorIslands.mounted.includes('nav'), errors: window.__miradorIslands.errors })`), { inManifest: true, mounted: true, errors: [] });
+        t.eq('BRW-08 nav starts closed without data-nav-open', await page.evaluate(`({
+          ariaHidden: document.getElementById('nav-panel').getAttribute('aria-hidden'),
+          display: getComputedStyle(document.getElementById('nav-panel')).display,
+          expanded: document.getElementById('nav-toggle').getAttribute('aria-expanded'),
+          dataOpen: document.documentElement.hasAttribute('data-nav-open'),
+        })`), { ariaHidden: 'true', display: 'none', expanded: 'false', dataOpen: false });
+        const cardBefore = await page.evaluate(`Math.round(document.querySelector('.content-card').getBoundingClientRect().width)`);
+        await openNav(page);
+        t.eq('BRW-08 opening focuses the close button', await page.waitFor(`document.activeElement?.id === 'nav-close'`, 1500), true);
+        t.eq('BRW-08 opening updates aria/html state', await page.evaluate(`({
+          focus: document.activeElement?.id,
+          dataOpen: document.documentElement.dataset.navOpen,
+          expanded: document.getElementById('nav-toggle').getAttribute('aria-expanded'),
+          hidden: document.getElementById('nav-panel').getAttribute('aria-hidden'),
+          tree: document.querySelector('#nav-panel .nav-tree')?.getAttribute('role'),
+          root: document.querySelector('#nav-panel .nav-root')?.textContent,
+          position: getComputedStyle(document.getElementById('nav-panel')).position,
+        })`), { focus: 'nav-close', dataOpen: '1', expanded: 'true', hidden: 'false', tree: 'tree', root: 'root', position: 'fixed' });
+        t.eq('BRW-08 desktop nav is a fixed overlay that does not squeeze content', await page.evaluate(`Math.round(document.querySelector('.content-card').getBoundingClientRect().width)`), cardBefore);
+        await pressEscape(page);
+        t.eq('BRW-08 Escape closes and returns focus to the toggle', await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true' && document.documentElement.dataset.navOpen === '0' && document.activeElement?.id === 'nav-toggle'`, 2000), true);
+
+        await openNav(page);
+        await realClick(page, '#nav-toggle');
+        t.eq('BRW-08 clicking the toggle while open closes it and focuses the toggle', await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true' && document.activeElement?.id === 'nav-toggle'`, 2000), true);
+
+        await openNav(page);
+        const outside = await outsidePoint(page);
+        await realClickAt(page, outside);
+        t.eq('BRW-08 outside click closes the nav panel', await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true' && document.documentElement.dataset.navOpen === '0'`, 2000), true);
+        t.eq('BRW-08 outside click leaves focus off the toggle (recorded boundary)', await page.evaluate(`document.activeElement?.id === 'nav-toggle'`), false);
+
+        // ---------- Idle prefetch root + spine, expand current ancestors ----------
+        await page.goto(`${base}/l1/other.md`);
+        await waitForMounted(page, 'nav');
+        const idleLog = await waitForLog(page, (log) => log.some((url) => url.includes('active=l1%2Fother.md')));
+        t.eq('BRW-08 nav requests the active spine at idle before the panel is opened', Boolean(idleLog && idleLog.some((url) => url.includes('active=l1%2Fother.md'))), true);
+        t.eq('BRW-08 panel is still closed when the idle request is observed', await page.evaluate(`document.getElementById('nav-panel').getAttribute('aria-hidden')`), 'true');
+        await openNav(page);
+        t.eq('BRW-08 opening on a file expands its ancestors and marks the active file', await page.waitFor(`(() => {
+          const open = Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row span:last-child')).map((el) => el.textContent);
+          const active = document.querySelector('#nav-panel .nav-file.is-active');
+          return open.includes('l1') && active?.textContent.includes('other.md') && active?.getAttribute('aria-current') === 'page';
+        })()`, 3000), true);
+        const logBeforeDirClick = (await readNavLog(page)).length;
+        await clickNav(page, 'l2');
+        t.eq('BRW-08 clicking a directory expands it without navigating', await page.waitFor(`(() => {
+          const rows = Array.from(document.querySelectorAll('#nav-panel .nav-dir > .nav-row'));
+          const l2 = rows.find((row) => row.textContent.trim() === 'l2');
+          return l2?.getAttribute('aria-expanded') === 'true' && Array.from(document.querySelectorAll('#nav-panel .nav-dir > .nav-row')).some((row) => row.textContent.trim() === 'l3');
+        })()`, 2000), true);
+        t.eq('BRW-08 expanding a preloaded directory issues no new nav request', await page.evaluate(`location.pathname`), '/l1/other.md');
+        t.eq('BRW-08 no extra request was made for preloaded children', (await readNavLog(page)).length, logBeforeDirClick);
+        await clickNav(page, 'l1');
+        t.eq('BRW-08 clicking an open directory collapses it without navigating', await page.waitFor(`(() => {
+          const rows = Array.from(document.querySelectorAll('#nav-panel .nav-dir > .nav-row'));
+          const l1 = rows.find((row) => row.textContent.trim() === 'l1');
+          return l1?.getAttribute('aria-expanded') === 'false' && !rows.some((row) => row.textContent.trim() === 'l2');
+        })()`, 2000), true);
+        t.eq('BRW-08 collapsing a directory keeps the current page', await page.evaluate(`location.pathname`), '/l1/other.md');
+
+        // File links navigate and close the drawer.
+        await clickNav(page, 'root.md');
+        t.eq('BRW-08 clicking a file navigates to it', await page.waitFor(`location.pathname === '/root.md' && document.readyState === 'complete'`, 5000), true);
+        await waitForMounted(page, 'nav');
+        t.eq('BRW-08 navigation leaves the new page nav closed', await page.evaluate(`({ hidden: document.getElementById('nav-panel').getAttribute('aria-hidden'), open: document.documentElement.hasAttribute('data-nav-open') })`), { hidden: 'true', open: false });
+
+        // ---------- Lazy single-level request + empty placeholder ----------
+        await resetExpanded(page);
+        await page.goto(`${base}/root.md`);
+        await waitForMounted(page, 'nav');
+        await clearNavLog(page);
+        await openNav(page);
+        await clickNav(page, 'other1');
+        await clickNav(page, 'other2');
+        t.eq('BRW-08 placeholder children are not requested before expansion', (await readNavLog(page)).some((url) => url.includes('dir=other1')), false);
+        await clickNav(page, 'other3');
+        const lazyLog = await waitForLog(page, (log) => log.some((url) => url.includes('dir=other1%2Fother2%2Fother3')));
+        t.eq('BRW-08 expanding a placeholder requests exactly one dir level', [Boolean(lazyLog), lazyLog?.filter((url) => url.includes('dir=other1%2Fother2%2Fother3')).length], [true, 1]);
+        t.eq('BRW-08 lazy response loads only direct children (other4 placeholder, no leaf.md)', await page.waitFor(`(() => {
+          const rows = Array.from(document.querySelectorAll('#nav-panel .nav-row')).map((row) => row.textContent.trim());
+          return rows.includes('empty3') && rows.includes('other4') && !rows.includes('leaf.md');
+        })()`, 3000), true);
+        await clickNav(page, 'other4');
+        await waitForLog(page, (log) => log.some((url) => url.includes('dir=other1%2Fother2%2Fother3%2Fother4')));
+        t.eq('BRW-08 expanding the next level loads leaf.md', await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'leaf.md')`, 3000), true);
+        await clickNav(page, 'empty3');
+        t.eq('BRW-08 empty lazy directory shows the 空目录 state', await page.waitFor(`document.querySelector('#nav-panel .nav-empty')?.textContent.includes('空目录')`, 3000), true);
+
+        // ---------- In-flight request merging ----------
+        await resetExpanded(page);
+        await page.goto(`${base}/root.md`);
+        await waitForMounted(page, 'nav');
+        await clearNavLog(page);
+        await openNav(page);
+        await clickNav(page, 'other1');
+        await clickNav(page, 'other2');
+        await setNavControl(page, { slow: 350 });
+        await clickNav(page, 'other3');
+        t.eq('BRW-08 loading state is shown while a dir request is in flight', await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-status')).some((el) => el.textContent.includes('加载中'))`, 1500), true);
+        await page.evaluate(`(() => {
+          const row = Array.from(document.querySelectorAll('#nav-panel .nav-dir > .nav-row')).find((el) => el.textContent.trim() === 'other3');
+          row.click(); row.click();
+        })()`);
+        await waitForLog(page, (log) => log.some((url) => url.includes('dir=other1%2Fother2%2Fother3')));
+        await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other4')`, 3000);
+        t.eq('BRW-08 rapid open/close/open merges into one in-flight dir request', (await readNavLog(page)).filter((url) => url.includes('dir=other1%2Fother2%2Fother3')).length, 1);
+        await setNavControl(page, {});
+
+        // ---------- Desktop hover preheat (150ms, hover:hover only) ----------
+        await resetExpanded(page);
+        await page.goto(`${base}/root.md`);
+        await waitForMounted(page, 'nav');
+        t.eq('BRW-08 desktop reports hover:hover', await page.evaluate(`matchMedia('(hover: hover)').matches`), true);
+        await clearNavLog(page);
+        await openNav(page);
+        await clickNav(page, 'other1');
+        await clickNav(page, 'other2');
+        const hoverPoint = await navRowPoint(page, 'other3');
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y });
+        await sleep(80);
+        t.eq('BRW-08 hovering less than 150ms does not preheat', (await readNavLog(page)).some((url) => url.includes('dir=other1%2Fother2%2Fother3')), false);
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
+        await sleep(250);
+        t.eq('BRW-08 leaving before 150ms cancels the hover preheat', (await readNavLog(page)).some((url) => url.includes('dir=other1%2Fother2%2Fother3')), false);
+        const hoverStart = Date.now();
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y });
+        const hoverLog = await waitForLog(page, (log) => log.some((url) => url.includes('dir=other1%2Fother2%2Fother3')), 2500);
+        const hoverElapsed = Date.now() - hoverStart;
+        t.eq('BRW-08 hovering 150ms preheats the placeholder children', Boolean(hoverLog && hoverLog.some((url) => url.includes('dir=other1%2Fother2%2Fother3'))), true);
+        t.eq('BRW-08 hover preheat waits about 150ms', hoverElapsed >= 110 && hoverElapsed <= 1000, true, `${hoverElapsed}ms`);
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
+
+        // ---------- Touch: no hover preheat, tap expands normally ----------
+        await resetExpanded(page);
+        await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+        await page.setViewport(390, 844);
+        await page.goto(`${base}/root.md`);
+        await waitForMounted(page, 'nav');
+        t.eq('BRW-08 touch emulation reports hover:none and touch support', await page.evaluate(`({ none: matchMedia('(hover: none)').matches, hover: matchMedia('(hover: hover)').matches, touch: 'ontouchstart' in window })`), { none: true, hover: false, touch: true });
+        await clearNavLog(page);
+        await openNav(page);
+        await tapNav(page, 'other1');
+        await tapNav(page, 'other2');
+        await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other3')`, 2500);
+        const touchPoint = await navRowPoint(page, 'other3');
+        await touchStart(page, touchPoint);
+        await sleep(350);
+        t.eq('BRW-08 touch hold does not hover-preheat', (await readNavLog(page)).some((url) => url.includes('dir=other1%2Fother2%2Fother3')), false);
+        await touchEnd(page);
+        t.eq('BRW-08 touch tap expands the placeholder through a normal click request', Boolean(await waitForLog(page, (log) => log.some((url) => url.includes('dir=other1%2Fother2%2Fother3')), 2500)), true);
+        await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+        await page.setViewport(1440, 900);
+
+        // ---------- localStorage expansion persistence, reload refetch, corrupt/failure fallback ----------
+        await resetExpanded(page);
+        await page.goto(`${base}/root.md`);
+        await waitForMounted(page, 'nav');
+        await clearNavLog(page);
+        await openNav(page);
+        await clickNav(page, 'other1');
+        await clickNav(page, 'other2');
+        await clickNav(page, 'other3');
+        await waitForLog(page, (log) => log.some((url) => url.includes('dir=other1%2Fother2%2Fother3')));
+        await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other4')`, 3000);
+        const stored = await page.evaluate(`localStorage.getItem('mirador-nav-expanded')`);
+        const storedList = JSON.parse(stored || '[]');
+        t.eq('BRW-08 expanded directories persist in localStorage', ['other1', 'other1/other2', 'other1/other2/other3'].every((dir) => storedList.includes(dir)), true, stored);
+        const beforeReloadLog = await readNavLog(page);
+        await clearNavLog(page);
+        await page.reload();
+        await waitForMounted(page, 'nav');
+        await openNav(page);
+        const refetchLog = await waitForLog(page, (log) => log.some((url) => url.includes('dir=other1%2Fother2%2Fother3')), 4000);
+        t.eq('BRW-08 reload restores expanded dirs and refetches children instead of caching them across pages', {
+          beforeReloadFetched: beforeReloadLog.some((url) => url.includes('dir=other1%2Fother2%2Fother3')),
+          refetched: Boolean(refetchLog && refetchLog.some((url) => url.includes('dir=other1%2Fother2%2Fother3'))),
+          open: await page.evaluate(`(() => { const rows = Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row span:last-child')).map((el) => el.textContent); return rows.includes('other1') && rows.includes('other2') && rows.includes('other3'); })()`),
+        }, { beforeReloadFetched: true, refetched: true, open: true });
+        t.eq('BRW-08 reloaded children render after the refetch', await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other4')`, 3000), true);
+
+        // Corrupt localStorage is ignored without errors.
+        await page.evaluate(`localStorage.setItem('mirador-nav-expanded', '{broken')`);
+        await page.reload();
+        await waitForMounted(page, 'nav');
+        await openNav(page);
+        await sleep(120);
+        t.eq('BRW-08 corrupt expanded storage is ignored, leaving only path ancestors open', await page.evaluate(`({
+          open: Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row span:last-child')).map((el) => el.textContent),
+          errors: window.__miradorIslands.errors,
+        })`), { open: [], errors: [] });
+
+        // Storage failures (private mode) fall back to in-memory expansion.
+        await page.evaluate(`localStorage.removeItem('mirador-nav-expanded')`);
+        await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+          const get = Storage.prototype.getItem;
+          const set = Storage.prototype.setItem;
+          Storage.prototype.getItem = function (key) { if (key === 'mirador-nav-expanded') throw new Error('denied'); return get.call(this, key); };
+          Storage.prototype.setItem = function (key, value) { if (key === 'mirador-nav-expanded') throw new Error('denied'); return set.call(this, key, value); };
+        })();` });
+        await page.reload();
+        await waitForMounted(page, 'nav');
+        await openNav(page);
+        await clickNav(page, 'other1');
+        await clickNav(page, 'other2');
+        t.eq('BRW-08 storage failures still allow in-memory expansion without island errors', await page.evaluate(`({
+          l2: Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other2'),
+          l3: Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other3'),
+          errors: window.__miradorIslands.errors,
+        })`), { l2: true, l3: true, errors: [] });
+
+        // ---------- Loading, dir failure retry, root failure retry ----------
+        await resetExpanded(page);
+        await setNavControl(page, { slow: 400 });
+        await page.reload();
+        await waitForMounted(page, 'nav');
+        await openNav(page);
+        t.eq('BRW-08 root loading shows 加载中…', await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-status')).some((el) => el.textContent.includes('加载中'))`, 1800), true);
+        t.eq('BRW-08 root tree appears after slow response', await page.waitFor(`document.querySelectorAll('#nav-panel .nav-row').length > 0`, 3000), true);
+        await setNavControl(page, {});
+
+        await clearNavLog(page);
+        await resetExpanded(page);
+        await setNavControl(page, { failOnce: ['dir=other1%2Fother2%2Fother3'] });
+        await page.reload();
+        await waitForMounted(page, 'nav');
+        await openNav(page);
+        await clickNav(page, 'other1');
+        await clickNav(page, 'other2');
+        await clickNav(page, 'other3');
+        t.eq('BRW-08 dir failure shows 加载失败 with a retry button', await page.waitFor(`(() => {
+          const status = Array.from(document.querySelectorAll('#nav-panel .nav-status')).find((el) => el.textContent.includes('加载失败'));
+          return Boolean(status && status.querySelector('.nav-retry'));
+        })()`, 2500), true);
+        await realClick(page, '#nav-panel .nav-retry');
+        t.eq('BRW-08 dir retry refetches and renders the children', await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other4')`, 3000), true);
+        t.eq('BRW-08 dir failure then retry issues two dir requests in total', (await readNavLog(page)).filter((url) => url.includes('dir=other1%2Fother2%2Fother3')).length, 2);
+
+        await resetExpanded(page);
+        await setNavControl(page, { fail: ['__mirador=nav'] });
+        await page.reload();
+        await waitForMounted(page, 'nav');
+        await openNav(page);
+        t.eq('BRW-08 root failure shows 导航加载失败 with a retry button', await page.waitFor(`(() => {
+          const status = Array.from(document.querySelectorAll('#nav-panel .nav-status')).find((el) => el.textContent.includes('导航加载失败'));
+          return Boolean(status && status.querySelector('.nav-retry')) && document.querySelectorAll('#nav-panel .nav-row').length === 0;
+        })()`, 3000), true);
+        await setNavControl(page, {});
+        await realClick(page, '#nav-panel .nav-retry');
+        t.eq('BRW-08 root retry clears the error and loads the tree', await page.waitFor(`document.querySelectorAll('#nav-panel .nav-row').length > 0 && !Array.from(document.querySelectorAll('#nav-panel .nav-status')).some((el) => el.textContent.includes('失败'))`, 3000), true);
+        t.eq('BRW-08 root retry leaves no island errors', await page.evaluate(`window.__miradorIslands.errors`), []);
+
+        // ---------- Active file scrolls into view ----------
+        await resetExpanded(page);
+        await page.goto(`${base}/many/file-39.md`);
+        await waitForMounted(page, 'nav');
+        await openNav(page);
+        t.eq('BRW-08 current file is marked active in the nav tree', await page.waitFor(`document.querySelector('#nav-panel .nav-file.is-active')?.textContent.includes('file-39.md')`, 3000), true);
+        t.eq('BRW-08 active file scrolls into the visible panel area', await page.waitFor(`(() => {
+          const panel = document.getElementById('nav-panel');
+          const active = panel.querySelector('.nav-file.is-active');
+          if (!active) return false;
+          const pr = panel.getBoundingClientRect();
+          const ar = active.getBoundingClientRect();
+          return panel.scrollTop > 0 && ar.top >= pr.top && ar.bottom <= pr.bottom && ar.height > 0;
+        })()`, 3000), true);
+        t.eq('BRW-08 current directory ancestor is expanded', (await openDirs(page)).includes('many'), true);
+
+        // ---------- Mobile drawer + scrim ----------
+        await resetExpanded(page);
+        await page.setViewport(390, 844);
+        await page.goto(`${base}/root.md`);
+        await waitForMounted(page, 'nav');
+        const mobileCardBefore = await page.evaluate(`Math.round(document.querySelector('.content-card').getBoundingClientRect().width)`);
+        await openNav(page);
+        const mobileOpen = await page.evaluate(`(() => {
+          const panel = document.getElementById('nav-panel');
+          const pr = panel.getBoundingClientRect();
+          return {
+            panelLeft: Math.round(pr.left), panelWidth: Math.round(pr.width),
+            scrimDisplay: getComputedStyle(document.getElementById('nav-scrim')).display,
+            cardWidth: Math.round(document.querySelector('.content-card').getBoundingClientRect().width),
+            dataOpen: document.documentElement.dataset.navOpen,
+          };
+        })()`);
+        t.eq('BRW-08 mobile opens a left drawer over a scrim without resizing content', mobileOpen, { panelLeft: 0, panelWidth: 292, scrimDisplay: 'block', cardWidth: mobileCardBefore, dataOpen: '1' });
+        const scrimPoint = { x: mobileOpen.panelWidth + 40, y: 300 };
+        await realClickAt(page, scrimPoint);
+        t.eq('BRW-08 clicking the scrim closes the mobile drawer', await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true' && document.documentElement.dataset.navOpen === '0' && getComputedStyle(document.getElementById('nav-scrim')).display === 'none'`, 2000), true);
+        await page.setViewport(1440, 900);
+
+        // ---------- Root current directory expands itself ----------
+        await page.goto(`${base}/l1/l2/`);
+        await waitForMounted(page, 'nav');
+        await openNav(page);
+        t.eq('BRW-08 opening on a directory expands the directory path itself', await page.waitFor(`(() => {
+          const open = Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row span:last-child')).map((el) => el.textContent);
+          return open.includes('l1') && open.includes('l2') && Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'l3');
+        })()`, 3000), true);
+        await closeNav(page);
+
+        // ---------- Partial tree from an unreadable child dir ----------
+        await chmod(join(root, 'alpha'), 0o000);
+        const alphaRestricted = await readdir(join(root, 'alpha')).then(() => false, () => true);
+        if (alphaRestricted) {
+          await resetExpanded(page);
+          await page.goto(`${base}/root.md`);
+          await waitForMounted(page, 'nav');
+          await openNav(page);
+          t.eq('BRW-08 unreadable child dir surfaces the partial notice', await page.waitFor(`document.querySelector('#nav-panel .nav-note')?.textContent.includes('部分目录无法读取，内容未显示')`, 3000), true);
+          t.eq('BRW-08 partial tree keeps the unreadable directory node without children', await page.evaluate(`(() => {
+            const rows = Array.from(document.querySelectorAll('#nav-panel .nav-dir > .nav-row')).map((row) => row.textContent.trim());
+            const alpha = Array.from(document.querySelectorAll('#nav-panel .nav-dir > .nav-row')).find((row) => row.textContent.trim() === 'alpha');
+            return { rows, alphaExpanded: alpha?.getAttribute('aria-expanded') };
+          })()`), { rows: ['alpha', 'l1', 'many', 'other1'], alphaExpanded: 'false' });
+        } else {
+          t('BRW-08 partial-notice state skipped (process can read mode-000 dir as root)', true);
+        }
+        await chmod(join(root, 'alpha'), 0o755);
+      });
+
+      // ---------- No-JS hides nav controls and keeps content readable ----------
+      const noJs = await ctx.browser.openPage();
+      try {
+        await noJs.send('Emulation.setScriptExecutionDisabled', { value: true });
+        await noJs.goto(`${base}/l1/other.md`);
+        t.eq('BRW-08 no-JS hides nav toggle/panel and keeps the document readable', await noJs.evaluate(`({
+          noJs: document.documentElement.classList.contains('no-js'),
+          toggle: getComputedStyle(document.getElementById('nav-toggle')).display,
+          panel: getComputedStyle(document.getElementById('nav-panel')).display,
+          content: document.querySelector('.markdown-body') !== null,
+        })`), { noJs: true, toggle: 'none', panel: 'none', content: true });
+      } finally {
+        await noJs.close();
+      }
+    });
+  } finally {
+    await chmod(join(root, 'alpha'), 0o755).catch(() => {});
+  }
+}

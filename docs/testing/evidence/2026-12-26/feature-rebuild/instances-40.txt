@@ -1,0 +1,10 @@
+运行单元    visual-unit
+主地址      http://127.0.0.1:57484
+设置页地址  http://127.0.0.1:57531
+根目录      /private/var/folders/yy/sm1f
+            t6td7r1_1vb4k9phljq80000gn/T
+            /mirador-visual-root-IIaKBa
+配置目录    /private/var/folders/yy/sm1f
+            t6td7r1_1vb4k9phljq80000gn/T
+            /mirador-config-4a02LK/insta
+            nces/visual-unit

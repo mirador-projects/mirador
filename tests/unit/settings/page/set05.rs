@@ -1,0 +1,341 @@
+use std::path::PathBuf;
+
+use axum::http::StatusCode;
+
+use super::harness::{
+    CLEAN, Harness, Options, has_input, help_trigger_keys, id_value, input_names, input_value,
+    is_checked, selected_option, summary_titles,
+};
+
+const EXPECTED_FIELDS: &[&str] = &[
+    "csrf",
+    "settings_revision",
+    "host",
+    "port",
+    "root",
+    "no_search",
+    "max_preview",
+    "max_preview_value",
+    "max_preview_unit",
+    "archive_max_depth",
+    "export_max_bytes",
+    "export_max_bytes_value",
+    "export_max_bytes_unit",
+    "export_max_pages",
+    "export_max_depth",
+    "archive_max_bytes",
+    "archive_max_bytes_value",
+    "archive_max_bytes_unit",
+    "archive_max_extracted_bytes",
+    "archive_max_extracted_bytes_value",
+    "archive_max_extracted_bytes_unit",
+    "archive_max_entries",
+    "archive_max_entry_bytes",
+    "archive_max_entry_bytes_value",
+    "archive_max_entry_bytes_unit",
+    "archive_cache_bytes",
+    "archive_cache_bytes_value",
+    "archive_cache_bytes_unit",
+    "search_scan_files",
+    "search_scan_time_ms",
+    "search_max_groups",
+    "search_max_hits",
+    "search_hits_per_file",
+    "folder_zip_max_bytes",
+    "folder_zip_max_bytes_value",
+    "folder_zip_max_bytes_unit",
+    "format_max_output_bytes",
+    "format_max_output_bytes_value",
+    "format_max_output_bytes_unit",
+    "format_max_concurrency",
+    "tls_cert_path",
+    "tls_cert_file",
+    "tls_key_path",
+    "tls_key_file",
+    "verbose",
+    "plugins_form",
+];
+
+#[tokio::test]
+async fn shell_headers_groups_and_field_exclusions() {
+    let h = Harness::new();
+    let cookie = h.login().await;
+    let reply = h.page(&cookie).await;
+    assert_eq!(reply.status, StatusCode::OK);
+    let csp = reply.header("content-security-policy").unwrap();
+    assert!(csp.contains("default-src 'none'"), "{csp}");
+    assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+    assert!(csp.contains("script-src 'nonce-"), "{csp}");
+    assert!(!csp.contains("script-src 'self'"));
+    let script_src = csp
+        .split("script-src ")
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    assert!(!script_src.contains("unsafe-inline"), "{script_src}");
+    assert_eq!(reply.header("x-frame-options"), Some("DENY"));
+    assert_eq!(reply.header("referrer-policy"), Some("same-origin"));
+    assert_eq!(reply.header("cache-control"), Some("no-store"));
+    assert_eq!(reply.header("x-content-type-options"), Some("nosniff"));
+    let html = &reply.body;
+    assert!(html.contains("<title>设置 · mirador</title>"));
+    assert!(html.contains("class=\"no-js settings-standalone-html\""));
+    assert!(html.contains("data-page=\"settings\""));
+    assert!(html.contains("data-islands=\"settings\""));
+    assert!(html.contains("<h1>设置</h1>"));
+    assert!(!html.contains("class=\"topbar\""));
+    assert!(!html.contains("rel=\"stylesheet\" href=\"http"));
+    assert!(!html.contains("<script src=\"http"));
+
+    assert_eq!(
+        summary_titles(html),
+        [
+            "服务",
+            "内容与预览",
+            "导出",
+            "资源限制",
+            "TLS 与诊断",
+            "插件与能力"
+        ]
+    );
+    assert_eq!(
+        html.matches("<details class=\"settings-group settings-disclosure")
+            .count(),
+        6
+    );
+    for (index, _) in html.match_indices("<details class=\"settings-group settings-disclosure") {
+        let tail = &html[index..];
+        let tag = &tail[..tail.find('>').unwrap()];
+        assert!(
+            !tag.contains(" open"),
+            "group should start collapsed: {tag}"
+        );
+    }
+    assert!(!html.contains("data-help-trigger=\"tls_clear\""));
+
+    let names = input_names(html);
+    for field in EXPECTED_FIELDS {
+        assert!(
+            names.iter().any(|name| name == field),
+            "missing field {field}"
+        );
+    }
+    for forbidden in [
+        "html_port",
+        "safe",
+        "trusted",
+        "security_level",
+        "formatter_path_biome",
+        "format_max_upload_bytes",
+        "port_tries",
+        "settings_port",
+        "profile_name",
+        "plugins_revision",
+        "trust_revision",
+    ] {
+        assert!(
+            !names.iter().any(|name| name == forbidden),
+            "unexpected field {forbidden}"
+        );
+    }
+    assert!(!html.contains("settings-trust-list"));
+    assert!(!html.contains("插件提供者"));
+    assert!(!html.contains("formatter_path_"));
+    assert!(names.iter().any(|name| name == "plugin:format-prettier"));
+    assert!(names.iter().any(|name| name == "plugin:ext-highlight"));
+    assert!(!names.iter().any(|name| name == "plugin:core-fs"));
+    assert!(html.contains(
+        "<button class=\"action\" type=\"submit\" name=\"action\" value=\"save\">保存</button>"
+    ));
+    assert!(html.contains("<button class=\"action primary\" type=\"submit\" name=\"action\" value=\"restart\">保存并重启</button>"));
+    assert!(html.contains("当前监听：HTTP。未配置 TLS。"));
+    assert!(html.contains("id=\"settings-config-banner\""));
+    assert!(html.contains("id=\"settings-unit-name\">unit-a<"));
+    assert!(html.contains("id=\"settings-runtime-banner\""));
+    assert!(html.contains("id=\"settings-running-main-port\">8000<"));
+    assert!(html.contains("data-copy-config=\"#settings-plugins-path\""));
+    assert!(!html.contains("已保存待重启"));
+    assert!(!has_input(html, "tls_clear"));
+    let triggers = help_trigger_keys(html);
+    assert!(triggers.contains(&"host".to_string()));
+    assert!(triggers.contains(&"tls_cert_path".to_string()));
+    assert!(
+        triggers
+            .iter()
+            .any(|key| key.starts_with("plugin-format-prettier"))
+    );
+}
+
+#[tokio::test]
+async fn runtime_cards_baseline_and_pending_state() {
+    let h = Harness::with(Options {
+        port: 9001,
+        ..Options::default()
+    });
+    let cookie = h.login().await;
+    let html = h.page_html(&cookie).await;
+    assert!(html.contains("id=\"settings-running-main-port\">9001<"));
+    assert!(!html.contains("id=\"settings-running-html-port\""));
+    assert!(html.contains(&format!("title=\"{}\"", h.root.display())));
+    assert_eq!(selected_option(&html, "host"), "127.0.0.1");
+    assert_eq!(input_value(&html, "port"), "9001");
+    assert_eq!(input_value(&html, "root"), h.root.to_string_lossy());
+    assert_eq!(input_value(&html, "max_preview_value"), "20");
+    assert_eq!(selected_option(&html, "max_preview_unit"), "M");
+    assert_eq!(input_value(&html, "export_max_bytes_value"), "50");
+    assert_eq!(selected_option(&html, "export_max_bytes_unit"), "M");
+    assert_eq!(input_value(&html, "export_max_pages"), "200");
+    assert_eq!(input_value(&html, "export_max_depth"), "16");
+    assert_eq!(input_value(&html, "archive_max_depth"), "2");
+    assert_eq!(input_value(&html, "archive_max_bytes_value"), "200");
+    assert_eq!(selected_option(&html, "archive_max_bytes_unit"), "M");
+    assert_eq!(input_value(&html, "search_scan_files"), "2000");
+    assert_eq!(input_value(&html, "format_max_concurrency"), "2");
+    assert!(!is_checked(&html, "no_search"));
+    let baseline: serde_json::Value =
+        serde_json::from_str(&id_value(&html, "settings-unit-baseline")).unwrap();
+    assert_eq!(baseline["host"], "127.0.0.1");
+    assert_eq!(baseline["port"], "9001");
+    assert!(baseline.get("html_port").is_none());
+    assert!(baseline.get("safe").is_none());
+    assert_eq!(baseline["root"], h.root.to_string_lossy().as_ref());
+    assert_eq!(baseline["max_preview"], "20M");
+    assert_eq!(baseline["archive_max_bytes"], "200M");
+
+    // A changed root appears as pending while the running card stays old.
+    let alt = h.base_dir.join("alt-root");
+    std::fs::create_dir_all(&alt).unwrap();
+    let mut pending_form = h.valid_form();
+    pending_form.set("port", "9001");
+    pending_form.set("root", alt.to_string_lossy());
+    let pending = h.post(&cookie, &pending_form, true, &[]).await;
+    assert_eq!(pending.status, StatusCode::OK, "{}", pending.body);
+    let pending_html = h.page_html(&cookie).await;
+    assert!(pending_html.contains("已保存待重启"));
+    assert!(pending_html.contains("id=\"settings-saved-root\""));
+    assert!(!pending_html.contains("id=\"settings-saved-html-port\""));
+    assert!(!pending_html.contains("HTML 第二 origin"));
+    assert!(!pending_html.contains("id=\"settings-saved-main-port\""));
+    assert!(pending_html.contains(&format!("title=\"{}\"", h.root.display())));
+    assert_eq!(input_value(&pending_html, "root"), alt.to_string_lossy());
+    assert_eq!(
+        h.stored().root.as_deref(),
+        Some(alt.to_string_lossy().as_ref())
+    );
+}
+
+#[test]
+fn has_input_helper_checks_field_names() {
+    let html = "<input name=\"host\"><select name=\"port\"></select>";
+    assert!(has_input(html, "host"));
+    assert!(has_input(html, "port"));
+    assert!(!has_input(html, "html_port"));
+    assert!(!has_input(html, "safe"));
+}
+
+#[tokio::test]
+async fn tls_clear_condition_plain_flash_and_json_no_flash() {
+    let h = Harness::new();
+    let cookie = h.login().await;
+    let initial = h.page_html(&cookie).await;
+    assert!(!initial.contains("name=\"tls_clear\""));
+    let mut form = h.valid_form();
+    form.set("max_preview_value", "33".to_string());
+    let plain = h.post(&cookie, &form, false, &[]).await;
+    assert_eq!(plain.status, StatusCode::SEE_OTHER);
+    assert_eq!(plain.header("location"), Some(CLEAN));
+    let flash = h.page_html(&cookie).await;
+    assert!(flash.contains("id=\"settings-saved-status\" role=\"status\">设置已保存。"));
+    assert!(!has_input(&flash, "safe"));
+    assert_eq!(input_value(&flash, "max_preview_value"), "33");
+    let consumed = h.page_html(&cookie).await;
+    assert!(!consumed.contains("设置已保存。"));
+
+    let mut json_form = h.valid_form();
+    json_form.set("max_preview_value", "34".to_string());
+    let json = h.post(&cookie, &json_form, true, &[]).await;
+    assert_eq!(json.status, StatusCode::OK);
+    let payload = json.json();
+    assert_eq!(payload["ok"], true);
+    assert_eq!(payload["action"], "save");
+    assert_eq!(payload["redirect"], CLEAN);
+    assert_eq!(payload["settings_revision"], h.revision());
+    let after_json = h.page_html(&cookie).await;
+    assert!(
+        !after_json.contains("设置已保存。"),
+        "JSON save must not set the page flash"
+    );
+    assert_eq!(input_value(&after_json, "settings_revision"), h.revision());
+
+    let cert = PathBuf::from("/tmp/unit-a-cert.pem");
+    let key = PathBuf::from("/tmp/unit-a-key.pem");
+    let tls = Harness::with(Options {
+        tls_cert: Some(cert.clone()),
+        tls_key: Some(key.clone()),
+        listening_tls: false,
+        ..Options::default()
+    });
+    let cookie = tls.login().await;
+    let html = tls.page_html(&cookie).await;
+    assert!(html.contains("当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。"));
+    assert!(html.contains("name=\"tls_clear\""));
+    assert!(html.contains("data-help-trigger=\"tls_clear\""));
+    assert!(html.contains("移除 TLS 配置（改回 HTTP）"));
+    assert_eq!(input_value(&html, "tls_cert_path"), cert.to_string_lossy());
+    assert_eq!(input_value(&html, "tls_key_path"), key.to_string_lossy());
+    assert!(!is_checked(&html, "tls_clear"));
+}
+
+#[tokio::test]
+async fn error_rerender_escapes_and_preserves_form() {
+    let h = Harness::new();
+    let cookie = h.login().await;
+    let before = h.read_settings();
+    let mut form = h.valid_form();
+    let injected = "<script>alert(\"root\")</script>";
+    form.set("root", injected.to_string());
+    form.set("max_preview_value", "33".to_string());
+    let reply = h.post(&cookie, &form, false, &[]).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST);
+    assert!(!reply.body.contains("<script>alert(\"root\")</script>"));
+    assert!(
+        reply
+            .body
+            .contains("&lt;script&gt;alert(&quot;root&quot;)&lt;/script&gt;")
+    );
+    assert!(reply.body.contains(
+        "data-open-confirm=\"1\" data-confirm-action=\"save\" data-confirm-field=\"root\""
+    ));
+    assert!(
+        reply.body.contains(
+            "根目录不存在或无法访问：&lt;script&gt;alert(&quot;root&quot;)&lt;/script&gt;"
+        )
+    );
+    assert_eq!(input_value(&reply.body, "root"), injected);
+    assert_eq!(input_value(&reply.body, "max_preview_value"), "33");
+    assert_eq!(
+        h.read_settings(),
+        before,
+        "failed save must not write settings.toml"
+    );
+
+    let mut host_form = h.valid_form();
+    host_form.set("host", "bad<script> host");
+    let host_reply = h.post(&cookie, &host_form, false, &[]).await;
+    assert_eq!(host_reply.status, StatusCode::BAD_REQUEST);
+    assert!(!host_reply.body.contains("bad<script> host"));
+    assert!(host_reply.body.contains("bad&lt;script&gt; host"));
+    assert!(
+        host_reply
+            .body
+            .contains("监听地址不能为空，也不能包含空白字符")
+    );
+    assert!(
+        host_reply
+            .body
+            .contains("<option value=\"bad&lt;script&gt; host\" selected>")
+    );
+    assert_eq!(h.read_settings(), before);
+}

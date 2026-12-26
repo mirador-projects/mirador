@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run the full local acceptance suite in the same order as docs/testing/agent-guide.md.
+# Run the full local acceptance suite: engineering gates, Rust unit tests,
+# feature integration scenarios, performance budget and artifact smoke.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,10 +23,13 @@ section "rust fmt"
 cargo fmt --all --check
 
 section "rust clippy"
-cargo clippy --all-targets -- -D warnings
+cargo clippy --all-targets --locked -- -D warnings
 
 section "rust tests"
-cargo test
+cargo test --locked
+
+section "feature traceability"
+node tests/check-feature-map.mjs
 
 section "doc links"
 node tests/check-doc-links.mjs
@@ -39,14 +43,18 @@ node tests/check-js-baseline.mjs
 section "code standards"
 node tests/check-code-standards.mjs
 
-section "build release binary"
-cargo build --release --quiet
+section "dependency audit"
+cargo audit
+cargo deny check advisories licenses bans sources
 
-section "feature suites"
+section "build release binary"
+cargo build --release --locked --quiet
+
+section "feature integration suites"
 node tests/run-feature.mjs
 
-section "TTY trust"
-bash tests/trust-tty.sh
+section "baseline probe 111"
+node tests/baseline-probe.mjs --profile=111
 
 section "source performance"
 node tests/perf-source.mjs

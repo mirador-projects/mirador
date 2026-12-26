@@ -1,19 +1,17 @@
 #!/usr/bin/env node
 // Verify that relative Markdown links in documentation resolve on disk.
-// Code fences, inline code, archive pages and server-root URLs are ignored.
+// Code fences, inline code and server-root URLs are ignored.
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 const ROOT = process.cwd();
 const SKIP_DIRS = new Set(['.git', '.zcode', 'node_modules', 'target', 'web/dist']);
-const SKIP_PREFIXES = ['docs/archive/'];
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
-    const rel = relative(ROOT, path).replaceAll('\\', '/');
-    if (SKIP_DIRS.has(name) || SKIP_PREFIXES.some((prefix) => rel.startsWith(prefix))) continue;
+    if (SKIP_DIRS.has(name)) continue;
     const stat = statSync(path);
     if (stat.isDirectory()) walk(path, out);
     else if (name.endsWith('.md')) out.push(path);

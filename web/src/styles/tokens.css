@@ -1,4 +1,4 @@
-/* 浏览器基线：Chromium 111（ADR 0046）。
+/* 浏览器基线：Chromium 111。
    允许 111 以内语法（color-mix()/@container/:has()/dvh 等）；
    高于 111 的语法（light-dark()/Popover/@starting-style/完整嵌套等）
    不得裸用，tests/check-css-baseline.mjs 会拦截。

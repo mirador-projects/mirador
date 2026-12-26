@@ -44,7 +44,6 @@ export type SaveErrorPayload = {
   redirect?: string;
   settings_revision?: string;
   plugins_revision?: string;
-  trust_revision?: string;
 };
 
 type NavigationLike = {
@@ -90,7 +89,6 @@ export type SaveOutcome =
       action?: string;
       settings_revision?: string;
       plugins_revision?: string;
-      trust_revision?: string;
     }
   | { ok: false; payload: SaveErrorPayload };
 
@@ -452,13 +450,11 @@ export abstract class SettingsSession {
     if (
       name === "port" ||
       name === "port_tries" ||
-      name === "html_port" ||
       name === "settings_port"
     ) {
       const labels: Record<string, string> = {
         port: "监听端口",
         port_tries: "端口回退次数",
-        html_port: "HTML 第二 origin 端口",
         settings_port: "设置页端口",
       };
       const label = labels[name];
@@ -572,9 +568,6 @@ export abstract class SettingsSession {
     }
     const portInput =
       this.form?.querySelector<HTMLInputElement>('input[name="port"]') ?? null;
-    const htmlPortInput =
-      this.form?.querySelector<HTMLInputElement>('input[name="html_port"]') ??
-      null;
     const settingsPortInput =
       this.form?.querySelector<HTMLInputElement>(
         'input[name="settings_port"]',
@@ -587,21 +580,7 @@ export abstract class SettingsSession {
       return parsed >= 0 && parsed <= 65535 ? parsed : null;
     };
     const port = numeric(portInput);
-    const htmlPort = numeric(htmlPortInput);
     const settingsPort = numeric(settingsPortInput);
-    if (
-      port !== null &&
-      htmlPort !== null &&
-      htmlPort === port &&
-      htmlPortInput
-    ) {
-      const message = "HTML 第二 origin 端口不能与监听端口相同";
-      if (showErrors) this.setFieldError(htmlPortInput, message);
-      if (!firstInvalid) {
-        firstInvalid = htmlPortInput;
-        firstMessage = message;
-      }
-    }
     if (
       port !== null &&
       settingsPort !== null &&
@@ -609,19 +588,6 @@ export abstract class SettingsSession {
       settingsPortInput
     ) {
       const message = "设置页端口不能与监听端口相同";
-      if (showErrors) this.setFieldError(settingsPortInput, message);
-      if (!firstInvalid) {
-        firstInvalid = settingsPortInput;
-        firstMessage = message;
-      }
-    }
-    if (
-      htmlPort !== null &&
-      settingsPort !== null &&
-      htmlPort === settingsPort &&
-      settingsPortInput
-    ) {
-      const message = "设置页端口不能与 HTML 第二 origin 端口相同";
       if (showErrors) this.setFieldError(settingsPortInput, message);
       if (!firstInvalid) {
         firstInvalid = settingsPortInput;

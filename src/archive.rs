@@ -30,7 +30,7 @@ const OWNER_LOCK_FILE: &str = ".mirador-owner.lock";
 /// applied; 128 MiB still allows the common `xz -9` preset.
 const XZ_MEM_LIMIT_KB: u32 = 128 * 1024;
 const SEVEN_Z_MEM_LIMIT_KB: usize = 128 * 1024;
-/// Longest symlink target we materialize in Trust mode. Linux `PATH_MAX` is
+/// Longest symlink target we materialize from an archive. Linux `PATH_MAX` is
 /// 4096 bytes; anything longer cannot be created on common filesystems and is
 /// skipped and counted instead of failing the whole archive.
 const MAX_SYMLINK_TARGET: usize = 4096;
@@ -294,25 +294,12 @@ impl ArchiveError {
     }
 }
 
-/// How link-like archive entries are treated while extracting.
-///
-/// `Skip` is the safety default for untrusted roots: nothing is written and
-/// every link/device/FIFO entry is counted in [`SkippedEntries`]. `Trusted`
-/// follows Linux `tar`/`unzip` semantics for trusted roots: symlinks and
-/// in-archive hard links are materialized in the extraction cache, while
-/// devices, FIFOs, sockets and other special entries are still skipped. A
-/// trusted symlink is deliberately allowed to point anywhere on the host.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum LinkPolicy {
-    #[default]
-    Skip,
-    Trusted,
-}
-
 /// Counts entries an archive asked us to create that we refuse to write:
-/// symlinks, hardlinks, character/block devices, FIFOs and other special
-/// files. They never become files in the extraction cache; normal entries in
-/// the same archive stay previewable and the directory page shows a notice.
+/// symlinks with invalid, absolute or out-of-root targets, hardlinks that do
+/// not point at an already extracted regular file inside the archive root,
+/// and character/block devices, FIFOs and other special files. They never
+/// become files in the extraction cache; normal entries in the same archive
+/// stay previewable and the directory page shows a notice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SkippedEntries {
     pub symlinks: usize,
@@ -362,53 +349,6 @@ impl SkippedEntries {
     }
 }
 
-/// Link entries that were materialized in the extraction cache under
-/// [`LinkPolicy::Trusted`]. Merged across nested layers so the Trust-mode
-/// notice reports the whole chain.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct FollowedLinks {
-    pub symlinks: usize,
-    pub hardlinks: usize,
-}
-
-impl FollowedLinks {
-    pub fn total(self) -> usize {
-        self.symlinks + self.hardlinks
-    }
-
-    pub fn is_empty(self) -> bool {
-        self.total() == 0
-    }
-
-    pub fn merged(self, other: Self) -> Self {
-        Self {
-            symlinks: self.symlinks + other.symlinks,
-            hardlinks: self.hardlinks + other.hardlinks,
-        }
-    }
-
-    /// Trust-mode hint shown on archive directory pages when links were
-    /// materialized. It states the security cost of following symlinks so a
-    /// trusted root never looks like an archive-only sandbox.
-    pub fn notice(self) -> Option<String> {
-        if self.is_empty() {
-            return None;
-        }
-        let mut effects = Vec::new();
-        if self.symlinks > 0 {
-            effects.push(format!("{} 个链接可能指向压缩包以外的文件", self.symlinks));
-        }
-        if self.hardlinks > 0 {
-            effects.push(format!("{} 个链接只指向压缩包内已有的文件", self.hardlinks));
-        }
-        Some(format!(
-            "已在信任模式下处理 {} 个链接文件：{}。请只信任来源可靠的压缩包。",
-            self.total(),
-            effects.join("；")
-        ))
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SkipKind {
     Symlink,
@@ -424,8 +364,6 @@ pub struct Extracted {
     pub kind: ArchiveKind,
     /// Link/device/FIFO entries that were safely skipped instead of extracted.
     pub skipped: SkippedEntries,
-    /// Links materialized under [`LinkPolicy::Trusted`].
-    pub followed: FollowedLinks,
     last_used: AtomicU64,
 }
 
@@ -450,7 +388,7 @@ pub struct ArchiveUnlocks {
 
 pub struct UnlockSession {
     grants: Mutex<HashMap<PathBuf, Zeroizing<String>>>,
-    entry_pass: AtomicBool,
+    unlock_pass: AtomicBool,
     last_used: Mutex<Instant>,
 }
 
@@ -458,7 +396,7 @@ impl Default for UnlockSession {
     fn default() -> Self {
         Self {
             grants: Mutex::new(HashMap::new()),
-            entry_pass: AtomicBool::new(false),
+            unlock_pass: AtomicBool::new(false),
             last_used: Mutex::new(Instant::now()),
         }
     }
@@ -534,12 +472,12 @@ impl UnlockSession {
     /// unlock. Reloads are detected by the browser's `Cache-Control: max-age=0`
     /// and direct entries by the missing in-archive Referer; the request right
     /// after an unlock (and its native form 303) must pass once regardless.
-    pub fn take_entry_pass(&self) -> bool {
-        self.entry_pass.swap(false, Ordering::SeqCst)
+    pub fn take_unlock_pass(&self) -> bool {
+        self.unlock_pass.swap(false, Ordering::SeqCst)
     }
 
-    pub fn set_entry_pass(&self) {
-        self.entry_pass.store(true, Ordering::SeqCst);
+    pub fn set_unlock_pass(&self) {
+        self.unlock_pass.store(true, Ordering::SeqCst);
     }
 
     pub fn has_grants(&self) -> bool {
@@ -558,7 +496,6 @@ struct CacheKey {
     mtime_secs: u64,
     mtime_nanos: u32,
     size: u64,
-    links: LinkPolicy,
     /// `None` for plain archives; a domain-separated SHA-256 fingerprint of the
     /// password otherwise. The plaintext password never enters a cache key,
     /// log line or Debug output.
@@ -566,7 +503,7 @@ struct CacheKey {
 }
 
 impl CacheKey {
-    fn new(request: &ArchiveRequest, links: LinkPolicy, password: Option<&str>) -> Self {
+    fn new(request: &ArchiveRequest, password: Option<&str>) -> Self {
         let (mtime_secs, mtime_nanos) = request
             .mtime
             .duration_since(UNIX_EPOCH)
@@ -577,7 +514,6 @@ impl CacheKey {
             mtime_secs,
             mtime_nanos,
             size: request.size,
-            links,
             password: password.map(password_fingerprint),
         }
     }
@@ -663,42 +599,30 @@ impl ArchiveStore {
     }
 
     /// Extract an archive once and return the cached tree. This is blocking;
-    /// callers run it inside `spawn_blocking`. The default policy is the
-    /// untrusted/safe one: link and special entries are skipped.
+    /// callers run it inside `spawn_blocking`. Links are materialized only when
+    /// they resolve inside the archive root; absolute/escaping links and
+    /// special entries are skipped and counted.
     pub fn get(&self, request: &ArchiveRequest) -> Result<Arc<Extracted>, ArchiveError> {
-        self.get_with_access(request, LinkPolicy::Skip, None)
-    }
-
-    /// Extract an archive once under an explicit link policy and return the
-    /// cached tree. The policy is part of the cache key, so an untrusted and a
-    /// trusted request never share an extraction tree.
-    pub fn get_with_policy(
-        &self,
-        request: &ArchiveRequest,
-        links: LinkPolicy,
-    ) -> Result<Arc<Extracted>, ArchiveError> {
-        self.get_with_access(request, links, None)
+        self.get_with_access(request, None)
     }
 
     /// Extract an encrypted archive (or reuse the cached tree) with `password`.
     /// The password is converted to a cache-key fingerprint here and never
-    /// stored in the cache, logs or extracted paths. This convenience wrapper
-    /// uses the default untrusted link policy; browse passes both explicitly.
+    /// stored in the cache, logs or extracted paths.
     pub fn get_with_password(
         &self,
         request: &ArchiveRequest,
         password: &str,
     ) -> Result<Arc<Extracted>, ArchiveError> {
-        self.get_with_access(request, LinkPolicy::Skip, Some(password))
+        self.get_with_access(request, Some(password))
     }
 
-    /// Extract once under an explicit link policy and optional password. The
-    /// cache key separates both so trusted/untrusted trees and password scopes
-    /// never alias each other.
+    /// Extract once with an optional password. The cache key separates
+    /// passwords so password scopes never alias each other; link handling is
+    /// always the archive-root containment rule.
     pub fn get_with_access(
         &self,
         request: &ArchiveRequest,
-        links: LinkPolicy,
         password: Option<&str>,
     ) -> Result<Arc<Extracted>, ArchiveError> {
         let limits = self.inner.limits;
@@ -708,7 +632,7 @@ impl ArchiveStore {
                 size_label(limits.max_bytes)
             )));
         }
-        let key = CacheKey::new(request, links, password);
+        let key = CacheKey::new(request, password);
         let tick = self.inner.tick.fetch_add(1, Ordering::Relaxed);
 
         {
@@ -737,7 +661,7 @@ impl ArchiveStore {
         }
         create_private_dir(&dest)?;
 
-        let extracted = match extract_archive(request, &dest, limits, links, password) {
+        let extracted = match extract_archive(request, &dest, limits, password) {
             Ok(meta) => meta,
             Err(error) => {
                 fs::remove_dir_all(&dest).ok();
@@ -753,7 +677,6 @@ impl ArchiveStore {
             entries: extracted.entries,
             kind: request.kind,
             skipped: extracted.skipped,
-            followed: extracted.followed,
             last_used: AtomicU64::new(tick),
         });
 
@@ -880,7 +803,6 @@ struct ExtractedMeta {
     bytes: u64,
     entries: usize,
     skipped: SkippedEntries,
-    followed: FollowedLinks,
 }
 
 #[derive(Default)]
@@ -889,16 +811,13 @@ struct Budget {
     entries: usize,
     seen: HashSet<String>,
     skipped: SkippedEntries,
-    followed: FollowedLinks,
-    links: LinkPolicy,
     limits: ArchiveLimits,
 }
 
 impl Budget {
-    fn with_limits(limits: ArchiveLimits, links: LinkPolicy) -> Self {
+    fn with_limits(limits: ArchiveLimits) -> Self {
         Self {
             limits,
-            links,
             ..Self::default()
         }
     }
@@ -929,24 +848,8 @@ impl Budget {
             SkipKind::Special => self.skipped.special += 1,
         }
     }
-
-    fn follows_links(&self) -> bool {
-        self.links == LinkPolicy::Trusted
-    }
-
-    fn follow(&mut self, kind: SkipKind) {
-        match kind {
-            SkipKind::Symlink => self.followed.symlinks += 1,
-            SkipKind::Hardlink => self.followed.hardlinks += 1,
-            SkipKind::Special => {}
-        }
-    }
 }
 
 mod extract;
-#[cfg(test)]
-mod tests;
 use extract::extract_archive;
 pub use extract::safe_entry_path;
-#[cfg(test)]
-use extract::*;

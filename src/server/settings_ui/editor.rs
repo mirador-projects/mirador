@@ -10,7 +10,6 @@ pub(super) struct EditorContext<'a> {
 pub(super) struct EditorValues {
     pub(super) host: String,
     pub(super) port: String,
-    pub(super) html_port: String,
     pub(super) root: String,
     pub(super) max_preview: String,
     pub(super) max_preview_value: String,
@@ -21,7 +20,6 @@ pub(super) struct EditorValues {
     pub(super) export_max_pages: String,
     pub(super) export_max_depth: String,
     pub(super) archive_max_depth: String,
-    pub(super) safe: bool,
     pub(super) no_search: bool,
     pub(super) verbose: bool,
 }
@@ -36,14 +34,7 @@ pub(super) fn editor_values(
     let effective = &snapshot.effective;
     let value = |name: &str, fallback: String| settings_field_value(form, name, fallback);
     let host = value("host", effective.host.clone());
-    let port = value(
-        "port",
-        displayed_port_string(snapshot, PortField::Main, baseline, true),
-    );
-    let html_port = value(
-        "html_port",
-        displayed_port_string(snapshot, PortField::Html, baseline, true),
-    );
+    let port = value("port", displayed_port_string(snapshot, baseline, true));
     let root = value("root", root_default);
     let max_preview = value("max_preview", effective.max_preview.clone());
     let (max_preview_default_value, max_preview_default_unit) = split_size_display(&max_preview);
@@ -56,13 +47,11 @@ pub(super) fn editor_values(
     let export_max_pages = value("export_max_pages", effective.export_max_pages.to_string());
     let export_max_depth = value("export_max_depth", effective.export_max_depth.to_string());
     let archive_max_depth = value("archive_max_depth", effective.archive_max_depth.to_string());
-    let safe = settings_checked(form, "safe", effective.safe);
     let no_search = settings_checked(form, "no_search", effective.no_search);
     let verbose = settings_checked(form, "verbose", effective.verbose);
     EditorValues {
         host,
         port,
-        html_port,
         root,
         max_preview,
         max_preview_value,
@@ -73,7 +62,6 @@ pub(super) fn editor_values(
         export_max_pages,
         export_max_depth,
         archive_max_depth,
-        safe,
         no_search,
         verbose,
     }
@@ -99,21 +87,7 @@ pub(super) fn insert_port_baselines(
     );
     map.insert(
         "port".to_string(),
-        port_baseline(displayed_port(
-            input.snapshot,
-            PortField::Main,
-            input.baseline,
-            true,
-        )),
-    );
-    map.insert(
-        "html_port".to_string(),
-        port_baseline(displayed_port(
-            input.snapshot,
-            PortField::Html,
-            input.baseline,
-            true,
-        )),
+        port_baseline(displayed_port(input.snapshot, input.baseline, true)),
     );
 }
 
@@ -142,10 +116,6 @@ pub(super) fn settings_baseline_map(
         baseline_map.insert(
             "root".to_string(),
             baseline.root.clone().unwrap_or_default(),
-        );
-        baseline_map.insert(
-            "safe".to_string(),
-            bool_text(baseline.safe.unwrap_or(false)),
         );
         baseline_map.insert(
             "max_preview".to_string(),
@@ -196,7 +166,7 @@ pub(super) fn settings_baseline_map(
     baseline_map
 }
 
-/// Startup snapshot, profile baseline and trust editor state.
+/// Startup snapshot, profile baseline and root defaults.
 pub(super) struct EditorSetup {
     snapshot: RuntimeSnapshot,
     profile_location: instance::InstanceLocation,
@@ -284,7 +254,7 @@ pub(super) async fn render_settings_page(
         effective,
     });
     let has_saved = profile_location.settings_path().exists();
-    let runtime_banner = runtime_status_html(state, &snapshot, has_saved, &baseline);
+    let runtime_banner = runtime_status_html(&snapshot, has_saved, &baseline);
     let baseline_json =
         escape_html(&serde_json::to_string(&baseline_map).unwrap_or_else(|_| "{}".to_string()));
     let confirm_dialog = settings_dialogs_html(form, confirm_error);
@@ -311,7 +281,7 @@ pub(super) async fn render_settings_page(
 }
 
 pub(super) async fn settings_document(
-    state: &AppState,
+    _state: &AppState,
     status: StatusCode,
     body: String,
     is_head: bool,
@@ -336,23 +306,16 @@ pub(super) async fn settings_document(
         body = body
     );
     let extra_headers = vec![
-        (
-            "Content-Security-Policy",
-            settings_csp_header(state.trust.security_level, &nonce),
-        ),
+        ("Content-Security-Policy", settings_csp_header(&nonce)),
         ("X-Frame-Options", "DENY".to_string()),
         ("Referrer-Policy", "same-origin".to_string()),
     ];
     html_response(status, html, is_head, &extra_headers)
 }
 
-/// Settings pages must never be framed, even at security level 2 where the
-/// main-page CSP is deliberately absent.
-pub(super) fn settings_csp_header(level: u8, nonce: &str) -> String {
-    match csp_header(level, nonce) {
-        Some(csp) => format!("{csp}; frame-ancestors 'none'"),
-        None => "frame-ancestors 'none'".to_string(),
-    }
+/// Settings pages carry the fixed strict CSP and must never be framed.
+pub(super) fn settings_csp_header(nonce: &str) -> String {
+    format!("{}; frame-ancestors 'none'", csp_header(nonce))
 }
 
 pub(super) async fn settings_session_ended_page(state: &AppState, message: &str) -> Response {

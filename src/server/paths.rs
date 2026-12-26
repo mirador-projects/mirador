@@ -1,11 +1,5 @@
 use super::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum ServeMode {
-    Preview,
-    Static,
-}
-
 /// Whether the raw request path ends in `/` after percent-decoding. This also
 /// catches `%2f`, which the router keeps distinct from a literal slash.
 pub(super) fn decoded_path_ends_with_slash(raw_path: &str) -> bool {

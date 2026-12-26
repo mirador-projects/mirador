@@ -1,0 +1,400 @@
+use super::*;
+use mirador::limits::DEFAULT_FORMAT_MAX_UPLOAD_BYTES;
+use mirador::plugin::{
+    PluginHost, format_max_upload_limit, is_supported_system_tool, load_plugin_config,
+    plugin_config_revision, prepare_plugin_config_update, update_plugin_config,
+};
+use std::collections::BTreeMap;
+
+const DEFAULT_UPLOAD_TEXT: &str = "256M";
+
+#[test]
+fn plugin_config_reads_diagnostics_and_allowlist() {
+    let parent = tempfile::tempdir().unwrap();
+    let config_dir = parent.path().join("config");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    run_helper!(
+        "helper_plugin_config_and_diagnostics",
+        "MIRADOR_CONFIG_DIR" => std::fs::canonicalize(&config_dir).unwrap(),
+    );
+}
+
+#[test]
+fn plugin_prepare_stages_under_lock_and_checks_revision() {
+    let parent = tempfile::tempdir().unwrap();
+    let config_dir = parent.path().join("config");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    run_helper!(
+        "helper_plugin_prepare_commit",
+        "MIRADOR_CONFIG_DIR" => std::fs::canonicalize(&config_dir).unwrap(),
+    );
+}
+
+#[test]
+fn plugin_host_consumes_passed_overrides_not_plugins_table() {
+    let parent = tempfile::tempdir().unwrap();
+    let config_dir = parent.path().join("config");
+    let empty_path = parent.path().join("empty-path");
+    let tool = parent.path().join("fake-biome");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    std::fs::create_dir_all(&empty_path).unwrap();
+    std::fs::write(&tool, "#!/bin/sh\ncat\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    run_helper!(
+        "helper_plugin_host_consumption",
+        "MIRADOR_CONFIG_DIR" => std::fs::canonicalize(&config_dir).unwrap(),
+        "MIRADOR_TEST_TOOL" => std::fs::canonicalize(&tool).unwrap(),
+        "PATH" => std::fs::canonicalize(&empty_path).unwrap(),
+    );
+}
+
+#[test]
+#[ignore = "invoked by plugin config tests"]
+fn helper_plugin_config_and_diagnostics() {
+    let config_dir = helper_path("MIRADOR_CONFIG_DIR");
+    let path = config_dir.join("plugins.toml");
+
+    let (config, diagnostics) = load_plugin_config();
+    assert!(config.overrides.is_empty() && config.formatter_paths.is_empty());
+    assert_eq!(config.format_max_upload_bytes, DEFAULT_UPLOAD_TEXT);
+    assert!(diagnostics.is_empty());
+    assert_eq!(format_max_upload_limit(), DEFAULT_FORMAT_MAX_UPLOAD_BYTES);
+    assert_eq!(plugin_config_revision(), EMPTY_SHA256);
+
+    for supported in [
+        "biome",
+        "rustfmt",
+        "gofmt",
+        "ruff",
+        "clang-format",
+        "shfmt",
+        "fish_indent",
+        "stylua",
+        "tombi",
+    ] {
+        assert!(is_supported_system_tool(supported), "{supported}");
+    }
+    for unsupported in ["black", "prettier", "biome-json", ""] {
+        assert!(!is_supported_system_tool(unsupported), "{unsupported}");
+    }
+    let commands = PluginHost::formatter_tool_commands();
+    assert_eq!(commands.len(), 9, "{commands:?}");
+    assert_eq!(commands[0], ("biome", "Web/JSON/文档/配置 · Biome"));
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|(command, _)| *command == "biome")
+            .count(),
+        1
+    );
+    assert!(commands.iter().all(|(_, label)| !label.is_empty()));
+
+    let valid = "format_max_upload_bytes = \" 16M \"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \" /opt/biome \"\nblack = \"/opt/black\"\nrustfmt = \"   \"\n[extra]\nignored = 1\n";
+    std::fs::write(&path, valid).unwrap();
+    let (config, diagnostics) = load_plugin_config();
+    assert_eq!(config.overrides.len(), 2);
+    assert_eq!(config.overrides.get("format-prettier"), Some(&false));
+    assert_eq!(config.overrides.get("format-prettier-java"), Some(&true));
+    assert_eq!(
+        config.formatter_paths,
+        std::collections::BTreeMap::from([("biome".to_string(), "/opt/biome".to_string())])
+    );
+    assert_eq!(config.format_max_upload_bytes, "16M");
+    assert_eq!(diagnostics, vec!["未知的格式化器路径配置: black"]);
+    assert_eq!(format_max_upload_limit(), 16 * 1024 * 1024);
+    assert_eq!(plugin_config_revision(), sha256_text(valid));
+
+    std::fs::write(&path, "format_max_upload_bytes = \"abc\"\n").unwrap();
+    let (config, diagnostics) = load_plugin_config();
+    assert_eq!(config.format_max_upload_bytes, DEFAULT_UPLOAD_TEXT);
+    assert_eq!(
+        diagnostics,
+        vec!["无效的 格式化器上传上限: abc，已使用默认值"]
+    );
+    assert_eq!(format_max_upload_limit(), DEFAULT_FORMAT_MAX_UPLOAD_BYTES);
+
+    std::fs::write(&path, "format_max_upload_bytes = \"0\"\n").unwrap();
+    let (config, diagnostics) = load_plugin_config();
+    assert_eq!(config.format_max_upload_bytes, DEFAULT_UPLOAD_TEXT);
+    assert_eq!(
+        diagnostics,
+        vec!["格式化器上传上限必须大于 0，已使用默认值"]
+    );
+    assert_eq!(format_max_upload_limit(), DEFAULT_FORMAT_MAX_UPLOAD_BYTES);
+
+    let relative = "[formatter_paths]\nbiome = \"relative/biome\"\n";
+    std::fs::write(&path, relative).unwrap();
+    let (config, diagnostics) = load_plugin_config();
+    assert_eq!(
+        config.formatter_paths.get("biome").map(String::as_str),
+        Some("relative/biome"),
+        "load keeps relative paths; the host ignores them and the global form rejects them"
+    );
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+    let malformed = "plugins = [\n";
+    std::fs::write(&path, malformed).unwrap();
+    let (config, diagnostics) = load_plugin_config();
+    assert!(config.overrides.is_empty() && config.formatter_paths.is_empty());
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(diagnostics[0].contains("解析失败"), "{diagnostics:?}");
+    assert!(diagnostics[0].contains("plugins.toml"), "{diagnostics:?}");
+    assert_eq!(
+        plugin_config_revision(),
+        sha256_text(malformed),
+        "malformed bytes are still hashed raw"
+    );
+
+    let non_utf8 = [0xffu8, 0xfe, b'\n'];
+    std::fs::write(&path, non_utf8).unwrap();
+    assert_eq!(plugin_config_revision(), sha256_bytes(&non_utf8));
+    let (config, diagnostics) = load_plugin_config();
+    assert_eq!(config.format_max_upload_bytes, DEFAULT_UPLOAD_TEXT);
+    assert_eq!(diagnostics.len(), 1);
+    assert!(diagnostics[0].contains("无法读取"), "{diagnostics:?}");
+    assert_eq!(format_max_upload_limit(), DEFAULT_FORMAT_MAX_UPLOAD_BYTES);
+}
+
+#[test]
+#[ignore = "invoked by plugin config tests"]
+fn helper_plugin_prepare_commit() {
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
+    let config_dir = helper_path("MIRADOR_CONFIG_DIR");
+    let path = config_dir.join("plugins.toml");
+
+    let prepared = prepare_plugin_config_update(EMPTY_SHA256, |config| {
+        config
+            .formatter_paths
+            .insert("biome".to_string(), "/opt/biome".to_string());
+        config.format_max_upload_bytes = "8M".to_string();
+        Ok(())
+    })
+    .unwrap();
+    assert!(!path.exists(), "prepare only stages the update in memory");
+    assert_eq!(plugin_config_revision(), EMPTY_SHA256);
+    drop(prepared);
+    assert!(!path.exists(), "dropping a prepared update writes nothing");
+
+    let prepared = prepare_plugin_config_update(EMPTY_SHA256, |config| {
+        config
+            .formatter_paths
+            .insert("biome".to_string(), "/opt/biome".to_string());
+        config.format_max_upload_bytes = "8M".to_string();
+        Ok(())
+    })
+    .unwrap();
+    let (result_tx, result_rx) = mpsc::channel();
+    let contender = thread::spawn(move || {
+        let result = prepare_plugin_config_update(EMPTY_SHA256, |config| {
+            config
+                .formatter_paths
+                .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
+            Ok(())
+        })
+        .map(|_| ());
+        result_tx.send(result).unwrap();
+    });
+    assert!(
+        result_rx.recv_timeout(Duration::from_millis(150)).is_err(),
+        "plugins.lock is held across prepare..commit"
+    );
+    prepared.commit().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    let parsed: toml::Value = toml::from_str(&text).unwrap();
+    assert_eq!(parsed["format_max_upload_bytes"].as_str(), Some("8M"));
+    assert_eq!(parsed["plugins"].as_table().map(toml::Table::len), Some(0));
+    assert_eq!(
+        parsed["formatter_paths"]["biome"].as_str(),
+        Some("/opt/biome")
+    );
+    assert_eq!(plugin_config_revision(), sha256_text(&text));
+    #[cfg(unix)]
+    assert_eq!(file_mode(&path), 0o600, "plugins.toml is private (0600)");
+    assert!(!path.with_extension("toml.tmp").exists());
+    let stale = result_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("contender finishes after commit")
+        .unwrap_err();
+    assert!(stale.contains("插件配置已被其他实例修改"), "{stale}");
+    contender.join().unwrap();
+
+    // A failing update releases the lock and leaves the file untouched.
+    let revision = plugin_config_revision();
+    let error = prepare_plugin_config_update(&revision, |_| Err("boom".to_string()))
+        .err()
+        .expect("update failure");
+    assert_eq!(error, "boom");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    assert_eq!(plugin_config_revision(), revision);
+
+    // Updates preserve existing overrides and paths, drop unknown/empty
+    // paths, and rewrite the file with the canonical shape.
+    let seeded = "format_max_upload_bytes = \"32M\"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \"/opt/biome\"\nblack = \"/opt/black\"\nshfmt = \"  \"\n";
+    std::fs::write(&path, seeded).unwrap();
+    let revision = plugin_config_revision();
+    update_plugin_config(&revision, |config| {
+        config
+            .formatter_paths
+            .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
+        Ok(())
+    })
+    .unwrap();
+    let (config, diagnostics) = load_plugin_config();
+    assert_eq!(config.overrides.len(), 2);
+    assert_eq!(config.overrides.get("format-prettier"), Some(&false));
+    assert_eq!(
+        config.formatter_paths,
+        std::collections::BTreeMap::from([
+            ("biome".to_string(), "/opt/biome".to_string()),
+            ("rustfmt".to_string(), "/opt/rustfmt".to_string()),
+        ]),
+        "unsupported and empty paths are dropped on rewrite"
+    );
+    assert_eq!(config.format_max_upload_bytes, "32M");
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let rewritten = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        !rewritten.contains("black") && !rewritten.contains("shfmt"),
+        "{rewritten}"
+    );
+    assert!(
+        rewritten.contains("format-prettier-java = true"),
+        "{rewritten}"
+    );
+    assert_eq!(plugin_config_revision(), sha256_text(&rewritten));
+    let error = update_plugin_config(&revision, |_| Ok(())).unwrap_err();
+    assert!(error.contains("插件配置已被其他实例修改"), "{error}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), rewritten);
+
+    let revision = plugin_config_revision();
+    update_plugin_config(&revision, |config| {
+        config.format_max_upload_bytes = "1M".to_string();
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(format_max_upload_limit(), 1024 * 1024);
+    let revision = plugin_config_revision();
+    update_plugin_config(&revision, |config| {
+        config.formatter_paths.clear();
+        Ok(())
+    })
+    .unwrap();
+    let cleared = std::fs::read_to_string(&path).unwrap();
+    assert!(!cleared.contains("[formatter_paths]"), "{cleared}");
+    assert!(
+        cleared.contains("[plugins]") && cleared.contains("format_max_upload_bytes = \"1M\""),
+        "{cleared}"
+    );
+
+    let commented = format!("{cleared}\n# external edit\n");
+    std::fs::write(&path, &commented).unwrap();
+    assert_eq!(plugin_config_revision(), sha256_text(&commented));
+    let revision = plugin_config_revision();
+    update_plugin_config(&revision, |_| Ok(())).unwrap();
+    assert_eq!(
+        plugin_config_revision(),
+        sha256_text(&std::fs::read_to_string(&path).unwrap())
+    );
+}
+
+#[test]
+#[ignore = "invoked by plugin config tests"]
+fn helper_plugin_host_consumption() {
+    let config_dir = helper_path("MIRADOR_CONFIG_DIR");
+    let tool = helper_path("MIRADOR_TEST_TOOL");
+    let path = config_dir.join("plugins.toml");
+    let tool_s = tool.to_string_lossy().to_string();
+    std::fs::write(
+        &path,
+        format!(
+            "[plugins]\nformat-prettier = false\n[formatter_paths]\nbiome = {}\n",
+            toml::Value::String(tool_s.clone())
+        ),
+    )
+    .unwrap();
+
+    let host = PluginHost::load(&BTreeMap::new());
+    let find = |host: &PluginHost, id: &str| {
+        host.records
+            .iter()
+            .find(|record| record.descriptor.id == id)
+            .unwrap_or_else(|| panic!("missing plugin record {id}"))
+            .clone()
+    };
+    let prettier = find(&host, "format-prettier");
+    assert!(
+        prettier.active,
+        "plugins.toml [plugins] is not consumed by the host"
+    );
+    assert_eq!(prettier.status, mirador::plugin::PluginStatus::Active);
+    let biome = find(&host, "format-system-biome");
+    assert!(biome.active, "{:?}", biome.reason);
+    assert_eq!(biome.effective_path.as_deref(), Some(tool.as_path()));
+    assert_eq!(
+        host.format_provider(Path::new("script.js"))
+            .map(|provider| provider.plugin_id.as_str()),
+        Some("format-system-biome")
+    );
+    assert!(host.diagnostics.is_empty(), "{:?}", host.diagnostics);
+
+    let overridden = PluginHost::load(&BTreeMap::from([("format-prettier".to_string(), false)]));
+    let disabled = overridden
+        .records
+        .iter()
+        .find(|record| record.descriptor.id == "format-prettier")
+        .unwrap();
+    assert!(!disabled.active);
+    assert_eq!(disabled.status, mirador::plugin::PluginStatus::Disabled);
+    assert_eq!(disabled.reason.as_deref(), Some("插件配置中已关闭"));
+
+    // Removing the path makes the next host load unable to find biome: the
+    // file is read at process/host start, not per format request.
+    std::fs::write(&path, "[plugins]\nformat-prettier = false\n").unwrap();
+    let reloaded = PluginHost::load(&BTreeMap::new());
+    let biome = find(&reloaded, "format-system-biome");
+    assert!(!biome.active);
+    assert_eq!(biome.status, mirador::plugin::PluginStatus::Unavailable);
+    assert!(
+        biome
+            .reason
+            .as_deref()
+            .unwrap_or_default()
+            .contains("找不到可执行文件"),
+        "{:?}",
+        biome.reason
+    );
+    assert_eq!(
+        reloaded
+            .format_provider(Path::new("script.js"))
+            .map(|provider| provider.plugin_id.as_str()),
+        Some("format-prettier")
+    );
+
+    // Config diagnostics flow into the host diagnostics list.
+    std::fs::write(
+        &path,
+        "format_max_upload_bytes = \"0\"\n[formatter_paths]\nblack = \"/opt/black\"\n",
+    )
+    .unwrap();
+    let diagnosed = PluginHost::load(&BTreeMap::new());
+    assert!(
+        diagnosed
+            .diagnostics
+            .contains(&"未知的格式化器路径配置: black".to_string()),
+        "{:?}",
+        diagnosed.diagnostics
+    );
+    assert!(
+        diagnosed
+            .diagnostics
+            .contains(&"格式化器上传上限必须大于 0，已使用默认值".to_string()),
+        "{:?}",
+        diagnosed.diagnostics
+    );
+}

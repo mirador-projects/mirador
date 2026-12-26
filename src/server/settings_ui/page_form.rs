@@ -110,9 +110,7 @@ pub(super) fn settings_error_field(message: &str) -> Option<&'static str> {
         ("无法创建 TLS", "tls_cert_path"),
         ("无法保存 TLS 证书", "tls_cert_path"),
         ("无法保存 TLS 私钥", "tls_key_path"),
-        ("安全级别", "security_level"),
         ("监听地址", "host"),
-        ("HTML 第二 origin 端口", "html_port"),
         ("端口必须", "port"),
         ("无法监听", "port"),
         ("根目录", "root"),
@@ -179,14 +177,10 @@ pub(super) fn settings_config_banner(location: &instance::InstanceLocation) -> S
          <div class=\"settings-config-row\"><dt>插件与格式化器</dt><dd class=\"settings-config-path-row\">\
          <code class=\"settings-config-path\" id=\"settings-plugins-path\" title=\"{plugins}\">{plugins}</code>\
          <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-plugins-path\" aria-label=\"复制插件与格式化器路径\" title=\"复制插件与格式化器路径\">{copy_icon}</button></dd></div>\
-         <div class=\"settings-config-row\"><dt>Trust 与安全级别</dt><dd class=\"settings-config-path-row\">\
-         <code class=\"settings-config-path\" id=\"settings-trust-path\" title=\"{trust_path}\">{trust_path}</code>\
-         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#settings-trust-path\" aria-label=\"复制 Trust 配置路径\" title=\"复制 Trust 配置路径\">{copy_icon}</button></dd></div>\
          </dl></section></div></section>",
         unit_row = unit_row,
         config_row = config_row,
         plugins = escape_html(&settings::plugins_path_display()),
-        trust_path = escape_html(&trust::config_path_display()),
         copy_icon = copy_icon,
         head_icon = icon("description"),
     )
@@ -332,7 +326,6 @@ pub(super) fn help_html(key: &str) -> (String, String) {
 pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String {
     let (mark_host, panel_host) = help_html("host");
     let (mark_port, panel_port) = help_html("port");
-    let (mark_html_port, panel_html_port) = help_html("html_port");
     let (mark_root, panel_root) = help_html("root");
     let host_local = selected(input.values.host == "127.0.0.1");
     let host_all = selected(input.values.host == "0.0.0.0");
@@ -348,7 +341,7 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
     format!(
         "<details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">服务</span>\
-         <span class=\"settings-summary-desc\">监听地址、端口、HTML 第二 origin 与根目录</span></span>\
+         <span class=\"settings-summary-desc\">监听地址、端口与根目录</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          <label class=\"settings-field\"><span>监听范围{mark_host}</span>\
@@ -357,7 +350,6 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
          <option value=\"0.0.0.0\"{host_all}>对外开放（0.0.0.0，局域网可访问）</option>\
          {host_custom_option}</select></label>{panel_host}
          <label class=\"settings-field\"><span>监听端口{mark_port}</span><input name=\"port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port}\" required></label>{panel_port}\
-         <label class=\"settings-field\"><span>HTML 第二 origin 端口{mark_html_port}</span><input name=\"html_port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{html_port}\" placeholder=\"留空自动\"></label>{panel_html_port}\
          <label class=\"settings-field\"><span>根目录{mark_root}</span><input name=\"root\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{root}\" required></label>{panel_root}\
          </div></details>",
         open_attr = input.open_attr,
@@ -366,13 +358,11 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
         host_all = host_all,
         host_custom_option = host_custom_option,
         port = escape_html(&input.values.port),
-        html_port = escape_html(&input.values.html_port),
         root = escape_html(&input.values.root),
     )
 }
 
 pub(super) fn settings_content_section(input: &SettingsFormInput<'_>) -> String {
-    let (mark_safe, panel_safe) = help_html("safe");
     let (mark_max_preview, panel_max_preview) = help_html("max_preview");
     let (mark_archive_max_depth, panel_archive_max_depth) = help_html("archive_max_depth");
     let (mark_no_search, panel_no_search) = help_html("no_search");
@@ -380,10 +370,9 @@ pub(super) fn settings_content_section(input: &SettingsFormInput<'_>) -> String 
     format!(
         "<details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">内容与预览</span>\
-         <span class=\"settings-summary-desc\">安全模式、预览上限、压缩包嵌套深度与搜索</span></span>\
+         <span class=\"settings-summary-desc\">预览上限、压缩包嵌套深度与搜索</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"safe\"{safe}><span>安全模式（只预览 Markdown、图片与 HTML 源码）{mark_safe}</span></label>{panel_safe}\
          <label class=\"settings-field\"><span>预览上限（max-preview）{mark_max_preview}</span>\
          <input type=\"hidden\" name=\"max_preview\" value=\"{max_preview}\" data-label=\"预览上限（max-preview）\">\
          <div class=\"settings-size-field\"><input name=\"max_preview_value\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{max_preview_value}\" aria-label=\"预览上限数值\" required>\
@@ -393,7 +382,6 @@ pub(super) fn settings_content_section(input: &SettingsFormInput<'_>) -> String 
          </div></details>",
         open_attr = input.open_attr,
         chevron = input.chevron,
-        safe = checked(input.values.safe),
         no_search = checked(input.values.no_search),
         max_preview = escape_html(&input.values.max_preview),
         max_preview_value = escape_html(&input.values.max_preview_value),

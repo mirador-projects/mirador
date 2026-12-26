@@ -53,14 +53,10 @@ pub struct StoredSettings {
     pub host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub html_port: Option<u16>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub plugins: BTreeMap<String, bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub safe: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_preview: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -111,11 +107,9 @@ pub struct StoredSettings {
 pub struct EffectiveSettings {
     pub host: String,
     pub port: u16,
-    pub html_port: Option<u16>,
     #[serde(default)]
     pub plugins: BTreeMap<String, bool>,
     pub root: PathBuf,
-    pub safe: bool,
     pub max_preview: String,
     pub export_max_bytes: String,
     pub export_max_pages: u32,
@@ -165,10 +159,8 @@ impl EffectiveSettings {
         Self {
             host: cli.host.clone(),
             port: cli.port,
-            html_port: cli.html_port,
             plugins: BTreeMap::new(),
             root: root.to_path_buf(),
-            safe: cli.safe,
             max_preview: cli.max_preview.clone(),
             export_max_bytes: cli.export_max_bytes.clone(),
             export_max_pages: cli.export_max_pages,
@@ -198,10 +190,8 @@ impl EffectiveSettings {
         StoredSettings {
             host: Some(self.host.clone()),
             port: Some(self.port),
-            html_port: self.html_port,
             plugins: self.plugins.clone(),
             root: Some(self.root.to_string_lossy().to_string()),
-            safe: Some(self.safe),
             max_preview: Some(self.max_preview.clone()),
             export_max_bytes: Some(self.export_max_bytes.clone()),
             export_max_pages: Some(self.export_max_pages),
@@ -341,15 +331,111 @@ impl StoredSettings {
     }
 }
 
-pub fn load_stored_from(path: &Path) -> StoredSettings {
-    match std::fs::read_to_string(path) {
-        Ok(text) => toml::from_str(&text).unwrap_or_else(|err| {
-            eprintln!(
-                "warning: could not parse settings {}: {err}",
+/// Outcome of reading a settings file while retaining every field that can be
+/// recovered. `corrupted` drives backup-before-overwrite in the write path.
+struct StoredAnalysis {
+    value: StoredSettings,
+    warnings: Vec<String>,
+    corrupted: bool,
+}
+
+fn dropped_field_warning(warnings: &mut Vec<String>, path: &Path, field: &str) {
+    warnings.push(format!(
+        "warning: could not parse settings {}: ignored invalid field `{field}`",
+        path.display()
+    ));
+}
+
+fn analyze_stored_text(path: &Path, text: &str) -> StoredAnalysis {
+    if let Ok(value) = toml::from_str::<StoredSettings>(text) {
+        return StoredAnalysis {
+            value,
+            warnings: Vec::new(),
+            corrupted: false,
+        };
+    }
+    let parsed = match toml::from_str::<toml::Value>(text) {
+        Ok(value) => value,
+        Err(err) => {
+            return StoredAnalysis {
+                value: StoredSettings::default(),
+                warnings: vec![format!(
+                    "warning: could not parse settings {}: {err}",
+                    path.display()
+                )],
+                corrupted: true,
+            };
+        }
+    };
+    let Some(table) = parsed.as_table() else {
+        return StoredAnalysis {
+            value: StoredSettings::default(),
+            warnings: vec![format!(
+                "warning: could not parse settings {}: expected a table",
                 path.display()
-            );
-            StoredSettings::default()
-        }),
+            )],
+            corrupted: true,
+        };
+    };
+    let mut clean = toml::Table::new();
+    let mut warnings = Vec::new();
+    for (key, item) in table {
+        if key == "plugins" {
+            if let Some(plugins) = item.as_table() {
+                let mut kept = toml::Table::new();
+                for (id, flag) in plugins {
+                    if flag.is_bool() {
+                        kept.insert(id.clone(), flag.clone());
+                    } else {
+                        dropped_field_warning(&mut warnings, path, &format!("plugins.{id}"));
+                    }
+                }
+                clean.insert(key.clone(), toml::Value::Table(kept));
+            } else {
+                dropped_field_warning(&mut warnings, path, "plugins");
+            }
+            continue;
+        }
+        let mut single = toml::Table::new();
+        single.insert(key.clone(), item.clone());
+        match single.try_into::<StoredSettings>() {
+            Ok(_) => {
+                clean.insert(key.clone(), item.clone());
+            }
+            Err(_) => dropped_field_warning(&mut warnings, path, key),
+        }
+    }
+    let value = clean.try_into::<StoredSettings>().unwrap_or_default();
+    StoredAnalysis {
+        value,
+        warnings,
+        corrupted: true,
+    }
+}
+
+fn analyze_stored_bytes(path: &Path, bytes: &[u8]) -> StoredAnalysis {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => analyze_stored_text(path, text),
+        Err(error) => StoredAnalysis {
+            value: StoredSettings::default(),
+            warnings: vec![format!(
+                "warning: could not read settings {}: {error}",
+                path.display()
+            )],
+            corrupted: true,
+        },
+    }
+}
+
+pub fn load_stored_from(path: &Path) -> StoredSettings {
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            let analysis = analyze_stored_bytes(path, &bytes);
+            for warning in &analysis.warnings {
+                eprintln!("{warning}");
+            }
+            analysis.value
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => StoredSettings::default(),
         Err(error) => {
             eprintln!(
@@ -359,6 +445,21 @@ pub fn load_stored_from(path: &Path) -> StoredSettings {
             StoredSettings::default()
         }
     }
+}
+
+/// Preserve the exact bytes of a damaged settings file before any overwrite.
+/// Existing backups are never replaced: the next free `.bak`, `.bak.1`, … name
+/// is used so repeated corruption events remain recoverable.
+fn backup_corrupt_settings(path: &Path, bytes: &[u8]) -> Result<()> {
+    let mut backup = path.with_extension("toml.bak");
+    let mut counter = 1usize;
+    while backup.exists() {
+        backup = path.with_extension(format!("toml.bak.{counter}"));
+        counter += 1;
+    }
+    fsutil::write_private(&backup, bytes)
+        .with_context(|| format!("无法备份损坏的设置文件: {}", backup.display()))?;
+    Ok(())
 }
 
 /// SHA-256 of the raw settings.toml bytes, rendered into a hidden form field.
@@ -418,11 +519,16 @@ impl SettingsWriteLock {
     }
 
     pub fn write(&self, path: &Path, settings: &StoredSettings) -> Result<()> {
+        if let Ok(raw) = std::fs::read(path)
+            && analyze_stored_bytes(path, &raw).corrupted
+        {
+            backup_corrupt_settings(path, &raw)?;
+        }
         let text = toml::to_string_pretty(settings).context("无法序列化设置")?;
         fsutil::write_atomic(
             path,
             text.as_bytes(),
-            WriteMode::Default,
+            WriteMode::Private,
             AtomicFallback::ReadTempOrEmpty,
         )?;
         Ok(())
@@ -451,9 +557,7 @@ pub fn explicit_flags(args: &[String]) -> HashSet<&'static str> {
         let field = match name {
             "--host" => "host",
             "--port" => "port",
-            "--html-port" => "html_port",
             "--root" => "root",
-            "--safe" => "safe",
             "--max-preview" => "max_preview",
             "--export-max-bytes" => "export_max_bytes",
             "--export-max-pages" => "export_max_pages",
@@ -473,9 +577,6 @@ pub fn explicit_flags(args: &[String]) -> HashSet<&'static str> {
             "--format-max-concurrency" => "format_max_concurrency",
             "--archive-max-depth" => "archive_max_depth",
             "--no-search" => "no_search",
-            "--trust" => "trust",
-            "--untrusted" => "untrusted",
-            "--security-level" => "security_level",
             "--tls-cert" => "tls_cert",
             "--tls-key" => "tls_key",
             "--verbose" => "verbose",
@@ -499,20 +600,10 @@ fn apply_stored_service(cli: &mut Cli, stored: &StoredSettings, explicit: &HashS
     {
         cli.port = port;
     }
-    if !explicit.contains("html_port")
-        && let Some(html_port) = stored.html_port
-    {
-        cli.html_port = Some(html_port);
-    }
     if !explicit.contains("root")
         && let Some(root) = &stored.root
     {
         cli.root = Some(PathBuf::from(root));
-    }
-    if !explicit.contains("safe")
-        && let Some(safe) = stored.safe
-    {
-        cli.safe = safe;
     }
     if !explicit.contains("max_preview")
         && let Some(max_preview) = &stored.max_preview
@@ -635,176 +726,4 @@ fn apply_stored_limits(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSe
 pub fn apply_stored(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&'static str>) {
     apply_stored_service(cli, stored, explicit);
     apply_stored_limits(cli, stored, explicit);
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use clap::Parser;
-
-    #[test]
-    fn explicit_flags_tracks_equals_form() {
-        let args: Vec<String> = ["mirador", "--port=9000", "--root", "/tmp"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let flags = explicit_flags(&args);
-        assert!(flags.contains("port"));
-        assert!(flags.contains("root"));
-        assert!(!flags.contains("host"));
-    }
-
-    #[test]
-    fn stored_round_trips_and_respects_explicit_flags() {
-        let mut cli = Cli::try_parse_from(["mirador"]).unwrap();
-        let stored = StoredSettings {
-            host: Some("0.0.0.0".to_string()),
-            port: Some(9100),
-            safe: Some(true),
-            max_preview: Some("1K".to_string()),
-            archive_max_depth: Some(3),
-            ..Default::default()
-        };
-        let mut explicit = HashSet::new();
-        explicit.insert("port");
-        cli.port = 8001;
-        apply_stored(&mut cli, &stored, &explicit);
-        assert_eq!(cli.host, "0.0.0.0");
-        assert_eq!(cli.port, 8001);
-        assert!(cli.safe);
-        assert_eq!(cli.max_preview, "1K");
-        assert_eq!(cli.archive_max_depth, 3);
-    }
-
-    #[test]
-    fn stored_limits_round_trip_and_cli_flags_override_them() {
-        let mut cli = Cli::try_parse_from(["mirador", "--search-max-groups", "7"]).unwrap();
-        let stored = StoredSettings {
-            archive_max_bytes: Some("150M".to_string()),
-            archive_max_extracted_bytes: Some("2G".to_string()),
-            archive_max_entries: Some(1234),
-            archive_max_entry_bytes: Some("50M".to_string()),
-            archive_cache_bytes: Some("3G".to_string()),
-            search_scan_files: Some(1800),
-            search_scan_time_ms: Some(900),
-            search_max_groups: Some(25),
-            search_max_hits: Some(150),
-            search_hits_per_file: Some(4),
-            folder_zip_max_bytes: Some("128M".to_string()),
-            format_max_output_bytes: Some("16M".to_string()),
-            format_max_concurrency: Some(3),
-            ..Default::default()
-        };
-        let explicit = explicit_flags(&["mirador".into(), "--search-max-groups=7".into()]);
-        apply_stored(&mut cli, &stored, &explicit);
-        let limits = cli.limits().unwrap();
-        assert_eq!(limits.archive.max_bytes, 150 * 1024 * 1024);
-        assert_eq!(limits.archive.max_extracted_bytes, 2 * 1024 * 1024 * 1024);
-        assert_eq!(limits.archive.max_entries, 1234);
-        assert_eq!(limits.archive.max_entry_bytes, 50 * 1024 * 1024);
-        assert_eq!(limits.archive.cache_bytes, 3 * 1024 * 1024 * 1024);
-        assert_eq!(limits.search.scan_files, 1800);
-        assert_eq!(limits.search.scan_time_ms, 900);
-        // The explicit CLI flag wins over the stored profile value.
-        assert_eq!(limits.search.max_groups, 7);
-        assert_eq!(limits.search.max_hits, 150);
-        assert_eq!(limits.search.hits_per_file, 4);
-        assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
-        assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
-        assert_eq!(limits.format.max_concurrency, 3);
-    }
-
-    #[test]
-    fn stored_limits_default_for_old_profiles_and_reject_zero() {
-        let defaults = StoredSettings::default().limits().unwrap();
-        assert_eq!(defaults, Limits::default());
-        let zero = StoredSettings {
-            archive_max_bytes: Some("0".to_string()),
-            ..Default::default()
-        };
-        assert!(zero.limits().unwrap_err().contains("必须大于 0"));
-        let search_zero = StoredSettings {
-            search_max_hits: Some(0),
-            ..Default::default()
-        };
-        assert!(search_zero.limits().unwrap_err().contains("必须大于 0"));
-        let concurrency = StoredSettings {
-            format_max_concurrency: Some(99),
-            ..Default::default()
-        };
-        assert!(concurrency.limits().unwrap_err().contains("不能超过 16"));
-        let effective = EffectiveSettings::from_cli(
-            &Cli::try_parse_from(["mirador"]).unwrap(),
-            Path::new("/tmp"),
-        );
-        assert_eq!(effective.limits().unwrap(), Limits::default());
-        let serialized = toml::to_string(&StoredSettings {
-            search_max_groups: Some(25),
-            ..Default::default()
-        })
-        .unwrap();
-        assert!(
-            serialized.contains("search_max_groups = 25"),
-            "{serialized}"
-        );
-    }
-
-    #[test]
-    fn save_stored_to_round_trips_and_releases_its_lock() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        let stored = StoredSettings {
-            port: Some(9123),
-            ..Default::default()
-        };
-        save_stored_to(&path, &stored).unwrap();
-        let loaded = load_stored_from(&path);
-        assert_eq!(loaded.port, Some(9123));
-        assert!(!path.with_extension("toml.tmp").exists());
-        // The write lock is released when the save returns, so the next save
-        // (this or another process) can proceed.
-        save_stored_to(&path, &loaded).unwrap();
-    }
-
-    #[test]
-    fn save_stored_to_if_revision_rejects_stale_writes() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.toml");
-        let first = StoredSettings {
-            max_preview: Some("30M".to_string()),
-            ..Default::default()
-        };
-        save_stored_to(&path, &first).unwrap();
-        let newer = StoredSettings {
-            max_preview: Some("40M".to_string()),
-            ..Default::default()
-        };
-        let stale = settings_revision(&path);
-        save_stored_to_if_revision(&path, &newer, Some(&stale)).unwrap();
-        assert_eq!(load_stored_from(&path).max_preview.as_deref(), Some("40M"));
-
-        let latest = StoredSettings {
-            max_preview: Some("50M".to_string()),
-            ..Default::default()
-        };
-        save_stored_to_if_revision(&path, &latest, Some(&stale)).unwrap_err();
-        assert_eq!(load_stored_from(&path).max_preview.as_deref(), Some("40M"));
-    }
-
-    #[test]
-    fn plugin_overrides_round_trip_with_run_unit_settings() {
-        let stored = StoredSettings {
-            plugins: BTreeMap::from([("format-prettier".to_string(), false)]),
-            ..Default::default()
-        };
-        let text = toml::to_string_pretty(&stored).unwrap();
-        assert!(text.contains("[plugins]"), "{text}");
-        let loaded: StoredSettings = toml::from_str(&text).unwrap();
-        assert_eq!(loaded.plugins.get("format-prettier"), Some(&false));
-        let cli = Cli::try_parse_from(["mirador"]).unwrap();
-        assert!(
-            EffectiveSettings::from_cli(&cli, Path::new("/tmp"))
-                .plugins
-                .is_empty()
-        );
-    }
 }

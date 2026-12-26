@@ -1,0 +1,11 @@
+[
+  {
+    "unit": "visual-unit",
+    "root": "/private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-visual-root-2oLZqU",
+    "main_origin": "http://127.0.0.1:53243",
+    "settings_origin": "http://127.0.0.1:53298",
+    "settings_started": true,
+    "settings_link_command": "mirador settings-link visual-unit",
+    "config_dir": "/private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/mirador-config-U0O6S4/instances/visual-unit"
+  }
+]

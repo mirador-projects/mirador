@@ -7,7 +7,7 @@
 //! - it is kept in `ArchiveUnlocks` (process memory, zeroized when the session
 //!   ends) and as a SHA-256 fingerprint in the extraction cache key;
 //! - a fresh entry or a refresh asks again from the outermost layer; links
-//!   inside the archive and the request right after an unlock reuse the
+//!   inside the archive and the one request right after an unlock reuse the
 //!   cookie session, and subresources (images/styles) ride on it too;
 //! - nested encrypted layers each get their own password round.
 
@@ -191,16 +191,16 @@ impl ArchiveAccess {
         self.session = self.unlocks.open(&id);
     }
 
-    pub(super) fn set_entry_pass(&self) {
+    pub(super) fn set_unlock_pass(&self) {
         if let Some(session) = &self.session {
-            session.set_entry_pass();
+            session.set_unlock_pass();
         }
     }
 
-    fn take_entry_pass(&self) -> bool {
+    fn take_unlock_pass(&self) -> bool {
         self.session
             .as_ref()
-            .is_some_and(|session| session.take_entry_pass())
+            .is_some_and(|session| session.take_unlock_pass())
     }
 
     pub(super) fn deny_grants(&mut self) {
@@ -273,8 +273,8 @@ pub(super) fn is_document_request(headers: &HeaderMap) -> bool {
 
 /// Chrome/Firefox mark reloads (F5, `location.reload()`) and the redirect that
 /// follows a native form POST with `Cache-Control: max-age=0`; hard reloads
-/// add `no-cache`/`Pragma`. The one-shot entry pass set by a successful unlock
-/// lets the post-unlock request through before this check applies.
+/// add `no-cache`/`Pragma`. The one-shot unlock pass set by a successful
+/// unlock lets the post-unlock request through before this check applies.
 pub(super) fn is_reload(headers: &HeaderMap) -> bool {
     let cache_control = headers
         .get(header::CACHE_CONTROL)
@@ -356,17 +356,14 @@ fn referer_path(headers: &HeaderMap, referer: &str) -> Option<String> {
 /// in-archive link navigation (or the one request after an unlock); a refresh,
 /// a new tab/typed URL or an external link drops the grants so the outermost
 /// encrypted layer is asked again.
-pub(super) fn apply_entry_gate(access: &mut ArchiveAccess, headers: &HeaderMap, mode: ServeMode) {
+pub(super) fn apply_entry_gate(access: &mut ArchiveAccess, headers: &HeaderMap) {
     if !access.has_grants() || !is_document_request(headers) {
         return;
     }
-    if access.take_entry_pass() {
+    if access.take_unlock_pass() {
         return;
     }
-    if mode == ServeMode::Preview
-        && !is_reload(headers)
-        && referer_inside_archive(headers, access.outer_archive_rel())
-    {
+    if !is_reload(headers) && referer_inside_archive(headers, access.outer_archive_rel()) {
         return;
     }
     access.deny_grants();
@@ -645,7 +642,7 @@ async fn unlock_response(
     let attempt = unlock_attempt(state, &outer_request, &raw_path, &query_map, &mut access).await;
     let mut response = match attempt {
         Ok(()) => {
-            access.set_entry_pass();
+            access.set_unlock_pass();
             if want_json {
                 json_response(
                     StatusCode::OK,
@@ -751,7 +748,7 @@ pub(super) async fn archive_unlock_route(
     if request.method() != Method::POST {
         return text_response(StatusCode::METHOD_NOT_ALLOWED, "这个操作暂时不支持");
     }
-    if state.safe || !state.plugins.preview(PreviewKind::Archive) {
+    if !state.plugins.preview(PreviewKind::Archive) {
         return text_response(StatusCode::NOT_FOUND, "Not Found");
     }
     let (parts, body) = request.into_parts();
@@ -795,136 +792,14 @@ async fn unlock_attempt(
     query: &HashMap<String, String>,
     access: &mut ArchiveAccess,
 ) -> Result<(), Response> {
-    let outer = match load_archive(state, outer_request, false, ServeMode::Preview, access).await {
+    let outer = match load_archive(state, outer_request, false, access).await {
         Ok(outer) => outer,
         Err(response) => return Err(*response),
     };
     if outer_request.entry_rel.trim_matches('/').is_empty() {
         return Ok(());
     }
-    walk_archive(
-        state,
-        outer_request,
-        outer,
-        raw_path,
-        query,
-        false,
-        ServeMode::Preview,
-        access,
-    )
-    .await
-    .map(|_| ())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
-        let mut map = HeaderMap::new();
-        for (name, value) in pairs {
-            map.insert(
-                axum::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
-                axum::http::HeaderValue::from_str(value).unwrap(),
-            );
-        }
-        map
-    }
-
-    #[test]
-    fn form_parsing_decodes_plus_percent_and_unicode() {
-        let form = parse_unlock_form(
-            b"path=a.zip%2Fdocs%2F&query=download%3D1&password=p%2Bq+%E5%AF%86%E7%A0%81",
-        )
-        .unwrap();
-        assert_eq!(form.path, "a.zip/docs/");
-        assert_eq!(form.query, "download=1");
-        assert_eq!(form.password.as_str(), "p+q 密码");
-        assert!(parse_unlock_form(&[0xff]).is_err());
-    }
-
-    #[test]
-    fn target_and_query_validation_reject_traversal_and_header_injection() {
-        assert_eq!(normalize_target("/a.zip/docs/").unwrap(), "a.zip/docs/");
-        for bad in ["", "../a.zip/", "a.zip/../b/", "a.zip\\b", "a.zip\0"] {
-            assert!(normalize_target(bad).is_err(), "{bad:?}");
-        }
-        assert_eq!(normalize_query("?download=1").unwrap(), "download=1");
-        for bad in ["a=1\r\nX: y", "a=1\n", "a=\u{4e2d}", "a=\u{7f}"] {
-            assert!(normalize_query(bad).is_err(), "{bad:?}");
-        }
-    }
-
-    #[test]
-    fn referer_must_be_same_origin_and_inside_the_archive() {
-        let inside = headers(&[
-            ("host", "127.0.0.1:8000"),
-            ("referer", "http://127.0.0.1:8000/a.zip/docs/?x=1#top"),
-        ]);
-        assert!(referer_inside_archive(&inside, "a.zip"));
-        assert!(referer_inside_archive(&inside, "a.zip/"));
-        let external = headers(&[
-            ("host", "127.0.0.1:8000"),
-            ("referer", "https://evil.example/a.zip/"),
-        ]);
-        assert!(!referer_inside_archive(&external, "a.zip"));
-        let other = headers(&[
-            ("host", "127.0.0.1:8000"),
-            ("referer", "http://127.0.0.1:8000/b.zip/"),
-        ]);
-        assert!(!referer_inside_archive(&other, "a.zip"));
-        let missing = headers(&[("host", "127.0.0.1:8000")]);
-        assert!(!referer_inside_archive(&missing, "a.zip"));
-        let different_port = headers(&[
-            ("host", "127.0.0.1:8000"),
-            ("referer", "http://127.0.0.1:8001/a.zip/"),
-        ]);
-        assert!(!referer_inside_archive(&different_port, "a.zip"));
-    }
-
-    #[test]
-    fn reload_and_document_detection_follow_browser_headers() {
-        assert!(is_reload(&headers(&[("cache-control", "max-age=0")])));
-        assert!(is_reload(&headers(&[("cache-control", "no-cache")])));
-        assert!(is_reload(&headers(&[("pragma", "no-cache")])));
-        assert!(!is_reload(&headers(&[("cache-control", "no-store")])));
-        assert!(!is_reload(&headers(&[])));
-
-        assert!(is_document_request(&headers(&[])));
-        assert!(is_document_request(&headers(&[(
-            "sec-fetch-dest",
-            "document"
-        )])));
-        assert!(!is_document_request(&headers(&[(
-            "sec-fetch-dest",
-            "image"
-        )])));
-        assert!(!is_document_request(&headers(&[(
-            "sec-fetch-dest",
-            "empty"
-        )])));
-    }
-
-    #[test]
-    fn prompt_cancel_goes_to_parent_or_outer_archive() {
-        let root = ArchivePrompt::new("a.zip", "a.zip");
-        assert_eq!(root.label, "a.zip");
-        assert_eq!(root.cancel_href, "/");
-        let nested_dir = ArchivePrompt::new("sub/a.zip", "sub/a.zip");
-        assert_eq!(nested_dir.cancel_href, "/sub/");
-        let inner = ArchivePrompt::new("outer.zip/inner.zip", "outer.zip");
-        assert_eq!(inner.label, "inner.zip");
-        assert_eq!(inner.cancel_href, "/outer.zip/");
-    }
-
-    #[test]
-    fn session_cookie_parser_only_accepts_an_opaque_hex_value() {
-        let good = headers(&[("cookie", "other=1; mirador_archive_unlock=abcd0123; x=y")]);
-        assert_eq!(session_cookie(&good).as_deref(), Some("abcd0123"));
-        for bad in ["mirador_archive_unlock=", "mirador_archive_unlock=secret"] {
-            let value = session_cookie(&headers(&[("cookie", bad)]));
-            assert!(value.is_none(), "{bad}: {value:?}");
-        }
-        assert!(session_cookie(&headers(&[])).is_none());
-    }
+    walk_archive(state, outer_request, outer, raw_path, query, false, access)
+        .await
+        .map(|_| ())
 }

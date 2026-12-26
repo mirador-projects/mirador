@@ -1,0 +1,5 @@
+运行单元     主地址                  设置页地址              根目录                         配置目录
+visual-unit  http://127.0.0.1:61337  http://127.0.0.1:61386  /private/var/folders/yy/sm1ft  /private/var/folders/yy/sm1f
+                                                             6td7r1_1vb4k9phljq80000gn/T/m  t6td7r1_1vb4k9phljq80000gn/T
+                                                             irador-visual-root-RMVXlb      /mirador-config-a4v6SL/insta
+                                                                                            nces/visual-unit

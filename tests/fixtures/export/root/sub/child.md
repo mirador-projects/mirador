@@ -1,3 +1,0 @@
-# Child
-
-![photo](../photo.jpg)

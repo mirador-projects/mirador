@@ -1,0 +1,20 @@
+# DLV-04 · 工程门禁与依赖审计
+
+本夹具只提供最小 root。工程门禁在真实仓库文件上运行，本场景验证本地/CI 接线、快速门禁通过与旧路径清理。
+
+## 覆盖分支
+
+- 真实运行 typecheck、`cargo fmt --check`、功能追踪、文档链接、代码规模门禁。
+- clippy、`cargo audit`、`cargo deny`、产物冒烟在 run-all/CI 中的接线与配置检查。
+- 旧文档/旧测试路径不再被 run-all、CI 或门禁脚本引用。
+
+## 运行
+
+```bash
+node tests/run-feature.mjs DLV-04
+cargo test --test unit_delivery dlv_04
+```
+
+完整本地门禁（含 clippy/audit/deny/产物冒烟）用 `bash tests/run-all.sh`。
+
+规范：[`docs/features/delivery/quality/DLV-04.md`](../../../../../docs/features/delivery/quality/DLV-04.md)。

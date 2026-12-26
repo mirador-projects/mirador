@@ -502,38 +502,20 @@ pub struct PluginHost {
 }
 
 impl PluginHost {
-    pub fn format_provider_for(&self, path: &Path) -> Option<&FormatProvider> {
-        self.format_provider_for_mode(path, true)
-    }
-
-    /// Select the highest-priority matching provider. `allow_system` is false
-    /// in `--safe` mode so PATH/manifest command providers are skipped and a
-    /// matching built-in provider can still be used.
-    pub fn format_provider_for_mode(
-        &self,
-        path: &Path,
-        allow_system: bool,
-    ) -> Option<&FormatProvider> {
-        self.format_providers_for_mode(path, allow_system)
-            .into_iter()
-            .next()
+    /// Select the highest-priority matching provider: system/PATH/manifest
+    /// command providers and built-in Prettier candidates compete by priority.
+    pub fn format_provider(&self, path: &Path) -> Option<&FormatProvider> {
+        self.format_providers(path).into_iter().next()
     }
 
     /// All matching providers in fallback order: highest priority first, with
     /// registration order preserved for equal priorities.
-    pub fn format_providers_for_mode(
-        &self,
-        path: &Path,
-        allow_system: bool,
-    ) -> Vec<&FormatProvider> {
+    pub fn format_providers(&self, path: &Path) -> Vec<&FormatProvider> {
         let mut matches: Vec<(usize, &FormatProvider)> = self
             .providers
             .iter()
             .enumerate()
-            .filter(|(_, provider)| {
-                provider.matches(path)
-                    && (allow_system || !matches!(provider.engine, FormatEngine::System { .. }))
-            })
+            .filter(|(_, provider)| provider.matches(path))
             .collect();
         matches.sort_by(|(left_index, left), (right_index, right)| {
             right
@@ -821,5 +803,3 @@ pub use config::{
 pub use discovery::is_supported_system_tool;
 use discovery::*;
 pub use format::{FormatFailure, execute_format_provider};
-#[cfg(test)]
-mod tests;

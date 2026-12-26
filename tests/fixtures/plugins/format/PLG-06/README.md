@@ -1,0 +1,42 @@
+# PLG-06 源码页格式化入口与临时格式化 UI
+
+- 规范：[`docs/features/plugins/format/PLG-06.md`](../../../../../docs/features/plugins/format/PLG-06.md)
+- 运行：`cargo test --test unit_plugins plg_06`、`node tests/run-feature.mjs PLG-06`
+
+## 夹具内容
+
+`root/` 包含 `demo.rs`（普通多行源码）、`slow.rs`（含 `// SLOW` 标记，假 rustfmt 延迟响应以观察 180ms 加载层）、
+`fail.rs`（含 `// FAIL` 标记，假 rustfmt 失败以验证失败弹窗与重试）、
+`notes.md`（PATH biome + Prettier 候选入口）与 `plain.txt`（无 provider）。
+
+大文件不写入仓库：PLG-06 集成场景（`tests/integration/plugins/_format-06-large.mjs`）在运行时于临时 root 生成真实大 Rust 源，并用本机/CI Rust 工具链自带的真实
+`rustfmt` 端到端格式化（`PATH` 指向真实 rustfmt，`.rs` 只匹配 `system-rustfmt`）。假 `rustfmt`、假 `biome`、manifest 与临时设置由
+集成场景生成，只服务 `SLOW`/`FAIL`/`demo`（`notes` 走假 `biome` + Prettier 候选）等小文件场景，不参与大文件用例。
+
+## 运行时大文件（真实数据，非空行填充）
+
+- 生成位置：临时 root 的 `large.rs`（集成场景运行时写入，不进仓库）。
+- 输入：5403 行非空真实 Rust 代码，421,361 字节（约 411 KiB）。全部 5400 条
+  `pub   const   ITEM_xxxx : &str ="large-format-fixture-item-xxxx-0123456789" ;` 都是故意未格式化的真实代码行，
+  头部 `fn main(){let first=ITEM_0001;println!("{first}");}` 也未格式化，结尾为唯一标记 `// LARGE_FORMAT_END_MARKER`。
+- 格式化器：真实 `rustfmt`（本机实测 1.12.0-stable，默认配置、无 `rustfmt.toml`），由 `system-rustfmt` 候选以
+  `rustfmt --emit stdout --edition 2024` 调用（服务端解析失败时回退 `--edition 2021`）。
+- 输出：5408 行、394,409 字节（约 385 KiB），无空行；头部函数被重排为多行，**全部 5400 条 `ITEM_*` 均被规范化为
+  `pub const ITEM_xxxx: &str = "…";`**（不再含 `pub   const` 原样），结尾 `// LARGE_FORMAT_END_MARKER` 保留。
+  输出自然同时满足 `> 256 KiB` 与 `> 5000 行` 两个分块阈值，测试未压低阈值、未注入空行、未伪造头部。
+- 变化范围：`/_format` 直调断言输出中与输入完全不同的行 >5000、规范化后的 `ITEM_*` 行恰为 5400 条、中间条目
+  `ITEM_2700` 已重排；格式化视图 DOM 同样验证中段/末段规范化内容，原文视图与切回后仍保留未格式化的
+  `pub   const   ITEM_5400 : &str =` 原文，证明格式化作用于整份文件而不只是第一行。
+
+## 覆盖分支
+
+- 无 provider：不显示格式化按钮与“缺少格式化器”提示；轻量源码（`data-source-lite="1"`）无格式化入口。
+- 有 provider：按钮、`data-format-*` 属性、原文/格式化视图切换、缓存不重复请求、按钮 busy、锚点/查找/minimap 与 `mirador:source-format-change`。
+- 加载层：180ms 延迟防闪，慢任务显示“正在格式化…”；大结果 >256K 字符或 >5000 行按 500 行分块。
+- 大结果：真实大 Rust 源经真实 `rustfmt` 输出 >256KiB 且 >5000 行，源码页暴露 `system-rustfmt` 与「格式化」按钮；
+  点击后出现 `.source-format-view.source-chunked`，500 行/块、首块 gutter 500 行、完整结束标记与真实内容、
+  `data-source-formatted="1"`、无加载遮罩闪现、minimap 刷新、切回原文正常；`/_format` 直调同时断言两个阈值，
+  并验证 5400 条代码行整体重排（不是只改首行）。
+- 失败：弹窗保留原文、不显示原始 stderr、焦点回到按钮、可重试；系统工具与 Prettier 候选都始终可用。
+
+找不到真实 `rustfmt` 时该用例显式失败并提示安装 Rust 工具链的 `rustfmt`，不会静默跳过或退回假工具。

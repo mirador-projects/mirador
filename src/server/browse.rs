@@ -8,21 +8,10 @@ use super::archive_unlock::{self, ArchiveAccess};
 use super::*;
 use zeroize::Zeroizing;
 
-/// Trusted non-safe roots follow archive symlinks and in-archive hard links;
-/// untrusted roots (and the defensive safe case) keep skipping them.
-fn archive_link_policy(state: &AppState) -> archive::LinkPolicy {
-    if state.trust.trusted && !state.safe {
-        archive::LinkPolicy::Trusted
-    } else {
-        archive::LinkPolicy::Skip
-    }
-}
-
 pub(super) async fn load_archive(
     state: &AppState,
     request: &ArchiveRequest,
     is_head: bool,
-    mode: ServeMode,
     access: &mut ArchiveAccess,
 ) -> Result<Arc<Extracted>, Box<Response>> {
     // A password remembered by this browser session (or the one candidate
@@ -42,7 +31,7 @@ pub(super) async fn load_archive(
             Err(ExtractFailure::Error(error)) => {
                 access.last_error = Some(error.clone());
                 return Err(Box::new(
-                    archive_error_response(state, mode, &error, is_head).await,
+                    archive_error_response(state, &error, is_head).await,
                 ));
             }
         }
@@ -53,7 +42,7 @@ pub(super) async fn load_archive(
         Err(ExtractFailure::Error(error)) => {
             access.last_error = Some(error.clone());
             return Err(Box::new(
-                archive_error_response(state, mode, &error, is_head).await,
+                archive_error_response(state, &error, is_head).await,
             ));
         }
         Err(ExtractFailure::PasswordRequired) => {}
@@ -75,20 +64,10 @@ pub(super) async fn load_archive(
                     access.bad_password = Some(error.clone());
                 }
                 return Err(Box::new(
-                    archive_error_response(state, mode, &error, is_head).await,
+                    archive_error_response(state, &error, is_head).await,
                 ));
             }
         }
-    }
-    if mode == ServeMode::Static {
-        if access.denied_grants() {
-            access.revoke();
-        }
-        return Err(Box::new(plain_error(
-            StatusCode::FORBIDDEN,
-            "加密压缩包需要在主页面输入密码后预览",
-            is_head,
-        )));
     }
     // Fresh entry/refresh: drop the grants so the outermost layer is asked
     // again. In-archive link navigation (and the request right after an
@@ -114,9 +93,8 @@ async fn extract_archive_once(
 ) -> Result<Arc<Extracted>, ExtractFailure> {
     let store = state.archives.clone();
     let request = request.clone();
-    let links = archive_link_policy(state);
     match tokio::task::spawn_blocking(move || {
-        store.get_with_access(&request, links, password.as_ref().map(|p| p.as_str()))
+        store.get_with_access(&request, password.as_ref().map(|p| p.as_str()))
     })
     .await
     {
@@ -133,7 +111,6 @@ async fn extract_archive_once(
 
 async fn archive_error_response(
     state: &AppState,
-    mode: ServeMode,
     error: &archive::ArchiveError,
     is_head: bool,
 ) -> Response {
@@ -143,20 +120,15 @@ async fn archive_error_response(
         StatusCode::BAD_REQUEST
     };
     let copy = error.copy();
-    match mode {
-        ServeMode::Preview => {
-            error_page_titled(
-                state,
-                status,
-                copy.title,
-                &copy.message,
-                copy.advice,
-                is_head,
-            )
-            .await
-        }
-        ServeMode::Static => plain_error(status, copy.title, is_head),
-    }
+    error_page_titled(
+        state,
+        status,
+        copy.title,
+        &copy.message,
+        copy.advice,
+        is_head,
+    )
+    .await
 }
 
 /// Where a walked virtual path ended up.
@@ -191,8 +163,6 @@ struct ArchiveView {
     size: u64,
     entries: usize,
     skipped: archive::SkippedEntries,
-    /// Links materialized in the extraction cache under Trust mode.
-    followed: archive::FollowedLinks,
     /// How many archive layers the current virtual directory sits inside
     /// (outermost = 1). Used to show the depth-limit notice.
     depth: usize,
@@ -204,17 +174,11 @@ fn archive_view_for(archive_rel: &str, layers: &[Arc<Extracted>], size: u64) -> 
         .fold(archive::SkippedEntries::default(), |acc, layer| {
             acc.merged(layer.skipped)
         });
-    let followed = layers
-        .iter()
-        .fold(archive::FollowedLinks::default(), |acc, layer| {
-            acc.merged(layer.followed)
-        });
     ArchiveView {
         download_href: format!("/{}?download=1", encode_path(archive_rel)),
         size,
         entries: layers.last().map_or(0, |layer| layer.entries),
         skipped,
-        followed,
         depth: layers.len(),
     }
 }
@@ -228,11 +192,10 @@ pub(super) async fn handle_archive(
     query: &HashMap<String, String>,
     headers: &HeaderMap,
     is_head: bool,
-    mode: ServeMode,
 ) -> Response {
     let mut access = ArchiveAccess::from_request(state, headers, raw_path, uri.query());
     access.set_outer_archive(&request.archive_rel);
-    archive_unlock::apply_entry_gate(&mut access, headers, mode);
+    archive_unlock::apply_entry_gate(&mut access, headers);
     let mut response = handle_archive_with_access(
         state,
         request,
@@ -241,7 +204,6 @@ pub(super) async fn handle_archive(
         query,
         headers,
         is_head,
-        mode,
         &mut access,
     )
     .await;
@@ -258,39 +220,24 @@ async fn handle_archive_with_access(
     query: &HashMap<String, String>,
     headers: &HeaderMap,
     is_head: bool,
-    mode: ServeMode,
     access: &mut ArchiveAccess,
 ) -> Response {
     let explicit_download = query.get("download").is_some_and(|value| value == "1");
     let entry = request.entry_rel.trim_matches('/');
     if entry.is_empty() {
-        return handle_archive_root(state, request, raw_path, uri, query, is_head, mode, access)
-            .await;
+        return handle_archive_root(state, request, raw_path, uri, query, is_head, access).await;
     }
 
-    let outer = match load_archive(state, request, is_head, mode, access).await {
+    let outer = match load_archive(state, request, is_head, access).await {
         Ok(extracted) => extracted,
         Err(response) => return *response,
     };
-    let walk = match walk_archive(
-        state, request, outer, raw_path, query, is_head, mode, access,
-    )
-    .await
-    {
+    let walk = match walk_archive(state, request, outer, raw_path, query, is_head, access).await {
         Ok(walk) => walk,
         Err(response) => return response,
     };
     match walk.kind {
         WalkKind::Container { size } => {
-            if mode == ServeMode::Static {
-                // The static origin mirrors the container as a normal file. A
-                // trailing slash still names the archive directory, so 404 it.
-                if decoded_path_ends_with_slash(raw_path) {
-                    return plain_error(StatusCode::NOT_FOUND, "Not Found", is_head);
-                }
-                let info = classify(&walk.path).await;
-                return serve_file(state, &walk.path, &info, size, false, is_head).await;
-            }
             if explicit_download {
                 let info = classify(&walk.path).await;
                 return serve_file(state, &walk.path, &info, size, true, is_head).await;
@@ -298,9 +245,7 @@ async fn handle_archive_with_access(
             let location = directory_redirect_location(&walk.rel, uri.query());
             redirect(&location)
         }
-        WalkKind::Dir => {
-            serve_archive_directory(state, &walk, raw_path, uri, query, is_head, mode).await
-        }
+        WalkKind::Dir => serve_archive_directory(state, &walk, raw_path, uri, query, is_head).await,
         WalkKind::File => {
             let (size, mtime) = match tokio::fs::metadata(&walk.path).await {
                 Ok(metadata) => (
@@ -308,9 +253,8 @@ async fn handle_archive_with_access(
                     metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
                 ),
                 Err(_) => {
-                    return mode_error(
+                    return error_page(
                         state,
-                        mode,
                         StatusCode::NOT_FOUND,
                         "压缩包中没有这个条目",
                         is_head,
@@ -318,6 +262,11 @@ async fn handle_archive_with_access(
                     .await;
                 }
             };
+            if let Some(response) =
+                archive_offline::handle_offline(state, &walk, query, is_head).await
+            {
+                return response;
+            }
             handle_file(
                 state,
                 &walk.path,
@@ -328,7 +277,6 @@ async fn handle_archive_with_access(
                 uri,
                 query,
                 is_head,
-                mode,
                 Some(access),
             )
             .await
@@ -345,18 +293,8 @@ async fn handle_archive_root(
     uri: &Uri,
     query: &HashMap<String, String>,
     is_head: bool,
-    mode: ServeMode,
     access: &mut ArchiveAccess,
 ) -> Response {
-    if mode == ServeMode::Static {
-        // The static origin mirrors the container as a normal file. A
-        // trailing slash still names the archive directory, so 404 it.
-        if raw_path.ends_with('/') {
-            return plain_error(StatusCode::NOT_FOUND, "Not Found", is_head);
-        }
-        let info = classify(&request.path).await;
-        return serve_file(state, &request.path, &info, request.size, false, is_head).await;
-    }
     if query.get("download").is_some_and(|value| value == "1") {
         let info = classify(&request.path).await;
         return serve_file(state, &request.path, &info, request.size, true, is_head).await;
@@ -365,7 +303,7 @@ async fn handle_archive_root(
         let location = directory_redirect_location(&request.archive_rel, uri.query());
         return redirect(&location);
     }
-    let extracted = match load_archive(state, request, is_head, mode, access).await {
+    let extracted = match load_archive(state, request, is_head, access).await {
         Ok(extracted) => extracted,
         Err(response) => return *response,
     };
@@ -384,7 +322,7 @@ async fn handle_archive_root(
     .await
 }
 
-/// Bad-walk outcomes share one mode-aware error page.
+/// Bad-walk outcomes share one error page.
 #[derive(Clone, Copy)]
 enum WalkFault {
     BadPath,
@@ -410,13 +348,8 @@ impl WalkFault {
     }
 }
 
-async fn walk_fault(
-    state: &AppState,
-    mode: ServeMode,
-    fault: WalkFault,
-    is_head: bool,
-) -> Response {
-    mode_error(state, mode, fault.status(), fault.message(), is_head).await
+async fn walk_fault(state: &AppState, fault: WalkFault, is_head: bool) -> Response {
+    error_page(state, fault.status(), fault.message(), is_head).await
 }
 
 /// Walk the segments after the outermost archive one layer at a time. An
@@ -432,14 +365,13 @@ pub(super) async fn walk_archive(
     raw_path: &str,
     query: &HashMap<String, String>,
     is_head: bool,
-    mode: ServeMode,
     access: &mut ArchiveAccess,
 ) -> Result<ArchiveWalk, Response> {
     let entry = request.entry_rel.trim_matches('/');
     let entry_path = match archive::safe_entry_path(entry) {
         Ok(path) => path,
         Err(_) => {
-            return Err(walk_fault(state, mode, WalkFault::BadPath, is_head).await);
+            return Err(walk_fault(state, WalkFault::BadPath, is_head).await);
         }
     };
     let components: Vec<String> = entry_path
@@ -449,10 +381,6 @@ pub(super) async fn walk_archive(
     let explicit_download = query.get("download").is_some_and(|value| value == "1");
     let trailing_slash = decoded_path_ends_with_slash(raw_path);
     let max_depth = state.archive_max_depth as usize;
-    // Trusted roots may follow a symlink out of the extraction cache to any
-    // host path. Untrusted roots never materialize links, so the containment
-    // check below stays the hard boundary for them.
-    let follows_links = archive_link_policy(state) == archive::LinkPolicy::Trusted;
     let mut layers = vec![outer];
     let mut archive_rel = request.archive_rel.clone();
     let mut archive_size = request.size;
@@ -477,16 +405,21 @@ pub(super) async fn walk_archive(
         let canonical = match tokio::fs::canonicalize(&target).await {
             Ok(path) => path,
             Err(_) => {
-                return Err(walk_fault(state, mode, WalkFault::NotFound, is_head).await);
+                return Err(walk_fault(state, WalkFault::NotFound, is_head).await);
             }
         };
-        if !follows_links && !canonical.starts_with(&current_root) {
-            return Err(walk_fault(state, mode, WalkFault::Forbidden, is_head).await);
+        // Every walk target, including materialized in-archive links, must
+        // stay under the canonical root of the current extraction layer.
+        let current_root_canon = tokio::fs::canonicalize(&current_root)
+            .await
+            .unwrap_or_else(|_| current_root.clone());
+        if !canonical.starts_with(&current_root_canon) {
+            return Err(walk_fault(state, WalkFault::Forbidden, is_head).await);
         }
         let metadata = match tokio::fs::metadata(&canonical).await {
             Ok(metadata) => metadata,
             Err(_) => {
-                return Err(walk_fault(state, mode, WalkFault::NotFound, is_head).await);
+                return Err(walk_fault(state, WalkFault::NotFound, is_head).await);
             }
         };
         let inner_rel = format!(
@@ -510,14 +443,14 @@ pub(super) async fn walk_archive(
             continue;
         }
         if !metadata.is_file() {
-            return Err(walk_fault(state, mode, WalkFault::NotFound, is_head).await);
+            return Err(walk_fault(state, WalkFault::NotFound, is_head).await);
         }
         let size = metadata.len();
         let mtime = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         if let Some(kind) = archive::ArchiveKind::detect(&canonical)
             && layers.len() < max_depth
         {
-            if last && (explicit_download || mode == ServeMode::Static || !trailing_slash) {
+            if last && (explicit_download || !trailing_slash) {
                 return Ok(ArchiveWalk {
                     layers,
                     archive_size,
@@ -535,7 +468,7 @@ pub(super) async fn walk_archive(
                 size,
                 mtime,
             };
-            let extracted = match load_archive(state, &next, is_head, mode, access).await {
+            let extracted = match load_archive(state, &next, is_head, access).await {
                 Ok(extracted) => extracted,
                 Err(response) => return Err(*response),
             };
@@ -550,7 +483,7 @@ pub(super) async fn walk_archive(
         // An archive past the depth limit, or an ordinary file. Nothing can
         // live below a file, and a file URL must not carry a trailing slash.
         if !last || trailing_slash {
-            return Err(walk_fault(state, mode, WalkFault::NotFound, is_head).await);
+            return Err(walk_fault(state, WalkFault::NotFound, is_head).await);
         }
         return Ok(ArchiveWalk {
             layers,
@@ -570,11 +503,7 @@ async fn serve_archive_directory(
     uri: &Uri,
     query: &HashMap<String, String>,
     is_head: bool,
-    mode: ServeMode,
 ) -> Response {
-    if mode == ServeMode::Static {
-        return plain_error(StatusCode::NOT_FOUND, "Not Found", is_head);
-    }
     if !raw_path.ends_with('/') {
         let location = directory_redirect_location(&walk.rel, uri.query());
         return redirect(&location);
@@ -601,16 +530,16 @@ fn directory_parent_href(rel: &str) -> Option<String> {
     })
 }
 
-fn empty_state_html(rel: &str, filtered: usize, safe: bool, inside_archive: bool) -> String {
+fn empty_state_html(rel: &str, filtered: usize, inside_archive: bool) -> String {
     let filtered_out = filtered > 0;
     let kind = if filtered_out { "filtered" } else { "empty" };
     let root = rel.trim_matches('/').is_empty();
     let parent_href = directory_parent_href(rel);
-    // Five mutually exclusive presentations: true-empty root / shallow / deep,
-    // and filtered / safe. Root is an extra attribute so a filtered root keeps
-    // its "no parent link" guarantee without a sixth state.
+    // Four mutually exclusive presentations: true-empty root / shallow / deep,
+    // and filtered. Root is an extra attribute so a filtered root keeps its
+    // "no parent link" guarantee without a fifth state.
     let state = if filtered_out {
-        if safe { "safe" } else { "filtered" }
+        "filtered"
     } else if root {
         "root"
     } else if parent_href.as_deref() == Some("/") {
@@ -619,27 +548,17 @@ fn empty_state_html(rel: &str, filtered: usize, safe: bool, inside_archive: bool
         "deep"
     };
     // Formal, concise product copy: no colloquial phrasing and no internal
-    // filtering details (hidden directory names, skip rules, allow-lists).
+    // filtering details (hidden directory names, skip rules).
     let (title, description) = match state {
         "filtered" => ("目录内容未显示", "暂无可显示的内容。"),
-        "safe" => ("安全模式已隐藏部分内容", "仅显示允许访问的内容。"),
         "root" => ("根目录为空", "暂无文件或子目录。添加后刷新页面即可查看。"),
         _ => ("此目录为空", "暂无文件或子目录。"),
     };
     let chip = if filtered_out {
-        let (safe_class, icon_name, label) = if safe {
-            (
-                " is-safe",
-                "lock",
-                format!("安全模式 · {filtered} 项未显示"),
-            )
-        } else {
-            ("", "info", format!("{filtered} 项未显示"))
-        };
         format!(
-            "<div class=\"empty-chip-row\"><span class=\"empty-chip{safe_class}\">\
-             {icon}<span>{label}</span></span></div>",
-            icon = icon(icon_name)
+            "<div class=\"empty-chip-row\"><span class=\"empty-chip\">\
+             {icon}<span>{filtered} 项未显示</span></span></div>",
+            icon = icon("info")
         )
     } else {
         String::new()
@@ -689,12 +608,11 @@ fn dir_content_html(
     rows: &str,
     rel: &str,
     filtered: usize,
-    safe: bool,
     inside_archive: bool,
 ) -> String {
     let empty = rows.is_empty();
     let sections = if empty {
-        empty_state_html(rel, filtered, safe, inside_archive)
+        empty_state_html(rel, filtered, inside_archive)
     } else {
         format!("<div class=\"dir-list\">{DIR_HEAD_HTML}{rows}</div>")
     };
@@ -718,128 +636,8 @@ const DIR_HEAD_HTML: &str = "<div class=\"dir-head\" role=\"row\">\
      <span class=\"head-col head-actions\" role=\"columnheader\">操作</span>\
      </div>";
 
-fn mtime_parts(metadata: &std::fs::Metadata) -> (u64, String) {
-    let mtime = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-    let mtime_secs = mtime
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0);
-    (mtime_secs, format_mtime(mtime))
-}
-
-fn dir_row_html(
-    rel: &str,
-    name: &str,
-    metadata: &std::fs::Metadata,
-    can_zip: bool,
-    inside_archive: bool,
-) -> String {
-    let href_raw = join_href(rel, name, true);
-    let href = escape_html(&href_raw);
-    let (mtime_secs, time_label) = mtime_parts(metadata);
-    let loading_scene = if inside_archive { "extract" } else { "generic" };
-    let zip_link = if can_zip {
-        format!(
-            "<a class=\"dl zip\" href=\"{href}?download=zip\" \
-             aria-label=\"打包下载 {name}\" data-tip=\"下载\" data-zip=\"1\">{download}\
-             <span class=\"dl-label\">下载</span></a>",
-            name = escape_html(name),
-            download = icon("download")
-        )
-    } else {
-        String::new()
-    };
-    format!(
-        "<div class=\"dir-row\" data-kind=\"dir\" data-name=\"{name}\" data-mtime=\"{mtime_secs}\">\
-         <span class=\"file-icon folder\">{icon}</span>\
-         <a class=\"nm\" href=\"{href}\" title=\"{name}\" data-loading-scene=\"{loading_scene}\">{name}</a>\
-         <span class=\"meta-size\">—</span>\
-         <span class=\"meta-time\">{time_label}</span>\
-         <span class=\"row-actions\">{zip_link}</span></div>",
-        icon = icon("folder"),
-        loading_scene = loading_scene,
-        name = escape_html(name),
-        time_label = time_label,
-        zip_link = zip_link
-    )
-}
-
-fn file_row_html(
-    state: &AppState,
-    rel: &str,
-    name: &str,
-    metadata: &std::fs::Metadata,
-    link_scene: Option<&str>,
-) -> String {
-    let href_raw = join_href(rel, name, false);
-    let href = escape_html(&href_raw);
-    let (mtime_secs, time_label) = mtime_parts(metadata);
-    let size_bytes = metadata.len();
-    let size_label = format_size(size_bytes);
-    let html = html_plugin::is_html_path(Path::new(name));
-    let loading_attr = link_scene
-        .map(|scene| format!(" data-loading-scene=\"{scene}\""))
-        .unwrap_or_default();
-    let source_link = if html && !state.safe && state.plugins.action(ActionKind::HtmlSource) {
-        format!(
-            "<a class=\"dl\" href=\"{href}?raw=1\" title=\"查看 {name} 源码\" \
-             aria-label=\"查看 {name} 源码\" data-loading-scene=\"preview\">{code}\
-             <span class=\"dl-label\">源码</span></a>",
-            name = escape_html(name),
-            code = icon("code")
-        )
-    } else {
-        String::new()
-    };
-    let media = if state.plugins.preview(PreviewKind::Media) {
-        media_plugin::media_kind(Path::new(name))
-    } else {
-        None
-    };
-    let media_attrs = media
-        .map(|kind| {
-            format!(
-                " data-media=\"{kind}\" data-media-src=\"{src}\" data-media-name=\"{label}\"",
-                kind = kind,
-                src = escape_html(&href_raw),
-                label = escape_html(name),
-            )
-        })
-        .unwrap_or_default();
-    let file_icon = match file_icons::file_icon_for(name) {
-        Some((_, svg)) => format!("<span class=\"file-icon\">{svg}</span>"),
-        None => format!("<span class=\"file-icon\">{}</span>", icon("file")),
-    };
-    format!(
-        "<div class=\"dir-row\" data-file=\"{file}\" data-kind=\"file\" \
-         data-size=\"{size_bytes}\" data-mtime=\"{mtime_secs}\"{media_attrs}>\
-         {file_icon}\
-         <a class=\"nm\" href=\"{href}\" title=\"{name}\"{loading_attr}>{name}</a>\
-         <span class=\"meta-size\">{size}</span>\
-         <span class=\"meta-time\">{time}</span>\
-         <span class=\"row-actions\">{source_link}\
-         <a class=\"dl\" href=\"{href}?download=1\" data-tip=\"下载\" \
-         aria-label=\"下载 {name}\">{download}<span class=\"dl-label\">下载</span></a>\
-         <span class=\"row-more more-menu\" hidden><button class=\"dl more-btn\" type=\"button\" \
-         aria-label=\"更多操作\" data-tip=\"更多\">{more}</button>\
-         <div class=\"more-panel\" hidden><div class=\"page-actions\"></div></div></span>\
-         </span></div>",
-        file = escape_html(name),
-        loading_attr = loading_attr,
-        size_bytes = size_bytes,
-        mtime_secs = mtime_secs,
-        media_attrs = media_attrs,
-        file_icon = file_icon,
-        name = escape_html(name),
-        size = size_label,
-        time = time_label,
-        source_link = source_link,
-        download = icon("download"),
-        more = icon("more")
-    )
-}
-
 mod archive_notices;
+mod archive_offline;
 mod rows;
 
 pub(super) async fn list_dir(state: &AppState, path: &Path, rel: &str, is_head: bool) -> Response {
@@ -869,12 +667,8 @@ async fn list_dir_with(
             .await;
         }
     };
-    // Trusted archive links are materialized as real symlinks, so directory
-    // entries must be stat'ed through the link to show a directory row and the
-    // right size (untrusted archives never contain links). Real directories
-    // keep the existing non-following metadata behaviour.
-    let follow_archive_links =
-        archive.is_some() && archive_link_policy(state) == archive::LinkPolicy::Trusted;
+    // Directory entries use non-following metadata everywhere: archive virtual
+    // directories list link entries as links, matching real directories.
     let mut entries = Vec::new();
     let mut filtered = 0usize;
     loop {
@@ -890,11 +684,7 @@ async fn list_dir_with(
         if name == ".DS_Store" {
             continue;
         }
-        let metadata = match if follow_archive_links {
-            tokio::fs::metadata(entry.path()).await
-        } else {
-            entry.metadata().await
-        } {
+        let metadata = match entry.metadata().await {
             Ok(meta) => meta,
             Err(error) => {
                 eprintln!("list_dir: 无法读取条目 {}: {error}", entry.path().display());
@@ -907,10 +697,6 @@ async fn list_dir_with(
             filtered += 1;
             continue;
         }
-        if !is_dir && state.safe && !allowed_in_safe_mode(&entry.path()) {
-            filtered += 1;
-            continue;
-        }
         entries.push((is_dir, name, metadata));
     }
     entries.sort_by(|a, b| {
@@ -918,11 +704,10 @@ async fn list_dir_with(
             .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
     });
 
-    // Folder zips would bypass the untrusted-file interstitial and --safe
-    // filtering, so both modes keep the action off the page and the route shut.
-    // Archive virtual directories use the same zipped-subtree route; the
-    // caller has already canonicalized the target inside the extraction cache.
-    let can_zip = state.trust.trusted && !state.safe;
+    // Folder zips are always available: real directories and archive virtual
+    // directories use the same zipped-subtree route; the caller has already
+    // canonicalized the target inside the root or the extraction cache.
+    let can_zip = true;
     // At the deepest allowed layer any archive file in this directory is an
     // ordinary download, not a container. Detect that before draining entries
     // into rows so the page can explain the limit.
@@ -970,14 +755,7 @@ async fn list_dir_with(
             &notice,
         )
     });
-    let body = dir_content_html(
-        island_head.as_deref(),
-        &rows,
-        rel,
-        filtered,
-        state.safe,
-        inside_archive,
-    );
+    let body = dir_content_html(island_head.as_deref(), &rows, rel, filtered, inside_archive);
     html_page(
         state,
         StatusCode::OK,

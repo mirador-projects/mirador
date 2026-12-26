@@ -87,27 +87,12 @@ fn source_chunked(text: &str, chunk_lines: usize, code_class: &str) -> (String, 
     (out, number)
 }
 
-/// Preview target for HTML source pages: trusted origin, archive hand-off
-/// through the main origin, or the second origin.
-async fn source_preview_href(
-    state: &AppState,
-    info: &FileInfo,
-    rel: &str,
-    headers: &HeaderMap,
-) -> Option<String> {
-    if info.kind != Kind::Html || state.safe {
+/// Preview target for HTML source pages: always the same-origin document.
+fn source_preview_href(info: &FileInfo, rel: &str) -> Option<String> {
+    if info.kind != Kind::Html {
         return None;
     }
-    if state.trust.trusted {
-        Some(format!("/{}", encode_path(rel)))
-    } else if archive::detect(&state.root, rel).await.is_some() {
-        // HTML inside an archive hands off through the main origin first:
-        // the unlock gate validates the session and passes a one-shot
-        // entry token across the port boundary to the second origin.
-        Some(format!("/{}", encode_path(rel)))
-    } else {
-        html_origin(state, headers).map(|origin| format!("{origin}/{}", encode_path(rel)))
-    }
+    Some(format!("/{}", encode_path(rel)))
 }
 
 /// One-line notice shown when the file exceeds `--max-preview`.
@@ -282,8 +267,6 @@ pub(super) async fn source_page(
     rel: &str,
     info: &FileInfo,
     mtime: SystemTime,
-    headers: &HeaderMap,
-    notice: Option<&str>,
     is_head: bool,
 ) -> Response {
     let bytes = match tokio::fs::read(path).await {
@@ -316,15 +299,7 @@ pub(super) async fn source_page(
     let total_lines = text.split('\n').count();
     let chunked_mode = size as u64 > CHUNKED_SOURCE_THRESHOLD && total_lines > SOURCE_CHUNK_LINES;
     let name = path.file_name().and_then(OsStr::to_str).unwrap_or("文件");
-    let preview_href = source_preview_href(state, info, rel, headers).await;
-    let notice_html = notice
-        .map(|text| {
-            format!(
-                "<p class=\"source-note source-notice\">{}</p>",
-                escape_html(text)
-            )
-        })
-        .unwrap_or_default();
+    let preview_href = source_preview_href(info, rel);
     let highlight_enabled = state.plugins.highlight_enabled();
     let code_class = if source_lite || !highlight_enabled {
         String::new()
@@ -341,7 +316,7 @@ pub(super) async fn source_page(
     let format_providers = if source_lite {
         Vec::new()
     } else {
-        state.plugins.format_providers_for_mode(path, !state.safe)
+        state.plugins.format_providers(path)
     };
     let format_provider = format_providers.first().copied();
     // Sources without a usable provider show neither the format action nor a
@@ -394,9 +369,8 @@ pub(super) async fn source_page(
     let island_head = head.render_island_head();
     let gap_crumb = head.render_gap_crumb();
     let body = format!(
-        "<div class=\"content-card\">{island_head}{notice_html}{lite_notice}{source_markup}</div>",
+        "<div class=\"content-card\">{island_head}{lite_notice}{source_markup}</div>",
         island_head = island_head.as_deref().unwrap_or_default(),
-        notice_html = notice_html,
         lite_notice = lite_notice,
         source_markup = source_markup
     );
@@ -575,99 +549,4 @@ fn format_attrs(path: &Path, providers: &[&FormatProvider]) -> String {
         escape_html(file_name),
         escape_html(&candidates)
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn xsd_dtd_bat_extensions_map_to_labels_and_highlighting() {
-        let text = FileInfo {
-            kind: Kind::Text,
-            mime: String::new(),
-        };
-        for (name, label) in [
-            ("schema.xsd", "XSD"),
-            ("legacy.dtd", "DTD"),
-            ("script.bat", "BAT"),
-            ("helper.cmd", "BAT"),
-        ] {
-            let path = Path::new(name);
-            assert_eq!(source_language_label(path, &text), label, "{name}");
-        }
-        for (name, language) in [
-            ("schema.xsd", "xml"),
-            ("legacy.dtd", "xml"),
-            ("script.bat", "dos"),
-            ("helper.cmd", "dos"),
-        ] {
-            let path = Path::new(name);
-            assert_eq!(highlight_language(path), Some(language), "{name}");
-        }
-        assert_eq!(highlight_language(Path::new("plain.txt")), None);
-    }
-
-    fn prettier_provider(id: &str, parser: &str, worker: &'static str) -> FormatProvider {
-        FormatProvider {
-            id: id.to_string(),
-            plugin_id: "format-prettier".to_string(),
-            label: "Test".to_string(),
-            extensions: vec![parser.to_string()],
-            file_names: Vec::new(),
-            engine: FormatEngine::Prettier {
-                parser: parser.to_string(),
-                worker,
-            },
-            priority: 200,
-        }
-    }
-
-    #[test]
-    fn format_attrs_only_appear_when_a_provider_matches() {
-        // #221: no provider means no provider attributes, and the page shows no
-        // "missing formatter" notice either (see feature tests).
-        for name in [
-            "deploy.sh",
-            "prompt.zsh",
-            "fish.fish",
-            "legacy.dtd",
-            "script.bat",
-            "helper.cmd",
-            "plain.txt",
-            "Makefile",
-        ] {
-            assert_eq!(format_attrs(Path::new(name), &[]), "", "{name}");
-        }
-        let builtin = prettier_provider("prettier-json", "json", "core");
-        let attrs = format_attrs(Path::new("data.json"), &[&builtin]);
-        assert!(
-            attrs.contains("data-format-provider=\"prettier-json\""),
-            "{attrs}"
-        );
-        assert!(attrs.contains("data-format-engine=\"prettier\""), "{attrs}");
-        assert!(attrs.contains("data-format-candidates="), "{attrs}");
-        // Shell types get provider attributes only when a system tool matched.
-        let system = FormatProvider {
-            id: "system-shfmt".to_string(),
-            plugin_id: "format-system-shfmt".to_string(),
-            label: "Shell · shfmt".to_string(),
-            extensions: vec!["sh".to_string()],
-            file_names: Vec::new(),
-            engine: FormatEngine::System {
-                program: PathBuf::from("/usr/bin/shfmt"),
-                args: Vec::new(),
-                fallback_args: Vec::new(),
-                env: Vec::new(),
-                timeout_ms: 5_000,
-            },
-            priority: 300,
-        };
-        let shell = format_attrs(Path::new("deploy.sh"), &[&system, &builtin]);
-        assert!(
-            shell.contains("data-format-provider=\"system-shfmt\""),
-            "{shell}"
-        );
-        assert!(shell.contains("data-format-engine=\"system\""), "{shell}");
-    }
 }
