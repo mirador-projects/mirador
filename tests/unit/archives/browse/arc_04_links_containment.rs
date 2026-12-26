@@ -75,6 +75,7 @@ fn stored() -> zip::write::SimpleFileOptions {
 
 /// Archive fixtures with in-root plus out-of-root links, in every supported
 /// container. Counts include the added `escape-link -> ../outside-secret`.
+#[cfg(unix)]
 const FIXTURES: [(&str, SkippedEntries, usize, &str); 8] = [
     (
         "links.tar.gz",
