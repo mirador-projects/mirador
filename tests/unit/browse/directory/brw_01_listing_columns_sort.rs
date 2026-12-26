@@ -245,6 +245,7 @@ async fn special_names_encode_links_and_escape_attributes() {
         images.text()
     );
 
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut encoded_paths = vec![
         "/a%23b.md",
         "/a&b.txt",

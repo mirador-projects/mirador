@@ -260,6 +260,10 @@ export const set06 = {
       t.eq('stale plugins revision blocks a same-save upload with 409', stalePluginUpload.status, 409);
       t.eq('stale plugins transaction writes no tool file', JSON.stringify(await readdir(join(configDir, 'tools')).catch(() => [])) === JSON.stringify(toolsBeforeStaleUpload), true);
 
+      // Reopen the settings session before the next POST: a 409 multipart
+      // rejection can leave the client's pooled connection closed by the time
+      // the following upload is sent (seen as a transient "fetch failed" on CI).
+      current = await fresh();
       const unsupportedUpload = await postJson(current.clean, current.cookie, { ...current.values, action: 'save' }, {
         files: [{ name: 'formatter_file_nope', filename: 'nope', bytes: '#!/bin/sh\n' }],
       });

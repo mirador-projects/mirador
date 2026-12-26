@@ -513,6 +513,7 @@ async fn max_preview_never_forces_attachment_and_explicit_download_does() {
 #[tokio::test]
 async fn content_disposition_is_ascii_fallback_plus_rfc5987_and_sanitized() {
     let fixture = route_fixture();
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut names: Vec<(&str, &str, &str)> = vec![
         (
             "报告 2024.txt",
