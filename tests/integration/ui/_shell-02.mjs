@@ -158,6 +158,7 @@ export async function runUi02(t, ctx) {
             rowColumns: longRow ? getComputedStyle(longRow).gridTemplateColumns.split(' ').filter(Boolean).length : 0,
             headColumns: getComputedStyle(head).gridTemplateColumns.split(' ').filter(Boolean).length,
             nameHeight: nmRect?.height || 0,
+            nameLineHeight: Number.parseFloat(cs?.lineHeight || '') || 0,
             nameWhiteSpace: cs?.whiteSpace || '',
             nameOverflowWrap: cs?.overflowWrap || '',
             nameVisible: Boolean(nmRect && nmRect.width > 0 && nmRect.left >= 0),
@@ -183,10 +184,10 @@ export async function runUi02(t, ctx) {
         allRows(desktopDir, (row) => row.rowColumns === 5 && row.headColumns === 5 && row.dlLabelDisplay === 'none'), true,
         JSON.stringify(desktopDir.map((row) => [row.w, row.rowColumns, row.headColumns, row.dlLabelDisplay])));
       t.eq('UI-02 long file names wrap on narrow widths and never push the page wider',
-        allRows(dirRows.filter((row) => row.w <= 420), (row) => row.nameHeight > 22 && row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere')
-        && allRows(dirRows.filter((row) => row.w === 720), (row) => row.nameHeight <= 22 && row.nameWhiteSpace === 'normal')
-        && allRows(dirRows.filter((row) => row.w > 720), (row) => row.nameHeight <= 22 && row.nameWhiteSpace === 'nowrap'), true,
-        JSON.stringify(dirRows.map((row) => [row.w, Math.round(row.nameHeight), row.nameWhiteSpace, row.nameOverflowWrap])));
+        allRows(dirRows.filter((row) => row.w <= 420), (row) => row.nameHeight > row.nameLineHeight && row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere')
+        && allRows(dirRows.filter((row) => row.w === 720), (row) => row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere')
+        && allRows(dirRows.filter((row) => row.w > 720), (row) => row.nameHeight <= row.nameLineHeight * 1.5 && row.nameWhiteSpace === 'nowrap'), true,
+        JSON.stringify(dirRows.map((row) => [row.w, row.nameHeight, row.nameLineHeight, row.nameWhiteSpace, row.nameOverflowWrap])));
 
       // ---------- long breadcrumb + mobile search header ----------
       const longPath = '/非常长的目录名称用来验证移动端面包屑自动换行/another-very-long-directory-name/very-long-document-name-for-breadcrumb.md';

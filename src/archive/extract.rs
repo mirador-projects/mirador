@@ -214,6 +214,7 @@ pub(super) fn write_symlink(root: &Path, rel: &Path, target: &[u8]) -> bool {
 /// whether the result stays under the archive root. Absolute targets and too
 /// many `..` components are rejected so an archive cannot turn extraction into
 /// a host link.
+#[cfg(unix)]
 fn symlink_target_in_root(rel: &Path, target: &Path) -> bool {
     let mut depth = rel.parent().map_or(0, |parent| parent.components().count());
     for component in target.components() {

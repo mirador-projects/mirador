@@ -207,7 +207,10 @@ export async function runBrw02(t, ctx) {
       const known = (await page.cdp.send('Target.getTargets')).targetInfos
         .filter((target) => target.type === 'page')
         .map((target) => target.url);
-      await page.evaluate(`document.querySelector('.dir-row[data-file="a.md"] a.nm').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, metaKey: true }))`);
+      // Real modifier click with the platform's native "open in new tab" key:
+      // Ctrl on Linux/Windows, Cmd (Meta) on macOS. The synthetic metaKey event
+      // navigated the current page on Linux instead of staying put.
+      await realClick(page, '.dir-row[data-file="a.md"] a.nm', { modifiers: process.platform === 'darwin' ? 4 : 2 });
       const extra = await waitForExtraTarget(page, known);
       t.eq('BRW-02 modified name click opens a new target at the file', Boolean(extra && extra.url === `${server.url}/a.md`), true);
       t.eq('BRW-02 modified name click keeps the current directory page', await page.evaluate(`location.pathname`), '/');

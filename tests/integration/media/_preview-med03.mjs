@@ -417,14 +417,17 @@ export async function runMed03(t, ctx) {
       const fsView = await viewerState(page);
       const fsExpected = expectedFit(fsView.image, fsView.stage);
       await waitInlineTransform(page, { scale: fsExpected, x: 0, y: 0, rotation: 0 }, { scale: 0.006 });
-      t.eq('MED-03 entering fullscreen refits the image and clears rotation/offset', Math.abs(parseInlineTransform(fsView.image.inline).scale - fsExpected) < 0.006, true);
+      const fsSettled = await viewerState(page);
+      t.eq('MED-03 entering fullscreen refits the image and clears rotation/offset', Math.abs(parseInlineTransform(fsSettled.image.inline).scale - expectedFit(fsSettled.image, fsSettled.stage)) < 0.006, true);
       await clickControl(page, 'fullscreen');
       t.eq('MED-03 fullscreen button exits native fullscreen', await waitFullscreen(page, false), true);
-      const backState = await viewerState(page);
-      const backFit = expectedFit(backState.image, backState.stage);
+      await page.waitFor(`document.querySelector('[data-media="fullscreen"]')?.getAttribute('aria-label') === '全屏'`, 3000);
+      const backView = await viewerState(page);
+      const backFit = expectedFit(backView.image, backView.stage);
       await waitInlineTransform(page, { scale: backFit, x: 0, y: 0, rotation: 0 }, { scale: 0.006 });
+      const backSettled = await viewerState(page);
       t.eq('MED-03 exiting fullscreen restores window fit and the 全屏 label',
-        Math.abs(parseInlineTransform(backState.image.inline).scale - backFit) < 0.006
+        Math.abs(parseInlineTransform(backSettled.image.inline).scale - expectedFit(backSettled.image, backSettled.stage)) < 0.006
         && (await page.evaluate(`document.querySelector('[data-media="fullscreen"]').getAttribute('aria-label')`)) === '全屏', true);
       // f toggles fullscreen; Esc exits fullscreen first and only then closes dialog.
       await focusedDialog(page);
