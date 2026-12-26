@@ -413,6 +413,13 @@ async fn tls_absolute_paths_pairing_and_invalid_material() {
     let h = Harness::new();
     let cookie = h.login().await;
     let before = h.read_settings();
+    let suffix = std::process::id();
+    let missing_cert = std::env::temp_dir().join(format!("mirador-missing-cert-{suffix}.pem"));
+    let missing_key = std::env::temp_dir().join(format!("mirador-missing-key-{suffix}.pem"));
+    let _ = std::fs::remove_file(&missing_cert);
+    let _ = std::fs::remove_file(&missing_key);
+    let missing_cert = missing_cert.to_string_lossy().to_string();
+    let missing_key = missing_key.to_string_lossy().to_string();
 
     let mut form = h.valid_form();
     form.set("tls_cert_path", "certs/cert.pem");
@@ -425,7 +432,7 @@ async fn tls_absolute_paths_pairing_and_invalid_material() {
     );
 
     let mut form = h.valid_form();
-    form.set("tls_cert_path", "/tmp/unit-missing-cert.pem");
+    form.set("tls_cert_path", missing_cert.clone());
     form.set("tls_key_path", "certs/key.pem");
     let reply = h.post(&cookie, &form, true, &[]).await;
     assert_invalid(
@@ -435,7 +442,7 @@ async fn tls_absolute_paths_pairing_and_invalid_material() {
     );
 
     let mut form = h.valid_form();
-    form.set("tls_cert_path", "/tmp/unit-missing-cert.pem");
+    form.set("tls_cert_path", missing_cert.clone());
     let reply = h.post(&cookie, &form, true, &[]).await;
     assert_invalid(
         &reply,
@@ -444,7 +451,7 @@ async fn tls_absolute_paths_pairing_and_invalid_material() {
     );
 
     let mut form = h.valid_form();
-    form.set("tls_key_path", "/tmp/unit-missing-key.pem");
+    form.set("tls_key_path", missing_key.clone());
     let reply = h.post(&cookie, &form, true, &[]).await;
     assert_invalid(
         &reply,
@@ -453,8 +460,8 @@ async fn tls_absolute_paths_pairing_and_invalid_material() {
     );
 
     let mut form = h.valid_form();
-    form.set("tls_cert_path", "/tmp/unit-missing-cert.pem");
-    form.set("tls_key_path", "/tmp/unit-missing-key.pem");
+    form.set("tls_cert_path", missing_cert.clone());
+    form.set("tls_key_path", missing_key.clone());
     let reply = h.post(&cookie, &form, true, &[]).await;
     let payload = reply.json();
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
