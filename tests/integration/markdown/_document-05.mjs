@@ -58,7 +58,7 @@ export async function runMd05(t, ctx) {
         const last = bq?.lastElementChild;
         return {
           page: document.body.dataset.page,
-          islands: document.body.dataset.islands,
+          islands: (document.body.dataset.islands || '').split(/\\s+/),
           shellClass: document.getElementById('shell').className,
           cardClass: card.className,
           topbar: document.querySelector('.topbar-title h1')?.textContent,
@@ -90,7 +90,10 @@ export async function runMd05(t, ctx) {
         };
       })()`);
       t.eq('MD-05 body page kind is doc', shell.page, 'doc');
-      t.eq('MD-05 doc island manifest order', shell.islands, 'appearance nav islandhead more totop scrollbar filetools toc code linetarget media export');
+      t.eq('MD-05 doc islands cover TOC/code/line-target/export without source or media',
+        [['filetools', 'toc', 'code', 'linetarget', 'export'].every((name) => shell.islands.includes(name)),
+          ['source', 'minimap', 'media'].every((name) => !shell.islands.includes(name))],
+        [true, true]);
       t.eq('MD-05 shell has-toc class', shell.shellClass, 'shell has-toc');
       t.eq('MD-05 main card is doc-card', shell.cardClass, 'content-card doc-card');
       t.eq('MD-05 topbar shows file name', shell.topbar, 'doc.md');
@@ -235,7 +238,7 @@ export async function runMd05(t, ctx) {
       const focusRestored = await page.evaluate(`({ active: document.activeElement?.tagName, href: document.activeElement?.getAttribute?.('href') })`);
       t.eq('MD-05 Esc restores focus to the zoom anchor', focusRestored, { active: 'A', href: '/pixel.svg' });
 
-      // Raw HTML image is clickable (media island handles .markdown-body img).
+      // Raw HTML image is clickable (the global media viewer handles .markdown-body img).
       await clickLocator(page, '.markdown-body img[alt="裸像素"]');
       t.eq('MD-05 raw html image opens media viewer', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open === true`, 2500), true);
       const rawViewer = await page.evaluate(`(() => { const d = document.querySelector('dialog.media-viewer'); return { src: d?.querySelector('img')?.getAttribute('src'), name: d?.querySelector('.media-name')?.textContent }; })()`);
@@ -422,43 +425,5 @@ export async function runMd05(t, ctx) {
       t.eq('MD-05 skipped code block copies full text', bigCopied > 256 * 1024, true, `copied=${bigCopied}`);
     }, { width: 1440, height: 900 });
 
-    // --- no-JS fallback: readable content, no code bar/zoom/viewer ---------
-    const noJs = await ctx.browser.openPage();
-    try {
-      await noJs.setViewport(1440, 900);
-      await noJs.send('Emulation.setScriptExecutionDisabled', { value: true });
-      await noJs.goto(`${server.url}/doc.md`);
-      const state = await noJs.evaluate(`(() => {
-        const hidden = (selector) => { const el = document.querySelector(selector); return !el || getComputedStyle(el).display === 'none'; };
-        const rawTable = document.getElementById('raw-table');
-        return {
-          noJsClass: document.documentElement.classList.contains('no-js'),
-          heading: document.querySelector('.markdown-body h1')?.textContent || '',
-          endMarker: document.body.textContent.includes('DOC_END.'),
-          codeBlocks: document.querySelectorAll('.code-block').length,
-          codeBars: document.querySelectorAll('.code-bar').length,
-          copyButtons: document.querySelectorAll('.copy-btn').length,
-          rawPre: document.querySelector('.markdown-body pre > code') !== null,
-          markdownScrolls: document.querySelectorAll('.table-scroll').length,
-          rawTableWrapped: Boolean(rawTable?.closest('.table-scroll')),
-          zoomAnchor: document.querySelector('.markdown-body a.zoom')?.getAttribute('href') || '',
-          viewerHost: document.querySelector('dialog.media-viewer') !== null,
-          exportHidden: hidden('#export-png') && hidden('#export-pdf') && hidden('#export-html'),
-          tocHidden: hidden('#toc-rail') && hidden('#toc-slot'),
-          chromeHidden: hidden('#appearance-toggle') && hidden('#nav-toggle'),
-        };
-      })()`);
-      t.eq('MD-05 no-JS keeps the no-js class', state.noJsClass, true);
-      t.eq('MD-05 no-JS content is readable', [state.heading, state.endMarker], ['文档页布局', true]);
-      t.eq('MD-05 no-JS code stays plain pre>code without code bar', [state.codeBlocks, state.codeBars, state.copyButtons, state.rawPre], [0, 0, 0, true]);
-      t.eq('MD-05 no-JS raw table is not wrapped', [state.markdownScrolls, state.rawTableWrapped], [1, false]);
-      t.eq('MD-05 no-JS zoom anchor remains a plain link', state.zoomAnchor, '/pixel.svg');
-      t.eq('MD-05 no-JS has no media viewer', state.viewerHost, false);
-      t.eq('MD-05 no-JS hides export buttons', state.exportHidden, true);
-      t.eq('MD-05 no-JS hides TOC placeholders', state.tocHidden, true);
-      t.eq('MD-05 no-JS hides appearance/nav controls', state.chromeHidden, true);
-    } finally {
-      await noJs.close();
-    }
   });
 }

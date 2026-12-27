@@ -3,17 +3,20 @@ use super::*;
 // ---------------------------------------------------------------------------
 // PLG-09 内容保持门、保守兜底与失败恢复
 //
-// 内容门、保守排版、Prettier 选项候选与 Worker/客户端候选降级行为由 PLG-09
-// 集成用真实 TypeScript 纯函数与浏览器场景覆盖；家族名单、纯函数导出与失败
-// 弹窗 hook 由 `tests/check-source-contracts.mjs` 的 PLG-09 跨层契约固定。
+// 内容门、尾逗号共享分析/等价规则表、保守排版、Prettier 选项候选与
+// Worker/客户端候选降级行为由 PLG-09 集成用真实 TypeScript 纯函数与浏览器
+// 场景覆盖；家族名单、纯函数导出与失败弹窗 hook 由
+// `tests/check-source-contracts.mjs` 的 PLG-09 跨层契约固定。
 // Rust 单元只校验浏览器场景依赖的夹具原文，确保变异样例不会退化为空操作。
 // ---------------------------------------------------------------------------
 
 #[test]
-fn deterministic_fixture_mutations_are_recognized_as_content_changes() {
-    // The browser scenario drives the same mutations through a fake system
+fn deterministic_fixture_inputs_are_recognized() {
+    // The browser scenario drives the same inputs through a fake system
     // formatter; verify the fixture files actually contain the intended
     // source patterns so the scenarios cannot silently become no-ops.
+    // `mut/comma.js` is the allowed JS trailing-comma case; the other `mut/*`
+    // files are rejected content mutations.
     let root =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/plugins/format/PLG-09/root");
     for (name, needle) in [

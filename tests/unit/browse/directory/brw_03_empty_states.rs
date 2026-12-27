@@ -40,38 +40,32 @@ fn empty_section(html: &str) -> String {
 
 #[tokio::test]
 async fn true_empty_root_shallow_and_deep_states() {
-    // Root empty: no entries at all, and a root that only contains .DS_Store.
-    for root in [Fixture::new("root"), {
-        let fixture = Fixture::new("root");
-        fixture.write(".DS_Store", "junk");
-        fixture
-    }] {
-        let app = router(app_state(root.root()));
-        let reply = nav_page(&app, "/").await;
-        assert_eq!(reply.status, StatusCode::OK);
-        let html = reply.text();
-        let section = empty_section(&html);
-        assert!(section.contains("data-empty-kind=\"empty\""), "{section}");
-        assert!(section.contains("data-empty-filtered=\"0\""), "{section}");
-        assert!(section.contains("data-empty-state=\"root\""), "{section}");
-        assert!(section.contains("data-empty-root=\"1\""), "{section}");
-        assert!(
-            section.contains("<h1 id=\"empty-title\">根目录为空</h1>"),
-            "{section}"
-        );
-        assert!(
-            section
-                .contains("<p class=\"empty-desc\">暂无文件或子目录。添加后刷新页面即可查看。</p>"),
-            "{section}"
-        );
-        assert!(section.contains("class=\"empty-icon\""), "{section}");
-        assert!(section.contains("data-icon=\"folder\""), "{section}");
-        assert!(!section.contains("data-empty-action"), "{section}");
-        assert!(!section.contains("error-icon"), "{section}");
-        assert!(!section.contains("data-error-page"), "{section}");
-        assert!(!html.contains("class=\"dir-list\""), "{html}");
-        assert!(!html.contains("class=\"dir-head\""), "{html}");
-    }
+    // Root empty: no entries at all.
+    let root = Fixture::new("root");
+    let app = router(app_state(root.root()));
+    let reply = nav_page(&app, "/").await;
+    assert_eq!(reply.status, StatusCode::OK);
+    let html = reply.text();
+    let section = empty_section(&html);
+    assert!(section.contains("data-empty-kind=\"empty\""), "{section}");
+    assert!(section.contains("data-empty-filtered=\"0\""), "{section}");
+    assert!(section.contains("data-empty-state=\"root\""), "{section}");
+    assert!(section.contains("data-empty-root=\"1\""), "{section}");
+    assert!(
+        section.contains("<h1 id=\"empty-title\">根目录为空</h1>"),
+        "{section}"
+    );
+    assert!(
+        section.contains("<p class=\"empty-desc\">暂无文件或子目录。添加后刷新页面即可查看。</p>"),
+        "{section}"
+    );
+    assert!(section.contains("class=\"empty-icon\""), "{section}");
+    assert!(section.contains("data-icon=\"folder\""), "{section}");
+    assert!(!section.contains("data-empty-action"), "{section}");
+    assert!(!section.contains("error-icon"), "{section}");
+    assert!(!section.contains("data-error-page"), "{section}");
+    assert!(!html.contains("class=\"dir-list\""), "{html}");
+    assert!(!html.contains("class=\"dir-head\""), "{html}");
 
     let fixture = empty_fixture();
     let app = router(app_state(fixture.root()));
@@ -128,98 +122,53 @@ async fn true_empty_root_shallow_and_deep_states() {
 }
 
 #[tokio::test]
-async fn filtered_and_ds_store_boundaries_are_counted_in_the_chip() {
+async fn hidden_skipped_and_ds_store_entries_are_ordinary_rows() {
     let fixture = empty_fixture();
     let app = router(app_state(fixture.root()));
 
-    // .hidden + node_modules = 2 filtered entries; parent-only at root depth.
-    let filtered = empty_section(&nav_page(&app, "/filtered/").await.text());
+    // Hidden directories and SKIP_DIRS names are ordinary directory rows.
+    let mixed = nav_page(&app, "/filtered/").await.text();
+    assert!(mixed.contains("class=\"dir-head\""), "{mixed}");
     assert!(
-        filtered.contains("data-empty-kind=\"filtered\""),
-        "{filtered}"
-    );
-    assert!(filtered.contains("data-empty-filtered=\"2\""), "{filtered}");
-    assert!(
-        filtered.contains("data-empty-state=\"filtered\""),
-        "{filtered}"
-    );
-    assert!(!filtered.contains("data-empty-root"), "{filtered}");
-    assert!(
-        filtered.contains("<h1 id=\"empty-title\">目录内容未显示</h1>"),
-        "{filtered}"
+        mixed.contains("data-kind=\"dir\" data-name=\".hidden\""),
+        "{mixed}"
     );
     assert!(
-        filtered.contains("<p class=\"empty-desc\">暂无可显示的内容。</p>"),
-        "{filtered}"
+        mixed.contains("data-kind=\"dir\" data-name=\"node_modules\""),
+        "{mixed}"
     );
-    assert!(filtered.contains("class=\"empty-chip\""), "{filtered}");
-    assert!(filtered.contains("data-icon=\"info\""), "{filtered}");
-    assert!(filtered.contains("<span>2 项未显示</span>"), "{filtered}");
-    assert!(!filtered.contains("node_modules"), "{filtered}");
-    assert!(!filtered.contains("隐藏或跳过"), "{filtered}");
-    assert!(!filtered.contains("被过滤"), "{filtered}");
-    assert!(
-        filtered.contains("href=\"/\" data-empty-action=\"parent\" data-loading-scene=\"generic\""),
-        "{filtered}"
-    );
-    assert!(
-        !filtered.contains("data-empty-action=\"home\""),
-        "{filtered}"
-    );
+    assert!(!mixed.contains("class=\"empty-state\""), "{mixed}");
+    assert!(!mixed.contains("data-empty-filtered"), "{mixed}");
 
-    // SKIP_DIRS-only directory is filtered, not truly empty.
-    let skipped = empty_section(&nav_page(&app, "/skipped-only/").await.text());
+    let skipped = nav_page(&app, "/skipped-only/").await.text();
     assert!(
-        skipped.contains("data-empty-kind=\"filtered\""),
+        skipped.contains("data-kind=\"dir\" data-name=\"node_modules\""),
         "{skipped}"
     );
-    assert!(skipped.contains("data-empty-filtered=\"1\""), "{skipped}");
-    assert!(
-        skipped.contains("data-empty-state=\"filtered\""),
-        "{skipped}"
-    );
-    assert!(skipped.contains("<span>1 项未显示</span>"), "{skipped}");
-    assert!(!skipped.contains("node_modules"), "{skipped}");
+    assert!(!skipped.contains("class=\"empty-state\""), "{skipped}");
 
-    // .DS_Store is invisible and does not count as filtered.
-    let ds_only = empty_section(&nav_page(&app, "/ds-store-only/").await.text());
-    assert!(ds_only.contains("data-empty-kind=\"empty\""), "{ds_only}");
-    assert!(ds_only.contains("data-empty-filtered=\"0\""), "{ds_only}");
-    assert!(
-        ds_only.contains("data-empty-state=\"shallow\""),
-        "{ds_only}"
-    );
-    assert!(!ds_only.contains("empty-chip"), "{ds_only}");
+    // .DS_Store is an ordinary file row, never skipped or counted as filtered.
+    let ds_only = nav_page(&app, "/ds-store-only/").await.text();
+    assert!(ds_only.contains("data-file=\".DS_Store\""), "{ds_only}");
+    assert!(!ds_only.contains("class=\"empty-state\""), "{ds_only}");
 
-    let hidden_only = empty_section(&nav_page(&app, "/hidden-dir-only/").await.text());
+    let hidden_only = nav_page(&app, "/hidden-dir-only/").await.text();
     assert!(
-        hidden_only.contains("data-empty-kind=\"filtered\""),
+        hidden_only.contains("data-kind=\"dir\" data-name=\".hidden\""),
         "{hidden_only}"
     );
     assert!(
-        hidden_only.contains("data-empty-filtered=\"1\""),
+        !hidden_only.contains("class=\"empty-state\""),
         "{hidden_only}"
     );
-    assert!(
-        hidden_only.contains("data-empty-state=\"filtered\""),
-        "{hidden_only}"
-    );
-    assert!(
-        hidden_only.contains("<span>1 项未显示</span>"),
-        "{hidden_only}"
-    );
-    assert!(!hidden_only.contains(".hidden"), "{hidden_only}");
 
-    let ds_hidden = empty_section(&nav_page(&app, "/ds-hidden/").await.text());
+    let ds_hidden = nav_page(&app, "/ds-hidden/").await.text();
+    assert!(ds_hidden.contains("data-file=\".DS_Store\""), "{ds_hidden}");
     assert!(
-        ds_hidden.contains("data-empty-kind=\"filtered\""),
+        ds_hidden.contains("data-kind=\"dir\" data-name=\".hidden\""),
         "{ds_hidden}"
     );
-    assert!(
-        ds_hidden.contains("data-empty-filtered=\"1\""),
-        "{ds_hidden}"
-    );
-    assert!(ds_hidden.contains("<span>1 项未显示</span>"), "{ds_hidden}");
+    assert!(!ds_hidden.contains("class=\"empty-state\""), "{ds_hidden}");
 
     // A hidden file is visible content: the directory is not empty.
     let hidden_file = nav_page(&app, "/only-hidden-file/").await.text();
@@ -227,6 +176,20 @@ async fn filtered_and_ds_store_boundaries_are_counted_in_the_chip() {
     assert!(
         !hidden_file.contains("class=\"empty-state\""),
         "{hidden_file}"
+    );
+
+    // A root that only contains .DS_Store is a normal listing, not an empty root.
+    let ds_root = Fixture::new("root");
+    ds_root.write(".DS_Store", "junk");
+    let ds_app = router(app_state(ds_root.root()));
+    let ds_root_html = nav_page(&ds_app, "/").await.text();
+    assert!(
+        ds_root_html.contains("data-file=\".DS_Store\""),
+        "{ds_root_html}"
+    );
+    assert!(
+        !ds_root_html.contains("class=\"empty-state\""),
+        "{ds_root_html}"
     );
 
     // Filled directories keep the header and rows, never the empty state.
@@ -377,7 +340,20 @@ async fn entry_metadata_failures_are_counted_and_read_dir_failure_is_403() {
             section.contains("data-empty-state=\"filtered\""),
             "{section}"
         );
+        assert!(
+            section.contains("<h1 id=\"empty-title\">目录内容未显示</h1>"),
+            "{section}"
+        );
+        assert!(
+            section.contains("<p class=\"empty-desc\">暂无可显示的内容。</p>"),
+            "{section}"
+        );
+        assert!(section.contains("<span>2 项未显示</span>"), "{section}");
+        assert!(section.contains("class=\"empty-chip\""), "{section}");
+        assert!(section.contains("data-icon=\"info\""), "{section}");
         assert!(!reply.text().contains("dir-head"), "{}", reply.text());
+        assert!(!reply.text().contains("node_modules"), "{}", reply.text());
+        assert!(!reply.text().contains("隐藏或跳过"), "{}", reply.text());
     }
 
     if read_restricted {

@@ -1,0 +1,14 @@
+2026-12-27 仓库维护 — git gc 结果
+
+命令：git gc --prune=now
+
+gc 前：
+  .git 738 MB（.git/objects 475 MB + .git/modules/format-tools 263 MB）
+  git count-objects: count 733 / size 10.12 MiB / in-pack 13620 / packs 3 / size-pack 429.14 MiB / garbage 3 (29.34 MiB)
+  pack: 312M + 117M + 121K + 3 个 tmp_pack_*（9.8M/8.0M/11M）
+
+gc 后：
+  .git 384 MB（.git/objects 121 MB + .git/modules/format-tools 263 MB）
+  git count-objects: count 0 / size 0 / in-pack 11582 / packs 1 / size-pack 120.69 MiB / prune-packable 0 / garbage 0
+
+回收约 354 MB；format-tools 子模块 263 MB 未动。

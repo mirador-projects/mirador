@@ -2,6 +2,29 @@
 
 use super::common::*;
 
+fn page_islands(html: &str) -> Vec<&str> {
+    attr(html, "data-islands").split_whitespace().collect()
+}
+
+/// Feature-focused island check: the complete page-kind manifests are pinned
+/// by the UI-01/UI-10 contract tests, so UI-05 asserts only the islands that
+/// select the TOC/document chrome.
+fn assert_page_islands(html: &str, present: &[&str], absent: &[&str]) {
+    let tokens = page_islands(html);
+    for island in present {
+        assert!(
+            tokens.contains(island),
+            "islands missing {island}: {tokens:?}"
+        );
+    }
+    for island in absent {
+        assert!(
+            !tokens.contains(island),
+            "islands must not include {island}: {tokens:?}"
+        );
+    }
+}
+
 #[test]
 fn toc_modes_and_island_rules_css() {
     let css = normalized_css();
@@ -28,7 +51,6 @@ fn toc_modes_and_island_rules_css() {
         ".toc-link.active { color: var(--accent); background: transparent; border-left-color: var(--accent); font-weight: 600; }",
         ".toc-island { display: none; }",
         ".toc-island .toc-link { flex: 0 0 auto;",
-        "html.no-js .toc-rail, html.no-js .toc-inline { display: none !important; }",
     ] {
         assert!(css.contains(needle), "CSS missing {needle}");
     }
@@ -50,7 +72,11 @@ async fn doc_pages_reserve_toc_slot_and_only_docs_mount_toc_island() {
         doc.contains("<aside class=\"toc-rail\" id=\"toc-rail\" aria-label=\"本页目录\"></aside>")
     );
     assert!(doc.contains("<div class=\"toc-inline\" id=\"toc-slot\"><details class=\"toc\"><summary>本页目录</summary><nav class=\"toc-list\" aria-label=\"本页目录\"></nav></details></div>"));
-    assert!(doc.contains("data-islands=\"appearance nav islandhead more totop scrollbar filetools toc code linetarget media export\""));
+    assert_page_islands(
+        &doc,
+        &["filetools", "toc", "code", "linetarget", "export"],
+        &["source", "minimap", "media"],
+    );
     assert!(doc.contains("data-totop=\"1\""));
     // TOC links are client-rendered from the rendered headings; the server only
     // reserves the slot and the rail.
@@ -103,9 +129,10 @@ async fn doc_pages_reserve_toc_slot_and_only_docs_mount_toc_island() {
             !body.contains("id=\"toc-slot\""),
             "{uri} must not render toc-slot"
         );
-        assert!(
-            !body.contains(" toc "),
-            "{uri} islands must not include toc"
+        assert_page_islands(
+            &body,
+            &[],
+            &["toc", "code", "linetarget", "export", "media"],
         );
         assert!(
             !body.contains("toc-link") && !body.contains("toc-island"),
@@ -113,8 +140,11 @@ async fn doc_pages_reserve_toc_slot_and_only_docs_mount_toc_island() {
         );
     }
     let source = get(&state, "/code.js").await.body;
-    assert!(!source.contains(" code ") && !source.contains(" linetarget "));
-    assert!(source.contains("filetools source minimap"));
+    assert_page_islands(
+        &source,
+        &["filetools", "source", "minimap"],
+        &["toc", "code", "linetarget", "export", "media"],
+    );
 }
 
 #[tokio::test]

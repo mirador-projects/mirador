@@ -47,10 +47,7 @@ async fn document_markup_exposes_nav_and_more_info_controls() {
     let app = app(state(&fixture_root("UI-06")));
     let (status, _, html) = get(app, "/doc.md").await;
     assert_eq!(status, StatusCode::OK);
-    assert!(
-        html.contains("<html lang=\"zh-CN\" class=\"no-js\""),
-        "{html}"
-    );
+    assert!(html.contains("<html lang=\"zh-CN\" class=\"js\""), "{html}");
     assert!(
         html.contains("id=\"nav-toggle\" type=\"button\" aria-label=\"打开全站导航\""),
         "{html}"
@@ -235,7 +232,7 @@ async fn nav_payload_preloads_three_levels_and_the_active_spine() {
 }
 
 #[tokio::test]
-async fn nav_tree_skips_hidden_and_skipped_directories() {
+async fn nav_tree_lists_hidden_and_skipped_directories() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::create_dir_all(root.join(".hidden")).unwrap();
@@ -255,19 +252,34 @@ async fn nav_tree_skips_hidden_and_skipped_directories() {
         .iter()
         .map(|node| node["name"].as_str().unwrap())
         .collect();
-    assert!(names.contains(&"visible"), "{names:?}");
-    assert!(
-        names.contains(&".env"),
-        "files may be hidden but directories may not: {names:?}"
+    assert_eq!(
+        names,
+        [".hidden", "node_modules", "visible", ".env"],
+        "{names:?}"
     );
-    assert!(!names.contains(&".hidden"), "{names:?}");
-    assert!(!names.contains(&"node_modules"), "{names:?}");
-    let visible = payload["tree"]
+    let tree = payload["tree"].as_array().unwrap();
+    let hidden = tree.iter().find(|node| node["name"] == ".hidden").unwrap();
+    assert_eq!(hidden["type"], "dir");
+    let hidden_child = hidden["children"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|node| node["name"] == "visible")
+        .find(|n| n["name"] == "keep.md")
         .unwrap();
+    assert_eq!(hidden_child["href"], "/.hidden/keep.md");
+    let modules = tree
+        .iter()
+        .find(|node| node["name"] == "node_modules")
+        .unwrap();
+    assert_eq!(modules["type"], "dir");
+    let pkg = modules["children"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["name"] == "pkg.md")
+        .unwrap();
+    assert_eq!(pkg["href"], "/node_modules/pkg.md");
+    let visible = tree.iter().find(|node| node["name"] == "visible").unwrap();
     let child = visible["children"]
         .as_array()
         .unwrap()
@@ -275,6 +287,8 @@ async fn nav_tree_skips_hidden_and_skipped_directories() {
         .find(|n| n["name"] == "note.md")
         .unwrap();
     assert_eq!(child["href"], "/visible/note.md");
+    let env = tree.iter().find(|node| node["name"] == ".env").unwrap();
+    assert_eq!(env["href"], "/.env");
 }
 
 #[test]
@@ -282,7 +296,6 @@ fn css_contract_for_nav_drawer_menus_and_collapse() {
     let css = app_css();
     for needle in [
         "html[data-nav-open=\"1\"] .nav-panel{display:flex;flex-direction:column}",
-        "html.no-js .nav-toggle,html.no-js .nav-panel,html.no-js .nav-scrim{display:none!important}",
         "html[data-nav-open=\"1\"] .nav-scrim{display:block}",
         "width:300px",
         "width:292px",

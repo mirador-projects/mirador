@@ -29,7 +29,7 @@ integration: tests/integration/runtime/cli.mjs
 | 目录布局 | 首次 `run` | `instances/<name>/{settings.toml,run.lock}` 与 `run/locks/<code>.lock`、`run/<code>.toml` | 单元 + 集成 |
 | 已存优先级 | 先存 `max_preview=7K` 等，再不带参数运行；cwd 与已存 root 不同 | 已存 root 与值保留；未显式参数不覆盖 | 单元 + 集成 |
 | 显式覆盖 | 再以 `--root sub --max-preview 9K --archive-max-depth 5 ...` 运行 | 显式值写回；其余已存值保留；结果不含 `safe`/`html_port`/`no_search`/`search_*` | 单元 + 集成 |
-| 插件保留 | `settings.toml` 含 `[plugins]` 关闭项 | 重跑后插件表仍在；写回不丢 | 单元 + 集成 |
+| 格式化器插件保留 | `settings.toml` 含 `[plugins] format-prettier = false` | 重跑后插件表仍在；写回不丢 | 单元 + 集成 |
 | 未知字段与旧键 | 顶层附加未知键，含旧版 `safe = true`、`html_port = 4444`、`no_search = true`、`search_max_groups = 25` | 启动忽略且不报损坏；写回落盘后全部丢失；其余已存值保留 | 单元 + 集成 |
 | 损坏 TOML | `not = [valid` | 警告到 stderr、默认值启动、写回合法文件；`[plugins]` 丢失 | 单元 + 集成 |
 | 已存非法值 | 已存限制 `0`；已存 `archive_max_depth=9` | 前者启动失败并报「必须大于 0」；后者回落 2 并写回 | 单元 + 集成 |

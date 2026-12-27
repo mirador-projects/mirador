@@ -69,21 +69,9 @@ async fn max_preview_boundaries_and_lightweight_attributes() {
         assert!(html.contains("id=\"L1\""), "{name}");
         assert!(html.contains("id=\"find-panel\""), "{name}");
         assert!(html.contains("/_assets/highlight.js"), "{name}");
-        assert_eq!(
-            data_islands(&html),
-            [
-                "appearance",
-                "nav",
-                "islandhead",
-                "more",
-                "totop",
-                "scrollbar",
-                "filetools",
-                "source",
-                "minimap"
-            ],
-            "{name}"
-        );
+        // Normal source pages keep source/minimap/filetools and never mount
+        // document, directory or media islands.
+        assert_normal_source_islands(&html);
     }
 
     // Over the limit: the source page becomes lightweight.
@@ -98,18 +86,9 @@ async fn max_preview_boundaries_and_lightweight_attributes() {
     assert!(body_tag(&over).contains("data-source-lite=\"1\""));
     assert!(note_with_class(&over, "source-note source-notice source-lite-notice")
         .is_some_and(|note| note.contains("文件超过预览上限（&lt;1 KB），已改用轻量源码模式：关闭语法高亮、缩略图、页内搜索和行锚点。")));
-    assert_eq!(
-        data_islands(&over),
-        [
-            "appearance",
-            "nav",
-            "islandhead",
-            "more",
-            "totop",
-            "scrollbar",
-            "filetools"
-        ]
-    );
+    // Lightweight source keeps filetools and drops source/minimap plus all
+    // document, directory and media islands.
+    assert_light_source_islands(&over);
     assert_eq!(action_labels(&over), ["复制", "下载"]);
     let actions = actions(&over);
     assert_eq!(actions[0].id.as_deref(), Some("copy-file"));

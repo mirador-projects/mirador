@@ -433,6 +433,7 @@ pub(super) async fn unlock_page(
             rel: trimmed.to_string(),
             kind: PageKind::Other,
             body,
+            archive_unlock: true,
             topbar_title: Some(title),
             gap_crumb,
             island_head: None,
@@ -746,9 +747,6 @@ pub(super) async fn archive_unlock_route(
     }
     if request.method() != Method::POST {
         return text_response(StatusCode::METHOD_NOT_ALLOWED, "这个操作暂时不支持");
-    }
-    if !state.plugins.preview(PreviewKind::Archive) {
-        return text_response(StatusCode::NOT_FOUND, "Not Found");
     }
     let (parts, body) = request.into_parts();
     let headers = parts.headers;

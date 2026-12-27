@@ -7,8 +7,8 @@
 - Markdown 页的图片/PDF/HTML 动作顺序、`export-html` 数据属性（上限、始终 `data-export-follow-links="1"`、离线 URL；无 `data-export-offline-open` / `data-export-offline-disabled`）；导出岛不读取 follow-links/open 属性，离线项始终可用。
 - 导出菜单 `#export-menu` / `#export-single` / `#export-offline`：打开聚焦首项、上下键、Esc 回焦、外点、resize/scroll 关闭、离线项始终可用（无禁用文案）、busy 时不可重复打开、`role=menu/menuitem`、`aria-expanded/controls/haspopup`。
 - 更多面板内 PNG 保持打开、PDF 关闭面板并调用 `window.print()`、下载链接延迟 650ms 关闭；从更多面板直接点导出 HTML 时导出菜单的实测定位（已知边界）。
-- 插件关闭时导出岛不挂载但服务端仍渲染导出按钮；`?__mirador=export` 在非 Markdown/插件关闭时 404。
-- 无 JS（脚本执行禁用）时导出动作隐藏；目录/HTML/源码/文本页无导出动作。
+- 导出与 Markdown 渲染固定内置（无插件开关）：文档页始终挂 `export` 岛并渲染导出按钮；`?__mirador=export` 仅在非 Markdown 时 404。
+- 目录/HTML/源码/文本页无导出动作。
 
 ## 运行
 

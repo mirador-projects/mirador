@@ -548,7 +548,7 @@ fn empty_state_html(rel: &str, filtered: usize, inside_archive: bool) -> String 
         "deep"
     };
     // Formal, concise product copy: no colloquial phrasing and no internal
-    // filtering details (hidden directory names, skip rules).
+    // details (only entries whose metadata could not be read are filtered).
     let (title, description) = match state {
         "filtered" => ("目录内容未显示", "暂无可显示的内容。"),
         "root" => ("根目录为空", "暂无文件或子目录。添加后刷新页面即可查看。"),
@@ -669,6 +669,9 @@ async fn list_dir_with(
     };
     // Directory entries use non-following metadata everywhere: archive virtual
     // directories list link entries as links, matching real directories.
+    // Every readable entry is listed; only entries whose metadata cannot be
+    // read are counted as filtered (the future ignore-folder setting, #276,
+    // will add a configurable filter here and in the nav tree).
     let mut entries = Vec::new();
     let mut filtered = 0usize;
     loop {
@@ -681,9 +684,6 @@ async fn list_dir_with(
             }
         };
         let name = entry.file_name().to_string_lossy().to_string();
-        if name == ".DS_Store" {
-            continue;
-        }
         let metadata = match entry.metadata().await {
             Ok(meta) => meta,
             Err(error) => {
@@ -693,10 +693,6 @@ async fn list_dir_with(
             }
         };
         let is_dir = metadata.is_dir();
-        if is_dir && (name.starts_with('.') || SKIP_DIRS.contains(&name.as_str())) {
-            filtered += 1;
-            continue;
-        }
         entries.push((is_dir, name, metadata));
     }
     entries.sort_by(|a, b| {
@@ -707,7 +703,6 @@ async fn list_dir_with(
     // Folder zips are always available: real directories and archive virtual
     // directories use the same zipped-subtree route; the caller has already
     // canonicalized the target inside the root or the extraction cache.
-    let can_zip = true;
     // At the deepest allowed layer any archive file in this directory is an
     // ordinary download, not a container. Detect that before draining entries
     // into rows so the page can explain the limit.
@@ -717,16 +712,7 @@ async fn list_dir_with(
             !*is_dir && archive::ArchiveKind::detect(Path::new(name)).is_some()
         });
     let inside_archive = archive.is_some();
-    let rows = rows::dir_rows_html(
-        state,
-        path,
-        rel,
-        &entries,
-        can_zip,
-        archive_at_limit,
-        inside_archive,
-    )
-    .await;
+    let rows = rows::dir_rows_html(path, rel, &entries, archive_at_limit, inside_archive).await;
     let dir_name = if rel.is_empty() {
         root_name(state)
     } else {
@@ -764,6 +750,7 @@ async fn list_dir_with(
             rel: rel.to_string(),
             kind: PageKind::Dir,
             body,
+            archive_unlock: false,
             topbar_title: None,
             gap_crumb,
             island_head,

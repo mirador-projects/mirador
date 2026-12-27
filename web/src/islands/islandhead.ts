@@ -10,28 +10,32 @@
  * Escape and outside-click dismissal. No new island: this lives inside the
  * existing island-head mount (#233).
  */
-function mountArchiveNotices(head: HTMLElement): void {
+import type { IslandCleanup } from '../types';
+
+function mountArchiveNotices(head: HTMLElement): IslandCleanup {
   const details = head.querySelector<HTMLDetailsElement>('.archive-notices');
   const summary = details?.querySelector<HTMLElement>('.archive-notices-trigger');
-  if (!details || !summary) return;
+  if (!details || !summary) return () => {};
   let pinned = false;
+  let focusTimer = 0;
   const focusInside = (): boolean => details.contains(document.activeElement);
 
-  details.addEventListener('pointerenter', () => {
+  const onEnter = (): void => {
     if (!pinned) details.open = true;
-  });
-  details.addEventListener('pointerleave', () => {
+  };
+  const onLeave = (): void => {
     if (!pinned && !focusInside()) details.open = false;
-  });
-  details.addEventListener('focusin', () => {
+  };
+  const onFocusIn = (): void => {
     if (!pinned) details.open = true;
-  });
-  details.addEventListener('focusout', () => {
-    window.setTimeout(() => {
+  };
+  const onFocusOut = (): void => {
+    window.clearTimeout(focusTimer);
+    focusTimer = window.setTimeout(() => {
       if (!pinned && !focusInside() && !details.matches(':hover')) details.open = false;
     }, 0);
-  });
-  summary.addEventListener('click', (event) => {
+  };
+  const onClick = (event: Event): void => {
     event.preventDefault();
     if (pinned) {
       pinned = false;
@@ -40,35 +44,58 @@ function mountArchiveNotices(head: HTMLElement): void {
     }
     pinned = true;
     details.open = true;
-  });
-  details.addEventListener('keydown', (event) => {
+  };
+  const onKeydown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
     pinned = false;
     details.open = false;
     summary.focus();
-  });
-  document.addEventListener('pointerdown', (event) => {
+  };
+  const onDocumentPointerDown = (event: PointerEvent): void => {
     if (!pinned || details.contains(event.target as Node)) return;
     pinned = false;
     details.open = false;
-  });
+  };
+  details.addEventListener('pointerenter', onEnter);
+  details.addEventListener('pointerleave', onLeave);
+  details.addEventListener('focusin', onFocusIn);
+  details.addEventListener('focusout', onFocusOut);
+  summary.addEventListener('click', onClick);
+  details.addEventListener('keydown', onKeydown);
+  document.addEventListener('pointerdown', onDocumentPointerDown);
+
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    window.clearTimeout(focusTimer);
+    pinned = false;
+    details.open = false;
+    details.removeEventListener('pointerenter', onEnter);
+    details.removeEventListener('pointerleave', onLeave);
+    details.removeEventListener('focusin', onFocusIn);
+    details.removeEventListener('focusout', onFocusOut);
+    summary.removeEventListener('click', onClick);
+    details.removeEventListener('keydown', onKeydown);
+    document.removeEventListener('pointerdown', onDocumentPointerDown);
+  };
 }
 
-export function mountIslandHead(): void {
+export function mountIslandHead(): IslandCleanup {
   const head = document.querySelector<HTMLElement>('.island-head');
-  if (!head) return;
-  mountArchiveNotices(head);
+  if (!head) return () => {};
+  const archiveCleanup = mountArchiveNotices(head);
   const actions = head.querySelector<HTMLElement>('.island-actions');
   const more = head.querySelector<HTMLElement>('.island-more');
   const meta = head.querySelector<HTMLElement>('.island-meta');
   const panel = more?.querySelector<HTMLElement>('.page-actions');
   const button = more?.querySelector<HTMLElement>('.more-btn');
-  if (!actions || !more || !meta || !panel) return;
+  if (!actions || !more || !meta || !panel) return archiveCleanup;
   const metaMenu = head.querySelector<HTMLElement>('.island-meta-menu');
   const metaPanel = metaMenu?.querySelector<HTMLElement>('.meta-panel');
   const metaPanelBody = metaMenu?.querySelector<HTMLElement>('.meta-panel-body');
   const metaButton = metaMenu?.querySelector<HTMLElement>('.more-btn');
-  if (!metaMenu || !metaPanel || !metaPanelBody || !metaButton) return;
+  if (!metaMenu || !metaPanel || !metaPanelBody || !metaButton) return archiveCleanup;
 
   const narrow = window.matchMedia('(max-width: 900px)');
   const inlineNodes = Array.from(actions.children);
@@ -139,5 +166,23 @@ export function mountIslandHead(): void {
   }
 
   sync();
-  window.addEventListener('resize', sync);
+  const onResize = (): void => sync();
+  window.addEventListener('resize', onResize);
+
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    archiveCleanup();
+    window.removeEventListener('resize', onResize);
+    window.cancelAnimationFrame(frame);
+    frame = 0;
+    expand();
+    expandMeta();
+    head.classList.remove('is-collapsed', 'is-meta-collapsed');
+    panel.hidden = true;
+    button?.setAttribute('aria-expanded', 'false');
+    metaPanel.hidden = true;
+    metaButton.setAttribute('aria-expanded', 'false');
+  };
 }

@@ -131,9 +131,10 @@ const PROBE_SOURCE = `
     return realShowModal.call(this);
   };
   window.__lineEvents = [];
-  document.addEventListener('DOMContentLoaded', () => {
+  function attachLineProbe() {
     const article = document.querySelector('.markdown-body');
-    if (!article) return;
+    if (!article || article.dataset.probeAttached === '1') return;
+    article.dataset.probeAttached = '1';
     let was = false;
     let lastOn = 0;
     const record = () => {
@@ -154,7 +155,9 @@ const PROBE_SOURCE = `
     };
     record();
     new MutationObserver(record).observe(article, { subtree: true, attributes: true, attributeFilter: ['class'] });
-  });
+  }
+  document.addEventListener('DOMContentLoaded', attachLineProbe);
+  new MutationObserver(attachLineProbe).observe(document, { childList: true, subtree: true });
 })();
 `;
 

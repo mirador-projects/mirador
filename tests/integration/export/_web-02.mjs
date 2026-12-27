@@ -324,21 +324,6 @@ async function printPdf(t, page, server) {
   await page.setViewport(1440, 900);
 }
 
-async function noJsEntryHidden(t, ctx, server) {
-  await ctx.withPage(async (page) => {
-    await page.send('Emulation.setScriptExecutionDisabled', { value: true });
-    await page.goto(`${server.url}/doc.md`);
-    const state = await page.evaluate(`({
-      noJs: document.documentElement.classList.contains('no-js'),
-      hidden: Array.from(document.querySelectorAll('.export-action')).every((el) => getComputedStyle(el).display === 'none'),
-      menu: Boolean(document.getElementById('export-menu')),
-      readable: document.body.textContent.includes('导出样式文档'),
-    })`);
-    t.eq('without JS there is no export entry while the document stays readable', state, { noJs: true, hidden: true, menu: false, readable: true });
-    await page.send('Emulation.setScriptExecutionDisabled', { value: false });
-  });
-}
-
 export async function run(t, ctx) {
   await writeLongDocs(ctx.fixtureRoot);
   await withServer({ root: ctx.fixtureRoot, }, async (server) => {
@@ -353,6 +338,5 @@ export async function run(t, ctx) {
       await singleHtmlDoneLock(t, page, server);
       await printPdf(t, page, server);
     });
-    await noJsEntryHidden(t, ctx, server);
   });
 }

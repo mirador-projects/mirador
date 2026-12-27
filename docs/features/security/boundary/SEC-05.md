@@ -30,7 +30,7 @@ integration: tests/integration/security/boundary.mjs
 - `/_archive?__mirador=archive`：`GET` 返回 405 文本「这个操作暂时不支持」；`POST` 为空表单返回 400 错误页。无标记时 `GET` 是普通文件（真实文件或 404），`POST` 经普通文件处理器返回 405 HTML 错误页。
 - 设置页 `/settings` 只在设置页 origin 存在且必须带 `__mirador=settings` 与有效会话 Cookie；缺少标记、错误标记或没有会话均返回 404（无会话时页面提示设置链接已失效）。主 origin 没有设置页路由：`/settings` 与 `/settings?__mirador=settings` 都是普通文件路径，真实 `settings` 文件优先，缺失 404。设置页 origin 的 `/_assets/<name>?__mirador=asset` 只暴露设置页子集；无标记直接 404（没有文件回退）。
 
-HTML/Markdown 的导出入口：`?__mirador=export` / `?__mirador=offline` 是普通文件分派上的特殊查询（不是独立路径路由）。只有 Markdown 文件会命中，并且只受 `ext-export` 与 `ext-markdown` 插件开关限制（不再有 trust/safe/open 门禁）：Markdown 的 `?__mirador=export` 返回渲染页；非 Markdown 文件返回 404（HTML 即使可访问也返回 404，而不是源码页）。`?__mirador=offline` 对非 Markdown 也是 404；Markdown 下无 `prepare=1` 返回 400 JSON「缺少 prepare 参数」，`prepare=1` 返回 `{token, name, size, files}` 并可下载 zip。
+HTML/Markdown 的导出入口：`?__mirador=export` / `?__mirador=offline` 是普通文件分派上的特殊查询（不是独立路径路由）。只有 Markdown 文件会命中（导出与 Markdown 固定内置，无插件开关；不再有 trust/safe/open 门禁）：Markdown 的 `?__mirador=export` 返回渲染页；非 Markdown 文件返回 404（HTML 即使可访问也返回 404，而不是源码页）。`?__mirador=offline` 对非 Markdown 也是 404；Markdown 下无 `prepare=1` 返回 400 JSON「缺少 prepare 参数」，`prepare=1` 返回 `{token, name, size, files}` 并可下载 zip。
 
 HTML 即使带 `?raw=1` 或子资源请求头（如 `Sec-Fetch-Dest: script`），只要查询带 `export` / `offline` 标记仍按非 Markdown 返回 404：特殊查询在源码页与子资源分派之前处理。
 
@@ -71,7 +71,7 @@ HTML 即使带 `?raw=1` 或子资源请求头（如 `Sec-Fetch-Dest: script`）�
 - `/search` 已不注册路由：`GET /search` 走普通文件路径（真实 `search` 文件或 404），`POST /search` 走 fallback 得到 HTML 405 错误页。`/_nav` 只注册 GET，POST 在 axum 路由层直接得到 405（空响应），带不带标记都不会进入内部处理或普通文件处理器；`/_format` 与 `/_archive` 注册为 any 方法，带标记时由处理器自己返回 405/400，无标记时才回退到普通文件处理器。GET 的普通文件/404 语义由单元与集成断言，`POST /search` 的 HTML 405 由集成断言。
 - `/_assets/<name>` 只注册白名单内的精确名称；白名单外路径不是「内部 404」而是普通文件路径，真实文件可以胜出。`v=` 不参与校验，仅作为缓存键出现在 URL 中。
 - 主 origin 没有 `/settings` 内部路由；即使带 `__mirador=settings` 也按真实文件/404 处理。设置页页面、会话交换与 CSP 细节（含 `frame-ancestors` 差异）由设置页与 HTTP 相关功能点覆盖；本规范仅断言设置页 origin 的标记/会话门槛与资产子集。
-- `?__mirador=export` / `offline` 对非 Markdown 文件（包括 HTML）返回 404，而不是回退到普通预览；这是 `handle_special_queries` 的现状。`offline` 的 `prepare=1`、zip token 复用与插件门禁在 EXP-05 中展开，本规范验证路由消歧与 prepare 基础流程。
+- `?__mirador=export` / `offline` 对非 Markdown 文件（包括 HTML）返回 404，而不是回退到普通预览；这是 `handle_special_queries` 的现状。`offline` 的 `prepare=1`、zip token 复用与入口门禁在 EXP-05 中展开，本规范验证路由消歧与 prepare 基础流程。
 - 真实 `_assets/app.css` 在无标记且以子资源方式请求（如 `Sec-Fetch-Dest: style` 或 `Accept: */*` 的旧式请求）时会走子资源原字节分支；以导航方式请求则显示源码页。本功能点的抢占用例使用导航请求断言源码页，子资源 MIME 规则见 HTTP/HTML 相关功能点。
 - 设置页 origin 的资产路由没有文件回退，无标记直接 404；主 origin 的资产路由保留文件回退。两个 origin 共享资产清单，但设置页只暴露子集（`markdown.css`、`app.css`、`app.js`、字体等）。
 - Windows 集成套件跳过；本功能点的真实二进制场景仅依赖 HTTP/CLI，Unix 与 Windows 语义一致，但未在 Windows 上执行。

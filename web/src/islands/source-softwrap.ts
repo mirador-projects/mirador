@@ -5,6 +5,7 @@
  * highlighted lines in block spans, keeps gutters aligned to the real wrapped
  * height, and re-runs #L<n> overlays after sizes change.
  */
+import type { IslandCleanup } from "../types";
 
 const SOFT_WRAP_VOID_TAGS = new Set([
   "area",
@@ -111,11 +112,12 @@ function syncSoftGutter(code: HTMLElement): boolean {
  * MutationObserver catches the async worker/highlight rewrites; a changed
  * line anchor re-runs the hash target overlay so #L<n> remains accurate.
  */
-export function initSoftWrap(source: HTMLElement): void {
+export function initSoftWrap(source: HTMLElement): IslandCleanup {
   let scheduled = 0;
+  let disposed = false;
   const refresh = (): void => {
     scheduled = 0;
-    if (!source.isConnected || source.hidden) return;
+    if (disposed || !source.isConnected || source.hidden) return;
     let changed = false;
     source
       .querySelectorAll<HTMLElement>(".source .code code, .source-chunk .code code")
@@ -126,9 +128,10 @@ export function initSoftWrap(source: HTMLElement): void {
     if (changed && window.location.hash) window.dispatchEvent(new Event("hashchange"));
   };
   const schedule = (): void => {
-    if (!scheduled) scheduled = window.setTimeout(refresh, 0);
+    if (!disposed && !scheduled) scheduled = window.setTimeout(refresh, 0);
   };
-  new MutationObserver(schedule).observe(source, {
+  const observer = new MutationObserver(schedule);
+  observer.observe(source, {
     childList: true,
     subtree: true,
     attributes: true,
@@ -136,4 +139,14 @@ export function initSoftWrap(source: HTMLElement): void {
   });
   window.addEventListener("resize", schedule);
   schedule();
+  let cleaned = false;
+  return () => {
+    if (cleaned) return;
+    cleaned = true;
+    disposed = true;
+    observer.disconnect();
+    window.removeEventListener("resize", schedule);
+    window.clearTimeout(scheduled);
+    scheduled = 0;
+  };
 }

@@ -189,14 +189,25 @@ async fn fifo_socket_and_unreadable_directory_fail_fast() {
     assert!(listing.contains("data-file=\"sock\""), "{listing}");
     let (_, _, nav_body) = get_text(&router, "/_nav?__mirador=nav").await;
     let nav: serde_json::Value = serde_json::from_str(&nav_body).unwrap();
-    let mut names = Vec::new();
-    collect_nav_names(&nav["tree"], &mut names);
-    assert!(
-        !names
+    let tree = nav["tree"].as_array().unwrap();
+    for name in ["pipe.fifo", "sock"] {
+        let node = tree
             .iter()
-            .any(|name| name == "pipe.fifo" || name == "sock"),
-        "nav skips special files: {names:?}"
-    );
+            .find(|node| node["name"] == name)
+            .unwrap_or_else(|| panic!("nav missing special file {name}: {tree:?}"));
+        assert_eq!(node["type"], "file", "{name}: {node}");
+        assert_eq!(node["path"], name, "{name}: {node}");
+        assert_eq!(node["href"], format!("/{name}"), "{name}: {node}");
+        assert_eq!(node["file_kind"], "binary", "{name}: {node}");
+        assert!(
+            node.get("loading_scene").is_none(),
+            "special file {name} has no loading scene: {node}"
+        );
+        assert!(
+            node.get("children").is_none(),
+            "special file {name} must not be expanded: {node}"
+        );
+    }
 
     let locked = root.join("locked");
     std::fs::create_dir(&locked).unwrap();
@@ -217,7 +228,7 @@ async fn fifo_socket_and_unreadable_directory_fail_fast() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn symlinks_and_special_entries_show_in_listing_but_skip_nav() {
+async fn symlinks_and_special_entries_show_in_listing_and_nav_as_file_nodes() {
     use std::os::unix::fs::symlink;
     use std::os::unix::net::UnixListener;
     let dir = path_root();
@@ -243,15 +254,45 @@ async fn symlinks_and_special_entries_show_in_listing_but_skip_nav() {
     }
     let (_, _, nav_body) = get_text(&router, "/_nav?__mirador=nav").await;
     let nav: serde_json::Value = serde_json::from_str(&nav_body).unwrap();
-    let mut names = Vec::new();
-    collect_nav_names(&nav["tree"], &mut names);
+    let tree = nav["tree"].as_array().unwrap();
     for name in ["alias.md", "aliasdir", "pipe.fifo", "sock"] {
+        let node = tree
+            .iter()
+            .find(|node| node["name"] == name)
+            .unwrap_or_else(|| panic!("nav missing {name}: {tree:?}"));
+        assert_eq!(node["type"], "file", "{name}: {node}");
+        assert_eq!(node["path"], name, "{name}: {node}");
+        assert_eq!(node["href"], format!("/{name}"), "{name}: {node}");
         assert!(
-            !names.iter().any(|entry| entry == name),
-            "nav skips {name}: {names:?}"
+            node.get("loading_scene").is_none(),
+            "link/special file {name} has no loading scene: {node}"
+        );
+        assert!(
+            node.get("children").is_none(),
+            "nav must not expand {name}: {node}"
         );
     }
+    let node_of = |name: &str| {
+        tree.iter()
+            .find(|node| node["name"] == name)
+            .unwrap_or_else(|| panic!("nav missing {name}: {tree:?}"))
+    };
+    assert_eq!(node_of("alias.md")["file_kind"], "doc");
+    assert_eq!(node_of("aliasdir")["file_kind"], "binary");
+    assert_eq!(node_of("alias.md")["href"], "/alias.md");
+    let mut names = Vec::new();
+    collect_nav_names(&nav["tree"], &mut names);
     assert!(names.iter().any(|entry| entry == "doc.md"));
+    assert!(names.iter().any(|entry| entry == "aliasdir"));
+
+    // Lazy navigation still only expands real directories: a symlink directory
+    // (and a regular file path) is rejected even though it appears as a file node.
+    let (status, _, body) = get_text(&router, "/_nav?__mirador=nav&dir=aliasdir").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(body.contains("目录不存在"), "{body}");
+    let (status, _, body) = get_text(&router, "/_nav?__mirador=nav&dir=alias.md").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(body.contains("目录不存在"), "{body}");
 
     let (status, headers, _) = get(&router, "/aliasdir").await;
     assert_eq!(status, StatusCode::MOVED_PERMANENTLY);

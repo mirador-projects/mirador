@@ -11,9 +11,11 @@ integration: tests/integration/media/preview.mjs
 
 图片条目拥有完整查看器状态：`scale` 限制在 `[0.1, 8]`，初始/适应窗口按 `min(stageWidth/naturalWidth, stageHeight/naturalHeight, 1)` 计算并夹取；`rotation` 为 0/90/180/270；`offset` 为屏幕像素平移。图片用绝对定位居中（`left/top:50%`、`translate(-50%,-50%)`）并叠加 `translate(offset) scale(scale) rotate(deg)`，中心始终在舞台中心加偏移处。初始打开、`0`/适应窗口按钮、窗口 `resize`、进入/退出原生全屏与网页全屏都会重算 fit 并清空旋转/偏移；`1` 与「1:1」切到 100% 且偏移归零；旋转 90° 每次清空偏移；切换播放列表条目同样重置。
 
-工具条图片按钮：`data-media="out|in|fit|actual|rotate"`，缩放步进 `1.25`（`STEP`），百分比显示在 `.media-scale[aria-live="polite"]`（四舍五入），播放列表计数在 `.media-count[aria-live="polite"]`；图片模式之外不显示缩放/旋转/适应/1:1 控件。键盘（仅在对话框打开时）：`+`/`=` 放大、`-`/`_` 缩小、`0` 适应窗口、`1` 原始大小、`r`/`R` 旋转、`w`/`W` 网页全屏、`f`/`F` 原生全屏；方向键平移，未按 Shift 为 20px，Shift 为 60px。**方向键每次把偏移设成该轴的步长并把另一轴归零**（不是累加），例如 ArrowRight 后为 `x=-20,y=0`，再按 ArrowUp 变为 `x=0,y=20`。滚轮缩放以指针为锚点，因子为 `exp(-deltaY * 0.0015)`，锚点公式保持指针下的图像点不动；鼠标左键拖动与触摸拖动以 pointer 增量平移（`setPointerCapture`；鼠标按键已松开时结束拖动），舞台 `touch-action:none`、`cursor:grab`（音视频为 `default`）。双击在 1:1 与 fit 间切换：当当前缩放接近 1（±0.01）时双击回 fit，否则双击到 1；双击同时清空偏移。
+媒体查看器是主站文档级全局单例（首屏目录页即挂载 `.media-viewer-host` 与 `dialog.media-viewer` 各 1 个，页面清单不含 `media`；无媒体插件关闭分支），以下交互均在全局查看器上验证。
 
-原生音视频：`<video controls playsinline preload="metadata">` 与 `<audio controls preload="metadata">`，不自动播放、初始暂停。空格规则：焦点不在按钮/链接/输入/选择/文本域/`role=button`/`contenteditable`/媒体自身时，空格切换当前播放/暂停；播放结束时先 `currentTime=0` 再 `play()`；焦点在媒体自身时完全交给原生控件（预览岛不调用 `play/pause`，避免与原生控件双触发）；焦点在工具条按钮上时空格激活该按钮（如切换网页全屏）且不切播放。PageUp/PageDown 在列表大于 1 时切换并暂停/归零旧音视频。无法解码的源（错误视频字节、坏图片）只让原生元素报错（`video.error` / `img.naturalWidth=0`），对话框保持打开、仍可切走或关闭，不产生未捕获异常。
+工具条图片按钮：`data-media="out|in|fit|actual|rotate"`，缩放步进 `1.25`（`STEP`），百分比显示在 `.media-scale[aria-live="polite"]`（四舍五入），播放列表计数在 `.media-count[aria-live="polite"]`；图片模式之外不显示缩放/旋转/适应/1:1 控件。图标互不重复：**适应窗口**用 `fit_screen`（`data-icon="fit_screen"`），**旋转**用 `refresh`，**网页全屏**用 `open_in_full`（`data-icon="open_in_full"`，不再与适应窗口共用 `fit_screen`），**原生全屏**用 `fullscreen`；`1:1` 是文字按钮。`open_in_full` 已纳入 UI 图标子集与选择器（UI-10）。键盘（仅在对话框打开时）：`+`/`=` 放大、`-`/`_` 缩小、`0` 适应窗口、`1` 原始大小、`r`/`R` 旋转、`w`/`W` 网页全屏、`f`/`F` 原生全屏；方向键平移，未按 Shift 为 20px，Shift 为 60px。**方向键每次把偏移设成该轴的步长并把另一轴归零**（不是累加），例如 ArrowRight 后为 `x=-20,y=0`，再按 ArrowUp 变为 `x=0,y=20`。滚轮缩放以指针为锚点，因子为 `exp(-deltaY * 0.0015)`，锚点公式保持指针下的图像点不动；鼠标左键拖动与触摸拖动以 pointer 增量平移（`setPointerCapture`；鼠标按键已松开时结束拖动），舞台 `touch-action:none`、`cursor:grab`（音视频为 `default`）。双击在 1:1 与 fit 间切换：当当前缩放接近 1（±0.01）时双击回 fit，否则双击到 1；双击同时清空偏移。
+
+原生音视频：`<video controls playsinline preload="metadata">` 与 `<audio controls preload="metadata">`，不自动播放、初始暂停。空格规则：焦点不在按钮/链接/输入/选择/文本域/`role=button`/`contenteditable`/媒体自身时，空格切换当前播放/暂停；播放结束时先 `currentTime=0` 再 `play()`；焦点在媒体自身时完全交给原生控件（媒体查看器不调用 `play/pause`，避免与原生控件双触发）；焦点在工具条按钮上时空格激活该按钮（如切换网页全屏）且不切播放。PageUp/PageDown 在列表大于 1 时切换并暂停/归零旧音视频。无法解码的源（错误视频字节、坏图片）只让原生元素报错（`video.error` / `img.naturalWidth=0`），对话框保持打开、仍可切走或关闭，不产生未捕获异常。
 
 全屏两种模式：原生全屏对 `.media-panel` 调 `requestFullscreen()`（`f` 或全屏按钮），进入后 `.media-panel:fullscreen` 铺满、按钮 `aria-label` 变「退出全屏」，`fullscreenchange` 同步状态，退出/再次点击/`Esc` 后回到「全屏」；`requestFullscreen` 被拒绝或不支持时静默保持窗口状态、不报错。网页全屏由 `w` 或网页全屏按钮切换 `.media-viewer.is-web-full`，宽高 `100vw/100dvh`、`aria-pressed` 与 `aria-label`（「网页全屏」/「退出网页全屏」）同步；两种模式都触发图片重 fit。原生全屏中按 Esc 先由浏览器退出全屏、对话框保持打开并回到窗口 fit；再按 Esc 才关闭对话框。全屏请求需要用户手势（真实指针/键盘/带 userGesture 的求值）。
 
@@ -24,8 +26,10 @@ integration: tests/integration/media/preview.mjs
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | 初始 fit/显示 | 1200×900 图片在 1280×800 窗口 | 缩放 ∈ [0.1,1]、百分比匹配、居中且不超舞台；初始值可在静止 fit 的 3% 内 | 集成 |
+| 全局查看器首屏 | 目录页加载完成 | `.media-viewer-host` 与 `dialog.media-viewer` 各 1；未挂载 `media` 岛；页面清单为 `appearance nav dirrows dirzip more totop scrollbar` | 集成 |
 | 适应窗口/1:1 | `0`、适应按钮、`1`、1:1 按钮 | fit 精确等于舞台 fit；1:1 为 100%、1200×900、偏移 0 | 集成 |
 | 按钮/键盘缩放 | `in/out`、`+/-/=/_` | 每次 ×/÷1.25；中心不变；百分比同步 | 集成 |
+| 工具条图标 | 图片模式打开查看器 | 适应窗口 `fit_screen`、旋转 `refresh`、网页全屏 `open_in_full`、原生全屏 `fullscreen`；网页全屏不再与适应窗口共用图标；子集包含 `open_in_full` | 集成 + 单元 |
 | 缩放上下限 | 连续放大/缩小 | 夹在 8×（800%）与 0.1×（10%），继续按不越界 | 集成 |
 | 旋转 | 旋转按钮、`r` | 每次 +90° 并清偏移；包围盒宽高互换、中心不变；循环回 0 | 集成 |
 | 方向键平移 | 方向键/Shift+方向键 | 20px/60px；每次覆盖两轴（只动对应轴） | 集成 |
@@ -51,14 +55,13 @@ integration: tests/integration/media/preview.mjs
 | 图片空格防滚动 | 图片模式按空格 | 不滚动内容卡/窗口、变换不变、`defaultPrevented=true` | 集成 |
 | 快速关闭重开 | 关闭后立即点另一行 | 旧关闭不生效，新条目保持打开 450ms 后仍显示新图 | 集成 |
 | 快速翻页 | 连按 3 次 PageDown | 最终条目与计数一致（4 / 11） | 集成 |
-| 无 JS | 禁用脚本 | 无 host/dialog；媒体行链接直接打开原图 | 集成 |
 | 静态契约 | app.js/app.css | 键名、控件 data-media、aria-modal/live/pressed、preload/playsinline/controls、140ms/200ms、reduced-motion CSS、touch-action、焦点样式 | 单元 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/media/preview/MED-03/README.md`](../../../../tests/fixtures/media/preview/MED-03/README.md)（真实尺寸 PNG：1200×900、300×1200、32×32、1600×10、20000×10；真实 WebM/MP4/WAV/MP3；无效 `.mp4` 与坏 `.png`；另有只读 `readme.md` 非媒体行）。
-- 单元测试：[`tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs`](../../../../tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs)，校验内嵌 CSS 的全屏/减动效/触摸/焦点契约与内嵌 JS 的键名、控件、ARIA 标签、140ms/200ms 关闭兜底、指针捕获与媒体属性。
-- 集成测试：[`tests/integration/media/preview.mjs`](../../../../tests/integration/media/preview.mjs) 的 `MED-03`（实现于 `_preview-med03.mjs`），用真实 Chrome 的 CDP 指针/滚轮/触摸/键盘与 Fullscreen API 断言几何、变换、播放、焦点、全屏、关闭时序与减动效；音视频播放断言仅在浏览器 `canPlayType`/元数据可用时执行，否则仍断言原生元素与结构。
+- 单元测试：[`tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs`](../../../../tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs)，校验内嵌 CSS 的全屏/减动效/触摸/焦点/图标选择器契约与内嵌 JS 的键名、控件、ARIA 标签、图标映射、140ms/200ms 关闭兜底、指针捕获与媒体属性。
+- 集成测试：[`tests/integration/media/preview.mjs`](../../../../tests/integration/media/preview.mjs) 的 `MED-03`（实现于 `_preview-med03.mjs`），用真实 Chrome 的 CDP 指针/滚轮/触摸/键盘与 Fullscreen API 断言几何、变换、播放、焦点、工具条图标、全屏、关闭时序与减动效；音视频播放断言仅在浏览器 `canPlayType`/元数据可用时执行，否则仍断言原生元素与结构。
 - 实现入口：[`web/src/islands/media.tsx`](../../../../web/src/islands/media.tsx)（图片变换/工具条/舞台/dialog）、[`web/src/islands/media-hooks.ts`](../../../../web/src/islands/media-hooks.ts)（`useMediaTransform`、`useMediaGestures`、`useMediaKeys`、`useMediaClose`、`useFullscreen`、`useImageRefit`）、[`web/src/styles/base.css`](../../../../web/src/styles/base.css) 与 [`web/src/styles/m3.css`](../../../../web/src/styles/m3.css)（全屏/减动效/焦点/手势样式）。
 
 ## 已知边界
@@ -67,7 +70,7 @@ integration: tests/integration/media/preview.mjs
 - **关闭完成时间不按 140ms 硬断言**：声明动画为 140ms、兜底为 200ms；headless 下动画/定时器可被渲染负载拉长（实测远超 140ms），因此集成测试断言声明时长、`.is-closing`、backdrop 名称与兜底在有限时间内完成（≥150ms、≤3s），而不是墙钟精确 140ms。
 - **同类型音视频切换复用节点**：视频→视频、音频→音频只替换 `src` 而不是卸载后重建；暂停与 `currentTime=0` 仍成立。只有跨类型（视频→图片/音频）才会卸载旧元素。
 - **Esc 与原生全屏**：原生全屏中的第一次 Esc 由浏览器消费为退出全屏，不触发 dialog 的 cancel；对话框保持打开并在窗口模式重 fit；第二次 Esc 才关闭并回当前行焦点。
-- **空格交给原生控件**：焦点在媒体元素本身时，预览岛的 keydown 直接返回，不调用 `play/pause`；实际播放/暂停由 Chrome 原生控件决定（本机实测会切换）。测试只断言「预览岛未调用 JS play/pause 且焦点仍在媒体上」，避免绑定不同平台的原生空格行为。
+- **空格交给原生控件**：焦点在媒体元素本身时，媒体查看器的 keydown 直接返回，不调用 `play/pause`；实际播放/暂停由 Chrome 原生控件决定（本机实测会切换）。测试只断言「媒体查看器未调用 JS play/pause 且焦点仍在媒体上」，避免绑定不同平台的原生空格行为。
 - **方向键不是累加**：方向键每次把对应轴设为步长并将另一轴归零；Shift 步长为 60px。若期望连续拖动式多轴累积需改产品行为与测试。
 - **Tab 的中间 body 停靠点**：模态 dialog 的 Tab 循环在最后一个按钮与第一个按钮之间会有一站 `document.body`；背景目录行/链接始终不可聚焦。这是浏览器对 `showModal` 的实测行为，测试允许 `BODY` 但不允许背景控件。
 - **全屏 API 需要用户手势**：无手势调用会被浏览器拒绝；集成通过真实指针/键盘点击触发，`requestFullscreen` 被拒或不存在时静默忽略，标签保持「全屏」。

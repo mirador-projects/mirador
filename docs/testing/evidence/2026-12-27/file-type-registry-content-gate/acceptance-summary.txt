@@ -1,0 +1,23 @@
+2026-12-27 统一文件类型元数据与内容保持门结构优化 — 最终全量验收摘要
+
+命令：bash tests/run-all.sh
+结果：EXIT:0 / ALL LOCAL CHECKS PASSED
+
+关键输出：
+feature map OK: 13 categories, 21 subcategories, 88 features, 1380 branch rows, 88 integration scenarios
+source contracts OK (457 checks)
+doc links: ok (1626 checked)
+css baseline: ok (14 stylesheets, Chromium 111+)
+js baseline: ok (target chrome111, API baseline 111+)
+code standards: ok（生产文件143个、测试文件255个、生产函数1950个；超限文件0项、超限函数0项，与基线一致）
+Features: 88  assertions: 8685 passed, 0 failed, 0 with zero assertions, 0 failed
+baseline-probe: PASS (profile 111)
+ALL LOCAL CHECKS PASSED
+
+Rust 单元：526 passed / 1 ignored / 0 failed
+功能集成：88 features / 8685 assertions / 0 failed
+功能追踪：1380 分支行 / 88 集成场景；源码契约 457 项；文档链接 1626 项
+代码规模：生产 143 文件 / 255 测试文件 / 生产函数 1950，超限 0
+定向验证：6 features / 690 assertions / 0 failed；演示服务冒烟 98 PASS / 0 FAIL
+
+完整日志：本地 .logs/run-all.log（由 tests/run-all.sh 生成，不入库）；本次最终运行副本 /tmp/run-all-file-types-final.log。

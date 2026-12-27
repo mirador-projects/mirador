@@ -82,11 +82,6 @@
 .sort-mark { display: inline-block; width: 10px; text-align: center; font-size: 10px; }
 .dir-head [aria-sort="ascending"] .sort-mark::after { content: "↑"; }
 .dir-head [aria-sort="descending"] .sort-mark::after { content: "↓"; }
-html.no-js .dir-sort { margin: 0; padding: 0; pointer-events: none; cursor: default; }
-@media (hover: hover) {
-  html.no-js .dir-sort:hover { color: inherit; background: transparent; }
-}
-html.no-js .sort-mark { display: none; }
 .dir-row {
   display: grid;
   grid-template-columns: 30px minmax(0, 1fr) 88px 150px 80px;
@@ -212,7 +207,6 @@ button.action { font-family: inherit; line-height: 1.2; }
 .export-confirm-paths li { overflow-wrap: anywhere; }
 .export-confirm-hint { margin: 6px 0 0; font: var(--md-sys-typescale-body-small); color: var(--md-sys-color-on-surface-variant); }
 .export-confirm.has-details .export-confirm-actions { flex: none; flex-wrap: wrap; }
-html.no-js .export-action { display: none !important; }
 .export-menu {
   position: fixed;
   z-index: 75;

@@ -147,24 +147,21 @@ async fn html_xhtml_are_raw_with_source_preview_and_download() {
 }
 
 #[tokio::test]
-async fn disabled_html_plugin_keeps_html_an_attachment_on_the_main_origin() {
+async fn formatter_switches_never_change_html_delivery_on_the_main_origin() {
     let dir = html_fixture();
     let root = root_of(&dir);
     let html_bytes = std::fs::read(root.join("index.html")).unwrap();
-    let host = Arc::new(builtins_without(&["ext-html"]));
+    let host = Arc::new(formatters_disabled());
     let app = app(state(&root).with_plugins(host));
 
-    // ext-html off (PLG-02): the original bytes on the main origin as an
-    // attachment, without a CSP or forced charset.
+    // With every optional formatter off, HTML/XHTML are still the original
+    // documents on the main origin: raw bytes, no CSP, no forced charset and no
+    // attachment disposition.
     let (status, headers, body) = get(&app, "/index.html").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, "content-type"), Some("text/html"));
     assert_eq!(header(&headers, "content-security-policy"), None);
-    assert!(
-        header(&headers, "content-disposition")
-            .unwrap_or_default()
-            .contains("attachment")
-    );
+    assert_eq!(header(&headers, "content-disposition"), None);
     assert_eq!(body, html_bytes);
     let (status, headers, body) = get(&app, "/page.xhtml").await;
     assert_eq!(status, StatusCode::OK);
@@ -172,28 +169,35 @@ async fn disabled_html_plugin_keeps_html_an_attachment_on_the_main_origin() {
         header(&headers, "content-type"),
         Some("application/xhtml+xml")
     );
-    assert!(header(&headers, "content-disposition").is_some());
+    assert_eq!(header(&headers, "content-security-policy"), None);
+    assert_eq!(header(&headers, "content-disposition"), None);
     assert_eq!(body, std::fs::read(root.join("page.xhtml")).unwrap());
 
-    // Explicit `?download=1` works. With ext-html off, even `?raw=1` stays an
-    // attachment (the existing PLG-02 boundary: the HTML branch wins over the
-    // source page), and the main origin never inlines the document.
+    // `?download=1` is still the explicit attachment; `?raw=1` and `?view=1`
+    // keep their main-origin document/source semantics.
     let (status, headers, _) = get(&app, "/index.html?download=1").await;
     assert_eq!(status, StatusCode::OK);
     assert!(header(&headers, "content-disposition").is_some());
-    for uri in ["/index.html?raw=1", "/index.html?view=1"] {
-        let (status, headers, body) = get(&app, uri).await;
-        assert_eq!(status, StatusCode::OK, "{uri}");
-        assert_eq!(header(&headers, "content-type"), Some("text/html"), "{uri}");
-        assert_eq!(header(&headers, "content-security-policy"), None, "{uri}");
-        assert!(
-            header(&headers, "content-disposition")
-                .unwrap_or_default()
-                .contains("attachment"),
-            "{uri}"
-        );
-        assert_eq!(body, html_bytes, "{uri}");
-    }
+    let (status, headers, body) = get(&app, "/index.html?raw=1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        header(&headers, "content-type"),
+        Some("text/html; charset=utf-8")
+    );
+    assert_eq!(header(&headers, "content-disposition"), None);
+    assert!(body_text(&body).contains("class=\"source-wrap\""));
+    let (status, headers, body) = get(&app, "/index.html?view=1").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(header(&headers, "content-type"), Some("text/html"));
+    assert_eq!(header(&headers, "content-disposition"), None);
+    assert_eq!(body, html_bytes);
+
+    // The directory keeps the HTML source entry regardless of formatter
+    // switches.
+    let (_, _, body) = get(&app, "/").await;
+    let listing = body_text(&body);
+    assert!(listing.contains("href=\"/index.html?raw=1\""), "{listing}");
+    assert!(listing.contains("href=\"/page.xhtml?raw=1\""), "{listing}");
 }
 
 #[tokio::test]

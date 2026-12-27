@@ -134,14 +134,70 @@ pub(super) fn meta_labels(html: &str) -> Vec<String> {
     labels
 }
 
-pub(super) fn islands(html: &str) -> String {
+/// Tokens of a page's `data-islands` manifest. The complete page-kind
+/// manifests are pinned by the UI-01/UI-10 contract tests; markdown tests only
+/// assert the islands their feature depends on.
+pub(super) fn island_tokens(html: &str) -> Vec<&str> {
     attr_values(html, "data-islands=\"")
         .first()
         .copied()
         .unwrap_or("")
-        .to_string()
+        .split_whitespace()
+        .collect()
 }
 
-/// The light-source island manifest: no toc/code/linetarget/media/export and
-/// no source/minimap enhancement.
-pub(super) const LITE_ISLANDS: &str = "appearance nav islandhead more totop scrollbar filetools";
+/// Assert a page's islands contain `present` and exclude `absent`.
+pub(super) fn assert_islands(html: &str, present: &[&str], absent: &[&str]) {
+    let tokens = island_tokens(html);
+    for island in present {
+        assert!(
+            tokens.contains(island),
+            "islands missing {island}: {tokens:?}"
+        );
+    }
+    for island in absent {
+        assert!(
+            !tokens.contains(island),
+            "islands must not include {island}: {tokens:?}"
+        );
+    }
+}
+
+/// Rendered document page: TOC, code bar, line targeting, export and file
+/// tools are mounted; source/minimap and the global media service are not
+/// page islands.
+pub(super) fn assert_document_islands(html: &str) {
+    assert_islands(
+        html,
+        &["filetools", "toc", "code", "linetarget", "export"],
+        &["source", "minimap", "media"],
+    );
+}
+
+/// Lightweight source page: filetools remains, while source/minimap and the
+/// document-only islands (toc/code/linetarget/export) are absent.
+pub(super) fn assert_light_source_islands(html: &str) {
+    assert_islands(
+        html,
+        &["filetools"],
+        &[
+            "source",
+            "minimap",
+            "toc",
+            "code",
+            "linetarget",
+            "export",
+            "media",
+        ],
+    );
+}
+
+/// Normal source page: filetools/source/minimap are mounted without the
+/// document-only islands or the media page island.
+pub(super) fn assert_source_islands(html: &str) {
+    assert_islands(
+        html,
+        &["filetools", "source", "minimap"],
+        &["toc", "code", "linetarget", "export", "media"],
+    );
+}

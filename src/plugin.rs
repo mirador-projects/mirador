@@ -1,10 +1,11 @@
-//! Plugin host and capability composition.
+//! Plugin host for core capabilities and optional formatter providers.
 //!
-//! The core stays a single offline binary. Built-in features are registered as
-//! plugins at startup; optional external formatters come from system PATH or
-//! `plugins/` directories and disappear cleanly when missing. Registrations
-//! are reversible effects and plugins declare capability dependencies
-//! (coeffects), adapted from Cordis / DeepSeek Harness to Rust.
+//! Built-in site features (pages, islands, previews, exports) are compiled in
+//! and always enabled; they are not plugin-switchable. This host composes the
+//! read-only core capability records with formatter providers: built-in
+//! Prettier, optional system tools from PATH, and external formatter manifests
+//! under `plugins/`. Registrations are reversible effects and providers
+//! declare capability dependencies (coeffects).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -165,117 +166,12 @@ impl FormatProvider {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PreviewKind {
-    Archive,
-    Html,
-    Markdown,
-    Media,
-    Source,
-}
-
-impl PreviewKind {
-    pub fn id(self) -> &'static str {
-        match self {
-            PreviewKind::Archive => "archive",
-            PreviewKind::Html => "html",
-            PreviewKind::Markdown => "markdown",
-            PreviewKind::Media => "media",
-            PreviewKind::Source => "source",
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct PreviewProcessor {
-    pub id: String,
-    pub plugin_id: String,
-    pub priority: u16,
-    pub kind: PreviewKind,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ActionKind {
-    HtmlSource,
-    Export,
-}
-
-#[derive(Debug, Clone)]
-pub struct ActionContribution {
-    pub plugin_id: String,
-    pub action: ActionKind,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum IslandKind {
-    Media,
-    Toc,
-    Code,
-    LineTarget,
-    Source,
-    Minimap,
-    Export,
-}
-
-impl IslandKind {
-    pub fn id(self) -> &'static str {
-        match self {
-            IslandKind::Media => "media",
-            IslandKind::Toc => "toc",
-            IslandKind::Code => "code",
-            IslandKind::LineTarget => "linetarget",
-            IslandKind::Source => "source",
-            IslandKind::Minimap => "minimap",
-            IslandKind::Export => "export",
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct IslandContribution {
-    pub plugin_id: String,
-    pub island: IslandKind,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AssetKind {
-    HighlightCss,
-    HighlightJs,
-}
-
-#[derive(Debug, Clone)]
-pub struct AssetContribution {
-    pub plugin_id: String,
-    pub asset: AssetKind,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ServiceKind {
-    Highlight,
-}
-
-#[derive(Debug, Clone)]
-pub struct ServiceContribution {
-    pub plugin_id: String,
-    pub service: ServiceKind,
-}
-
 /// Shared context that plugins contribute to. Every registration returns an
 /// [`Effect`] whose `revert` removes exactly what it added.
 #[derive(Debug, Clone, Default)]
 pub struct Context {
     capabilities: BTreeSet<String>,
     pub format_providers: Vec<FormatProvider>,
-    pub previews: Vec<PreviewProcessor>,
-    pub actions: Vec<ActionContribution>,
-    pub islands: Vec<IslandContribution>,
-    pub assets: Vec<AssetContribution>,
-    pub services: Vec<ServiceContribution>,
     pub diagnostics: Vec<String>,
 }
 
@@ -311,98 +207,12 @@ impl Context {
         self.capabilities.insert(format!("format:{plugin_id}"));
         Effect {
             provider_ids: vec![id],
-            ..Effect::default()
-        }
-    }
-
-    pub fn register_preview(
-        &mut self,
-        plugin_id: &str,
-        kind: PreviewKind,
-        priority: u16,
-    ) -> Effect {
-        let id = format!("{plugin_id}:{}", kind.id());
-        self.previews.push(PreviewProcessor {
-            id: id.clone(),
-            plugin_id: plugin_id.to_string(),
-            priority,
-            kind,
-        });
-        Effect {
-            preview_ids: vec![id],
-            ..Effect::default()
-        }
-    }
-
-    pub fn register_action(&mut self, plugin_id: &str, action: ActionKind) -> Effect {
-        self.actions.push(ActionContribution {
-            plugin_id: plugin_id.to_string(),
-            action,
-        });
-        Effect {
-            actions: vec![(plugin_id.to_string(), action)],
-            ..Effect::default()
-        }
-    }
-
-    pub fn register_island(&mut self, plugin_id: &str, island: IslandKind) -> Effect {
-        self.islands.push(IslandContribution {
-            plugin_id: plugin_id.to_string(),
-            island,
-        });
-        Effect {
-            islands: vec![(plugin_id.to_string(), island)],
-            ..Effect::default()
-        }
-    }
-
-    pub fn register_asset(&mut self, plugin_id: &str, asset: AssetKind) -> Effect {
-        self.assets.push(AssetContribution {
-            plugin_id: plugin_id.to_string(),
-            asset,
-        });
-        Effect {
-            assets: vec![(plugin_id.to_string(), asset)],
-            ..Effect::default()
-        }
-    }
-
-    pub fn register_service(&mut self, plugin_id: &str, service: ServiceKind) -> Effect {
-        self.services.push(ServiceContribution {
-            plugin_id: plugin_id.to_string(),
-            service,
-        });
-        Effect {
-            services: vec![(plugin_id.to_string(), service)],
-            ..Effect::default()
         }
     }
 
     pub fn revert(&mut self, effect: Effect) {
         self.format_providers
             .retain(|provider| !effect.provider_ids.contains(&provider.id));
-        self.previews
-            .retain(|processor| !effect.preview_ids.contains(&processor.id));
-        self.actions.retain(|contribution| {
-            !effect.actions.iter().any(|(plugin, action)| {
-                plugin == &contribution.plugin_id && *action == contribution.action
-            })
-        });
-        self.islands.retain(|contribution| {
-            !effect.islands.iter().any(|(plugin, island)| {
-                plugin == &contribution.plugin_id && *island == contribution.island
-            })
-        });
-        self.assets.retain(|contribution| {
-            !effect.assets.iter().any(|(plugin, asset)| {
-                plugin == &contribution.plugin_id && *asset == contribution.asset
-            })
-        });
-        self.services.retain(|contribution| {
-            !effect.services.iter().any(|(plugin, service)| {
-                plugin == &contribution.plugin_id && *service == contribution.service
-            })
-        });
         if self.format_providers.is_empty() {
             self.capabilities.remove("format");
         }
@@ -426,11 +236,6 @@ impl Context {
 #[derive(Debug, Default)]
 pub struct Effect {
     provider_ids: Vec<String>,
-    preview_ids: Vec<String>,
-    actions: Vec<(String, ActionKind)>,
-    islands: Vec<(String, IslandKind)>,
-    assets: Vec<(String, AssetKind)>,
-    services: Vec<(String, ServiceKind)>,
 }
 
 impl Effect {
@@ -440,20 +245,10 @@ impl Effect {
 
     pub fn is_empty(&self) -> bool {
         self.provider_ids.is_empty()
-            && self.preview_ids.is_empty()
-            && self.actions.is_empty()
-            && self.islands.is_empty()
-            && self.assets.is_empty()
-            && self.services.is_empty()
     }
 
     pub fn extend(&mut self, other: Effect) {
         self.provider_ids.extend(other.provider_ids);
-        self.preview_ids.extend(other.preview_ids);
-        self.actions.extend(other.actions);
-        self.islands.extend(other.islands);
-        self.assets.extend(other.assets);
-        self.services.extend(other.services);
     }
 }
 
@@ -488,11 +283,6 @@ pub struct PluginRecord {
 pub struct PluginHost {
     pub records: Vec<PluginRecord>,
     pub providers: Vec<FormatProvider>,
-    pub previews: Vec<PreviewProcessor>,
-    pub actions: Vec<ActionContribution>,
-    pub islands: Vec<IslandContribution>,
-    pub assets: Vec<AssetContribution>,
-    pub services: Vec<ServiceContribution>,
     pub capabilities: BTreeSet<String>,
     pub diagnostics: Vec<String>,
     pub plugin_dirs: Vec<PathBuf>,
@@ -524,40 +314,6 @@ impl PluginHost {
                 .then_with(|| left_index.cmp(right_index))
         });
         matches.into_iter().map(|(_, provider)| provider).collect()
-    }
-
-    pub fn preview(&self, kind: PreviewKind) -> bool {
-        self.previews.iter().any(|processor| processor.kind == kind)
-    }
-
-    pub fn action(&self, action: ActionKind) -> bool {
-        self.actions
-            .iter()
-            .any(|contribution| contribution.action == action)
-    }
-
-    pub fn island(&self, island: IslandKind) -> bool {
-        self.islands
-            .iter()
-            .any(|contribution| contribution.island == island)
-    }
-
-    pub fn asset(&self, asset: AssetKind) -> bool {
-        self.assets
-            .iter()
-            .any(|contribution| contribution.asset == asset)
-    }
-
-    pub fn service(&self, service: ServiceKind) -> bool {
-        self.services
-            .iter()
-            .any(|contribution| contribution.service == service)
-    }
-
-    pub fn highlight_enabled(&self) -> bool {
-        self.service(ServiceKind::Highlight)
-            && self.asset(AssetKind::HighlightCss)
-            && self.asset(AssetKind::HighlightJs)
     }
 
     pub fn provider_by_id(&self, id: &str) -> Option<&FormatProvider> {
@@ -679,11 +435,6 @@ fn compose(
     PluginHost {
         records,
         providers: ctx.format_providers,
-        previews: ctx.previews,
-        actions: ctx.actions,
-        islands: ctx.islands,
-        assets: ctx.assets,
-        services: ctx.services,
         capabilities: ctx.capabilities,
         diagnostics: ctx.diagnostics,
         plugin_dirs,

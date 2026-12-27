@@ -103,11 +103,11 @@ pub(super) async fn sniff_text(path: &Path, allow_bom: bool) -> Option<bool> {
 }
 
 pub(super) fn is_text_ext(ext: &str) -> bool {
-    TEXT_EXT.contains(&ext)
+    crate::file_types::is_text_ext(ext)
 }
 
 pub(super) fn is_text_name(name: &str) -> bool {
-    TEXT_NAMES.contains(&name)
+    crate::file_types::is_text_name(name)
 }
 
 pub(super) fn image_mime(ext: &str) -> &'static str {

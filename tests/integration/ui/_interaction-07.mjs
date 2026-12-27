@@ -26,7 +26,11 @@ async function slowPreview(t, page, server) {
   await click(page, '.dir-row[data-file="doc.md"] a.nm');
   t.eq('fast navigation lands on the document', await page.waitFor(`location.pathname === '/doc.md' && document.readyState === 'complete'`, 6000), true);
   let log = await readLoadingEvents(page);
-  t.eq('fast navigation below the anti-flash delay shows no overlay', showsOf(log).length === 0 && log.events.some((event) => event.type === 'pagehide' && event.overlay === 'absent'), true);
+  t.eq(
+    'fast navigation below the anti-flash delay shows no overlay',
+    showsOf(log).length === 0 && (await page.evaluate(`document.querySelector('.loading-overlay') === null`)),
+    true,
+  );
 
   // Slow preview navigation.
   await page.goto(`${server.url}/`);
@@ -44,7 +48,12 @@ async function slowPreview(t, page, server) {
   t.eq('navigation overlay waits for the ~180ms anti-flash delay', delay >= 150 && delay <= 700, true);
   t.eq('navigation overlay runs the shared fade-in and preview scene animations', [show?.overlayAnimation, show?.cardAnimation, show?.sceneAnimations?.includes('pv-page'), show?.sceneAnimations?.includes('pv-back')], ['loading-overlay-in', 'loading-card-in', true, true]);
   t.eq('navigation overlay is a compact centered fixed card over a full-screen scrim', Boolean(settled && settled.position === 'fixed' && settled.full && settled.overlayOpacity === '1' && settled.dock === '' && settled.card && settled.card.width < 420 && settled.card.height < 150 && Math.abs(settled.card.left + settled.card.width / 2 - settled.viewport.width / 2) <= 2 && Math.abs(settled.card.top + settled.card.height / 2 - settled.viewport.height / 2) <= 2), true);
-  t.eq('pagehide clears the overlay and hides it before the snapshot', log.events.some((event) => event.type === 'pagehide' && event.overlay === 'absent') && log.events.some((event) => event.type === 'hide'), true);
+  t.eq(
+    'client route completion closes the overlay and records one hide',
+    log.events.some((event) => event.type === 'hide') &&
+      (await page.evaluate(`document.querySelector('.loading-overlay') === null`)),
+    true,
+  );
   await page.evaluate(`history.back()`);
   t.eq('history back restores the directory', await page.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
   await sleep(350);
@@ -70,7 +79,12 @@ async function timeoutRecovery(t, page, server) {
   const log = await readLoadingEvents(page);
   const show = showsOf(log)[0] || null;
   const hide = log.events.find((event) => event.type === 'hide') || null;
-  t.eq('stalled navigation overlay auto-recovers on the 15s fallback timeout before pagehide', Boolean(show && hide && hide.t - show.t >= 200 && hide.t - show.t <= 900 && log.events.some((event) => event.type === 'pagehide' && event.overlay === 'absent')), true);
+  t.eq(
+    'stalled navigation overlay auto-recovers on the 15s fallback timeout',
+    Boolean(show && hide && hide.t - show.t >= 200 && hide.t - show.t <= 900) &&
+      (await page.evaluate(`document.querySelector('.loading-overlay') === null`)),
+    true,
+  );
 }
 
 async function exclusions(t, page, server) {

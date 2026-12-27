@@ -1,6 +1,4 @@
 // ARC-05: encrypted archives, password modal, unlock endpoint and sessions.
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { fetchText, withServer } from '../../support/harness.mjs';
 import {
   docRequest,
@@ -19,6 +17,8 @@ function cookieOf(res) {
   return first;
 }
 
+const islandsOf = (html) => ((/data-islands="([^"]*)"/.exec(html) || [])[1] || '').split(/\s+/).filter(Boolean);
+
 export async function arc05(t, ctx) {
   const root = ctx.fixtureRoot;
 
@@ -36,11 +36,15 @@ export async function arc05(t, ctx) {
       '<form class="archive-lock-form" id="archive-unlock-form" method="post" action="/_archive?__mirador=archive">',
       '<input type="hidden" name="path" value="encrypted-aes.zip/">',
       'id="archive-unlock-layer">encrypted-aes.zip<',
-      'data-islands="appearance nav archive totop scrollbar"',
       'id="archive-unlock-submit" type="submit">解锁预览',
     ]) {
       t.includes(`encrypted prompt has ${needle}`, prompt.text, needle);
     }
+    const promptIslands = islandsOf(prompt.text);
+    t.eq('encrypted prompt mounts the archive island without document, directory or media islands',
+      [promptIslands.includes('archive'),
+        ['toc', 'code', 'linetarget', 'source', 'minimap', 'dirrows', 'dirzip', 'islandhead', 'media'].every((name) => !promptIslands.includes(name))],
+      [true, true]);
     const passwordInput = prompt.text.match(/<input[^>]*id="archive-unlock-password"[^>]*>/)?.[0] || '';
     for (const attr of ['type="password"', 'maxlength="512"', 'autocomplete="off"', 'aria-required="true"', 'autofocus']) {
       t.includes(`encrypted prompt password input has ${attr}`, passwordInput, attr);
@@ -93,7 +97,7 @@ export async function arc05(t, ctx) {
     const half = await unlockArchive(server.url, 'encrypted-aes.zip/', 'x'.repeat(512));
     t.eq('512-byte wrong password reaches the verifier', [half.status, half.json?.title], [401, '密码不正确']);
 
-    // Native form (no JS): wrong re-renders the prompt, right is a 303.
+    // Native HTML form POST: wrong re-renders the prompt, right is a 303.
     const nativeWrong = await nativeUnlock(server.url, 'encrypted.zip/', 'wrong');
     t.eq('native form wrong password stays on the prompt', [nativeWrong.status, nativeWrong.text.includes('archive-unlock-dialog'), nativeWrong.text.includes('密码不正确')], [200, true, true]);
     t.excludes('native form wrong password leaks no content', nativeWrong.text, 'secret payload');
@@ -241,7 +245,7 @@ export async function arc05(t, ctx) {
     t.includes('nested refresh clears the session', refresh.headers.get('set-cookie') || '', 'Max-Age=0');
 
     // Browser: modal dialog, inline errors, unlock, in-archive links, reload,
-    // nested layers, plain-outer cancel, nested cancel and no-JS native form.
+    // nested layers, plain-outer cancel and nested cancel.
     await ctx.withPage(async (page) => {
       await page.goto(`${server.url}/encrypted-aes.zip/`);
       t.eq('browser prompt becomes a modal dialog', await page.waitFor(`(() => { const d = document.getElementById('archive-unlock-dialog'); return !!d && d.open && d.matches(':modal'); })()`, 4000), true);
@@ -326,20 +330,6 @@ export async function arc05(t, ctx) {
       await unlockArchive(server.url, 'encrypted.zip/', 'log-probe-9f3c-secret');
     });
 
-    // No-JS page: the server-rendered <dialog open> and native form work alone.
-    await ctx.withPage(async (page) => {
-      await page.send('Emulation.setScriptExecutionDisabled', { value: true });
-      await page.goto(`${server.url}/encrypted.zip/`);
-      t.eq('no-JS prompt is a server-rendered open dialog', await page.evaluate(`(() => { const d = document.getElementById('archive-unlock-dialog'); return !!d && d.open; })()`), true);
-      await page.evaluate(`document.getElementById('archive-unlock-form').requestSubmit()`);
-      t.eq('no-JS empty password shows the server error in the dialog', await page.waitFor(`location.pathname === '/_archive' && document.getElementById('archive-unlock-error')?.textContent.includes('请输入密码') && document.getElementById('archive-unlock-dialog')?.open === true`, 5000), true);
-      await page.evaluate(`document.getElementById('archive-unlock-password').value = 'wrong-pass'; document.getElementById('archive-unlock-form').requestSubmit()`);
-      t.eq('no-JS wrong password re-renders the prompt with an inline error', await page.waitFor(`location.pathname === '/_archive' && document.getElementById('archive-unlock-error')?.textContent.includes('密码不正确') && document.getElementById('archive-unlock-dialog')?.open === true`, 5000), true);
-      t.eq('no-JS wrong password leaks no entries', await page.evaluate(`!document.body.textContent.includes('secret.txt') && !document.body.textContent.includes('secret payload')`), true);
-      await page.evaluate(`document.getElementById('archive-unlock-password').value = 'secret'; document.getElementById('archive-unlock-form').requestSubmit()`);
-      t.eq('no-JS right password lands on the archive listing', await page.waitFor(`location.pathname === '/encrypted.zip/' && document.readyState === 'complete' && document.body.textContent.includes('secret.txt')`, 6000), true);
-    });
-
     // Verbose log records the unlock route without body/password; config files
     // (profile, run records) never contain any password either.
     await sleep(300);
@@ -378,27 +368,6 @@ export async function arc05(t, ctx) {
     // pass asks for the password again and leaks no entry content.
     const direct = await rawFetch(`${server.url}/encrypted-aes.zip/docs/page.html`, { headers: { cookie } });
     t.eq('direct encrypted HTML re-entry asks again', [direct.status, direct.text.includes('archive-unlock-dialog'), direct.text.includes('<h1>Archive HTML</h1>')], [200, true, false]);
-  });
-
-  // Archive preview plugin disabled: unlock POST 404, GET marker still 405, and
-  // the encrypted container is only reachable as an ordinary file.
-  await withServer({
-    root,
-    noSettings: true,
-    unitName: 'arc05-noplugin',
-    setupConfig: async (configDir) => {
-      const dir = join(configDir, 'instances', 'arc05-noplugin');
-      await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, 'settings.toml'), '[plugins]\next-archive = false\n');
-    },
-  }, async (server) => {
-    const disabledUnlock = await unlockArchive(server.url, 'encrypted-aes.zip/', 'aes-pass');
-    t.eq('plugin off hides the unlock POST', [disabledUnlock.status, disabledUnlock.text], [404, 'Not Found']);
-    const disabledGet = await fetchText(`${server.url}/_archive?__mirador=archive`);
-    t.eq('plugin off keeps the GET marker 405', [disabledGet.status, disabledGet.text], [405, '这个操作暂时不支持']);
-    t.eq('plugin off hides the encrypted virtual directory', (await rawFetch(`${server.url}/encrypted-aes.zip/`)).status, 404);
-    const rawContainer = await rawFetch(`${server.url}/encrypted-aes.zip`);
-    t.eq('plugin off exposes the encrypted container only as a file', [rawContainer.status, rawContainer.headers.get('content-type'), rawContainer.buffer.subarray(0, 2).toString('latin1')], [200, 'application/zip', 'PK']);
   });
 
   // TLS: the unlock cookie carries Secure (HTTP contrast asserted above).

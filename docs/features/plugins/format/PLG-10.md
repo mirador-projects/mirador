@@ -38,7 +38,7 @@ integration: tests/integration/plugins/format.mjs
 | 同次调高 | 同一次保存写 1024 B 并上传 | 303；`plugins.toml` 写 `format_max_upload_bytes = "1024"`；`tools/biome-<hash>` 写入且字节一致 | 集成 |
 | 上传字段映射 | 全局页面 HTML | 出现 `formatter_path_*`、`formatter_file_*`、`format_max_upload_bytes_value/_unit`、csrf 与 `plugins_revision`（无 trust 字段）；运行单元页只有输出/并发字段 | 跨层契约脚本 + 集成 |
 | 限制区分 | `--max-preview 8` vs 输出上限 8 vs 32 MiB 硬限 vs 33 MiB body vs 上传上限 | 各自 413/422 与文案不同：预览 8 触发 413 preview；输出 9 字节触发 422 output；32 MiB+1 触发 413 preview 硬限；34 MiB body 触发 413「请求体过大」；上传超限 413「可执行文件超过上传上限」 | 跨层契约脚本 + 单元 + 集成（PLG-07/10） |
-| `--from` 作用域 | 源单元有 `[plugins] ext-highlight=false` 与全局 `formatter_paths`；移除全局文件后 `--from` 创建目标 | 目标 `settings.toml` 含 `ext-highlight = false`、无 `formatter_paths`；源码页无 rustfmt provider（不继承全局工具路径）且无高亮资源；开关被继承 | 跨层契约脚本 + 集成 |
+| `--from` 作用域 | 源单元有 `[plugins] format-prettier=false` 与全局 `formatter_paths`；移除全局文件后 `--from` 创建目标 | 目标 `settings.toml` 含 `format-prettier = false`、无 `formatter_paths`；源码页无 rustfmt provider（不继承全局工具路径）且保留内置高亮资产；`data.json` 仍无 `prettier-json` provider，开关被继承 | 集成 |
 | 全局上传/输出上限存储位置 | 配置文件 | 输出/并发在运行单元 `settings.toml`；上传上限只存在全局 `plugins.toml`（运行单元设置无此字段）；CLI 限制写入 `settings.toml` | 跨层契约脚本 + 集成 |
 
 ## 验证映射

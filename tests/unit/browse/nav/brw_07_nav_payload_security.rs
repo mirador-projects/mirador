@@ -2,9 +2,11 @@
 
 use crate::common::*;
 use axum::http::StatusCode;
-use mirador::plugin::{PluginHost, PreviewKind};
 #[cfg(unix)]
 use mirador::server::AppState;
+
+#[path = "../../../support/plugin_host.rs"]
+mod plugin_host;
 
 fn nav_fixture() -> Fixture {
     let fixture = Fixture::new("root");
@@ -76,10 +78,13 @@ async fn nav_payload_structure_preload_depth_sorting_and_file_kinds() {
     assert_eq!(
         names(tree),
         [
+            ".hidden-dir",
             "alpha",
             "empty-dir",
             "l1",
             "my dir",
+            "node_modules",
+            ".DS_Store",
             ".env",
             "archive.zip",
             "bin.dat",
@@ -92,18 +97,30 @@ async fn nav_payload_structure_preload_depth_sorting_and_file_kinds() {
             "sample.pdf",
         ]
     );
-    // Hidden directories, SKIP_DIRS and .DS_Store never appear.
-    for hidden in [".hidden-dir", "node_modules", ".DS_Store"] {
-        assert!(!reply.text().contains(hidden), "leaked {hidden}");
-    }
-    // .DS_Store also never appears as a tree node name.
-    assert!(!tree.iter().any(|node| node["name"] == ".DS_Store"));
+    // Hidden directories, SKIP_DIRS and .DS_Store are ordinary entries.
+    let hidden_dir = find(tree, ".hidden-dir");
+    assert_eq!(hidden_dir["type"], "dir");
+    assert_eq!(names(children(hidden_dir)), ["secret.md"]);
+    let modules = find(tree, "node_modules");
+    assert_eq!(modules["type"], "dir");
+    let pkg = find(children(modules), "pkg");
+    assert_eq!(pkg["type"], "dir");
+    assert_eq!(names(children(pkg)), ["index.js"]);
+    let ds_store = find(tree, ".DS_Store");
+    assert_eq!(ds_store["type"], "file");
+    assert_eq!(ds_store["file_kind"], "binary");
+    assert_eq!(ds_store["href"], "/.DS_Store");
+    assert!(ds_store.get("loading_scene").is_none(), "{ds_store}");
 
     // Three preloaded levels: root -> l1 -> l2 -> l3 placeholder (no children key).
     let l1 = find(tree, "l1");
     assert_eq!(l1["type"], "dir");
     assert_eq!(l1["path"], "l1");
     assert!(l1.get("href").is_none());
+    assert!(
+        l1.get("media").is_none(),
+        "directory nodes omit media: {l1}"
+    );
     let l2 = find(children(l1), "l2");
     assert_eq!(l2["type"], "dir");
     let l3 = find(children(l2), "l3");
@@ -129,20 +146,40 @@ async fn nav_payload_structure_preload_depth_sorting_and_file_kinds() {
     let alpha = find(tree, "alpha");
     assert_eq!(names(children(alpha)), ["leaf.md"]);
 
-    // File nodes expose href, file_kind and loading_scene; placeholders do not.
+    // File nodes expose href, file_kind, loading_scene and media; placeholders
+    // do not. `media` is always present for image/video/audio files because the
+    // media viewer is a compiled-in global service.
     let expected = [
-        ("root.md", "doc", Some("preview"), "/root.md"),
-        ("image.png", "image", Some("preview"), "/image.png"),
-        ("sample.pdf", "pdf", Some("preview"), "/sample.pdf"),
-        ("page.html", "text", Some("preview"), "/page.html"),
-        ("page.xhtml", "text", Some("preview"), "/page.xhtml"),
-        ("Dockerfile", "text", Some("preview"), "/Dockerfile"),
-        ("clip.mp4", "binary", Some("preview"), "/clip.mp4"),
-        ("archive.zip", "binary", Some("extract"), "/archive.zip"),
-        ("bin.dat", "binary", None, "/bin.dat"),
-        (".env", "text", Some("preview"), "/.env"),
+        ("root.md", "doc", Some("preview"), "/root.md", None),
+        (
+            "image.png",
+            "image",
+            Some("preview"),
+            "/image.png",
+            Some("image"),
+        ),
+        ("sample.pdf", "pdf", Some("preview"), "/sample.pdf", None),
+        ("page.html", "text", Some("preview"), "/page.html", None),
+        ("page.xhtml", "text", Some("preview"), "/page.xhtml", None),
+        ("Dockerfile", "text", Some("preview"), "/Dockerfile", None),
+        (
+            "clip.mp4",
+            "binary",
+            Some("preview"),
+            "/clip.mp4",
+            Some("video"),
+        ),
+        (
+            "archive.zip",
+            "binary",
+            Some("extract"),
+            "/archive.zip",
+            None,
+        ),
+        ("bin.dat", "binary", None, "/bin.dat", None),
+        (".env", "text", Some("preview"), "/.env", None),
     ];
-    for (name, kind, scene, href) in expected {
+    for (name, kind, scene, href, media) in expected {
         let node = find(tree, name);
         assert_eq!(node["type"], "file", "{name}");
         assert_eq!(node["file_kind"], kind, "{name}: {node}");
@@ -150,6 +187,10 @@ async fn nav_payload_structure_preload_depth_sorting_and_file_kinds() {
         match scene {
             Some(scene) => assert_eq!(node["loading_scene"], scene, "{name}: {node}"),
             None => assert!(node.get("loading_scene").is_none(), "{name}: {node}"),
+        }
+        match media {
+            Some(media) => assert_eq!(node["media"], media, "{name}: {node}"),
+            None => assert!(node.get("media").is_none(), "{name}: {node}"),
         }
     }
     // Off-spine siblings at a lazy boundary have no placeholder children until expanded.
@@ -233,6 +274,19 @@ async fn lazy_dir_returns_one_level_and_active_spine_reveals_deep_entries() {
         "hidden active file must be reachable"
     );
 
+    // Hidden directory prefixes are accepted as well: the active spine locates
+    // the hidden directory and its child.
+    let hidden_dir_active = get(&app, "/_nav?__mirador=nav&active=.hidden-dir%2Fsecret.md").await;
+    assert_eq!(hidden_dir_active.status, StatusCode::OK);
+    let tree = hidden_dir_active.json()["tree"].as_array().unwrap().clone();
+    let hidden_dir = find(&tree, ".hidden-dir");
+    assert!(
+        children(hidden_dir)
+            .iter()
+            .any(|node| node["name"] == "secret.md"),
+        "hidden active directory must be reachable"
+    );
+
     // Illegal or over-long active values are ignored rather than failing.
     let over_long = "a/".repeat(2049);
     for active in ["../../outside.md", "l1/../root.md", over_long.as_str()] {
@@ -245,7 +299,7 @@ async fn lazy_dir_returns_one_level_and_active_spine_reveals_deep_entries() {
 }
 
 #[tokio::test]
-async fn lazy_dir_rejects_traversal_hidden_skipped_and_symlink_paths() {
+async fn lazy_dir_accepts_hidden_skipped_dirs_and_rejects_traversal_and_symlinks() {
     let fixture = nav_fixture();
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(outside.path().join("secret.md"), "# secret\n").unwrap();
@@ -255,8 +309,79 @@ async fn lazy_dir_rejects_traversal_hidden_skipped_and_symlink_paths() {
         symlink(outside.path(), fixture.path("outside")).unwrap();
         symlink(fixture.path("l1"), fixture.path("link")).unwrap();
         symlink(fixture.path("root.md"), fixture.path("linkfile.md")).unwrap();
+        symlink(fixture.path("image.png"), fixture.path("linkimage.png")).unwrap();
     }
     let app = router(app_state(fixture.root()));
+
+    // Hidden directories and SKIP_DIRS directories are lazy-loadable when they are
+    // real directories; each response lists exactly one level.
+    for (dir, expected) in [
+        (".hidden-dir", vec!["secret.md"]),
+        ("l1", vec!["l2", "other.md"]),
+    ] {
+        let reply = get(&app, &format!("/_nav?__mirador=nav&dir={dir}")).await;
+        assert_eq!(reply.status, StatusCode::OK, "{dir}");
+        let payload = reply.json();
+        assert_eq!(payload["dir"], dir, "{dir}");
+        assert_eq!(
+            names(payload["nodes"].as_array().unwrap()),
+            expected,
+            "{dir}"
+        );
+    }
+    let modules = get(&app, "/_nav?__mirador=nav&dir=node_modules").await;
+    assert_eq!(modules.status, StatusCode::OK);
+    let modules_payload = modules.json();
+    assert_eq!(names(modules_payload["nodes"].as_array().unwrap()), ["pkg"]);
+    let pkg = find(modules_payload["nodes"].as_array().unwrap(), "pkg");
+    assert!(
+        pkg.get("children").is_none(),
+        "lazy dir must not recurse into node_modules: {pkg}"
+    );
+    let nested = get(&app, "/_nav?__mirador=nav&dir=node_modules/pkg").await;
+    assert_eq!(nested.status, StatusCode::OK);
+    assert_eq!(
+        names(nested.json()["nodes"].as_array().unwrap()),
+        ["index.js"]
+    );
+
+    // Symlinks are listed as file nodes, never as expandable directories.
+    #[cfg(unix)]
+    {
+        let root = get(&app, "/_nav?__mirador=nav").await;
+        assert_eq!(root.status, StatusCode::OK);
+        let tree = root.json()["tree"].as_array().unwrap().clone();
+        for name in ["link", "linkfile.md", "linkimage.png", "outside"] {
+            let node = find(&tree, name);
+            assert_eq!(node["type"], "file", "{name}: {node}");
+            assert_eq!(node["href"], format!("/{name}"), "{name}: {node}");
+            assert!(
+                node.get("children").is_none(),
+                "symlink {name} must not be expanded: {node}"
+            );
+        }
+        // Links keep file_kind and media, but never opt into a loading scene:
+        // their target may be outside the root or otherwise not openable.
+        let linkfile = find(&tree, "linkfile.md");
+        assert_eq!(linkfile["file_kind"], "doc");
+        assert!(
+            linkfile.get("loading_scene").is_none(),
+            "symlink does not get a loading scene: {linkfile}"
+        );
+        let linkimage = find(&tree, "linkimage.png");
+        assert_eq!(linkimage["file_kind"], "image");
+        assert_eq!(linkimage["media"], "image");
+        assert!(
+            linkimage.get("loading_scene").is_none(),
+            "symlink media node keeps media without a loading scene: {linkimage}"
+        );
+        let linkdir = find(&tree, "link");
+        assert_eq!(linkdir["file_kind"], "binary");
+        assert!(
+            linkdir.get("loading_scene").is_none(),
+            "symlink directory has no loading scene: {linkdir}"
+        );
+    }
 
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut bad = vec![
@@ -265,8 +390,6 @@ async fn lazy_dir_rejects_traversal_hidden_skipped_and_symlink_paths() {
         "l1/../../".to_string(),
         "/etc".to_string(),
         "root.md".to_string(),
-        ".hidden-dir".to_string(),
-        "node_modules".to_string(),
         "l1%5C..".to_string(),
         "l1%00".to_string(),
     ];
@@ -348,8 +471,8 @@ async fn nav_partial_and_unreadable_errors() {
                 locked_lazy.text()
             );
 
-            // Hidden directories are skipped before reading, so a locked hidden dir
-            // does not make the tree partial.
+            // Hidden directories are read like any other directory: a locked
+            // hidden dir marks the tree partial and keeps its node without children.
             std::fs::set_permissions(
                 fixture.path("alpha"),
                 std::fs::Permissions::from_mode(0o755),
@@ -364,8 +487,24 @@ async fn nav_partial_and_unreadable_errors() {
             if hidden_restricted {
                 let reply = get(&app, "/_nav?__mirador=nav").await;
                 assert_eq!(reply.status, StatusCode::OK);
-                assert_eq!(reply.json()["partial"], false);
-                assert!(!reply.text().contains(".hidden-dir"));
+                let payload = reply.json();
+                assert_eq!(payload["partial"], true);
+                let tree = payload["tree"].as_array().unwrap();
+                let hidden = find(tree, ".hidden-dir");
+                assert_eq!(hidden["type"], "dir");
+                assert!(
+                    hidden.get("children").is_none(),
+                    "unreadable hidden dir has no children: {hidden}"
+                );
+                assert!(tree.iter().any(|node| node["name"] == "root.md"));
+
+                let hidden_lazy = get(&app, "/_nav?__mirador=nav&dir=.hidden-dir").await;
+                assert_eq!(hidden_lazy.status, StatusCode::INTERNAL_SERVER_ERROR);
+                assert!(
+                    hidden_lazy.text().contains("导航加载失败"),
+                    "{}",
+                    hidden_lazy.text()
+                );
             }
             std::fs::set_permissions(
                 fixture.path(".hidden-dir"),
@@ -390,7 +529,7 @@ async fn nav_partial_and_unreadable_errors() {
 }
 
 #[tokio::test]
-async fn nav_filtering_only_drops_hidden_and_skipped_dirs_and_scenes_follow_plugins() {
+async fn nav_lists_hidden_and_skipped_entries_and_scenes_stay_always_on() {
     let fixture = nav_fixture();
     let app = router(app_state(fixture.root()));
     let reply = get(&app, "/_nav?__mirador=nav").await;
@@ -398,15 +537,18 @@ async fn nav_filtering_only_drops_hidden_and_skipped_dirs_and_scenes_follow_plug
     let payload = reply.json();
     assert_eq!(payload["partial"], false);
     let tree = payload["tree"].as_array().unwrap();
-    // Every regular file is listed; only hidden directories, SKIP_DIRS and
-    // .DS_Store are filtered.
+    // Every real entry is listed: hidden directories, SKIP_DIRS and .DS_Store
+    // are ordinary nodes.
     assert_eq!(
         names(tree),
         [
+            ".hidden-dir",
             "alpha",
             "empty-dir",
             "l1",
             "my dir",
+            "node_modules",
+            ".DS_Store",
             ".env",
             "archive.zip",
             "bin.dat",
@@ -419,9 +561,9 @@ async fn nav_filtering_only_drops_hidden_and_skipped_dirs_and_scenes_follow_plug
             "sample.pdf",
         ]
     );
-    for hidden in [".hidden-dir", "node_modules", ".DS_Store"] {
-        assert!(!reply.text().contains(hidden), "leaked {hidden}");
-    }
+    assert_eq!(find(tree, ".hidden-dir")["type"], "dir");
+    assert_eq!(find(tree, "node_modules")["type"], "dir");
+    assert_eq!(find(tree, ".DS_Store")["type"], "file");
     let archive = find(tree, "archive.zip");
     assert_eq!(archive["loading_scene"], "extract");
     let my_dir = get(&app, "/_nav?__mirador=nav&dir=my%20dir").await;
@@ -431,23 +573,24 @@ async fn nav_filtering_only_drops_hidden_and_skipped_dirs_and_scenes_follow_plug
         ["note.txt", "中文.md"]
     );
 
-    // Disabling the Markdown and Archive preview plugins removes their loading
-    // scenes while the nodes themselves stay in the tree.
-    let mut host = PluginHost::builtins();
-    host.previews.retain(|processor| {
-        processor.kind != PreviewKind::Markdown && processor.kind != PreviewKind::Archive
-    });
-    let plugin_state = app_state(fixture.root()).with_plugins(std::sync::Arc::new(host));
+    // Loading scenes and media viewer hints are compiled into the nav payload;
+    // formatter switches never remove them. With every optional formatter off
+    // the same nodes keep their scene and media metadata.
+    let plugin_state = app_state(fixture.root())
+        .with_plugins(std::sync::Arc::new(plugin_host::formatters_disabled()));
     let plugin_app = router(plugin_state);
     let plugin_payload = get(&plugin_app, "/_nav?__mirador=nav").await.json();
     let plugin_tree = plugin_payload["tree"].as_array().unwrap();
     assert_eq!(
         names(plugin_tree),
         [
+            ".hidden-dir",
             "alpha",
             "empty-dir",
             "l1",
             "my dir",
+            "node_modules",
+            ".DS_Store",
             ".env",
             "archive.zip",
             "bin.dat",
@@ -460,14 +603,16 @@ async fn nav_filtering_only_drops_hidden_and_skipped_dirs_and_scenes_follow_plug
             "sample.pdf",
         ]
     );
-    assert!(find(plugin_tree, "root.md").get("loading_scene").is_none());
-    assert!(
-        find(plugin_tree, "archive.zip")
-            .get("loading_scene")
-            .is_none()
-    );
+    assert_eq!(find(plugin_tree, "root.md")["loading_scene"], "preview");
+    assert_eq!(find(plugin_tree, "archive.zip")["loading_scene"], "extract");
     assert_eq!(find(plugin_tree, "page.html")["loading_scene"], "preview");
+    assert_eq!(find(plugin_tree, "page.xhtml")["loading_scene"], "preview");
     assert_eq!(find(plugin_tree, "image.png")["loading_scene"], "preview");
+    assert_eq!(find(plugin_tree, "sample.pdf")["loading_scene"], "preview");
+    assert_eq!(find(plugin_tree, "image.png")["media"], "image");
+    assert_eq!(find(plugin_tree, "clip.mp4")["media"], "video");
+    assert!(find(plugin_tree, "root.md").get("media").is_none());
+    assert!(find(plugin_tree, "bin.dat").get("loading_scene").is_none());
 }
 
 #[tokio::test]

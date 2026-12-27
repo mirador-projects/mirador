@@ -271,10 +271,11 @@ export const set07 = {
       const pluginsDisabled = await post({ 'plugin:format-prettier': undefined }, []);
       const disabledToml = await readSettings();
       t.eq('unchecked plugin persists as disabled', [pluginsDisabled.status, disabledToml.includes('format-prettier = false')], [200, true]);
-      t.eq('checked plugin and core plugins stay absent from overrides', [
-        disabledToml.includes('ext-highlight = false'),
+      t.eq('only formatter switches are persisted; core and removed feature keys stay absent', [
+        disabledToml.includes('ext-'),
         disabledToml.includes('core-fs'),
-      ], [false, false]);
+        disabledToml.includes('format-prettier = false'),
+      ], [false, false, true]);
       await refresh();
       const pluginsEnabled = await post({ 'plugin:format-prettier': 'on' });
       t.eq('re-enabling a plugin removes its override', [pluginsEnabled.status, (await readSettings()).includes('format-prettier = false')], [200, false]);

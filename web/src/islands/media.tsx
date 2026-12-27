@@ -177,7 +177,7 @@ function MediaToolbar({
           data-media="webfull"
           onClick={onWebFull}
         >
-          <Icon name="fit" />
+          <Icon name="open-in-full" />
         </button>
         <button
           type="button"
@@ -428,7 +428,13 @@ function MediaViewer() {
   );
 }
 
-export function mountMedia(): void {
+/**
+ * Mount the document-level media viewer once per main page. All openers
+ * (directory rows, Markdown images and the site navigation) share this single
+ * instance, and it stays mounted across client-side route changes.
+ */
+export function mountMediaViewer(): void {
+  if (document.querySelector(".media-viewer-host")) return;
   const host = document.createElement("div");
   host.className = "media-viewer-host";
   document.body.appendChild(host);

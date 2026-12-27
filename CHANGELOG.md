@@ -8,6 +8,78 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### 默认全显示与导航一致性（移除隐藏/跳过过滤）与仓库 gc
+
+- **产品方向**：只读浏览默认不限制、全部显示；不再默认隐藏隐藏目录、`SKIP_DIRS` 名单或 `.DS_Store`。后续在设置页增加“忽略文件夹”配置，默认空（不忽略），登记为 Issue [#276](https://github.com/mirador-projects/mirador/issues/276)。本轮 PR 主 Issue 为 [#275](https://github.com/mirador-projects/mirador/issues/275)。
+- **目录列表**：`src/server/browse.rs` 移除 `.DS_Store`、隐藏目录、`SKIP_DIRS` 过滤，所有可读条目都显示；`filtered` 计数/空态只剩条目 metadata 读取失败来源。`/dist/` 不再显示 filtered 空态，而是列出 `__pycache__`。
+- **导航树**：`src/server/nav.rs` 与目录列表保持一致——隐藏目录、`node_modules`、`__pycache__`、`.DS_Store`、符号链接与 FIFO/socket 都出现；链接/特殊条目作为 `type:"file"` 节点、不展开、`loading_scene` 缺省；隐藏目录/`node_modules` 可懒加载，`dir=` 仍拒绝符号链接段与非目录。`src/server.rs` 删除 `SKIP_DIRS` 常量。安全边界（遍历/绝对路径/反斜杠/NUL/盘符/越界、根外 403、断链 404）与文件夹打包跳过链接规则不变。
+- **测试与规范**：更新 BRW-01/03/07、SEC-04、UI-06、UI-11、ARC-06 的单元/集成/夹具/规范及 `tests/README`、`docs/architecture.md`、`AGENTS.md`；`tests/check-source-contracts.mjs` 新增 BRW-01 组（8 项）固定旧过滤移除与导航一致策略。BRW-03 断言 141→98 是把隐藏/SKIP/`.DS_Store` 空态改为普通列表、filtered 仅保留 metadata 失败场景，不是覆盖缩水。
+- **仓库维护与架构分析**：开发前执行 `git gc --prune=now`，`.git` 738 MB → 384 MB（主仓库 objects 475→121 MB，format-tools 子模块 263 MB 不变），回收约 354 MB。报告第 4 节分析优化空间：共享目录扫描/忽略策略（#276 落点）、共享文件分类/加载场景、路径校验基础函数、导航预载/大目录性能（实测根 `/_nav` 41,060→55,401 B、约 2–3 ms；根列表 43,112→48,688 B，后续可评估预载深度/分页/忽略配置）、`filtered` 状态与文档扫描同名常量；本轮不顺手重构以避免行为与结构混改。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **526 passed / 1 ignored**；**88 features / 8647 assertions**；**1381** 分支行；**1650** 文档链接；源码契约 **465** 项；代码规模 生产 **143** 文件 / 测试 **255** 文件 / 生产函数 **1950**，超限 0。定向 7 场景 578 断言、单元 190 项、演示冒烟 21 项全过。报告见 `docs/testing/reports/2026-12-27-default-show-all-navigation.md`，证据见 `docs/testing/evidence/2026-12-27/default-show-all-nav/`。
+
+### 统一文件类型元数据与内容保持门结构优化
+
+- **文件类型单一登记表**：新增 `src/file_types.rs`（942 行），每条 `FileType` 同时定义 `label`/`highlight`/`icon`/`text` 与 `file_names`/`file_prefixes`/`extensions` 匹配键，匹配大小写不敏感、优先级精确文件名 > 文件名前缀 > 扩展名。`src/server/source.rs` 的标签/高亮、`src/file_icons.rs` 的图标名、`src/server/mime.rs` 的文本判定全部委托；`src/server.rs` 删除 `TEXT_EXT`/`TEXT_NAMES`；`file_icons.rs` 只保留 40 个内嵌 SVG 资产。`plugins/format/core.rs` 仅对齐内置 Prettier 扩展名（46 个扩展名 + 4 个精确文件名）；系统工具、外部 manifest、HTTP MIME 与 HTML/媒体/归档分类保持独立，不并入登记表。
+- **别名统一与缺口修复**：按用户逐项确认的清单统一语言别名与特殊文件身份：`.mts/.cts` → TypeScript、`.vue/.svelte` → Vue/Svelte、`.json5/.jsonc` → JSON5/JSONC、`.jsonl/.ndjson` → JSON Lines、`.webmanifest` → Web Manifest、`.mdown/.mkd/.mdtext/.mdtxt` → Markdown、`.rst` → reStructuredText、`.pyw/.pyi` → Python、`.erb` → ERB、Ruby/PHP/Shell/AWK/PowerShell/C++/C#/JSP/ASP/ASP.NET/HTML/XML/CSV/TSV/Gradle 等别名补齐；`.toml`/`Cargo.lock` 改用 `toml` 高亮；`.properties/.prop` → Properties；`.env`/`.env.*` → Env；`.editorconfig`、`.npmrc`、`.nvmrc`、`.gitignore`、`.gitmodules`、`.gitattributes`、`.dockerignore`、`Dockerfile.*`、Compose 文件、`Makefile.*`/`Gnumakefile`/`Kbuild`/`.mk`、`go.mod` 系列、`Gemfile`/`Rakefile`/`Vagrantfile` 补齐身份；补 `.gitignore`/`.gitmodules`/`.gitattributes` 配置图标与 `Cargo.lock` TOML 图标；`.rst` 改文档图标、`.dtd` 用 XML 图标；`.sass` 去掉 hljs 不存在的 `language-sass` 类。Swift/Dart/Scala/R/Protobuf/GraphQL 为清单外既有可见映射，原样保留（无图标）。
+- **内容保持门结构**：新增 `web/src/format/trailing-comma.ts` 统一 JS/TS 尾逗号分析（区分 `}`/`]` 的 ES5 上下文与 `)` 的调用/参数上下文；尾逗号掩码用非空白占位符，修复 `copyFile(..., \`...\`)` 分隔逗号误判），`web/src/format/equivalence.ts` 以 `EQUIVALENCE_RULES` 按 17 个语言家族显式声明格式等价规则（仅 `clike` 的 `js-trailing-comma`）；`canonicalContent` 删除内联特判，raw 片段优先处理后统一查规则表；`detectJsStyle` 使用共享分析（`web/build.mjs` 现推断 `es5`）。`prettierOptionCandidates` 的 clike 由 4 组改为 5 组，覆盖 `none`/`es5`/`all` 且最接近原文优先；非尾逗号、JSON 尾逗号、补分号/改引号/改字面量等仍严格拒绝。
+- **测试与文档**：SRC-01 新增 3 个表驱动测试（键唯一/字段自洽/40 图标全覆盖/映射矩阵/文本判定）与页面夹具；PLG-09 补尾逗号分析、等价规则表、5 组候选与真实 `web/build.mjs` 浏览器回归；UI-10/BRW-02/PLG-05/PLG-08 补新映射；源码契约新增 SRC-01 登记表组并迁移 PLG-08 标签断言；同步 SRC-01/UI-10/BRW-02/PLG-05/PLG-06/PLG-08/PLG-09/ENC-02、`docs/architecture.md`、`AGENTS.md` 与各夹具 README。修正文档中 Prettier 扩展名计数（47 → 46 个扩展名 + 4 个文件名）与家族计数（15 → 17）。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **526 passed / 1 ignored**；**88 features / 8685 assertions**；**1380** 分支行；**1626** 文档链接；源码契约 **457** 项；代码规模 生产 **143** 文件 / 测试 **255** 文件 / 生产函数 **1950**，超限 0。定向 6 场景 690 断言全过。报告见 `docs/testing/reports/2026-12-27-file-type-registry-content-gate.md`，证据见 `docs/testing/evidence/2026-12-27/file-type-registry-content-gate/`。
+
+### 构建脚本格式化与特殊文件名高亮修复
+
+- **`web/build.mjs` 格式化**：根因是文件混用尾逗号风格（对象内有尾逗号、数组末元素/部分调用无），Prettier 的 `trailingComma: all/es5/none` 候选都会被“内容保持门”拒绝，最终落到 144 行的保守排版并拆断 import。修复：`web/src/format/content.ts` 仅对 JS/TS（`clike`）忽略紧邻 `}`/`]`/`)` 的语义中性尾逗号；非尾逗号 `[1, , 2]`、JSON 尾逗号、补分号/改引号/折注释等仍严格拒绝。PLG-09 纯函数矩阵、假格式化器 `comma.js` 场景与“把真实 `web/build.mjs` 写入临时 root”的浏览器回归同步更新；`build.mjs` 现走 Prettier 输出（单行 import、展开的 plugins 数组）。
+- **特殊文件名高亮**：`src/server/source.rs` 增加文件名级标签/高亮映射：`.gitignore` → `Git Ignore` + `properties`，`.gitmodules` → `Git Config` + `ini`，`Cargo.lock` → `TOML` + `ini`；highlight.js 全量 bundle 无专用 gitignore 语法，借用 properties 显示注释与模式行。SRC-01 夹具新增三个小样例，单元/集成各补 3 组标签与 `language-*` 断言；SRC-01 规范与夹具 README 同步。
+- **过程记录与架构分析**：P2 报告中记录复现、Node 纯函数比对 Prettier 候选、内容门定位、修复与验证全过程，并分析改进空间（文件类型元数据多处重复、内容门 per-family 等价规则、保守 JS 排版粗糙、高亮别名缺少统一表、特殊文件名图标仍回退等）；本轮只做低风险修复，未改 `build.mjs` 源文件、未改图标映射。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **523 passed / 1 ignored**；**88 features / 8570 assertions**；**1378** 分支行；**1589** 文档链接；源码契约 **423** 项；代码规模 生产 **140** 文件 / 测试 **255** 文件 / 生产函数 **1931**，超限 0。报告见 `docs/testing/reports/2026-12-27-format-highlight-fixes.md`，证据见 `docs/testing/evidence/2026-12-27/format-highlight-fixes/`。
+
+### 岛运行时 P2：archive 显式标记与 export 拆分
+
+- **archive 显式触发**：`Page` 新增 `archive_unlock` 字段，`page_islands` 只读取该字段，不再扫描 `page.body.contains("data-archive-unlock=\"1\"")`；加密压缩包密码页显式置 `true`，错误页/目录/源码/文档置 `false`。新增 UI-10 夹具 `doc-with-archive-attr.md`（正文包含该字面量）回归用例：普通文档保持文档清单，不挂 `archive` 岛；源码契约固定显式标记并禁止正文扫描。
+- **export 大岛拆分**：`web/src/islands/export.ts` 由 908 行改为公开 facade（11 行），拆出 `export/standalone.ts`（BFS/资源内嵌/单文件 HTML/打印样式）、`export/confirm.ts`（问题分组/确认弹窗/反馈复制）、`export/render.ts`（PNG 渲染/缩放/下载/完成锁）、`export/menu.ts`（导出菜单）；`export/run.ts` 直连子模块，无循环依赖。导出行为、文案、DOM、权限与断言数不变；源码契约按新模块重绑，UI-11 文案检查改读 `export/confirm.ts`。
+- **评估后未做**：动态 import/代码分割（仅信任 nonce 的 CSP 不包含 `'self'`，与单文件内嵌资产模型冲突，会要求放宽 CSP/改造资产加载）；岛上下文 API（需改 17 岛签名，收益不足）；跨语言清单代码生成（17 岛规模下现有注册表↔清单交叉校验与源码契约已足够）。理由见 P2 报告。
+- **文档**：同步 EXP-01..04、UI-09/UI-10 规范、`docs/architecture.md`、`tests/README.md`、UI-10 夹具说明；P0/P1 报告加注后续批次。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **523 passed / 1 ignored**；**88 features / 8553 assertions**；**1377** 分支行；**1568** 文档链接；源码契约 **423** 项；代码规模 生产 **140** 文件 / 测试 **255** 文件 / 生产函数 **1930**，超限 0。报告见 `docs/testing/reports/2026-12-27-island-runtime-p2.md`，证据见 `docs/testing/evidence/2026-12-27/island-runtime-p2/`。
+
+### 岛运行时收敛与清单契约（可维护性优化）
+
+- **共享岛运行时**：新增 `web/src/shell/island-runtime.ts`，`app.ts`（设置页/非应用壳）与 `shell/app-shell.ts`（主站应用壳）共用同一个挂载器，统一清单解析、`when`（immediate/idle/visible）调度、单例、cleanup、跨路由取消与 `window.__miradorIslands` 诊断。删除了 `app-shell.ts` 私有的挂载循环、`SINGLETON_ISLANDS` 重复单例清单与重复的 `markMounted`/`markError`；错误页回退清单收敛为命名常量 `ERROR_PAGE_ISLANDS`。
+- **调度语义对齐**：主站路径也开始真正遵守 `when`；immediate 岛（含首屏主操作 `export`）完成后，应用壳置 `appReady`/`islandsReady`、设置页/非应用壳只置 `islandsReady`，换页开始先清除两者；idle（`code`/`linetarget`）与 visible（`source`）岛随后挂载；路由切换取消未完成的 idle/visible 任务并清理上一页面。同一页清单的重复岛名只挂载/调度一次。未知岛名写入 `errors`（`<name>: island is not registered`）并 `console.error`，不再静默跳过；诊断新增 `registry`（客户端 17 个注册岛名）。
+- **测试契约与断言收敛**：UI-10 新增运行时探针，覆盖注册表↔页面清单交叉校验、未知岛名注入（置于清单开头并验证后续岛继续挂载）、idle/visible 懒挂载、已取消回调的无条件触发与运行时守卫、路由取消、单例 `.totop`/全局 `.media-viewer-host` 计数与无 errors；跨层契约新增 UI-10 分组 15 项。两轮共 23 个测试文件（首轮 UI/Markdown/归档/媒体/插件 15 个；补充源码与 MED-01 8 个）把重复完整清单比较收敛为与本功能相关的包含/排除检查；完整页面清单矩阵保留在 UI-01/UI-10 契约，设置页与错误页专用契约保留各自精确断言。
+- **文档**：同步 UI-10/UI-12 规范、夹具说明、`docs/architecture.md`、`tests/README.md`，并更新 AGENTS 代码地图（含上一批遗留的媒体入口路径）。本批不改变界面布局、文案、SSR 输出、URL 或功能范围，不重新引入内置功能开关。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **523 passed / 1 ignored**；**88 features / 8553 assertions**；**1376** 分支行；**1534** 文档链接；源码契约 **421** 项；代码规模 生产 **136** 文件 / 测试 **255** 文件 / 生产函数 **1930**，超限 0。报告见 `docs/testing/reports/2026-12-27-island-runtime-contract.md`，证据见 `docs/testing/evidence/2026-12-27/island-runtime-contract/`。
+
+### 移除内置功能开关、仅保留格式化器可选（高内聚低耦合整理）
+
+- **内置功能全部常开**：移除 12 个内置功能插件（Markdown、压缩包、HTML、媒体、源码、导出、高亮、外观主题、全站导航、文内目录、页内查找与复制、文件夹打包下载）的插件注册、`PreviewKind/ActionKind/IslandKind/AssetKind/ServiceKind` 贡献类型与全部运行期门禁；11 个服务端文件中的 47 处 `plugins.island/preview/action` 判断改为直接启用。所有页面、入口、接口、快捷键与功能行为保持不变，功能没有删除。
+- **插件宿主只服务核心能力与格式化器**：`src/plugins/` 只剩核心能力记录与 Prettier 插件；系统格式化工具与外部 manifest 继续保留，是唯一可选插件。`PluginHost`/`Context`/`Effect` 只围绕核心能力、format provider、能力依赖、诊断与回滚；`html`/`media` 辅助函数迁移到 `src/server/html_files.rs`、`src/server/media_files.rs`。
+- **媒体查看器全局单例**：目录行、Markdown 图片与全站导航共用启动时初始化的 `.media-viewer-host` 全局服务（主站页面均可用，独立设置页不初始化）；页面 `data-islands` 不再含 `media`；删除临时查看器与换页销毁逻辑；导航打开媒体仍为单条播放列表、Esc 回焦导航按钮。
+- **设置页与帮助文案**：插件区只剩「核心能力」（6 项只读）与「格式化器」两组，摘要副标题改为「核心能力与可选格式化器」；删除「内容与预览」「界面与工具」插件分组、12 张 `ext-*` 卡片与帮助；核心能力、格式化器、系统工具/外部工具、插件目录脚注保留。旧 `settings.toml` 里的 `ext-*` 覆盖被忽略且不改变行为。
+- **测试与文档**：同步 PLG-01/02/04（PLG-02 改名为「核心能力与格式化器贡献、禁用回退」）、UI/BRW/MED/SRC/EXP/SEC/SET/MD/ARC 等规范与夹具说明；重建功能目录；新增设置页两组、全局媒体查看器与无 `media` 岛清单的真实浏览器证据。删除内置功能关闭回退测试，保留并更新常开行为与格式化器/外部工具覆盖。
+- **验收**：`bash tests/run-all.sh` 结果：**ALL LOCAL CHECKS PASSED**（Rust **523 passed / 1 ignored**；**88 features / 8520 assertions**；**1370** 分支行；**1506** 文档链接；源码契约 **406** 项；代码规模 生产 **135** 文件 / 测试 **254** 文件 / 生产函数 **1923**，超限 0）。报告见 `docs/testing/reports/2026-12-27-remove-builtin-switches.md`，证据见 `docs/testing/evidence/2026-12-27/remove-builtin-switches/`。
+
+### 媒体查看器网页全屏图标区分
+
+- **图标**：图片查看器工具栏的「网页全屏」不再与「适应窗口」共用 `fit_screen`，改用 `open_in_full`（`web/src/icons.tsx` 新增 `open-in-full` 映射，`web/src/islands/media.tsx` 的 `data-media="webfull"` 使用新图标）；适应窗口保留 `fit_screen`，旋转 `refresh`，原生全屏 `fullscreen`。按钮顺序、`data-media`、`aria-label`（网页全屏/退出网页全屏）、快捷键与布局都不变，不新增或修改界面文案。
+- **图标子集**：`web/src/styles/m3.css` 的 UI 图标选择器加入 `[data-icon="open_in_full"]`；用 `tools/build-assets/subset-material-symbols.py` 重建 `assets/fonts/material-symbols-rounded-ui.woff2`（61 个图标、52604 字节，含 `open_in_full` 连字）。浏览器只加载 UI 子集，不请求 5.2 MB 全量字体。
+- **测试与文档**：MED-03 单元测试固定图标映射与选择器，浏览器集成断言 `data-icon` 实际值；同步 `MED-03`、`UI-10` 规范与 MED-03 夹具说明。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **523 passed / 1 ignored**；**88 features / 8549 assertions**；**1374** 分支行；**1490** 文档链接；源码契约 **391** 项；代码规模 生产 **145** 文件 / 测试 **254** 文件 / 生产函数 **1959**，超限 0；本地门禁、基线探针、源码性能与产物冒烟通过。报告见 `docs/testing/reports/2026-12-27-media-toolbar-icons.md`，证据见 `docs/testing/evidence/2026-12-27/media-toolbar-icons/`。
+
+### 全站导航媒体文件接入媒体岛
+
+- **导航 `media` 字段**：`/_nav` 文件节点在 Media 预览启用时为图片/视频/音频输出 `media=image|video|audio`；目录、非媒体文件与关闭预览时省略该字段；节点列表、`file_kind`、`loading_scene` 与安全校验不变。`ext-media` 关闭时导航仍列出文件并按普通链接打开原文件。
+- **点击行为**：顶栏全站导航浮层里的媒体文件（无修饰左键）改为打开现有媒体查看器：关闭抽屉、保持当前页面与 URL、单条播放列表（无上一项/下一项/计数）；`Esc` 关闭后焦点回到导航按钮。当前页有媒体岛（含媒体行的目录页、Markdown 页）时复用；源码页、错误页与无媒体行的目录页由导航岛临时挂载同一查看器，客户端换页/导航岛卸载时销毁。带 Ctrl/Cmd/Shift/Alt、中键/右键、不支持 `showModal` 时保持原链接导航；页面 `data-islands`（源码页仍不挂 `media`）与导航 CSS/布局不变。
+- **测试与文档**：更新 BRW-07（单元 + HTTP `media` 字段、Media 关闭省略）、BRW-08（浏览器导航媒体点击、源码页临时查看器、单条、Esc 回焦与无岛错误）、MED-02（目录/文档复用、临时查看器换页清理、修饰键、无 `showModal`、Media 关闭回退）；BRW-08 夹具新增 `cover.png`；同步三份规范、夹具说明、`docs/architecture.md` 与功能目录。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **523 passed / 1 ignored**；**88 features / 8548 assertions**；**1373** 分支行；**1482** 文档链接；源码契约 **391** 项；代码规模 生产 **145** 文件 / 测试 **254** 文件 / 生产函数 **1959**，超限 0；本地门禁、基线探针、源码性能与产物冒烟通过。报告见 `docs/testing/reports/2026-12-27-nav-media-preview.md`，证据见 `docs/testing/evidence/2026-12-27/nav-media-preview/`。
+
+### 前端应用壳与可插拔能力改造（UI-12）
+
+- **客户端应用壳**：主站浏览器顶层导航先返回快速外壳（真实顶栏/面包屑/骨架，`data-app-shell`、`data-skeleton`、`data-route-scene`），不在首字节前解压、渲染或遍历目录；`X-Mirador-Page` 请求复用现有 Rust 页面渲染并返回结构化载荷，`web/src/shell/app-shell.ts` 负责首访骨架、客户端路由/历史、表单拦截、动态 highlight 资源、加载卡/15s 兜底与页面岛屿清理/重挂载。HTTP 客户端与独立设置页保持原有服务端直出页面。
+- **URL 直达不白屏**：首访 `/a.zip/...`、`/doc.md`、`?raw=1` 等慢页面先显示骨架与加载卡（180ms 防闪），内容返回后替换；目录缺尾斜杠 301 保留原生语义；应用内点击/标记 GET/POST 表单走客户端路由；原生 HTML/媒体/附件通过一次性 `mirador_shell_bypass` Cookie 完成归档预热后交回浏览器；归档解锁/嵌套/直入需密码语义保持。
+- **可插拔能力**：新增 `ext-appearance`（外观主题）、`ext-navigation`（全站导航）、`ext-toc`（文内目录）、`ext-file-tools`（页内查找与复制）、`ext-folder-zip`（文件夹打包下载）；`ext-highlight` 不再依赖 `ext-source`；`core-navigation` 收敛为面包屑与返回首页，`core-shell` 提供 `core.layout/core.shell`。关闭能力会移除对应入口、岛屿、接口/资产并执行回退（TOC/查找复制/打包/导航/外观/主题首帧），设置页新增「界面与工具」分组与帮助文案；目录行/顶栏/主题脚本按能力门禁。
+- **无 JS 降级移除**：删除 UI-08 规范/夹具/单元/集成；`html` 直接输出 `js`，移除 `no-js` 类切换、`html.no-js` CSS 与无脚本阅读承诺；SET-09 收敛为设置帮助与折叠；UI-03/UI-05 的 app.js 失败降级分支删除。`/search` 保持普通路径，不恢复全局搜索。
+- **测试与文档**：新增 UI-12 规范/夹具/单元/集成；更新 UI-07、UI-01/04/05/06、PLG-01/02/04、ARC-05、BRW-04/05/07/08、MD-02/05/06、SRC-04 等规范与测试；`node tests/check-feature-map.mjs --write` 重建功能目录；架构文档同步应用壳/能力模型；原型与实现截图见 `docs/testing/evidence/2026-12-27/frontend-app-prototype/` 与 `frontend-app-capabilities/`。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **523 passed / 1 ignored**；**88 features / 8530 assertions**；**1366** 分支行；**1468** 文档链接；源码契约 **391** 项；代码规模 生产 **145** 文件 / 测试 **254** 文件 / 生产函数 **1950**，超限 0；本地门禁、基线探针、源码性能与产物冒烟通过。报告见 `docs/testing/reports/2026-12-27-frontend-app-capabilities.md`，证据见 `docs/testing/evidence/2026-12-27/frontend-app-capabilities/`。
+
 ### 单元测试去耦、显式环境注入与静态契约治理
 
 - **生产侧显式环境注入**：`settings` 增加 `config_dir_from`/`prepare_config_dir_from`/`plugins_path_display_in`，plugin config 增加 `load_plugin_config_in`/`format_max_upload_limit_in`/`plugin_config_revision_in`/`prepare_plugin_config_update_in`/`update_plugin_config_in`（旧无参 API 保留为兼容包装）；新增 `PluginHostEnv`（config_dir、PATH、HOME、SystemRoot、exe 插件目录）与 `PluginHost::load_with_env`，discovery/ManifestPlugin 使用显式 PATH，formatter 子进程使用 host 环境快照、不再读 `std::env`；设置页、全局页、boot/settings 进程用 `runtime.instance.base_dir`/`for_config_dir` 显式目录；移除 `FormatterProcessEnv::from_process` 回退与旧 discovery 包装。行为保持不变。

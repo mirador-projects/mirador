@@ -74,9 +74,9 @@ export async function runBrw05(t, ctx) {
   await withServer({ root, noSettings: true }, async (server) => {
     const base = server.url;
 
-    // No-JS server-rendered links.
+    // Server-rendered folder-zip links (the dirzip island upgrades the click).
     const rootHtml = (await fetchText(`${base}/`)).text;
-    t.eq('BRW-05 directory rows render no-JS folder-zip links', {
+    t.eq('BRW-05 directory rows render server-rendered folder-zip links', {
       docsZip: rootHtml.includes('href="/docs/?download=zip"'),
       dataZip: rootHtml.includes('data-zip="1"'),
       archiveRow: rootHtml.includes('href="/bundle.zip"'),

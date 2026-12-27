@@ -312,11 +312,6 @@
   .page-head { padding-left: 0; padding-right: 0; }
 }
 
-html.no-js .appearance-toggle,
-html.no-js .instance-toggle,
-html.no-js .instance-pop,
-html.no-js .toc-rail,
-html.no-js .toc-inline { display: none !important; }
 
 @media print {
   /* 深色只在 @media screen 下生效，打印自然回落到当前风格的浅色 token */
@@ -367,7 +362,6 @@ body[data-page="dir"] .empty-state:not([data-empty-kind]) {
   box-shadow: var(--shadow), var(--shadow-float);
 }
 html[data-nav-open="1"] .nav-panel { display: flex; flex-direction: column; }
-html.no-js .nav-toggle, html.no-js .nav-panel, html.no-js .nav-scrim { display: none !important; }
 .nav-head {
   position: sticky;
   top: 0;
@@ -439,8 +433,6 @@ html.no-js .nav-toggle, html.no-js .nav-panel, html.no-js .nav-scrim { display: 
 @media (min-width: 1360px) {
   .shell.has-toc.no-toc { grid-template-columns: minmax(0, 1fr); }
 }
-html.no-js .shell.has-toc,
-html.no-js .shell.has-toc.no-toc { grid-template-columns: minmax(0, 1fr); }
 
 /* -------------------------------------------------------------------------
    TOC: persistent island at wide widths, thin rail below, inline on narrow.

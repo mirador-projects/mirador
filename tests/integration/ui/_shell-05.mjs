@@ -446,47 +446,6 @@ export async function runUi05(t, ctx) {
         touchPop && await page.evaluate(`document.querySelector('.toc-rail-btn').getAttribute('aria-expanded') === 'false'`), true);
       await setTouch(page, false);
 
-      // ---------- no JS hides TOC; app.js failure leaves empty rail shell ----------
-      const noJs = await ctx.browser.openPage();
-      try {
-        await noJs.send('Emulation.setScriptExecutionDisabled', { value: true });
-        await noJs.setViewport(1440, 900);
-        await noJs.goto(`${server.url}/doc.md`);
-        const hidden = await noJs.evaluate(`({
-          html: document.documentElement.className,
-          rail: getComputedStyle(document.getElementById('toc-rail')).display,
-          inline: getComputedStyle(document.querySelector('.toc-inline')).display,
-          island: Boolean(document.getElementById('toc-island')),
-          links: document.querySelectorAll('.toc-link').length,
-          headings: document.querySelectorAll('.markdown-body h1, .markdown-body h2').length,
-        })`);
-        t.eq('UI-05 no-JS hides both TOC surfaces while leaving headings readable',
-          hidden.html.includes('no-js') && hidden.rail === 'none' && hidden.inline === 'none'
-          && !hidden.island && hidden.links === 0 && hidden.headings >= 2, true, JSON.stringify(hidden));
-      } finally {
-        await noJs.close();
-      }
-      const blocked = await ctx.browser.openPage();
-      try {
-        await blocked.send('Network.enable');
-        await blocked.send('Network.setBlockedURLs', { urls: ['*/_assets/app.js*'] });
-        await blocked.setViewport(1440, 900);
-        await blocked.goto(`${server.url}/doc.md`);
-        await waitUntil(blocked, `document.documentElement.classList.contains('js')`, { timeout: 2500 });
-        const emptyRail = await blocked.evaluate(`({
-          rail: getComputedStyle(document.getElementById('toc-rail')).display,
-          island: Boolean(document.getElementById('toc-island')),
-          links: document.querySelectorAll('.toc-link').length,
-          inline: getComputedStyle(document.querySelector('.toc-inline')).display,
-          summary: document.querySelector('#toc-slot summary')?.textContent,
-          totop: Boolean(document.querySelector('.totop')),
-        })`);
-        t.eq('UI-05 current boundary: app.js failure leaves an empty visible rail shell and unbuilt inline TOC',
-          emptyRail.rail === 'block' && !emptyRail.island && emptyRail.links === 0
-          && emptyRail.inline === 'none' && emptyRail.summary === '本页目录' && !emptyRail.totop, true, JSON.stringify(emptyRail));
-      } finally {
-        await blocked.close();
-      }
     }, { width: 1440, height: 900 });
   });
 }

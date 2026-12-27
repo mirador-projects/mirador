@@ -1,12 +1,15 @@
 /**
  * Prettier 选项候选：先按原文风格生成候选（分号、引号、尾逗号、箭头括号），
- * 再交给内容保持门校验。选项只影响排版；任何仍会改写内容的候选都会被
+ * 再交给内容保持门校验。clike 共 5 组：原文风格 → 翻转分号 → 翻转引号 →
+ * 尾逗号候选第 2 个 → 尾逗号候选第 3 个（覆盖 `none`/`es5`/`all` 三种模式，
+ * 最贴近原文的排在前面）。选项只影响排版；任何仍会改写内容的候选都会被
  * `preservesContent` 拦下，由 Worker 继续尝试下一个候选或走保守排版。
  *
  * properties/ini 用超大 printWidth，避免社区插件把长注释 URL（含 `.aspx`）或
  * 长属性值按 100 列折断——折行会改变注释原文与属性值 token。
  */
 import { contentFamily, detectJsStyle, rawSpans } from './content';
+import { trailingCommaCandidates } from './trailing-comma';
 
 export type PrettierOptions = Record<string, unknown>;
 
@@ -39,6 +42,7 @@ export function prettierOptionCandidates(source: string, parser: string): Pretti
   switch (family) {
     case 'clike': {
       const style = detectJsStyle(source);
+      const trailing = trailingCommaCandidates(style.trailingComma);
       const base: PrettierOptions = {
         ...BASE,
         semi: style.semi,
@@ -52,7 +56,8 @@ export function prettierOptionCandidates(source: string, parser: string): Pretti
         base,
         { ...base, semi: !style.semi },
         { ...base, singleQuote: !style.singleQuote, jsxSingleQuote: !style.jsxSingleQuote },
-        { ...base, trailingComma: style.trailingComma === 'none' ? 'es5' : 'none' },
+        { ...base, trailingComma: trailing[1] },
+        { ...base, trailingComma: trailing[2] },
       ];
     }
     case 'json':

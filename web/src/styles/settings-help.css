@@ -122,21 +122,6 @@
 .field-help__note { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); line-height: 18px; overflow-wrap: anywhere; }
 .field-help__note .icon { width: 14px; height: 14px; font-size: 14px; margin-top: 2px; color: var(--md-sys-color-outline); flex: 0 0 auto; }
 
-/* 无脚本时：说明直接内联可见，触发器隐藏（内容与 ARIA 结构保持不变）。 */
-html.no-js .field-help-trigger { display: none; }
-html.no-js .field-help {
-  display: block;
-  width: auto;
-  max-width: none;
-  margin: 2px 0 6px;
-  border-radius: 12px;
-  background: var(--md-sys-color-surface-container-low);
-  box-shadow: none;
-}
-html.no-js .field-help__scroll { max-height: none; overflow: visible; padding: 12px; }
-html.no-js .field-help__close,
-html.no-js .field-help__badge { display: none; }
-
 @media (max-width: 720px) {
   .field-help-trigger { width: 28px; height: 28px; font-size: 13px; }
   .field-help-trigger::after { inset: -7px; }

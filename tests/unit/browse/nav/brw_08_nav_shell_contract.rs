@@ -31,8 +31,8 @@ async fn navigation_shell_markup_and_island_manifest_on_every_page_kind() {
     assert_eq!(dir.status, StatusCode::OK);
     let html = dir.text();
     assert!(
-        html.contains("class=\"no-js\""),
-        "html should start as no-js: {html}"
+        html.contains("class=\"js\""),
+        "html should start in the js shell: {html}"
     );
     assert!(
         !html.contains("data-nav-open="),
@@ -69,7 +69,6 @@ async fn navigation_shell_markup_and_island_manifest_on_every_page_kind() {
             "nav",
             "dirrows",
             "dirzip",
-            "media",
             "more",
             "totop",
             "scrollbar",
@@ -164,7 +163,6 @@ async fn embedded_stylesheet_carries_the_navigation_and_row_state_contracts() {
     for rule in [
         "html[data-nav-open=\"1\"] .nav-panel{display:flex",
         "html[data-nav-open=\"1\"] .nav-scrim{display:block}",
-        "html.no-js .nav-toggle,html.no-js .nav-panel,html.no-js .nav-scrim{display:none!important}",
         ".nav-file.is-active{",
         ".nav-status{",
         ".nav-close,.nav-retry{",

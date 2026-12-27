@@ -5,7 +5,7 @@
 - `sample.zip`：`docs/a.md`（相对图片）、`docs/page.html` + `style.css`、`docs/pic.png`、`inner.zip`。
 - `types.zip`：Markdown、文本、`.py` 源码、JSON、HTML/XHTML/XHT、`.mf`、PNG、MP3、MP4、未知二进制与子目录。
 - `xhtml.zip`、`sample.epub`（`OEBPS/chapter1.xhtml`）、`nested.zip`（深层嵌套与文档/HTML/媒体/目录）、`trusted-links.tar.gz`（根内相对/目录链接、包内硬链接、越界/绝对链接与特殊条目，用于文件夹打包链接跳过与跳过提示）。
-- `folders.zip`：`docs/a.md`、`docs/pic.png`、`docs/sub/b.md`、`empty/`、`root.txt`、`.hidden/secret.md`、`.hidden/inner.txt`、`.env`（隐藏目录在列表过滤但被文件夹打包包含；隐藏文件 `.env` 可见）。
+- `folders.zip`：`docs/a.md`、`docs/pic.png`、`docs/sub/b.md`、`empty/`、`root.txt`、`.hidden/secret.md`、`.hidden/inner.txt`、`.env`（虚拟目录列表默认全部显示，`.hidden` 目录与 `.env` 都是普通行；隐藏内容同样进入文件夹打包）。
 - 真实目录 `docs/`（含 `real-only.md`，与 `folders.zip/docs` 同名，用于证明离线文件夹打包使用缓存子树而非真实目录）、`notes.md`、`plain.txt`。
 
 ## 覆盖内容
@@ -15,7 +15,7 @@
 - 同源交付：归档 HTML/XHTML 不再有第二 origin 或 302，浏览器在主 origin 加载并运行脚本；Markdown 直接渲染，没有 `仍要打开`/`?open=` 拦截页；`?raw=1` 为同源源码页。
 - 导航边界：`/_nav` 只列出真实归档文件（`file_kind=binary`、`loading_scene=extract`），不含归档内部条目或虚拟路径。
 - 文件夹打包：归档根/虚拟目录/嵌套目录/空目录的 `?download=zip` 前缀与响应头；`.hidden` 与 `.env` 进入打包；真实同名目录不混入；准备/一次性 token 与跨目录 410；单文件 `?download=1`；打包按钮与路由始终可用（真实目录与归档目录一致）；`--folder-zip-max-bytes 1` 时直接 413 HTML、prepare 413 JSON。
-- 导出/离线：归档内 `?__mirador=export` 返回渲染后的 Markdown 页面（HTML 404）；`?__mirador=offline` 无 prepare 400 JSON；`prepare=1` 以归档最内层解压树为 root 打包，`sample.zip/docs/a.md` 生成 `a.zip`（files=4：`index.html`、`docs/pic.png`、`_mirador/*`），`nested.zip/inner.zip/docs/a.md` 生成 `a.zip`（files=5：`index.html`、`docs/pic.png`、`docs/sub/b.md.html`、`_mirador/*`）；入口页含正文与包内相对链接/图片，真实 `docs/real-only.md` 与未引用条目不混入；token 绑定虚拟 `rel`、一次性；始终跟随解压根内链接文档、不读根外，没有 trust/safe/open 门禁；Export/Markdown 插件关闭或非 Markdown 404。
+- 导出/离线：归档内 `?__mirador=export` 返回渲染后的 Markdown 页面（HTML 404）；`?__mirador=offline` 无 prepare 400 JSON；`prepare=1` 以归档最内层解压树为 root 打包，`sample.zip/docs/a.md` 生成 `a.zip`（files=4：`index.html`、`docs/pic.png`、`_mirador/*`），`nested.zip/inner.zip/docs/a.md` 生成 `a.zip`（files=5：`index.html`、`docs/pic.png`、`docs/sub/b.md.html`、`_mirador/*`）；入口页含正文与包内相对链接/图片，真实 `docs/real-only.md` 与未引用条目不混入；token 绑定虚拟 `rel`、一次性；始终跟随解压根内链接文档、不读根外，没有 trust/safe/open 门禁；非 Markdown 404（导出与 Markdown 渲染固定内置，无插件关闭分支）。
 - 空态、面包屑与提示合并：`folders.zip/empty/` 复用共享的空目录方向 A；深层条目面包屑逐层；含越界链接的归档显示 1 条跳过提示（无 link hint），干净归档无提示标记。
 - 浏览器：归档目录/文档导航与图片加载、归档 HTML 在主 origin 加载并运行脚本、真实点击文件夹行触发 dirzip prepare/token 并下载 `sub.zip`、空态父级返回。
 - **真实大条目预览/下载（集成运行时生成，不提交）**：`_browse-06.mjs` 在临时 root 生成 stored `large-entries.zip`（生成器 `tests/integration/archives/_browse-large-fixtures.mjs`），含两个真实文本条目：

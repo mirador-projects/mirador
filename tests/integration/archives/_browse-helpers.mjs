@@ -120,7 +120,7 @@ export async function unlockArchive(base, target, password, { cookie, query = ''
   };
 }
 
-/** Native HTML form POST (no JS): success is a 303, failure re-renders the prompt. */
+/** Native HTML form POST: success is a 303, failure re-renders the prompt. */
 export async function nativeUnlock(base, target, password, { cookie, query = '' } = {}) {
   const headers = {
     'content-type': 'application/x-www-form-urlencoded',

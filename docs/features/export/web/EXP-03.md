@@ -20,7 +20,7 @@ integration: tests/integration/export/web.mjs
 - 代码：`highlightMarkdownCode` 对每块 `pre > code` 在 Worker 中高亮（单块文本 >256K 字符时跳过并标记 `data-highlight-skipped="1"`）；`prepareCodeBlocks` 为每块补 `.code-block`/`.code-bar`（语言名，跳过时追加「高亮已关闭」）与 `.copy-btn`（复制图标与 `复制` 文案）。复制由内联脚本处理，兼容 Clipboard API 与旧式 `execCommand`，更新 `data-copy-state`、`.copy-label`、`aria-label` 与 SVG 图标，3 秒后恢复。
 - 字体：只内嵌 Roboto 正体（始终）、Roboto 斜体（正文含 `em/i/cite/var/dfn`）与 Roboto Mono（含 `code/pre/kbd/samp`），`@font-face` 改写为 woff2 data URI；不内嵌 Material Symbols。`plain.md` 只得到 1 个字体面；含斜体与代码的 `doc.md` 得到 3 个。
 - 主题/色板：`collectExportCss` 按当前主题/色板裁剪屏幕样式，跳过非当前主题的深色规则与其他色板规则（`:root` 浅色基础 token 始终保留），保留 `@data-copy-state` 复制反馈规则与表格运行时选择器（`[data-table-*]`）。`@media print` 规则整段复用站点样式（含共享表格打印规则），不再在导出侧手写表格兜底；导出额外补上导出页专用项：隐藏 `.code-bar/.copy-btn`、`@page` 边距与 `.doc-prose` 间距。浅色/tide 导出不含 moss/rose 与 `[data-theme="dark"]`；深色/moss 导出包含 `[data-palette="moss"]` 与 `[data-theme="dark"]`。
-- 运行时：内联 `__MIRADOR_PAGES_LIST`、导航脚本与复制脚本；`no-export-js` 在脚本启动时移除，JS 不可用时保持 `.copy-btn{display:none}` 且正文可读。`file://` 打开后无外部请求，字体、样式、脚本均由文档内提供。
+- 运行时：内联 `__MIRADOR_PAGES_LIST`、导航脚本与复制脚本；`no-export-js` 在脚本启动时移除，脚本运行前 `.copy-btn` 由 CSS 隐藏。`file://` 打开后无外部请求，字体、样式、脚本均由文档内提供。无 JS 降级已移除：禁用脚本不再作为导出文件的受支持阅读路径。
 
 HTML 页资源（`html-doc.md` 链接的 `page.html`）由递归导出收集后单独内嵌：
 
@@ -43,7 +43,6 @@ HTML 页资源（`html-doc.md` 链接的 `page.html`）由递归导出收集后�
 | 原始 HTML 行为 | `raw.md` | 内联脚本与 onclick 在 `file://` 仍执行；复制运行时保留 | 浏览器 |
 | 离线表格布局 | `doc.md` 的裸表与长网址表，`file://` 打开并缩窄视口 | 内嵌共享列宽运行时；短列 96px、长列拿剩余宽度并换行；缩放后重算，表格铺满正文不横向滚动 | 浏览器 |
 | 离线零请求 | `doc.md` 导出文件 `file://` | 仅 file:/data: 请求；字体、图片、链接、复制均可用 | 浏览器 |
-| 无 JS | 导出文件禁用脚本 | `no-export-js` 保留、正文可读、`.copy-btn` 隐藏 | 浏览器 |
 | 缺失/失败资源 | `missing-media.md` | 确认弹窗列出 1 张图片与 1 个音视频；图片保留绝对 URL；未加确认前不下载 | 浏览器 |
 | 预算降级 | `--export-max-bytes 1` + `image-only.md` | 分组「部分资源超出导出资源上限」+ 1 B 提示；图片保留绝对 URL | 浏览器 |
 | 外链失败 | 不可达外链图片 | 保留绝对 URL、计 issues、确认后下载 | 浏览器 |
@@ -56,7 +55,7 @@ HTML 页资源（`html-doc.md` 链接的 `page.html`）由递归导出收集后�
 - 单元：`tests/unit_export.rs::web::exp_03_standalone_html_embedding`，覆盖 theme manifest 参数化（色板/主题归一化）、夹具 Markdown 原始 HTML/目录/HTML 页服务端标记，以及字体与 Worker 资产的真实路由（MIME、非空字节）。
 - 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定导出壳（`zh-CN`/`no-export-js`/theme+palette/`.doc-prose`/`data-mirador-markdown`）、脚本 JSON 的 `<`/U+2028/U+2029 转义、运行时脚本标记、Roboto 三种字体与「不含 Material Symbols」、图片 MIME 嗅探（webp/svg/gif）、data URI/绝对 URL 回退、`DEFAULT_EXPORT_MAX_BYTES = 50 MiB`、代码高亮 256K 阈值与「高亮已关闭」、链接 HTML 的 module/非 JS 脚本保留与媒体选择器绝对化、导出打印兜底和共享 `tablelayout.js` 运行时接入。
 - 集成：`tests/integration/export/web.mjs` 的 `EXP-03`（`_web-03.mjs`），真实 Chrome 的 Blob 导出、字节比对、`file://` 打开与零外部请求、字体加载、复制反馈、离线表格布局与缩放重排、HTML 页切换、`@import`/style/媒体改写、超预算与超大代码。
-- 实现入口：[`web/src/islands/export.ts`](../../../../web/src/islands/export.ts)（`buildStandaloneHtml`、`exportDocumentHtml`、`loadTableLayoutRuntime`、`exportExtraCss`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（`collectExportCss`、`paletteFor`、`embeddedExportFontFaces`、`rewriteImageUrl`、`prepareCodeBlocks`、运行时脚本）、[`web/src/islands/export/assets.ts`](../../../../web/src/islands/export/assets.ts)（`rewriteCssText`、`embedStylesheets`、`embedScripts`、`rewriteStyleAttributes`、`absolutizeAttributes`、`highlightMarkdownCode`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)、[`src/theme.rs`](../../../../src/theme.rs)。
+- 实现入口：[`web/src/islands/export/standalone.ts`](../../../../web/src/islands/export/standalone.ts)（`buildStandaloneHtml`、`exportDocumentHtml`、`loadTableLayoutRuntime`、`exportExtraCss`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（`collectExportCss`、`paletteFor`、`embeddedExportFontFaces`、`rewriteImageUrl`、`prepareCodeBlocks`、运行时脚本）、[`web/src/islands/export/assets.ts`](../../../../web/src/islands/export/assets.ts)（`rewriteCssText`、`embedStylesheets`、`embedScripts`、`rewriteStyleAttributes`、`absolutizeAttributes`、`highlightMarkdownCode`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)、[`src/theme.rs`](../../../../src/theme.rs)。
 
 ## 已知边界
 

@@ -52,7 +52,7 @@ button, input, select, textarea { font: inherit; }
   [data-icon="javascript"], [data-icon="keyboard_double_arrow_right"], [data-icon="light_mode"],
   [data-icon="list"], [data-icon="lock"], [data-icon="markdown"], [data-icon="menu"],
   [data-icon="more_horiz"], [data-icon="more_vert"], [data-icon="movie"],
-  [data-icon="music_note"], [data-icon="open_in_new"], [data-icon="palette"],
+  [data-icon="music_note"], [data-icon="open_in_full"], [data-icon="open_in_new"], [data-icon="palette"],
   [data-icon="photo"], [data-icon="picture_as_pdf"], [data-icon="print"],
   [data-icon="refresh"], [data-icon="remove"], [data-icon="schedule"], [data-icon="search"],
   [data-icon="slideshow"], [data-icon="table_chart"], [data-icon="terminal"],

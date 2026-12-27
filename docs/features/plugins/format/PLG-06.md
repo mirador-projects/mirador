@@ -11,7 +11,7 @@ integration: tests/integration/plugins/format.mjs
 
 源码页（非轻量）若 `format_providers(path)` 至少有一个匹配项，就在 `.source-wrap` 上输出 `data-format-provider/engine/worker/language/filename/candidates`，并由 `PAGE` 头部区渲染「格式化」按钮（`#format-toggle`，图标 + 文本「格式化」）。轻量源码（`max_preview > 0` 且文件大小 > `max_preview`）不输出任何 `data-format-*`、不渲染按钮、不挂 source/minimap 岛、不加载高亮、不提供查找/行锚点；`body` 与 `.source-wrap` 都带 `data-source-lite="1"`。没有匹配 provider 时页面既无按钮也无「缺少格式化器」提示。
 
-点击「格式化」后：按钮立即进入 busy（`aria-disabled="true"`、标签/提示「格式化中…」），并按候选链顺序逐个尝试（System 候选走 `POST /_format?__mirador=format`，Prettier 候选走 `formatworker-<worker>.js` 模块 Worker）。每个候选结果都过共享内容保持门 `preservesContent(source, result, candidate.language)`；通过则展示，未通过则记录 `contentRejected` 并继续下一个候选；全部候选改写内容时用 `conservativeFormat(source, language)` 作为结果；候选全部失败则弹失败弹窗。成功结果缓存在控制器里：再次点击在原文/格式化视图间切换，已成功过的结果不重复请求（失败不缓存，可重试）。
+点击「格式化」后：按钮立即进入 busy（`aria-disabled="true"`、标签/提示「格式化中…」），并按候选链顺序逐个尝试（System 候选走 `POST /_format?__mirador=format`，Prettier 候选走 `formatworker-<worker>.js` 模块 Worker）。每个候选结果都过共享内容保持门 `preservesContent(source, result, candidate.language)`（仅按语言家族显式声明的格式等价规则放行，当前为 JS/TS 闭合符前的尾逗号，见 PLG-09）；通过则展示，未通过则记录 `contentRejected` 并继续下一个候选；全部候选改写内容时用 `conservativeFormat(source, language)` 作为结果；候选全部失败则弹失败弹窗。成功结果缓存在控制器里：再次点击在原文/格式化视图间切换，已成功过的结果不重复请求（失败不缓存，可重试）。
 
 格式化视图插在原文之后并隐藏原文：小结果创建 `.source-wrap.source-format-view`（带 `dataset.sourceFormatView="1"`、逐行 `#L<n>` 锚点、尝试高亮）；大结果（`formatted.length > 256*1024` 或行数 > 5000）创建 `.source-wrap.source-format-view.source-chunked`，每 500 行一个 `.source-chunk`（`data-start`/`data-rows`），通过 `lazyHighlightChunks` 按视口空闲高亮。显示时给原文 `#L` 锚点暂存 id，恢复原文时还原；`document.body.dataset.sourceFormatted = '1'`；按钮切换为「原文」/`aria-pressed="true"`/tip「原文」。
 

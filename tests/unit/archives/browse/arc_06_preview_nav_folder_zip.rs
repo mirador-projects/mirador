@@ -285,8 +285,8 @@ async fn folder_zip_prefix_hidden_entries_links_and_cache_subtree() {
     let root = fixture_root("ARC-06");
     let router = app(state(&root));
 
-    // Listing: hidden directories are filtered, hidden files and empty folders
-    // stay visible rows; both folders offer the folder-zip action.
+    // Listing: every archive entry is a visible row, including hidden files and
+    // hidden directories; both folders offer the folder-zip action.
     let (status, _, listing) = get_doc(&router, "/folders.zip/").await;
     assert_eq!(status, StatusCode::OK);
     assert!(listing.contains("href=\"/folders.zip/docs/\""), "{listing}");
@@ -308,8 +308,16 @@ async fn folder_zip_prefix_hidden_entries_links_and_cache_subtree() {
         "hidden files are listed: {listing}"
     );
     assert!(
-        !listing.contains(".hidden"),
-        "hidden directories are filtered: {listing}"
+        listing.contains("data-kind=\"dir\" data-name=\".hidden\""),
+        "hidden directories are listed: {listing}"
+    );
+    assert!(
+        listing.contains("href=\"/folders.zip/.hidden/\""),
+        "{listing}"
+    );
+    assert!(
+        listing.contains("href=\"/folders.zip/.hidden/?download=zip\""),
+        "{listing}"
     );
     assert!(listing.contains("11 个条目"), "{listing}");
     assert!(
@@ -318,7 +326,7 @@ async fn folder_zip_prefix_hidden_entries_links_and_cache_subtree() {
     );
 
     // Root folder zip: prefix is the archive segment; hidden content is walked
-    // even though the listing hides hidden directories.
+    // just like the listing shows it.
     let (status, headers, body) = get(&router, "/folders.zip/?download=zip").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, "content-type"), "application/zip");

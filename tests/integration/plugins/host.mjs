@@ -26,6 +26,8 @@ async function fetchRaw(url, headers = NAV) {
   return { status: response.status, headers: response.headers, body };
 }
 
+const islandsOf = (html) => ((/data-islands="([^"]*)"/.exec(html) || [])[1] || '').split(/\s+/).filter(Boolean);
+
 function toggleInPage(page, name, checked) {
   return page.evaluate(`(() => {
     const box = document.querySelector('input[name=${JSON.stringify(name)}]');
@@ -79,6 +81,10 @@ function cardSnapshotScript(ids) {
       pathInputs: document.querySelectorAll('#settings-plugins input[name^="formatter_path_"]').length,
       configStateBadges: document.querySelectorAll('#settings-plugins .plugin-config-state').length,
       coreInputs: document.querySelectorAll('#settings-plugins input[name^="plugin:core-"]').length,
+      coreCards: document.querySelectorAll('#settings-plugins .plugin-card.is-core').length,
+      extCards: document.querySelectorAll('#settings-plugins [data-plugin-id^="ext-"]').length,
+      depChips: document.querySelectorAll('#settings-plugins .plugin-deps').length,
+      depProblems: document.querySelectorAll('#settings-plugins .plugin-dep.is-off, #settings-plugins .plugin-dep.is-missing').length,
       coreLocked: Array.from(document.querySelectorAll('#settings-plugins .plugin-card.is-core')).every((card) => card.querySelector('.plugin-locked')?.textContent.includes('始终启用')),
       ids: ${JSON.stringify(ids)}.reduce((out, id) => { out[id] = info(id); return out; }, {}),
       diagnostics: document.querySelector('.plugin-diagnostics')?.textContent || '',
@@ -90,7 +96,7 @@ function cardSnapshotScript(ids) {
 export const features = [
   {
     id: 'PLG-01',
-    title: '插件宿主组合、依赖、Effect 回滚与状态机',
+    title: '核心能力与格式化器宿主的组合、状态与诊断',
     browser: false,
     async run(t, ctx) {
       const tmp = await tempDir('mirador-plg01-');
@@ -142,47 +148,55 @@ export const features = [
         },
       );
 
-      // Disabled/Blocked/Unavailable states + diagnostics through the real host.
+      // Core overrides are ignored with a diagnostic; disabled formatters only
+      // remove formatter providers while every built-in feature stays on.
       await writeUnitSettings(configDir, 'plg01', [
         ['core-fs', false],
-        ['ext-markdown', false],
-        ['ext-html', false],
-        ['ext-source', false],
+        ['format-prettier', false],
         ['format-system-rustfmt', false],
       ]);
       await withServer(
         { root, configDir, env, unitName: 'plg01' },
         async (server) => {
           const dir = await fetchText(`${server.url}/`);
-          t.eq('core plugin cannot be disabled', dir.status, 200);
+          t.eq('core override still serves the directory', dir.status, 200);
           t.includes('directory stays browsable with core-fs false', dir.text, 'data.json');
+          t.includes('directory keeps built-in html source entries with core-fs false', dir.text, '?raw=1');
 
-          const markdown = await fetchRaw(`${server.url}/demo.md`);
-          t.eq('disabled markdown status', markdown.status, 200);
-          t.includes('disabled markdown raw mime', markdown.headers.get('content-type') || '', 'text/markdown');
-          t.includes('disabled markdown returns raw bytes', markdown.body, 'hello **world**');
-          t.excludes('disabled markdown is not rendered', markdown.body, 'markdown-body');
+          const markdown = await fetchText(`${server.url}/demo.md`);
+          t.eq('built-in markdown stays rendered with core-fs false', markdown.status, 200);
+          t.includes('built-in markdown renders body', markdown.text, 'markdown-body');
+          t.includes('built-in markdown renders strong text', markdown.text, 'hello <strong');
+          t.includes('built-in export actions stay available', markdown.text, 'export-html');
 
           const html = await fetchRaw(`${server.url}/note.html`);
-          t.eq('disabled html status', html.status, 200);
-          t.includes('disabled html becomes attachment', html.headers.get('content-disposition') || '', 'attachment');
-          t.includes('disabled html keeps text/html mime', html.headers.get('content-type') || '', 'text/html');
+          t.eq('built-in html stays a top-level same-origin document', [html.status, html.headers.get('content-type')], [200, 'text/html']);
+          t.includes('built-in html keeps its raw body', html.body, 'HTML fixture');
+          t.excludes('built-in html is not turned into an attachment', html.headers.get('content-disposition') || '', 'attachment');
+          const htmlSource = await fetchText(`${server.url}/note.html?raw=1`);
+          t.includes('built-in html source page stays available', htmlSource.text, 'source-wrap');
 
-          const rs = await fetchRaw(`${server.url}/demo.rs`);
-          t.includes('disabled source falls back to inert plain text', rs.headers.get('content-type') || '', 'text/plain');
-          t.includes('disabled source still streams file bytes', rs.body, 'fn main');
+          const rs = await fetchText(`${server.url}/demo.rs`);
+          t.eq('disabled system rustfmt removes its format provider', rs.text.includes('data-format-provider="system-rustfmt"'), false);
+          t.eq('built-in source page stays on', rs.text.includes('source-wrap'), true);
+          t.includes('built-in highlight assets stay on', rs.text, '/_assets/highlight.js');
+          t.includes('built-in language class stays on', rs.text, 'language-rust');
+          t.excludes('formatters disabled leaves no format button', rs.text, 'id="format-toggle"');
+
+          const json = await fetchText(`${server.url}/data.json`);
+          t.excludes('disabled prettier removes its provider for json', json.text, 'data-format-provider="prettier-json"');
+
+          const good = await postFormat(server, {
+            provider: 'plugin-good', filename: 'demo.good', content: 'still-good',
+          });
+          t.eq('manifest formatter stays active when the core-fs override is ignored', [good.status, good.text], [200, 'still-good']);
 
           const settings = await fetchSettingsHtml(server);
           t.eq('settings page loads', settings.status, 200);
           const htmlText = settings.html;
           t.includes('core false records diagnostic', htmlText, '核心插件 core-fs 不可关闭，已忽略配置');
-          t.includes('export plugin blocked by missing markdown/html', htmlText, '缺少依赖: ext.markdown, ext.html');
-          t.includes('highlight plugin blocked by missing source', htmlText, '缺少依赖: ext.source');
-          t.includes('disabled plugin reason is shown', htmlText, '插件配置中已关闭');
-          t.includes('disabled status chip is shown', htmlText, '已禁用');
-          t.includes('blocked status chip is shown', htmlText, '缺少依赖');
           t.includes('unavailable manifest reason is shown', htmlText, '找不到插件命令: definitely-missing-xyz');
-          t.includes('unavailable status chip is shown', htmlText, '不可用');
+          t.includes('unavailable status label is shown', htmlText, '不可用');
           t.includes('broken manifest diagnostic is shown', htmlText, '解析失败');
           t.includes('unsupported api version diagnostic is shown', htmlText, 'api_version=9 不受支持（当前 1）');
           t.includes('manifest card is still listed', htmlText, 'Good Formatter');
@@ -193,16 +207,21 @@ export const features = [
             htmlText.indexOf('data-plugin-id="format-system-rustfmt"'),
             htmlText.indexOf('data-plugin-id="format-system-rustfmt"') + 2200,
           );
-          t.includes('disabled system tool card has a switch but no failure alert', rustCard, 'plugin-toggle');
+          t.includes('disabled system tool card has a switch', rustCard, 'plugin-toggle');
           t.excludes('disabled system tool card is not marked unavailable', rustCard, 'fmt-card-alert');
-          t.includes('disabled system tool record is listed as disabled', htmlText, '插件配置中已关闭');
+          t.excludes('disabled system tool switch is not checked', rustCard, ' checked');
+          const prettierCard = htmlText.slice(
+            htmlText.indexOf('data-plugin-id="format-prettier"'),
+            htmlText.indexOf('data-plugin-id="format-prettier"') + 2200,
+          );
+          t.excludes('disabled prettier card has no failure alert', prettierCard, 'fmt-card-alert');
         },
       );
     },
   },
   {
     id: 'PLG-02',
-    title: '内置插件贡献、禁用回退与页面联动',
+    title: '内置功能常开与格式化器开关隔离',
     browser: false,
     async run(t, ctx) {
       const tmp = await tempDir('mirador-plg02-');
@@ -211,7 +230,7 @@ export const features = [
       const env = { PATH: bin };
       const root = ctx.fixtureRoot;
 
-      // Default: every built-in preview/action/service is live.
+      // Default: built-in content/UI features are live.
       await withServer({ root, env, noSettings: true }, async (server) => {
         const md = await fetchText(`${server.url}/demo.md`);
         t.includes('markdown renders document body', md.text, 'markdown-body');
@@ -247,110 +266,72 @@ export const features = [
         t.includes('raw=1 source page has preview action', rawPage.text, 'preview');
       });
 
-      // All previews/actions/services disabled: core browsing remains.
-      const allOff = join(tmp, 'all-off');
-      await writeUnitSettings(allOff, 'alloff', [
-        ['ext-markdown', false],
-        ['ext-source', false],
-        ['ext-html', false],
-        ['ext-media', false],
-        ['ext-archive', false],
-        ['ext-export', false],
+      // Only formatter switches are off: built-in previews, actions, media,
+      // archive and HTML behavior stay on and keep their fixed island manifests.
+      const fmtOff = join(tmp, 'fmt-off');
+      await writeUnitSettings(fmtOff, 'fmtoff', [
+        ['format-prettier', false],
+        ['format-prettier-java', false],
       ]);
       await withServer(
-        { root, configDir: allOff, env, unitName: 'alloff', noSettings: true },
+        { root, configDir: fmtOff, env, unitName: 'fmtoff', noSettings: true },
         async (server) => {
-          const md = await fetchRaw(`${server.url}/demo.md`);
-          t.includes('disabled markdown returns raw mime', md.headers.get('content-type') || '', 'text/markdown');
-          t.includes('disabled markdown raw bytes', md.body, 'hello **world**');
-          t.excludes('disabled markdown not rendered', md.body, 'markdown-body');
-          t.eq('disabled export rejects export query', (await fetchText(`${server.url}/demo.md?__mirador=export`)).status, 404);
-          t.eq('disabled export rejects offline query', (await fetchText(`${server.url}/demo.md?__mirador=offline`)).status, 404);
+          const md = await fetchText(`${server.url}/demo.md`);
+          t.eq('markdown stays rendered with formatters off', md.status, 200);
+          t.includes('markdown body stays rendered', md.text, 'markdown-body');
+          t.includes('markdown strong text stays rendered', md.text, 'hello <strong');
+          t.includes('export html action stays available', md.text, 'export-html');
+          t.includes('export png action stays available', md.text, 'export-png');
+          t.eq('export query stays available', (await fetchText(`${server.url}/demo.md?__mirador=export`)).status, 200);
+          t.eq('offline prepare stays available', (await fetchText(`${server.url}/demo.md?__mirador=offline&prepare=1`)).status, 200);
+          const mdIslands = islandsOf(md.text);
+          t.eq('markdown islands stay complete with formatters off and exclude source/media',
+            [['filetools', 'toc', 'code', 'linetarget', 'export'].every((name) => mdIslands.includes(name)),
+              ['source', 'minimap', 'media'].every((name) => !mdIslands.includes(name))],
+            [true, true]);
 
-          const rs = await fetchRaw(`${server.url}/demo.rs`);
-          t.includes('disabled source falls back to text/plain', rs.headers.get('content-type') || '', 'text/plain');
-          t.includes('disabled source raw body readable', rs.body, 'fn main');
-          t.excludes('disabled source is not a source page', rs.body, 'source-wrap');
+          const rs = await fetchText(`${server.url}/demo.rs`);
+          t.includes('source page wraps source with formatters off', rs.text, 'source-wrap');
+          t.includes('source page loads highlight asset with formatters off', rs.text, '/_assets/highlight.js');
+          t.includes('source page adds language class with formatters off', rs.text, 'language-rust');
+          t.excludes('source page has no formatter provider when formatters are off', rs.text, 'data-format-provider=');
+          const rsIslands = islandsOf(rs.text);
+          t.eq('source islands stay source/minimap with formatters off and exclude TOC/media',
+            [['filetools', 'source', 'minimap'].every((name) => rsIslands.includes(name)),
+              ['toc', 'code', 'linetarget', 'export', 'media'].every((name) => !rsIslands.includes(name))],
+            [true, true]);
+
+          const json = await fetchRaw(`${server.url}/data.json`);
+          t.eq('disabled prettier removes the json formatter provider', json.body.includes('data-format-provider'), false);
 
           for (const [name, mime] of [['note.html', 'text/html'], ['note.xhtml', 'application/xhtml+xml']]) {
             const res = await fetchRaw(`${server.url}/${name}`);
-            t.eq(`disabled html ${name} status`, res.status, 200);
-            t.includes(`disabled html ${name} mime`, res.headers.get('content-type') || '', mime);
-            t.includes(`disabled html ${name} attachment`, res.headers.get('content-disposition') || '', 'attachment');
-            t.includes(`disabled html ${name} raw body`, res.body, 'fixture');
-            const raw = await fetchRaw(`${server.url}/${name}?raw=1`);
-            t.includes(`disabled source ${name}?raw=1 is inert text/plain`, raw.headers.get('content-type') || '', 'text/plain');
-            t.excludes(`disabled source ${name}?raw=1 is not html`, raw.headers.get('content-type') || '', 'text/html');
-            t.includes(`disabled source ${name}?raw=1 body readable`, raw.body, 'fixture');
+            t.eq(`built-in html ${name} stays top-level with formatters off`, res.status, 200);
+            t.includes(`built-in html ${name} keeps its MIME`, res.headers.get('content-type') || '', mime);
+            t.excludes(`built-in html ${name} is not an attachment`, res.headers.get('content-disposition') || '', 'attachment');
+            t.includes(`built-in html ${name} keeps raw bytes`, res.body, 'fixture');
+            t.excludes(`built-in html ${name} is not a source page`, res.body, 'source-wrap');
+            const raw = await fetchText(`${server.url}/${name}?raw=1`);
+            t.includes(`built-in source ${name}?raw=1 stays a source page`, raw.text, 'source-wrap');
+            t.includes(`built-in source ${name}?raw=1 has a preview action`, raw.text, 'preview');
           }
 
           const dir = await fetchText(`${server.url}/`);
-          t.excludes('disabled media removes directory marker', dir.text, 'data-media="image"');
-          t.excludes('disabled source removes html source entry', dir.text, '?raw=1');
-          t.eq('disabled archive hides virtual directory', (await fetchText(`${server.url}/sample.zip/`)).status, 404);
+          t.includes('directory keeps media rows with formatters off', dir.text, 'data-media="image"');
+          t.includes('directory keeps html source entries with formatters off', dir.text, '?raw=1');
+          t.includes('directory keeps archive files with formatters off', dir.text, 'sample.zip');
+          const dirIslands = islandsOf(dir.text);
+          t.eq('directory islands stay dirrows/dirzip with formatters off and exclude TOC/source/media',
+            [['dirrows', 'dirzip'].every((name) => dirIslands.includes(name)),
+              ['toc', 'filetools', 'source', 'minimap', 'media'].every((name) => !dirIslands.includes(name))],
+            [true, true]);
+
+          const archive = await fetchText(`${server.url}/sample.zip/`);
+          t.eq('archive preview stays available with formatters off', archive.status, 200);
+          t.includes('archive preview lists docs directory', archive.text, 'docs');
+          t.includes('archive preview lists nested archive', archive.text, 'inner.zip');
         },
       );
-
-      // Only ext-html disabled: attachment fallback, source still available.
-      const htmlOff = join(tmp, 'html-off');
-      await writeUnitSettings(htmlOff, 'htmloff', [['ext-html', false]]);
-      await withServer(
-        { root, configDir: htmlOff, env, unitName: 'htmloff', noSettings: true },
-        async (server) => {
-          const html = await fetchRaw(`${server.url}/note.html`);
-          t.includes('html-only-off attachment', html.headers.get('content-disposition') || '', 'attachment');
-          t.includes('html-only-off mime', html.headers.get('content-type') || '', 'text/html');
-          const xhtml = await fetchRaw(`${server.url}/note.xhtml`);
-          t.includes('xhtml-only-off mime', xhtml.headers.get('content-type') || '', 'application/xhtml+xml');
-          t.includes('xhtml-only-off attachment', xhtml.headers.get('content-disposition') || '', 'attachment');
-          // Known boundary: !html_enabled is checked before the raw=1 source
-          // branch, so ?raw=1 is an attachment too even though ext-source is on.
-          const raw = await fetchRaw(`${server.url}/note.html?raw=1`);
-          t.eq('html-off raw=1 status', raw.status, 200);
-          t.includes('html-off raw=1 stays an attachment', raw.headers.get('content-disposition') || '', 'attachment');
-          t.includes('html-off raw=1 raw bytes readable', raw.body, 'HTML fixture');
-          t.excludes('html-off raw=1 is not a source page', raw.body, 'source-wrap');
-          t.includes('html-off directory still advertises raw=1', (await fetchText(`${server.url}/`)).text, '?raw=1');
-        },
-      );
-
-      // Highlight disabled: code readable, no highlight asset/language class.
-      const noHighlight = join(tmp, 'no-highlight');
-      await writeUnitSettings(noHighlight, 'nohl', [['ext-highlight', false]]);
-      await withServer(
-        { root, configDir: noHighlight, env, unitName: 'nohl', noSettings: true },
-        async (server) => {
-          const rs = await fetchText(`${server.url}/demo.rs`);
-          t.includes('highlight-off keeps source page', rs.text, 'source-wrap');
-          t.includes('highlight-off keeps source readable', rs.text, 'println!');
-          t.excludes('highlight-off omits highlight script', rs.text, '/_assets/highlight.js');
-          t.excludes('highlight-off omits language class', rs.text, 'language-rust');
-        },
-      );
-
-      // Markdown preview disabled exposes raw markdown inline. Known boundary:
-      // source access is ungated for ?raw=1 and the MIME is text/markdown, so
-      // no HTML/script execution is introduced.
-      const markdownOff = join(tmp, 'md-off');
-      await writeUnitSettings(markdownOff, 'mdoff', [['ext-markdown', false]]);
-      await withServer(
-        {
-          root,
-          configDir: markdownOff,
-          env,
-          unitName: 'mdoff',
-          noSettings: true,
-        },
-        async (server) => {
-          const res = await fetchRaw(`${server.url}/demo.md`);
-          t.eq('markdown-off status', res.status, 200);
-          t.includes('markdown-off is raw markdown', res.headers.get('content-type') || '', 'text/markdown');
-          t.includes('markdown-off raw bytes', res.body, 'hello **world**');
-          t.excludes('markdown-off is not rendered', res.body, 'markdown-body');
-          t.excludes('markdown-off has no token interstitial', res.body, 'open=');
-        },
-      );
-
     },
   },
   {
@@ -514,7 +495,7 @@ export const features = [
   },
   {
     id: 'PLG-04',
-    title: '插件开关、作用域、设置页卡片与诊断',
+    title: '核心能力与格式化器开关、作用域、设置页卡片与诊断',
     browser: true,
     async run(t, ctx) {
       const tmp = await tempDir('mirador-plg04-');
@@ -531,12 +512,11 @@ export const features = [
       await writeText(join(plugins, 'broken.toml'), 'not = [valid');
       // Global [plugins] is retained in the shared file but must not affect
       // run-unit composition (documented current behavior).
-      await writeText(join(configDir, 'plugins.toml'), '[plugins]\next-media = false\n');
+      await writeText(join(configDir, 'plugins.toml'), '[plugins]\nformat-prettier = false\n');
       const env = { PATH: bin };
       await writeUnitSettings(configDir, 'unit-a', [
         ['core-fs', false],
         ['format-prettier', false],
-        ['ext-markdown', false],
       ]);
 
       await withServer({ root, configDir, env, unitName: 'unit-b' }, async (b) => {
@@ -546,11 +526,11 @@ export const features = [
           t.excludes('unit A disables prettier only in A', dataA.text, 'data-format-provider');
           t.excludes('unit A has no source provider left for json', dataA.text, 'data-format-provider="prettier-json"');
           t.includes('unit A keeps highlight assets', dataA.text, '/_assets/highlight.js');
-          const mdA = await fetchRaw(`${a.url}/demo.md`);
-          t.includes('unit A markdown falls back to raw', mdA.body, 'hello **world**');
-          t.excludes('unit A markdown is not rendered', mdA.body, 'markdown-body');
+          const mdA = await fetchText(`${a.url}/demo.md`);
+          t.includes('unit A keeps built-in markdown rendered', mdA.text, 'markdown-body');
+          t.includes('unit A keeps built-in export actions', mdA.text, 'export-html');
           const dirA = await fetchText(`${a.url}/`);
-          t.includes('unit A keeps independent media plugin', dirA.text, 'data-media="image"');
+          t.includes('unit A keeps built-in media rows', dirA.text, 'data-media="image"');
           t.includes('unit A keeps browsable directory with core-fs ignored', dirA.text, 'data.json');
           const dataB = await fetchText(`${b.url}/data.json`);
           t.includes('unit B keeps prettier enabled', dataB.text, 'data-format-provider="prettier-json"');
@@ -562,8 +542,8 @@ export const features = [
 
           const settingsB = await fetchSettingsHtml(b);
           t.includes('unit B switch for prettier is checked', settingsB.html, 'name="plugin:format-prettier" checked');
-          t.includes('unit B switch for markdown is checked', settingsB.html, 'name="plugin:ext-markdown" checked');
-          t.includes('global [plugins] file is retained unchanged', await readTextFile(join(configDir, 'plugins.toml')), 'ext-media = false');
+          t.eq('unit B renders no removed ext feature cards', settingsB.html.includes('data-plugin-id="ext-'), false);
+          t.includes('global [plugins] file is retained unchanged', await readTextFile(join(configDir, 'plugins.toml')), 'format-prettier = false');
 
           // Settings page structure, cards, diagnostics and help for unit A.
           await ctx.withPage(async (page) => {
@@ -572,19 +552,21 @@ export const features = [
             t.eq('run-unit settings page opens via one-time link', ready, true);
             const snap = await page.evaluate(
               cardSnapshotScript([
+                'core-fs',
                 'format-prettier',
-                'ext-markdown',
-                'ext-highlight',
-                'ext-export',
+                'format-prettier-java',
                 'format-system-rustfmt',
                 'format-system-shfmt',
                 'plugin.good',
-                'ext-media',
               ]),
             );
-            t.eq('plugin groups render in order', snap.groups, ['核心能力', '内容与预览', '格式化器']);
+            t.eq('plugin groups render in order', snap.groups, ['核心能力', '格式化器']);
+            t.eq('removed ext feature cards are absent', snap.extCards, 0);
+            t.eq('plugin section lists the six core cards plus formatter cards', [snap.coreCards, snap.cardCount > snap.coreCards], [6, true]);
             t.eq('core plugin cards have no switches', snap.coreInputs, 0);
             t.eq('core cards show the always-on lock', snap.coreLocked, true);
+            t.eq('core-fs card is locked with no switch', [snap.ids['core-fs'].locked, snap.ids['core-fs'].checked], [true, null]);
+            t.eq('formatter cards render no dependency chips while core provides their dependencies', [snap.depChips, snap.depProblems], [0, 0]);
             t.eq('core plugin override diagnostic is shown', snap.diagnostics.includes('核心插件 core-fs 不可关闭'), true);
             t.includes('core plugin override diagnostic mentions config', snap.diagnostics, '已忽略配置');
             t.includes('plugin directory path is listed', snap.pluginDir, configDir);
@@ -593,23 +575,18 @@ export const features = [
             t.eq('run-unit plugin section omits formatter path inputs', snap.pathInputs, 0);
             t.eq('formatter cards omit stale config-state badges', snap.configStateBadges, 0);
             t.eq('prettier switch is unchecked in unit A', snap.ids['format-prettier'].checked, false);
+            t.eq('java prettier switch stays checked in unit A', snap.ids['format-prettier-java'].checked, true);
             t.eq('prettier card help explains handled formats', snap.ids['format-prettier'].helpPanel?.length > 20, true);
-            t.includes('markdown card shows disabled status', snap.ids['ext-markdown'].status, '已禁用');
-            t.includes('markdown card shows disabled reason', snap.ids['ext-markdown'].reason, '插件配置中已关闭');
-            t.includes('highlight card stays active without disabled source', snap.ids['ext-highlight'].text, '语法高亮');
-            t.eq('highlight card has no status chip while active', snap.ids['ext-highlight'].status, '');
-            t.includes('export card is blocked by markdown dependency', snap.ids['ext-export'].status, '缺少依赖');
-            t.includes('export card lists markdown dependency', snap.ids['ext-export'].deps, 'Markdown 渲染');
-            t.eq('export card marks the disabled dependency', snap.ids['ext-export'].offDeps >= 1, true);
-            t.includes('export dependency help explains blocking', snap.ids['ext-export'].depTip, '依赖插件被关闭或不可用时');
+            t.eq('disabled formatter card has no status chip', snap.ids['format-prettier'].status, '');
+            t.eq('disabled formatter card shows no stale reason', snap.ids['format-prettier'].reason, '');
+            t.eq('disabled formatter card has no failure alert', snap.ids['format-prettier'].alert, '');
             t.eq('present system tool card has no failure alert', snap.ids['format-system-rustfmt'].alert, '');
             t.includes('missing system tool card shows an alert', snap.ids['format-system-shfmt'].alert, '找不到可执行文件');
             t.includes('missing system tool alert names command', snap.ids['format-system-shfmt'].reason, 'shfmt');
             t.includes('manifest card is listed as active', snap.ids['plugin.good'].text, 'Good Formatter');
             t.includes('broken manifest diagnostic is listed', snap.diagnostics, '解析失败');
             t.eq('healthy manifest card has no alert', snap.ids['plugin.good'].alert, '');
-            t.eq('media plugin stays enabled despite global [plugins]', snap.ids['ext-media'].checked, true);
-            t.eq('active plugins contribute no status chip', snap.ids['ext-media'].status, '');
+            t.eq('active core and formatter cards contribute no status chips', snap.statusCount, 0);
           });
         });
       });
@@ -626,7 +603,7 @@ export const features = [
             "document.querySelectorAll('#settings-plugins .plugin-status').length",
           );
           t.eq('toggle prettier off', await toggleInPage(page, 'plugin:format-prettier', false), true);
-          t.eq('toggle highlight off', await toggleInPage(page, 'plugin:ext-highlight', false), true);
+          t.eq('toggle java prettier off', await toggleInPage(page, 'plugin:format-prettier-java', false), true);
           await clickSaveAndConfirm(page, 'save');
           const savedToast = await page.waitFor(
             "document.getElementById('mirador-toast')?.textContent === '保存成功'",
@@ -635,12 +612,12 @@ export const features = [
           t.eq('in-place save reports success', savedToast, true);
           const saved = await readTextFile(server.settingsPath);
           t.includes('in-place save persists prettier switch', saved, 'format-prettier = false');
-          t.includes('in-place save persists highlight switch', saved, 'ext-highlight = false');
+          t.includes('in-place save persists java prettier switch', saved, 'format-prettier-java = false');
 
           // Host and rendered statuses are still the startup ones.
           const mainStill = await fetchText(`${server.url}/data.json`);
           t.includes('main host still has prettier after in-place save', mainStill.text, 'data-format-provider="prettier-json"');
-          t.includes('main host still has highlight after in-place save', mainStill.text, '/_assets/highlight.js');
+          t.includes('main host keeps built-in highlight after in-place save', mainStill.text, '/_assets/highlight.js');
           const afterSave = await page.evaluate(`(() => {
             const card = Array.from(document.querySelectorAll('#settings-plugins .plugin-card')).find((node) => node.querySelector('.plugin-id')?.textContent === 'format-prettier');
             return {
@@ -680,7 +657,7 @@ export const features = [
               const fresh = records.some((record) => record.code !== server.runtimeCode && record.main_port === server.port);
               if (!fresh) return false;
               const res = await fetchText(`${server.url}/data.json`);
-              return !res.text.includes('data-format-provider') && !res.text.includes('/_assets/highlight.js');
+              return !res.text.includes('data-format-provider') && res.text.includes('/_assets/highlight.js');
             } catch {
               return false;
             }
@@ -694,7 +671,7 @@ export const features = [
 
           const mainAfter = await fetchText(`${server.url}/data.json`);
           t.excludes('restart applies disabled prettier to source attrs', mainAfter.text, 'data-format-provider');
-          t.excludes('restart applies disabled highlight to assets', mainAfter.text, '/_assets/highlight.js');
+          t.includes('restart keeps built-in highlight assets', mainAfter.text, '/_assets/highlight.js');
           t.includes('restart keeps source readable', mainAfter.text, 'mirador');
           await page.goto(newSettingsLink(server));
           await page.waitFor("document.getElementById('settings-page') !== null", 5000);
@@ -709,14 +686,14 @@ export const features = [
                 alert: card?.querySelector('.fmt-card-alert')?.textContent || '',
               };
             };
-            return { prettier: read('format-prettier'), highlight: read('ext-highlight'), statuses: document.querySelectorAll('#settings-plugins .plugin-status').length };
+            return { prettier: read('format-prettier'), java: read('format-prettier-java'), statuses: document.querySelectorAll('#settings-plugins .plugin-status').length };
           })()`);
           t.eq('restarted settings page shows prettier switch off', restartedCards.prettier.checked, false);
+          t.eq('restarted settings page shows java prettier switch off', restartedCards.java.checked, false);
           t.eq('formatter cards omit a disabled status chip', restartedCards.prettier.status, '');
+          t.eq('formatter cards omit a disabled reason', restartedCards.prettier.reason, '');
           t.eq('disabled formatter card has no failure alert', restartedCards.prettier.alert, '');
-          t.includes('restarted settings page shows highlight disabled status', restartedCards.highlight.status, '已禁用');
-          t.includes('restarted settings page shows highlight disabled reason', restartedCards.highlight.reason, '插件配置中已关闭');
-          t.eq('restarted settings page adds disabled status chips', restartedCards.statuses > beforeStatuses, true);
+          t.eq('restarted settings page keeps the startup status count', restartedCards.statuses, beforeStatuses);
         });
       });
 

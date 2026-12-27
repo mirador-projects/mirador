@@ -125,7 +125,7 @@ async fn global_settings_document(
         crate::assets::asset_version(),
         &nonce,
         &DocumentHead {
-            html_class: "no-js settings-standalone-html",
+            html_class: "settings-standalone-html js",
             title: "全局设置",
             description: None,
             noindex: true,

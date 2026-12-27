@@ -31,6 +31,16 @@ fn input_tag<'a>(html: &'a str, id: &str) -> &'a str {
     &html[start..=end]
 }
 
+fn islands(html: &str) -> Vec<&str> {
+    let marker = "data-islands=\"";
+    let start = html
+        .find(marker)
+        .unwrap_or_else(|| panic!("missing data-islands in {html}"))
+        + marker.len();
+    let end = html[start..].find('"').unwrap() + start;
+    html[start..end].split_whitespace().collect()
+}
+
 #[test]
 fn unlock_sessions_hold_grants_one_shot_passes_and_cap_at_32() {
     let unlocks = ArchiveUnlocks::new();
@@ -302,10 +312,28 @@ async fn prompt_page_marks_up_the_dialog_without_leaking_entries_or_password() {
         "password field relies on JS validation, not the required attribute: {input}"
     );
     assert!(input.contains("aria-required=\"true\""), "{input}");
+    // The prompt page mounts the archive island only; document, directory and
+    // source islands (and the global media service) never become page islands.
+    let prompt_islands = islands(&html);
     assert!(
-        html.contains("data-islands=\"appearance nav archive totop scrollbar\""),
-        "archive island is mounted for the dialog"
+        prompt_islands.contains(&"archive"),
+        "archive island is mounted for the dialog: {prompt_islands:?}"
     );
+    for island in [
+        "toc",
+        "code",
+        "linetarget",
+        "source",
+        "minimap",
+        "dirrows",
+        "dirzip",
+        "media",
+    ] {
+        assert!(
+            !prompt_islands.contains(&island),
+            "prompt must not mount {island}: {prompt_islands:?}"
+        );
+    }
     assert!(html.contains("archive-lock-hint"), "{html}");
     assert!(
         html.contains("aria-describedby=\"archive-unlock-error\""),

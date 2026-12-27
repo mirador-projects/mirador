@@ -10,7 +10,7 @@ use tower::ServiceExt;
 const PAGE_FORM_RS: &str = include_str!("../../../../src/server/settings_ui/page_form.rs");
 const GLOBAL_RS: &str = include_str!("../../../../src/server/settings_ui/global.rs");
 const DIRZIP_TS: &str = include_str!("../../../../web/src/islands/dirzip.ts");
-const EXPORT_TS: &str = include_str!("../../../../web/src/islands/export.ts");
+const EXPORT_CONFIRM_TS: &str = include_str!("../../../../web/src/islands/export/confirm.ts");
 const EXPORT_RUN_TS: &str = include_str!("../../../../web/src/islands/export/run.ts");
 const FILETOOLS_TS: &str = include_str!("../../../../web/src/islands/filetools.ts");
 const SETTINGS_HELP_RS: &str = include_str!("../../../../src/server/settings_help.rs");
@@ -164,8 +164,17 @@ async fn empty_state_four_variants_keep_exact_copy() {
     let root = dir.path();
     std::fs::create_dir_all(root.join("shallow-empty")).unwrap();
     std::fs::create_dir_all(root.join("empty/deep")).unwrap();
-    std::fs::create_dir_all(root.join("filtered/.hidden")).unwrap();
-    std::fs::write(root.join("filtered/.hidden/keep.md"), "# hidden\n").unwrap();
+    // The filtered state now only comes from entries whose metadata cannot be
+    // read; a mode-0444 directory lists names but cannot stat its children.
+    #[cfg(unix)]
+    let filtered_dir = {
+        use std::os::unix::fs::PermissionsExt;
+        let filtered = root.join("filtered");
+        std::fs::create_dir_all(&filtered).unwrap();
+        std::fs::write(filtered.join("keep.md"), "# hidden\n").unwrap();
+        std::fs::set_permissions(&filtered, std::fs::Permissions::from_mode(0o444)).unwrap();
+        filtered
+    };
     let router = app(state(root));
     let (_, _, shallow) = get(router.clone(), "/shallow-empty/").await;
     assert!(
@@ -200,24 +209,36 @@ async fn empty_state_four_variants_keep_exact_copy() {
             && deep.contains("data-empty-action=\"home\""),
         "{deep}"
     );
-    let (_, _, filtered) = get(router.clone(), "/filtered/").await;
-    assert!(
-        filtered.contains("data-empty-state=\"filtered\""),
-        "{filtered}"
-    );
-    assert!(
-        filtered.contains("<h1 id=\"empty-title\">目录内容未显示</h1>"),
-        "{filtered}"
-    );
-    assert!(
-        filtered.contains("<p class=\"empty-desc\">暂无可显示的内容。</p>"),
-        "{filtered}"
-    );
-    assert!(filtered.contains("1 项未显示"), "{filtered}");
-    assert!(
-        !filtered.contains("安全模式") && !filtered.contains("is-safe"),
-        "safe empty state must be gone: {filtered}"
-    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let metadata_restricted = std::fs::metadata(filtered_dir.join("keep.md")).is_err();
+        if metadata_restricted {
+            let (_, _, filtered) = get(router.clone(), "/filtered/").await;
+            std::fs::set_permissions(&filtered_dir, std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+            assert!(
+                filtered.contains("data-empty-state=\"filtered\""),
+                "{filtered}"
+            );
+            assert!(
+                filtered.contains("<h1 id=\"empty-title\">目录内容未显示</h1>"),
+                "{filtered}"
+            );
+            assert!(
+                filtered.contains("<p class=\"empty-desc\">暂无可显示的内容。</p>"),
+                "{filtered}"
+            );
+            assert!(filtered.contains("1 项未显示"), "{filtered}");
+            assert!(
+                !filtered.contains("安全模式") && !filtered.contains("is-safe"),
+                "safe empty state must be gone: {filtered}"
+            );
+        } else {
+            std::fs::set_permissions(&filtered_dir, std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+        }
+    }
 
     let empty_root = tempfile::tempdir().unwrap();
     let (_, _, root_empty) = get(app(state(empty_root.path())), "/").await;
@@ -399,9 +420,9 @@ fn overlay_scene_and_toast_copy_are_stable() {
     assert!(DIRZIP_TS.contains("压缩失败，请稍后重试"));
     assert!(DIRZIP_TS.contains("压缩超时，请重试"));
     assert!(EXPORT_RUN_TS.contains("正在导出…"));
-    assert!(EXPORT_TS.contains("部分内容未内嵌"));
-    assert!(EXPORT_TS.contains("继续导出"));
-    assert!(EXPORT_TS.contains("取消"));
+    assert!(EXPORT_CONFIRM_TS.contains("部分内容未内嵌"));
+    assert!(EXPORT_CONFIRM_TS.contains("继续导出"));
+    assert!(EXPORT_CONFIRM_TS.contains("取消"));
     assert!(FILETOOLS_TS.contains("复制失败：请允许剪贴板权限，或使用下载"));
     for needle in ["正在加载…", "正在导出…", "正在格式化…", "正在解压…"] {
         assert!(

@@ -6,15 +6,16 @@
 //! formatters installed on the host machine.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 #[cfg(unix)]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use mirador::plugin::{
-    ActionKind, AssetKind, Context, Effect, IslandKind, PluginHost, PluginKind, PluginStatus,
-    PreviewKind, ServiceKind, is_supported_system_tool,
+    Context, Effect, FormatEngine, PluginHost, PluginHostEnv, PluginKind, PluginStatus,
+    is_supported_system_tool,
 };
 #[cfg(unix)]
-use mirador::plugin::{FormatEngine, FormatProvider, execute_format_provider};
+use mirador::plugin::{FormatProvider, execute_format_provider};
 
 use crate::common::*;
 

@@ -9,18 +9,18 @@ integration: tests/integration/browse/directory.mjs
 
 ## 行为
 
-每一行只有名称是真正的导航链接（`a.nm`），但非媒体行的图标、名称、大小、时间与行空白都由 `dirrows` 的点击委托跟随名称链接；点击行内 `a`/`button`/`.row-actions`/`.more-panel` 不触发整行导航。鼠标修饰键（Meta/Ctrl/Shift/Alt）与非左键不接管；存在非空文本选区时不触发；媒体行（`data-media`）由媒体岛接管点击（打开查看器），`dirrows` 不触发行导航，也不记录返回定位。媒体行的下载操作仍只下载、不打开查看器。
+每一行只有名称是真正的导航链接（`a.nm`），但非媒体行的图标、名称、大小、时间与行空白都由 `dirrows` 的点击委托跟随名称链接；点击行内 `a`/`button`/`.row-actions`/`.more-panel` 不触发整行导航。鼠标修饰键（Meta/Ctrl/Shift/Alt）与非左键不接管；存在非空文本选区时不触发；媒体行（`data-media`）由全局媒体查看器的点击委托接管（打开查看器），`dirrows` 不触发行导航，也不记录返回定位。媒体行的下载操作仍只下载、不打开查看器。
 
 触屏：`pointerdown` 落在非 `.row-actions` 的行区域时加 `.is-pressed`（整行高亮），移动超过 8px 取消，`pointerup` 后约 450ms 清除；动作区按下不标记行。操作图标始终可见（不靠 hover 才显示）；工具提示只在 `@media (hover:hover)` 的 hover 或 `:focus-visible` 时显示，因此触摸点按后 `::after` 透明度保持 0，不留下粘性提示。
 
-行操作：服务端为文件输出来源入口（HTML/XHTML 系且启用 HTML 源码动作时，`?raw=1`）与 `?download=1` 下载，再附一个 `hidden` 的 `.row-more` 容器；目录行只有始终可用的 `?download=zip`。`dirrows` 按“两槽位”整理：内联项 + 隐藏面板项总数不超过 2 时全部内联（`row-actions` 固定约 96px），超过 2 时只保留 1 个内联动作，其余移入 `.page-actions` 并显示“更多”按钮。当前默认模板最多只有来源 + 下载两项，所以内置行不会出现“更多”。
+行操作：服务端为 HTML/XHTML 系文件始终输出来源入口（`?raw=1`）与 `?download=1` 下载，再附一个 `hidden` 的 `.row-more` 容器；目录行只有始终可用的 `?download=zip`。`dirrows` 按“两槽位”整理：内联项 + 隐藏面板项总数不超过 2 时全部内联（`row-actions` 固定约 96px），超过 2 时只保留 1 个内联动作，其余移入 `.page-actions` 并显示“更多”按钮。当前默认模板最多只有来源 + 下载两项，所以内置行不会出现“更多”。
 
 `more.ts` 统一挂载页头 `.island-more`、文件信息 `.island-meta-menu` 与行内 `.row-more`：
 - 点击触发按钮切换面板 `hidden` 与 `aria-expanded`；Esc 由共享层栈关闭并把焦点留在/还给触发按钮；点击外部关闭（不主动回焦）；点击面板内动作默认立即关闭。
 - 面板内 `?download=1` 链接延迟约 650ms 关闭，给浏览器发起下载留时间；`#export-png` 保持面板打开以便完成态反馈（真实导出完成时的下载锚点点击会被层栈当作外部点击而关闭，见已知边界）。
 - 移动端页头把动作收进“更多”、元数据收进“信息”菜单，面板中仍保留全部可见文字标签与芯片。
 
-文件图标：`src/file_icons.rs` 内嵌 40 个单色 SVG（`currentColor`、无外链/脚本，带 `file-type-icon-<name>` 类），按后缀/特殊名大小写不敏感映射；未知后缀与无扩展名回退 Material Symbols `draft`；目录固定 `folder` 图标。文件与目录都使用同一个 40px 中性底块（`.file-icon` 与 `.file-icon.folder` 同背景、同尺寸）。文件大小按 1024 进制、KB 起步、去掉多余尾零（`0 KB`、`<1 KB`、`1 KB`、`1.5 KB`、`1 MB`…）。文件页的元数据芯片展示类型、大小、检测编码、行数与修改时间；窄屏收进“文件信息”菜单。
+文件图标：`src/file_types.rs` 登记表按精确文件名 > 文件名前缀 > 扩展名（大小写不敏感）给出图标名（如 `.gitignore`/`.gitmodules`/`.gitattributes`/`.editorconfig`/`.npmrc`/`.nvmrc` → `settings`，`Cargo.lock` → `toml`，`go.sum` → `go`，`Gemfile` → `ruby`，`.rst` → `document`，`.dtd` → `xml`）；`src/file_icons.rs` 保留 40 个单色 SVG 资产（`currentColor`、无外链/脚本，带 `file-type-icon-<name>` 类）与图标名到 SVG 的查找，`file_icon_name` 委托登记表。未知后缀与无扩展名回退 Material Symbols `draft`；目录固定 `folder` 图标。文件与目录都使用同一个 40px 中性底块（`.file-icon` 与 `.file-icon.folder` 同背景、同尺寸）。文件大小按 1024 进制、KB 起步、去掉多余尾零（`0 KB`、`<1 KB`、`1 KB`、`1.5 KB`、`1 MB`…）。文件页的元数据芯片展示类型、大小、检测编码、行数与修改时间；窄屏收进“文件信息”菜单。
 
 ## 分支矩阵
 
@@ -33,7 +33,7 @@ integration: tests/integration/browse/directory.mjs
 | 文本选择 | 选中名称后点击元数据 | 不导航；清除选区后再点则导航 | 浏览器 |
 | 触屏按压 | 触摸行元数据 / 动作区 | 行 `is-pressed` 高亮约 450ms；动作区不标记 | 浏览器 |
 | 触屏提示 | 点按下载后 | 动作仍可见；`::after` 提示透明度 0；无 hover 媒体 | 浏览器 |
-| 来源入口 | HTML/XHTML 行 | 启用 HTML 源码动作时有 `?raw=1` 与 `?download=1`；非 HTML 行只有下载 | 单元 + HTTP |
+| 来源入口 | HTML/XHTML 行 | 始终有 `?raw=1` 与 `?download=1`；非 HTML 行只有下载 | 单元 + HTTP |
 | 目录 zip 入口 | 所有目录行（含归档虚拟目录） | 始终出现 `?download=zip`/`data-zip` | 单元 + HTTP |
 | 媒体行入口 | 图片/音频/视频 | 有 `data-media`/`data-media-src`/`data-media-name`，无 `?raw=1` | 单元 + HTTP |
 | 槽位整理 | 行只有 1/2 项；注入第 3 项 | 1/2 项全部内联且“更多”隐藏；>2 时 1 内联 + 其余入面板 | 浏览器 |
@@ -41,7 +41,7 @@ integration: tests/integration/browse/directory.mjs
 | 页头菜单 | Esc / 外点 / 下载 / 复制 / fake export-png | Esc 回焦；外点关闭不回焦；下载约 650ms 后关闭；复制立即关闭；export-png 保持打开 | 浏览器 |
 | 行内菜单行为 | Esc / 外点 / 程序化下载 / fake export-png | 关闭与延迟规则同页头；下载后仍在原目录 | 浏览器 |
 | 信息菜单 | 390px 打开元数据菜单 | 至少 5 个芯片均可见；Esc 关闭 | 浏览器 |
-| 图标映射 | 40 个图标名、大小写、特殊名、未知 | 40 个自包含单色 SVG；未知 `.xyz`/无扩展名回退 `draft`；目录 `folder` | 单元 + 浏览器 |
+| 图标映射 | 40 个图标名、大小写、特殊名（`.gitignore`/`.gitmodules`/`.gitattributes`→settings、`Cargo.lock`→toml、`go.sum`→go、`Gemfile`→ruby、`.rst`→document、`.dtd`→xml 等）、未知 | 40 个自包含单色 SVG；`sample.document` 不映射；未知 `.xyz`/无扩展名回退 `draft`；目录 `folder` | 单元 + 浏览器 |
 | 图标底块 | 文件行与目录行 | 同为 40×40 中性背景；颜色/尺寸一致 | 浏览器 |
 | 文件大小 | 0/1/1023/1024/1536/3985/…/1GB | `0 KB`、`<1 KB`、`1 KB`、`1.5 KB`、`3.9 KB`、`1 MB`、`20 MB`、`1 GB` | 单元 |
 | 文件元数据 | 源码页 | 类型、大小、编码、行数、时间芯片；窄屏进信息菜单 | 单元 + 浏览器 |
@@ -50,9 +50,9 @@ integration: tests/integration/browse/directory.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/browse/directory/BRW-02/README.md`](../../../../tests/fixtures/browse/directory/BRW-02/README.md)。
-- 单元测试：`tests/unit_browse.rs::directory::brw_02_row_actions_icons`，覆盖 40 图标映射、图标模板、文件大小格式、行操作/媒体属性、文件页元数据。
+- 单元测试：`tests/unit_browse.rs::directory::brw_02_row_actions_icons`，覆盖 40 图标映射（含 `.gitignore`/`.gitmodules`/`.gitattributes`→settings、`Cargo.lock`→toml 等登记表映射）、图标模板、文件大小格式、行操作/媒体属性、文件页元数据。
 - 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-02`，真实 Chrome 操作行点击、触屏、媒体查看器、页头/行内菜单与图标底块。
-- 实现入口：[`src/file_icons.rs`](../../../../src/file_icons.rs)、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`file_row_html`、`dir_row_html`）、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)。
+- 实现入口：[`src/file_types.rs`](../../../../src/file_types.rs)（类型到图标名的映射）、[`src/file_icons.rs`](../../../../src/file_icons.rs)（SVG 资产与图标查找）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`file_row_html`、`dir_row_html`）、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)。
 
 ## 已知边界
 

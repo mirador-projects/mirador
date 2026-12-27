@@ -683,6 +683,7 @@ export async function installLoadingRecorder(page) {
       } else if (!state && shown) {
         shown = null;
         events.push({ type: 'hide', t: Math.round(performance.now()) });
+        persist();
       }
     };
     const persist = () => {

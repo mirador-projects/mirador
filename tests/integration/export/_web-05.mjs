@@ -353,24 +353,11 @@ async function clientConfirmAndError(t, ctx, server) {
   });
 }
 
-async function pluginOffAndLimits(t, ctx) {
-  await withServer({
-    root: ctx.fixtureRoot,
-    unitName: 'expdisabled',
-    setupConfig: async (configDir) => {
-      await mkdir(join(configDir, 'instances', 'expdisabled'), { recursive: true });
-      await writeFile(join(configDir, 'instances', 'expdisabled', 'settings.toml'), '[plugins]\next-export = false\n');
-    },
-  }, async (server) => {
-    t.eq('export plugin off: export entry is 404', (await fetchText(`${server.url}/doc.md?__mirador=export`)).status, 404);
-    t.eq('export plugin off: offline prepare is 404', (await fetchText(`${server.url}/doc.md?__mirador=offline&prepare=1`)).status, 404);
-    await ctx.withPage(async (page) => {
-      await page.setViewport(1440, 900);
-      await page.goto(`${server.url}/doc.md`);
-      await page.waitFor(`window.__miradorIslands?.mounted.length > 0`, 5000);
-      const state = await page.evaluate(`({ mounted: window.__miradorIslands?.mounted.includes('export'), menu: Boolean(document.getElementById('export-menu')), actions: document.querySelectorAll('.export-action').length })`);
-      t.eq('export plugin off: island does not mount and no menu exists, though server markup keeps the buttons', state, { mounted: false, menu: false, actions: 3 });
-    });
+async function entryAndLimits(t, ctx) {
+  await withServer({ root: ctx.fixtureRoot }, async (server) => {
+    t.eq('Markdown export entry is enabled', (await fetchText(`${server.url}/doc.md?__mirador=export`)).status, 200);
+    t.eq('Markdown offline prepare is enabled', (await fetchText(`${server.url}/doc.md?__mirador=offline&prepare=1`)).status, 200);
+    t.eq('export entry on non-Markdown stays 404', (await fetchText(`${server.url}/page.html?__mirador=export`)).status, 404);
   });
 
   await withServer({ root: ctx.fixtureRoot, extraArgs: ['--folder-zip-max-bytes', '1'] }, async (server) => {
@@ -394,5 +381,5 @@ export async function run(t, ctx) {
     await offlineBrowserFlow(t, ctx, server);
     await clientConfirmAndError(t, ctx, server);
   });
-  await pluginOffAndLimits(t, ctx);
+  await entryAndLimits(t, ctx);
 }

@@ -17,7 +17,7 @@
   已保存待重启卡（根目录与监听端口）、baseline JSON、页面字段回显、普通保存 flash、
   JSON 保存无页面 flash。
 - 会话结束页；表单错误回填与 HTML 转义（root/自定义 host 注入 `<script>`）；错误重渲染的
-  `data-open-confirm`；无 JS 时原生 `<details>` 可展开。
+  `data-open-confirm`。
 
 ## 动态内容
 

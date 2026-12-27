@@ -275,22 +275,6 @@ async function darkMossAndPlain(t, ctx, page, server) {
   t.eq('plain export keeps content and no dialog', [plain.includes('没有强调、没有代码'), plain.includes('class="doc-prose"')], [true, true]);
 }
 
-async function noJsOfflineFile(t, ctx, fileUrl) {
-  await ctx.withPage(async (page) => {
-    await page.send('Emulation.setScriptExecutionDisabled', { value: true });
-    await page.goto(fileUrl);
-    const state = await page.evaluate(`({
-      noJs: document.documentElement.classList.contains('no-export-js'),
-      readable: document.body.textContent.includes('单文件导出') && document.body.textContent.includes('print("offline")'),
-      copyHidden: Array.from(document.querySelectorAll('.copy-btn')).every((el) => getComputedStyle(el).display === 'none'),
-      copies: document.querySelectorAll('.copy-btn').length,
-      chrome: document.querySelectorAll('.topbar, .toc, .island-head').length,
-    })`);
-    t.eq('exported file without JS keeps the root readable and hides copy buttons', state, { noJs: true, readable: true, copyHidden: true, copies: 1, chrome: 0 });
-    await page.send('Emulation.setScriptExecutionDisabled', { value: false });
-  });
-}
-
 async function rawExport(t, ctx, server) {
   await ctx.withPage(async (page) => {
     await page.setViewport(1440, 900);
@@ -497,11 +481,9 @@ async function budgetExport(t, ctx) {
 
 export async function run(t, ctx) {
   await writeHugeCode(ctx);
-  let clean = null;
   await withServer({ root: ctx.fixtureRoot }, async (server) => {
-    clean = await cleanLightExport(t, ctx, server);
+    await cleanLightExport(t, ctx, server);
     await ctx.withPage(async (page) => { await darkMossAndPlain(t, ctx, page, server); });
-    await noJsOfflineFile(t, ctx, clean.fileUrl);
     await rawExport(t, ctx, server);
     await htmlPageExport(t, ctx, server);
     await missingMediaExport(t, ctx, server);

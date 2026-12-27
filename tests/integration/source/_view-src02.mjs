@@ -422,29 +422,6 @@ export async function runSrc02(t, ctx) {
         ], [true, true, true, true, true]);
       });
 
-      // ---------- browser: chunked source without JS has no anchors ----------
-      await ctx.withPage(async (page) => {
-        await page.setViewport(1440, 900);
-        await page.send('Emulation.setScriptExecutionDisabled', { value: true });
-        await page.send('Page.enable');
-        await page.goto(`${server.url}/chunk.txt#L750`);
-        const state = await page.evaluate(`(() => {
-          const chunks = Array.from(document.querySelectorAll('.source-chunk'));
-          return {
-            chunks: chunks.length,
-            anchors: document.querySelectorAll('.gutter a').length,
-            target: document.querySelector('.gutter a.target') !== null,
-            overlay: document.querySelector('.source-target-line') !== null,
-            first: chunks[0]?.textContent.includes('line 0001') || false,
-            last: chunks[chunks.length - 1]?.textContent.includes('line 1200') || false,
-            minimap: document.querySelector('.minimap') !== null,
-            ready: chunks.map((chunk) => chunk.dataset.highlightReady || ''),
-          };
-        })()`);
-        t.eq('SRC-02 no-JS chunked source has all chunks but no anchors/target', [state.chunks, state.anchors, state.target, state.overlay], [3, 0, false, false]);
-        t.eq('SRC-02 no-JS chunked source is fully readable', [state.first, state.last], [true, true]);
-        t.eq('SRC-02 no-JS page mounts no minimap or client highlight', [state.minimap, state.ready], [false, ['', '', '']]);
-      });
     },
   );
 }

@@ -18,8 +18,8 @@ export async function runUi01(t, ctx) {
     t.eq('UI-01 HTML shell responses are no-store with nosniff', doc.headers.get('cache-control') === 'no-store' && doc.headers.get('x-content-type-options') === 'nosniff', true);
     const text = doc.text;
     const head = text.slice(text.indexOf('<head>'), text.indexOf('</head>') + 7);
-    t.eq('UI-01 html starts as no-js with default tide palette',
-      text.startsWith('<!doctype html><html lang="zh-CN" class="no-js" data-palette="tide">'), true);
+    t.eq('UI-01 html starts in the js shell with default tide palette',
+      text.startsWith('<!doctype html><html lang="zh-CN" class="js" data-palette="tide">'), true);
     const nonce = /<script nonce="([0-9a-f]{32})">/.exec(head)?.[1] || '';
     t.eq('UI-01 head boot script carries a 32-hex nonce', /^[0-9a-f]{32}$/.test(nonce), true);
     const csp = doc.headers.get('content-security-policy') || '';
@@ -59,9 +59,8 @@ export async function runUi01(t, ctx) {
     const assetVersions = [...head.matchAll(/\/_assets\/[a-z0-9.-]+\?__mirador=asset&v=([0-9a-f]{16})/g)].map((match) => match[1]);
     t.eq('UI-01 every asset URL shares one 16-hex version and no external request exists',
       assetVersions.length === 7 && new Set(assetVersions).size === 1 && !/https?:\/\//.test(head), true);
-    t.eq('UI-01 boot script moves no-js to js and whitelists all six palettes',
-      head.includes("d.classList.remove('no-js');d.classList.add('js')")
-      && ["'tide'", "'fog'", "'moss'", "'clay'", "'dusk'", "'rose'"].every((id) => head.includes(`p===${id}`))
+    t.eq('UI-01 boot script whitelists all six palettes and validates stored theme',
+      ["'tide'", "'fog'", "'moss'", "'clay'", "'dusk'", "'rose'"].every((id) => head.includes(`p===${id}`))
       && head.includes("else{d.dataset.palette='tide';}")
       && head.includes("if(t==='light'||t==='dark'){d.dataset.theme=t;d.dataset.themeMode=t;}"), true);
 
@@ -80,10 +79,10 @@ export async function runUi01(t, ctx) {
     await ctx.withPage(async (page) => {
       await page.setViewport(1600, 900);
       await page.goto(`${server.url}/plain.md`);
-      t.eq('UI-01 boot script runs: html becomes js and islands are ready',
+      t.eq('UI-01 boot script runs: js shell is ready and islands mount',
         await page.waitFor(`document.documentElement.classList.contains('js') && document.documentElement.dataset.islandsReady === 'ready'`, 5000), true);
-      t.eq('UI-01 document has no no-js class after boot',
-        await page.evaluate(`!document.documentElement.classList.contains('no-js')`), true);
+      t.eq('UI-01 document keeps the js shell class after boot',
+        await page.evaluate(`document.documentElement.classList.contains('js')`), true);
       t.eq('UI-01 TOC island mounts over the server-rendered TOC slot', await waitTocSettled(page), true);
 
       const topbar = await page.evaluate(`(() => {
@@ -223,6 +222,7 @@ export async function runUi01(t, ctx) {
       // ---------- directory, removed-search and no-TOC layouts ----------
       await page.setViewport(1440, 900);
       await page.goto(`${server.url}/`);
+      await page.waitFor(`document.documentElement.dataset.appReady === '1' && document.querySelectorAll('.dir-row').length > 0`, 8000);
       t.eq('UI-01 directory page has no PageHead/island-head and keeps only the root crumb',
         await page.evaluate(`!document.querySelector('.dir-list .page-head') && !document.querySelector('.island-head')
           && document.querySelectorAll('.gap-crumb .crumbs > *').length <= 2
@@ -236,17 +236,24 @@ export async function runUi01(t, ctx) {
       t.eq('UI-01 directory list is capped at 1100px and centered in the full-width card',
         near(dirLayout.listWidth, 1100, 1) && near(dirLayout.listLeft - dirLayout.cardLeft, dirLayout.cardRight - dirLayout.listRight, 1)
         && dirLayout.listLeft - dirLayout.cardLeft > 100, true);
-      t.eq('UI-01 directory page islands include dirrows/dirzip/media and no TOC',
-        await page.evaluate(`document.body.dataset.page === 'dir' && document.body.dataset.islands.includes('dirrows')
-          && document.body.dataset.islands.includes('dirzip') && document.body.dataset.islands.includes('media')
-          && !document.body.dataset.islands.split(' ').includes('toc') && !document.getElementById('toc-rail')`), true);
+      t.eq('UI-01 directory page mounts dirrows/dirzip islands with no TOC or media',
+        await page.evaluate(`(() => {
+          const islands = (document.body.dataset.islands || '').split(/\\s+/);
+          return document.body.dataset.page === 'dir'
+            && ['dirrows', 'dirzip'].every((name) => islands.includes(name))
+            && ['toc', 'media'].every((name) => !islands.includes(name))
+            && !document.getElementById('toc-rail');
+        })()`), true);
+      t.eq('UI-01 directory page without media rows still mounts the global media viewer host',
+        await page.evaluate(`({ hosts: document.querySelectorAll('.media-viewer-host').length, mediaRows: document.querySelectorAll('.dir-row[data-media]').length, mediaIsland: window.__miradorIslands.mounted.includes('media') })`),
+        { hosts: 1, mediaRows: 0, mediaIsland: false });
 
       await page.goto(`${server.url}/search?__mirador=search&q=Shell`);
       const removedSearch = await page.evaluate(`(() => ({
         page: document.body.dataset.page,
         title: document.title,
         h1: document.querySelector('.empty-state h1')?.textContent || '',
-        islands: document.body.dataset.islands,
+        islands: (document.body.dataset.islands || '').split(/\\s+/),
         hasTopbarTitle: Boolean(document.querySelector('.topbar-title')),
         hasIslandHead: Boolean(document.querySelector('.island-head')),
         hasGapCrumb: Boolean(document.querySelector('.gap-crumb')),
@@ -256,7 +263,9 @@ export async function runUi01(t, ctx) {
         removedSearch.page === 'other' && removedSearch.title === '页面不存在 · mirador' && removedSearch.h1 === '页面不存在'
         && !removedSearch.hasTopbarTitle && !removedSearch.hasIslandHead && !removedSearch.hasGapCrumb
         && removedSearch.searchChrome === 0
-        && removedSearch.islands === 'appearance nav totop scrollbar', true, JSON.stringify(removedSearch));
+        && ['appearance', 'nav', 'totop', 'scrollbar'].every((name) => removedSearch.islands.includes(name))
+        && ['toc', 'islandhead', 'source', 'dirrows', 'filetools', 'media'].every((name) => !removedSearch.islands.includes(name)),
+        true, JSON.stringify(removedSearch));
 
       await page.goto(`${server.url}/sub/child.md`);
       t.eq('UI-01 nested doc crumbs link parent dirs and show the current file',
@@ -291,13 +300,14 @@ export async function runUi01(t, ctx) {
         current: document.querySelector('.gap-crumb .crumbs .current')?.textContent,
         actions: Array.from(document.querySelectorAll('.island-actions .action')).map((el) => el.textContent.trim()),
         meta: Array.from(document.querySelectorAll('.island-meta .island-meta-item')).map((el) => el.textContent.trim()),
-        islands: document.body.dataset.islands,
+        islands: (document.body.dataset.islands || '').split(/\\s+/),
       }))()`);
       t.eq('UI-01 archive root is a directory page with its own island head actions',
         archiveDir.page === 'dir' && archiveDir.current === 'sample.zip'
         && archiveDir.actions.join('|') === '下载压缩包'
         && archiveDir.meta.some((item) => item.endsWith('个条目'))
-        && archiveDir.islands.includes('dirrows') && archiveDir.islands.includes('islandhead'), true);
+        && ['dirrows', 'dirzip', 'islandhead'].every((name) => archiveDir.islands.includes(name))
+        && ['toc', 'media'].every((name) => !archiveDir.islands.includes(name)), true);
 
       // ---------- source / error identity ----------
       await page.goto(`${server.url}/notes.txt`);
@@ -308,7 +318,9 @@ export async function runUi01(t, ctx) {
         && await page.evaluate(`document.body.dataset.page === 'source'
           && !document.getElementById('toc-rail') && !document.getElementById('toc-island')
           && !document.body.dataset.islands.includes('toc')
-          && !document.body.dataset.islands.split(' ').includes('code')`), true);
+          && !document.body.dataset.islands.split(' ').includes('code')
+          && !document.body.dataset.islands.split(' ').includes('media')
+          && ['filetools', 'source', 'minimap'].every((name) => document.body.dataset.islands.split(' ').includes(name))`), true);
       await page.goto(`${server.url}/snippet.md?raw=1`);
       await waitIsland(page, 'islandhead');
       t.eq('UI-01 Markdown source page action order is 搜索/格式化/复制/预览',
@@ -347,7 +359,7 @@ export async function runUi01(t, ctx) {
         await blocked.send('Network.setBlockedURLs', { urls: ['*/_assets/app.js*'] });
         await blocked.setViewport(1440, 900);
         await blocked.goto(`${server.url}/plain.md`);
-        t.eq('UI-01 app.js failure still runs the head boot script (no-js -> js) without islands',
+        t.eq('UI-01 app.js failure keeps the js shell without islands',
           await waitUntil(blocked, `document.documentElement.classList.contains('js')`, { timeout: 2500 })
           && await blocked.evaluate(`!document.documentElement.dataset.islandsReady
             && !document.querySelector('.card-scrollbar') && !document.getElementById('toc-island')

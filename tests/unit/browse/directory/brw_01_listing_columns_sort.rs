@@ -16,6 +16,7 @@ fn listing() -> Fixture {
     fixture.mkdir(".hidden");
     fixture.write(".hidden/secret.md", "# secret\n");
     fixture.write(".env", "MODE=test\n");
+    fixture.write(".DS_Store", "junk");
     fixture.write("a#b.md", "# hash\n");
     fixture.write("a&b.txt", "amp\n");
     fixture.write("a.md", "# A\n");
@@ -107,9 +108,12 @@ async fn listing_uses_fixed_five_columns_and_folder_first_name_order() {
     // Directories first, then files, each group lowercased-name ascending.
     #[cfg(unix)]
     let expected = [
+        ".hidden",
         "alpha",
         "beta",
+        "node_modules",
         "中文目录",
+        ".DS_Store",
         ".env",
         "a&quot;b?c%d.txt",
         "a#b.md",
@@ -123,9 +127,12 @@ async fn listing_uses_fixed_five_columns_and_folder_first_name_order() {
     ];
     #[cfg(not(unix))]
     let expected = [
+        ".hidden",
         "alpha",
         "beta",
+        "node_modules",
         "中文目录",
+        ".DS_Store",
         ".env",
         "a#b.md",
         "a&amp;b.txt",
@@ -145,9 +152,24 @@ async fn listing_uses_fixed_five_columns_and_folder_first_name_order() {
         };
         assert_eq!(attr_name, name, "{row}");
     }
-    // Filtered entries never appear; the visible hidden file does.
-    assert!(!html.contains("data-name=\"node_modules\""), "{html}");
-    assert!(!html.contains("data-name=\".hidden\""), "{html}");
+    // Every real entry is listed by default: hidden directories, node_modules
+    // and .DS_Store are ordinary rows, matching hidden files like .env.
+    let hidden_dir =
+        row_html(&html, "data-kind=\"dir\" data-name=\".hidden\"").expect(".hidden row");
+    assert!(hidden_dir.contains("href=\"/.hidden/\""), "{hidden_dir}");
+    assert!(
+        hidden_dir.contains("href=\"/.hidden/?download=zip\""),
+        "{hidden_dir}"
+    );
+    let modules_dir =
+        row_html(&html, "data-kind=\"dir\" data-name=\"node_modules\"").expect("node_modules row");
+    assert!(
+        modules_dir.contains("href=\"/node_modules/\""),
+        "{modules_dir}"
+    );
+    let ds_store = row_html(&html, "data-file=\".DS_Store\"").expect(".DS_Store row");
+    assert!(ds_store.contains("data-kind=\"file\""), "{ds_store}");
+    assert!(ds_store.contains("href=\"/.DS_Store\""), "{ds_store}");
     assert!(html.contains("data-file=\".env\""), "{html}");
 
     let dir_row = row_html(&html, "data-kind=\"dir\" data-name=\"alpha\"").expect("alpha row");

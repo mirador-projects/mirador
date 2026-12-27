@@ -158,7 +158,18 @@ async fn help_copy_is_single_source_and_dependency_tooltip_is_markup() {
     assert!(panel_slice(&html, "tls_cert_path").contains("只填证书或私钥任一项会校验失败"));
     assert!(panel_slice(&html, "plugin-format-prettier").contains("JSON"));
     assert!(panel_slice(&html, "plugin-format-prettier").contains("Markdown"));
-    assert!(panel_slice(&html, "plugin-ext-export").contains("导出"));
+    assert!(panel_slice(&html, "plugin-format-prettier-java").contains("Java"));
+    assert!(panel_slice(&html, "plugin-core-fs").contains("目录列表"));
+    assert!(panel_slice(&html, "plugin-core-fs").contains("始终启用"));
+    // Help entries for the twelve removed built-in feature plugins are gone.
+    assert!(
+        !html.contains("data-help-trigger=\"plugin-ext-"),
+        "removed built-in feature help triggers must not render"
+    );
+    assert!(
+        !html.contains("settings-help-plugin-ext-"),
+        "removed built-in feature help panels must not render"
+    );
     for long in [
         "局域网设备可读取整个根目录（含隐藏文件与 .git）",
         "只填证书或私钥任一项会校验失败",
@@ -172,10 +183,12 @@ async fn help_copy_is_single_source_and_dependency_tooltip_is_markup() {
         );
     }
 
-    let export = html
-        .find("<code class=\"plugin-id\">ext-export</code>")
-        .expect("ext-export card");
-    let card_start = html[..export]
+    // Formatter cards are compact: a title, kind chip, switch, help and id;
+    // they have no generic status chip or dependency tooltip.
+    let prettier = html
+        .find("<code class=\"plugin-id\">format-prettier</code>")
+        .expect("format-prettier card");
+    let card_start = html[..prettier]
         .rfind("<div class=\"plugin-card")
         .expect("card start");
     let card_tail = &html[card_start..];
@@ -184,12 +197,18 @@ async fn help_copy_is_single_source_and_dependency_tooltip_is_markup() {
         .filter(|index| *index > 10)
         .unwrap_or(card_tail.len());
     let card = &card_tail[..card_end];
-    assert!(card.contains("class=\"plugin-deps\""));
-    assert!(card.contains("data-tip=\""), "{card}");
-    assert!(card.contains("Markdown 渲染"), "{card}");
-    assert!(card.contains("HTML 文件处理"), "{card}");
-    assert!(card.contains("role=\"note\""), "{card}");
-    assert!(card.contains("tabindex=\"0\""), "{card}");
+    assert!(card.contains("fmt-card"), "{card}");
+    assert!(card.contains("内置 · 格式化器"), "{card}");
+    assert!(
+        card.contains("aria-label=\"启用插件 Prettier 格式化\""),
+        "{card}"
+    );
+    assert!(!card.contains("plugin-status"), "{card}");
+    assert!(!card.contains("plugin-deps"), "{card}");
+    // No non-core dependency exists in the current composition, so no plugin
+    // card renders a dependency chip or tooltip.
+    assert!(!html.contains("class=\"plugin-deps\""), "{html}");
+    assert!(!html.contains("plugin-dep"), "{html}");
 
     let summaries: Vec<&str> = html
         .match_indices("<summary class=\"settings-summary\">")
@@ -204,7 +223,9 @@ async fn help_copy_is_single_source_and_dependency_tooltip_is_markup() {
             .iter()
             .all(|summary| !summary.contains("data-tip="))
     );
-    assert_eq!(html.matches("<details class=\"plugin-group\"").count(), 3);
+    assert_eq!(html.matches("<details class=\"plugin-group\"").count(), 2);
+    assert!(html.contains("<span class=\"plugin-group-title\">核心能力</span>"));
+    assert!(html.contains("<span class=\"plugin-group-title\">格式化器</span>"));
     assert_eq!(
         html.matches("<details class=\"plugin-group\" open").count(),
         0

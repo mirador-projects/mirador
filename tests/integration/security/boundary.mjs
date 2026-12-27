@@ -30,6 +30,10 @@ function navNames(nodes, out = []) {
   return out;
 }
 
+function navNode(nodes, name) {
+  return (nodes || []).find((node) => node.name === name);
+}
+
 export const features = [
   {
     id: 'SEC-03',
@@ -285,8 +289,15 @@ export const features = [
             const nav = JSON.parse((await rawRequest(server.port, '/_nav?__mirador=nav')).text);
             const names = navNames(nav.tree);
             t.eq('nav includes real files', names.includes('doc.md'), true);
-            for (const name of ['alias.md', 'aliasdir', 'pipe.fifo', 'sock']) {
-              t.eq(`nav skips ${name}`, names.includes(name), false);
+            for (const [name, fileKind] of [['alias.md', 'doc'], ['aliasdir', 'binary'], ['pipe.fifo', 'binary'], ['sock', 'binary']]) {
+              const node = navNode(nav.tree, name);
+              t.eq(`nav lists ${name} as a file node without expansion`, {
+                type: node?.type,
+                href: node?.href,
+                fileKind: node?.file_kind,
+                hasLoadingScene: Object.prototype.hasOwnProperty.call(node || {}, 'loading_scene'),
+                hasChildren: Object.prototype.hasOwnProperty.call(node || {}, 'children'),
+              }, { type: 'file', href: `/${name}`, fileKind, hasLoadingScene: false, hasChildren: false });
             }
             if (typeof process.getuid === 'function' && process.getuid() !== 0) {
               const lockedPage = await rawRequest(server.port, '/locked/');

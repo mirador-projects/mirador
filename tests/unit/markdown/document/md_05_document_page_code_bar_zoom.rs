@@ -78,16 +78,21 @@ async fn doc_page_shell_head_and_toc_placeholders() {
     assert_eq!(status, 200);
 
     assert!(
-        html.contains("<html lang=\"zh-CN\" class=\"no-js\" data-palette=\"tide\">"),
+        html.contains("<html lang=\"zh-CN\" class=\"js\" data-palette=\"tide\">"),
         "{html}"
     );
     assert!(html.contains("<title>doc.md · mirador</title>"), "{html}");
     assert!(
-        html.contains(
-            "<body data-totop=\"1\" data-page=\"doc\" data-islands=\"appearance nav islandhead more totop scrollbar filetools toc code linetarget media export\" data-current-path=\"doc.md\" data-current-dir=\"0\">"
-        ),
+        html.contains("<body data-totop=\"1\" data-page=\"doc\" "),
         "{html}"
     );
+    assert!(
+        html.contains(" data-current-path=\"doc.md\" data-current-dir=\"0\">"),
+        "{html}"
+    );
+    // A rendered document mounts its TOC/code/line-target/export islands and
+    // never the source/minimap or media islands.
+    assert_document_islands(&html);
     assert!(
         html.contains("<div class=\"gap-crumb\"><nav class=\"crumbs\""),
         "{html}"
@@ -135,7 +140,7 @@ async fn doc_page_shell_head_and_toc_placeholders() {
     let (_, _, notoc) = get(&app, "/notoc.md").await;
     assert!(notoc.contains("id=\"toc-slot\""), "{notoc}");
     assert!(notoc.contains("id=\"toc-rail\""), "{notoc}");
-    assert!(notoc.contains("data-islands=\"appearance nav islandhead more totop scrollbar filetools toc code linetarget media export\""), "{notoc}");
+    assert_document_islands(&notoc);
     assert!(notoc.contains("class=\"shell has-toc\""), "{notoc}");
 }
 

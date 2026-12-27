@@ -128,6 +128,30 @@ fn file_icon_mapping_is_case_insensitive_and_handles_special_names() {
         (".env", "settings"),
         (".env.local", "settings"),
         ("go.mod", "go"),
+        ("go.sum", "go"),
+        ("Gemfile", "ruby"),
+        ("Cargo.lock", "toml"),
+        ("Cargo.toml", "toml"),
+        (".gitignore", "settings"),
+        (".gitmodules", "settings"),
+        (".gitattributes", "settings"),
+        (".editorconfig", "settings"),
+        (".npmrc", "settings"),
+        (".nvmrc", "settings"),
+        (".dockerignore", "docker"),
+        ("docker-compose.yml", "docker"),
+        ("Makefile.dev", "makefile"),
+        ("notes.rst", "document"),
+        ("legacy.dtd", "xml"),
+        ("page.shtml", "html"),
+        ("sample.mts", "typescript"),
+        ("sample.webmanifest", "json"),
+        ("sample.jsonl", "json"),
+        ("sample.prop", "settings"),
+        ("sample.mf", "settings"),
+        ("sample.sass", "sass"),
+        ("sample.csv", "table"),
+        ("sample.tsv", "table"),
     ] {
         assert_eq!(file_icon_name(file), Some(expected), "{file}");
     }
@@ -135,11 +159,15 @@ fn file_icon_mapping_is_case_insensitive_and_handles_special_names() {
         "unknown.xyz",
         "noextension",
         "README",
-        ".gitignore",
         "图标", // extensionless Chinese-only name
     ] {
         assert_eq!(file_icon_name(file), None, "{file}");
     }
+    // Icon-name extensions only map when a registered type owns the extension;
+    // `sample.document` stays on the `draft` fallback.
+    assert_eq!(file_icon_name("sample.document"), None);
+    assert_eq!(file_icon_name("sample.settings"), Some("settings"));
+    assert_eq!(file_icon_name("sample.svg"), Some("svg"));
     // The server template falls back to Material Symbols `draft` for these.
     assert!(file_icon_for("unknown.xyz").is_none());
 }

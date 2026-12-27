@@ -62,6 +62,11 @@ async fn embedded_css_keeps_fullscreen_reduced_motion_and_gesture_contract() {
         css.contains(".media-viewer.is-closing::backdrop{animation:media-backdrop-out .14s cubic-bezier(.4,0,1,1) forwards}")
     );
     assert!(css.contains(".media-viewer.is-closing .media-panel{pointer-events:none}"));
+    // Web fullscreen uses its own icon, covered by the UI icon subset selector.
+    assert!(
+        css.contains("[data-icon=open_in_full]"),
+        "UI icon selector must include open_in_full for web fullscreen"
+    );
     // Reduced motion disables both backdrop animations.
     assert!(css.contains(
         "@media(prefers-reduced-motion:reduce){.media-viewer::backdrop,.media-viewer.is-closing::backdrop{animation:none}}"
@@ -135,6 +140,20 @@ async fn embedded_bundle_keeps_keyboard_fullscreen_animation_and_a11y_contract()
     );
     assert!(js.contains("playsinline:!0"), "playsinline missing");
     assert!(js.contains("controls:!0"), "controls missing");
+    // Web fullscreen has its own icon; fit keeps fit_screen and native
+    // fullscreen keeps fullscreen.
+    assert!(
+        js.contains("fit:\"fit_screen\""),
+        "fit icon mapping missing"
+    );
+    assert!(
+        js.contains("\"open-in-full\":\"open_in_full\""),
+        "web-fullscreen icon mapping missing"
+    );
+    assert!(
+        js.contains("expand:\"fullscreen\""),
+        "native-fullscreen icon mapping missing"
+    );
     // ARIA: modal dialog, polite live regions, pressed state.
     assert!(js.contains("aria-modal"));
     assert!(js.contains("aria-live"));

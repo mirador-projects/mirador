@@ -84,10 +84,13 @@ pub fn with_max_preview(root: &Path, max_preview: u64) -> AppState {
     build(root, max_preview)
 }
 
-/// State whose plugin host has `ext-media` switched off, without reading the
-/// process environment or `plugins.toml`.
-pub fn media_disabled(root: &Path) -> AppState {
-    state(root).with_plugins(Arc::new(plugin_host::builtins_without(&["ext-media"])))
+/// State whose plugin host has every optional formatter switched off, without
+/// reading the process environment or `plugins.toml`.
+///
+/// Built-in media rows and raw-byte responses are compiled in and must stay
+/// identical to the default state.
+pub fn with_formatters_disabled(root: &Path) -> AppState {
+    state(root).with_plugins(Arc::new(plugin_host::formatters_disabled()))
 }
 
 /// Build the standard main-origin router.

@@ -12,6 +12,14 @@ export interface MediaItem {
   lastFocus: HTMLElement | null;
 }
 
+/** Cross-island request to open the shared media viewer (used by the nav tree). */
+export const MEDIA_OPEN_EVENT = "mirador:media-open";
+
+export interface MediaOpenRequest {
+  items: MediaItem[];
+  index?: number;
+}
+
 const MIN_SCALE = 0.1;
 const MAX_SCALE = 8;
 export const STEP = 1.25;
@@ -167,6 +175,18 @@ export function useMediaOpeners(
   canShowModal: () => boolean,
 ): void {
   useEffect(() => {
+    function onOpenRequest(event: Event): void {
+      const detail = (event as CustomEvent<MediaOpenRequest>).detail;
+      if (!detail || !Array.isArray(detail.items) || detail.items.length === 0)
+        return;
+      if (!canShowModal()) return;
+      event.preventDefault();
+      const index = Math.min(
+        Math.max(0, detail.index ?? 0),
+        detail.items.length - 1,
+      );
+      open(detail.items[index], detail.items, index);
+    }
     function onClick(event: MouseEvent): void {
       if (
         event.button !== 0 ||
@@ -237,7 +257,11 @@ export function useMediaOpeners(
       }
     }
     document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
+    document.addEventListener(MEDIA_OPEN_EVENT, onOpenRequest);
+    return () => {
+      document.removeEventListener("click", onClick);
+      document.removeEventListener(MEDIA_OPEN_EVENT, onOpenRequest);
+    };
   }, []);
 }
 
@@ -251,6 +275,7 @@ export function useMediaDialog(
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
+    let frame = 0;
     if (item) {
       if (!dialog.open) {
         if (typeof dialog.showModal !== "function") {
@@ -282,11 +307,14 @@ export function useMediaDialog(
       if (item.kind === "image") {
         // 对话框 display:none 期间图片可能已经完成加载，此时 stage 尺寸为 0，
         // onLoad 的 fit 计算会退化成 1；showModal 之后下一帧重新测量。
-        window.requestAnimationFrame(() => reset());
+        frame = window.requestAnimationFrame(() => reset());
       }
     } else if (dialog.open) {
       dialog.close();
     }
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+    };
   }, [item]);
 }
 

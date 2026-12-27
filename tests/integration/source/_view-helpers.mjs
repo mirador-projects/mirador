@@ -1,5 +1,5 @@
 // Shared browser/HTTP helpers for the SRC-01..SRC-04 integration scenarios.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sleep } from '../../support/harness.mjs';
 
@@ -28,6 +28,36 @@ export function dataIslandsOf(html) {
   const body = /<body[^>]*>/.exec(html)?.[0] || '';
   const match = /data-islands="([^"]*)"/.exec(body);
   return match ? match[1].split(/\s+/).filter(Boolean) : [];
+}
+
+/**
+ * True when `data-islands` contains every required token and none of the
+ * excluded ones. Full page-kind manifests are pinned by the UI-01/UI-10
+ * contract tests; source scenarios assert only the islands their feature
+ * mounts or must exclude.
+ */
+export function islandsMatch(html, required, excluded = []) {
+  const islands = dataIslandsOf(html);
+  return required.every((name) => islands.includes(name))
+    && excluded.every((name) => !islands.includes(name));
+}
+
+/** Normal source pages mount filetools/source/minimap and no doc/dir/media islands. */
+export function normalSourceIslands(html) {
+  return islandsMatch(
+    html,
+    ['filetools', 'source', 'minimap'],
+    ['toc', 'code', 'linetarget', 'export', 'dirrows', 'dirzip', 'media'],
+  );
+}
+
+/** Lightweight source pages keep filetools and drop source/minimap plus every other feature island. */
+export function lightSourceIslands(html) {
+  return islandsMatch(
+    html,
+    ['filetools'],
+    ['source', 'minimap', 'toc', 'code', 'linetarget', 'export', 'dirrows', 'dirzip', 'media'],
+  );
 }
 
 export function wrapTagOf(html) {
@@ -167,14 +197,6 @@ export async function installClipboard(page, { fail = false } = {}) {
 /** Run a script before every document in this page. */
 export async function addInitScript(page, source) {
   await page.send('Page.addScriptToEvaluateOnNewDocument', { source });
-}
-
-/** Write a unit-scoped plugin override so the real binary loads it at startup. */
-export async function writePluginSettings(configDir, unitName, pairs) {
-  const dir = join(configDir, 'instances', unitName);
-  await mkdir(dir, { recursive: true });
-  const body = `[plugins]\n${pairs.map(([id, value]) => `${id} = ${value}`).join('\n')}\n`;
-  await writeFile(join(dir, 'settings.toml'), body);
 }
 
 export function numberedLines(count, makeLine) {

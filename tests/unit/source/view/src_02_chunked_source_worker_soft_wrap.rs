@@ -124,20 +124,9 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
         !rs.contains("class=\"hljs\""),
         "server must not emit highlighted HTML"
     );
-    assert_eq!(
-        data_islands(&rs),
-        [
-            "appearance",
-            "nav",
-            "islandhead",
-            "more",
-            "totop",
-            "scrollbar",
-            "filetools",
-            "source",
-            "minimap"
-        ]
-    );
+    // Chunked source pages keep the source/minimap/filetools islands and drop
+    // document, directory and media islands.
+    assert_normal_source_islands(&rs);
 
     // Exactly 500 lines + trailing newline -> split yields 501, so the page is
     // chunked with a final one-row (empty) chunk. Record the off-by-one.

@@ -12,15 +12,6 @@ const CORE_IDS: [&str; 6] = [
     "core-settings",
     "core-shell",
 ];
-const EXT_IDS: [&str; 7] = [
-    "ext-markdown",
-    "ext-source",
-    "ext-highlight",
-    "ext-media",
-    "ext-archive",
-    "ext-html",
-    "ext-export",
-];
 const PRETTIER_IDS: [&str; 18] = [
     "prettier-json",
     "prettier-json5",
@@ -43,7 +34,7 @@ const PRETTIER_IDS: [&str; 18] = [
 ];
 
 #[test]
-fn builtins_compose_cores_then_extensions_then_prettier() {
+fn builtins_compose_cores_then_prettier() {
     let host = PluginHost::builtins();
     let ids: Vec<&str> = host
         .records
@@ -52,10 +43,13 @@ fn builtins_compose_cores_then_extensions_then_prettier() {
         .collect();
     let mut expected: Vec<&str> = Vec::new();
     expected.extend(CORE_IDS);
-    expected.extend(EXT_IDS);
     expected.push("format-prettier");
     expected.push("format-prettier-java");
     assert_eq!(ids, expected);
+    assert!(
+        !ids.iter().any(|id| id.starts_with("ext-")),
+        "built-in site features are no longer plugin records: {ids:?}"
+    );
 
     let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
     for record in &host.records {
@@ -69,10 +63,18 @@ fn builtins_compose_cores_then_extensions_then_prettier() {
         assert!(record.active, "{}", record.descriptor.id);
         assert_eq!(record.reason, None, "{}", record.descriptor.id);
         assert_eq!(record.effective_path, None, "{}", record.descriptor.id);
+        if record.descriptor.kind == PluginKind::Core {
+            assert!(
+                record.provider_ids.is_empty(),
+                "core record {} registers no formatter provider",
+                record.descriptor.id
+            );
+        }
     }
     assert_eq!(kinds.get("核心"), Some(&6));
-    assert_eq!(kinds.get("内置扩展"), Some(&9));
-    assert_eq!(host.records.len(), 15);
+    assert_eq!(kinds.get("内置扩展"), Some(&2));
+    assert!(!kinds.contains_key("外部能力"));
+    assert_eq!(host.records.len(), 8);
     assert!(host.diagnostics.is_empty());
     assert!(host.plugin_dirs.is_empty());
     assert!(host.missing_system_tools.is_empty());
@@ -113,35 +115,35 @@ fn builtin_descriptors_publish_requires_and_provides() {
         security.descriptor.description,
         "CSP、nonce 与路径边界的校验。"
     );
-    let html = record(&host, "ext-html");
-    assert_eq!(html.descriptor.requires, vec!["core.fs", "core.csp"]);
-    assert_eq!(
-        html.descriptor.description,
-        "处理 HTML 文件：直接打开原文件并支持源码预览。"
-    );
     let settings = record(&host, "core-settings");
     assert_eq!(
         settings.descriptor.description,
         "命令行参数、配置保存、TLS 与重启。"
     );
-    let export = record(&host, "ext-export");
+    let navigation = record(&host, "core-navigation");
+    assert_eq!(navigation.descriptor.provides, vec!["core.navigation"]);
+    let shell = record(&host, "core-shell");
     assert_eq!(
-        export.descriptor.requires,
-        vec!["ext.markdown", "ext.html", "assets"]
+        shell.descriptor.requires,
+        vec![
+            "core.runtime",
+            "core.fs",
+            "core.navigation",
+            "core.settings"
+        ]
     );
-    assert_eq!(export.descriptor.provides, vec!["ext.export"]);
-    assert_eq!(export.descriptor.kind, PluginKind::Builtin);
-    let highlight = record(&host, "ext-highlight");
-    assert_eq!(highlight.descriptor.requires, vec!["ext.source", "assets"]);
-    let source = record(&host, "ext-source");
-    assert!(
-        source
-            .descriptor
-            .requires
-            .contains(&"page.shell".to_string())
-    );
-    let markdown = record(&host, "ext-markdown");
-    assert_eq!(markdown.descriptor.provides, vec!["ext.markdown"]);
+    assert_eq!(shell.descriptor.provides, vec!["core.layout", "core.shell"]);
+    // The only built-in extension records left are the two Prettier plugins.
+    for id in ["format-prettier", "format-prettier-java"] {
+        let prettier = record(&host, id);
+        assert_eq!(prettier.descriptor.kind, PluginKind::Builtin, "{id}");
+        assert_eq!(
+            prettier.descriptor.requires,
+            vec!["core.fs", "assets"],
+            "{id}"
+        );
+        assert_eq!(prettier.descriptor.provides, vec!["format"], "{id}");
+    }
     for record in &host.records {
         for capability in &record.descriptor.requires {
             assert!(
@@ -165,14 +167,16 @@ fn builtin_descriptors_publish_requires_and_provides() {
         "core.path",
         "core.navigation",
         "core.settings",
-        "core.appearance",
         "core.layout",
+        "core.shell",
+        "format",
     ] {
         assert!(
             host.capabilities.contains(capability),
             "missing {capability}"
         );
     }
+    // Removed built-in feature contributions no longer publish capabilities.
     for capability in [
         "ext.markdown",
         "ext.source",
@@ -180,12 +184,16 @@ fn builtin_descriptors_publish_requires_and_provides() {
         "ext.export",
         "ext.media",
         "ext.archive",
-        "format",
+        "ext.appearance",
+        "ext.navigation",
+        "ext.toc",
+        "ext.filetools",
+        "ext.folderzip",
         "highlight",
     ] {
         assert!(
-            host.capabilities.contains(capability),
-            "missing {capability}"
+            !host.capabilities.contains(capability),
+            "removed capability {capability} must not be published"
         );
     }
     assert!(host.capabilities.contains("format:format-prettier"));
@@ -204,14 +212,17 @@ fn status_and_kind_labels_are_product_copy() {
     assert_eq!(PluginStatus::Blocked.label(), "缺少依赖");
     assert_eq!(PluginStatus::Unavailable.label(), "不可用");
     assert_eq!(PluginStatus::Failed.label(), "初始化失败");
-    let active = serde_json::to_value(record(&PluginHost::builtins(), "ext-markdown")).unwrap();
+    let host = PluginHost::builtins();
+    let active = serde_json::to_value(record(&host, "format-prettier")).unwrap();
     assert_eq!(active["status"], "active");
     assert_eq!(active["active"], true);
     assert_eq!(active["descriptor"]["kind"], "builtin");
-    assert_eq!(active["provider_ids"], serde_json::json!([]));
+    assert_eq!(active["provider_ids"].as_array().unwrap().len(), 18);
     assert!(active["reason"].is_null());
-    let host = PluginHost::builtins();
-    for id in ["core-fs", "ext-markdown"] {
+    let core = serde_json::to_value(record(&host, "core-fs")).unwrap();
+    assert_eq!(core["descriptor"]["kind"], "core");
+    assert_eq!(core["provider_ids"], serde_json::json!([]));
+    for id in ["core-fs", "format-prettier"] {
         let value = serde_json::to_value(record(&host, id)).unwrap();
         assert!(value.get("reason").is_some());
         assert!(value["descriptor"].get("requires").is_some());
@@ -226,52 +237,39 @@ fn effect_revert_removes_only_its_own_registrations_and_capabilities() {
     assert!(!ctx.has_capability("format"));
     let a = ctx.register_format_provider(provider("a-json", "plugin-a", &["json"], 200));
     let b = ctx.register_format_provider(provider("b-json", "plugin-b", &["json"], 200));
+    let c = ctx.register_format_provider(provider("c-json", "plugin-c", &["json"], 100));
     let mut combined = Effect::empty();
     combined.extend(a);
     combined.extend(b);
     assert!(!combined.is_empty());
-    let preview = ctx.register_preview("plugin-a", PreviewKind::Markdown, 700);
-    let action = ctx.register_action("plugin-a", ActionKind::HtmlSource);
-    let island = ctx.register_island("plugin-a", IslandKind::Source);
-    let asset = ctx.register_asset("plugin-a", AssetKind::HighlightCss);
-    let service = ctx.register_service("plugin-a", ServiceKind::Highlight);
     ctx.register_capability("custom.capability");
     assert!(ctx.has_capability("format"));
     assert!(ctx.has_capability("format:plugin-a"));
     assert!(ctx.has_capability("format:plugin-b"));
-    assert_eq!(ctx.format_providers.len(), 2);
-    assert_eq!(ctx.previews.len(), 1);
-    assert_eq!(ctx.actions.len(), 1);
-    assert_eq!(ctx.islands.len(), 1);
-    assert_eq!(ctx.assets.len(), 1);
-    assert_eq!(ctx.services.len(), 1);
+    assert!(ctx.has_capability("format:plugin-c"));
+    assert_eq!(provider_ids(&ctx), ["a-json", "b-json", "c-json"]);
 
     ctx.revert(combined);
-    assert!(ctx.format_providers.is_empty());
-    assert!(!ctx.has_capability("format"));
+    // Only the reverted providers disappear; the third provider and its
+    // derived `format` / `format:<plugin>` capabilities survive.
+    assert_eq!(provider_ids(&ctx), ["c-json"]);
+    assert!(ctx.has_capability("format"));
+    assert!(ctx.has_capability("format:plugin-c"));
     assert!(!ctx.has_capability("format:plugin-a"));
     assert!(!ctx.has_capability("format:plugin-b"));
     assert!(ctx.has_capability("custom.capability"));
     assert!(ctx.has_capability("core.runtime"));
-    // The non-format effects were not part of `combined`, so they survive.
-    assert_eq!(ctx.previews.len(), 1);
-    assert_eq!(ctx.actions.len(), 1);
-    assert_eq!(ctx.islands.len(), 1);
-    assert_eq!(ctx.assets.len(), 1);
-    assert_eq!(ctx.services.len(), 1);
-    let mut others = Effect::empty();
-    others.extend(preview);
-    others.extend(action);
-    others.extend(island);
-    others.extend(asset);
-    others.extend(service);
-    ctx.revert(others);
-    assert!(ctx.previews.is_empty());
-    assert!(ctx.actions.is_empty());
-    assert!(ctx.islands.is_empty());
-    assert!(ctx.assets.is_empty());
-    assert!(ctx.services.is_empty());
+
+    // Reverting the last provider clears `format` and its per-plugin capability
+    // while leaving unrelated capabilities intact.
+    ctx.revert(c);
+    assert!(ctx.format_providers.is_empty());
     assert!(!ctx.has_capability("format"));
+    assert!(!ctx.has_capability("format:plugin-a"));
+    assert!(!ctx.has_capability("format:plugin-b"));
+    assert!(!ctx.has_capability("format:plugin-c"));
+    assert!(ctx.has_capability("custom.capability"));
+    assert!(ctx.has_capability("core.runtime"));
 }
 
 #[test]
@@ -295,19 +293,19 @@ fn snapshot_restore_matches_failed_activation_rollback_contract() {
     let _existing = ctx.register_format_provider(provider("existing", "plugin-ok", &["json"], 200));
     let snapshot = ctx.clone();
     let _partial = ctx.register_format_provider(provider("partial", "plugin-bad", &["x"], 200));
-    let _preview = ctx.register_preview("plugin-bad", PreviewKind::Markdown, 700);
     ctx.register_capability("partial.cap");
+    ctx.diagnose("activation failed after registering a provider");
     // Replacing the live context with the pre-activation snapshot removes
-    // every partial registration and derived capability.
+    // every partial registration, derived capability and diagnostic.
     ctx = snapshot.clone();
     assert_eq!(provider_ids(&ctx), vec!["existing".to_string()]);
     assert!(!ctx.has_capability("format:plugin-bad"));
     assert!(!ctx.has_capability("partial.cap"));
     assert!(ctx.has_capability("format:plugin-ok"));
     assert!(ctx.has_capability("format"));
+    assert!(ctx.diagnostics.is_empty());
     assert_eq!(snapshot.format_providers.len(), 1);
-    assert_eq!(snapshot.previews.len(), 0);
-    assert_eq!(ctx.previews.len(), 0);
+    assert!(snapshot.diagnostics.is_empty());
 }
 
 #[test]
@@ -326,18 +324,19 @@ fn builtins_expose_no_failed_or_blocked_records() {
 
 #[cfg(unix)]
 #[test]
-fn overrides_disable_block_and_ignore_core_false_with_diagnostics() {
+fn overrides_disable_formatters_and_ignore_core_false_with_diagnostics() {
     let env = ControlEnv::new();
     write_script(&env.bin, "rustfmt", &script("printf '\\n\\n'\n/bin/cat"));
-    let overrides = overrides(&[
+    let overrides_map = overrides(&[
         ("core-fs", false),
-        ("ext-markdown", false),
-        ("ext-html", false),
-        ("ext-source", false),
+        ("format-prettier", false),
         ("format-prettier-java", false),
         ("format-system-rustfmt", false),
+        ("ext-markdown", false),
+        ("ext-media", false),
+        ("ext-appearance", false),
     ]);
-    let host = PluginHost::load_with_env(&env.host_env(), &overrides);
+    let host = PluginHost::load_with_env(&env.host_env(), &overrides_map);
 
     // Core false is ignored, still active, with a diagnostic.
     let core_fs = record(&host, "core-fs");
@@ -351,44 +350,44 @@ fn overrides_disable_block_and_ignore_core_false_with_diagnostics() {
         host.diagnostics
     );
     assert!(record(&host, "core-runtime").active);
-
-    // Disabled non-core plugins never activate and register nothing.
-    let markdown = record(&host, "ext-markdown");
-    assert_eq!(markdown.status, PluginStatus::Disabled);
-    assert!(!markdown.active);
-    assert_eq!(markdown.reason.as_deref(), Some("插件配置中已关闭"));
-    assert!(markdown.provider_ids.is_empty());
-    let source = record(&host, "ext-source");
-    assert_eq!(source.status, PluginStatus::Disabled);
-    let html = record(&host, "ext-html");
-    assert_eq!(html.status, PluginStatus::Disabled);
-    assert!(!host.preview(PreviewKind::Markdown));
-    assert!(!host.preview(PreviewKind::Source));
-    assert!(!host.preview(PreviewKind::Html));
-    assert!(!host.action(ActionKind::HtmlSource));
-
-    // Dependents become Blocked with every missing capability named.
-    let export = record(&host, "ext-export");
-    assert_eq!(export.status, PluginStatus::Blocked);
-    assert_eq!(
-        export.reason.as_deref(),
-        Some("缺少依赖: ext.markdown, ext.html")
-    );
-    assert!(!export.active);
-    assert!(!host.action(ActionKind::Export));
-    assert!(!host.island(IslandKind::Export));
-    let highlight = record(&host, "ext-highlight");
-    assert_eq!(highlight.status, PluginStatus::Blocked);
-    assert_eq!(highlight.reason.as_deref(), Some("缺少依赖: ext.source"));
-    assert!(!host.highlight_enabled());
-
-    // Independent plugins stay active.
-    for id in ["ext-media", "ext-archive", "format-prettier"] {
-        assert_eq!(record(&host, id).status, PluginStatus::Active, "{id}");
+    // Removed built-in feature plugins no longer exist: old ext-* overrides
+    // are ignored silently (no record, no diagnostic, no missing feature).
+    for id in ["ext-markdown", "ext-media", "ext-appearance"] {
+        assert!(
+            host.records.iter().all(|record| record.descriptor.id != id),
+            "removed built-in plugin {id} must not have a record"
+        );
+        assert!(
+            !host.diagnostics.iter().any(|line| line.contains(id)),
+            "old override {id} must be ignored without a diagnostic"
+        );
     }
-    assert!(host.preview(PreviewKind::Archive));
-    assert!(host.preview(PreviewKind::Media));
-    assert!(!host.preview(PreviewKind::Markdown));
+    assert!(
+        !host
+            .capabilities
+            .iter()
+            .any(|name| name.starts_with("ext."))
+    );
+
+    // Disabled formatter plugins never activate and register nothing.
+    for id in ["format-prettier", "format-prettier-java"] {
+        let disabled = record(&host, id);
+        assert_eq!(disabled.status, PluginStatus::Disabled, "{id}");
+        assert!(!disabled.active, "{id}");
+        assert_eq!(disabled.reason.as_deref(), Some("插件配置中已关闭"), "{id}");
+        assert!(disabled.provider_ids.is_empty(), "{id}");
+    }
+    assert!(
+        host.format_provider(Path::new("data.json")).is_none(),
+        "disabled prettier must not leave a provider"
+    );
+    assert!(
+        host.format_provider(Path::new("Sample.java")).is_none(),
+        "disabled prettier-java must not leave a provider"
+    );
+    assert!(!host.capabilities.contains("format"));
+    assert!(!host.capabilities.contains("format:format-prettier"));
+    assert!(!host.capabilities.contains("format:format-prettier-java"));
 
     // Disabled system tool: record is Disabled, no provider, not "missing".
     let rustfmt = record(&host, "format-system-rustfmt");
@@ -400,13 +399,6 @@ fn overrides_disable_block_and_ignore_core_false_with_diagnostics() {
         host.format_provider(Path::new("demo.rs")).is_none(),
         "disabled rustfmt tool must not leave a provider"
     );
-    // Prettier Java can be disabled independently.
-    assert_eq!(
-        record(&host, "format-prettier-java").status,
-        PluginStatus::Disabled
-    );
-    assert!(host.format_provider(Path::new("Sample.java")).is_none());
-    assert!(host.format_provider(Path::new("data.json")).is_some());
 
     // Missing tools still appear as Unavailable with a helpful reason.
     let biome = record(&host, "format-system-biome");
@@ -418,6 +410,32 @@ fn overrides_disable_block_and_ignore_core_false_with_diagnostics() {
     assert!(!biome.active);
     assert!(biome.provider_ids.is_empty());
     assert_eq!(biome.effective_path, None);
+
+    // A host with only the core override keeps every formatter active: a core
+    // `false` never disables formatter providers.
+    let enabled = PluginHost::load_with_env(&env.host_env(), &overrides(&[("core-fs", false)]));
+    assert_eq!(
+        record(&enabled, "format-prettier").status,
+        PluginStatus::Active
+    );
+    assert_eq!(
+        record(&enabled, "format-system-rustfmt").status,
+        PluginStatus::Active
+    );
+    assert_eq!(
+        enabled
+            .format_provider(Path::new("data.json"))
+            .map(|provider| provider.id.as_str()),
+        Some("prettier-json")
+    );
+    assert!(enabled.capabilities.contains("format"));
+    assert!(enabled.capabilities.contains("format:format-prettier"));
+    assert!(enabled.capabilities.contains("format:format-prettier-java"));
+    assert!(
+        enabled
+            .capabilities
+            .contains("format:format-system-rustfmt")
+    );
 }
 
 #[cfg(unix)]

@@ -12,7 +12,7 @@ use mirador::server::{AppState, app};
 use tower::ServiceExt;
 
 #[path = "../../../support/plugin_host.rs"]
-mod plugin_host;
+pub(super) mod plugin_host;
 
 const FILE_ICON_NAMES: [&str; 40] = [
     "markdown",
@@ -121,7 +121,7 @@ async fn head_preloads_four_fonts_and_uses_marked_versioned_assets() {
     let head_end = doc.find("</head>").unwrap();
     let head = &doc[..head_end];
     assert!(
-        doc.contains("<html lang=\"zh-CN\" class=\"no-js\" data-palette=\"tide\">"),
+        doc.contains("<html lang=\"zh-CN\" class=\"js\" data-palette=\"tide\">"),
         "{doc}"
     );
     for name in [
@@ -299,11 +299,15 @@ async fn island_manifest_matches_each_page_kind() {
     let expected = [
         (
             "/doc-plain.md",
-            "appearance nav islandhead more totop scrollbar filetools toc code linetarget media export",
+            "appearance nav islandhead more totop scrollbar filetools toc code linetarget export",
         ),
         (
             "/doc-code.md",
-            "appearance nav islandhead more totop scrollbar filetools toc code linetarget media export",
+            "appearance nav islandhead more totop scrollbar filetools toc code linetarget export",
+        ),
+        (
+            "/doc-with-archive-attr.md",
+            "appearance nav islandhead more totop scrollbar filetools toc code linetarget export",
         ),
         (
             "/code.rs",
@@ -313,17 +317,14 @@ async fn island_manifest_matches_each_page_kind() {
             "/code.rs?raw=1",
             "appearance nav islandhead more totop scrollbar filetools source minimap",
         ),
-        (
-            "/",
-            "appearance nav dirrows dirzip media more totop scrollbar",
-        ),
+        ("/", "appearance nav dirrows dirzip more totop scrollbar"),
         (
             "/icons/",
-            "appearance nav dirrows dirzip media more totop scrollbar",
+            "appearance nav dirrows dirzip more totop scrollbar",
         ),
         (
             "/sample.zip/",
-            "appearance nav islandhead more dirrows dirzip media totop scrollbar",
+            "appearance nav islandhead more dirrows dirzip totop scrollbar",
         ),
         ("/encrypted.zip/", "appearance nav archive totop scrollbar"),
     ];
@@ -355,10 +356,15 @@ async fn island_manifest_matches_each_page_kind() {
     assert!(!islands(&sample).contains("archive"));
     assert!(islands(&encrypted).contains("archive"));
     assert!(encrypted.contains("data-archive-unlock=\"1\""));
+    // A normal document that merely contains the marker text is not the
+    // encrypted-archive prompt; island selection uses the explicit page flag.
+    let (_, decoy) = html(app.clone(), "/doc-with-archive-attr.md").await;
+    assert!(decoy.contains("data-archive-unlock=\"1\""));
+    assert!(!islands(&decoy).contains("archive"));
 }
 
 #[tokio::test]
-async fn lightweight_source_and_disabled_highlight_skip_assets_and_islands() {
+async fn lightweight_source_skips_assets_while_highlight_stays_on() {
     // Lightweight source via a small --max-preview equivalent.
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("big.txt"), "line\n".repeat(60)).unwrap();
@@ -377,16 +383,17 @@ async fn lightweight_source_and_disabled_highlight_skip_assets_and_islands() {
         "lightweight source keeps the full text: {html_body}"
     );
 
-    // Highlight plugin off: no assets, no language class, source still readable.
-    let plugins = Arc::new(plugin_host::builtins_without(&["ext-highlight"]));
-    let off = state(&fixture_root("UI-10")).with_plugins(plugins);
+    // Formatter switches never touch the source page: highlight assets,
+    // language class and source islands stay on; only the format action goes.
+    let off =
+        state(&fixture_root("UI-10")).with_plugins(Arc::new(plugin_host::formatters_disabled()));
     let (status, html_body) = html(app(off), "/code.rs").await;
     assert_eq!(status, StatusCode::OK);
-    assert!(!html_body.contains("/_assets/highlight.js"), "{html_body}");
-    assert!(!html_body.contains("/_assets/highlight.css"), "{html_body}");
+    assert!(html_body.contains("/_assets/highlight.js"), "{html_body}");
+    assert!(html_body.contains("/_assets/highlight.css"), "{html_body}");
     assert!(
-        !html_body.contains("language-rust"),
-        "no language class when the highlight plugin is off"
+        html_body.contains("language-rust"),
+        "highlight language class stays on: {html_body}"
     );
     assert!(
         html_body.contains("let answer = 42"),
@@ -396,6 +403,32 @@ async fn lightweight_source_and_disabled_highlight_skip_assets_and_islands() {
         islands(&html_body),
         "appearance nav islandhead more totop scrollbar filetools source minimap"
     );
+    // A source file with a built-in formatter keeps its normalized islands but
+    // loses the format action when every formatter is off.
+    let (_, with_format) = html(app(state(&fixture_root("UI-10"))), "/icons/b.json").await;
+    assert!(
+        with_format.contains("id=\"format-toggle\""),
+        "{with_format}"
+    );
+    let (_, without_format) = html(
+        app(state(&fixture_root("UI-10"))
+            .with_plugins(Arc::new(plugin_host::formatters_disabled()))),
+        "/icons/b.json",
+    )
+    .await;
+    assert!(
+        !without_format.contains("id=\"format-toggle\""),
+        "no format action when every formatter is off: {without_format}"
+    );
+    assert!(
+        !without_format.contains("data-format-provider="),
+        "{without_format}"
+    );
+    assert!(
+        without_format.contains("class=\"source-wrap\""),
+        "{without_format}"
+    );
+    assert!(without_format.contains("language-json"), "{without_format}");
 }
 
 #[tokio::test]
@@ -470,9 +503,35 @@ async fn file_icon_inventory_and_icon_markup_contract() {
         ("photo.JPEG", "image"),
         ("clip.mp4", "video"),
         ("schema.sql", "database"),
+        (".gitignore", "settings"),
+        (".gitmodules", "settings"),
+        (".gitattributes", "settings"),
+        (".editorconfig", "settings"),
+        (".npmrc", "settings"),
+        (".nvmrc", "settings"),
+        ("Cargo.lock", "toml"),
+        ("go.sum", "go"),
+        ("Gemfile", "ruby"),
+        ("notes.rst", "document"),
+        ("legacy.dtd", "xml"),
+        ("page.shtml", "html"),
+        ("sample.mts", "typescript"),
+        ("sample.webmanifest", "json"),
+        ("sample.jsonl", "json"),
+        ("sample.prop", "settings"),
+        ("sample.mf", "settings"),
+        (".dockerignore", "docker"),
+        ("docker-compose.yml", "docker"),
+        ("Makefile.dev", "makefile"),
+        ("sample.sass", "sass"),
+        ("sample.csv", "table"),
+        ("sample.tsv", "table"),
     ] {
         assert_eq!(file_icon_name(file), Some(expected), "{file}");
     }
+    assert_eq!(file_icon_name("sample.document"), None);
+    assert_eq!(file_icon_name("sample.settings"), Some("settings"));
+    assert_eq!(file_icon_name("sample.svg"), Some("svg"));
     assert_eq!(file_icon_name("unknown.xyz"), None);
     assert_eq!(file_icon_name("noextension"), None);
 
@@ -487,6 +546,10 @@ async fn file_icon_inventory_and_icon_markup_contract() {
         ("Dockerfile", "docker"),
         ("Makefile", "makefile"),
         (".env", "settings"),
+        (".gitignore", "settings"),
+        (".gitmodules", "settings"),
+        (".gitattributes", "settings"),
+        ("Cargo.lock", "toml"),
     ] {
         let row = dir
             .split(&format!("data-file=\"{file}\""))

@@ -1,7 +1,7 @@
 //! EXP-01: export entry points, action order, menu attributes and permissions.
 //!
-//! No-JS action hiding and trust-era UI removal are cross-layer contracts pinned
-//! in `tests/check-source-contracts.mjs`; menu roles/focus/close behavior is
+//! Trust-era UI removal is a cross-layer contract pinned in
+//! `tests/check-source-contracts.mjs`; menu roles/focus/close behavior is
 //! covered by the browser scenario.
 
 use super::support::*;
@@ -116,7 +116,11 @@ async fn doc_page_keeps_action_order_and_export_attributes() {
     );
     let list = islands(&html);
     assert_eq!(list.last().map(String::as_str), Some("export"), "{list:?}");
-    assert!(list.contains(&"toc".to_string()) && list.contains(&"media".to_string()));
+    assert!(list.contains(&"toc".to_string()));
+    assert!(
+        !list.contains(&"media".to_string()),
+        "the media viewer is a global service, not a page island: {list:?}"
+    );
 
     // The export render endpoint returns the same Markdown page for the client.
     let (status, _, rendered) = get_doc(&router, "/doc.md?__mirador=export").await;
@@ -171,7 +175,7 @@ async fn custom_export_limits_are_rendered_as_data_attributes() {
 }
 
 #[tokio::test]
-async fn export_entries_require_markdown_and_enabled_plugins() {
+async fn export_entries_require_markdown_and_survive_formatter_switches() {
     let root = fixture_root("EXP-01");
 
     // Non-Markdown files are 404. Directories ignore the marker and keep
@@ -205,63 +209,25 @@ async fn export_entries_require_markdown_and_enabled_plugins() {
         assert!(!body.contains("\"token\""), "{uri} is not prepare JSON");
     }
 
-    // Export plugin disabled: the island is not mounted and both routes are 404.
-    // The server still renders the action buttons (recorded known boundary); they
-    // are inert because mountExport() never runs.
-    let disabled = app(with_plugins(state(&root), &[("ext-export", false)]));
-    let (status, _, html) = get_doc(&disabled, "/doc.md").await;
+    // Formatter switches do not gate export: with every optional formatter off
+    // the Markdown page still renders, mounts the export island and serves both
+    // export entry routes.
+    let formatters_off = app(with_formatters_disabled(state(&root)));
+    let (status, _, html) = get_doc(&formatters_off, "/doc.md").await;
     assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("class=\"markdown-body\""), "{html}");
+    assert!(html.contains("id=\"export-html\""), "{html}");
     assert!(
-        html.contains("id=\"export-html\""),
-        "actions remain in the markup"
+        islands(&html).contains(&"export".to_string()),
+        "export island must mount: {html}"
     );
-    assert!(
-        !islands(&html).contains(&"export".to_string()),
-        "export island must not mount"
-    );
-    assert!(
-        html.contains("data-export-offline-url"),
-        "attributes still render"
-    );
-    assert_eq!(
-        get(&disabled, "/doc.md?__mirador=export").await.0,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        get(&disabled, "/doc.md?__mirador=offline&prepare=1")
-            .await
-            .0,
-        StatusCode::NOT_FOUND
-    );
-
-    // Markdown preview disabled: raw fallback, no export entry and 404 routes.
-    let no_markdown = app(with_plugins(state(&root), &[("ext-markdown", false)]));
-    let (status, _, html) = get_doc(&no_markdown, "/doc.md").await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(!html.contains("class=\"markdown-body\""), "{html}");
-    assert!(!html.contains("id=\"export-html\""));
-    assert_eq!(
-        get(&no_markdown, "/doc.md?__mirador=export").await.0,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        get(&no_markdown, "/doc.md?__mirador=offline&prepare=1")
-            .await
-            .0,
-        StatusCode::NOT_FOUND
-    );
-}
-
-#[tokio::test]
-async fn no_js_markup_keeps_export_actions_hidden_until_scripts_run() {
-    // Without JS the export controls stay out of the page: the server keeps the
-    // no-js class and the authored CSS/script contract is in
-    // tests/check-source-contracts.mjs; browser coverage asserts computed display.
-    let root = fixture_root("EXP-01");
-    let html = get_doc(&app(state(&root)), "/doc.md").await.2;
-    assert!(
-        html.contains("<html lang=\"zh-CN\" class=\"no-js\""),
-        "{html}"
-    );
-    assert!(html.contains("class=\"action export-action\""));
+    assert!(html.contains("data-export-offline-url"), "{html}");
+    let (status, _, rendered) = get_text(&formatters_off, "/doc.md?__mirador=export").await;
+    assert_eq!(status, StatusCode::OK, "{rendered}");
+    assert!(rendered.contains("class=\"markdown-body\""), "{rendered}");
+    assert!(rendered.contains("id=\"export-html\""), "{rendered}");
+    let (status, _, prepared) =
+        get_text(&formatters_off, "/doc.md?__mirador=offline&prepare=1").await;
+    assert_eq!(status, StatusCode::OK, "{prepared}");
+    assert!(prepared.contains("\"token\""), "{prepared}");
 }

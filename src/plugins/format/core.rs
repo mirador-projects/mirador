@@ -4,7 +4,7 @@ use super::PrettierSpec;
 /// `json-stringify` printer in the worker (mapped by parser id).
 pub(super) const SPECS: &[PrettierSpec] = &[
     PrettierSpec {
-        extensions: &["json"],
+        extensions: &["json", "webmanifest"],
         file_names: &[],
         parser: "json",
     },
@@ -24,7 +24,7 @@ pub(super) const SPECS: &[PrettierSpec] = &[
         parser: "babel",
     },
     PrettierSpec {
-        extensions: &["ts", "tsx"],
+        extensions: &["ts", "tsx", "mts", "cts"],
         file_names: &[],
         parser: "typescript",
     },
@@ -44,7 +44,7 @@ pub(super) const SPECS: &[PrettierSpec] = &[
         parser: "less",
     },
     PrettierSpec {
-        extensions: &["html", "htm", "xhtml", "xht"],
+        extensions: &["html", "htm", "xhtml", "xht", "shtml"],
         file_names: &[],
         parser: "html",
     },
@@ -59,7 +59,7 @@ pub(super) const SPECS: &[PrettierSpec] = &[
         parser: "svelte",
     },
     PrettierSpec {
-        extensions: &["md", "markdown"],
+        extensions: &["md", "markdown", "mdown", "mkd", "mdtext", "mdtxt"],
         file_names: &[],
         parser: "markdown",
     },
@@ -79,17 +79,17 @@ pub(super) const SPECS: &[PrettierSpec] = &[
         parser: "graphql",
     },
     PrettierSpec {
-        extensions: &["xml", "xsd"],
+        extensions: &["xml", "xsd", "xsl", "xslt", "plist", "rss", "atom"],
         file_names: &[],
         parser: "xml",
     },
     PrettierSpec {
         extensions: &["ini", "cfg", "conf"],
-        file_names: &[".editorconfig"],
+        file_names: &[".editorconfig", ".npmrc"],
         parser: "ini",
     },
     PrettierSpec {
-        extensions: &["properties", "env"],
+        extensions: &["properties", "env", "prop"],
         file_names: &[".env", ".env.local"],
         parser: "dot-properties",
     },

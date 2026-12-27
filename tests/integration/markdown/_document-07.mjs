@@ -1,13 +1,20 @@
 // MD-07: oversized Markdown falls back to a lightweight source page. Checks
 // `--max-preview` boundaries, HTML/media exceptions, chunking, UTF-16 labels,
-// copy/download and no-JS readability with the real binary.
+// and copy/download with the real binary.
 
 import { utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fetchText, withPage, withServer } from '../../support/harness.mjs';
 import { settle, stubClipboard } from './_markdown-helpers.mjs';
 
-const LITE_ISLANDS = 'appearance nav islandhead more totop scrollbar filetools';
+// Lightweight source pages keep filetools and drop these islands. Exact
+// page-kind manifests are pinned by the UI-01/UI-10 contract tests.
+const LITE_EXCLUDED = ['source', 'minimap', 'toc', 'code', 'linetarget', 'export', 'media'];
+const islandsOf = (html) => ((/data-islands="([^"]*)"/.exec(html) || [])[1] || '').split(/\s+/).filter(Boolean);
+const lightSourceIslands = (html) => {
+  const islands = islandsOf(html);
+  return [islands.includes('filetools'), LITE_EXCLUDED.every((name) => !islands.includes(name))];
+};
 
 function sizedMarkdown(bytes) {
   const prefix = '# Exact\n\n';
@@ -71,7 +78,7 @@ export async function runMd07(t, ctx) {
     t.eq('MD-07 oversized markdown is not a download', big.headers.get('content-disposition'), null);
     t.includes('MD-07 oversized markdown is a source page', big.text, 'data-page="source"');
     t.includes('MD-07 oversized markdown marks light source', big.text, 'data-source-lite="1"');
-    t.eq('MD-07 light source island manifest', (big.text.match(/data-islands="([^"]*)"/) || [])[1], LITE_ISLANDS);
+    t.eq('MD-07 light source islands keep filetools without source/minimap/document/media', lightSourceIslands(big.text), [true, true]);
     t.excludes('MD-07 light source has no markdown body', big.text, 'class="markdown-body"');
     t.excludes('MD-07 light source has no TOC rail', big.text, 'id="toc-rail"');
     t.excludes('MD-07 light source has no TOC slot', big.text, 'id="toc-slot"');
@@ -93,7 +100,7 @@ export async function runMd07(t, ctx) {
 
     const rawBig = await fetchText(`${server.url}/big.md?raw=1`);
     t.includes('MD-07 raw=1 on oversized markdown is also light', rawBig.text, 'data-source-lite="1"');
-    t.eq('MD-07 raw=1 light island manifest', (rawBig.text.match(/data-islands="([^"]*)"/) || [])[1], LITE_ISLANDS);
+    t.eq('MD-07 raw=1 light source islands keep filetools without source/minimap/document/media', lightSourceIslands(rawBig.text), [true, true]);
     t.includes('MD-07 raw=1 keeps full source', rawBig.text, 'BIG_END_MARKER');
 
     const download = await fetchText(`${server.url}/big.md?download=1`);
@@ -115,7 +122,7 @@ export async function runMd07(t, ctx) {
     t.includes('MD-07 raw=1 at the limit loads highlight assets', rawExact.text, 'highlight.js');
     const rawOver = await fetchText(`${server.url}/over.md?raw=1`);
     t.includes('MD-07 raw=1 over the limit is light', rawOver.text, 'data-source-lite="1"');
-    t.eq('MD-07 raw=1 over the limit island manifest', (rawOver.text.match(/data-islands="([^"]*)"/) || [])[1], LITE_ISLANDS);
+    t.eq('MD-07 raw=1 over the limit islands keep filetools without source/minimap/document/media', lightSourceIslands(rawOver.text), [true, true]);
 
     // HTML renders raw while its source page is light.
     const html = await fetchText(`${server.url}/page-big.html`);
@@ -126,7 +133,7 @@ export async function runMd07(t, ctx) {
     t.excludes('MD-07 oversized HTML is not wrapped in light shell', html.text, 'data-source-lite');
     const htmlRaw = await fetchText(`${server.url}/page-big.html?raw=1`);
     t.includes('MD-07 oversized HTML source is light', htmlRaw.text, 'data-source-lite="1"');
-    t.eq('MD-07 oversized HTML source island manifest', (htmlRaw.text.match(/data-islands="([^"]*)"/) || [])[1], LITE_ISLANDS);
+    t.eq('MD-07 oversized HTML source islands keep filetools without source/minimap/document/media', lightSourceIslands(htmlRaw.text), [true, true]);
     t.includes('MD-07 oversized HTML source keeps full text', htmlRaw.text, 'HTML_END_MARKER');
     t.includes('MD-07 oversized HTML source still offers preview', htmlRaw.text, 'aria-label="预览"');
     t.includes('MD-07 oversized HTML source still offers download', htmlRaw.text, 'href="/page-big.html?download=1"');
@@ -186,7 +193,7 @@ export async function runMd07(t, ctx) {
     t.includes('MD-07 mutable light source reflects same-size same-mtime edit', newPage.text, 'NEW_MARKER');
     t.excludes('MD-07 mutable light source is not stale', newPage.text, 'OLD_MARKER');
 
-    // --- real browser: no markdown islands, full text, copy, no-JS ---------
+    // --- real browser: no markdown islands, full text and copy ---------------
     await withPage(ctx.browser, async (page) => {
       await page.setViewport(1440, 900);
       await page.goto(`${server.url}/big.md`);
@@ -194,7 +201,7 @@ export async function runMd07(t, ctx) {
       await settle(page, 150);
       const state = await page.evaluate(`(() => ({
         page: document.body.dataset.page,
-        islands: document.body.dataset.islands,
+        islands: (document.body.dataset.islands || '').split(/\\s+/),
         mounted: (window.__miradorIslands && window.__miradorIslands.mounted) || [],
         errors: (window.__miradorIslands && window.__miradorIslands.errors) || [],
         markdownBody: document.querySelector('.markdown-body') !== null,
@@ -206,14 +213,16 @@ export async function runMd07(t, ctx) {
         findOpen: document.querySelector('#find-open') !== null,
         highlightScript: document.querySelector('script[src*="highlight"]') !== null,
         highlightStyle: document.querySelector('link[href*="highlight"]') !== null,
+        mediaHosts: document.querySelectorAll('.media-viewer-host').length,
         copyFile: document.querySelector('#copy-file') !== null,
         downloadHref: document.querySelector('a[href="/big.md?download=1"]') !== null,
         text: document.body.textContent || '',
         preText: document.querySelector('.source-wrap pre.code code')?.textContent || '',
       }))()`);
       t.eq('MD-07 browser light page kind', state.page, 'source');
-      t.eq('MD-07 browser light island manifest', state.islands, LITE_ISLANDS);
-      t.eq('MD-07 browser mounts no source/minimap/toc/code/linetarget/media/export islands', ['source', 'minimap', 'toc', 'code', 'linetarget', 'media', 'export'].every((name) => !state.mounted.includes(name)), true, JSON.stringify(state.mounted));
+      t.eq('MD-07 browser light source keeps filetools without source/minimap/document/media', [state.islands.includes('filetools'), LITE_EXCLUDED.every((name) => !state.islands.includes(name))], [true, true]);
+      t.eq('MD-07 browser mounts no source/minimap/toc/code/linetarget/export islands and no media island', ['source', 'minimap', 'toc', 'code', 'linetarget', 'media', 'export'].every((name) => !state.mounted.includes(name)), true, JSON.stringify(state.mounted));
+      t.eq('MD-07 browser light source still has the global media viewer host', state.mediaHosts, 1);
       t.eq('MD-07 browser island bootstrap has no errors', state.errors.length, 0);
       t.eq('MD-07 browser light source has no markdown body/code bar/toc/export/find', [state.markdownBody, state.codeBlock, state.codeBar, state.copyBtn, state.tocRail, state.exportPng, state.findOpen], [false, false, false, false, false, false, false]);
       t.eq('MD-07 browser light source loads no highlight assets', [state.highlightScript, state.highlightStyle], [false, false]);
@@ -241,32 +250,6 @@ export async function runMd07(t, ctx) {
       t.eq('MD-07 browser UTF-16 light page has no markdown body', encoding.markdownBody, false);
     }, { width: 1440, height: 900 });
 
-    // No-JS: the light source page remains fully readable.
-    const noJs = await ctx.browser.openPage();
-    try {
-      await noJs.setViewport(1440, 900);
-      await noJs.send('Emulation.setScriptExecutionDisabled', { value: true });
-      await noJs.goto(`${server.url}/big.md`);
-      const state = await noJs.evaluate(`(() => ({
-        noJs: document.documentElement.classList.contains('no-js'),
-        lite: document.body.dataset.sourceLite || '',
-        markdownBody: document.querySelector('.markdown-body') !== null,
-        codeBlock: document.querySelector('.code-block') !== null,
-        tocRail: document.querySelector('#toc-rail') !== null,
-        exportPng: document.querySelector('#export-png') !== null,
-        preText: document.querySelector('.source-wrap pre.code code')?.textContent || '',
-        gutter: document.querySelector('.source-wrap pre.gutter')?.textContent || '',
-        highlightScript: document.querySelector('script[src*="highlight"]') !== null,
-      }))()`);
-      t.eq('MD-07 no-JS keeps no-js class and light attr', [state.noJs, state.lite], [true, '1']);
-      t.eq('MD-07 no-JS has no markdown body/code bar/TOC/export', [state.markdownBody, state.codeBlock, state.tocRail, state.exportPng], [false, false, false, false]);
-      t.includes('MD-07 no-JS full source readable (head)', state.preText, '# Big');
-      t.includes('MD-07 no-JS full source readable (end)', state.preText, 'BIG_END_MARKER');
-      t.includes('MD-07 no-JS gutter shows line numbers', state.gutter, '1\n2\n');
-      t.eq('MD-07 no-JS loads no highlight script', state.highlightScript, false);
-    } finally {
-      await noJs.close();
-    }
   });
 
   // --- --max-preview=0 disables the limit ---------------------------------
@@ -281,7 +264,11 @@ export async function runMd07(t, ctx) {
     const raw = await fetchText(`${server.url}/big.md?raw=1`);
     t.includes('MD-07 max-preview=0 raw is the normal source page', raw.text, 'data-page="source"');
     t.excludes('MD-07 max-preview=0 raw is not light', raw.text, 'data-source-lite');
-    t.includes('MD-07 max-preview=0 raw loads source islands', raw.text, 'source minimap');
+    const rawIslands = islandsOf(raw.text);
+    t.eq('MD-07 max-preview=0 raw loads source/minimap islands without document or media islands',
+      [rawIslands.includes('source'), rawIslands.includes('minimap'),
+        ['toc', 'code', 'linetarget', 'export', 'media'].every((name) => !rawIslands.includes(name))],
+      [true, true, true]);
     t.includes('MD-07 max-preview=0 raw offers preview', raw.text, 'aria-label="预览"');
   });
 }

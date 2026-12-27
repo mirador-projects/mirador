@@ -13,7 +13,7 @@ integration: tests/integration/settings/page.mjs
 
 `settings_from_form` 依次解析并校验：`host`（非空、无空白；预检再经系统 `lookup_host`）、
 `port`（u16，0–65535）、`root`（非空、canonicalize 后必须是可读目录）、大小字段、导出页数/
-深度、8 项资源限制、嵌套深度、插件开关、TLS 路径/上传。已删除的 `html_port`/`safe` 与
+深度、8 项资源限制、嵌套深度、格式化器插件开关、TLS 路径/上传。已删除的 `html_port`/`safe` 与
 `no_search`/`search_*` 搜索表单键被忽略，不参与解析也不写回。大小字段优先读取 `{field}_value` + `{field}_unit`（值必须全
 数字，单位 `B/K/M/G`，`0` 仅对 `max_preview`/`export_max_bytes` 合法）；没有 `_value` 时兼容
 旧 flat 字段（如 `max_preview=11K`），两者同时存在时 `_value` 优先。缺失的资源限制字段与
@@ -55,7 +55,7 @@ integration: tests/integration/settings/page.mjs
 | 旧 flat 字段 | 无 `_value`，`max_preview=11K` | 正常解析；与 `_value` 并存时 `_value` 优先 | 单元 + 集成 |
 | 导出/嵌套深度 | 页数/深度非整数；depth 0/6/abc/缺省 | 400 或回退默认 2 | 单元 + 集成 |
 | 资源限制 | 缺省、全覆盖、零、并发 17、数量空 | 缺省=默认；合法值入 TOML；非法 400 | 单元 + 集成 |
-| 插件开关 | `plugins_form` 有/无、勾选/取消、core | 未勾=禁用；勾选=移除覆盖；无表单保留快照；core 跳过 | 单元 |
+| 格式化器插件开关 | `plugins_form` 有/无、勾选/取消、core | 未勾=禁用；勾选=移除覆盖；无表单保留快照；core 跳过；只收集真实插件记录，不产生 `ext-*` 覆盖 | 单元 |
 | TLS 绝对性 | `certs/...`、Windows 盘符 | 客户端接受盘符；Unix 服务端拒绝并回填字段 | 单元 + 集成 |
 | TLS 成对/材料 | 仅证书/仅私钥/不存在/坏文件 | 400 对应字段与「启用 TLS…」「TLS 配置无效」 | 单元 |
 | 输入/失焦/提交 | 首次非法、修正、折叠组内错误 | 失焦显示、输入清错；提交展开组并聚焦首个错误 | 集成 |
@@ -65,7 +65,7 @@ integration: tests/integration/settings/page.mjs
 
 - 夹具：[`tests/fixtures/settings/page/SET-07/README.md`](../../../../tests/fixtures/settings/page/SET-07/README.md)。
 - 单元测试：`tests/unit_settings.rs::page::set_07_form_validation`（服务端字段解析/错误映射/
-  资源限制/缺省/插件开关/预检/TLS 路径与成对校验）。
+  资源限制/缺省/格式化器插件开关（只收集真实记录、无 `ext-*`）/预检/TLS 路径与成对校验）。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-07`（真实二进制 HTTP 解析矩阵、
   浏览器输入/失焦/提交/折叠组聚焦/TLS 盘符差异、已删除字段不渲染）。
 - 实现入口：[`src/server/settings_ui/form.rs`](../../../../src/server/settings_ui/form.rs)、

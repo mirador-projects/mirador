@@ -389,5 +389,5 @@ async fn document_page_carries_csp_while_raw_html_does_not() {
         !script_src.contains("'self'"),
         "script-src allows self: {csp}"
     );
-    assert!(html.contains("class=\"no-js\""), "{html}");
+    assert!(html.contains("class=\"js\""), "{html}");
 }

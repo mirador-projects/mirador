@@ -442,21 +442,12 @@ async fn prepare_download_tokens_are_single_use_path_bound_and_secure() {
     let (status, _, _) = get(&router, &format!("/doc.md?__mirador=offline&token={token}")).await;
     assert_eq!(status, StatusCode::OK, "zip token needs no open token");
 
-    // Export plugin off / markdown preview off: both routes 404.
-    let disabled = app(with_plugins(state(&root), &[("ext-export", false)]));
-    assert_eq!(
-        get(&disabled, "/doc.md?__mirador=offline&prepare=1")
-            .await
-            .0,
-        StatusCode::NOT_FOUND
-    );
-    let no_markdown = app(with_plugins(state(&root), &[("ext-markdown", false)]));
-    assert_eq!(
-        get(&no_markdown, "/doc.md?__mirador=offline&prepare=1")
-            .await
-            .0,
-        StatusCode::NOT_FOUND
-    );
+    // Formatter switches never gate the offline entry: with every optional
+    // formatter off the Markdown page still prepares a token.
+    let formatters_off = app(with_formatters_disabled(state(&root)));
+    let (status, _, json) = get_json(&formatters_off, "/doc.md?__mirador=offline&prepare=1").await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert!(json["token"].as_str().is_some(), "{json}");
 }
 
 #[tokio::test]
@@ -754,27 +745,16 @@ async fn archive_virtual_markdown_offline_package_uses_the_extraction_tree() {
     .await;
     assert_eq!(status, StatusCode::GONE);
 
-    // Plugin gates still apply to archive entries: plugins off -> 404.
-    let disabled = app(with_plugins(state(root), &[("ext-export", false)]));
-    assert_eq!(
-        get(
-            &disabled,
-            "/sample.zip/docs/a.md?__mirador=offline&prepare=1"
-        )
-        .await
-        .0,
-        StatusCode::NOT_FOUND
-    );
-    let no_markdown = app(with_plugins(state(root), &[("ext-markdown", false)]));
-    assert_eq!(
-        get(
-            &no_markdown,
-            "/sample.zip/docs/a.md?__mirador=offline&prepare=1"
-        )
-        .await
-        .0,
-        StatusCode::NOT_FOUND
-    );
+    // Formatter switches never gate archive entries either: the same Markdown
+    // entry still prepares a token when every optional formatter is off.
+    let formatters_off = app(with_formatters_disabled(state(root)));
+    let (status, _, json) = get_json(
+        &formatters_off,
+        "/sample.zip/docs/a.md?__mirador=offline&prepare=1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+    assert!(json["token"].as_str().is_some(), "{json}");
 }
 
 #[tokio::test]

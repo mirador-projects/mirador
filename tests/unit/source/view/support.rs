@@ -11,10 +11,13 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::plugin::{ActionKind, AssetKind, IslandKind, PluginHost, PreviewKind, ServiceKind};
+use mirador::plugin::PluginHost;
 use mirador::server::AppState;
 pub(super) use mirador::server::app as router;
 use tower::ServiceExt as _;
+
+#[path = "../../../support/plugin_host.rs"]
+mod plugin_host;
 
 /// Browser-like navigation headers. Node's bare `fetch` sends `Accept: */*`
 /// and can be treated as a subresource for `.json`/`.js`/`.css`; unit requests
@@ -67,34 +70,12 @@ pub(super) fn state(root: &Path) -> AppState {
     state_with(root, 0)
 }
 
-/// Built-in host with `ext-source` disabled: source preview/action/islands and
-/// the highlight plugin that depends on `ext.source` are all gone.
-pub(super) fn host_without_source() -> PluginHost {
-    let mut host = PluginHost::builtins();
-    host.previews
-        .retain(|processor| processor.kind != PreviewKind::Source);
-    host.actions
-        .retain(|action| action.action != ActionKind::HtmlSource);
-    host.islands.retain(|island| {
-        island.island != IslandKind::Source && island.island != IslandKind::Minimap
-    });
-    host.services
-        .retain(|service| service.service != ServiceKind::Highlight);
-    host.assets.retain(|asset| {
-        asset.asset != AssetKind::HighlightCss && asset.asset != AssetKind::HighlightJs
-    });
-    host
-}
-
-/// Built-in host with only `ext-highlight` disabled.
-pub(super) fn host_without_highlight() -> PluginHost {
-    let mut host = PluginHost::builtins();
-    host.services
-        .retain(|service| service.service != ServiceKind::Highlight);
-    host.assets.retain(|asset| {
-        asset.asset != AssetKind::HighlightCss && asset.asset != AssetKind::HighlightJs
-    });
-    host
+/// Host with every optional formatter switched off.
+///
+/// Built-in source, Markdown, HTML and highlight features are compiled in and
+/// stay active; formatter switches must not change their pages or assets.
+pub(super) fn host_without_formatters() -> PluginHost {
+    plugin_host::formatters_disabled()
 }
 
 pub(super) fn with_plugins(state: AppState, host: PluginHost) -> AppState {
@@ -184,6 +165,63 @@ pub(super) fn data_islands(html: &str) -> Vec<String> {
         .split_whitespace()
         .map(str::to_string)
         .collect()
+}
+
+/// Feature-focused island check: the complete page-kind manifests are pinned
+/// by the UI-01/UI-10 contract tests, so source tests assert only the islands
+/// their feature mounts or must exclude.
+pub(super) fn assert_islands(html: &str, present: &[&str], absent: &[&str]) {
+    let islands = data_islands(html);
+    for island in present {
+        assert!(
+            islands.iter().any(|name| name.as_str() == *island),
+            "islands missing {island}: {islands:?}"
+        );
+    }
+    for island in absent {
+        assert!(
+            !islands.iter().any(|name| name.as_str() == *island),
+            "islands must not include {island}: {islands:?}"
+        );
+    }
+}
+
+/// Normal source page: filetools/source/minimap are mounted; document,
+/// directory and media islands are absent.
+pub(super) fn assert_normal_source_islands(html: &str) {
+    assert_islands(
+        html,
+        &["filetools", "source", "minimap"],
+        &[
+            "toc",
+            "code",
+            "linetarget",
+            "export",
+            "dirrows",
+            "dirzip",
+            "media",
+        ],
+    );
+}
+
+/// Lightweight source page: filetools remains while source/minimap and every
+/// other feature island are absent.
+pub(super) fn assert_light_source_islands(html: &str) {
+    assert_islands(
+        html,
+        &["filetools"],
+        &[
+            "source",
+            "minimap",
+            "toc",
+            "code",
+            "linetarget",
+            "export",
+            "dirrows",
+            "dirzip",
+            "media",
+        ],
+    );
 }
 
 /// The `.island-actions` block inside the island head.

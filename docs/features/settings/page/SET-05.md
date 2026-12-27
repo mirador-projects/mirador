@@ -15,18 +15,19 @@ integration: tests/integration/settings/page.mjs
 方法 405；HEAD 返回空 body 并保留与 GET 等长的 `Content-Length`。
 
 页面外壳是独立文档：`<title>设置 · mirador</title>`、`noindex,nofollow`、
-`<html class="no-js settings-standalone-html">`、`body[data-page=settings][data-islands=settings]`、
+`<html class="settings-standalone-html js">`、`body[data-page=settings][data-islands=settings]`、
 独立 `<h1>设置</h1>` 与 `#settings-page` 卡片，不含全站顶栏、导航或站点外壳；资源全部是带
 `__mirador=asset&v=` 的内嵌资产。响应带固定严格 CSP + `frame-ancestors 'none'`、
 `X-Frame-Options: DENY`、`Referrer-Policy: same-origin`、`Cache-Control: no-store`、
-`nosniff`；不再有安全级别或可放宽等级。
+`nosniff`；不再有安全级别或可放宽等级。无 JS 降级已移除：页面以 `settings-standalone-html js`
+输出，不再保留 `no-js` 类或降级样式。
 
 表单 `POST /settings?__mirador=settings`（`multipart/form-data`）包含 6 个默认收起的
 `details.settings-group`：服务、内容与预览、导出、资源限制、TLS 与诊断、插件与能力。
 字段全集：`host`/`port`/`root`；`max_preview`（隐藏基值 + `max_preview_value`/`_unit`）、
 `archive_max_depth`；导出 `export_max_bytes`（隐藏 + 值/单位）、
 `export_max_pages`、`export_max_depth`；8 项资源限制（大小项同样拆值/单位）；TLS 证书/私钥
-路径与文件上传、`verbose`；每个非核心插件开关、`plugins_form`、`csrf`、`settings_revision`；
+路径与文件上传、`verbose`；每个非核心（格式化器）插件开关、`plugins_form`、`csrf`、`settings_revision`；
 操作按钮「保存」（`action=save`）与「保存并重启」（`action=restart`）。运行单元页**不渲染**
 `html_port`、`safe`、`trusted`、`security_level`、Trust 路径/编辑器、`formatter_path_*`、
 `format_max_upload_bytes`、`port_tries`、`settings_port`、`profile_name`、
@@ -43,31 +44,29 @@ Trust 行）、「运行状态」卡（实际监听端口与根目录，无 HTML
 
 服务端保存失败以 400 重渲染：保留表单值、错误转义、确认弹窗携带 `data-open-confirm`、
 `data-confirm-action`、`data-confirm-field`；表单/路径中的 `<`、`&`、`"` 全部实体编码。
-无 JS 时原生 `<details>` 仍可展开/收起。
 
 ## 分支矩阵
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | 路由边界 | 主 origin GET/POST lock；设置 origin 无标记、PUT、HEAD | 404/405；HEAD 空 body 且长度正确 | 单元 + 集成 |
-| 页面外壳与安全头 | 任意运行单元 | title、no-js、settings 岛、无顶栏；严格 CSP + `frame-ancestors 'none'`、XFO/Referrer/no-store/nosniff | 单元 + 集成 |
-| 折叠组 | 初始 HTML | 6 组顺序固定、全部收起；插件 3 个嵌套组收起 | 单元 + 集成 |
-| 字段全集/排除 | 渲染字段名集合 | 运行单元字段齐全；无 `no_search` 与 5 个搜索限制、无 `html_port`/`safe`/Trust/全局/端口回退/旧字段 | 单元 + 集成 |
+| 页面外壳与安全头 | 任意运行单元 | title、`js` 外壳、settings 岛、无顶栏；严格 CSP + `frame-ancestors 'none'`、XFO/Referrer/no-store/nosniff | 单元 + 集成 |
+| 折叠组 | 初始 HTML | 6 组顺序固定、全部收起；插件区 2 个嵌套组（核心能力 6 张只读卡片、格式化器）收起；摘要副标题「核心能力与可选格式化器」 | 单元 + 集成 |
+| 字段全集/排除 | 渲染字段名集合 | 运行单元字段齐全；插件开关只有格式化器（`format-prettier`/`format-prettier-java` 等），无 `plugin:ext-*`；无 `no_search` 与 5 个搜索限制、无 `html_port`/`safe`/Trust/全局/端口回退/旧字段 | 单元 + 集成 |
 | 实例/运行状态卡 | 运行单元、配置目录、端口、根目录 | 卡片与复制目标存在（无 Trust 行）；运行卡只有监听端口与根目录 | 单元 + 集成 |
 | 分组摘要 | 服务 / 内容与预览 | 「监听地址、端口与根目录」/「预览上限与压缩包嵌套深度」，无 HTML 第二 origin/安全模式 | 集成（渲染文本） |
 | 待重启卡 | 保存新根目录但不重启 | 运行卡保留旧值；待重启卡列保存根目录（不改监听端口）；表单回显保存值；无 HTML 端口行 | 单元 + 集成 |
 | flash | 普通 POST 保存 / JSON 保存 | 303 后一次性显示「设置已保存。」；JSON 不写 flash | 单元 + 集成 |
 | 错误回填与转义 | root 含 `<script>`；自定义 host 含 `<script>`+空白 | 400；值/错误/dialog 全部转义；其它编辑保留 | 单元 + 集成 |
 | 保存并重启按钮 | 表单底部 | 两个 submit 按钮 value/text 精确 | 单元 + 集成 |
-| 无 JS details | 禁用脚本 | `no-js` 类保留，原生 details 可展开/收起 | 集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/settings/page/SET-05/README.md`](../../../../tests/fixtures/settings/page/SET-05/README.md)。
 - 单元测试：`tests/unit_settings.rs::page::set_05_page_fields_shell`（严格 CSP 与 frame 防线、
-  shell/字段/排除项、运行卡与基线、待重启根目录、flash、转义与错误回填、TLS clear 条件）。
+  shell/字段/排除项（插件区只有核心能力与格式化器两组、无 `plugin:ext-*` 开关、摘要副标题）、运行卡与基线、待重启根目录、flash、转义与错误回填、TLS clear 条件）。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-05`（真实二进制路由/HEAD/CSP、
-  待重启根目录、含 `&`/`<` 的根路径、无 JS 原生 details）。
+  待重启根目录、含 `&`/`<` 的根路径）。
 - 实现入口：[`src/server/settings_ui/editor.rs`](../../../../src/server/settings_ui/editor.rs)、
   [`page_form.rs`](../../../../src/server/settings_ui/page_form.rs)、
   [`../settings_runtime.rs`](../../../../src/server/settings_runtime.rs)、
@@ -78,7 +77,8 @@ Trust 行）、「运行状态」卡（实际监听端口与根目录，无 HTML
 ## 已知边界
 
 - 表单错误重渲染把错误放在确认弹窗内（`confirm_error`），页面顶部 `.settings-error` 不再
-  输出；有 JS 时由 `data-open-confirm` 自动重开弹窗，无 JS 时错误不可见（详见 SET-08）。
+  输出；由 `data-open-confirm` 在脚本加载后自动重开弹窗（详见 SET-08）。无 JS 降级已移除，
+  不再承诺禁用脚本时的错误可见性。
 - 已删除的 `html_port`/`safe` 与 `no_search`/`search_*` 搜索字段不再出现在表单、baseline、实例卡、
   运行状态卡或待重启卡；旧表单若仍 POST 这些键会被服务端忽略（见 SET-07）。
 - 字段值回显来自 CLI 默认值/启动配置与 profile 合并；`settings_revision` 是磁盘

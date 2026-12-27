@@ -2,8 +2,10 @@
 //!
 //! The 40 monochrome SVGs are selected Material Design Icons (Pictogrammers,
 //! Apache-2.0) rendered with `currentColor`; see `THIRD-PARTY-NOTICES.md`.
-//! Unknown extensions fall back to the generic Material Symbols line icon in
-//! the server template.
+//! This module owns the embedded SVG assets and the icon-name -> SVG lookup;
+//! the file-name/extension -> icon-name mapping lives in the shared registry
+//! [`crate::file_types`]. Unknown file types fall back to the generic Material
+//! Symbols line icon in the server template.
 
 const ICONS: &[(&str, &str)] = &[
     (
@@ -73,105 +75,11 @@ const ICONS: &[(&str, &str)] = &[
 ];
 
 /// Resolve a file name to one of the embedded Material icon names.
-/// Matching is case-insensitive; unknown or extensionless names return `None`.
+/// Matching (case-insensitive exact names, then prefixes, then extensions) is
+/// owned by [`crate::file_types`]; unknown or extensionless names return
+/// `None`.
 pub fn file_icon_name(file_name: &str) -> Option<&'static str> {
-    let lower = file_name.to_ascii_lowercase();
-    if lower == ".env"
-        || lower.starts_with(".env.")
-        || matches!(lower.as_str(), ".editorconfig" | ".npmrc" | ".nvmrc")
-    {
-        return Some("settings");
-    }
-    if lower == "dockerfile"
-        || lower.starts_with("dockerfile.")
-        || matches!(
-            lower.as_str(),
-            "containerfile"
-                | ".dockerignore"
-                | "docker-compose.yml"
-                | "docker-compose.yaml"
-                | "compose.yml"
-                | "compose.yaml"
-        )
-    {
-        return Some("docker");
-    }
-    if lower == "makefile"
-        || lower.starts_with("makefile.")
-        || matches!(lower.as_str(), "gnumakefile" | "kbuild")
-    {
-        return Some("makefile");
-    }
-    if matches!(
-        lower.as_str(),
-        "go.mod" | "go.sum" | "go.work" | "go.work.sum"
-    ) {
-        return Some("go");
-    }
-    let ext = match lower.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => ext,
-        _ => return None,
-    };
-    match ext {
-        "md" | "markdown" | "mdx" | "rst" | "mdown" | "mkd" | "mdtext" | "mdtxt" => {
-            Some("markdown")
-        }
-        "json" | "jsonc" | "json5" | "jsonl" | "ndjson" | "webmanifest" => Some("json"),
-        "js" | "mjs" | "cjs" | "jsx" => Some("javascript"),
-        "ts" | "tsx" | "mts" | "cts" => Some("typescript"),
-        "py" | "pyw" | "pyi" => Some("python"),
-        "go" => Some("go"),
-        "rs" | "ron" => Some("rust"),
-        "java" | "jsp" => Some("java"),
-        "kt" | "kts" => Some("kotlin"),
-        "c" | "h" => Some("c"),
-        "cpp" | "cc" | "cxx" | "c++" | "hpp" | "hh" | "hxx" | "h++" | "ipp" | "tpp" | "inl" => {
-            Some("cpp")
-        }
-        "cs" | "csx" => Some("csharp"),
-        "rb" | "erb" | "rbs" | "gemspec" | "rake" | "ru" => Some("ruby"),
-        "php" | "php4" | "php5" | "phtml" => Some("php"),
-        "lua" => Some("lua"),
-        "sh" | "bash" | "zsh" | "fish" | "ksh" | "csh" | "tcsh" | "bat" | "cmd" | "ps1" | "awk"
-        | "pl" | "pm" => Some("console"),
-        "html" | "htm" | "xhtml" | "xht" | "vue" | "svelte" | "asp" | "aspx" | "shtml" => {
-            Some("html")
-        }
-        "css" => Some("css"),
-        "scss" | "sass" => Some("sass"),
-        "less" => Some("less"),
-        "xml" | "xsd" | "xsl" | "xslt" | "plist" | "rss" | "atom" => Some("xml"),
-        "yaml" | "yml" => Some("yaml"),
-        "toml" => Some("toml"),
-        "ini" | "cfg" | "conf" | "config" | "properties" | "prop" | "prefs" | "settings"
-        | "option" | "env" | "mf" => Some("settings"),
-        "dockerfile" | "dockerignore" | "containerfile" => Some("docker"),
-        "mk" => Some("makefile"),
-        "zip" | "tar" | "gz" | "gzip" | "tgz" | "bz2" | "bzip2" | "tbz" | "tbz2" | "xz" | "txz"
-        | "7z" | "rar" | "zst" | "zstd" | "lz" | "lzma" | "cab" | "rpm" | "deb" | "cbz" | "apk" => {
-            Some("zip")
-        }
-        "jar" | "war" | "ear" => Some("jar"),
-        "epub" => Some("epub"),
-        "pdf" => Some("pdf"),
-        "doc" | "docx" | "rtf" | "odt" => Some("word"),
-        "ppt" | "pptx" | "pptm" | "potx" | "potm" | "ppsx" | "ppsm" | "pps" | "ppam" | "ppa"
-        | "odp" => Some("powerpoint"),
-        "xls" | "xlsx" | "xlsm" | "xlsb" | "csv" | "tsv" | "ods" | "psv" | "parquet" => {
-            Some("table")
-        }
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "avif" | "tif" | "tiff"
-        | "heic" | "heif" | "jfif" => Some("image"),
-        "svg" => Some("svg"),
-        "mp3" | "wav" | "ogg" | "oga" | "flac" | "m4a" | "m4b" | "aac" | "opus" | "wma" | "aif"
-        | "aiff" | "mid" | "midi" => Some("audio"),
-        "mp4" | "m4v" | "webm" | "ogv" | "mov" | "avi" | "mkv" | "wmv" | "flv" | "mpg" | "mpeg"
-        | "mpe" | "3gp" => Some("video"),
-        "woff" | "woff2" | "ttf" | "eot" | "otf" | "ttc" | "fon" => Some("font"),
-        "sql" | "db" | "sqlite" | "sqlite3" | "psql" | "mysql" | "mdb" => Some("database"),
-        "txt" | "log" | "tex" | "diff" | "patch" | "srt" | "vtt" | "text" => Some("document"),
-        _ => None,
-    }
+    crate::file_types::icon_name(file_name)
 }
 
 /// Return the inline SVG markup for a Material icon name.

@@ -12,8 +12,9 @@ import {
   sleepMs,
 } from './_helpers.mjs';
 
-const DIRS = ['alpha', 'beta', 'fake.zip', 'img dir', '中文目录'];
+const DIRS = ['.hidden', 'alpha', 'beta', 'fake.zip', 'img dir', 'node_modules', '中文目录'];
 const FILES = [
+  '.DS_Store',
   '.env',
   'a#b.md',
   'a&b.txt',
@@ -29,6 +30,7 @@ const FILES = [
   '这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md',
 ];
 const FILE_TIMES = [
+  '2024-02-13T00:00:00Z',
   '2024-02-01T00:00:00Z',
   '2024-02-02T00:00:00Z',
   '2024-02-03T00:00:00Z',
@@ -58,10 +60,12 @@ const NAME_DESC_FILES = [
   'a&b.txt',
   'a#b.md',
   '.env',
+  '.DS_Store',
 ];
 const SIZE_ASC_FILES = [
   'a&b.txt',
   'a.md',
+  '.DS_Store',
   'notes.txt',
   'a#b.md',
   '这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md',
@@ -86,6 +90,7 @@ const SIZE_DESC_FILES = [
   'a#b.md',
   '这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md',
   'notes.txt',
+  '.DS_Store',
   'a&b.txt',
   'a.md',
 ];
@@ -103,8 +108,10 @@ const TIME_ASC_FILES = [
   'tie-b.txt',
   '这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md',
   'image.png',
+  '.DS_Store',
 ];
 const TIME_DESC_FILES = [
+  '.DS_Store',
   'image.png',
   '这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md',
   'tie-a.txt',
@@ -135,13 +142,15 @@ async function prepareRoot(root) {
   }
   await seedTree(root, many);
 
-  // Deterministic mtimes: directories 01..05, files 01..12 with explicit ties.
+  // Deterministic mtimes: directories 01..07, files 01..13 with explicit ties.
   const dirTimes = {
+    '.hidden': '2024-01-06T00:00:00Z',
     alpha: '2024-01-01T00:00:00Z',
     beta: '2024-01-02T00:00:00Z',
     'img dir': '2024-01-03T00:00:00Z',
     中文目录: '2024-01-04T00:00:00Z',
     'fake.zip': '2024-01-05T00:00:00Z',
+    node_modules: '2024-01-07T00:00:00Z',
   };
   for (const [name, time] of Object.entries(dirTimes)) {
     const date = new Date(time);
@@ -180,11 +189,11 @@ export async function runBrw01(t, ctx) {
     const rootPage = await fetchText(`${server.url}/`);
     t.eq('BRW-01 root listing is 200 HTML', [rootPage.status, rootPage.text.includes('class="dir-head"')], [200, true]);
     t.eq('BRW-01 server order: folders first then files', [...rootPage.text.matchAll(/data-(?:kind="dir" data-name|file)="([^"]+)"/g)].map((m) => m[1]), [...DIRS, ...FILES.map((name) => name.replaceAll("&", "&amp;"))]);
-    t.eq('BRW-01 .DS_Store is not a row', rootPage.text.includes('data-file=".DS_Store"'), false);
-    t.eq('BRW-01 hidden directories and SKIP_DIRS are filtered', [rootPage.text.includes('data-name=".hidden"'), rootPage.text.includes('data-name="node_modules"')], [false, false]);
+    t.eq('BRW-01 .DS_Store is listed as a file row', rootPage.text.includes('data-file=".DS_Store"'), true);
+    t.eq('BRW-01 hidden directories and SKIP_DIRS are listed', [rootPage.text.includes('data-name=".hidden"'), rootPage.text.includes('data-name="node_modules"')], [true, true]);
     t.eq('BRW-01 hidden file is visible', rootPage.text.includes('data-file=".env"'), true);
     t.eq('BRW-01 three sortable headers start unsorted', [...rootPage.text.matchAll(/aria-sort="([^"]*)"/g)].map((m) => m[1]), ['none', 'none', 'none']);
-    t.eq('BRW-01 sort buttons are server-disabled without JS', (rootPage.text.match(/class="dir-sort" type="button"/g) || []).length, 3);
+    t.eq('BRW-01 sort buttons are server-disabled in the initial HTML', (rootPage.text.match(/class="dir-sort" type="button"/g) || []).length, 3);
     t.eq('BRW-01 sort buttons carry disabled attribute', (rootPage.text.match(/disabled>/g) || []).length >= 3, true);
     const alphaRow = /<div class="dir-row" data-kind="dir" data-name="alpha"[\s\S]*?<\/div>/.exec(rootPage.text)?.[0] || '';
     t.eq('BRW-01 folder rows show an em dash for size', [alphaRow.includes('class="meta-size">—</span>'), alphaRow.includes('data-size=')], [true, false]);
@@ -322,11 +331,11 @@ export async function runBrw01(t, ctx) {
       // Time: first click asc, second desc; same-mtime rows tie by name ascending.
       await realClick(page, '.dir-sort[data-sort="time"]');
       t.eq('BRW-01 switching to time starts ascending and clears size', await page.waitFor(`document.querySelector('.head-time')?.getAttribute('aria-sort') === 'ascending' && document.querySelector('.head-size')?.getAttribute('aria-sort') === 'none'`, 2000), true);
-      checkOrder(t, 'BRW-01 time asc', await rows(), TIME_ASC_FILES, ['alpha', 'beta', 'img dir', '中文目录', 'fake.zip']);
+      checkOrder(t, 'BRW-01 time asc', await rows(), TIME_ASC_FILES, ['alpha', 'beta', 'img dir', '中文目录', 'fake.zip', '.hidden', 'node_modules']);
       await realClick(page, '.dir-sort[data-sort="time"]');
       t.eq('BRW-01 second time click sorts descending', await page.waitFor(`document.querySelector('.head-time')?.getAttribute('aria-sort') === 'descending'`, 2000), true);
       const timeDesc = await rows();
-      checkOrder(t, 'BRW-01 time desc', timeDesc, TIME_DESC_FILES, ['fake.zip', '中文目录', 'img dir', 'beta', 'alpha']);
+      checkOrder(t, 'BRW-01 time desc', timeDesc, TIME_DESC_FILES, ['node_modules', '.hidden', 'fake.zip', '中文目录', 'img dir', 'beta', 'alpha']);
       const timeNames = timeDesc.map((row) => row.name);
       t.eq('BRW-01 equal mtimes still tie by name ascending', timeNames.indexOf('tie-a.txt') < timeNames.indexOf('tie-b.txt'), true);
       t.eq('BRW-01 still on the root URL after sorting', await page.evaluate(`location.pathname + location.search`), '/');
@@ -375,26 +384,6 @@ export async function runBrw01(t, ctx) {
       t.eq('BRW-01 mobile directory has no horizontal overflow', mobile.overflow, true);
       await realClick(page, '.dir-head [data-sort="size"]');
       t.eq('BRW-01 mobile size sort reorders rows and marks the header', await page.waitFor(`document.querySelector('.head-size')?.getAttribute('aria-sort') === 'ascending' && Array.from(document.querySelectorAll('.dir-row[data-kind="file"] .nm'))[0]?.textContent === 'a&b.txt'`, 2000), true);
-
-      // No-JS: sort controls are inert, rows keep server order and real links work.
-      const noJs = await ctx.browser.openPage();
-      try {
-        await noJs.send('Emulation.setScriptExecutionDisabled', { value: true });
-        await noJs.goto(`${server.url}/`);
-        t.eq('BRW-01 no-JS keeps html.no-js, disabled sort controls and server order', await noJs.evaluate(`({
-          noJs: document.documentElement.classList.contains('no-js'),
-          disabled: Array.from(document.querySelectorAll('.dir-sort')).every((b) => b.disabled),
-          pointerEvents: getComputedStyle(document.querySelector('.dir-sort')).pointerEvents,
-          firstFile: document.querySelector('.dir-row[data-kind="file"] .nm')?.textContent,
-        })`), { noJs: true, disabled: true, pointerEvents: 'none', firstFile: '.env' });
-        await noJs.evaluate(`document.querySelector('.dir-sort[data-sort="size"]').click()`);
-        t.eq('BRW-01 no-JS click on sort does not reorder', await noJs.evaluate(`document.querySelector('.dir-row[data-kind="file"] .nm')?.textContent`), '.env');
-        await noJs.evaluate(`document.querySelector('.dir-row[data-name="alpha"] a.nm').click()`);
-        t.eq('BRW-01 no-JS row link navigates', await noJs.waitFor(`location.pathname === '/alpha/' && document.readyState === 'complete'`, 5000), true);
-        t.eq('BRW-01 no-JS subdirectory keeps a real parent breadcrumb', await noJs.evaluate(`document.querySelector('.crumbs a[href="/"]') !== null`), true);
-      } finally {
-        await noJs.close();
-      }
 
       // 320px: fields remain visible without horizontal overflow.
       await page.setViewport(320, 640);

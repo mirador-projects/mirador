@@ -180,7 +180,7 @@ fn doc_page_head(
             "export-offline-url",
             format!("/{encoded}?__mirador=offline"),
         );
-    PageHead::new(&crumbs)
+    let mut head = PageHead::new(&crumbs)
         .meta(PageMeta::with_icon("description", "Markdown").class("doc-kind"))
         .meta(PageMeta::with_icon("database", format_size(size)))
         .meta(
@@ -198,7 +198,8 @@ fn doc_page_head(
             PageAction::button("copy-file", "复制", "copy")
                 .aria("复制全文")
                 .data("charset", doc.charset.clone()),
-        )
+        );
+    head = head
         .action(PageAction::link(
             format!("/{encoded}?download=1"),
             "下载",
@@ -218,7 +219,8 @@ fn doc_page_head(
         )
         .action(html_action)
         .island()
-        .file_tools()
+        .file_tools();
+    head
 }
 
 pub(super) async fn render_page(
@@ -252,11 +254,13 @@ pub(super) async fn render_page(
     let head = doc_page_head(state, rel, name, size, mtime, &doc);
     let island_head = head.render_island_head();
     let gap_crumb = head.render_gap_crumb();
+    let toc_inline = "<div class=\"toc-inline\" id=\"toc-slot\"><details class=\"toc\"><summary>本页目录</summary><nav class=\"toc-list\" aria-label=\"本页目录\"></nav></details></div>";
     let body = format!(
         "<article class=\"content-card doc-card\">{island_head}\
-         <div class=\"toc-inline\" id=\"toc-slot\"><details class=\"toc\"><summary>本页目录</summary><nav class=\"toc-list\" aria-label=\"本页目录\"></nav></details></div>\
+         {toc_inline}\
          <div class=\"doc-prose\"><article class=\"markdown-body\">{rendered}</article></div></article>",
         island_head = island_head.as_deref().unwrap_or_default(),
+        toc_inline = toc_inline,
         rendered = doc.html
     );
     html_page(
@@ -267,6 +271,7 @@ pub(super) async fn render_page(
             rel: rel.to_string(),
             kind: PageKind::Doc,
             body,
+            archive_unlock: false,
             topbar_title: Some(name.to_string()),
             gap_crumb,
             island_head,
@@ -309,18 +314,6 @@ pub(super) async fn serve_raw(
 
 /// Inert `text/plain` fallback for text files (and `?raw=1` HTML) when the
 /// source preview plugin is disabled: never inline HTML/XHTML raw bytes here.
-pub(super) async fn serve_plain_fallback(
-    state: &AppState,
-    path: &Path,
-    info: &FileInfo,
-    size: u64,
-    is_head: bool,
-) -> Response {
-    let charset = streaming_charset(path, info, size).await;
-    let content_type = apply_charset("text/plain", charset);
-    stream_file(state, path, &content_type, size, false, &[], is_head).await
-}
-
 pub(super) async fn streaming_charset(
     path: &Path,
     info: &FileInfo,

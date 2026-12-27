@@ -5,7 +5,7 @@ import { click, press, mouseClick, inject } from './_interaction-common.mjs';
 async function keyboardAndAria(t, page, server) {
   await page.setViewport(1440, 900);
   await page.goto(`${server.url}/doc.md`);
-  await page.waitFor(`['nav','appearance','toc','media','export'].every((name) => window.__miradorIslands?.mounted.includes(name))`, 4000);
+  await page.waitFor(`['nav','appearance','toc','export'].every((name) => window.__miradorIslands?.mounted.includes(name)) && document.querySelector('.media-viewer-host') !== null`, 4000);
   await page.evaluate(`document.body.focus(); if (document.activeElement !== document.body) document.activeElement.blur();`);
   const stops = [];
   for (let i = 0; i < 8; i += 1) {
@@ -90,7 +90,7 @@ async function reducedMotion(t, page, server) {
   await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await page.setViewport(1440, 900);
   await page.goto(`${server.url}/doc.md`);
-  await page.waitFor(`['appearance','toc','media'].every((name) => window.__miradorIslands?.mounted.includes(name))`, 4000);
+  await page.waitFor(`['appearance','toc'].every((name) => window.__miradorIslands?.mounted.includes(name)) && document.querySelector('.media-viewer-host') !== null`, 4000);
   const motion = await page.evaluate(`(() => {
     const card = getComputedStyle(document.querySelector('.content-card'));
     const btn = getComputedStyle(document.getElementById('appearance-toggle'));
@@ -115,10 +115,10 @@ async function reducedMotion(t, page, server) {
 
   // Media closes immediately without the closing animation.
   await page.goto(`${server.url}/doc.md`);
-  await page.waitFor(`window.__miradorIslands?.mounted.includes('media')`, 3000);
-  // The media island marks itself mounted before Preact flushes its effects,
-  // which attach the click handler; give the render/effect flush a beat before
-  // clicking (timers still tick in headless while rAF can be throttled).
+  await page.waitFor(`document.documentElement.dataset.appReady === '1' && document.querySelector('.media-viewer-host') !== null && document.querySelector('.markdown-body img') !== null`, 5000);
+  // The global viewer attaches its click listeners in a Preact effect; give
+  // the effect flush a beat before clicking (timers still tick in headless
+  // while rAF can be throttled).
   await page.evaluate(`new Promise((resolve) => setTimeout(() => resolve(true), 150))`);
   await click(page, '.markdown-body img');
   const mediaOpen = await page.waitFor(`document.querySelector('dialog.media-viewer')?.open === true`, 3000);

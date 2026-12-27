@@ -5,53 +5,51 @@ unit: tests/unit_plugins.rs::host::plg_02_builtin_contributions_fallbacks
 integration: tests/integration/plugins/host.mjs
 ---
 
-# PLG-02 内置插件贡献、禁用回退与页面联动
+# PLG-02 核心能力与格式化器贡献、禁用回退
 
 ## 行为
 
-内置插件通过类型化端口向宿主贡献能力，路由/页面只按端口判断，不直接引用插件 id：
+**所有站点内置功能始终启用，不是插件、没有运行期开关、没有关闭回退。** Markdown 渲染、源码页、语法高亮、媒体预览、压缩包虚拟目录、HTML/XHTML 处理、导出、外观主题、全站导航、文内目录、页内查找与复制、文件夹打包下载等代码直接组合在服务端渲染/路由与前端页面岛中；旧 `settings.toml` 里的 `ext-* = false` 覆盖被忽略，页面行为不变。设置页插件区不再出现这些功能卡片、帮助或分组。
 
-- `ext-markdown`：Markdown 预览（优先级 700）、TOC/代码/行定位岛；关闭后 `.md`/`.markdown` 由路由回退为原字节（`text/markdown`），不再渲染 `markdown-body`，导出入口失效。
-- `ext-source`：源码预览（100）、`HtmlSource` 动作、源码/minimap 岛；关闭后文本与源码页变为惰性 `text/plain` 回退，HTML 的 `?raw=1` 也改为 `text/plain`，目录不再给出 `?raw=1` 源码入口。
-- `ext-highlight`：高亮服务 + `highlight.css`/`highlight.js` 资产；关闭后源码页仍可读，但不加载高亮脚本、不输出 `language-*` 类名。
-- `ext-media`：媒体预览（600）与媒体岛；关闭后目录行不再带 `data-media`。
-- `ext-archive`：压缩包预览（900）；关闭后 `/sample.zip/` 虚拟目录 404。
-- `ext-html`：HTML/XHTML 预览（800）；关闭后 `.html`/`.xhtml` 在**主 origin** 以附件返回（`text/html` / `application/xhtml+xml` + `Content-Disposition: attachment`）；HTML/XHTML 始终在主 origin 交付，不设第二 origin。
-- `ext-export`：导出动作与导出岛；关闭后文档页无导出按钮，`?__mirador=export` 与 `?__mirador=offline` 404。
+插件宿主只保留两类贡献：
 
-依赖关系使关闭上游产生级联：关闭 `ext-markdown` 或 `ext-html` → `ext-export` Blocked；关闭 `ext-source` → `ext-highlight` Blocked（高亮资产同时消失）。目录、文件读取、下载等核心能力不受插件开关影响。
+- **核心能力记录**（6 项，只读、不可关闭）：`core-runtime`、`core-fs`、`core-security`、`core-navigation`、`core-settings`、`core-shell`，提供 `core.*`/`routes`/`assets`/`page.*` 等能力名与诊断；它们不提供页面开关，仅作为格式化插件依赖检查与设置页只读信息。
+- **格式化 Provider**：内置 Prettier（`format-prettier`、`format-prettier-java`，共 19 个 Provider）、系统格式化工具（按 PATH/显式路径探测）与外部 manifest。它们是唯一可关闭的插件；关闭某个格式化插件只移除它注册的 Provider，源码页格式化入口按剩余候选链（系统工具 300 → 内置 Prettier 200 → 外部 manifest 100）回退或隐藏；格式化失败/全部被拒时前端保守排版或保留原文，行为不变。
+
+`format` 能力由 Provider 注册派生（`format` 与 `format:<plugin-id>`）；Provider 全部移除时清除 `format` 能力。`format-prettier`/`format-prettier-java` 依赖 `core.fs`、`assets`，系统工具与外部 manifest 依赖 `core.fs`；缺少核心能力提供者的单元构造场景下依赖插件进入 Blocked，真实进程始终有 6 个核心记录，因此不会发生。缺失系统工具或坏 manifest 分别显示 Unavailable 与诊断，不阻止其他格式化器工作。
+
+内置功能没有页面联动回退：关闭或移除旧 `ext-*` 插件后，Markdown 仍渲染、`.rs` 仍为源码页、高亮仍按需加载、HTML/XHTML 仍按原规则交付、媒体/压缩包/导出/导航/TOC/查找复制/目录打包/主题仍全部可用。
 
 ## 分支矩阵
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
-| 默认全开 | 全部内置插件启用 | Markdown 渲染、源码高亮/源码页、HTML/XHTML 顶层原文或源码、媒体行、压缩包虚拟目录、导出按钮与 `?__mirador=export` 全部生效 | 单元 + 集成 |
-| 关闭 Markdown | `ext-markdown=false` | `.md` 返回 `text/markdown` 原字节；无 `markdown-body`；`export`/`offline` 404 | 单元 + 集成 |
-| 关闭 Source | `ext-source=false` | `.rs` 回退 `text/plain` 惰性文本；`note.html?raw=1`/`note.xhtml?raw=1` 为 `text/plain`；目录无 `?raw=1`；无高亮资产；`ext-highlight` Blocked | 单元 + 集成 |
-| 关闭 HTML | `ext-html=false`、source 开启 | `note.html`/`note.xhtml` 变为主 origin 附件；`?raw=1` 也返回附件；目录仍保留 `?raw=1` 链接 | 单元 + 集成 |
-| 关闭 Media/Archive | `ext-media=false` / `ext-archive=false` | 目录无 `data-media`；`/sample.zip/` 404 | 单元 + 集成 |
-| 关闭导出 | `ext-export=false` | `action(Export)`/`island(Export)` 清除；导出按钮、`?__mirador=export`、`?__mirador=offline` 均不可用 | 单元 + 集成 |
-| 关闭高亮 | `ext-highlight=false` | 源码页无 `/_assets/highlight.js`、无 `language-rust`，正文仍可读 | 单元 + 集成 |
-| 关闭 Markdown（仅） | `ext-markdown=false`，其余插件开启 | `.md` 直接内联 `text/markdown` 原字节，不渲染正文，也不出现拦截页 | 集成 |
+| 内置功能常开 | 无覆盖（默认） | Markdown 渲染、源码高亮/源码页、HTML/XHTML 顶层原文或源码、媒体行、压缩包虚拟目录、导出按钮与 `?__mirador=export`/`offline`、TOC、查找复制、导航、目录打包、外观主题全部生效 | 单元 + 集成 |
+| 旧 `ext-*` 覆盖被忽略 | 覆盖表含 `ext-markdown`/`ext-media`/`ext-appearance = false` | 无对应插件记录/诊断/能力；内置功能保持常开（PLG-01 单元覆盖；页面常开由本功能与 PLG-04 集成覆盖） | 单元 + 集成 |
+| 格式化器关闭回退 | 关闭 `format-prettier` 或 `format-prettier-java` | 对应 Provider 移除；其它 Prettier/系统工具/外部 manifest 仍可用；系统工具优先级 300 > Prettier 200 > manifest 100 | 单元 + 集成 |
+| 核心记录只读 | `core-fs = false` | 核心记录仍 Active 并产生诊断；`core.fs` 能力仍在；格式化器依赖满足 | 单元 + 集成 |
+| 格式化 Provider 优先级与类型 | 系统工具/PATH/manifest/Prettier 同时匹配同一文件 | 按优先级选最高；Provider id、engine kind、plugin id 可查询；无匹配则源码页无格式化入口 | 单元 + 集成 |
+| 系统工具不可用 | PATH 缺失或 manifest 命令不存在 | 对应记录 Unavailable 并给出原因/告警；不注册 Provider；`POST /_format` 未知 Provider 返回 400；其它 Provider 仍可服务 | 单元 + 集成 |
 
 ## 验证映射
 
-- 夹具：[`tests/fixtures/plugins/host/PLG-02/README.md`](../../../../tests/fixtures/plugins/host/PLG-02/README.md)（含 Markdown/源码/HTML/XHTML/媒体/压缩包样例；`sample.zip` 与 `pixel.png` 复制自旧夹具已审计样例）。
-- 单元测试：`tests/unit_plugins.rs::host::plg_02_builtin_contributions_fallbacks`（`tests/unit/plugins/host/plg_02_builtin_contributions_fallbacks.rs`），精确断言各插件贡献的端口、优先级与逐项关闭后的回退。
-- 集成测试：`tests/integration/plugins/host.mjs` 的 `PLG-02`，以真实二进制与多种 `[plugins]` 组合验证路由、目录、导出、附件与回退边界。
-- 实现入口：[`src/plugins/*.rs`](../../../../src/plugins)、[`src/server/routing.rs`](../../../../src/server/routing.rs)（`serve_by_kind`、`handle_special_queries`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`serve_raw`、`serve_plain_fallback`、`serve_file`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)。
+- 夹具：[`tests/fixtures/plugins/host/PLG-02/README.md`](../../../../tests/fixtures/plugins/host/PLG-02/README.md)（最小站点含 Markdown/源码/HTML/XHTML/媒体/压缩包样例与格式化样例；临时配置目录生成系统工具/外部 manifest）。
+- 单元测试：`tests/unit_plugins.rs::host::plg_02_builtin_contributions_fallbacks`（`tests/unit/plugins/host/plg_02_builtin_contributions_fallbacks.rs`），覆盖核心记录贡献、格式化 Provider 注册/优先级/禁用回退、旧 `ext-*` 覆盖被忽略与内置功能常开行为契约。
+- 集成测试：`tests/integration/plugins/host.mjs` 的 `PLG-02`，真实二进制验证内置页面行为不随旧插件覆盖变化、格式化器关闭/优先级/外部 manifest 回退。
+- 实现入口：[`src/plugins/core.rs`](../../../../src/plugins/core.rs)（核心记录）、[`src/plugins/format/`](../../../../src/plugins/format/)（Prettier）、[`src/plugin/discovery.rs`](../../../../src/plugin/discovery.rs)（系统工具/外部 manifest）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（常开的内置预览/导出路由）、[`src/server/content.rs`](../../../../src/server/content.rs)（格式化 Provider 选择）。
 
 ## 实现入口
 
-- `builtin_plugins()` 注册 7 个内容/预览插件 + 2 个格式化插件；`Context` 的 preview/action/island/asset/service 端口。
-- `serve_by_kind` 中 `source_enabled`/`markdown_enabled`/`html_enabled` 决定各类型回退；`handle_special_queries` 检查 `Export` 动作与 Markdown 预览。
-- `serve_raw`（按扩展名 MIME 流式原字节）、`serve_plain_fallback`（惰性 `text/plain`）、`serve_file`（附件下载）。
-- `page_islands`/`highlight_assets` 按端口决定岛清单与高亮资源。
+- `builtin_plugins()` = `core::plugins()` + `format::plugins()`；没有内容/界面内置插件。
+- `PluginHost::format_providers(path)` 按优先级与注册顺序选择格式化器；格式化入口只依赖 Provider 是否存在。
+- `Context` 的 `format` 能力派生与 `Effect` 回滚只涉及 format provider。
+- 页面渲染/路由对 Markdown、源码、高亮、媒体、归档、HTML、导出、TOC、查找复制、导航、打包、外观直接启用，不查询 `PluginHost`。
 
 ## 已知边界
 
-- **关闭 `ext-html` 时 `?raw=1` 也是附件**：`Kind::Html if !html_enabled => serve_file(attachment)` 分支先于源码页分支，即使 `ext-source` 仍启用也不会给出源码页；而目录行仍保留 `?raw=1` 链接（点击得到附件）。自动化已记录该实测行为。
-- **关闭 Markdown 预览**：`Kind::Markdown if !markdown_enabled => serve_raw` 直接返回 `text/markdown` 原字节，不经过拦截页。source 插件启用时本来就可通过 `?raw=1` 读取源码，且 MIME 不是 `text/html`，不会执行脚本；关闭预览只是让源码直接内联。
-- 关闭 Markdown 且 source 启用时，`.md` 走 `serve_raw` 而不是 `serve_plain_fallback`，因此 MIME 仍是 `text/markdown`（不是 `text/plain`）；关闭 source 不会改变这一分支顺序。
-- 导出入口只依赖 `ext-export`、`ext-markdown` 与 Markdown 类型：不再受 Trust/safe/open 门禁限制；`offline` 的 prepare/download token 机制保留。PLG-02 的自动化覆盖插件开关回退。
-- `sample.zip` 在关闭 `ext-archive` 时 `/sample.zip/` 404，但仍会作为普通文件出现在目录中。
+- **旧配置兼容**：旧 `settings.toml [plugins]` 中的 `ext-*` 键会被加载器保留/忽略，不产生诊断、不改变行为；新设置页不会显示它们，保存后只保留格式化器开关与核心能力记录。`plugins.toml` 的 `[plugins]` 同样不参与宿主组合（见 PLG-04/SET-03）。
+- **格式化器禁用粒度**：禁用 `format-prettier` 只影响 Prettier（含 Java 以外的主要语言）；`format-prettier-java` 单独提供 `.java`。系统工具/外部 manifest 可独立启用/禁用。
+- **核心能力记录依赖仅为格式化器服务**：核心 6 项不再对应可关闭功能；`core-navigation`/`core-shell` 等能力名保留用于诊断与只读展示，不再有内置插件依赖它们。
+- **`Failed` 防御分支**：同 PLG-01，真实内置/系统工具/manifest 插件无法通过外部输入触发激活失败；以单元快照/回滚契约覆盖。
+- **`Blocked` 防御分支**：当前公开组合中核心 6 项始终提供 `core.fs`/`assets`，格式化插件不会进入 Blocked；默认组合断言无 Blocked/Failed 记录。依赖判定与 `缺少依赖` 文案保留在单元契约中，真实场景暂不可达。
+- 已移除 `ext-*` 插件的帮助文案、卡片、依赖 chip 与关闭回退测试；如在未来重新引入可关闭功能，应作为新的可选插件重新设计，而不是恢复旧枚举。

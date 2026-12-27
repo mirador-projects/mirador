@@ -1,3 +1,5 @@
+import type { IslandCleanup } from '../types';
+
 const RAIL_WIDTH = 10;
 const RAIL_INSET = 10;
 const BOTTOM_GAP = 8;
@@ -28,9 +30,24 @@ class CardScrollbar {
   private layoutFrame = 0;
   private scrollFrame = 0;
   private fadeTimer = 0;
+  private disposed = false;
+  private ownsBodyClass = false;
+  private mutationObserver: MutationObserver | null = null;
   private readonly resizeObserver =
     typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.scheduleLayout()) : null;
   private readonly observed = new Set<Element>();
+  private readonly onCardScroll = (): void => {
+    if (this.disposed || !this.active) return;
+    this.markScrolling();
+    if (this.scrollFrame) return;
+    this.scrollFrame = requestAnimationFrame(() => {
+      this.scrollFrame = 0;
+      if (!this.disposed) this.render();
+    });
+  };
+  private readonly onResize = (): void => this.scheduleLayout();
+  private readonly onMobileChange = (): void => this.scheduleLayout();
+  private readonly onLoad = (): void => this.scheduleLayout();
 
   constructor(card: HTMLElement, main: HTMLElement) {
     this.card = card;
@@ -59,6 +76,7 @@ class CardScrollbar {
     this.rail = rail;
     this.thumb = thumb;
     document.body.classList.add('has-card-scrollbar');
+    this.ownsBodyClass = true;
     this.bindRail(rail);
   }
 
@@ -132,6 +150,7 @@ class CardScrollbar {
   }
 
   private layout(): void {
+    if (this.disposed) return;
     const nextActive = this.shouldOwnScroller();
     if (nextActive !== this.active) {
       this.active = nextActive;
@@ -178,10 +197,10 @@ class CardScrollbar {
   }
 
   private scheduleLayout(): void {
-    if (this.layoutFrame) return;
+    if (this.disposed || this.layoutFrame) return;
     this.layoutFrame = requestAnimationFrame(() => {
       this.layoutFrame = 0;
-      this.layout();
+      if (!this.disposed) this.layout();
     });
   }
 
@@ -195,22 +214,10 @@ class CardScrollbar {
   }
 
   private bindCard(): void {
-    this.card.addEventListener(
-      'scroll',
-      () => {
-        if (!this.active) return;
-        this.markScrolling();
-        if (this.scrollFrame) return;
-        this.scrollFrame = requestAnimationFrame(() => {
-          this.scrollFrame = 0;
-          this.render();
-        });
-      },
-      { passive: true },
-    );
-    window.addEventListener('resize', () => this.scheduleLayout());
-    this.mobileQuery.addEventListener('change', () => this.scheduleLayout());
-    document.addEventListener('load', () => this.scheduleLayout(), true);
+    this.card.addEventListener('scroll', this.onCardScroll, { passive: true });
+    window.addEventListener('resize', this.onResize);
+    this.mobileQuery.addEventListener('change', this.onMobileChange);
+    document.addEventListener('load', this.onLoad, true);
   }
 
   private observeContents(): void {
@@ -232,11 +239,12 @@ class CardScrollbar {
   private watchMutations(): void {
     this.observeContents();
     if (typeof MutationObserver !== 'function') return;
-    const mutationObserver = new MutationObserver(() => {
+    this.mutationObserver = new MutationObserver(() => {
+      if (this.disposed) return;
       this.observeContents();
       this.scheduleLayout();
     });
-    mutationObserver.observe(this.card, { childList: true, subtree: true });
+    this.mutationObserver.observe(this.card, { childList: true, subtree: true });
   }
 
   mount(): void {
@@ -244,11 +252,36 @@ class CardScrollbar {
     this.watchMutations();
     this.layout();
   }
+
+  destroy(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    window.clearTimeout(this.fadeTimer);
+    this.fadeTimer = 0;
+    if (this.layoutFrame) window.cancelAnimationFrame(this.layoutFrame);
+    if (this.scrollFrame) window.cancelAnimationFrame(this.scrollFrame);
+    this.layoutFrame = 0;
+    this.scrollFrame = 0;
+    this.resizeObserver?.disconnect();
+    this.mutationObserver?.disconnect();
+    this.card.removeEventListener('scroll', this.onCardScroll);
+    window.removeEventListener('resize', this.onResize);
+    this.mobileQuery.removeEventListener('change', this.onMobileChange);
+    document.removeEventListener('load', this.onLoad, true);
+    this.rail?.remove();
+    this.rail = null;
+    this.thumb = null;
+    if (this.ownsBodyClass) document.body.classList.remove('has-card-scrollbar');
+    this.findPanel?.style.removeProperty('right');
+    this.totop?.style.removeProperty('right');
+  }
 }
 
-export function mountCardScrollbar(): void {
+export function mountCardScrollbar(): IslandCleanup {
   const card = document.querySelector<HTMLElement>('.content-card');
   const main = card?.parentElement;
-  if (!card || !main) return;
-  new CardScrollbar(card, main).mount();
+  if (!card || !main) return () => {};
+  const scrollbar = new CardScrollbar(card, main);
+  scrollbar.mount();
+  return () => scrollbar.destroy();
 }

@@ -139,34 +139,6 @@ async function recursionAndOfflinePage(t, ctx, server) {
     t.eq('hash navigation back to #p1 restores the root Markdown page', await page.waitFor(`!document.body.classList.contains('embedded-html') && document.body.textContent.includes('Export Root') && document.title === 'doc'`, 3000), true);
   });
 
-  // No JS: the exported root stays readable and copy buttons are hidden.
-  await ctx.withPage(async (page) => {
-    const html = await (async () => {
-      // Reuse a freshly exported file rather than re-reading the temp path from disk.
-      await page.setViewport(1440, 900);
-      await mountExport(page, `${server.url}/doc.md`);
-      await installDownloadCapture(page);
-      await startSingleExport(page);
-      await waitForDownload(page, 1, 15000);
-      return downloadText(page, 0);
-    })();
-    const fileUrl = await writeExportFile(ctx, 'recursive-nojs.html', html);
-    const nojs = await ctx.browser.openPage();
-    try {
-      await nojs.send('Emulation.setScriptExecutionDisabled', { value: true });
-      await nojs.goto(fileUrl);
-      const state = await nojs.evaluate(`({
-        noJs: document.documentElement.classList.contains('no-export-js'),
-        readable: document.body.textContent.includes('Export Root') && document.body.textContent.includes('const exported = true;'),
-        copyHidden: Array.from(document.querySelectorAll('.copy-btn')).every((el) => getComputedStyle(el).display === 'none'),
-        copies: document.querySelectorAll('.copy-btn').length,
-        chrome: document.querySelectorAll('.topbar, .toc, .island-head, .crumbs').length,
-      })`);
-      t.eq('without JS the exported root is readable and copy buttons are hidden', state, { noJs: true, readable: true, copyHidden: true, copies: 1, chrome: 0 });
-    } finally {
-      await nojs.close();
-    }
-  });
 }
 
 async function installIssueInterception(page) {
@@ -425,7 +397,7 @@ async function failureAndCancelStates(t, ctx, server) {
     await page.evaluate(`document.getElementById('mirador-toast')?.remove()`);
   });
 
-  // Copy failure path, cancel button, no-JS-free layout and completion state.
+  // Copy failure path, cancel button, layout and completion state.
   await ctx.withPage(async (page) => {
     await page.setViewport(1440, 900);
     await mountExport(page, `${server.url}/missing-only.md`);

@@ -4,7 +4,7 @@
 
 ## 覆盖分支
 
-- `<head>` 元信息、四款字体 preload、资产版本 URL、CSP nonce、首帧主题启动脚本与 `html.no-js` → `js`。
+- `<head>` 元信息、四款字体 preload、资产版本 URL、CSP nonce、首帧主题启动脚本与 `html.js` 外壳。
 - 顶栏 home/nav/文件名/appearance/实例信息，无品牌文字、favicon `data:,`。
 - 根、多级、中文与空格、压缩包虚拟路径、错误页（Other 无 tail）面包屑。
 - PageHead：文档主岛头（7 个动作含搜索首项、查找面板默认 `hidden`）、源码页头与操作（含搜索；轻量源码无查找/格式化入口）、错误页身份/动作顺序与 `.error-icon`。

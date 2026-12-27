@@ -4,6 +4,8 @@
  * storage or the DOM after submission. Validation and server errors stay
  * inside the open dialog so the reader never loses the prompt context.
  */
+import type { IslandCleanup } from '../types';
+
 type UnlockPayload = {
   status?: string;
   redirect?: string;
@@ -17,21 +19,66 @@ function isUnlockPayload(value: unknown): value is UnlockPayload {
   return typeof value === 'object' && value !== null;
 }
 
-export function mountArchiveUnlock(): void {
+interface UnlockContext {
+  dialog: HTMLDialogElement;
+  input: HTMLInputElement;
+  layer: HTMLElement | null;
+  clearError: () => void;
+  showError: (message: string) => void;
+  setBusy: (value: boolean) => void;
+  focusInput: () => void;
+  isDisposed: () => boolean;
+}
+
+function applyUnlockResult(result: UnlockPayload, ctx: UnlockContext): void {
+  if (ctx.isDisposed()) return;
+  if (result.status === 'ready') {
+    ctx.input.value = '';
+    const next =
+      typeof result.redirect === 'string' && result.redirect.startsWith('/')
+        ? result.redirect
+        : `${location.pathname}${location.search}`;
+    const shell = window.__miradorShell;
+    if (shell) shell.navigate(next, 'extract');
+    else window.location.assign(next);
+    return;
+  }
+  ctx.setBusy(false);
+  if (result.status === 'need') {
+    if (ctx.layer && typeof result.layer === 'string' && result.layer) {
+      ctx.layer.textContent = result.layer;
+    }
+    ctx.input.value = '';
+    ctx.clearError();
+    ctx.focusInput();
+    return;
+  }
+  const message =
+    typeof result.message === 'string' && result.message
+      ? result.message
+      : '无法验证密码，请稍后重试';
+  const advice =
+    typeof result.advice === 'string' && result.advice ? ` ${result.advice}` : '';
+  ctx.showError(`${message}${advice}`);
+}
+
+export function mountArchiveUnlock(): IslandCleanup {
   const dialog = document.getElementById('archive-unlock-dialog') as HTMLDialogElement | null;
-  if (!dialog) return;
+  if (!dialog) return () => {};
   const form = dialog.querySelector<HTMLFormElement>('#archive-unlock-form');
   const input = dialog.querySelector<HTMLInputElement>('#archive-unlock-password');
   const error = dialog.querySelector<HTMLElement>('#archive-unlock-error');
   const layer = dialog.querySelector<HTMLElement>('#archive-unlock-layer');
   const submit = dialog.querySelector<HTMLButtonElement>('#archive-unlock-submit');
   const cancel = dialog.querySelector<HTMLAnchorElement>('#archive-unlock-cancel');
-  if (!form || !input || !error || !submit) return;
+  if (!form || !input || !error || !submit) return () => {};
 
   const endpoint = dialog.dataset.archiveEndpoint || '/_archive?__mirador=archive';
   const cancelHref = dialog.dataset.archiveCancel || '/';
   const idleLabel = submit.textContent || '解锁预览';
   let busy = false;
+  let disposed = false;
+  const controller = new AbortController();
 
   // The server renders `<dialog open>` so the plain form works without
   // script; upgrade it to a real modal (backdrop + focus handling) with JS.
@@ -63,23 +110,25 @@ export function mountArchiveUnlock(): void {
   };
   const leave = (): void => {
     input.value = '';
-    window.location.assign(cancelHref);
+    const shell = window.__miradorShell;
+    if (shell) shell.navigate(cancelHref);
+    else window.location.assign(cancelHref);
   };
 
-  dialog.addEventListener('cancel', (event) => {
+  const onCancel = (event: Event): void => {
     event.preventDefault();
     if (!busy) leave();
-  });
-  dialog.addEventListener('click', (event) => {
+  };
+  const onBackdropClick = (event: MouseEvent): void => {
     if (event.target === dialog && !busy) leave();
-  });
-  cancel?.addEventListener('click', () => {
+  };
+  const onCancelClick = (): void => {
     input.value = '';
-  });
+  };
 
-  form.addEventListener('submit', (event) => {
+  const onSubmit = (event: SubmitEvent): void => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || disposed) return;
     clearError();
     if (input.value === '') {
       showError('请输入密码');
@@ -94,6 +143,7 @@ export function mountArchiveUnlock(): void {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
+      signal: controller.signal,
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         Accept: 'application/json',
@@ -101,44 +151,49 @@ export function mountArchiveUnlock(): void {
       body: body.toString(),
     })
       .then(async (response) => {
+        if (disposed) return;
         let payload: unknown = null;
         try {
           payload = await response.json();
         } catch {
           payload = null;
         }
+        if (disposed) return;
         const result: UnlockPayload = isUnlockPayload(payload) ? payload : {};
-        if (result.status === 'ready') {
-          input.value = '';
-          const next =
-            typeof result.redirect === 'string' && result.redirect.startsWith('/')
-              ? result.redirect
-              : `${location.pathname}${location.search}`;
-          window.location.assign(next);
-          return;
-        }
-        setBusy(false);
-        if (result.status === 'need') {
-          if (layer && typeof result.layer === 'string' && result.layer) {
-            layer.textContent = result.layer;
-          }
-          input.value = '';
-          clearError();
-          focusInput();
-          return;
-        }
-        const message =
-          typeof result.message === 'string' && result.message
-            ? result.message
-            : '无法验证密码，请稍后重试';
-        const advice =
-          typeof result.advice === 'string' && result.advice ? ` ${result.advice}` : '';
-        showError(`${message}${advice}`);
+        applyUnlockResult(result, {
+          dialog,
+          input,
+          layer,
+          clearError,
+          showError,
+          setBusy,
+          focusInput,
+          isDisposed: () => disposed,
+        });
       })
       .catch(() => {
+        if (disposed) return;
         setBusy(false);
         showError('无法连接服务器，请重试');
       });
-  });
+  };
+  dialog.addEventListener('cancel', onCancel);
+  dialog.addEventListener('click', onBackdropClick);
+  cancel?.addEventListener('click', onCancelClick);
+  form.addEventListener('submit', onSubmit);
   focusInput();
+
+  let cleaned = false;
+  return () => {
+    if (cleaned) return;
+    cleaned = true;
+    disposed = true;
+    controller.abort();
+    dialog.removeEventListener('cancel', onCancel);
+    dialog.removeEventListener('click', onBackdropClick);
+    cancel?.removeEventListener('click', onCancelClick);
+    form.removeEventListener('submit', onSubmit);
+    input.value = '';
+    if (dialog.open) dialog.close();
+  };
 }

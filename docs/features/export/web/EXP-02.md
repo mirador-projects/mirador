@@ -21,7 +21,7 @@ integration: tests/integration/export/web.mjs
 
 `#export-pdf` 直接调用 `window.print()`，由浏览器打印；`@media print` 隐藏顶栏、面包屑、导航、页头/岛头、TOC（轨/内联/浮岛）、媒体预览、回顶、代码条、滚动条、查找面板与 loading 遮罩，强制 `color-scheme: light`、白底与浅色 token（即使屏幕是深色主题 + moss 色板），保留正文的标题、段落、列表、引用、代码、图片与表格。打印下 `pre,blockquote,table,img` 与 `tr/li` 避免跨页拆分（表格本身可拆，`tr` 不拆），标题 `break-after: avoid`；宽表用固定布局 `table-layout: fixed`、`min-width: 0`、`white-space: normal`、`overflow-wrap: anywhere`、`word-break: break-word`，`.table-scroll` 溢出可见，并重置运行时写入的 `col`/`th`/`td` 宽度，长 JDBC URL 折行且不裁列；页面边距 `@page { margin: 16mm 14mm }`。表格打印规则与预览/离线导出共用 [`tables.css`](../../../../web/src/styles/tables.css)。目录、错误页打印时同样隐藏外壳并保留各自内容（目录行、错误标题与建议）。`Page.printToPDF` 输出 `%PDF-`。
 
-无 JS 时导出动作由 `html.no-js .export-action` 隐藏，正文仍可读。
+无 JS 降级已移除：导出动作不再由 `html.no-js` CSS 隐藏，禁用脚本时导出入口不在保证范围。
 
 ## 分支矩阵
 
@@ -42,7 +42,6 @@ integration: tests/integration/export/web.mjs
 | 打印分页 | 含代码/引用/图片/列表/表格的 doc | pre/blockquote/img/li/tr `break-inside: avoid`，table 可拆；标题 `break-after: avoid` | 浏览器 + 跨层契约脚本 |
 | 宽表打印 | `jdbc-table.md` print | fixed、overflow visible、单元格不裁、文档不横向溢出、长 URL 折行；生成 PDF | 浏览器 |
 | 目录/错误页打印 | `/`、缺失文件 | 隐藏外壳，保留行/错误卡与白底；均生成 PDF | 浏览器 + 跨层契约脚本 |
-| 无 JS | 脚本禁用 | 导出动作隐藏；正文可读 | 浏览器 + 跨层契约脚本（见 EXP-01） |
 
 ## 验证映射
 
@@ -51,7 +50,7 @@ integration: tests/integration/export/web.mjs
 - 单元：`tests/unit_export.rs::web::exp_02_png_pdf_print_styles`，覆盖服务端打印目标标记、宽表/错误页内容与 CJK 文件名。
 - 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定 `MAX_SIDE`/`MAX_AREA`/`MAX_SCALE`/`IMAGE_WAIT_MS`/`EXPORT_FETCH_TIMEOUT_MS`/`DONE_MS`、缩放公式与 `<1` 失败、「文档过长」→「文档太长，请改用导出 PDF」文案、文件名非法字符净化，以及 `shell.css`/`tables.css`/`loading.css` 的打印规则（强制浅色、白底、隐藏外壳、表格固定布局与折行、`@page` 边距、loading 不打印）；脚本校验所有 authored CSS 都被 `app.ts` 导入。
 - 集成：`tests/integration/export/web.mjs` 的 `EXP-02`（`_web-02.mjs`），真实 Chrome 的 Blob/图像解码、像素取色、3 秒等待、降级/失败、PNG 宽表加宽、打印媒体计算样式与 `Page.printToPDF`。
-- 实现入口：[`web/src/islands/export.ts`](../../../../web/src/islands/export.ts)（`renderCanvas`、`renderPng`、`safeName`、`flashDone`、`download`、`exportExtraCss`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（常量、字体/样式收集）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（按钮绑定、进度、toast）、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)（列宽与 PNG 画布扩展）、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)（表格屏幕/打印规则）、[`web/src/styles/m3-components.css`](../../../../web/src/styles/m3-components.css)、[`web/src/styles/shell.css`](../../../../web/src/styles/shell.css)、[`web/src/styles/loading.css`](../../../../web/src/styles/loading.css)。
+- 实现入口：[`web/src/islands/export/render.ts`](../../../../web/src/islands/export/render.ts)（`renderCanvas`、`renderPng`、`safeName`、`flashDone`、`download`）、[`web/src/islands/export/standalone.ts`](../../../../web/src/islands/export/standalone.ts)（`exportExtraCss`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（常量、字体/样式收集）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（按钮绑定、进度、toast）、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)（列宽与 PNG 画布扩展）、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)（表格屏幕/打印规则）、[`web/src/styles/m3-components.css`](../../../../web/src/styles/m3-components.css)、[`web/src/styles/shell.css`](../../../../web/src/styles/shell.css)、[`web/src/styles/loading.css`](../../../../web/src/styles/loading.css)。
 
 ## 已知边界
 

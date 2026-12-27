@@ -8,7 +8,7 @@
 - 无标记/错误标记回退真实文件/目录或 404；真实文件、目录与真实 `_assets` 抢占内部路径；未知 marker 值；标记在普通路径上被忽略。
 - `/_assets` 白名单与 `v=` 版本参数；未知 asset 名不冒充内部资产。
 - `POST` 无标记内部路径、设置页独立 origin 的标记/会话要求。
-- HTML/Markdown 的 `__mirador=export` / `offline` 入口消歧（只受插件与 Markdown 类型限制，不再有 trust/safe/open 门禁）与非 Markdown 404。
+- HTML/Markdown 的 `__mirador=export` / `offline` 入口消歧（只受 Markdown 类型限制，不再有 trust/safe/open 门禁）与非 Markdown 404。
 
 ## 运行
 

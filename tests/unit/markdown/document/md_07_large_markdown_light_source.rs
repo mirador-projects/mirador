@@ -46,7 +46,7 @@ async fn oversized_markdown_uses_light_source_page() {
     );
     assert!(html.contains("data-page=\"source\""), "{html}");
     assert!(html.contains("data-source-lite=\"1\""), "{html}");
-    assert_eq!(islands(&html), LITE_ISLANDS, "{html}");
+    assert_light_source_islands(&html);
     assert!(!html.contains("class=\"markdown-body\""), "{html}");
     assert!(
         !html.contains("id=\"toc-rail\"") && !html.contains("id=\"toc-slot\""),
@@ -95,7 +95,7 @@ async fn oversized_markdown_uses_light_source_page() {
     let (status, _, raw) = get(&app, "/big.md?raw=1").await;
     assert_eq!(status, 200);
     assert!(raw.contains("data-source-lite=\"1\""), "{raw}");
-    assert_eq!(islands(&raw), LITE_ISLANDS, "{raw}");
+    assert_light_source_islands(&raw);
     assert!(raw.contains("BIG_END_MARKER"), "{raw}");
     assert!(!raw.contains("aria-label=\"预览\""), "{raw}");
 }
@@ -131,15 +131,13 @@ async fn max_preview_boundary_exact_renders_and_over_is_light() {
     assert!(raw_exact.contains("id=\"find-open\""), "{raw_exact}");
     assert!(raw_exact.contains("aria-label=\"预览\""), "{raw_exact}");
     assert!(raw_exact.contains("highlight.js"), "{raw_exact}");
-    assert_eq!(
-        islands(&raw_exact),
-        "appearance nav islandhead more totop scrollbar filetools source minimap",
-        "{raw_exact}"
-    );
+    // At the limit the raw page is a normal source page: source/minimap are
+    // mounted without document-only islands.
+    assert_source_islands(&raw_exact);
     // One byte over the limit makes the same request lightweight.
     let (_, _, raw_over) = get(&app, "/over.md?raw=1").await;
     assert!(raw_over.contains("data-source-lite=\"1\""), "{raw_over}");
-    assert_eq!(islands(&raw_over), LITE_ISLANDS, "{raw_over}");
+    assert_light_source_islands(&raw_over);
 }
 
 #[tokio::test]
@@ -160,7 +158,7 @@ async fn zero_max_preview_disables_the_limit() {
 
     let (_, _, raw) = get(&app, "/big.md?raw=1").await;
     assert!(!raw.contains("data-source-lite"), "{raw}");
-    assert!(raw.contains("source minimap"), "{raw}");
+    assert_source_islands(&raw);
     assert!(raw.contains("highlight.js"), "{raw}");
 }
 
@@ -276,7 +274,7 @@ async fn light_source_chunking_requires_both_size_and_line_thresholds() {
     );
     assert!(chunked_html.contains("CHUNK_END_MARKER"), "{chunked_html}");
     assert!(!chunked_html.contains("id=\"L1\""), "{chunked_html}");
-    assert_eq!(islands(&chunked_html), LITE_ISLANDS, "{chunked_html}");
+    assert_light_source_islands(&chunked_html);
 
     let (_, _, wide_html) = get(&app, "/wide.md").await;
     assert!(wide_html.contains("data-source-lite=\"1\""), "{wide_html}");
@@ -319,7 +317,7 @@ async fn html_renders_normally_while_its_source_page_is_light() {
     assert_eq!(status, 200);
     assert!(raw.contains("data-page=\"source\""), "{raw}");
     assert!(raw.contains("data-source-lite=\"1\""), "{raw}");
-    assert_eq!(islands(&raw), LITE_ISLANDS, "{raw}");
+    assert_light_source_islands(&raw);
     assert!(raw.contains("HTML_END_MARKER"), "{raw}");
     assert!(!raw.contains("highlight.js"), "{raw}");
     assert!(!raw.contains("id=\"find-open\""), "{raw}");

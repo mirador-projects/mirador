@@ -4,8 +4,10 @@
  * plugins such as Java so one adapter can be upgraded without touching others.
  *
  * Every candidate produced here must pass the shared content-preservation gate
- * (`preservesContent`): formatting may only change whitespace. Candidates that
- * add semicolons, change quotes, add trailing commas or reflow comments are
+ * (`preservesContent`): formatting may change whitespace, plus the per-family
+ * equivalences declared in `equivalence.ts` (currently only semantically inert
+ * JS/TS trailing commas before a closing bracket). Candidates that add
+ * semicolons, change quotes, reflow comments or change other tokens are
  * rejected; if no Prettier candidate passes we fall back to the conservative
  * whitespace-only layout, or keep the original bytes.
  */

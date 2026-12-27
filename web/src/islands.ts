@@ -10,7 +10,6 @@ import { mountBackToTop } from './islands/totop';
 import { mountToc } from './islands/toc';
 import { mountLineTarget } from './islands/linetarget';
 import { mountMarkdownCode } from './islands/code';
-import { mountMedia } from './islands/media';
 import { mountSource } from './islands/source';
 import { mountMinimap } from './islands/minimap';
 import { mountCardScrollbar } from './islands/cardscroll';
@@ -22,6 +21,7 @@ export const islands: Record<string, IslandDefinition> = {
   appearance: {
     name: 'appearance',
     when: 'immediate',
+    singleton: true,
     root: () => document.getElementById('appearance-toggle'),
     mount: mountAppearance,
   },
@@ -46,7 +46,10 @@ export const islands: Record<string, IslandDefinition> = {
   dirzip: {
     name: 'dirzip',
     when: 'immediate',
-    root: () => document.querySelector('a[data-zip]'),
+    singleton: true,
+    // The listener is document delegation, so a zip link may appear on any
+    // later route without remounting the island.
+    root: () => document.body,
     mount: mountDirZip,
   },
   dirrows: {
@@ -64,6 +67,7 @@ export const islands: Record<string, IslandDefinition> = {
   totop: {
     name: 'totop',
     when: 'immediate',
+    singleton: true,
     root: () => (document.body.hasAttribute('data-totop') ? document.body : null),
     mount: mountBackToTop,
   },
@@ -84,12 +88,6 @@ export const islands: Record<string, IslandDefinition> = {
     when: 'idle',
     root: () => document.querySelector('.markdown-body'),
     mount: mountMarkdownCode,
-  },
-  media: {
-    name: 'media',
-    when: 'idle',
-    root: () => document.querySelector('.markdown-body') ?? document.querySelector('.dir-row[data-media]'),
-    mount: mountMedia,
   },
   source: {
     name: 'source',
@@ -123,7 +121,9 @@ export const islands: Record<string, IslandDefinition> = {
   },
   export: {
     name: 'export',
-    when: 'idle',
+    // Export buttons are primary controls: bind them before the page is
+    // considered ready instead of leaving an idle-callback click window.
+    when: 'immediate',
     root: () => document.getElementById('export-png') ?? document.getElementById('export-html'),
     mount: mountExport,
   },

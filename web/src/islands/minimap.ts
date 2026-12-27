@@ -1,3 +1,5 @@
+import type { IslandCleanup } from "../types";
+
 const DEFAULT_WIDTH = 120;
 const DEFAULT_GAP = 8;
 const EDGE_GAP = 14;
@@ -173,6 +175,32 @@ class Minimap {
   private resizeObserver: ResizeObserver | null = null;
   private colorObserver: MutationObserver | null = null;
   private themeObserver: MutationObserver | null = null;
+  private disposed = false;
+  private readonly startFrames: number[] = [];
+  private readonly schemeQuery = window.matchMedia("(prefers-color-scheme: dark)");
+  private readonly onSchemeChange = (): void => {
+    if (this.disposed) return;
+    this.model = buildModel(this.activeWrap);
+    this.tiles.clear();
+    this.render();
+  };
+  private readonly onResize = (): void => this.scheduleLayout();
+  private readonly formatHandler = (): void => this.onFormatChange();
+  private readonly onCardScroll = (): void => {
+    if (this.disposed) return;
+    this.host.classList.add("is-scrolling");
+    this.scrollbar.classList.add("is-scrolling");
+    window.clearTimeout(this.scrollTimer);
+    this.scrollTimer = window.setTimeout(() => {
+      this.host.classList.remove("is-scrolling");
+      this.scrollbar.classList.remove("is-scrolling");
+    }, SCROLL_FADE_MS);
+    if (this.scrollFrame) return;
+    this.scrollFrame = requestAnimationFrame(() => {
+      this.scrollFrame = 0;
+      if (!this.disposed) this.render();
+    });
+  };
 
   constructor(
     card: HTMLElement,
@@ -401,6 +429,7 @@ class Minimap {
   }
 
   private layout(): void {
+    if (this.disposed) return;
     if (window.matchMedia("(max-width: 900px)").matches) {
       this.host.style.display = "none";
       this.scrollbar.style.display = "none";
@@ -484,14 +513,15 @@ class Minimap {
   }
 
   private scheduleLayout(): void {
-    if (this.layoutFrame) return;
+    if (this.disposed || this.layoutFrame) return;
     this.layoutFrame = requestAnimationFrame(() => {
       this.layoutFrame = 0;
-      this.layout();
+      if (!this.disposed) this.layout();
     });
   }
 
   private refreshColors(): void {
+    if (this.disposed) return;
     this.colorTimer = 0;
     if (this.allDirty) {
       this.allDirty = false;
@@ -623,34 +653,12 @@ class Minimap {
   }
 
   private bindCardScroll(): void {
-    this.card.addEventListener(
-      "scroll",
-      () => {
-        this.host.classList.add("is-scrolling");
-        this.scrollbar.classList.add("is-scrolling");
-        window.clearTimeout(this.scrollTimer);
-        this.scrollTimer = window.setTimeout(() => {
-          this.host.classList.remove("is-scrolling");
-          this.scrollbar.classList.remove("is-scrolling");
-        }, SCROLL_FADE_MS);
-        if (this.scrollFrame) return;
-        this.scrollFrame = requestAnimationFrame(() => {
-          this.scrollFrame = 0;
-          this.render();
-        });
-      },
-      { passive: true },
-    );
-    window.addEventListener("resize", () => this.scheduleLayout());
+    this.card.addEventListener("scroll", this.onCardScroll, { passive: true });
+    window.addEventListener("resize", this.onResize);
   }
 
   private observe(): void {
-    const schemeQuery = window.matchMedia?.("(prefers-color-scheme: dark)");
-    schemeQuery?.addEventListener("change", () => {
-      this.model = buildModel(this.activeWrap);
-      this.tiles.clear();
-      this.render();
-    });
+    this.schemeQuery.addEventListener("change", this.onSchemeChange);
     if (typeof ResizeObserver === "function") {
       this.resizeObserver = new ResizeObserver(() => this.scheduleLayout());
       this.resizeObserver.observe(this.card);
@@ -692,6 +700,7 @@ class Minimap {
   }
 
   private onFormatChange(): void {
+    if (this.disposed) return;
     const next = activeSourceWrap();
     if (!next) return;
     if (next !== this.activeWrap) {
@@ -718,9 +727,7 @@ class Minimap {
     this.bindHost();
     this.bindCardScroll();
     this.observe();
-    document.addEventListener("mirador:source-format-change", () =>
-      this.onFormatChange(),
-    );
+    document.addEventListener("mirador:source-format-change", this.formatHandler);
 
     // Paint the empty panel with the page, then build the full line model and
     // first tile on the next frame. Building synchronously delayed the whole
@@ -728,16 +735,43 @@ class Minimap {
     this.layout();
     // Wait for one painted frame so the empty panel appears together with the
     // source text, then build the line model and first tile.
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
+    const frame = window.requestAnimationFrame(() => {
+      const inner = window.requestAnimationFrame(() => {
+        if (this.disposed) return;
         this.model = buildModel(this.activeWrap);
         this.layout();
       });
+      this.startFrames.push(inner);
     });
+    this.startFrames.push(frame);
+  }
+
+  destroy(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    window.clearTimeout(this.colorTimer);
+    window.clearTimeout(this.scrollTimer);
+    if (this.layoutFrame) window.cancelAnimationFrame(this.layoutFrame);
+    if (this.scrollFrame) window.cancelAnimationFrame(this.scrollFrame);
+    for (const frame of this.startFrames) window.cancelAnimationFrame(frame);
+    this.startFrames.length = 0;
+    this.resizeObserver?.disconnect();
+    this.colorObserver?.disconnect();
+    this.themeObserver?.disconnect();
+    this.schemeQuery.removeEventListener("change", this.onSchemeChange);
+    this.card.removeEventListener("scroll", this.onCardScroll);
+    window.removeEventListener("resize", this.onResize);
+    document.removeEventListener("mirador:source-format-change", this.formatHandler);
+    this.host.remove();
+    this.scrollbar.remove();
+    this.findPanel?.style.removeProperty("right");
+    this.totop?.style.removeProperty("right");
+    this.root.style.removeProperty("--minimap-reserve");
+    document.body.classList.remove("has-card-scrollbar");
   }
 }
 
-export function mountMinimap(): void {
+export function mountMinimap(): IslandCleanup {
   const card = document.querySelector<HTMLElement>(".content-card");
   const main = card?.parentElement;
   const sourceWrap = activeSourceWrap();
@@ -751,7 +785,7 @@ export function mountMinimap(): void {
     sourceWrap.hasAttribute("data-source-lite") ||
     !code
   ) {
-    return;
+    return () => {};
   }
   const host = document.createElement("div");
   host.className = "minimap";
@@ -766,7 +800,9 @@ export function mountMinimap(): void {
   const context = canvas.getContext("2d");
   if (!context) {
     host.remove();
-    return;
+    return () => {};
   }
-  new Minimap(card, main, sourceWrap, { host, canvas, view, context }).start();
+  const minimap = new Minimap(card, main, sourceWrap, { host, canvas, view, context });
+  minimap.start();
+  return () => minimap.destroy();
 }

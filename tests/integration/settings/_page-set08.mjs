@@ -386,32 +386,6 @@ export const set08 = {
         t.eq('retry closes the dialog and persists the value', [await page.evaluate("document.getElementById('settings-confirm-dialog')?.open"), (await readSettings()).includes('max_preview = "27M"')], [false, true]);
         await waitToastGone(page);
 
-        // ---------- no-JS error visibility (observed boundary) ----------------
-        const nojsLink = newSettingsLink(server);
-        const nojs = await ctx.browser.openPage();
-        pages.push(nojs);
-        await nojs.setViewport(1440, 900);
-        await nojs.send('Emulation.setScriptExecutionDisabled', { value: true });
-        await nojs.goto(nojsLink);
-        await nojs.evaluate(`(() => {
-          const service = [...document.querySelectorAll('details.settings-group')].find((d) => d.querySelector('.settings-summary-title')?.textContent === '服务');
-          service.open = true;
-          document.querySelector('input[name="root"]').value = '/no-such-root-nojs';
-        })()`);
-        await nojs.evaluate("document.querySelector('button[value=\"save\"]').click()");
-        await nojs.waitFor("document.readyState === 'complete' && document.getElementById('settings-confirm-dialog')?.dataset.openConfirm === '1'", 5000);
-        const nojsState = await nojs.evaluate(`(() => ({
-          dialogOpen: Boolean(document.getElementById('settings-confirm-dialog')?.open),
-          dialogDisplay: getComputedStyle(document.getElementById('settings-confirm-dialog')).display,
-          dialogError: document.getElementById('settings-confirm-error')?.textContent,
-          visibleNotice: [...document.querySelectorAll('[role="alert"]')].filter((el) => el.getBoundingClientRect().height > 0 && !el.closest('dialog')).map((el) => el.textContent),
-          rootValue: document.querySelector('input[name="root"]')?.value,
-          groupOpen: document.querySelector('input[name=root]')?.closest('details')?.open,
-        }))()`);
-        t.eq('observed boundary: no-JS save error is not rendered as a visible page notice', [nojsState.dialogOpen, nojsState.dialogDisplay, nojsState.visibleNotice], [false, 'none', []]);
-        t.eq('no-JS error still lives in the closed dialog and fields keep values', [nojsState.dialogError, nojsState.rootValue, nojsState.groupOpen], ['根目录不存在或无法访问：/no-such-root-nojs', '/no-such-root-nojs', false]);
-        await nojs.close();
-        pages.splice(pages.indexOf(nojs), 1);
         await page.close();
         pages.splice(pages.indexOf(page), 1);
 

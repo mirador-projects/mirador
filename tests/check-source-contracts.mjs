@@ -304,15 +304,76 @@ cssChecks('SRC-04', 'web/src/styles/base.css', [
 ]);
 
 // ---------------------------------------------------------------------------
-// EXP-01：无 JS 隐藏导出动作与「导出始终跟随 root 内链接、无 trust/safe 分支」
-// 的跨层不变量；菜单/焦点/键盘行为由浏览器集成覆盖。
+// SRC-01：统一文件类型登记表是标签/高亮/图标/文本判定的唯一来源；消费者只
+// 委托，具体映射由单元/集成行为覆盖。
 // ---------------------------------------------------------------------------
 
-group('EXP-01 — no-JS export action hiding and trust-era branch removal');
-cssChecks('EXP-01', 'web/src/styles/base.css', [
-  ['export actions are hidden without JS', 'html.no-js .export-action { display: none !important; }'],
+group('SRC-01 — unified file-type registry');
+includes('SRC-01', 'src/lib.rs', [
+  ['file types module is public', 'pub mod file_types;'],
 ]);
-excludes('EXP-01', 'web/src/islands/export.ts', [
+includes('SRC-01', 'src/file_types.rs', [
+  ['registry exposes entries', 'pub fn entries()'],
+  ['registry exposes lookup', 'pub fn lookup(file_name: &str)'],
+  ['registry resolves labels by path', 'pub fn label_for_path(path: &Path)'],
+  ['registry resolves highlights by path', 'pub fn highlight_for_path(path: &Path)'],
+  ['registry resolves icon names', 'pub fn icon_name(file_name: &str)'],
+  ['registry resolves text extensions', 'pub fn is_text_ext(ext: &str)'],
+  ['registry resolves text names', 'pub fn is_text_name(name: &str)'],
+]);
+includes('SRC-01', 'src/server/source.rs', [
+  ['source labels delegate to the registry', 'file_types::label_for_path'],
+  ['source highlight delegates to the registry', 'file_types::highlight_for_path'],
+]);
+excludes('SRC-01', 'src/server/source.rs', [
+  ['source label map is no longer duplicated', '"md" | "markdown" => "Markdown"'],
+  ['source highlight map is no longer duplicated', '"md" | "markdown" | "mdx" => "markdown"'],
+]);
+includes('SRC-01', 'src/file_icons.rs', [
+  ['file icons delegate to the registry', 'crate::file_types::icon_name(file_name)'],
+]);
+excludes('SRC-01', 'src/file_icons.rs', [
+  ['icon extension table is no longer duplicated', '"jsonc" | "json5" | "jsonl"'],
+]);
+includes('SRC-01', 'src/server/mime.rs', [
+  ['text extension predicate delegates to the registry', 'crate::file_types::is_text_ext(ext)'],
+  ['text name predicate delegates to the registry', 'crate::file_types::is_text_name(name)'],
+]);
+excludes('SRC-01', 'src/server.rs', [
+  ['inline text extension list is removed', 'const TEXT_EXT:'],
+  ['inline text name list is removed', 'const TEXT_NAMES:'],
+]);
+
+// ---------------------------------------------------------------------------
+// BRW-01：默认不做隐藏/跳过过滤；目录列表与导航树一致显示全部条目（隐藏项、
+// .DS_Store、链接与特殊文件）。后续忽略文件夹设置（#276）再引入可配置过滤。
+// ---------------------------------------------------------------------------
+
+group('BRW-01 — default-all directory listing and navigation');
+excludes('BRW-01', 'src/server.rs', [
+  ['default skip-dir list is removed', 'SKIP_DIRS'],
+]);
+excludes('BRW-01', 'src/server/browse.rs', [
+  ['directory listing does not special-case .DS_Store', '".DS_Store"'],
+  ['directory listing does not filter hidden directories', "starts_with('.')"],
+]);
+excludes('BRW-01', 'src/server/nav.rs', [
+  ['navigation does not special-case .DS_Store', '".DS_Store"'],
+  ['navigation does not filter hidden directories', "starts_with('.')"],
+  ['navigation no longer restricts lazy dirs to visible names', 'allow_hidden'],
+]);
+includes('BRW-01', 'src/server/nav.rs', [
+  ['navigation keeps non-following regular-file classification', 'let is_regular = file_type.is_file();'],
+  ['lazy nav directories still reject symlink segments', 'metadata.file_type().is_symlink() || !metadata.is_dir()'],
+]);
+
+// ---------------------------------------------------------------------------
+// EXP-01：「导出始终跟随 root 内链接、无 trust/safe 分支」的跨层不变量；
+// 菜单/焦点/键盘行为由浏览器集成覆盖。无 JS 降级已移除。
+// ---------------------------------------------------------------------------
+
+group('EXP-01 — export follow-link and trust-era branch removal');
+excludes('EXP-01', 'web/src/islands/export/menu.ts', [
   ['no trust-era offline disabled branch', 'exportOfflineDisabled'],
   ['no current-mode unavailable copy', '当前模式下不可用'],
 ]);
@@ -335,7 +396,7 @@ includes('EXP-02', 'web/src/islands/export/embed.ts', [
   ['IMAGE_WAIT_MS is 3000ms', 'export const IMAGE_WAIT_MS = 3000;'],
   ['EXPORT_FETCH_TIMEOUT_MS is 3000ms', 'export const EXPORT_FETCH_TIMEOUT_MS = 3000;'],
 ]);
-includes('EXP-02', 'web/src/islands/export.ts', [
+includes('EXP-02', 'web/src/islands/export/render.ts', [
   ['DONE_MS done lock is 500ms', 'const DONE_MS = 500;'],
   ['scale is limited by MAX_SIDE on width', 'MAX_SIDE / width'],
   ['scale is limited by MAX_SIDE on height', 'MAX_SIDE / height'],
@@ -383,7 +444,7 @@ cssBlockChecks('EXP-02', 'web/src/styles/loading.css', '@media print', [
 // ---------------------------------------------------------------------------
 
 group('EXP-03 — standalone shell, runtime escaping and embedding invariants');
-includes('EXP-03', 'web/src/islands/export.ts', [
+includes('EXP-03', 'web/src/islands/export/standalone.ts', [
   [
     'export shell is zh-CN, no-export-js and theme/palette parameterized',
     '`<!doctype html><html lang="zh-CN" class="no-export-js" data-theme="${theme}" data-palette="${palette}">`',
@@ -431,7 +492,7 @@ includes('EXP-03', 'web/src/islands/export/embed.ts', [
 excludes('EXP-03', 'web/src/islands/export/embed.ts', [
   ['no Material Symbols font in export fonts', 'material-symbols'],
 ]);
-excludes('EXP-03', 'web/src/islands/export.ts', [
+excludes('EXP-03', 'web/src/islands/export/standalone.ts', [
   ['no Material Symbols font request in export', 'material-symbols-rounded.woff2'],
 ]);
 includes('EXP-03', 'web/src/islands/export/assets.ts', [
@@ -442,7 +503,7 @@ includes('EXP-03', 'web/src/islands/export/assets.ts', [
     "if (type === 'module' || (type && !/^(?:text|application)\\/(?:javascript|ecmascript|x-javascript)$/.test(type)))",
   ],
 ]);
-includes('EXP-03', 'web/src/islands/export.ts', [
+includes('EXP-03', 'web/src/islands/export/standalone.ts', [
   ['css embedded media is kept inline', "'audio[src]'"],
   ['video source is absolutised', "'video[src]'"],
   ['track source is absolutised', "'track[src]'"],
@@ -461,7 +522,7 @@ includes('EXP-03', 'web/src/islands/export.ts', [
 // ---------------------------------------------------------------------------
 
 group('EXP-04 — recursive export trust removal, route keys and confirmation copy');
-excludes('EXP-04', 'web/src/islands/export.ts', [
+excludes('EXP-04', 'web/src/islands/export/standalone.ts', [
   ['single-file HTML no longer has a followLinks mode', 'followLinks'],
   ['no follow-links skip branch', 'if (!followLinks) continue;'],
 ]);
@@ -494,9 +555,11 @@ includes('EXP-04', 'web/src/islands/export/assets.ts', [
   ['timeouts and network failures map to diagnostics', "reason: name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'network',"],
   ['budget exhaustion maps to a diagnostic reason', "return { ok: false, reason: 'budget' };"],
 ]);
-includes('EXP-04', 'web/src/islands/export.ts', [
+includes('EXP-04', 'web/src/islands/export/standalone.ts', [
   ['depth limit records a link issue', "issues.linkIssues.push({ path: link.key, reason: 'depth-limit' });"],
   ['page limit records a link issue', "issues.linkIssues.push({ path: link.key, reason: 'page-limit' });"],
+]);
+includes('EXP-04', 'web/src/islands/export/confirm.ts', [
   ['budget reason copy', "if (issues.budgetExceeded) reasons.push('超出导出大小上限');"],
   ['limit reason copy', "if (issues.limitReached) reasons.push('超过链接文档页数或深度限制');"],
   ['subtitle renders counts and reason', 'subtitle: `有 ${parts.join(\'、\')}未内嵌${reason}。`,'],
@@ -570,7 +633,80 @@ includes('EXP-05', 'src/server.rs', [
 ]);
 
 // ---------------------------------------------------------------------------
-// PLG-04：插件卡片/开关/依赖/诊断的浏览器依赖 hook、配置键与固定文案。
+// MED-02：媒体查看器是主站文档级全局服务，不是页面岛；页面清单永不包含
+// media，源码轻量模式不挂 source/minimap，设置页独立外壳不初始化查看器。
+// 播放列表/焦点/全屏等行为由集成覆盖。
+// ---------------------------------------------------------------------------
+
+group('MED-02 — global media viewer service and page island manifest');
+check('MED-02', 'settings page returns before the global media viewer mounts', () => {
+  const app = read('web/src/app.ts');
+  const settings = app.indexOf("if (document.body.dataset.page === 'settings') {");
+  const viewer = app.indexOf('mountMediaViewer();');
+  expect(settings !== -1 && viewer !== -1, 'app.ts 缺少设置页分流或全局查看器挂载');
+  expect(settings < viewer, '设置页必须在挂载全局媒体查看器之前返回');
+});
+includes('MED-02', 'web/src/app.ts', [
+  ['main pages mount the global media viewer before booting', 'mountMediaViewer();'],
+  ['app shell boot runs after the viewer service exists', 'if (document.body.dataset.appShell === \'1\') {'],
+]);
+includes('MED-02', 'web/src/islands/media.tsx', [
+  ['one media viewer host per document', 'if (document.querySelector(".media-viewer-host")) return;'],
+  ['media viewer host class is stable', 'host.className = "media-viewer-host";'],
+]);
+includes('MED-02', 'src/server/page.rs', [
+  ['page islands are manifest-driven', 'fn page_islands(page: &Page, is_doc: bool, source_lite: bool) -> String {'],
+  ['source lite pages omit source and minimap islands', 'if page.kind == PageKind::Source && !source_lite {\n        islands.extend(["source", "minimap"]);'],
+]);
+excludes('MED-02', 'src/server/page.rs', [
+  ['media is never pushed into a page island manifest', 'islands.push("media")'],
+]);
+includes('MED-02', 'web/src/shell/app-shell.ts', [
+  ['error page fallback manifest keeps appearance/nav and no media', "const ERROR_PAGE_ISLANDS = ['appearance', 'nav', 'totop', 'scrollbar'];"],
+]);
+
+// ---------------------------------------------------------------------------
+// UI-10：两种启动路径共用同一个岛运行时；未知岛名必须报诊断而不是静默跳过；
+// 单例只由注册表声明，idle/visible 调度与清理只在运行时实现一份。
+// 具体挂载结果、懒调度、取消与注册表完整性由集成/浏览器覆盖。
+// ---------------------------------------------------------------------------
+
+group('UI-10 — shared island runtime and manifest validation');
+includes('UI-10', 'web/src/app.ts', [
+  ['app boot creates one shared island runtime', "const runtime = createIslandRuntime({ registry: islands, diagnostics });"],
+  ['legacy/settings pages mount through the shared runtime', 'bootLegacy(runtime);'],
+  ['app shell receives the same runtime', 'bootShell(runtime);'],
+]);
+includes('UI-10', 'web/src/shell/app-shell.ts', [
+  ['app shell mounts page islands through the shared runtime', 'await runtime.mountManifest(payload.islands, { isCurrent: () => navId === currentNav });'],
+  ['route changes delegate pending-work cancellation to the runtime', 'islandRuntime?.beginNavigation();'],
+  ['route changes delegate island cleanup to the runtime', 'runtime.cleanupPage();'],
+  ['error page fallback manifest is a named constant', "const ERROR_PAGE_ISLANDS = ['appearance', 'nav', 'totop', 'scrollbar'];"],
+]);
+excludes('UI-10', 'web/src/shell/app-shell.ts', [
+  ['app shell no longer keeps a duplicate singleton list', 'SINGLETON_ISLANDS'],
+  ['app shell no longer owns a private island mount loop', 'function setupPageIslands'],
+]);
+includes('UI-10', 'web/src/shell/island-runtime.ts', [
+  ['runtime publishes the client registry for diagnostics', 'this.diagnostics.registry = Object.keys(options.registry);'],
+  ['unknown island names report a diagnostic', 'island is not registered'],
+  ['idle islands use the shared idle scheduler', "island.when === 'idle'"],
+  ['visible islands use the shared intersection scheduler', "island.when === 'visible'"],
+  ['singletons come from the registry entry', 'const singleton = Boolean(island.singleton);'],
+]);
+excludes('UI-10', 'web/src/shell/island-runtime.ts', [
+  ['unknown island names are not silently skipped', 'if (!island) continue;'],
+]);
+includes('UI-10', 'src/server/page.rs', [
+  ['archive island selection uses the explicit page flag', 'if page.archive_unlock {'],
+]);
+excludes('UI-10', 'src/server/page.rs', [
+  ['archive island no longer scans rendered body markup', 'page.body.contains("data-archive-unlock=\\"1\\"")'],
+]);
+
+// ---------------------------------------------------------------------------
+// PLG-04：核心能力与格式化器卡片/开关/依赖/诊断的浏览器依赖 hook、配置键与
+// 固定文案。内置内容/界面功能不再以插件卡片出现。
 // 通用帮助结构（SET-09）、设置页字段与保存（SET-05/06）、共享配置读写
 // （SET-02/03）由行为与集成覆盖，不在这里重复。
 // ---------------------------------------------------------------------------
@@ -600,11 +736,16 @@ includes('PLG-04', 'src/server/settings_ui/plugins.rs', [
   ['plugin directory label', '插件目录'],
   ['plugin group title hook', 'plugin-group-title'],
   ['core plugin group title', '核心能力'],
-  ['content plugin group title', '内容与预览'],
   ['formatter plugin group title', '格式化器'],
+  ['plugins summary subtitle names core capabilities and optional formatters', '核心能力与可选格式化器'],
   ['system formatter plugin ids use the format-system- prefix', 'format-system-'],
   ['built-in formatter plugin ids use the format- prefix', 'starts_with("format-")'],
   ['manifest formatter plugin ids use the plugin. prefix', 'starts_with("plugin.")'],
+]);
+excludes('PLG-04', 'src/server/settings_ui/plugins.rs', [
+  ['removed content plugin group is absent', '内容与预览'],
+  ['removed ui plugin group is absent', '界面与工具'],
+  ['removed ext feature plugin cards are absent', 'ext-'],
 ]);
 includes('PLG-04', 'src/plugin.rs', [
   ['disabled plugin reason copy', '插件配置中已关闭'],
@@ -615,9 +756,14 @@ includes('PLG-04', 'src/server/settings_help.rs', [
   ['built-in plugin help table exists', 'PLUGIN_HELP'],
   ['plugin card help builder hook', 'pub(super) fn plugin_help'],
   ['plugin help keys are namespaced under plugin-', 'format!("plugin-{}", record.descriptor.id)'],
-  ['markdown plugin has a help entry', 'id: "ext-markdown"'],
+  ['core runtime has a help entry', 'id: "core-runtime"'],
+  ['core shell has a help entry', 'id: "core-shell"'],
+  ['prettier plugin has a help entry', 'id: "format-prettier"'],
   ['java prettier plugin has a help entry', 'id: "format-prettier-java"'],
   ['system formatter help explains missing executable', '未找到可执行文件时不生效'],
+]);
+excludes('PLG-04', 'src/server/settings_help.rs', [
+  ['removed ext feature plugin help entries are absent', 'id: "ext-'],
 ]);
 includes('PLG-04', 'src/plugins/format/mod.rs', [
   ['core prettier plugin id is a stable switch key', 'id: "format-prettier"'],
@@ -780,10 +926,14 @@ includes('PLG-08', 'web/src/islands/source.ts', [
   ['prettier candidate uses the worker timeout formula', 'formattingTimeout(text.length, false)'],
 ]);
 includes('PLG-08', 'src/server/source.rs', [
-  ['MDX source label is MDX', '"mdx" => "MDX"'],
-  ['XSD source label is XSD', '"xsd" => "XSD"'],
-  ['DTD source label is DTD', '"dtd" => "DTD"'],
-  ['BAT/CMD source label is BAT', '"bat" | "cmd" => "BAT"'],
+  ['source labels delegate to the unified registry', 'file_types::label_for_path'],
+  ['source highlights delegate to the unified registry', 'file_types::highlight_for_path'],
+]);
+includes('PLG-08', 'src/file_types.rs', [
+  ['MDX source label is MDX', 'label: Some("MDX")'],
+  ['XSD source label is XSD', 'label: Some("XSD")'],
+  ['DTD source label is DTD', 'label: Some("DTD")'],
+  ['BAT/CMD source label is BAT', 'label: Some("BAT")'],
 ]);
 
 // ---------------------------------------------------------------------------
@@ -800,6 +950,8 @@ const FORMAT_FAMILIES = [
   'jsonc',
   'generic',
   'css',
+  'scss',
+  'less',
   'html',
   'xml',
   'yaml',
@@ -833,12 +985,32 @@ includes('PLG-09', 'web/src/format/content.ts', [
   ['content gate exposes canonicalContent', 'export function canonicalContent'],
   ['content gate exports preservesContent', 'export function preservesContent'],
   ['content gate exports detectJsStyle', 'export function detectJsStyle'],
+  ['content gate imports the family equivalence policy', "import { isFormattingEquivalent } from './equivalence'"],
+  ['content gate imports the shared trailing comma detector', "import { trailingCommaStyle } from './trailing-comma'"],
+  ['canonical content applies the equivalence policy', 'isFormattingEquivalent(family, text, i)'],
+  ['JS style detection uses the shared trailing comma style', 'trailingCommaStyle(masked)'],
+]);
+excludes('PLG-09', 'web/src/format/content.ts', [
+  ['inline JS trailing comma special case is removed from the gate', 'isJsTrailingComma'],
+]);
+includes('PLG-09', 'web/src/format/trailing-comma.ts', [
+  ['trailing comma analysis exports the style detector', 'export function trailingCommaStyle'],
+  ['trailing comma analysis exports the position predicate', 'export function isTrailingCommaAt'],
+  ['trailing comma analysis exports the candidate order', 'export function trailingCommaCandidates'],
+  ['trailing comma analysis declares the style union', "export type TrailingCommaStyle = 'none' | 'es5' | 'all'"],
+]);
+includes('PLG-09', 'web/src/format/equivalence.ts', [
+  ['equivalence policy is family scoped', 'export function isFormattingEquivalent'],
+  ['equivalence policy exposes rule ids', 'export function equivalenceRuleIds'],
+  ['clike declares the JS trailing comma rule', "id: 'js-trailing-comma'"],
+  ['equivalence rules cover every format family', 'EQUIVALENCE_RULES'],
 ]);
 includes('PLG-09', 'web/src/format/conservative.ts', [
   ['conservative layout exports conservativeFormat', 'export function conservativeFormat'],
 ]);
 includes('PLG-09', 'web/src/format/prettier-options.ts', [
   ['prettier options export prettierOptionCandidates', 'export function prettierOptionCandidates'],
+  ['clike candidates use the shared trailing comma order', 'trailingCommaCandidates'],
   ['base print width is 100', 'printWidth: 100,'],
   ['base tab width is 2', 'tabWidth: 2,'],
   ['base line ending is lf', "endOfLine: 'lf',"],

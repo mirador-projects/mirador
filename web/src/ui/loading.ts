@@ -26,7 +26,7 @@ import {
 } from './loading-scenes';
 
 const NAVIGATION_DELAY = 180;
-const NAVIGATION_TIMEOUT = 15000;
+export const NAVIGATION_TIMEOUT = 15000;
 
 export interface LoadingProgress {
   /** 0..1; omit for an indeterminate bar. */

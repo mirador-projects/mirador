@@ -1,136 +1,20 @@
-import {
-  hasExplicitLanguage,
-  languageOf,
-  whenHljsReady,
-} from "../utils";
+import { whenHljsReady } from "../utils";
 import { formatInWorker, formatOnServer, type FormatFailureInfo } from "../format";
 import { conservativeFormat } from "../format/conservative";
 import { preservesContent } from "../format/content";
-import { highlightInWorker } from "../worker-highlight";
 import { showLoading, type LoadingHandle } from "../ui/loading";
 import { initSoftWrap } from "./source-softwrap";
+import {
+  highlightFormatted,
+  highlightSmallSource,
+  lazyHighlightChunks,
+  mountChunkedSource,
+  mountSmallLineTarget,
+} from "./source-highlight";
+import type { IslandCleanup } from "../types";
 
 const CHUNK_MARGIN = 1500;
 const MAX_HIGHLIGHT_CHARS = 256 * 1024;
-
-/** Center ordinary line anchors; a soft-wrapped line taller than the viewport
- *  must align to its start instead, or its first row would scroll offscreen. */
-function scrollAnchorIntoView(anchor: HTMLElement): void {
-  const card = document.querySelector<HTMLElement>(".content-card");
-  const viewport =
-    card && getComputedStyle(card).overflowY === "auto"
-      ? card.clientHeight
-      : window.innerHeight;
-  const block = anchor.getBoundingClientRect().height > viewport ? "start" : "center";
-  anchor.scrollIntoView({ block });
-}
-
-function markHighlighted(code: HTMLElement): void {
-  code.dispatchEvent(new CustomEvent("mirador:highlighted", { bubbles: true }));
-}
-
-function highlightLarge(code: HTMLElement): void {
-  if (!hasExplicitLanguage(code)) {
-    code.dataset.highlightSkipped = "1";
-    return;
-  }
-  const language = languageOf(code);
-  void highlightInWorker(code.textContent || "", language).then((html) => {
-    if (html == null) {
-      code.dataset.highlightSkipped = "1";
-      return;
-    }
-    code.innerHTML = html;
-    code.classList.add("hljs");
-    markHighlighted(code);
-  });
-}
-
-/**
- * Markdown 的 `_` 会让 highlight.js 把强调配到很远的位置，单个 span 跨几十行，
- * 后面的 `**加粗**` 也会被吞掉。Markdown 源码按行着色，强调不会跨行。
- */
-function highlightMarkdownLines(code: HTMLElement): boolean {
-  if (!window.hljs) return false;
-  const lines = (code.textContent || "").split("\n");
-  code.innerHTML = lines
-    .map(
-      (line) =>
-        window.hljs!.highlight(line, {
-          language: "markdown",
-          ignoreIllegals: true,
-        }).value,
-    )
-    .join("\n");
-  code.classList.add("hljs");
-  markHighlighted(code);
-  return true;
-}
-
-function mountSmallLineTarget(source: HTMLElement): void {
-  let anchor: HTMLElement | null = null;
-  let overlay: HTMLElement | null = null;
-
-  function activeRoot(): HTMLElement {
-    return (
-      document.querySelector<HTMLElement>(".source-wrap:not([hidden])") ||
-      source
-    );
-  }
-
-  function clear(): void {
-    anchor?.classList.remove("target");
-    anchor = null;
-    overlay?.parentNode?.removeChild(overlay);
-    overlay = null;
-  }
-
-  function apply(): void {
-    clear();
-    const match = window.location.hash.match(/^#L(\d+)$/);
-    if (!match) return;
-    const line = Number.parseInt(match[1], 10);
-    if (!Number.isFinite(line) || line < 1) return;
-    const root = activeRoot();
-    const next = root.querySelector<HTMLElement>(`#L${line}`);
-    const lines = root.querySelector<HTMLElement>(".source");
-    const gutter = root.querySelector<HTMLElement>(".gutter");
-    if (!next || !lines || !gutter) return;
-    const lineOverlay = document.createElement("div");
-    lineOverlay.className = "source-target-line";
-    const sourceBox = lines.getBoundingClientRect();
-    const anchorBox = next.getBoundingClientRect();
-    lineOverlay.style.top = `${anchorBox.top - sourceBox.top}px`;
-    lineOverlay.style.height = `${anchorBox.height}px`;
-    lineOverlay.style.left = `${gutter.offsetWidth}px`;
-    lineOverlay.style.right = "0";
-    lines.appendChild(lineOverlay);
-    next.classList.add("target");
-    anchor = next;
-    overlay = lineOverlay;
-    window.requestAnimationFrame(() => scrollAnchorIntoView(next));
-  }
-
-  apply();
-  window.addEventListener("hashchange", apply);
-  document.addEventListener("mirador:source-format-change", apply);
-}
-function highlightSmallSource(source: HTMLElement): void {
-  const code = source.querySelector<HTMLElement>(".source .code code");
-  if (!code || !hasExplicitLanguage(code)) return;
-  if (code.textContent && code.textContent.length > MAX_HIGHLIGHT_CHARS) {
-    highlightLarge(code);
-    return;
-  }
-  if (!window.hljs) return;
-  if (languageOf(code) === "markdown" && highlightMarkdownLines(code)) return;
-  try {
-    window.hljs.highlightElement(code);
-  } catch {
-    // keep plain text
-  }
-  markHighlighted(code);
-}
 
 function sourceText(source: HTMLElement): string {
   const chunks = source.querySelectorAll<HTMLElement>(
@@ -148,169 +32,10 @@ function sourceText(source: HTMLElement): string {
   return text.endsWith("\n") ? text.slice(0, -1) : text;
 }
 
-function highlightFormatted(code: HTMLElement): void {
-  if (!hasExplicitLanguage(code)) return;
-  if (!window.hljs) return;
-  try {
-    if (languageOf(code) === "markdown") {
-      const lines = (code.textContent || "").split("\n");
-      code.innerHTML = lines
-        .map(
-          (line) =>
-            window.hljs!.highlight(line, {
-              language: "markdown",
-              ignoreIllegals: true,
-            }).value,
-        )
-        .join("\n");
-      code.classList.add("hljs");
-    } else {
-      window.hljs.highlightElement(code);
-    }
-  } catch {
-    // keep plain text
-  }
-  markHighlighted(code);
-}
-
 const FORMAT_OVERLAY_DELAY = 180;
 const FORMAT_CHUNK_LINES = 500;
 const FORMAT_LARGE_CHARS = 256 * 1024;
 const FORMAT_LARGE_LINES = 5000;
-
-function lazyHighlightChunks(
-  container: HTMLElement,
-  chunks: HTMLElement[],
-): () => void {
-  const queue: HTMLElement[] = [];
-  let scheduled = false;
-  let disposed = false;
-  const card = document.querySelector<HTMLElement>(".content-card");
-
-  function nearViewport(chunk: HTMLElement): boolean {
-    const current = document.querySelector<HTMLElement>(".content-card");
-    const box =
-      current && getComputedStyle(current).overflowY === "auto"
-        ? current.getBoundingClientRect()
-        : { top: 0, bottom: window.innerHeight || 800 };
-    const rect = chunk.getBoundingClientRect();
-    return !(
-      rect.bottom < box.top - CHUNK_MARGIN ||
-      rect.top > box.bottom + CHUNK_MARGIN
-    );
-  }
-
-  function highlightChunk(chunk: HTMLElement): void {
-    delete chunk.dataset.highlightQueued;
-    if (disposed || chunk.dataset.highlightReady === "1") return;
-    if (!nearViewport(chunk)) return;
-    const code = chunk.querySelector<HTMLElement>(".code code");
-    if (!code || !hasExplicitLanguage(code)) {
-      chunk.dataset.highlightReady = "1";
-      return;
-    }
-    chunk.dataset.highlightReady = "1";
-    if (code.textContent && code.textContent.length > MAX_HIGHLIGHT_CHARS) {
-      highlightLarge(code);
-      return;
-    }
-    if (!window.hljs) return;
-    if (languageOf(code) === "markdown" && highlightMarkdownLines(code)) return;
-    try {
-      window.hljs.highlightElement(code);
-    } catch {
-      // keep plain text
-    }
-    markHighlighted(code);
-  }
-
-  function scheduleHighlight(): void {
-    if (disposed || scheduled) return;
-    scheduled = true;
-    const run = (): void => {
-      scheduled = false;
-      if (disposed) return;
-      const chunk = queue.shift();
-      if (!chunk) return;
-      highlightChunk(chunk);
-      if (queue.length > 0) scheduleHighlight();
-    };
-    const idle = (
-      window as Window & {
-        requestIdleCallback?: (
-          callback: () => void,
-          options?: { timeout: number },
-        ) => number;
-      }
-    ).requestIdleCallback;
-    if (idle) idle(run, { timeout: 250 });
-    else window.setTimeout(run, 16);
-  }
-
-  function ensureHighlight(chunk: HTMLElement): void {
-    if (
-      disposed ||
-      chunk.dataset.highlightReady === "1" ||
-      chunk.dataset.highlightQueued === "1"
-    )
-      return;
-    const code = chunk.querySelector<HTMLElement>(".code code");
-    if (!code || !hasExplicitLanguage(code)) {
-      chunk.dataset.highlightReady = "1";
-      return;
-    }
-    if (code.textContent && code.textContent.length > MAX_HIGHLIGHT_CHARS) {
-      chunk.dataset.highlightReady = "1";
-      highlightLarge(code);
-      return;
-    }
-    if (!window.hljs) return;
-    chunk.dataset.highlightQueued = "1";
-    queue.push(chunk);
-    scheduleHighlight();
-  }
-
-  function enhanceVisible(): void {
-    if (disposed) return;
-    chunks.forEach((chunk) => {
-      if (nearViewport(chunk)) ensureHighlight(chunk);
-    });
-  }
-
-  let scheduledEnhance = false;
-  function scheduleEnhance(): void {
-    if (disposed || scheduledEnhance) return;
-    scheduledEnhance = true;
-    window.setTimeout(() => {
-      scheduledEnhance = false;
-      enhanceVisible();
-      if (!window.hljs)
-        whenHljsReady(() => {
-          enhanceVisible();
-          scheduleHighlight();
-        });
-    }, 80);
-  }
-
-  window.addEventListener("scroll", scheduleEnhance, { passive: true });
-  card?.addEventListener("scroll", scheduleEnhance, { passive: true });
-  window.addEventListener("resize", scheduleEnhance);
-  container.addEventListener("scroll", scheduleEnhance, { passive: true });
-  enhanceVisible();
-  if (!window.hljs) {
-    whenHljsReady(() => {
-      enhanceVisible();
-    });
-  }
-  return () => {
-    disposed = true;
-    queue.length = 0;
-    window.removeEventListener("scroll", scheduleEnhance);
-    card?.removeEventListener("scroll", scheduleEnhance);
-    window.removeEventListener("resize", scheduleEnhance);
-    container.removeEventListener("scroll", scheduleEnhance);
-  };
-}
 
 function buildLargeFormattedView(
   source: HTMLElement,
@@ -348,7 +73,12 @@ function buildLargeFormattedView(
     chunks.push(section);
   }
   source.insertAdjacentElement("afterend", view);
-  const cleanup = lazyHighlightChunks(view, chunks);
+  const cleanup = lazyHighlightChunks(
+    view,
+    chunks,
+    CHUNK_MARGIN,
+    MAX_HIGHLIGHT_CHARS,
+  );
   return { view, cleanup };
 }
 
@@ -455,6 +185,10 @@ class FormatController {
   private cleanupHighlight: (() => void) | null = null;
   private originalAnchors: Array<{ element: HTMLElement; id: string }> = [];
   private failureDialog: HTMLDialogElement | null = null;
+  private disposed = false;
+  private startFrame = 0;
+  private startTimer = 0;
+  private focusTimer = 0;
 
   constructor(
     source: HTMLElement,
@@ -526,11 +260,14 @@ class FormatController {
   private async requestFormat(): Promise<
     | { ok: true; text: string }
     | { ok: false; failure: FormatFailureInfo }
+    | null
   > {
     const text = sourceText(this.source);
+    if (this.disposed) return null;
     let contentRejected: FormatCandidate | null = null;
     let firstFailure: FormatFailureInfo | null = null;
     for (const candidate of this.candidates) {
+      if (this.disposed) return null;
       const result =
         candidate.engine === "system"
           ? await formatOnServer(
@@ -545,6 +282,7 @@ class FormatController {
               candidate.worker,
               formattingTimeout(text.length, false),
             );
+      if (this.disposed) return null;
       if (!result.ok) {
         firstFailure ??= result.failure;
         continue;
@@ -601,10 +339,13 @@ class FormatController {
       message: "正在格式化…",
       delay: FORMAT_OVERLAY_DELAY,
     });
-    window.requestAnimationFrame(() => {
-      window.setTimeout(() => {
+    this.startFrame = window.requestAnimationFrame(() => {
+      this.startFrame = 0;
+      this.startTimer = window.setTimeout(() => {
+        this.startTimer = 0;
         void this.requestFormat().then((result) => {
           this.busy = false;
+          if (this.disposed || !result) return;
           button.removeAttribute("aria-disabled");
           this.finishOverlay();
           if (!result.ok) {
@@ -648,10 +389,11 @@ class FormatController {
     dialog.addEventListener("close", () => {
       if (this.failureDialog === dialog) this.failureDialog = null;
       dialog.remove();
+      if (this.disposed) return;
       // The browser's native dialog close restores focus after this event;
       // defer once so the trigger wins that handoff.
-      window.setTimeout(() => {
-        if (this.button.isConnected) this.button.focus();
+      this.focusTimer = window.setTimeout(() => {
+        if (!this.disposed && this.button.isConnected) this.button.focus();
       }, 0);
     });
     dialog.querySelector('[data-format-failure="keep"]')?.addEventListener("click", () => {
@@ -674,30 +416,61 @@ class FormatController {
       ?.focus();
   }
 
-  bind(): void {
-    this.button.addEventListener("click", () => {
-      if (this.busy) return;
-      if (this.view) {
-        this.toggleOff();
-        return;
-      }
-      if (this.formatted != null) {
-        this.show(this.formatted);
-        return;
-      }
-      this.startFormat();
-    });
+  private readonly onClick = (): void => {
+    if (this.disposed || this.busy) return;
+    if (this.view) {
+      this.toggleOff();
+      return;
+    }
+    if (this.formatted != null) {
+      this.show(this.formatted);
+      return;
+    }
+    this.startFormat();
+  };
+
+  destroy(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.busy = false;
+    window.cancelAnimationFrame(this.startFrame);
+    window.clearTimeout(this.startTimer);
+    window.clearTimeout(this.focusTimer);
+    this.finishOverlay();
+    this.cleanupHighlight?.();
+    this.cleanupHighlight = null;
+    this.view?.remove();
+    this.view = null;
+    this.source.hidden = false;
+    this.restoreOriginalLineIds();
+    delete document.body.dataset.sourceFormatted;
+    this.paint(false);
+    this.button.removeAttribute("aria-disabled");
+    const dialog = this.failureDialog;
+    if (dialog) {
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      this.failureDialog = null;
+    }
+  }
+
+  bind(): IslandCleanup {
+    this.button.addEventListener("click", this.onClick);
+    return () => {
+      this.button.removeEventListener("click", this.onClick);
+      this.destroy();
+    };
   }
 }
 
-function setupFormat(source: HTMLElement): void {
+function setupFormat(source: HTMLElement): IslandCleanup {
   const button = document.getElementById("format-toggle");
   const engine = source.dataset.formatEngine || "prettier";
   const provider = source.dataset.formatProvider || "";
   const worker = source.dataset.formatWorker || "core";
   const parser = source.dataset.formatLanguage || "";
   const filename = source.dataset.formatFilename || "source.txt";
-  if (!button || (engine === "prettier" && !parser)) return;
+  if (!button || (engine === "prettier" && !parser)) return () => {};
   const candidates = formatCandidates(source, {
     provider,
     engine,
@@ -706,231 +479,41 @@ function setupFormat(source: HTMLElement): void {
     filename,
   });
   const label = button.querySelector("span:not(.icon)");
-  new FormatController(source, button, label, candidates).bind();
+  return new FormatController(source, button, label, candidates).bind();
 }
 
-export function mountSource(): void {
+export function mountSource(): IslandCleanup {
   const source = document.querySelector<HTMLElement>(".source-wrap");
-  if (!source || source.hasAttribute("data-source-lite")) return;
-  setupFormat(source);
-  if (source.dataset.softWrap === "1") initSoftWrap(source);
+  if (!source || source.hasAttribute("data-source-lite")) return () => {};
+  const cleanups: IslandCleanup[] = [];
+  cleanups.push(setupFormat(source));
+  if (source.dataset.softWrap === "1") cleanups.push(initSoftWrap(source));
   const card = document.querySelector<HTMLElement>(".content-card");
   const wrap = source.classList.contains("source-chunked")
     ? source
     : source.querySelector<HTMLElement>(".source-chunked");
   if (!wrap) {
-    mountSmallLineTarget(source);
-    whenHljsReady(() => highlightSmallSource(source));
-    return;
-  }
-  mountChunkedSource(wrap, card);
-}
-
-/** Progressive gutter + highlight handling for a chunked source page. */
-function createChunkHighlighter(
-  nearViewport: (chunk: HTMLElement) => boolean,
-): (chunk: HTMLElement) => void {
-  const highlightQueue: HTMLElement[] = [];
-  let highlightScheduled = false;
-
-  function highlightChunk(chunk: HTMLElement): void {
-    delete chunk.dataset.highlightQueued;
-    if (chunk.dataset.highlightReady === "1") return;
-    if (!nearViewport(chunk)) return;
-    const code = chunk.querySelector<HTMLElement>(".code code");
-    if (!code || !hasExplicitLanguage(code)) {
-      chunk.dataset.highlightReady = "1";
-      return;
-    }
-    if (code.textContent && code.textContent.length > MAX_HIGHLIGHT_CHARS) {
-      chunk.dataset.highlightReady = "1";
-      highlightLarge(code);
-      return;
-    }
-    if (!window.hljs) return;
-    chunk.dataset.highlightReady = "1";
-    if (languageOf(code) === "markdown" && highlightMarkdownLines(code)) return;
-    try {
-      window.hljs.highlightElement(code);
-    } catch {
-      // keep plain text
-    }
-    markHighlighted(code);
-  }
-
-  function scheduleHighlight(): void {
-    if (highlightScheduled) return;
-    highlightScheduled = true;
-    const run = (): void => {
-      highlightScheduled = false;
-      const chunk = highlightQueue.shift();
-      if (!chunk) return;
-      highlightChunk(chunk);
-      if (highlightQueue.length > 0) scheduleHighlight();
-    };
-    const idle = (
-      window as Window & {
-        requestIdleCallback?: (
-          callback: () => void,
-          options?: { timeout: number },
-        ) => number;
+    cleanups.push(mountSmallLineTarget(source));
+    let disposed = false;
+    whenHljsReady(() => {
+      if (!disposed) {
+        highlightSmallSource(source, MAX_HIGHLIGHT_CHARS, () => disposed);
       }
-    ).requestIdleCallback;
-    if (idle) idle(run, { timeout: 250 });
-    else window.setTimeout(run, 16);
-  }
-
-  return (chunk: HTMLElement): void => {
-    if (
-      chunk.dataset.highlightReady === "1" ||
-      chunk.dataset.highlightQueued === "1"
-    )
-      return;
-    const code = chunk.querySelector<HTMLElement>(".code code");
-    if (!code || !hasExplicitLanguage(code)) {
-      chunk.dataset.highlightReady = "1";
-      return;
-    }
-    if (code.textContent && code.textContent.length > MAX_HIGHLIGHT_CHARS) {
-      chunk.dataset.highlightReady = "1";
-      highlightLarge(code);
-      return;
-    }
-    if (!window.hljs) return;
-    chunk.dataset.highlightQueued = "1";
-    highlightQueue.push(chunk);
-    scheduleHighlight();
-  };
-}
-
-/** Chunked source page: lazy gutters, highlights and #L target overlay. */
-function mountChunkedSource(wrap: HTMLElement, card: HTMLElement | null): void {
-  const chunks = Array.from(
-    wrap.querySelectorAll<HTMLElement>(".source-chunk"),
-  );
-  if (!chunks.length) return;
-  const chunkSize =
-    Number.parseInt(wrap.getAttribute("data-chunk-lines") || "500", 10) || 500;
-  const total =
-    Number.parseInt(wrap.getAttribute("data-source-lines") || "0", 10) || 0;
-
-  function startOf(chunk: HTMLElement): number {
-    return Number.parseInt(chunk.getAttribute("data-start") || "1", 10) || 1;
-  }
-
-  function ensureGutter(chunk: HTMLElement): void {
-    if (chunk.dataset.gutterReady === "1") return;
-    const start = startOf(chunk);
-    const rows =
-      Number.parseInt(chunk.getAttribute("data-rows") || "0", 10) || 0;
-    const gutter = chunk.querySelector<HTMLElement>(".gutter");
-    if (!gutter || !rows) return;
-    const fragment = document.createDocumentFragment();
-    for (let i = 0; i < rows; i += 1) {
-      const line = start + i;
-      const anchor = document.createElement("a");
-      anchor.id = `L${line}`;
-      anchor.href = `#L${line}`;
-      anchor.textContent = String(line);
-      fragment.appendChild(anchor);
-    }
-    if (typeof gutter.replaceChildren === "function") {
-      gutter.replaceChildren(fragment);
-    } else {
-      gutter.textContent = "";
-      gutter.appendChild(fragment);
-    }
-    chunk.dataset.gutterReady = "1";
-  }
-
-  function nearViewport(chunk: HTMLElement): boolean {
-    // The card becomes the scroll container only on desktop; recompute on each
-    // call so crossing the 900px breakpoint does not leave a stale root.
-    const current = document.querySelector<HTMLElement>(".content-card");
-    const box =
-      current && getComputedStyle(current).overflowY === "auto"
-        ? current.getBoundingClientRect()
-        : { top: 0, bottom: window.innerHeight || 800 };
-    const rect = chunk.getBoundingClientRect();
-    return !(
-      rect.bottom < box.top - CHUNK_MARGIN ||
-      rect.top > box.bottom + CHUNK_MARGIN
+    });
+    cleanups.push(() => {
+      disposed = true;
+    });
+  } else {
+    cleanups.push(
+      mountChunkedSource(wrap, card, CHUNK_MARGIN, MAX_HIGHLIGHT_CHARS),
     );
   }
-
-  const ensureHighlight = createChunkHighlighter(nearViewport);
-
-  let targetAnchor: HTMLElement | null = null;
-  let targetOverlay: HTMLElement | null = null;
-
-  function clearTarget(): void {
-    targetAnchor?.classList.remove("target");
-    targetAnchor = null;
-    targetOverlay?.parentNode?.removeChild(targetOverlay);
-    targetOverlay = null;
-  }
-
-  function goHash(): void {
-    const match = window.location.hash.match(/^#L(\d+)$/);
-    if (!match) {
-      clearTarget();
-      return;
+  let cleaned = false;
+  return () => {
+    if (cleaned) return;
+    cleaned = true;
+    for (let index = cleanups.length - 1; index >= 0; index -= 1) {
+      cleanups[index]();
     }
-    const line = Number.parseInt(match[1], 10);
-    const chunk = line > 0 ? chunks[Math.floor((line - 1) / chunkSize)] : null;
-    if (!line || (total && line > total) || !chunk) {
-      clearTarget();
-      return;
-    }
-    clearTarget();
-    ensureGutter(chunk);
-    const anchor = document.getElementById(`L${line}`);
-    if (!anchor) return;
-    const rows =
-      Number.parseInt(chunk.getAttribute("data-rows") || "0", 10) || 0;
-    const offset = line - startOf(chunk);
-    if (offset >= 0 && offset < rows) {
-      const overlay = document.createElement("div");
-      overlay.className = "source-target-line";
-      const chunkBox = chunk.getBoundingClientRect();
-      const anchorBox = anchor.getBoundingClientRect();
-      overlay.style.top = `${anchorBox.top - chunkBox.top}px`;
-      overlay.style.height = `${anchorBox.height}px`;
-      chunk.appendChild(overlay);
-      targetOverlay = overlay;
-    }
-    anchor.classList.add("target");
-    targetAnchor = anchor;
-    window.requestAnimationFrame(() => scrollAnchorIntoView(anchor));
-  }
-
-  function enhanceVisible(): void {
-    chunks.forEach((chunk) => {
-      if (!nearViewport(chunk)) return;
-      ensureGutter(chunk);
-      ensureHighlight(chunk);
-    });
-  }
-
-  let scheduled = false;
-  function scheduleEnhance(): void {
-    if (scheduled) return;
-    scheduled = true;
-    window.setTimeout(() => {
-      scheduled = false;
-      enhanceVisible();
-    }, 80);
-  }
-
-  window.addEventListener("scroll", scheduleEnhance, { passive: true });
-  card?.addEventListener("scroll", scheduleEnhance, { passive: true });
-  window.addEventListener("resize", scheduleEnhance);
-  enhanceVisible();
-  if (!window.hljs) {
-    whenHljsReady(() => {
-      enhanceVisible();
-    });
-  }
-  window.addEventListener("hashchange", goHash);
-  if (window.location.hash) goHash();
+  };
 }

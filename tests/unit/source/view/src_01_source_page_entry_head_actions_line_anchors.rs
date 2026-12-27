@@ -1,12 +1,26 @@
 //! SRC-01: source page entry, head/actions and line anchors.
 
+use std::collections::BTreeSet;
+use std::path::Path;
+
 use axum::http::StatusCode;
+use mirador::file_icons::file_icon_svg;
+use mirador::file_types::{
+    entries, highlight_for_path, icon_name, is_text_ext, is_text_name, label_for_path, lookup,
+};
 
 use super::support::*;
 
 const NOTES_MD: &str = "# Format Markdown\n\nIntro paragraph with **bold** and `code`.\n\n- item one\n- item two\n\n```js\nfunction demo(){return 1}\n```\n";
 const PAGE_HTML: &str = "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>Format HTML</title></head><body><main class=\"page\"><h1>格式化测试</h1><p>这是一段用于检查 HTML 临时格式化的内容。</p><ul><li>第一项</li><li>第二项</li></ul></main></body></html>\n";
 const PAGE_XHTML: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>XHTML</title></head><body><div class=\"box\"><p>XHTML fixture</p><br /></div></body></html>\n";
+type FileTypeCase = (
+    &'static str,
+    Option<&'static str>,
+    Option<&'static str>,
+    Option<&'static str>,
+    bool,
+);
 
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -22,6 +36,7 @@ fn fixture() -> tempfile::TempDir {
             ("mdx.mdx", "# MDX source\n\nexport const x = 1;\n"),
             ("notes.md", NOTES_MD),
             ("page.html", PAGE_HTML),
+            ("page.shtml", "<h1>shtml source</h1>\n"),
             ("page.xhtml", PAGE_XHTML),
             (
                 "data.json",
@@ -35,6 +50,42 @@ fn fixture() -> tempfile::TempDir {
             ("nonl.txt", "no trailing newline"),
             ("unknown.xyz", "unknown extension text\n"),
             (".env", "APP_ENV=dev\n"),
+            (".env.local", "APP_ENV=local\n"),
+            (".gitignore", "# ignore fixture\n*.fixture-tmp\nbuild/\n"),
+            (".gitattributes", "* text=auto\n"),
+            (
+                ".gitmodules",
+                "[submodule \"example\"]\n\tpath = example\n\turl = https://example.invalid/example.git\n",
+            ),
+            (".editorconfig", "root = true\n"),
+            (".npmrc", "registry=https://registry.invalid/\n"),
+            (".nvmrc", "22\n"),
+            (".dockerignore", "target/\n"),
+            (
+                "Cargo.lock",
+                "version = 4\n\n[[package]]\nname = \"src-01-fixture\"\nversion = \"0.1.0\"\n",
+            ),
+            ("Cargo.toml", "[package]\nname = \"src-01-fixture\"\n"),
+            ("Dockerfile.dev", "FROM scratch\n"),
+            ("Makefile.dev", "all:\n\t@true\n"),
+            (
+                "docker-compose.yml",
+                "services:\n  app:\n    image: scratch\n",
+            ),
+            ("go.sum", "example.invalid/mod v0.0.0 h1:fixture\n"),
+            ("Gemfile", "source \"https://rubygems.invalid\"\n"),
+            ("build.gradle", "plugins {}\n"),
+            ("sample.mts", "export const total: number = 1;\n"),
+            ("sample.vue", "<template><p>vue</p></template>\n"),
+            ("data.json5", "{ name: \"mirador\" }\n"),
+            ("data.jsonc", "{ // comment\n  \"name\": \"mirador\"\n}\n"),
+            ("events.jsonl", "{\"event\":\"one\"}\n"),
+            ("config.toml", "name = \"mirador\"\n"),
+            ("app.properties", "app.mode=dev\n"),
+            ("notes.rst", "Title\n=====\n"),
+            ("page.dtd", "<!ELEMENT page (#PCDATA)>\n"),
+            ("sample.sass", "$color: red\n"),
+            ("sample.lock", "locked = true\n"),
             (".hidden.txt", "hidden file content\n"),
             ("sub/nested.py", "print(\"nested\")\n"),
             ("mystery.bin", ""),
@@ -90,20 +141,10 @@ async fn text_source_page_has_head_escaped_lines_and_language_classes() {
         attr(body_tag(&html), "data-page").as_deref(),
         Some("source")
     );
-    assert_eq!(
-        data_islands(&html),
-        [
-            "appearance",
-            "nav",
-            "islandhead",
-            "more",
-            "totop",
-            "scrollbar",
-            "filetools",
-            "source",
-            "minimap"
-        ]
-    );
+    // Source pages mount source/minimap/filetools and never documentation-only
+    // islands, directory islands or the media page island (the full appearance
+    // chrome manifest is pinned by UI-01/UI-10).
+    assert_normal_source_islands(&html);
     // Source pages never mount documentation-only islands or export actions.
     for forbidden in [
         "toc-rail",
@@ -213,11 +254,51 @@ async fn text_source_page_has_head_escaped_lines_and_language_classes() {
         ("/notes.md?raw=1", "Markdown", Some("language-markdown")),
         ("/data.json", "JSON", Some("language-json")),
         ("/page.html?raw=1", "HTML", Some("language-xml")),
+        ("/page.shtml", "HTML", Some("language-xml")),
         ("/page.xhtml?raw=1", "XHTML", Some("language-xml")),
         ("/sub/nested.py", "Python", Some("language-python")),
         ("/unknown.xyz", "文本", None),
         ("/.hidden.txt", "文本", None),
-        ("/.env", "文本", None),
+        ("/.env", "Env", Some("language-properties")),
+        ("/.env.local", "Env", Some("language-properties")),
+        ("/.gitignore", "Git Ignore", Some("language-properties")),
+        (
+            "/.gitattributes",
+            "Git Attributes",
+            Some("language-properties"),
+        ),
+        ("/.gitmodules", "Git Config", Some("language-ini")),
+        ("/.editorconfig", "EditorConfig", Some("language-ini")),
+        ("/.npmrc", "npm Config", Some("language-ini")),
+        ("/.nvmrc", "nvm Config", None),
+        (
+            "/.dockerignore",
+            "Docker Ignore",
+            Some("language-properties"),
+        ),
+        ("/Cargo.lock", "TOML", Some("language-toml")),
+        ("/Cargo.toml", "TOML", Some("language-toml")),
+        ("/Dockerfile.dev", "Dockerfile", Some("language-dockerfile")),
+        ("/Makefile.dev", "Makefile", Some("language-makefile")),
+        (
+            "/docker-compose.yml",
+            "Docker Compose",
+            Some("language-yaml"),
+        ),
+        ("/go.sum", "Go Module", None),
+        ("/Gemfile", "Ruby", Some("language-ruby")),
+        ("/build.gradle", "Gradle", Some("language-gradle")),
+        ("/sample.mts", "TypeScript", Some("language-typescript")),
+        ("/sample.vue", "Vue", Some("language-xml")),
+        ("/data.json5", "JSON5", Some("language-json")),
+        ("/data.jsonc", "JSONC", Some("language-json")),
+        ("/events.jsonl", "JSON Lines", Some("language-json")),
+        ("/config.toml", "TOML", Some("language-toml")),
+        ("/app.properties", "Properties", Some("language-properties")),
+        ("/notes.rst", "reStructuredText", None),
+        ("/page.dtd", "DTD", Some("language-xml")),
+        ("/sample.sass", "Sass", None),
+        ("/sample.lock", "文本", None),
     ] {
         let (status, _, html) = page(&app, uri).await;
         assert_eq!(status, StatusCode::OK, "{uri}");
@@ -237,9 +318,12 @@ async fn text_source_page_has_head_escaped_lines_and_language_classes() {
         );
     }
 
-    // Known boundary: `.env` has no extension in Path terms, so its label stays
-    // 文本 and no highlight class is emitted, even though Prettier matches it.
+    // `.env` has no extension in Path terms; the registry matches it by exact
+    // file name, so it now shows the Env label and properties highlight while
+    // Prettier keeps matching it for formatting.
     let (_, _, env) = page(&app, "/.env").await;
+    assert_eq!(meta_labels(&env)[0], "Env");
+    assert!(code_inner(&env).contains("language-properties"), "{env}");
     assert!(action_labels(&env).contains(&"格式化".to_string()));
     assert!(env.contains("data-format-provider=\"prettier-dot-properties\""));
 
@@ -519,62 +603,646 @@ async fn preview_targets_use_main_origin_and_archive_paths() {
 }
 
 #[tokio::test]
-async fn disabled_plugins_fall_back_without_a_source_page() {
+async fn formatter_switches_leave_source_markdown_html_and_highlight_pages_intact() {
     let dir = fixture();
     let root = root_of(&dir);
-    let plain_bytes = std::fs::read(root.join("plain.txt")).unwrap();
-    let md_bytes = std::fs::read(root.join("notes.md")).unwrap();
     let html_bytes = std::fs::read(root.join("page.html")).unwrap();
+    let app = router(with_plugins(state(&root), host_without_formatters()));
 
-    // ext-source off: text/HTML raw become inert text, Markdown raw stays raw
-    // markdown, and HTML remains a raw document.
-    let no_source = router(with_plugins(state(&root), host_without_source()));
-    let (status, headers, body) = get_nav(&no_source, "/plain.txt").await;
+    // Source pages stay server-rendered even with every optional formatter off.
+    let (status, _, html) = page(&app, "/plain.txt").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        header(&headers, "content-type"),
-        Some("text/plain; charset=utf-8")
-    );
-    assert_eq!(body, plain_bytes);
-    assert!(!body_text(&body).contains("source-wrap"));
+    assert!(html.contains("class=\"source-wrap\""), "{html}");
+    assert!(html.contains("first line"), "{html}");
 
-    let (status, headers, body) = get_nav(&no_source, "/notes.md?raw=1").await;
+    let (status, _, html) = page(&app, "/notes.md?raw=1").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        header(&headers, "content-type"),
-        Some("text/markdown; charset=utf-8")
-    );
-    assert_eq!(body, md_bytes);
-    assert!(!body_text(&body).contains("source-wrap"));
+    assert!(html.contains("class=\"source-wrap\""), "{html}");
+    assert!(html.contains("Format Markdown"), "{html}");
 
-    let (status, headers, body) = get_nav(&no_source, "/page.html?raw=1").await;
+    let (status, _, html) = page(&app, "/page.html?raw=1").await;
     assert_eq!(status, StatusCode::OK);
-    // HTML fallback is inert text/plain without a forced charset: HTML keeps
-    // its own encoding semantics, and the fallback never rewrites bytes.
-    assert_eq!(header(&headers, "content-type"), Some("text/plain"));
-    assert_eq!(body, html_bytes);
-    assert!(!body_text(&body).contains("source-wrap"));
+    assert!(html.contains("class=\"source-wrap\""), "{html}");
+    assert!(html.contains("格式化测试"), "{html}");
 
-    // Markdown preview stays enabled; HTML stays a raw document.
-    let (status, _, body) = get_nav(&no_source, "/notes.md").await;
+    // Markdown still renders as a document and HTML stays the native document.
+    let (status, _, body) = page(&app, "/notes.md").await;
     assert_eq!(status, StatusCode::OK);
-    assert!(body_text(&body).contains("markdown-body"));
-    let (status, headers, body) = get_nav(&no_source, "/page.html").await;
+    assert!(body.contains("markdown-body"), "{body}");
+    let (status, headers, body) = get_nav(&app, "/page.html").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, "content-type"), Some("text/html"));
     assert_eq!(body, html_bytes);
 
-    // ext-highlight off: source page survives with server anchors, but no
-    // highlight assets and no language class are emitted.
-    let no_highlight = router(with_plugins(state(&root), host_without_highlight()));
-    let (status, _, html) = page(&no_highlight, "/demo.rs").await;
+    // Highlight stays on: assets, language class, anchors and islands render.
+    let (status, _, html) = page(&app, "/demo.rs").await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("class=\"source-wrap\""), "{html}");
     assert!(html.contains("<a id=\"L1\" href=\"#L1\">1</a>"), "{html}");
     assert!(html.contains("println!"), "{html}");
-    assert!(!html.contains("language-rust"), "{html}");
-    assert!(!html.contains("/_assets/highlight.js"), "{html}");
-    assert!(!html.contains("/_assets/highlight.css"), "{html}");
+    assert!(html.contains("language-rust"), "{html}");
+    assert!(html.contains("/_assets/highlight.js"), "{html}");
+    assert!(html.contains("/_assets/highlight.css"), "{html}");
     assert!(data_islands(&html).contains(&"source".to_string()));
     assert!(html.contains("id=\"find-open\""));
+}
+
+#[test]
+fn file_type_registry_keys_are_unique_and_entries_are_self_consistent() {
+    let mut names = BTreeSet::new();
+    let mut prefixes = BTreeSet::new();
+    let mut extensions = BTreeSet::new();
+    let mut icons = BTreeSet::new();
+    for entry in entries() {
+        for name in entry.file_names {
+            assert!(!name.is_empty(), "empty file name key");
+            assert_eq!(
+                *name,
+                name.to_ascii_lowercase(),
+                "file name keys are stored lowercase: {name}"
+            );
+            assert!(names.insert(*name), "duplicate file name key: {name}");
+        }
+        for prefix in entry.file_prefixes {
+            assert!(
+                prefix.ends_with('.') && prefix.len() > 1,
+                "file prefix keeps its trailing dot: {prefix}"
+            );
+            assert_eq!(
+                *prefix,
+                prefix.to_ascii_lowercase(),
+                "file prefix keys are stored lowercase: {prefix}"
+            );
+            assert!(
+                prefixes.insert(*prefix),
+                "duplicate file name prefix: {prefix}"
+            );
+        }
+        for extension in entry.extensions {
+            assert!(
+                !extension.is_empty() && !extension.starts_with('.'),
+                "extension key has no leading dot: {extension}"
+            );
+            assert_eq!(
+                *extension,
+                extension.to_ascii_lowercase(),
+                "extension keys are stored lowercase: {extension}"
+            );
+            assert!(
+                extensions.insert(*extension),
+                "duplicate extension key: {extension}"
+            );
+        }
+        if entry.label.is_some() || entry.highlight.is_some() {
+            assert!(
+                entry.text,
+                "label/highlight implies text=true: {:?}/{:?}",
+                entry.label, entry.highlight
+            );
+        }
+        if !entry.text {
+            assert!(
+                entry.label.is_none() && entry.highlight.is_none(),
+                "binary entries carry no label/highlight: {:?}/{:?}",
+                entry.label,
+                entry.highlight
+            );
+        }
+        if let Some(icon) = entry.icon {
+            assert!(
+                file_icon_svg(icon).is_some(),
+                "icon {icon} must exist in file_icons"
+            );
+            icons.insert(icon);
+        }
+    }
+    assert_eq!(
+        icons.len(),
+        40,
+        "the registry must cover all 40 embedded file icons"
+    );
+}
+
+#[test]
+fn file_type_registry_maps_labels_highlights_icons_and_text() {
+    let cases: &[FileTypeCase] = &[
+        (
+            "README.MD",
+            Some("Markdown"),
+            Some("markdown"),
+            Some("markdown"),
+            true,
+        ),
+        (
+            "notes.mdown",
+            Some("Markdown"),
+            Some("markdown"),
+            Some("markdown"),
+            true,
+        ),
+        (
+            "notes.mdx",
+            Some("MDX"),
+            Some("markdown"),
+            Some("markdown"),
+            true,
+        ),
+        (
+            "notes.rst",
+            Some("reStructuredText"),
+            None,
+            Some("document"),
+            true,
+        ),
+        ("data.json", Some("JSON"), Some("json"), Some("json"), true),
+        (
+            "data.json5",
+            Some("JSON5"),
+            Some("json"),
+            Some("json"),
+            true,
+        ),
+        (
+            "data.jsonc",
+            Some("JSONC"),
+            Some("json"),
+            Some("json"),
+            true,
+        ),
+        (
+            "events.jsonl",
+            Some("JSON Lines"),
+            Some("json"),
+            Some("json"),
+            true,
+        ),
+        (
+            "events.ndjson",
+            Some("JSON Lines"),
+            Some("json"),
+            Some("json"),
+            true,
+        ),
+        (
+            "app.webmanifest",
+            Some("Web Manifest"),
+            Some("json"),
+            Some("json"),
+            true,
+        ),
+        (
+            "app.mjs",
+            Some("JavaScript"),
+            Some("javascript"),
+            Some("javascript"),
+            true,
+        ),
+        (
+            "sample.mts",
+            Some("TypeScript"),
+            Some("typescript"),
+            Some("typescript"),
+            true,
+        ),
+        (
+            "sample.cts",
+            Some("TypeScript"),
+            Some("typescript"),
+            Some("typescript"),
+            true,
+        ),
+        (
+            "sample.py",
+            Some("Python"),
+            Some("python"),
+            Some("python"),
+            true,
+        ),
+        ("main.go", Some("Go"), Some("go"), Some("go"), true),
+        ("go.sum", Some("Go Module"), None, Some("go"), true),
+        ("lib.rs", Some("Rust"), Some("rust"), Some("rust"), true),
+        ("config.ron", Some("RON"), None, Some("rust"), true),
+        ("Main.java", Some("Java"), Some("java"), Some("java"), true),
+        ("index.jsp", Some("JSP"), Some("xml"), Some("java"), true),
+        (
+            "Main.kt",
+            Some("Kotlin"),
+            Some("kotlin"),
+            Some("kotlin"),
+            true,
+        ),
+        ("lib.c", Some("C"), Some("c"), Some("c"), true),
+        ("lib.cpp", Some("C++"), Some("cpp"), Some("cpp"), true),
+        (
+            "Program.cs",
+            Some("C#"),
+            Some("csharp"),
+            Some("csharp"),
+            true,
+        ),
+        ("Gemfile", Some("Ruby"), Some("ruby"), Some("ruby"), true),
+        ("view.erb", Some("ERB"), Some("erb"), Some("ruby"), true),
+        ("index.php", Some("PHP"), Some("php"), Some("php"), true),
+        ("init.lua", Some("Lua"), Some("lua"), Some("lua"), true),
+        (
+            "deploy.sh",
+            Some("Shell"),
+            Some("bash"),
+            Some("console"),
+            true,
+        ),
+        ("tool.awk", Some("AWK"), Some("awk"), Some("console"), true),
+        ("tool.pl", Some("Perl"), Some("perl"), Some("console"), true),
+        (
+            "tool.ps1",
+            Some("PowerShell"),
+            Some("powershell"),
+            Some("console"),
+            true,
+        ),
+        ("run.bat", Some("BAT"), Some("dos"), Some("console"), true),
+        ("page.html", Some("HTML"), Some("xml"), Some("html"), true),
+        ("page.shtml", Some("HTML"), Some("xml"), Some("html"), true),
+        ("page.xhtml", Some("XHTML"), Some("xml"), Some("html"), true),
+        ("App.vue", Some("Vue"), Some("xml"), Some("html"), true),
+        (
+            "App.svelte",
+            Some("Svelte"),
+            Some("xml"),
+            Some("html"),
+            true,
+        ),
+        ("page.asp", Some("ASP"), Some("xml"), Some("html"), true),
+        (
+            "page.aspx",
+            Some("ASP.NET"),
+            Some("xml"),
+            Some("html"),
+            true,
+        ),
+        ("style.css", Some("CSS"), Some("css"), Some("css"), true),
+        ("style.scss", Some("SCSS"), Some("scss"), Some("sass"), true),
+        ("style.sass", Some("Sass"), None, Some("sass"), true),
+        ("style.less", Some("Less"), Some("less"), Some("less"), true),
+        ("doc.xml", Some("XML"), Some("xml"), Some("xml"), true),
+        ("doc.xsl", Some("XML"), Some("xml"), Some("xml"), true),
+        ("doc.xslt", Some("XML"), Some("xml"), Some("xml"), true),
+        ("doc.plist", Some("XML"), Some("xml"), Some("xml"), true),
+        ("doc.rss", Some("XML"), Some("xml"), Some("xml"), true),
+        ("doc.atom", Some("XML"), Some("xml"), Some("xml"), true),
+        ("doc.xsd", Some("XSD"), Some("xml"), Some("xml"), true),
+        ("doc.dtd", Some("DTD"), Some("xml"), Some("xml"), true),
+        (
+            "config.yaml",
+            Some("YAML"),
+            Some("yaml"),
+            Some("yaml"),
+            true,
+        ),
+        ("Cargo.lock", Some("TOML"), Some("toml"), Some("toml"), true),
+        (
+            "config.ini",
+            Some("INI"),
+            Some("ini"),
+            Some("settings"),
+            true,
+        ),
+        (
+            "app.properties",
+            Some("Properties"),
+            Some("properties"),
+            Some("settings"),
+            true,
+        ),
+        (
+            "app.prop",
+            Some("Properties"),
+            Some("properties"),
+            Some("settings"),
+            true,
+        ),
+        (
+            ".editorconfig",
+            Some("EditorConfig"),
+            Some("ini"),
+            Some("settings"),
+            true,
+        ),
+        (
+            ".env",
+            Some("Env"),
+            Some("properties"),
+            Some("settings"),
+            true,
+        ),
+        (
+            ".env.local",
+            Some("Env"),
+            Some("properties"),
+            Some("settings"),
+            true,
+        ),
+        (
+            "local.env",
+            Some("Env"),
+            Some("properties"),
+            Some("settings"),
+            true,
+        ),
+        (
+            ".npmrc",
+            Some("npm Config"),
+            Some("ini"),
+            Some("settings"),
+            true,
+        ),
+        (".nvmrc", Some("nvm Config"), None, Some("settings"), true),
+        (
+            ".gitignore",
+            Some("Git Ignore"),
+            Some("properties"),
+            Some("settings"),
+            true,
+        ),
+        (
+            ".gitmodules",
+            Some("Git Config"),
+            Some("ini"),
+            Some("settings"),
+            true,
+        ),
+        (
+            ".gitattributes",
+            Some("Git Attributes"),
+            Some("properties"),
+            Some("settings"),
+            true,
+        ),
+        (
+            "Dockerfile",
+            Some("Dockerfile"),
+            Some("dockerfile"),
+            Some("docker"),
+            true,
+        ),
+        (
+            "Dockerfile.dev",
+            Some("Dockerfile"),
+            Some("dockerfile"),
+            Some("docker"),
+            true,
+        ),
+        (
+            "Containerfile",
+            Some("Dockerfile"),
+            Some("dockerfile"),
+            Some("docker"),
+            true,
+        ),
+        (
+            ".dockerignore",
+            Some("Docker Ignore"),
+            Some("properties"),
+            Some("docker"),
+            true,
+        ),
+        (
+            "docker-compose.yml",
+            Some("Docker Compose"),
+            Some("yaml"),
+            Some("docker"),
+            true,
+        ),
+        (
+            "compose.yaml",
+            Some("Docker Compose"),
+            Some("yaml"),
+            Some("docker"),
+            true,
+        ),
+        (
+            "Makefile",
+            Some("Makefile"),
+            Some("makefile"),
+            Some("makefile"),
+            true,
+        ),
+        (
+            "Makefile.dev",
+            Some("Makefile"),
+            Some("makefile"),
+            Some("makefile"),
+            true,
+        ),
+        (
+            "Gnumakefile",
+            Some("Makefile"),
+            Some("makefile"),
+            Some("makefile"),
+            true,
+        ),
+        (
+            "configure.mk",
+            Some("Makefile"),
+            Some("makefile"),
+            Some("makefile"),
+            true,
+        ),
+        ("app.mf", Some("Manifest"), None, Some("settings"), true),
+        ("build.gradle", Some("Gradle"), Some("gradle"), None, true),
+        (
+            "change.diff",
+            Some("Diff"),
+            Some("diff"),
+            Some("document"),
+            true,
+        ),
+        (
+            "paper.tex",
+            Some("LaTeX"),
+            Some("latex"),
+            Some("document"),
+            true,
+        ),
+        ("data.csv", Some("CSV"), None, Some("table"), true),
+        ("data.tsv", Some("TSV"), None, Some("table"), true),
+        (
+            "schema.sql",
+            Some("SQL"),
+            Some("sql"),
+            Some("database"),
+            true,
+        ),
+        ("main.swift", Some("Swift"), Some("swift"), None, true),
+        ("main.dart", Some("Dart"), Some("dart"), None, true),
+        ("main.scala", Some("Scala"), Some("scala"), None, true),
+        ("analysis.r", Some("R"), Some("r"), None, true),
+        (
+            "schema.proto",
+            Some("Protobuf"),
+            Some("protobuf"),
+            None,
+            true,
+        ),
+        (
+            "schema.graphql",
+            Some("GraphQL"),
+            Some("graphql"),
+            None,
+            true,
+        ),
+        ("schema.gql", Some("GraphQL"), Some("graphql"), None, true),
+        ("notes.txt", None, None, Some("document"), true),
+        ("captions.srt", None, None, Some("document"), true),
+        ("README", None, None, None, true),
+        ("LICENSE", None, None, None, true),
+        ("Procfile", None, None, None, true),
+        ("sample.lock", None, None, None, true),
+        ("config.prefs", None, None, Some("settings"), true),
+        ("package.zip", None, None, Some("zip"), false),
+        ("archive.tar.gz", None, None, Some("zip"), false),
+        ("app.jar", None, None, Some("jar"), false),
+        ("book.epub", None, None, Some("epub"), false),
+        ("report.pdf", None, None, Some("pdf"), false),
+        ("doc.docx", None, None, Some("word"), false),
+        ("slides.pptx", None, None, Some("powerpoint"), false),
+        ("sheet.xlsx", None, None, Some("table"), false),
+        ("photo.png", None, None, Some("image"), false),
+        ("icon.svg", None, None, Some("svg"), false),
+        ("song.mp3", None, None, Some("audio"), false),
+        ("clip.mp4", None, None, Some("video"), false),
+        ("font.woff2", None, None, Some("font"), false),
+        ("data.sqlite", None, None, Some("database"), false),
+        ("unknown.xyz", None, None, None, false),
+        ("noextension", None, None, None, false),
+    ];
+    for (name, label, highlight, icon, text) in cases {
+        let path = Path::new(name);
+        assert_eq!(
+            lookup(name).and_then(|entry| entry.label),
+            *label,
+            "{name}: label"
+        );
+        assert_eq!(label_for_path(path), *label, "{name}: path label");
+        assert_eq!(highlight_for_path(path), *highlight, "{name}: highlight");
+        assert_eq!(icon_name(name), *icon, "{name}: icon");
+        assert_eq!(
+            lookup(name).is_some_and(|entry| entry.text),
+            *text,
+            "{name}: text"
+        );
+    }
+    // Priority: exact file name > file-name prefix > extension.
+    assert_eq!(icon_name("Cargo.lock"), Some("toml"));
+    assert_eq!(icon_name("docker-compose.yml"), Some("docker"));
+    assert_eq!(icon_name("Dockerfile.dev"), Some("docker"));
+    assert_eq!(icon_name("Makefile.dev"), Some("makefile"));
+    assert_eq!(icon_name(".env.local"), Some("settings"));
+    assert_eq!(icon_name("go.work.sum"), Some("go"));
+    // Icon-name extensions only map when an entry actually owns the extension.
+    assert_eq!(icon_name("sample.document"), None);
+    assert_eq!(icon_name("sample.settings"), Some("settings"));
+    assert_eq!(icon_name("sample.svg"), Some("svg"));
+    // Case-insensitive matching for all three key kinds.
+    assert_eq!(icon_name("CARGO.LOCK"), Some("toml"));
+    assert_eq!(icon_name("DOCKERFILE.PROD"), Some("docker"));
+    assert_eq!(icon_name("MAKEFILE.DEV"), Some("makefile"));
+    assert_eq!(icon_name(".ENV.LOCAL"), Some("settings"));
+    assert_eq!(icon_name("APP.MTS"), Some("typescript"));
+    assert_eq!(
+        lookup("DOCKERFILE.PROD").and_then(|entry| entry.label),
+        Some("Dockerfile")
+    );
+    // Extension rule: last dot only, with non-empty stem and extension.
+    assert_eq!(icon_name("archive.tar.gz"), Some("zip"));
+    assert_eq!(icon_name("foo."), None);
+    assert_eq!(icon_name(".env"), Some("settings"));
+    assert_eq!(icon_name("noextension"), None);
+    assert!(lookup("unknown.xyz").is_none());
+}
+
+#[test]
+fn text_classification_is_registry_driven() {
+    for ext in [
+        "mts",
+        "cts",
+        "jsonc",
+        "json5",
+        "jsonl",
+        "webmanifest",
+        "shtml",
+        "xsl",
+        "xslt",
+        "plist",
+        "rss",
+        "atom",
+        "prop",
+        "toml",
+        "gradle",
+        "lock",
+        "swift",
+        "graphql",
+        "gql",
+        "proto",
+        "mk",
+        "txt",
+    ] {
+        assert!(is_text_ext(ext), "{ext}");
+        assert!(is_text_ext(&format!(".{ext}")), ".{ext}");
+        assert!(
+            is_text_ext(&ext.to_ascii_uppercase()),
+            "{}",
+            ext.to_ascii_uppercase()
+        );
+    }
+    for ext in [
+        "png",
+        "jpg",
+        "pdf",
+        "zip",
+        "jar",
+        "epub",
+        "svg",
+        "unknown",
+        "gitattributes",
+        "",
+    ] {
+        assert!(!is_text_ext(ext), "{ext}");
+    }
+    for name in [
+        ".gitattributes",
+        ".gitignore",
+        ".gitmodules",
+        ".env",
+        ".env.local",
+        ".editorconfig",
+        ".npmrc",
+        ".nvmrc",
+        ".dockerignore",
+        "Cargo.lock",
+        "Dockerfile",
+        "Dockerfile.dev",
+        "Makefile.dev",
+        "go.mod",
+        "go.sum",
+        "go.work",
+        "Gemfile",
+        "README",
+        "LICENSE",
+        "Procfile",
+        "docker-compose.yml",
+    ] {
+        assert!(is_text_name(name), "{name}");
+    }
+    for name in [
+        "photo.png",
+        "archive.zip",
+        "unknown.xyz",
+        "noextension",
+        "unknown",
+    ] {
+        assert!(!is_text_name(name), "{name}");
+    }
+    // Unknown extensions stay on the content-sniffing path.
+    assert!(!is_text_ext("xyz") && !is_text_name("unknown.xyz"));
 }

@@ -19,6 +19,7 @@ type IconName =
   | 'minus'
   | 'fit'
   | 'expand'
+  | 'open-in-full'
   | 'audio';
 
 const symbols: Record<IconName, string> = {
@@ -40,6 +41,7 @@ const symbols: Record<IconName, string> = {
   minus: 'remove',
   fit: 'fit_screen',
   expand: 'fullscreen',
+  'open-in-full': 'open_in_full',
   audio: 'music_note',
 };
 
