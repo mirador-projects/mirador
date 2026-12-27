@@ -670,8 +670,7 @@ async fn list_dir_with(
     // Directory entries use non-following metadata everywhere: archive virtual
     // directories list link entries as links, matching real directories.
     // Every readable entry is listed; only entries whose metadata cannot be
-    // read are counted as filtered (the future ignore-folder setting, #276,
-    // will add a configurable filter here and in the nav tree).
+    // read are counted as filtered. There is no default ignore list.
     let mut entries = Vec::new();
     let mut filtered = 0usize;
     loop {

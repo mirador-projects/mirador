@@ -8,13 +8,20 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### CI 偶发失败修复（PLG-07 瞬态启动、UI-04 minimap 同步）
+
+- **问题**：PR #279 清理文档时 Ubuntu CI 的 `fallback_does_not_retry_output_timeout_or_unavailable` 偶发失败（期望 `output` 得到 `unavailable`）；该 PR 无生产代码/断言改动。根因是测试刚写入脚本就立即执行，并行测试线程 fork 继承可写 fd，Linux 返回 `ETXTBSY`（容器内复现 `Text file busy`），被 `run_system_formatter` 直接归为 `unavailable`。
+- **修复**：`src/plugin/format.rs` 的 `command.spawn()` 对 `ExecutableFileBusy`/`Interrupted`/`WouldBlock` 最多重试 9 次 × 10ms，仍失败才归 `unavailable`；`NotFound`/权限等不重试，`fallback_args` 与错误分类/文案不变。新增 `formatter_output_survives_a_transiently_open_executable`（Linux 覆盖重试窗口、macOS 直接成功路径）；PLG-07 规范记录该边界。Rust 单元 526 → 527。
+- **验证**：定向 `unit_plugins format::plg_07` 19 passed；本地全量 `ALL LOCAL CHECKS PASSED`（Rust **527 passed / 1 ignored**；**88 features / 8647 assertions**；1381 分支行；源码契约 465；文档链接 **1665**；生产 143 / 测试 255 / 生产函数 1950，超限 0）；PR #279 修复后 CI Ubuntu（含 Linux 新测试）/Windows/msrv/baseline/audit/ci 全绿。报告见 `docs/testing/reports/2026-12-28-plg07-startup-retry.md`，证据见 `docs/testing/evidence/2026-12-28/plg07-startup-retry/`。
+- **UI-04 minimap 断言偶发**：同一 PR 第二次 Ubuntu CI 的 `switching only the palette leaves the minimap canvas unchanged` 偶发失败（本 PR 未改 UI；本地与上次 CI 通过）。根因是断言在源码懒高亮/minimap 80ms 颜色刷新完成前取基线，延迟重绘被误判为调色板导致。修复仅测试同步：等待源码高亮与两帧稳定、打开外观浮层后再取基线，并用 `stableCanvasData` 轮询到 canvas 稳定；UI-04 定向 32 assertions 通过，断言总数不变。
+
 ### 默认全显示与导航一致性（移除隐藏/跳过过滤）与仓库 gc
 
-- **产品方向**：只读浏览默认不限制、全部显示；不再默认隐藏隐藏目录、`SKIP_DIRS` 名单或 `.DS_Store`。后续在设置页增加“忽略文件夹”配置，默认空（不忽略），登记为 Issue [#276](https://github.com/mirador-projects/mirador/issues/276)。本轮 PR 主 Issue 为 [#275](https://github.com/mirador-projects/mirador/issues/275)。
+- **产品方向**：只读浏览默认不限制、全部显示；不再默认隐藏隐藏目录、`SKIP_DIRS` 名单或 `.DS_Store`。本 PR 不实现忽略文件夹设置；后续是否增加由用户另行决定。本轮 PR 主 Issue 为 [#275](https://github.com/mirador-projects/mirador/issues/275)。
 - **目录列表**：`src/server/browse.rs` 移除 `.DS_Store`、隐藏目录、`SKIP_DIRS` 过滤，所有可读条目都显示；`filtered` 计数/空态只剩条目 metadata 读取失败来源。`/dist/` 不再显示 filtered 空态，而是列出 `__pycache__`。
 - **导航树**：`src/server/nav.rs` 与目录列表保持一致——隐藏目录、`node_modules`、`__pycache__`、`.DS_Store`、符号链接与 FIFO/socket 都出现；链接/特殊条目作为 `type:"file"` 节点、不展开、`loading_scene` 缺省；隐藏目录/`node_modules` 可懒加载，`dir=` 仍拒绝符号链接段与非目录。`src/server.rs` 删除 `SKIP_DIRS` 常量。安全边界（遍历/绝对路径/反斜杠/NUL/盘符/越界、根外 403、断链 404）与文件夹打包跳过链接规则不变。
 - **测试与规范**：更新 BRW-01/03/07、SEC-04、UI-06、UI-11、ARC-06 的单元/集成/夹具/规范及 `tests/README`、`docs/architecture.md`、`AGENTS.md`；`tests/check-source-contracts.mjs` 新增 BRW-01 组（8 项）固定旧过滤移除与导航一致策略。BRW-03 断言 141→98 是把隐藏/SKIP/`.DS_Store` 空态改为普通列表、filtered 仅保留 metadata 失败场景，不是覆盖缩水。
-- **仓库维护与架构分析**：开发前执行 `git gc --prune=now`，`.git` 738 MB → 384 MB（主仓库 objects 475→121 MB，format-tools 子模块 263 MB 不变），回收约 354 MB。报告第 4 节分析优化空间：共享目录扫描/忽略策略（#276 落点）、共享文件分类/加载场景、路径校验基础函数、导航预载/大目录性能（实测根 `/_nav` 41,060→55,401 B、约 2–3 ms；根列表 43,112→48,688 B，后续可评估预载深度/分页/忽略配置）、`filtered` 状态与文档扫描同名常量；本轮不顺手重构以避免行为与结构混改。
+- **仓库维护与架构分析**：开发前执行 `git gc --prune=now`，`.git` 738 MB → 384 MB（主仓库 objects 475→121 MB，format-tools 子模块 263 MB 不变），回收约 354 MB。报告第 4 节分析优化空间：共享目录扫描/条目分类、共享文件分类/加载场景、路径校验基础函数、导航预载/大目录性能（实测根 `/_nav` 41,060→55,401 B、约 2–3 ms；根列表 43,112→48,688 B，后续可评估预载深度/分页）、`filtered` 状态与文档扫描同名常量；本轮不顺手重构以避免行为与结构混改。
 - **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **526 passed / 1 ignored**；**88 features / 8647 assertions**；**1381** 分支行；**1650** 文档链接；源码契约 **465** 项；代码规模 生产 **143** 文件 / 测试 **255** 文件 / 生产函数 **1950**，超限 0。定向 7 场景 578 断言、单元 190 项、演示冒烟 21 项全过。报告见 `docs/testing/reports/2026-12-27-default-show-all-navigation.md`，证据见 `docs/testing/evidence/2026-12-27/default-show-all-nav/`。
 
 ### 统一文件类型元数据与内容保持门结构优化

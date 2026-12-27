@@ -70,4 +70,4 @@ integration: tests/integration/browse/nav.mjs
 - `nav_file_kind` 把 HTML/XHTML 归类为 `text`（不是独立 `html` 类型）；音频/视频文件 `file_kind` 为 `binary`、`loading_scene` 为 `preview`、`media` 为 `video`/`audio`；图片 `file_kind` 为 `image` 且 `media` 为 `image`。`media` 只表示媒体查看器可用，不改变 `loading_scene`。
 - `dir` 与 `active` 都受 4096 字节总长限制；`dir` 超限 404，`active` 超限静默忽略。
 - 真实 `_nav` 目录存在时，带 marker 的 `/_nav` 仍命中导航路由；只有 `/_nav/` 才回退目录。这是“真实路径优先”在精确路由上的例外。
-- 后续设置项（Issue #276）将允许用户配置忽略文件夹，默认空，启用后导航树与目录列表按同一配置过滤。
+- 当前不提供忽略/过滤设置：导航树与目录列表默认显示全部条目。

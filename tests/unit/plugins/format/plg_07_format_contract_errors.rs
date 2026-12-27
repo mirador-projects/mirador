@@ -446,6 +446,42 @@ async fn fallback_does_not_retry_output_timeout_or_unavailable() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn formatter_output_survives_a_transiently_open_executable() {
+    // Linux returns ETXTBSY when the executable is still open for writing.
+    // A just-written formatter script can hit that window while other
+    // parallel tests are forking; the spawn retry must ride it out, while
+    // platforms that allow executing the open file take the direct path.
+    let env = ControlEnv::new();
+    let host = default_host(&env);
+    let program = write_script(env.root(), "busy-exec", &script("printf ok"));
+    let writer = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&program)
+        .unwrap();
+    let provider = sys_provider(
+        "busy",
+        "busy-plugin",
+        &["txt"],
+        &program,
+        &[],
+        &[],
+        &[],
+        5000,
+        1,
+    );
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        drop(writer);
+    });
+    let output = execute_format_provider(&host, &provider, "x", "a.txt")
+        .await
+        .unwrap();
+    assert_eq!(output, "ok");
+    release.await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn fallback_retries_invalid_utf8_output() {
     let env = ControlEnv::new();
     let host = default_host(&env);

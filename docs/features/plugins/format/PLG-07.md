@@ -68,6 +68,7 @@ stderr 分类为：含 `let chains`/`unsupported edition`/`edition`/`unsupported
 ## 已知边界
 
 - **并发 gate 是立即拒绝**：`FormatGate` 使用 `try_acquire`，没有 5ms 等待/重试；槽位占满时当次请求立刻返回 `busy`，不会排队或等待前一个完成。旧描述里的「5ms」在当前实现中不存在（实测立即返回）。
+- **瞬态 spawn 忙会短暂重试**：系统格式化器启动遇到 `ExecutableFileBusy`（Linux 上刚写入或仍被打开的可执行文件会返回 `ETXTBSY`）、`Interrupted` 或 `WouldBlock` 时，最多重试 9 次 × 10ms；仍失败才归 `unavailable`。`NotFound`/权限等其余启动错误不重试；`fallback_args` 语义不变（`unavailable` 不触发回退）。定向测试 `formatter_output_survives_a_transiently_open_executable` 在 Linux 覆盖该窗口，macOS 走直接成功路径。
 - **两个 400 文案不同**：非 System provider 经 `/_format` 直接检查时为「该格式化器在浏览器端运行」；若绕过检查直接调用 `execute_format_provider` 则是 `unavailable`「该格式化器在浏览器中运行。……」。前端正常不会触发后者。
 - **stderr 分类是关键词启发式**：同一 stderr 同时命中多类时按 incompatibility → offline → parse → unknown 的顺序归并（edition 优先于 error）；未命中的报错归为 unknown。分类只影响文案与前端动作，不会重试业务错误（只有 fallback 参数会重试可重试类）。
 - **输出上限按 stdout 字节数**：等于上限通过，超过 1 字节即失败；错误消息用 `size_label`（如 8 → 「8 字节」，32M → 「32 MB」）。stdin 写入失败但 stdout 非空时仍按 stdout 判定（不额外报 invalid）。

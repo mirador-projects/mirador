@@ -114,10 +114,15 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - 报告：[`reports/2026-12-27-file-type-registry-content-gate.md`](reports/2026-12-27-file-type-registry-content-gate.md)
 - 证据：[`evidence/2026-12-27/file-type-registry-content-gate/`](evidence/2026-12-27/file-type-registry-content-gate/)
 
-2026-12-27 默认全显示与导航一致性（按用户确认移除隐藏目录、`SKIP_DIRS`、`.DS_Store` 默认过滤；目录列表与导航树都显示全部条目，符号链接/FIFO/socket 作为文件行/文件节点、导航不展开链接目录；`filtered` 空态仅保留 metadata 读取失败；保留路径/越界安全边界与文件夹打包跳过链接；设置页“忽略文件夹”登记为 Issue #276、默认不忽略；开发前 `git gc` 使 `.git` 738→384 MB；报告含架构与性能分析及实测）：
+2026-12-27 默认全显示与导航一致性（按用户确认移除隐藏目录、`SKIP_DIRS`、`.DS_Store` 默认过滤；目录列表与导航树都显示全部条目，符号链接/FIFO/socket 作为文件行/文件节点、导航不展开链接目录；`filtered` 空态仅保留 metadata 读取失败；保留路径/越界安全边界与文件夹打包跳过链接；当前不提供忽略文件夹设置；开发前 `git gc` 使 `.git` 738→384 MB；报告含架构与性能分析及实测）：
 
 - 报告：[`reports/2026-12-27-default-show-all-navigation.md`](reports/2026-12-27-default-show-all-navigation.md)
 - 证据：[`evidence/2026-12-27/default-show-all-nav/`](evidence/2026-12-27/default-show-all-nav/)
+
+2026-12-28 系统格式化器瞬态启动失败修复（PR #279 Ubuntu CI 的 PLG-07 偶发 `unavailable`：测试刚写入脚本即执行，Linux 返回 `ETXTBSY`；`run_system_formatter` 对 `ExecutableFileBusy`/`Interrupted`/`WouldBlock` 最多重试 9 次 ×10ms；新增 Linux 覆盖测试；Rust 526→527）：
+
+- 报告：[`reports/2026-12-28-plg07-startup-retry.md`](reports/2026-12-28-plg07-startup-retry.md)
+- 证据：[`evidence/2026-12-28/plg07-startup-retry/`](evidence/2026-12-28/plg07-startup-retry/)
 
 ## 旧文档与旧测试
 

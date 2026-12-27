@@ -175,7 +175,29 @@ async fn run_system_formatter(
     for (key, value) in env {
         command.env(key, value);
     }
-    let mut child = command.spawn().map_err(|_| FormatFailure::unavailable())?;
+    // A formatter executable can be transiently busy while another thread or
+    // process still holds it open for writing (Linux returns ETXTBSY for a
+    // freshly written script, for example). Retry only those transient spawn
+    // errors briefly; missing tools and permission errors stay unavailable.
+    let mut attempts = 0u8;
+    let mut child = loop {
+        match command.spawn() {
+            Ok(child) => break child,
+            Err(error)
+                if attempts < 9
+                    && matches!(
+                        error.kind(),
+                        std::io::ErrorKind::ExecutableFileBusy
+                            | std::io::ErrorKind::Interrupted
+                            | std::io::ErrorKind::WouldBlock
+                    ) =>
+            {
+                attempts += 1;
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Err(_) => return Err(FormatFailure::unavailable()),
+        }
+    };
     let stdin = child.stdin.take();
     let input = content.as_bytes().to_vec();
     let writer = async move {

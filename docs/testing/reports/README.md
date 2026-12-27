@@ -21,6 +21,7 @@
 | 2026-12-27 | 构建脚本格式化与特殊文件名高亮修复（JS/TS 尾逗号内容门、build.mjs 回归、.gitignore/.gitmodules/Cargo.lock 映射） | [2026-12-27-format-highlight-fixes.md](2026-12-27-format-highlight-fixes.md) | [evidence/2026-12-27/format-highlight-fixes/](../evidence/2026-12-27/format-highlight-fixes/) |
 | 2026-12-27 | 统一文件类型元数据（标签/高亮/图标/文本判定单一登记表）与内容保持门结构（共享尾逗号分析、按家族等价规则、5 组候选） | [2026-12-27-file-type-registry-content-gate.md](2026-12-27-file-type-registry-content-gate.md) | [evidence/2026-12-27/file-type-registry-content-gate/](../evidence/2026-12-27/file-type-registry-content-gate/) |
 | 2026-12-27 | 默认全显示与导航一致性（移除隐藏/SKIP/.DS_Store 过滤；链接/特殊文件导航与列表一致；git gc；架构与性能分析） | [2026-12-27-default-show-all-navigation.md](2026-12-27-default-show-all-navigation.md) | [evidence/2026-12-27/default-show-all-nav/](../evidence/2026-12-27/default-show-all-nav/) |
+| 2026-12-28 | PLG-07 系统格式化器瞬态启动失败修复（Linux ETXTBSY 重试 + 定向测试） | [2026-12-28-plg07-startup-retry.md](2026-12-28-plg07-startup-retry.md) | [evidence/2026-12-28/plg07-startup-retry/](../evidence/2026-12-28/plg07-startup-retry/) |
 
 ## 报告格式
 
