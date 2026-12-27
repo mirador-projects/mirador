@@ -79,10 +79,6 @@ export function languageOf(code: HTMLElement): string {
   return match ? match[1] : '代码';
 }
 
-export function isNarrow(): boolean {
-  return window.matchMedia('(max-width: 900px)').matches;
-}
-
 export function prefersReducedMotion(): boolean {
   return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }

@@ -18,11 +18,7 @@ fn fixture_root(id: &str) -> std::path::PathBuf {
 }
 
 fn state(root: &std::path::Path) -> AppState {
-    AppState::new(
-        std::fs::canonicalize(root).unwrap(),
-        false,
-        20 * 1024 * 1024,
-    )
+    AppState::new(std::fs::canonicalize(root).unwrap(), 20 * 1024 * 1024)
 }
 
 async fn get(app: Router, uri: &str) -> (StatusCode, String) {
@@ -92,26 +88,35 @@ async fn document_markup_exposes_accessible_names_live_regions_and_toc_semantics
         html.contains("role=\"radiogroup\" aria-labelledby=\"appearance-theme-label\""),
         "{html}"
     );
-    assert!(html.contains("id=\"search-input\" type=\"search\" name=\"q\" value=\"\" placeholder=\"搜索文件名和内容\" aria-label=\"搜索文件名和内容\""), "{html}");
-    assert!(
-        html.contains("class=\"icon-btn search-open\" id=\"search-open\""),
-        "{html}"
-    );
-    assert!(
-        html.contains("aria-label=\"全局搜索\" data-tip=\"全局搜索\" aria-expanded=\"false\""),
-        "{html}"
-    );
+    // Topbar search is removed from the markup; the in-file find controls stay.
+    for gone in [
+        "id=\"search-open\"",
+        "id=\"search-input\"",
+        "id=\"search-pop\"",
+        "id=\"search-form\"",
+        "aria-label=\"全局搜索\"",
+    ] {
+        assert!(
+            !html.contains(gone),
+            "removed control {gone} still present: {html}"
+        );
+    }
     assert!(html.contains("id=\"find-open\""), "{html}");
     assert!(html.contains("aria-label=\"在文件中搜索\""), "{html}");
-    assert!(html.contains("id=\"copy-file\""), "{html}");
-    assert!(html.contains("aria-label=\"复制全文\""), "{html}");
-    assert!(html.contains("id=\"export-pdf\""), "{html}");
-    assert!(html.contains("aria-label=\"导出 PDF\""), "{html}");
     assert!(
         html.contains("id=\"find-count\" role=\"status\" aria-live=\"polite\">0/0</span>"),
         "find counter is a polite status region: {html}"
     );
-    assert!(html.contains("class=\"find-panel\" id=\"find-panel\" role=\"search\" aria-label=\"在文件中查找\" hidden"), "{html}");
+    assert!(
+        html.contains(
+            "class=\"find-panel\" id=\"find-panel\" role=\"search\" aria-label=\"在文件中查找\" hidden"
+        ),
+        "{html}"
+    );
+    assert!(html.contains("id=\"copy-file\""), "{html}");
+    assert!(html.contains("aria-label=\"复制全文\""), "{html}");
+    assert!(html.contains("id=\"export-pdf\""), "{html}");
+    assert!(html.contains("aria-label=\"导出 PDF\""), "{html}");
     assert!(
         html.contains("id=\"appearance-status\" role=\"status\" aria-live=\"polite\""),
         "theme status live region: {html}"

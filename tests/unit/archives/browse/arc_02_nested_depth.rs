@@ -545,47 +545,9 @@ async fn ancestor_trees_stay_alive_while_a_nested_request_evicts() {
 }
 
 #[tokio::test]
-async fn archive_search_scope_falls_back_to_global_and_crumbs_keep_layers() {
+async fn archive_crumbs_keep_layers_and_download_names_use_entry_basename() {
     let root = fixture_root("ARC-02");
     let router = app(depth_state(&root, 2));
-
-    // Archive virtual directories are not real search scopes: a stale `dir` is
-    // dropped by a 302 to the canonical global search URL.
-    let (status, headers, _) = get(
-        &router,
-        "/search?__mirador=search&q=Inner%20note&dir=nested.zip%2Finner.zip",
-    )
-    .await;
-    assert_eq!(status, StatusCode::FOUND);
-    assert_eq!(
-        header(&headers, "location"),
-        "/search?__mirador=search&q=Inner%20note"
-    );
-    let (status, headers, _) = get(
-        &router,
-        "/search?__mirador=search&q=Archive&dir=nested.zip&cursor=5",
-    )
-    .await;
-    assert_eq!(status, StatusCode::FOUND);
-    assert_eq!(
-        header(&headers, "location"),
-        "/search?__mirador=search&q=Archive&cursor=5"
-    );
-
-    // Top-bar search on archive pages never carries a `dir` input.
-    for uri in [
-        "/nested.zip/",
-        "/nested.zip/inner.zip/",
-        "/nested.zip/inner.zip/note.md",
-    ] {
-        let (status, _, html) = get_doc(&router, uri).await;
-        assert_eq!(status, StatusCode::OK, "{uri}");
-        assert!(!html.contains("name=\"dir\""), "{uri}: {html}");
-        assert!(
-            html.contains("id=\"search-open\" href=\"/search?__mirador=search\""),
-            "{uri}: {html}"
-        );
-    }
 
     // Breadcrumbs point at each real/virtual ancestor; download names use the
     // entry basename.

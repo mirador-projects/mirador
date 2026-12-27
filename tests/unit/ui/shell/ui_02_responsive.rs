@@ -131,10 +131,13 @@ async fn page_markup_is_viewport_ready_and_js_agnostic() {
     );
     // Server markup has the full island head; collapse is a JS/CSS enhancement.
     assert!(body.contains("<div class=\"island-head\" data-has-meta=\"1\">"));
-    assert!(body.matches("class=\"action").count() >= 7);
+    assert_eq!(body.matches("<div class=\"island-actions\">").count(), 1);
+    assert_eq!(body.matches("class=\"action").count(), 7);
     assert!(body.contains("class=\"island-meta\""));
     assert!(body.contains("more-menu island-more") && body.contains("more-menu island-meta-menu"));
-    assert!(body.contains("data-islands=\"appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export\""));
+    assert!(body.contains("data-islands=\"appearance nav islandhead more totop scrollbar filetools toc code linetarget media export\""));
+    assert!(!body.contains("search-open") && !body.contains("search-pop"));
+    assert!(body.contains("id=\"find-open\"") && body.contains("id=\"find-panel\""));
     // Both the directory table and the long-name fixture exist for the matrix.
     let dir = get(&state, "/").await.body;
     assert!(dir.contains("class=\"dir-row\""));

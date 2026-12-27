@@ -31,7 +31,7 @@ pub(super) fn write_text(root: &Path, rel: &str, text: &str) {
 
 /// A state over the canonical root with the given preview limit.
 pub(super) fn state(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(std::fs::canonicalize(root).unwrap(), false, max_preview)
+    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview)
 }
 
 pub(super) async fn call(

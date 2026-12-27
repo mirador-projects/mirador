@@ -1,13 +1,9 @@
-//! ARC-06: archive previews, search/nav boundaries and folder packaging.
+//! ARC-06: archive previews, nav boundaries and folder packaging.
 
 use super::support::*;
 
 use axum::http::StatusCode;
 use mirador::archive::ArchiveKind;
-
-fn result_count(html: &str) -> usize {
-    html.matches("class=\"result-head\"").count()
-}
 
 fn flatten_nav(nodes: &[serde_json::Value], out: &mut Vec<serde_json::Value>) {
     for node in nodes {
@@ -230,80 +226,9 @@ async fn archive_html_and_markdown_are_same_origin_without_interstitials() {
 }
 
 #[tokio::test]
-async fn search_and_nav_never_scan_archive_contents_and_archive_scopes_fall_back() {
+async fn nav_lists_archive_files_and_never_exposes_virtual_entries() {
     let root = fixture_root("ARC-06");
     let router = app(state(&root));
-
-    // Content that only exists inside archives yields no results.
-    for query in [
-        "Inner%20note",
-        "Deepest%20markdown",
-        "hidden%20dir%20secret",
-        "7z%20%E5%8A%A0%E5%AF%86",
-    ] {
-        let (status, _, html) =
-            get_doc(&router, &format!("/search?__mirador=search&q={query}")).await;
-        assert_eq!(status, StatusCode::OK, "{query}");
-        assert_eq!(result_count(&html), 0, "{query}: {html}");
-        for archive in [
-            "nested.zip",
-            "sample.zip",
-            "folders.zip",
-            "trusted-links.tar.gz",
-        ] {
-            assert!(!html.contains(archive), "{query} leaked {archive}: {html}");
-        }
-    }
-    // Real files still match; archive copies of the same content are not double counted.
-    let (status, _, html) = get_doc(&router, "/search?__mirador=search&q=Archive%20A").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(result_count(&html), 1, "{html}");
-    assert!(html.contains("href=\"/docs/a.md\""), "{html}");
-    assert!(!html.contains("sample.zip/docs"), "{html}");
-    let (status, _, html) = get_doc(&router, "/search?__mirador=search&q=real-only-marker").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(result_count(&html), 1, "{html}");
-    assert!(html.contains("href=\"/docs/real-only.md\""), "{html}");
-
-    // A stale virtual `dir` scope redirects (302) to canonical global search.
-    for (uri, location) in [
-        (
-            "/search?__mirador=search&q=Archive%20A&dir=sample.zip%2Fdocs",
-            "/search?__mirador=search&q=Archive%20A",
-        ),
-        (
-            "/search?__mirador=search&q=Inner%20note&dir=nested.zip%2Finner.zip&cursor=5",
-            "/search?__mirador=search&q=Inner%20note&cursor=5",
-        ),
-    ] {
-        let (status, headers, _) = get(&router, uri).await;
-        assert_eq!(status, StatusCode::FOUND, "{uri}");
-        assert_eq!(header(&headers, "location"), location, "{uri}");
-    }
-    let (status, _, html) = get_doc(&router, "/search?__mirador=search&q=Archive%20A").await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(!html.contains("name=\"dir\""), "{html}");
-    assert!(html.contains("href=\"/docs/a.md\""), "{html}");
-    assert!(!html.contains("sample.zip/docs"), "{html}");
-
-    // Top-bar search scope: archive pages omit dir; real directories keep it.
-    for uri in [
-        "/sample.zip/docs/",
-        "/sample.zip/docs/a.md",
-        "/nested.zip/inner.zip/",
-    ] {
-        let (_, _, html) = get_doc(&router, uri).await;
-        assert!(!html.contains("name=\"dir\""), "{uri}: {html}");
-        assert!(
-            html.contains("href=\"/search?__mirador=search\""),
-            "{uri}: {html}"
-        );
-    }
-    let (_, _, html) = get_doc(&router, "/docs/").await;
-    assert!(
-        html.contains("<input type=\"hidden\" name=\"dir\" value=\"docs\">"),
-        "{html}"
-    );
 
     // Nav tree lists archive files as real binary leaves with the extract scene
     // and never contains archive-only entries or virtual paths.

@@ -13,11 +13,10 @@ import {
 
 const FIELD_KEYS = [
   'host', 'port', 'root',
-  'max_preview', 'archive_max_depth', 'no_search',
+  'max_preview', 'archive_max_depth',
   'export_max_bytes', 'export_max_pages', 'export_max_depth',
   'archive_max_bytes', 'archive_max_extracted_bytes', 'archive_max_entries',
-  'archive_max_entry_bytes', 'archive_cache_bytes', 'search_scan_files',
-  'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file',
+  'archive_max_entry_bytes', 'archive_cache_bytes',
   'folder_zip_max_bytes', 'format_max_output_bytes', 'format_max_concurrency',
   'tls_cert_path', 'tls_key_path', 'verbose',
 ].sort();
@@ -132,7 +131,7 @@ export const set09 = {
             hostNote: document.getElementById('settings-help-host')?.textContent || '',
             portCopy: document.getElementById('settings-help-port')?.textContent || '',
             archiveCopy: document.getElementById('settings-help-archive_max_bytes')?.textContent || '',
-            timeCopy: document.getElementById('settings-help-search_scan_time_ms')?.textContent || '',
+            removedSearchHelp: ['no_search', 'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file'].filter((key) => document.getElementById('settings-help-' + key) || document.querySelector('[data-help-trigger="' + key + '"]')),
             tlsCopy: document.getElementById('settings-help-tls_cert_path')?.textContent || '',
             noDuplicateHelpInFieldTitles: [...document.querySelectorAll('.settings-field > span, .settings-check > span')].every((span) => {
               const clone = span.cloneNode(true);
@@ -144,7 +143,9 @@ export const set09 = {
         t.eq('every help trigger and panel pair is well formed', inventory.problems, []);
         t.eq('trigger count matches panel count', [inventory.triggerCount, inventory.panelCount], [inventory.triggerCount, inventory.triggerCount]);
         t.eq('trigger keys are the field keys plus every plugin card key', inventory.triggerKeys, [...FIELD_KEYS, ...inventory.cardKeys].sort());
+        t.eq('field help keys cover the 19 remaining fields', FIELD_KEYS.length, 19);
         t.eq('plugin help is keyed by cards, not a fixed count', [inventory.cardKeys.length, inventory.pluginTriggerKeys.length, inventory.cards], [inventory.cards, inventory.cards, inventory.cards]);
+        t.eq('removed search help triggers and panels are absent', inventory.removedSearchHelp, []);
         t.eq('unconfigured TLS has no tls_clear help or checkbox', [inventory.hasTlsClearHelp, inventory.tlsClearCheckbox], [false, false]);
         t.eq('dependency tooltip is a real DOM bubble linked by ARIA', [Boolean(inventory.depHost), inventory.depHost?.role, inventory.depHost?.hasTip, inventory.depHost?.described.startsWith('help-tip-')], [true, 'note', true, true]);
         t.includes('dependency tooltip names markdown rendering', inventory.depHost?.tip || '', 'Markdown 渲染');
@@ -152,7 +153,6 @@ export const set09 = {
         t.includes('host help carries the exposure consequence', inventory.hostNote, '局域网设备可读取整个根目录（含隐藏文件与 .git）');
         t.includes('port help states its default', inventory.portCopy, '8000');
         t.includes('archive help keeps the 2 GB advice', inventory.archiveCopy, '可提高到 2 GB');
-        t.includes('search time help keeps its default and advice', inventory.timeCopy, '1200 毫秒');
         t.includes('TLS help keeps pairing guidance', inventory.tlsCopy, '只填证书或私钥任一项会校验失败');
         t.eq('field titles do not duplicate long help copy', inventory.noDuplicateHelpInFieldTitles, true);
 

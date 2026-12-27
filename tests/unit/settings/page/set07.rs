@@ -201,18 +201,6 @@ async fn parses_service_sizes_legacy_flat_fields_and_rejects_bad_input() {
             Some("archive_max_entries"),
             "压缩包最多条目数不能为空",
         ),
-        (
-            "scan files empty",
-            Box::new(|f: &mut FormData| f.set("search_scan_files", String::new())),
-            Some("search_scan_files"),
-            "搜索单批最多扫描文件数不能为空",
-        ),
-        (
-            "max hits zero",
-            Box::new(|f: &mut FormData| f.set("search_max_hits", "0".to_string())),
-            Some("search_max_hits"),
-            "搜索结果最多条数必须大于 0",
-        ),
     ];
     for (label, mutate, field, message) in cases {
         let mut form = h.valid_form();
@@ -248,7 +236,6 @@ async fn resource_limits_defaults_overrides_and_archive_depth() {
     let saved = h.post(&cookie, &base, true, &[]).await;
     assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
     let stored = h.stored();
-    assert_eq!(stored.search_max_groups, Some(40));
     assert_eq!(stored.archive_max_entries, Some(20000));
     assert_eq!(stored.format_max_concurrency, Some(2));
     assert_eq!(stored.archive_max_depth, Some(2));
@@ -265,11 +252,6 @@ async fn resource_limits_defaults_overrides_and_archive_depth() {
         ("archive_max_entry_bytes_unit", "M"),
         ("archive_cache_bytes_value", "3"),
         ("archive_cache_bytes_unit", "G"),
-        ("search_scan_files", "1800"),
-        ("search_scan_time_ms", "900"),
-        ("search_max_groups", "25"),
-        ("search_max_hits", "150"),
-        ("search_hits_per_file", "4"),
         ("folder_zip_max_bytes_value", "128"),
         ("folder_zip_max_bytes_unit", "M"),
         ("format_max_output_bytes_value", "16"),
@@ -288,16 +270,10 @@ async fn resource_limits_defaults_overrides_and_archive_depth() {
     assert_eq!(limits.archive.max_entries, 1234);
     assert_eq!(limits.archive.max_entry_bytes, 50 * 1024 * 1024);
     assert_eq!(limits.archive.cache_bytes, 3 * 1024 * 1024 * 1024);
-    assert_eq!(limits.search.scan_files, 1800);
-    assert_eq!(limits.search.scan_time_ms, 900);
-    assert_eq!(limits.search.max_groups, 25);
-    assert_eq!(limits.search.max_hits, 150);
-    assert_eq!(limits.search.hits_per_file, 4);
     assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
     assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
     assert_eq!(limits.format.max_concurrency, 3);
     assert_eq!(stored.archive_max_depth, Some(3));
-    assert_eq!(stored.search_max_groups, Some(25));
     assert_eq!(stored.folder_zip_max_bytes.as_deref(), Some("128M"));
 
     for depth in ["1", "5"] {

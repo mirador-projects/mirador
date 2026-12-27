@@ -1,5 +1,4 @@
-// MD-06: document line targeting (`#L<n>`), scroll/highlight lifecycle and
-// search-result landing on rendered Markdown lines.
+// MD-06: document line targeting (`#L<n>`) and scroll/highlight lifecycle.
 
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -34,8 +33,6 @@ export async function runMd06(t, ctx) {
   };
   const headingL1 = lineNumber(headingSource, '# L1');
   const headingBody = lineNumber(headingSource, 'L1 heading paragraph.');
-  const searchSource = await fixtureText(root, 'search.md');
-  const searchLine = lineNumber(searchSource, 'first needle line');
 
   // Dynamic lazy-highlight document: a code block far below the initial fold.
   const lazyLines = ['# Lazy Doc', ''];
@@ -212,20 +209,6 @@ export async function runMd06(t, ctx) {
       t.eq('MD-06 heading hash after line target clears the class', await page.waitFor(`document.querySelectorAll('.line-target').length === 0`, 2000), true);
       const headingScroll = await page.waitFor(`document.querySelector('.content-card').scrollTop > 0`, 2000);
       t.eq('MD-06 heading hash scrolls the card to the section', headingScroll, true);
-
-      // --- search result lands on the rendered line ------------------------
-      await page.goto(`${server.url}/search?__mirador=search&q=needle`);
-      await page.waitFor(`document.querySelector('.hit') !== null`, 4000);
-      const hitHref = await page.evaluate(`document.querySelector('.hit')?.getAttribute('href') || ''`);
-      t.eq('MD-06 search content hit links to the rendered markdown line', hitHref, `/search.md#L${searchLine}`);
-      await clickLocator(page, '.hit');
-      const landed = await page.waitFor(
-        `location.pathname === '/search.md' && location.hash === '#L${searchLine}' && document.querySelector('.line-target') !== null`,
-        4000,
-      );
-      t.eq('MD-06 clicking a search hit lands on the doc line target', landed, true);
-      const searchTarget = await targetInfo();
-      t.eq('MD-06 search landing targets the matching paragraph', [searchTarget.tag, searchTarget.text.includes('first needle line')], ['P', true]);
 
       // --- page load on a lazily highlighted code block --------------------
       await page.goto(`${server.url}/lazy.md#L${lazyAlpha}`);

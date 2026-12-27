@@ -27,7 +27,7 @@ fn from_copy_inherits_source_settings_and_explicit_flags_override() {
         root: Some(root_a.to_string_lossy().to_string()),
         max_preview: Some("7K".to_string()),
         export_max_pages: Some(12),
-        search_max_groups: Some(25),
+        format_max_concurrency: Some(3),
         folder_zip_max_bytes: Some("128M".to_string()),
         archive_max_depth: Some(3),
         plugins: BTreeMap::from([("format-prettier".to_string(), false)]),
@@ -64,7 +64,7 @@ fn from_copy_inherits_source_settings_and_explicit_flags_override() {
     assert_eq!(effective.root, root_b);
     assert_eq!(effective.max_preview, "9K");
     assert_eq!(effective.export_max_pages, 12);
-    assert_eq!(effective.search_max_groups, 25);
+    assert_eq!(effective.format_max_concurrency, 3);
     assert_eq!(effective.folder_zip_max_bytes, "128M");
     assert_eq!(effective.archive_max_depth, 3);
     assert_eq!(effective.plugins.get("format-prettier"), Some(&false));
@@ -78,12 +78,12 @@ fn from_copy_inherits_source_settings_and_explicit_flags_override() {
     );
     assert_eq!(reloaded.max_preview.as_deref(), Some("9K"));
     assert_eq!(reloaded.export_max_pages, Some(12));
-    assert_eq!(reloaded.search_max_groups, Some(25));
+    assert_eq!(reloaded.format_max_concurrency, Some(3));
     assert_eq!(reloaded.folder_zip_max_bytes.as_deref(), Some("128M"));
     assert_eq!(reloaded.archive_max_depth, Some(3));
     assert_eq!(reloaded.plugins.get("format-prettier"), Some(&false));
     let limits = reloaded.limits().unwrap();
-    assert_eq!(limits.search.max_groups, 25);
+    assert_eq!(limits.format.max_concurrency, 3);
     assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
     // Copying and writing the target never modifies the source unit.
     assert_eq!(
@@ -125,7 +125,18 @@ fn settings_carry_plugins_but_no_removed_security_fields() {
     let effective = EffectiveSettings::from_cli(&parse_cli(&[]), dir.path());
     let round_trip = effective.to_stored();
     let text = toml::to_string_pretty(&round_trip).unwrap();
-    for forbidden in ["trusted", "security_level", "safe", "html_port"] {
+    for forbidden in [
+        "trusted",
+        "security_level",
+        "safe",
+        "html_port",
+        "search_scan_files",
+        "search_scan_time_ms",
+        "search_max_groups",
+        "search_max_hits",
+        "search_hits_per_file",
+        "no_search",
+    ] {
         assert!(!text.contains(forbidden), "{text}");
     }
     let reloaded = load_stored_from(&path);

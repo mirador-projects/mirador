@@ -8,7 +8,6 @@
 - `headings.md`：h1–h6、重复与 `重复-1` 冲突去重、中文/emoji/标点 slug、标题内强调/代码/链接、空标题 `-1`；`script.md` 用于真实浏览器 CSP 断言（裸 script/onerror/javascript: 不执行）。
 - `frontmatter*.md`、`boundary.md`：front matter 消费与原始行号、CRLF、空块、未闭合与正文中 YAML 边界。
 - `doc.md`、`doc.markdown`、`UPPER.MD`、`UPPER.MARKDOWN`：渲染入口；`comp.mdx`、`manifest.mf`：源码页（MDX/Manifest 标签、无预览）；`page.html`、`page.xhtml`：主 origin 原字节顶层文档（`?raw=1` 为源码页）。
-- `search.md`：扩展名搜索结果链接关系（`.md` → `#L`、`.mdx`/`.mf` → 源码页 `#L`、`.html` → `?raw=1#L`）。
 - `img.png`、`guide.md`：复用旧夹具输入；`UPPER.MD` 与 `doc.md` 内容相同，避免大小写不敏感文件系统冲突。
 
 ## 运行

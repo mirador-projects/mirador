@@ -160,7 +160,7 @@ impl Harness {
             instance,
             save_lock: Arc::new(AsyncMutex::new(())),
         });
-        let mut state = AppState::new(root.clone(), false, 0)
+        let mut state = AppState::new(root.clone(), 0)
             .with_runtime(runtime.clone())
             .with_tls(opts.listening_tls);
         if !opts.global {

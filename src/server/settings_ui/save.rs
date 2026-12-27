@@ -112,19 +112,6 @@ pub(super) fn apply_saved_snapshot(
             .archive_cache_bytes
             .clone()
             .unwrap_or_else(|| current.archive_cache_bytes.clone()),
-        search_scan_files: stored
-            .search_scan_files
-            .unwrap_or(current.search_scan_files),
-        search_scan_time_ms: stored
-            .search_scan_time_ms
-            .unwrap_or(current.search_scan_time_ms),
-        search_max_groups: stored
-            .search_max_groups
-            .unwrap_or(current.search_max_groups),
-        search_max_hits: stored.search_max_hits.unwrap_or(current.search_max_hits),
-        search_hits_per_file: stored
-            .search_hits_per_file
-            .unwrap_or(current.search_hits_per_file),
         folder_zip_max_bytes: stored
             .folder_zip_max_bytes
             .clone()
@@ -139,7 +126,6 @@ pub(super) fn apply_saved_snapshot(
         archive_max_depth: stored
             .archive_max_depth
             .unwrap_or(current.archive_max_depth),
-        no_search: stored.no_search.unwrap_or(current.no_search),
         tls_cert: stored.tls_cert.as_ref().map(PathBuf::from),
         tls_key: stored.tls_key.as_ref().map(PathBuf::from),
         verbose: stored.verbose.unwrap_or(current.verbose),

@@ -5,10 +5,6 @@ import { withServer, withPage, fetchText, newSettingsLink, sleep } from '../../s
 import { click, press } from './_interaction-common.mjs';
 
 const NAV_HEADERS = { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
-const textOf = (html, selector) => {
-  const match = new RegExp(`<${selector}[^>]*>([\\s\\S]*?)</${selector}>`).exec(html);
-  return match ? match[1].replace(/<[^>]+>/g, '').trim() : '';
-};
 const titleOf = (html) => /<title>([^<]*)<\/title>/.exec(html)?.[1] || '';
 
 async function prepare(ctx) {
@@ -16,9 +12,6 @@ async function prepare(ctx) {
   await mkdir(join(ctx.fixtureRoot, 'shallow-empty'), { recursive: true });
   await mkdir(join(ctx.fixtureRoot, 'filtered', '.hidden'), { recursive: true });
   await writeFile(join(ctx.fixtureRoot, 'filtered', '.hidden', 'keep.md'), '# hidden\n');
-  for (let i = 0; i < 45; i += 1) {
-    await writeFile(join(ctx.fixtureRoot, `needle-${String(i).padStart(2, '0')}.md`), `# needle ${i}\n\nneedle 内容 ${i}\n`);
-  }
 }
 
 async function pageCopy(t, server) {
@@ -28,7 +21,6 @@ async function pageCopy(t, server) {
     ['/', 'root · mirador', ''],
     ['/empty/deep/', 'deep · mirador', '此目录为空'],
     ['/filtered/', 'filtered · mirador', '目录内容未显示'],
-    ['/search?__mirador=search&q=关键词', '搜索 关键词 · mirador', '关键词'],
     ['/missing-page', '页面不存在 · mirador', '页面不存在'],
   ];
   for (const [path, title, heading] of pages) {
@@ -42,25 +34,18 @@ async function pageCopy(t, server) {
   const doc = (await fetchText(`${server.url}/doc.md`)).text;
   const actionLabels = [...doc.matchAll(/class="action[^"]*"[^>]*>[\s\S]*?<span>([^<]*)<\/span>/g)].map((match) => match[1]);
   t.eq('document island actions keep the fixed order and labels', actionLabels.slice(0, 7), ['搜索', '复制', '下载', '源码', '导出图片', '导出 PDF', '导出 HTML']);
+  t.eq('document page keeps find controls but has no topbar search controls', [['search-open', 'search-pop', 'search-form'].some((id) => doc.includes(`id="${id}"`)), doc.includes('id="find-open"'), doc.includes('id="find-panel"')], [false, true, true]);
   t.includes('document metadata labels the encoding as 检测编码', doc, '检测编码：UTF-8');
   const metaChips = [...doc.matchAll(/class="island-meta-item[^"]*"[^>]*>([^<]*)</g)].map((match) => match[1].trim());
   t.eq('document metadata keeps the five chips', [metaChips.length, metaChips[0], metaChips.includes('UTF-8'), metaChips.some((chip) => /^\d+ 行$/.test(chip)), metaChips.some((chip) => /^\d{4}-\d{2}-\d{2} /.test(chip))], [5, 'Markdown', true, true, true]);
   const src = (await fetchText(`${server.url}/src.rs`)).text;
-  t.eq('source page keeps its title suffix, actions and detection label', [titleOf(src), src.includes('aria-label="在文件中搜索"'), src.includes('aria-label="复制全文"'), src.includes('检测编码：UTF-8'), src.includes('无内置格式化器')], ['src.rs · 源码 · mirador', true, true, true, false]);
+  t.eq('source page keeps its title suffix, actions and detection label', [titleOf(src), src.includes('aria-label="在文件中搜索"'), src.includes('aria-label="复制全文"'), src.includes('id="find-open"'), src.includes('检测编码：UTF-8'), src.includes('无内置格式化器')], ['src.rs · 源码 · mirador', true, true, true, true, false]);
   const dir = (await fetchText(`${server.url}/`)).text;
   t.eq('directory page has no redundant 项目数/目录/文件 group copy', [dir.includes('项目数'), dir.includes('class="group-title"'), dir.includes('>目录<'), dir.includes('>文件<')], [false, false, false, false]);
 
-  // Search copy: 结果 not 命中, exact vs shown counts, empty states, continue-search copy.
-  const search = (await fetchText(`${server.url}/search?__mirador=search&q=关键词`)).text;
-  t.eq('search result page uses 结果 counts and quoted query heading', [textOf(search, 'h1'), search.includes('1 个文件'), search.includes('1 条结果'), search.includes('命中'), textOf(search, 'title')], ['搜索 “关键词”', true, true, false, '搜索 关键词 · mirador']);
-  t.eq('search result rows are links with short labels', [/aria-label="打开 /.test(search), (search.match(/class="hit"/g) || []).length >= 1], [true, true]);
-  const emptySearch = (await fetchText(`${server.url}/search?__mirador=search`)).text;
-  t.includes('empty search query explains the content scope', emptySearch, '搜索文件名和内容，支持 Markdown 与文本文件。');
-  t.includes('empty search query prompts for a keyword', emptySearch, '在上方输入关键词开始搜索。');
-  const noResult = (await fetchText(`${server.url}/search?__mirador=search&q=不存在词`)).text;
-  t.includes('no-result search copy suggests a shorter keyword', noResult, '没有找到相关内容。请换一个更短的关键词。');
-  const more = (await fetchText(`${server.url}/search?__mirador=search&q=needle`)).text;
-  t.eq('partial search batch reports 已显示 counts and keeps the continue link', [/data-search-state="partial"/.test(more), more.includes('已显示 40 个文件'), more.includes('已显示 120 条结果'), /这一轮搜索了 \d+ 个文件，还有更多文件未搜索。/.test(more), more.includes('继续搜索'), more.includes('data-search-exact="0"')], [true, true, true, true, true, true]);
+  // Removed search route: plain 404 copy, never the old search result page.
+  const removedSearch = await fetchText(`${server.url}/search?__mirador=search&q=关键词`);
+  t.eq('removed search route renders the 404 page without search copy', [removedSearch.status, titleOf(removedSearch.text), removedSearch.text.includes('搜索 “关键词”'), removedSearch.text.includes('搜索文件名和内容'), removedSearch.text.includes('继续搜索'), removedSearch.text.includes('data-search-state')], [404, '页面不存在 · mirador', false, false, false, false]);
 
   // Archive notices: skipped entries (out-of-root links and special files) and nesting depth.
   const links = (await fetchText(`${server.url}/links.zip/`)).text;
@@ -103,12 +88,6 @@ async function browserCopy(t, ctx, server) {
     const filtered = await page.evaluate(`({ state: document.querySelector('.empty-state')?.dataset.emptyState, title: document.querySelector('.empty-state h1')?.textContent, desc: document.querySelector('.empty-desc')?.textContent, chip: document.querySelector('.empty-chip')?.textContent.trim() })`);
     t.eq('filtered empty state copy reports the hidden count', [filtered.state, filtered.title, filtered.desc, filtered.chip], ['filtered', '目录内容未显示', '暂无可显示的内容。', '1 项未显示']);
 
-    // Search page visible copy stays free of 命中 and shows 结果.
-    await page.goto(`${server.url}/search?__mirador=search&q=关键词`);
-    await page.waitFor(`document.querySelector('.search-head h1') !== null`, 2500);
-    const search = await page.evaluate(`({ h1: document.querySelector('.search-head h1')?.textContent, meta: Array.from(document.querySelectorAll('.search-head .badge-label')).map((el) => el.textContent.trim()), body: document.body.innerText })`);
-    t.eq('search page visible counts read 个文件 / 条结果 and never 命中', [search.h1, search.meta, search.body.includes('命中')], ['搜索 “关键词”', ['1 个文件', '1 条结果'], false]);
-
     // Archive notices are visible through the native details summary.
     await page.goto(`${server.url}/links.zip/`);
     await page.waitFor(`window.__miradorIslands?.mounted.includes('islandhead')`, 3000);
@@ -121,6 +100,7 @@ async function browserCopy(t, ctx, server) {
     // Toast copy and live region on a failed copy.
     await page.goto(`${server.url}/doc.md`);
     await page.waitFor(`window.__miradorIslands?.mounted.includes('filetools')`, 3000);
+    t.eq('document topbar exposes no search entry, popover or form', await page.evaluate(`!document.getElementById('search-open') && !document.getElementById('search-pop') && !document.getElementById('search-form')`), true);
     await page.evaluate(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('denied'); } } }); document.execCommand = () => false;`);
     await click(page, '#copy-file');
     const toast = await page.waitFor(`document.getElementById('mirador-toast') !== null`, 2500);

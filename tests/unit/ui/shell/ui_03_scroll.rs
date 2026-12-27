@@ -77,8 +77,59 @@ fn print_and_no_js_boundaries_css() {
     let css = normalized_css();
     assert!(css.contains("@media print { html, body { height: auto; overflow: visible; } .app { height: auto; display: block; } .content-card { height: auto; overflow: visible; } }"));
     assert!(css.contains(".topbar, .nav-panel, .nav-scrim, .page-head, .doc-head, .island-head, .gap-crumb, .find-panel, .toc-rail, .toc-inline, .media-viewer, .totop, .code-bar, .card-scrollbar { display: none !important; }"));
-    assert!(css.contains("html.no-js .appearance-toggle, html.no-js .instance-toggle, html.no-js .instance-pop, html.no-js .toc-rail, html.no-js .toc-inline, html.no-js .search-pop { display: none !important; }"));
+    assert!(css.contains("html.no-js .appearance-toggle, html.no-js .instance-toggle, html.no-js .instance-pop, html.no-js .toc-rail, html.no-js .toc-inline { display: none !important; }"));
     assert!(css.contains(".topbar, .gap-crumb, .nav-panel, .nav-scrim, .island-head, .toc-rail, .toc-island, .toc-inline, .media-viewer, .totop, .code-bar, .card-scrollbar { display: none !important; }"));
+    assert!(!css.contains(".search-pop"));
+}
+
+#[test]
+fn search_runtime_tokens_are_absent_and_find_runtime_is_kept_in_the_bundle() {
+    let js = String::from_utf8_lossy(mirador::assets::APP_JS);
+    for gone in [
+        "search-pop",
+        "search-open",
+        "search-input",
+        "search-form",
+        "search-more",
+        "search-page-form",
+        "search-wrap",
+        "search-submit",
+        "正在搜索",
+        "全局搜索",
+        "搜索文件名和内容",
+    ] {
+        assert!(
+            !js.contains(gone),
+            "removed search runtime token still bundled: {gone}"
+        );
+    }
+    for kept in [
+        "find-panel",
+        "find-open",
+        "find-input",
+        "find-count",
+        "find-hit",
+        "mark.find-hit",
+    ] {
+        assert!(
+            js.contains(kept),
+            "find runtime token missing from bundle: {kept}"
+        );
+    }
+}
+
+#[test]
+fn find_panel_styles_are_present() {
+    let css = normalized_css();
+    for needle in [
+        ".island-head .find-panel {",
+        ".find-input {",
+        ".find-count {",
+        "mark.find-hit {",
+        "mark.find-hit.is-active {",
+    ] {
+        assert!(css.contains(needle), "find style missing: {needle}");
+    }
 }
 
 #[tokio::test]
@@ -86,7 +137,7 @@ async fn every_page_kind_mounts_totop_and_scrollbar_islands() {
     let state = state("UI-03");
     let doc = get(&state, "/doc.md").await.body;
     assert!(doc.contains("data-totop=\"1\""));
-    assert!(doc.contains("data-islands=\"appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export\""));
+    assert!(doc.contains("data-islands=\"appearance nav islandhead more totop scrollbar filetools toc code linetarget media export\""));
     assert!(doc.contains("data-page=\"doc\""));
     assert!(doc.contains("class=\"content-card doc-card\""));
 
@@ -96,16 +147,22 @@ async fn every_page_kind_mounts_totop_and_scrollbar_islands() {
 
     let dir = get(&state, "/").await.body;
     assert!(dir.contains("data-page=\"dir\""));
-    assert!(dir.contains("appearance nav search dirrows dirzip media more totop scrollbar"));
+    assert!(dir.contains("appearance nav dirrows dirzip media more totop scrollbar"));
 
-    let search = get(&state, "/search?__mirador=search&q=scroll").await.body;
-    assert!(search.contains("data-page=\"search\""));
-    assert!(search.contains("appearance nav search totop scrollbar"));
+    // The removed /search route is now an ordinary error page.
+    let removed_search = get(&state, "/search?__mirador=search&q=scroll").await;
+    assert_eq!(removed_search.status, 404);
+    assert!(removed_search.body.contains("data-page=\"other\""));
+    assert!(
+        removed_search
+            .body
+            .contains("appearance nav totop scrollbar")
+    );
 
     let missing = get(&state, "/missing").await.body;
     assert!(missing.contains("data-page=\"other\""));
     assert!(missing.contains("<div class=\"content-card\">"));
-    assert!(missing.contains("appearance nav search totop scrollbar"));
+    assert!(missing.contains("appearance nav totop scrollbar"));
 
     // Empty directory state also lives inside the scrollable content card.
     let temp = tempfile::tempdir().unwrap();
@@ -116,7 +173,7 @@ async fn every_page_kind_mounts_totop_and_scrollbar_islands() {
         empty.contains("data-empty-state=\"shallow\""),
         "empty markup: {empty}"
     );
-    assert!(empty.contains("appearance nav search dirrows dirzip media more totop scrollbar"));
+    assert!(empty.contains("appearance nav dirrows dirzip media more totop scrollbar"));
 }
 
 #[tokio::test]
@@ -124,7 +181,9 @@ async fn source_pages_expose_minimap_only_when_not_lightweight() {
     let state = state("UI-03");
     let normal = get(&state, "/code.js").await.body;
     assert!(normal.contains("data-page=\"source\""));
-    assert!(normal.contains("data-islands=\"appearance nav search islandhead more totop scrollbar filetools source minimap\""));
+    assert!(normal.contains(
+        "data-islands=\"appearance nav islandhead more totop scrollbar filetools source minimap\""
+    ));
     assert!(!normal.contains("data-source-lite=\"1\""));
     assert!(normal.contains("class=\"source-wrap\""));
     assert!(!normal.contains("toc-rail"));
@@ -133,15 +192,18 @@ async fn source_pages_expose_minimap_only_when_not_lightweight() {
     let lite_state = state_with(&fixture_root("UI-03"), 300);
     let lite = get(&lite_state, "/code.js").await.body;
     assert!(lite.contains("data-source-lite=\"1\""));
-    assert!(lite.contains(
-        "data-islands=\"appearance nav search islandhead more totop scrollbar filetools\""
-    ));
+    assert!(
+        lite.contains("data-islands=\"appearance nav islandhead more totop scrollbar filetools\"")
+    );
     let lite_islands = attr(&lite, "data-islands");
     assert!(!lite_islands.contains("minimap") && !lite_islands.contains("source"));
     assert!(!lite.contains("class=\"minimap\"") && !lite.contains("find-panel"));
+    assert!(!lite.contains("find-open") && !lite.contains("search-open"));
     assert!(lite.contains("<div class=\"source-wrap\" data-source-lite=\"1\">"));
     // A small file stays normal source under the same threshold.
     let small = get(&lite_state, "/short.js").await.body;
     assert!(!small.contains("data-source-lite=\"1\""));
     assert!(small.contains("minimap") && small.contains("find-panel"));
+    assert!(small.contains("find-open"));
+    assert!(!small.contains("search-open"));
 }

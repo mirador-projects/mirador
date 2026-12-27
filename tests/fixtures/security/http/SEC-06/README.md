@@ -12,7 +12,7 @@
 ## 覆盖分支
 
 - 主 origin：`text/html` / `application/xhtml+xml` 原字节顶层返回、无外壳/无 CSP/无强制 charset/无 302；脚本、localStorage、同源 fetch 在浏览器执行；`?view=1` 无独立语义；HTML 可执行 JS。
-- 源码页：`?raw=1` 源码页（页面 CSP、行锚点、同源相对预览链接 `/{encoded}`）；目录与搜索给出 `?raw=1` 入口；`.mf` 仅源码；`.epub` 只按归档容器浏览。
+- 源码页：`?raw=1` 源码页（页面 CSP、行锚点、同源相对预览链接 `/{encoded}`）；目录给出 `?raw=1` 入口；`.mf` 仅源码；`.epub` 只按归档容器浏览。
 - 下载：`?download=1` 原字节附件、无 charset/无 CSP、`download` 优先于 `raw`。
 - 归档内 HTML/XHTML 同规则；加密条目渲染同源密码弹窗且不泄露内容；`/locked.zip/` 不 302。
 - 无第二 origin：运行记录无 `html_port`，`?open=` 不再拦截 Markdown/HTML，旧 `--trust/--untrusted/--safe/--security-level/--html-port` 已删除。

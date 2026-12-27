@@ -62,6 +62,11 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - 报告：[`reports/2026-12-27-table-width.md`](reports/2026-12-27-table-width.md)
 - 证据：[`evidence/2026-12-27/table-width/`](evidence/2026-12-27/table-width/)
 
+2026-12-27 移除全文搜索（保留主岛页内查找；删除 `/search`、顶栏搜索入口、搜索设置/CLI/插件与相关规范/夹具/测试；文档/源码页的 `#find-open` 查找面板保留；`/search` 回到普通文件路径，旧设置键忽略并丢弃）：
+
+- 报告：[`reports/2026-12-27-remove-search.md`](reports/2026-12-27-remove-search.md)
+- 证据：[`evidence/2026-12-27/remove-search/`](evidence/2026-12-27/remove-search/)
+
 ## 旧文档与旧测试
 
 本轮的旧文档（历史 ADR、研究、发布说明、旧手册/参考/报告/证据）与旧测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）已在新规范、新夹具、新单元测试与新集成测试全部通过后删除；Git 历史保留追溯。当前仓库只保留新功能台账与工程门禁所需的文档；不再维护旧编号和旧测试命令。

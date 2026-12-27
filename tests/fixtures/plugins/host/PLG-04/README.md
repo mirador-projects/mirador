@@ -5,8 +5,8 @@
 
 ## 夹具内容
 
-`root/` 提供 `demo.rs`、`data.json`、`demo.md`、`pixel.png`、`plain.txt`：用于观察高亮、格式化入口、
-Markdown 渲染和正文搜索在开关保存/重启前后的变化。单实例与 A/B 单元配置、全局 `plugins.toml`、
+`root/` 提供 `demo.rs`、`data.json`、`demo.md`、`pixel.png`：用于观察高亮、格式化入口与
+Markdown 渲染在开关保存/重启前后的变化。单实例与 A/B 单元配置、全局 `plugins.toml`、
 假工具与 manifest 均在测试临时目录生成。
 
 ## 覆盖分支

@@ -1,0 +1,7 @@
+# source scan (production code)
+URL/full-text search UI tokens in src and web/src (expected: none):
+
+in-document find tokens in src and web/src (expected: present):
+      52
+
+expected route output: GET /search -> 404 (unless a real file named search exists); GET / -> 200

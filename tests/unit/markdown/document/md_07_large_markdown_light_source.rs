@@ -1,5 +1,5 @@
 //! MD-07: oversized Markdown falls back to a lightweight source page with
-//! copy/download only; boundaries, chunking, encodings and search are covered.
+//! copy/download only; boundaries, chunking and encodings are covered.
 
 use std::time::Duration;
 
@@ -133,7 +133,7 @@ async fn max_preview_boundary_exact_renders_and_over_is_light() {
     assert!(raw_exact.contains("highlight.js"), "{raw_exact}");
     assert_eq!(
         islands(&raw_exact),
-        "appearance nav search islandhead more totop scrollbar filetools source minimap",
+        "appearance nav islandhead more totop scrollbar filetools source minimap",
         "{raw_exact}"
     );
     // One byte over the limit makes the same request lightweight.
@@ -358,31 +358,6 @@ async fn media_is_not_limited_by_max_preview() {
         "{headers:?}"
     );
     assert_eq!(body, png);
-}
-
-#[tokio::test]
-async fn search_skips_oversized_markdown_content_but_keeps_name_hits() {
-    let dir = temp_root();
-    let root = dir.path();
-    let mut big = String::from("# Big\n\nbigonlyneedle\n\n");
-    for _ in 0..160 {
-        big.push_str("filler filler filler filler filler\n");
-    }
-    assert!(big.len() > 1024);
-    write_text(root, "big.md", &big);
-    write_text(root, "normal.md", "# Normal\n\nsmallneedle line\n");
-    let app = app(state(root, 1024));
-
-    // Content scanning skips the oversized file entirely: no result at all.
-    let (_, _, content_only) = get(&app, "/search?__mirador=search&q=bigonlyneedle").await;
-    assert!(!content_only.contains("big.md"), "{content_only}");
-    // Filename matching still finds it, but with no content hit rows.
-    let (_, _, name_hit) = get(&app, "/search?__mirador=search&q=big").await;
-    assert!(name_hit.contains("href=\"/big.md\""), "{name_hit}");
-    assert!(!name_hit.contains("big.md#L"), "{name_hit}");
-    // A normal document still links to its rendered line.
-    let (_, _, normal) = get(&app, "/search?__mirador=search&q=smallneedle").await;
-    assert!(normal.contains("href=\"/normal.md#L3\""), "{normal}");
 }
 
 #[tokio::test]

@@ -30,7 +30,7 @@
 
 ## 覆盖分支
 
-- 无 provider：不显示格式化按钮与“缺少格式化器”提示；轻量源码（`data-source-lite="1"`）无格式化入口。
+- 无 provider：不显示格式化按钮与“缺少格式化器”提示；轻量源码（`data-source-lite="1"`）无格式化/查找入口。
 - 有 provider：按钮、`data-format-*` 属性、原文/格式化视图切换、缓存不重复请求、按钮 busy、锚点/查找/minimap 与 `mirador:source-format-change`。
 - 加载层：180ms 延迟防闪，慢任务显示“正在格式化…”；大结果 >256K 字符或 >5000 行按 500 行分块。
 - 大结果：真实大 Rust 源经真实 `rustfmt` 输出 >256KiB 且 >5000 行，源码页暴露 `system-rustfmt` 与「格式化」按钮；

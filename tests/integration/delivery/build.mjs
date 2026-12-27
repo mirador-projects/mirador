@@ -94,7 +94,7 @@ export const features = [
       t.includes('cargo is 1.101.0', cargo.stdout, 'cargo 1.101.0');
 
       const catalog = JSON.parse(await readFile(join(REPO, 'tests/feature-taxonomy.json'), 'utf8'));
-      t.eq('feature taxonomy has 14 categories', catalog.categories.length, 14);
+      t.eq('feature taxonomy has 13 categories', catalog.categories.length, 13);
       const toolchain = await readFile(join(REPO, 'rust-toolchain.toml'), 'utf8');
       t.includes('toolchain pins 1.101.0', toolchain, '1.101.0');
       t.eq('.node-version pins 22.23.5', (await readFile(join(REPO, '.node-version'), 'utf8')).trim(), '22.23.5');

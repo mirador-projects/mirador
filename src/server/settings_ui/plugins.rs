@@ -401,7 +401,7 @@ pub(super) fn plugin_summary_html(
     }
     let core_html = plugin_group_html(
         "核心能力",
-        "文件树、原始文件打开/下载、导航、文件名搜索、主题设置与安全外壳；核心能力不可关闭。",
+        "文件树、原始文件打开/下载、导航、主题设置与安全外壳；核心能力不可关闭。",
         &core,
         form,
         overrides,

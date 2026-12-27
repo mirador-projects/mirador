@@ -11,6 +11,7 @@
 - 页内查找（`filetools.ts`）：`.markdown-body`/可见 `.source-wrap` 根、忽略 gutter/code-bar/copy-btn/find-panel/script/style、Unicode 大小写折叠与偏移、单文本节点匹配不跨节点、最多 2000 标记、上下循环、Enter/Shift+Enter/Esc、120ms 防抖、关闭清标记、高亮与格式化后重跑、轻量页无查找面板。
 - 复制：fetch `?download=1` + charset 解析 + TextDecoder 回退（GBK、UTF-16LE BOM、UTF-8、下载头无 charset 时回退按钮 `data-charset`）、busy/`已复制`/失败 3 秒状态、失败 toast。
 - 下载：仅轻量模式显示下载动作，普通源码无下载按钮但 `?download=1` 可用。
+- 轻量与分块：轻量源码页不挂 `source`/`minimap` 岛、无 `L` 锚点、无查找面板/按钮，动作仅复制 + 下载；分块源码页无服务端锚点、由客户端懒生成 gutter，`filetools`/`source`/`minimap` 岛照常挂载。
 - minimap 与滚动条：`.minimap` canvas + `.minimap-view` + `.card-scrollbar`、tile 缓存、点击/拖动/滚轮/轨道定位 `.content-card`、900ms 淡出、ResizeObserver、主题/高亮/格式化重绑、仅切色板不重绘、<900 隐藏、轻量不挂、无 canvas context 移除、aria-hidden、不与回顶/内容重叠。
 - 行定位：小源码 gutter 锚点、分块懒生成 gutter 与滚动到目标、目标高亮条、普通行居中/超高软换行行顶部对齐、hashchange、越界/非数字忽略、格式化视图切换。
 

@@ -42,7 +42,7 @@ const FIELD_HELP: &[HelpEntry] = &[
     HelpEntry {
         key: "port",
         title: "监听端口",
-        meaning: "mirador 主站点使用的端口；浏览、搜索、下载与导出都经过它。",
+        meaning: "mirador 主站点使用的端口；浏览、下载与导出都经过它。",
         default: "8000",
         advice: "被占用时用 --port 换一个端口",
         note: "取值范围 0–65535（小于 1024 通常需要管理员权限）。留空时自动分配；页面显示实际绑定的端口。",
@@ -50,7 +50,7 @@ const FIELD_HELP: &[HelpEntry] = &[
     HelpEntry {
         key: "root",
         title: "根目录",
-        meaning: "mirador 对外提供的根目录。仅此目录内的文件可被浏览、搜索与导出。",
+        meaning: "mirador 对外提供的根目录。仅此目录内的文件可被浏览与导出。",
         default: "启动时所在目录",
         advice: "单独的只读资料目录",
         note: "保存后写入运行单元配置；当前运行不改根目录。重启后按新根目录生效。",
@@ -70,14 +70,6 @@ const FIELD_HELP: &[HelpEntry] = &[
         default: "2",
         advice: "1–3",
         note: "每层独立套用压缩包各项上限。",
-    },
-    HelpEntry {
-        key: "no_search",
-        title: "关闭搜索",
-        meaning: "关闭搜索页以及顶栏、页头的搜索入口。",
-        default: "关闭（允许搜索）",
-        advice: "目录较大且无需搜索时开启",
-        note: "搜索按批进行，不会一次扫描整个根目录。",
     },
     HelpEntry {
         key: "export_max_bytes",
@@ -142,46 +134,6 @@ const FIELD_HELP: &[HelpEntry] = &[
         default: "4 GB",
         advice: "可提高到 16 GB",
         note: "缓存可随时清理，不影响原压缩包；仍受临时目录磁盘空间限制。",
-    },
-    HelpEntry {
-        key: "search_scan_files",
-        title: "搜索单批最多扫描文件数",
-        meaning: "搜索每批最多扫描的文件数。达到上限时先返回已有结果，可通过「继续搜索」继续扫描。",
-        default: "2000",
-        advice: "可提高到 5000",
-        note: "这是单批上限，不是总数上限；硬上限 10000000。",
-    },
-    HelpEntry {
-        key: "search_scan_time_ms",
-        title: "搜索单批扫描时间上限",
-        meaning: "搜索每批的最长扫描时间。达到时间上限时先返回已有结果。",
-        default: "1200 毫秒",
-        advice: "800–2000 毫秒",
-        note: "达到任一上限即结束本批；硬上限 3600000 毫秒。",
-    },
-    HelpEntry {
-        key: "search_max_groups",
-        title: "搜索结果最多组数",
-        meaning: "每批搜索最多返回的文件分组数。",
-        default: "40",
-        advice: "30–60",
-        note: "硬上限 10000。",
-    },
-    HelpEntry {
-        key: "search_max_hits",
-        title: "搜索结果最多条数",
-        meaning: "每批搜索最多返回的结果条数，为所有分组之和。",
-        default: "200",
-        advice: "100–300",
-        note: "硬上限 100000。",
-    },
-    HelpEntry {
-        key: "search_hits_per_file",
-        title: "搜索单文件最多条数",
-        meaning: "同一文件中最多显示的结果条数；文件名匹配不受此限制。",
-        default: "5",
-        advice: "3–10",
-        note: "硬上限 10000。",
     },
     HelpEntry {
         key: "folder_zip_max_bytes",
@@ -279,11 +231,6 @@ const PLUGIN_HELP: &[PluginHelpEntry] = &[
         note: "",
     },
     PluginHelpEntry {
-        id: "core-search",
-        meaning: "提供文件名与文本内容搜索、按目录范围筛选与分批加载。",
-        note: "",
-    },
-    PluginHelpEntry {
         id: "core-settings",
         meaning: "提供命令行参数、配置持久化、TLS 与重启。",
         note: "",
@@ -297,11 +244,6 @@ const PLUGIN_HELP: &[PluginHelpEntry] = &[
         id: "ext-markdown",
         meaning: "将 .md / .markdown 文档渲染为带目录、代码高亮与行定位的页面。关闭后回退为普通文件预览。",
         note: ".mdx 不在渲染范围内，仅以源码显示。",
-    },
-    PluginHelpEntry {
-        id: "ext-search-content",
-        meaning: "搜索 Markdown 与文本文件的正文内容，并返回所在行。关闭后仅按文件名搜索。",
-        note: "",
     },
     PluginHelpEntry {
         id: "ext-archive",

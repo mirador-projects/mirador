@@ -279,6 +279,8 @@ export const features = [
             'safe = true',
             'max_preview = "7K"',
             'archive_max_depth = 9',
+            'no_search = true',
+            'search_scan_files = 999',
             'some_unknown = "ignored"',
             '# a comment that the canonical writeback does not keep',
             '',
@@ -299,12 +301,13 @@ export const features = [
         t.eq('stored root is used when --root is absent', stored.record.root, realRoot);
         const written = await readText(settingsFile);
         t.eq('writeback keeps stored max_preview', written.includes('max_preview = "7K"'), true);
-        t.eq('writeback drops removed safe/html_port keys and old keys are ignored', !written.includes('safe') && !written.includes('html_port'), true, written);
+        t.eq('writeback drops removed safe/html_port/search keys and old keys are ignored', !written.includes('safe') && !written.includes('html_port') && !written.includes('no_search') && !written.includes('search_scan_files'), true, written);
         t.eq('out-of-range stored archive_max_depth falls back to the default', written.includes('archive_max_depth = 2') && !written.includes('archive_max_depth = 9'), true);
         t.eq('writeback keeps the stored plugin override', written.includes('[plugins]') && written.includes('format-prettier = false'), true);
         t.eq('writeback drops unknown keys and comments', !written.includes('some_unknown') && !written.includes('a comment'), true);
         t.eq('writeback stores the canonical root', written.includes(`root = ${JSON.stringify(realRoot)}`), true);
-        t.eq('writeback includes every canonical scalar field', ['host', 'port', 'root', 'max_preview', 'export_max_bytes', 'export_max_pages', 'export_max_depth', 'archive_max_bytes', 'archive_max_extracted_bytes', 'archive_max_entries', 'archive_max_entry_bytes', 'archive_cache_bytes', 'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file', 'folder_zip_max_bytes', 'format_max_output_bytes', 'format_max_concurrency', 'archive_max_depth', 'no_search', 'verbose'].every((key) => written.includes(`${key} = `)), true);
+        t.eq('writeback includes every canonical scalar field', ['host', 'port', 'root', 'max_preview', 'export_max_bytes', 'export_max_pages', 'export_max_depth', 'archive_max_bytes', 'archive_max_extracted_bytes', 'archive_max_entries', 'archive_max_entry_bytes', 'archive_cache_bytes', 'folder_zip_max_bytes', 'format_max_output_bytes', 'format_max_concurrency', 'archive_max_depth', 'verbose'].every((key) => written.includes(`${key} = `)), true);
+        t.eq('writeback omits removed search fields', ['no_search', 'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file'].every((key) => !written.includes(`${key} = `)), true);
         t.eq('writeback omits unset TLS fields', !written.includes('tls_cert') && !written.includes('tls_key'), true);
         const settingsMode = await modeOf(settingsFile);
         t.eq('settings.toml uses private permissions (0600)', settingsMode, 0o600, `mode=${settingsMode.toString(8)}`);

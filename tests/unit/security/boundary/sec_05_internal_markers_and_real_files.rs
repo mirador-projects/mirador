@@ -49,15 +49,15 @@ async fn clean_root_internal_routes_require_the_marker() {
     let dir = marker_root();
     let router = app(state(dir.path()));
 
-    let (status, _, search) = get_text(
-        &router,
+    // The removed search page has no route: `/search` is an ordinary file path
+    // even when the old marker is supplied.
+    for uri in [
+        "/search",
+        "/search?__mirador=search",
         "/search?__mirador=search&q=internal_route_doc_body",
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(search.contains("class=\"search-page-form\"") && search.contains("result-group"));
-    assert!(search.contains("href=\"/doc.md#L3\""), "{search}");
-    for uri in ["/search", "/search?__mirador=wrong", "/search?__mirador="] {
+        "/search?__mirador=wrong",
+        "/search?__mirador=",
+    ] {
         let (status, _, body) = get_text(&router, uri).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
         assert!(
@@ -237,10 +237,17 @@ async fn real_files_and_directories_win_without_the_marker() {
         "{real_search}"
     );
     assert!(!real_search.contains("search-page-form"));
-    let (_, _, marked) = get_text(&router, "/search?__mirador=search").await;
-    assert!(marked.contains("search-page-form") && !marked.contains("real_search_file_marker"));
-    let (_, _, wrong) = get_text(&router, "/search?__mirador=wrong").await;
-    assert!(wrong.contains("real_search_file_marker"));
+    // The removed search marker is ignored like any other wrong marker: the
+    // real file still wins.
+    for uri in [
+        "/search?__mirador=search",
+        "/search?__mirador=search&q=hello",
+        "/search?__mirador=wrong",
+    ] {
+        let (_, _, body) = get_text(&router, uri).await;
+        assert!(body.contains("real_search_file_marker"), "{uri}: {body}");
+        assert!(!body.contains("search-page-form"), "{uri}");
+    }
 
     let (status, headers, real_nav) = get_text(&router, "/_nav").await;
     assert_eq!(status, StatusCode::OK);

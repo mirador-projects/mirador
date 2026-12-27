@@ -42,7 +42,6 @@ const guide = `# 指南标题
 
 | 能力 | 说明 |
 |---|---|
-| 搜索 | 文件夹名、文件名与正文 |
 | 导出 | PNG、PDF、HTML 与离线包 |
 
 \`\`\`rust
@@ -67,7 +66,7 @@ async function createRoot() {
     '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120" viewBox="0 0 320 120"><rect width="320" height="120" rx="16" fill="#dde5f0"/><text x="160" y="68" text-anchor="middle" font-size="24" fill="#37475a">mirador</text></svg>\n',
   );
   await writeFile(join(dir, 'src', 'sample.rs'), `${sample}\n`);
-  await writeFile(join(dir, 'notes.txt'), 'mirador 搜索示例：只读、离线、单文件。\n第二行内容。\n');
+  await writeFile(join(dir, 'notes.txt'), 'mirador 文本示例：只读、离线、单文件。\n第二行内容。\n');
   return dir;
 }
 
@@ -103,7 +102,6 @@ try {
   results.push(['document-1440', await shot(browser, 'document-1440.png', `${server.url}/docs/guide.md`, { ready: 'document.querySelector("#toc-rail")' })]);
   results.push(['document-390', await shot(browser, 'document-390.png', `${server.url}/docs/guide.md`, { width: 390, height: 844, ready: 'document.querySelector("#toc-rail")' })]);
   results.push(['source-1440', await shot(browser, 'source-1440.png', `${server.url}/src/sample.rs`, { ready: 'document.querySelector(".source-wrap")' })]);
-  results.push(['search-1440', await shot(browser, 'search-1440.png', `${server.url}/search?__mirador=search&q=mirador`)]);
   results.push(['empty-1440', await shot(browser, 'empty-1440.png', `${server.url}/empty/`)]);
   results.push(['error-404', await shot(browser, 'error-404.png', `${server.url}/missing-file.md`)]);
 

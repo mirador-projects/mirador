@@ -1,8 +1,7 @@
 //! MED-01: media identity, original bytes, MIME and security boundaries.
 //!
 //! Everything here goes through the real main-origin router: directory rows,
-//! raw byte responses, headers, archive rows, search name hits and the media
-//! plugin switch.
+//! raw byte responses, headers, archive rows and the media plugin switch.
 
 use axum::http::StatusCode;
 
@@ -417,30 +416,6 @@ async fn archive_inner_media_rows_and_raw_bytes() {
 }
 
 #[tokio::test]
-async fn search_name_hits_find_media_files() {
-    let fixture = Fixture::new("root");
-    fixture.write_bytes("pixel.png", &binary_payload("png"));
-    fixture.write_bytes("tone.wav", &binary_payload("wav"));
-    fixture.write_bytes("clip.mp4", &binary_payload("mp4"));
-    fixture.write("guide.md", "# Guide\n");
-    let router = router(state(fixture.root()));
-    for (query, file) in [
-        ("pixel", "pixel.png"),
-        ("tone", "tone.wav"),
-        ("clip", "clip.mp4"),
-    ] {
-        let reply = nav_page(&router, &format!("/search?__mirador=search&q={query}")).await;
-        assert_eq!(reply.status, StatusCode::OK, "{query}");
-        let body = reply.text();
-        assert!(body.contains(file), "{query} must hit {file}");
-        assert!(
-            body.contains(&format!("href=\"/{file}\"")),
-            "{query} result links {file}"
-        );
-    }
-}
-
-#[tokio::test]
 async fn media_row_escapes_name_and_encodes_src_paths() {
     let fixture = Fixture::new("root");
     fixture.write_bytes("A&B 图.png", &binary_payload("png"));
@@ -557,10 +532,5 @@ async fn media_island_manifest_is_limited_to_directory_and_document_pages() {
     assert!(
         !has_island(&source.text(), "media"),
         "source page has no media island"
-    );
-    let search = nav_page(&router, "/search?__mirador=search&q=pixel").await;
-    assert!(
-        !has_island(&search.text(), "media"),
-        "search page has no media island"
     );
 }

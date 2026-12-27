@@ -303,7 +303,7 @@ async fn prompt_page_marks_up_the_dialog_without_leaking_entries_or_password() {
     );
     assert!(input.contains("aria-required=\"true\""), "{input}");
     assert!(
-        html.contains("data-islands=\"appearance nav search archive totop scrollbar\""),
+        html.contains("data-islands=\"appearance nav archive totop scrollbar\""),
         "archive island is mounted for the dialog"
     );
     assert!(html.contains("archive-lock-hint"), "{html}");

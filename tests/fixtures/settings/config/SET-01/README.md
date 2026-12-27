@@ -9,7 +9,7 @@
 - `MIRADOR_CONFIG_DIR` 的创建、符号链接 canonicalize 与空值回退 ProjectDirs。
 - `settings.toml` 的缺省/空文件/未知字段/类型不符/损坏/非 UTF-8 回退，以及启动后的规范写回与覆盖。
 - stored 值与显式 CLI（含 `--port=...`、`--archive-max-depth=...`）的优先级、布尔不可反向关闭、
-  旧 `safe`/`html_port` 键被忽略且不再写回、`archive_max_depth` 越界忽略、TLS 证书/私钥混合来源。
+  旧 `safe`/`html_port`/`no_search`/`search_*` 键被忽略且不再写回、`archive_max_depth` 越界忽略、TLS 证书/私钥混合来源。
 - 0600 私有写入（含已有文件收紧）、损坏配置的 `.bak` 原始字节备份与连续备份不覆盖、`settings.toml.lock` 生命周期、`settings_revision` 原始字节
   SHA-256、锁内 revision 校验、并发保存、失败注入与 temp 清理（单元测试覆盖）。
 

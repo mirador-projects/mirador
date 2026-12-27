@@ -1,0 +1,8 @@
+运行单元    主地址          设置页地址        根目录            配置目录
+visual-uni  http://127.0.0  http://127.0.0.1  /private/var/fol  /private/var/fol
+t           .1:59726        :59780            ders/yy/sm1ft6td  ders/yy/sm1ft6td
+                                              7r1_1vb4k9phljq8  7r1_1vb4k9phljq8
+                                              0000gn/T/mirador  0000gn/T/mirador
+                                              -visual-root-HQO  -config-QP9fFX/i
+                                              539               nstances/visual-
+                                                                unit

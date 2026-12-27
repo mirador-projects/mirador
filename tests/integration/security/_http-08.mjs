@@ -41,26 +41,11 @@ export async function runSec08(t, ctx) {
     t.eq('SEC-08 GET /search serves the real file', realSearch.status, 200);
     t.includes('SEC-08 real search file content', realSearch.text, 'a real search file');
     t.includes('SEC-08 real search file is a source page', realSearch.text, 'class="source-wrap"');
+    // The removed search marker is ignored like any other wrong marker.
     const markedSearch = await get(main.port, '/search?__mirador=search&q=doc', { headers: { Accept: 'text/html' } });
-    t.includes('SEC-08 marked search renders search page', markedSearch.text, 'search-page-form');
-    t.excludes('SEC-08 marked search ignores real file', markedSearch.text, 'a real search file');
-    for (const method of ['POST', 'OPTIONS']) {
-      const response = await httpRequest(main.port, method, '/search', {
-        headers: { Accept: 'text/html' },
-      });
-      t.eq(`SEC-08 ${method} /search framework 405`, response.status, 405);
-      t.eq(`SEC-08 ${method} /search Allow header`, header(response.headers, 'allow'), 'GET,HEAD');
-      t.eq(`SEC-08 ${method} /search empty body`, response.body.length, 0);
-      t.eq(`SEC-08 ${method} /search no content-type`, hasHeader(response.headers, 'content-type'), false);
-      t.eq(`SEC-08 ${method} /search no cache-control`, hasHeader(response.headers, 'cache-control'), false);
-      t.eq(`SEC-08 ${method} /search no nosniff`, hasHeader(response.headers, 'x-content-type-options'), false);
-      t.eq(`SEC-08 ${method} /search no CSP`, hasHeader(response.headers, 'content-security-policy'), false);
-    }
-    const postMarkedSearch = await httpRequest(main.port, 'POST', '/search?__mirador=search&q=x', {
-      headers: { Accept: 'text/html' },
-    });
-    t.eq('SEC-08 marked POST /search still framework 405', postMarkedSearch.status, 405);
-    t.eq('SEC-08 marked POST /search body empty', postMarkedSearch.body.length, 0);
+    t.eq('SEC-08 marked /search still serves the real file', markedSearch.status, 200);
+    t.includes('SEC-08 marked search ignores the old marker', markedSearch.text, 'a real search file');
+    t.excludes('SEC-08 marked search never renders a search page', markedSearch.text, 'search-page-form');
     const headSearch = await head(main.port, '/search');
     t.eq('SEC-08 HEAD /search status', headSearch.status, 200);
     t.eq('SEC-08 HEAD /search keeps length', header(headSearch.headers, 'content-length'), String(realSearch.body.length));
@@ -125,7 +110,7 @@ export async function runSec08(t, ctx) {
       t.eq(`SEC-08 HEAD ${path} length`, header(headResponse.headers, 'content-length'), '27');
       t.eq(`SEC-08 HEAD ${path} no body`, headResponse.body.length, 0);
     }
-    for (const [method, path] of [['POST', '/_format'], ['POST', '/_archive'], ['POST', '/doc.md'], ['OPTIONS', '/doc.md'], ['PUT', '/doc.md']]) {
+    for (const [method, path] of [['POST', '/_format'], ['POST', '/_archive'], ['POST', '/doc.md'], ['OPTIONS', '/doc.md'], ['PUT', '/doc.md'], ['POST', '/search'], ['OPTIONS', '/search'], ['POST', '/search?__mirador=search&q=x']]) {
       const response = await httpRequest(main.port, method, path, { headers: { Accept: 'text/html' } });
       t.eq(`SEC-08 ${method} ${path} fallback 405`, response.status, 405);
       t.eq(`SEC-08 ${method} ${path} html MIME`, header(response.headers, 'content-type'), 'text/html; charset=utf-8');

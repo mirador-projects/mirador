@@ -83,11 +83,13 @@ async fn route_methods_real_file_precedence_and_405_shapes() {
     assert!(text.contains("<h1>search</h1>"), "{text}");
     assert!(text.contains("class=\"source-wrap\""), "{text}");
 
+    // The removed search marker is ignored on the real file path.
     let (status, _, body) = get(&app, "/search?__mirador=search&q=doc").await;
     assert_eq!(status, StatusCode::OK);
     let search = body_text(&body);
-    assert!(search.contains("class=\"search-page-form\""), "{search}");
-    assert!(!search.contains("a real search file"), "{search}");
+    assert!(search.contains("a real search file"), "{search}");
+    assert!(search.contains("class=\"source-wrap\""), "{search}");
+    assert!(!search.contains("class=\"search-page-form\""), "{search}");
 
     let (status, _, body) = get(&app, "/_nav").await;
     assert_eq!(status, StatusCode::OK);
@@ -157,9 +159,6 @@ async fn route_methods_real_file_precedence_and_405_shapes() {
     // Routes registered with `get(...)` reject other methods inside axum's
     // MethodRouter: empty body, Allow: GET,HEAD, and no cache/security headers.
     for (method, uri) in [
-        (Method::POST, "/search"),
-        (Method::OPTIONS, "/search"),
-        (Method::POST, "/search?__mirador=search&q=x"),
         (Method::POST, "/_nav"),
         (Method::POST, "/_nav?__mirador=nav"),
         (Method::OPTIONS, "/_nav?__mirador=nav"),
@@ -640,7 +639,7 @@ async fn error_statuses_pages_and_boundaries() {
     assert_eq!(json["status"], "error");
     assert_eq!(json["message"], "请求体过大");
 
-    let limit_state = AppState::new(root.clone(), false, 0).with_limits(Limits {
+    let limit_state = AppState::new(root.clone(), 0).with_limits(Limits {
         folder_zip: FolderZipLimits { max_bytes: 10 },
         ..Limits::default()
     });
@@ -655,7 +654,7 @@ async fn error_statuses_pages_and_boundaries() {
         &root.join("many.zip"),
         &[("a.txt", b"a\n"), ("b.txt", b"b\n")],
     );
-    let archive_limit_state = AppState::new(root.clone(), false, 0).with_limits(Limits {
+    let archive_limit_state = AppState::new(root.clone(), 0).with_limits(Limits {
         archive: ArchiveLimits {
             max_entries: 1,
             ..ArchiveLimits::default()

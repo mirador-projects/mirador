@@ -1,4 +1,4 @@
-// ARC-06: archive-entry previews, search/nav boundaries and folder packaging.
+// ARC-06: archive-entry previews, nav boundaries and folder packaging.
 import { withServer } from '../../support/harness.mjs';
 import {
   browserDownload,
@@ -17,10 +17,6 @@ import {
   makeRealText,
   writeFixtureFiles,
 } from './_browse-large-fixtures.mjs';
-
-function resultCount(html) {
-  return (html.match(/class="result-head"/g) || []).length;
-}
 
 function navNodes(json) {
   const nodes = [];
@@ -167,26 +163,6 @@ export async function arc06(t, ctx) {
     t.eq('folder zip token is single use', (await rawFetch(`${server.url}/folders.zip/docs/?download=zip&token=${token}`)).status, 410);
     const single = await rawFetch(`${server.url}/folders.zip/docs/a.md?download=1`);
     t.eq('single archive entry download stays an attachment', [single.status, (single.headers.get('content-disposition') || '').includes('filename="a.md"'), single.text], [200, true, '# Docs A\n']);
-
-    // Search never scans archive contents; virtual scopes fall back (302) and
-    // the top-bar search form omits a virtual dir.
-    for (const query of ['Inner%20note', 'Deepest%20markdown', 'hidden%20dir%20secret']) {
-      const res = await rawFetch(`${server.url}/search?__mirador=search&q=${query}`);
-      t.eq(`search for archive-only content ${query} yields no results`, [res.status, resultCount(res.text)], [200, 0]);
-      t.eq(`search for archive-only content ${query} does not mention archives`, res.text.includes('nested.zip') || res.text.includes('sample.zip') || res.text.includes('folders.zip'), false);
-    }
-    const realSearch = await rawFetch(`${server.url}/search?__mirador=search&q=Archive%20A`);
-    t.eq('real files still match search', [realSearch.status, resultCount(realSearch.text), realSearch.text.includes('href="/docs/a.md"'), realSearch.text.includes('sample.zip/docs')], [200, 1, true, false]);
-    const stale = await rawFetch(`${server.url}/search?__mirador=search&q=Archive%20A&dir=sample.zip%2Fdocs`);
-    t.eq('stale archive search scope redirects to canonical global search', [stale.status, stale.headers.get('location')], [302, '/search?__mirador=search&q=Archive%20A']);
-    const canonical = await rawFetch(`${server.url}/search?__mirador=search&q=Archive%20A`);
-    t.eq('canonical search form has no dir input', [canonical.status, canonical.text.includes('name="dir"'), resultCount(canonical.text)], [200, false, 1]);
-    for (const uri of ['/sample.zip/docs/', '/sample.zip/docs/a.md', '/nested.zip/inner.zip/']) {
-      const page = await docRequest(`${server.url}${uri}`);
-      t.eq(`archive page ${uri} has no virtual dir search input`, [page.text.includes('name="dir"'), page.text.includes('id="search-open" href="/search?__mirador=search"')], [false, true]);
-    }
-    const realDocs = await rawFetch(`${server.url}/docs/`);
-    t.includes('real directory page keeps its search scope', realDocs.text, '<input type="hidden" name="dir" value="docs">');
 
     // Navigation lists archive files as leaves with the extract scene and never
     // exposes archive-only entries or virtual paths.

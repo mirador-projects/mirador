@@ -13,7 +13,6 @@ const EXPECTED_FIELDS: &[&str] = &[
     "host",
     "port",
     "root",
-    "no_search",
     "max_preview",
     "max_preview_value",
     "max_preview_unit",
@@ -36,11 +35,6 @@ const EXPECTED_FIELDS: &[&str] = &[
     "archive_cache_bytes",
     "archive_cache_bytes_value",
     "archive_cache_bytes_unit",
-    "search_scan_files",
-    "search_scan_time_ms",
-    "search_max_groups",
-    "search_max_hits",
-    "search_hits_per_file",
     "folder_zip_max_bytes",
     "folder_zip_max_bytes_value",
     "folder_zip_max_bytes_unit",
@@ -134,6 +128,12 @@ async fn shell_headers_groups_and_field_exclusions() {
         "profile_name",
         "plugins_revision",
         "trust_revision",
+        "no_search",
+        "search_scan_files",
+        "search_scan_time_ms",
+        "search_max_groups",
+        "search_max_hits",
+        "search_hits_per_file",
     ] {
         assert!(
             !names.iter().any(|name| name == forbidden),
@@ -191,9 +191,7 @@ async fn runtime_cards_baseline_and_pending_state() {
     assert_eq!(input_value(&html, "archive_max_depth"), "2");
     assert_eq!(input_value(&html, "archive_max_bytes_value"), "200");
     assert_eq!(selected_option(&html, "archive_max_bytes_unit"), "M");
-    assert_eq!(input_value(&html, "search_scan_files"), "2000");
     assert_eq!(input_value(&html, "format_max_concurrency"), "2");
-    assert!(!is_checked(&html, "no_search"));
     let baseline: serde_json::Value =
         serde_json::from_str(&id_value(&html, "settings-unit-baseline")).unwrap();
     assert_eq!(baseline["host"], "127.0.0.1");
@@ -203,6 +201,23 @@ async fn runtime_cards_baseline_and_pending_state() {
     assert_eq!(baseline["root"], h.root.to_string_lossy().as_ref());
     assert_eq!(baseline["max_preview"], "20M");
     assert_eq!(baseline["archive_max_bytes"], "200M");
+    for removed in [
+        "no_search",
+        "search_scan_files",
+        "search_scan_time_ms",
+        "search_max_groups",
+        "search_max_hits",
+        "search_hits_per_file",
+    ] {
+        assert!(
+            !has_input(&html, removed),
+            "removed search field {removed} must not render"
+        );
+        assert!(
+            baseline.get(removed).is_none(),
+            "baseline must omit removed search key {removed}"
+        );
+    }
 
     // A changed root appears as pending while the running card stays old.
     let alt = h.base_dir.join("alt-root");

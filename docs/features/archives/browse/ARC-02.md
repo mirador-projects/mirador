@@ -15,8 +15,6 @@ integration: tests/integration/archives/browse.mjs
 
 虚拟目录页在“当前层已达到上限且目录中存在可识别的归档文件”时显示 `archive-depth-notice`（标题“已达到最深嵌套层”，正文“已达到压缩包最大嵌套层数（N 层）；此目录中的压缩包按普通文件提供下载。”）；`at_limit` 目录中的归档行不再带 `data-loading-scene="extract"`，普通文件行仍带 `extract`。目录页与文件行的面包屑、`../` 相对链接、下载文件名都按完整虚拟路径重写；嵌套目录的文件夹打包使用缓存子树与前缀（ARC-06）。
 
-归档内搜索 scope 回退：`/search?__mirador=search&q=...&dir=<虚拟路径>` 因虚拟目录不是真实可搜索目录而 302 到去掉 `dir` 的全局搜索 URL（`cursor` 保留）；归档页面顶栏搜索无 `name="dir"` 输入，`search-open` 指向 `/search?__mirador=search`。
-
 ## 分支矩阵
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
@@ -37,15 +35,14 @@ integration: tests/integration/archives/browse.mjs
 | 祖先树存活 | `cache_bytes=1` 下访问 `/nested.zip/inner.zip/note.md` | 请求期间祖先层不被淘汰；嵌套条目/图片/子目录均 200 | 单元 |
 | 面包屑与 `../` | `/nested.zip/inner.zip/docs/a.md`、depth 3 `deep.md` | 每层 crumb 链接齐全；`../note.md` 重写为 inner 下路径 | 单元 + 集成 |
 | 下载名 | 嵌套文件/容器/目录打包 | 附件 basename 为条目名/内层归档名；打包为 `docs.zip`/`sub.zip` | 单元 + 集成 |
-| 搜索 scope 回退 | `/search?...&dir=nested.zip%2Finner.zip` | 302 去 `dir`；`cursor` 保留；归档页无 `dir` 输入 | 单元 + 集成 |
 | 浏览器嵌套导航 | 点击 `inner.zip` 行、`note.md` 行 | 落内层根、提示可见、`deep.zip` 行无 extract；Markdown 图片加载；crumb 链正确 | 集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/archives/browse/ARC-02/README.md`](../../../../tests/fixtures/archives/browse/ARC-02/README.md)（`nested.zip` 6 层链、`nested-tar.zip`、`sample.tar`、`nested-budget.zip`、`evil-nested.zip`、`nested-links.zip`、`plain-outer-encrypted.zip`、`lazy-broken.zip`）。
-- 单元测试：`tests/unit_archives.rs::browse::arc_02_nested_depth`，覆盖默认/1–5 深度矩阵、边界文件、惰性失败、每层预算/安全/链接/密码、祖先树缓存、面包屑/下载名、搜索 scope 回退。
-- 集成测试：[`tests/integration/archives/browse.mjs`](../../../../tests/integration/archives/browse.mjs) 的 `ARC-02`，真实二进制与 `--archive-max-depth 1/3/4/5` 启动验证边界、CLI 拒绝 0/6、惰性/预算/越界/链接跳过计数/密码页面、搜索 302，并用 Chrome 验证嵌套目录/文档导航与图片加载。
-- 实现入口：[`src/server/browse.rs`](../../../../src/server/browse.rs)（`walk_archive` 层遍历与 `WalkKind::{Dir,File,Container}`、`archive_view_for`、`ArchiveWalk.layers` 防淘汰、`serve_archive_directory`、`archive_at_limit`）；[`src/server/browse/archive_notices.rs`](../../../../src/server/browse/archive_notices.rs)（深度/跳过提示合并）；[`src/server/browse/rows.rs`](../../../../src/server/browse/rows.rs)（`archive_at_limit` loading scene）；[`src/cli.rs`](../../../../src/cli.rs)（深度范围）；[`src/server/search.rs`](../../../../src/server/search.rs)（scope 回退与 `page_search_dir`）；[`src/server/page.rs`](../../../../src/server/page.rs)（面包屑）。
+- 单元测试：`tests/unit_archives.rs::browse::arc_02_nested_depth`，覆盖默认/1–5 深度矩阵、边界文件、惰性失败、每层预算/安全/链接/密码、祖先树缓存、面包屑/下载名。
+- 集成测试：[`tests/integration/archives/browse.mjs`](../../../../tests/integration/archives/browse.mjs) 的 `ARC-02`，真实二进制与 `--archive-max-depth 1/3/4/5` 启动验证边界、CLI 拒绝 0/6、惰性/预算/越界/链接跳过计数/密码页面，并用 Chrome 验证嵌套目录/文档导航与图片加载。
+- 实现入口：[`src/server/browse.rs`](../../../../src/server/browse.rs)（`walk_archive` 层遍历与 `WalkKind::{Dir,File,Container}`、`archive_view_for`、`ArchiveWalk.layers` 防淘汰、`serve_archive_directory`、`archive_at_limit`）；[`src/server/browse/archive_notices.rs`](../../../../src/server/browse/archive_notices.rs)（深度/跳过提示合并）；[`src/server/browse/rows.rs`](../../../../src/server/browse/rows.rs)（`archive_at_limit` loading scene）；[`src/cli.rs`](../../../../src/cli.rs)（深度范围）；[`src/server/page.rs`](../../../../src/server/page.rs)（面包屑）。
 
 ## 已知边界
 
@@ -53,6 +50,5 @@ integration: tests/integration/archives/browse.mjs
 - `--archive-max-depth` 也保存在运行单元 `settings.toml` 并可由设置页/limits 类维护；本功能点只验证 CLI 启动与当前运行行为，不重复覆盖设置页表单（见 settings/limits 规范）。
 - 单元通过 `AppState::with_archive_max_depth` 覆盖深度 4；集成用 `--archive-max-depth 1/3/4/5` 真实启动重复关键分支。
 - 本功能点只断言加载场景标记（`data-loading-scene="extract"` 的有无），不重复测 loading 卡片动画/防闪烁时延（由 UI 相关功能点覆盖）。
-- 嵌套搜索 scope 回退对 `dir` 值是虚拟路径或不存在目录都生效；真实目录 scope 仍按普通搜索页处理。
 - 集成中 `plain-outer-encrypted.zip` 只验证外层零接触、内层提示与取消目标；完整解锁/会话/刷新/嵌套密码流程见 ARC-05。
 - 嵌套链接计数按 `nested-links.zip` 实际结构断言：外层 `outer-link -> /etc/passwd`（跳过 1），内层 `leak -> /etc/passwd` + `pipe`（累计链接 2、特殊 1）；绝对/越界链接不物化，因此 `leak` 与内层 `pipe` 均 404，不再读取宿主 `/etc/passwd`。

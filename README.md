@@ -1,15 +1,15 @@
 # mirador
 
-mirador 是一个**单文件、离线、零外部请求**的只读目录/工作区浏览服务器。Rust 编译为单个可执行文件，把一个目录变成可浏览的站点：目录浏览、全文搜索、Markdown 渲染、源码/HTML/媒体/压缩包预览与离线导出都在浏览器里完成，Markdown 是一等渲染能力。
+mirador 是一个**单文件、离线、零外部请求**的只读目录/工作区浏览服务器。Rust 编译为单个可执行文件，把一个目录变成可浏览的站点：目录浏览、Markdown 渲染、源码/HTML/媒体/压缩包预览与离线导出都在浏览器里完成，Markdown 是一等渲染能力。
 
 - **目录与工作区**：统一目录列表、排序、文件类型图标、面包屑、行内操作、文件夹打包下载、全站分层导航、空目录与返回定位。
 - **Markdown 与源码**：comrak 语义、GFM/扩展、链接/图片重写、TOC、代码块工具条、行定位、图片放大；源码页支持行号、懒高亮、大文件分块、轻量模式、查找、复制、minimap 与不写盘的临时格式化（内置 Prettier + 可选系统工具/外部插件）。
-- **搜索与编码**：文件名、文件夹名与正文搜索；当前目录优先、分批续扫；GBK/Shift_JIS/UTF-16/UTF-8 等编码检测，原始字节下载与 HTML/XHTML 原文不转码。
+- **编码**：GBK/Shift_JIS/UTF-16/UTF-8 等编码检测，原始字节下载与 HTML/XHTML 原文不转码。
 - **HTML 与压缩包**：HTML/XHTML 在主 origin 原样交付，脚本可正常运行；ZIP/tar/7z（含嵌套、加密、虚拟根内链接边界）作为虚拟目录浏览。
 - **安全与边界**：路径夹紧、per-response nonce 的严格 CSP、归档根内链接边界、SVG sandbox、TLS 与同端口 HTTP 308。设置页由按需进程在临时端口提供，运行单元与全局配置分离。
 - **导出与主题**：PNG/PDF、单文件 HTML（资源/字体/主题/递归链接内嵌、部分导出确认）、离线包；Material 3 单一视觉、六套色板、系统/浅色/深色、响应式与可访问性。
 
-完整功能目录（14 个大类、93 个功能点）见 [`docs/features/README.md`](docs/features/README.md)；当前代码结构见 [`docs/architecture.md`](docs/architecture.md)；测试与验收方式见 [`tests/README.md`](tests/README.md) 和 [`docs/testing/README.md`](docs/testing/README.md)。
+完整功能目录（13 个大类、88 个功能点）见 [`docs/features/README.md`](docs/features/README.md)；当前代码结构见 [`docs/architecture.md`](docs/architecture.md)；测试与验收方式见 [`tests/README.md`](tests/README.md) 和 [`docs/testing/README.md`](docs/testing/README.md)。
 
 ## 编译与运行
 
@@ -22,9 +22,9 @@ cargo build --release
 # 打开 http://127.0.0.1:8000/
 ```
 
-`--root` 可以是任意目录；默认只监听本机。需要局域网访问时把 `--host` 改为 `0.0.0.0`（无登录认证，整个 root 对能访问该端口的设备可读）。HTML/XHTML 与主站同源运行，页面里的脚本可以调用搜索、导航等只读接口；端口暴露范围由部署者控制。
+`--root` 可以是任意目录；默认只监听本机。需要局域网访问时把 `--host` 改为 `0.0.0.0`（无登录认证，整个 root 对能访问该端口的设备可读）。HTML/XHTML 与主站同源运行，页面里的脚本可以调用导航等只读接口；端口暴露范围由部署者控制。
 
-常用选项：`--max-preview`、`--export-max-bytes|--export-max-pages|--export-max-depth`、`--archive-*`、`--search-*`、`--folder-zip-max-bytes`、`--format-*`、`--no-search`、`--tls-cert`/`--tls-key`。`run` 的选项会写回该运行单元的 `settings.toml`；端口冲突直接报错，可用 `--port` 换端口。`run --help` 是选项与默认值的准确入口。
+常用选项：`--max-preview`、`--export-max-bytes|--export-max-pages|--export-max-depth`、`--archive-*`、`--folder-zip-max-bytes`、`--format-*`、`--tls-cert`/`--tls-key`。`run` 的选项会写回该运行单元的 `settings.toml`；端口冲突直接报错，可用 `--port` 换端口。`run --help` 是选项与默认值的准确入口。
 
 配置基础目录：macOS `~/Library/Application Support/mirador/`，Linux `$XDG_CONFIG_HOME/mirador/`（默认 `~/.config/mirador/`），Windows `%APPDATA%\mirador\config\`，可用 `MIRADOR_CONFIG_DIR` 覆盖。运行单元在 `instances/<名字>/settings.toml`；`plugins.toml`（格式化器路径与上传上限）、`plugins/`、`tools/`、`global-settings/` 全局共享。
 

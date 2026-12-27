@@ -1,7 +1,6 @@
 import type { IslandDefinition } from './types';
 import { mountAppearance } from './islands/appearance';
 import { mountNav } from './islands/nav';
-import { mountSearch } from './islands/search';
 import { mountMore } from './islands/more';
 import { mountDirRows } from './islands/dirrows';
 import { mountFileTools } from './islands/filetools';
@@ -31,12 +30,6 @@ export const islands: Record<string, IslandDefinition> = {
     when: 'immediate',
     root: () => document.getElementById('nav-toggle'),
     mount: mountNav,
-  },
-  search: {
-    name: 'search',
-    when: 'immediate',
-    root: () => document.querySelector('.search-wrap'),
-    mount: mountSearch,
   },
   islandhead: {
     name: 'islandhead',

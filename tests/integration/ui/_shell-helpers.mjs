@@ -242,8 +242,6 @@ export async function shellGeometry(page) {
       tocIsland: box('#toc-island'),
       prose: box('.markdown-body'),
       dirList: box('.dir-list'),
-      searchInner: box('.search-head .head-inner'),
-      searchBody: box('.search-page-body, .page-body'),
       cardOverflowY: card ? getComputedStyle(card).overflowY : null,
       cardOverscrollY: card ? getComputedStyle(card).overscrollBehaviorY : null,
       cardOverscrollX: card ? getComputedStyle(card).overscrollBehaviorX : null,

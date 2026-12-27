@@ -93,7 +93,7 @@ pub fn canonical(root: &Path) -> PathBuf {
 }
 
 fn build(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(canonical(root), false, max_preview)
+    AppState::new(canonical(root), max_preview)
 }
 
 pub fn state(root: &Path) -> AppState {
@@ -222,7 +222,7 @@ pub async fn ranged(router: &Router, uri: &str, range: &str) -> Reply {
     call_with_headers(router, Method::GET, uri, &[("range", range)]).await
 }
 
-/// Directory/search page shaped like a browser navigation.
+/// Directory page shaped like a browser navigation.
 pub async fn page(router: &Router, uri: &str) -> Reply {
     nav_page(router, uri).await
 }
@@ -340,12 +340,4 @@ pub async fn asset_text(router: &Router, page_html: &str, name: &str) -> String 
     let reply = get(router, &url).await;
     assert_eq!(reply.status, StatusCode::OK, "asset {name}");
     reply.text()
-}
-
-/// Escape a search query for a URL (only spaces and reserved chars used here).
-pub fn query_value(value: &str) -> String {
-    value
-        .replace('%', "%25")
-        .replace(' ', "%20")
-        .replace('&', "%26")
 }

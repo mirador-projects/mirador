@@ -15,7 +15,7 @@ integration: tests/integration/runtime/ops.mjs
 
 启动流程与运行单元链接一致：先停止已有全局设置进程（同一 `global-settings` 停止文件/进程锁机制），删除 ready 文件，启动 `__settings-serve-global --ready-file ...`，等待 ready 文本；在 `127.0.0.1:0` 取临时端口（全局设置固定 `http`，不使用运行单元 TLS），生成 10 分钟（600 秒）可重复打开的链接并打印与运行单元相同的两行输出。ready 文件与失败 `ERROR:` 文本都以私有临时文件原子替换（0600）写入，读取方不会看到空文件或半截内容。链接打开后 303 到 `/settings?__mirador=settings`，Cookie 为 `HttpOnly; SameSite=Strict; Path=/settings`，无 `Max-Age`。
 
-全局设置 origin 只暴露 `/settings`、`/settings/lock` 与设置资产。页面标题为「全局设置」，只包含全局字段：配置文件位置（插件与格式化器、工具目录）、格式化器路径输入与文件上传控件、格式化器上传上限、保存确认弹窗与 `plugins_revision` 隐藏字段；不再包含 Trust 与安全级别行、`trust_revision` 隐藏字段，也不包含运行单元字段（`settings_revision`、`max_preview`、端口、根目录、预览上限等）和插件提供者区块。页面挂载 `settings` 岛且不挂全站顶栏/导航/搜索。页面与进程不读取、不展示、不写入 `trust.toml`。
+全局设置 origin 只暴露 `/settings`、`/settings/lock` 与设置资产。页面标题为「全局设置」，只包含全局字段：配置文件位置（插件与格式化器、工具目录）、格式化器路径输入与文件上传控件、格式化器上传上限、保存确认弹窗与 `plugins_revision` 隐藏字段；不再包含 Trust 与安全级别行、`trust_revision` 隐藏字段，也不包含运行单元字段（`settings_revision`、`max_preview`、端口、根目录、预览上限等）和插件提供者区块。页面挂载 `settings` 岛且不挂全站顶栏/导航。页面与进程不读取、不展示、不写入 `trust.toml`。
 
 链接与会话规则与运行单元页面相同：有效 token 换取会话；错误/过期 token、无会话访问干净 URL 返回 404 会话结束页，提示「设置链接已失效，请重新运行 mirador settings-link --global 生成新链接。」；`ping=1` 在有效会话下返回 200 `ok`，无会话 404；`POST /settings/lock` 可按会话活跃时间结束会话。再次 `settings-link --global` 停掉旧全局进程并生成新链接：旧链接、旧 origin 与旧会话失效，新链接/会话可用；失败/过期提示始终指向 `--global`。
 

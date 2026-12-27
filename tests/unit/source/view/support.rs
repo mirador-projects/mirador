@@ -60,7 +60,7 @@ pub(super) fn root_of(dir: &tempfile::TempDir) -> PathBuf {
 }
 
 pub(super) fn state_with(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(std::fs::canonicalize(root).unwrap(), false, max_preview)
+    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview)
 }
 
 pub(super) fn state(root: &Path) -> AppState {

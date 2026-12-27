@@ -35,9 +35,7 @@ use crate::file_icons;
 use crate::html_escape::{escape_html, escape_html_into};
 use crate::instance::{self, RuntimeContext};
 use crate::limits::Limits;
-use crate::plugin::{
-    self, ActionKind, FormatEngine, IslandKind, PluginHost, PreviewKind, ServiceKind,
-};
+use crate::plugin::{self, ActionKind, FormatEngine, IslandKind, PluginHost, PreviewKind};
 use crate::plugins::html::{self as html_plugin, FetchKind, fetch_kind};
 use crate::plugins::media as media_plugin;
 use crate::render::render_markdown_with_sourcepos;
@@ -59,7 +57,6 @@ mod page;
 mod page_icon;
 mod paths;
 mod routing;
-mod search;
 mod settings_help;
 mod settings_runtime;
 mod settings_ui;
@@ -74,14 +71,13 @@ use content::{
 };
 use dirzip::{directory_zip, serve_dir_zip_token};
 use mime::*;
-use nav::{nav, nav_path_parts};
+use nav::nav;
 use page::{
     Page, PageAction, PageHead, PageKind, PageMeta, error_page, error_page_titled, gap_crumb_html,
     html_page, icon, island_head_html, page_crumbs, root_name,
 };
 use paths::*;
 use routing::{handle, handle_file};
-use search::{page_search_dir, search, search_scope_input};
 pub use settings_ui::{
     GLOBAL_SETTINGS_CODE, global_settings_app, run_global_settings_process, run_settings_process,
     settings_app,
@@ -295,7 +291,6 @@ pub struct AppState {
     pub root: PathBuf,
     pub runtime: Option<Arc<RuntimeSettings>>,
     pub plugins: Arc<PluginHost>,
-    pub no_search: bool,
     pub max_preview: u64,
     pub export_max_bytes: u64,
     pub export_max_pages: u32,
@@ -343,12 +338,11 @@ struct CacheEntry {
 }
 
 impl AppState {
-    pub fn new(root: PathBuf, no_search: bool, max_preview: u64) -> Self {
+    pub fn new(root: PathBuf, max_preview: u64) -> Self {
         Self {
             root,
             runtime: None,
             plugins: Arc::new(PluginHost::builtins()),
-            no_search,
             max_preview,
             export_max_bytes: DEFAULT_EXPORT_MAX_BYTES,
             export_max_pages: DEFAULT_EXPORT_MAX_PAGES,
@@ -469,7 +463,6 @@ struct FileInfo {
 pub fn app(state: AppState) -> Router {
     asset_routes::with_main_assets(
         Router::new()
-            .route("/search", get(search))
             .route("/_format", any(format_source))
             .route("/_nav", get(nav))
             .route("/_archive", any(archive_unlock::archive_unlock_route)),

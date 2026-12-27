@@ -6,7 +6,6 @@ const FIELD_KEYS: &[&str] = &[
     "root",
     "max_preview",
     "archive_max_depth",
-    "no_search",
     "export_max_bytes",
     "export_max_pages",
     "export_max_depth",
@@ -15,11 +14,6 @@ const FIELD_KEYS: &[&str] = &[
     "archive_max_entries",
     "archive_max_entry_bytes",
     "archive_cache_bytes",
-    "search_scan_files",
-    "search_scan_time_ms",
-    "search_max_groups",
-    "search_max_hits",
-    "search_hits_per_file",
     "folder_zip_max_bytes",
     "format_max_output_bytes",
     "format_max_concurrency",
@@ -144,8 +138,23 @@ async fn help_copy_is_single_source_and_dependency_tooltip_is_markup() {
     );
     assert!(panel_slice(&html, "port").contains("8000"));
     assert!(panel_slice(&html, "archive_max_bytes").contains("可提高到 2 GB"));
-    assert!(panel_slice(&html, "search_scan_time_ms").contains("800–2000 毫秒"));
-    assert!(panel_slice(&html, "search_scan_time_ms").contains("1200 毫秒"));
+    for removed in [
+        "no_search",
+        "search_scan_files",
+        "search_scan_time_ms",
+        "search_max_groups",
+        "search_max_hits",
+        "search_hits_per_file",
+    ] {
+        assert!(
+            !html.contains(&format!("data-help-trigger=\"{removed}\"")),
+            "removed search help trigger {removed} must not render"
+        );
+        assert!(
+            !html.contains(&format!("settings-help-{removed}")),
+            "removed search help panel {removed} must not render"
+        );
+    }
     assert!(panel_slice(&html, "tls_cert_path").contains("只填证书或私钥任一项会校验失败"));
     assert!(panel_slice(&html, "plugin-format-prettier").contains("JSON"));
     assert!(panel_slice(&html, "plugin-format-prettier").contains("Markdown"));

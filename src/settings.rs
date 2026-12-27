@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::Cli;
 use crate::fsutil::{self, AtomicFallback, LockMode, WriteMode};
-use crate::limits::{ArchiveLimits, FolderZipLimits, FormatLimits, Limits, SearchLimits};
+use crate::limits::{ArchiveLimits, FolderZipLimits, FormatLimits, Limits};
 
 pub fn config_dir() -> Option<PathBuf> {
     let raw = if let Ok(dir) = std::env::var("MIRADOR_CONFIG_DIR")
@@ -76,16 +76,6 @@ pub struct StoredSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive_cache_bytes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub search_scan_files: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub search_scan_time_ms: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub search_max_groups: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub search_max_hits: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub search_hits_per_file: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_zip_max_bytes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format_max_output_bytes: Option<String>,
@@ -93,8 +83,6 @@ pub struct StoredSettings {
     pub format_max_concurrency: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive_max_depth: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub no_search: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -124,16 +112,6 @@ pub struct EffectiveSettings {
     pub archive_max_entry_bytes: String,
     #[serde(default = "crate::limits::text_archive_cache_bytes")]
     pub archive_cache_bytes: String,
-    #[serde(default = "crate::limits::default_search_scan_files")]
-    pub search_scan_files: usize,
-    #[serde(default = "crate::limits::default_search_scan_time_ms")]
-    pub search_scan_time_ms: u64,
-    #[serde(default = "crate::limits::default_search_max_groups")]
-    pub search_max_groups: usize,
-    #[serde(default = "crate::limits::default_search_max_hits")]
-    pub search_max_hits: usize,
-    #[serde(default = "crate::limits::default_search_hits_per_file")]
-    pub search_hits_per_file: usize,
     #[serde(default = "crate::limits::text_folder_zip_max_bytes")]
     pub folder_zip_max_bytes: String,
     #[serde(default = "crate::limits::text_format_max_output_bytes")]
@@ -144,7 +122,6 @@ pub struct EffectiveSettings {
     /// older runtime record predates this field.
     #[serde(default = "default_archive_max_depth")]
     pub archive_max_depth: u32,
-    pub no_search: bool,
     pub tls_cert: Option<PathBuf>,
     pub tls_key: Option<PathBuf>,
     pub verbose: bool,
@@ -170,16 +147,10 @@ impl EffectiveSettings {
             archive_max_entries: cli.archive_max_entries,
             archive_max_entry_bytes: cli.archive_max_entry_bytes.clone(),
             archive_cache_bytes: cli.archive_cache_bytes.clone(),
-            search_scan_files: cli.search_scan_files,
-            search_scan_time_ms: cli.search_scan_time_ms,
-            search_max_groups: cli.search_max_groups,
-            search_max_hits: cli.search_max_hits,
-            search_hits_per_file: cli.search_hits_per_file,
             folder_zip_max_bytes: cli.folder_zip_max_bytes.clone(),
             format_max_output_bytes: cli.format_max_output_bytes.clone(),
             format_max_concurrency: cli.format_max_concurrency,
             archive_max_depth: cli.archive_max_depth,
-            no_search: cli.no_search,
             tls_cert: cli.tls_cert.clone(),
             tls_key: cli.tls_key.clone(),
             verbose: cli.verbose,
@@ -201,16 +172,10 @@ impl EffectiveSettings {
             archive_max_entries: Some(self.archive_max_entries),
             archive_max_entry_bytes: Some(self.archive_max_entry_bytes.clone()),
             archive_cache_bytes: Some(self.archive_cache_bytes.clone()),
-            search_scan_files: Some(self.search_scan_files),
-            search_scan_time_ms: Some(self.search_scan_time_ms),
-            search_max_groups: Some(self.search_max_groups),
-            search_max_hits: Some(self.search_max_hits),
-            search_hits_per_file: Some(self.search_hits_per_file),
             folder_zip_max_bytes: Some(self.folder_zip_max_bytes.clone()),
             format_max_output_bytes: Some(self.format_max_output_bytes.clone()),
             format_max_concurrency: Some(self.format_max_concurrency),
             archive_max_depth: Some(self.archive_max_depth),
-            no_search: Some(self.no_search),
             tls_cert: self
                 .tls_cert
                 .as_ref()
@@ -296,17 +261,6 @@ impl StoredSettings {
                     "--archive-cache-bytes",
                     defaults.archive.cache_bytes,
                 )?,
-            },
-            search: SearchLimits {
-                scan_files: self.search_scan_files.unwrap_or(defaults.search.scan_files),
-                scan_time_ms: self
-                    .search_scan_time_ms
-                    .unwrap_or(defaults.search.scan_time_ms),
-                max_groups: self.search_max_groups.unwrap_or(defaults.search.max_groups),
-                max_hits: self.search_max_hits.unwrap_or(defaults.search.max_hits),
-                hits_per_file: self
-                    .search_hits_per_file
-                    .unwrap_or(defaults.search.hits_per_file),
             },
             folder_zip: FolderZipLimits {
                 max_bytes: size(
@@ -567,16 +521,10 @@ pub fn explicit_flags(args: &[String]) -> HashSet<&'static str> {
             "--archive-max-entries" => "archive_max_entries",
             "--archive-max-entry-bytes" => "archive_max_entry_bytes",
             "--archive-cache-bytes" => "archive_cache_bytes",
-            "--search-scan-files" => "search_scan_files",
-            "--search-scan-time-ms" => "search_scan_time_ms",
-            "--search-max-groups" => "search_max_groups",
-            "--search-max-hits" => "search_max_hits",
-            "--search-hits-per-file" => "search_hits_per_file",
             "--folder-zip-max-bytes" => "folder_zip_max_bytes",
             "--format-max-output-bytes" => "format_max_output_bytes",
             "--format-max-concurrency" => "format_max_concurrency",
             "--archive-max-depth" => "archive_max_depth",
-            "--no-search" => "no_search",
             "--tls-cert" => "tls_cert",
             "--tls-key" => "tls_key",
             "--verbose" => "verbose",
@@ -654,31 +602,6 @@ fn apply_stored_limits(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSe
     {
         cli.archive_cache_bytes = value.clone();
     }
-    if !explicit.contains("search_scan_files")
-        && let Some(value) = stored.search_scan_files
-    {
-        cli.search_scan_files = value;
-    }
-    if !explicit.contains("search_scan_time_ms")
-        && let Some(value) = stored.search_scan_time_ms
-    {
-        cli.search_scan_time_ms = value;
-    }
-    if !explicit.contains("search_max_groups")
-        && let Some(value) = stored.search_max_groups
-    {
-        cli.search_max_groups = value;
-    }
-    if !explicit.contains("search_max_hits")
-        && let Some(value) = stored.search_max_hits
-    {
-        cli.search_max_hits = value;
-    }
-    if !explicit.contains("search_hits_per_file")
-        && let Some(value) = stored.search_hits_per_file
-    {
-        cli.search_hits_per_file = value;
-    }
     if !explicit.contains("folder_zip_max_bytes")
         && let Some(value) = &stored.folder_zip_max_bytes
     {
@@ -699,11 +622,6 @@ fn apply_stored_limits(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSe
         && (1..=5).contains(&archive_max_depth)
     {
         cli.archive_max_depth = archive_max_depth;
-    }
-    if !explicit.contains("no_search")
-        && let Some(no_search) = stored.no_search
-    {
-        cli.no_search = no_search;
     }
     if !explicit.contains("tls_cert")
         && let Some(cert) = &stored.tls_cert

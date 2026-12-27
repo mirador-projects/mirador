@@ -180,7 +180,7 @@ fn doc_page_head(
             "export-offline-url",
             format!("/{encoded}?__mirador=offline"),
         );
-    PageHead::new("doc-head", &crumbs, name)
+    PageHead::new(&crumbs)
         .meta(PageMeta::with_icon("description", "Markdown").class("doc-kind"))
         .meta(PageMeta::with_icon("database", format_size(size)))
         .meta(
@@ -217,7 +217,6 @@ fn doc_page_head(
                 .aria("导出 PDF"),
         )
         .action(html_action)
-        .topbar_title()
         .island()
         .file_tools()
 }
@@ -266,7 +265,6 @@ pub(super) async fn render_page(
         Page {
             title: name.to_string(),
             rel: rel.to_string(),
-            query: String::new(),
             kind: PageKind::Doc,
             body,
             topbar_title: Some(name.to_string()),

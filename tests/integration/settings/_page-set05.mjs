@@ -16,7 +16,7 @@ import {
 
 const GROUPS = ['服务', '内容与预览', '导出', '资源限制', 'TLS 与诊断', '插件与能力'];
 const ALLOWED_FIELDS = [
-  'host', 'port', 'root', 'no_search', 'verbose',
+  'host', 'port', 'root', 'verbose',
   'max_preview', 'max_preview_value', 'max_preview_unit',
   'export_max_bytes', 'export_max_bytes_value', 'export_max_bytes_unit',
   'export_max_pages', 'export_max_depth', 'archive_max_depth',
@@ -24,7 +24,6 @@ const ALLOWED_FIELDS = [
   'archive_max_extracted_bytes', 'archive_max_extracted_bytes_value', 'archive_max_extracted_bytes_unit',
   'archive_max_entries', 'archive_max_entry_bytes', 'archive_max_entry_bytes_value', 'archive_max_entry_bytes_unit',
   'archive_cache_bytes', 'archive_cache_bytes_value', 'archive_cache_bytes_unit',
-  'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file',
   'folder_zip_max_bytes', 'folder_zip_max_bytes_value', 'folder_zip_max_bytes_unit',
   'format_max_output_bytes', 'format_max_output_bytes_value', 'format_max_output_bytes_unit',
   'format_max_concurrency',
@@ -35,6 +34,7 @@ const FORBIDDEN_FIELDS = [
   'html_port', 'safe', 'trusted', 'security_level', 'formatter_path_biome', 'format_max_upload_bytes',
   'port_tries', 'settings_port', 'profile_name', 'plugins_revision', 'trust_revision',
   'settings_port', 'formatter_file_biome',
+  'no_search', 'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file',
 ];
 
 function formFieldNames(html) {
@@ -98,11 +98,14 @@ export const set05 = {
       t.eq('nested plugin groups start collapsed', [...html.matchAll(/<details class="plugin-group"[^>]*\bopen\b/g)].length, 0);
       t.includes('resource limits explains positive-only values', html, '数值必须大于 0，0 不表示不限制');
       t.includes('export subgroup', html, '导出最大页数');
-      t.includes('search subgroup', html, '搜索单批最多扫描文件数');
+      t.excludes('resource limits has no search subgroup heading', html, '<h3 class="settings-subgroup">搜索</h3>');
+      t.excludes('resource limits has no search scan fields', html, '搜索单批最多扫描文件数');
+      t.excludes('resource limits has no search help panel', html, 'settings-help-search_scan_files');
       t.includes('service summary describes listening address, port and root', html, '监听地址、端口与根目录');
       t.excludes('service summary has no HTML second origin', html, '监听地址、端口、HTML 第二 origin 与根目录');
-      t.includes('content summary describes preview, archive depth and search', html, '预览上限、压缩包嵌套深度与搜索');
-      t.excludes('content summary has no safe mode', html, '安全模式、预览上限、压缩包嵌套深度与搜索');
+      t.includes('content summary describes preview and archive depth', html, '预览上限与压缩包嵌套深度</span>');
+      t.excludes('content summary has no safe mode or search', html, '安全模式、预览上限、压缩包嵌套深度与搜索');
+      t.excludes('content group has no search toggle', html, 'name="no_search"');
 
       // --- field coverage and exclusions -------------------------------------
       const names = formFieldNames(html);
@@ -145,13 +148,12 @@ export const set05 = {
         maxBase: values.max_preview, exportValue: values.export_max_bytes_value, exportUnit: values.export_max_bytes_unit,
         exportPages: values.export_max_pages, exportDepth: values.export_max_depth,
         archiveDepth: values.archive_max_depth, archiveBytes: values.archive_max_bytes_value,
-        searchScan: values.search_scan_files, formatConcurrency: values.format_max_concurrency,
-        noSearch: values.no_search ?? null,
+        formatConcurrency: values.format_max_concurrency,
       }, {
         host: '127.0.0.1', port: String(server.port), root,
         maxValue: '20', maxUnit: 'M', maxBase: '20M', exportValue: '50', exportUnit: 'M',
         exportPages: '200', exportDepth: '16', archiveDepth: '2', archiveBytes: '200',
-        searchScan: '2000', formatConcurrency: '2', noSearch: null,
+        formatConcurrency: '2',
       });
       const baseline = JSON.parse(decodeEntities(/id="settings-unit-baseline" value="([^"]*)"/.exec(html)?.[1] || '{}'));
       t.eq('baseline JSON covers defaults and root', {
@@ -159,6 +161,7 @@ export const set05 = {
         max_preview: baseline.max_preview, archive_max_bytes: baseline.archive_max_bytes,
       }, { host: '127.0.0.1', port: String(server.port), root, max_preview: '20M', archive_max_bytes: '200M' });
       t.eq('baseline JSON omits removed safe/html_port keys', ['safe', 'html_port'].filter((key) => key in baseline), []);
+      t.eq('baseline JSON omits removed search keys', ['no_search', 'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file'].filter((key) => key in baseline), []);
 
       // --- plain save flash, JSON save without page flash ----------------------
       const plainSave = await postForm(clean, cookie, { ...values, action: 'save' }, { accept: 'text/html' });

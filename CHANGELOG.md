@@ -8,6 +8,39 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### 移除全文搜索（保留主岛页内查找）
+
+- **全文搜索整体移除**：删除 `/search` 路由与搜索页、顶栏搜索入口/弹层、`/` 快捷键、
+  `search` 岛、search loading 场景、`search-more`、`__mirador=search` 路由语义；
+  删除 `src/server/search.rs`、`web/src/islands/search.ts`、`src/plugins/search.rs`
+  与 `core-search`/`ext-search-content` 插件、搜索页/结果样式与脚本。
+- **主岛页内查找保留**：文档/源码页保留「搜索」（`#find-open`）、查找面板/计数、
+  `mark.find-hit`、格式化/高亮查找重绑与卡片滚动/minimap 避让；`filetools` 岛继续
+  承载复制、查找与面包屑返回。文档动作保持 7 项（搜索、复制、下载、源码、导出图片、
+  导出 PDF、导出 HTML）；轻量源码不提供查找入口，提示保持「关闭语法高亮、缩略图、
+  页内搜索和行锚点」。
+- **CLI、限制与设置**：删除 `--search-scan-files`、`--search-scan-time-ms`、
+  `--search-max-groups`、`--search-max-hits`、`--search-hits-per-file`、`--no-search`
+  以及 `no_search`/5 个 `search_*` 设置字段、搜索帮助与加载限制；资源限制 13→8 项，
+  运行单元设置字段 25→19 项，banner 删除 `search:` 行。旧 `settings.toml` 搜索键按
+  未知键忽略并在保存时丢弃；旧 `--search-*`/`--no-search` 由 clap 拒绝。
+- **路由现状**：`/search` 回到普通文件路径——root 存在同名真实文件时按真实文件返回，
+  否则 404；`__mirador=search` 与 `q` 参数被忽略，`POST /search` 走 fallback 405。
+- **功能点与测试**：删除 SCH-01..05 及搜索规范/夹具/单元/集成；MD-06 改名
+  「文档行定位与行锚点」（`md_06_line_targets`）、SRC-04 保持「查找、复制、下载、
+  minimap 与滚动条」（文件与模块改名为 `src_04_copy_download_minimap_scroll_and_line_target`）、
+  ENC-01 标题去掉「/搜索」、ARC-06 标题去掉「/搜索」；原本把搜索当验证入口的
+  UI/Markdown/源码/编码/安全/归档/浏览/媒体/导出/插件测试只删全文搜索断言、保留查找与
+  各功能覆盖。功能树
+  **14→13 大类、22→21 小类、93→88 功能点**；插件核心 7→6、ext 8→7、内置记录
+  17→15；岛屿 19→18；loading 场景 6→5；视觉故事 9→8 张截图。
+- **历史记录**：历史版本中的搜索发布记录、历史验收报告与截图保留为当时存档；当前
+  代码、规范、夹具、测试、当前文档与本次证据已移除全文搜索功能。
+- **验收**：`bash tests/run-all.sh` 全量本地验收通过（`ALL LOCAL CHECKS PASSED`）：
+  **535** 项 Rust 测试（9 ignored / 0 failed）、**88** 功能点 / **8595** 条断言、
+  **1377** 分支行、**1429** 文档链接；代码规模生产 135 文件 / 测试 249 文件 /
+  生产函数 1785，超限 0。证据与说明见 `docs/testing/reports/2026-12-27-remove-search.md`。
+
 ### 表格列宽规则与共享运行时
 
 - **表格列宽**：Markdown 表格在预览中不再“一超过正文就整表横向滚动”。列宽保底

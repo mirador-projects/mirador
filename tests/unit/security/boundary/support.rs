@@ -11,7 +11,7 @@ use tower::ServiceExt;
 pub(super) const SVG_SANDBOX_CSP: &str = "sandbox allow-top-navigation-by-user-activation";
 
 pub(super) fn state(root: &Path) -> AppState {
-    AppState::new(std::fs::canonicalize(root).unwrap(), false, 0)
+    AppState::new(std::fs::canonicalize(root).unwrap(), 0)
 }
 
 pub(super) async fn send(app: Router, request: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {

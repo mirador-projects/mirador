@@ -5,7 +5,7 @@ import { click, press, mouseClick, inject } from './_interaction-common.mjs';
 async function keyboardAndAria(t, page, server) {
   await page.setViewport(1440, 900);
   await page.goto(`${server.url}/doc.md`);
-  await page.waitFor(`['nav','appearance','search','toc','media','export'].every((name) => window.__miradorIslands?.mounted.includes(name))`, 4000);
+  await page.waitFor(`['nav','appearance','toc','media','export'].every((name) => window.__miradorIslands?.mounted.includes(name))`, 4000);
   await page.evaluate(`document.body.focus(); if (document.activeElement !== document.body) document.activeElement.blur();`);
   const stops = [];
   for (let i = 0; i < 8; i += 1) {
@@ -13,10 +13,11 @@ async function keyboardAndAria(t, page, server) {
     await sleep(45);
     stops.push(await page.evaluate(`(() => { const el = document.activeElement; const cs = getComputedStyle(el); return { tag: el?.tagName, id: el?.id || '', cls: typeof el?.className === 'string' ? el.className : '', label: el?.getAttribute('aria-label') || (el?.textContent || '').trim().slice(0, 12), visible: el.matches(':focus-visible'), style: cs.outlineStyle, width: parseFloat(cs.outlineWidth), offset: cs.outlineOffset }; })()`));
   }
-  t.eq('Tab order starts with brand, navigation, search, appearance and instance info', stops.slice(0, 5).map((stop) => stop.id || stop.label), ['返回首页', 'nav-toggle', 'search-open', 'appearance-toggle', 'instance-toggle']);
-  t.eq('every topbar tab stop matches :focus-visible with a solid 2px inset ring', stops.slice(0, 5).every((stop) => stop.visible && stop.style === 'solid' && stop.width >= 2 && stop.offset === '-2px'), true);
-  t.eq('breadcrumb and island actions follow in the same tab order', [stops[5].label, stops[6].id, stops[7].id], ['root', 'find-open', 'copy-file']);
-  t.eq('non-topbar focus rings use a 2px offset', [stops[5].visible, stops[5].style, stops[5].offset], [true, 'solid', '2px']);
+  t.eq('Tab order starts with brand, navigation, appearance and instance info', stops.slice(0, 4).map((stop) => stop.id || stop.label), ['返回首页', 'nav-toggle', 'appearance-toggle', 'instance-toggle']);
+  t.eq('every topbar tab stop matches :focus-visible with a solid 2px inset ring', stops.slice(0, 4).every((stop) => stop.visible && stop.style === 'solid' && stop.width >= 2 && stop.offset === '-2px'), true);
+  t.eq('breadcrumb and island actions follow in the same tab order', [stops[4].label, stops[5].id, stops[6].id, stops[7].label], ['root', 'find-open', 'copy-file', '下载']);
+  t.eq('non-topbar focus rings use a 2px offset', [stops[4].visible, stops[4].style, stops[4].offset], [true, 'solid', '2px']);
+  t.eq('removed topbar search controls are not tab stops while find-open stays reachable', stops.every((stop) => !['search-open', 'search-input'].includes(stop.id) && stop.label !== '全局搜索' && stop.label !== '搜索文件名和内容') && stops[5].id === 'find-open', true, JSON.stringify(stops));
 
   const aria = await page.evaluate(`({
     lang: document.documentElement.lang,
@@ -27,9 +28,11 @@ async function keyboardAndAria(t, page, server) {
     exportPng: document.getElementById('export-png')?.getAttribute('aria-label'),
     live: [document.getElementById('appearance-status')?.getAttribute('role'), document.getElementById('appearance-status')?.getAttribute('aria-live'), document.getElementById('find-count')?.getAttribute('role'), document.getElementById('find-count')?.getAttribute('aria-live')],
     toc: [document.querySelector('#toc-island .toc-island-list')?.getAttribute('aria-label'), document.querySelectorAll('#toc-island .toc-link').length],
+    absent: { searchOpen: document.getElementById('search-open') === null, searchInput: document.getElementById('search-input') === null, searchPop: document.getElementById('search-pop') === null },
   })`);
   t.eq('document language, icon labels and aria-expanded defaults are present', [aria.lang, aria.nav, aria.appearance[0].startsWith('外观：'), aria.appearance[1], aria.copy, aria.find, aria.exportPng], ['zh-CN', ['打开全站导航', 'false'], true, 'false', ['复制全文', '复制'], '在文件中搜索', '导出图片']);
   t.eq('theme status and find counter are polite live regions', aria.live, ['status', 'polite', 'status', 'polite']);
+  t.eq('removed topbar search controls expose no accessible markup', Object.values(aria.absent), [true, true, true]);
   t.eq('persistent TOC island is a labelled list of anchor links', [aria.toc[0], aria.toc[1] >= 2], ['本页目录', true]);
 
   // Enter activates the nav button and moves focus into the panel.
@@ -54,10 +57,10 @@ async function keyboardAndAria(t, page, server) {
   await click(page, '.appearance-opt[data-theme-opt="light"]');
   await press(page, 'Escape');
 
-  // "/" opens search and focuses its input.
+  // "/" no longer opens a search popover or steals focus.
   await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))`);
-  t.eq('plain slash opens search and focuses the input', await page.waitFor(`document.getElementById('search-pop')?.hidden === false && document.activeElement?.id === 'search-input'`, 2000), true);
-  await press(page, 'Escape');
+  t.eq('plain slash no longer opens a search popover or steals focus',
+    await page.evaluate(`!document.getElementById('search-pop') && !document.getElementById('search-open') && document.activeElement?.id !== 'search-input'`), true);
 
   // Copy feedback updates label/aria and announces via the shared live region.
   await page.evaluate(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copied = text; } } });`);

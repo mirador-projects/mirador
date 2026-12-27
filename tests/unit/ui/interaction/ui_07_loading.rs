@@ -21,11 +21,7 @@ fn fixture_root(id: &str) -> std::path::PathBuf {
 }
 
 fn state(root: &std::path::Path) -> AppState {
-    AppState::new(
-        std::fs::canonicalize(root).unwrap(),
-        false,
-        20 * 1024 * 1024,
-    )
+    AppState::new(std::fs::canonicalize(root).unwrap(), 20 * 1024 * 1024)
 }
 
 async fn get(app: Router, uri: &str) -> (StatusCode, HeaderMap, String) {
@@ -47,13 +43,7 @@ fn navigation_loading_constants_and_whitelist_are_stable() {
     assert!(LOADING_TS.contains("const NAVIGATION_TIMEOUT = 15000;"));
     // Folder zip runs the real timeout branch at test speed; pin the real value.
     assert!(DIRZIP_TS.contains("const ZIP_TIMEOUT = 120000;"));
-    for message in [
-        "正在解压…",
-        "正在搜索…",
-        "正在格式化…",
-        "正在导出…",
-        "正在加载…",
-    ] {
+    for message in ["正在解压…", "正在格式化…", "正在导出…", "正在加载…"] {
         assert!(
             LOADING_TS.contains(message),
             "missing navigation copy: {message}"
@@ -62,7 +52,7 @@ fn navigation_loading_constants_and_whitelist_are_stable() {
     for exclusion in [
         "anchor.hasAttribute('download')",
         "anchor.hasAttribute('data-no-loading')",
-        "anchor.matches('a[data-zip], a.search-more')",
+        "anchor.matches('a[data-zip]')",
         "url.searchParams.has('download')",
         "samePageTarget(url)",
         "targetAttr !== '_self'",
@@ -82,15 +72,17 @@ fn navigation_loading_constants_and_whitelist_are_stable() {
 }
 
 #[test]
-fn loading_scenes_cover_six_inline_svg_frames_and_error_stage() {
-    for scene in [
-        "extract", "format", "search", "preview", "export", "generic",
-    ] {
+fn loading_scenes_cover_five_inline_svg_frames_and_error_stage() {
+    for scene in ["extract", "format", "preview", "export", "generic"] {
         assert!(
             SCENES_TS.contains(&format!("  {scene}: `")),
             "missing scene {scene}"
         );
     }
+    assert!(
+        !SCENES_TS.contains("  search: `") && !SCENES_TS.contains("'search'"),
+        "search scene must be removed"
+    );
     assert!(SCENES_TS.contains("export const LOADING_SCENES: readonly LoadingScene[]"));
     assert!(SCENES_TS.contains("LOADING_ERROR_ICON"));
     assert!(SCENES_TS.contains("data-icon=\"error\""));
@@ -164,7 +156,7 @@ fn loading_css_keeps_static_reduced_motion_frame_and_hides_on_print() {
 #[tokio::test]
 async fn server_marks_navigations_forms_rows_and_archives() {
     let app = app(state(&fixture_root("UI-07")));
-    // Document: brand + source + search form carry scenes; download buttons do not.
+    // Document: brand + source carry scenes; download buttons do not.
     let (_, _, doc) = get(app.clone(), "/doc.md").await;
     assert!(
         doc.contains("href=\"/\" aria-label=\"返回首页\" data-loading-scene=\"generic\""),
@@ -174,7 +166,10 @@ async fn server_marks_navigations_forms_rows_and_archives() {
         doc.contains("<a class=\"action\" href=\"/doc.md?raw=1\" data-loading-scene=\"preview\" data-tip=\"源码\" aria-label=\"源码\">"),
         "{doc}"
     );
-    assert!(doc.contains("id=\"search-form\" action=\"/search\" method=\"get\" role=\"search\" data-loading-scene=\"search\""), "{doc}");
+    assert!(
+        !doc.contains("id=\"search-form\"") && !doc.contains("search-open"),
+        "{doc}"
+    );
     assert!(
         doc.contains("href=\"/doc.md?download=1\" data-tip=\"下载\""),
         "{doc}"
@@ -201,47 +196,17 @@ async fn server_marks_navigations_forms_rows_and_archives() {
             "missing extract scene for {name}: {archive}"
         );
     }
-    // Search page: marked result rows and forms; continue-search link stays unmarked.
-    let (_, _, search) = get(app, "/search?__mirador=search&q=关键词内容").await;
-    assert!(search.contains("class=\"search-page-form\" action=\"/search\" method=\"get\" role=\"search\" data-loading-scene=\"search\""), "{search}");
+    // The removed search page is now an ordinary 404 with no search form,
+    // marked result rows or continue-search link.
+    let (status, _, search) = get(app, "/search?__mirador=search&q=关键词内容").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(!search.contains("search-page-form"), "{search}");
+    assert!(!search.contains("result-head"), "{search}");
+    assert!(!search.contains("search-more"), "{search}");
     assert!(
-        search.contains("class=\"result-head\" href=\"/doc.md\" data-loading-scene=\"preview\""),
+        !search.contains("data-loading-scene=\"search\""),
         "{search}"
     );
-    assert!(
-        search.contains("data-loading-scene=\"preview\" aria-label=\"打开 doc.md 第"),
-        "{search}"
-    );
-
-    // Continue-search link never carries a loading marker even when batches remain.
-    let dir = tempfile::tempdir().unwrap();
-    for index in 0..45 {
-        std::fs::write(
-            dir.path().join(format!("needle-{index:02}.md")),
-            format!("# needle {index}\n\nneedle content {index}\n"),
-        )
-        .unwrap();
-    }
-    let batch_app = app_search_state(dir.path());
-    let (_, _, more) = get(batch_app, "/search?__mirador=search&q=needle").await;
-    assert!(more.contains("data-search-state=\"partial\""), "{more}");
-    assert!(
-        more.contains(
-            "class=\"action search-more\" href=\"/search?__mirador=search&amp;q=needle&amp;cursor="
-        ),
-        "{more}"
-    );
-    let more_anchor = more.split("class=\"action search-more\"").nth(1).unwrap();
-    let tag_end = more_anchor.find('>').unwrap();
-    assert!(
-        !more_anchor[..tag_end].contains("data-loading"),
-        "continue-search must stay inline: {}",
-        &more_anchor[..tag_end]
-    );
-}
-
-fn app_search_state(root: &std::path::Path) -> Router {
-    app(state(root))
 }
 
 #[tokio::test]

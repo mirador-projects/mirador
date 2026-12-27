@@ -127,7 +127,6 @@ export const feature = {
       t.eq('settings page displays the run-unit name', unitNameMatch ? unitNameMatch[1] : '', unit);
       t.excludes('settings page omits the site topbar', page.text, 'class="topbar"');
       t.excludes('settings page omits site navigation', page.text, 'id="nav-panel"');
-      t.excludes('settings page omits site search', page.text, 'id="search-pop"');
       t.eq('settings origin does not serve root files', await statusOnly(`${origin}/hello.md`), 404);
       t.eq('settings ping is ok with a session', (await settingsPing(origin, cookie)).text, 'ok');
       t.eq('settings ping without a session is 404', (await settingsPing(origin)).status, 404);

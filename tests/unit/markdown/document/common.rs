@@ -26,7 +26,7 @@ pub(super) fn write_text(root: &Path, rel: &str, text: &str) {
 }
 
 pub(super) fn state(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(std::fs::canonicalize(root).unwrap(), false, max_preview)
+    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview)
 }
 
 pub(super) async fn call(
@@ -144,5 +144,4 @@ pub(super) fn islands(html: &str) -> String {
 
 /// The light-source island manifest: no toc/code/linetarget/media/export and
 /// no source/minimap enhancement.
-pub(super) const LITE_ISLANDS: &str =
-    "appearance nav search islandhead more totop scrollbar filetools";
+pub(super) const LITE_ISLANDS: &str = "appearance nav islandhead more totop scrollbar filetools";

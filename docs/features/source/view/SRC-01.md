@@ -16,7 +16,7 @@ integration: tests/integration/source/view.mjs
 - **语言标签**：`md/markdown` → Markdown，`mdx` → MDX，`html/htm` → HTML，`xhtml/xht` → XHTML，`json` → JSON，`rs` → Rust，`py` → Python，`txt`/无扩展名/未知扩展名/`.env` → 文本；文件名 `Dockerfile`/`Makefile` 有专用标签。高亮语言类独立映射（`md/mdx` → markdown、HTML/XHTML/XML → xml、`.env` 无扩展名故无类）。
 - **查询优先级**：`?download=1` 始终返回原字节附件并优先于 `?raw=1`；`?raw=1` 在 Markdown/HTML 上进入源码页并优先于 `?view=1`；`?view=1` 与 `?raw=0` 不改变语义（Markdown 仍渲染文档，HTML 仍返回主 origin 原文档）。HEAD 返回与 GET 相同的页面头与 `Content-Length`，但不发送正文；下载 HEAD 保留附件头与原始长度。
 - **无 JS**：服务端已输出完整转义文本与小源码行锚点；禁用脚本后仍可读全文、锚点仍在 DOM 中，但不会生成高亮、软换行包装、查找标记或 minimap。
-- **岛屿**：普通源码页 `data-islands` 为 `appearance nav search islandhead more totop scrollbar filetools source minimap`；不挂 `toc/code/linetarget/media/export`，也没有 TOC 轨或导出动作。轻量源码页见 SRC-03；关闭 `ext-highlight` 时源码页仍挂 source/minimap 岛，但去掉高亮资产与 `language-*`。
+- **岛屿**：普通源码页 `data-islands` 为 `appearance nav islandhead more totop scrollbar filetools source minimap`；不挂 `toc/code/linetarget/media/export`，也没有 TOC 轨或导出动作。轻量源码页见 SRC-03；关闭 `ext-highlight` 时源码页仍挂 source/minimap 岛，但去掉高亮资产与 `language-*`。
 
 ## 分支矩阵
 

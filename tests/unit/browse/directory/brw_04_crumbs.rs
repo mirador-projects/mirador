@@ -1,4 +1,4 @@
-//! BRW-04: breadcrumb markup across directory, file, search and archive pages.
+//! BRW-04: breadcrumb markup across directory, file and archive pages.
 
 use crate::common::*;
 use axum::http::StatusCode;
@@ -230,21 +230,9 @@ async fn file_crumbs_keep_the_file_as_non_link_current_segment() {
 }
 
 #[tokio::test]
-async fn search_tail_is_the_search_label_and_other_pages_have_no_tail() {
+async fn error_pages_render_no_crumb_tail() {
     let fixture = crumbs_fixture();
     let app = router(app_state(fixture.root()));
-
-    let search = nav_page(&app, "/search?__mirador=search&q=alpha").await;
-    assert_eq!(search.status, StatusCode::OK);
-    let html = search.text();
-    let nav = crumb_nav(&html);
-    assert!(
-        nav.contains("<a href=\"/\" data-loading-scene=\"generic\">docs</a>"),
-        "{nav}"
-    );
-    assert!(nav.contains("<span class=\"current\">搜索</span>"), "{nav}");
-    assert!(!nav.contains(">搜索</a>"), "{nav}");
-    assert!(!nav.contains(">alpha</a>"), "{nav}");
 
     // Error pages render no crumb tail at all.
     let missing = nav_page(&app, "/missing-page").await;
@@ -259,15 +247,6 @@ async fn search_tail_is_the_search_label_and_other_pages_have_no_tail() {
         "{missing_html}"
     );
     assert!(!missing_html.contains("class=\"crumbs\""), "{missing_html}");
-
-    // Wrong marker falls back to a real path: still no search tail.
-    let wrong = nav_page(&app, "/search?__mirador=nav&q=alpha").await;
-    assert_eq!(wrong.status, StatusCode::NOT_FOUND);
-    assert!(
-        !wrong.text().contains("class=\"crumbs\""),
-        "{}",
-        wrong.text()
-    );
 }
 
 #[tokio::test]

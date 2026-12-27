@@ -20,7 +20,7 @@
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 14 个大类、22 个小类、93 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1468 分支行、93 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、21 个小类、88 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1377 分支行、88 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -50,7 +50,7 @@
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`。
-- **当前基线（截至 2026-12-27 最近一次全量）**：Rust **578 passed / 9 ignored**；**93 features / 9146 assertions**；**1468** 分支行；**1420** 文档链接；代码规模 生产 135 文件 / 测试 266 文件 / 生产函数 1820，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **当前基线（截至 2026-12-27 最近一次全量）**：Rust **535 passed / 9 ignored**；**88 features / 8595 assertions**；**1377** 分支行；**1429** 文档链接；代码规模 生产 135 文件 / 测试 249 文件 / 生产函数 1785，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 
@@ -63,7 +63,6 @@
 | 目录与导航 `browse` | `docs/features/browse/` | `src/server/{browse.rs,browse/,nav.rs,dirzip.rs}`、`web/src/islands/{dirrows,dirzip,nav}.*` |
 | Markdown `markdown` | `docs/features/markdown/` | `src/render.rs`、`src/server/document.rs`、`web/src/islands/{toc,code,linetarget,media}.*` |
 | 源码与文本 `source` | `docs/features/source/` | `src/server/source.rs`、`web/src/islands/{source,minimap,filetools,cardscroll}.*`、`web/src/worker-highlight.ts` |
-| 搜索 `search` | `docs/features/search/` | `src/server/search.rs`、`web/src/islands/search.ts` |
 | 编码 `encoding` | `docs/features/encoding/` | `src/encoding.rs`、`src/server/content.rs::streaming_charset` |
 | 压缩包 `archives` | `docs/features/archives/` | `src/archive.rs`、`src/archive/extract.rs`、`src/server/browse.rs` 归档分支、`src/server/archive_unlock.rs`、`web/src/islands/archive.ts` |
 | 媒体预览 `media` | `docs/features/media/` | `src/plugins/media.rs`、`web/src/islands/media*` |
@@ -78,13 +77,12 @@
 - **URL 重写只有 `rewrite_target` 一条路**（MD-03）；Markdown 目标解码两次再编码一次；服务端路由只解码一次（SEC-04）。不要在各入口重复实现。
 - **同源只读边界**：不设 Trust、安全模式或 HTML 第二 origin；HTML/XHTML 与主站同源，脚本可正常运行并调用只读接口。root 与归档根是访问边界：普通文件、软链接、硬链接、归档内链接最终都不能读取边界外的宿主路径。设置页仍使用独立 origin 与会话。详见 SEC-03、SEC-04、SEC-06、SEC-07。
 - **HTML/XHTML**：主 origin 原字节、无外壳/CSP/强制 charset；`?raw=1` 是源码页；`?download=1` 是原字节附件；`?view=1` 无独立语义；归档内同规则；`.mf` 是源码，`.epub` 不是阅读器；SVG 直开始终 sandbox CSP。详见 SEC-06、SEC-07。
-- **内部 URL**：`/search?__mirador=search`、`/settings?__mirador=settings`、`/_format?__mirador=format`、`/_nav?__mirador=nav`、`/_archive?__mirador=archive`、`/_assets/<name>?__mirador=asset`；无标记/错误标记是普通文件路径，真实文件/目录优先，缺失 404。详见 SEC-05。
+- **内部 URL**：`/settings?__mirador=settings`、`/_format?__mirador=format`、`/_nav?__mirador=nav`、`/_archive?__mirador=archive`、`/_assets/<name>?__mirador=asset`；无标记/错误标记是普通文件路径，真实文件/目录优先，缺失 404。详见 SEC-05。
 - **目录**：始终列目录，不自动找 `index.html`；缺尾斜杠 301，文件带尾斜杠 404；`rel` 带尾斜杠的约定；固定五列/排序/行操作/空态/返回定位见 BRW-01..06。
-- **搜索**：文件名覆盖所有文件；正文只扫 Markdown 与文本候选，跳过隐藏目录、`SKIP_DIRS`、超 `--max-preview` 文件；分批扫描（默认 2000 文件/约 1.2 秒、40 组、200 条、单文件 5 条），`cursor` 续扫；scope 优先、两阶段；不进入归档虚拟树。详见 SCH-01..05。
 - **源码/大文件**：>256 KB 且 >500 行才按 500 行分块；`--max-preview` 超限只给轻量源码（Markdown 直接源码、HTML 正常渲染而源码页轻量）；高亮每轮空闲只处理一个块、单块 >256K 字符交 Worker（3 秒超时回落纯文本）；`content-visibility` 必须与 `contain-intrinsic-*` 放在 `@supports` 中。详见 SRC-01..04。
 - **压缩包**：虚拟路径第一个真实压缩包段是最外层，按需逐层进入，默认最多 2 层（1–5 可配）；每层独立预算；ZIP/tar/7z；加密密码只经 POST 体、不进入 URL/日志/配置/Cookie（Cookie 只存不透明会话）；相对且不越出归档根的软链接可物化浏览，绝对/越界链接与特殊条目跳过计数，硬链接只指向归档根内已解压普通文件；预算超限统一 `TooLarge`/413 并保留具体上限，内存/解码错误 400，不回显底层 decoder 文本；`.tar.xz` 与 7z 高字典有 128 MiB 解码内存限制；预算必须 >0。详见 ARC-01..06。
 - **编码**：BOM → 无 BOM UTF-16 启发式 → UTF-8 → chardetng；UTF-32 BOM 按二进制；HTML/XHTML 顶层/下载不转码、不强制 charset；非 HTML 文本 raw/下载用检测 charset；标签写“检测编码”。详见 ENC-01..02。
-- **中文 Markdown 扩展**：只有 `.md`/`.markdown` 渲染并进 Doc 搜索；`.mdx` 是源码；`<s>` 不是 `<del>`；表格对齐用 `style="text-align:…"`；front matter 空块消费为空；引用块首末元素收边距。详见 MD-01..04。
+- **中文 Markdown 扩展**：只有 `.md`/`.markdown` 渲染；`.mdx` 是源码；`<s>` 不是 `<del>`；表格对齐用 `style="text-align:…"`；front matter 空块消费为空；引用块首末元素收边距。详见 MD-01..04。
 - **Chromium 111 + Material 3 单一风格**：CSS/JS 构建 target 固定 `chrome111`；`color-mix()` 派生 token 限 `@supports`，`dvh` 前保留 `vh`；六套色板、系统/浅色/深色，深色只在 `@media screen`；打印/导出回落浅色。详见 UI-04、UI-09、DLV-03。
 - **资源与图标**：highlight 资产只在源码页或含 `<pre>` 的文档加载；字体/图标全部内嵌，资产 URL 带 marker 与版本；新增图标需同步 UI 子集与选择器（工具脚本见 UI-10）。文件图标按后缀/名称映射，未知回退 `draft`。
 - **弹窗与设置表单**：弹窗校验/提交错误必须显示在当前弹窗内并保持打开；设置页字段具备输入/失焦/提交校验，首个错误展开定位；大小字段拆数值+单位；端口/整数/路径/TLS 校验与 revision 冲突见 SET-07、SET-08、SET-10。

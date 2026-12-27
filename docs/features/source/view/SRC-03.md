@@ -12,7 +12,7 @@ integration: tests/integration/source/view.mjs
 - **判定**：`--max-preview > 0` 且文件字节数 **严格大于** 上限时进入轻量源码模式。`--max-preview=0` 表示不限制；空文件（0 字节）永不轻量；大小恰好等于上限仍为普通源码。`--max-preview` 根据解码后的文件字节数判断，与内容是否为 UTF-8 无关。
 - **轻量标记**：`<body … data-source-lite="1">` 与源码容器 `data-source-lite="1"` 同时出现。源码页通知文案为「文件超过预览上限（<size>），已改用轻量源码模式：关闭语法高亮、缩略图、页内搜索和行锚点。」；容器仍为 `.source-wrap`，但不再输出 `language-*`、`data-format-*`、`data-soft-wrap`、`<a id="L<n>">` 或格式化/查找控件。
 - **内容与操作**：轻量页仍输出解码后的完整文本、纯数字 gutter（无锚点）、复制按钮（带检测 `data-charset`）与「下载」链接 `/rel?download=1`。动作顺序为「复制 → 下载」；超限 HTML 的源码页还会保留「预览」动作（指向 `/rel`，同源可信），超限 Markdown 不渲染预览、也没有「预览」动作。普通源码页没有下载动作。
-- **高亮与岛屿**：轻量模式不加载 `/_assets/highlight.js` 与 `highlight.css`，`data-islands` 为 `appearance nav search islandhead more totop scrollbar filetools`，不挂 `source`/`minimap` 岛；无 `find-open`/`find-panel`/`format-toggle`。
+- **高亮与岛屿**：轻量模式不加载 `/_assets/highlight.js` 与 `highlight.css`，`data-islands` 为 `appearance nav islandhead more totop scrollbar filetools`，不挂 `source`/`minimap` 岛；无 `find-open`/`find-panel`/`format-toggle`。
 - **同时分块**：若文件同时满足 `>256 KiB` 且 `>500` 行，仍按 SRC-02 的分块规则输出完整文本（每块纯数字 gutter、`source-chunked`），并同时带 `data-source-lite="1"`；提示同时包含轻量通知与「文件较大（…）」分块说明，但无锚点、语言类、高亮或格式化。
 - **按文件类型**：超限 Markdown 直开直接进入轻量源码页，不渲染 `.markdown-body`、不显示「预览」/导出；`?raw=1` 相同。超限 HTML 直开仍是原始 HTML 文档（无 mirador 外壳、无 CSP、原字节）；`?raw=1` 源码页为轻量。图片/音视频不受 `--max-preview` 限制，始终原字节内联，只有显式 `?download=1` 才是附件；目录行仍保留媒体标记。
 - **下载与编码**：`?download=1` 永远返回原字节附件，不受轻量模式影响；非 HTML 文本的下载 `Content-Type` 带检测 charset（如 GBK → `text/plain; charset=gbk`），轻量页编码徽标与复制 `data-charset` 同为检测结果。HTML 下载保持 `text/html` 且不强制 charset。

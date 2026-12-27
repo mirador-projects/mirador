@@ -19,7 +19,6 @@ const LIMIT_KEYS = [
   'archive_max_extracted_bytes', 'archive_max_extracted_bytes_value', 'archive_max_extracted_bytes_unit',
   'archive_max_entries', 'archive_max_entry_bytes', 'archive_max_entry_bytes_value', 'archive_max_entry_bytes_unit',
   'archive_cache_bytes', 'archive_cache_bytes_value', 'archive_cache_bytes_unit',
-  'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file',
   'folder_zip_max_bytes', 'folder_zip_max_bytes_value', 'folder_zip_max_bytes_unit',
   'format_max_output_bytes', 'format_max_output_bytes_value', 'format_max_output_bytes_unit',
   'format_max_concurrency',
@@ -123,6 +122,7 @@ export const set07 = {
 
         // Removed second-origin fields are absent from the browser form.
         t.eq('removed html_port and safe fields are not rendered', await page.evaluate("Boolean(document.querySelector('[name=html_port], [name=safe], [name=trusted], [name=security_level]'))"), false);
+        t.eq('removed search fields are not rendered', await page.evaluate("Boolean(document.querySelector('[name=no_search], [name=search_scan_files], [name=search_scan_time_ms], [name=search_max_groups], [name=search_max_hits], [name=search_hits_per_file]'))"), false);
 
         // TLS path absolute syntax differs between client (Windows drive accepted) and Unix server.
         await page.evaluate(`[...document.querySelectorAll('details.settings-group')].find((d) => d.querySelector('.settings-summary-title')?.textContent === 'TLS 与诊断').open = true`);
@@ -205,7 +205,7 @@ export const set07 = {
         [{ archive_max_bytes_value: '0' }, null, '压缩包最大体积上限必须大于 0'],
         [{ format_max_output_bytes_value: '0' }, null, '格式化输出上限必须大于 0'],
         [{ format_max_concurrency: '17' }, /format_max_concurrency$/, '格式化并发数不能超过 16'],
-        [{ search_max_hits: '0' }, /search_max_hits$/, '搜索结果最多条数必须大于 0'],
+        [{ archive_max_entries: '0' }, /archive_max_entries$/, '压缩包最多条目数必须大于 0'],
       ];
       for (const [override, fieldPattern, message] of invalidCases) {
         const result = await post(override);
@@ -237,8 +237,6 @@ export const set07 = {
         archive_max_extracted_bytes_value: '2', archive_max_extracted_bytes_unit: 'G',
         archive_max_entries: '1234', archive_max_entry_bytes_value: '50', archive_max_entry_bytes_unit: 'M',
         archive_cache_bytes_value: '3', archive_cache_bytes_unit: 'G',
-        search_scan_files: '1800', search_scan_time_ms: '900', search_max_groups: '25',
-        search_max_hits: '150', search_hits_per_file: '4',
         folder_zip_max_bytes_value: '128', folder_zip_max_bytes_unit: 'M',
         format_max_output_bytes_value: '16', format_max_output_bytes_unit: 'M',
         format_max_concurrency: '3', archive_max_depth: '3',
@@ -251,23 +249,19 @@ export const set07 = {
         limitsText.includes('archive_max_entries = 1234'),
         limitsText.includes('archive_max_entry_bytes = "50M"'),
         limitsText.includes('archive_cache_bytes = "3G"'),
-        limitsText.includes('search_scan_files = 1800'),
-        limitsText.includes('search_scan_time_ms = 900'),
-        limitsText.includes('search_max_groups = 25'),
-        limitsText.includes('search_max_hits = 150'),
-        limitsText.includes('search_hits_per_file = 4'),
         limitsText.includes('folder_zip_max_bytes = "128M"'),
         limitsText.includes('format_max_output_bytes = "16M"'),
         limitsText.includes('format_max_concurrency = 3'),
         limitsText.includes('archive_max_depth = 3'),
-      ], [200, ...Array(14).fill(true)]);
+      ], [200, ...Array(9).fill(true)]);
+      t.eq('removed search keys are never written back', ['no_search', 'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file'].filter((key) => limitsText.includes(`${key} = `)), []);
       await refresh();
       const partial = await post({}, [...LIMIT_KEYS, 'archive_max_depth']);
       const partialText = await readSettings();
       t.eq('partial payloads fall back to built-in defaults', [
         partial.status,
         partialText.includes('archive_max_bytes = "200M"'),
-        partialText.includes('search_max_groups = 40'),
+        partialText.includes('format_max_output_bytes = "32M"'),
         partialText.includes('format_max_concurrency = 2'),
         partialText.includes('archive_max_depth = 2'),
       ], [200, true, true, true, true]);

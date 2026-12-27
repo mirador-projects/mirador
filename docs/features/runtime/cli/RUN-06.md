@@ -13,7 +13,7 @@ integration: tests/integration/runtime/cli.mjs
 
 HTML/XHTML 不再有「未信任/安全模式」分支：顶层导航与所有请求都在主 origin 直接返回原字节（200 原文），不返回 302、不重定向到其他端口，也没有源码页回退。TLS 启用时主 origin 使用 `https`；banner 的 `listen` 与运行记录 `main_origin` 同步使用 `https`；设置链接也使用 `https` 且会话 Cookie 带 `Secure`（RUN-07）。
 
-banner 打印版本、`root`、`listen`、`unit`、`config`、`max preview`、`search`；不再包含 `html`、`safe`、`trust`、`security` 行。
+banner 打印版本、`root`、`listen`、`unit`、`config`、`max preview`；不再包含 `html`、`safe`、`trust`、`security` 与 `search` 行。
 
 `--host 0.0.0.0`（或 `::`）启动时向 stderr 打印 `warning: listening on 0.0.0.0 exposes the root to the network; use --host 127.0.0.1 for local-only access`，banner 与运行记录使用 `0.0.0.0` 作为地址；通过回环地址仍可访问。
 

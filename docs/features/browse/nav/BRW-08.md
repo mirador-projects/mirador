@@ -9,7 +9,7 @@ integration: tests/integration/browse/nav.mjs
 
 ## 行为
 
-外壳：所有页面（含错误页与搜索页）服务端输出 `#nav-toggle` 按钮（`aria-label="打开全站导航"`、`aria-expanded="false"`）、`#nav-panel` 空容器（`data-root="<根名>"`、`aria-hidden="true"`）与 `#nav-scrim`；`html` 初始为 `class="no-js"` 且**没有** `data-nav-open` 属性。`body[data-islands]` 在 `appearance nav [search] …` 顺序中挂载 `nav`；`body[data-current-path]` 与 `data-current-dir` 提供当前路径（目录含自身，文件为文件路径）。CSS 契约：`.nav-panel` 默认 `display:none; position:fixed`，`html[data-nav-open="1"] .nav-panel` 才 `display:flex`；`html.no-js` 隐藏 toggle/panel/scrim；≤900px 时面板贴左成抽屉且 `data-nav-open=1` 时显示 `.nav-scrim`。导航为 fixed 浮层，打开不改变正文宽度。
+外壳：所有页面（含错误页）服务端输出 `#nav-toggle` 按钮（`aria-label="打开全站导航"`、`aria-expanded="false"`）、`#nav-panel` 空容器（`data-root="<根名>"`、`aria-hidden="true"`）与 `#nav-scrim`；`html` 初始为 `class="no-js"` 且**没有** `data-nav-open` 属性。`body[data-islands]` 在 `appearance nav …` 顺序中挂载 `nav`；`body[data-current-path]` 与 `data-current-dir` 提供当前路径（目录含自身，文件为文件路径）。CSS 契约：`.nav-panel` 默认 `display:none; position:fixed`，`html[data-nav-open="1"] .nav-panel` 才 `display:flex`；`html.no-js` 隐藏 toggle/panel/scrim；≤900px 时面板贴左成抽屉且 `data-nav-open=1` 时显示 `.nav-scrim`。导航为 fixed 浮层，打开不改变正文宽度。
 
 交互：
 - 点击 toggle 切换开合：打开时 `aria-hidden=false`、`aria-expanded=true`、`html[data-nav-open="1"]`，并在下一帧聚焦 `#nav-close`；再次点击 toggle 关闭并回焦 toggle。Esc 由共享层栈关闭并回焦 toggle；点击面板/触发按钮以外区域关闭，但**不**回焦 toggle（焦点留在被点元素或 body）；`#nav-close` 按钮关闭并回焦 toggle。
@@ -53,7 +53,7 @@ integration: tests/integration/browse/nav.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/browse/nav/BRW-08/README.md`](../../../../tests/fixtures/browse/nav/BRW-08/README.md)（空目录、40 文件目录与不可读目录在临时副本生成）。
-- 单元测试：`tests/unit_browse.rs::nav::brw_08_nav_shell_contract`，覆盖各页面类型的外壳/岛清单、根名与 no-search、构建后的 CSS 状态契约。
+- 单元测试：`tests/unit_browse.rs::nav::brw_08_nav_shell_contract`，覆盖各页面类型的外壳/岛清单、根名与构建后的 CSS 状态契约。
 - 集成测试：`tests/integration/browse/nav.mjs` 的 `BRW-08`，真实 Chrome 验证开合/焦点/aria、空闲预取、懒加载合并、hover/触摸、localStorage、错误重试、partial、active 滚入、移动抽屉与无 JS；使用注入的 fetch 探针记录并控制 `/_nav` 请求。
 - 实现入口：[`web/src/islands/nav.tsx`](../../../../web/src/islands/nav.tsx)（`NavApp`、`useNavData`、`useNavExpansion`、`TreeNode`、`mountNav`）、[`web/src/ui/layers.ts`](../../../../web/src/ui/layers.ts)、[`web/src/app.ts`](../../../../web/src/app.ts)、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_islands`、`topbar_html`、`html_page`）、[`web/src/styles/shell.css`](../../../../web/src/styles/shell.css)。
 

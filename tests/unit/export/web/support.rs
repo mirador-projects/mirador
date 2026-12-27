@@ -25,7 +25,7 @@ pub(super) fn fixture_root(id: &str) -> PathBuf {
 }
 
 pub(super) fn state(root: &Path) -> AppState {
-    AppState::new(fs::canonicalize(root).unwrap(), false, 0)
+    AppState::new(fs::canonicalize(root).unwrap(), 0)
 }
 
 pub(super) fn with_plugins(state: AppState, overrides: &[(&str, bool)]) -> AppState {

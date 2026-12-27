@@ -17,11 +17,7 @@ fn fixture_root(id: &str) -> std::path::PathBuf {
 }
 
 fn state(root: &std::path::Path) -> AppState {
-    AppState::new(
-        std::fs::canonicalize(root).unwrap(),
-        false,
-        20 * 1024 * 1024,
-    )
+    AppState::new(std::fs::canonicalize(root).unwrap(), 20 * 1024 * 1024)
 }
 
 async fn send(app: Router, request: Request<Body>) -> (StatusCode, HeaderMap, String) {
@@ -53,7 +49,7 @@ async fn fresh_nojs_pages(app: Router) -> Vec<(StatusCode, HeaderMap, String)> {
 fn no_js_css_hides_dead_controls_and_flattens_help() {
     let css = app_css();
     for needle in [
-        "html.no-js .appearance-toggle,html.no-js .instance-toggle,html.no-js .instance-pop,html.no-js .toc-rail,html.no-js .toc-inline,html.no-js .search-pop{display:none!important}",
+        "html.no-js .appearance-toggle,html.no-js .instance-toggle,html.no-js .instance-pop,html.no-js .toc-rail,html.no-js .toc-inline{display:none!important}",
         "html.no-js .export-action{display:none!important}",
         "html.no-js .nav-toggle,html.no-js .nav-panel,html.no-js .nav-scrim{display:none!important}",
         "html.no-js .dir-sort{margin:0;padding:0;pointer-events:none;cursor:default}",
@@ -177,6 +173,11 @@ async fn server_rendered_fallbacks_stay_usable_without_js() {
         source.contains("id=\"find-open\""),
         "find button stays in server markup: {source}"
     );
+    assert!(
+        source.contains("id=\"find-panel\""),
+        "find panel stays in server markup: {source}"
+    );
+    assert!(!source.contains("search-open"), "{source}");
 
     let (dir_status, _, dir) = &pages[2];
     assert_eq!(*dir_status, StatusCode::OK);
@@ -207,40 +208,28 @@ async fn server_rendered_fallbacks_stay_usable_without_js() {
 }
 
 #[tokio::test]
-async fn search_page_native_form_and_continue_link_work_without_js() {
-    let dir = tempfile::tempdir().unwrap();
-    for index in 0..45 {
-        std::fs::write(
-            dir.path().join(format!("needle-{index:02}.md")),
-            format!("# needle {index}\n\nneedle content {index}\n"),
-        )
-        .unwrap();
-    }
-    let app = app(state(dir.path()));
+async fn removed_search_route_renders_the_plain_error_page_without_js() {
+    let app = app(state(&fixture_root("UI-08")));
     let (status, _, html) = get(app, "/search?__mirador=search&q=needle").await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(html.contains("<form class=\"search-page-form\" action=\"/search\" method=\"get\" role=\"search\" data-loading-scene=\"search\">"), "{html}");
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(html.contains("<h1>页面不存在</h1>"), "{html}");
     assert!(
-        html.contains("<input type=\"hidden\" name=\"__mirador\" value=\"search\">"),
+        html.contains("data-history-back data-history-fallback=\"/\""),
         "{html}"
     );
-    assert!(html.contains("data-search-state=\"partial\""), "{html}");
-    assert!(html.contains("data-search-exact=\"0\""), "{html}");
-    assert!(
-        html.contains("已显示 40 个文件") && html.contains("已显示 120 条结果"),
-        "{html}"
-    );
-    assert!(
-        html.contains(
-            "class=\"action search-more\" href=\"/search?__mirador=search&amp;q=needle&amp;cursor="
-        ),
-        "{html}"
-    );
-    let more = html.split("class=\"action search-more\"").nth(1).unwrap();
-    assert!(
-        !more[..more.find('>').unwrap()].contains("data-loading"),
-        "continue-search is a real <a> without JS wiring"
-    );
+    for gone in [
+        "class=\"search-page-form\"",
+        "class=\"action search-more\"",
+        "data-search-state",
+        "data-search-exact",
+        "search-open",
+        "find-open",
+    ] {
+        assert!(
+            !html.contains(gone),
+            "removed search markup {gone:?}: {html}"
+        );
+    }
 }
 
 #[tokio::test]

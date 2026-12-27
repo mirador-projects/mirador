@@ -36,7 +36,7 @@ export async function arc05(t, ctx) {
       '<form class="archive-lock-form" id="archive-unlock-form" method="post" action="/_archive?__mirador=archive">',
       '<input type="hidden" name="path" value="encrypted-aes.zip/">',
       'id="archive-unlock-layer">encrypted-aes.zip<',
-      'data-islands="appearance nav search archive totop scrollbar"',
+      'data-islands="appearance nav archive totop scrollbar"',
       'id="archive-unlock-submit" type="submit">解锁预览',
     ]) {
       t.includes(`encrypted prompt has ${needle}`, prompt.text, needle);

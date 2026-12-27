@@ -4,7 +4,7 @@
  * One transient overlay per moment: a full-screen translucent scrim with a
  * compact centered status card (inline SVG scene + message + optional progress
  * bar and cancel action). Dedicated scenes cover archive extraction, source
- * formatting, search, preview navigation and export; everything else uses the
+ * formatting, preview navigation and export; everything else uses the
  * restrained generic fallback. The same component covers:
  * - marked full-page same-origin navigation (delayed so fast loads never flash);
  * - source formatting (delayed, non-cancellable);
@@ -316,8 +316,6 @@ function navigationMessage(scene: LoadingScene): string {
   switch (scene) {
     case 'extract':
       return '正在解压…';
-    case 'search':
-      return '正在搜索…';
     case 'format':
       return '正在格式化…';
     case 'export':
@@ -361,9 +359,9 @@ function onClickCapture(event: MouseEvent): void {
   const anchor = target.closest<HTMLAnchorElement>('a[href]');
   if (!anchor) return;
   if (anchor.hasAttribute('download') || anchor.hasAttribute('data-no-loading')) return;
-  // ZIP preparation owns its own cancellable overlay; incremental search stays
-  // inline. Everything else is a normal navigation once its handlers agree.
-  if (anchor.matches('a[data-zip], a.search-more')) return;
+  // ZIP preparation owns its own cancellable overlay. Everything else is a
+  // normal navigation once its handlers agree.
+  if (anchor.matches('a[data-zip]')) return;
   const explicitRaw = anchor.getAttribute('data-loading');
   if (explicitRaw === 'off' || explicitRaw === 'none') return;
   // Whitelist: only links the server deliberately marked (or links with an

@@ -25,11 +25,6 @@ const ZERO_ALLOWED_SIZE_FIELDS = new Set(["max_preview", "export_max_bytes"]);
 const POSITIVE_INTEGER_FIELDS: Record<string, { label: string; max?: number }> =
   {
     archive_max_entries: { label: "压缩包最多条目数" },
-    search_scan_files: { label: "搜索单批最多扫描文件数" },
-    search_scan_time_ms: { label: "搜索单批扫描时间上限" },
-    search_max_groups: { label: "搜索结果最多组数" },
-    search_max_hits: { label: "搜索结果最多条数" },
-    search_hits_per_file: { label: "搜索单文件最多条数" },
     format_max_concurrency: { label: "格式化并发数", max: 16 },
   };
 

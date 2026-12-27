@@ -10,6 +10,7 @@
 | 2026-12-27 | 真实大文件用例补齐 + 7z 预算错误修复 | [2026-12-27-real-large-cases.md](2026-12-27-real-large-cases.md) | [evidence/2026-12-27/real-large/](../evidence/2026-12-27/real-large/) |
 | 2026-12-27 | UI-07：文件夹打包下载 120 秒超时用例 + 全量偶发失败修复 | [2026-12-27-ui-07-folder-zip-timeout.md](2026-12-27-ui-07-folder-zip-timeout.md) | [evidence/2026-12-27/ui-07-zip-timeout/](../evidence/2026-12-27/ui-07-zip-timeout/) |
 | 2026-12-27 | Markdown 表格列宽规则与共享运行时（预览/离线 HTML/离线包/PDF/PNG） | [2026-12-27-table-width.md](2026-12-27-table-width.md) | [evidence/2026-12-27/table-width/](../evidence/2026-12-27/table-width/) |
+| 2026-12-27 | 移除全文搜索（保留主岛页内查找） | [2026-12-27-remove-search.md](2026-12-27-remove-search.md) | [evidence/2026-12-27/remove-search/](../evidence/2026-12-27/remove-search/) |
 
 ## 报告格式
 

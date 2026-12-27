@@ -762,7 +762,6 @@ async fn list_dir_with(
         Page {
             title: dir_name,
             rel: rel.to_string(),
-            query: String::new(),
             kind: PageKind::Dir,
             body,
             topbar_title: None,

@@ -179,7 +179,7 @@ html.no-js .field-help__badge { display: none; }
    空目录空态（#223，方向 A「安静留白」）
    专用 .empty-icon：圆底里只放图标，图标不带任何外边距，字形在圆底中几何居中。
    旧 `.empty-state .icon.material-symbols-rounded { margin-bottom: 12px }` 已收窄到
-   `:not([data-empty-kind])` 的搜索空态，不再作用于目录空态。
+   `:not([data-empty-kind])` 的基础空态，不再作用于目录空态。
    ========================================================================== */
 .empty-state.empty-a {
   width: min(560px, 100%);

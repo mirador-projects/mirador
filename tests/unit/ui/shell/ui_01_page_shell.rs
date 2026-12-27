@@ -194,7 +194,7 @@ async fn highlight_assets_follow_rendered_content() {
 
     let notes = get(&state, "/notes.txt").await.body;
     assert!(notes.contains("highlight.js") && notes.contains("highlight.css"));
-    for uri in ["/", "/search?__mirador=search&q=Shell", "/missing"] {
+    for uri in ["/", "/missing"] {
         let body = get(&state, uri).await.body;
         assert!(
             !body.contains("highlight.js"),
@@ -214,7 +214,6 @@ async fn page_islands_match_page_kind() {
     for island in [
         "appearance",
         "nav",
-        "search",
         "islandhead",
         "more",
         "totop",
@@ -242,21 +241,28 @@ async fn page_islands_match_page_kind() {
     assert!(!dir.contains("toc-rail") && !dir.contains(" filetools "));
     assert!(!dir.contains("islandhead") && !dir.contains(" source "));
 
-    let search = get(&state, "/search?__mirador=search&q=Shell").await.body;
-    assert!(search.contains("data-islands=\"appearance nav search totop scrollbar\""));
-    assert!(!search.contains("toc-rail") && !search.contains("linetarget"));
+    // The removed /search route falls through to the other/error page shell.
+    let removed_search = get(&state, "/search?__mirador=search&q=Shell").await;
+    assert_eq!(removed_search.status, 404);
+    assert!(
+        removed_search
+            .body
+            .contains("data-islands=\"appearance nav totop scrollbar\"")
+    );
+    assert!(!removed_search.body.contains("toc-rail"));
+    assert!(!removed_search.body.contains("search-open"));
 
     let missing = get(&state, "/missing").await.body;
-    assert!(missing.contains("data-islands=\"appearance nav search totop scrollbar\""));
+    assert!(missing.contains("data-islands=\"appearance nav totop scrollbar\""));
     assert!(!missing.contains("toc-rail") && !missing.contains("island-head"));
 
     // --max-preview lightweight source drops source/minimap islands.
     let lite_state = state_with(&fixture_root("UI-01"), 64);
     let lite = get(&lite_state, "/plain.md?raw=1").await.body;
     assert!(lite.contains("data-source-lite=\"1\""));
-    assert!(lite.contains(
-        "data-islands=\"appearance nav search islandhead more totop scrollbar filetools\""
-    ));
+    assert!(
+        lite.contains("data-islands=\"appearance nav islandhead more totop scrollbar filetools\"")
+    );
     assert!(!lite.contains(" minimap") && !lite.contains(" toc "));
 }
 
@@ -286,16 +292,19 @@ async fn topbar_appearance_and_favicon_contract() {
             < topbar.find("class=\"topbar-actions\"").unwrap()
     );
     let actions = between(topbar, "<div class=\"topbar-actions\">", "</header>");
-    assert!(actions.find("search-wrap").unwrap() < actions.find("appearance-wrap").unwrap());
     assert!(
         !actions.contains("instance-wrap"),
         "no runtime -> no instance info"
     );
-    assert!(actions.contains(
-        "<a class=\"icon-btn search-open\" id=\"search-open\" href=\"/search?__mirador=search\""
-    ));
-    assert!(actions.contains("<input type=\"hidden\" name=\"__mirador\" value=\"search\">"));
-    assert!(actions.contains("id=\"search-pop\" hidden"));
+    // Topbar search entry, popover and form are removed.
+    assert!(!actions.contains("search-wrap"));
+    assert!(!actions.contains("search-open"));
+    assert!(!actions.contains("search-pop"));
+    assert!(!actions.contains("__mirador\" value=\"search\""));
+    assert!(
+        actions.starts_with("<div class=\"appearance-wrap\">"),
+        "appearance is the first topbar action"
+    );
     assert!(actions.contains("aria-controls=\"appearance-pop\""));
     assert!(actions.contains("id=\"appearance-pop\" hidden"));
     assert!(actions.contains("id=\"appearance-palette-label\">色板<"));
@@ -314,7 +323,7 @@ async fn topbar_appearance_and_favicon_contract() {
 }
 
 #[tokio::test]
-async fn crumbs_cover_root_nested_unicode_archive_search_and_other() {
+async fn crumbs_cover_root_nested_unicode_archive_and_other() {
     let state = state("UI-01");
     let root = get(&state, "/").await.body;
     assert!(root.contains("<div class=\"app has-gap-crumb\">"));
@@ -355,13 +364,7 @@ async fn crumbs_cover_root_nested_unicode_archive_search_and_other() {
     assert!(crumb.contains("href=\"/sample.zip/docs/\"") && crumb.contains(">docs</a>"));
     assert!(crumb.contains("<span class=\"current\">a.md</span>"));
 
-    let search = get(&state, "/search?__mirador=search&q=Shell").await.body;
-    let crumb = between(&search, "<div class=\"gap-crumb\">", "</div>");
-    assert!(crumb.contains(">root</a>"));
-    assert!(crumb.contains("<span class=\"current\">搜索</span>"));
-    assert!(search.contains("data-current-path=\"\""));
-
-    for uri in ["/missing"] {
+    for uri in ["/missing", "/search?__mirador=search&q=Shell"] {
         let other = get(&state, uri).await.body;
         assert!(other.contains("<div class=\"app\">"));
         assert!(!other.contains("gap-crumb"));
@@ -390,6 +393,8 @@ async fn pagehead_doc_actions_and_meta_order() {
         ]
     );
     assert!(body.contains("id=\"find-open\""));
+    assert!(body.contains("id=\"find-panel\" role=\"search\" aria-label=\"在文件中查找\" hidden"));
+    assert!(!body.contains("search-open"));
     assert!(body.contains("id=\"copy-file\"") && body.contains("data-charset=\"UTF-8\""));
     assert!(body.contains("href=\"/plain.md?download=1\""));
     assert!(body.contains("href=\"/plain.md?raw=1\""));
@@ -407,7 +412,6 @@ async fn pagehead_doc_actions_and_meta_order() {
     assert_eq!(meta[2], "UTF-8");
     assert!(meta[3].ends_with(" 行"));
     assert_eq!(meta[4].len(), 16, "mtime is YYYY-MM-DD HH:MM");
-    assert!(body.contains("id=\"find-panel\" role=\"search\" aria-label=\"在文件中查找\" hidden"));
 
     // The breadcrumb stays in the gap, not inside the main island.
     let gap_at = body.find("<div class=\"gap-crumb\">").unwrap();
@@ -427,7 +431,7 @@ async fn pagehead_doc_actions_and_meta_order() {
 }
 
 #[tokio::test]
-async fn source_search_and_error_identity() {
+async fn source_and_error_identity() {
     let state = state("UI-01");
 
     let notes = get(&state, "/notes.txt").await.body;
@@ -444,25 +448,16 @@ async fn source_search_and_error_identity() {
     assert!(raw.contains("href=\"/plain.md\" data-loading-scene=\"preview\""));
     assert_eq!(meta_labels(&raw)[0], "Markdown");
 
-    let search = get(&state, "/search?__mirador=search&q=Shell").await.body;
-    assert!(!search.contains("topbar-title"));
-    assert!(!search.contains("island-head"));
-    assert!(search.contains("<header class=\"page-head search-head\">"));
-    assert!(search.contains("<h1>搜索 “Shell”</h1>"));
-    assert!(search.contains("class=\"head-inner page-head-inner has-aside\""));
-    assert!(search.contains(
-        "<form class=\"search-page-form\" action=\"/search\" method=\"get\" role=\"search\""
-    ));
-    assert!(search.contains("<input type=\"hidden\" name=\"__mirador\" value=\"search\">"));
-    assert!(search.contains("<input type=\"search\" name=\"q\" value=\"Shell\""));
-    assert!(search.contains("<section class=\"result-group\" data-kind=\"doc\""));
-    assert!(search.contains("class=\"result-head\" href=\"/plain.md\""));
-    assert!(search.contains("class=\"hit\" href=\"/plain.md#L1\""));
-    assert!(search.contains("data-meta=\"files\"") && search.contains("data-meta=\"hits\""));
-
-    let empty_search = get(&state, "/search?__mirador=search").await.body;
-    assert!(empty_search.contains("<h1>搜索</h1>"));
-    assert!(empty_search.contains("在上方输入关键词开始搜索。"));
+    // The removed /search page is now the ordinary 404 identity.
+    let removed_search = get(&state, "/search?__mirador=search&q=Shell").await;
+    assert_eq!(removed_search.status, 404);
+    assert!(
+        removed_search
+            .body
+            .contains("<title>页面不存在 · mirador</title>")
+    );
+    assert!(!removed_search.body.contains("search-head"));
+    assert!(!removed_search.body.contains("search-page-form"));
 
     let missing = get(&state, "/missing").await.body;
     assert!(missing.contains("<title>页面不存在 · mirador</title>"));
@@ -488,7 +483,6 @@ fn css_layout_contracts_for_shell() {
         ".island-head { position: sticky; top: 0;",
         "--read-width: min(1200px, calc(100vw - var(--toc-island-width) - 108px));",
         "body[data-page=\"dir\"] .dir-list, body[data-page=\"dir\"] .empty-state:not([data-empty-kind]) { width: min(1100px, 100%); margin-left: auto; margin-right: auto;",
-        "body[data-page=\"search\"] .head-inner, body[data-page=\"search\"] .page-body { max-width: var(--doc-group); margin-left: auto; margin-right: auto;",
         ".doc-prose .markdown-body { width: 100%; max-width: min(1200px, 100%); margin: 0 auto;",
         ".topbar-title { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);",
         ".topbar-title h1 { margin: 0; padding: 0; border: 0; font-size: 20px;",
@@ -507,5 +501,17 @@ fn css_layout_contracts_for_shell() {
         ".trust-icon",
     ] {
         assert!(!css.contains(gone), "trust style must be removed: {gone}");
+    }
+    for gone in [
+        ".search-pop",
+        ".search-form",
+        ".search-wrap",
+        ".search-page-form",
+        ".search-head",
+        ".page-body",
+        ".has-aside",
+        "body[data-page=\"search\"]",
+    ] {
+        assert!(!css.contains(gone), "search style must be removed: {gone}");
     }
 }

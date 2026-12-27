@@ -23,11 +23,7 @@ fn fixture_root(id: &str) -> std::path::PathBuf {
 }
 
 fn state(root: &std::path::Path) -> AppState {
-    AppState::new(
-        std::fs::canonicalize(root).unwrap(),
-        false,
-        20 * 1024 * 1024,
-    )
+    AppState::new(std::fs::canonicalize(root).unwrap(), 20 * 1024 * 1024)
 }
 
 async fn send(app: Router, request: Request<Body>) -> (StatusCode, HeaderMap, String) {
@@ -85,11 +81,6 @@ async fn titles_language_and_page_copy_are_stable() {
         ("/src.rs", "src.rs · 源码 · mirador", "文案源码页"),
         ("/", "root · mirador", "data-page=\"dir\""),
         (
-            "/search?__mirador=search&q=关键词",
-            "搜索 关键词 · mirador",
-            "搜索 “关键词”",
-        ),
-        (
             "/missing-page",
             "页面不存在 · mirador",
             "<h1>页面不存在</h1>",
@@ -126,16 +117,9 @@ async fn titles_language_and_page_copy_are_stable() {
     // Source page keeps its fixed action labels and no missing-formatter notice.
     let (_, _, source) = get(app.clone(), "/src.rs").await;
     assert!(source.contains("aria-label=\"在文件中搜索\""), "{source}");
+    assert!(source.contains("id=\"find-open\""), "{source}");
     assert!(source.contains("aria-label=\"复制全文\""), "{source}");
     assert!(!source.contains("无内置格式化器"), "{source}");
-    // Search copy uses 结果 and never 命中.
-    let (_, _, search) = get(app, "/search?__mirador=search&q=关键词").await;
-    assert!(
-        search.contains("1 个文件") && search.contains("1 条结果"),
-        "{search}"
-    );
-    assert!(search.contains("aria-label=\"打开 doc.md\""), "{search}");
-    assert!(!search.contains("命中"));
 }
 
 #[tokio::test]
@@ -256,38 +240,36 @@ async fn empty_state_four_variants_keep_exact_copy() {
 }
 
 #[tokio::test]
-async fn search_copy_covers_empty_no_result_and_continue_batches() {
-    let dir = tempfile::tempdir().unwrap();
-    for index in 0..45 {
-        std::fs::write(
-            dir.path().join(format!("needle-{index:02}.md")),
-            format!("# needle {index}\n\nneedle 内容 {index}\n"),
-        )
-        .unwrap();
+async fn removed_search_route_leaves_no_stale_copy() {
+    let app = app(state(&fixture_root("UI-11")));
+    for uri in [
+        "/search?__mirador=search",
+        "/search?__mirador=search&q=关键词",
+    ] {
+        let (status, _, html) = get(app.clone(), uri).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+        assert!(
+            html.contains("<title>页面不存在 · mirador</title>"),
+            "{uri}: {html}"
+        );
+        assert!(html.contains("<h1>页面不存在</h1>"), "{uri}: {html}");
+        for gone in [
+            "搜索文件名和内容",
+            "在上方输入关键词开始搜索。",
+            "没有找到相关内容。请换一个更短的关键词。",
+            "继续搜索",
+            "搜索 “",
+            "data-search-state",
+            "search-more",
+            "search-page-form",
+            "search-open",
+        ] {
+            assert!(
+                !html.contains(gone),
+                "{uri} must not keep removed search markup {gone:?}"
+            );
+        }
     }
-    let app = app(state(dir.path()));
-    let (_, _, empty) = get(app.clone(), "/search?__mirador=search").await;
-    assert!(
-        empty.contains("搜索文件名和内容，支持 Markdown 与文本文件。"),
-        "{empty}"
-    );
-    assert!(empty.contains("在上方输入关键词开始搜索。"), "{empty}");
-    let (_, _, none) = get(app.clone(), "/search?__mirador=search&q=不存在词").await;
-    assert!(
-        none.contains("没有找到相关内容。请换一个更短的关键词。"),
-        "{none}"
-    );
-    assert!(!none.contains("命中"));
-    let (_, _, more) = get(app, "/search?__mirador=search&q=needle").await;
-    assert!(more.contains("data-search-state=\"partial\""), "{more}");
-    assert!(more.contains("data-search-exact=\"0\""), "{more}");
-    assert!(
-        more.contains("已显示 40 个文件") && more.contains("已显示 120 条结果"),
-        "{more}"
-    );
-    assert!(more.contains("个文件，还有更多文件未搜索。"), "{more}");
-    assert!(more.contains("继续搜索"), "{more}");
-    assert!(!more.contains("命中"));
 }
 
 #[tokio::test]
@@ -428,13 +410,7 @@ fn overlay_scene_and_toast_copy_are_stable() {
     assert!(EXPORT_TS.contains("继续导出"));
     assert!(EXPORT_TS.contains("取消"));
     assert!(FILETOOLS_TS.contains("复制失败：请允许剪贴板权限，或使用下载"));
-    for needle in [
-        "正在加载…",
-        "正在搜索…",
-        "正在导出…",
-        "正在格式化…",
-        "正在解压…",
-    ] {
+    for needle in ["正在加载…", "正在导出…", "正在格式化…", "正在解压…"] {
         assert!(
             include_str!("../../../../web/src/ui/loading.ts").contains(needle),
             "missing loading copy {needle}"

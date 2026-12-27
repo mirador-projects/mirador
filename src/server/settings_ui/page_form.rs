@@ -127,11 +127,6 @@ pub(super) fn settings_error_field(message: &str) -> Option<&'static str> {
         ("--format-max-output-bytes", "format_max_output_bytes_value"),
         ("格式化器上传上限", "format_max_upload_bytes_value"),
         ("压缩包最多条目数", "archive_max_entries"),
-        ("搜索单批最多扫描文件数", "search_scan_files"),
-        ("搜索单批扫描时间上限", "search_scan_time_ms"),
-        ("搜索结果最多组数", "search_max_groups"),
-        ("搜索结果最多条数", "search_max_hits"),
-        ("搜索单文件最多条数", "search_hits_per_file"),
         ("格式化并发数", "format_max_concurrency"),
         ("导出最大页数", "export_max_pages"),
         ("导出最大深度", "export_max_depth"),
@@ -365,12 +360,11 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
 pub(super) fn settings_content_section(input: &SettingsFormInput<'_>) -> String {
     let (mark_max_preview, panel_max_preview) = help_html("max_preview");
     let (mark_archive_max_depth, panel_archive_max_depth) = help_html("archive_max_depth");
-    let (mark_no_search, panel_no_search) = help_html("no_search");
     let unit = input.values.max_preview_unit.as_str();
     format!(
         "<details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">内容与预览</span>\
-         <span class=\"settings-summary-desc\">预览上限、压缩包嵌套深度与搜索</span></span>\
+         <span class=\"settings-summary-desc\">预览上限与压缩包嵌套深度</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          <label class=\"settings-field\"><span>预览上限（max-preview）{mark_max_preview}</span>\
@@ -378,11 +372,9 @@ pub(super) fn settings_content_section(input: &SettingsFormInput<'_>) -> String 
          <div class=\"settings-size-field\"><input name=\"max_preview_value\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{max_preview_value}\" aria-label=\"预览上限数值\" required>\
          <select name=\"max_preview_unit\" aria-label=\"预览上限单位\"><option value=\"B\"{max_unit_b}>字节</option><option value=\"K\"{max_unit_k}>KB</option><option value=\"M\"{max_unit_m}>MB</option><option value=\"G\"{max_unit_g}>GB</option></select></div></label>{panel_max_preview}\
          <label class=\"settings-field\"><span>压缩包最大嵌套深度（1–5）{mark_archive_max_depth}</span><input name=\"archive_max_depth\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{archive_max_depth}\" required></label>{panel_archive_max_depth}\
-         <label class=\"settings-check\"><input type=\"checkbox\" name=\"no_search\"{no_search}><span>关闭搜索{mark_no_search}</span></label>{panel_no_search}\
          </div></details>",
         open_attr = input.open_attr,
         chevron = input.chevron,
-        no_search = checked(input.values.no_search),
         max_preview = escape_html(&input.values.max_preview),
         max_preview_value = escape_html(&input.values.max_preview_value),
         max_unit_b = selected(unit == "B"),
@@ -466,7 +458,7 @@ pub(super) fn settings_form_html(input: &SettingsFormInput<'_>) -> String {
          {export}\
          <details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">资源限制</span>\
-         <span class=\"settings-summary-desc\">压缩包、搜索、文件夹打包与格式化的资源上限；数值必须大于 0，0 不表示不限制</span></span>\
+         <span class=\"settings-summary-desc\">压缩包、文件夹打包与格式化的资源上限；数值必须大于 0，0 不表示不限制</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">{resource_limits_fields}</div></details>\
          {tls}\

@@ -64,7 +64,7 @@ function mountIdle(island: IslandDefinition): void {
 const RIPPLE_SELECTOR = [
   '.icon-btn', '.action', '.nav-row', '.dir-sort', '.appearance-opt', '.export-choice',
   '.copy-btn', '.media-btn', '.toc-link', '.toc-top', '.toc-rail-btn', '.toc-close',
-  '.search-submit', '.dir-row .dl', '.result-head', '.hit', '.totop',
+  '.dir-row .dl', '.totop',
 ].join(',');
 
 function initRipple(): void {

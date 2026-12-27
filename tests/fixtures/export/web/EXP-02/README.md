@@ -9,7 +9,7 @@
 - 缩放降级：集成场景在临时 root 中生成 `tall.md` / `huge.md`，验证 `MAX_SIDE` 触发 1.5x/1x 降级以及超长文档 toast「文档太长，请改用导出 PDF」；`MAX_SCALE=2`、`MAX_SIDE=16000`、`MAX_AREA=120000000` 由单元源码契约锁定。
 - PNG 宽表：`wide-table.md`（12 列，实际宽 > 正文）导出前按共享列宽重算；画布加宽到表格完整宽度，右侧扩展区域有表格内容，不裁列。
 - 导出 loading dock：底部卡片、`正在导出… N%`、阶段文案、进度单调、按钮禁用与完成恢复；打印媒体下 loading 隐藏。
-- PDF：`#export-pdf` 调用 `window.print()`；`Page.printToPDF` 生成 `%PDF-`；打印媒体隐藏顶栏/面包屑/导航/岛头/TOC/媒体/回顶/滚动条/代码条/loading，强制浅色白底，宽表 fixed、列宽重置 + `overflow-wrap:anywhere` + 不裁列，长 URL 折行，代码/引用/图片/表格行避免跨页；目录、搜索、错误页打印保留内容并隐藏外壳。表格打印规则与预览/离线导出共用 `tables.css`。
+- PDF：`#export-pdf` 调用 `window.print()`；`Page.printToPDF` 生成 `%PDF-`；打印媒体隐藏顶栏/面包屑/导航/岛头/TOC/媒体/回顶/滚动条/代码条/loading，强制浅色白底，宽表 fixed、列宽重置 + `overflow-wrap:anywhere` + 不裁列，长 URL 折行，代码/引用/图片/表格行避免跨页；目录、错误页打印保留内容并隐藏外壳。表格打印规则与预览/离线导出共用 `tables.css`。
 - 无 JS：`Emulation.setScriptExecutionDisabled` 时导出动作隐藏，正文可读。
 
 ## 动态生成

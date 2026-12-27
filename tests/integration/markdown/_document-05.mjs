@@ -90,7 +90,7 @@ export async function runMd05(t, ctx) {
         };
       })()`);
       t.eq('MD-05 body page kind is doc', shell.page, 'doc');
-      t.eq('MD-05 doc island manifest order', shell.islands, 'appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export');
+      t.eq('MD-05 doc island manifest order', shell.islands, 'appearance nav islandhead more totop scrollbar filetools toc code linetarget media export');
       t.eq('MD-05 shell has-toc class', shell.shellClass, 'shell has-toc');
       t.eq('MD-05 main card is doc-card', shell.cardClass, 'content-card doc-card');
       t.eq('MD-05 topbar shows file name', shell.topbar, 'doc.md');

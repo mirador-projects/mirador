@@ -17,16 +17,6 @@ pub const DEFAULT_ARCHIVE_MAX_ENTRIES: usize = 20_000;
 pub const DEFAULT_ARCHIVE_MAX_ENTRY_BYTES: u64 = 100 * 1024 * 1024;
 /// Total extracted cache budget across archives (bytes).
 pub const DEFAULT_ARCHIVE_CACHE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
-/// Search batch file-scan cap.
-pub const DEFAULT_SEARCH_SCAN_FILES: usize = 2000;
-/// Search batch wall-clock cap (milliseconds).
-pub const DEFAULT_SEARCH_SCAN_TIME_MS: u64 = 1200;
-/// Maximum result groups returned by one search batch.
-pub const DEFAULT_SEARCH_MAX_GROUPS: usize = 40;
-/// Maximum result rows returned by one search batch.
-pub const DEFAULT_SEARCH_MAX_HITS: usize = 200;
-/// Maximum content hits recorded for one file.
-pub const DEFAULT_SEARCH_HITS_PER_FILE: usize = 5;
 /// Temp zip size cap for folder download (per token and total).
 pub const DEFAULT_FOLDER_ZIP_MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// Formatter executable upload cap in the settings page.
@@ -37,11 +27,6 @@ pub const DEFAULT_FORMAT_MAX_OUTPUT_BYTES: u64 = 32 * 1024 * 1024;
 pub const DEFAULT_FORMAT_MAX_CONCURRENCY: usize = 2;
 
 /// Hard upper bounds kept so a typo cannot effectively disable a safety cap.
-pub const MAX_SEARCH_SCAN_FILES: usize = 10_000_000;
-pub const MAX_SEARCH_SCAN_TIME_MS: u64 = 3_600_000;
-pub const MAX_SEARCH_MAX_GROUPS: usize = 10_000;
-pub const MAX_SEARCH_MAX_HITS: usize = 100_000;
-pub const MAX_SEARCH_HITS_PER_FILE: usize = 10_000;
 pub const MAX_FORMAT_CONCURRENCY: usize = 16;
 
 /// Text defaults persisted into `settings.toml` and shown by the settings page.
@@ -70,27 +55,6 @@ impl Default for ArchiveLimits {
             max_entries: DEFAULT_ARCHIVE_MAX_ENTRIES,
             max_entry_bytes: DEFAULT_ARCHIVE_MAX_ENTRY_BYTES,
             cache_bytes: DEFAULT_ARCHIVE_CACHE_BYTES,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SearchLimits {
-    pub scan_files: usize,
-    pub scan_time_ms: u64,
-    pub max_groups: usize,
-    pub max_hits: usize,
-    pub hits_per_file: usize,
-}
-
-impl Default for SearchLimits {
-    fn default() -> Self {
-        Self {
-            scan_files: DEFAULT_SEARCH_SCAN_FILES,
-            scan_time_ms: DEFAULT_SEARCH_SCAN_TIME_MS,
-            max_groups: DEFAULT_SEARCH_MAX_GROUPS,
-            max_hits: DEFAULT_SEARCH_MAX_HITS,
-            hits_per_file: DEFAULT_SEARCH_HITS_PER_FILE,
         }
     }
 }
@@ -126,15 +90,14 @@ impl Default for FormatLimits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Limits {
     pub archive: ArchiveLimits,
-    pub search: SearchLimits,
     pub folder_zip: FolderZipLimits,
     pub format: FormatLimits,
 }
 
 impl Limits {
     /// Validate the effective limits. All values must be positive; `0` never
-    /// means unlimited here. Search and format caps also have hard upper
-    /// bounds so a malformed profile cannot turn a batch or process guard off.
+    /// means unlimited here. Format caps also have hard upper bounds so a
+    /// malformed profile cannot turn a process guard off.
     pub fn validate(&self) -> Result<(), String> {
         let archive = &self.archive;
         if archive.max_bytes == 0 {
@@ -152,32 +115,6 @@ impl Limits {
         if archive.cache_bytes == 0 {
             return Err("压缩包解压缓存上限必须大于 0".to_string());
         }
-        let search = &self.search;
-        check_range(
-            search.scan_files,
-            1,
-            MAX_SEARCH_SCAN_FILES,
-            "搜索单批最多扫描文件数",
-        )?;
-        check_range(
-            search.scan_time_ms,
-            1,
-            MAX_SEARCH_SCAN_TIME_MS,
-            "搜索单批扫描时间上限",
-        )?;
-        check_range(
-            search.max_groups,
-            1,
-            MAX_SEARCH_MAX_GROUPS,
-            "搜索结果最多组数",
-        )?;
-        check_range(search.max_hits, 1, MAX_SEARCH_MAX_HITS, "搜索结果最多条数")?;
-        check_range(
-            search.hits_per_file,
-            1,
-            MAX_SEARCH_HITS_PER_FILE,
-            "搜索单文件最多条数",
-        )?;
         if self.folder_zip.max_bytes == 0 {
             return Err("文件夹打包临时 zip 上限必须大于 0".to_string());
         }
@@ -259,21 +196,6 @@ text_default!(text_format_max_upload_bytes, TEXT_FORMAT_MAX_UPLOAD_BYTES);
 text_default!(text_format_max_output_bytes, TEXT_FORMAT_MAX_OUTPUT_BYTES);
 pub fn default_archive_max_entries() -> usize {
     DEFAULT_ARCHIVE_MAX_ENTRIES
-}
-pub fn default_search_scan_files() -> usize {
-    DEFAULT_SEARCH_SCAN_FILES
-}
-pub fn default_search_scan_time_ms() -> u64 {
-    DEFAULT_SEARCH_SCAN_TIME_MS
-}
-pub fn default_search_max_groups() -> usize {
-    DEFAULT_SEARCH_MAX_GROUPS
-}
-pub fn default_search_max_hits() -> usize {
-    DEFAULT_SEARCH_MAX_HITS
-}
-pub fn default_search_hits_per_file() -> usize {
-    DEFAULT_SEARCH_HITS_PER_FILE
 }
 pub fn default_format_max_concurrency() -> usize {
     DEFAULT_FORMAT_MAX_CONCURRENCY

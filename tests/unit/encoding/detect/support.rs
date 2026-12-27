@@ -22,7 +22,7 @@ pub(super) fn canonical(root: &Path) -> std::path::PathBuf {
 }
 
 fn state(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(canonical(root), false, max_preview)
+    AppState::new(canonical(root), max_preview)
 }
 
 pub(super) fn main_app(root: &Path, max_preview: u64) -> Router {
@@ -95,21 +95,4 @@ pub(super) fn set_mtime(path: &Path, unix_seconds: u64) {
     let modified = SystemTime::UNIX_EPOCH + Duration::from_secs(unix_seconds);
     file.set_times(std::fs::FileTimes::new().set_modified(modified))
         .unwrap();
-}
-
-/// Percent-encode a search query value (only unreserved ASCII stays literal).
-pub(super) fn query_encode(value: &str) -> String {
-    let mut out = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
-pub(super) fn search_uri(query: &str) -> String {
-    format!("/search?__mirador=search&q={}", query_encode(query))
 }

@@ -4,7 +4,7 @@ import { click, press, inject, startSlowExternal } from './_interaction-common.m
 
 async function scenesContract(t) {
   const scenes = await import('../../../web/src/ui/loading-scenes.ts');
-  t.eq('six loading scenes are declared in order', [...scenes.LOADING_SCENES], ['extract', 'format', 'search', 'preview', 'export', 'generic']);
+  t.eq('five loading scenes are declared in order', [...scenes.LOADING_SCENES], ['extract', 'format', 'preview', 'export', 'generic']);
   t.eq('isLoadingScene accepts every declared scene', scenes.LOADING_SCENES.every((scene) => scenes.isLoadingScene(scene)), true);
   t.eq('isLoadingScene rejects unknown and empty values', [scenes.isLoadingScene('zip'), scenes.isLoadingScene(''), scenes.isLoadingScene(null)], [false, false, false]);
   t.eq('error stage markup carries the error icon', scenes.LOADING_ERROR_ICON.includes('data-icon="error"') && scenes.LOADING_ERROR_ICON.includes('material-symbols-rounded'), true);
@@ -111,13 +111,10 @@ async function exclusions(t, page, server) {
   let log = await readLoadingEvents(page);
   t.eq('new-tab, download, hash and data-zip links never arm the navigation overlay', [stillHere, showsOf(log).length], [true, 0]);
 
-  // search-more is excluded even when it carries an explicit scene marker.
-  await inject(page, '<a id="probe-more" class="search-more" href="/next.md" data-loading-scene="preview">more</a>');
-  await installLoadingRecorder(page);
-  await click(page, '#probe-more');
-  t.eq('search-more link navigates', await page.waitFor(`location.pathname === '/next.md' && document.readyState === 'complete'`, 5000), true);
-  log = await readLoadingEvents(page);
-  t.eq('search-more link never arms the navigation overlay', showsOf(log).length, 0);
+  // Removed search entry, form and continue-search link are gone from pages.
+  t.eq('removed search entry, search form and continue-search link are absent',
+    await page.evaluate(`!document.getElementById('search-open') && !document.getElementById('search-pop')
+      && !document.getElementById('search-form') && !document.querySelector('.search-more')`), true);
 
   // data-loading overrides the copy and data-loading-scene overrides the scene.
   await page.goto(`${server.url}/doc.md`);
@@ -201,18 +198,6 @@ async function operationScenes(t, page, server) {
   let log = await readLoadingEvents(page);
   let show = showsOf(log)[0] || null;
   t.eq('archive entry navigation uses the extract scene and copy', Boolean(show && show.text === '正在解压…' && show.scene === 'extract' && show.sceneAnimations.includes('ex-item') && show.t - log.clickAt >= 150), true);
-
-  // Search form submit uses the search scene.
-  await page.goto(`${server.url}/`);
-  await page.waitFor(`window.__miradorIslands?.mounted.includes('search')`, 3000);
-  await installLoadingRecorder(page);
-  await setNetworkLatency(page, 900);
-  await page.evaluate(`sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now()))); document.getElementById('search-input').value = '关键词内容'; document.getElementById('search-form').requestSubmit()`);
-  t.eq('search form lands on the search page', await page.waitFor(`location.pathname === '/search' && location.search.includes('q=') && document.readyState === 'complete'`, 9000), true);
-  await setNetworkLatency(page, 0);
-  log = await readLoadingEvents(page);
-  show = showsOf(log)[0] || null;
-  t.eq('search form navigation uses the search scene and copy', Boolean(show && show.text === '正在搜索…' && show.scene === 'search' && show.sceneAnimations.includes('se-lens') && show.t - log.clickAt >= 150), true);
 
   // Formatting: delayed non-cancellable format scene.
   await page.goto(`${server.url}/format.json`);

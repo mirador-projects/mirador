@@ -5,7 +5,7 @@ import { runEnc02 } from './_detect-02.mjs';
 export const features = [
   {
     id: 'ENC-01',
-    title: '编码检测顺序、解码、标签与预览/搜索',
+    title: '编码检测顺序、解码、标签与预览',
     async run(t, ctx) {
       await runEnc01(t, ctx);
     },

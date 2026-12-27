@@ -9,14 +9,13 @@ integration: tests/integration/browse/directory.mjs
 
 ## 行为
 
-面包屑由 `page_crumbs` 生成并包在 `.gap-crumb > nav.crumbs[aria-label="面包屑"]`：始终以站点根名链接（`root_display_name`，取 root 目录基名，缺失时 `docs`）开头，后接文件夹图标；目录/文件/源码页按相对路径逐段输出，祖先为 `<a href="/<编码路径>/" data-loading-scene="generic">`（尾斜杠、逐段百分号编码），当前段为 `<span class="current">` 纯文本（文件当前段不是链接）。搜索页在根链接后输出 `搜索` 当前段；`PageKind::Other` 的 `crumbs_html` 为空，但当前 Other 页面中错误页直接不渲染 gap-crumb，归档解锁页自行以 Dir/Doc 构造路径面包屑。归档虚拟路径（如 `/bundle.zip/docs/a.md`）逐段链接虚拟祖先（`/bundle.zip/`、`/bundle.zip/docs/`），当前文件为文本；根级文件只有根链接 + 当前文件名。中文、空格、`#`、`&` 与引号在链接与文本中分别编码/转义，祖先链接带尾斜杠且无 `//`。
+面包屑由 `page_crumbs` 生成并包在 `.gap-crumb > nav.crumbs[aria-label="面包屑"]`：始终以站点根名链接（`root_display_name`，取 root 目录基名，缺失时 `docs`）开头，后接文件夹图标；目录/文件/源码页按相对路径逐段输出，祖先为 `<a href="/<编码路径>/" data-loading-scene="generic">`（尾斜杠、逐段百分号编码），当前段为 `<span class="current">` 纯文本（文件当前段不是链接）。`PageKind::Other` 的 `crumbs_html` 为空，但当前 Other 页面中错误页直接不渲染 gap-crumb，归档解锁页自行以 Dir/Doc 构造路径面包屑。归档虚拟路径（如 `/bundle.zip/docs/a.md`）逐段链接虚拟祖先（`/bundle.zip/`、`/bundle.zip/docs/`），当前文件为文本；根级文件只有根链接 + 当前文件名。中文、空格、`#`、`&` 与引号在链接与文本中分别编码/转义，祖先链接带尾斜杠且无 `//`。
 
 返回原行定位由 `dirrows.ts` 与 `return-position.ts` 协作：
 - 点击目录/文件/归档/包内条目（左键、无修饰键、非下载、非 `data-zip`、非媒体行、同源链接）时，以当前 `location.pathname` 为键把 `{dir, file, y}` 写入 `sessionStorage['mirador:dir-return']`；`file` 为来源行名，`y` 为 `.content-card` 当前滚动偏移，`at` 为写入时间。
 - 每目录只保留 1 条；全局最多 24 条（淘汰最旧）；TTL 10 分钟（读取/写入时清理）；读取兼容旧版单对象格式；损坏 JSON 视为空并清除，不产生岛错误。
 - 目录页挂载时只消费与当前 pathname 相同的记录：找到行则恢复 `scrollTop`（有 `y`）或 `scrollIntoView({block:'center'})`（无 `y`），并加 `.is-return` 高亮约 2200ms；找不到行时仍按 `y` 恢复滚动，但不加高亮。`pageshow`（`persisted`）时对 bfcache 恢复再次应用同路径记录。
 - 文件页的 `filetools.mountCrumbReturn` 在点击最后一个面包屑祖先（父目录）时记录 `{dir: 父目录 pathname, file: 当前文件名}`，不带 `y`，返回目录后定位并居中来源文件行。
-- 搜索 fallback 结果（内容不可解码的文本候选，`fallback_dir`）的 `.result-head` 带 `data-return-dir`/`data-return-file`；`search.ts` 点击时写入同样记录，返回目录高亮该行。
 - 媒体预览、下载、文件夹 `data-zip`、修饰键/中键点击不写记录；真实目录与归档虚拟目录（不同 pathname）互不覆盖、互不消费；嵌套目录记录与根记录互不串。
 
 ## 分支矩阵
@@ -26,7 +25,6 @@ integration: tests/integration/browse/directory.mjs
 | 根面包屑 | 目录首页 | 文件夹图标 + 根名链接；无 current/箭头 | 单元 |
 | 目录面包屑 | `/alpha/`、`/alpha/nested/` | 当前段文本；祖先 `/alpha/` 等链接带尾斜杠 | 单元 |
 | 文件面包屑 | `/alpha/child.md`、中文/空格/#/& | 祖先链接编码；当前文件非链接并转义文本 | 单元 |
-| 搜索 tail | `/search?__mirador=search&q=…` | 根 + `current` 文本「搜索」 | 单元 |
 | Other 无 tail | 404/错误页 | 不渲染 gap-crumb/crumbs | 单元 |
 | 归档虚拟路径 | `/bundle.zip/`、`/bundle.zip/docs/a.md` | 虚拟祖先链接与文本 current；编码归档名 | 单元 |
 | 文件行 → 后退 | 点击下方文件行再 `history.back()` | 恢复 y、加 `.is-return`、消费记录 | 浏览器 |
@@ -36,7 +34,6 @@ integration: tests/integration/browse/directory.mjs
 | 文件面包屑返回 | 文件页点击父目录面包屑 | 无 y，居中定位并高亮文件行；记录消费 | 浏览器 |
 | 归档面包屑返回 | `/bundle.zip/docs/a.md` 点 docs | 回到虚拟目录并高亮 `a.md` | 浏览器 |
 | 真实/归档隔离 | root → bundle.zip → docs → back ×2 | 每级只消费自己的记录，互不覆盖 | 浏览器 |
-| 搜索 fallback | `needle-fallback.txt` 结果点击 | 落到 `/sub/` 并高亮文件行；属性存在 | 浏览器 |
 | 媒体/下载/zip | 媒体点击、下载、`data-zip` | 不写记录、不离开页面 | 浏览器 |
 | 修饰键/中键 | Meta 点元数据、中键点元数据 | 不写记录、不导航 | 浏览器 |
 | 存储兼容 | 旧单对象、损坏 JSON、过期、缺失行 | 旧格式可用；损坏清除；过期清除；缺失行恢复 y 不高亮 | 浏览器 |
@@ -46,10 +43,10 @@ integration: tests/integration/browse/directory.mjs
 
 ## 验证映射
 
-- 夹具：[`tests/fixtures/browse/directory/BRW-04/README.md`](../../../../tests/fixtures/browse/directory/BRW-04/README.md)（`many/`、`bundle.zip`、搜索 fallback 文件在临时副本生成）。
-- 单元测试：`tests/unit_browse.rs::directory::brw_04_crumbs`，覆盖目录/文件/源码/搜索/Other/归档虚拟路径的面包屑标记与编码。
-- 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-04`，真实 Chrome 历史前进/后退、面包屑点击、搜索 fallback 与 sessionStorage 语义。
-- 实现入口：[`src/server/page.rs`](../../../../src/server/page.rs)（`page_crumbs`、`crumbs_html`、`gap_crumb_html`、`root_display_name`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`list_dir_with` 的空态父链）、[`web/src/return-position.ts`](../../../../web/src/return-position.ts)、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)（`rememberRowPosition`、`applyReturnTarget`、`flashRow`）、[`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)（`mountCrumbReturn`）、[`web/src/islands/search.ts`](../../../../web/src/islands/search.ts)（`mountResultReturnTargets`）。
+- 夹具：[`tests/fixtures/browse/directory/BRW-04/README.md`](../../../../tests/fixtures/browse/directory/BRW-04/README.md)（40 个 `row-*.md` 与 `bundle.zip` 在临时副本生成）。
+- 单元测试：`tests/unit_browse.rs::directory::brw_04_crumbs`，覆盖目录/文件/源码/Other/归档虚拟路径的面包屑标记与编码。
+- 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-04`，真实 Chrome 历史前进/后退、面包屑点击与 sessionStorage 语义。
+- 实现入口：[`src/server/page.rs`](../../../../src/server/page.rs)（`page_crumbs`、`crumbs_html`、`gap_crumb_html`、`root_display_name`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`list_dir_with` 的空态父链）、[`web/src/return-position.ts`](../../../../web/src/return-position.ts)、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)（`rememberRowPosition`、`applyReturnTarget`、`flashRow`）、[`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)（`mountCrumbReturn`）。
 
 ## 已知边界
 
@@ -60,5 +57,4 @@ integration: tests/integration/browse/directory.mjs
 - 高亮时长约 2200ms，但受 `requestAnimationFrame` 与页面负载影响可能有几十毫秒偏差；背景过渡约 0.18s，刚加类时采样到的背景可能仍是透明。
 - 文件面包屑返回不带 `y`，使用 `scrollIntoView({block:'center'})`；靠近文档末端时受最大滚动范围限制可能无法精确居中。
 - 媒体、下载、`data-zip` 与修饰键/中键不记录；但点击 `.nm` 的 Meta/Ctrl 会被浏览器原生打开新标签页，当前页不产生记录。
-- 搜索 fallback 只在文本候选内容无法读取/解码（如 UTF-32 BOM 的 `.txt`）且文件名命中时产生 `data-return-dir/file`；普通结果仍是直接链接。
 - 记录损坏时 `readTargets` 返回空；下一次写入会覆盖为合法数组。存储不可用时（隐私模式）所有读写静默失败。

@@ -129,7 +129,6 @@ export const feature = {
         'plugin-provider-list',
         'class="topbar"',
         'id="nav-panel"',
-        'id="search-pop"',
       ]) {
         t.excludes(`global page omits ${forbidden}`, page.text, forbidden);
       }

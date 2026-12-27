@@ -80,7 +80,7 @@ async fn doc_page_shell_head_and_toc_placeholders() {
     assert!(html.contains("<title>doc.md · mirador</title>"), "{html}");
     assert!(
         html.contains(
-            "<body data-totop=\"1\" data-page=\"doc\" data-islands=\"appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export\" data-current-path=\"doc.md\" data-current-dir=\"0\">"
+            "<body data-totop=\"1\" data-page=\"doc\" data-islands=\"appearance nav islandhead more totop scrollbar filetools toc code linetarget media export\" data-current-path=\"doc.md\" data-current-dir=\"0\">"
         ),
         "{html}"
     );
@@ -131,7 +131,7 @@ async fn doc_page_shell_head_and_toc_placeholders() {
     let (_, _, notoc) = get(&app, "/notoc.md").await;
     assert!(notoc.contains("id=\"toc-slot\""), "{notoc}");
     assert!(notoc.contains("id=\"toc-rail\""), "{notoc}");
-    assert!(notoc.contains("data-islands=\"appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export\""), "{notoc}");
+    assert!(notoc.contains("data-islands=\"appearance nav islandhead more totop scrollbar filetools toc code linetarget media export\""), "{notoc}");
     assert!(notoc.contains("class=\"shell has-toc\""), "{notoc}");
 }
 

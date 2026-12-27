@@ -56,10 +56,6 @@ pub(crate) fn html_mime(path: &Path) -> &'static str {
     }
 }
 
-pub(crate) fn is_html_rel(rel: &str) -> bool {
-    is_html_path(Path::new(rel))
-}
-
 /// Text files that an HTML page may load as a subresource. `.md` / `.txt`
 /// deliberately stay out: a browser navigation to them must keep showing the
 /// source page. Binary assets (images, fonts, wasm) never reach this split.

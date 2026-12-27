@@ -6,10 +6,10 @@
 
 - 无子命令、未知子命令/参数、`--help`/`--version`、公开与内部隐藏命令的可见性。
 - `run` 选项与 `instances`/`settings-link` 的隔离；`--from` 只属于 `run`。
-- 默认值集合（host/port/预览/导出/13 项资源限制/运行开关）。
+- 默认值集合（host/port/预览/导出/8 项资源限制/运行开关）。
 - `--max-preview` 与 `--export-max-*` 的 0/K/M/G/非法/溢出解析。
-- 13 项资源限制必须大于 0、搜索与格式化上限、压缩包深度 1–5。
-- 已移除的 `--trust`/`--untrusted`/`--safe`/`--html-port`/`--security-level` 被 clap 拒绝；TLS 证书/私钥成对校验。
+- 8 项资源限制必须大于 0、格式化并发上限、压缩包深度 1–5。
+- 已移除的 `--trust`/`--untrusted`/`--safe`/`--html-port`/`--security-level` 与搜索选项（`--no-search`/`--search-*`）被 clap 拒绝；TLS 证书/私钥成对校验。
 
 ## 动态生成
 

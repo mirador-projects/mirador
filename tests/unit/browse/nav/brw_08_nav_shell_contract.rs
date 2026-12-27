@@ -67,7 +67,6 @@ async fn navigation_shell_markup_and_island_manifest_on_every_page_kind() {
         [
             "appearance",
             "nav",
-            "search",
             "dirrows",
             "dirzip",
             "media",
@@ -88,7 +87,7 @@ async fn navigation_shell_markup_and_island_manifest_on_every_page_kind() {
     let list = islands(&html);
     assert_eq!(list[0], "appearance");
     assert_eq!(list[1], "nav");
-    assert!(list.contains(&"search".to_string()));
+    assert!(!list.contains(&"search".to_string()), "{list:?}");
     assert!(list.contains(&"islandhead".to_string()));
     assert!(list.contains(&"more".to_string()));
     assert!(list.contains(&"filetools".to_string()));
@@ -106,16 +105,6 @@ async fn navigation_shell_markup_and_island_manifest_on_every_page_kind() {
         source.text()
     );
     assert!(islands(&source.text()).contains(&"nav".to_string()));
-
-    // Search page has no current path but still carries the navigation shell.
-    let search = nav_page(&app, "/search?__mirador=search&q=alpha").await;
-    assert_eq!(search.status, StatusCode::OK);
-    let html = search.text();
-    assert!(
-        html.contains("data-current-path=\"\" data-current-dir=\"0\""),
-        "{html}"
-    );
-    assert!(islands(&html).contains(&"nav".to_string()));
 
     // Archive virtual directory adds the island head and keeps nav + dirrows.
     let archive = nav_page(&app, "/bundle.zip/").await;
@@ -138,10 +127,7 @@ async fn navigation_shell_markup_and_island_manifest_on_every_page_kind() {
     let html = missing.text();
     assert!(html.contains("id=\"nav-toggle\""), "{html}");
     assert!(html.contains("id=\"nav-panel\""), "{html}");
-    assert_eq!(
-        islands(&html),
-        ["appearance", "nav", "search", "totop", "scrollbar"]
-    );
+    assert_eq!(islands(&html), ["appearance", "nav", "totop", "scrollbar"]);
     assert!(
         html.contains("data-current-path=\"\" data-current-dir=\"0\""),
         "{html}"
@@ -149,7 +135,7 @@ async fn navigation_shell_markup_and_island_manifest_on_every_page_kind() {
 }
 
 #[tokio::test]
-async fn root_name_comes_from_the_served_directory_and_no_search_drops_the_search_island() {
+async fn root_name_comes_from_the_served_directory() {
     let fixture = Fixture::new("docs");
     fixture.write("a.md", "# A\n");
     let app = router(app_state(fixture.root()));
@@ -160,8 +146,6 @@ async fn root_name_comes_from_the_served_directory_and_no_search_drops_the_searc
         "{html}"
     );
 
-    let no_search_app = router(no_search(fixture.root()));
-    let html = nav_page(&no_search_app, "/").await.text();
     let list = islands(&html);
     assert!(!list.contains(&"search".to_string()), "{list:?}");
     assert!(list.contains(&"nav".to_string()), "{list:?}");

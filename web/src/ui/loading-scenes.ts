@@ -2,7 +2,7 @@
  * Inline SVG scenes for the unified loading card.
  *
  * Only operations with a dedicated, recognisable scene get one: archive
- * extraction, source formatting, search, preview navigation and export.
+ * extraction, source formatting, preview navigation and export.
  * Everything else (directory navigation, folder zip preparation, settings and
  * other same-origin submits) uses the restrained `generic` fallback. The
  * `error` stage swaps in a static icon instead of a scene.
@@ -12,12 +12,11 @@
  * a readable static frame; keyframes only animate `transform` / `opacity`, so
  * `prefers-reduced-motion: reduce` can drop the animation and keep the frame.
  */
-export type LoadingScene = 'extract' | 'format' | 'search' | 'preview' | 'export' | 'generic';
+export type LoadingScene = 'extract' | 'format' | 'preview' | 'export' | 'generic';
 
 export const LOADING_SCENES: readonly LoadingScene[] = [
   'extract',
   'format',
-  'search',
   'preview',
   'export',
   'generic',
@@ -68,29 +67,6 @@ const SCENES: Record<LoadingScene, string> = {
       </g>
       <g class="fm-glint" stroke="var(--md-sys-color-tertiary)" stroke-width="1.4" stroke-linecap="round">
         <line x1="8.4" y1="18.8" x2="8.4" y2="22.4"/>
-      </g>
-    </svg>`,
-
-  // Search: the lens sweeps across lines and reveals highlighted matches.
-  search: `
-    <svg class="scene sc-search" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
-      <g fill="var(--md-sys-color-on-primary-container)" opacity=".34">
-        <rect x="7.6" y="13" width="27" height="3.2" rx="1.6"/>
-        <rect x="7.6" y="21" width="22" height="3.2" rx="1.6"/>
-        <rect x="7.6" y="29" width="25" height="3.2" rx="1.6"/>
-      </g>
-      <g fill="var(--md-sys-color-primary)">
-        <rect class="se-hit se-hit-1" x="9.4" y="11.8" width="10.6" height="5.6" rx="2.8" opacity=".82"/>
-        <rect class="se-hit se-hit-2" x="19" y="19.8" width="8.4" height="5.6" rx="2.8" opacity=".62"/>
-      </g>
-      <g class="se-lens">
-        <circle cx="24.6" cy="24.6" r="6.4" fill="var(--md-sys-color-surface-container-lowest)" fill-opacity=".42" stroke="var(--md-sys-color-primary)" stroke-width="2.2"/>
-        <line x1="29.4" y1="29.4" x2="35" y2="35" stroke="var(--md-sys-color-primary)" stroke-width="2.8" stroke-linecap="round"/>
-        <path d="M21 22.2 a4.4 4.4 0 0 1 2.4 -1.8" fill="none" stroke="var(--md-sys-color-primary)" stroke-width="1.3" stroke-linecap="round" opacity=".5"/>
-      </g>
-      <g class="se-spark" fill="var(--md-sys-color-primary)">
-        <circle cx="39.2" cy="12.2" r="1.9"/>
-        <circle cx="42.6" cy="17.4" r="1"/>
       </g>
     </svg>`,
 

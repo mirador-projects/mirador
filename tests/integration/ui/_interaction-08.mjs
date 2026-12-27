@@ -8,9 +8,6 @@ async function prepare(ctx) {
   await mkdir(join(ctx.fixtureRoot, 'empty', 'deep'), { recursive: true });
   await mkdir(join(ctx.fixtureRoot, 'filtered', '.hidden'), { recursive: true });
   await writeFile(join(ctx.fixtureRoot, 'filtered', '.hidden', 'keep.md'), '# hidden\n');
-  for (let i = 0; i < 45; i += 1) {
-    await writeFile(join(ctx.fixtureRoot, `needle-${String(i).padStart(2, '0')}.md`), `# needle ${i}\n\nneedle 内容 ${i}\n`);
-  }
   await writeFile(join(ctx.fixtureRoot, 'long.md'), `# 长文档\n\n${Array.from({ length: 120 }, (_, index) => `第 ${index} 段正文。`).join('\n\n')}\n`);
 }
 
@@ -27,15 +24,16 @@ async function noJsBaseline(t, ctx, server) {
         nojs: document.documentElement.classList.contains('no-js'), js: document.documentElement.classList.contains('js'),
         diagnostics: window.__miradorIslands === undefined,
         h1: document.querySelector('.markdown-body h1')?.textContent, paragraph: document.querySelector('.markdown-body p')?.textContent,
-        hidden: { nav: hidden('#nav-toggle'), appearance: hidden('#appearance-toggle'), exportPng: hidden('#export-png'), exportHtml: hidden('#export-html'), tocRail: hidden('.toc-rail'), tocInline: hidden('.toc-inline'), searchPop: hidden('#search-pop') },
-        visible: { searchOpen: !hidden('#search-open'), copy: !hidden('#copy-file'), find: !hidden('#find-open') },
+        hidden: { nav: hidden('#nav-toggle'), appearance: hidden('#appearance-toggle'), exportPng: hidden('#export-png'), exportHtml: hidden('#export-html'), tocRail: hidden('.toc-rail'), tocInline: hidden('.toc-inline') },
+        visible: { copy: !hidden('#copy-file'), find: !hidden('#find-open') },
+        absent: { searchOpen: document.getElementById('search-open') === null, searchPop: document.getElementById('search-pop') === null },
         overlay: document.querySelector('.loading-overlay'), scrollbar: document.querySelector('.card-scrollbar'),
         img: { src: img?.getAttribute('src'), href: img?.closest('a')?.getAttribute('href'), cls: img?.closest('a')?.className },
       };
     })()`);
     t.eq('no-JS keeps the document readable with html.no-js', [doc.nojs, doc.js, doc.h1, doc.paragraph.includes('正文段落')], [true, false, '无脚本文档', true]);
-    t.eq('no-JS hides dead navigation, appearance, export, TOC and search-pop controls', Object.values(doc.hidden), [true, true, true, true, true, true, true]);
-    t.eq('no-JS keeps the search entry, copy and find buttons in the server markup', [doc.visible.searchOpen, doc.visible.copy, doc.visible.find], [true, true, true]);
+    t.eq('no-JS hides dead navigation, appearance, export and TOC controls', Object.values(doc.hidden), [true, true, true, true, true, true]);
+    t.eq('no-JS keeps the copy and find buttons in the server markup without search controls', [doc.visible.copy, doc.visible.find, ...Object.values(doc.absent)], [true, true, true, true]);
     t.eq('no-JS pages carry no loading overlay or custom scrollbar', [doc.overlay === null, doc.scrollbar === null], [true, true]);
     t.eq('no-JS markdown image link degrades to the original file URL', [doc.img.src, doc.img.href, doc.img.cls], ['/pic.png', '/pic.png', 'zoom']);
 
@@ -63,16 +61,10 @@ async function noJsBaseline(t, ctx, server) {
     await click(page, '.crumbs a[href="/"]');
     t.eq('no-JS breadcrumb returns to the parent directory', await page.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
 
-    // Search page: native form + no-JS continue-search link.
+    // Removed search route: plain 404 page, no search form, results or continue link.
     await page.goto(`${server.url}/search?__mirador=search&q=needle`);
-    const search = await page.evaluate(`({ form: !!document.querySelector('.search-page-form'), results: document.querySelectorAll('.result-group').length, more: !!document.querySelector('.search-more'), href: document.querySelector('.search-more')?.getAttribute('href'), state: document.querySelector('.page-body')?.dataset.searchState, nojs: document.documentElement.classList.contains('no-js') })`);
-    t.eq('no-JS search page shows results and a native continue-search link', [search.nojs, search.form, search.results, search.more, search.href.includes('cursor='), search.state], [true, true, 40, true, true, 'partial']);
-    await click(page, '.search-more');
-    t.eq('no-JS continue-search link opens the next batch page', await page.waitFor(`location.search.includes('cursor=') && document.querySelectorAll('.result-group').length === 5`, 6000), true);
-    t.eq('no-JS cursor page reports no remaining batch', await page.evaluate(`document.querySelector('.search-more') === null && document.querySelector('.page-body')?.dataset.searchState === 'partial'`), true);
-    await page.goto(`${server.url}/search?__mirador=search`);
-    await page.evaluate(`(() => { const input = document.querySelector('.search-page-form input[name="q"]'); input.value = 'needle'; document.querySelector('.search-page-form').requestSubmit(); })()`);
-    t.eq('no-JS native search form submits to the results page', await page.waitFor(`location.search.includes('q=needle') && document.querySelectorAll('.result-group').length > 0`, 6000), true);
+    const removedSearch = await page.evaluate(`({ nojs: document.documentElement.classList.contains('no-js'), page: document.body.dataset.page, title: document.querySelector('.empty-state h1')?.textContent, form: !!document.querySelector('.search-page-form'), results: document.querySelectorAll('.result-group').length, more: !!document.querySelector('.search-more'), searchOpen: !!document.getElementById('search-open') })`);
+    t.eq('no-JS removed search route renders the plain 404 page without search form, results or continue link', [removedSearch.nojs, removedSearch.page, removedSearch.title, removedSearch.form, removedSearch.results, removedSearch.more, removedSearch.searchOpen], [true, 'other', '页面不存在', false, 0, false, false]);
 
     // Empty states are server-rendered and navigable.
     await page.goto(`${server.url}/empty/deep/`);

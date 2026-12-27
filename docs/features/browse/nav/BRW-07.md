@@ -45,7 +45,7 @@ integration: tests/integration/browse/nav.mjs
 | 插件场景 | 关闭 Markdown/Archive 预览插件 | 节点仍在；对应 `loading_scene` 消失；HTML/图片仍为 `preview` | 单元 + HTTP |
 | 文件 kind/scene | md/html/xhtml/image/pdf/text/media/archive/bin/.env | 见行为映射 | 单元 + HTTP |
 | 无 marker | 真实 `_nav` 文件 / 缺失 | 文件源码页 / 404 | 单元 + HTTP |
-| 错误 marker | `__mirador=search` 等 | 回退真实文件/目录 | 单元 + HTTP |
+| 错误 marker | `__mirador=wrong`/`search` 等 | 回退真实文件/目录 | 单元 + HTTP |
 | 真实 `_nav` 目录 | 无 marker、`/_nav/`、带 marker | 301 列表 / 列表忽略 marker / JSON 路由 | 单元 + HTTP |
 | 真实 `_nav` 文件 + `/` | `/_nav/` | 404 | 单元 + HTTP |
 | 部分不可读子项 | 条目读取失败 | `partial=true`；具体条目错误依赖竞态（见已知边界） | 单元（逻辑） |
@@ -61,7 +61,7 @@ integration: tests/integration/browse/nav.mjs
 
 - `/_nav` 成功 JSON 只设置 `Cache-Control: no-store`，没有 `X-Content-Type-Options: nosniff`；错误响应（404/500）是 axum 默认纯文本，同样既无 `no-store` 也无 `nosniff`。这是当前实现的实测头部行为。
 - 403「目录不可访问」的 canonicalize 出根检查在真实二进制中不可达：启动时 root 已规范化，且逐段 `symlink_metadata` 会对符号链接先返回 404。单元测试通过把非规范 symlink 路径作为 root 传入来覆盖该防御分支。
-- 导航完全跳过符号链接（文件与目录），与目录列表（显示 symlink 行）和搜索（跳过 symlink）的差异需一并理解。
+- 导航完全跳过符号链接（文件与目录），与目录列表（显示 symlink 行）的差异需一并理解。
 - `active` 允许任意段隐藏（不只最后一段），但隐藏目录不会出现在树里，因此只有隐藏文件最后一段可观察；非法 active 被静默忽略而非报错。
 - 条目读取失败（`read_dir` 迭代错误、`file_type`/条目读取错误）会把 `partial` 置真；其中部分错误依赖竞态或文件系统权限，难以稳定构造，自动化以不可读子目录覆盖 `partial` 主路径。
 - 导航过滤只发生在隐藏目录、`SKIP_DIRS`、`.DS_Store` 与符号链接层面；`loading_scene` 只由插件与文件类型决定，关闭插件不会移除节点。
