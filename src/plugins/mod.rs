@@ -12,7 +12,6 @@ mod highlight;
 pub(crate) mod html;
 mod markdown;
 pub(crate) mod media;
-mod search;
 mod source;
 
 pub(crate) use crate::plugin::descriptor;
@@ -80,7 +79,6 @@ pub(crate) fn builtin_plugins() -> Vec<Box<dyn Plugin>> {
     plugins.push(markdown::plugin());
     plugins.push(source::plugin());
     plugins.push(highlight::plugin());
-    plugins.push(search::plugin());
     plugins.push(media::plugin());
     plugins.push(archive::plugin());
     plugins.push(html::plugin());

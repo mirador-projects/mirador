@@ -6,7 +6,7 @@
 
 - theme.json 默认 `tide`、六色板（潮蓝/雾蓝灰/苔绿/暖陶/暮紫/玫灰）、三种模式与 storage key。
 - 首帧脚本白名单、非法 localStorage 回落、写入失败仍切换、状态提示约 1.2s。
-- 外观浮层 6+3 选项、role/aria、即时生效与持久化、Esc/外点/回焦、与搜索/更多/实例浮层互斥、无 JS 隐藏。
+- 外观浮层 6+3 选项、role/aria、即时生效与持久化、Esc/外点/回焦、与更多/实例/导航浮层互斥、无 JS 隐藏；无 JS 时复制/查找按钮可见但无事件（记录）。
 - 六色板 × system/light/dark token、系统深色与手动深色逐项一致、打印回落浅色、`color-mix()` @supports 回退、深色只在 `@media screen`、六套 swatch。
 - 仅切换色板时 minimap 画布不重绘（实测边界），切换明暗会重绘。
 

@@ -84,13 +84,13 @@ pub fn canonical(root: &Path) -> PathBuf {
     std::fs::canonicalize(root).expect("canonicalize root")
 }
 
-/// Default app state: search enabled, no preview limit, built-in plugins.
+/// Default app state: no preview limit, built-in plugins.
 pub fn app_state(root: &Path) -> AppState {
-    AppState::new(canonical(root), false, 0)
+    AppState::new(canonical(root), 0)
 }
 
 pub fn with_max_preview(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(canonical(root), false, max_preview)
+    AppState::new(canonical(root), max_preview)
 }
 
 pub fn with_limits(root: &Path, limits: Limits) -> AppState {
@@ -99,10 +99,6 @@ pub fn with_limits(root: &Path, limits: Limits) -> AppState {
 
 pub fn with_archive_depth(root: &Path, depth: u32) -> AppState {
     app_state(root).with_archive_max_depth(depth)
-}
-
-pub fn no_search(root: &Path) -> AppState {
-    AppState::new(canonical(root), true, 0)
 }
 
 /// A full HTTP reply captured from a one-shot router call.

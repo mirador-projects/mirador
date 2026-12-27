@@ -16,11 +16,7 @@ fn fixture_root(id: &str) -> std::path::PathBuf {
 }
 
 fn state(root: &std::path::Path) -> AppState {
-    AppState::new(
-        std::fs::canonicalize(root).unwrap(),
-        false,
-        20 * 1024 * 1024,
-    )
+    AppState::new(std::fs::canonicalize(root).unwrap(), 20 * 1024 * 1024)
 }
 
 async fn get(app: Router, uri: &str) -> (StatusCode, HeaderMap, String) {
@@ -130,6 +126,17 @@ async fn document_markup_exposes_nav_and_more_info_controls() {
         html.contains("data-tip=\"更多\" aria-expanded=\"false\""),
         "{html}"
     );
+    // The in-file find panel stays on documents; topbar search is removed.
+    assert!(html.contains("id=\"find-open\""), "{html}");
+    assert!(
+        html.contains(
+            "class=\"find-panel\" id=\"find-panel\" role=\"search\" aria-label=\"在文件中查找\" hidden"
+        ),
+        "{html}"
+    );
+    for gone in ["search-open", "search-pop", "search-form"] {
+        assert!(!html.contains(gone), "removed control {gone} still present");
+    }
 }
 
 #[tokio::test]

@@ -117,7 +117,7 @@ pub(super) async fn prepare_settings_run(
         instance: runtime_ctx.clone(),
         save_lock: Arc::new(tokio::sync::Mutex::new(())),
     });
-    let state = AppState::new(root, effective.no_search, max_preview_bytes)
+    let state = AppState::new(root, max_preview_bytes)
         .with_verbose(effective.verbose)
         .with_tls(tls_acceptor.is_some())
         .with_export_limits(

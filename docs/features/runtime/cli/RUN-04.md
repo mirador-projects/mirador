@@ -13,7 +13,7 @@ integration: tests/integration/runtime/cli.mjs
 
 复制时读取源 `settings.toml` 原文，对 `tls_cert` 与 `tls_key` 做托管文件处理：当已存路径的词法前缀是源单元的 `tls/` 目录（`source.config_dir` 已存在时其规范路径 + `tls/`）时，按文件名复制到目标单元 `tls/`，并把 `settings.toml` 中的路径改写为目标 `tls/<文件名>`；复制失败（如源文件缺失）使命令失败，不写目标 `settings.toml`。不在源 `tls/` 词法前缀下的路径（外部路径、通过符号链接或非规范拼写/`/var` 别名访问的同一目录）原样保留，不复制文件，目标不创建 `tls/`。
 
-随后目标运行单元按普通 `run` 流程继续：读取刚写入的配置，应用本次显式 CLI 参数（显式覆盖复制来的值，未显式部分继承源配置，包括 `[plugins]` 开关、root、host、预览/导出/资源限制等），写回生效配置并启动。Trust、安全模式、安全级别与 HTML 第二 origin 已移除：`settings.toml` 不含 `safe`/`html_port`，复制过程不读取也不写入 `trust.toml`；复制到任何 root 后 HTML/XHTML 都在主 origin 直接交付（200 原文，不重定向）。
+随后目标运行单元按普通 `run` 流程继续：读取刚写入的配置，应用本次显式 CLI 参数（显式覆盖复制来的值，未显式部分继承源配置，包括 `[plugins]` 开关、root、host、预览/导出/资源限制等），写回生效配置并启动。Trust、安全模式、安全级别与 HTML 第二 origin 已移除：`settings.toml` 不含 `safe`/`html_port`，复制过程不读取也不写入 `trust.toml`；搜索功能已移除，源配置中的 `no_search`/`search_*` 键按未知键在写回时丢弃。复制到任何 root 后 HTML/XHTML 都在主 origin 直接交付（200 原文，不重定向）。
 
 失败残留：源不存在或 TLS 复制失败后，目标目录已由锁创建，保留 `run.lock`（TLS 复制部分开始后还可能保留空的/部分 `tls/` 目录），但不写 `settings.toml`、不写运行记录；再次对同一目标使用 `--from` 会因目录已存在而报「运行单元已存在」。
 
@@ -43,6 +43,6 @@ integration: tests/integration/runtime/cli.mjs
 
 - 托管 TLS 判定是字符串前缀检查（`path.starts_with(source_tls_dir)`），不做 canonicalize：通过符号链接别名或 `/var` 与 `/private/var` 等非规范拼写引用同一 `tls/` 文件时会被当作外部路径，目标保留源路径、不复制文件。若源目录被删除，目标将无法读取该证书。
 - 源单元不需要处于运行状态，只需要 `instances/<源>/settings.toml` 存在；不会复制 `settings-link.toml`、`settings.toml.lock` 或源 `run.lock` 的状态。
-- 复制只针对 `tls/` 下的托管证书/私钥；其他文件不复制。复制失败错误是底层 OS 错误（例如 `No such file or directory (os error 2)`），没有额外中文前缀。
+- 复制只针对 `tls/` 下的托管证书/私钥；其他文件不复制。复制失败错误是底层 OS 错误（例如 `No such file or directory (os error 2)`），没有额外中文前缀。源 `settings.toml` 中已被移除的 `safe`/`html_port`/`no_search`/`search_*` 键不会出现在目标写回结果中。
 - 目标目录因失败残留 `run.lock`（或任何空目录）后，后续 `--from` 到该目标会先报「运行单元已存在」；普通 `run <目标>` 则可继续使用该目录。
 - `--from` 在目标运行中/停止后的同名重跑均被拒绝；复制来的配置如果包含已被手工写坏的 TOML，会按 RUN-02 的损坏回退路径处理（原样复制后按警告+默认值启动并重写）。

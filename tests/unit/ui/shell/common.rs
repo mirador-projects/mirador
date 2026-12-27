@@ -27,7 +27,7 @@ pub fn state(id: &str) -> AppState {
 }
 
 pub fn state_with(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(std::fs::canonicalize(root).unwrap(), false, max_preview)
+    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview)
 }
 
 pub struct Fetched {

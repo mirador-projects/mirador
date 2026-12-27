@@ -1,4 +1,4 @@
-# ARC-06 · 压缩包内预览、导航/搜索边界与文件夹打包
+# ARC-06 · 压缩包内预览、导航边界与文件夹打包
 
 `root/` 可直接作为 `--root` 启动。仓库内夹具均为小体积样例；真实大条目 ZIP 与真实大文件夹在集成运行时生成到临时 root。夹具包含：
 
@@ -13,7 +13,7 @@
 - 归档内 Markdown 渲染与相对图片/链接重写、`?raw=1` 源码、`?download=1`；HTML/XHTML/EPUB 内部 XHTML 在主 origin 原字节、无 CSP、无外壳/重定向、源码页有「预览」；`.mf` 只做源码页；媒体内联 MIME；未知二进制内联 octet-stream。
 - `--max-preview` 对归档条目生效：超限 Markdown 退为轻量源码页（`data-source-lite="1"`），显式 `?download=1` 仍附件。
 - 同源交付：归档 HTML/XHTML 不再有第二 origin 或 302，浏览器在主 origin 加载并运行脚本；Markdown 直接渲染，没有 `仍要打开`/`?open=` 拦截页；`?raw=1` 为同源源码页。
-- 搜索/导航边界：归档内容不进入搜索（仅含于归档的查询 0 结果）；虚拟 `dir` scope 302 到全局搜索；归档页面顶栏搜索无 `dir`；`/_nav` 只列出真实归档文件（`file_kind=binary`、`loading_scene=extract`），不含归档内部条目或虚拟路径。
+- 导航边界：`/_nav` 只列出真实归档文件（`file_kind=binary`、`loading_scene=extract`），不含归档内部条目或虚拟路径。
 - 文件夹打包：归档根/虚拟目录/嵌套目录/空目录的 `?download=zip` 前缀与响应头；`.hidden` 与 `.env` 进入打包；真实同名目录不混入；准备/一次性 token 与跨目录 410；单文件 `?download=1`；打包按钮与路由始终可用（真实目录与归档目录一致）；`--folder-zip-max-bytes 1` 时直接 413 HTML、prepare 413 JSON。
 - 导出/离线：归档内 `?__mirador=export` 返回渲染后的 Markdown 页面（HTML 404）；`?__mirador=offline` 无 prepare 400 JSON；`prepare=1` 以归档最内层解压树为 root 打包，`sample.zip/docs/a.md` 生成 `a.zip`（files=4：`index.html`、`docs/pic.png`、`_mirador/*`），`nested.zip/inner.zip/docs/a.md` 生成 `a.zip`（files=5：`index.html`、`docs/pic.png`、`docs/sub/b.md.html`、`_mirador/*`）；入口页含正文与包内相对链接/图片，真实 `docs/real-only.md` 与未引用条目不混入；token 绑定虚拟 `rel`、一次性；始终跟随解压根内链接文档、不读根外，没有 trust/safe/open 门禁；Export/Markdown 插件关闭或非 Markdown 404。
 - 空态、面包屑与提示合并：`folders.zip/empty/` 复用共享的空目录方向 A；深层条目面包屑逐层；含越界链接的归档显示 1 条跳过提示（无 link hint），干净归档无提示标记。

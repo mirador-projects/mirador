@@ -233,10 +233,6 @@ export const features = [
         t.includes('directory exposes html source entry', dir.text, '?raw=1');
         t.includes('directory lists archive file', dir.text, 'sample.zip');
 
-        const search = await fetchText(`${server.url}/search?__mirador=search&q=formatter`);
-        t.eq('content search status', search.status, 200);
-        t.includes('content search finds plain.txt body', search.text, 'plain.txt');
-
         const archive = await fetchText(`${server.url}/sample.zip/`);
         t.eq('archive preview opens virtual directory', archive.status, 200);
         t.includes('archive preview lists docs directory', archive.text, 'docs');
@@ -259,7 +255,6 @@ export const features = [
         ['ext-html', false],
         ['ext-media', false],
         ['ext-archive', false],
-        ['ext-search-content', false],
         ['ext-export', false],
       ]);
       await withServer(
@@ -271,13 +266,6 @@ export const features = [
           t.excludes('disabled markdown not rendered', md.body, 'markdown-body');
           t.eq('disabled export rejects export query', (await fetchText(`${server.url}/demo.md?__mirador=export`)).status, 404);
           t.eq('disabled export rejects offline query', (await fetchText(`${server.url}/demo.md?__mirador=offline`)).status, 404);
-
-          const contentSearch = await fetchText(`${server.url}/search?__mirador=search&q=formatter`);
-          t.eq('filename-only search status', contentSearch.status, 200);
-          t.excludes('disabled content search hides body matches', contentSearch.text, 'plain.txt');
-          t.includes('filename-only search says so', contentSearch.text, 'placeholder="搜索文件名"');
-          const filenameSearch = await fetchText(`${server.url}/search?__mirador=search&q=plain`);
-          t.includes('filename search still works', filenameSearch.text, 'plain.txt');
 
           const rs = await fetchRaw(`${server.url}/demo.rs`);
           t.includes('disabled source falls back to text/plain', rs.headers.get('content-type') || '', 'text/plain');

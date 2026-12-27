@@ -104,7 +104,7 @@ export const feature = {
       const first = await start(
         [
           'run', 'unit-first', '--root', root, '--host', '127.0.0.1', '--port', String(port1),
-          '--max-preview', '7K', '--export-max-pages', '12', '--search-max-groups', '7',
+          '--max-preview', '7K', '--export-max-pages', '12', '--format-max-concurrency', '3',
           '--archive-max-depth', '3', '--folder-zip-max-bytes', '5M',
         ],
         cfg,
@@ -112,7 +112,7 @@ export const feature = {
       let settings = await readSettings(cfg, 'unit-first');
       t.eq('first run stores max_preview 7K', settings.fields.max_preview, '7K');
       t.eq('first run stores export pages 12', settings.fields.export_max_pages, 12);
-      t.eq('first run stores search groups 7', settings.fields.search_max_groups, 7);
+      t.eq('first run stores format concurrency 3', settings.fields.format_max_concurrency, 3);
       t.eq('first run stores archive depth 3', settings.fields.archive_max_depth, 3);
       t.eq('first run stores folder zip 5M', settings.fields.folder_zip_max_bytes, '5M');
       t.eq('first run stores its root', settings.fields.root, canonicalRoot);
@@ -144,7 +144,7 @@ export const feature = {
       t.eq('stored root wins over a different cwd', settings.fields.root, canonicalRoot);
       t.eq('stored max_preview survives rerun', settings.fields.max_preview, '7K');
       t.eq('stored export pages survive rerun', settings.fields.export_max_pages, 12);
-      t.eq('stored search groups survive rerun', settings.fields.search_max_groups, 7);
+      t.eq('stored format concurrency survives rerun', settings.fields.format_max_concurrency, 3);
       t.eq('stored archive depth survives rerun', settings.fields.archive_max_depth, 3);
       t.eq('stored folder zip survives rerun', settings.fields.folder_zip_max_bytes, '5M');
       t.eq('stored host survives rerun', settings.fields.host, '127.0.0.1');
@@ -163,8 +163,8 @@ export const feature = {
       const third = await start(
         [
           'run', 'unit-first', '--root', 'sub', '--host', '127.0.0.1', '--port', String(port3),
-          '--no-search', '--max-preview', '9K', '--archive-max-depth', '5',
-          '--folder-zip-max-bytes', '6M', '--search-max-groups', '8',
+          '--max-preview', '9K', '--archive-max-depth', '5',
+          '--folder-zip-max-bytes', '6M', '--format-max-concurrency', '4',
         ],
         cfg,
         { cwd: root },
@@ -174,9 +174,13 @@ export const feature = {
       t.eq('explicit max_preview overrides stored', settings.fields.max_preview, '9K');
       t.eq('explicit archive depth overrides stored', settings.fields.archive_max_depth, 5);
       t.eq('explicit folder zip overrides stored', settings.fields.folder_zip_max_bytes, '6M');
-      t.eq('explicit search groups overrides stored', settings.fields.search_max_groups, 8);
+      t.eq('explicit format concurrency overrides stored', settings.fields.format_max_concurrency, 4);
       t.eq('explicit run stores no safe flag', 'safe' in settings.fields, false);
-      t.eq('explicit no_search is stored', settings.fields.no_search, true);
+      t.eq(
+        'explicit run stores no removed search fields',
+        ['search_max_groups', 'no_search'].some((key) => key in settings.fields),
+        false,
+      );
       t.eq('explicit run stores no html_port', 'html_port' in settings.fields, false);
       t.eq('explicit run keeps host 127.0.0.1', settings.fields.host, '127.0.0.1');
       t.includes('plugins survive explicit overrides', settings.text, 'format-prettier = false');

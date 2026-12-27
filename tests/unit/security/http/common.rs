@@ -58,7 +58,7 @@ pub(super) fn root_of(dir: &tempfile::TempDir) -> PathBuf {
 }
 
 pub(super) fn state_with(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(std::fs::canonicalize(root).unwrap(), false, max_preview)
+    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview)
 }
 
 pub(super) fn state(root: &Path) -> AppState {
@@ -216,7 +216,7 @@ pub(super) fn settings_test_app(root: &Path, config_dir: &Path, tls: bool) -> (R
         instance: context,
         save_lock: Arc::new(tokio::sync::Mutex::new(())),
     });
-    let state = AppState::new(root.to_path_buf(), false, 0)
+    let state = AppState::new(root.to_path_buf(), 0)
         .with_tls(tls)
         .with_runtime(runtime);
     (settings_app(state), generated.token)

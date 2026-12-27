@@ -13,7 +13,7 @@ import {
   wrapTagOf,
 } from './_view-helpers.mjs';
 
-const LITE_ISLANDS = ['appearance', 'nav', 'search', 'islandhead', 'more', 'totop', 'scrollbar', 'filetools'];
+const LITE_ISLANDS = ['appearance', 'nav', 'islandhead', 'more', 'totop', 'scrollbar', 'filetools'];
 const NORMAL_ISLANDS = [...LITE_ISLANDS, 'source', 'minimap'];
 
 export async function runSrc03(t, ctx) {

@@ -13,7 +13,7 @@ integration: tests/integration/security/http.mjs
 
 - **顶层文档**：`/index.html` 直接以原始字节、`text/html` 顶层返回，不套 mirador 外壳、不加 CSP、不强制 charset；`.xhtml`/`.xht` 以 `application/xhtml+xml` 顶层返回。模块脚本、`localStorage`、同源 `fetch` 与 CSS/JS 子资源照常运行。响应带 `Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff`，无 `Content-Disposition`、无 `Location`。
 - **所有请求形式一致**：`Sec-Fetch-Dest: script/iframe/object/embed/fetch` 或 `Accept` 不同都不改变 HTML 的顶层原字节行为（HTML 不进入子资源 MIME 分支）；`?view=1` 无独立语义，仍为原文。
-- **源码页**：`?raw=1` 留在主 origin，渲染 mirador 源码页（`no-store`、`nosniff`、页面 CSP、行锚点 `#L<n>`）。预览链接始终是同源相对地址 `/{encoded}`（包括归档虚拟路径），不再出现第二 origin 绝对地址；HTML/XHTML 的搜索命中链到 `?raw=1#L<n>`，目录行也提供 `?raw=1` 源码入口。
+- **源码页**：`?raw=1` 留在主 origin，渲染 mirador 源码页（`no-store`、`nosniff`、页面 CSP、行锚点 `#L<n>`）。预览链接始终是同源相对地址 `/{encoded}`（包括归档虚拟路径），不再出现第二 origin 绝对地址；目录行提供 `?raw=1` 源码入口。
 - **下载**：`?download=1` 返回原字节附件，HTML 为 `text/html`、XHTML 为 `application/xhtml+xml`，均不带 charset、无 CSP，`Content-Disposition: attachment; filename="…"; filename*=UTF-8''…`。优先级为 `download=1` > `raw=1` > 顶层原文。
 - **归档内 HTML/XHTML**：`/bundle.zip/docs/page.html` 等条目按同样的原字节顶层/源码/下载规则处理；加密条目（`/locked.zip/`、`/locked.zip/secret.txt`）在同源渲染密码弹窗并返回 200，不泄露内容、不 302。
 - **兼容与特殊扩展名**：`.mf` 仍只是文本源码页；`.epub` 只按 ZIP 归档容器浏览，不提供阅读器 UI，其 XHTML 章节按 HTML 规则处理。
@@ -36,7 +36,7 @@ integration: tests/integration/security/http.mjs
 | `.epub` 非阅读器 | `/reader.epub`、`/reader.epub/OEBPS/chapter1.xhtml` | 301 到归档列表；章节按 `application/xhtml+xml` 与 HTML 规则处理；无阅读器 UI | 单元 + 集成 |
 | `.mf` 仅源码 | `/manifest.mf` | 200 源码页、无预览入口、目录无 `?raw=1` | 单元 + 集成 |
 | 无第二 origin | 运行记录；`--html-port`/`--trust`/`--untrusted`/`--safe` | 无 `html_port` 字段；旧 CLI 参数已删除；不再有 302 或静态镜像 | 单元 + 集成 |
-| 目录与搜索入口 | 根列表、`q=HTML`/`q=xhtmlneedle` | 目录含 `?raw=1` 源码入口；搜索命中 `?raw=1#L<n>` | 单元 + 集成 |
+| 目录源码入口 | 根列表 | 目录含 `?raw=1` 源码入口 | 单元 + 集成 |
 | 无 open 门禁 | `/doc.md?open=deadbeef`、`/index.html?open=deadbeef` | Markdown 正常渲染、HTML 正常原字节；无拦截面/令牌 | 单元 + 集成 |
 
 ## 验证映射
@@ -48,7 +48,7 @@ integration: tests/integration/security/http.mjs
 
 ## 已知边界
 
-- **HTML 与主站同源**：主 origin 原字节顶层返回意味着 HTML 内脚本可以访问同源只读接口（如 `/_nav`、`/search`）；这是简化后的明确边界，不再由第二 origin/端口隔离。
+- **HTML 与主站同源**：主 origin 原字节顶层返回意味着 HTML 内脚本可以访问同源只读接口（如 `/_nav`）；这是简化后的明确边界，不再由第二 origin/端口隔离。
 - **`?download=1` 优先级最高**：同时带 `raw=1` 与 `download=1` 时返回附件；`?raw=1` 不改变 `?download=1` 的结果。
 - **ext-html 关闭时 `?raw=1` 也是附件**：`Kind::Html if !html_enabled => serve_file(attachment)` 分支先于源码页分支，即使 `ext-source` 仍启用；目录行仍保留 `?raw=1` 链接（点击得到附件）。
 - **隐藏路径可见**：不再有第二 origin 的隐藏段/`SKIP_DIRS` 过滤；主 origin 与归档虚拟路径都按普通文件提供，隐藏内容是否暴露由 root 本身决定。

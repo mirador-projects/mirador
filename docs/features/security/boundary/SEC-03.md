@@ -21,7 +21,7 @@ default-src 'none'; img-src 'self' https: data:; media-src 'self' https: data:; 
 - 页面只引用同源资产：内联主题启动脚本携带响应 nonce，`app.js` 从 `/_assets/app.js?__mirador=asset...` 加载，无外部脚本/样式；Markdown 中裸 `<script>` 被原样透传但不带 nonce，因此浏览器 CSP 会阻止其执行（页面自身带 nonce 的启动脚本仍运行）。
 - 错误页使用同一 strict CSP 与安全头，面板图标类名为 `.error-icon`（原 `.trust-icon` 已删除）。
 - 任何路径返回的 `image/svg+xml`（直开、图片子资源、`?download=1`、归档内 SVG）都带 `Content-Security-Policy: sandbox allow-top-navigation-by-user-activation`；`<img>` 嵌入不受该响应头影响。
-- 旧 safe 允许列表已删除：文本、日志、媒体、PDF、Office、归档与普通文件一样按类型正常提供，不再有 404 拦截、`data-empty-state="safe"` 空态或 `安全模式` 文案；目录列表、导航与搜索也不再按 safe 白名单过滤。
+- 旧 safe 允许列表已删除：文本、日志、媒体、PDF、Office、归档与普通文件一样按类型正常提供，不再有 404 拦截、`data-empty-state="safe"` 空态或 `安全模式` 文案；目录列表与导航也不再按 safe 白名单过滤。
 - HTML/XHTML 在主 origin 以原字节顶层返回（见 SEC-06），不套页面 CSP；因此本规范只约束 mirador 页面外壳与非 HTML 响应。
 
 ## 分支矩阵

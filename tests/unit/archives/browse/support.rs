@@ -26,7 +26,7 @@ pub(super) fn fixture_root(arc: &str) -> PathBuf {
 }
 
 pub(super) fn state(root: &Path) -> AppState {
-    AppState::new(fs::canonicalize(root).unwrap(), false, 0)
+    AppState::new(fs::canonicalize(root).unwrap(), 0)
 }
 
 pub(super) fn state_with_limits(root: &Path, archive: ArchiveLimits) -> AppState {

@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 
 use crate::limits::{
-    ArchiveLimits, FolderZipLimits, FormatLimits, Limits, SearchLimits, TEXT_ARCHIVE_CACHE_BYTES,
+    ArchiveLimits, FolderZipLimits, FormatLimits, Limits, TEXT_ARCHIVE_CACHE_BYTES,
     TEXT_ARCHIVE_MAX_BYTES, TEXT_ARCHIVE_MAX_ENTRY_BYTES, TEXT_ARCHIVE_MAX_EXTRACTED_BYTES,
     TEXT_FOLDER_ZIP_MAX_BYTES, TEXT_FORMAT_MAX_OUTPUT_BYTES,
 };
@@ -74,26 +74,6 @@ pub struct Cli {
     #[arg(global = true, long = "archive-cache-bytes", default_value = TEXT_ARCHIVE_CACHE_BYTES)]
     pub archive_cache_bytes: String,
 
-    /// 搜索单批最多扫描的文件数
-    #[arg(global = true, long = "search-scan-files", default_value_t = 2000)]
-    pub search_scan_files: usize,
-
-    /// 搜索单批扫描时间上限（毫秒）
-    #[arg(global = true, long = "search-scan-time-ms", default_value_t = 1200)]
-    pub search_scan_time_ms: u64,
-
-    /// 搜索结果最多返回的组数
-    #[arg(global = true, long = "search-max-groups", default_value_t = 40)]
-    pub search_max_groups: usize,
-
-    /// 搜索结果最多返回的条数
-    #[arg(global = true, long = "search-max-hits", default_value_t = 200)]
-    pub search_max_hits: usize,
-
-    /// 搜索单个文件最多返回的条数
-    #[arg(global = true, long = "search-hits-per-file", default_value_t = 5)]
-    pub search_hits_per_file: usize,
-
     /// 文件夹打包下载的临时 zip 上限；支持 K/M/G；必须大于 0
     #[arg(global = true, long = "folder-zip-max-bytes", default_value = TEXT_FOLDER_ZIP_MAX_BYTES)]
     pub folder_zip_max_bytes: String,
@@ -105,10 +85,6 @@ pub struct Cli {
     /// 系统格式化器的最大并发数（1–16）
     #[arg(global = true, long = "format-max-concurrency", default_value_t = 2)]
     pub format_max_concurrency: usize,
-
-    /// 关闭全文搜索页
-    #[arg(global = true, long = "no-search")]
-    pub no_search: bool,
 
     /// TLS 证书链 PEM 文件；必须与 --tls-key 同时提供，启用后只监听 HTTPS
     #[arg(global = true, long = "tls-cert", value_name = "PEM")]
@@ -217,13 +193,6 @@ impl Cli {
                     "--archive-max-entry-bytes",
                 )?,
                 cache_bytes: parse_size_for(&self.archive_cache_bytes, "--archive-cache-bytes")?,
-            },
-            search: SearchLimits {
-                scan_files: self.search_scan_files,
-                scan_time_ms: self.search_scan_time_ms,
-                max_groups: self.search_max_groups,
-                max_hits: self.search_max_hits,
-                hits_per_file: self.search_hits_per_file,
             },
             folder_zip: FolderZipLimits {
                 max_bytes: parse_size_for(&self.folder_zip_max_bytes, "--folder-zip-max-bytes")?,

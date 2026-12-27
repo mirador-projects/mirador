@@ -1,11 +1,10 @@
-//! ENC-01: detection order, decoding, labels and preview/source/search/offline
+//! ENC-01: detection order, decoding, labels and preview/source/cache/offline
 //! consumption.
 //!
 //! Detection thresholds, sampling windows and prefix trimming are exercised
-//! against `mirador::encoding` directly. Preview, source, search, cache, safe
-//! mode and offline package behaviour go through the real router and the real
-//! offline builder so the "检测编码" labels and charsets are asserted on the
-//! actual responses.
+//! against `mirador::encoding` directly. Preview, source, cache and offline
+//! package behaviour go through the real router and the real offline builder
+//! so the "检测编码" labels and charsets are asserted on the actual responses.
 
 use std::io::{Read as _, Write as _};
 
@@ -675,108 +674,6 @@ async fn preview_and_source_labels_line_counts_and_copy_charset() {
     assert_eq!(header(&headers, "content-disposition"), None);
     assert_eq!(body, raw_utf32);
     assert!(!body_text(&body).contains("markdown-body"));
-}
-
-#[tokio::test]
-async fn search_decodes_content_links_html_raw_and_falls_back_for_utf32() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    write_encoding_fixture(root);
-    write_archive(
-        &root.join("bundle.zip"),
-        &[
-            ("gbk.md", &gbk("# 压缩包中文标题\n\n压缩包唯一正文标记\n")),
-            ("gbk.txt", &gbk("压缩包中文文本内容\n")),
-        ],
-    );
-    let app = main_app(root, 0);
-
-    // Content search decodes GBK, UTF-16 and Shift_JIS through `decode`.
-    let (status, _, body) = get(&app, &search_uri("中文")).await;
-    assert_eq!(status, 200);
-    let hits = body_text(&body);
-    assert!(hits.contains("href=\"/gbk.md#L1\""), "{hits}");
-    assert!(hits.contains("href=\"/utf16le.md#L3\""), "{hits}");
-    assert!(!hits.contains("href=\"/gbk.txt#L1\""), "{hits}");
-    assert!(hits.contains("href=\"/gbk.mdx#L1\""), "{hits}");
-    assert!(hits.contains("href=\"/gbk.mf#L2\""), "{hits}");
-    assert!(hits.contains("# 中文标题"), "{hits}");
-    assert!(hits.contains("中文内容"), "{hits}");
-    // HTML/XHTML hits use ?raw=1 so the browser opens the decoded source page.
-    assert!(hits.contains("href=\"/gbk.html?raw=1#L2\""), "{hits}");
-    assert!(hits.contains("href=\"/gbk.xhtml?raw=1#L2\""), "{hits}");
-    assert!(!hits.contains("href=\"/gbk.html#L1\""), "{hits}");
-    assert!(!hits.contains("href=\"/gbk.html?raw=1#L1\""), "{hits}");
-
-    let (_, _, body) = get(&app, &search_uri("编码测试")).await;
-    let gbk_hit = body_text(&body);
-    assert!(gbk_hit.contains("href=\"/gbk.txt#L1\""), "{gbk_hit}");
-    assert!(gbk_hit.contains("编码测试 GBK 文本"), "{gbk_hit}");
-
-    let (_, _, body) = get(&app, &search_uri("日本語")).await;
-    let sjis_hit = body_text(&body);
-    assert!(sjis_hit.contains("href=\"/sjis.md#L1\""), "{sjis_hit}");
-    assert!(sjis_hit.contains("日本語のテキストです。"), "{sjis_hit}");
-
-    // UTF-32 content cannot be decoded, so the content marker finds nothing.
-    let (_, _, body) = get(&app, &search_uri("UTF32唯一标记")).await;
-    let marker = body_text(&body);
-    assert!(marker.contains("没有找到相关内容"), "{marker}");
-    assert!(!marker.contains("utf32le.md#L"), "{marker}");
-
-    // A UTF-32 name hit is returned as a directory fallback carrying the
-    // return-file, not as a content hit or direct line link.
-    let (_, _, body) = get(&app, &search_uri("utf32le")).await;
-    let fallback = body_text(&body);
-    assert!(
-        fallback.contains("data-return-file=\"utf32le.md\""),
-        "{fallback}"
-    );
-    assert!(
-        fallback.contains("class=\"result-head\" href=\"/\""),
-        "{fallback}"
-    );
-    assert!(fallback.contains("data-match=\"name\""), "{fallback}");
-    assert!(!fallback.contains("href=\"/utf32le.md#L"), "{fallback}");
-
-    // Archive-internal content is not searched, while the archive file name
-    // itself is a normal name hit.
-    let (_, _, body) = get(&app, &search_uri("压缩包唯一正文标记")).await;
-    let archive_content = body_text(&body);
-    assert!(
-        archive_content.contains("没有找到相关内容"),
-        "{archive_content}"
-    );
-    let (_, _, body) = get(&app, &search_uri("bundle")).await;
-    let archive_name = body_text(&body);
-    assert!(
-        archive_name.contains("href=\"/bundle.zip\""),
-        "{archive_name}"
-    );
-    assert!(
-        !archive_name.contains("压缩包唯一正文标记"),
-        "{archive_name}"
-    );
-}
-
-#[tokio::test]
-async fn search_skips_over_limit_content_but_keeps_file_names() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    write_encoding_fixture(root);
-    let app = main_app(root, 8);
-
-    let (_, _, body) = get(&app, &search_uri("编码测试")).await;
-    let over = body_text(&body);
-    assert!(over.contains("没有找到相关内容"), "{over}");
-    assert!(!over.contains("#L1"), "{over}");
-
-    let (_, _, body) = get(&app, &search_uri("gbk")).await;
-    let names = body_text(&body);
-    assert!(names.contains("data-match=\"name\""), "{names}");
-    assert!(names.contains("href=\"/gbk.md\""), "{names}");
-    assert!(names.contains("data-hits=\"1\""), "{names}");
-    assert!(!names.contains("href=\"/gbk.md#L"), "{names}");
 }
 
 #[tokio::test]

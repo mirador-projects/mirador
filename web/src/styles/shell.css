@@ -50,93 +50,6 @@
   box-shadow: var(--shadow), var(--shadow-float);
   pointer-events: none;
 }
-.search-wrap { position: relative; display: flex; align-items: center; }
-.search-pop {
-  position: absolute;
-  top: calc(100% + 9px);
-  right: 0;
-  z-index: 40;
-  width: 368px;
-  padding: 11px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--surface);
-  box-shadow: var(--shadow), var(--shadow-float);
-}
-.search-pop[hidden] { display: none; }
-.search-form {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 4px 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface-2);
-}
-.search-form:focus-within {
-  border-color: var(--accent);
-  background: var(--surface);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-.search-form .icon { color: var(--muted); width: 15px; height: 15px; }
-.search-form input {
-  flex: 1;
-  min-width: 0;
-  padding: 5px 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--fg);
-  font-size: 13px;
-}
-.search-form input::placeholder { color: var(--muted); }
-.search-submit {
-  padding: 4px 9px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--fg);
-  font-size: 12px;
-}
-@media (hover: hover) {
-  .search-submit:hover { border-color: var(--accent); color: var(--accent); }
-}
-.search-hint {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 3px 0;
-  color: var(--muted);
-  font-size: 11px;
-}
-.kbd {
-  padding: 0 5px;
-  border: 1px solid var(--border);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  background: var(--surface);
-  font-size: 10.5px;
-  line-height: 17px;
-}
-.search-page-form {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-  max-width: 620px;
-  margin: 0;
-  flex: 0 1 620px;
-}
-.search-page-form input {
-  flex: 1;
-  min-width: 0;
-  padding: 8px 11px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--fg);
-}
-.search-page-form input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-
 .shell {
   display: grid;
   position: relative;
@@ -389,7 +302,6 @@
 @media (max-width: 900px) {
   .app { padding: 10px 10px 38px; }
   .topbar { top: 8px; border-radius: 13px; }
-  .search-pop { width: min(368px, calc(100vw - 28px)); }
   .shell { grid-template-columns: minmax(0, 1fr); margin-top: var(--island-gap); }
   .content-card { border-radius: 14px; }
   .head-inner { padding: 0 20px; }
@@ -397,16 +309,14 @@
   .doc-head { padding: 22px 0 17px; }
   .doc-prose .markdown-body { padding: 21px 20px 0; }
   .toc-inline { max-width: none; padding: 0 20px; }
-  .page-head, .search-head { padding-left: 0; padding-right: 0; }
-  .page-body { padding-left: 20px; padding-right: 20px; }
+  .page-head { padding-left: 0; padding-right: 0; }
 }
 
 html.no-js .appearance-toggle,
 html.no-js .instance-toggle,
 html.no-js .instance-pop,
 html.no-js .toc-rail,
-html.no-js .toc-inline,
-html.no-js .search-pop { display: none !important; }
+html.no-js .toc-inline { display: none !important; }
 
 @media print {
   /* 深色只在 @media screen 下生效，打印自然回落到当前风格的浅色 token */
@@ -575,9 +485,9 @@ html.no-js .shell.has-toc.no-toc { grid-template-columns: minmax(0, 1fr); }
 
 
 /* -------------------------------------------------------------------------
-   Unified page header: markdown, source, directory and search.
+   Unified page header: markdown, source and directory.
    The server renders one structure via PageHead; page types only add a
-   modifier class (doc-head / source-head / dir-head / search-head).
+   modifier class (doc-head / source-head / dir-head).
    ------------------------------------------------------------------------- */
 .page-head {
   padding: 20px 0 18px;
@@ -617,14 +527,8 @@ html.no-js .shell.has-toc.no-toc { grid-template-columns: minmax(0, 1fr); }
   border-color: var(--accent);
   background: var(--accent-soft);
 }
-.page-head-inner.has-aside { align-items: flex-end; gap: 24px; }
-.page-head-inner.has-aside .grow { flex: 1 1 420px; }
-.page-head .search-page-form { flex: 0 1 620px; max-width: 620px; }
 @media (max-width: 1100px) {
   .page-head-inner { flex-wrap: wrap; }
-  .page-head-inner.has-aside { flex-direction: column; align-items: stretch; gap: 14px; }
-  .page-head-inner.has-aside .grow { flex: 0 1 auto; }
-  .page-head .search-page-form { max-width: none; flex-basis: auto; }
 }
 @media (max-width: 720px) {
   .page-head-inner { flex-direction: column; gap: 14px; }
@@ -682,14 +586,6 @@ button.action:disabled { cursor: default; }
     margin-left: auto;
     margin-right: auto;
   }
-  /* 搜索页的页头与结果沿用正文组宽度，避免结果行在超宽屏上拉成一条长带。 */
-  body[data-page="search"] .head-inner,
-  body[data-page="search"] .page-body {
-    max-width: var(--doc-group);
-    margin-left: auto;
-    margin-right: auto;
-  }
-
   body[data-has-toc="1"] .shell.has-toc:not(.no-toc) .toc-island {
     animation: toc-island-in .24s ease-out;
   }
@@ -894,7 +790,7 @@ mark.find-hit.is-active { background: var(--md-sys-color-primary); color: var(--
   .find-input { width: 128px; }
 }
 
-/* Topbar "more" menu: same icon treatment as search/theme. */
+/* Topbar "more" menu: same icon treatment as theme. */
 .more-menu { position: relative; display: flex; align-items: center; }
 .more-panel {
   position: absolute; top: calc(100% + 8px); right: 0; z-index: 70;

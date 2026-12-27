@@ -1,5 +1,5 @@
 // ENC-01 integration scenario: detection order/decoding/labels plus preview,
-// source, copy, search, cache and offline consumption.
+// source, copy, cache and offline consumption.
 import { readFile, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fetchText, withServer } from '../../support/harness.mjs';
@@ -254,53 +254,6 @@ export async function runEnc01(t, ctx) {
       true,
     );
 
-    // ---------------- search: content decode, raw links, fallbacks ----------------
-    const search = async (query) =>
-      fetchText(`${server.url}/search?__mirador=search&q=${encodeURIComponent(query)}`);
-    const gbkSearch = await search('中文');
-    t.eq('ENC-01 search 中文 status', gbkSearch.status, 200);
-    for (const link of [
-      '/gbk.md#L1',
-      '/utf16le.md#L3',
-      '/gbk.css#L1',
-      '/gbk.json#L1',
-      '/gbk.mdx#L1',
-      '/gbk.mf#L2',
-      '/gbk.html?raw=1#L2',
-      '/gbk.xhtml?raw=1#L2',
-    ]) {
-      t.includes(`ENC-01 search 中文 links ${link}`, gbkSearch.text, `href="${link}"`);
-    }
-    t.excludes('ENC-01 search 中文 does not link markdown html without raw', gbkSearch.text, 'href="/gbk.html#L');
-    t.includes('ENC-01 search 中文 snippet decodes GBK', gbkSearch.text, '# 中文标题');
-    t.includes('ENC-01 search 中文 snippet decodes UTF-16', gbkSearch.text, '中文内容');
-
-    const gbkTxtSearch = await search('编码测试');
-    t.includes('ENC-01 search decodes gbk.txt content', gbkTxtSearch.text, 'href="/gbk.txt#L1"');
-    t.includes('ENC-01 search gbk.txt snippet', gbkTxtSearch.text, '编码测试 GBK 文本');
-
-    const sjisSearch = await search('日本語');
-    for (const link of ['/sjis.md#L1', '/sjis.txt#L1', '/sjis.css#L1']) {
-      t.includes(`ENC-01 search 日本語 links ${link}`, sjisSearch.text, `href="${link}"`);
-    }
-    t.includes('ENC-01 search decodes Shift_JIS snippet', sjisSearch.text, '日本語のテキストです。');
-
-    const utf32Marker = await search('UTF32唯一标记');
-    t.includes('ENC-01 search skips UTF-32 content', utf32Marker.text, '没有找到相关内容');
-    t.excludes('ENC-01 search has no UTF-32 content hit', utf32Marker.text, 'utf32le.md#L');
-
-    const utf32Name = await search('utf32le');
-    t.includes('ENC-01 search UTF-32 name returns fallback', utf32Name.text, 'data-return-file="utf32le.md"');
-    t.includes('ENC-01 search UTF-32 fallback points at directory', utf32Name.text, 'class="result-head" href="/" data-return-dir="/"');
-    t.includes('ENC-01 search UTF-32 hit is name-only', utf32Name.text, 'data-match="name"');
-    t.excludes('ENC-01 search UTF-32 name has no line hit', utf32Name.text, 'href="/utf32le.md#L');
-
-    const archiveMarker = await search('压缩包唯一正文标记');
-    t.includes('ENC-01 search does not enter archives', archiveMarker.text, '没有找到相关内容');
-    const archiveName = await search('bundle');
-    t.includes('ENC-01 search archive file name', archiveName.text, 'href="/bundle.zip"');
-    t.excludes('ENC-01 search archive name has no inner marker', archiveName.text, '压缩包唯一正文标记');
-
     // ---------------- cache key (rel, mtime, size) ----------------
     const cachePath = join(root, 'cache.md');
     const t0 = new Date('2020-01-01T00:00:00Z');
@@ -361,7 +314,7 @@ export async function runEnc01(t, ctx) {
     t.eq('ENC-01 offline outputs contain no replacement chars', [offlineMd, offlineHtml, offlineCss].every((text) => !text.includes('\uFFFD')), true);
   });
 
-  // ---------------- --max-preview: Markdown lite source, search skip ----------------
+  // ---------------- --max-preview: Markdown lite source ----------------
   await withServer(
     { root, extraArgs: ['--max-preview', '8'], noSettings: true },
     async (limited) => {
@@ -400,16 +353,6 @@ export async function runEnc01(t, ctx) {
       t.eq('ENC-01 limited gbk.css download uses classify MIME', cssDownload.headers.get('content-type'), 'text/plain; charset=gbk');
       t.eq('ENC-01 limited gbk.css download attachment', cssDownload.headers.get('content-disposition')?.startsWith('attachment;'), true);
 
-      const overLimitSearch = await fetchText(
-        `${limited.url}/search?__mirador=search&q=${encodeURIComponent('编码测试')}`,
-      );
-      t.includes('ENC-01 limited search skips over-limit content', overLimitSearch.text, '没有找到相关内容');
-      const nameSearch = await fetchText(
-        `${limited.url}/search?__mirador=search&q=${encodeURIComponent('gbk')}`,
-      );
-      t.includes('ENC-01 limited search keeps names', nameSearch.text, 'data-match="name"');
-      t.includes('ENC-01 limited search name link', nameSearch.text, 'href="/gbk.md"');
-      t.excludes('ENC-01 limited search name hit has no line links', nameSearch.text, 'href="/gbk.md#L');
     },
   );
 }

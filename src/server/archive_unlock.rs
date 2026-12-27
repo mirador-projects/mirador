@@ -431,7 +431,6 @@ pub(super) async fn unlock_page(
         Page {
             title: "需要密码".to_string(),
             rel: trimmed.to_string(),
-            query: String::new(),
             kind: PageKind::Other,
             body,
             topbar_title: Some(title),

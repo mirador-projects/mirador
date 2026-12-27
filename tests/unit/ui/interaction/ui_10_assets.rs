@@ -64,11 +64,7 @@ fn fixture_root(id: &str) -> std::path::PathBuf {
 }
 
 fn state(root: &std::path::Path) -> AppState {
-    AppState::new(
-        std::fs::canonicalize(root).unwrap(),
-        false,
-        20 * 1024 * 1024,
-    )
+    AppState::new(std::fs::canonicalize(root).unwrap(), 20 * 1024 * 1024)
 }
 
 async fn send(
@@ -302,41 +298,42 @@ async fn island_manifest_matches_each_page_kind() {
     let expected = [
         (
             "/doc-plain.md",
-            "appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export",
+            "appearance nav islandhead more totop scrollbar filetools toc code linetarget media export",
         ),
         (
             "/doc-code.md",
-            "appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export",
+            "appearance nav islandhead more totop scrollbar filetools toc code linetarget media export",
         ),
         (
             "/code.rs",
-            "appearance nav search islandhead more totop scrollbar filetools source minimap",
+            "appearance nav islandhead more totop scrollbar filetools source minimap",
         ),
         (
             "/code.rs?raw=1",
-            "appearance nav search islandhead more totop scrollbar filetools source minimap",
+            "appearance nav islandhead more totop scrollbar filetools source minimap",
         ),
         (
             "/",
-            "appearance nav search dirrows dirzip media more totop scrollbar",
+            "appearance nav dirrows dirzip media more totop scrollbar",
         ),
         (
             "/icons/",
-            "appearance nav search dirrows dirzip media more totop scrollbar",
+            "appearance nav dirrows dirzip media more totop scrollbar",
         ),
         (
             "/sample.zip/",
-            "appearance nav search islandhead more dirrows dirzip media totop scrollbar",
+            "appearance nav islandhead more dirrows dirzip media totop scrollbar",
         ),
-        (
-            "/encrypted.zip/",
-            "appearance nav search archive totop scrollbar",
-        ),
+        ("/encrypted.zip/", "appearance nav archive totop scrollbar"),
     ];
     for (uri, manifest) in expected {
         let (status, body) = html(app.clone(), uri).await;
         assert_eq!(status, StatusCode::OK, "{uri}");
         assert_eq!(islands(&body), manifest, "island manifest for {uri}");
+        assert!(
+            !islands(&body).split(' ').any(|name| name == "search"),
+            "search island is removed: {uri}"
+        );
         assert!(
             !islands(&body).split(' ').any(|name| name == "settings"),
             "settings island is settings-page only"
@@ -364,13 +361,13 @@ async fn lightweight_source_and_disabled_highlight_skip_assets_and_islands() {
     // Lightweight source via a small --max-preview equivalent.
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("big.txt"), "line\n".repeat(60)).unwrap();
-    let lite = AppState::new(std::fs::canonicalize(dir.path()).unwrap(), false, 150);
+    let lite = AppState::new(std::fs::canonicalize(dir.path()).unwrap(), 150);
     let (status, html_body) = html(app(lite), "/big.txt").await;
     assert_eq!(status, StatusCode::OK);
     assert!(html_body.contains("data-source-lite=\"1\""), "{html_body}");
     assert_eq!(
         islands(&html_body),
-        "appearance nav search islandhead more totop scrollbar filetools"
+        "appearance nav islandhead more totop scrollbar filetools"
     );
     assert!(!html_body.contains("/_assets/highlight.js"));
     assert!(!html_body.contains("/_assets/highlight.css"));
@@ -399,7 +396,7 @@ async fn lightweight_source_and_disabled_highlight_skip_assets_and_islands() {
     );
     assert_eq!(
         islands(&html_body),
-        "appearance nav search islandhead more totop scrollbar filetools source minimap"
+        "appearance nav islandhead more totop scrollbar filetools source minimap"
     );
 }
 
@@ -434,10 +431,10 @@ async fn highlight_assets_load_only_for_source_or_documents_with_pre() {
         !dir.contains("highlight.js") && !dir.contains("highlight.css"),
         "directory page must not load highlight assets"
     );
-    let (_, search) = html(app, "/search?__mirador=search&q=文案").await;
+    let (_, error) = html(app, "/missing-page").await;
     assert!(
-        !search.contains("highlight.js") && !search.contains("highlight.css"),
-        "search page must not load highlight assets"
+        !error.contains("highlight.js") && !error.contains("highlight.css"),
+        "error page must not load highlight assets"
     );
 }
 

@@ -403,7 +403,8 @@ export async function runUi05(t, ctx) {
         short.active === 'second' && short.max === 0 && short.scrollTop === 0 && short.hash === '', true, JSON.stringify(short));
 
       // ---------- non-doc pages never mount TOC ----------
-      for (const [uri, pageKind] of [['/code.js', 'source'], ['/', 'dir'], ['/search?__mirador=search&q=Section', 'search'], ['/missing', 'other']]) {
+      // The removed /search route is now an ordinary other/error page.
+      for (const [uri, pageKind] of [['/code.js', 'source'], ['/', 'dir'], ['/search?__mirador=search&q=Section', 'other'], ['/missing', 'other']]) {
         await page.goto(`${server.url}${uri}`);
         await page.waitFor(`document.documentElement.dataset.islandsReady === 'ready'`, 4000);
         const state = await page.evaluate(`({

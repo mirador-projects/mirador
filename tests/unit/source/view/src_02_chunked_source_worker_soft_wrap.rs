@@ -131,7 +131,6 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
         [
             "appearance",
             "nav",
-            "search",
             "islandhead",
             "more",
             "totop",

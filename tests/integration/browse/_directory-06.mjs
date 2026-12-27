@@ -225,17 +225,17 @@ export async function runBrw06(t, ctx) {
     t.eq('BRW-06 a backslash in a Unix file name is rejected as an invalid URL path', [backslash.status, backslash.text.includes('地址格式不正确')], [400, true]);
 
     // ---------- Real files win without the matching marker ----------
+    // The removed search marker is ignored like any other wrong marker.
     for (const [uri, needle] of [
       ['/search', 'a real search file'],
       ['/search?__mirador=nav&q=hello', 'a real search file'],
+      ['/search?__mirador=search&q=hello', 'a real search file'],
       ['/_nav', 'a real nav file'],
       ['/_nav?__mirador=search', 'a real nav file'],
     ]) {
       const reply = await fetchText(`${base}${uri}`);
       t.eq(`BRW-06 real file wins at ${uri}`, [reply.status, reply.text.includes(needle), reply.text.includes('class="source-wrap"')], [200, true, true]);
     }
-    const searchPage = await fetchText(`${base}/search?__mirador=search&q=hello`);
-    t.eq('BRW-06 matching marker activates the search route', [searchPage.text.includes('class="search-page-form"'), searchPage.text.includes('a real search file')], [true, false]);
     const navPage = await fetch(`${base}/_nav?__mirador=nav`);
     t.eq('BRW-06 matching marker activates the nav route', [navPage.headers.get('content-type')?.startsWith('application/json'), (await navPage.json()).tree.length > 0], [true, true]);
     const realCss = await fetchText(`${base}/_assets/app.css`);

@@ -11,10 +11,11 @@ integration: tests/integration/security/http.mjs
 
 **方法与路由**：
 
-- `/search`、`/_nav`、`/_assets/<name>` 注册为 axum `get(...)`。GET/HEAD 进入处理器/文件回退；其它方法在 MethodRouter 层直接得到框架 405：空 body、`Allow: GET,HEAD`、`Content-Length: 0`，无 `Content-Type`、`Cache-Control`、`nosniff`、CSP。`/search` 与 `/_nav` 处理器内的方法检查对 POST 不可达；HEAD 自动放行并保留 GET 头与长度。
+- `/_nav`、`/_assets/<name>` 注册为 axum `get(...)`。GET/HEAD 进入处理器/文件回退；其它方法在 MethodRouter 层直接得到框架 405：空 body、`Allow: GET,HEAD`、`Content-Length: 0`，无 `Content-Type`、`Cache-Control`、`nosniff`、CSP。`/_nav` 处理器内的方法检查对 POST 不可达；HEAD 自动放行并保留 GET 头与长度。
+- `/search` 不再注册路由，是普通文件路径：GET/HEAD 走 fallback（根目录有真实 `search` 文件时返回该文件，缺失返回 404 错误页）；非 GET/HEAD 走 fallback 返回 405 HTML 错误页。`__mirador=search` 与 `q` 等查询参数被忽略，不进入任何内部处理。
 - `/_format`、`/_archive` 注册为 `any(...)`，无标记时交给文件/fallback；带标记时处理器自己判方法：GET/HEAD 返回 `text/plain; charset=utf-8` 405「这个操作暂时不支持」（`no-store`、`nosniff`、无 CSP，27 字节）；无标记的非 GET/HEAD 走 fallback，渲染 HTML 405 错误页。
-- fallback 的非 GET/HEAD（例如 `POST /doc.md`、`OPTIONS /doc.md`、`POST /_format`、`POST /_archive`）返回 405 HTML 错误页：标题「请求无法处理」、文案「这个操作暂时不支持」、带「返回上一页」「返回首页」、CSP、`no-store`、`nosniff`。
-- 内部路由无标记或标记错误时是普通文件路径：真实文件优先（`search`、`_nav`、`_format`、`_archive`、`_assets/app.css` 等）；缺失时 404。缺失的 `/_assets/highlight.js` 无标记 404，带标记返回内嵌资产。
+- fallback 的非 GET/HEAD（例如 `POST /doc.md`、`POST /search`、`OPTIONS /doc.md`、`POST /_format`、`POST /_archive`）返回 405 HTML 错误页：标题「请求无法处理」、文案「这个操作暂时不支持」、带「返回上一页」「返回首页」、CSP、`no-store`、`nosniff`。
+- 内部路由无标记或标记错误时是普通文件路径：真实文件优先（`_nav`、`_format`、`_archive`、`_assets/app.css` 等）；缺失时 404。`/search` 本身就是普通文件路径，真实 `search` 文件始终优先。缺失的 `/_assets/highlight.js` 无标记 404，带标记返回内嵌资产。
 
 **错误状态**（主 origin 错误页统一为 `data-error-page="1"` 面板，带上一页/首页操作；HEAD 无 body 保留长度）：
 
@@ -50,10 +51,11 @@ integration: tests/integration/security/http.mjs
 
 | 分支 | 触发条件 | 期望 | 自动化 |
 |---|---|---|---|
-| 真实文件优先 | 无标记 GET `/search`、`/_nav`、`/_format`、`/_archive`、`/_assets/app.css` | 返回真实文件源码页；标记存在时内部路由优先 | 单元 + 集成 |
-| 框架 405 | POST/OPTIONS `/search`、`/_nav`、`/_assets/*`（含带标记） | 405、`Allow: GET,HEAD`、空 body、无 CT/缓存/安全头 | 单元 + 集成 |
+| 真实文件优先 | 无标记 GET `/_nav`、`/_format`、`/_archive`、`/_assets/app.css` | 返回真实文件源码页；正确标记存在时内部路由优先 | 单元 + 集成 |
+| 搜索路径为普通文件 | 无标记或旧 `__mirador=search` 的 `GET /search`；根含真实 `search` / 缺失 | 真实 `search` 文件按源码页返回、旧标记与 `q` 忽略；缺失 404 | 单元 + 集成 |
+| 框架 405 | POST/OPTIONS `/_nav`、`/_assets/*`（含带标记） | 405、`Allow: GET,HEAD`、空 body、无 CT/缓存/安全头 | 单元 + 集成 |
 | 自有文本 405 | GET/HEAD `/_format?__mirador=format`、`/_archive?__mirador=archive` | 405 纯文本 27 字节、`no-store`+`nosniff`、无 CSP；HEAD 无 body | 单元 + 集成 |
-| fallback 405 | POST/OPTIONS/PUT `/doc.md`、无标记 `POST /_format`、`POST /_archive` | HTML 错误页「请求无法处理」/「这个操作暂时不支持」+ 操作按钮 + CSP | 单元 + 集成 |
+| fallback 405 | POST/OPTIONS/PUT `/doc.md`、`POST /search`、无标记 `POST /_format`、`POST /_archive` | HTML 错误页「请求无法处理」/「这个操作暂时不支持」+ 操作按钮 + CSP | 单元 + 集成 |
 | 400 编码/路径 | `/%FF`、NUL、反斜杠、`/plain.zip/..%2Fdoc.md` | 400 错误页；对应「地址格式不正确」「压缩包路径不正确」 | 单元 + 集成 |
 | 400 表单/JSON | 坏解锁表单、坏 `_format` JSON、未知 provider、浏览器端 provider | HTML 错误页或纯文本/JSON 400；`no-store`+`nosniff` | 单元 + 集成 |
 | 401 错误密码 | 加密归档解锁 POST，`Accept: application/json`；对比 HTML 表单 | JSON 401 错误信封、无 Cookie；HTML 表单 200 弹窗重渲染 | 单元 + 集成 |
@@ -77,13 +79,13 @@ integration: tests/integration/security/http.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/security/http/SEC-08/README.md`](../../../../tests/fixtures/security/http/SEC-08/README.md)。`root/` 含真实 `search`/`_nav`/`_format`/`_archive`/`_assets/*`、短/长文本、图片、SVG、目录、Unicode 文件名、`plain.zip`、`many.zip`、`locked.zip`；带引号/CR/LF 的文件名、假 `gofmt` 与 root 移动在集成场景中动态生成。
-- 单元：`tests/unit/security/http/sec_08_methods_errors_cache_and_compression.rs`（`tests/unit_security.rs::http::sec_08_methods_errors_cache_and_compression`）覆盖方法矩阵、状态码/错误页、下载头注入、HEAD、301/303 与 HTML 无 302、压缩协商与 `Accept-Encoding: *;q=0`。422 的系统格式化器分支只在集成中用真实 PATH 工具覆盖。
+- 单元：`tests/unit/security/http/sec_08_methods_errors_cache_and_compression.rs`（`tests/unit_security.rs::http::sec_08_methods_errors_cache_and_compression`）覆盖方法矩阵、`/search` 普通文件语义、状态码/错误页、下载头注入、HEAD、301/303 与 HTML 无 302、压缩协商与 `Accept-Encoding: *;q=0`。422 的系统格式化器分支只在集成中用真实 PATH 工具覆盖。
 - 集成：`tests/integration/security/http.mjs` 的 `SEC-08`（实现于 `_http-08.mjs`）通过真实二进制、真实 HTTP 与设置 origin 验证全部状态码、头部、HEAD 与 gzip/br 解压校验。
 - 实现入口：[`src/server/routing.rs`](../../../../src/server/routing.rs)（方法/路径/错误分支）、[`src/server/http.rs`](../../../../src/server/http.rs)（响应构造与 301/302/303 策略）、[`src/server/page.rs`](../../../../src/server/page.rs)（错误页）、[`src/server/content.rs`](../../../../src/server/content.rs)（`format_source`、`serve_file`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（归档错误）、[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（410/413）、[`src/server/mime.rs`](../../../../src/server/mime.rs)（`content_disposition`、`raw_mime`）、[`src/server/archive_unlock.rs`](../../../../src/server/archive_unlock.rs)（401/413）、[`src/server.rs`](../../../../src/server.rs)（`CompressionLayer` 与路由注册）。
 
 ## 已知边界
 
-- **框架 405 与自有 405 形态不同**：`/search`、`/_nav`、`/_assets/*` 的非 GET/HEAD 由 axum 直接返回空 body + `Allow: GET,HEAD`，没有缓存/安全头；`/_format`、`/_archive` 带标记时返回自有纯文本 405；fallback 返回 HTML 错误页。`/search`、`/_nav` 处理器中自带的方法检查对 POST 不可达（框架先拦截）。这是实测行为，未改生产代码。
+- **框架 405 与自有 405 形态不同**：`/_nav`、`/_assets/*` 的非 GET/HEAD 由 axum 直接返回空 body + `Allow: GET,HEAD`，没有缓存/安全头；`/_format`、`/_archive` 带标记时返回自有纯文本 405；fallback 返回 HTML 错误页。`/search` 没有路由，其非 GET/HEAD 与普通文件路径一样走 fallback HTML 405。`/_nav` 处理器中自带的方法检查对 POST 不可达（框架先拦截）。这是实测行为，未改生产代码。
 - **`/_nav` 错误头不完整**：`/_nav?__mirador=nav&dir=…` 的 404「目录不存在」和 500「导航加载失败」是 `(status, text)` 纯文本，缺少 `Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff`；成功 JSON 也只有 `no-store`、没有 `nosniff`。
 - **`?download=1` 的分类 MIME**：下载走 `classify`，所以 CSS/JS 下载为 `text/plain; charset=utf-8`（而非 `text/css`/`text/javascript`）；`?download=1` 仍优先于子资源和预览分支。
 - **文件夹打包无门禁**：目录 zip 不再有 trust/safe 403；`/docs/?download=zip` 直接流式返回 `application/zip`，上限由 `--folder-zip-max-bytes` 控制（413）。

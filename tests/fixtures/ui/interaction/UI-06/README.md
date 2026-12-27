@@ -5,9 +5,9 @@
 ## 覆盖分支
 
 - 全站导航浮层：打开/关闭、焦点移动到关闭按钮、Esc 回 toggle、外点关闭（不恢复焦点）、桌面 300px 浮岛（16/84）、≤900 292px 抽屉 + scrim、不挤压正文、当前文件滚动到可视、`html[data-nav-open]`、`aria-expanded`/`aria-hidden`。
-- 页头「更多/信息」菜单：≤900 预折叠、`islandhead` 按宽度测量折叠、动作与 meta 搬移、菜单互斥、普通动作点击关闭、download 延迟 650ms 关闭、export-png 保持打开分支（以及默认下载锚点触发外层关闭的实测行为）、Esc/外点、resize 双向往返。
+- 页头「更多/信息」菜单：≤900 预折叠、`islandhead` 按宽度测量折叠、动作与 meta 搬移、菜单互斥、普通动作（搜索打开查找面板）点击关闭、download 延迟 650ms 关闭、export-png 保持打开分支（以及默认下载锚点触发外层关闭的实测行为）、Esc/外点、resize 双向往返。
 - 共享层栈 `pushLayer`：单层/多层 Esc、外点、`dismissOnEscape`/`dismissOnOutside`、模态阻断、重复 id 替换、回调顺序。
-- 真实浏览器中的多层叠放：外观 + 搜索、外观 + TOC 浮层、TOC 浮层 Esc/外点。
+- 真实浏览器中的浮层互斥：外观与更多/信息/导航、外观与 TOC 浮层、TOC 浮层 Esc/外点。
 
 ## 动态内容
 

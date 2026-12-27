@@ -13,7 +13,7 @@ integration: tests/integration/plugins/host.mjs
 
 共享配置目录下的全局 `plugins.toml` 保存 `[formatter_paths]` 与 `[formatter_max_upload_bytes]`（见 PLG-10），其 `[plugins]` 表当前会被 `load_plugin_config()` 读入 `PluginConfig.overrides` 并在全局保存时原样保留，但**不参与宿主组合**——宿主只使用运行单元的 `overrides`。运行单元设置页只编辑开关，不显示 `formatter_path_*` 输入与上传控件；全局设置页只编辑路径与上传上限，不显示插件开关。
 
-设置页 `#settings-plugins` 是折叠区，内含三个嵌套折叠组：核心能力（7 项，全部「始终启用」）、内容与预览（8 个 `ext-*`）、格式化器（2 个 Prettier + 9 个系统工具 + 外部 manifest）。每张卡片带 `?` 帮助（`aria-controls` 指向 `role="dialog"` 的隐藏面板、含默认/建议/说明）；非核心卡片有开关（可见文本为空，`aria-label="启用插件 <名称>"`）并显示状态 chip（Active 不显示）、原因、依赖 chips 与依赖说明 tooltip；格式化器卡片使用紧凑样式：标题/类型、开关、失败告警（仅启用但未激活时）、`?` 帮助与 id，不显示状态 chip、通用原因段落或 `plugin-config-state` 徽标。
+设置页 `#settings-plugins` 是折叠区，内含三个嵌套折叠组：核心能力（6 项，全部「始终启用」）、内容与预览（7 个 `ext-*`）、格式化器（2 个 Prettier + 9 个系统工具 + 外部 manifest）。每张卡片带 `?` 帮助（`aria-controls` 指向 `role="dialog"` 的隐藏面板、含默认/建议/说明）；非核心卡片有开关（可见文本为空，`aria-label="启用插件 <名称>"`）并显示状态 chip（Active 不显示）、原因、依赖 chips 与依赖说明 tooltip；格式化器卡片使用紧凑样式：标题/类型、开关、失败告警（仅启用但未激活时）、`?` 帮助与 id，不显示状态 chip、通用原因段落或 `plugin-config-state` 徽标。
 
 共享配置目录下全局 `plugins.toml` 的保存会按 revision 校验（SHA-256）；`prepare_plugin_config_update` 持锁暂存、`update_plugin_config` 提交；陈旧 revision 返回「插件配置已被其他实例修改，请刷新设置页后重试」。插件路径只接受受支持命令且非空、绝对、无换行/NUL 的路径。
 

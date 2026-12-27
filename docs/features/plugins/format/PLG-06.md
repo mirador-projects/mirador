@@ -26,7 +26,7 @@ integration: tests/integration/plugins/format.mjs
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | 无 provider | `plain.txt`（无匹配 provider） | 页面无 `data-format-*`、无 `#format-toggle`、无 `source-format-note`/「无内置格式化器」提示 | 单元 + 集成 |
-| 轻量源码 | `--max-preview 20` 打开 `demo.rs`/超限 `notes.md` | `data-source-lite="1"`、无格式化按钮与属性、无 source/minimap 岛、无 minimap/高亮、Markdown 也走轻量源码 | 单元 + 集成 |
+| 轻量源码 | `--max-preview 20` 打开 `demo.rs`/超限 `notes.md` | `data-source-lite="1"`、无格式化/查找入口与属性、无 source/minimap 岛、无 minimap/高亮、Markdown 也走轻量源码 | 单元 + 集成 |
 | 入口与候选 | `demo.rs`，PATH 有假 rustfmt | `data-format-provider="system-rustfmt"`、engine=system、候选仅 system-rustfmt；点击请求 `/_format?__mirador=format`，body 含 provider/filename | 单元 + 集成 |
 | 切换与缓存 | 首次成功后反复点击 | 原文隐藏、格式化视图显示、按钮变「原文」、body formatted=1；点回恢复原文与锚点；再次打开用缓存且 fetch 计数仍为 1 | 集成 |
 | 锚点联动 | 打开 `/demo.rs#L2` 后格式化 | 原文 `#L2` 获 target/高亮线；格式化后 `#L2` 与 target/overlay 出现在格式化视图；切回恢复原文锚点 | 集成 |
@@ -41,14 +41,14 @@ integration: tests/integration/plugins/format.mjs
 
 - 夹具：[`tests/fixtures/plugins/format/PLG-06/README.md`](../../../../tests/fixtures/plugins/format/PLG-06/README.md)（`demo.rs`、`slow.rs`、`fail.rs`、`notes.md`、`plain.txt`；大 Rust 源由集成场景在运行时于临时 root 生成，不进仓库；假工具与配置只在临时目录生成并仅用于 `SLOW`/`FAIL`/`demo`/`notes` 等小文件场景）。
 - 单元测试：`tests/unit_plugins.rs::format::plg_06_source_format_entry_contract`（`tests/unit/plugins/format/plg_06_source_format_entry_contract.rs`）：源码页 `format_attrs`/lite 分支、客户端入口/切换/事件/分块/弹窗静态契约、系统/Prettier/manifest 候选并存。
-- 集成测试：`tests/integration/plugins/format.mjs` 的 `PLG-06`：真实二进制 + 真实 Chrome 验证无 provider 静默、点击切换/缓存/锚点/查找、180ms 防闪、慢任务遮罩/busy、失败弹窗与重试、轻量源码无入口；大结果子场景由 `_format-06-large.mjs` 提供（下划线前缀，runner/feature-map 跳过），由运行时生成的约 411 KiB / 5403 行真实 Rust 源（5400 条未规范化代码行）经真实 `rustfmt` 输出约 385 KiB / 5408 行，经 `/_format` 直调与真实 Chrome 源码页 UI 验证两个分块阈值、500 行/块、完整内容/结束标记、整份文件重排（>5000 行变化，非只改首行）、gutter、无遮罩闪现、minimap 刷新与切回原文。
+- 集成测试：`tests/integration/plugins/format.mjs` 的 `PLG-06`：真实二进制 + 真实 Chrome 验证无 provider 静默、点击切换/缓存/锚点/查找、180ms 防闪、慢任务遮罩/busy、失败弹窗与重试、轻量源码无格式化/查找入口；大结果子场景由 `_format-06-large.mjs` 提供（下划线前缀，runner/feature-map 跳过），由运行时生成的约 411 KiB / 5403 行真实 Rust 源（5400 条未规范化代码行）经真实 `rustfmt` 输出约 385 KiB / 5408 行，经 `/_format` 直调与真实 Chrome 源码页 UI 验证两个分块阈值、500 行/块、完整内容/结束标记、整份文件重排（>5000 行变化，非只改首行）、gutter、无遮罩闪现、minimap 刷新与切回原文。
 - 实现入口：[`web/src/islands/source.ts`](../../../../web/src/islands/source.ts)（`setupFormat`、`FormatController`、`buildFormattedView`、`buildLargeFormattedView`、`lazyHighlightChunks`、`showFailure`）、[`src/server/source.rs`](../../../../src/server/source.rs)（`format_attrs`、`source_page`）、[`web/src/islands/minimap.ts`](../../../../web/src/islands/minimap.ts)、[`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)。
 
 ## 实现入口
 
 - 服务端：`format_attrs` 生成 `data-format-*`；`source_lite` 判定跳过 provider 查询与按钮；`source_page_head` 仅在 `format_provider` 存在时加 `format-toggle`。
 - 客户端：`mountSource`（lite 早退）→ `setupFormat` → `FormatController`（候选链/内容门/缓存/toggle/失败弹窗/overlay）→ `buildFormattedView`/`buildLargeFormattedView`。
-- 事件：`mirador:source-format-change` 由 `minimap.ts` 与 `filetools.ts` 监听；`mirador:highlighted` 由查找面板监听。
+- 事件：`mirador:source-format-change` 由 `source.ts`（行定位）、`minimap.ts` 与 `filetools.ts`（查找）监听；`mirador:highlighted` 由查找面板监听。
 - 加载层：`web/src/ui/loading.ts` 与 `loading-scenes.ts` 的 `format` 场景。
 
 ## 已知边界
@@ -60,4 +60,4 @@ integration: tests/integration/plugins/format.mjs
 - 失败弹窗的「简单格式化」只比较 `conservativeFormat(sourceText)` 与 `sourceText` 是否不同；若不同就显示（即使差异仅是末尾换行/缩进），shell 家族的保守排版与原文相同，因此失败时不显示该按钮。弹窗关闭后焦点回到按钮；格式化视图存在时再点按钮是切回原文而不是重新请求。
 - 首次点击时若候选链第一个是 System 候选且返回内容被内容门拒绝，会继续下一个候选（见 PLG-09）；若所有候选都失败，弹窗显示的是**第一个**失败（`firstFailure`），不是最后一个。
 - `sourceText()` 会去掉服务端渲染 DOM 末尾的一个换行；格式化视图展示时也会去掉结果末尾的一个 `\r?\n`，避免行号多出一行。原文本身的末尾空行语义以该处理为准。
-- 轻量源码页不挂 `source`/`minimap` 岛，因此没有任何格式化入口；即使文件类型有 provider 也不会输出 `data-format-*`。`--max-preview` 只影响源码页/文档预览阈值，不限制 `/_format` 的独立内容上限（后者见 PLG-07）。
+- 轻量源码页不挂 `source`/`minimap` 岛，也没有页内查找入口（无 `find-open`/`find-panel`），因此没有任何格式化入口；即使文件类型有 provider 也不会输出 `data-format-*`。`--max-preview` 只影响源码页/文档预览阈值，不限制 `/_format` 的独立内容上限（后者见 PLG-07）。

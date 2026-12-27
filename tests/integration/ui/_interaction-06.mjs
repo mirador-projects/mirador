@@ -282,19 +282,17 @@ export async function run(t, ctx) {
       // round trip even though all 7 actions were moved back.
       t.eq('recorded: narrow→wide→narrow leaves the more menu action body hidden until a fresh collapse', [narrowState.actionsHidden, narrowState.panelHeight < 20, narrowState.expanded], [true, true, 'false']);
 
-      // ---- multi-layer stack through real overlays ------------------------------------
+      // ---- overlay stack through real overlays ---------------------------------------
       await page.setViewport(1200, 900);
       await page.goto(`${server.url}/doc.md`);
-      await page.waitFor(`window.__miradorIslands?.mounted.includes('appearance') && window.__miradorIslands?.mounted.includes('search') && window.__miradorIslands?.mounted.includes('toc')`, 3000);
+      await page.waitFor(`window.__miradorIslands?.mounted.includes('appearance') && window.__miradorIslands?.mounted.includes('toc')`, 3000);
+      t.eq('removed search entry and layer are absent from the page',
+        await page.evaluate(`!document.getElementById('search-open') && !document.getElementById('search-pop') && !document.getElementById('search-input')`), true);
       await click(page, '#appearance-toggle');
       await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false`, 1500);
-      await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))`);
-      await page.waitFor(`document.getElementById('search-pop')?.hidden === false`, 1500);
       await press(page, 'Escape');
-      const firstEsc = await page.waitFor(`document.getElementById('search-pop')?.hidden === true && document.getElementById('appearance-pop')?.hidden === false`, 1500);
-      await press(page, 'Escape');
-      const secondEsc = await page.waitFor(`document.getElementById('appearance-pop')?.hidden === true && document.activeElement?.id === 'appearance-toggle'`, 1500);
-      t.eq('nested appearance + search layers close one per Escape and restore focus', [firstEsc, secondEsc], [true, true]);
+      const appearanceEsc = await page.waitFor(`document.getElementById('appearance-pop')?.hidden === true && document.activeElement?.id === 'appearance-toggle'`, 1500);
+      t.eq('appearance layer closes on Escape and restores focus to its toggle', appearanceEsc, true);
 
       await click(page, '.toc-rail-btn');
       await page.waitFor(`document.querySelector('.toc-pop') !== null`, 1500);

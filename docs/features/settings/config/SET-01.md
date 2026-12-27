@@ -25,14 +25,14 @@ integration: tests/integration/settings/config.mjs
 | `[plugins]` 中个别值不是布尔 | 只丢弃该插件项并输出同类 warning，其余合法 `[plugins]` 与标量字段保留 |
 | 非 UTF-8 | stderr 输出 `warning: could not read settings <路径>: ...`，回退缺省；覆盖前保留原始字节备份 |
 
-启动成功后的写回使用 `toml::to_string_pretty(&effective.to_stored())`，是规范形状：所有标量字段按固定顺序齐全；`tls_cert`/`tls_key` 仅在设定时写出；`[plugins]` 仅在非空时写出，且位于标量字段之后。旧版本遗留的 `safe`、`html_port` 等未知键不是已知字段，读取时被忽略，下次写回不再写出。合法文件的注释与未知键仍会在写回时被规范化丢弃；若现有文件损坏（语法错误、非 UTF-8 或存在被丢弃的非法字段），写入前先把**原始字节**保存为 `settings.toml.bak`（若已存在则依次使用 `settings.toml.bak.1`、`.bak.2`…，不覆盖旧备份），备份失败则中止写入。备份与配置写入均为 0600。
+启动成功后的写回使用 `toml::to_string_pretty(&effective.to_stored())`，是规范形状：所有标量字段按固定顺序齐全；`tls_cert`/`tls_key` 仅在设定时写出；`[plugins]` 仅在非空时写出，且位于标量字段之后。旧版本遗留的 `safe`、`html_port`、`no_search`、`search_*` 等未知键不是已知字段，读取时被忽略，下次写回不再写出。合法文件的注释与未知键仍会在写回时被规范化丢弃；若现有文件损坏（语法错误、非 UTF-8 或存在被丢弃的非法字段），写入前先把**原始字节**保存为 `settings.toml.bak`（若已存在则依次使用 `settings.toml.bak.1`、`.bak.2`…，不覆盖旧备份），备份失败则中止写入。备份与配置写入均为 0600。
 
 **权限。** Unix 下 `settings.toml` 的新建与原子重写统一使用 `WriteMode::Private`（0600）；`atomic rename` 替换临时文件，旧的 0644 文件在下一次保存后变为 0600；rename 失败的回退原地写也会把既有文件权限收紧到 0600。非 Unix 保持平台默认权限。`--from` 复制与启动写回使用同一私有策略。
 
-**优先级。** `explicit_flags(&argv[1..])` 从原始命令行提取显式 flag：遇到 `=` 取前半段，只认当前已知 flag 名（值、位置参数、未知参数和已删除的 `--html-port`/`--safe`/`--trust`/`--security-level` 都不会误判）。`apply_stored` 仅在有显式 flag 时跳过对应 stored 字段，其余全部由 stored 填充。显式 `--port=...`、`--root=...`、`--archive-max-depth=...` 等形式都按显式处理。
+**优先级。** `explicit_flags(&argv[1..])` 从原始命令行提取显式 flag：遇到 `=` 取前半段，只认当前已知 flag 名（值、位置参数、未知参数和已删除的 `--html-port`/`--safe`/`--trust`/`--security-level`/`--no-search`/`--search-*` 都不会误判）。`apply_stored` 仅在有显式 flag 时跳过对应 stored 字段，其余全部由 stored 填充。显式 `--port=...`、`--root=...`、`--archive-max-depth=...` 等形式都按显式处理。
 
 - `archive_max_depth`：stored 仅在 `1..=5` 内生效；`0`、`6`、`99`、`u32::MAX` 等越界值被忽略，保留 CLI 默认值 2 或显式值。
-- 布尔值：`no_search`、`verbose` 只有开启型 flag。stored 为 `true` 时命令行无法反向关闭；stored 为 `false` 也不会取消显式 `--no-search`/`--verbose`。
+- 布尔值：`verbose` 只有开启型 flag。stored 为 `true` 时命令行无法反向关闭；stored 为 `false` 也不会取消显式 `--verbose`。
 - TLS：`tls_cert` 与 `tls_key` 按字段独立应用，可混合 stored 与显式来源（例如 stored 证书 + 显式 `--tls-key`），并一起写回；只给出一侧时启动报 `TLS 启动信息不完整：必须同时指定 --tls-cert 和 --tls-key，只提供其中一个无法启动`；证书与私钥不匹配或格式无效时 `load_tls` 失败，均发生在写回之前；CLI 没有清除已存 TLS 的 flag。
 - 资源限制：`StoredSettings::limits()` 缺失字段回退内置默认，显式 0、非法大小或越界（如 `format_max_concurrency > 16`）报错；启动在写回前失败并保持 `settings.toml` 不变。`archive_max_depth` 是特例：越界被忽略而不是启动失败。
 
@@ -59,12 +59,12 @@ integration: tests/integration/settings/config.mjs
 | 字段类型不符 | `archive_max_depth = "abc"` 与合法 `max_preview = "8K"` 同文件 | 仅丢弃非法字段并提示 `ignored invalid field`；`max_preview` 保留；写回前备份原文件 | 单元 + 集成 |
 | `[plugins]` 个别项非法 | 合法布尔项与字符串值同时存在 | 只丢弃非法项，合法项与标量字段保留；写回前备份原文件 | 单元 + 集成 |
 | 非 UTF-8 | 文件为非法 UTF-8 字节 | 加载回退缺省；revision 仍按原始字节哈希；覆盖前保留备份 | 单元（加载）；备份由同一写入路径覆盖 |
-| stored 填充 | 仅存储 `port`/`root`/`max_preview`/`no_search`/`[plugins]`，旧 `safe`/`html_port` 同在文件中，无 CLI | 启动使用 stored 值并写回；旧键被忽略且不再写出；`archive_max_depth = 9` 被忽略为 2 | 单元 + 集成 |
-| 显式覆盖 | stored 值与 `--port=...`、`--max-preview`、`--archive-max-depth=...` | 显式值写回；未显式字段继续由 stored 填充；旧 `safe`/`html_port` 仍被丢弃 | 单元 + 集成 |
-| 布尔不可反向关闭 | stored `no_search = true`，不加 `--no-search` | 仍为 `no_search = true`；不存在 `--no-no-search` 一类反向 flag | 单元 |
-| 已删除 flag 不识别 | 命令行含 `--html-port`/`--safe`/`--trust`/`--security-level` | `explicit_flags` 不返回这些键，也不影响任何 stored 字段 | 单元 |
+| stored 填充 | 仅存储 `port`/`root`/`max_preview`/`verbose`/`[plugins]`，旧 `safe`/`html_port`/`no_search`/`search_*` 同在文件中，无 CLI | 启动使用 stored 值并写回；旧键被忽略且不再写出；`archive_max_depth = 9` 被忽略为 2 | 单元 + 集成 |
+| 显式覆盖 | stored 值与 `--port=...`、`--max-preview`、`--archive-max-depth=...` | 显式值写回；未显式字段继续由 stored 填充；旧 `safe`/`html_port`/搜索键仍被丢弃 | 单元 + 集成 |
+| 布尔不可反向关闭 | stored `verbose = true`，不加 `--verbose` | 仍为 `verbose = true`；不存在 `--no-verbose` 一类反向 flag | 单元 |
+| 已删除 flag 不识别 | 命令行含 `--html-port`/`--safe`/`--trust`/`--security-level`/`--no-search`/`--search-*` | `explicit_flags` 不返回这些键，也不影响任何 stored 字段 | 单元 |
 | `archive_max_depth` 越界 | stored 为 `0`/`6`/`99`/`u32::MAX` | 忽略并保留默认 2；`1..=5` 正常应用 | 单元 + 集成（9） |
-| 非法资源限制 | stored `archive_max_bytes = "0"`；`search_max_hits = 0`；`format_max_concurrency = 17` | 启动/`limits()` 报具体错误，写回前失败，settings 文件不变 | 单元 + 集成（0） |
+| 非法资源限制 | stored `archive_max_bytes = "0"`；`format_max_concurrency = 17` | 启动/`limits()` 报具体错误，写回前失败，settings 文件不变 | 单元 + 集成（0） |
 | TLS 混合来源 | stored 仅证书 + 显式 `--tls-key`；stored 两侧齐全；显式仅一侧 | 成对后启动 HTTPS 并写回两侧；只有单侧报 `TLS 启动信息不完整` 且不改写 | 单元 + 集成 |
 | TLS 不匹配 | stored 证书/私钥与显式替换的一侧不匹配 | `load_tls` 失败，启动退出，settings 保持原值 | 手动探针（未纳入套件；`load_tls` 由 TLS 场景覆盖） |
 | 规范写回 | 启动成功 | 所有标量字段齐全；未设 TLS 省略；空 `plugins` 省略，非空时 `[plugins]` 位于标量后 | 单元 + 集成 |
@@ -82,7 +82,7 @@ integration: tests/integration/settings/config.mjs
 
 - 夹具：[`tests/fixtures/settings/config/SET-01/README.md`](../../../../tests/fixtures/settings/config/SET-01/README.md)。`root/` 只含可启动的 `doc.md`、`notes.txt`；所有配置、损坏文件、自签证书与并发状态都在临时目录生成。
 - 单元测试：`tests/unit_settings.rs::config::set_01_settings_priority_tolerance_and_atomic_save`，位于 [`tests/unit/settings/config/set_01_settings_priority_tolerance_and_atomic_save.rs`](../../../../tests/unit/settings/config/set_01_settings_priority_tolerance_and_atomic_save.rs)。覆盖配置目录解析与创建、缺省/未知/损坏/逐字段容错/`[plugins]` 部分非法/非 UTF-8 回退、备份与不覆盖旧备份、`explicit_flags` 与 `apply_stored` 全字段优先级、已删除 flag 不识别、`archive_max_depth`/布尔/TLS 边界、资源限制校验、`effective_from_stored`、revision 原始字节与空 hash、0600 权限与锁文件/临时文件、失败注入、Retry 超时、并发写锁与并发 if_revision、`fsutil` 原子写/publish/锁模式。依赖配置目录环境变量的用例由父测试用隔离环境启动同一测试二进制的 `helper_*` 子进程执行（`#[ignore]` 仅由父测试触发）。
-- 集成测试：`tests/integration/settings/config.mjs` 的 `SET-01`（`browser: false`），使用真实二进制、临时配置目录、临时自签证书，验证配置目录符号链接/创建/ProjectDirs、stored 启动与规范写回、旧 `safe`/`html_port` 被忽略且不再写回、显式 `--flag=value` 覆盖、布尔不可反向关闭、损坏回退与字节备份、字段级容错、非法 stored 限制快速失败、TLS 混合与不完整配置、0600 权限。
+- 集成测试：`tests/integration/settings/config.mjs` 的 `SET-01`（`browser: false`），使用真实二进制、临时配置目录、临时自签证书，验证配置目录符号链接/创建/ProjectDirs、stored 启动与规范写回、旧 `safe`/`html_port`/`no_search`/`search_*` 被忽略且不再写回、显式 `--flag=value` 覆盖、布尔不可反向关闭、损坏回退与字节备份、字段级容错、非法 stored 限制快速失败、TLS 混合与不完整配置、0600 权限。
 - 相关源码内建测试：`src/fsutil.rs` 的 `write_atomic_with` 注入 rename 失败用例覆盖 `Memory`/`ReadTempOrEmpty` 回退成功路径与读回失败写空行为；这些私有注入点不通过库公开 API 暴露。
 
 ## 实现入口
@@ -97,7 +97,7 @@ integration: tests/integration/settings/config.mjs
 
 - `settings.toml` 的损坏保护只保留 `.bak` 原始字节；被丢弃的非法字段不会写回，合法字段与 CLI 覆盖后的生效配置会成为新的规范内容。启动写回对合法文件仍会抹掉注释与未知键，不提供注释保留或结构诊断文件。
 - 语法无法解析或非 UTF-8 的文件没有可恢复字段，只能回退缺省并依赖 `.bak` 恢复；字段类型错误才做逐字段恢复。备份文件本身不参与 revision 计算。
-- `no_search`/`verbose` 无反向 CLI flag：stored 为 `true` 时命令行不能关闭，只能改设置页或直接改文件。旧 `settings.toml` 中的 `safe`/`html_port` 视为未知键被忽略（并触发损坏备份保护），下次写回不再出现。
+- `verbose` 无反向 CLI flag：stored 为 `true` 时命令行不能关闭，只能改设置页或直接改文件。旧 `settings.toml` 中的 `safe`/`html_port`/`no_search`/`search_*` 视为未知键被忽略（并触发损坏备份保护），下次写回不再出现。
 - `archive_max_depth` 的范围过滤只存在于 `apply_stored`（启动路径）；`effective_from_stored` 会把 stored 的越界值（如 9）原样带入设置页快照，而运行时仍按默认 2 生效。设置页保存会按 1–5 重新校验（SET-07）。
 - CLI 无法清除已存储的 TLS 配置；只给出一侧或匹配失败时启动失败且不改写 settings。
 - 公开 API 无法在 Unix 上构造“rename 失败但目标重写成功”的场景；`Memory`/`ReadTempOrEmpty` 回退成功路径由 `src/fsutil.rs` 的注入式内建测试覆盖。公开 API 可达的失败路径中，目标为目录时回退失败会留下 `settings.toml.tmp`；成功路径会清理临时文件。

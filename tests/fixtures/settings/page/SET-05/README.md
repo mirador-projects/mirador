@@ -11,7 +11,7 @@
   无站点顶栏、独立「设置」页头；固定严格 CSP + `frame-ancestors 'none'`、
   `X-Frame-Options: DENY`、`Referrer-Policy: same-origin`。
 - 字段全集与排除项：无 `html_port`/`safe`/`trusted`/`security_level`/Trust 行/安全模式、
-  无 `settings_port`/`port_tries`/`profile_name`、无全局格式化器路径与上传上限；
+  无 `no_search`/`search_*`、无 `settings_port`/`port_tries`/`profile_name`、无全局格式化器路径与上传上限；
   6 个折叠组初始收起；TLS 未配置时不渲染 `tls_clear`。
 - 实例信息卡（无 Trust 行）、运行状态卡（监听端口与根目录，无 HTML 第二 origin 行）、
   已保存待重启卡（根目录与监听端口）、baseline JSON、页面字段回显、普通保存 flash、

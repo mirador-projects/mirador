@@ -124,14 +124,6 @@ export async function runMd04(t, ctx) {
     t.includes('MD-04 .xhtml is raw document', xhtml.text, 'xhtml top marker');
     t.excludes('MD-04 .xhtml is not a markdown shell', xhtml.text, 'markdown-body');
 
-    // Search links follow the same extension scope.
-    const searchMdx = await fetchText(`${server.url}/search?__mirador=search&q=mdx%20body%20marker`);
-    t.includes('MD-04 .mdx search hit links to its source page', searchMdx.text, 'href="/comp.mdx#L5"');
-    const searchMd = await fetchText(`${server.url}/search?__mirador=search&q=markdown%20body%20for%20extension`);
-    t.includes('MD-04 .md search hit links to rendered line', searchMd.text, 'href="/doc.md#L3"');
-    const searchHtml = await fetchText(`${server.url}/search?__mirador=search&q=html%20top%20marker`);
-    t.includes('MD-04 .html search hit links to raw=1 source line', searchHtml.text, '/page.html?raw=1#L2');
-
     // Export route on Markdown files.
     const exportPage = await fetchText(`${server.url}/doc.md?__mirador=export`);
     t.eq('MD-04 export route renders the document', exportPage.status, 200);

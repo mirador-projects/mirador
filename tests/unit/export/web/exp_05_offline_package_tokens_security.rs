@@ -98,7 +98,9 @@ fn build_zip_rewrites_links_css_encoding_and_collisions() {
         "offline page must inline the shared table layout runtime"
     );
     assert!(
-        !index.contains("app.js") && !index.contains("nav-panel") && !index.contains("search-pop")
+        !index.contains("app.js")
+            && !index.contains("nav-panel")
+            && !index.contains("data-islands")
     );
     assert!(!index.contains("toc-rail") && !index.contains("toc-island"));
     assert!(index.contains("href=\"guide.md.html\""), "{index}");

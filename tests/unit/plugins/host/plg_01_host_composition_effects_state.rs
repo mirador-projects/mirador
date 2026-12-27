@@ -4,20 +4,18 @@
 
 use super::*;
 
-const CORE_IDS: [&str; 7] = [
+const CORE_IDS: [&str; 6] = [
     "core-runtime",
     "core-fs",
     "core-security",
     "core-navigation",
-    "core-search",
     "core-settings",
     "core-shell",
 ];
-const EXT_IDS: [&str; 8] = [
+const EXT_IDS: [&str; 7] = [
     "ext-markdown",
     "ext-source",
     "ext-highlight",
-    "ext-search-content",
     "ext-media",
     "ext-archive",
     "ext-html",
@@ -72,9 +70,9 @@ fn builtins_compose_cores_then_extensions_then_prettier() {
         assert_eq!(record.reason, None, "{}", record.descriptor.id);
         assert_eq!(record.effective_path, None, "{}", record.descriptor.id);
     }
-    assert_eq!(kinds.get("核心"), Some(&7));
-    assert_eq!(kinds.get("内置扩展"), Some(&10));
-    assert_eq!(host.records.len(), 17);
+    assert_eq!(kinds.get("核心"), Some(&6));
+    assert_eq!(kinds.get("内置扩展"), Some(&9));
+    assert_eq!(host.records.len(), 15);
     assert!(host.diagnostics.is_empty());
     assert!(host.plugin_dirs.is_empty());
     assert!(host.missing_system_tools.is_empty());
@@ -166,7 +164,6 @@ fn builtin_descriptors_publish_requires_and_provides() {
         "core.csp",
         "core.path",
         "core.navigation",
-        "core.search",
         "core.settings",
         "core.appearance",
         "core.layout",
@@ -191,7 +188,6 @@ fn builtin_descriptors_publish_requires_and_provides() {
             "missing {capability}"
         );
     }
-    assert!(host.capabilities.contains("search.content"));
     assert!(host.capabilities.contains("format:format-prettier"));
     assert!(host.capabilities.contains("format:format-prettier-java"));
     assert!(!host.capabilities.contains("format:format-system-rustfmt"));
@@ -388,17 +384,11 @@ fn overrides_disable_block_and_ignore_core_false_with_diagnostics() {
     assert!(!host.highlight_enabled());
 
     // Independent plugins stay active.
-    for id in [
-        "ext-search-content",
-        "ext-media",
-        "ext-archive",
-        "format-prettier",
-    ] {
+    for id in ["ext-media", "ext-archive", "format-prettier"] {
         assert_eq!(record(&host, id).status, PluginStatus::Active, "{id}");
     }
     assert!(host.preview(PreviewKind::Archive));
     assert!(host.preview(PreviewKind::Media));
-    assert!(host.service(ServiceKind::ContentSearch));
     assert!(!host.preview(PreviewKind::Markdown));
 
     // Disabled system tool: record is Disabled, no provider, not "missing".

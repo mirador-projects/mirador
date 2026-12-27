@@ -73,11 +73,6 @@ pub(super) struct LimitFields {
     archive_max_entries: usize,
     archive_max_entry_bytes: String,
     archive_cache_bytes: String,
-    search_scan_files: usize,
-    search_scan_time_ms: u64,
-    search_max_groups: usize,
-    search_max_hits: usize,
-    search_hits_per_file: usize,
     folder_zip_max_bytes: String,
     format_max_output_bytes: String,
     format_max_concurrency: usize,
@@ -100,13 +95,6 @@ pub(super) fn resource_limits_from_form(
                 .parse::<usize>()
                 .map_err(|_| format!("{label}必须是正整数")),
         }
-    };
-    let search_scan_time_ms: u64 = match form.get("search_scan_time_ms").map(|value| value.trim()) {
-        None => default_limits.search.scan_time_ms,
-        Some("") => return Err("搜索单批扫描时间上限不能为空".to_string()),
-        Some(raw) => raw
-            .parse::<u64>()
-            .map_err(|_| "搜索单批扫描时间上限必须是正整数".to_string())?,
     };
     Ok(LimitFields {
         archive_max_bytes: size(
@@ -133,27 +121,6 @@ pub(super) fn resource_limits_from_form(
             "archive_cache_bytes",
             "--archive-cache-bytes",
             TEXT_ARCHIVE_CACHE_BYTES,
-        )?,
-        search_scan_files: count(
-            "search_scan_files",
-            "搜索单批最多扫描文件数",
-            default_limits.search.scan_files,
-        )?,
-        search_scan_time_ms,
-        search_max_groups: count(
-            "search_max_groups",
-            "搜索结果最多组数",
-            default_limits.search.max_groups,
-        )?,
-        search_max_hits: count(
-            "search_max_hits",
-            "搜索结果最多条数",
-            default_limits.search.max_hits,
-        )?,
-        search_hits_per_file: count(
-            "search_hits_per_file",
-            "搜索单文件最多条数",
-            default_limits.search.hits_per_file,
         )?,
         folder_zip_max_bytes: size(
             "folder_zip_max_bytes",
@@ -233,16 +200,10 @@ pub(crate) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
         archive_max_entries: Some(limits.archive_max_entries),
         archive_max_entry_bytes: Some(limits.archive_max_entry_bytes),
         archive_cache_bytes: Some(limits.archive_cache_bytes),
-        search_scan_files: Some(limits.search_scan_files),
-        search_scan_time_ms: Some(limits.search_scan_time_ms),
-        search_max_groups: Some(limits.search_max_groups),
-        search_max_hits: Some(limits.search_max_hits),
-        search_hits_per_file: Some(limits.search_hits_per_file),
         folder_zip_max_bytes: Some(limits.folder_zip_max_bytes),
         format_max_output_bytes: Some(limits.format_max_output_bytes),
         format_max_concurrency: Some(limits.format_max_concurrency),
         archive_max_depth: Some(archive_max_depth),
-        no_search: Some(form_checkbox(form, "no_search")),
         tls_cert: None,
         tls_key: None,
         verbose: Some(form_checkbox(form, "verbose")),

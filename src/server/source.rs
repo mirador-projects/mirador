@@ -115,7 +115,6 @@ struct SourceHeadInputs<'a> {
     state: &'a AppState,
     path: &'a Path,
     rel: &'a str,
-    name: &'a str,
     info: &'a FileInfo,
     mtime: SystemTime,
     encoding_label: &'a str,
@@ -131,7 +130,7 @@ fn source_page_head(input: SourceHeadInputs<'_>) -> PageHead {
     let crumbs = page_crumbs(input.state, input.rel, PageKind::Source);
     let kind_label = source_language_label(input.path, input.info);
     let mtime_label = format_mtime(input.mtime);
-    let mut head = PageHead::new("source-head", &crumbs, input.name)
+    let mut head = PageHead::new(&crumbs)
         .meta(
             PageMeta::with_icon(
                 if input.info.kind == Kind::Markdown {
@@ -187,7 +186,7 @@ fn source_page_head(input: SourceHeadInputs<'_>) -> PageHead {
     } else if let Some(href) = input.preview_href {
         head = head.action(PageAction::link(href, "预览", "book").loading("preview"));
     }
-    head = head.topbar_title().island().file_tools();
+    head = head.island().file_tools();
     if input.source_lite {
         head = head.no_find();
     }
@@ -355,7 +354,6 @@ pub(super) async fn source_page(
         state,
         path,
         rel,
-        name,
         info,
         mtime,
         encoding_label: &encoding_label,
@@ -380,7 +378,6 @@ pub(super) async fn source_page(
         Page {
             title: format!("{name} · 源码"),
             rel: rel.to_string(),
-            query: String::new(),
             kind: PageKind::Source,
             body,
             topbar_title: Some(name.to_string()),

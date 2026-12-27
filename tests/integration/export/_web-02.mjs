@@ -307,14 +307,7 @@ async function printPdf(t, page, server) {
   const tablePdf = await page.send('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
   t.eq('wide-table print produces a PDF', Buffer.from(tablePdf.data, 'base64').subarray(0, 5).toString(), '%PDF-');
 
-  // Search, directory and error pages keep content on white while hiding chrome.
-  await page.goto(`${server.url}/search?__mirador=search&q=JDBC`);
-  await page.waitFor(`document.querySelector('.result-head') !== null`, 4000);
-  const search = await page.evaluate(`(() => { const hidden = (sel) => { const el = document.querySelector(sel); return !el || getComputedStyle(el).display === 'none'; }; return { topbar: hidden('.topbar'), nav: hidden('.nav-panel'), head: hidden('.page-head'), result: Boolean(document.querySelector('.result-head')), visible: document.querySelectorAll('.result-head').length, bg: getComputedStyle(document.body).backgroundColor }; })()`);
-  t.eq('search print hides the shell and keeps results', [search.topbar, search.nav, search.head, search.result, search.visible >= 1, search.bg], [true, true, true, true, true, 'rgb(255, 255, 255)']);
-  const searchPdf = await page.send('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
-  t.eq('search print produces a PDF', Buffer.from(searchPdf.data, 'base64').subarray(0, 5).toString(), '%PDF-');
-
+  // Directory and error pages keep content on white while hiding chrome.
   await page.goto(`${server.url}/`);
   await page.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 4000);
   const dir = await page.evaluate(`(() => { const hidden = (sel) => { const el = document.querySelector(sel); return !el || getComputedStyle(el).display === 'none'; }; return { topbar: hidden('.topbar'), nav: hidden('.nav-panel'), head: hidden('.island-head'), totop: hidden('.totop'), scrollbar: hidden('.card-scrollbar'), rows: Array.from(document.querySelectorAll('.dir-row')).filter((row) => row.getBoundingClientRect().height > 0).length, bg: getComputedStyle(document.body).backgroundColor }; })()`);

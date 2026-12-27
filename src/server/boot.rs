@@ -176,7 +176,7 @@ pub async fn run(
         .ok()
         .and_then(|dir| std::fs::canonicalize(dir).ok())
         .map(|dir| dir.to_string_lossy().to_string());
-    let mut state = AppState::new(root, cli.no_search, max_preview)
+    let mut state = AppState::new(root, max_preview)
         .with_verbose(cli.verbose)
         .with_tls(tls.is_some())
         .with_export_limits(export_max_bytes, cli.export_max_pages, cli.export_max_depth)
@@ -281,17 +281,12 @@ pub(super) fn print_banner(
             format_size(max_preview)
         }
     );
-    println!("  search:      {}", on_off(!cli.no_search));
     if cli.host == "0.0.0.0" || cli.host == "::" {
         eprintln!(
             "warning: listening on {} exposes the root to the network; use --host 127.0.0.1 for local-only access",
             cli.host
         );
     }
-}
-
-pub(super) fn on_off(value: bool) -> &'static str {
-    if value { "on" } else { "off" }
 }
 
 pub(super) async fn shutdown_signal() {

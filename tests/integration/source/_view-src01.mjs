@@ -14,7 +14,7 @@ import {
 } from './_view-helpers.mjs';
 
 const SOURCE_ISLANDS = [
-  'appearance', 'nav', 'search', 'islandhead', 'more', 'totop', 'scrollbar', 'filetools', 'source', 'minimap',
+  'appearance', 'nav', 'islandhead', 'more', 'totop', 'scrollbar', 'filetools', 'source', 'minimap',
 ];
 
 function previewHref(html) {

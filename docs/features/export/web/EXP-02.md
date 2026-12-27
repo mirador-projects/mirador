@@ -19,7 +19,7 @@ integration: tests/integration/export/web.mjs
 
 ### PDF 与打印
 
-`#export-pdf` 直接调用 `window.print()`，由浏览器打印；`@media print` 隐藏顶栏、面包屑、导航、页头/岛头、TOC（轨/内联/浮岛）、媒体预览、回顶、代码条、滚动条、查找面板与 loading 遮罩，强制 `color-scheme: light`、白底与浅色 token（即使屏幕是深色主题 + moss 色板），保留正文的标题、段落、列表、引用、代码、图片与表格。打印下 `pre,blockquote,table,img` 与 `tr/li` 避免跨页拆分（表格本身可拆，`tr` 不拆），标题 `break-after: avoid`；宽表用固定布局 `table-layout: fixed`、`min-width: 0`、`white-space: normal`、`overflow-wrap: anywhere`、`word-break: break-word`，`.table-scroll` 溢出可见，并重置运行时写入的 `col`/`th`/`td` 宽度，长 JDBC URL 折行且不裁列；页面边距 `@page { margin: 16mm 14mm }`。表格打印规则与预览/离线导出共用 [`tables.css`](../../../../web/src/styles/tables.css)。目录、搜索、错误页打印时同样隐藏外壳并保留各自内容（目录行、搜索结果、错误标题与建议）。`Page.printToPDF` 输出 `%PDF-`。
+`#export-pdf` 直接调用 `window.print()`，由浏览器打印；`@media print` 隐藏顶栏、面包屑、导航、页头/岛头、TOC（轨/内联/浮岛）、媒体预览、回顶、代码条、滚动条、查找面板与 loading 遮罩，强制 `color-scheme: light`、白底与浅色 token（即使屏幕是深色主题 + moss 色板），保留正文的标题、段落、列表、引用、代码、图片与表格。打印下 `pre,blockquote,table,img` 与 `tr/li` 避免跨页拆分（表格本身可拆，`tr` 不拆），标题 `break-after: avoid`；宽表用固定布局 `table-layout: fixed`、`min-width: 0`、`white-space: normal`、`overflow-wrap: anywhere`、`word-break: break-word`，`.table-scroll` 溢出可见，并重置运行时写入的 `col`/`th`/`td` 宽度，长 JDBC URL 折行且不裁列；页面边距 `@page { margin: 16mm 14mm }`。表格打印规则与预览/离线导出共用 [`tables.css`](../../../../web/src/styles/tables.css)。目录、错误页打印时同样隐藏外壳并保留各自内容（目录行、错误标题与建议）。`Page.printToPDF` 输出 `%PDF-`。
 
 无 JS 时导出动作由 `html.no-js .export-action` 隐藏，正文仍可读。
 
@@ -41,14 +41,14 @@ integration: tests/integration/export/web.mjs
 | 打印外壳 | 文档页 print 媒体 | 隐藏 topbar/面包屑/导航/TOC/岛头/媒体/回顶/滚动条/代码条/查找/loading；白底浅色文字 | 浏览器 + 单元 |
 | 打印分页 | 含代码/引用/图片/列表/表格的 doc | pre/blockquote/img/li/tr `break-inside: avoid`，table 可拆；标题 `break-after: avoid` | 浏览器 + 单元 |
 | 宽表打印 | `jdbc-table.md` print | fixed、overflow visible、单元格不裁、文档不横向溢出、长 URL 折行；生成 PDF | 浏览器 |
-| 目录/搜索/错误页打印 | `/`、`/search`、缺失文件 | 隐藏外壳，保留行/结果/错误卡与白底；均生成 PDF | 浏览器 + 单元 |
+| 目录/错误页打印 | `/`、缺失文件 | 隐藏外壳，保留行/错误卡与白底；均生成 PDF | 浏览器 + 单元 |
 | 无 JS | 脚本禁用 | 导出动作隐藏；正文可读 | 浏览器 + 单元 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/export/web/EXP-02/README.md`](../../../../tests/fixtures/export/web/EXP-02/README.md)，含 `doc.md`、`jdbc-table.md`、`wide-table.md`（12 列宽表，用于 PNG 加宽画布）、`media.md`、`导出 笔记.md`、`red.png` 与复制的小图片。
 - 动态输入：集成场景在临时 root 生成 `mid.md` / `tall.md` / `huge.md`，通过 CDP Fetch 暂停 `slow.png` 请求验证 3 秒上限；不写入仓库。
-- 单元：`tests/unit_export.rs::web::exp_02_png_pdf_print_styles`，锁定 PNG 常量/缩放/错误文案/下载与 done 锁、表格列宽运行时接入、打印 CSS 规则、服务端打印目标标记、宽表/搜索/错误页内容与 CJK 文件名。
+- 单元：`tests/unit_export.rs::web::exp_02_png_pdf_print_styles`，锁定 PNG 常量/缩放/错误文案/下载与 done 锁、表格列宽运行时接入、打印 CSS 规则、服务端打印目标标记、宽表/错误页内容与 CJK 文件名。
 - 集成：`tests/integration/export/web.mjs` 的 `EXP-02`（`_web-02.mjs`），真实 Chrome 的 Blob/图像解码、像素取色、3 秒等待、降级/失败、PNG 宽表加宽、打印媒体计算样式与 `Page.printToPDF`。
 - 实现入口：[`web/src/islands/export.ts`](../../../../web/src/islands/export.ts)（`renderCanvas`、`renderPng`、`safeName`、`flashDone`、`download`、`exportExtraCss`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（常量、字体/样式收集）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（按钮绑定、进度、toast）、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)（列宽与 PNG 画布扩展）、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)（表格屏幕/打印规则）、[`web/src/styles/m3-components.css`](../../../../web/src/styles/m3-components.css)、[`web/src/styles/shell.css`](../../../../web/src/styles/shell.css)、[`web/src/styles/loading.css`](../../../../web/src/styles/loading.css)。
 

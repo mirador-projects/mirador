@@ -28,7 +28,7 @@ fn toc_modes_and_island_rules_css() {
         ".toc-link.active { color: var(--accent); background: transparent; border-left-color: var(--accent); font-weight: 600; }",
         ".toc-island { display: none; }",
         ".toc-island .toc-link { flex: 0 0 auto;",
-        "html.no-js .toc-rail, html.no-js .toc-inline,",
+        "html.no-js .toc-rail, html.no-js .toc-inline { display: none !important; }",
     ] {
         assert!(css.contains(needle), "CSS missing {needle}");
     }
@@ -50,7 +50,7 @@ async fn doc_pages_reserve_toc_slot_and_only_docs_mount_toc_island() {
         doc.contains("<aside class=\"toc-rail\" id=\"toc-rail\" aria-label=\"本页目录\"></aside>")
     );
     assert!(doc.contains("<div class=\"toc-inline\" id=\"toc-slot\"><details class=\"toc\"><summary>本页目录</summary><nav class=\"toc-list\" aria-label=\"本页目录\"></nav></details></div>"));
-    assert!(doc.contains("data-islands=\"appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export\""));
+    assert!(doc.contains("data-islands=\"appearance nav islandhead more totop scrollbar filetools toc code linetarget media export\""));
     assert!(doc.contains("data-totop=\"1\""));
     // TOC links are client-rendered from the rendered headings; the server only
     // reserves the slot and the rail.
@@ -83,11 +83,11 @@ async fn doc_pages_reserve_toc_slot_and_only_docs_mount_toc_island() {
     assert!(!markdown.is_empty());
     assert!(!markdown.contains("<h1") && !markdown.contains("<h2") && !markdown.contains("<h3"));
 
-    // Source, directory, search and error pages never mount the toc island.
+    // Source, directory, removed-search and error pages never mount the toc island.
     for (uri, page) in [
         ("/code.js", "source"),
         ("/", "dir"),
-        ("/search?__mirador=search&q=Section", "search"),
+        ("/search?__mirador=search&q=Section", "other"),
         ("/missing", "other"),
     ] {
         let body = get(&state, uri).await.body;

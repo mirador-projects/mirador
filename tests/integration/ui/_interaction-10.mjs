@@ -71,14 +71,14 @@ async function headAndAssets(t, server) {
 
 async function islandsMatrix(t, server) {
   const expected = [
-    ['/doc-plain.md', 'appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export'],
-    ['/doc-code.md', 'appearance nav search islandhead more totop scrollbar filetools toc code linetarget media export'],
-    ['/code.rs', 'appearance nav search islandhead more totop scrollbar filetools source minimap'],
-    ['/code.rs?raw=1', 'appearance nav search islandhead more totop scrollbar filetools source minimap'],
-    ['/', 'appearance nav search dirrows dirzip media more totop scrollbar'],
-    ['/icons/', 'appearance nav search dirrows dirzip media more totop scrollbar'],
-    ['/sample.zip/', 'appearance nav search islandhead more dirrows dirzip media totop scrollbar'],
-    ['/encrypted.zip/', 'appearance nav search archive totop scrollbar'],
+    ['/doc-plain.md', 'appearance nav islandhead more totop scrollbar filetools toc code linetarget media export'],
+    ['/doc-code.md', 'appearance nav islandhead more totop scrollbar filetools toc code linetarget media export'],
+    ['/code.rs', 'appearance nav islandhead more totop scrollbar filetools source minimap'],
+    ['/code.rs?raw=1', 'appearance nav islandhead more totop scrollbar filetools source minimap'],
+    ['/', 'appearance nav dirrows dirzip media more totop scrollbar'],
+    ['/icons/', 'appearance nav dirrows dirzip media more totop scrollbar'],
+    ['/sample.zip/', 'appearance nav islandhead more dirrows dirzip media totop scrollbar'],
+    ['/encrypted.zip/', 'appearance nav archive totop scrollbar'],
   ];
   for (const [path, manifest] of expected) {
     const { text } = await fetchText(`${server.url}${path}`);
@@ -189,7 +189,7 @@ async function liteAndPluginOff(t, ctx, server) {
   await writeFile(join(ctx.fixtureRoot, 'big.txt'), 'line\n'.repeat(60));
   await withServer({ root: ctx.fixtureRoot, noSettings: true, extraArgs: ['--max-preview', '150'] }, async (lite) => {
     const { text } = await fetchText(`${lite.url}/big.txt`);
-    t.eq('oversized text source switches to lightweight mode without source/minimap islands', [/data-source-lite="1"/.test(text), islandsOf(text), text.includes('/_assets/highlight.js'), text.includes('line\nline')], [true, 'appearance nav search islandhead more totop scrollbar filetools', false, true]);
+    t.eq('oversized text source switches to lightweight mode without source/minimap islands', [/data-source-lite="1"/.test(text), islandsOf(text), text.includes('/_assets/highlight.js'), text.includes('line\nline')], [true, 'appearance nav islandhead more totop scrollbar filetools', false, true]);
   });
   // Highlight plugin off: no highlight assets and no language class.
   const unitName = 'ui10hl';
@@ -204,7 +204,7 @@ async function liteAndPluginOff(t, ctx, server) {
     },
   }, async (off) => {
     const { text } = await fetchText(`${off.url}/code.rs`);
-    t.eq('disabled highlight plugin omits highlight assets and language classes but keeps source readable', [text.includes('/_assets/highlight.js'), text.includes('/_assets/highlight.css'), /language-/.test(text), text.includes('let answer = 42'), islandsOf(text)], [false, false, false, true, 'appearance nav search islandhead more totop scrollbar filetools source minimap']);
+    t.eq('disabled highlight plugin omits highlight assets and language classes but keeps source readable', [text.includes('/_assets/highlight.js'), text.includes('/_assets/highlight.css'), /language-/.test(text), text.includes('let answer = 42'), islandsOf(text)], [false, false, false, true, 'appearance nav islandhead more totop scrollbar filetools source minimap']);
   });
 }
 

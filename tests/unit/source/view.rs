@@ -16,5 +16,5 @@ mod src_02_chunked_source_worker_soft_wrap;
 #[path = "view/src_03_lightweight_source_mode.rs"]
 mod src_03_lightweight_source_mode;
 
-#[path = "view/src_04_find_copy_download_minimap_scroll_and_line_target.rs"]
-mod src_04_find_copy_download_minimap_scroll_and_line_target;
+#[path = "view/src_04_copy_download_minimap_scroll_and_line_target.rs"]
+mod src_04_copy_download_minimap_scroll_and_line_target;

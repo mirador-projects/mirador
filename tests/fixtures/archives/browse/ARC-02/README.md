@@ -8,7 +8,6 @@
 - 惰性展开：`lazy-broken.zip` 外层列出损坏的 `bad.zip` 与正常 `inner.zip`，外层始终可预览；只有进入 `bad.zip/` 时才返回分类损坏错误。
 - 嵌套方向：`nested-tar.zip`（ZIP → tar.gz）、`sample.tar/inner.zip`（tar → ZIP）；嵌套 Markdown 相对图片/链接与 `../` 回链、面包屑、下载文件名、归档内文件夹打包。
 - 每层独立边界：`nested-budget.zip`（内层 tar 单条 100 MB 声明 → 413）、`evil-nested.zip`（内层越界路径 → 400，外层仍可预览）、`nested-links.zip`（越界链接与 FIFO 的跳过计数跨层合并，无链接提示、不读宿主文件）、`plain-outer-encrypted.zip`（外层明文不弹窗，进入内层才询问，取消回外层根）。
-- 归档内搜索 scope：`dir=nested.zip/inner.zip` 等虚拟目录触发 302 到全局搜索；归档页面无 `name="dir"` 输入。
 - CLI：`--archive-max-depth 0` / `6` 被拒绝并指名参数；服务端用 `--archive-max-depth 1/3/4/5` 启动验证边界。
 - 集成另在单元层验证祖先树在极小 `--archive-cache-bytes` 下存活（活跃 reader 保护）。
 

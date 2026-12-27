@@ -54,19 +54,6 @@ pub(super) fn settings_baseline(
             .archive_cache_bytes
             .clone()
             .or(Some(defaults.archive_cache_bytes)),
-        search_scan_files: stored
-            .search_scan_files
-            .or(Some(defaults.search_scan_files)),
-        search_scan_time_ms: stored
-            .search_scan_time_ms
-            .or(Some(defaults.search_scan_time_ms)),
-        search_max_groups: stored
-            .search_max_groups
-            .or(Some(defaults.search_max_groups)),
-        search_max_hits: stored.search_max_hits.or(Some(defaults.search_max_hits)),
-        search_hits_per_file: stored
-            .search_hits_per_file
-            .or(Some(defaults.search_hits_per_file)),
         folder_zip_max_bytes: stored
             .folder_zip_max_bytes
             .clone()
@@ -81,7 +68,6 @@ pub(super) fn settings_baseline(
         archive_max_depth: stored
             .archive_max_depth
             .or(Some(defaults.archive_max_depth)),
-        no_search: stored.no_search.or(Some(defaults.no_search)),
         tls_cert: stored.tls_cert.clone(),
         tls_key: stored.tls_key.clone(),
         verbose: stored.verbose.or(Some(defaults.verbose)),
@@ -150,8 +136,6 @@ pub(super) fn resource_limits_fields_html(
         "
          <h3 class=\"settings-subgroup\">压缩包</h3>\
          {}{}{}{}{}\
-         <h3 class=\"settings-subgroup\">搜索</h3>\
-         {}{}{}{}{}\
          <h3 class=\"settings-subgroup\">文件夹打包与格式化</h3>\
          {}{}{}",
         size(
@@ -178,31 +162,6 @@ pub(super) fn resource_limits_fields_html(
             "archive_cache_bytes",
             "压缩包解压缓存上限",
             &effective.archive_cache_bytes
-        ),
-        count(
-            "search_scan_files",
-            "搜索单批最多扫描文件数",
-            effective.search_scan_files.to_string()
-        ),
-        count(
-            "search_scan_time_ms",
-            "搜索单批扫描时间上限（毫秒）",
-            effective.search_scan_time_ms.to_string()
-        ),
-        count(
-            "search_max_groups",
-            "搜索结果最多组数",
-            effective.search_max_groups.to_string()
-        ),
-        count(
-            "search_max_hits",
-            "搜索结果最多条数",
-            effective.search_max_hits.to_string()
-        ),
-        count(
-            "search_hits_per_file",
-            "搜索单文件最多条数",
-            effective.search_hits_per_file.to_string()
         ),
         size(
             "folder_zip_max_bytes",
@@ -296,10 +255,6 @@ pub(super) fn insert_limit_baselines(
     );
     for (name, value) in [
         ("archive_max_entries", baseline.archive_max_entries),
-        ("search_scan_files", baseline.search_scan_files),
-        ("search_max_groups", baseline.search_max_groups),
-        ("search_max_hits", baseline.search_max_hits),
-        ("search_hits_per_file", baseline.search_hits_per_file),
         ("format_max_concurrency", baseline.format_max_concurrency),
     ] {
         map.insert(
@@ -307,11 +262,4 @@ pub(super) fn insert_limit_baselines(
             value.map(|v| v.to_string()).unwrap_or_default(),
         );
     }
-    map.insert(
-        "search_scan_time_ms".to_string(),
-        baseline
-            .search_scan_time_ms
-            .map(|value| value.to_string())
-            .unwrap_or_default(),
-    );
 }

@@ -15,7 +15,7 @@ integration: tests/integration/media/preview.mjs
 
 安全边界：媒体直接在主 origin 返回原字节，不重定向、不插页；SVG 直开始终带 `Content-Security-Policy: sandbox allow-top-navigation-by-user-activation`，其内部脚本被沙箱阻止；页面里通过 `<img>` 嵌入 SVG 不受影响（目录/文档 CSP 允许 `img-src 'self' https: data:` 与 `media-src 'self' https: data:`），SVG 不会被直接注入页面。
 
-`--max-preview` 只影响需要服务端处理的文档/源码/文本（超限时文本/源码进入轻量源码页，Markdown 超限走轻量源码或原文），媒体仍原字节内联且可进预览岛。压缩包虚拟目录内的媒体同样带媒体行标记并可直取原字节。全局搜索按文件名可以命中媒体（图片、音频、视频）。媒体插件关闭后目录与归档行不再有 `data-media`，目录、文档与归档都不再挂 `media` 岛，但文件本身仍按原字节服务。
+`--max-preview` 只影响需要服务端处理的文档/源码/文本（超限时文本/源码进入轻量源码页，Markdown 超限走轻量源码或原文），媒体仍原字节内联且可进预览岛。压缩包虚拟目录内的媒体同样带媒体行标记并可直取原字节。媒体插件关闭后目录与归档行不再有 `data-media`，目录、文档与归档都不再挂 `media` 岛，但文件本身仍按原字节服务。
 
 `Accept: */*` 与普通导航都返回原字节与 MIME；当前不支持字节范围：请求带 `Range` 仍返回 `200` 全量响应，不返回 `206`、不带 `Content-Range`，也不输出 `Accept-Ranges`。
 
@@ -39,14 +39,13 @@ integration: tests/integration/media/preview.mjs
 | max-preview | `--max-preview 64` | 大媒体仍 200 原字节内联；`big.md`/`big.txt` 进轻量源码页 | 单元 + 集成 |
 | 媒体插件关闭 | `plugins.toml` `ext-media=false` | 目录/归档无 `data-media`、无 `media` 岛；文件仍原字节 | 单元 + 集成 |
 | 归档内媒体 | `bundle.zip` 内图片/音频 | 虚拟目录行带 `data-media` 与 `/bundle.zip/...` 源；内层返回原字节 | 单元 + 集成 |
-| 搜索名称命中 | `q=pixel/tone/clip` | 搜索结果命中并链接对应媒体文件 | 单元 + 集成 |
 | Accept 与 Range | `Accept: */*`；`Range: bytes=0-9` | `*/*` 原字节；Range 仍 200 全量，无 206/Range 头 | 单元 + 集成 |
 | 媒体插件禁用后的 Markdown | 含 `a.zoom` 的文档 | 无 `media` 岛；`a.zoom` 标记仍在，链接可回退到原图 | 单元 + 集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/media/preview/MED-01/README.md`](../../../../tests/fixtures/media/preview/MED-01/README.md)（真实 PNG/JPG/GIF/WebP/AVIF/BMP/ICO/SVG、WAV/MP3/OGG/FLAC/M4A/AAC/Opus、MP4/M4V/WebM/OGV/MOV，另含伪媒体、SVG、归档与小样例）。
-- 单元测试：[`tests/unit/media/preview/med_01_identity_bytes_mime_security.rs`](../../../../tests/unit/media/preview/med_01_identity_bytes_mime_security.rs)，覆盖 22 种扩展及大小写映射、行属性与转义、真实路由下的原字节/MIME/HEAD/下载、SVG CSP、Range、max-preview、归档、搜索与插件关闭。
+- 单元测试：[`tests/unit/media/preview/med_01_identity_bytes_mime_security.rs`](../../../../tests/unit/media/preview/med_01_identity_bytes_mime_security.rs)，覆盖 22 种扩展及大小写映射、行属性与转义、真实路由下的原字节/MIME/HEAD/下载、SVG CSP、Range、max-preview、归档与插件关闭。
 - 集成测试：[`tests/integration/media/preview.mjs`](../../../../tests/integration/media/preview.mjs) 的 `MED-01`（实现于 `_preview-med01.mjs`），用真实二进制、真实配置目录与真实 Chrome 复验上述 HTTP 分支及 SVG 直开/嵌入、归档内媒体、媒体直开与插件关闭回退。
 - 实现入口：[`src/plugins/media.rs`](../../../../src/plugins/media.rs)（`media_kind`、`ext-media` 贡献）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`file_row_html` 媒体行属性）、[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`、`image_mime`、`join_href`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`serve_file`、SVG CSP、`stream_file`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（`--max-preview`/归档分流、`?download=1`）、[`src/server/page.rs`](../../../../src/server/page.rs)（媒体岛清单）、[`src/server/http.rs`](../../../../src/server/http.rs)（文件响应头）。
 

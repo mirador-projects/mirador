@@ -167,14 +167,6 @@ export async function arc02(t, ctx) {
     t.excludes('encrypted inner prompt leaks no entries', plainInner.text, 'inner.md');
     t.eq('plain outer root still needs no password', (await rawFetch(`${server.url}/plain-outer-encrypted.zip/`)).status, 200);
 
-    // Search scope fallback (virtual dirs are not search scopes).
-    const stale = await docRequest(`${server.url}/search?__mirador=search&q=Inner%20note&dir=nested.zip%2Finner.zip`);
-    t.eq('stale archive search scope redirects', stale.status, 302);
-    t.eq('stale archive search scope drops dir', stale.headers.get('location'), '/search?__mirador=search&q=Inner%20note');
-    const archivedDir = await rawFetch(`${server.url}/nested.zip/inner.zip/`);
-    t.excludes('archive directory page has no virtual dir search input', archivedDir.text, 'name="dir"');
-    t.includes('archive directory search opens global scope', archivedDir.text, 'id="search-open" href="/search?__mirador=search"');
-
     // Browser: nested navigation, depth notice and relative image rendering.
     await ctx.withPage(async (page) => {
       await page.goto(`${server.url}/nested.zip/`);

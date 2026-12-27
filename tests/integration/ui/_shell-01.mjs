@@ -72,8 +72,9 @@ export async function runUi01(t, ctx) {
       && snippet.text.indexOf('highlight.js') > snippet.text.indexOf('app.js');
     t.eq('UI-01 highlight assets load only when rendered content has code', plainNoHighlight && snippetHighlight, true);
     const dirHtml = await fetchText(`${server.url}/`);
-    t.eq('UI-01 directory and search pages skip highlight assets',
-      !dirHtml.text.includes('highlight.js') && !(await fetchText(`${server.url}/search?__mirador=search&q=Shell`)).text.includes('highlight.js'), true);
+    const missingHtml = await fetchText(`${server.url}/missing`);
+    t.eq('UI-01 directory and error pages skip highlight assets',
+      !dirHtml.text.includes('highlight.js') && !missingHtml.text.includes('highlight.js'), true);
 
     // ---------- Browser contract ----------
     await ctx.withPage(async (page) => {
@@ -93,7 +94,6 @@ export async function runUi01(t, ctx) {
         const title = bar.querySelector('.topbar-title');
         const titleRect = title.getBoundingClientRect();
         const children = Array.from(bar.children).map((el) => el.className || el.id);
-        const search = document.getElementById('search-open');
         const toggle = document.getElementById('appearance-toggle');
         const instance = document.getElementById('instance-toggle');
         return {
@@ -103,9 +103,9 @@ export async function runUi01(t, ctx) {
           titleText: title.querySelector('h1')?.textContent || '',
           titleCenter: (titleRect.left + titleRect.right) / 2,
           children,
-          searchHref: search?.getAttribute('href') || '',
-          searchHidden: document.getElementById('search-pop')?.hidden,
-          searchMarker: document.querySelector('#search-form input[name="__mirador"]')?.value || '',
+          searchEntry: Boolean(document.getElementById('search-open')),
+          searchPopover: Boolean(document.getElementById('search-pop')),
+          searchForm: Boolean(document.getElementById('search-form')),
           appearanceControls: toggle?.getAttribute('aria-controls') || '',
           appearanceExpanded: toggle?.getAttribute('aria-expanded'),
           appearancePaletteOpts: document.querySelectorAll('[data-palette-opt]').length,
@@ -125,9 +125,9 @@ export async function runUi01(t, ctx) {
         && topbar.favicon === 'data:,', true);
       t.eq('UI-01 topbar is sticky at 12px and spans the app width',
         topbar.position === 'sticky' && near(topbar.left, 16, 1) && near(topbar.right, 1584, 1) && near(topbar.top, 12, 1), true);
-      t.eq('UI-01 topbar search opens the marked search route with a hidden marker',
-        topbar.searchHref.startsWith('/search?__mirador=search') && topbar.searchHidden === true
-        && topbar.searchMarker === 'search' && topbar.appearanceControls === 'appearance-pop'
+      t.eq('UI-01 topbar has no search entry or popover; appearance controls remain',
+        topbar.searchEntry === false && topbar.searchPopover === false && topbar.searchForm === false
+        && topbar.appearanceControls === 'appearance-pop'
         && topbar.appearanceExpanded === 'false', true);
       t.eq('UI-01 instance info renders runtime unit when available', topbar.instancePresent, true);
       await realClick(page, '#instance-toggle');
@@ -183,6 +183,8 @@ export async function runUi01(t, ctx) {
           metaLeft: metaBox.left, metaRight: metaBox.right,
           findPanelHidden: document.getElementById('find-panel')?.hidden,
           findPanelRole: document.getElementById('find-panel')?.getAttribute('role'),
+          findOpen: Boolean(document.getElementById('find-open')),
+          searchEntry: Boolean(document.getElementById('search-open')),
           copyCharset: document.getElementById('copy-file')?.getAttribute('data-charset'),
           exportOffline: document.getElementById('export-html')?.getAttribute('data-export-offline-url'),
           exportFollow: document.getElementById('export-html')?.getAttribute('data-export-follow-links'),
@@ -197,7 +199,8 @@ export async function runUi01(t, ctx) {
       t.eq('UI-01 island head is sticky, actions left / metadata right, find panel hidden by default',
         head.position === 'sticky' && near(head.top, head.cardTop, 1) && head.className === 'island-head'
         && head.actionsLeft <= head.metaLeft && head.metaRight <= head.cardRight - 16
-        && head.findPanelHidden === true && head.findPanelRole === 'search'
+        && head.findOpen === true && head.findPanelHidden === true && head.findPanelRole === 'search'
+        && head.searchEntry === false
         && head.copyCharset === 'UTF-8' && head.exportOffline === '/plain.md?__mirador=offline'
         && head.exportFollow === '1', true);
 
@@ -217,7 +220,7 @@ export async function runUi01(t, ctx) {
       t.eq('UI-01 main island is the scroll container while the page body stays fixed',
         wide.cardOverflowY === 'auto' && wide.htmlOverflowY === 'hidden' && wide.bodyOverflowY === 'hidden', true);
 
-      // ---------- directory, search, no-TOC layouts ----------
+      // ---------- directory, removed-search and no-TOC layouts ----------
       await page.setViewport(1440, 900);
       await page.goto(`${server.url}/`);
       t.eq('UI-01 directory page has no PageHead/island-head and keeps only the root crumb',
@@ -239,35 +242,21 @@ export async function runUi01(t, ctx) {
           && !document.body.dataset.islands.split(' ').includes('toc') && !document.getElementById('toc-rail')`), true);
 
       await page.goto(`${server.url}/search?__mirador=search&q=Shell`);
-      const search = await page.evaluate(`(() => {
-        const r = (sel) => { const el = document.querySelector(sel); const b = el.getBoundingClientRect(); return { left: b.left, right: b.right, width: b.width }; };
-        const tw = Math.min(240, Math.max(160, 0.13 * innerWidth));
-        const read = Math.min(1200, innerWidth - tw - 108);
-        return {
-          hasTopbarTitle: Boolean(document.querySelector('.topbar-title')),
-          hasIslandHead: Boolean(document.querySelector('.island-head')),
-          pageHeadClass: document.querySelector('.page-head')?.className || '',
-          h1: document.querySelector('.search-head h1')?.textContent || '',
-          hasHiddenMarker: document.querySelector('.search-page-form input[name="__mirador"]')?.value === 'search',
-          query: document.querySelector('.search-page-form input[name="q"]')?.value || '',
-          groups: document.querySelectorAll('.result-group').length,
-          hits: document.querySelectorAll('.hit').length,
-          meta: Array.from(document.querySelectorAll('.search-head .badge')).map((el) => el.textContent.trim()),
-          card: r('.content-card'),
-          inner: r('.search-head .head-inner'),
-          body: r('.page-body'),
-          expectedGroup: read + 32 + tw,
-          gapCurrent: document.querySelector('.gap-crumb .current')?.textContent || '',
-        };
-      })()`);
-      t.eq('UI-01 search page uses PageHead with form, query and result groups',
-        search.pageHeadClass === 'page-head search-head' && search.h1 === '搜索 “Shell”'
-        && search.hasHiddenMarker && search.query === 'Shell' && search.groups >= 1 && search.hits >= 1
-        && search.gapCurrent === '搜索' && !search.hasTopbarTitle && !search.hasIslandHead, true);
-      t.eq('UI-01 search page header/results use the centered doc-group width',
-        near(search.inner.width, search.expectedGroup, 2) && near(search.body.width, search.expectedGroup, 2)
-        && near(search.inner.left, search.body.left, 1)
-        && near(search.inner.left - search.card.left, search.card.right - search.inner.right, 2), true);
+      const removedSearch = await page.evaluate(`(() => ({
+        page: document.body.dataset.page,
+        title: document.title,
+        h1: document.querySelector('.empty-state h1')?.textContent || '',
+        islands: document.body.dataset.islands,
+        hasTopbarTitle: Boolean(document.querySelector('.topbar-title')),
+        hasIslandHead: Boolean(document.querySelector('.island-head')),
+        hasGapCrumb: Boolean(document.querySelector('.gap-crumb')),
+        searchChrome: document.querySelectorAll('.result-group, .search-head, .search-page-form, .page-body, #search-open, #search-pop').length,
+      }))()`);
+      t.eq('UI-01 removed /search route renders the plain 404 error page without search chrome',
+        removedSearch.page === 'other' && removedSearch.title === '页面不存在 · mirador' && removedSearch.h1 === '页面不存在'
+        && !removedSearch.hasTopbarTitle && !removedSearch.hasIslandHead && !removedSearch.hasGapCrumb
+        && removedSearch.searchChrome === 0
+        && removedSearch.islands === 'appearance nav totop scrollbar', true, JSON.stringify(removedSearch));
 
       await page.goto(`${server.url}/sub/child.md`);
       t.eq('UI-01 nested doc crumbs link parent dirs and show the current file',

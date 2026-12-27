@@ -56,17 +56,6 @@ pub(super) fn plugins() -> Vec<Box<dyn Plugin>> {
         ),
         builtin_plugin(
             descriptor(
-                "core-search",
-                "搜索",
-                PluginKind::Core,
-                &["core.fs"],
-                &["core.search"],
-                "文件名与正文搜索，支持按目录筛选。",
-            ),
-            vec![],
-        ),
-        builtin_plugin(
-            descriptor(
                 "core-settings",
                 "设置与配置",
                 PluginKind::Core,
@@ -84,7 +73,6 @@ pub(super) fn plugins() -> Vec<Box<dyn Plugin>> {
                 &[
                     "core.runtime",
                     "core.fs",
-                    "core.search",
                     "core.navigation",
                     "core.settings",
                 ],

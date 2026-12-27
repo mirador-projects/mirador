@@ -146,16 +146,6 @@ async fn html_xhtml_are_raw_with_source_preview_and_download() {
     assert!(listing.contains("href=\"/page.xht?raw=1\""), "{listing}");
     assert!(listing.contains("查看 index.html 源码"), "{listing}");
     assert!(!listing.contains("manifest.mf?raw=1"), "{listing}");
-
-    // Search hits for HTML/XHTML open the source page at the line anchor.
-    let (status, _, body) = get(&app, "/search?__mirador=search&q=htmlneedle").await;
-    assert_eq!(status, StatusCode::OK);
-    let search = body_text(&body);
-    assert!(search.contains("href=\"/index.html?raw=1#L"), "{search}");
-    let (status, _, body) = get(&app, "/search?__mirador=search&q=xhtmlneedle").await;
-    assert_eq!(status, StatusCode::OK);
-    let search = body_text(&body);
-    assert!(search.contains("href=\"/page.xhtml?raw=1#L"), "{search}");
 }
 
 #[tokio::test]

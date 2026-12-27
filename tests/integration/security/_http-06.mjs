@@ -103,11 +103,6 @@ export async function runSec06(t, ctx) {
     t.includes('SEC-06 dir html source label', listing.text, '查看 index.html 源码');
     t.excludes('SEC-06 dir mf has no source entry', listing.text, 'manifest.mf?raw=1');
 
-    const searchHtml = await get(server.port, '/search?__mirador=search&q=HTML', { headers: { Accept: 'text/html' } });
-    t.includes('SEC-06 html search hit opens raw source line', searchHtml.text, 'href="/index.html?raw=1#L');
-    const searchXhtml = await get(server.port, '/search?__mirador=search&q=xhtmlneedle', { headers: { Accept: 'text/html' } });
-    t.includes('SEC-06 xhtml search hit opens raw source line', searchXhtml.text, 'href="/page.xhtml?raw=1#L');
-
     for (const [name, mime] of [
       ['index.html', 'text/html'],
       ['page.xhtml', 'application/xhtml+xml'],

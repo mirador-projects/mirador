@@ -20,7 +20,6 @@ pub(super) struct EditorValues {
     pub(super) export_max_pages: String,
     pub(super) export_max_depth: String,
     pub(super) archive_max_depth: String,
-    pub(super) no_search: bool,
     pub(super) verbose: bool,
 }
 
@@ -47,7 +46,6 @@ pub(super) fn editor_values(
     let export_max_pages = value("export_max_pages", effective.export_max_pages.to_string());
     let export_max_depth = value("export_max_depth", effective.export_max_depth.to_string());
     let archive_max_depth = value("archive_max_depth", effective.archive_max_depth.to_string());
-    let no_search = settings_checked(form, "no_search", effective.no_search);
     let verbose = settings_checked(form, "verbose", effective.verbose);
     EditorValues {
         host,
@@ -62,7 +60,6 @@ pub(super) fn editor_values(
         export_max_pages,
         export_max_depth,
         archive_max_depth,
-        no_search,
         verbose,
     }
 }
@@ -144,10 +141,6 @@ pub(super) fn settings_baseline_map(
                 .export_max_depth
                 .map(|value| value.to_string())
                 .unwrap_or_default(),
-        );
-        baseline_map.insert(
-            "no_search".to_string(),
-            bool_text(baseline.no_search.unwrap_or(false)),
         );
         baseline_map.insert(
             "tls_cert_path".to_string(),

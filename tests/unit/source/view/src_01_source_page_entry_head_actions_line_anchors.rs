@@ -95,7 +95,6 @@ async fn text_source_page_has_head_escaped_lines_and_language_classes() {
         [
             "appearance",
             "nav",
-            "search",
             "islandhead",
             "more",
             "totop",

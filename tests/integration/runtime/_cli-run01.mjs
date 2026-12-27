@@ -67,15 +67,9 @@ export const feature = {
         '--archive-max-entries',
         '--archive-max-entry-bytes',
         '--archive-cache-bytes',
-        '--search-scan-files',
-        '--search-scan-time-ms',
-        '--search-max-groups',
-        '--search-max-hits',
-        '--search-hits-per-file',
         '--folder-zip-max-bytes',
         '--format-max-output-bytes',
         '--format-max-concurrency',
-        '--no-search',
         '--tls-cert',
         '--tls-key',
         '--verbose',
@@ -90,10 +84,6 @@ export const feature = {
         '[default: 20000]',
         '[default: 100M]',
         '[default: 4G]',
-        '[default: 2000]',
-        '[default: 1200]',
-        '[default: 40]',
-        '[default: 5]',
         '[default: 256M]',
         '[default: 32M]',
         '无认证，整个 root 可读',
@@ -107,6 +97,12 @@ export const feature = {
         '--trust',
         '--untrusted',
         '--security-level',
+        '--no-search',
+        '--search-scan-files',
+        '--search-scan-time-ms',
+        '--search-max-groups',
+        '--search-max-hits',
+        '--search-hits-per-file',
       ]) {
         t.excludes(`run help omits removed ${removed}`, result.stdout, removed);
       }
@@ -124,7 +120,7 @@ export const feature = {
         [['instances', '--port', '9000'], 'instances --port'],
         [['instances', '--root', '/tmp'], 'instances --root'],
         [['instances', '--from', 'base'], 'instances --from'],
-        [['instances', '--no-search'], 'instances --no-search'],
+        [['instances', '--archive-max-entries', '5'], 'instances --archive-max-entries'],
         [['settings-link', 'unit', '--port', '9000'], 'settings-link --port'],
         [['settings-link', 'unit', '--root', '/tmp'], 'settings-link --root'],
         [['settings-link', 'unit', '--from', 'base'], 'settings-link --from'],
@@ -132,6 +128,9 @@ export const feature = {
         [['--port', '9000', 'run', 'unit'], 'top-level --port'],
         [['run', 'unit', '--json'], 'run --json'],
         [['run', 'unit', '--bogus'], 'run --bogus'],
+        [['run', 'unit', '--no-search'], 'run --no-search'],
+        [['run', 'unit', '--search-max-groups', '5'], 'run --search-max-groups'],
+        [['run', 'unit', '--search-scan-files', '10'], 'run --search-scan-files'],
       ]) {
         const isolated = runCli(ctx.binary, args, { MIRADOR_CONFIG_DIR: cfgOptions });
         t.eq(`${label} is rejected`, isolated.status, 2);
@@ -177,16 +176,22 @@ export const feature = {
       t.eq('default run stores archive max entries 20000', settings.fields.archive_max_entries, 20000);
       t.eq('default run stores archive max entry 100M', settings.fields.archive_max_entry_bytes, '100M');
       t.eq('default run stores archive cache 4G', settings.fields.archive_cache_bytes, '4G');
-      t.eq('default run stores search scan files 2000', settings.fields.search_scan_files, 2000);
-      t.eq('default run stores search scan time 1200', settings.fields.search_scan_time_ms, 1200);
-      t.eq('default run stores search max groups 40', settings.fields.search_max_groups, 40);
-      t.eq('default run stores search max hits 200', settings.fields.search_max_hits, 200);
-      t.eq('default run stores search hits per file 5', settings.fields.search_hits_per_file, 5);
       t.eq('default run stores folder zip 256M', settings.fields.folder_zip_max_bytes, '256M');
       t.eq('default run stores formatter output 32M', settings.fields.format_max_output_bytes, '32M');
       t.eq('default run stores formatter concurrency 2', settings.fields.format_max_concurrency, 2);
       t.eq('default run stores archive depth 2', settings.fields.archive_max_depth, 2);
-      t.eq('default run stores no_search=false', settings.fields.no_search, false);
+      t.eq(
+        'default run stores no removed search fields',
+        [
+          'search_scan_files',
+          'search_scan_time_ms',
+          'search_max_groups',
+          'search_max_hits',
+          'search_hits_per_file',
+          'no_search',
+        ].some((key) => key in settings.fields),
+        false,
+      );
       t.eq('default run stores verbose=false', settings.fields.verbose, false);
       t.eq('default run stores no TLS paths', settings.text.includes('tls_cert'), false);
       t.eq('default run record uses the actual port', defaults.record.main_port, port1);
@@ -199,18 +204,15 @@ export const feature = {
       t.includes('default banner shows 20 MB max preview', defaults.out(), 'max preview: 20 MB');
       await stopChild(defaults.child);
 
-      // --- custom sizes and all 13 limits persist ---
+      // --- custom sizes and all 8 limits persist ---
       const cfgCustom = join(temp, 'cfg-custom');
       const port2 = await freePort();
       const custom = await start(
         [
           'run', 'custom', '--root', root, '--host', '127.0.0.1', '--port', String(port2),
-          '--no-search',
           '--max-preview', '2K', '--export-max-bytes', '1M', '--export-max-pages', '3', '--export-max-depth', '4',
           '--archive-max-bytes', '1M', '--archive-max-extracted-bytes', '2M', '--archive-max-entries', '5',
           '--archive-max-entry-bytes', '1M', '--archive-cache-bytes', '3M',
-          '--search-scan-files', '10', '--search-scan-time-ms', '20', '--search-max-groups', '2',
-          '--search-max-hits', '3', '--search-hits-per-file', '4',
           '--folder-zip-max-bytes', '1M', '--format-max-output-bytes', '1M', '--format-max-concurrency', '4',
           '--archive-max-depth', '4',
         ],
@@ -226,16 +228,15 @@ export const feature = {
       t.eq('custom run stores archive entries 5', settings.fields.archive_max_entries, 5);
       t.eq('custom run stores archive entry 1M', settings.fields.archive_max_entry_bytes, '1M');
       t.eq('custom run stores archive cache 3M', settings.fields.archive_cache_bytes, '3M');
-      t.eq('custom run stores search scan files 10', settings.fields.search_scan_files, 10);
-      t.eq('custom run stores search scan time 20', settings.fields.search_scan_time_ms, 20);
-      t.eq('custom run stores search groups 2', settings.fields.search_max_groups, 2);
-      t.eq('custom run stores search hits 3', settings.fields.search_max_hits, 3);
-      t.eq('custom run stores search per file 4', settings.fields.search_hits_per_file, 4);
       t.eq('custom run stores folder zip 1M', settings.fields.folder_zip_max_bytes, '1M');
       t.eq('custom run stores format output 1M', settings.fields.format_max_output_bytes, '1M');
       t.eq('custom run stores format concurrency 4', settings.fields.format_max_concurrency, 4);
       t.eq('custom run stores archive depth 4', settings.fields.archive_max_depth, 4);
-      t.eq('custom run stores no_search true', settings.fields.no_search, true);
+      t.eq(
+        'custom run stores no removed search fields',
+        ['search_max_groups', 'search_hits_per_file', 'no_search'].some((key) => key in settings.fields),
+        false,
+      );
       t.eq('custom run stores no safe flag', 'safe' in settings.fields, false);
       t.eq('custom run stores no html_port', 'html_port' in settings.fields, false);
       t.eq(
@@ -299,16 +300,11 @@ export const feature = {
         ['--archive-max-entries', '压缩包最多条目数必须大于 0'],
         ['--archive-max-entry-bytes', '压缩包单条目大小上限必须大于 0'],
         ['--archive-cache-bytes', '压缩包解压缓存上限必须大于 0'],
-        ['--search-scan-files', '搜索单批最多扫描文件数必须大于 0'],
-        ['--search-scan-time-ms', '搜索单批扫描时间上限必须大于 0'],
-        ['--search-max-groups', '搜索结果最多组数必须大于 0'],
-        ['--search-max-hits', '搜索结果最多条数必须大于 0'],
-        ['--search-hits-per-file', '搜索单文件最多条数必须大于 0'],
         ['--folder-zip-max-bytes', '文件夹打包临时 zip 上限必须大于 0'],
         ['--format-max-output-bytes', '格式化输出上限必须大于 0'],
         ['--format-max-concurrency', '格式化并发数必须大于 0'],
       ];
-      t.eq('all 13 resource limits are exercised', zeroLimits.length, 13);
+      t.eq('all 8 resource limits are exercised', zeroLimits.length, 8);
       for (const [flag, expected] of zeroLimits) {
         const unitName = `zero-${flag.slice(2)}`;
         const bad = runCli(
@@ -326,11 +322,6 @@ export const feature = {
       }
       for (const [flag, value, expected] of [
         ['--format-max-concurrency', '17', '格式化并发数不能超过 16'],
-        ['--search-scan-files', '10000001', '搜索单批最多扫描文件数不能超过 10000000'],
-        ['--search-scan-time-ms', '3600001', '搜索单批扫描时间上限不能超过 3600000'],
-        ['--search-max-groups', '10001', '搜索结果最多组数不能超过 10000'],
-        ['--search-max-hits', '100001', '搜索结果最多条数不能超过 100000'],
-        ['--search-hits-per-file', '10001', '搜索单文件最多条数不能超过 10000'],
       ]) {
         const upper = runCli(
           ctx.binary,
@@ -358,6 +349,9 @@ export const feature = {
         ['run', 'range', '--root', root, '--safe'],
         ['run', 'range', '--root', root, '--html-port', '9001'],
         ['run', 'range', '--root', root, '--security-level', '4'],
+        ['run', 'range', '--root', root, '--no-search'],
+        ['run', 'range', '--root', root, '--search-scan-files', '10'],
+        ['run', 'range', '--root', root, '--search-max-groups', '5'],
       ]) {
         const cfg = join(temp, `cfg-clap-${args.at(-1)}`);
         const ranged = runCli(ctx.binary, args, { MIRADOR_CONFIG_DIR: cfg });

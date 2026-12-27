@@ -149,15 +149,8 @@ async fn markup_exposes_print_targets_and_wide_table_for_pdf() {
     assert!(jdbc.contains("<th>JDBC URL</th>") || jdbc.contains(">JDBC URL</th>"));
     assert!(jdbc.contains("ApplicationName=orders-service"));
 
-    // Search and error pages keep their content while the print CSS hides the
-    // shell; verify the markup that print relies on exists on both pages.
-    let (status, _, search) = get_doc(&router, "/search?__mirador=search&q=JDBC").await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(search.contains("class=\"topbar\""));
-    assert!(search.contains("class=\"page-head search-head\""));
-    assert!(search.contains("result-head"));
-    assert!(search.contains("jdbc-table.md"));
-
+    // Error pages keep their content while the print CSS hides the shell;
+    // verify the markup that print relies on exists on the error page.
     let (status, _, error) = get_doc(&router, "/missing-export.md").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(error.contains("class=\"topbar\""));

@@ -6,8 +6,8 @@
 ## 覆盖分支
 
 - 服务端解析：host/port/root、大小 `_value`/`_unit` 与旧 flat 字段、导出页数/深度、
-  资源限制（13 项默认/覆盖/零值/越界）、`archive_max_depth` 1–5、插件开关与保留语义；
-  已删除的 `html_port`/`safe`/`trusted`/`security_level` 键被忽略且不写回。
+  资源限制（8 项默认/覆盖/零值/越界）、`archive_max_depth` 1–5、插件开关与保留语义；
+  已删除的 `html_port`/`safe`/`trusted`/`security_level` 与 `no_search`/`search_*` 键被忽略且不写回。
 - 监听预检：host 不可解析、主端口被占用返回 400 并映射字段；不再有 `html_port` 预检。
 - 浏览器校验：输入/失焦/提交时校验、数值+单位同步隐藏字段、兼容的 `settings_port`
   跨端口校验、首个错误字段展开折叠组并聚焦、TLS 路径绝对性差异（客户端接受 Windows

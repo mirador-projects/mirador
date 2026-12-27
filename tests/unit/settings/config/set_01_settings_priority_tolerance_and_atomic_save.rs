@@ -41,16 +41,10 @@ fn full_stored() -> StoredSettings {
         archive_max_entries: Some(1234),
         archive_max_entry_bytes: Some("50M".to_string()),
         archive_cache_bytes: Some("3G".to_string()),
-        search_scan_files: Some(1800),
-        search_scan_time_ms: Some(900),
-        search_max_groups: Some(25),
-        search_max_hits: Some(150),
-        search_hits_per_file: Some(4),
         folder_zip_max_bytes: Some("128M".to_string()),
         format_max_output_bytes: Some("16M".to_string()),
         format_max_concurrency: Some(3),
         archive_max_depth: Some(3),
-        no_search: Some(true),
         tls_cert: Some("/stored/cert.pem".to_string()),
         tls_key: Some("/stored/key.pem".to_string()),
         verbose: Some(true),
@@ -175,16 +169,10 @@ fn startup_writeback_shape_and_corrupt_backup() {
         "archive_max_entries",
         "archive_max_entry_bytes",
         "archive_cache_bytes",
-        "search_scan_files",
-        "search_scan_time_ms",
-        "search_max_groups",
-        "search_max_hits",
-        "search_hits_per_file",
         "folder_zip_max_bytes",
         "format_max_output_bytes",
         "format_max_concurrency",
         "archive_max_depth",
-        "no_search",
         "tls_cert",
         "tls_key",
         "verbose",
@@ -266,10 +254,8 @@ fn explicit_flags_recognize_space_equals_and_bool_forms() {
         "host",
         "port",
         "root",
-        "no_search",
         "verbose",
         "archive_max_depth",
-        "search_max_groups",
         "tls_cert",
         "tls_key",
     ] {
@@ -286,6 +272,8 @@ fn explicit_flags_recognize_space_equals_and_bool_forms() {
         "security_level",
         "max_preview",
         "format_max_concurrency",
+        "no_search",
+        "search_max_groups",
     ] {
         assert!(!flags.contains(absent), "unexpected {absent}: {flags:?}");
     }
@@ -298,7 +286,7 @@ fn explicit_flags_recognize_space_equals_and_bool_forms() {
     );
     // There is no negating CLI flag for the boolean switches: a stored
     // `true` cannot be turned off from the command line.
-    for absent in ["no_no_search", "no_verbose", "tls_clear"] {
+    for absent in ["no_verbose", "tls_clear"] {
         assert!(!flags.contains(absent));
     }
 }
@@ -320,16 +308,10 @@ fn apply_stored_fills_only_unset_fields_and_explicit_flags_win() {
     assert_eq!(target.archive_max_entries, 1234);
     assert_eq!(target.archive_max_entry_bytes, "50M");
     assert_eq!(target.archive_cache_bytes, "3G");
-    assert_eq!(target.search_scan_files, 1800);
-    assert_eq!(target.search_scan_time_ms, 900);
-    assert_eq!(target.search_max_groups, 25);
-    assert_eq!(target.search_max_hits, 150);
-    assert_eq!(target.search_hits_per_file, 4);
     assert_eq!(target.folder_zip_max_bytes, "128M");
     assert_eq!(target.format_max_output_bytes, "16M");
     assert_eq!(target.format_max_concurrency, 3);
     assert_eq!(target.archive_max_depth, 3);
-    assert!(target.no_search);
     assert_eq!(
         target.tls_cert.as_deref(),
         Some(Path::new("/stored/cert.pem"))
@@ -374,29 +356,26 @@ fn apply_stored_fills_only_unset_fields_and_explicit_flags_win() {
         explicit_target.tls_key.as_deref(),
         Some(Path::new("/stored/key.pem"))
     );
-    assert_eq!(explicit_target.search_max_groups, 25);
-    assert!(explicit_target.no_search);
     assert_eq!(explicit_target.export_max_pages, 11);
 
     // Stored false never overrides an explicit switch, and stored true cannot
     // be negated because no flag exists for that direction.
     let mut false_stored = StoredSettings {
         verbose: Some(false),
-        no_search: Some(false),
         ..Default::default()
     };
-    let mut explicit_bool = cli(&["mirador", "--verbose", "--no-search"]);
+    let mut explicit_bool = cli(&["mirador", "--verbose"]);
     apply_stored(
         &mut explicit_bool,
         &false_stored,
-        &explicit_flags(&arg_list(&["mirador", "--verbose", "--no-search"])),
+        &explicit_flags(&arg_list(&["mirador", "--verbose"])),
     );
-    assert!(explicit_bool.verbose && explicit_bool.no_search);
-    false_stored.no_search = Some(true);
+    assert!(explicit_bool.verbose);
+    false_stored.verbose = Some(true);
     let mut no_flag = cli(&["mirador"]);
     apply_stored(&mut no_flag, &false_stored, &HashSet::new());
     assert!(
-        no_flag.no_search,
+        no_flag.verbose,
         "stored true stays on without any CLI switch"
     );
 }
@@ -520,11 +499,6 @@ fn stored_limits_validate_defaults_and_reject_invalid_values() {
         archive_max_entries: Some(1234),
         archive_max_entry_bytes: Some("50M".to_string()),
         archive_cache_bytes: Some("3G".to_string()),
-        search_scan_files: Some(1800),
-        search_scan_time_ms: Some(900),
-        search_max_groups: Some(25),
-        search_max_hits: Some(150),
-        search_hits_per_file: Some(4),
         folder_zip_max_bytes: Some("128M".to_string()),
         format_max_output_bytes: Some("16M".to_string()),
         format_max_concurrency: Some(3),
@@ -533,7 +507,6 @@ fn stored_limits_validate_defaults_and_reject_invalid_values() {
     let limits = valid.limits().unwrap();
     assert_eq!(limits.archive.max_bytes, 150 * 1024 * 1024);
     assert_eq!(limits.archive.max_entries, 1234);
-    assert_eq!(limits.search.max_groups, 25);
     assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
     assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
     assert_eq!(limits.format.max_concurrency, 3);
@@ -548,10 +521,10 @@ fn stored_limits_validate_defaults_and_reject_invalid_values() {
         ),
         (
             StoredSettings {
-                search_max_hits: Some(0),
+                archive_max_entries: Some(0),
                 ..Default::default()
             },
-            "搜索结果最多条数必须大于 0",
+            "压缩包最多条目数必须大于 0",
         ),
         (
             StoredSettings {
@@ -572,17 +545,10 @@ fn stored_limits_validate_defaults_and_reject_invalid_values() {
         let error = stored.limits().unwrap_err();
         assert!(error.contains(expected), "{expected}: {error}");
     }
-    let cli = cli(&[
-        "mirador",
-        "--archive-max-bytes",
-        "150M",
-        "--search-max-groups",
-        "7",
-    ]);
+    let cli = cli(&["mirador", "--archive-max-bytes", "150M"]);
     let effective = EffectiveSettings::from_cli(&cli, Path::new("/tmp"));
     let limits = effective.limits().unwrap();
     assert_eq!(limits.archive.max_bytes, 150 * 1024 * 1024);
-    assert_eq!(limits.search.max_groups, 7);
 }
 
 #[test]

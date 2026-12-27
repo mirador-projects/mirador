@@ -13,8 +13,8 @@ integration: tests/integration/settings/page.mjs
 
 `settings_from_form` 依次解析并校验：`host`（非空、无空白；预检再经系统 `lookup_host`）、
 `port`（u16，0–65535）、`root`（非空、canonicalize 后必须是可读目录）、大小字段、导出页数/
-深度、13 项资源限制、嵌套深度、插件开关、TLS 路径/上传。已删除的 `html_port`/`safe` 表单
-键被忽略，不参与解析也不写回。大小字段优先读取 `{field}_value` + `{field}_unit`（值必须全
+深度、8 项资源限制、嵌套深度、插件开关、TLS 路径/上传。已删除的 `html_port`/`safe` 与
+`no_search`/`search_*` 搜索表单键被忽略，不参与解析也不写回。大小字段优先读取 `{field}_value` + `{field}_unit`（值必须全
 数字，单位 `B/K/M/G`，`0` 仅对 `max_preview`/`export_max_bytes` 合法）；没有 `_value` 时兼容
 旧 flat 字段（如 `max_preview=11K`），两者同时存在时 `_value` 优先。缺失的资源限制字段与
 `archive_max_depth` 回退内置默认值（兼容旧表单），显式空/非法值仍拒绝。`max_preview`/
@@ -28,7 +28,7 @@ integration: tests/integration/settings/page.mjs
 
 错误返回统一映射：Accept JSON 时返回 `{ok:false, error, field, dialog:"confirm"}`；普通表单
 返回 400 页面并保留值、错误与 `data-open-confirm`。字段映射覆盖 host/port/root、大小字段
-（`--max-preview`、`--export-max-bytes`）、`archive_max_entries`、搜索限制、并发、导出页/
+（`--max-preview`、`--export-max-bytes`）、`archive_max_entries`、并发、导出页/
 深度、嵌套深度、TLS 路径等；不再映射 `html_port`/`security_level`。
 
 ### 客户端校验
@@ -49,7 +49,7 @@ integration: tests/integration/settings/page.mjs
 |---|---|---|---|
 | host | 空/空白/不可解析域名 | 400 字段 host 与对应文案（空白 vs 解析失败） | 单元 + 集成 |
 | port | 文本、越界、占用主端口 | 400 字段 port；主端口占用预检失败 | 单元 + 集成 |
-| 已删除字段 | 表单含 `html_port`/`safe`/`trusted`/`security_level` | 服务端忽略且不写回；客户端不渲染也不校验 | 单元 + 集成 |
+| 已删除字段 | 表单含 `html_port`/`safe`/`trusted`/`security_level`/`no_search`/`search_*` | 服务端忽略且不写回；客户端不渲染也不校验 | 单元 + 集成 |
 | root | 空、不存在、是文件 | 400 字段 root 与对应文案，不写配置 | 单元 + 集成 |
 | 大小 `_value/_unit` | 20+m、0+G、非法文本、空、非法单位 | 规范化值；非法 400 字段 `*_value` | 单元 + 集成 |
 | 旧 flat 字段 | 无 `_value`，`max_preview=11K` | 正常解析；与 `_value` 并存时 `_value` 优先 | 单元 + 集成 |
@@ -81,10 +81,11 @@ integration: tests/integration/settings/page.mjs
   （「压缩包最大体积上限」「压缩包解压后总量上限」「压缩包单条目大小上限」「压缩包解压缓存
   上限」「文件夹打包临时 zip 上限」「格式化输出上限」），而 `settings_error_field` 的匹配键
   是 CLI 标志名（`--archive-max-bytes` 等），因此这些 400 的 JSON `field` 为 `null`，弹窗
-  只显示错误文案、没有行级定位。数量项/并发/嵌套深度/搜索类有正确字段映射。客户端通常会先
+  只显示错误文案、没有行级定位。数量项/并发/嵌套深度有正确字段映射。客户端通常会先
   拦截 0/非法大小，正常浏览器流程不常走到该分支。
-- **已删除字段忽略**：旧表单或脚本仍提交 `html_port`/`safe`/`trusted`/`security_level` 时，
-  服务端不会报错，也不会写入 `settings.toml`；`settings_error_field` 不再映射相关错误。
+- **已删除字段忽略**：旧表单或脚本仍提交 `html_port`/`safe`/`trusted`/`security_level` 或
+  `no_search`/`search_*` 搜索字段时，服务端不会报错，也不会写入 `settings.toml`；
+  `settings_error_field` 不再映射相关错误。
 - **TLS 绝对性差异**：客户端 `isAbsPath` 接受 `C:\...`/`C:/...`；Unix 服务端用
   `Path::is_absolute`，只接受 `/...`。提交 Windows 盘符会在服务端 400
   「TLS 证书路径必须是服务器上的绝对路径」并在弹窗内定位；服务端也拒绝相对路径。

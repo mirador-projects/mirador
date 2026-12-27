@@ -217,7 +217,7 @@ async fn fifo_socket_and_unreadable_directory_fail_fast() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn symlinks_and_special_entries_show_in_listing_but_skip_nav_and_search() {
+async fn symlinks_and_special_entries_show_in_listing_but_skip_nav() {
     use std::os::unix::fs::symlink;
     use std::os::unix::net::UnixListener;
     let dir = path_root();
@@ -252,15 +252,6 @@ async fn symlinks_and_special_entries_show_in_listing_but_skip_nav_and_search() 
         );
     }
     assert!(names.iter().any(|entry| entry == "doc.md"));
-
-    let (_, _, search) = get_text(&router, "/search?__mirador=search&q=path_doc_body").await;
-    assert!(search.contains("href=\"/doc.md#L3\""), "{search}");
-    assert!(
-        !search.contains("alias.md"),
-        "search skips symlink aliases: {search}"
-    );
-    let (_, _, by_name) = get_text(&router, "/search?__mirador=search&q=alias").await;
-    assert!(by_name.contains("没有找到相关内容"), "{by_name}");
 
     let (status, headers, _) = get(&router, "/aliasdir").await;
     assert_eq!(status, StatusCode::MOVED_PERMANENTLY);

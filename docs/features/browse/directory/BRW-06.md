@@ -12,7 +12,7 @@ integration: tests/integration/browse/directory.mjs
 路由与路径：
 - 目录缺尾斜杠 → 301，`Location` 为逐段编码的目标路径 + `/` + 原 query（协议相对路径 `//sub` 也只回 `/sub/`）；文件带字面或 `%2f` 尾斜杠 → 404（GET/HEAD）。
 - 解码一次后 `rel` 中的 `..` 在 root 内归一（`/sub/../a.md` → 200）；试图越过 root（`/../a.md`、`/%2e%2e/…`、`/sub/../../…`）→ 403；NUL/反斜杠 → 400「地址格式不正确」；双重编码 `%252e` 只按字面文件名处理 → 404；`C:` 盘符路径 → 404/403。
-- `?raw=1`：Markdown 打开源码页；HTML/XHTML 打开源码页；文本页本来就是源码页；二进制忽略 raw。`?view=1` 无独立语义（等同无参数）。`?download=1` 总是优先于 raw/view，返回原字节附件。内部 marker（`__mirador`）在普通文件路径上被忽略；真实文件/目录在无 marker 或错误 marker 时优先（`/search`、`/_nav`、`/_assets/*`），只有匹配的 marker 才走内部路由。
+- `?raw=1`：Markdown 打开源码页；HTML/XHTML 打开源码页；文本页本来就是源码页；二进制忽略 raw。`?view=1` 无独立语义（等同无参数）。`?download=1` 总是优先于 raw/view，返回原字节附件。内部 marker（`__mirador`）在普通文件路径上被忽略；真实文件/目录在无 marker 或错误 marker 时优先（`/_nav`、`/_format`、`/_archive`、`/_assets/*`），只有匹配的 marker 才走内部路由。`/search` 不注册内部路由，始终是普通文件路径：有真实 `search` 文件则返回该文件，缺失 404，`__mirador=search` 与 `q` 等参数被忽略。
 
 文件类型与 MIME：
 - Markdown 渲染为 `text/html; charset=utf-8`；HTML 顶层按原字节返回 `text/html`（无外壳、无 charset），XHTML 为 `application/xhtml+xml`；二者 `?raw=1` 为源码页 `text/html; charset=utf-8`。
@@ -47,7 +47,7 @@ integration: tests/integration/browse/directory.mjs
 | Content-Disposition | 报告 2024、CR/LF/引号/分号、emoji、全空格、双引号 | 回退与 RFC5987 正确、无 CR/LF、仅 2 个引号 | 单元 + HTTP |
 | 反斜杠文件名 | Unix 文件名含 `\` | 400，不可寻址 | 单元 + HTTP |
 | HEAD | 文件/下载/raw/媒体/缺失 | 头与 GET 一致、空 body；缺失 404 | 单元 + HTTP |
-| 真实文件优先 | `search`、`_nav`、`_assets/app.css` | 无/错误 marker 走真实文件；匹配 marker 走内部路由 | 单元 + HTTP |
+| 真实文件优先 | `_nav`、`_assets/app.css`、真实 `search` 文件 | `_nav`/`_assets` 无/错误 marker 走真实文件、匹配 marker 走内部路由；`/search` 始终普通文件，旧搜索 marker 忽略；缺失 404 | 单元 + HTTP |
 | 方法/错误 | POST 文件/目录、缺失文件 | 405 共享错误页；404 共享错误页 | 单元 + HTTP |
 | max-preview | 超限 md/txt/html/图片 | 不强制下载、轻量源码/正常渲染；显式下载才附件 | 单元 + HTTP |
 | 目录 prepare | `/sub/?download=zip&prepare=1` | 200 JSON `{token,name}` | 单元 + HTTP |
@@ -68,5 +68,5 @@ integration: tests/integration/browse/directory.mjs
 - 压缩层可能删除某些内联响应的 `Content-Length`（分块传输），因此媒体内联只保证字节与类型一致，不保证始终带长度头；`?download=1` 仍保持一致头部。
 - 文本类附件类型为 `text/plain; charset=utf-8`（或检测到的字符集），不是按源码语言细分；`sample.rs?download=1` 得到 `text/plain; charset=utf-8`，而子资源得到 `text/x-rust; charset=utf-8`（mime_guess 结果）。
 - HEAD 与 GET 的 HTML 长度一致依赖随机 nonce 固定长度；若将来 nonce 长度变化，HEAD 与 GET 的 `Content-Length` 可能不同。
-- 真实文件优先只适用于路由已注册的路径（`/search`、`/_nav`、`/_format`、`/_archive`、`/_assets/<name>` 等）；带尾斜杠的路径（如 `/_nav/`）会回退到普通文件/目录语义。
+- 真实文件优先只适用于路由已注册的路径（`/_nav`、`/_format`、`/_archive`、`/_assets/<name>` 等）；`/search` 没有注册路由，任何标记下都按普通文件路径处理；带尾斜杠的路径（如 `/_nav/`）会回退到普通文件/目录语义。
 - 内部 marker 只对对应路由路径生效；出现在普通文件路径上被忽略。

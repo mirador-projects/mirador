@@ -4,7 +4,7 @@
 
 /* Unified loading surface: full-screen translucent scrim + compact status card.
    The stage is a 60px inline SVG scene (or a static error icon); dedicated
-   scenes cover archive extraction, formatting, search, preview navigation and
+   scenes cover archive extraction, formatting, preview navigation and
    export. Other waits — directory navigation, folder zip preparation and plain
    submits — use the restrained generic fallback. The card carries a short
    formal message, optional real progress (export) and an optional cancel
@@ -52,7 +52,6 @@
   overflow: hidden;
 }
 .loading-stage[data-scene="format"] { background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container); }
-.loading-stage[data-scene="search"],
 .loading-stage[data-scene="export"] { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
 .loading-stage[data-scene="error"] { background: var(--md-sys-color-error-container); color: var(--md-sys-color-error); }
 .loading-stage[data-scene="error"] .icon { width: 30px; height: 30px; font-size: 30px; }
@@ -163,33 +162,6 @@
   0%, 22% { opacity: 0; }
   40% { opacity: 1; }
   62%, 100% { opacity: 0; }
-}
-
-/* 3. Search: the lens sweeps across lines and reveals matches. */
-.sc-search .se-hit-1 { opacity: .85; animation: se-hit-1 1.7s ease infinite; }
-.sc-search .se-hit-2 { opacity: .62; animation: se-hit-2 1.7s ease infinite; }
-.sc-search .se-lens { transform: translate(2px, 0); animation: se-lens 1.7s cubic-bezier(.3, .1, .3, 1) infinite; }
-.sc-search .se-spark { opacity: .85; animation: se-spark 1.7s ease infinite; }
-@keyframes se-lens {
-  0% { transform: translate(-8px, -1px); }
-  44% { transform: translate(7px, 2px); }
-  58% { transform: translate(7px, 2px); }
-  100% { transform: translate(-8px, -1px); }
-}
-@keyframes se-hit-1 {
-  0%, 18% { opacity: 0; }
-  32%, 60% { opacity: .9; }
-  78%, 100% { opacity: 0; }
-}
-@keyframes se-hit-2 {
-  0%, 38% { opacity: 0; }
-  52%, 74% { opacity: .72; }
-  90%, 100% { opacity: 0; }
-}
-@keyframes se-spark {
-  0%, 58% { opacity: 0; }
-  70% { opacity: 1; }
-  88%, 100% { opacity: 0; }
 }
 
 /* 4. Preview navigation: the front sheet lifts off the stack. */

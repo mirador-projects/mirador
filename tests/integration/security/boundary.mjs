@@ -288,11 +288,6 @@ export const features = [
             for (const name of ['alias.md', 'aliasdir', 'pipe.fifo', 'sock']) {
               t.eq(`nav skips ${name}`, names.includes(name), false);
             }
-            const search = await rawRequest(server.port, '/search?__mirador=search&q=path_doc_marker');
-            t.includes('search finds the real Markdown file', search.text, 'href="/doc.md#L3"');
-            t.excludes('search skips symlink aliases', search.text, 'alias.md');
-            t.includes('search does not index symlink names', (await rawRequest(server.port, '/search?__mirador=search&q=alias')).text, '没有找到相关内容');
-
             if (typeof process.getuid === 'function' && process.getuid() !== 0) {
               const lockedPage = await rawRequest(server.port, '/locked/');
               t.eq('unreadable directory is 403', lockedPage.status, 403);
@@ -319,14 +314,10 @@ export const features = [
       try {
         // Clean root: marker routes succeed, unmarked paths are ordinary files or 404.
         await withServer({ root, unitName: 'sec05-clean' }, async (server) => {
-          const search = await fetchText(`${server.url}/search?__mirador=search&q=internal_route_doc_marker`);
-          t.eq('marked search renders the search page', search.status, 200);
-          t.includes('marked search has the search form', search.text, 'class="search-page-form"');
-          t.includes('marked search finds the document', search.text, 'href="/doc.md#L3"');
-          for (const path of ['/search', '/search?__mirador=wrong', '/search?__mirador=']) {
+          for (const path of ['/search', '/search?__mirador=search', '/search?__mirador=search&q=internal_route_doc_marker', '/search?__mirador=wrong', '/search?__mirador=']) {
             const res = await fetchText(`${server.url}${path}`);
-            t.eq(`unmarked ${path} is 404`, res.status, 404);
-            t.excludes(`unmarked ${path} is not the search page`, res.text, 'search-page-form');
+            t.eq(`removed search route ${path} is 404`, res.status, 404);
+            t.excludes(`removed search route ${path} renders no search page`, res.text, 'search-page-form');
           }
           const nav = await fetchText(`${server.url}/_nav?__mirador=nav`);
           t.eq('marked nav returns JSON', nav.status, 200);
@@ -335,11 +326,16 @@ export const features = [
           for (const path of ['/_nav', '/_nav?__mirador=wrong']) {
             t.eq(`unmarked ${path} is 404`, (await fetchText(`${server.url}${path}`)).status, 404);
           }
-          for (const path of ['/search', '/search?__mirador=search', '/_nav', '/_nav?__mirador=nav']) {
+          for (const path of ['/_nav', '/_nav?__mirador=nav']) {
             const res = await rawRequest(server.port, path, { method: 'POST', headers: { accept: '*/*' } });
             t.eq(`POST ${path} is 405 before marker routing`, res.status, 405);
-            t.excludes(`POST ${path} is not the search page`, res.text, 'search-page-form');
             t.excludes(`POST ${path} is not the nav payload`, res.text, '"tree"');
+          }
+          for (const path of ['/search', '/search?__mirador=search']) {
+            const res = await rawRequest(server.port, path, { method: 'POST', headers: { accept: '*/*' } });
+            t.eq(`POST ${path} is an ordinary file-path 405`, res.status, 405);
+            t.includes(`POST ${path} returns the error page`, res.text, 'data-error-page="1"');
+            t.excludes(`POST ${path} leaks no nav payload`, res.text, '"tree"');
           }
           const css = await rawRequest(server.port, '/_assets/app.css?__mirador=asset');
           t.eq('marked asset serves the embedded stylesheet', css.status, 200);
@@ -461,9 +457,14 @@ export const features = [
           t.includes('real search file content is served', realSearch.text, 'real_search_file_marker');
           t.excludes('real search file is not the search page', realSearch.text, 'search-page-form');
           const markedSearch = await rawRequest(server.port, '/search?__mirador=search');
-          t.includes('marked search wins over the real search file', markedSearch.text, 'search-page-form');
-          t.excludes('marked search does not serve the real search file', markedSearch.text, 'real_search_file_marker');
-          t.includes('wrong marker falls back to the real search file', (await rawRequest(server.port, '/search?__mirador=wrong')).text, 'real_search_file_marker');
+          t.eq('removed search marker is ignored over the real search file', markedSearch.status, 200);
+          t.includes('real search file still wins with the old search marker', markedSearch.text, 'real_search_file_marker');
+          t.excludes('old search marker never renders a search page', markedSearch.text, 'search-page-form');
+          for (const path of ['/search?__mirador=search&q=hello', '/search?__mirador=wrong']) {
+            const res = await rawRequest(server.port, path);
+            t.eq(`wrong marker at ${path} serves the real search file`, res.status, 200);
+            t.includes(`real search file content at ${path}`, res.text, 'real_search_file_marker');
+          }
 
           const realNav = await rawRequest(server.port, '/_nav');
           t.eq('real _nav file wins without the marker', realNav.status, 200);

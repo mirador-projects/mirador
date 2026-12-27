@@ -1,0 +1,27 @@
+# 2026-12-27 remove-search verification
+
+## bash tests/run-all.sh
+678:feature map OK: 13 categories, 21 subcategories, 88 features, 1377 branch rows, 88 integration scenarios
+684:doc links: ok (1429 checked)
+690:css baseline: ok (13 stylesheets, Chromium 111+)
+696:js baseline: ok (target chrome111, API baseline 111+)
+702:code standards: ok（生产文件135个、测试文件249个、生产函数1785个；超限文件0项、超限函数0项，与基线一致）
+2195:[BRW-02] PASS=73 FAIL=0
+5494:[PLG-07] PASS=76 FAIL=0
+6049:[PLG-04] PASS=77 FAIL=0
+6506:[RUN-03] PASS=74 FAIL=0
+6971:[RUN-09] PASS=73 FAIL=0
+8953:[SET-06] PASS=78 FAIL=0
+9088:[SET-08] PASS=74 FAIL=0
+10084:Features: 88  assertions: 8595 passed, 0 failed, 0 with zero assertions, 0 failed
+10085:Elapsed: 115.9s
+10103:baseline-probe: PASS (profile 111)
+10109:  ok   100 KB text: 149 ms (budget 1500 ms)
+10110:  ok   1 MB text: 77 ms (budget 1500 ms)
+10111:  ok   10 MB text: 173 ms (budget 3000 ms)
+10112:  ok   1 MB Rust: 150 ms (budget 1500 ms)
+10126:PASS=7 FAIL=0
+10128:ALL LOCAL CHECKS PASSED
+
+## cargo test --locked
+passed=535 ignored=9 failed=0

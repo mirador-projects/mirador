@@ -129,10 +129,10 @@ export async function runUi03(t, ctx) {
         const find = document.querySelector('.find-panel').getBoundingClientRect();
         const rail = document.querySelector('.card-scrollbar').getBoundingClientRect();
         const card = document.querySelector('.content-card').getBoundingClientRect();
-        return { findLeft: find.left, findRight: find.right, railLeft: rail.left, cardLeft: card.left, cardRight: card.right };
+        return { findLeft: find.left, findRight: find.right, railLeft: rail.left, cardLeft: card.left, cardRight: card.right, searchEntry: Boolean(document.getElementById('search-open')) };
       })()`);
       t.eq('UI-03 find panel sits left of the custom rail and stays inside the island',
-        findWide.findRight + 10 <= findWide.railLeft && findWide.findLeft >= findWide.cardLeft && findWide.findRight <= findWide.cardRight, true, JSON.stringify(findWide));
+        findWide.findRight + 10 <= findWide.railLeft && findWide.findLeft >= findWide.cardLeft && findWide.findRight <= findWide.cardRight && !findWide.searchEntry, true, JSON.stringify(findWide));
       t.eq('UI-03 1440 with TOC hides the global back-to-top in favour of the island top button',
         await page.evaluate(`getComputedStyle(document.querySelector('.totop')).display === 'none'
           && getComputedStyle(document.querySelector('.toc-top')).display === 'flex'`), true);
@@ -437,6 +437,7 @@ export async function runUi03(t, ctx) {
         })()`);
         t.eq('UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail',
           lite.lite === '1' && !lite.islands.split(' ').includes('minimap') && !lite.islands.split(' ').includes('source')
+          && !lite.islands.split(' ').includes('search')
           && !lite.minimap && !lite.findPanel && lite.visibleRails === 1
           && lite.rails[0].opacity === 1 && lite.rails[0].cls.includes('is-scrolling')
           && lite.rails[0].left >= lite.card.left + 8 && lite.rails[0].right <= lite.card.right - 8

@@ -1,6 +1,6 @@
 // BRW-04: breadcrumbs and return-to-row positioning (real Chrome history).
 import { join } from 'node:path';
-import { withServer, fetchText, sleep } from '../../support/harness.mjs';
+import { withServer, sleep } from '../../support/harness.mjs';
 import {
   realClick,
   waitForMounted,
@@ -61,10 +61,6 @@ export async function runBrw04(t, ctx) {
     rows[`row-${String(index).padStart(2, '0')}.md`] = `# row ${index}\n`;
   }
   await seedTree(root, rows);
-  await seedTree(root, {
-    'sub/other.md': '# other\n',
-    'sub/needle-fallback.txt': Buffer.from([0xff, 0xfe, 0x00, 0x00, 0x41, 0x00, 0x00, 0x00]),
-  });
   await writeZipFile(join(root, 'bundle.zip'), [
     { name: 'docs/a.md', data: '# Archive A\n' },
     { name: 'docs/sub/b.md', data: '# Archive B\n' },
@@ -73,12 +69,6 @@ export async function runBrw04(t, ctx) {
 
   await withServer({ root, noSettings: true }, async (server) => {
     const base = server.url;
-
-    // ---------- HTTP/browser breadcrumb contract ----------
-    const search = await fetchText(`${base}/search?__mirador=search&q=needle`);
-    t.eq('BRW-04 search crumbs end with the 搜索 tail', search.text.includes('<span class="current">搜索</span>'), true);
-    const fallbackHead = /<a class="result-head"[^>]*data-return-dir="\/sub\/" data-return-file="needle-fallback\.txt"[^>]*>/.exec(search.text);
-    t.eq('BRW-04 search fallback result exposes data-return-dir/file', Boolean(fallbackHead), true);
 
     await ctx.withPage(async (page) => {
       await page.setViewport(1440, 620);
@@ -221,22 +211,6 @@ export async function runBrw04(t, ctx) {
       await waitPath(page, '/');
       await waitForMounted(page, 'dirrows');
       t.eq('BRW-04 returning to the real root highlights the archive row and consumes everything', { highlight: await waitForReturn(page, '.dir-row[data-file="bundle.zip"]'), storage: await readStorage(page, STORAGE_KEY) }, { highlight: true, storage: null });
-
-      // ---- 5. Search fallback result -> directory row highlight ----
-      await page.goto(`${base}/search?__mirador=search&q=needle`);
-      await waitForMounted(page, 'search');
-      t.eq('BRW-04 search page crumbs end with 搜索 and the fallback link exposes return data', await page.evaluate(`({
-        tail: document.querySelector('.gap-crumb .crumbs .current')?.textContent,
-        tailLink: document.querySelector('.gap-crumb .crumbs .current')?.tagName,
-        dir: document.querySelector('a.result-head[data-return-dir]')?.dataset.returnDir,
-        file: document.querySelector('a.result-head[data-return-dir]')?.dataset.returnFile,
-        scene: document.querySelector('a.result-head[data-return-dir]')?.getAttribute('data-loading-scene'),
-      })`), { tail: '搜索', tailLink: 'SPAN', dir: '/sub/', file: 'needle-fallback.txt', scene: 'generic' });
-      await realClick(page, 'a.result-head[data-return-dir]');
-      t.eq('BRW-04 search fallback returns to the containing directory', await waitPath(page, '/sub/'), true);
-      await waitForMounted(page, 'dirrows');
-      t.eq('BRW-04 search fallback highlights the matched file row', await waitForReturn(page, '.dir-row[data-file="needle-fallback.txt"]'), true);
-      t.eq('BRW-04 search fallback record is consumed', await readStorage(page, STORAGE_KEY), null);
 
       // ---- 6. Non-navigating interactions never record ----
       await goRoot(page, base);

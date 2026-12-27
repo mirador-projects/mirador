@@ -112,6 +112,10 @@ mod dlv_04_engineering_gates {
             "tests/features",
             "tests/golden",
             "tests/fixtures/baseline",
+            "tests/unit_search.rs",
+            "tests/unit/search",
+            "tests/integration/search",
+            "tests/fixtures/search",
             "tests/render_compat.rs",
             "tests/archive_folder_zip.rs",
             "tests/archive_special_entries.rs",
@@ -157,9 +161,19 @@ mod dlv_05_test_infrastructure {
                 }
             }
         }
-        assert_eq!(categories.len(), 14);
-        assert_eq!(subcategory_count, 22);
-        assert_eq!(ids.len(), 93);
+        assert_eq!(categories.len(), 13);
+        assert_eq!(subcategory_count, 21);
+        assert_eq!(ids.len(), 88);
+        assert!(
+            !categories
+                .iter()
+                .any(|category| category["slug"].as_str() == Some("search")),
+            "search category must stay removed"
+        );
+        assert!(
+            !ids.iter().any(|id| id.starts_with("SCH-")),
+            "search feature points must stay removed"
+        );
         assert!(ids.contains("RUN-10"));
         assert!(ids.contains("DLV-05"));
     }

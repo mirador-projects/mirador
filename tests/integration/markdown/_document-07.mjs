@@ -1,13 +1,13 @@
 // MD-07: oversized Markdown falls back to a lightweight source page. Checks
 // `--max-preview` boundaries, HTML/media exceptions, chunking, UTF-16 labels,
-// search skipping, copy/download and no-JS readability with the real binary.
+// copy/download and no-JS readability with the real binary.
 
 import { utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fetchText, withPage, withServer } from '../../support/harness.mjs';
 import { settle, stubClipboard } from './_markdown-helpers.mjs';
 
-const LITE_ISLANDS = 'appearance nav search islandhead more totop scrollbar filetools';
+const LITE_ISLANDS = 'appearance nav islandhead more totop scrollbar filetools';
 
 function sizedMarkdown(bytes) {
   const prefix = '# Exact\n\n';
@@ -142,15 +142,6 @@ export async function runMd07(t, ctx) {
     const imageDownload = await fetch(`${server.url}/big.png?download=1`);
     t.includes('MD-07 oversized image download is an attachment', imageDownload.headers.get('content-disposition') || '', 'attachment');
     t.eq('MD-07 oversized image download bytes match', Buffer.from(await imageDownload.arrayBuffer()).equals(pngBytes), true);
-
-    // Search skips oversized content but keeps filename matches.
-    const contentOnly = await fetchText(`${server.url}/search?__mirador=search&q=bigonlyneedle`);
-    t.excludes('MD-07 search skips oversized markdown content', contentOnly.text, 'big.md');
-    const nameHit = await fetchText(`${server.url}/search?__mirador=search&q=big`);
-    t.includes('MD-07 search still returns oversized file by name', nameHit.text, 'href="/big.md"');
-    t.excludes('MD-07 search oversized name hit has no content lines', nameHit.text, 'big.md#L');
-    const normalHit = await fetchText(`${server.url}/search?__mirador=search&q=smallneedle`);
-    t.includes('MD-07 normal markdown search hit lands on line', normalHit.text, 'href="/normal.md#L3"');
 
     // Encoding label and download bytes for an oversized UTF-16LE document.
     const utf16 = await fetchText(`${server.url}/utf16big.md`);

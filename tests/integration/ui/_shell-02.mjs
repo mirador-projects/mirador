@@ -191,7 +191,7 @@ export async function runUi02(t, ctx) {
         narrowWraps && narrowAllowsWrap && tabletAllowsWrap && wideNowrap,
         JSON.stringify(dirRows.map((row) => [row.w, row.nameHeight, row.nameLineHeight, row.nameWhiteSpace, row.nameOverflowWrap])));
 
-      // ---------- long breadcrumb + mobile search header ----------
+      // ---------- long breadcrumb bounds ----------
       const longPath = '/非常长的目录名称用来验证移动端面包屑自动换行/another-very-long-directory-name/very-long-document-name-for-breadcrumb.md';
       const longUrl = `${server.url}${longPath.split('/').map(encodeURIComponent).join('/')}`;
       for (const width of [320, 390]) {
@@ -215,22 +215,6 @@ export async function runUi02(t, ctx) {
         t.eq(`UI-02 ${width}px long breadcrumb grows instead of clipping or overlapping the island`,
           crumb.gapHeight > 38 && crumb.fullName && crumb.inside && crumb.overlap && crumb.overflow, true, JSON.stringify(crumb));
       }
-      await page.setViewport(390, 844);
-      await page.goto(`${server.url}/search?__mirador=search&q=Section`);
-      await page.waitFor(`document.querySelector('.search-head')`, 3000);
-      const search = await page.evaluate(`(() => {
-        const h = document.querySelector('.search-head h1').getBoundingClientRect();
-        const form = document.querySelector('.search-page-form').getBoundingClientRect();
-        const inner = getComputedStyle(document.querySelector('.search-head .head-inner'));
-        return {
-          alignItems: inner.alignItems,
-          hLeft: h.left, formLeft: form.left, hWidth: h.width,
-          overflow: document.documentElement.scrollWidth <= innerWidth + 1,
-        };
-      })()`);
-      t.eq('UI-02 mobile search header stacks left-aligned with the form',
-        search.alignItems === 'stretch' && near(search.hLeft, search.formLeft, 1) && search.hWidth > 250 && search.overflow, true, JSON.stringify(search));
-
       // ---------- nav overlay at mobile/desktop ----------
       await page.setViewport(390, 844);
       await page.goto(`${server.url}/doc.md`);

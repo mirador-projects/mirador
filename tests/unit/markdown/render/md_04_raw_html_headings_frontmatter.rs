@@ -242,7 +242,6 @@ fn markdown_fixture_root() -> tempfile::TempDir {
         "page.xhtml",
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>xhtml top marker</p></body></html>\n",
     );
-    write_text(root, "search.md", "# Search Doc\n\nfirst needle line\n");
     dir
 }
 

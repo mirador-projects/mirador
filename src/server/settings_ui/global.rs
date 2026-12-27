@@ -54,7 +54,7 @@ fn global_runtime(base: &Path) -> Arc<RuntimeSettings> {
 
 fn global_state(base: &Path, runtime: Arc<RuntimeSettings>) -> AppState {
     let plugins = Arc::new(PluginHost::load(&BTreeMap::new()));
-    AppState::new(base.to_path_buf(), true, 0)
+    AppState::new(base.to_path_buf(), 0)
         .with_runtime(runtime)
         .with_plugins(plugins)
 }

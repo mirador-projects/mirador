@@ -9,7 +9,7 @@ integration: tests/integration/media/preview.mjs
 
 ## 行为
 
-目录页与 Markdown 文档页挂载 `media` 岛（页面 `data-islands` 含 `media`；源码页与搜索页不挂）。客户端在 `document.body` 下创建 `.media-viewer-host` 并渲染原生 `<dialog class="media-viewer" aria-modal="true" aria-label="预览 …">`，由 `showModal()` 打开。目录行 `data-media` 只由媒体插件启用时输出；媒体行点击由岛拦截并 `preventDefault`，不触发整行导航，也不写入目录返回定位（`mirador:dir-return`）。无修饰左键点击行内名称、图标、元信息（大小/时间）或行顶部空白区域都会打开预览岛；`.dl` 下载、`.row-more`/`.more-panel`/`.more-btn`、带 Ctrl/Cmd/Shift/Alt 的点击与其他行操作仍走原链接语义。点击目录行后先在打开前 `blur()` 当前焦点，再让对话框获得焦点。
+目录页与 Markdown 文档页挂载 `media` 岛（页面 `data-islands` 含 `media`；源码页不挂）。客户端在 `document.body` 下创建 `.media-viewer-host` 并渲染原生 `<dialog class="media-viewer" aria-modal="true" aria-label="预览 …">`，由 `showModal()` 打开。目录行 `data-media` 只由媒体插件启用时输出；媒体行点击由岛拦截并 `preventDefault`，不触发整行导航，也不写入目录返回定位（`mirador:dir-return`）。无修饰左键点击行内名称、图标、元信息（大小/时间）或行顶部空白区域都会打开预览岛；`.dl` 下载、`.row-more`/`.more-panel`/`.more-btn`、带 Ctrl/Cmd/Shift/Alt 的点击与其他行操作仍走原链接语义。点击目录行后先在打开前 `blur()` 当前焦点，再让对话框获得焦点。
 
 打开目录媒体时，播放列表由当前 DOM 中全部 `.dir-row[data-media]` 按显示顺序组成：客户端按名称/大小/时间排序会重排 DOM，因此播放列表顺序跟随排序结果；起始项是实际被点击的行。工具条显示 `n / total`（`aria-live="polite"`）、上一项与下一项按钮（首项禁用上一项、末项禁用下一项，首尾不循环），PageUp/PageDown 也切换列表（首尾同样不循环；`event.repeat` 不重复触发）。单媒体目录（只有一个媒体行）不显示导航与计数，PageUp/PageDown 无效。切换时先暂停当前 `.media-video`/`.media-audio` 并把 `currentTime` 归零，再重置图片缩放/旋转/偏移并切换条目；旧媒体元素若与新条目同类型会被复用（仅替换 `src`），否则被卸载。
 
@@ -44,7 +44,7 @@ Markdown 图片有两种入口：渲染器给普通图片包一层 `<a class="zo
 | 无 JS | 禁用脚本 | 无 host/dialog；媒体行普通链接直达原图 | 集成 |
 | 媒体插件关闭 | `ext-media=false` | 无 data-media、清单无 media、无 host；行/zoom 回退原图 | 单元 + 集成 |
 | 返回定位 | 打开/关闭媒体行 | 目录 URL 不变；不写 `mirador:dir-return`；无 `.is-return` | 集成 |
-| 岛清单范围 | 目录、Markdown、源码、搜索 | 仅目录与 Markdown 页含 `media` 岛；SSR 无对话框/host | 单元 |
+| 岛清单范围 | 目录、Markdown、源码 | 仅目录与 Markdown 页含 `media` 岛；SSR 无对话框/host | 单元 |
 
 ## 验证映射
 

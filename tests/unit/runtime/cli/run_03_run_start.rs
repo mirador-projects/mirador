@@ -132,7 +132,7 @@ fn runtime_record_write_read_and_guard_cover_every_field() {
     let canonical_dir = std::fs::canonicalize(&location.config_dir).unwrap();
     let lock = InstanceLock::acquire_code(base, "wxyz6789").unwrap();
     let effective = EffectiveSettings::from_cli(
-        &parse_cli(&["--max-preview", "7K", "--search-max-groups", "25"]),
+        &parse_cli(&["--max-preview", "7K", "--format-max-concurrency", "3"]),
         &root,
     );
     let mut rec = record(base, "wxyz6789", &canonical_dir, lock.path(), 123);
@@ -179,7 +179,7 @@ fn runtime_record_write_read_and_guard_cover_every_field() {
     assert_eq!(read.settings_port, Some(9100));
     let read_effective = read.effective.unwrap();
     assert_eq!(read_effective.max_preview, "7K");
-    assert_eq!(read_effective.search_max_groups, 25);
+    assert_eq!(read_effective.format_max_concurrency, 3);
 
     let unchecked =
         read_runtime_record_unchecked(base, "wxyz6789").expect("unchecked ignores lock state");
@@ -228,7 +228,7 @@ fn rerun_writeback_overwrites_explicit_values_and_keeps_plugins() {
         port: Some(9000),
         root: Some(root.to_string_lossy().to_string()),
         max_preview: Some("7K".to_string()),
-        search_max_groups: Some(25),
+        format_max_concurrency: Some(3),
         archive_max_depth: Some(3),
         plugins: BTreeMap::from([("format-prettier".to_string(), false)]),
         ..Default::default()
@@ -247,12 +247,12 @@ fn rerun_writeback_overwrites_explicit_values_and_keeps_plugins() {
     assert_eq!(reloaded.host.as_deref(), Some("127.0.0.1"));
     assert_eq!(reloaded.port, Some(9200));
     assert_eq!(reloaded.max_preview.as_deref(), Some("9K"));
-    assert_eq!(reloaded.search_max_groups, Some(25));
+    assert_eq!(reloaded.format_max_concurrency, Some(3));
     assert_eq!(reloaded.archive_max_depth, Some(3));
     let root_text = root.to_string_lossy().to_string();
     assert_eq!(reloaded.root.as_deref(), Some(root_text.as_str()));
     assert_eq!(reloaded.plugins.get("format-prettier"), Some(&false));
     let limits = reloaded.limits().unwrap();
-    assert_eq!(limits.search.max_groups, 25);
+    assert_eq!(limits.format.max_concurrency, 3);
     assert_eq!(limits.folder_zip.max_bytes, 256 * 1024 * 1024);
 }

@@ -8,7 +8,7 @@
 - 资产：`/_assets/<name>?__mirador=asset&v=<hash>` marker + 版本；无 marker 走普通文件路径 404；MIME/`nosniff`/`Cache-Control: immutable`；gzip/br 与 `Vary: accept-encoding`。
 - 界面图标：`.icon.material-symbols-rounded[data-icon]` + `::before` 文本、按钮 `textContent` 干净；文件图标 40 个内嵌 SVG 映射、未知回退 `draft`、文件夹 `folder`、统一底块。
 - 岛屿清单：doc/source/dir/archive/加密密码页/轻量源码的 `body[data-islands]`；settings 仅设置页；archive 仅密码弹窗；source/minimap 仅普通源码。
-- highlight：源码页与含 `<pre>` 文档加载，无代码文档/目录/搜索/轻量源码/高亮插件关闭不加载。
+- highlight：源码页与含 `<pre>` 文档加载，无代码文档/目录/轻量源码/高亮插件关闭不加载。
 - Worker 按需：普通源码页不请求 `hlworker.js`/格式化 worker；超大单块源码请求 `hlworker.js`；点击格式化请求 `formatworker-core.js`。
 - 零外链：页面 head 无外部 `<link>`/`<script src>`；真实浏览器加载文档页的全部请求均为同源或 data:。
 

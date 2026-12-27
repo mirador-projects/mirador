@@ -14,7 +14,7 @@
 
 ## 覆盖分支
 
-目录行名称/图标/元信息/行顶部空白打开；`.dl` 与 `.row-more`/`.more-btn`/`.more-panel` 排除；播放列表由 DOM 顺序组成与起始索引；首尾禁用与 PageUp/PageDown 不循环；单媒体无导航；客户端名称排序改变顺序；切换时旧音视频暂停/归零、图片状态重置；原生音视频控件与不自动播放；`a.zoom` 名称/源、空 alt、data URI、外部 URL、原始 `<img>`、badge 链接不打开；打开前 blur 与焦点在 dialog；Esc 回当前行/锚点 vs 关闭按钮/背景回 body；`showModal` 缺失回退导航；无 JS 直接打开原图且无 host；`ext-media=false` 无媒体行/无岛/链接回退；媒体行不写返回定位；目录/Markdown/源码/搜索岛清单静态契约。
+目录行名称/图标/元信息/行顶部空白打开；`.dl` 与 `.row-more`/`.more-btn`/`.more-panel` 排除；播放列表由 DOM 顺序组成与起始索引；首尾禁用与 PageUp/PageDown 不循环；单媒体无导航；客户端名称排序改变顺序；切换时旧音视频暂停/归零、图片状态重置；原生音视频控件与不自动播放；`a.zoom` 名称/源、空 alt、data URI、外部 URL、原始 `<img>`、badge 链接不打开；打开前 blur 与焦点在 dialog；Esc 回当前行/锚点 vs 关闭按钮/背景回 body；`showModal` 缺失回退导航；无 JS 直接打开原图且无 host；`ext-media=false` 无媒体行/无岛/链接回退；媒体行不写返回定位；目录/Markdown/源码岛清单静态契约。
 
 ## 运行与清理
 

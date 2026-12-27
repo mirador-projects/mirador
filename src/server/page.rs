@@ -14,14 +14,12 @@ pub(super) enum PageKind {
     Dir,
     Doc,
     Source,
-    Search,
     Other,
 }
 
 pub(super) struct Page {
     pub(super) title: String,
     pub(super) rel: String,
-    pub(super) query: String,
     pub(super) kind: PageKind,
     pub(super) body: String,
     pub(super) topbar_title: Option<String>,
@@ -42,9 +40,6 @@ pub(super) fn root_name(state: &AppState) -> String {
 }
 
 fn crumbs_html(rel: &str, kind: PageKind) -> String {
-    if kind == PageKind::Search {
-        return "<span class=\"current\">搜索</span>".to_string();
-    }
     if kind == PageKind::Other {
         return String::new();
     }
@@ -95,7 +90,6 @@ fn meta_symbol(name: &str) -> &'static str {
         "database" => "database",
         "translate" => "translate",
         "format_list_numbered" => "format_list_numbered",
-        "format_list_bulleted" => "format_list_bulleted",
         "schedule" => "schedule",
         "folder" => "folder",
         "code" => "code",
@@ -132,7 +126,7 @@ impl PageMeta {
     }
 
     /// Island-head meta chip. The icon is rendered through CSS `attr(data-icon)`
-    /// so `textContent` stays clean for copy/search probes.
+    /// so `textContent` stays clean for copy probes.
     fn render_text(&self) -> String {
         let class = self
             .class
@@ -158,23 +152,6 @@ impl PageMeta {
             .unwrap_or_default();
         format!(
             "<span class=\"island-meta-item{class}{chip}\"{icon_attr}{title}>{label}</span>",
-            label = escape_html(&self.label)
-        )
-    }
-
-    fn render(&self) -> String {
-        let icon = self.icon.map(icon).unwrap_or_default();
-        let class = self
-            .class
-            .map(|class| format!(" {class}"))
-            .unwrap_or_default();
-        let title = self
-            .title
-            .as_ref()
-            .map(|title| format!(" title=\"{}\"", escape_html(title)))
-            .unwrap_or_default();
-        format!(
-            "<span class=\"badge{class}\"{title}>{icon}<span>{label}</span></span>",
             label = escape_html(&self.label)
         )
     }
@@ -374,50 +351,35 @@ pub(super) fn island_head_html(
          {notices}{find_panel}</div>",
         more = icon("more-horiz"),
         info = icon("info"),
-        notices = notices
+        notices = notices,
+        find_panel = find_panel
     ))
 }
 
-/// Shared header for Markdown, source, directory and search pages.
+/// Shared header for Markdown, source and directory pages.
 ///
-/// The builder owns the common structure (crumbs, title, meta badges,
-/// actions) so the four page types cannot drift apart again. The caller owns
-/// the surrounding card element and the page body.
+/// The builder owns the common structure (crumbs, meta badges, actions) so
+/// page types cannot drift apart again. The caller owns the surrounding card
+/// element and the page body.
 pub(super) struct PageHead {
-    kind: &'static str,
     crumbs: String,
-    title: String,
-    subtitle: Option<String>,
     meta: Vec<PageMeta>,
     actions: Vec<PageAction>,
-    aside: Option<String>,
     island_layout: bool,
-    title_in_topbar: bool,
     file_tools: bool,
     find_panel: bool,
 }
 
 impl PageHead {
-    pub(super) fn new(kind: &'static str, crumbs: &str, title: impl Into<String>) -> Self {
+    pub(super) fn new(crumbs: &str) -> Self {
         Self {
-            kind,
             crumbs: crumbs.to_string(),
-            title: title.into(),
-            subtitle: None,
             meta: Vec::new(),
             actions: Vec::new(),
-            aside: None,
             island_layout: false,
-            title_in_topbar: false,
             file_tools: false,
             find_panel: true,
         }
-    }
-
-    /// Move the file title to the centered topbar slot.
-    pub(super) fn topbar_title(mut self) -> Self {
-        self.title_in_topbar = true;
-        self
     }
 
     /// Move the metadata and actions into the sticky row at the top of the
@@ -456,11 +418,6 @@ impl PageHead {
         gap_crumb_html(&self.crumbs)
     }
 
-    pub(super) fn subtitle(mut self, text: impl Into<String>) -> Self {
-        self.subtitle = Some(text.into());
-        self
-    }
-
     pub(super) fn meta(mut self, meta: PageMeta) -> Self {
         self.meta.push(meta);
         self
@@ -470,97 +427,6 @@ impl PageHead {
         self.actions.push(action);
         self
     }
-
-    /// Raw markup rendered between the title block and actions (search form).
-    pub(super) fn aside(mut self, html: impl Into<String>) -> Self {
-        self.aside = Some(html.into());
-        self
-    }
-
-    pub(super) fn render(&self) -> String {
-        let subtitle = self
-            .subtitle
-            .as_ref()
-            .map(|text| format!("<p class=\"page-subtitle\">{}</p>", escape_html(text)))
-            .unwrap_or_default();
-        let meta = if self.meta.is_empty() || self.island_layout {
-            String::new()
-        } else {
-            format!(
-                "<div class=\"page-meta\">{}</div>",
-                self.meta.iter().map(PageMeta::render).collect::<String>()
-            )
-        };
-        let actions = if self.actions.is_empty() || self.island_layout {
-            String::new()
-        } else {
-            format!(
-                "<div class=\"page-actions\">{}</div>",
-                self.actions
-                    .iter()
-                    .map(PageAction::render)
-                    .collect::<String>()
-            )
-        };
-        let inner_class = if self.aside.is_some() {
-            "head-inner page-head-inner has-aside"
-        } else {
-            "head-inner page-head-inner"
-        };
-        let has_header = !self.title_in_topbar
-            || !meta.is_empty()
-            || self.aside.is_some()
-            || !actions.is_empty();
-        if has_header {
-            format!(
-                "<header class=\"page-head {kind}\"><div class=\"{inner_class}\">\
-                 <div class=\"grow\">{title_tag}{subtitle}{meta}</div>{aside}{actions}\
-                 </div></header>",
-                kind = self.kind,
-                title_tag = if self.title_in_topbar {
-                    String::new()
-                } else {
-                    format!("<h1>{}</h1>", escape_html(&self.title))
-                },
-                aside = self.aside.as_deref().unwrap_or_default()
-            )
-        } else {
-            String::new()
-        }
-    }
-}
-
-fn topbar_search(query: &str, dir: &str, content_search: bool) -> String {
-    let placeholder = if content_search {
-        "搜索文件名和内容"
-    } else {
-        "搜索文件名"
-    };
-    let dir_href = if dir.is_empty() {
-        String::new()
-    } else {
-        format!("&dir={}", utf8_percent_encode(dir, NON_ALPHANUMERIC))
-    };
-    format!(
-        "<div class=\"search-wrap\">\
-         <a class=\"icon-btn search-open\" id=\"search-open\" href=\"/search?__mirador=search{dir_href}\" \
-         data-loading-scene=\"generic\" \
-         aria-label=\"全局搜索\" data-tip=\"全局搜索\" \
-         aria-expanded=\"false\">{search}</a>\
-         <div class=\"search-pop\" id=\"search-pop\" hidden>\
-         <form class=\"search-form\" id=\"search-form\" action=\"/search\" method=\"get\" role=\"search\" \
-         data-loading-scene=\"search\">\
-         <input type=\"hidden\" name=\"__mirador\" value=\"search\">{dir_input}\
-         {search}<input id=\"search-input\" type=\"search\" name=\"q\" value=\"{query}\" \
-         placeholder=\"{placeholder}\" aria-label=\"{placeholder}\" autocomplete=\"off\">\
-         <button class=\"search-submit\" type=\"submit\">搜索</button></form>\
-         <div class=\"search-hint\"><span><kbd class=\"kbd\">Enter</kbd> 打开搜索页</span>\
-         <span><kbd class=\"kbd\">Esc</kbd> 关闭</span></div></div></div>",
-        search = icon("search"),
-        dir_input = search_scope_input(Some(dir)),
-        placeholder = placeholder,
-        query = escape_html(query)
-    )
 }
 
 fn page_class(kind: PageKind) -> &'static str {
@@ -568,7 +434,6 @@ fn page_class(kind: PageKind) -> &'static str {
         PageKind::Dir => "dir",
         PageKind::Doc => "doc",
         PageKind::Source => "source",
-        PageKind::Search => "search",
         PageKind::Other => "other",
     }
 }
@@ -577,9 +442,6 @@ fn page_class(kind: PageKind) -> &'static str {
 fn page_islands(state: &AppState, page: &Page, is_doc: bool, source_lite: bool) -> String {
     let has_island_head = page.island_head.is_some();
     let mut islands = vec!["appearance", "nav"];
-    if !state.no_search {
-        islands.push("search");
-    }
     if has_island_head {
         islands.extend(["islandhead", "more"]);
     }
@@ -656,7 +518,7 @@ fn instance_info_html(state: &AppState) -> String {
 
 /// highlight.js only matters when the page actually renders code: source pages
 /// always, Markdown pages only when the server-rendered body has a `<pre>`
-/// block. Directory/search/error pages skip the 1 MB bundle.
+/// block. Directory/error pages skip the 1 MB bundle.
 fn highlight_assets(
     state: &AppState,
     page: &Page,
@@ -707,19 +569,14 @@ fn appearance_pop_html(palette_options: &str) -> String {
     )
 }
 
-fn topbar_html(
-    search: &str,
-    topbar_title: &str,
-    instance_info: &str,
-    palette_options: &str,
-) -> String {
+fn topbar_html(topbar_title: &str, instance_info: &str, palette_options: &str) -> String {
     format!(
         "<header class=\"topbar\">\
          <a class=\"icon-btn brand\" href=\"/\" aria-label=\"返回首页\" data-loading-scene=\"generic\">{home}</a>\
          <button class=\"icon-btn nav-toggle\" id=\"nav-toggle\" type=\"button\" aria-label=\"打开全站导航\" \
          data-tip=\"全站导航\" aria-expanded=\"false\">{panel}</button>\
          {topbar_title}\
-         <div class=\"topbar-actions\">{search}{appearance}{instance_info}</div>\
+         <div class=\"topbar-actions\">{appearance}{instance_info}</div>\
          </header>",
         home = icon("home"),
         panel = icon("panel"),
@@ -735,16 +592,6 @@ pub(super) async fn html_page(
 ) -> Response {
     let nonce = random_nonce();
     let version = crate::assets::asset_version();
-    let search_dir = page_search_dir(&state.root, page.kind, &page.rel);
-    let search = if state.no_search {
-        String::new()
-    } else {
-        topbar_search(
-            &page.query,
-            &search_dir,
-            state.plugins.service(ServiceKind::ContentSearch),
-        )
-    };
     let is_doc = page.kind == PageKind::Doc;
     let source_lite = page.kind == PageKind::Source && page.body.contains("data-source-lite=\"1\"");
     let shell_class = if is_doc { "shell has-toc" } else { "shell" };
@@ -782,7 +629,6 @@ pub(super) async fn html_page(
         },
     );
     let topbar = topbar_html(
-        &search,
         &page
             .topbar_title
             .as_deref()
@@ -872,7 +718,6 @@ pub(super) async fn error_page_titled(
         Page {
             title: title.to_string(),
             rel: String::new(),
-            query: String::new(),
             kind: PageKind::Other,
             body,
             topbar_title: None,

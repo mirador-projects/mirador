@@ -26,16 +26,10 @@ fn sample_stored() -> StoredSettings {
         archive_max_entries: Some(1234),
         archive_max_entry_bytes: Some("50M".to_string()),
         archive_cache_bytes: Some("3G".to_string()),
-        search_scan_files: Some(1800),
-        search_scan_time_ms: Some(900),
-        search_max_groups: Some(25),
-        search_max_hits: Some(150),
-        search_hits_per_file: Some(4),
         folder_zip_max_bytes: Some("128M".to_string()),
         format_max_output_bytes: Some("16M".to_string()),
         format_max_concurrency: Some(3),
         archive_max_depth: Some(3),
-        no_search: Some(true),
         tls_cert: Some("/stored/tls/cert.pem".to_string()),
         tls_key: Some("/stored/tls/key.pem".to_string()),
         verbose: Some(true),
@@ -183,12 +177,10 @@ fn stored_settings_round_trip_saves_plugins_and_ignores_unknown_fields() {
     assert_eq!(loaded.export_max_pages, Some(11));
     assert_eq!(loaded.export_max_depth, Some(5));
     assert_eq!(loaded.archive_max_entries, Some(1234));
-    assert_eq!(loaded.search_max_groups, Some(25));
     assert_eq!(loaded.folder_zip_max_bytes.as_deref(), Some("128M"));
     assert_eq!(loaded.format_max_output_bytes.as_deref(), Some("16M"));
     assert_eq!(loaded.format_max_concurrency, Some(3));
     assert_eq!(loaded.archive_max_depth, Some(3));
-    assert_eq!(loaded.no_search, Some(true));
     assert_eq!(loaded.tls_cert.as_deref(), Some("/stored/tls/cert.pem"));
     assert_eq!(loaded.tls_key.as_deref(), Some("/stored/tls/key.pem"));
     assert_eq!(loaded.verbose, Some(true));
@@ -216,6 +208,32 @@ fn stored_settings_round_trip_saves_plugins_and_ignores_unknown_fields() {
     assert!(rewritten.contains("port = 9100"), "{rewritten}");
     assert!(!rewritten.contains("safe"), "{rewritten}");
     assert!(!rewritten.contains("html_port"), "{rewritten}");
+
+    // Removed search settings from older versions are ignored on load and
+    // dropped on the next save; the rest of the file still loads cleanly.
+    std::fs::write(
+        &path,
+        "port = 9100\nsearch_scan_files = 1800\nsearch_scan_time_ms = 900\nsearch_max_groups = 25\nsearch_max_hits = 150\nsearch_hits_per_file = 4\nno_search = true\n",
+    )
+    .unwrap();
+    let loaded = load_stored_from(&path);
+    assert_eq!(loaded.port, Some(9100));
+    save_stored_to(&path, &loaded).unwrap();
+    let rewritten = std::fs::read_to_string(&path).unwrap();
+    assert!(rewritten.contains("port = 9100"), "{rewritten}");
+    for removed in [
+        "search_scan_files",
+        "search_scan_time_ms",
+        "search_max_groups",
+        "search_max_hits",
+        "search_hits_per_file",
+        "no_search",
+    ] {
+        assert!(
+            !rewritten.contains(removed),
+            "stored settings must drop removed {removed}: {rewritten}"
+        );
+    }
 
     // Malformed TOML and a missing file both fall back to defaults.
     std::fs::write(&path, "not = [valid\n").unwrap();
@@ -251,16 +269,10 @@ fn apply_stored_fills_missing_flags_and_explicit_cli_wins() {
     assert_eq!(cli.archive_max_entries, 1234);
     assert_eq!(cli.archive_max_entry_bytes, "50M");
     assert_eq!(cli.archive_cache_bytes, "3G");
-    assert_eq!(cli.search_scan_files, 1800);
-    assert_eq!(cli.search_scan_time_ms, 900);
-    assert_eq!(cli.search_max_groups, 25);
-    assert_eq!(cli.search_max_hits, 150);
-    assert_eq!(cli.search_hits_per_file, 4);
     assert_eq!(cli.folder_zip_max_bytes, "128M");
     assert_eq!(cli.format_max_output_bytes, "16M");
     assert_eq!(cli.format_max_concurrency, 3);
     assert_eq!(cli.archive_max_depth, 3);
-    assert!(cli.no_search);
     assert_eq!(
         cli.tls_cert.as_deref(),
         Some(Path::new("/stored/tls/cert.pem"))
@@ -305,16 +317,6 @@ fn apply_stored_fills_missing_flags_and_explicit_cli_wins() {
         "60M",
         "--archive-cache-bytes",
         "5G",
-        "--search-scan-files",
-        "1900",
-        "--search-scan-time-ms",
-        "950",
-        "--search-max-groups",
-        "26",
-        "--search-max-hits",
-        "151",
-        "--search-hits-per-file",
-        "5",
         "--folder-zip-max-bytes",
         "129M",
         "--format-max-output-bytes",
@@ -323,7 +325,6 @@ fn apply_stored_fills_missing_flags_and_explicit_cli_wins() {
         "4",
         "--archive-max-depth",
         "5",
-        "--no-search",
         "--tls-cert",
         "/cli/tls/cert.pem",
         "--tls-key",
@@ -339,11 +340,9 @@ fn apply_stored_fills_missing_flags_and_explicit_cli_wins() {
     assert_eq!(cli.max_preview, "9K");
     assert_eq!(cli.export_max_pages, 21);
     assert_eq!(cli.archive_max_bytes, "160M");
-    assert_eq!(cli.search_max_groups, 26);
     assert_eq!(cli.folder_zip_max_bytes, "129M");
     assert_eq!(cli.format_max_concurrency, 4);
     assert_eq!(cli.archive_max_depth, 5);
-    assert!(cli.no_search);
     assert_eq!(
         cli.tls_cert.as_deref(),
         Some(Path::new("/cli/tls/cert.pem"))
@@ -353,8 +352,9 @@ fn apply_stored_fills_missing_flags_and_explicit_cli_wins() {
 
     let limits = cli.limits().unwrap();
     assert_eq!(limits.archive.max_bytes, 160 * 1024 * 1024);
-    assert_eq!(limits.search.scan_files, 1900);
+    assert_eq!(limits.archive.max_entries, 4321);
     assert_eq!(limits.format.max_output_bytes, 17 * 1024 * 1024);
+    assert_eq!(limits.format.max_concurrency, 4);
 }
 
 #[test]
@@ -413,26 +413,6 @@ fn stored_limits_default_old_profiles_and_reject_invalid_values() {
         },
         StoredSettings {
             archive_cache_bytes: Some("0".to_string()),
-            ..Default::default()
-        },
-        StoredSettings {
-            search_scan_files: Some(0),
-            ..Default::default()
-        },
-        StoredSettings {
-            search_scan_time_ms: Some(0),
-            ..Default::default()
-        },
-        StoredSettings {
-            search_max_groups: Some(0),
-            ..Default::default()
-        },
-        StoredSettings {
-            search_max_hits: Some(0),
-            ..Default::default()
-        },
-        StoredSettings {
-            search_hits_per_file: Some(0),
             ..Default::default()
         },
         StoredSettings {

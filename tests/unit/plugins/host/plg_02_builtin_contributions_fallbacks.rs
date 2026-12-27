@@ -81,13 +81,7 @@ fn builtin_plugins_publish_exact_typed_contributions() {
         .iter()
         .map(|s| (s.service, s.plugin_id.as_str()))
         .collect();
-    assert_eq!(
-        services,
-        vec![
-            (ServiceKind::Highlight, "ext-highlight"),
-            (ServiceKind::ContentSearch, "ext-search-content"),
-        ]
-    );
+    assert_eq!(services, vec![(ServiceKind::Highlight, "ext-highlight")]);
     for kind in [
         PreviewKind::Archive,
         PreviewKind::Html,
@@ -112,7 +106,6 @@ fn builtin_plugins_publish_exact_typed_contributions() {
         assert!(host.island(island), "{island:?}");
     }
     assert!(host.highlight_enabled());
-    assert!(host.service(ServiceKind::ContentSearch));
 }
 
 #[cfg(unix)]
@@ -177,10 +170,6 @@ fn closing_each_builtin_rolls_back_its_ports_and_dependents() {
         PluginStatus::Disabled
     );
 
-    let host = disabled(&[("ext-search-content", false)]);
-    assert!(!host.service(ServiceKind::ContentSearch));
-    assert!(host.preview(PreviewKind::Markdown));
-
     let host = disabled(&[("ext-export", false)]);
     assert!(!host.action(ActionKind::Export));
     assert!(!host.island(IslandKind::Export));
@@ -204,14 +193,9 @@ fn multi_plugin_disable_combinations_keep_independent_ports() {
     assert!(host.action(ActionKind::HtmlSource));
     assert!(host.island(IslandKind::Media));
 
-    let host = disabled(&[
-        ("ext-source", false),
-        ("ext-highlight", false),
-        ("ext-search-content", false),
-    ]);
+    let host = disabled(&[("ext-source", false), ("ext-highlight", false)]);
     assert!(!host.preview(PreviewKind::Source));
     assert!(!host.highlight_enabled());
-    assert!(!host.service(ServiceKind::ContentSearch));
     assert!(host.preview(PreviewKind::Markdown));
     assert_eq!(
         record(&host, "ext-highlight").status,
@@ -236,5 +220,5 @@ fn portable_revert_checks_need_no_system_tools() {
     assert_eq!(host.actions.len(), 2);
     assert_eq!(host.islands.len(), 7);
     assert_eq!(host.assets.len(), 2);
-    assert_eq!(host.services.len(), 2);
+    assert_eq!(host.services.len(), 1);
 }

@@ -81,9 +81,6 @@ fn ui_icon(name: &str) -> Option<&'static str> {
         "lock" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"lock\" aria-hidden=\"true\"></span>"
         }
-        "file-search" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"find_in_page\" aria-hidden=\"true\"></span>"
-        }
         "external" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"open_in_new\" aria-hidden=\"true\"></span>"
         }
@@ -114,9 +111,6 @@ fn content_icon(name: &str) -> Option<&'static str> {
         }
         "format_align_left" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"format_align_left\" aria-hidden=\"true\"></span>"
-        }
-        "format_list_bulleted" => {
-            "<span class=\"icon material-symbols-rounded\" data-icon=\"format_list_bulleted\" aria-hidden=\"true\"></span>"
         }
         "schedule" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"schedule\" aria-hidden=\"true\"></span>"

@@ -302,7 +302,7 @@ async fn lazy_dir_rejects_traversal_hidden_skipped_and_symlink_paths() {
     {
         let link_root = fixture.dir_path().join("root-link");
         std::os::unix::fs::symlink(fixture.root(), &link_root).unwrap();
-        let raw_state = AppState::new(link_root, false, 0);
+        let raw_state = AppState::new(link_root, 0);
         let raw_app = router(raw_state);
         let reply = get(&raw_app, "/_nav?__mirador=nav&dir=alpha").await;
         assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.text());

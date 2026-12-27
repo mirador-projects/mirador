@@ -47,7 +47,7 @@ export const feature = {
       const src1 = await start(
         [
           'run', 'src1', '--root', rootA, '--host', '127.0.0.1', '--port', String(port1),
-          '--max-preview', '7K', '--export-max-pages', '12', '--search-max-groups', '25',
+          '--max-preview', '7K', '--export-max-pages', '12',
           '--archive-max-depth', '3', '--folder-zip-max-bytes', '5M',
           '--tls-cert', join(src1Tls, 'cert.pem'), '--tls-key', join(src1Tls, 'key.pem'),
         ],
@@ -70,7 +70,11 @@ export const feature = {
         cfg1,
       );
       let dst1Settings = await readSettings(cfg1, 'dst1');
-      t.eq('--from inherits search groups from source', dst1Settings.fields.search_max_groups, 25);
+      t.eq(
+        '--from stores no removed search fields',
+        ['search_max_groups', 'no_search'].some((key) => key in dst1Settings.fields),
+        false,
+      );
       t.eq('--from inherits export pages', dst1Settings.fields.export_max_pages, 12);
       t.eq('--from inherits folder zip limit', dst1Settings.fields.folder_zip_max_bytes, '5M');
       t.eq('--from inherits archive depth', dst1Settings.fields.archive_max_depth, 3);

@@ -74,7 +74,6 @@ async fn max_preview_boundaries_and_lightweight_attributes() {
             [
                 "appearance",
                 "nav",
-                "search",
                 "islandhead",
                 "more",
                 "totop",
@@ -104,7 +103,6 @@ async fn max_preview_boundaries_and_lightweight_attributes() {
         [
             "appearance",
             "nav",
-            "search",
             "islandhead",
             "more",
             "totop",

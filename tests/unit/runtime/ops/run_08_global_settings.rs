@@ -23,7 +23,7 @@ fn global_app(base: &std::path::Path) -> (Router, std::path::PathBuf) {
         name: "--global".to_string(),
     };
     let runtime = runtime_settings(base, base, GLOBAL_SETTINGS_CODE, location, lock_path);
-    let state = AppState::new(base.to_path_buf(), true, 0)
+    let state = AppState::new(base.to_path_buf(), 0)
         .with_runtime(runtime)
         .with_plugins(Arc::new(PluginHost::builtins()));
     (global_settings_app(state), link_path_in(&config_dir))
@@ -231,7 +231,6 @@ async fn global_settings_app_requires_link_session_and_serves_only_settings_rout
         "plugin-provider-list",
         "class=\"topbar\"",
         "id=\"nav-panel\"",
-        "id=\"search-pop\"",
         "id=\"settings-trust-list\"",
         "id=\"settings-trust-row-template\"",
         "id=\"settings-trust-add\"",

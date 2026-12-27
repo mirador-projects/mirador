@@ -51,7 +51,7 @@ export async function runMed01(t, ctx) {
   const root = ctx.fixtureRoot;
 
   // -------------------------------------------------------------------------
-  // Main origin: rows, raw bytes, headers, SVG CSP, archive, search, Range.
+  // Main origin: rows, raw bytes, headers, SVG CSP, archive, Range.
   // -------------------------------------------------------------------------
   await withServer({ root, noSettings: true }, async (server) => {
     const dir = await fetchHtml(`${server.url}/`);
@@ -180,14 +180,6 @@ export async function runMed01(t, ctx) {
     const innerRaw = await fetchBytes(`${server.url}/bundle.zip/pixel.png`);
     t.eq('MED-01 archive inner bytes and MIME',
       innerRaw.status === 200 && innerRaw.headers.get('content-type') === 'image/png' && sameBytes(innerRaw.bytes, pixelBytes), true);
-
-    // Search by media filename.
-    for (const [query, file] of [['pixel', 'pixel.png'], ['tone', 'tone.wav'], ['clip', 'clip.mp4']]) {
-      const search = await fetchHtml(`${server.url}/search?__mirador=search&q=${query}`);
-      t.eq(`MED-01 search ${query} status`, search.status, 200);
-      t.includes(`MED-01 search ${query} hits ${file}`, search.text, file);
-      t.includes(`MED-01 search ${query} links ${file}`, search.text, `href="/${file}"`);
-    }
 
     // Browser: SVG direct sandbox, <img> embed, archive media viewer.
     await ctx.withPage(async (page) => {

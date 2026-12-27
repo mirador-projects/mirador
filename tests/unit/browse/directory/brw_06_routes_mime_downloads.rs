@@ -626,10 +626,12 @@ async fn internal_routes_prefer_real_files_and_only_matching_markers_activate_th
     fixture.write("_assets/app.js", "a real app js\n");
     let app = router(app_state(fixture.root()));
 
-    // Real files win when the marker is missing or wrong.
+    // Real files win when the marker is missing or wrong; the removed search
+    // marker is ignored like any other wrong marker.
     for (uri, needle) in [
         ("/search", "a real search file"),
         ("/search?__mirador=nav&q=hello", "a real search file"),
+        ("/search?__mirador=search&q=hello", "a real search file"),
         ("/_nav", "a real nav file"),
         ("/_nav?__mirador=search", "a real nav file"),
     ] {
@@ -639,18 +641,6 @@ async fn internal_routes_prefer_real_files_and_only_matching_markers_activate_th
         assert!(reply.text().contains("class=\"source-wrap\""), "{uri}");
     }
     // Matching markers switch to the internal route, not the real file.
-    let search = nav_page(&app, "/search?__mirador=search&q=hello").await;
-    assert_eq!(search.status, StatusCode::OK);
-    assert!(
-        search.text().contains("class=\"search-page-form\""),
-        "{}",
-        search.text()
-    );
-    assert!(
-        !search.text().contains("a real search file"),
-        "{}",
-        search.text()
-    );
     let nav = get(&app, "/_nav?__mirador=nav").await;
     assert_eq!(nav.status, StatusCode::OK);
     assert!(nav.content_type().starts_with("application/json"));

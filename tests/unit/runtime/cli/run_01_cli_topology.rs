@@ -1,24 +1,16 @@
 use clap::CommandFactory;
 use clap::error::ErrorKind;
 use mirador::cli::{Commands, DEFAULT_ARCHIVE_MAX_DEPTH, parse_size_for};
-use mirador::limits::{
-    Limits, MAX_FORMAT_CONCURRENCY, MAX_SEARCH_HITS_PER_FILE, MAX_SEARCH_MAX_GROUPS,
-    MAX_SEARCH_MAX_HITS, MAX_SEARCH_SCAN_FILES, MAX_SEARCH_SCAN_TIME_MS,
-};
+use mirador::limits::{Limits, MAX_FORMAT_CONCURRENCY};
 
 use super::support::{parse_cli, raw_args, root_cli, run_options, try_cli, try_root_cli};
 
-const ALL_LIMIT_FLAGS: [&str; 13] = [
+const ALL_LIMIT_FLAGS: [&str; 8] = [
     "--archive-max-bytes",
     "--archive-max-extracted-bytes",
     "--archive-max-entries",
     "--archive-max-entry-bytes",
     "--archive-cache-bytes",
-    "--search-scan-files",
-    "--search-scan-time-ms",
-    "--search-max-groups",
-    "--search-max-hits",
-    "--search-hits-per-file",
     "--folder-zip-max-bytes",
     "--format-max-output-bytes",
     "--format-max-concurrency",
@@ -133,12 +125,14 @@ fn root_cli_rejects_unknown_commands_and_top_level_server_flags() {
     assert!(try_root_cli(&["run"]).is_err());
     assert!(try_root_cli(&["instances", "--port", "9000"]).is_err());
     assert!(try_root_cli(&["instances", "--root", "/tmp"]).is_err());
-    assert!(try_root_cli(&["instances", "--no-search"]).is_err());
+    assert!(try_root_cli(&["instances", "--archive-max-entries", "5"]).is_err());
     assert!(try_root_cli(&["instances", "--from", "base"]).is_err());
     assert!(try_root_cli(&["settings-link", "docs", "--port", "9000"]).is_err());
     assert!(try_root_cli(&["settings-link", "docs", "--root", "/tmp"]).is_err());
     assert!(try_root_cli(&["settings-link", "docs", "--from", "base"]).is_err());
     assert!(try_root_cli(&["settings-link", "--global", "--json"]).is_err());
+    assert!(try_root_cli(&["run", "docs", "--no-search"]).is_err());
+    assert!(try_root_cli(&["run", "docs", "--search-max-groups", "5"]).is_err());
     assert!(try_cli(&["--port", "9000"]).is_ok());
 }
 
@@ -176,7 +170,6 @@ fn help_and_version_expose_public_surface_and_consequence_notes() {
         "--export-max-pages",
         "--export-max-depth",
         "--archive-max-depth",
-        "--no-search",
         "--tls-cert",
         "--tls-key",
         "--verbose",
@@ -189,6 +182,12 @@ fn help_and_version_expose_public_surface_and_consequence_notes() {
         "--trust",
         "--untrusted",
         "--security-level",
+        "--no-search",
+        "--search-scan-files",
+        "--search-scan-time-ms",
+        "--search-max-groups",
+        "--search-max-hits",
+        "--search-hits-per-file",
     ] {
         assert!(
             !run.contains(removed),
@@ -211,10 +210,6 @@ fn help_and_version_expose_public_surface_and_consequence_notes() {
         "[default: 20000]",
         "[default: 100M]",
         "[default: 4G]",
-        "[default: 2000]",
-        "[default: 1200]",
-        "[default: 40]",
-        "[default: 5]",
         "[default: 256M]",
         "[default: 32M]",
     ] {
@@ -247,7 +242,6 @@ fn defaults_are_stable_for_every_server_option() {
     assert_eq!(cli.host, "127.0.0.1");
     assert_eq!(cli.port, 8000);
     assert_eq!(cli.root, None);
-    assert!(!cli.no_search);
     assert!(!cli.verbose);
     assert_eq!(cli.tls_cert, None);
     assert_eq!(cli.tls_key, None);
@@ -264,11 +258,6 @@ fn defaults_are_stable_for_every_server_option() {
     assert_eq!(cli.archive_max_entries, 20000);
     assert_eq!(cli.archive_max_entry_bytes, "100M");
     assert_eq!(cli.archive_cache_bytes, "4G");
-    assert_eq!(cli.search_scan_files, 2000);
-    assert_eq!(cli.search_scan_time_ms, 1200);
-    assert_eq!(cli.search_max_groups, 40);
-    assert_eq!(cli.search_max_hits, 200);
-    assert_eq!(cli.search_hits_per_file, 5);
     assert_eq!(cli.folder_zip_max_bytes, "256M");
     assert_eq!(cli.format_max_output_bytes, "32M");
     assert_eq!(cli.format_max_concurrency, 2);
@@ -349,7 +338,7 @@ fn size_parsing_accepts_units_and_rejects_invalid_and_overflow() {
 }
 
 #[test]
-fn thirteen_resource_limits_accept_custom_values_and_parse_to_limits() {
+fn eight_resource_limits_accept_custom_values_and_parse_to_limits() {
     let cli = parse_cli(&[
         "--archive-max-bytes",
         "150M",
@@ -361,16 +350,6 @@ fn thirteen_resource_limits_accept_custom_values_and_parse_to_limits() {
         "50M",
         "--archive-cache-bytes",
         "3G",
-        "--search-scan-files",
-        "1800",
-        "--search-scan-time-ms",
-        "900",
-        "--search-max-groups",
-        "25",
-        "--search-max-hits",
-        "150",
-        "--search-hits-per-file",
-        "4",
         "--folder-zip-max-bytes",
         "128M",
         "--format-max-output-bytes",
@@ -384,11 +363,6 @@ fn thirteen_resource_limits_accept_custom_values_and_parse_to_limits() {
     assert_eq!(limits.archive.max_entries, 1234);
     assert_eq!(limits.archive.max_entry_bytes, 50 * 1024 * 1024);
     assert_eq!(limits.archive.cache_bytes, 3 * 1024 * 1024 * 1024);
-    assert_eq!(limits.search.scan_files, 1800);
-    assert_eq!(limits.search.scan_time_ms, 900);
-    assert_eq!(limits.search.max_groups, 25);
-    assert_eq!(limits.search.max_hits, 150);
-    assert_eq!(limits.search.hits_per_file, 4);
     assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
     assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
     assert_eq!(limits.format.max_concurrency, 3);
@@ -405,16 +379,6 @@ fn thirteen_resource_limits_accept_custom_values_and_parse_to_limits() {
         "1",
         "--archive-cache-bytes",
         "1",
-        "--search-scan-files",
-        &MAX_SEARCH_SCAN_FILES.to_string(),
-        "--search-scan-time-ms",
-        &MAX_SEARCH_SCAN_TIME_MS.to_string(),
-        "--search-max-groups",
-        &MAX_SEARCH_MAX_GROUPS.to_string(),
-        "--search-max-hits",
-        &MAX_SEARCH_MAX_HITS.to_string(),
-        "--search-hits-per-file",
-        &MAX_SEARCH_HITS_PER_FILE.to_string(),
         "--folder-zip-max-bytes",
         "1",
         "--format-max-output-bytes",
@@ -439,11 +403,6 @@ fn resource_limits_reject_zero_malformed_and_upper_bounds() {
             "压缩包单条目大小上限必须大于 0",
         ),
         ("--archive-cache-bytes", "压缩包解压缓存上限必须大于 0"),
-        ("--search-scan-files", "搜索单批最多扫描文件数必须大于 0"),
-        ("--search-scan-time-ms", "搜索单批扫描时间上限必须大于 0"),
-        ("--search-max-groups", "搜索结果最多组数必须大于 0"),
-        ("--search-max-hits", "搜索结果最多条数必须大于 0"),
-        ("--search-hits-per-file", "搜索单文件最多条数必须大于 0"),
         (
             "--folder-zip-max-bytes",
             "文件夹打包临时 zip 上限必须大于 0",
@@ -451,7 +410,7 @@ fn resource_limits_reject_zero_malformed_and_upper_bounds() {
         ("--format-max-output-bytes", "格式化输出上限必须大于 0"),
         ("--format-max-concurrency", "格式化并发数必须大于 0"),
     ];
-    assert_eq!(zero_cases.len(), 13);
+    assert_eq!(zero_cases.len(), 8);
     for (flag, expected) in zero_cases {
         let cli = parse_cli(&[flag, "0"]);
         let error = cli.limits().expect_err(flag).to_string();
@@ -459,34 +418,7 @@ fn resource_limits_reject_zero_malformed_and_upper_bounds() {
         assert!(!error.contains("不表示不限制"), "{flag}: {error}");
     }
 
-    let upper_cases = [
-        ("--format-max-concurrency", "17", "格式化并发数不能超过 16"),
-        (
-            "--search-scan-files",
-            "10000001",
-            "搜索单批最多扫描文件数不能超过 10000000",
-        ),
-        (
-            "--search-scan-time-ms",
-            "3600001",
-            "搜索单批扫描时间上限不能超过 3600000",
-        ),
-        (
-            "--search-max-groups",
-            "10001",
-            "搜索结果最多组数不能超过 10000",
-        ),
-        (
-            "--search-max-hits",
-            "100001",
-            "搜索结果最多条数不能超过 100000",
-        ),
-        (
-            "--search-hits-per-file",
-            "10001",
-            "搜索单文件最多条数不能超过 10000",
-        ),
-    ];
+    let upper_cases = [("--format-max-concurrency", "17", "格式化并发数不能超过 16")];
     for (flag, value, expected) in upper_cases {
         let cli = parse_cli(&[flag, value]);
         let error = cli.limits().expect_err(flag).to_string();
@@ -506,7 +438,6 @@ fn resource_limits_reject_zero_malformed_and_upper_bounds() {
     );
 
     for (flag, value) in [
-        ("--search-scan-files", "-1"),
         ("--archive-max-entries", "-1"),
         ("--format-max-concurrency", "abc"),
     ] {
@@ -541,6 +472,23 @@ fn range_checked_options_and_conflicts_are_enforced() {
         assert!(
             try_cli(&[removed]).is_err(),
             "{removed} must be rejected as an unknown option"
+        );
+    }
+    // Search was removed from the product; its old flags must now fail as
+    // unknown arguments instead of being silently accepted or ignored.
+    for removed in [
+        "--no-search",
+        "--search-scan-files=1800",
+        "--search-scan-time-ms=900",
+        "--search-max-groups=25",
+        "--search-max-hits=150",
+        "--search-hits-per-file=4",
+    ] {
+        let error = try_cli(&[removed]).expect_err("removed search flag must be rejected");
+        assert_eq!(
+            error.kind(),
+            ErrorKind::UnknownArgument,
+            "{removed}: {error}"
         );
     }
     for port in ["0", "1", "65535"] {
@@ -616,6 +564,17 @@ fn explicit_flags_maps_every_server_option_and_ignores_other_tokens() {
         "--archive-max-entry-bytes=50M",
         "--archive-cache-bytes",
         "3G",
+        "--folder-zip-max-bytes",
+        "128M",
+        "--format-max-output-bytes=16M",
+        "--format-max-concurrency",
+        "3",
+        "--archive-max-depth=5",
+        "--tls-cert=cert.pem",
+        "--tls-key",
+        "key.pem",
+        "--verbose",
+        "--no-search",
         "--search-scan-files=1800",
         "--search-scan-time-ms",
         "900",
@@ -623,17 +582,6 @@ fn explicit_flags_maps_every_server_option_and_ignores_other_tokens() {
         "--search-max-hits",
         "150",
         "--search-hits-per-file=4",
-        "--folder-zip-max-bytes",
-        "128M",
-        "--format-max-output-bytes=16M",
-        "--format-max-concurrency",
-        "3",
-        "--archive-max-depth=5",
-        "--no-search",
-        "--tls-cert=cert.pem",
-        "--tls-key",
-        "key.pem",
-        "--verbose",
         "--json",
         "--global",
         "--unknown",
@@ -652,16 +600,10 @@ fn explicit_flags_maps_every_server_option_and_ignores_other_tokens() {
         "archive_max_entries",
         "archive_max_entry_bytes",
         "archive_cache_bytes",
-        "search_scan_files",
-        "search_scan_time_ms",
-        "search_max_groups",
-        "search_max_hits",
-        "search_hits_per_file",
         "folder_zip_max_bytes",
         "format_max_output_bytes",
         "format_max_concurrency",
         "archive_max_depth",
-        "no_search",
         "tls_cert",
         "tls_key",
         "verbose",
@@ -681,6 +623,12 @@ fn explicit_flags_maps_every_server_option_and_ignores_other_tokens() {
         "safe",
         "html_port",
         "security_level",
+        "no_search",
+        "search_scan_files",
+        "search_scan_time_ms",
+        "search_max_groups",
+        "search_max_hits",
+        "search_hits_per_file",
     ] {
         assert!(!flags.contains(ignored), "{ignored} must not be explicit");
     }

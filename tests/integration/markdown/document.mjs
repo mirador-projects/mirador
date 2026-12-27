@@ -1,5 +1,5 @@
-// MD-05..MD-07: document page layout/code bar/image zoom, line targeting and
-// search landing, and the lightweight source mode for oversized Markdown.
+// MD-05..MD-07: document page layout/code bar/image zoom, line targeting, and
+// the lightweight source mode for oversized Markdown.
 import { runMd05 } from './_document-05.mjs';
 import { runMd06 } from './_document-06.mjs';
 import { runMd07 } from './_document-07.mjs';
@@ -14,7 +14,7 @@ export const features = [
   },
   {
     id: 'MD-06',
-    title: '文档行定位与搜索落点',
+    title: '文档行定位与行锚点',
     async run(t, ctx) {
       await runMd06(t, ctx);
     },

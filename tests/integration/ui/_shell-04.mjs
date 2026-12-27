@@ -219,7 +219,7 @@ export async function runUi04(t, ctx) {
       await waitIsland(page, 'appearance');
       await waitUntil(page, `document.getElementById('appearance-toggle')?.getAttribute('aria-label')?.includes('潮蓝')`, { timeout: 2000 });
 
-      // ---------- mutual exclusion at desktop width (search popover is desktop-only) ----------
+      // ---------- mutual exclusion at desktop width (appearance / more / instance / nav) ----------
       await page.setViewport(1200, 800);
       await page.goto(`${server.url}/doc.md`);
       await waitIsland(page, 'appearance');
@@ -229,22 +229,19 @@ export async function runUi04(t, ctx) {
       await realClick(page, '#appearance-toggle');
       await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false`, 1500);
       await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))`);
-      t.eq('UI-04 slash opens search above an open appearance layer and focuses the search input',
-        await page.waitFor(`document.getElementById('search-pop')?.hidden === false && document.getElementById('appearance-pop')?.hidden === false && document.activeElement?.id === 'search-input'`, 1500), true);
+      t.eq('UI-04 plain slash no longer opens a search popover and leaves appearance open',
+        await page.evaluate(`!document.getElementById('search-open') && !document.getElementById('search-pop') && !document.getElementById('search-input') && document.getElementById('appearance-pop')?.hidden === false && document.activeElement?.id === 'appearance-toggle'`), true);
       await pressEscape(page);
-      t.eq('UI-04 first Escape closes only the top search layer',
-        await page.waitFor(`document.getElementById('search-pop')?.hidden === true && document.getElementById('appearance-pop')?.hidden === false`, 1500), true);
-      await pressEscape(page);
-      t.eq('UI-04 second Escape closes appearance and returns focus',
+      t.eq('UI-04 Escape closes appearance and returns focus',
         await page.waitFor(`document.getElementById('appearance-pop')?.hidden === true && document.activeElement?.id === 'appearance-toggle'`, 1500), true);
 
-      await page.evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }))`);
-      await page.waitFor(`document.getElementById('search-pop')?.hidden === false`, 1500);
+      await realClick(page, '#appearance-toggle');
+      await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false`, 1500);
       // The island-head "more" button is only visible on narrow viewports; at
       // 1200 the menu is still mounted, so drive its layer through the DOM click.
       await page.evaluate(`document.querySelector('.island-more .more-btn')?.click()`);
-      t.eq('UI-04 opening the more menu dismisses the search popover',
-        await page.waitFor(`document.getElementById('search-pop')?.hidden === true && document.querySelector('.island-more .more-panel')?.hidden === false`, 1500), true);
+      t.eq('UI-04 opening the more menu dismisses the appearance popover',
+        await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false && document.getElementById('appearance-pop')?.hidden === true`, 1500), true);
       await realClick(page, '#appearance-toggle');
       t.eq('UI-04 opening appearance dismisses the more menu',
         await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true && document.getElementById('appearance-pop')?.hidden === false`, 1500), true);
@@ -425,15 +422,18 @@ export async function runUi04(t, ctx) {
           exportPng: getComputedStyle(document.getElementById('export-png')).display,
           copy: getComputedStyle(document.getElementById('copy-file')).display,
           find: getComputedStyle(document.getElementById('find-open')).display,
+          searchOpen: Boolean(document.getElementById('search-open')),
+          searchPop: Boolean(document.getElementById('search-pop')),
         })`);
         t.eq('UI-04 JS disabled differs from app.js failure: no boot script, no stored theme, controls hidden',
           noJs.html === 'no-js' && noJs.theme === null && noJs.mode === null && noJs.palette === 'tide'
           && noJs.appearance === 'none' && noJs.instance === 'none' && noJs.nav === 'none'
           && noJs.tocRail === 'none' && noJs.tocInline === 'none' && noJs.exportPng === 'none', true, JSON.stringify(noJs));
         // Current known boundary: copy/find are server-rendered controls and stay
-        // visible (but inert) without JS. Recorded here so a future fix is visible.
-        t.eq('UI-04 current boundary: no-JS copy/find buttons stay visible but inert',
-          noJs.copy !== 'none' && noJs.find !== 'none', true, JSON.stringify({ copy: noJs.copy, find: noJs.find }));
+        // visible (but inert) without JS. The removed topbar search controls are absent.
+        t.eq('UI-04 current boundary: no-JS copy/find buttons stay visible but inert while removed search controls are absent',
+          noJs.copy !== 'none' && noJs.find !== 'none' && !noJs.searchOpen && !noJs.searchPop, true,
+          JSON.stringify({ copy: noJs.copy, find: noJs.find, searchOpen: noJs.searchOpen, searchPop: noJs.searchPop }));
       } finally {
         await disabled.close();
       }

@@ -24,20 +24,20 @@ integration: tests/integration/settings/page.mjs
 表单 `POST /settings?__mirador=settings`（`multipart/form-data`）包含 6 个默认收起的
 `details.settings-group`：服务、内容与预览、导出、资源限制、TLS 与诊断、插件与能力。
 字段全集：`host`/`port`/`root`；`max_preview`（隐藏基值 + `max_preview_value`/`_unit`）、
-`archive_max_depth`、`no_search`；导出 `export_max_bytes`（隐藏 + 值/单位）、
-`export_max_pages`、`export_max_depth`；13 项资源限制（大小项同样拆值/单位）；TLS 证书/私钥
+`archive_max_depth`；导出 `export_max_bytes`（隐藏 + 值/单位）、
+`export_max_pages`、`export_max_depth`；8 项资源限制（大小项同样拆值/单位）；TLS 证书/私钥
 路径与文件上传、`verbose`；每个非核心插件开关、`plugins_form`、`csrf`、`settings_revision`；
 操作按钮「保存」（`action=save`）与「保存并重启」（`action=restart`）。运行单元页**不渲染**
 `html_port`、`safe`、`trusted`、`security_level`、Trust 路径/编辑器、`formatter_path_*`、
 `format_max_upload_bytes`、`port_tries`、`settings_port`、`profile_name`、
-`plugins_revision`/`trust_revision` 与插件提供者区块。`tls_clear` 仅在配置了 TLS 证书与私钥时
+`plugins_revision`/`trust_revision`、已移除的 `no_search` 与 5 个搜索限制字段、插件提供者区块。`tls_clear` 仅在配置了 TLS 证书与私钥时
 出现（状态见 SET-10）。
 
-服务摘要为「监听地址、端口与根目录」，内容与预览摘要为「预览上限、压缩包嵌套深度与搜索」。
+服务摘要为「监听地址、端口与根目录」，内容与预览摘要为「预览上限与压缩包嵌套深度」。
 页面输出「实例信息」卡（运行单元、配置目录、共享配置的插件与格式化器路径及复制按钮，无
 Trust 行）、「运行状态」卡（实际监听端口与根目录，无 HTML 第二 origin 行）与条件性的「已保存
 待重启」卡（根目录、监听端口；无 HTML 端口）。表单初值按“当前运行值 + 已保存 profile”回显。
-`#settings-unit-baseline` 输出硬编码 HTML 转义的 JSON 基线（不含 `html_port`/`safe`），用于
+`#settings-unit-baseline` 输出硬编码 HTML 转义的 JSON 基线（不含 `html_port`/`safe` 与已移除的搜索键），用于
 确认清单判断是否真的改动。普通表单保存走 303 + 一次性 flash「设置已保存。」；JSON 保存不写
 页面 flash，由前端原地 Toast。会话失效时返回 404 结束页。
 
@@ -52,9 +52,9 @@ Trust 行）、「运行状态」卡（实际监听端口与根目录，无 HTML
 | 路由边界 | 主 origin GET/POST lock；设置 origin 无标记、PUT、HEAD | 404/405；HEAD 空 body 且长度正确 | 单元 + 集成 |
 | 页面外壳与安全头 | 任意运行单元 | title、no-js、settings 岛、无顶栏；严格 CSP + `frame-ancestors 'none'`、XFO/Referrer/no-store/nosniff | 单元 + 集成 |
 | 折叠组 | 初始 HTML | 6 组顺序固定、全部收起；插件 3 个嵌套组收起 | 单元 + 集成 |
-| 字段全集/排除 | 渲染字段名集合 | 运行单元字段齐全；无 `html_port`/`safe`/Trust/全局/端口回退/旧字段 | 单元 + 集成 |
+| 字段全集/排除 | 渲染字段名集合 | 运行单元字段齐全；无 `no_search` 与 5 个搜索限制、无 `html_port`/`safe`/Trust/全局/端口回退/旧字段 | 单元 + 集成 |
 | 实例/运行状态卡 | 运行单元、配置目录、端口、根目录 | 卡片与复制目标存在（无 Trust 行）；运行卡只有监听端口与根目录 | 单元 + 集成 |
-| 分组摘要 | 服务 / 内容与预览 | 「监听地址、端口与根目录」/「预览上限、压缩包嵌套深度与搜索」，无 HTML 第二 origin/安全模式 | 集成（渲染文本） |
+| 分组摘要 | 服务 / 内容与预览 | 「监听地址、端口与根目录」/「预览上限与压缩包嵌套深度」，无 HTML 第二 origin/安全模式 | 集成（渲染文本） |
 | 待重启卡 | 保存新根目录但不重启 | 运行卡保留旧值；待重启卡列保存根目录（不改监听端口）；表单回显保存值；无 HTML 端口行 | 单元 + 集成 |
 | flash | 普通 POST 保存 / JSON 保存 | 303 后一次性显示「设置已保存。」；JSON 不写 flash | 单元 + 集成 |
 | 错误回填与转义 | root 含 `<script>`；自定义 host 含 `<script>`+空白 | 400；值/错误/dialog 全部转义；其它编辑保留 | 单元 + 集成 |
@@ -79,8 +79,8 @@ Trust 行）、「运行状态」卡（实际监听端口与根目录，无 HTML
 
 - 表单错误重渲染把错误放在确认弹窗内（`confirm_error`），页面顶部 `.settings-error` 不再
   输出；有 JS 时由 `data-open-confirm` 自动重开弹窗，无 JS 时错误不可见（详见 SET-08）。
-- 已删除的 `html_port`/`safe` 字段不再出现在表单、baseline、实例卡、运行状态卡或待重启卡；
-  旧表单若仍 POST 这两个键会被服务端忽略（见 SET-07）。
+- 已删除的 `html_port`/`safe` 与 `no_search`/`search_*` 搜索字段不再出现在表单、baseline、实例卡、
+  运行状态卡或待重启卡；旧表单若仍 POST 这些键会被服务端忽略（见 SET-07）。
 - 字段值回显来自 CLI 默认值/启动配置与 profile 合并；`settings_revision` 是磁盘
   `settings.toml` 原始字节的 SHA-256，首启由 `run` 写入初始配置。
 - 设置页 CSP 固定为严格策略并追加 `frame-ancestors 'none'`；`X-Frame-Options: DENY`、

@@ -5,7 +5,7 @@
 本目录是 mirador 的唯一功能台账：每个功能点对应一份规范、一份夹具、一个单元测试组和一条真实二进制/浏览器集成场景。
 测试与夹具也按同一「功能大类 → 功能小类 → 功能点」层级组织，详见 [`tests/README.md`](../../tests/README.md)。
 
-共 **93** 个功能点、**22** 个功能小类、**14** 个功能大类。
+共 **88** 个功能点、**21** 个功能小类、**13** 个功能大类。
 
 | 功能大类 | 功能小类数 | 功能点数 |
 |---|---:|---:|
@@ -16,7 +16,6 @@
 | 目录与导航（`browse`） | 2 | 8 |
 | Markdown 渲染（`markdown`） | 2 | 7 |
 | 源码与文本（`source`） | 1 | 4 |
-| 搜索（`search`） | 1 | 5 |
 | 编码检测（`encoding`） | 1 | 2 |
 | 压缩包（`archives`） | 1 | 6 |
 | 媒体预览（`media`） | 1 | 3 |
@@ -145,7 +144,7 @@
 | 功能点 | 规范 | 夹具 | 单元测试 | 集成测试 |
 |---|---|---|---|---|
 | **MD-05** 文档页布局、代码条与图片放大 | [规范](markdown/document/MD-05.md) | [夹具](../../tests/fixtures/markdown/document/MD-05) | [单元](../../tests/unit_markdown.rs) | [集成](../../tests/integration/markdown/document.mjs) |
-| **MD-06** 文档行定位与搜索落点 | [规范](markdown/document/MD-06.md) | [夹具](../../tests/fixtures/markdown/document/MD-06) | [单元](../../tests/unit_markdown.rs) | [集成](../../tests/integration/markdown/document.mjs) |
+| **MD-06** 文档行定位与行锚点 | [规范](markdown/document/MD-06.md) | [夹具](../../tests/fixtures/markdown/document/MD-06) | [单元](../../tests/unit_markdown.rs) | [集成](../../tests/integration/markdown/document.mjs) |
 | **MD-07** 大 Markdown 轻量源码 | [规范](markdown/document/MD-07.md) | [夹具](../../tests/fixtures/markdown/document/MD-07) | [单元](../../tests/unit_markdown.rs) | [集成](../../tests/integration/markdown/document.mjs) |
 
 ## 源码与文本（`source`）
@@ -159,25 +158,13 @@
 | **SRC-03** 超大文件轻量模式 | [规范](source/view/SRC-03.md) | [夹具](../../tests/fixtures/source/view/SRC-03) | [单元](../../tests/unit_source.rs) | [集成](../../tests/integration/source/view.mjs) |
 | **SRC-04** 查找、复制、下载、minimap 与滚动条 | [规范](source/view/SRC-04.md) | [夹具](../../tests/fixtures/source/view/SRC-04) | [单元](../../tests/unit_source.rs) | [集成](../../tests/integration/source/view.mjs) |
 
-## 搜索（`search`）
-
-### 搜索与结果（`query`）
-
-| 功能点 | 规范 | 夹具 | 单元测试 | 集成测试 |
-|---|---|---|---|---|
-| **SCH-01** 入口、范围、扫描与名称/内容匹配 | [规范](search/query/SCH-01.md) | [夹具](../../tests/fixtures/search/query/SCH-01) | [单元](../../tests/unit_search.rs) | [集成](../../tests/integration/search/query.mjs) |
-| **SCH-02** 当前目录优先、排序与分组 | [规范](search/query/SCH-02.md) | [夹具](../../tests/fixtures/search/query/SCH-02) | [单元](../../tests/unit_search.rs) | [集成](../../tests/integration/search/query.mjs) |
-| **SCH-03** 分批扫描、游标、限制与继续搜索 | [规范](search/query/SCH-03.md) | [夹具](../../tests/fixtures/search/query/SCH-03) | [单元](../../tests/unit_search.rs) | [集成](../../tests/integration/search/query.mjs) |
-| **SCH-04** 计数、截断、空态与无 JS | [规范](search/query/SCH-04.md) | [夹具](../../tests/fixtures/search/query/SCH-04) | [单元](../../tests/unit_search.rs) | [集成](../../tests/integration/search/query.mjs) |
-| **SCH-05** 结果链接、行定位与搜索交互 | [规范](search/query/SCH-05.md) | [夹具](../../tests/fixtures/search/query/SCH-05) | [单元](../../tests/unit_search.rs) | [集成](../../tests/integration/search/query.mjs) |
-
 ## 编码检测（`encoding`）
 
 ### 检测与消费（`detect`）
 
 | 功能点 | 规范 | 夹具 | 单元测试 | 集成测试 |
 |---|---|---|---|---|
-| **ENC-01** 编码检测顺序、解码、标签与预览/搜索 | [规范](encoding/detect/ENC-01.md) | [夹具](../../tests/fixtures/encoding/detect/ENC-01) | [单元](../../tests/unit_encoding.rs) | [集成](../../tests/integration/encoding/detect.mjs) |
+| **ENC-01** 编码检测顺序、解码、标签与预览 | [规范](encoding/detect/ENC-01.md) | [夹具](../../tests/fixtures/encoding/detect/ENC-01) | [单元](../../tests/unit_encoding.rs) | [集成](../../tests/integration/encoding/detect.mjs) |
 | **ENC-02** raw/下载/子资源 charset 与二进制嗅探 | [规范](encoding/detect/ENC-02.md) | [夹具](../../tests/fixtures/encoding/detect/ENC-02) | [单元](../../tests/unit_encoding.rs) | [集成](../../tests/integration/encoding/detect.mjs) |
 
 ## 压缩包（`archives`）
@@ -191,7 +178,7 @@
 | **ARC-03** 安全、预算、解压缓存与错误分类 | [规范](archives/browse/ARC-03.md) | [夹具](../../tests/fixtures/archives/browse/ARC-03) | [单元](../../tests/unit_archives.rs) | [集成](../../tests/integration/archives/browse.mjs) |
 | **ARC-04** 链接、特殊条目与根内边界 | [规范](archives/browse/ARC-04.md) | [夹具](../../tests/fixtures/archives/browse/ARC-04) | [单元](../../tests/unit_archives.rs) | [集成](../../tests/integration/archives/browse.mjs) |
 | **ARC-05** 加密压缩包、密码弹窗与解锁会话 | [规范](archives/browse/ARC-05.md) | [夹具](../../tests/fixtures/archives/browse/ARC-05) | [单元](../../tests/unit_archives.rs) | [集成](../../tests/integration/archives/browse.mjs) |
-| **ARC-06** 压缩包内预览、导航/搜索边界与文件夹打包 | [规范](archives/browse/ARC-06.md) | [夹具](../../tests/fixtures/archives/browse/ARC-06) | [单元](../../tests/unit_archives.rs) | [集成](../../tests/integration/archives/browse.mjs) |
+| **ARC-06** 压缩包内预览、导航边界与文件夹打包 | [规范](archives/browse/ARC-06.md) | [夹具](../../tests/fixtures/archives/browse/ARC-06) | [单元](../../tests/unit_archives.rs) | [集成](../../tests/integration/archives/browse.mjs) |
 
 ## 媒体预览（`media`）
 

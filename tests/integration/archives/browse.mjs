@@ -40,7 +40,7 @@ export const features = [
   },
   {
     id: 'ARC-06',
-    title: '压缩包内预览、导航/搜索边界与文件夹打包',
+    title: '压缩包内预览、导航边界与文件夹打包',
     browser: true,
     run: arc06,
   },

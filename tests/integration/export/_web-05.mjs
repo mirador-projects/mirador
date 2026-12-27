@@ -94,7 +94,7 @@ async function packageCheck(t, server) {
       index.includes('href="collision.md.html"') && index.includes('href="dir-conflict.md.html"') && index.includes('href="encoding.md.html"'),
       index.includes('src="pic.png"') && index.includes('src="pixel.webp"'),
       index.includes('data-table-layout') && index.includes('data-table-nowrap'),
-      !index.includes('nav-panel') && !index.includes('search-pop') && !index.includes('toc-rail') && !index.includes('app.js'),
+      !index.includes('nav-panel') && !index.includes('data-islands') && !index.includes('toc-rail') && !index.includes('app.js'),
     ], [true, true, true, true, true, true, true, true, true]);
   const sub = text('sub/index.html');
   t.eq('directory page hides dotfiles/node_modules/target and encodes special link names', [
