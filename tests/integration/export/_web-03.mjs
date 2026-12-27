@@ -59,7 +59,7 @@ async function cleanLightExport(t, ctx, server) {
       !html.includes('class="topbar"'),
       !html.includes('class="crumbs"'),
       !html.includes('class="toc-rail"') && !html.includes('class="toc-island"'),
-      !html.includes('island-head') && !html.includes('page-head'),
+      !html.includes('class="island-head') && !html.includes('class="page-head'),
       !html.includes('id="export-png"') && !html.includes('id="export-html"'),
     ], [true, true, true, true, true, true]);
 
@@ -85,10 +85,11 @@ async function cleanLightExport(t, ctx, server) {
     ], [true, true, true, true]);
     t.eq('raw s, tables and blockquotes survive in the article', [
       html.includes('<s>删除线语义</s>'),
-      html.includes('<table>'),
+      html.includes('data-table-layout="1"'),
+      html.includes('jdbc:postgresql://db-prod-01.internal.example.com:5432/orders_prod'),
       html.includes('<blockquote'),
       html.includes('id="root-section"'),
-    ], [true, true, true, true]);
+    ], [true, true, true, true, true]);
     t.eq('no Material Symbols font or server asset URL is embedded', [
       !html.includes('Material Symbols'),
       !html.includes('material-symbols-rounded.woff2'),
@@ -110,14 +111,14 @@ async function cleanLightExport(t, ctx, server) {
       !html.includes('[data-theme="dark"]'),
       !html.includes('prefers-color-scheme: dark'),
     ], [true, true, true, true]);
-    t.eq('export CSS skips app print rules and keeps its own print fallback', [
+    t.eq('export CSS reuses the shared print rules for tables', [
       html.includes('@page { margin: 16mm 14mm; }'),
+      html.includes('.markdown-body .table-scroll { overflow: visible !important;'),
+      html.includes('.markdown-body col { width: auto !important; }'),
+      html.includes('.markdown-body th, .markdown-body td { width: auto !important;'),
       html.includes('table-layout: fixed !important'),
-      html.includes('overflow-wrap: anywhere !important'),
-      html.includes('min-width: 0 !important'),
       html.includes('html.no-export-js .copy-btn { display: none; }'),
-      html.includes('html { color-scheme: light; }'),
-      !html.includes('.topbar') && !html.includes('@media print{html{color-scheme:light}'),
+      html.includes('@media print'),
     ], [true, true, true, true, true, true, true]);
     t.eq('code blocks are rebuilt with language bar, highlighting and copy button', [
       html.includes('class="code-bar"'),
@@ -184,12 +185,54 @@ async function cleanLightExport(t, ctx, server) {
       mediaState.zoomHref,
     ], [0, true, true, 0, true, `${server.url}/pic.png`]);
 
+    const tableMeasure = () => page.evaluate(`(() => {
+      const table = Array.from(document.querySelectorAll('.markdown-body table')).find((node) => node.textContent.includes('jdbc:postgresql'));
+      const wrap = table?.closest('.table-scroll');
+      const cols = table ? Array.from(table.querySelectorAll(':scope > colgroup[data-table-cols] > col')).map((col) => Math.round(parseFloat(col.style.width))) : [];
+      const longCell = table?.querySelector('tbody tr td:nth-child(2)');
+      const longHeader = table?.querySelectorAll('thead th')[1];
+      return {
+        layouts: document.querySelectorAll('.markdown-body table[data-table-layout]').length,
+        cols,
+        fills: Boolean(table && wrap && Math.abs(table.getBoundingClientRect().width - wrap.getBoundingClientRect().width) <= 2),
+        scrollable: Boolean(wrap && wrap.scrollWidth > wrap.clientWidth + 1),
+        longWrapped: Boolean(longCell && longCell.getBoundingClientRect().height > 40),
+        longNowrap: Boolean(longHeader && longHeader.hasAttribute('data-table-nowrap')),
+        pageOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+      };
+    })()`);
+    await page.waitFor(`document.querySelectorAll('.markdown-body table[data-table-layout]').length >= 2`, 3000);
+    const initialTables = await tableMeasure();
+    t.eq('offline export applies the shared table layout to raw and Markdown tables', [
+      initialTables.layouts,
+      initialTables.fills,
+      initialTables.scrollable,
+      initialTables.cols[0] === 96,
+      initialTables.cols[1] >= 1000,
+      initialTables.longWrapped,
+      initialTables.longNowrap,
+      initialTables.pageOverflow,
+    ], [2, true, false, true, true, true, false, false]);
+
     await page.evaluate(`document.execCommand = () => true;`);
     await click(page, '.copy-btn');
     const copied = await page.waitFor(`document.querySelector('.copy-label')?.textContent === '已复制' && document.querySelector('.copy-btn')?.dataset.copyState === 'copied'`, 2000);
     const copyState = await page.evaluate(`(() => { const button = document.querySelector('.copy-btn'); return { aria: button?.getAttribute('aria-label'), path: button?.querySelector('svg path')?.getAttribute('d'), animation: getComputedStyle(button.querySelector('svg')).animationName }; })()`);
     t.eq('offline copy button shows copied state, check glyph and pop animation', [copied, copyState.aria, copyState.path, copyState.animation], [true, '已复制', 'M20 6 9 17l-5-5', 'copy-feedback-pop']);
     t.eq('offline copy button returns to idle after its feedback timer', await page.waitFor(`document.querySelector('.copy-btn')?.dataset.copyState === 'idle' && document.querySelector('.copy-label')?.textContent === '复制' && document.querySelector('.copy-btn')?.getAttribute('aria-label') === '复制代码' && document.querySelector('.copy-btn svg rect') !== null`, 5000), true);
+
+    await page.setViewport(1000, 900);
+    await page.waitFor(`(() => { const node = Array.from(document.querySelectorAll('.markdown-body table')).find((table) => table.textContent.includes('jdbc:postgresql')); return Boolean(node && node.getBoundingClientRect().width <= 910); })()`, 3000);
+    const resizedTables = await tableMeasure();
+    t.eq('offline export reflows tables on resize with the embedded shared runtime', [
+      resizedTables.cols[0] === 96,
+      resizedTables.cols[1] < initialTables.cols[1],
+      resizedTables.fills,
+      resizedTables.scrollable,
+      resizedTables.longWrapped,
+    ], [true, true, true, false, true]);
+    await page.setViewport(1440, 900);
+    await page.waitFor(`(() => { const node = Array.from(document.querySelectorAll('.markdown-body table')).find((table) => table.textContent.includes('jdbc:postgresql')); return Boolean(node && node.getBoundingClientRect().width >= 1000); })()`, 3000);
 
     await page.evaluate(`(() => { const link = Array.from(document.querySelectorAll('a[href^="#p"]')).find((a) => a.textContent.trim() === 'Guide'); link?.click(); })()`);
     t.eq('in-file navigation shows the linked Guide page', await page.waitFor(`location.hash.startsWith('#p') && document.body.textContent.includes('详情内容') && !document.body.textContent.includes('单文件导出')`, 3000), true);

@@ -23,7 +23,7 @@ integration: tests/integration/delivery/quality.mjs
 | 依赖审计 | `cargo audit`；`cargo deny check advisories licenses bans sources` | 漏洞、许可证、禁用源 |
 | 产物冒烟 | `bash tests/smoke-artifact.sh target/release/mirador` | 无仓库依赖的发布二进制基础行为 |
 
-`tests/run-all.sh` 依次执行上述门禁、构建 release、运行全部功能集成套件、111 基线探针、源码性能预算和产物冒烟。CI 的 `test` job 在 Linux 跑完整链路（另含 Windows Rust 测试/构建），`msrv`、`baseline`、`audit` 独立 job 分别验证最低 Rust、旧 Chromium 与依赖审计。`deny.toml` 定义许可证/禁用项策略。
+`tests/run-all.sh` 依次执行上述门禁、构建 release、运行全部功能集成套件、111 基线探针、源码性能预算和产物冒烟。脚本同时把完整输出写入固定的 `.logs/run-all.log`（可用 `MIRADOR_RUN_ALL_LOG` 覆盖路径），终端仍实时显示；`.logs/` 已在 `.gitignore` 中排除，验收日志不进入 Git，也不写入 `docs/testing/evidence/`。CI 的 `test` job 在 Linux 跑完整链路（另含 Windows Rust 测试/构建），`msrv`、`baseline`、`audit` 独立 job 分别验证最低 Rust、旧 Chromium 与依赖审计。`deny.toml` 定义许可证/禁用项策略。
 
 ## 分支矩阵
 
@@ -34,6 +34,7 @@ integration: tests/integration/delivery/quality.mjs
 | 代码规模 | 新增超限文件/函数或未收紧基线 | 失败；超限项只能下降 | 集成（真实运行） |
 | 文档链接 | 新文档死链 | `check-doc-links.mjs` 失败 | 集成 |
 | 依赖审计 | 漏洞/许可证/禁用源 | `cargo audit`/`cargo deny` 失败 | run-all + CI |
+| 验收日志 | 运行 `tests/run-all.sh` | 终端与固定 `.logs/run-all.log` 同步输出；`.logs/` 被 `.gitignore` 排除；证据目录不产生日志 | 单元 + 集成 |
 | 本地/CI 对齐 | 本机与 CI 命令 | 本地 run-all 覆盖 CI test/audit 的主要命令；差异仅 MSRV、旧 Chromium、平台矩阵 | 静态 + CI |
 | 产物冒烟 | release 二进制 | 目录、Markdown、资产、下载、CSP、nosniff 通过 | run-all/CI |
 

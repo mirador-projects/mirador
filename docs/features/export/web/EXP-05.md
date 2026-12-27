@@ -19,11 +19,11 @@ integration: tests/integration/export/web.mjs
 
 ### `build_zip` 打包
 
-入口 Markdown 生成 `index.html`；其他 Markdown 生成 `<rel>.html`；HTML 页保留原 `<rel>` 路径；被链接目录生成 `<rel>/index.html`（目录列表来自 `dir_listing_html`：隐藏以 `.` 开头项与目录 `node_modules`、`target`，目录在前再按名称排序，链接逐段编码）。资源保留原路径。文档与资源统一做路径冲突去重：冲突时在最后一个扩展名前加 `.1`、`.2`…（实测入口 `index.html` 与真实 `index.html` 冲突→`index.1.html`；目录页 `pages/index.html` 与 HTML 页冲突→`pages/index.1.html`；真实 `_mirador/offline.css` 资源→`_mirador/offline.1.css`）。保留 `_mirador/offline.css`（Roboto 字体按正文需要嵌入正体/斜体/Mono，解析 `@font-face` 后拼 App/CSS/Markdown/Highlight/离线补充样式）与 `_mirador/highlight.min.js`；不含 `_mirador/app.js`、TOC、导航、搜索或导出界面。
+入口 Markdown 生成 `index.html`；其他 Markdown 生成 `<rel>.html`；HTML 页保留原 `<rel>` 路径；被链接目录生成 `<rel>/index.html`（目录列表来自 `dir_listing_html`：隐藏以 `.` 开头项与目录 `node_modules`、`target`，目录在前再按名称排序，链接逐段编码）。资源保留原路径。文档与资源统一做路径冲突去重：冲突时在最后一个扩展名前加 `.1`、`.2`…（实测入口 `index.html` 与真实 `index.html` 冲突→`index.1.html`；目录页 `pages/index.html` 与 HTML 页冲突→`pages/index.1.html`；真实 `_mirador/offline.css` 资源→`_mirador/offline.1.css`）。保留 `_mirador/offline.css`（Roboto 字体按正文需要嵌入正体/斜体/Mono，解析 `@font-face` 后拼 App/CSS/Markdown/Highlight/离线补充样式；其中 App 样式包含共享表格屏幕/打印规则）与 `_mirador/highlight.min.js`；每个离线页内联同一份共享表格列宽运行时（不额外生成脚本文件）；不含 `_mirador/app.js`、TOC、导航、搜索或导出界面。
 
 `build_zip(root, entry_rel, style, theme, palette)` 没有模式/跟随参数，始终递归跟随 root（归档为解压树根）内同源 Markdown/HTML/目录及 CSS `url()`/`@import` 与 HTML 引用的资源；root 内软链接解析到 root 内文件时按目标打包，指向 root 外的链接不读取、不打包（`safe_file`/`safe_dir` 做 canonicalize + `starts_with(root)` 校验），链接保持服务端渲染出的根相对地址（如 `/guide.md`；归档包相对解压树，如 `/docs/guide.md`）。目录/HTML 的链接与 `src/srcset/href/poster` 重写为相对包内路径；CSS 资产 `url()` 重写为相对路径。HTML 页先按编码检测解码为 UTF-8，`normalize_html_charset` 把 `<meta charset>`/`http-equiv` 改为 `utf-8` 或在 `<head>`/`<html>`/doctype 后插入 `<meta charset="utf-8">`（不误改 description 中的 charset 文本）；GBK Markdown/HTML/CSS 均转为 UTF-8 且不出现替换符。路径穿越（`..`）与非法入口被拒绝，不读取 root 外文件。`write_package_zip` 跳过已写入 `page_entries` 的改写 CSS 资产，按实际写入条目数返回 `files`，不重复写入或重复计数。
 
-离线页外壳固定 `<!doctype html><html lang="zh-CN" class="no-export-js" data-theme="<light|dark>" data-palette="<palette>">`，含 `<title>`（文件名）、`_mirador/offline.css`、`_mirador/highlight.min.js` 与内联复制脚本；`theme/palette` 经 `normalize_export_theme`/`normalize_palette` 归一化（非法值→light/tide）。`_mirador/offline.css` 保留完整 app.css（除重写字体面）与全部色板，不按当前色板裁剪；html 上的 `data-theme/data-palette` 决定离线页实际颜色。主题/色板/标记决定页面 `data-*`，脚本运行后移除 `no-export-js`，为代码块补 `.code-bar`/复制按钮并调用 `window.hljs.highlightElement`（≤256K），复制反馈 3 秒回 idle。
+离线页外壳固定 `<!doctype html><html lang="zh-CN" class="no-export-js" data-theme="<light|dark>" data-palette="<palette>">`，含 `<title>`（文件名）、`_mirador/offline.css`、`_mirador/highlight.min.js` 与内联复制脚本、共享表格列宽运行时；`theme/palette` 经 `normalize_export_theme`/`normalize_palette` 归一化（非法值→light/tide）。`_mirador/offline.css` 保留完整 app.css（除重写字体面）与全部色板，不按当前色板裁剪；html 上的 `data-theme/data-palette` 决定离线页实际颜色。主题/色板/标记决定页面 `data-*`，脚本运行后移除 `no-export-js`，为代码块补 `.code-bar`/复制按钮并调用 `window.hljs.highlightElement`（≤256K），复制反馈 3 秒回 idle。打开离线页后，共享列宽运行时按 96px 保底/320px 阈值计算表格列宽：短列不换行，长列拿剩余宽度并在列内换行，表格实际总宽超过正文时才在表格区域横向滚动。
 
 ### 客户端
 
@@ -50,6 +50,7 @@ integration: tests/integration/export/web.mjs
 | >1GiB 确认 | 拦截 prepare 返回 1073741825 字节 | 确认文案「离线包约 1.0 GB，是否继续导出？」；取消 0 下载；继续下载带 token/名称 | 集成 |
 | 客户端错误 | 500 JSON 错误 / 畸形响应 | 服务端错误文案 toast / 通用「导出离线包失败，请重试」；dock 移除、按钮恢复、无下载 | 集成 |
 | 离线包离线运行 | 解压后 `file://…/index.html` | 主题色板应用、Roboto 字体、highlight.js、复制按钮反馈、相对链接跳转；零外部请求 | 集成 |
+| 离线表格布局 | 解压后 `doc.md.html` 的长网址表 | 共享列宽运行时生效；短列 96px、地址列拿剩余宽度并换行；表格铺满正文、不滚动 | 集成 |
 | 归档虚拟入口 | `sample.zip/docs/a.md` | `?__mirador=export` 200；prepare 返回 `a.zip`，files 等于实际条目数；ZIP 含 `index.html`（入口正文、包内相对链接/图片）、可达文档/资源与 `_mirador/*`；真实 root 与未引用条目不入包；token 单次 | 单元 + 集成 |
 | 归档嵌套入口 | `outer.zip/inner.zip/doc.md` / `nested.zip/inner.zip/docs/a.md` | 以最内层解压树为 root、入口取相对路径；ZIP 含 `index.html`、引用文档与图片、`_mirador/*`；files 等于实际条目数 | 单元 + 集成 |
 | 归档门禁 | 插件关闭、非 Markdown | Export/Markdown 插件关闭或非 Markdown 404；归档离线始终跟随解压根内链接文档 | 单元 + 集成 |
@@ -57,10 +58,10 @@ integration: tests/integration/export/web.mjs
 
 ## 验证映射
 
-- 夹具：[`tests/fixtures/export/web/EXP-05/README.md`](../../../../tests/fixtures/export/web/EXP-05/README.md)，含 `doc.md`、`simple.md`、`guide.md`、`nested/`、`sub/`（隐藏项与 `a#b&c.md`）、`page.html`+`assets/`、`collision.md`+`index.html`、`dir-conflict.md`+`pages/`、`encoding.md`+GBK `gbk.*`、小图片；`sample.zip` 由集成场景动态生成（含入口 Markdown、链接文档、HTML、CSS 与图片）。
-- 单元：`tests/unit_export.rs::web::exp_05_offline_package_tokens_security`，覆盖 `build_zip` 全部布局/改写/冲突/字体/编码/路径穿越、始终跟随根内链接文档与软链接、根外目标不读取、`files` 实际条目数（含多 CSS 与 CSS 冲突改名）、prepare 与 token 生命周期/入口门禁/共享池/总大小/TTL 常量、归档入口（解压树为 root、嵌套最内层树、真实 root 隔离、插件门禁）。
-- 集成：`tests/integration/export/web.mjs` 的 `EXP-05`（`_web-05.mjs`），真实二进制 HTTP、ZIP 读写、`files` 实际条目数、归档离线入口/资源/嵌套、浏览器进度/确认/错误与 `file://` 离线运行。
-- 实现入口：[`src/offline.rs`](../../../../src/offline.rs)（`build_zip`、`collect_package_sources`、`package_path_map`、`build_page_entries`、`offline_page_html`、`write_package_zip`）、[`src/offline/html.rs`](../../../../src/offline/html.rs)、[`src/offline/rewrite.rs`](../../../../src/offline/rewrite.rs)、[`src/server/content.rs`](../../../../src/server/content.rs)（`offline_package`/`offline_package_with_source`）、[`src/server/browse/archive_offline.rs`](../../../../src/server/browse/archive_offline.rs)（归档内 Markdown 的离线入口与解压树映射）、[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（token 下载）、[`src/server.rs`](../../../../src/server.rs)（`store_zip_token`/`ZIP_TOKEN_TTL`/`MAX_ZIP_TOKENS`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`runOfflineExport`）。
+- 夹具：[`tests/fixtures/export/web/EXP-05/README.md`](../../../../tests/fixtures/export/web/EXP-05/README.md)，含 `doc.md`（长网址表）、`simple.md`、`guide.md`、`nested/`、`sub/`（隐藏项与 `a#b&c.md`）、`page.html`+`assets/`、`collision.md`+`index.html`、`dir-conflict.md`+`pages/`、`encoding.md`+GBK `gbk.*`、小图片；`sample.zip` 由集成场景动态生成（含入口 Markdown、链接文档、HTML、CSS 与图片）。
+- 单元：`tests/unit_export.rs::web::exp_05_offline_package_tokens_security`，覆盖 `build_zip` 全部布局/改写/冲突/字体/编码/路径穿越、离线页内联表格运行时与共享 CSS 规则、始终跟随根内链接文档与软链接、根外目标不读取、`files` 实际条目数（含多 CSS 与 CSS 冲突改名）、prepare 与 token 生命周期/入口门禁/共享池/总大小/TTL 常量、归档入口（解压树为 root、嵌套最内层树、真实 root 隔离、插件门禁）。
+- 集成：`tests/integration/export/web.mjs` 的 `EXP-05`（`_web-05.mjs`），真实二进制 HTTP、ZIP 读写、`files` 实际条目数、归档离线入口/资源/嵌套、浏览器进度/确认/错误、`file://` 离线运行与表格列宽布局。
+- 实现入口：[`src/offline.rs`](../../../../src/offline.rs)（`build_zip`、`collect_package_sources`、`package_path_map`、`build_page_entries`、`offline_page_html`、`write_package_zip`）、[`src/offline/html.rs`](../../../../src/offline/html.rs)、[`src/offline/rewrite.rs`](../../../../src/offline/rewrite.rs)、[`src/server/content.rs`](../../../../src/server/content.rs)（`offline_package`/`offline_package_with_source`）、[`src/server/browse/archive_offline.rs`](../../../../src/server/browse/archive_offline.rs)（归档内 Markdown 的离线入口与解压树映射）、[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（token 下载）、[`src/server.rs`](../../../../src/server.rs)（`store_zip_token`/`ZIP_TOKEN_TTL`/`MAX_ZIP_TOKENS`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`runOfflineExport`）、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)。
 
 ## 已知边界
 

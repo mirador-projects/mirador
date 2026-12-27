@@ -6,6 +6,7 @@
 
 use crate::assets::{
     APP_CSS, HIGHLIGHT_CSS, HIGHLIGHT_JS, MARKDOWN_CSS, ROBOTO_ITALIC, ROBOTO_MONO, ROBOTO_NORMAL,
+    TABLE_LAYOUT_JS,
 };
 use crate::encoding;
 use crate::html_escape::escape_html;
@@ -860,8 +861,9 @@ fn offline_page_html(
     normalized_theme: &str,
     normalized_palette: &str,
 ) -> String {
+    let table_layout_js = TABLE_LAYOUT_JS.replace("</script", "<\\/script");
     format!(
-        "<!doctype html><html lang=\"zh-CN\" class=\"no-export-js\" data-theme=\"{normalized_theme}\" data-palette=\"{normalized_palette}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title}</title><link rel=\"stylesheet\" href=\"{prefix}_mirador/offline.css\"><script src=\"{prefix}_mirador/highlight.min.js\"></script></head><body><div class=\"doc-prose\" data-mirador-markdown=\"1\"><article class=\"markdown-body\">{content}</article></div>{OFFLINE_PAGE_SCRIPT}</body></html>"
+        "<!doctype html><html lang=\"zh-CN\" class=\"no-export-js\" data-theme=\"{normalized_theme}\" data-palette=\"{normalized_palette}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{title}</title><link rel=\"stylesheet\" href=\"{prefix}_mirador/offline.css\"><script src=\"{prefix}_mirador/highlight.min.js\"></script></head><body><div class=\"doc-prose\" data-mirador-markdown=\"1\"><article class=\"markdown-body\">{content}</article></div><script>{table_layout_js}</script>{OFFLINE_PAGE_SCRIPT}</body></html>"
     )
 }
 

@@ -11,9 +11,10 @@ fn text(rel: &str) -> String {
     fs::read_to_string(repo(rel)).unwrap_or_else(|error| panic!("read {rel}: {error}"))
 }
 
-const PREBUILT_ASSETS: [&str; 9] = [
+const PREBUILT_ASSETS: [&str; 10] = [
     "app.js",
     "app.css",
+    "tablelayout.js",
     "hlworker.js",
     "formatworker-core.js",
     "formatworker-java.js",
@@ -64,6 +65,8 @@ mod dlv_01_build_and_assets {
         assert!(build.contains("web-tree-sitter.wasm"));
         assert!(build.contains("tree-sitter-java_orchard.wasm"));
         assert!(build.contains("hlworker.js"));
+        assert!(build.contains("table-layout-entry.ts"));
+        assert!(build.contains("entryNames: 'tablelayout'"));
         assert!(build.contains("markdown.css"));
         assert!(build.contains("highlight.css"));
         assert!(build.contains("prettier/standalone.mjs"));

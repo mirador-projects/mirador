@@ -412,6 +412,9 @@ export function selectorMatches(selector: string, root: HTMLElement): boolean {
 export function keepExportRule(selectorText: string, filter: CssFilter): boolean {
   return splitSelectorList(selectorText).some((selector) => {
     if (isRootSelector(selector)) return rootSelectorAllowed(selector, filter);
+    // 屏幕列宽规则来自共享的 table-layout；导出时表格可能还没算过列宽，
+    // 这些选择器仍要保留，交给导出页里的同一份运行时生效。
+    if (selector.includes('[data-table-')) return true;
     // Copy feedback rules describe states that do not exist in the static
     // template yet; keep them so the inline copy script can animate.
     if (selector.includes('[data-copy-state')) return true;
@@ -468,25 +471,31 @@ export function needsMonoFont(root: ParentNode): boolean {
 
 /// 导出 HTML 用的样式：跳过 `@media print`，并按导出正文与当前主题裁剪规则。
 export function collectExportCss(filter: CssFilter): string {
-  const collect = (rules: CSSRuleList): string[] => {
+  const collect = (rules: CSSRuleList, includeAll = false): string[] => {
     const parts: string[] = [];
     for (const rule of Array.from(rules)) {
       if (rule instanceof CSSMediaRule) {
         const media = rule.media.mediaText;
-        if (/print/i.test(media)) continue;
+        if (/print/i.test(media)) {
+          // 打印规则整段复用站点样式（PDF、离线 HTML、离线包和单文件导出一致），
+          // 不再在导出侧手写一份表格兜底。
+          const inner = collect(rule.cssRules, true);
+          if (inner.length > 0) parts.push(`@media ${media} {\n${inner.join('\n')}\n}`);
+          continue;
+        }
         if (/prefers-color-scheme:\s*dark/i.test(media) && filter.theme !== 'dark') continue;
-        const inner = collect(rule.cssRules);
+        const inner = collect(rule.cssRules, includeAll);
         if (inner.length > 0) parts.push(`@media ${media} {\n${inner.join('\n')}\n}`);
         continue;
       }
       if (rule instanceof CSSSupportsRule) {
-        const inner = collect(rule.cssRules);
+        const inner = collect(rule.cssRules, includeAll);
         if (inner.length > 0) parts.push(`@supports ${rule.conditionText} {\n${inner.join('\n')}\n}`);
         continue;
       }
       if (rule instanceof CSSFontFaceRule) continue;
       if (rule instanceof CSSStyleRule) {
-        if (keepExportRule(rule.selectorText, filter)) parts.push(rule.cssText);
+        if (includeAll || keepExportRule(rule.selectorText, filter)) parts.push(rule.cssText);
         continue;
       }
       if (rule.cssText) parts.push(rule.cssText);

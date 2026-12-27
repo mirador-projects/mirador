@@ -194,9 +194,10 @@ fn css_embeds_fonts_and_ui_icon_ligatures_without_external_urls() {
 async fn asset_routes_return_real_mime_immutable_cache_and_404_without_marker() {
     let version = asset_version();
     let app = app(state(&fixture_root("UI-10")));
-    let specs: [(&str, &str); 15] = [
+    let specs: [(&str, &str); 16] = [
         ("app.js", "text/javascript; charset=utf-8"),
         ("app.css", "text/css; charset=utf-8"),
+        ("tablelayout.js", "text/javascript; charset=utf-8"),
         ("markdown.css", "text/css; charset=utf-8"),
         ("highlight.js", "text/javascript; charset=utf-8"),
         ("highlight.css", "text/css; charset=utf-8"),
@@ -232,6 +233,11 @@ async fn asset_routes_return_real_mime_immutable_cache_and_404_without_marker() 
         }
         if mime == "application/wasm" {
             assert_eq!(&body[..4], b"\0asm", "{name} wasm magic");
+        }
+        if name == "tablelayout.js" {
+            let source = String::from_utf8_lossy(&body);
+            assert!(source.contains("data-table-layout"), "{source}");
+            assert!(source.contains("data-table-nowrap"), "{source}");
         }
         if name == "material-symbols-rounded.woff2" {
             assert!(

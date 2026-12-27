@@ -31,6 +31,10 @@ print("offline")
 
 <table><thead><tr><th>列</th></tr></thead><tbody><tr><td><s>删除线语义</s></td></tr></tbody></table>
 
+| 类型 | 地址 |
+|------|------|
+| JDBC | jdbc:postgresql://db-prod-01.internal.example.com:5432/orders_prod?ssl=true&sslmode=verify-full&ApplicationName=orders-service&connectTimeout=10&socketTimeout=60&tcpKeepAlive=true&prepareThreshold=1&reWriteBatchedInserts=true |
+
 ## Root Section
 
 根段落。

@@ -40,3 +40,6 @@ env/
 
 # 本地测试用 Chrome for Testing（约 390MB，不入库；路径固定避免 /tmp 清理后重下）
 /.chrome-for-testing/
+
+# 本地测试运行日志（tests/run-all.sh 默认写入 .logs/run-all.log，不入库）
+/.logs/

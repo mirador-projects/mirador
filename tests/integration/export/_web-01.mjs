@@ -77,7 +77,9 @@ async function menuAndFocus(t, page, server) {
   await openExportMenu(page);
   await page.setViewport(1200, 900);
   t.eq('window resize closes the menu', await page.waitFor(`document.getElementById('export-menu')?.hidden === true`, 1500), true);
+  await page.evaluate(`(() => { window.__resizeSeen = false; window.addEventListener('resize', () => { window.__resizeSeen = true; }, { once: true }); return true; })()`);
   await page.setViewport(1440, 900);
+  await page.waitFor(`window.__resizeSeen === true`, 2000);
   await openExportMenu(page);
   await page.evaluate(`document.querySelector('.content-card')?.dispatchEvent(new Event('scroll'))`);
   t.eq('scrolling the page closes the menu', await page.waitFor(`document.getElementById('export-menu')?.hidden === true`, 1500), true);

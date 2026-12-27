@@ -39,6 +39,11 @@ mod dlv_04_engineering_gates {
         assert!(!run_all.contains("trust-tty"));
         assert!(!run_all.contains("visual-walkthrough"));
         assert!(!run_all.contains("run-all.sh\" 的旧命令") && !run_all.contains("docs/reference"));
+        assert!(run_all.contains(".logs/run-all.log"));
+        assert!(run_all.contains("MIRADOR_RUN_ALL_LOG"));
+        let gitignore = text(".gitignore");
+        assert!(gitignore.contains("/.logs/"));
+        assert!(!gitignore.contains("/docs/testing/evidence/2026-12-27/table-width/"));
         let ci = text(".github/workflows/ci.yml");
         for command in [
             "npm run typecheck",

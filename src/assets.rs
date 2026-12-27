@@ -15,6 +15,7 @@ pub const MATERIAL_SYMBOLS_UI_FONT: &[u8] =
 pub const HIGHLIGHT_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/highlight.css"));
 pub const MARKDOWN_CSS: &str = include_str!(concat!(env!("OUT_DIR"), "/markdown.css"));
 pub const APP_JS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.js"));
+pub const TABLE_LAYOUT_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/tablelayout.js"));
 pub const HLWORKER_JS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/hlworker.js"));
 pub const FORMATWORKER_CORE_JS: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/formatworker-core.js"));
@@ -40,6 +41,7 @@ pub fn asset_version() -> &'static str {
             HIGHLIGHT_CSS.as_bytes(),
             MARKDOWN_CSS.as_bytes(),
             APP_JS,
+            TABLE_LAYOUT_JS.as_bytes(),
             HLWORKER_JS,
             FORMATWORKER_CORE_JS,
             FORMATWORKER_JAVA_JS,

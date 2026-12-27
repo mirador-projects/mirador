@@ -24,6 +24,21 @@ await build({
   logLevel: 'info',
 });
 
+// Standalone table layout runtime: the preview bundles it through app.ts, while
+// offline HTML / offline package / single-file export inline this exact build.
+await build({
+  entryPoints: ['src/table-layout-entry.ts'],
+  bundle: true,
+  minify: true,
+  sourcemap: false,
+  format: 'iife',
+  target: ['chrome111'],
+  outdir,
+  entryNames: 'tablelayout',
+  legalComments: 'none',
+  logLevel: 'info',
+});
+
 // Source page formatter workers: each provider owns a separate entry and
 // output file so a language plugin upgrade or failure cannot affect other
 // formatters. Module workers keep import.meta.url available for WASM assets.

@@ -1,0 +1,98 @@
+/* Markdown 表格宽度规则：预览、离线 HTML、离线包、PDF 与图片导出共用的唯一来源。
+   屏幕列宽由 table-layout.ts 计算；脚本不可用时退回下面的内容宽度 + 横向滚动。
+   [data-table-layout] 规则只在脚本算完列宽后生效。 */
+
+.markdown-body .table-scroll {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 12px 0 18px;
+  overflow-x: auto;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: var(--md-sys-color-surface-container-low);
+}
+.markdown-body .table-scroll > table,
+.markdown-body table {
+  display: table;
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  margin: 0;
+  border-collapse: collapse;
+  table-layout: auto;
+  font: var(--md-sys-typescale-body-medium);
+}
+.markdown-body th,
+.markdown-body td {
+  min-width: 4.5em;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.markdown-body th { white-space: nowrap; }
+.markdown-body thead th {
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface);
+  font-weight: 500;
+}
+.markdown-body tr:nth-child(even) td { background: transparent; }
+.markdown-body tr:last-child td { border-bottom: 0; }
+
+/* 脚本算完列宽后的屏幕布局：列宽写进 colgroup，短列保持单行，长列在列内换行。 */
+.markdown-body table[data-table-layout] {
+  table-layout: fixed !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  overflow: visible !important;
+}
+.markdown-body table[data-table-layout] th,
+.markdown-body table[data-table-layout] td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.markdown-body table[data-table-layout] th[data-table-nowrap],
+.markdown-body table[data-table-layout] td[data-table-nowrap] {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+/* PDF/打印：纸张不能横向滚动，统一收成纸张宽度并继续折行，保证不裁列。 */
+@media print {
+  .markdown-body .table-scroll {
+    overflow: visible !important;
+    background: transparent !important;
+  }
+  .markdown-body table,
+  .markdown-body .table-scroll > table {
+    display: table !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    table-layout: fixed !important;
+    overflow: visible !important;
+    break-inside: auto;
+  }
+  .markdown-body col { width: auto !important; }
+  .markdown-body th,
+  .markdown-body td {
+    width: auto !important;
+    min-width: 0 !important;
+    border: 0 !important;
+    border-bottom: 1px solid #cac4d0 !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+  }
+  .markdown-body th *,
+  .markdown-body td * {
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+  }
+}

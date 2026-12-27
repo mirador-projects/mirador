@@ -5,7 +5,7 @@
 ## 交付形态
 
 - 产物是一个可执行文件 `target/release/mirador`；运行时不需要 Node、Python 或外部资源目录。
-- Web 资产由 `web/build.mjs`（esbuild，target `chrome111`）生成，`build.rs` 在编译期构建或复制 `MIRADOR_WEB_PREBUILT` 中的 9 个文件，`src/assets.rs` 通过 `include_str!`/`include_bytes!` 嵌入 CSS、JS、字体、highlight、格式化 Worker/WASM。
+- Web 资产由 `web/build.mjs`（esbuild，target `chrome111`）生成，`build.rs` 在编译期构建或复制 `MIRADOR_WEB_PREBUILT` 中的 10 个文件（含共享表格列宽运行时 `tablelayout.js`），`src/assets.rs` 通过 `include_str!`/`include_bytes!` 嵌入 CSS、JS、字体、highlight、格式化 Worker/WASM。
 - 运行期页面只请求本站 `/_assets/<name>?__mirador=asset&v=<hash>`；无外部 CDN、字体、脚本或分析请求。
 - 版本固定：`rust-toolchain.toml` 为 1.101.0，`.node-version` 为 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV。构建、CI、发布和门禁见 [DLV-01](features/delivery/build/DLV-01.md)～[DLV-05](features/delivery/quality/DLV-05.md)。
 

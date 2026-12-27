@@ -19,7 +19,7 @@ use super::{AppState, handle, internal_marker};
 use crate::assets::{
     APP_JS, FORMATWORKER_CORE_JS, FORMATWORKER_JAVA_JS, HIGHLIGHT_CSS, HIGHLIGHT_JS, HLWORKER_JS,
     MARKDOWN_CSS, MATERIAL_SYMBOLS_FONT, MATERIAL_SYMBOLS_UI_FONT, ROBOTO_ITALIC, ROBOTO_MONO,
-    ROBOTO_NORMAL, TREE_SITTER_JAVA_WASM, WEB_TREE_SITTER_WASM,
+    ROBOTO_NORMAL, TABLE_LAYOUT_JS, TREE_SITTER_JAVA_WASM, WEB_TREE_SITTER_WASM,
 };
 
 enum AssetSource {
@@ -87,6 +87,13 @@ const ASSETS: &[AssetSpec] = &[
         AssetSource::Bytes(APP_JS),
         true,
         true,
+    ),
+    asset(
+        "tablelayout.js",
+        "text/javascript; charset=utf-8",
+        AssetSource::Text(TABLE_LAYOUT_JS),
+        true,
+        false,
     ),
     asset(
         "hlworker.js",

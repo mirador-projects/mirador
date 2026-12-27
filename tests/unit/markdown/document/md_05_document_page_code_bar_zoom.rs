@@ -254,7 +254,7 @@ async fn doc_page_ships_only_server_markup_for_client_islands() {
         "{html}"
     );
     // Markdown tables get the scroll wrapper at render time; raw HTML tables
-    // are wrapped by app.js on boot.
+    // are wrapped by the shared table layout runtime on boot.
     assert!(
         html.contains("<div class=\"table-scroll\"><table>"),
         "{html}"
@@ -318,4 +318,36 @@ async fn missing_document_is_a_not_found_page() {
     assert_eq!(status, 404);
     assert!(!html.contains("class=\"markdown-body\""), "{html}");
     assert!(html.contains("这个文件不存在，或已被移动"), "{html}");
+}
+
+#[test]
+fn table_width_rules_and_runtime_are_shared_in_one_place() {
+    let css = mirador::assets::app_css();
+    for needle in [
+        ".markdown-body .table-scroll{display:block;width:100%;max-width:100%;margin:12px 0 18px;overflow-x:auto;",
+        ".markdown-body table[data-table-layout]{table-layout:fixed!important;min-width:0!important;max-width:none!important;overflow:visible!important}",
+        ".markdown-body table[data-table-layout] th[data-table-nowrap],.markdown-body table[data-table-layout] td[data-table-nowrap]{white-space:nowrap;overflow-wrap:normal;word-break:normal}",
+        ".markdown-body .table-scroll{overflow:visible!important;background:transparent!important}",
+        ".markdown-body col{width:auto!important}",
+        ".markdown-body th,.markdown-body td{width:auto!important;min-width:0!important;",
+    ] {
+        assert!(css.contains(needle), "missing shared table CSS: {needle}");
+    }
+    let runtime = include_str!("../../../../web/src/table-layout.ts");
+    for needle in [
+        "export const TABLE_MIN_COL_PX = 96;",
+        "export const TABLE_WRAP_LIMIT_PX = 320;",
+        "export function installTableLayout(): void",
+        "export function layoutMarkdownTables(root: ParentNode = document): void",
+        "export function expandTablesForImage(root: HTMLElement, baseWidth: number): number",
+        "parent.classList.contains('table-scroll')",
+    ] {
+        assert!(
+            runtime.contains(needle),
+            "missing table runtime contract: {needle}"
+        );
+    }
+    let build = include_str!("../../../../web/build.mjs");
+    assert!(build.contains("entryPoints: ['src/table-layout-entry.ts']"));
+    assert!(build.contains("entryNames: 'tablelayout'"));
 }

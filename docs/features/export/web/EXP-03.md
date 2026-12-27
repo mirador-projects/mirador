@@ -16,9 +16,10 @@ integration: tests/integration/export/web.mjs
 - 图片：`img[src]`、`img[srcset]` 与 `picture source[srcset]` 同源 `fetch` 原字节转 `data:<mime>;base64,…`；已验证 PNG/JPEG/GIF/SVG/WebP 与已有 data URI 保留。MIME 先取响应 `Content-Type`，再按扩展名/魔数嗅探。取不到、CORS/网络失败、超预算时保留解析后的绝对 URL 并累计 `issues.images`；`a.zoom` 图片放大链接仍指向服务器绝对 URL（它是链接，不是资源加载）。
 - 链接：同源文档（`.md/.markdown/.html/.htm` 与目录）重写为 `#pN`/`#pN-anchor`；同源 `?raw=1`、`?download=1`、`?view=1`、`?__mirador=`、根 `/`、非文档扩展名、跨源链接都保留/转为绝对 URL，不抓取。
 - 正文：原有 `<s>`、`<table>`、引用块、标题 id 等语义原样保留；服务端渲染出的 `src-line`/标题锚点也保留。
+- 表格：导出页内嵌与预览同一份共享 `tablelayout.js` 运行时；导出的根文档保留当前列宽，`file://` 打开后缩放窗口或切换链接文档时重新计算列宽（96px 保底、320px 换行阈值、长列分剩余宽度、实际总宽超正文才横向滚动）。
 - 代码：`highlightMarkdownCode` 对每块 `pre > code` 在 Worker 中高亮（单块文本 >256K 字符时跳过并标记 `data-highlight-skipped="1"`）；`prepareCodeBlocks` 为每块补 `.code-block`/`.code-bar`（语言名，跳过时追加「高亮已关闭」）与 `.copy-btn`（复制图标与 `复制` 文案）。复制由内联脚本处理，兼容 Clipboard API 与旧式 `execCommand`，更新 `data-copy-state`、`.copy-label`、`aria-label` 与 SVG 图标，3 秒后恢复。
 - 字体：只内嵌 Roboto 正体（始终）、Roboto 斜体（正文含 `em/i/cite/var/dfn`）与 Roboto Mono（含 `code/pre/kbd/samp`），`@font-face` 改写为 woff2 data URI；不内嵌 Material Symbols。`plain.md` 只得到 1 个字体面；含斜体与代码的 `doc.md` 得到 3 个。
-- 主题/色板：`collectExportCss` 跳过所有 `@media print` 规则、非当前主题的深色规则与其他色板规则（`:root` 浅色基础 token 始终保留），并保留 `@data-copy-state` 复制反馈规则。浅色/tide 导出不含 moss/rose 与 `[data-theme="dark"]`；深色/moss 导出包含 `[data-palette="moss"]` 与 `[data-theme="dark"]`。导出额外补上打印兜底：隐藏 `.code-bar/.copy-btn`、强制白底浅色、`@page` 边距、宽表 fixed/anywhere 与 `break-inside: auto`。
+- 主题/色板：`collectExportCss` 按当前主题/色板裁剪屏幕样式，跳过非当前主题的深色规则与其他色板规则（`:root` 浅色基础 token 始终保留），保留 `@data-copy-state` 复制反馈规则与表格运行时选择器（`[data-table-*]`）。`@media print` 规则整段复用站点样式（含共享表格打印规则），不再在导出侧手写表格兜底；导出额外补上导出页专用项：隐藏 `.code-bar/.copy-btn`、`@page` 边距与 `.doc-prose` 间距。浅色/tide 导出不含 moss/rose 与 `[data-theme="dark"]`；深色/moss 导出包含 `[data-palette="moss"]` 与 `[data-theme="dark"]`。
 - 运行时：内联 `__MIRADOR_PAGES_LIST`、导航脚本与复制脚本；`no-export-js` 在脚本启动时移除，JS 不可用时保持 `.copy-btn{display:none}` 且正文可读。`file://` 打开后无外部请求，字体、样式、脚本均由文档内提供。
 
 HTML 页资源（`html-doc.md` 链接的 `page.html`）由递归导出收集后单独内嵌：
@@ -40,6 +41,7 @@ HTML 页资源（`html-doc.md` 链接的 `page.html`）由递归导出收集后�
 | HTML 页样式/脚本 | `html-doc.md` → `page.html` | CSS/@import/url/style 属性内嵌；classic 脚本内联；module+json 外链保留并计数；media/iframe 绝对化 | 浏览器 |
 | 切到 HTML 页 | `file://` 导出文件 | 标题/body class/CSS/脚本恢复；HTML → Markdown 链接回 `#pN` | 浏览器 |
 | 原始 HTML 行为 | `raw.md` | 内联脚本与 onclick 在 `file://` 仍执行；复制运行时保留 | 浏览器 |
+| 离线表格布局 | `doc.md` 的裸表与长网址表，`file://` 打开并缩窄视口 | 内嵌共享列宽运行时；短列 96px、长列拿剩余宽度并换行；缩放后重算，表格铺满正文不横向滚动 | 浏览器 |
 | 离线零请求 | `doc.md` 导出文件 `file://` | 仅 file:/data: 请求；字体、图片、链接、复制均可用 | 浏览器 |
 | 无 JS | 导出文件禁用脚本 | `no-export-js` 保留、正文可读、`.copy-btn` 隐藏 | 浏览器 |
 | 缺失/失败资源 | `missing-media.md` | 确认弹窗列出 1 张图片与 1 个音视频；图片保留绝对 URL；未加确认前不下载 | 浏览器 |
@@ -49,11 +51,11 @@ HTML 页资源（`html-doc.md` 链接的 `page.html`）由递归导出收集后�
 
 ## 验证映射
 
-- 夹具：[`tests/fixtures/export/web/EXP-03/README.md`](../../../../tests/fixtures/export/web/EXP-03/README.md)，含 `doc.md`、`guide.md`、`sub/`、`plain.md`、`raw.md`、`html-doc.md`、`page.html` 与 `assets/`、`missing-media.md`、`image-only.md` 及小图片。
+- 夹具：[`tests/fixtures/export/web/EXP-03/README.md`](../../../../tests/fixtures/export/web/EXP-03/README.md)，含 `doc.md`（裸表与长网址表）、`guide.md`、`sub/`、`plain.md`、`raw.md`、`html-doc.md`、`page.html` 与 `assets/`、`missing-media.md`、`image-only.md` 及小图片。
 - 动态输入：`huge-code.md`（约 300K 字符代码块）与不可达外链在集成场景生成/注入；不写入仓库。
-- 单元：`tests/unit_export.rs::web::exp_03_standalone_html_embedding`，锁定导出文档结构、主题/字体/资源/代码/运行时源码契约、theme manifest 参数化与字体/worker 资产路由、Markdown 原始 HTML 与目录/HTML 页服务端标记。
-- 集成：`tests/integration/export/web.mjs` 的 `EXP-03`（`_web-03.mjs`），真实 Chrome 的 Blob 导出、字节比对、`file://` 打开与零外部请求、字体加载、复制反馈、HTML 页切换、`@import`/style/媒体改写、超预算与超大代码。
-- 实现入口：[`web/src/islands/export.ts`](../../../../web/src/islands/export.ts)（`buildStandaloneHtml`、`exportDocumentHtml`、`exportExtraCss`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（`collectExportCss`、`paletteFor`、`embeddedExportFontFaces`、`rewriteImageUrl`、`prepareCodeBlocks`、运行时脚本）、[`web/src/islands/export/assets.ts`](../../../../web/src/islands/export/assets.ts)（`rewriteCssText`、`embedStylesheets`、`embedScripts`、`rewriteStyleAttributes`、`absolutizeAttributes`、`highlightMarkdownCode`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)、[`src/theme.rs`](../../../../src/theme.rs)。
+- 单元：`tests/unit_export.rs::web::exp_03_standalone_html_embedding`，锁定导出文档结构、主题/字体/资源/代码/运行时/表格运行时内嵌源码契约、print 样式收集、theme manifest 参数化与字体/worker 资产路由、Markdown 原始 HTML 与目录/HTML 页服务端标记。
+- 集成：`tests/integration/export/web.mjs` 的 `EXP-03`（`_web-03.mjs`），真实 Chrome 的 Blob 导出、字节比对、`file://` 打开与零外部请求、字体加载、复制反馈、离线表格布局与缩放重排、HTML 页切换、`@import`/style/媒体改写、超预算与超大代码。
+- 实现入口：[`web/src/islands/export.ts`](../../../../web/src/islands/export.ts)（`buildStandaloneHtml`、`exportDocumentHtml`、`loadTableLayoutRuntime`、`exportExtraCss`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（`collectExportCss`、`paletteFor`、`embeddedExportFontFaces`、`rewriteImageUrl`、`prepareCodeBlocks`、运行时脚本）、[`web/src/islands/export/assets.ts`](../../../../web/src/islands/export/assets.ts)（`rewriteCssText`、`embedStylesheets`、`embedScripts`、`rewriteStyleAttributes`、`absolutizeAttributes`、`highlightMarkdownCode`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)、[`src/theme.rs`](../../../../src/theme.rs)。
 
 ## 已知边界
 

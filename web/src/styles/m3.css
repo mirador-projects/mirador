@@ -460,12 +460,6 @@ body[data-page="other"] .content-card { box-shadow: none; }
 .markdown-body blockquote :first-child { margin-top: 0; }
 .markdown-body blockquote :last-child { margin-bottom: 0; }
 .markdown-body img { border-radius: var(--md-sys-shape-corner-medium); }
-.markdown-body table { border-collapse: collapse; }
-.markdown-body .table-scroll { display: block; width: 100%; max-width: 100%; margin: 12px 0 18px; overflow-x: auto; }
-.markdown-body .table-scroll > table { display: table; width: 100%; max-width: none; margin: 0; overflow: visible; border-collapse: collapse; table-layout: auto; }
-.markdown-body th, .markdown-body td { border: 1px solid var(--md-sys-color-outline-variant); padding: 8px 12px; vertical-align: top; overflow-wrap: anywhere; word-break: break-word; min-width: 4em; }
-.markdown-body thead th { background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); border-bottom-color: var(--md-sys-color-outline); }
-.markdown-body tr:nth-child(even) td { background: var(--md-sys-color-surface-container-low); }
 .markdown-body hr { border: 0; height: 1px; background: var(--md-sys-color-outline-variant); }
 .markdown-body .footnotes { border-top: 1px solid var(--md-sys-color-outline-variant); color: var(--md-sys-color-on-surface-variant); }
 .markdown-body .markdown-alert { border-left: 4px solid var(--md-sys-color-accent); border-radius: 0 var(--md-sys-shape-corner-small) var(--md-sys-shape-corner-small) 0; background: var(--md-sys-color-accent-container); color: var(--md-sys-color-on-accent-container); }
@@ -794,16 +788,4 @@ body[data-page="other"] .content-card { box-shadow: none; }
   .topbar, .nav-panel, .nav-scrim, .page-head, .doc-head, .island-head, .gap-crumb, .find-panel, .toc-rail, .toc-inline, .media-viewer, .totop, .code-bar, .card-scrollbar { display: none !important; }
   .content-card { border: 0 !important; box-shadow: none !important; background: transparent !important; }
   a { color: var(--accent); }
-  /* PDF/打印：宽表格固定布局并允许断词换行，避免右侧列被裁掉 */
-  .markdown-body .table-scroll { overflow: visible !important; }
-  .markdown-body table, .markdown-body .table-scroll > table {
-    display: table !important;
-    width: 100% !important;
-    max-width: 100% !important;
-    table-layout: fixed !important;
-    overflow: visible !important;
-    break-inside: auto;
-  }
-  .markdown-body th, .markdown-body td { min-width: 0 !important; white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
-  .markdown-body th *, .markdown-body td * { white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
 }

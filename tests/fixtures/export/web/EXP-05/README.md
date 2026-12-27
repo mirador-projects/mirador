@@ -4,7 +4,7 @@
 
 ## 覆盖分支
 
-- `doc.md`：Markdown 入口 → `index.html`；链接 Markdown → `<rel>.html`；HTML 路径保留；`sub/`、`pages/` 目录 → `<rel>/index.html`；资源保路径；`_mirador/offline.css` 与 `highlight.min.js`；无 app.js/TOC/导航/搜索。
+- `doc.md`：Markdown 入口 → `index.html`；链接 Markdown → `<rel>.html`；HTML 路径保留；`sub/`、`pages/` 目录 → `<rel>/index.html`；资源保路径；`_mirador/offline.css` 与 `highlight.min.js`；离线页内联共享表格列宽运行时（无 app.js/TOC/导航/搜索）；`doc.md` 的长网址表用于离线列宽布局断言。
 - 路径冲突：`index.html` 与入口冲突 → `index.1.html`；`pages/index.html` 与目录页冲突 → `pages/index.1.html`；`_mirador/offline.css` 真实资产冲突（单元临时输入）。
 - 主题/色板/字体：light+tide、dark+rose；`simple.md` 仅内嵌 Roboto 正体；含代码/斜体时追加 Roboto Mono/斜体；无 Material Symbols；`@font-face` 改写为 data URI。
 - 链接/资源改写：`page.html` 的 CSS 链接、`@import`、`url()`、脚本、图片与视频；`sub/` 目录页隐藏 `.hidden.md`、`node_modules`、`target`，编码 `a#b&c.md` 链接；`encoding.md` 的 GBK Markdown/HTML/CSS 转 UTF-8。
