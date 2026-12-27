@@ -50,7 +50,7 @@
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`。
-- **当前基线（截至 2026-12-27 最近一次全量）**：Rust **526 passed / 1 ignored**；**88 features / 8647 assertions**；**1381** 分支行；**1650** 文档链接；代码规模 生产 143 文件 / 255 测试文件 / 1950，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **当前基线（截至 2026-12-27 最近一次全量）**：Rust **527 passed / 1 ignored**；**88 features / 8647 assertions**；**1381** 分支行；**1665** 文档链接；代码规模 生产 143 文件 / 255 测试文件 / 1950，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 

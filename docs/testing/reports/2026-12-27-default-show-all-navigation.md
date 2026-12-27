@@ -3,6 +3,8 @@
 > 本批为 [`2026-12-27-file-type-registry-content-gate.md`](2026-12-27-file-type-registry-content-gate.md) 之后的产品行为调整；当前最新基线以本报告为准。
 >
 > 后续更新（2026-12-28）：用户确认不需要“设置页忽略文件夹”配置，原跟踪 Issue 已删除；本报告中关于后续忽略设置的设想不再作为计划，仅保留为可选设计记录。
+>
+> 后续修复（2026-12-28）：PR #279 修复 PLG-07 瞬态 ETXTBSY 启动失败并新增 1 个 Linux 覆盖测试；Rust 当前 **527 passed / 1 ignored**，其余总数不变；详见 [`2026-12-28-plg07-startup-retry.md`](2026-12-28-plg07-startup-retry.md)。
 
 ## 1. 范围与用户需求
 
