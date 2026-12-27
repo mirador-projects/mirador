@@ -34,6 +34,7 @@ export async function runBrw07(t, ctx) {
   await seedTree(root, {
     '.DS_Store': 'junk\n',
     'l1/.DS_Store': 'junk\n',
+    'l1/l2/.hidden-deep/secret.md': '# deep hidden\n',
     '.other-hidden/secret.md': '# hidden\n',
     'my dir/中文.md': '# 中文\n',
     'my dir/note.txt': 'notes\n',
@@ -72,13 +73,32 @@ export async function runBrw07(t, ctx) {
       t.eq('BRW-07 root payload shape', { root: rootReply.json?.root, partial: rootReply.json?.partial, treeIsArray: Array.isArray(rootReply.json?.tree) }, { root: 'root', partial: false, treeIsArray: true });
       const tree = rootReply.json.tree;
       t.eq('BRW-07 tree orders directories first then files by lowercased name', nodeNames(tree), [
-        'alpha', 'empty-dir', 'l1', 'my dir',
-        '.env', 'archive.zip', 'bin.dat', 'clip.mp4', 'Dockerfile', 'image.png', 'page.html', 'page.xhtml', 'root.md', 'sample.pdf',
+        '.hidden-dir', '.other-hidden', 'alpha', 'empty-dir', 'l1', 'my dir', 'node_modules',
+        '.DS_Store', '.env', 'archive.zip', 'bin.dat', 'clip.mp4', 'Dockerfile', 'image.png',
+        'link-dir', 'link-file.md', 'outside', 'page.html', 'page.xhtml', 'root.md', 'sample.pdf',
       ]);
-      for (const hidden of ['node_modules', '.hidden-dir', '.other-hidden', '.DS_Store', 'link-dir', 'link-file.md', 'outside']) {
-        t.eq(`BRW-07 hidden/skipped/symlink entry absent: ${hidden}`, rootReply.text.includes(`"name":"${hidden}"`), false);
-      }
+      const hiddenDir = findNode(tree, '.hidden-dir');
+      t.eq('BRW-07 hidden directory is listed and preloaded', { type: hiddenDir?.type, children: nodeNames(hiddenDir?.children) }, { type: 'dir', children: ['secret.md'] });
+      const otherHidden = findNode(tree, '.other-hidden');
+      t.eq('BRW-07 deeper hidden directory is listed', { type: otherHidden?.type, children: nodeNames(otherHidden?.children) }, { type: 'dir', children: ['secret.md'] });
+      const modules = findNode(tree, 'node_modules');
+      const pkg = findNode(modules?.children, 'pkg');
+      t.eq('BRW-07 node_modules is listed and preloaded', { type: modules?.type, pkgType: pkg?.type, pkgChildren: nodeNames(pkg?.children) }, { type: 'dir', pkgType: 'dir', pkgChildren: ['index.js'] });
+      const dsStore = findNode(tree, '.DS_Store');
+      t.eq('BRW-07 .DS_Store is listed as a file node', { type: dsStore?.type, href: dsStore?.href }, { type: 'file', href: '/.DS_Store' });
       t.eq('BRW-07 symlink setup was exercised', linksOk, true);
+      if (linksOk) {
+        for (const [name, href, fileKind] of [['link-dir', '/link-dir', 'binary'], ['link-file.md', '/link-file.md', 'doc'], ['outside', '/outside', 'binary']]) {
+          const node = findNode(tree, name);
+          t.eq(`BRW-07 symlink ${name} is a file node without expansion`, {
+            type: node?.type,
+            href: node?.href,
+            fileKind: node?.file_kind,
+            hasLoadingScene: Object.prototype.hasOwnProperty.call(node || {}, 'loading_scene'),
+            hasChildren: Object.prototype.hasOwnProperty.call(node || {}, 'children'),
+          }, { type: 'file', href, fileKind, hasLoadingScene: false, hasChildren: false });
+        }
+      }
 
       const emptyDir = findNode(tree, 'empty-dir');
       t.eq('BRW-07 loaded empty directory keeps children: [] (distinct from placeholder)', {
@@ -100,32 +120,34 @@ export async function runBrw07(t, ctx) {
       }, { l1Dir: true, l2Present: true, l3Type: 'dir', l3HasChildren: false, deepAbsent: true, l4Absent: true, alphaChildren: ['leaf.md'] });
 
       const expectedKinds = [
-        ['root.md', 'doc', 'preview', '/root.md'],
-        ['image.png', 'image', 'preview', '/image.png'],
-        ['sample.pdf', 'pdf', 'preview', '/sample.pdf'],
-        ['page.html', 'text', 'preview', '/page.html'],
-        ['page.xhtml', 'text', 'preview', '/page.xhtml'],
-        ['Dockerfile', 'text', 'preview', '/Dockerfile'],
-        ['clip.mp4', 'binary', 'preview', '/clip.mp4'],
-        ['archive.zip', 'binary', 'extract', '/archive.zip'],
-        ['.env', 'text', 'preview', '/.env'],
-        ['bin.dat', 'binary', null, '/bin.dat'],
+        ['root.md', 'doc', 'preview', '/root.md', null],
+        ['image.png', 'image', 'preview', '/image.png', 'image'],
+        ['sample.pdf', 'pdf', 'preview', '/sample.pdf', null],
+        ['page.html', 'text', 'preview', '/page.html', null],
+        ['page.xhtml', 'text', 'preview', '/page.xhtml', null],
+        ['Dockerfile', 'text', 'preview', '/Dockerfile', null],
+        ['clip.mp4', 'binary', 'preview', '/clip.mp4', 'video'],
+        ['archive.zip', 'binary', 'extract', '/archive.zip', null],
+        ['.env', 'text', 'preview', '/.env', null],
+        ['bin.dat', 'binary', null, '/bin.dat', null],
       ];
-      for (const [name, kind, scene, href] of expectedKinds) {
+      for (const [name, kind, scene, href, media] of expectedKinds) {
         const node = findNode(tree, name);
-        t.eq(`BRW-07 file node ${name} exposes kind/scene/href`, {
+        t.eq(`BRW-07 file node ${name} exposes kind/scene/href/media`, {
           type: node?.type,
           fileKind: node?.file_kind,
           scene: node?.loading_scene ?? null,
           href: node?.href,
+          media: node?.media ?? null,
           dirHref: node?.href === undefined ? Object.prototype.hasOwnProperty.call(node || {}, 'href') : false,
-        }, { type: 'file', fileKind: kind, scene, href, dirHref: false });
+        }, { type: 'file', fileKind: kind, scene, href, media, dirHref: false });
       }
-      t.eq('BRW-07 directory nodes omit href/file_kind/loading_scene', {
+      t.eq('BRW-07 directory nodes omit href/file_kind/loading_scene/media', {
         href: Object.prototype.hasOwnProperty.call(l1, 'href'),
         fileKind: Object.prototype.hasOwnProperty.call(l1, 'file_kind'),
         scene: Object.prototype.hasOwnProperty.call(l1, 'loading_scene'),
-      }, { href: false, fileKind: false, scene: false });
+        media: Object.prototype.hasOwnProperty.call(l1, 'media'),
+      }, { href: false, fileKind: false, scene: false, media: false });
 
       // ---------- Lazy dir: one level only, encoded names ----------
       const lazy = await navJson(base, '&dir=l1/l2/l3');
@@ -137,6 +159,20 @@ export async function runBrw07(t, ctx) {
       const encodedDir = await navJson(base, '&dir=my%20dir');
       t.eq('BRW-07 percent-encoded lazy dir is decoded and sorted', [encodedDir.status, nodeNames(encodedDir.json?.nodes)], [200, ['.env', 'note.txt', '中文.md']]);
       t.eq('BRW-07 lazy dir response also sets no-store', encodedDir.headers.get('cache-control'), 'no-store');
+      const hiddenLazy = await navJson(base, '&dir=.hidden-dir');
+      t.eq('BRW-07 hidden directory lazy loads its children', { status: hiddenLazy.status, names: nodeNames(hiddenLazy.json?.nodes) }, { status: 200, names: ['secret.md'] });
+      const otherHiddenLazy = await navJson(base, '&dir=.other-hidden');
+      t.eq('BRW-07 deeper hidden directory lazy loads its children', { status: otherHiddenLazy.status, names: nodeNames(otherHiddenLazy.json?.nodes) }, { status: 200, names: ['secret.md'] });
+      const modulesLazy = await navJson(base, '&dir=node_modules');
+      t.eq('BRW-07 node_modules lazy loads one level', {
+        status: modulesLazy.status,
+        names: nodeNames(modulesLazy.json?.nodes),
+        pkgChildren: Object.prototype.hasOwnProperty.call(findNode(modulesLazy.json?.nodes, 'pkg') || {}, 'children'),
+      }, { status: 200, names: ['pkg'], pkgChildren: false });
+      const pkgLazy = await navJson(base, '&dir=node_modules/pkg');
+      t.eq('BRW-07 nested node_modules lazy load lists index.js', { status: pkgLazy.status, names: nodeNames(pkgLazy.json?.nodes) }, { status: 200, names: ['index.js'] });
+      const l1Lazy = await navJson(base, '&dir=l1');
+      t.eq('BRW-07 lazy dir lists .DS_Store with its siblings', { status: l1Lazy.status, names: nodeNames(l1Lazy.json?.nodes) }, { status: 200, names: ['l2', '.DS_Store', 'other.md'] });
 
       // ---------- Active spine ----------
       const active = await navJson(base, '&active=l1%2Fl2%2Fl3%2Fl4%2Fdeep.md');
@@ -153,6 +189,13 @@ export async function runBrw07(t, ctx) {
       const hiddenTree = activeHidden.json.tree;
       const h4 = findNode(findNode(findNode(findNode(hiddenTree, 'l1').children, 'l2').children, 'l3').children, 'l4');
       t.eq('BRW-07 active spine allows a hidden last segment', { status: activeHidden.status, children: nodeNames(h4?.children) }, { status: 200, children: ['.env', 'deep.md'] });
+      const activeHiddenDir = await navJson(base, '&active=l1%2Fl2%2F.hidden-deep%2Fsecret.md');
+      const hiddenDirTree = activeHiddenDir.json.tree;
+      const hiddenDeep = findNode(findNode(findNode(hiddenDirTree, 'l1').children, 'l2').children, '.hidden-deep');
+      t.eq('BRW-07 active spine reveals a hidden directory beyond the preload depth', {
+        status: activeHiddenDir.status,
+        children: nodeNames(hiddenDeep?.children),
+      }, { status: 200, children: ['secret.md'] });
       for (const badActive of ['../../outside.md', 'l1/../root.md', 'a/'.repeat(2049)]) {
         const reply = await navJson(base, `&active=${encodeURIComponent(badActive)}`);
         t.eq(`BRW-07 illegal/over-long active is ignored (${badActive.slice(0, 18)})`, { status: reply.status, leaked: reply.text.includes('outside.md'), deep: reply.text.includes('deep.md') }, { status: 200, leaked: false, deep: false });
@@ -160,8 +203,7 @@ export async function runBrw07(t, ctx) {
 
       // ---------- Lazy dir security ----------
       const badDirs = [
-        '..', '../', 'l1/../../', '/etc', 'root.md', '.hidden-dir', '.other-hidden',
-        'node_modules', 'l1\\..', 'l1\0', 'link-dir', 'outside', 'link-file.md',
+        '..', '../', 'l1/../../', '/etc', 'root.md', 'l1\\..', 'l1\0', 'link-dir', 'outside', 'link-file.md',
       ];
       for (const dir of badDirs) {
         const response = await rawNav(base, `&dir=${encodeURIComponent(dir)}`);
@@ -202,13 +244,22 @@ export async function runBrw07(t, ctx) {
       await rm(join(root, '_nav'), { recursive: true, force: true });
 
       // ---------- Partial and unreadable boundaries ----------
-      if (linksOk) {
-        await chmod(join(root, '.hidden-dir'), 0o000).catch(() => {});
-        const hiddenLocked = await stat(join(root, '.hidden-dir', 'secret.md')).then(() => false, () => true);
-        if (hiddenLocked) {
-          const reply = await navJson(base);
-          t.eq('BRW-07 locked hidden directory is skipped before reading (no partial)', [reply.status, reply.json?.partial, reply.text.includes('.hidden-dir')], [200, false, false]);
-        }
+      await chmod(join(root, '.hidden-dir'), 0o000).catch(() => {});
+      const hiddenLocked = await stat(join(root, '.hidden-dir', 'secret.md')).then(() => false, () => true);
+      if (hiddenLocked) {
+        const reply = await navJson(base);
+        const hiddenNode = findNode(reply.json?.tree, '.hidden-dir');
+        t.eq('BRW-07 unreadable hidden directory marks the tree partial and omits its children', {
+          status: reply.status,
+          partial: reply.json?.partial,
+          hiddenPresent: Boolean(hiddenNode),
+          hiddenChildren: Object.prototype.hasOwnProperty.call(hiddenNode || {}, 'children'),
+          otherRootFile: Boolean(findNode(reply.json?.tree, 'root.md')),
+        }, { status: 200, partial: true, hiddenPresent: true, hiddenChildren: false, otherRootFile: true });
+        const hiddenLazyLocked = await rawNav(base, '&dir=.hidden-dir');
+        t.eq('BRW-07 unreadable hidden lazy dir returns 500 with plain text', [hiddenLazyLocked.status, hiddenLazyLocked.headers.get('content-type'), hiddenLazyLocked.text.includes('导航加载失败')], [500, 'text/plain; charset=utf-8', true]);
+      } else {
+        t('BRW-07 locked hidden directory branch skipped (process can read mode-000 dir as root)', true);
       }
       await chmod(join(root, '.hidden-dir'), 0o755).catch(() => {});
       await chmod(join(root, 'alpha'), 0o000);

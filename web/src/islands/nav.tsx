@@ -8,6 +8,13 @@ import {
 } from "preact/hooks";
 import { Icon } from "../icons";
 import { pushLayer } from "../ui/layers";
+import type { IslandCleanup } from "../types";
+import {
+  MEDIA_OPEN_EVENT,
+  type MediaItem,
+  type MediaKind,
+  type MediaOpenRequest,
+} from "./media-hooks";
 
 interface NavNode {
   name: string;
@@ -16,6 +23,7 @@ interface NavNode {
   href?: string;
   file_kind?: "doc" | "text" | "image" | "pdf" | "binary";
   loading_scene?: "preview" | "extract" | "generic";
+  media?: MediaKind;
   children?: NavNode[];
 }
 
@@ -34,9 +42,12 @@ interface NavDirPayload {
 
 const NAV_TIMEOUT = 8000;
 
-async function fetchNav<T>(url: string): Promise<T> {
+async function fetchNav<T>(url: string, signal?: AbortSignal): Promise<T> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), NAV_TIMEOUT);
+  const forwardAbort = (): void => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener("abort", forwardAbort, { once: true });
   try {
     const response = await fetch(url, {
       headers: { Accept: "application/json" },
@@ -46,6 +57,7 @@ async function fetchNav<T>(url: string): Promise<T> {
     return (await response.json()) as T;
   } finally {
     window.clearTimeout(timer);
+    signal?.removeEventListener("abort", forwardAbort);
   }
 }
 
@@ -97,6 +109,34 @@ function readExpanded(currentPath: string, currentIsDir: boolean): Set<string> {
   return expanded;
 }
 
+function supportsMediaModal(): boolean {
+  return (
+    typeof HTMLDialogElement !== "undefined" &&
+    typeof HTMLDialogElement.prototype.showModal === "function"
+  );
+}
+
+function handleFileClick(
+  node: NavNode,
+  event: MouseEvent,
+  onNavigate: () => void,
+  onMediaOpen: (node: NavNode) => void,
+): void {
+  if (!node.media || !supportsMediaModal()) return;
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  )
+    return;
+  event.preventDefault();
+  onNavigate();
+  onMediaOpen(node);
+}
+
 function saveExpanded(expanded: Set<string>): void {
   try {
     localStorage.setItem(EXPANDED_KEY, JSON.stringify(Array.from(expanded)));
@@ -122,6 +162,7 @@ function TreeNode({
   onEnsure,
   onRetry,
   onNavigate,
+  onMediaOpen,
 }: {
   node: NavNode;
   depth: number;
@@ -133,6 +174,7 @@ function TreeNode({
   onEnsure: (path: string) => void | Promise<void>;
   onRetry: (path: string) => void;
   onNavigate: () => void;
+  onMediaOpen: (node: NavNode) => void;
 }) {
   const paddingLeft = `${8 + depth * 14}px`;
   const childPaddingLeft = `${8 + (depth + 1) * 14 + 22}px`;
@@ -223,6 +265,7 @@ function TreeNode({
                   onEnsure={onEnsure}
                   onRetry={onRetry}
                   onNavigate={onNavigate}
+                  onMediaOpen={onMediaOpen}
                 />
               ))}
             </div>
@@ -244,7 +287,9 @@ function TreeNode({
       data-loading-scene={node.loading_scene}
       style={{ paddingLeft }}
       aria-current={active ? "page" : undefined}
-      onClick={onNavigate}
+      onClick={(event) =>
+        handleFileClick(node, event, onNavigate, onMediaOpen)
+      }
     >
       <FileIcon kind={node.file_kind} />
       <span>{node.name}</span>
@@ -304,6 +349,30 @@ interface NavData {
   retry: () => void;
 }
 
+/** Idle prefetch for the tree; a route change (remount) cancels the pending work. */
+function useNavPrefetch(load: () => Promise<void>): void {
+  useEffect(() => {
+    // 每次页面加载（或路由切换重建岛）都空闲预取一次。
+    let cancelled = false;
+    const idle = window as IdleWindow;
+    const run = (): void => {
+      if (!cancelled) void load();
+    };
+    if (idle.requestIdleCallback) {
+      const id = idle.requestIdleCallback(run, { timeout: 1500 });
+      return () => {
+        cancelled = true;
+        idle.cancelIdleCallback?.(id);
+      };
+    }
+    const id = window.setTimeout(run, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(id);
+    };
+  }, []);
+}
+
 /** Lazily loaded navigation tree, merged per directory. */
 function useNavData(
   currentPath: string,
@@ -322,6 +391,15 @@ function useNavData(
   const loadingRef = useRef(false);
   const loadedChildrenRef = useRef<Record<string, NavNode[]>>({});
   const pendingRef = useRef<Map<string, Promise<void>>>(new Map());
+  const abortRef = useRef<AbortController | null>(null);
+  const abortSignal = (): AbortSignal => {
+    if (!abortRef.current) abortRef.current = new AbortController();
+    return abortRef.current.signal;
+  };
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
 
   const storeChildren = useCallback((path: string, nodes: NavNode[]): void => {
     const next = { ...loadedChildrenRef.current, [path]: nodes };
@@ -344,6 +422,7 @@ function useNavData(
           const params = new URLSearchParams({ __mirador: "nav", dir: path });
           const data = await fetchNav<NavDirPayload>(
             `/_nav?${params.toString()}`,
+            abortSignal(),
           );
           storeChildren(path, Array.isArray(data.nodes) ? data.nodes : []);
           if (data.partial) setPartial(true);
@@ -387,7 +466,7 @@ function useNavData(
     try {
       const params = new URLSearchParams({ __mirador: "nav" });
       if (currentPath) params.set("active", currentPath);
-      const data = await fetchNav<NavPayload>(`/_nav?${params.toString()}`);
+      const data = await fetchNav<NavPayload>(`/_nav?${params.toString()}`, abortSignal());
       setPayload(data);
       setPartial(Boolean(data.partial));
       applyExpanded(readExpanded(currentPath, currentIsDir));
@@ -400,26 +479,7 @@ function useNavData(
     }
   }
 
-  useEffect(() => {
-    // 整页导航会重建岛，所以每次页面加载都空闲预取一次。
-    let cancelled = false;
-    const idle = window as IdleWindow;
-    const run = (): void => {
-      if (!cancelled) void load();
-    };
-    if (idle.requestIdleCallback) {
-      const id = idle.requestIdleCallback(run, { timeout: 1500 });
-      return () => {
-        cancelled = true;
-        idle.cancelIdleCallback?.(id);
-      };
-    }
-    const id = window.setTimeout(run, 200);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(id);
-    };
-  }, []);
+  useNavPrefetch(load);
 
   function retry(): void {
     loadedRef.current = false;
@@ -452,7 +512,8 @@ function NavApp({
   rootName,
   currentPath,
   currentIsDir,
-}: NavProps) {
+  onMediaOpen,
+}: NavProps & { onMediaOpen: (node: NavNode) => void }) {
   const [open, setOpen] = useState(false);
   const openRef = useRef(false);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -504,7 +565,7 @@ function NavApp({
 
   useEffect(() => {
     if (!open || !payload) return;
-    window.requestAnimationFrame(() => {
+    const frame = window.requestAnimationFrame(() => {
       const active = panel.querySelector<HTMLElement>(".nav-file.is-active");
       if (!active) return;
       const panelRect = panel.getBoundingClientRect();
@@ -515,6 +576,7 @@ function NavApp({
         panel.scrollTop += activeRect.bottom - panelRect.bottom + 8;
       }
     });
+    return () => window.cancelAnimationFrame(frame);
   }, [open, payload, loadedChildren]);
 
   function close(): void {
@@ -561,6 +623,7 @@ function NavApp({
                 onEnsure={ensureChildren}
                 onRetry={retryDir}
                 onNavigate={close}
+                onMediaOpen={onMediaOpen}
               />
             ))}
           </div>
@@ -573,10 +636,25 @@ function NavApp({
   );
 }
 
-export function mountNav(): void {
+export function mountNav(): IslandCleanup {
   const panel = document.getElementById("nav-panel");
   const toggle = document.getElementById("nav-toggle");
-  if (!panel || !toggle) return;
+  if (!panel || !toggle) return () => {};
+  function openMedia(node: NavNode): void {
+    if (!node.media || !node.href) return;
+    const item: MediaItem = {
+      src: node.href,
+      name: node.name,
+      kind: node.media,
+      lastFocus: toggle,
+    };
+    document.dispatchEvent(
+      new CustomEvent<MediaOpenRequest>(MEDIA_OPEN_EVENT, {
+      detail: { items: [item], index: 0 },
+      cancelable: true,
+      }),
+    );
+  }
   render(
     <NavApp
       panel={panel}
@@ -584,7 +662,19 @@ export function mountNav(): void {
       rootName={panel.dataset.root || "导航"}
       currentPath={document.body.dataset.currentPath || ""}
       currentIsDir={document.body.dataset.currentDir === "1"}
+      onMediaOpen={openMedia}
     />,
     panel,
   );
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    render(null, panel);
+    panel.replaceChildren();
+    panel.setAttribute("aria-hidden", "true");
+    panel.scrollTop = 0;
+    toggle.setAttribute("aria-expanded", "false");
+    delete document.documentElement.dataset.navOpen;
+  };
 }

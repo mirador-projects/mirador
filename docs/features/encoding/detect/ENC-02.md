@@ -13,7 +13,7 @@ integration: tests/integration/encoding/detect.mjs
 
 `classify(path)` 决定 Kind 与基础 MIME，顺序如下：
 
-1. 文本候选（`.md`、`.markdown`、`.html/.htm`、`TEXT_EXT`、`TEXT_NAMES`）先读前 512 字节；若以 UTF-32 BOM（`FF FE 00 00` / `00 00 FE FF`）开头 → `Kind::Binary`、`application/octet-stream`。检测只看文件头，不读完整文件。
+1. 文本候选（`.md`、`.markdown`、`.html/.htm` 以及统一文件类型表 [`src/file_types.rs`](../../../../src/file_types.rs) 中 `text=true` 的扩展名/文件名，例如 `.mts`、`.jsonc`、`.gitattributes`、`.env`、`Cargo.lock`）先读前 512 字节；若以 UTF-32 BOM（`FF FE 00 00` / `00 00 FE FF`）开头 → `Kind::Binary`、`application/octet-stream`。检测只看文件头，不读完整文件。
 2. `.md`/`.markdown` → Markdown，`text/markdown; charset=utf-8`；HTML/XHTML 家族 → Html，`text/html` 或 `application/xhtml+xml`（扩展名大小写不敏感）；图片扩展名 → Binary 对应 `image/*`；`.pdf` → `application/pdf`；可识别归档 → Binary。
 3. 已知文本扩展名/文件名 → Text：`json` → `application/json`、`xml` → `application/xml`、其余 `text/plain`，均先带 `; charset=utf-8`（后续由检测 charset 覆盖）。这类文件不因内容中的 NUL 被降为二进制，唯一例外是上面的 UTF-32 BOM。
 4. 其它：`sniff_text(path, ext.is_empty())` 只读前 **512** 字节：
@@ -86,14 +86,14 @@ integration: tests/integration/encoding/detect.mjs
 - 夹具：[`tests/fixtures/encoding/detect/ENC-02/README.md`](../../../../tests/fixtures/encoding/detect/ENC-02/README.md)。`root/` 提供 GBK 全家族、UTF-16/UTF-32、无扩展名 512 字节边界、`.manifests`/`.mf`、PDF/PNG/SVG/ELF/Mach-O 等小样例；大子资源与 64 KiB 边界文件在集成/单元运行期动态生成。
 - 单元测试：`tests/unit_encoding.rs::detect::enc_02_charset_and_sniffing`（`cargo test --test unit_encoding`），通过真实 `app` 路由覆盖下载/子资源、`--max-preview`、64 KiB 窗口、无扩展名/未知扩展名嗅探、UTF-32、二进制与压缩。
 - 集成测试：`tests/integration/encoding/detect.mjs` 的 `ENC-02`（实现于 `_detect-02.mjs`，`browser: false`），用真实二进制、真实 HTTP（含原始 socket 请求以精确控制 Accept/Sec-Fetch/压缩头）验证全部响应头与字节。
-- 实现入口：[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`、`sniff_text`、`read_prefix`、`content_type_with_charset`、`apply_charset`、`content_type`、`raw_mime`、`is_html_mime`、`guess_binary_mime`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`streaming_charset`、`serve_file`、`serve_raw`、`serve_plain_fallback`、`html_document`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_file`）、[`src/server.rs`](../../../../src/server.rs)（`TEXT_EXT`、`TEXT_NAMES`）、[`src/plugins/html.rs`](../../../../src/plugins/html.rs)（`html_mime`、`is_html_path`、`fetch_kind`、legacy 子资源扩展名）、[`src/server/http.rs`](../../../../src/server/http.rs)（`file_response` 的 `no-store`/`nosniff`、attachment 头）。
+- 实现入口：[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`、`sniff_text`、`read_prefix`、`content_type_with_charset`、`apply_charset`、`content_type`、`raw_mime`、`is_html_mime`、`guess_binary_mime`；`is_text_ext`/`is_text_name` 委托统一文件类型表）、[`src/file_types.rs`](../../../../src/file_types.rs)（文本/二进制身份与文本候选事实的唯一来源）、[`src/server/content.rs`](../../../../src/server/content.rs)（`streaming_charset`、`serve_file`、`serve_raw`、`html_document`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_file`）、[`src/server/html_files.rs`](../../../../src/server/html_files.rs)（`html_mime`、`is_html_path`、`fetch_kind`、legacy 子资源扩展名）、[`src/server/http.rs`](../../../../src/server/http.rs)（`file_response` 的 `no-store`/`nosniff`、attachment 头）。
 - 相关规范：子资源判定优先级与响应头矩阵归 SEC-07；HTML/XHTML 顶层、下载与同源交付归 SEC-06；压缩与缓存头归 SEC-08。本规范只锁定与编码/charset/嗅探相关的部分。
 
 ## 实现入口
 
 - 分类、嗅探、MIME/charset：`src/server/mime.rs`。
 - 流式 charset 与文件响应：`src/server/content.rs`、`src/server/routing.rs`、`src/server/http.rs`。
-- 扩展名表与 HTML 插件：`src/server.rs`、`src/plugins/html.rs`。
+- 扩展名表与 HTML 处理：`src/server.rs`、`src/server/html_files.rs`。
 - 检测/前缀裁剪：`src/encoding.rs`。
 
 ## 已知边界

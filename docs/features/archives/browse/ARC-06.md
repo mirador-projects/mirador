@@ -11,19 +11,19 @@ integration: tests/integration/archives/browse.mjs
 
 **归档内预览**：归档条目沿用真实文件的预览管线。Markdown 默认直接渲染为文档页并重写相对图片/链接到虚拟前缀，`?raw=1` 为源码页，`?view=1` 仍渲染，`?download=1` 为附件；没有 Trust 拦截页或 open token。`--max-preview` 对归档条目生效，超限 Markdown 变为轻量源码页（`data-source-lite="1"`）而非强制下载，显式 `?download=1` 仍是附件。HTML/XHTML/XHT 统一在主 origin 返回原字节（XHTML 保持 `application/xhtml+xml`、无 CSP、无外壳/iFrame，脚本可在主 origin 运行），`?raw=1` 为带「预览」的同源源码页；没有第二 origin 或 302。EPUB 内 `OEBPS/chapter1.xhtml` 与 ZIP/tar 内 XHTML 同规则；`.mf` 仅源码页、无预览入口；文本/源码/JSON 走源码页；图片/音频/视频按真实 MIME 内联并带目录页媒体钩子（`data-media`）；未知二进制内联 `application/octet-stream`。`.epub` 不是阅读器、`.jar/.apk` 不执行（见 ARC-01）。
 
-**导航边界**：`/_nav?__mirador=nav` 只列出真实文件/目录：归档文件是 `type=file`、`file_kind=binary`、`loading_scene=extract` 的叶子（插件启用时），不包含归档内部条目、虚拟路径或虚拟目录；真实 `docs/a.md` 仍在导航。提示合并：归档目录页右上角一个 `details` 汇总跳过与深度提示；干净归档不渲染提示标记。
+**导航边界**：`/_nav?__mirador=nav` 只列出真实根条目（默认全部显示，含隐藏项；不展开归档内部）：归档文件是 `type=file`、`file_kind=binary`、`loading_scene=extract` 的叶子（固定输出，无插件开关），不包含归档内部条目、虚拟路径或虚拟目录；真实 `docs/a.md` 仍在导航。提示合并：归档目录页右上角一个 `details` 汇总跳过与深度提示；干净归档不渲染提示标记。
 
 **目录页与空态**：归档根/虚拟目录/嵌套目录复用真实目录页：五列行、面包屑逐层（`/`、`/a.zip/`、`/a.zip/inner.zip/`、…）、目录行 `data-loading-scene="extract"`、归档头显示压缩包大小、条目数、下载压缩包（`/a.zip?download=1`）；空虚拟目录（`folders.zip/empty/`）复用方向 A 空态：`data-empty-state="deep"`、标题“此目录为空”、主操作“返回上一级”指向虚拟父目录（`data-loading-scene="extract"`）、次操作“返回首页”`/`、不出现归档专属额外按钮或 `data-empty-root`；空态的父级/首页操作与面包屑一起给出完整虚拟路径。
 
 **文件夹打包**：归档根、虚拟目录与嵌套目录支持 `?download=zip`：
 - 归档根 `/folders.zip/?download=zip` 生成 `folders.zip.zip`，ZIP 前缀为归档路径段 `folders.zip/`；虚拟目录 `/folders.zip/docs/?download=zip` 生成 `docs.zip`，前缀 `docs/`；嵌套目录 `/nested.zip/inner.zip/docs/?download=zip` 同样以 `docs/` 为前缀；空目录只含 `empty/` 条目。
-- 打包内容来自解压缓存子树，不是真实根；与真实 `/docs/` 同名时不会混入真实文件（如 `real-only.md`）。虚拟目录列表会过滤隐藏目录，但缓存子树打包会包含隐藏目录/文件（`.hidden/`、`.env`）；普通文件/目录、空目录都进入 ZIP。
+- 打包内容来自解压缓存子树，不是真实根；与真实 `/docs/` 同名时不会混入真实文件（如 `real-only.md`）。虚拟目录列表与真实目录一致、默认全部显示（隐藏目录 `.hidden/` 与隐藏文件 `.env` 都是普通行），缓存子树打包同样包含隐藏目录/文件；普通文件/目录、空目录都进入 ZIP。
 - 缓存中的软链接（含目录软链接与越界链接）被 `WalkDir`（`follow_links(false)`）跳过；根内物化后的硬链接是普通文件，会进入 ZIP。打包始终可用，没有 trusted/safe 门禁。
 - `prepare=1` 先构建临时 ZIP 并返回 `{name, token}`（`GET`；`HEAD` 405）；`token` 一次性、绑定规范化后的虚拟目录 rel；不匹配的目录返回 410“下载链接已失效，请重新点击下载”且不消耗 token；正确目录首次下载后再次使用 410。`prepare=1` 优先于 `token`（同时存在时重新准备）。token 池与离线包共享，最多 8 个，超出淘汰最旧；受 `--folder-zip-max-bytes` 单条与总量上限约束。
 - 超过 `--folder-zip-max-bytes`：直接下载 413 HTML“文件夹过大，无法打包下载”；`prepare=1` 413 JSON `{error:"文件夹过大，无法打包下载"}`；真实目录同样受限。虚拟路径越界（`..`/编码 `..`）在进入打包前 400“压缩包路径不正确”。
 - 目录页文件夹行的打包按钮（`href="...?download=zip"`、`data-zip="1"`、`aria-label="打包下载 <目录>"`）始终出现，真实目录与归档虚拟目录同样可用。Chrome 中点击文件夹行会走共享 dirzip 岛：prepare 请求 → 一次性 token → 真实下载（`sub.zip`），完成后 loading 覆盖层移除。
 
-**导出与离线**：归档内 Markdown 的 `?__mirador=export` 返回渲染后的文档页（非 Markdown 404）。`?__mirador=offline` 沿用 EXP-05 的入口、门禁与 token 语义：无 `prepare=1` 返回 400 JSON“缺少 prepare 参数”；`prepare=1` 以归档最内层解压树为 root、入口相对该解压树路径构建离线包，返回 `{token, name:"a.zip", size, files}`，`files` 等于 ZIP 实际条目数；ZIP 含入口 `index.html`（正文与包内相对链接/图片）、入口可达的文档与资源（如 `sample.zip/docs/a.md` 的 `docs/pic.png`；嵌套 `nested.zip/inner.zip/docs/a.md` 的 `docs/pic.png`、`docs/sub/b.md.html`）以及 `_mirador/offline.css`、`_mirador/highlight.min.js`，不混入真实 root（`docs/real-only.md`）或未引用条目。`rel` 仍为虚拟路径、下载名仍取虚拟 rel 词干（`a.zip`），token 绑定虚拟 `rel`、一次性并与文件夹打包共享 8 条池。离线包始终跟随解压根内（含归档内链接文档）的引用，不读取解压根外；被跳过的绝对/越界链接不物化，不会进入包内。Export/Markdown 预览插件关闭或非 Markdown 条目仍 404；没有 trust/safe/open 门禁。
+**导出与离线**：归档内 Markdown 的 `?__mirador=export` 返回渲染后的文档页（非 Markdown 404）。`?__mirador=offline` 沿用 EXP-05 的入口、门禁与 token 语义：无 `prepare=1` 返回 400 JSON“缺少 prepare 参数”；`prepare=1` 以归档最内层解压树为 root、入口相对该解压树路径构建离线包，返回 `{token, name:"a.zip", size, files}`，`files` 等于 ZIP 实际条目数；ZIP 含入口 `index.html`（正文与包内相对链接/图片）、入口可达的文档与资源（如 `sample.zip/docs/a.md` 的 `docs/pic.png`；嵌套 `nested.zip/inner.zip/docs/a.md` 的 `docs/pic.png`、`docs/sub/b.md.html`）以及 `_mirador/offline.css`、`_mirador/highlight.min.js`，不混入真实 root（`docs/real-only.md`）或未引用条目。`rel` 仍为虚拟路径、下载名仍取虚拟 rel 词干（`a.zip`），token 绑定虚拟 `rel`、一次性并与文件夹打包共享 8 条池。离线包始终跟随解压根内（含归档内链接文档）的引用，不读取解压根外；被跳过的绝对/越界链接不物化，不会进入包内。非 Markdown 条目仍 404；没有 trust/safe/open 门禁。
 
 ## 分支矩阵
 
@@ -54,7 +54,7 @@ integration: tests/integration/archives/browse.mjs
 | export | 归档 Markdown `?__mirador=export`；HTML | 200 渲染页；HTML 404 | 单元 + 集成 |
 | offline 归档入口 | `sample.zip/docs/a.md`（无/有 prepare、下载、复用） | 无 prepare 400 JSON；prepare 200 `{name:"a.zip", files:4}`；ZIP 含 `index.html`、`docs/pic.png`、`_mirador/*`；入口页含正文与 `src="docs/pic.png"`；真实 root/未引用条目不混入；token 一次性 410 | 单元 + 集成 |
 | offline 嵌套归档 | `nested.zip/inner.zip/docs/a.md` | 最内层解压树为 root；files=5；ZIP 含 `index.html`、`docs/pic.png`、`docs/sub/b.md.html`、`_mirador/*`；入口链接/图片为包内相对路径 | 单元 + 集成 |
-| offline 门禁 | Export/Markdown 插件关闭、非 Markdown | 404；没有 trust/safe/open 门禁；命令与 token 语义与 EXP-05 一致 | 单元 + 集成 |
+| offline 门禁 | 非 Markdown | 404；没有 trust/safe/open 门禁；命令与 token 语义与 EXP-05 一致 | 单元 + 集成 |
 
 ## 验证映射
 
@@ -71,5 +71,5 @@ integration: tests/integration/archives/browse.mjs
 - 空虚拟目录没有文件夹打包行（无目录行），但仍可手动请求 `?download=zip` 得到只含 `empty/` 的 ZIP；空态只提供父级/首页操作，不出现“回压缩包根”按钮。
 - **真实大用例的数据与阈值**：夹具本身仍为小样例（`sample.zip`、`folders.zip` 等）；真实 ~330 KiB/`~371 KiB` 条目与 ~4 MiB 文件夹只在集成运行时写入临时 root，不提交仓库。`--folder-zip-max-bytes` 约束的是**打包生成的 ZIP 字节数**：`large-folder` 的文本为真实确定性高熵文本（非空行/伪造头），deflate 后 ZIP 实测约 2.6 MiB，因此 2M 上限返回 413、8M 上限返回 200；既有 `--max-preview 20 --folder-zip-max-bytes 1` 小夹具边界用例保留。真实大条目与文件夹内容均含结束标记。
 - **大响应的 `Content-Length`**：大响应经服务端透明 HTTP 压缩时会省略 `Content-Length`；集成用 `Accept-Encoding: identity` 断言页面/下载/ZIP 的精确 `Content-Length` 与响应字节数，并断言响应大小合理（预览页介于源大小与其 3 倍之间，下载与源字节完全一致）。
-- 导航只列真实文件；归档节点在插件启用时带 `extract` 场景，插件关闭时没有（插件关闭由 ARC-01 集成断言）；归档内容和根内链接不再被 Trust 拦截。
+- 导航只列真实文件；归档节点固定带 `extract` 场景（无插件开关）；归档内容和根内链接不再被 Trust 拦截。
 - 本功能点不重复覆盖加密归档内预览（ARC-05）、链接边界计数（ARC-04）与错误分类（ARC-03）；浏览器测试只断言 dirzip 真实 prepare/token/下载与空态导航，不断言 loading 卡片动画/取消/Escape 细节（共享 dirzip/UI 功能点覆盖）。

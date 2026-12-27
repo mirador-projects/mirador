@@ -1,0 +1,19 @@
+2026-12-27 构建脚本格式化与特殊文件名高亮修复 — 最终全量验收摘要
+
+命令：bash tests/run-all.sh
+结果：EXIT:0 / ALL LOCAL CHECKS PASSED
+
+关键输出：
+feature map OK: 13 categories, 21 subcategories, 88 features, 1378 branch rows, 88 integration scenarios
+source contracts OK (423 checks)
+doc links: ok (1589 checked)
+code standards: ok（生产文件140个、测试文件255个、生产函数1931个；超限文件0项、超限函数0项，与基线一致）
+Features: 88  assertions: 8570 passed, 0 failed, 0 with zero assertions, 0 failed
+ALL LOCAL CHECKS PASSED
+
+Rust 单元：523 passed / 1 ignored / 0 failed
+功能集成：88 features / 8570 assertions / 0 failed
+功能追踪：1378 分支行 / 88 集成场景；源码契约：423 项；文档链接：1589 项
+代码规模：生产 140 文件 / 255 测试文件 / 生产函数 1931，超限 0
+
+完整日志：本地 .logs/run-all.log（由 tests/run-all.sh 生成，不入库）。

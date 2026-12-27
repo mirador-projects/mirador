@@ -1,0 +1,68 @@
+/* First-load skeletons for the application shell. The shell is returned before
+   slow page work (archive extraction, Markdown rendering, directory walking);
+   the client replaces this placeholder with the page payload. Keep the shapes
+   aligned with the real directory, document and source layouts so the swap
+   does not shift geometry more than necessary. */
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.skeleton-bar,
+.skeleton-chip,
+.skeleton-box,
+.skeleton-line,
+.skeleton-block,
+.skeleton-gutter span {
+  display: block;
+  background: var(--md-sys-color-surface-container-high);
+  border-radius: 8px;
+  animation: skeleton-pulse 1.5s ease-in-out infinite;
+}
+.skeleton-bar { height: 12px; }
+.skeleton-chip { height: 28px; width: 84px; border-radius: 999px; }
+.skeleton-box { width: 40px; height: 40px; border-radius: 10px; }
+.skeleton-line { height: 12px; width: 100%; }
+.skeleton-block { height: 112px; width: 100%; border-radius: 12px; margin: 6px 0; }
+.skeleton-short { width: 62%; }
+.skeleton-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.skeleton-head .skeleton-chip:first-child { width: 104px; }
+.skeleton-head .skeleton-chip:nth-child(3) { width: 68px; }
+.skeleton-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 84px 132px 96px;
+  gap: 16px;
+  align-items: center;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--md-sys-color-surface-container);
+}
+.skeleton-row-head { padding-top: 0; padding-bottom: 4px; border-bottom: none; }
+.skeleton-row .skeleton-small { height: 10px; width: 72%; }
+.skeleton-row .skeleton-name { height: 14px; }
+.skeleton-doc { max-width: 860px; margin: 4px 0; gap: 14px; }
+.skeleton-title { height: 28px; width: 46%; border-radius: 10px; margin-bottom: 4px; }
+.skeleton-source { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; }
+.skeleton-gutter { display: flex; flex-direction: column; gap: 12px; align-items: flex-end; padding-top: 8px; }
+.skeleton-gutter span { height: 10px; width: 22px; border-radius: 4px; }
+.skeleton-code { display: flex; flex-direction: column; gap: 12px; padding-top: 8px; min-width: 0; }
+.skeleton[data-kind="generic"] { gap: 14px; }
+@keyframes skeleton-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: .48; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-bar,
+  .skeleton-chip,
+  .skeleton-box,
+  .skeleton-line,
+  .skeleton-block,
+  .skeleton-gutter span { animation: none; }
+}
+@media (max-width: 720px) {
+  .skeleton-row { grid-template-columns: 40px minmax(0, 1fr) 72px; gap: 12px; }
+  .skeleton-row > :nth-child(n + 4) { display: none; }
+}
+@media print {
+  .skeleton { display: none; }
+}

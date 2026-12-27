@@ -78,7 +78,7 @@ export const set05 = {
       // --- shell, title, marker, no topbar -----------------------------------
       t.includes('title is 设置 · mirador', html, '<title>设置 · mirador</title>');
       t.includes('page is noindex', html, '<meta name="robots" content="noindex,nofollow">');
-      t.includes('html starts in no-js standalone shell', html, 'class="no-js settings-standalone-html"');
+      t.includes('html starts in js standalone shell', html, 'class="settings-standalone-html js"');
       t.includes('body declares page=settings', html, 'data-page="settings"');
       t.includes('body islands list is only settings', html, 'data-islands="settings"');
       t.includes('heading is 设置', html, '<h1>设置</h1>');
@@ -94,8 +94,13 @@ export const set05 = {
       t.eq('settings groups start collapsed', [...html.matchAll(/<details class="settings-group settings-disclosure[^"]*"[^>]*\bopen\b/g)].length, 0);
       const summaries = [...html.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>/g)].map((match) => match[1]);
       t.eq('no help tooltip trigger sits in a group summary', summaries.some((summary) => summary.includes('data-tip')), false);
-      t.eq('plugins panel has three nested plugin groups', ['核心能力', '内容与预览', '格式化器'].every((title) => html.includes(`<span class="plugin-group-title">${title}</span>`)), true);
+      const pluginGroupTitles = [...html.matchAll(/<span class="plugin-group-title">([^<]+)<\/span>/g)].map((match) => match[1]);
+      t.eq('plugins panel has only the core and formatter plugin groups in order', pluginGroupTitles, ['核心能力', '格式化器']);
+      t.eq('plugins panel has no removed content/ui plugin groups', ['内容与预览', '界面与工具'].filter((title) => pluginGroupTitles.includes(title)), []);
+      t.eq('core plugin group lists six locked cards', (html.match(/class="plugin-card is-core"/g) || []).length, 6);
+      t.eq('plugins panel has no removed ext feature cards', html.includes('data-plugin-id="ext-'), false);
       t.eq('nested plugin groups start collapsed', [...html.matchAll(/<details class="plugin-group"[^>]*\bopen\b/g)].length, 0);
+      t.includes('plugins summary carries the core/formatter subtitle', html, '<span class="settings-summary-desc">核心能力与可选格式化器</span>');
       t.includes('resource limits explains positive-only values', html, '数值必须大于 0，0 不表示不限制');
       t.includes('export subgroup', html, '导出最大页数');
       t.excludes('resource limits has no search subgroup heading', html, '<h3 class="settings-subgroup">搜索</h3>');
@@ -117,7 +122,10 @@ export const set05 = {
       t.eq('run-unit page has no Trust editor', html.includes('settings-trust-list'), false);
       t.eq('run-unit page has no plugin provider block', html.includes('插件提供者'), false);
       t.eq('run-unit page has no formatter path controls', /name="formatter_path_/.test(html), false);
-      t.eq('run-unit page keeps a plugin switch for every non-core card', html.includes('name="plugin:format-prettier"') && html.includes('name="plugin:ext-highlight"'), true);
+      const formatterCards = (html.match(/class="plugin-card fmt-card/g) || []).length;
+      const formatterToggles = (html.match(/class="plugin-toggle"/g) || []).length;
+      t.eq('run-unit page keeps one switch per formatter card', formatterCards > 0 && formatterToggles === formatterCards, true);
+      t.eq('run-unit formatter switches include both built-in Prettier cards', [html.includes('name="plugin:format-prettier"'), html.includes('name="plugin:format-prettier-java"')], [true, true]);
       t.eq('core plugins are listed without switches', html.includes('plugin:core-fs'), false);
 
       // --- buttons, form wiring, TLS absence ----------------------------------
@@ -256,34 +264,5 @@ export const set05 = {
       t.excludes('raw rpc path markup never appears', page.text, 'weird & <root>');
     });
 
-    // --- no-JS native details -------------------------------------------------
-    await withServer({ root: ctx.fixtureRoot, unitName: 'set-05-nojs', noSettings: true }, async (server) => {
-      const link = newSettingsLink(server);
-      const page = await ctx.browser.openPage();
-      try {
-        await page.setViewport(1440, 900);
-        await page.send('Emulation.setScriptExecutionDisabled', { value: true });
-        await page.goto(link);
-        t.eq('no-JS page keeps the no-js class', await page.evaluate('document.documentElement.className'), 'no-js settings-standalone-html');
-        t.eq('no-JS page has no island runtime', await page.evaluate('typeof window.__miradorIslands'), 'undefined');
-        const closed = await page.evaluate("document.querySelectorAll('details.settings-group').length + ':' + document.querySelectorAll('details.settings-group[open]').length");
-        t.eq('no-JS page renders all six groups closed', closed, '6:0');
-        const toggled = await page.evaluate(`(() => {
-          const groups = [...document.querySelectorAll('details.settings-group')];
-          const service = groups.find((item) => item.querySelector('.settings-summary-title')?.textContent === '服务');
-          service.querySelector('summary').click();
-          const opened = service.open;
-          service.querySelector('summary').click();
-          const closed = service.open;
-          const plugins = groups.find((item) => item.querySelector('.settings-summary-title')?.textContent === '插件与能力');
-          plugins.querySelector('summary').click();
-          return { opened, closed, plugins: plugins.open, formFields: service.querySelectorAll('input, select').length };
-        })()`);
-        t.eq('no-JS native details expand and collapse', [toggled.opened, toggled.closed, toggled.plugins], [true, false, true]);
-        t.eq('no-JS expanded group exposes its controls', toggled.formFields > 0, true);
-      } finally {
-        await page.close();
-      }
-    });
   },
 };

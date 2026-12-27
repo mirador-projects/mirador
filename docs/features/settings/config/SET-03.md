@@ -21,7 +21,7 @@ format-prettier = false
 biome = "/opt/homebrew/bin/biome"
 ```
 
-`format_max_upload_bytes` 是全局保存时上传格式化器可执行文件的上限（字符串大小，默认 `256M`）；`[formatter_paths]` 是工具命令名到绝对路径的映射；`[plugins]` 是插件开关映射（`String -> bool`）。读取时三者缺失都取默认（`[plugins]`/`[formatter_paths]` 为空、上传上限 `256M`），未知顶层键被忽略。
+`format_max_upload_bytes` 是全局保存时上传格式化器可执行文件的上限（字符串大小，默认 `256M`）；`[formatter_paths]` 是工具命令名到绝对路径的映射；`[plugins]` 是格式化器插件开关映射（`String -> bool`；内置功能固定启用，不再有可关闭插件）。读取时三者缺失都取默认（`[plugins]`/`[formatter_paths]` 为空、上传上限 `256M`），未知顶层键被忽略。
 
 **读取与诊断。** `load_plugin_config()` 每次调用都重新读取磁盘，返回 `(PluginConfig, Vec<String> diagnostics)`：
 

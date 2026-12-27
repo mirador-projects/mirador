@@ -1,9 +1,7 @@
 // MED-01: media recognition, raw bytes, MIME and security boundaries.
 //
 // Real binary + real HTTP + real Chrome. Fixture: MED-01/root with real image,
-// audio and video samples; dynamic ZIP/plugins config are created in temp.
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+// audio and video samples; the dynamic ZIP is created in temp.
 import { withServer } from '../../support/harness.mjs';
 import {
   fetchBytes, fetchHtml, fixtureBytes, islandTokens, navigate, openRow, parseDirRows,
@@ -56,6 +54,11 @@ export async function runMed01(t, ctx) {
   await withServer({ root, noSettings: true }, async (server) => {
     const dir = await fetchHtml(`${server.url}/`);
     t.eq('MED-01 directory answers 200 HTML', dir.status === 200 && (dir.headers.get('content-type') || '').startsWith('text/html'), true);
+    const dirIslands = islandTokens(dir.text);
+    t.eq('MED-01 directory page mounts dirrows/dirzip islands without document, source or media islands',
+      [['dirrows', 'dirzip'].every((name) => dirIslands.includes(name)),
+        ['toc', 'filetools', 'source', 'minimap', 'media'].every((name) => !dirIslands.includes(name))],
+      [true, true]);
     const rows = parseDirRows(dir.text);
     const byFile = new Map(rows.map((row) => [row['data-file'], row]));
     const mediaRows = rows.filter((row) => row['data-media']);
@@ -150,6 +153,8 @@ export async function runMed01(t, ctx) {
     t.eq('MED-01 SVG download bytes unchanged', sameBytes(evilDownload.bytes, await fixtureBytes(root, 'evil.svg')), true);
     const svgEmbed = await fetchHtml(`${server.url}/svg-embed.md`);
     t.eq('MED-01 SVG embed markdown page status', svgEmbed.status, 200);
+    t.eq('MED-01 markdown page manifest never lists media', islandTokens(svgEmbed.text).includes('media'), false);
+    t.eq('MED-01 markdown page manifest keeps appearance/nav and document islands', ['appearance', 'nav', 'toc', 'export'].every((name) => islandTokens(svgEmbed.text).includes(name)), true);
     const pageCsp = svgEmbed.headers.get('content-security-policy') || '';
     t.eq('MED-01 embed page CSP allows self/data https images and media',
       pageCsp.includes("img-src 'self' https: data:") && pageCsp.includes("media-src 'self' https: data:"), true);
@@ -242,46 +247,6 @@ export async function runMed01(t, ctx) {
     t.includes('MED-01 max-preview media download still attachment', dl.headers.get('content-disposition') || '', 'attachment;');
   });
 
-  // -------------------------------------------------------------------------
-  // Media plugin disabled: no rows, no media island, raw files still served.
-  // -------------------------------------------------------------------------
-  await withServer({
-    root,
-    noSettings: true,
-    unitName: 'media-off',
-    setupConfig: async (configDir) => {
-      const unitDir = join(configDir, 'instances', 'media-off');
-      await mkdir(unitDir, { recursive: true });
-      await writeFile(join(unitDir, 'settings.toml'), '[plugins]\next-media = false\n');
-    },
-  }, async (server) => {
-    const dir = await fetchHtml(`${server.url}/`);
-    t.eq('MED-01 media-off directory has no data-media', /data-media=/.test(dir.text), false);
-    t.eq('MED-01 media-off directory does not advertise media island', islandTokens(dir.text).includes('media'), false);
-    const pixel = await fetchBytes(`${server.url}/pixel.png`);
-    t.eq('MED-01 media-off still serves media raw bytes', pixel.status === 200 && pixel.headers.get('content-type') === 'image/png' && sameBytes(pixel.bytes, await fixtureBytes(root, 'pixel.png')), true);
-    const md = await fetchHtml(`${server.url}/svg-embed.md`);
-    t.eq('MED-01 media-off markdown has no media island', islandTokens(md.text).includes('media'), false);
-    t.includes('MED-01 media-off markdown still renders zoom links', md.text, 'class="zoom"');
-    const archive = await fetchHtml(`${server.url}/bundle.zip/`);
-    t.eq('MED-01 media-off archive rows have no data-media', /data-media=/.test(archive.text), false);
-
-    await ctx.withPage(async (page) => {
-      await page.setViewport(VIEWPORT.width, VIEWPORT.height);
-      await navigate(page, `${server.url}/`, '/');
-      await page.waitFor(`document.documentElement.dataset.islandsReady === 'ready'`, 6000);
-      t.eq('MED-01 media-off browser mounts no media host', await page.evaluate(`!!document.querySelector('.media-viewer-host')`), false);
-      await realClick(page, '.dir-row[data-file="pixel.png"] a.nm');
-      const opened = await page.waitFor(`location.pathname === '/pixel.png' && document.contentType === 'image/png'`, 5000);
-      t.eq('MED-01 media-off media row link opens the raw file directly', opened, true);
-      t.eq('MED-01 media-off raw document is not a viewer', await page.evaluate(`document.querySelector('dialog.media-viewer')?.open === true`), false);
-      await navigate(page, `${server.url}/svg-embed.md`, '/svg-embed.md');
-      await page.waitFor(`document.documentElement.dataset.islandsReady === 'ready'`, 6000);
-      await realClick(page, '.markdown-body a.zoom');
-      const zoomNav = await page.waitFor(`location.pathname === '/evil.svg'`, 5000);
-      t.eq('MED-01 media-off markdown zoom link falls back to the raw image', zoomNav, true);
-    });
-  });
 }
 
 async function pressEscapeKey(page) {

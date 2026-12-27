@@ -5,17 +5,12 @@ import { fetchText, withServer } from '../../support/harness.mjs';
 import {
   actionsOf,
   codeOf,
-  dataIslandsOf,
   metaLabelsOf,
   navFetch,
+  normalSourceIslands,
   sourceCodeText,
   wrapTagOf,
-  writePluginSettings,
 } from './_view-helpers.mjs';
-
-const SOURCE_ISLANDS = [
-  'appearance', 'nav', 'islandhead', 'more', 'totop', 'scrollbar', 'filetools', 'source', 'minimap',
-];
 
 function previewHref(html) {
   return /href="([^"]*)"[^>]*data-tip="预览"/.exec(html)?.[1];
@@ -39,7 +34,7 @@ export async function runSrc01(t, ctx) {
     t.includes('SRC-01 document title', html, '<title>demo.rs · 源码 · mirador</title>');
     t.includes('SRC-01 gap breadcrumb current file', html, 'class="current">demo.rs</span>');
     t.eq('SRC-01 source body page kind', /data-page="source"/.test(/<body[^>]*>/.exec(html)?.[0] || ''), true);
-    t.eq('SRC-01 source islands exclude doc-only islands', dataIslandsOf(html), SOURCE_ISLANDS);
+    t.eq('SRC-01 source islands mount filetools/source/minimap without doc, directory or media islands', normalSourceIslands(html), true);
     t.excludes('SRC-01 no TOC rail on source pages', html, 'toc-rail');
     t.excludes('SRC-01 no export actions on source pages', html, 'export-png');
     t.eq('SRC-01 gutter marks every split line', (html.match(/<a id="L/g) || []).length, demoLines);
@@ -81,25 +76,54 @@ export async function runSrc01(t, ctx) {
       ['/notes.md?raw=1', 'Markdown', 'language-markdown'],
       ['/data.json', 'JSON', 'language-json'],
       ['/page.html?raw=1', 'HTML', 'language-xml'],
+      ['/page.shtml', 'HTML', 'language-xml'],
       ['/page.xhtml?raw=1', 'XHTML', 'language-xml'],
       ['/sub/nested.py', 'Python', 'language-python'],
       ['/unknown.xyz', '文本', ''],
       ['/.hidden.txt', '文本', ''],
-      ['/.env', '文本', ''],
+      ['/.env', 'Env', 'language-properties'],
+      ['/.env.local', 'Env', 'language-properties'],
+      ['/.gitignore', 'Git Ignore', 'language-properties'],
+      ['/.gitattributes', 'Git Attributes', 'language-properties'],
+      ['/.gitmodules', 'Git Config', 'language-ini'],
+      ['/.editorconfig', 'EditorConfig', 'language-ini'],
+      ['/.npmrc', 'npm Config', 'language-ini'],
+      ['/.nvmrc', 'nvm Config', ''],
+      ['/.dockerignore', 'Docker Ignore', 'language-properties'],
+      ['/Cargo.lock', 'TOML', 'language-toml'],
+      ['/Cargo.toml', 'TOML', 'language-toml'],
+      ['/Dockerfile.dev', 'Dockerfile', 'language-dockerfile'],
+      ['/Makefile.dev', 'Makefile', 'language-makefile'],
+      ['/docker-compose.yml', 'Docker Compose', 'language-yaml'],
+      ['/go.sum', 'Go Module', ''],
+      ['/Gemfile', 'Ruby', 'language-ruby'],
+      ['/build.gradle', 'Gradle', 'language-gradle'],
+      ['/sample.mts', 'TypeScript', 'language-typescript'],
+      ['/sample.vue', 'Vue', 'language-xml'],
+      ['/data.json5', 'JSON5', 'language-json'],
+      ['/data.jsonc', 'JSONC', 'language-json'],
+      ['/events.jsonl', 'JSON Lines', 'language-json'],
+      ['/config.toml', 'TOML', 'language-toml'],
+      ['/app.properties', 'Properties', 'language-properties'],
+      ['/notes.rst', 'reStructuredText', ''],
+      ['/page.dtd', 'DTD', 'language-xml'],
+      ['/sample.sass', 'Sass', ''],
+      ['/sample.lock', '文本', ''],
     ]) {
       const page = await fetchText(`${server.url}${uri}`);
       t.eq(`SRC-01 ${uri} status`, page.status, 200);
       t.eq(`SRC-01 ${uri} label`, metaLabelsOf(page.text)[0], expectedLabel);
       t.eq(`SRC-01 ${uri} language class`, codeOf(page.text).includes(expectedLanguage || 'language-'), expectedLanguage !== '');
     }
-    // Hidden `.env` has no Path extension: label stays 文本 and no highlight
-    // class is emitted, although Prettier still matches it for formatting.
+    // Hidden `.env` has no Path extension; the registry matches it by exact
+    // file name, so it shows Env + properties while Prettier still formats it.
     const env = await fetchText(`${server.url}/.env`);
-    t.eq('SRC-01 .env boundary is recorded', [
+    t.eq('SRC-01 .env resolves through the registry and remains formattable', [
       metaLabelsOf(env.text)[0],
-      codeOf(env.text).includes('language-'),
+      codeOf(env.text).includes('language-properties'),
+      actionsOf(env.text),
       env.text.includes('data-format-provider="prettier-dot-properties"'),
-    ], ['文本', false, true]);
+    ], ['Env', true, ['搜索', '格式化', '复制'], true]);
     t.includes('SRC-01 nested crumb links the folder', (await fetchText(`${server.url}/sub/nested.py`)).text, 'href="/sub/"');
 
     const json = await fetchText(`${server.url}/data.json`);
@@ -169,66 +193,4 @@ export async function runSrc01(t, ctx) {
     ].slice(0, 3).concat([(dlHead.headers.get('content-disposition') || '').includes('attachment')]), [200, 0, pageHtmlBytes.length, true]);
   });
 
-  // ---------- plugin fallbacks on the real binary ----------
-  const noHighlightConfig = join(ctx.fixtureTempDir, 'cfg-no-highlight');
-  await writePluginSettings(noHighlightConfig, 'nohl', [['ext-highlight', false]]);
-  await withServer(
-    { root, noSettings: true, env: { PATH: '' }, configDir: noHighlightConfig, unitName: 'nohl' },
-    async (server) => {
-      const page = await fetchText(`${server.url}/demo.rs`);
-      t.eq('SRC-01 highlight plugin off keeps the source page', [page.status, page.text.includes('class="source-wrap"'), page.text.includes('id="L1"')], [200, true, true]);
-      t.eq('SRC-01 highlight plugin off removes highlight assets and language class', [
-        page.text.includes('/_assets/highlight.js'),
-        page.text.includes('/_assets/highlight.css'),
-        page.text.includes('language-rust'),
-      ], [false, false, false]);
-    },
-  );
-  const noSourceConfig = join(ctx.fixtureTempDir, 'cfg-no-source');
-  await writePluginSettings(noSourceConfig, 'nosrc', [['ext-source', false]]);
-  await withServer(
-    { root, noSettings: true, env: { PATH: '' }, configDir: noSourceConfig, unitName: 'nosrc' },
-    async (server) => {
-      const plain = await fetchText(`${server.url}/plain.txt`);
-      t.eq('SRC-01 source plugin off falls back to inert text', [plain.status, plain.headers.get('content-type'), plain.text.includes('source-wrap')], [200, 'text/plain; charset=utf-8', false]);
-      const mdRaw = await fetchText(`${server.url}/notes.md?raw=1`);
-      t.eq('SRC-01 source plugin off serves raw markdown', [mdRaw.headers.get('content-type'), mdRaw.text.includes('source-wrap')], ['text/markdown; charset=utf-8', false]);
-      const htmlRaw = await fetchText(`${server.url}/page.html?raw=1`);
-      t.eq('SRC-01 source plugin off serves inert HTML text', [htmlRaw.headers.get('content-type'), htmlRaw.text.includes('source-wrap'), htmlRaw.text.includes('<h1>')], ['text/plain', false, true]);
-    },
-  );
-
-  // ---------- no-JS: server source markup stays fully readable ----------
-  await withServer({ root, noSettings: true, env: { PATH: '' } }, async (server) => {
-    await ctx.withPage(async (page) => {
-      await page.setViewport(1440, 900);
-      await page.send('Emulation.setScriptExecutionDisabled', { value: true });
-      await page.send('Page.enable');
-      await page.goto(`${server.url}/demo.rs`);
-      const state = await page.evaluate(`(() => {
-        const wrap = document.querySelector('.source-wrap');
-        return {
-          noJs: document.documentElement.classList.contains('no-js'),
-          text: wrap?.textContent || '',
-          anchors: document.querySelectorAll('.gutter a').length,
-          l3: document.getElementById('L3') !== null,
-          hljs: document.querySelectorAll('code.hljs span').length,
-          minimap: document.querySelector('.minimap') !== null,
-          softLines: document.querySelectorAll('.source-text-line').length,
-          findMarks: document.querySelectorAll('mark.find-hit').length,
-          codeText: document.querySelector('.source-wrap .code code')?.textContent || '',
-          topbar: document.querySelector('.topbar-title h1')?.textContent || '',
-        };
-      })()`);
-      t.eq('SRC-01 no-JS keeps html.no-js and topbar title', [state.noJs, state.topbar], [true, 'demo.rs']);
-      t.eq('SRC-01 no-JS renders complete source text', state.text.includes('pub fn add') && state.text.includes('println!'), true);
-      t.eq('SRC-01 no-JS line anchors exist in DOM', [state.anchors, state.l3], [demoLines, true]);
-      t.eq('SRC-01 no-JS never runs highlight or islands', [state.hljs, state.minimap, state.softLines, state.findMarks], [0, false, 0, 0]);
-      t.eq('SRC-01 no-JS code text has the render newline', state.codeText.endsWith('\n'), true);
-      const findBefore = await page.evaluate(`document.getElementById('find-panel')?.hidden`);
-      await page.evaluate(`document.getElementById('find-open')?.click()`);
-      const findAfter = await page.evaluate(`({ hidden: document.getElementById('find-panel')?.hidden, marks: document.querySelectorAll('mark.find-hit').length })`);
-      t.eq('SRC-01 no-JS find controls stay inert', [findBefore, findAfter.hidden, findAfter.marks], [true, true, 0]);
-    });
-  });
 }

@@ -1,11 +1,9 @@
 //! Settings field explanations (#224): one `?` trigger and one dialog-style
 //! panel per configuration entry.
 //!
-//! The copy is rendered on the server so every explanation stays reachable
-//! without JavaScript (`html.no-js` reveals the panels inline and hides the
-//! triggers). `web/src/islands/settings-help.ts` only adds hover, focus,
-//! pinned-click, dismissal, focus return and floating/inline positioning; it
-//! never fetches content.
+//! The copy is rendered on the server. `web/src/islands/settings-help.ts`
+//! adds hover, focus, pinned-click, dismissal, focus return and
+//! floating/inline positioning; it never fetches content.
 
 use super::*;
 
@@ -227,7 +225,7 @@ const PLUGIN_HELP: &[PluginHelpEntry] = &[
     },
     PluginHelpEntry {
         id: "core-navigation",
-        meaning: "提供文件夹树、按需展开、面包屑与返回首页。",
+        meaning: "提供面包屑与返回首页。",
         note: "",
     },
     PluginHelpEntry {
@@ -237,42 +235,7 @@ const PLUGIN_HELP: &[PluginHelpEntry] = &[
     },
     PluginHelpEntry {
         id: "core-shell",
-        meaning: "提供主题与配色、响应式布局、返回顶部、滚动条与图标。",
-        note: "",
-    },
-    PluginHelpEntry {
-        id: "ext-markdown",
-        meaning: "将 .md / .markdown 文档渲染为带目录、代码高亮与行定位的页面。关闭后回退为普通文件预览。",
-        note: ".mdx 不在渲染范围内，仅以源码显示。",
-    },
-    PluginHelpEntry {
-        id: "ext-archive",
-        meaning: "以虚拟目录方式浏览 ZIP、tar 与 7z 压缩包内容。关闭后不再提供压缩包预览。",
-        note: "",
-    },
-    PluginHelpEntry {
-        id: "ext-html",
-        meaning: "提供 HTML 原文预览与源码查看。",
-        note: "",
-    },
-    PluginHelpEntry {
-        id: "ext-media",
-        meaning: "为目录中的图片、音频与视频提供预览，支持图片缩放旋转与全屏查看。",
-        note: "关闭后不再提供媒体预览入口。",
-    },
-    PluginHelpEntry {
-        id: "ext-source",
-        meaning: "提供源码页、行号与语法高亮、分块加载、页内查找与格式化入口。",
-        note: "",
-    },
-    PluginHelpEntry {
-        id: "ext-export",
-        meaning: "提供图片长图、PDF 打印、单文件 HTML 与离线包导出。",
-        note: "",
-    },
-    PluginHelpEntry {
-        id: "ext-highlight",
-        meaning: "为源码页与 Markdown 代码块提供语法高亮及对应资源。关闭后不加载高亮资源，代码仍可阅读。",
+        meaning: "提供响应式布局、页面外壳、返回顶部、滚动条与图标。",
         note: "",
     },
     PluginHelpEntry {
@@ -309,9 +272,7 @@ pub(super) fn trigger(key: &str, label: &str) -> String {
     )
 }
 
-/// The explanation panel. `hidden` keeps it out of the page until opened; the
-/// `no-js` stylesheet fallback reveals the same content inline when scripts are
-/// unavailable.
+/// The explanation panel. `hidden` keeps it out of the page until opened.
 pub(super) fn panel(key: &str, title: &str, copy: &HelpCopy) -> String {
     let id = help_id(key);
     let scope = if copy.scope.is_empty() {

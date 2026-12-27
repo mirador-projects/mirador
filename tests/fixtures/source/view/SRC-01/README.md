@@ -9,11 +9,12 @@
 ## 覆盖分支
 
 - 文本/源码入口：`.rs`、`.json`、`.txt`、无扩展名、`.mdx`、未知扩展名、隐藏文件 `.hidden.txt` 与 `.env`、空文件、无尾换行、超长行（>4096 字符）、HTML 转义。
-- 行号与语言：服务端 `<a id="L<n>">` 行锚点、`.code` 逐行转义、`language-*` 类；`.md`/`.mdx`/`.html`/`.xhtml`/`.json`/`.rs`/`.txt` 等语言徽标。
+- 行号与语言：服务端 `<a id="L<n>">` 行锚点、`.code` 逐行转义、`language-*` 类；`.md`/`.mdx`/`.html`/`.shtml`/`.xhtml`/`.json`/`.rs`/`.txt` 等语言徽标；`.env`（Env / properties）、`.env.local`（Env / properties）、`.gitignore`（Git Ignore / properties）、`.gitattributes`（Git Attributes / properties）、`.gitmodules`（Git Config / ini）、`.editorconfig`（EditorConfig / ini）、`.npmrc`（npm Config / ini）、`.nvmrc`（nvm Config / 无高亮）、`.dockerignore`（Docker Ignore / properties）、`Cargo.lock`（TOML / toml）、`Cargo.toml`（TOML / toml）、`Dockerfile.dev`（Dockerfile / dockerfile）、`Makefile.dev`（Makefile / makefile）、`docker-compose.yml`（Docker Compose / yaml）、`go.sum`（Go Module / 无高亮）、`Gemfile`（Ruby / ruby）、`build.gradle`（Gradle / gradle）；扩展名样例 `.mts`（TypeScript / typescript）、`.vue`（Vue / xml）、`.json5`/`.jsonc`/`.jsonl`（JSON 系 / json）、`.toml`（TOML / toml）、`.properties`（Properties / properties）、`.rst`（reStructuredText / 无高亮）、`.dtd`（DTD / xml）、`.sass`（Sass / 无高亮）、`.lock`（文本 / 无高亮）。
 - 页头与操作：类型/大小/编码/行数/修改时间徽标顺序，搜索/格式化/复制/下载/预览动作顺序，顶栏标题、面包屑、岛头与 `data-islands`。
 - 入口优先级：`?raw=1`、`?download=1`、`?view=1`、HEAD；Markdown 与 HTML/XHTML raw 的预览目标始终为主 origin 同路径（归档内为归档虚拟路径）。
-- 插件回退：关闭 `ext-source` 后的纯文本/原始 Markdown/惰性 HTML 回退；关闭 `ext-highlight` 后源码页保留但不加载高亮资产。
+- 固定内置：源码页与高亮始终启用（无关闭/回退分支）；HTML/XHTML 直开仍是主 origin 原字节文档。
+- 文件类型登记表：标签、高亮、图标与文本判定均由 `src/file_types.rs` 单一登记表提供；`.env` 不再是无标签/无高亮的已知边界。
 
 ## 动态生成
 
-无。`notes.md`、`page.html`、`page.xhtml`、`data.json`、`demo.rs` 等小样例复用旧 `tests/fixtures/source/root/` 与 `tests/fixtures/encoding/` 的审计后内容；归档路径与大文件等由单元/集成在临时目录生成。
+无。`notes.md`、`page.html`、`page.xhtml`、`data.json`、`demo.rs` 等小样例复用旧 `tests/fixtures/source/root/` 与 `tests/fixtures/encoding/` 的审计后内容；`.env`、`.env.local`、`.gitignore`、`.gitattributes`、`.gitmodules`、`.editorconfig`、`.npmrc`、`.nvmrc`、`.dockerignore`、`Cargo.lock`、`Cargo.toml`、`Dockerfile.dev`、`Makefile.dev`、`docker-compose.yml`、`go.sum`、`Gemfile`、`build.gradle`、`sample.mts`、`sample.vue`、`data.json5`、`data.jsonc`、`events.jsonl`、`config.toml`、`app.properties`、`notes.rst`、`page.shtml`、`page.dtd`、`sample.sass`、`sample.lock` 为 SRC-01 本地小样例（单元测试临时夹具同步生成）；归档路径与大文件等由单元/集成在临时目录生成。

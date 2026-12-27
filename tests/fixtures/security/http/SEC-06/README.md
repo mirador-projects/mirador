@@ -5,7 +5,7 @@
 - HTML/XHTML 家族：`index.html`、`legacy.html`、`other.html`、`page.xhtml`、`page.xht`、`UPPER.HTML`、`UPPER.XHTML`、`space page.html`。
 - 子资源与探针：`app.js`、`module.js`、`xhtml.js`、`docs.js`、`sw.js`、`app.css`、`style.css`、`data.json`、`evil.svg`、`guide.md`、`manifest.mf`。`index.html` 与 `page.xhtml` 中的探针验证主 origin 上的模块/经典脚本、storage、同源 fetch 与 CSS MIME。
 - 归档样例：`bundle.zip`（含 `docs/page.html`、`docs/page.xhtml`、`docs/style.css`、`docs/evil.svg`、`manifest.mf`）、`reader.epub`（含 `OEBPS/chapter1.xhtml`，用于验证 `.epub` 不是阅读器）、`locked.zip`（ZipCrypto 加密，密码 `secret`，用于验证同源密码弹窗与不泄露内容）。
-- 隐藏目录样例：`.hidden/inside.txt`；集成场景还会在临时副本里生成 `.git/config`、`node_modules/pkg.js`、`__pycache__/cached.pyc` 与可见嵌套文件 `visible/nested.txt`，验证主 origin 照常提供这些普通文件（没有第二 origin 隐藏过滤）。
+- 隐藏目录样例：`.hidden/inside.txt`；集成场景还会在临时副本里生成 `.git/config`、`node_modules/pkg.js`、`__pycache__/cached.pyc` 与可见嵌套文件 `visible/nested.txt`，验证主 origin 照常提供这些普通文件（没有第二 origin 隐藏过滤；目录列表与导航也默认全部显示）。
 
 测试用到的 `.git`、`node_modules`、`__pycache__` 与额外隐藏/可见文件在临时副本里动态生成；`root/` 本身可直接作为 `--root` 启动。`space page.html` 用于验证原字节路径与源码入口保留百分号编码。
 

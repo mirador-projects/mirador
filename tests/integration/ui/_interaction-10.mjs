@@ -3,6 +3,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withServer, withPage, fetchText, newSettingsLink, sleep } from '../../support/harness.mjs';
 import { click, rawRequest, captureRequests } from './_interaction-common.mjs';
+import { islandRegistryContract, islandRuntimeDiagnostics, lazyIslandScheduling } from './_island-runtime.mjs';
 
 const ASSET_SPECS = [
   ['app.js', 'text/javascript; charset=utf-8'],
@@ -71,13 +72,13 @@ async function headAndAssets(t, server) {
 
 async function islandsMatrix(t, server) {
   const expected = [
-    ['/doc-plain.md', 'appearance nav islandhead more totop scrollbar filetools toc code linetarget media export'],
-    ['/doc-code.md', 'appearance nav islandhead more totop scrollbar filetools toc code linetarget media export'],
+    ['/doc-plain.md', 'appearance nav islandhead more totop scrollbar filetools toc code linetarget export'],
+    ['/doc-code.md', 'appearance nav islandhead more totop scrollbar filetools toc code linetarget export'],
     ['/code.rs', 'appearance nav islandhead more totop scrollbar filetools source minimap'],
     ['/code.rs?raw=1', 'appearance nav islandhead more totop scrollbar filetools source minimap'],
-    ['/', 'appearance nav dirrows dirzip media more totop scrollbar'],
-    ['/icons/', 'appearance nav dirrows dirzip media more totop scrollbar'],
-    ['/sample.zip/', 'appearance nav islandhead more dirrows dirzip media totop scrollbar'],
+    ['/', 'appearance nav dirrows dirzip more totop scrollbar'],
+    ['/icons/', 'appearance nav dirrows dirzip more totop scrollbar'],
+    ['/sample.zip/', 'appearance nav islandhead more dirrows dirzip totop scrollbar'],
     ['/encrypted.zip/', 'appearance nav archive totop scrollbar'],
   ];
   for (const [path, manifest] of expected) {
@@ -184,27 +185,12 @@ async function highlightAndIcons(t, ctx, server) {
   });
 }
 
-async function liteAndPluginOff(t, ctx, server) {
+async function liteAndAlwaysOn(t, ctx, server) {
   // Lightweight source mode: no source/minimap islands and no highlight assets.
   await writeFile(join(ctx.fixtureRoot, 'big.txt'), 'line\n'.repeat(60));
   await withServer({ root: ctx.fixtureRoot, noSettings: true, extraArgs: ['--max-preview', '150'] }, async (lite) => {
     const { text } = await fetchText(`${lite.url}/big.txt`);
     t.eq('oversized text source switches to lightweight mode without source/minimap islands', [/data-source-lite="1"/.test(text), islandsOf(text), text.includes('/_assets/highlight.js'), text.includes('line\nline')], [true, 'appearance nav islandhead more totop scrollbar filetools', false, true]);
-  });
-  // Highlight plugin off: no highlight assets and no language class.
-  const unitName = 'ui10hl';
-  await withServer({
-    root: ctx.fixtureRoot,
-    noSettings: true,
-    unitName,
-    setupConfig: async (configDir) => {
-      const { mkdir } = await import('node:fs/promises');
-      await mkdir(join(configDir, 'instances', unitName), { recursive: true });
-      await writeFile(join(configDir, 'instances', unitName, 'settings.toml'), '[plugins]\next-highlight = false\n');
-    },
-  }, async (off) => {
-    const { text } = await fetchText(`${off.url}/code.rs`);
-    t.eq('disabled highlight plugin omits highlight assets and language classes but keeps source readable', [text.includes('/_assets/highlight.js'), text.includes('/_assets/highlight.css'), /language-/.test(text), text.includes('let answer = 42'), islandsOf(text)], [false, false, false, true, 'appearance nav islandhead more totop scrollbar filetools source minimap']);
   });
 }
 
@@ -213,6 +199,9 @@ export async function run(t, ctx) {
     await headAndAssets(t, server);
     await islandsMatrix(t, server);
     await highlightAndIcons(t, ctx, server);
-    await liteAndPluginOff(t, ctx, server);
+    await liteAndAlwaysOn(t, ctx, server);
+    await islandRegistryContract(t, ctx, server);
+    await islandRuntimeDiagnostics(t, ctx, server);
+    await lazyIslandScheduling(t, ctx, server);
   });
 }

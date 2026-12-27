@@ -151,7 +151,7 @@ async fn markdown_images_in_code_and_rejected_protocols_never_open_the_viewer() 
 }
 
 #[tokio::test]
-async fn markdown_page_mounts_media_island_and_keeps_zoom_links_in_markup() {
+async fn markdown_page_keeps_zoom_links_and_does_not_mount_media_island() {
     let fixture = gallery_fixture();
     fixture.write(
         "gallery.md",
@@ -165,10 +165,16 @@ async fn markdown_page_mounts_media_island_and_keeps_zoom_links_in_markup() {
     assert_eq!(reply.status, StatusCode::OK);
     let html = reply.text();
 
-    assert!(
-        has_island(&html, "media"),
-        "document page must mount media island"
-    );
+    // The media viewer is a document-level global service, so no page mounts a
+    // `media` island; the document keeps its other islands and zoom markup.
+    let manifest = islands(&html);
+    assert!(!manifest.contains(&"media".to_string()), "{manifest:?}");
+    for expected in ["appearance", "nav", "filetools", "toc", "export"] {
+        assert!(
+            manifest.contains(&expected.to_string()),
+            "document manifest keeps {expected}: {manifest:?}"
+        );
+    }
     assert!(html.contains("data-page=\"doc\""));
     assert!(html.contains("<a class=\"zoom\" href=\"/a-pixel.png\">"));
     assert!(html.contains("<img src=\"/a-pixel.png\" alt=\"pixel alt\" title=\"title\" />"));
@@ -195,7 +201,16 @@ async fn directory_media_rows_follow_display_order_and_keep_no_js_links() {
     assert_eq!(reply.status, StatusCode::OK);
     let html = reply.text();
 
-    assert!(has_island(&html, "media"));
+    // Directory rows drive the playlist, but the manifest keeps its normal
+    // directory islands without a `media` token.
+    let manifest = islands(&html);
+    assert!(!manifest.contains(&"media".to_string()), "{manifest:?}");
+    for expected in ["dirrows", "dirzip"] {
+        assert!(
+            manifest.contains(&expected.to_string()),
+            "directory manifest keeps {expected}: {manifest:?}"
+        );
+    }
     assert!(html.contains("data-page=\"dir\""));
     let rows = media_rows(&html);
     let files: Vec<&str> = rows.iter().map(|row| row.file.as_str()).collect();

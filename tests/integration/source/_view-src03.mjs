@@ -4,17 +4,15 @@ import { join } from 'node:path';
 import { fetchText, withServer } from '../../support/harness.mjs';
 import {
   actionsOf,
-  dataIslandsOf,
+  lightSourceIslands,
   metaLabelsOf,
   navFetch,
+  normalSourceIslands,
   numberedLines,
   sourceCodeText,
   waitIsland,
   wrapTagOf,
 } from './_view-helpers.mjs';
-
-const LITE_ISLANDS = ['appearance', 'nav', 'islandhead', 'more', 'totop', 'scrollbar', 'filetools'];
-const NORMAL_ISLANDS = [...LITE_ISLANDS, 'source', 'minimap'];
 
 export async function runSrc03(t, ctx) {
   const root = ctx.fixtureRoot;
@@ -45,11 +43,11 @@ export async function runSrc03(t, ctx) {
         t.eq(`SRC-03 ${name} at/below the limit stays normal source`, [
           page.status,
           page.text.includes('data-source-lite'),
-          dataIslandsOf(page.text),
+          normalSourceIslands(page.text),
           page.text.includes('id="L1"'),
           page.text.includes('id="find-panel"'),
           page.text.includes('/_assets/highlight.js'),
-        ], [200, false, NORMAL_ISLANDS, true, true, true]);
+        ], [200, false, true, true, true, true]);
       }
 
       const over = await fetchText(`${server.url}/over.txt`);
@@ -58,7 +56,7 @@ export async function runSrc03(t, ctx) {
         wrapTagOf(over.text),
       ], [true, '<div class="source-wrap" data-source-lite="1">']);
       t.includes('SRC-03 lightweight notice copy', over.text, '文件超过预览上限（&lt;1 KB），已改用轻量源码模式：关闭语法高亮、缩略图、页内搜索和行锚点。');
-      t.eq('SRC-03 lightweight islands drop source/minimap', dataIslandsOf(over.text), LITE_ISLANDS);
+      t.eq('SRC-03 lightweight islands keep filetools and drop source/minimap plus doc, directory and media islands', lightSourceIslands(over.text), true);
       t.eq('SRC-03 lightweight actions are copy + download', actionsOf(over.text), ['复制', '下载']);
       t.includes('SRC-03 lightweight download links ?download=1', over.text, 'href="/over.txt?download=1"');
       t.includes('SRC-03 lightweight copy keeps charset', over.text, 'data-charset="UTF-8"');
@@ -109,8 +107,8 @@ export async function runSrc03(t, ctx) {
         chunk.text.includes('轻量源码模式'),
         chunk.text.includes('id="L'),
         chunk.text.includes('/_assets/highlight.js'),
-        dataIslandsOf(chunk.text),
-      ], [true, true, true, true, 2, true, true, true, false, false, LITE_ISLANDS]);
+        lightSourceIslands(chunk.text),
+      ], [true, true, true, true, 2, true, true, true, false, false, true]);
       t.eq('SRC-03 chunked lite actions', actionsOf(chunk.text), ['复制', '下载']);
 
       // Markdown over the limit opens directly as lightweight source.
@@ -219,34 +217,6 @@ export async function runSrc03(t, ctx) {
         t.eq('SRC-03 lightweight page has no horizontal document overflow', await page.evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`), true);
       });
 
-      // No-JS: chunked lightweight markup is fully readable and has no chunk
-      // anchors for `#L` because the server never emits them.
-      await ctx.withPage(async (page) => {
-        await page.setViewport(1440, 900);
-        await page.send('Emulation.setScriptExecutionDisabled', { value: true });
-        await page.send('Page.enable');
-        await page.goto(`${server.url}/chunk-lite.txt`);
-        const state = await page.evaluate(`(() => {
-          const wrap = document.querySelector('.source-wrap');
-          return {
-            chunks: document.querySelectorAll('.source-chunk').length,
-            anchors: document.querySelectorAll('.gutter a').length,
-            text: wrap?.textContent || '',
-            lite: wrap?.getAttribute('data-source-lite') || '',
-            minimap: document.querySelector('.minimap') !== null,
-            findPanel: document.getElementById('find-panel') !== null,
-            codeText: Array.from(document.querySelectorAll('.source-chunk .code code')).map((el) => el.textContent).join(''),
-          };
-        })()`);
-        t.eq('SRC-03 no-JS chunked lite markup has both chunks and plain gutters', [state.chunks, state.anchors], [2, 0]);
-        t.eq('SRC-03 no-JS reads every chunk row', [
-          state.text.includes('lite chunk 0001'),
-          state.text.includes('lite chunk 0600'),
-          state.codeText.includes('lite chunk 0600'),
-        ], [true, true, true]);
-        t.eq('SRC-03 no-JS lite page has no minimap or find panel', [state.lite, state.minimap, state.findPanel], ['1', false, false]);
-        t.eq('SRC-03 no-JS chunked lite page has no chunk anchors', state.anchors, 0);
-      });
     },
   );
 
@@ -259,11 +229,11 @@ export async function runSrc03(t, ctx) {
         t.eq(`SRC-03 --max-preview=0 keeps ${name} normal`, [
           page.text.includes('data-source-lite'),
           page.text.includes('轻量源码模式'),
-          dataIslandsOf(page.text),
+          normalSourceIslands(page.text),
           page.text.includes('id="L1"'),
           page.text.includes('id="find-panel"'),
           page.text.includes('/_assets/highlight.js'),
-        ], [false, false, NORMAL_ISLANDS, true, true, true]);
+        ], [false, false, true, true, true, true]);
       }
       const longline = await fetchText(`${server.url}/longline.txt`);
       t.includes('SRC-03 --max-preview=0 restores soft wrap', wrapTagOf(longline.text), 'data-soft-wrap="1"');
@@ -272,9 +242,9 @@ export async function runSrc03(t, ctx) {
         wrapTagOf(chunk.text).includes('source-chunked'),
         wrapTagOf(chunk.text).includes('data-source-lite'),
         chunk.text.includes('/_assets/highlight.js'),
-        dataIslandsOf(chunk.text),
+        normalSourceIslands(chunk.text),
         actionsOf(chunk.text),
-      ], [true, false, true, NORMAL_ISLANDS, ['搜索', '复制']]);
+      ], [true, false, true, true, ['搜索', '复制']]);
     },
   );
 }

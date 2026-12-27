@@ -2,6 +2,29 @@
 
 use super::common::*;
 
+fn page_islands(html: &str) -> Vec<&str> {
+    attr(html, "data-islands").split_whitespace().collect()
+}
+
+/// Feature-focused island check: the complete page-kind manifests are pinned
+/// by the UI-01/UI-10 contract tests, so UI-03 asserts only the islands it
+/// mounts or must exclude.
+fn assert_page_islands(html: &str, present: &[&str], absent: &[&str]) {
+    let tokens = page_islands(html);
+    for island in present {
+        assert!(
+            tokens.contains(island),
+            "islands missing {island}: {tokens:?}"
+        );
+    }
+    for island in absent {
+        assert!(
+            !tokens.contains(island),
+            "islands must not include {island}: {tokens:?}"
+        );
+    }
+}
+
 #[test]
 fn fixed_shell_and_single_scroll_container_css() {
     let css = normalized_css();
@@ -72,13 +95,12 @@ fn source_minimap_and_lightweight_boundaries_css() {
 }
 
 #[test]
-fn print_and_no_js_boundaries_css() {
+fn print_and_component_boundaries_css() {
     let css = normalized_css();
     assert!(css.contains("@media print { html, body { height: auto; overflow: visible; } .app { height: auto; display: block; } .content-card { height: auto; overflow: visible; } }"));
     // The shell-chrome print hiding selector is pinned in
-    // tests/check-source-contracts.mjs (EXP-02); keep the no-JS and component
-    // layer print boundaries here.
-    assert!(css.contains("html.no-js .appearance-toggle, html.no-js .instance-toggle, html.no-js .instance-pop, html.no-js .toc-rail, html.no-js .toc-inline { display: none !important; }"));
+    // tests/check-source-contracts.mjs (EXP-02); keep the component-layer
+    // print boundaries here.
     assert!(css.contains(".topbar, .gap-crumb, .nav-panel, .nav-scrim, .island-head, .toc-rail, .toc-island, .toc-inline, .media-viewer, .totop, .code-bar, .card-scrollbar { display: none !important; }"));
     assert!(!css.contains(".search-pop"));
 }
@@ -138,32 +160,45 @@ async fn every_page_kind_mounts_totop_and_scrollbar_islands() {
     let state = state("UI-03");
     let doc = get(&state, "/doc.md").await.body;
     assert!(doc.contains("data-totop=\"1\""));
-    assert!(doc.contains("data-islands=\"appearance nav islandhead more totop scrollbar filetools toc code linetarget media export\""));
+    assert_page_islands(
+        &doc,
+        &["totop", "scrollbar", "nav", "appearance"],
+        &["media"],
+    );
     assert!(doc.contains("data-page=\"doc\""));
     assert!(doc.contains("class=\"content-card doc-card\""));
 
     let no_toc = get(&state, "/no-toc.md").await.body;
-    assert!(no_toc.contains("data-totop=\"1\"") && no_toc.contains("scrollbar"));
+    assert!(no_toc.contains("data-totop=\"1\""));
+    assert_page_islands(&no_toc, &["totop", "scrollbar", "nav"], &["media"]);
     assert!(no_toc.contains("data-page=\"doc\""));
 
     let dir = get(&state, "/").await.body;
     assert!(dir.contains("data-page=\"dir\""));
-    assert!(dir.contains("appearance nav dirrows dirzip media more totop scrollbar"));
+    assert_page_islands(
+        &dir,
+        &["dirrows", "dirzip", "totop", "scrollbar"],
+        &["toc", "filetools", "media"],
+    );
 
     // The removed /search route is now an ordinary error page.
     let removed_search = get(&state, "/search?__mirador=search&q=scroll").await;
     assert_eq!(removed_search.status, 404);
     assert!(removed_search.body.contains("data-page=\"other\""));
-    assert!(
-        removed_search
-            .body
-            .contains("appearance nav totop scrollbar")
+    assert_page_islands(
+        &removed_search.body,
+        &["totop", "scrollbar", "nav", "appearance"],
+        &["toc", "islandhead", "dirrows", "source", "media"],
     );
 
     let missing = get(&state, "/missing").await.body;
     assert!(missing.contains("data-page=\"other\""));
     assert!(missing.contains("<div class=\"content-card\">"));
-    assert!(missing.contains("appearance nav totop scrollbar"));
+    assert_page_islands(
+        &missing,
+        &["totop", "scrollbar", "nav", "appearance"],
+        &["toc", "islandhead", "dirrows", "source", "media"],
+    );
 
     // Empty directory state also lives inside the scrollable content card.
     let temp = tempfile::tempdir().unwrap();
@@ -174,7 +209,11 @@ async fn every_page_kind_mounts_totop_and_scrollbar_islands() {
         empty.contains("data-empty-state=\"shallow\""),
         "empty markup: {empty}"
     );
-    assert!(empty.contains("appearance nav dirrows dirzip media more totop scrollbar"));
+    assert_page_islands(
+        &empty,
+        &["dirrows", "dirzip", "totop", "scrollbar"],
+        &["toc", "filetools", "media"],
+    );
 }
 
 #[tokio::test]
@@ -182,9 +221,11 @@ async fn source_pages_expose_minimap_only_when_not_lightweight() {
     let state = state("UI-03");
     let normal = get(&state, "/code.js").await.body;
     assert!(normal.contains("data-page=\"source\""));
-    assert!(normal.contains(
-        "data-islands=\"appearance nav islandhead more totop scrollbar filetools source minimap\""
-    ));
+    assert_page_islands(
+        &normal,
+        &["filetools", "source", "minimap", "totop", "scrollbar"],
+        &["toc", "code", "linetarget", "export", "media"],
+    );
     assert!(!normal.contains("data-source-lite=\"1\""));
     assert!(normal.contains("class=\"source-wrap\""));
     assert!(!normal.contains("toc-rail"));
@@ -193,8 +234,18 @@ async fn source_pages_expose_minimap_only_when_not_lightweight() {
     let lite_state = state_with(&fixture_root("UI-03"), 300);
     let lite = get(&lite_state, "/code.js").await.body;
     assert!(lite.contains("data-source-lite=\"1\""));
-    assert!(
-        lite.contains("data-islands=\"appearance nav islandhead more totop scrollbar filetools\"")
+    assert_page_islands(
+        &lite,
+        &["filetools", "totop", "scrollbar"],
+        &[
+            "source",
+            "minimap",
+            "toc",
+            "code",
+            "linetarget",
+            "export",
+            "media",
+        ],
     );
     let lite_islands = attr(&lite, "data-islands");
     assert!(!lite_islands.contains("minimap") && !lite_islands.contains("source"));

@@ -1,15 +1,20 @@
 /**
  * 内容保持校验（格式化硬门禁）。
  *
- * 格式化只允许改变空白/缩进/换行：注释原文、字符串/字符/数字等字面量原文
- * （含引号、转义、内部空白与大小写）以及所有非空白 token 必须逐字一致。
- * 任何补分号、改引号、加尾逗号、加括号、折行注释、重排 token 的结果都过不了
- * 这道门，调用方必须丢弃候选，走保守排版或保留原文，不能静默交付。
+ * 格式化只允许改变空白/缩进/换行，以及按语言家族显式声明的格式等价差异
+ * （`equivalence.ts`，当前仅 JS/TS 中位于闭合符前的语义中性尾逗号）：
+ * 注释原文、字符串/字符/数字等字面量原文（含引号、转义、内部空白与大小写）
+ * 以及其余所有非空白 token 必须逐字一致。补分号、改引号、加括号、折行注释、
+ * 重排 token 等结果都过不了这道门，调用方必须丢弃候选，走保守排版或保留原文，
+ * 不能静默交付。
  *
  * 实现：把源文本规格化为「非空白字符 + 不透明 raw 片段」的令牌串。普通代码
  * 只保留非空白字符（因此空白位置可变）；注释与字面量作为 raw 片段整体比较。
  * 所有 formatter（内置 Worker 与系统工具候选）共用这一份实现。
  */
+
+import { isFormattingEquivalent } from './equivalence';
+import { trailingCommaStyle } from './trailing-comma';
 
 export type FormatFamily =
   | 'clike'
@@ -598,8 +603,10 @@ export function rawSpans(text: string, parser: string): RawSpan[] {
 }
 
 /**
- * 规格化文本：普通代码只保留非空白字符，raw 片段以长度前缀整体保留。
- * 两份文本的规格化结果相等 ⇔ 非空白 token 序列一致且注释/字面量原文一致。
+ * 规格化文本：普通代码只保留非空白字符（另按 `EQUIVALENCE_RULES` 跳过该家族
+ * 声明的等价差异，当前仅 JS/TS 闭合符前的尾逗号），raw 片段以长度前缀整体
+ * 保留。两份文本的规格化结果相等 ⇔ 非空白 token 序列一致（家族显式声明的
+ * 等价差异除外）且注释/字面量原文一致。
  */
 export function canonicalContent(text: string, parser: string): string {
   const family = contentFamily(parser);
@@ -635,6 +642,15 @@ export function canonicalContent(text: string, parser: string): string {
       continue;
     }
     const ch = text[i];
+    // raw 片段优先处理：走到这里的字符不属于注释/字面量；是否按空白级差异
+    // 跳过完全由家族等价规则表决定（规则自己判断字符与上下文），这里不再内联
+    // 任何家族或字符特判（当前仅 JS/TS 闭合符前的尾逗号命中）。
+    if (isFormattingEquivalent(family, text, i)) {
+      state.lastChar = ch;
+      state.word = '';
+      i += 1;
+      continue;
+    }
     out.push(ch === '\u0000' ? '\u0000\u0000' : ch);
     if (isWordChar(ch)) state.word += ch;
     else state.word = '';
@@ -644,7 +660,7 @@ export function canonicalContent(text: string, parser: string): string {
   return out.join('');
 }
 
-/** 强制内容保持门：仅为空白变化时返回 true。 */
+/** 强制内容保持门：仅为空白变化（及家族声明的格式等价差异，当前为 JS/TS 尾逗号）时返回 true。 */
 export function preservesContent(source: string, candidate: string, parser: string): boolean {
   if (source === candidate) return true;
   // 文件末尾换行属于排版：源文件以单个换行收尾，而显示/校验时格式化结果可能已
@@ -662,12 +678,11 @@ export interface JsStyle {
   jsxSingleQuote: boolean;
 }
 
-function maskRaw(text: string, parser: string): string {
-  const spans = rawSpans(text, parser);
+function maskRaw(text: string, spans: RawSpan[], fill = ' '): string {
   const chars = text.split('');
   for (const span of spans) {
     for (let i = span.start; i < span.end; i += 1) {
-      if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = ' ';
+      if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = fill;
     }
   }
   return chars.join('');
@@ -675,8 +690,12 @@ function maskRaw(text: string, parser: string): string {
 
 /** 从原文推断 Prettier 风格选项，尽量减少“按默认风格改写原文”的候选。 */
 export function detectJsStyle(source: string): JsStyle {
-  const masked = maskRaw(source, 'babel');
   const spans = rawSpans(source, 'babel');
+  // 尾逗号分析要把 raw 片段当作“存在一个 token”的占位：若抹成空格，当最后一个
+  // 实参是字符串/模板时，它前面的分隔逗号会看起来紧邻 `)`，被误判成尾逗号。
+  const masked = maskRaw(source, spans, '\u0001');
+  // semi/arrow 分析沿用 raw 片段抹成空格的掩码，保持既有推断行为。
+  const codeMasked = maskRaw(source, spans);
   let single = 0;
   let double = 0;
   for (const span of spans) {
@@ -687,8 +706,8 @@ export function detectJsStyle(source: string): JsStyle {
   }
   let semi = false;
   let paren = 0;
-  for (let i = 0; i < masked.length; i += 1) {
-    const ch = masked[i];
+  for (let i = 0; i < codeMasked.length; i += 1) {
+    const ch = codeMasked[i];
     if (ch === '(') paren += 1;
     else if (ch === ')') paren = Math.max(0, paren - 1);
     else if (ch === ';' && paren === 0) {
@@ -696,13 +715,13 @@ export function detectJsStyle(source: string): JsStyle {
       break;
     }
   }
-  const trailing = /,\s*[}\]]/.test(masked);
-  const avoidArrow = /(?:^|[=(,:;!&|?{}\s])([A-Za-z_$][\w$]*)\s*=>/.test(masked);
+  const trailing = trailingCommaStyle(masked);
+  const avoidArrow = /(?:^|[=(,:;!&|?{}\s])([A-Za-z_$][\w$]*)\s*=>/.test(codeMasked);
   const quote = single > 0 && double === 0;
   return {
     semi,
     singleQuote: quote,
-    trailingComma: trailing ? 'all' : 'none',
+    trailingComma: trailing,
     arrowParens: avoidArrow ? 'avoid' : 'always',
     jsxSingleQuote: quote,
   };

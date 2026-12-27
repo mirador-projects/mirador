@@ -22,9 +22,38 @@ pub(super) struct Page {
     pub(super) rel: String,
     pub(super) kind: PageKind,
     pub(super) body: String,
+    /// True only for the encrypted-archive password prompt; page island
+    /// selection uses this explicit flag instead of scanning rendered HTML.
+    pub(super) archive_unlock: bool,
     pub(super) topbar_title: Option<String>,
     pub(super) gap_crumb: Option<String>,
     pub(super) island_head: Option<String>,
+}
+
+/// Structured page content for the client application shell.
+///
+/// The server keeps building the same HTML fragments as the standalone pages
+/// (Markdown, source chunks, directory rows, archive views), but attaches this
+/// payload to every rendered page response. The `X-Mirador-Page` API response
+/// returns it as JSON so the shell can swap content without a full document
+/// navigation while the existing page routes stay available for native
+/// documents, downloads and HTTP contracts.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct PagePayload {
+    pub(super) status: u16,
+    pub(super) page_kind: &'static str,
+    pub(super) title: String,
+    pub(super) rel: String,
+    pub(super) topbar_title: Option<String>,
+    pub(super) gap_crumb: Option<String>,
+    pub(super) body: String,
+    pub(super) islands: Vec<String>,
+    pub(super) has_toc: bool,
+    pub(super) source_lite: bool,
+    pub(super) current_path: String,
+    pub(super) current_is_dir: bool,
+    pub(super) needs_highlight: bool,
 }
 
 pub(super) fn root_display_name(root: &Path) -> String {
@@ -439,24 +468,26 @@ fn page_class(kind: PageKind) -> &'static str {
 }
 
 /// Island manifest for `body[data-islands]`, in mount order.
-fn page_islands(state: &AppState, page: &Page, is_doc: bool, source_lite: bool) -> String {
+///
+/// Built-in features are always enabled. The media viewer is initialized once
+/// as a document-level service, so it is not part of any page manifest.
+fn page_islands(page: &Page, is_doc: bool, source_lite: bool) -> String {
     let has_island_head = page.island_head.is_some();
     let mut islands = vec!["appearance", "nav"];
     if has_island_head {
         islands.extend(["islandhead", "more"]);
     }
     if page.kind == PageKind::Dir {
-        islands.extend(["dirrows", "dirzip"]);
-        if state.plugins.island(IslandKind::Media) {
-            islands.push("media");
-        }
+        islands.push("dirrows");
+        islands.push("dirzip");
         if !has_island_head {
             islands.push("more");
         }
     }
     // The password prompt on an encrypted archive page is the only consumer of
-    // the `archive` island; other archive pages keep their normal manifest.
-    if page.body.contains("data-archive-unlock=\"1\"") {
+    // the `archive` island; the explicit page flag keeps ordinary documents
+    // that happen to contain the marker text out of this manifest.
+    if page.archive_unlock {
         islands.push("archive");
     }
     islands.push("totop");
@@ -465,33 +496,16 @@ fn page_islands(state: &AppState, page: &Page, is_doc: bool, source_lite: bool) 
         islands.push("filetools");
     }
     if is_doc {
-        for (enabled, island) in [
-            (state.plugins.island(IslandKind::Toc), "toc"),
-            (state.plugins.island(IslandKind::Code), "code"),
-            (state.plugins.island(IslandKind::LineTarget), "linetarget"),
-            (state.plugins.island(IslandKind::Media), "media"),
-            (state.plugins.island(IslandKind::Export), "export"),
-        ] {
-            if enabled {
-                islands.push(island);
-            }
-        }
+        islands.extend(["toc", "code", "linetarget", "export"]);
     }
     // 轻量源码模式不挂 source/minimap 岛：关闭语法高亮、行锚点与 minimap。
     if page.kind == PageKind::Source && !source_lite {
-        for (enabled, island) in [
-            (state.plugins.island(IslandKind::Source), "source"),
-            (state.plugins.island(IslandKind::Minimap), "minimap"),
-        ] {
-            if enabled {
-                islands.push(island);
-            }
-        }
+        islands.extend(["source", "minimap"]);
     }
     islands.join(" ")
 }
 
-fn instance_info_html(state: &AppState) -> String {
+pub(super) fn instance_info_html(state: &AppState) -> String {
     state
         .runtime
         .as_ref()
@@ -520,15 +534,13 @@ fn instance_info_html(state: &AppState) -> String {
 /// always, Markdown pages only when the server-rendered body has a `<pre>`
 /// block. Directory/error pages skip the 1 MB bundle.
 fn highlight_assets(
-    state: &AppState,
     page: &Page,
     source_lite: bool,
     version: &str,
     nonce: &str,
 ) -> (String, String) {
-    let needs_highlight = state.plugins.highlight_enabled()
-        && ((page.kind == PageKind::Source && !source_lite)
-            || (page.kind == PageKind::Doc && page.body.contains("<pre")));
+    let needs_highlight = (page.kind == PageKind::Source && !source_lite)
+        || (page.kind == PageKind::Doc && page.body.contains("<pre"));
     if !needs_highlight {
         return (String::new(), String::new());
     }
@@ -543,7 +555,7 @@ fn highlight_assets(
     (css, js)
 }
 
-fn appearance_pop_html(palette_options: &str) -> String {
+pub(super) fn appearance_pop_html(palette_options: &str) -> String {
     format!(
         "<div class=\"appearance-wrap\">\
          <button class=\"icon-btn appearance-toggle\" id=\"appearance-toggle\" type=\"button\" \
@@ -569,18 +581,27 @@ fn appearance_pop_html(palette_options: &str) -> String {
     )
 }
 
-fn topbar_html(topbar_title: &str, instance_info: &str, palette_options: &str) -> String {
+pub(super) fn topbar_html(
+    topbar_title: &str,
+    instance_info: &str,
+    palette_options: &str,
+) -> String {
+    let nav = format!(
+        "<button class=\"icon-btn nav-toggle\" id=\"nav-toggle\" type=\"button\" aria-label=\"打开全站导航\" \
+         data-tip=\"全站导航\" aria-expanded=\"false\">{}</button>",
+        icon("panel")
+    );
+    let appearance = appearance_pop_html(palette_options);
     format!(
         "<header class=\"topbar\">\
          <a class=\"icon-btn brand\" href=\"/\" aria-label=\"返回首页\" data-loading-scene=\"generic\">{home}</a>\
-         <button class=\"icon-btn nav-toggle\" id=\"nav-toggle\" type=\"button\" aria-label=\"打开全站导航\" \
-         data-tip=\"全站导航\" aria-expanded=\"false\">{panel}</button>\
+         {nav}\
          {topbar_title}\
          <div class=\"topbar-actions\">{appearance}{instance_info}</div>\
          </header>",
         home = icon("home"),
-        panel = icon("panel"),
-        appearance = appearance_pop_html(palette_options),
+        nav = nav,
+        appearance = appearance,
     )
 }
 
@@ -593,9 +614,10 @@ pub(super) async fn html_page(
     let nonce = random_nonce();
     let version = crate::assets::asset_version();
     let is_doc = page.kind == PageKind::Doc;
+    let has_toc = is_doc;
     let source_lite = page.kind == PageKind::Source && page.body.contains("data-source-lite=\"1\"");
-    let shell_class = if is_doc { "shell has-toc" } else { "shell" };
-    let toc_rail = if is_doc {
+    let shell_class = if has_toc { "shell has-toc" } else { "shell" };
+    let toc_rail = if has_toc {
         "<aside class=\"toc-rail\" id=\"toc-rail\" aria-label=\"本页目录\"></aside>".to_string()
     } else {
         String::new()
@@ -606,21 +628,24 @@ pub(super) async fn html_page(
     } else {
         "app"
     };
-    let islands = page_islands(state, &page, is_doc, source_lite);
+    let islands = page_islands(&page, is_doc, source_lite);
     let instance_info = instance_info_html(state);
     let root = escape_html(&root_name(state));
+    let nav_chrome = format!(
+        "<aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
+         <div class=\"nav-scrim\" id=\"nav-scrim\"></div>"
+    );
     let current_path = match page.kind {
         PageKind::Dir | PageKind::Doc | PageKind::Source => page.rel.as_str(),
         _ => "",
     };
     let current_is_dir = if page.kind == PageKind::Dir { "1" } else { "0" };
-    let (highlight_css, highlight_js) =
-        highlight_assets(state, &page, source_lite, version, &nonce);
+    let (highlight_css, highlight_js) = highlight_assets(&page, source_lite, version, &nonce);
     let head = document_head(
         version,
         &nonce,
         &DocumentHead {
-            html_class: "no-js",
+            html_class: "js",
             title: &page.title,
             description: Some("mirador：单文件、零外部请求的离线只读目录与工作区浏览服务器"),
             noindex: false,
@@ -656,15 +681,32 @@ pub(super) async fn html_page(
         "{head}<body data-totop=\"1\" data-page=\"{page_class}\" data-islands=\"{islands}\"{source_lite_attr} \
          data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\">\
          <div class=\"{app_class}\">{topbar}\
-         {gap_crumb}\
-         <aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
-         <div class=\"nav-scrim\" id=\"nav-scrim\"></div>\
+        {gap_crumb}\
+        {nav_chrome}\
          <div class=\"{shell_class}\" id=\"shell\"><main class=\"main\">{body}</main>{toc_rail}</div></div></body></html>",
         current_path = escape_html(current_path),
-        body = page.body
+        body = page.body,
+        nav_chrome = nav_chrome,
     );
+    let payload = PagePayload {
+        status: status.as_u16(),
+        page_kind: page_class,
+        title: page.title.clone(),
+        rel: page.rel.clone(),
+        topbar_title: page.topbar_title.clone(),
+        gap_crumb: page.gap_crumb.clone(),
+        body: page.body.clone(),
+        islands: islands.split_whitespace().map(str::to_string).collect(),
+        has_toc,
+        source_lite,
+        current_path: current_path.to_string(),
+        current_is_dir: page.kind == PageKind::Dir,
+        needs_highlight: !highlight_css.is_empty(),
+    };
     let extra_headers = vec![("Content-Security-Policy", csp_header(&nonce))];
-    html_response(status, html, is_head, &extra_headers)
+    let mut response = html_response(status, html, is_head, &extra_headers);
+    response.extensions_mut().insert(payload);
+    response
 }
 
 pub(super) async fn error_page(
@@ -720,6 +762,7 @@ pub(super) async fn error_page_titled(
             rel: String::new(),
             kind: PageKind::Other,
             body,
+            archive_unlock: false,
             topbar_title: None,
             gap_crumb: None,
             island_head: None,

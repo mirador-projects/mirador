@@ -378,7 +378,7 @@ export async function runUi04(t, ctx) {
       await page.reload();
       await waitIsland(page, 'appearance');
 
-      // ---------- boot script vs app.js failure vs JS disabled ----------
+      // ---------- boot script vs app.js failure ----------
       await seedStorage(page, { 'mirador-theme': 'dark', 'mirador-palette': 'dusk' });
       const blocked = await ctx.browser.openPage();
       try {
@@ -403,39 +403,6 @@ export async function runUi04(t, ctx) {
           && boot.ready === null && boot.appearance !== 'none' && !boot.tocIsland && !boot.scrollbar && !boot.totop, true, JSON.stringify(boot));
       } finally {
         await blocked.close();
-      }
-      const disabled = await ctx.browser.openPage();
-      try {
-        await disabled.send('Emulation.setScriptExecutionDisabled', { value: true });
-        await disabled.setViewport(1440, 900);
-        await disabled.goto(`${server.url}/doc.md`);
-        const noJs = await disabled.evaluate(`({
-          html: document.documentElement.className,
-          theme: document.documentElement.dataset.theme || null,
-          mode: document.documentElement.dataset.themeMode || null,
-          palette: document.documentElement.dataset.palette,
-          appearance: getComputedStyle(document.getElementById('appearance-toggle')).display,
-          instance: getComputedStyle(document.getElementById('instance-toggle')).display,
-          nav: getComputedStyle(document.getElementById('nav-toggle')).display,
-          tocRail: getComputedStyle(document.getElementById('toc-rail')).display,
-          tocInline: getComputedStyle(document.querySelector('.toc-inline')).display,
-          exportPng: getComputedStyle(document.getElementById('export-png')).display,
-          copy: getComputedStyle(document.getElementById('copy-file')).display,
-          find: getComputedStyle(document.getElementById('find-open')).display,
-          searchOpen: Boolean(document.getElementById('search-open')),
-          searchPop: Boolean(document.getElementById('search-pop')),
-        })`);
-        t.eq('UI-04 JS disabled differs from app.js failure: no boot script, no stored theme, controls hidden',
-          noJs.html === 'no-js' && noJs.theme === null && noJs.mode === null && noJs.palette === 'tide'
-          && noJs.appearance === 'none' && noJs.instance === 'none' && noJs.nav === 'none'
-          && noJs.tocRail === 'none' && noJs.tocInline === 'none' && noJs.exportPng === 'none', true, JSON.stringify(noJs));
-        // Current known boundary: copy/find are server-rendered controls and stay
-        // visible (but inert) without JS. The removed topbar search controls are absent.
-        t.eq('UI-04 current boundary: no-JS copy/find buttons stay visible but inert while removed search controls are absent',
-          noJs.copy !== 'none' && noJs.find !== 'none' && !noJs.searchOpen && !noJs.searchPop, true,
-          JSON.stringify({ copy: noJs.copy, find: noJs.find, searchOpen: noJs.searchOpen, searchPop: noJs.searchPop }));
-      } finally {
-        await disabled.close();
       }
       await seedStorage(page, { 'mirador-theme': 'system', 'mirador-palette': 'tide' });
     }, { width: 1440, height: 900 });

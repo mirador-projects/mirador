@@ -15,22 +15,22 @@ fn run_unit_settings_plugins_roundtrip_and_scope_isolation() {
     let b_path = tmp.path().join("unit-b").join("settings.toml");
     let mut a = StoredSettings::default();
     a.plugins.insert("format-prettier".to_string(), false);
-    a.plugins.insert("ext-highlight".to_string(), false);
+    a.plugins.insert("format-prettier-java".to_string(), false);
     let mut b = StoredSettings::default();
-    b.plugins.insert("ext-html".to_string(), false);
+    b.plugins.insert("format-system-rustfmt".to_string(), false);
     save_stored_to(&a_path, &a).unwrap();
     save_stored_to(&b_path, &b).unwrap();
     let loaded_a = load_stored_from(&a_path);
     let loaded_b = load_stored_from(&b_path);
     assert_eq!(loaded_a.plugins.get("format-prettier"), Some(&false));
-    assert_eq!(loaded_a.plugins.get("ext-highlight"), Some(&false));
-    assert_eq!(loaded_a.plugins.get("ext-html"), None);
-    assert_eq!(loaded_b.plugins.get("ext-html"), Some(&false));
+    assert_eq!(loaded_a.plugins.get("format-prettier-java"), Some(&false));
+    assert_eq!(loaded_a.plugins.get("format-system-rustfmt"), None);
+    assert_eq!(loaded_b.plugins.get("format-system-rustfmt"), Some(&false));
     assert_eq!(loaded_b.plugins.get("format-prettier"), None);
     let text = std::fs::read_to_string(&a_path).unwrap();
     assert!(text.contains("[plugins]"), "{text}");
     assert!(text.contains("format-prettier = false"), "{text}");
-    assert!(text.contains("ext-highlight = false"), "{text}");
+    assert!(text.contains("format-prettier-java = false"), "{text}");
     // A core plugin saved into a stale config is still carried through the
     // settings file and ignored by the host with a diagnostic.
     let mut c = StoredSettings::default();
@@ -47,23 +47,34 @@ fn run_unit_settings_plugins_roundtrip_and_scope_isolation() {
 #[test]
 fn unit_switches_only_affect_their_own_host() {
     let env = ControlEnv::new();
-    let a_overrides = overrides(&[("format-prettier", false), ("ext-highlight", false)]);
+    let a_overrides = overrides(&[("format-prettier", false), ("format-prettier-java", false)]);
     let b_overrides = BTreeMap::new();
     let host_a = PluginHost::load_with_env(&env.host_env(), &a_overrides);
     let host_b = PluginHost::load_with_env(&env.host_env(), &b_overrides);
     assert!(host_a.format_provider(Path::new("data.json")).is_none());
-    assert!(!host_a.highlight_enabled());
+    assert!(host_a.format_provider(Path::new("Sample.java")).is_none());
     assert_eq!(
         record(&host_a, "format-prettier").status,
         PluginStatus::Disabled
     );
+    assert_eq!(
+        record(&host_a, "format-prettier-java").status,
+        PluginStatus::Disabled
+    );
+    assert!(!host_a.capabilities.contains("format"));
     assert!(host_b.format_provider(Path::new("data.json")).is_some());
-    assert!(host_b.highlight_enabled());
+    assert!(host_b.format_provider(Path::new("Sample.java")).is_some());
     assert_eq!(
         record(&host_b, "format-prettier").status,
         PluginStatus::Active
     );
-    assert!(host_a.format_provider(Path::new("Sample.java")).is_some());
+    assert_eq!(
+        record(&host_b, "format-prettier-java").status,
+        PluginStatus::Active
+    );
+    assert!(host_b.capabilities.contains("format"));
+    assert!(host_b.capabilities.contains("format:format-prettier"));
+    assert!(host_b.capabilities.contains("format:format-prettier-java"));
 }
 
 #[cfg(unix)]

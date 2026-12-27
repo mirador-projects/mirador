@@ -349,13 +349,22 @@ async fn plugin_switches_removal_preservation_and_core_skip() {
     let cookie = h.login().await;
     let mut form = h.valid_form();
     form.set("plugins_form", "1");
-    form.set("plugin:ext-highlight", "on");
+    form.set("plugin:format-prettier-java", "on");
     let reply = h.post(&cookie, &form, true, &[]).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let plugins = h.stored().plugins;
     assert_eq!(plugins.get("format-prettier"), Some(&false));
-    assert_eq!(plugins.get("ext-highlight"), None);
+    assert_eq!(plugins.get("format-prettier-java"), None);
     assert_eq!(plugins.get("core-fs"), None);
+    assert!(
+        !plugins.keys().any(|id| id.starts_with("ext-")),
+        "saving only collects real plugin records: {plugins:?}"
+    );
+    assert_eq!(
+        plugins.len(),
+        1,
+        "only the unchecked built-in formatter is stored: {plugins:?}"
+    );
 
     // Without plugins_form the snapshot's plugin overrides are preserved.
     h.runtime
@@ -375,13 +384,17 @@ async fn plugin_switches_removal_preservation_and_core_skip() {
     let mut form = h.valid_form();
     form.set("plugins_form", "1");
     form.set("plugin:format-prettier", "on");
-    form.set("plugin:ext-highlight", "on");
+    form.set("plugin:format-prettier-java", "on");
     let reply = h.post(&cookie, &form, true, &[]).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     let plugins = h.stored().plugins;
     assert_eq!(plugins.get("format-prettier"), None);
-    assert_eq!(plugins.get("ext-highlight"), None);
+    assert_eq!(plugins.get("format-prettier-java"), None);
     assert_eq!(plugins.get("core-fs"), None);
+    assert!(
+        plugins.is_empty(),
+        "all built-in switches checked leaves no overrides: {plugins:?}"
+    );
 }
 
 #[tokio::test]

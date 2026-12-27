@@ -1,0 +1,370 @@
+//! Fast application shell for browser document navigations.
+//!
+//! The SPA shell is returned before any slow page work (archive extraction,
+//! Markdown rendering, directory walking). It carries the real topbar,
+//! breadcrumb and a content skeleton; `app.js` then asks the same route for the
+//! structured page payload via `X-Mirador-Page` and swaps the skeleton out.
+//!
+//! Native documents (raw HTML/XHTML, media, downloads) and HTTP clients keep
+//! the existing direct responses. Only real browser navigations (Fetch
+//! Metadata) are served the shell so CLI/HTTP contracts and tests stay on the
+//! server-rendered pages.
+
+use super::document::{DocumentHead, document_head};
+use super::*;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SkeletonKind {
+    Dir,
+    Doc,
+    Source,
+    Generic,
+}
+
+impl SkeletonKind {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Dir => "dir",
+            Self::Doc => "doc",
+            Self::Source => "source",
+            Self::Generic => "generic",
+        }
+    }
+
+    fn page_class(self) -> &'static str {
+        match self {
+            Self::Dir => "dir",
+            Self::Doc => "doc",
+            Self::Source => "source",
+            Self::Generic => "other",
+        }
+    }
+
+    fn crumbs_kind(self) -> PageKind {
+        match self {
+            Self::Dir => PageKind::Dir,
+            _ => PageKind::Doc,
+        }
+    }
+}
+
+struct ShellPlan {
+    skeleton: SkeletonKind,
+    scene: &'static str,
+    rel: String,
+    title: Option<String>,
+}
+
+fn is_browser_navigation(headers: &HeaderMap) -> bool {
+    if headers.get("sec-fetch-site").is_none() {
+        return false;
+    }
+    let mode = headers
+        .get("sec-fetch-mode")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    if !mode.eq_ignore_ascii_case("navigate") {
+        return false;
+    }
+    if let Some(dest) = headers
+        .get("sec-fetch-dest")
+        .and_then(|value| value.to_str().ok())
+        && matches!(
+            dest.to_ascii_lowercase().as_str(),
+            "iframe" | "frame" | "object" | "embed"
+        )
+    {
+        return false;
+    }
+    !headers
+        .get("sec-purpose")
+        .or_else(|| headers.get("purpose"))
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.to_ascii_lowercase().contains("prefetch"))
+}
+
+fn archive_entry_skeleton(entry: &str, raw: bool) -> SkeletonKind {
+    let lower = entry.to_ascii_lowercase();
+    let last = lower.rsplit('/').next().unwrap_or(&lower);
+    if raw {
+        return SkeletonKind::Source;
+    }
+    if last.ends_with(".md") || last.ends_with(".markdown") {
+        return SkeletonKind::Doc;
+    }
+    let path = Path::new(last);
+    let ext = path.extension().and_then(OsStr::to_str).unwrap_or("");
+    if is_text_ext(ext) || is_text_name(last) {
+        return SkeletonKind::Source;
+    }
+    if html_plugin::is_html_path(path) {
+        return SkeletonKind::Generic;
+    }
+    SkeletonKind::Generic
+}
+
+fn generic_plan(rel: &str) -> ShellPlan {
+    let title = rel
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .map(str::to_string);
+    ShellPlan {
+        skeleton: SkeletonKind::Generic,
+        scene: "generic",
+        rel: rel.to_string(),
+        title,
+    }
+}
+
+async fn classify_shell(
+    state: &AppState,
+    raw_path: &str,
+    rel: &str,
+    query: &HashMap<String, String>,
+) -> Option<ShellPlan> {
+    let raw = query.get("raw").is_some_and(|value| value == "1");
+    if let Some(request) = archive::detect(&state.root, rel).await {
+        if request.entry_rel.trim_matches('/').is_empty() && !raw_path.ends_with('/') {
+            return None;
+        }
+        let entry = request.entry_rel.trim_matches('/');
+        let skeleton = if entry.is_empty() || raw_path.ends_with('/') {
+            SkeletonKind::Dir
+        } else {
+            archive_entry_skeleton(entry, raw)
+        };
+        let title = if entry.is_empty() {
+            None
+        } else {
+            entry.rsplit('/').next().map(str::to_string)
+        };
+        return Some(ShellPlan {
+            skeleton,
+            scene: "extract",
+            rel: rel.to_string(),
+            title,
+        });
+    }
+    let target = match resolve_path(&state.root, rel).await {
+        Ok(path) => path,
+        Err(_) => return Some(generic_plan(rel)),
+    };
+    let metadata = match tokio::fs::metadata(&target).await {
+        Ok(meta) => meta,
+        Err(_) => return Some(generic_plan(rel)),
+    };
+    if metadata.is_dir() {
+        if !raw_path.ends_with('/') {
+            return None;
+        }
+        return Some(ShellPlan {
+            skeleton: SkeletonKind::Dir,
+            scene: "generic",
+            rel: rel.to_string(),
+            title: None,
+        });
+    }
+    if !metadata.is_file() || raw_path.ends_with('/') {
+        return Some(generic_plan(rel));
+    }
+    let info = classify(&target).await;
+    let title = target
+        .file_name()
+        .and_then(OsStr::to_str)
+        .map(str::to_string);
+    let (skeleton, scene) = match info.kind {
+        Kind::Markdown => {
+            let oversized = state.max_preview > 0 && metadata.len() > state.max_preview;
+            if raw || oversized {
+                (SkeletonKind::Source, "preview")
+            } else {
+                (SkeletonKind::Doc, "preview")
+            }
+        }
+        Kind::Html => {
+            if raw {
+                (SkeletonKind::Source, "preview")
+            } else {
+                return None;
+            }
+        }
+        Kind::Text => (SkeletonKind::Source, "preview"),
+        Kind::Binary => return None,
+    };
+    Some(ShellPlan {
+        skeleton,
+        scene,
+        rel: rel.to_string(),
+        title,
+    })
+}
+
+fn skeleton_markup(kind: SkeletonKind) -> String {
+    let head = "<div class=\"skeleton-head\"><span class=\"skeleton-chip\"></span>\
+                <span class=\"skeleton-chip\"></span><span class=\"skeleton-chip\"></span>\
+                <span class=\"skeleton-chip\"></span></div>";
+    match kind {
+        SkeletonKind::Dir => {
+            let rows = ["34%", "52%", "41%", "28%", "61%", "47%", "38%", "56%"]
+                .iter()
+                .map(|width| {
+                    format!(
+                        "<div class=\"skeleton-row\"><span class=\"skeleton-box\"></span>\
+                     <span class=\"skeleton-bar skeleton-name\" style=\"width:{width}\"></span>\
+                     <span class=\"skeleton-bar skeleton-small\"></span>\
+                     <span class=\"skeleton-bar skeleton-small\"></span>\
+                     <span class=\"skeleton-bar skeleton-small\"></span></div>"
+                    )
+                })
+                .collect::<String>();
+            format!(
+                "<div class=\"skeleton\" data-kind=\"dir\" aria-hidden=\"true\">{head}\
+                 <div class=\"skeleton-row skeleton-row-head\"><span></span>\
+                 <span class=\"skeleton-bar skeleton-small\"></span>\
+                 <span class=\"skeleton-bar skeleton-small\"></span>\
+                 <span class=\"skeleton-bar skeleton-small\"></span>\
+                 <span class=\"skeleton-bar skeleton-small\"></span></div>{rows}</div>"
+            )
+        }
+        SkeletonKind::Doc => format!(
+            "<div class=\"skeleton skeleton-doc\" data-kind=\"doc\" aria-hidden=\"true\">{head}\
+             <span class=\"skeleton-bar skeleton-title\"></span>\
+             <span class=\"skeleton-line\"></span><span class=\"skeleton-line\"></span>\
+             <span class=\"skeleton-line skeleton-short\"></span>\
+             <span class=\"skeleton-block\"></span>\
+             <span class=\"skeleton-line\"></span><span class=\"skeleton-line\"></span>\
+             <span class=\"skeleton-line skeleton-short\"></span>\
+             <span class=\"skeleton-line\"></span><span class=\"skeleton-line skeleton-short\"></span></div>"
+        ),
+        SkeletonKind::Source => {
+            let gutter = "<span></span>".repeat(16);
+            let code = [
+                "38%", "57%", "72%", "44%", "63%", "31%", "79%", "50%", "68%", "35%", "74%", "46%",
+                "60%", "29%", "81%", "42%",
+            ]
+            .iter()
+            .map(|width| format!("<span class=\"skeleton-line\" style=\"width:{width}\"></span>"))
+            .collect::<String>();
+            format!(
+                "<div class=\"skeleton\" data-kind=\"source\" aria-hidden=\"true\">{head}\
+                 <div class=\"skeleton-source\"><div class=\"skeleton-gutter\">{gutter}</div>\
+                 <div class=\"skeleton-code\">{code}</div></div></div>"
+            )
+        }
+        SkeletonKind::Generic => {
+            let lines = [
+                "46%", "78%", "64%", "82%", "39%", "71%", "52%", "85%", "43%", "58%",
+            ]
+            .iter()
+            .map(|width| format!("<span class=\"skeleton-line\" style=\"width:{width}\"></span>"))
+            .collect::<String>();
+            format!(
+                "<div class=\"skeleton\" data-kind=\"generic\" aria-hidden=\"true\">{head}{lines}</div>"
+            )
+        }
+    }
+}
+
+fn shell_response(state: &AppState, plan: ShellPlan) -> Response {
+    let nonce = random_nonce();
+    let version = crate::assets::asset_version();
+    let root = escape_html(&root_name(state));
+    let crumbs = page_crumbs(state, &plan.rel, plan.skeleton.crumbs_kind());
+    let gap_crumb = gap_crumb_html(&crumbs)
+        .map(|crumbs| format!("<div class=\"gap-crumb\">{crumbs}</div>"))
+        .unwrap_or_default();
+    let app_class = if gap_crumb.is_empty() {
+        "app"
+    } else {
+        "app has-gap-crumb"
+    };
+    let page_class = plan.skeleton.page_class();
+    let current_path = plan.rel.as_str();
+    let current_is_dir = if plan.skeleton == SkeletonKind::Dir {
+        "1"
+    } else {
+        "0"
+    };
+    let base_title = plan.title.clone().unwrap_or_else(|| root_name(state));
+    let head = document_head(
+        version,
+        &nonce,
+        &DocumentHead {
+            html_class: "js",
+            title: &base_title,
+            description: Some("mirador：单文件、零外部请求的离线只读目录与工作区浏览服务器"),
+            noindex: false,
+            style_links: "",
+            scripts: "",
+        },
+    );
+    let topbar_title = plan
+        .title
+        .as_deref()
+        .map(|title| {
+            format!(
+                "<div class=\"topbar-title\"><h1>{}</h1></div>",
+                escape_html(title)
+            )
+        })
+        .unwrap_or_default();
+    let instance_info = instance_info_html(state);
+    let topbar = topbar_html(
+        &topbar_title,
+        &instance_info,
+        &crate::theme::palette_options_html(),
+    );
+    let nav_chrome = format!(
+        "<aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
+         <div class=\"nav-scrim\" id=\"nav-scrim\"></div>"
+    );
+    let skeleton = skeleton_markup(plan.skeleton);
+    let html = format!(
+        "{head}<body data-totop=\"1\" data-page=\"{page_class}\" data-islands=\"\" data-app-shell=\"1\" \
+         data-skeleton=\"{skeleton_key}\" data-route-scene=\"{scene}\" \
+         data-asset-version=\"{version}\" \
+         data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\">\
+         <div class=\"{app_class}\">{topbar}{gap_crumb}{nav_chrome}\
+         <div class=\"shell\" id=\"shell\"><main class=\"main\" aria-busy=\"true\">\
+         <div class=\"content-card skeleton-card\" aria-busy=\"true\">{skeleton}</div>\
+         </main></div></div></body></html>",
+        skeleton_key = plan.skeleton.key(),
+        scene = plan.scene,
+        current_path = escape_html(current_path),
+    );
+    let extra_headers = vec![("Content-Security-Policy", csp_header(&nonce))];
+    html_response(StatusCode::OK, html, false, &extra_headers)
+}
+
+/// Return the fast shell for a real browser document navigation, or `None`
+/// when the request must go through the normal route (HTTP clients, raw
+/// documents, downloads, redirects, internal endpoints).
+pub(super) async fn maybe_shell_response(
+    state: &AppState,
+    method: &Method,
+    uri: &Uri,
+    headers: &HeaderMap,
+    query: &HashMap<String, String>,
+) -> Option<Response> {
+    if method != Method::GET || !is_browser_navigation(headers) {
+        return None;
+    }
+    let raw_path = uri.path();
+    let decoded = percent_decode_str(raw_path).decode_utf8().ok()?;
+    let rel = decoded.trim_start_matches('/');
+    if query.contains_key("__mirador")
+        || query.contains_key("download")
+        || query.contains_key("prepare")
+        || query.contains_key("token")
+    {
+        return None;
+    }
+    let plan = if rel.contains('\0') || rel.contains('\\') {
+        generic_plan(rel)
+    } else {
+        classify_shell(state, raw_path, rel, query).await?
+    };
+    Some(shell_response(state, plan))
+}

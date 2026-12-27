@@ -64,7 +64,7 @@
 | **SET-06** 全局设置页字段、格式化器与工具上传 | [规范](settings/page/SET-06.md) | [夹具](../../tests/fixtures/settings/page/SET-06) | [单元](../../tests/unit_settings.rs) | [集成](../../tests/integration/settings/page.mjs) |
 | **SET-07** 设置表单解析与两端字段校验 | [规范](settings/page/SET-07.md) | [夹具](../../tests/fixtures/settings/page/SET-07) | [单元](../../tests/unit_settings.rs) | [集成](../../tests/integration/settings/page.mjs) |
 | **SET-08** 保存确认、revision 冲突、错误恢复与反馈 | [规范](settings/page/SET-08.md) | [夹具](../../tests/fixtures/settings/page/SET-08) | [单元](../../tests/unit_settings.rs) | [集成](../../tests/integration/settings/page.mjs) |
-| **SET-09** 设置帮助、折叠与无 JS | [规范](settings/page/SET-09.md) | [夹具](../../tests/fixtures/settings/page/SET-09) | [单元](../../tests/unit_settings.rs) | [集成](../../tests/integration/settings/page.mjs) |
+| **SET-09** 设置帮助与折叠 | [规范](settings/page/SET-09.md) | [夹具](../../tests/fixtures/settings/page/SET-09) | [单元](../../tests/unit_settings.rs) | [集成](../../tests/integration/settings/page.mjs) |
 | **SET-10** TLS 配置编辑、证书上传与生效 | [规范](settings/page/SET-10.md) | [夹具](../../tests/fixtures/settings/page/SET-10) | [单元](../../tests/unit_settings.rs) | [集成](../../tests/integration/settings/page.mjs) |
 
 ## 插件与格式化（`plugins`）
@@ -74,7 +74,7 @@
 | 功能点 | 规范 | 夹具 | 单元测试 | 集成测试 |
 |---|---|---|---|---|
 | **PLG-01** 插件宿主组合、依赖、Effect 回滚与状态机 | [规范](plugins/host/PLG-01.md) | [夹具](../../tests/fixtures/plugins/host/PLG-01) | [单元](../../tests/unit_plugins.rs) | [集成](../../tests/integration/plugins/host.mjs) |
-| **PLG-02** 内置插件贡献、禁用回退与页面联动 | [规范](plugins/host/PLG-02.md) | [夹具](../../tests/fixtures/plugins/host/PLG-02) | [单元](../../tests/unit_plugins.rs) | [集成](../../tests/integration/plugins/host.mjs) |
+| **PLG-02** 核心能力与格式化器贡献、禁用回退 | [规范](plugins/host/PLG-02.md) | [夹具](../../tests/fixtures/plugins/host/PLG-02) | [单元](../../tests/unit_plugins.rs) | [集成](../../tests/integration/plugins/host.mjs) |
 | **PLG-03** 系统工具探测、外部 manifest 与插件目录 | [规范](plugins/host/PLG-03.md) | [夹具](../../tests/fixtures/plugins/host/PLG-03) | [单元](../../tests/unit_plugins.rs) | [集成](../../tests/integration/plugins/host.mjs) |
 | **PLG-04** 插件开关、作用域、设置页卡片与诊断 | [规范](plugins/host/PLG-04.md) | [夹具](../../tests/fixtures/plugins/host/PLG-04) | [单元](../../tests/unit_plugins.rs) | [集成](../../tests/integration/plugins/host.mjs) |
 
@@ -187,7 +187,7 @@
 | 功能点 | 规范 | 夹具 | 单元测试 | 集成测试 |
 |---|---|---|---|---|
 | **MED-01** 媒体识别、原字节、MIME 与安全边界 | [规范](media/preview/MED-01.md) | [夹具](../../tests/fixtures/media/preview/MED-01) | [单元](../../tests/unit_media.rs) | [集成](../../tests/integration/media/preview.mjs) |
-| **MED-02** 媒体预览岛、目录播放列表与图片/音视频控制 | [规范](media/preview/MED-02.md) | [夹具](../../tests/fixtures/media/preview/MED-02) | [单元](../../tests/unit_media.rs) | [集成](../../tests/integration/media/preview.mjs) |
+| **MED-02** 媒体预览、目录播放列表与图片/音视频控制 | [规范](media/preview/MED-02.md) | [夹具](../../tests/fixtures/media/preview/MED-02) | [单元](../../tests/unit_media.rs) | [集成](../../tests/integration/media/preview.mjs) |
 | **MED-03** 键盘、焦点、全屏、关闭动画与减动效 | [规范](media/preview/MED-03.md) | [夹具](../../tests/fixtures/media/preview/MED-03) | [单元](../../tests/unit_media.rs) | [集成](../../tests/integration/media/preview.mjs) |
 
 ## 导出（`export`）
@@ -214,16 +214,16 @@
 | **UI-04** 主题、六色板与外观浮层 | [规范](ui/shell/UI-04.md) | [夹具](../../tests/fixtures/ui/shell/UI-04) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/shell.mjs) |
 | **UI-05** TOC 三形态、scroll-spy 与细轨 | [规范](ui/shell/UI-05.md) | [夹具](../../tests/fixtures/ui/shell/UI-05) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/shell.mjs) |
 
-### 交互与降级（`interaction`）
+### 交互（`interaction`）
 
 | 功能点 | 规范 | 夹具 | 单元测试 | 集成测试 |
 |---|---|---|---|---|
 | **UI-06** 导航浮层、更多/信息菜单、层叠与焦点 | [规范](ui/interaction/UI-06.md) | [夹具](../../tests/fixtures/ui/interaction/UI-06) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
-| **UI-07** Loading 遮罩、场景、生命周期与导航 loading | [规范](ui/interaction/UI-07.md) | [夹具](../../tests/fixtures/ui/interaction/UI-07) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
-| **UI-08** 无 JS 与 app.js 失败降级 | [规范](ui/interaction/UI-08.md) | [夹具](../../tests/fixtures/ui/interaction/UI-08) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
+| **UI-07** Loading 遮罩、场景、生命周期与首访/导航 loading | [规范](ui/interaction/UI-07.md) | [夹具](../../tests/fixtures/ui/interaction/UI-07) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
 | **UI-09** 可访问性、键盘、减少动态效果与打印 | [规范](ui/interaction/UI-09.md) | [夹具](../../tests/fixtures/ui/interaction/UI-09) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
 | **UI-10** 字体、图标、资产按需加载、压缩与零外链 | [规范](ui/interaction/UI-10.md) | [夹具](../../tests/fixtures/ui/interaction/UI-10) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
 | **UI-11** 文案与信息架构 | [规范](ui/interaction/UI-11.md) | [夹具](../../tests/fixtures/ui/interaction/UI-11) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
+| **UI-12** 前端应用壳、客户端路由与首访加载 | [规范](ui/interaction/UI-12.md) | [夹具](../../tests/fixtures/ui/interaction/UI-12) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
 
 ## 交付与质量（`delivery`）
 

@@ -3,6 +3,7 @@ import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../icons";
 import { pushLayer } from "../ui/layers";
+import type { IslandCleanup } from "../types";
 
 type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -150,6 +151,7 @@ function useScrollSpy(
 ): void {
   useEffect(() => {
     let scheduled = false;
+    let frame = 0;
     function spy(): void {
       const bar = document.querySelector(".topbar");
       const scroller = contentScroller();
@@ -187,7 +189,8 @@ function useScrollSpy(
     function schedule(): void {
       if (scheduled) return;
       scheduled = true;
-      window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
         scheduled = false;
         spy();
       });
@@ -220,6 +223,7 @@ function useScrollSpy(
       breakpoint.removeEventListener("change", onLayout);
       boundCard?.removeEventListener("scroll", schedule);
       document.removeEventListener("visibilitychange", onVisibility);
+      if (frame) window.cancelAnimationFrame(frame);
     };
   }, [headings]);
 }
@@ -410,18 +414,33 @@ function Toc({ headings, inlineNav, rail }: TocProps) {
   );
 }
 
-export function mountToc(): void {
+export function mountToc(): IslandCleanup {
   const rail = document.getElementById("toc-rail");
   const slot = document.getElementById("toc-slot");
   const inlineNav = slot?.querySelector<HTMLElement>(".toc-list") || null;
   const headings = collectHeadings();
+  let rendered = false;
+  let disposed = false;
+  const cleanup = (): void => {
+    if (disposed) return;
+    disposed = true;
+    if (rendered && rail) render(null, rail);
+    inlineNav?.replaceChildren();
+    const summary = slot?.querySelector("summary");
+    if (summary) summary.textContent = "本页目录";
+    if (rail) rail.hidden = false;
+    if (slot) slot.hidden = false;
+    document.getElementById("shell")?.classList.remove("no-toc");
+    delete document.body.dataset.hasToc;
+    delete document.body.dataset.split;
+  };
   if (!headings.length) {
     if (rail) rail.hidden = true;
     if (slot) slot.hidden = true;
     document.getElementById("shell")?.classList.add("no-toc");
     delete document.body.dataset.hasToc;
     delete document.body.dataset.split;
-    return;
+    return cleanup;
   }
   document.body.dataset.hasToc = "1";
   document.body.dataset.split = "1";
@@ -429,10 +448,12 @@ export function mountToc(): void {
   if (rail) {
     rail.hidden = false;
     render(<Toc headings={headings} inlineNav={inlineNav} rail={rail} />, rail);
+    rendered = true;
   }
   if (slot) {
     slot.hidden = false;
     const summary = slot.querySelector("summary");
     if (summary) summary.textContent = `本页目录（${headings.length}）`;
   }
+  return cleanup;
 }

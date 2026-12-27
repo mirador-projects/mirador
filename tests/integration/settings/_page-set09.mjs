@@ -74,7 +74,7 @@ async function openGroupByTitle(page, title) {
 
 export const set09 = {
   id: 'SET-09',
-  title: '设置帮助、折叠与无 JS',
+  title: '设置帮助与折叠',
   async run(t, ctx) {
     await withServer({ root: ctx.fixtureRoot, unitName: 'set-09', noSettings: true }, async (server) => {
       const link = newSettingsLink(server);
@@ -123,11 +123,7 @@ export const set09 = {
             cards: cards.length,
             hasTlsClearHelp: Boolean(document.getElementById('settings-help-tls_clear')),
             tlsClearCheckbox: Boolean(document.querySelector('[name="tls_clear"]')),
-            depHost: (() => {
-              const card = cards.find((item) => item.querySelector('.plugin-id')?.textContent === 'ext-export');
-              const host = card?.querySelector('.plugin-deps .settings-help[data-tip]');
-              return host ? { tip: host.getAttribute('data-tip') || '', role: host.getAttribute('role'), aria: host.getAttribute('aria-label') || '', hasTip: Boolean(host.querySelector('.help-tip')), described: host.getAttribute('aria-describedby') || '' } : null;
-            })(),
+            pluginDepProblems: document.querySelectorAll('#settings-plugins .plugin-dep.is-off, #settings-plugins .plugin-dep.is-missing').length,
             hostNote: document.getElementById('settings-help-host')?.textContent || '',
             portCopy: document.getElementById('settings-help-port')?.textContent || '',
             archiveCopy: document.getElementById('settings-help-archive_max_bytes')?.textContent || '',
@@ -147,53 +143,12 @@ export const set09 = {
         t.eq('plugin help is keyed by cards, not a fixed count', [inventory.cardKeys.length, inventory.pluginTriggerKeys.length, inventory.cards], [inventory.cards, inventory.cards, inventory.cards]);
         t.eq('removed search help triggers and panels are absent', inventory.removedSearchHelp, []);
         t.eq('unconfigured TLS has no tls_clear help or checkbox', [inventory.hasTlsClearHelp, inventory.tlsClearCheckbox], [false, false]);
-        t.eq('dependency tooltip is a real DOM bubble linked by ARIA', [Boolean(inventory.depHost), inventory.depHost?.role, inventory.depHost?.hasTip, inventory.depHost?.described.startsWith('help-tip-')], [true, 'note', true, true]);
-        t.includes('dependency tooltip names markdown rendering', inventory.depHost?.tip || '', 'Markdown 渲染');
-        t.includes('dependency tooltip names HTML handling', inventory.depHost?.tip || '', 'HTML 文件处理');
+        t.eq('formatter dependencies are satisfied by core capabilities with no off/missing chips', inventory.pluginDepProblems, 0);
         t.includes('host help carries the exposure consequence', inventory.hostNote, '局域网设备可读取整个根目录（含隐藏文件与 .git）');
         t.includes('port help states its default', inventory.portCopy, '8000');
         t.includes('archive help keeps the 2 GB advice', inventory.archiveCopy, '可提高到 2 GB');
         t.includes('TLS help keeps pairing guidance', inventory.tlsCopy, '只填证书或私钥任一项会校验失败');
         t.eq('field titles do not duplicate long help copy', inventory.noDuplicateHelpInFieldTitles, true);
-
-        // ---------- dependency tooltip hover + Escape -----------------------
-        await openGroupByTitle(page, '插件与能力');
-        await page.evaluate(`(() => {
-          const plugins = document.getElementById('settings-plugins');
-          const group = [...plugins.querySelectorAll('details.plugin-group')].find((g) => g.querySelector('.plugin-group-title')?.textContent === '内容与预览');
-          group.open = true;
-        })()`);
-        await page.evaluate(`(() => {
-          const card = [...document.querySelectorAll('.plugin-card')].find((item) => item.querySelector('.plugin-id')?.textContent === 'ext-export');
-          const host = card.querySelector('.plugin-deps .settings-help');
-          host.scrollIntoView({ block: 'center' });
-        })()`);
-        await settleScroll(page);
-        const depRect = await page.evaluate(`(() => {
-          const card = [...document.querySelectorAll('.plugin-card')].find((item) => item.querySelector('.plugin-id')?.textContent === 'ext-export');
-          const host = card.querySelector('.plugin-deps .settings-help');
-          const r = host.getBoundingClientRect();
-          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-        })()`);
-        await mouseMove(page, depRect.x, depRect.y);
-        t.eq('dependency tooltip opens on hover', await waitFor(page, `(() => {
-          const card = [...document.querySelectorAll('.plugin-card')].find((item) => item.querySelector('.plugin-id')?.textContent === 'ext-export');
-          const host = card.querySelector('.plugin-deps .settings-help');
-          const tip = host.querySelector('.help-tip');
-          return host.classList.contains('is-open') && tip && getComputedStyle(tip).visibility === 'visible';
-        })()`, 2500), true);
-        const tipText = await page.evaluate(`(() => {
-          const card = [...document.querySelectorAll('.plugin-card')].find((item) => item.querySelector('.plugin-id')?.textContent === 'ext-export');
-          return card.querySelector('.plugin-deps .help-tip')?.textContent || '';
-        })()`);
-        t.includes('dependency tooltip renders real selectable text', tipText, 'Markdown 渲染');
-        await pressEscape(page);
-        t.eq('Escape dismisses the dependency tooltip', await waitFor(page, `(() => {
-          const card = [...document.querySelectorAll('.plugin-card')].find((item) => item.querySelector('.plugin-id')?.textContent === 'ext-export');
-          return !card.querySelector('.plugin-deps .settings-help').classList.contains('is-open');
-        })()`, 2000), true);
-        t.eq('dismissing the tooltip does not open a field help layer', await page.evaluate("document.querySelectorAll('.field-help.is-open').length"), 0);
-        await page.evaluate("window.scrollTo(0, 0)");
 
         // ---------- desktop hover: placement, move-into, 170ms grace --------
         await openGroupByTitle(page, '服务');
@@ -353,36 +308,6 @@ export const set09 = {
         await page.evaluate('window.scrollTo(0, 0)');
       } finally {
         await page.close();
-      }
-
-      // ---------- no JS: native details remain, inline help is still hidden --
-      const nojsLink = newSettingsLink(server);
-      const nojs = await ctx.browser.openPage();
-      try {
-        await nojs.setViewport(1440, 900);
-        await nojs.send('Emulation.setScriptExecutionDisabled', { value: true });
-        await nojs.goto(nojsLink);
-        const nojsState = await nojs.evaluate(`(() => {
-          const service = [...document.querySelectorAll('details.settings-group')].find((d) => d.querySelector('.settings-summary-title')?.textContent === '服务');
-          service.querySelector('summary').click();
-          const triggers = [...document.querySelectorAll('.field-help-trigger')];
-          const panels = [...document.querySelectorAll('.field-help')];
-          return {
-            className: document.documentElement.className,
-            serviceOpen: service.open,
-            triggerCount: triggers.length,
-            triggerDisplay: [...new Set(triggers.map((el) => getComputedStyle(el).display))],
-            panelCount: panels.length,
-            hiddenCount: panels.filter((el) => el.hasAttribute('hidden')).length,
-            displayed: panels.filter((el) => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().height > 0).length,
-            openCount: document.querySelectorAll('.field-help.is-open').length,
-          };
-        })()`);
-        t.eq('no-JS keeps native details working', [nojsState.className, nojsState.serviceOpen], ['no-js settings-standalone-html', true]);
-        t.eq('no-JS hides all help triggers via the no-js stylesheet', [nojsState.triggerCount > 0, nojsState.triggerDisplay], [true, ['none']]);
-        t.eq('observed boundary: no-JS panels stay hidden, so inline help is not visible', [nojsState.panelCount > 0, nojsState.hiddenCount, nojsState.displayed], [true, nojsState.panelCount, 0]);
-      } finally {
-        await nojs.close();
       }
 
       // ---------- global page help subset and interaction -------------------

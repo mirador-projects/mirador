@@ -50,6 +50,17 @@ export async function runMed03(t, ctx) {
       await blockExternalPageImage(page);
       await navigate(page, `${server.url}/`, '/');
       await waitMediaMounted(page);
+      const dirMedia = await page.evaluate(`(() => {
+        const islands = (document.body.dataset.islands || '').split(/\\s+/);
+        return {
+          hosts: document.querySelectorAll('.media-viewer-host').length,
+          dialogs: document.querySelectorAll('dialog.media-viewer').length,
+          mediaIsland: window.__miradorIslands.mounted.includes('media'),
+          mediaInManifest: islands.includes('media'),
+          dirIslands: ['dirrows', 'dirzip'].every((name) => islands.includes(name)),
+        };
+      })()`);
+      t.eq('MED-03 directory mounts one global media viewer host and no media island', dirMedia, { hosts: 1, dialogs: 1, mediaIsland: false, mediaInManifest: false, dirIslands: true });
 
       // ===================================================================
       // Image transforms, fit, zoom, rotate, pan, wheel, drag, resize.
@@ -59,6 +70,12 @@ export async function runMed03(t, ctx) {
       const fit0 = expectedFit(initial.image, initial.stage);
       const initialTransform = parseInlineTransform(initial.image.inline);
       t.eq('MED-03 large image loads with natural size 1200x900', initial.image.naturalWidth === 1200 && initial.image.naturalHeight === 900, true);
+      const toolbarIcons = await page.evaluate(`(() => {
+        const d = document.querySelector('dialog.media-viewer');
+        const icon = (control) => d.querySelector('[data-media="' + control + '"] .icon')?.getAttribute('data-icon') ?? null;
+        return { fit: icon('fit'), rotate: icon('rotate'), webfull: icon('webfull'), fullscreen: icon('fullscreen') };
+      })()`);
+      t.eq('MED-03 image toolbar icons distinguish fit, rotate, web fullscreen and native fullscreen', toolbarIcons, { fit: 'fit_screen', rotate: 'refresh', webfull: 'open_in_full', fullscreen: 'fullscreen' });
       t.eq('MED-03 initial fit scale stays inside 0.1..1', initialTransform.scale >= 0.1 && initialTransform.scale <= 1, true);
       t.eq('MED-03 initial fit is within 3% of the measured stage fit', Math.abs(initialTransform.scale - fit0) / fit0 < 0.03, true);
       t.eq('MED-03 initial image fits inside the stage and is centred',
@@ -614,21 +631,5 @@ export async function runMed03(t, ctx) {
       await closeViaButton(page);
     });
 
-    // No-JS downgrade: no viewer host, row link opens the raw image.
-    const nojs = await ctx.browser.openPage();
-    try {
-      await nojs.setViewport(VIEWPORT.width, VIEWPORT.height);
-      await nojs.send('Emulation.setScriptExecutionDisabled', { value: true });
-      await nojs.goto(`${server.url}/`);
-      await nojs.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 8000);
-      const state = await nojs.evaluate(`({ host: !!document.querySelector('.media-viewer-host'), dialog: !!document.querySelector('dialog.media-viewer'), rows: document.querySelectorAll('.dir-row[data-media]').length })`);
-      t.eq('MED-03 no-JS page has no media host/dialog but keeps media rows', state.host === false && state.dialog === false && state.rows === 11, true);
-      const point = await nojs.evaluate(`(() => { const a = document.querySelector('.dir-row[data-media-src="/f-large.png"] a.nm'); const r = a.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      await clickPoint(nojs, point.x, point.y);
-      t.eq('MED-03 no-JS row click opens the raw image document', await nojs.waitFor(`location.pathname === '/f-large.png' && document.contentType === 'image/png'`, 6000), true);
-      t.eq('MED-03 no-JS image document has no media host', await nojs.evaluate(`!!document.querySelector('.media-viewer-host')`), false);
-    } finally {
-      await nojs.close();
-    }
   });
 }

@@ -9,9 +9,9 @@ integration: tests/integration/browse/directory.mjs
 
 ## 行为
 
-浏览器侧无 JS 链接直接指向 `/<目录>/?download=zip`；`dirzip` 岛拦截点击后改为先 `GET ...?download=zip&prepare=1`，拿到一次性 token 再让浏览器下载 `...?download=zip&token=<token>`（遮罩/取消/超时由 UI-07 与归档类覆盖，本规范聚焦服务端与无 JS 链接）。服务端行为：
+浏览器侧服务端直出的目录行链接指向 `/<目录>/?download=zip`；`dirzip` 岛拦截点击后改为先 `GET ...?download=zip&prepare=1`，拿到一次性 token 再让浏览器下载 `...?download=zip&token=<token>`（遮罩/取消/超时由 UI-07 与归档类覆盖，本规范聚焦服务端 token 与直出链接）。服务端行为：
 
-- 文件夹打包始终可用，没有模式门禁：目录行与服务端始终输出 zip 入口（`?download=zip`/`data-zip`），归档虚拟目录同样可浏览与打包。
+- 文件夹打包固定内置（无能力开关）；目录行与服务端始终输出 zip 入口（`?download=zip`/`data-zip`），归档虚拟目录同样可浏览与打包；离线导出使用的共享 token 池不受影响。
 - `?download=zip` 直接构建并流式返回 `application/zip`，`Content-Disposition` 为 `attachment; filename="<folder>.zip"; filename*=UTF-8''<编码>`，`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`；zip 顶层目录前缀：真实目录取目标目录名（根目录取 root 基名），归档虚拟目录取虚拟路径最后一段；归档虚拟根取压缩包文件名，得到 `foo.zip.zip` 形式前缀与文件名。
 - `prepare` 键只要存在（`prepare=1`、`prepare=0` 等）就构建并暂存 zip，返回 JSON `{token,name}`（`no-store`）；同时带 `token` 时 `prepare` 优先。`token` 单次使用、10 分钟 TTL、同时最多 8 个，且所有 token 的大小总和受 `--folder-zip-max-bytes` 约束（单个 zip 也受同一上限）；超限时淘汰最旧 token。生成失败/超限时 `prepare` 返回 413 JSON `{error}`，直接下载返回 413 错误页。
 - token 绑定规范化后的相对目录（`normalize_dir_rel`，合并 `.`/`..`、去尾斜杠）。错误目录使用 token 返回 410「下载链接已失效，请重新点击下载」，且**不消费**该 token；匹配目录的第一次请求消费 token 并返回 zip，二次使用 410；未知 token 410。
@@ -47,13 +47,13 @@ integration: tests/integration/browse/directory.mjs
 | 虚拟 token | 虚拟目录 prepare | 被虚拟根/子目录使用 410 且不消费；匹配路径成功一次 | 单元 + HTTP |
 | 容器下载 | `/bundle.zip`、`/bundle.zip/` + `?download=1` | 原容器字节、附件 `bundle.zip` | 单元 + HTTP |
 | 无效参数 | `?download=1`/`?zip=1` 对目录与虚拟目录 | 仍为列表 | 单元 + HTTP |
-| 无 JS 链接 | 服务端 HTML | 目录行 `href="…?download=zip" data-zip="1"`；归档头 `?download=1` | 单元 + HTTP |
+| 服务端直出链接 | 服务端 HTML | 目录行 `href="…?download=zip" data-zip="1"`；归档头 `?download=1` | 单元 + HTTP |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/browse/directory/BRW-05/README.md`](../../../../tests/fixtures/browse/directory/BRW-05/README.md)（隐藏/`.git`/`node_modules`/空目录/符号链接/FIFO/归档在临时副本生成）。
 - 单元测试：`tests/unit_browse.rs::directory::brw_05_folder_zip_tokens`，覆盖内容/跳过/前缀、prepare/token 语义、规范化、池与上限、HEAD、始终可用、归档虚拟根与嵌套；Unix 下用 `libc::mkfifo` 创建 FIFO 并显式断言返回 0，创建失败即测试失败，不再忽略 `mkfifo` 结果。
-- 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-05`（`browser:false`），真实二进制 HTTP 验证 `--folder-zip-max-bytes`、共享池、归档虚拟路径与无 JS 链接；浏览器遮罩/取消/超时见 UI-07 与归档类。
+- 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-05`（`browser:false`），真实二进制 HTTP 验证 `--folder-zip-max-bytes`、共享池、归档虚拟路径与服务端直出链接；浏览器遮罩/取消/超时见 UI-07 与归档类。
 - 实现入口：[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（`directory_zip`、`prepare_dir_zip`、`serve_dir_zip_token`、`stream_temp_zip`、`build_dir_zip`、`folder_zip_name`、`normalize_dir_rel`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`serve_archive_directory`、`handle_archive_root`）、[`src/server.rs`](../../../../src/server.rs)（`store_zip_token`、`ZIP_TOKEN_TTL`、`MAX_ZIP_TOKENS`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`offline_package`）。
 
 ## 已知边界

@@ -18,6 +18,8 @@ integration: tests/integration/source/view.mjs
 - **行定位**：小源码锚点由服务端 `<a id="L<n>">` 提供；`#L<n>` 通过 `hashchange` 与 `mirador:source-format-change` 应用。当前行加 `.target`，在 `.source` 内插入单个 `.source-target-line` 覆盖层（top/height 与锚点对齐）；普通行以 `block:"center"` 居中（实测目标中心比卡片中心低约 40px），高度超过视口的高软换行行改用 `block:"start"`（实测锚点顶部距卡片顶部约 74px）。分块源码按 `(n-1)/chunkSize` 选中块、懒生成该块 gutter 后定位，覆盖层挂在目标块内；只生成目标块与邻近块的锚点。越界（`line > total`）或非数字 hash 清除目标与覆盖层。格式化切换时原视图的 `id="L…"` 被移除、新视图重建锚点，覆盖层随 `mirador:source-format-change` 重新应用；切回原文恢复。
 - **格式化视图联动（与 PLG 交叉）**：格式化后 `.source-wrap` 隐藏，新的 `.source-format-view` 成为可见根；minimap 切换到新根并重建行模型，查找在新视图重跑且不会标记隐藏根，目标行定位在新视图生效；关闭格式化后回到原视图。
 
+能力边界：页内查找与复制固定内置（无能力开关）：文档/源码页始终渲染 `#find-open`/`#copy-file` 与查找面板并挂 `filetools` 岛；源码 minimap/软换行同属固定内置能力，卡片滚动条/回顶属内置外壳，下载属文件能力。
+
 ## 分支矩阵
 
 | 分支 | 输入/状态 | 期望 | 自动化 |

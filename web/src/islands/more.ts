@@ -1,14 +1,15 @@
 import { pushLayer } from '../ui/layers';
+import type { IslandCleanup } from '../types';
 
 function closeMenu(button: HTMLElement, panel: HTMLElement): void {
   panel.hidden = true;
   button.setAttribute('aria-expanded', 'false');
 }
 
-function mountMenu(wrap: HTMLElement, id: string): void {
+function mountMenu(wrap: HTMLElement, id: string): IslandCleanup {
   const button = wrap.querySelector<HTMLElement>('.more-btn');
   const panel = wrap.querySelector<HTMLElement>('.more-panel');
-  if (!button || !panel) return;
+  if (!button || !panel) return () => {};
 
   let closeTimer = 0;
   let offLayer: (() => void) | null = null;
@@ -28,13 +29,13 @@ function mountMenu(wrap: HTMLElement, id: string): void {
     });
   }
 
-  button.addEventListener('click', () => {
+  const onButtonClick = (): void => {
     window.clearTimeout(closeTimer);
     if (panel!.hidden) open();
     else close();
-  });
+  };
 
-  panel.addEventListener('click', (event) => {
+  const onPanelClick = (event: MouseEvent): void => {
     const action = (event.target as Element | null)?.closest<HTMLElement>('.action, .dl');
     if (!action) return;
     if (action.id === 'export-png') return; // keep open for the completion check
@@ -44,13 +45,31 @@ function mountMenu(wrap: HTMLElement, id: string): void {
       return;
     }
     close();
-  });
+  };
+  button.addEventListener('click', onButtonClick);
+  panel.addEventListener('click', onPanelClick);
+
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    close();
+    button.removeEventListener('click', onButtonClick);
+    panel.removeEventListener('click', onPanelClick);
+  };
 }
 
 /// Mount every "more" popup on the page: the island head and the per-row
 /// action menus in directory listings.
-export function mountMore(): void {
+export function mountMore(): IslandCleanup {
+  const cleanups: IslandCleanup[] = [];
   document.querySelectorAll<HTMLElement>('.more-menu').forEach((wrap, index) => {
-    mountMenu(wrap, `more-${index}`);
+    cleanups.push(mountMenu(wrap, `more-${index}`));
   });
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    for (const cleanup of cleanups) cleanup();
+  };
 }

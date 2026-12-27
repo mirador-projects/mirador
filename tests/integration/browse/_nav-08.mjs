@@ -181,6 +181,28 @@ export async function runBrw08(t, ctx) {
         await waitForMounted(page, 'nav');
         t.eq('BRW-08 navigation leaves the new page nav closed', await page.evaluate(`({ hidden: document.getElementById('nav-panel').getAttribute('aria-hidden'), open: document.documentElement.hasAttribute('data-nav-open') })`), { hidden: 'true', open: false });
 
+        // ---------- Media file click opens the media viewer, not the raw file ----------
+        await page.goto(`${base}/root.md?raw=1`);
+        await waitForMounted(page, 'nav');
+        await openNav(page);
+        await clickNav(page, 'cover.png');
+        t.eq('BRW-08 clicking a media file in nav opens the media viewer', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open === true && document.querySelector('dialog.media-viewer .media-name')?.textContent === 'cover.png'`, 3000), true);
+        t.eq('BRW-08 nav media preview stays on the source page with a single item and closed nav', await page.evaluate(`({
+          path: location.pathname,
+          search: location.search,
+          page: document.body.dataset.page,
+          mediaIsland: window.__miradorIslands.mounted.includes('media'),
+          hosts: document.querySelectorAll('.media-viewer-host').length,
+          playlistNav: !!document.querySelector('dialog.media-viewer .media-nav'),
+          navHidden: document.getElementById('nav-panel').getAttribute('aria-hidden'),
+          errors: window.__miradorIslands.errors,
+        })`), { path: '/root.md', search: '?raw=1', page: 'source', mediaIsland: false, hosts: 1, playlistNav: false, navHidden: 'true', errors: [] });
+        await pressEscape(page);
+        t.eq('BRW-08 Esc after a nav media preview returns focus to the nav toggle', await page.waitFor(`document.querySelector('dialog.media-viewer')?.open !== true && document.activeElement?.id === 'nav-toggle'`, 2500), true);
+        // Closing a modal dialog leaves headless Chrome backgrounded; later
+        // real pointer input would otherwise stall and rAF focus would not run.
+        await page.send('Page.bringToFront');
+
         // ---------- Lazy single-level request + empty placeholder ----------
         await resetExpanded(page);
         await page.goto(`${base}/root.md`);
@@ -435,20 +457,6 @@ export async function runBrw08(t, ctx) {
         await chmod(join(root, 'alpha'), 0o755);
       });
 
-      // ---------- No-JS hides nav controls and keeps content readable ----------
-      const noJs = await ctx.browser.openPage();
-      try {
-        await noJs.send('Emulation.setScriptExecutionDisabled', { value: true });
-        await noJs.goto(`${base}/l1/other.md`);
-        t.eq('BRW-08 no-JS hides nav toggle/panel and keeps the document readable', await noJs.evaluate(`({
-          noJs: document.documentElement.classList.contains('no-js'),
-          toggle: getComputedStyle(document.getElementById('nav-toggle')).display,
-          panel: getComputedStyle(document.getElementById('nav-panel')).display,
-          content: document.querySelector('.markdown-body') !== null,
-        })`), { noJs: true, toggle: 'none', panel: 'none', content: true });
-      } finally {
-        await noJs.close();
-      }
     });
   } finally {
     await chmod(join(root, 'alpha'), 0o755).catch(() => {});

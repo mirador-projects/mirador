@@ -1,88 +1,41 @@
-//! Built-in plugin declarations and their typed contribution ports.
+//! Core capability records and formatter plugins.
 //!
-//! Each plugin module owns its descriptor and the ports it registers through
-//! `Context`; concrete renderers/helpers live in their feature or core modules
-//! and are selected by the host's typed ports rather than plugin ids.
+//! Built-in site features are compiled into their own server/frontend modules
+//! and are always enabled; they are not plugin-switchable. The only pluggable
+//! providers are optional formatters: built-in Prettier, system tools found on
+//! PATH, and external formatter manifests under `plugins/`. Core records stay
+//! read-only and provide the capabilities formatter providers depend on.
 
-mod archive;
 mod core;
-mod export;
 pub(crate) mod format;
-mod highlight;
-pub(crate) mod html;
-mod markdown;
-pub(crate) mod media;
-mod source;
 
 pub(crate) use crate::plugin::descriptor;
-use crate::plugin::{
-    ActionKind, AssetKind, Effect, IslandKind, Plugin, PluginDescriptor, PreviewKind, ServiceKind,
-};
+use crate::plugin::{Context, Effect, Plugin, PluginDescriptor};
 
-pub(crate) enum Contribution {
-    Preview(PreviewKind, u16),
-    Action(ActionKind),
-    Island(IslandKind),
-    Asset(AssetKind),
-    Service(ServiceKind),
-}
-
-pub(crate) struct BuiltinPlugin {
+/// Read-only core capability record (always active, never user-disableable).
+pub(crate) struct CorePlugin {
     descriptor: PluginDescriptor,
-    contributions: Vec<Contribution>,
 }
 
-impl BuiltinPlugin {
-    pub(crate) fn new(descriptor: PluginDescriptor, contributions: Vec<Contribution>) -> Self {
-        Self {
-            descriptor,
-            contributions,
-        }
-    }
-}
-
-impl Plugin for BuiltinPlugin {
+impl Plugin for CorePlugin {
     fn descriptor(&self) -> PluginDescriptor {
         self.descriptor.clone()
     }
 
-    fn activate(&self, ctx: &mut crate::plugin::Context) -> Result<Effect, String> {
+    fn activate(&self, ctx: &mut Context) -> Result<Effect, String> {
         for capability in &self.descriptor.provides {
             ctx.register_capability(capability);
         }
-        let plugin_id = &self.descriptor.id;
-        let mut effect = Effect::empty();
-        for contribution in &self.contributions {
-            effect.extend(match contribution {
-                Contribution::Preview(kind, priority) => {
-                    ctx.register_preview(plugin_id, *kind, *priority)
-                }
-                Contribution::Action(action) => ctx.register_action(plugin_id, *action),
-                Contribution::Island(island) => ctx.register_island(plugin_id, *island),
-                Contribution::Asset(asset) => ctx.register_asset(plugin_id, *asset),
-                Contribution::Service(service) => ctx.register_service(plugin_id, *service),
-            });
-        }
-        Ok(effect)
+        Ok(Effect::empty())
     }
 }
 
-pub(crate) fn builtin_plugin(
-    descriptor: PluginDescriptor,
-    contributions: Vec<Contribution>,
-) -> Box<dyn Plugin> {
-    Box::new(BuiltinPlugin::new(descriptor, contributions))
+pub(crate) fn builtin_plugin(descriptor: PluginDescriptor) -> Box<dyn Plugin> {
+    Box::new(CorePlugin { descriptor })
 }
 
 pub(crate) fn builtin_plugins() -> Vec<Box<dyn Plugin>> {
     let mut plugins = core::plugins();
-    plugins.push(markdown::plugin());
-    plugins.push(source::plugin());
-    plugins.push(highlight::plugin());
-    plugins.push(media::plugin());
-    plugins.push(archive::plugin());
-    plugins.push(html::plugin());
-    plugins.push(export::plugin());
     plugins.extend(format::plugins());
     plugins
 }

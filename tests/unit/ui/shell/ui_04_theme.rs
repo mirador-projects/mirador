@@ -74,7 +74,6 @@ fn boot_script_whitelists_manifest_and_falls_back_to_tide() {
     assert!(script.starts_with("<script nonce=\"nonce-123\">"));
     assert!(script.ends_with("</script>"));
     for needle in [
-        "d.classList.remove('no-js');d.classList.add('js')",
         "var t=localStorage.getItem('mirador-theme')",
         "var p=localStorage.getItem('mirador-palette')",
         "if(t==='light'||t==='dark'){d.dataset.theme=t;d.dataset.themeMode=t;}",

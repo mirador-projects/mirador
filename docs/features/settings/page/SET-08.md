@@ -33,9 +33,10 @@ integration: tests/integration/settings/page.mjs
   失败（`无法连接设置服务，请检查服务是否仍在运行后重试。`），以及非 JSON 的 HTTP 兜底
   `保存设置失败（HTTP N），请重试。`。错误后按钮恢复可用，可修正后再次确认重试。
 
-普通 HTML 表单（无 JS 或 Accept 非 JSON）失败时服务端重渲染 400 页面：保留值、错误 JSON/
+普通 HTML 表单（Accept 非 JSON）失败时服务端重渲染 400 页面：保留值、错误 JSON/
 文本、`data-open-confirm="1"`、`data-confirm-action`、`data-confirm-field`；JS 加载后
 `restoreDialogState` 自动重开弹窗、回填错误与字段错误、按动作恢复按钮文案；`goto` 可定位。
+无 JS 降级已移除：错误恢复依赖脚本加载后自动重开弹窗，不再承诺禁用脚本时的错误可见性。
 服务端保存流程持写锁：先比对必需 `settings_revision`（缺 400、过期 409），再应用 TLS、
 写 `settings.toml`，最后才处理重启；保存并重启请求失败（500）时配置已写入、链接/会话保留。
 
@@ -59,7 +60,6 @@ integration: tests/integration/settings/page.mjs
 | 保存并重启 | 有改动确认/无改动直接 | 旧链接失效并进入结束页；重启后应用值；无改动不弹窗 | 集成 |
 | 原生保存 | 普通 POST | 303 + 一次性 flash；JSON 不写 flash | 单元 + 集成 |
 | 并发保存 | 同 revision 两个请求 | 一个成功一个 409，文件为成功者值 | 集成 |
-| 无 JS 失败 | 禁用脚本后提交非法值 | 失败值保留；错误仅在未打开的弹窗内（见已知边界） | 集成 |
 
 ## 验证映射
 
@@ -69,7 +69,7 @@ integration: tests/integration/settings/page.mjs
   flash 与 JSON 无 flash）。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-08`（无改动/有改动确认、清单分组与
   路径断行、保存中禁用、400/403/404/409/413/500/离线/重试、`data-open-confirm` 恢复、
-  保存并重启、无改动重启、并发保存、无 JS 错误可见性）。
+  保存并重启、无改动重启与并发保存）。
 - 实现入口：[`src/server/settings_ui/save.rs`](../../../../src/server/settings_ui/save.rs)、
   [`save_form.rs`](../../../../src/server/settings_ui/save_form.rs)、
   [`page_form.rs`](../../../../src/server/settings_ui/page_form.rs)、
@@ -80,10 +80,6 @@ integration: tests/integration/settings/page.mjs
 
 ## 已知边界
 
-- **无 JS 错误可见性现状（实测）**：原生表单保存失败返回 400 页面时，错误只写入未打开的
-  确认弹窗（`data-open-confirm="1"` 与 `#settings-confirm-error`），页面顶部不渲染
-  `.settings-error`，折叠组也不展开；禁用 JS 时用户看不到错误文案，只能看到表单值保留。
-  有 JS 时 `restoreDialogState` 会打开弹窗并展示错误与字段定位。
 - **上传文件不计入改动（实测）**：仅选择 `/` 上传文件但未改任何文本字段时，`collectFinalChanges`
   为空 → 不弹确认直接提交；确认清单也不列文件上传/移除文件项。上传与文本改动同时存在时，
   弹窗只列文本改动，但提交仍包含文件。

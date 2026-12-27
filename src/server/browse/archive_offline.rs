@@ -25,10 +25,7 @@ pub(super) async fn handle_offline(
     if query.get("__mirador").map(String::as_str) != Some("offline") {
         return None;
     }
-    if !state.plugins.action(ActionKind::Export)
-        || !state.plugins.preview(PreviewKind::Markdown)
-        || classify(&walk.path).await.kind != Kind::Markdown
-    {
+    if classify(&walk.path).await.kind != Kind::Markdown {
         return None;
     }
     let win_root = walk.layers.last()?.root.clone();

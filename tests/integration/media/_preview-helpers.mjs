@@ -56,16 +56,19 @@ export async function reload(page, expectedPath, timeout = 10000) {
   if (!ok) throw new Error(`reload never committed: ${expectedPath}`);
 }
 
-/** Wait for the app islands to boot and the media island to mount. */
+/** Wait for the document to finish rendering and the global media viewer host to exist. */
 export async function waitMediaMounted(page, timeout = 8000) {
   const bootstrap = await page.waitFor(
-    `document.documentElement.dataset.islandsReady === 'ready' && window.__miradorIslands?.mounted.includes('media')`,
+    `document.documentElement.dataset.islandsReady === 'ready' && !!window.__miradorIslands && !!document.querySelector('.media-viewer-host')`,
     timeout,
   );
   if (!bootstrap) {
-    const diag = await page.evaluate('JSON.stringify(window.__miradorIslands || null)').catch(() => 'unavailable');
-    throw new Error(`media island did not mount: ${diag}`);
+    const diag = await page.evaluate(
+      'JSON.stringify({ islands: window.__miradorIslands || null, host: !!document.querySelector(".media-viewer-host"), ready: document.documentElement.dataset.islandsReady || null })',
+    ).catch(() => 'unavailable');
+    throw new Error(`global media viewer host did not mount: ${diag}`);
   }
+  return bootstrap;
 }
 
 /** Wait for the preview dialog to be open. */

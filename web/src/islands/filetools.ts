@@ -1,6 +1,7 @@
 import { copyWithFeedback } from '../copy-feedback';
 import { showToast } from '../utils';
 import { saveReturnTarget } from '../return-position';
+import type { IslandCleanup } from '../types';
 
 /**
  * File tools in the island head: copy the whole file to the clipboard and
@@ -51,22 +52,35 @@ function decodeCopiedBytes(buffer: ArrayBuffer, charset: string): string {
   }
 }
 
-function mountCopy(button: HTMLElement | null): void {
-  if (!button) return;
-  button.addEventListener('click', () => {
+function mountCopy(button: HTMLElement | null): IslandCleanup {
+  if (!button) return () => {};
+  let disposed = false;
+  const controller = new AbortController();
+  const onClick = (): void => {
     void copyWithFeedback(button, async () => {
       const res = await fetch(`${location.pathname}?download=1`, {
         credentials: 'same-origin',
+        signal: controller.signal,
       });
       if (!res.ok) throw new Error(`status ${res.status}`);
       const charset = headerCharset(res) || button.dataset.charset || 'utf-8';
       const buffer = await res.arrayBuffer();
+      if (disposed) throw new Error('cancelled');
       return decodeCopiedBytes(buffer, charset);
     }, {
       busyLabel: '读取中…',
-      onError: () => showToast('复制失败：请允许剪贴板权限，或使用下载'),
+      onError: () => {
+        if (!disposed) showToast('复制失败：请允许剪贴板权限，或使用下载');
+      },
     });
-  });
+  };
+  button.addEventListener('click', onClick);
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    button.removeEventListener('click', onClick);
+    controller.abort();
+  };
 }
 
 function foldedNeedle(text: string): string {
@@ -100,18 +114,57 @@ function foldWithOffsets(text: string): FoldedText {
   return { folded, starts, ends };
 }
 
-function mountFind(): void {
+function markQuery(root: HTMLElement, query: string, limit: number): HTMLElement[] {
+  const needle = foldedNeedle(query);
+  const nodes: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    const value = node.nodeValue || '';
+    if (!foldWithOffsets(value).folded.includes(needle) || ignoredNode(node)) continue;
+    nodes.push(node);
+  }
+  let total = 0;
+  for (const node of nodes) {
+    if (total >= limit) break;
+    const value = node.nodeValue || '';
+    const { folded, starts, ends } = foldWithOffsets(value);
+    const ranges: Array<[number, number]> = [];
+    let from = 0;
+    while (ranges.length < limit) {
+      const index = folded.indexOf(needle, from);
+      if (index < 0) break;
+      const last = index + needle.length - 1;
+      ranges.push([starts[index], ends[last]]);
+      from = index + needle.length;
+    }
+    const allowed = Math.min(ranges.length, limit - total);
+    for (let i = allowed - 1; i >= 0; i--) {
+      const scheme = document.createRange();
+      scheme.setStart(node, ranges[i][0]);
+      scheme.setEnd(node, ranges[i][1]);
+      const mark = document.createElement('mark');
+      mark.className = 'find-hit';
+      scheme.surroundContents(mark);
+    }
+    total += allowed;
+  }
+  return Array.from(root.querySelectorAll<HTMLElement>('mark.find-hit'));
+}
+
+function mountFind(): IslandCleanup {
   const initialRoot = contentRoot();
   const activeRoot = (): HTMLElement | null => contentRoot() || initialRoot;
   const panel = document.getElementById('find-panel');
   const input = document.getElementById('find-input') as HTMLInputElement | null;
   const count = document.getElementById('find-count');
   const openButton = document.getElementById('find-open');
-  if (!initialRoot || !panel || !input || !count) return;
+  if (!initialRoot || !panel || !input || !count) return () => {};
 
   let marks: HTMLElement[] = [];
   let active = -1;
   let timer = 0;
+  let disposed = false;
 
   function paintCount(): void {
     count!.textContent = marks.length
@@ -142,42 +195,8 @@ function mountFind(): void {
       paintCount();
       return;
     }
-    const needle = foldedNeedle(query);
-    const nodes: Text[] = [];
-    const walker = document.createTreeWalker(activeRoot()!, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) {
-      const node = walker.currentNode as Text;
-      const value = node.nodeValue || '';
-      if (!foldWithOffsets(value).folded.includes(needle) || ignoredNode(node)) continue;
-      nodes.push(node);
-    }
     const limit = 2000;
-    let total = 0;
-    for (const node of nodes) {
-      if (total >= limit) break;
-      const value = node.nodeValue || '';
-      const { folded, starts, ends } = foldWithOffsets(value);
-      const ranges: Array<[number, number]> = [];
-      let from = 0;
-      while (ranges.length < limit) {
-        const index = folded.indexOf(needle, from);
-        if (index < 0) break;
-        const last = index + needle.length - 1;
-        ranges.push([starts[index], ends[last]]);
-        from = index + needle.length;
-      }
-      const allowed = Math.min(ranges.length, limit - total);
-      for (let i = allowed - 1; i >= 0; i--) {
-        const scheme = document.createRange();
-        scheme.setStart(node, ranges[i][0]);
-        scheme.setEnd(node, ranges[i][1]);
-        const mark = document.createElement('mark');
-        mark.className = 'find-hit';
-        scheme.surroundContents(mark);
-      }
-      total += allowed;
-    }
-    marks = Array.from(activeRoot()!.querySelectorAll<HTMLElement>('mark.find-hit'));
+    marks = markQuery(activeRoot()!, query, limit);
     if (marks.length) activate(0);
     else paintCount();
   }
@@ -198,24 +217,22 @@ function mountFind(): void {
     paintCount();
   }
 
-  openButton?.addEventListener('click', () => {
+  const onOpenClick = (): void => {
     // 同一个按钮切换：打开时保留输入框里的查询与次数，收起只是隐藏面板。
     if (panel!.hidden) {
       open();
     } else {
       close();
-      openButton.focus();
+      openButton?.focus();
     }
-  });
-  panel.querySelector('.find-close')?.addEventListener('click', close);
-  panel.querySelector('.find-prev')?.addEventListener('click', () => activate(active - 1));
-  panel.querySelector('.find-next')?.addEventListener('click', () => activate(active + 1));
-
-  input.addEventListener('input', () => {
+  };
+  const onPrev = (): void => activate(active - 1);
+  const onNext = (): void => activate(active + 1);
+  const onInput = (): void => {
     window.clearTimeout(timer);
     timer = window.setTimeout(run, 120);
-  });
-  input.addEventListener('keydown', (event) => {
+  };
+  const onInputKeydown = (event: KeyboardEvent): void => {
     if (event.key === 'Enter') {
       event.preventDefault();
       activate(active + (event.shiftKey ? -1 : 1));
@@ -223,19 +240,19 @@ function mountFind(): void {
       event.preventDefault();
       close();
     }
-  });
-  panel.addEventListener('keydown', (event) => {
+  };
+  const onPanelKeydown = (event: KeyboardEvent): void => {
     if (event.key === 'Escape') close();
-  });
+  };
 
   // highlight.js replaces the code contents wholesale; any marks from an open
   // find panel are detached. Re-run after the late highlight settles.
-  document.addEventListener('mirador:highlighted', () => {
+  const onHighlighted = (): void => {
     if (panel!.hidden || !input!.value.trim()) return;
     window.clearTimeout(timer);
     timer = window.setTimeout(run, 80);
-  });
-  document.addEventListener('mirador:source-format-change', () => {
+  };
+  const onFormatChange = (): void => {
     for (const root of allContentRoots()) clearMarks(root);
     marks = [];
     active = -1;
@@ -245,9 +262,39 @@ function mountFind(): void {
     }
     window.clearTimeout(timer);
     timer = window.setTimeout(run, 80);
-  });
+  };
+
+  const closeButton = panel.querySelector('.find-close');
+  const prevButton = panel.querySelector('.find-prev');
+  const nextButton = panel.querySelector('.find-next');
+  openButton?.addEventListener('click', onOpenClick);
+  closeButton?.addEventListener('click', close);
+  prevButton?.addEventListener('click', onPrev);
+  nextButton?.addEventListener('click', onNext);
+  input.addEventListener('input', onInput);
+  input.addEventListener('keydown', onInputKeydown);
+  panel.addEventListener('keydown', onPanelKeydown);
+  document.addEventListener('mirador:highlighted', onHighlighted);
+  document.addEventListener('mirador:source-format-change', onFormatChange);
 
   paintCount();
+
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    window.clearTimeout(timer);
+    openButton?.removeEventListener('click', onOpenClick);
+    closeButton?.removeEventListener('click', close);
+    prevButton?.removeEventListener('click', onPrev);
+    nextButton?.removeEventListener('click', onNext);
+    input.removeEventListener('input', onInput);
+    input.removeEventListener('keydown', onInputKeydown);
+    panel.removeEventListener('keydown', onPanelKeydown);
+    document.removeEventListener('mirador:highlighted', onHighlighted);
+    document.removeEventListener('mirador:source-format-change', onFormatChange);
+    close();
+    clearMarks(initialRoot);
+  };
 }
 
 /**
@@ -255,11 +302,11 @@ function mountFind(): void {
  * directory page can scroll back to its row without putting the file name in
  * the URL.
  */
-function mountCrumbReturn(): void {
+function mountCrumbReturn(): IslandCleanup {
   const links = document.querySelectorAll<HTMLAnchorElement>('.gap-crumb .crumbs a[href]');
   const parent = links[links.length - 1];
-  if (!parent) return;
-  parent.addEventListener('click', () => {
+  if (!parent) return () => {};
+  const onClick = (): void => {
     const segment = window.location.pathname.split('/').pop() || '';
     let file = '';
     try {
@@ -275,11 +322,21 @@ function mountCrumbReturn(): void {
       return;
     }
     saveReturnTarget({ dir, file });
-  });
+  };
+  parent.addEventListener('click', onClick);
+  return () => parent.removeEventListener('click', onClick);
 }
 
-export function mountFileTools(): void {
-  mountCrumbReturn();
-  mountCopy(document.getElementById('copy-file'));
-  mountFind();
+export function mountFileTools(): IslandCleanup {
+  const cleanups = [
+    mountCrumbReturn(),
+    mountCopy(document.getElementById('copy-file')),
+    mountFind(),
+  ];
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    for (const cleanup of cleanups) cleanup();
+  };
 }

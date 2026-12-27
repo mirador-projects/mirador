@@ -1,4 +1,4 @@
-import { readFile, readdir, rm, stat } from 'node:fs/promises';
+import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { join } from 'node:path';
 import {
@@ -7,6 +7,7 @@ import {
   newSettingsLink,
   openSettingsLink,
   readRuntimeRecords,
+  REPO,
   withServer,
 } from '../../support/harness.mjs';
 import {
@@ -847,6 +848,10 @@ printf 'FALLBACK:'
     async run(t, ctx) {
       const tmp = await tempDir('mirador-plg09-');
       const root = ctx.fixtureRoot;
+      // Use the real repository build script as a mixed trailing-comma sample:
+      // it must format through Prettier, not fall back to conservative layout.
+      const buildSource = await readFile(join(REPO, 'web/build.mjs'), 'utf8');
+      await writeFile(join(root, 'build.mjs'), buildSource);
       const pure = await loadFormatPure(tmp);
       // Content-preservation gate: whitespace-only candidates pass.
       const accepted = [
@@ -859,6 +864,8 @@ printf 'FALLBACK:'
         ['fn main(){}', 'fn main() {\n}\n', 'java'],
         ['A=1\n', 'A = 1\n', 'properties'],
         ['#!/bin/sh\necho hi\n', '#!/bin/sh\n  echo hi\n', 'shell'],
+        ['const a = [1, 2];\n', 'const a = [1, 2,];\n', 'babel'],
+        ['f(a, b)', 'f(a, b,)', 'typescript'],
       ];
       for (const [source, candidate, parser] of accepted) {
         t.eq(`whitespace-only change passes (${parser})`, pure.preservesContent(source, candidate, parser), true);
@@ -867,7 +874,7 @@ printf 'FALLBACK:'
       const rejected = [
         ['adds semicolon', 'const x = 1\n', 'const x = 1;\n', 'babel'],
         ['changes quotes', 'const s = "hi";\n', "const s = 'hi';\n", 'babel'],
-        ['adds trailing comma', 'const a = [1, 2];\n', 'const a = [1, 2,];\n', 'babel'],
+        ['adds non-trailing comma', 'const a = [1, 2];\n', 'const a = [1, , 2];\n', 'babel'],
         ['adds parentheses', 'const y = a + b;\n', 'const y = (a + b);\n', 'babel'],
         ['reflows comment', '// hello world\nconst x = 1;\n', '// hello\n// world\nconst x = 1;\n', 'babel'],
         ['changes literal', 'const n = 1.0;\n', 'const n = 1;\n', 'babel'],
@@ -886,6 +893,41 @@ printf 'FALLBACK:'
       }
       t.eq('identical source passes', pure.preservesContent('const x = 1\n', 'const x = 1\n', 'babel'), true);
       t.eq('single trailing newline difference passes', pure.preservesContent('const x = 1\n', 'const x = 1', 'babel'), true);
+
+      // Shared JS/TS trailing-comma analysis + per-family equivalence rules.
+      t.eq('web/build.mjs mixed trailing comma style is es5', pure.detectJsStyle(buildSource).trailingComma, 'es5');
+      const trailingStyles = [
+        ['array/object context is es5', 'const a = [1, 2, ];\nconst o = { k: 1, };\n', 'es5'],
+        ['call/param context is all', 'f(a, b, );\nfunction g(x, y, ) {}\n', 'all'],
+        ['no trailing comma is none', 'const a = [1, 2];\nf(a, b);\n', 'none'],
+        ['call context wins over array/object', 'const a = [1, 2,];\nf(a,);\n', 'all'],
+      ];
+      for (const [label, text, expected] of trailingStyles) {
+        t.eq(`trailing comma style: ${label}`, pure.trailingCommaStyle(text), expected);
+      }
+      for (const [style, expected] of [['none', ['none', 'es5', 'all']], ['es5', ['es5', 'all', 'none']], ['all', ['all', 'es5', 'none']]]) {
+        t.eq(`trailing comma candidates from ${style}`, pure.trailingCommaCandidates(style), expected);
+      }
+      const tailArray = 'const a = [1, 2, ];';
+      const tailCall = 'f(a, b, )';
+      const nonTail = 'const a = [1, , 2];';
+      t.eq('isTrailingCommaAt recognizes trailing commas before ] and )', [pure.isTrailingCommaAt(tailArray, tailArray.lastIndexOf(',')), pure.isTrailingCommaAt(tailCall, tailCall.lastIndexOf(','))], [true, true]);
+      t.eq('isTrailingCommaAt rejects non-trailing commas and non-comma positions', [pure.isTrailingCommaAt(nonTail, nonTail.indexOf(',')), pure.isTrailingCommaAt(tailArray, 0)], [false, false]);
+      const rawCommas = 'const s = "a,}";\n// b,)\nconst r = /c,]/;\nconst t = `d,}`;\nconst x = 1;\n';
+      t.eq('trailing comma analysis ignores commas in strings/comments/regex/templates', pure.detectJsStyle(rawCommas).trailingComma, 'none');
+      t.eq('clike equivalence rule ids', pure.equivalenceRuleIds('clike'), ['js-trailing-comma']);
+      t.eq('only clike declares formatting equivalence rules', Object.entries(pure.EQUIVALENCE_RULES).filter(([, rules]) => rules.length > 0).map(([family]) => family), ['clike']);
+      for (const family of ['java', 'json', 'json5', 'jsonc', 'generic', 'css', 'scss', 'less', 'html', 'xml', 'yaml', 'properties', 'ini', 'markdown', 'graphql', 'shell']) {
+        t.eq(`${family} has no formatting equivalence rules`, pure.equivalenceRuleIds(family), []);
+      }
+      const trailingSource = 'const a = [1, 2, ];\n';
+      const jsonTrailing = '{"a": 1,}';
+      t.eq('clike equivalence allows a JS trailing comma', pure.isFormattingEquivalent('clike', trailingSource, trailingSource.lastIndexOf(',')), true);
+      t.eq('clike equivalence rejects a non-trailing comma', pure.isFormattingEquivalent('clike', nonTail, nonTail.indexOf(',')), false);
+      t.eq('clike equivalence rejects non-comma tokens', pure.isFormattingEquivalent('clike', trailingSource, 0), false);
+      t.eq('json equivalence rejects a trailing comma', pure.isFormattingEquivalent('json', jsonTrailing, jsonTrailing.indexOf(',')), false);
+      t.eq('canonicalContent applies JS trailing commas through the rule table', pure.canonicalContent('const a = [1, 2,];\n', 'babel'), pure.canonicalContent('const a = [1, 2];\n', 'babel'));
+      t.eq('canonicalContent keeps JSON trailing commas distinct', pure.canonicalContent('{"a":1,}', 'json') === pure.canonicalContent('{"a":1}', 'json'), false);
 
       // Conservative layout is whitespace-only, idempotent, and falls back to source.
       const conservativeSamples = [
@@ -915,11 +957,15 @@ printf 'FALLBACK:'
       const style = pure.detectJsStyle("const x = 'a'\n");
       t.eq('detected JS style', [style.semi, style.singleQuote, style.trailingComma, style.arrowParens, style.jsxSingleQuote], [false, true, 'none', 'always', true]);
       const jsOptions = pure.prettierOptionCandidates("const x = 'a'\n", 'babel');
-      t.eq('clike offers four style candidates', jsOptions.length, 4);
+      t.eq('clike offers five style candidates', jsOptions.length, 5);
       t.eq('first candidate keeps original semi/quote style', [jsOptions[0].semi, jsOptions[0].singleQuote, jsOptions[0].trailingComma], [false, true, 'none']);
-      t.eq('second candidate flips semicolons', jsOptions[1].semi, true);
-      t.eq('third candidate flips quotes', [jsOptions[2].singleQuote, jsOptions[2].jsxSingleQuote], [false, false]);
-      t.eq('fourth candidate falls back to es5 trailing commas', jsOptions[3].trailingComma, 'es5');
+      t.eq('second candidate flips semicolons only', [jsOptions[1].semi, jsOptions[1].singleQuote, jsOptions[1].trailingComma], [true, true, 'none']);
+      t.eq('third candidate flips quotes only', [jsOptions[2].singleQuote, jsOptions[2].jsxSingleQuote, jsOptions[2].trailingComma], [false, false, 'none']);
+      t.eq('fourth candidate tries es5 trailing commas with base options', [jsOptions[3].semi, jsOptions[3].singleQuote, jsOptions[3].trailingComma], [false, true, 'es5']);
+      t.eq('fifth candidate tries all trailing commas with base options', [jsOptions[4].semi, jsOptions[4].singleQuote, jsOptions[4].trailingComma], [false, true, 'all']);
+      t.eq('es5 source orders trailing comma candidates es5→all→none', pure.prettierOptionCandidates('const a = [1, 2,];\n', 'babel').map((o) => o.trailingComma), ['es5', 'es5', 'es5', 'all', 'none']);
+      t.eq('all source orders trailing comma candidates all→es5→none', pure.prettierOptionCandidates('f(a,);\n', 'babel').map((o) => o.trailingComma), ['all', 'all', 'all', 'es5', 'none']);
+      t.eq('web/build.mjs first candidate keeps its es5 trailing commas', pure.prettierOptionCandidates(buildSource, 'babel')[0].trailingComma, 'es5');
       t.eq('json offers one option set', pure.prettierOptionCandidates('{}', 'json').length, 1);
       t.eq('properties uses a huge print width', pure.prettierOptionCandidates('A=1\n', 'properties')[0].printWidth, 1_000_000);
       t.eq('xml offers whitespace sensitivity candidates', pure.prettierOptionCandidates('<a/>', 'xml').map((o) => o.xmlWhitespaceSensitivity), ['ignore', 'strict']);
@@ -947,19 +993,20 @@ esac`,
       });
       await writeUnitSettings(configA, 'mut', [['format-prettier', false]]);
       const mutations = [
-        ['semi.js', 'const x = 1\n'],
-        ['quote.js', 'const s = "hi";\n'],
-        ['comma.js', 'const a = [1, 2];\n'],
-        ['paren.js', 'const y = a + b;\n'],
-        ['comment.js', '// hello world\nconst x = 1;\n'],
-        ['literal.js', 'const n = 1.0;\n'],
-        ['reorder.js', 'const a = 1;\nconst b = 2;\n'],
+        ['semi.js', 'const x = 1\n', 'const x = 1\n'],
+        ['quote.js', 'const s = "hi";\n', 'const s = "hi";\n'],
+        ['comma.js', 'const a = [1, 2];\n', 'const a = [1, 2,];\n'],
+        ['paren.js', 'const y = a + b;\n', 'const y = a + b;\n'],
+        ['comment.js', '// hello world\nconst x = 1;\n', '// hello world\nconst x = 1;\n'],
+        ['literal.js', 'const n = 1.0;\n', 'const n = 1.0;\n'],
+        ['reorder.js', 'const a = 1;\nconst b = 2;\n', 'const a = 1;\nconst b = 2;\n'],
       ];
       await withServer(
         { root, configDir: configA, env: { PATH: join(tmp, 'empty') }, unitName: 'mut', noSettings: true },
         async (server) => {
           await ctx.withPage(async (page) => {
-            for (const [file, original] of mutations) {
+            for (const [file, original, expected] of mutations) {
+              const commaAccepted = file === 'comma.js';
               await page.goto(`${server.url}/mut/${file}`);
               await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
               const attrs = sourceFormatAttrs(await page.html());
@@ -967,18 +1014,23 @@ esac`,
               await installFetchLog(page);
               await clickFormat(page);
               const done = await waitFormatted(page, 6000);
-              t.eq(`${file} shows a formatted view (conservative fallback)`, done, true);
+              t.eq(`${file} shows a formatted view${commaAccepted ? ' (JS trailing comma accepted)' : ' (conservative fallback)'}`, done, true);
               if (!done) continue;
               const text = await formattedText(page);
-              t.eq(`${file} rejected mutation is not delivered`, stripSpace(text), stripSpace(original));
-              t.eq(`${file} opens no failure dialog when conservative fallback exists`, await page.evaluate("document.getElementById('format-failure-dialog') === null"), true);
+              if (commaAccepted) {
+                t.includes(`${file} accepted trailing comma output is delivered`, text, 'const a = [1, 2,];');
+                t.eq(`${file} accepted mutation is not reverted to original`, stripSpace(text) !== stripSpace(original), true);
+              } else {
+                t.eq(`${file} rejected mutation is not delivered`, stripSpace(text), stripSpace(original));
+              }
+              t.eq(`${file} opens no failure dialog`, await page.evaluate("document.getElementById('format-failure-dialog') === null"), true);
               t.eq(`${file} issues one format request`, (await fetchLog(page)).length, 1);
               // Toggle off/on is cached and idempotent.
               await clickFormat(page);
               await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
               await clickFormat(page);
               await waitFormatted(page, 4000);
-              t.eq(`${file} cached conservative result is stable`, stripSpace(await formattedText(page)), stripSpace(original));
+              t.eq(`${file} cached result is stable`, stripSpace(await formattedText(page)), stripSpace(expected));
               t.eq(`${file} cached toggle issues no new request`, (await fetchLog(page)).length, 1);
               await clickFormat(page);
               await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
@@ -1150,6 +1202,31 @@ fi`,
             t.eq('worker parse failure keeps original', await page.evaluate("!!document.querySelector('.source-format-view') === false && document.querySelector('.source-wrap')?.hidden === false"), true);
             await page.evaluate("document.querySelector('[data-format-failure=\"keep\"]').click()");
             await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
+
+            // Mixed trailing-comma JS (web/build.mjs) must use Prettier output.
+            await page.goto(`${server.url}/build.mjs`);
+            await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
+            const buildAttrs = sourceFormatAttrs(await page.html());
+            t.eq('build.mjs uses built-in prettier', buildAttrs?.provider, 'prettier-babel');
+            await clickFormat(page);
+            t.eq('build.mjs formats through prettier instead of conservative fallback', await waitFormatted(page, 9000), true);
+            const buildText = await formattedText(page);
+            t.eq(
+              'build.mjs formatted import stays on one line',
+              buildText.startsWith("import { build, transform } from 'esbuild';\n"),
+              true,
+            );
+            t.includes(
+              'build.mjs mixed trailing-comma plugins array is formatted by prettier',
+              buildText,
+              "plugins: [\n      {\n        name: 'prettier-node-to-standalone',",
+            );
+            t.includes(
+              'build.mjs prefers its es5 trailing commas over removing them',
+              buildText,
+              "  target: ['chrome111'],\n  outdir,\n  entryNames: 'app',",
+            );
+            t.eq('build.mjs formatting opens no failure dialog', await page.evaluate("document.getElementById('format-failure-dialog') === null"), true);
           }, { width: 1440, height: 900 });
         },
       );
@@ -1365,13 +1442,15 @@ esac`,
       );
       await makeDir(fromBin);
       await writeText(join(fromConfig, 'plugins.toml'), `[formatter_paths]\nrustfmt = ${JSON.stringify(fromTool)}\n`);
-      await writeUnitSettings(fromConfig, 'from-a', [['ext-highlight', false]]);
+      await writeUnitSettings(fromConfig, 'from-a', [['format-prettier', false]]);
       await withServer(
         { root, configDir: fromConfig, env: { PATH: fromBin }, unitName: 'from-a', noSettings: true },
         async (server) => {
           const page = await fetchText(`${server.url}/demo.rs`);
           t.includes('source unit sees global formatter path', page.text, 'data-format-provider="system-rustfmt"');
-          t.excludes('source unit keeps highlight switched off', page.text, '/_assets/highlight.js');
+          t.includes('source unit keeps built-in highlight assets', page.text, '/_assets/highlight.js');
+          const json = await fetchText(`${server.url}/data.json`);
+          t.excludes('source unit keeps prettier switched off', json.text, 'data-format-provider="prettier-json"');
         },
       );
       await rm(join(fromConfig, 'plugins.toml'), { force: true });
@@ -1379,11 +1458,13 @@ esac`,
         { root, configDir: fromConfig, env: { PATH: fromBin }, unitName: 'from-b', noSettings: true, extraArgs: ['--from', 'from-a'] },
         async (server) => {
           const saved = await readTextFile(server.settingsPath);
-          t.includes('--from copies run-unit plugin switches', saved, 'ext-highlight = false');
+          t.includes('--from copies run-unit plugin switches', saved, 'format-prettier = false');
           t.excludes('--from does not copy global tool paths', saved, 'formatter_paths');
           const page = await fetchText(`${server.url}/demo.rs`);
           t.excludes('--from unit does not inherit global rustfmt path', page.text, 'data-format-provider="system-rustfmt"');
-          t.excludes('--from unit inherits highlight switch', page.text, '/_assets/highlight.js');
+          t.includes('--from unit keeps built-in highlight assets', page.text, '/_assets/highlight.js');
+          const json = await fetchText(`${server.url}/data.json`);
+          t.excludes('--from unit inherits formatter switch', json.text, 'data-format-provider="prettier-json"');
           t.includes('--from unit keeps source page readable', page.text, 'fn main');
         },
       );

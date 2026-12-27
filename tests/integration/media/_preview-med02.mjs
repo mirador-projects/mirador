@@ -1,4 +1,4 @@
-// MED-02: media preview island, directory playlist and image/audio/video openers.
+// MED-02: global media viewer, directory playlist and image/audio/video openers.
 //
 // Real binary + real Chrome. The fixture playlist is a-pixel.png, b-wide.png,
 // c-clip.mp4, d-tone.wav, e-photo.jpg in display order; solo/ has one image.
@@ -6,8 +6,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sleep, withServer } from '../../support/harness.mjs';
 import {
-  blockExternalPageImage, clearClickRecorder, clickBackdrop, clickControl, clickInRow, clickPoint,
-  expectedFit, fetchHtml, installClickRecorder, islandTokens, mediaDomOrder, navigate, openRow, openRowBlank,
+  blockExternalPageImage, clearClickRecorder, clickBackdrop, clickControl, clickInRow,
+  expectedFit, installClickRecorder, mediaDomOrder, navigate, openRow, openRowBlank,
   parseInlineTransform, pressEscape, pressKey, realClick, reload, VIEWPORT, viewerState,
   waitClosed, waitMediaMounted, waitMetadata, waitOpen, waitSettled,
 } from './_preview-helpers.mjs';
@@ -25,6 +25,24 @@ async function waitBodyFocus(page) {
 
 async function waitName(page, name) {
   return page.waitFor(`document.querySelector('dialog.media-viewer .media-name')?.textContent === ${JSON.stringify(name)}`, 3000);
+}
+
+async function openNav(page) {
+  await realClick(page, '#nav-toggle');
+  const opened = await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'false'`, 3000);
+  if (!opened) throw new Error('nav panel did not open');
+}
+
+async function clickNavFile(page, name) {
+  const visible = await page.waitFor(
+    `Array.from(document.querySelectorAll('#nav-panel .nav-file')).some((el) => el.textContent.trim() === ${JSON.stringify(name)})`,
+    4000,
+  );
+  if (!visible) throw new Error(`nav file not found: ${name}`);
+  const index = await page.evaluate(
+    `Array.from(document.querySelectorAll('#nav-panel .nav-file')).findIndex((el) => el.textContent.trim() === ${JSON.stringify(name)})`,
+  );
+  await realClick(page, '#nav-panel .nav-file', index);
 }
 
 async function playlistState(page) {
@@ -46,6 +64,8 @@ async function playlistState(page) {
 
 export async function runMed02(t, ctx) {
   const root = ctx.fixtureRoot;
+  await mkdir(join(root, 'plain'), { recursive: true });
+  await writeFile(join(root, 'plain', 'notes.md'), '# plain\n');
 
   await withServer({ root, noSettings: true }, async (server) => {
     await ctx.withPage(async (page) => {
@@ -57,6 +77,17 @@ export async function runMed02(t, ctx) {
       // ---------------------------------------------------------------------
       await navigate(page, `${server.url}/`, '/');
       await waitMediaMounted(page);
+      const dirMedia = await page.evaluate(`(() => {
+        const islands = (document.body.dataset.islands || '').split(/\\s+/);
+        return {
+          hosts: document.querySelectorAll('.media-viewer-host').length,
+          dialogs: document.querySelectorAll('dialog.media-viewer').length,
+          mediaIsland: window.__miradorIslands.mounted.includes('media'),
+          mediaInManifest: islands.includes('media'),
+          dirIslands: ['dirrows', 'dirzip'].every((name) => islands.includes(name)),
+        };
+      })()`);
+      t.eq('MED-02 directory page mounts the global media viewer host once and no media island', dirMedia, { hosts: 1, dialogs: 1, mediaIsland: false, mediaInManifest: false, dirIslands: true });
       const dom = await mediaDomOrder(page);
       t.eq('MED-02 directory exposes five mixed media rows', dom.map((row) => row.file), ['a-pixel.png', 'b-wide.png', 'c-clip.mp4', 'd-tone.wav', 'e-photo.jpg']);
       t.eq('MED-02 media row kinds are image/image/video/audio/image', dom.map((row) => row.kind), ['image', 'image', 'video', 'audio', 'image']);
@@ -405,6 +436,144 @@ export async function runMed02(t, ctx) {
       t.eq('MED-02 badge link keeps its normal anchor navigation', await page.evaluate(`location.hash`), '#badge');
 
       // ---------------------------------------------------------------------
+      // Site navigation: media files open the viewer, not the raw file.
+      // ---------------------------------------------------------------------
+      // Markdown page: the document-level viewer host is already mounted, so
+      // the nav click reuses it and keeps the current URL.
+      await openNav(page);
+      await clickNavFile(page, 'b-wide.png');
+      t.eq('MED-02 nav media click reuses the page viewer without navigating', await waitOpen(page) && await page.evaluate(`location.pathname === '/gallery.md'`), true);
+      await waitSettled(page);
+      const navViewer = await viewerState(page);
+      t.eq('MED-02 nav media opens a single-item viewer with the clicked name', navViewer.name === 'b-wide.png' && navViewer.image?.src === '/b-wide.png' && navViewer.count === null && navViewer.hasNav === false && navViewer.toolbarHasNav === false, true);
+      t.eq('MED-02 nav media click closes the drawer and reuses the existing host', await page.evaluate(`({
+        hosts: document.querySelectorAll('.media-viewer-host').length,
+        navHidden: document.getElementById('nav-panel').getAttribute('aria-hidden'),
+        errors: window.__miradorIslands.errors,
+      })`), { hosts: 1, navHidden: 'true', errors: [] });
+      await pressEscape(page);
+      await waitClosed(page);
+      t.eq('MED-02 Esc after a nav media preview returns focus to the nav toggle', await page.waitFor(`document.activeElement?.id === 'nav-toggle'`, 2500), true);
+
+      // Source page: the document-level viewer host exists before any preview;
+      // the nav click opens that same host and keeps the single-item playlist.
+      await navigate(page, `${server.url}/solo/readme.md?raw=1`, '/solo/readme.md');
+      await page.waitFor(`document.documentElement.dataset.appReady === '1' && window.__miradorIslands?.mounted.includes('nav')`, 8000);
+      const sourceMedia = await page.evaluate(`(() => {
+        const islands = (document.body.dataset.islands || '').split(/\\s+/);
+        return {
+          page: document.body.dataset.page,
+          sourceIslands: ['filetools', 'source', 'minimap'].every((name) => islands.includes(name)),
+          mediaInManifest: islands.includes('media'),
+          mediaIsland: window.__miradorIslands.mounted.includes('media'),
+          hosts: document.querySelectorAll('.media-viewer-host').length,
+          dialogs: document.querySelectorAll('dialog.media-viewer').length,
+        };
+      })()`);
+      t.eq('MED-02 source page mounts the global media viewer host and no media island', sourceMedia, { page: 'source', sourceIslands: true, mediaInManifest: false, mediaIsland: false, hosts: 1, dialogs: 1 });
+      await openNav(page);
+      await clickNavFile(page, 'c-clip.mp4');
+      t.eq('MED-02 nav media click works from a source page through the global viewer', await waitOpen(page), true);
+      await waitSettled(page);
+      const sourceNav = await viewerState(page);
+      t.eq('MED-02 source-page nav viewer opens the clicked video as a single item', sourceNav.name === 'c-clip.mp4' && sourceNav.video?.src === '/c-clip.mp4' && sourceNav.count === null && sourceNav.hasNav === false, true);
+      t.eq('MED-02 source-page nav preview stays on the source page and closes the drawer', await page.evaluate(`({
+        path: location.pathname,
+        search: location.search,
+        hostCount: document.querySelectorAll('.media-viewer-host').length,
+        navHidden: document.getElementById('nav-panel').getAttribute('aria-hidden'),
+        errors: window.__miradorIslands.errors,
+      })`), { path: '/solo/readme.md', search: '?raw=1', hostCount: 1, navHidden: 'true', errors: [] });
+      await pressEscape(page);
+      await waitClosed(page);
+      t.eq('MED-02 Esc after a source-page nav preview returns focus to the nav toggle', await page.waitFor(`document.activeElement?.id === 'nav-toggle'`, 2500), true);
+      await page.evaluate(`window.__miradorShell.navigate('/gallery.md', 'preview')`);
+      await page.waitFor(`location.pathname === '/gallery.md' && document.documentElement.dataset.appReady === '1'`, 8000);
+      const galleryMedia = await page.evaluate(`(() => {
+        const islands = (document.body.dataset.islands || '').split(/\\s+/);
+        return {
+          hosts: document.querySelectorAll('.media-viewer-host').length,
+          dialogs: document.querySelectorAll('dialog.media-viewer').length,
+          mediaIsland: window.__miradorIslands.mounted.includes('media'),
+          mediaInManifest: islands.includes('media'),
+          docIslands: ['toc', 'code', 'linetarget', 'export'].every((name) => islands.includes(name)),
+          errors: window.__miradorIslands.errors,
+        };
+      })()`);
+      t.eq('MED-02 client route change keeps the single document-level viewer host', galleryMedia, { hosts: 1, dialogs: 1, mediaIsland: false, mediaInManifest: false, docIslands: true, errors: [] });
+
+      // Directory without media rows: the global host still mounts and the
+      // nav click opens the shared viewer.
+      await navigate(page, `${server.url}/plain/`, '/plain/');
+      await waitMediaMounted(page);
+      const plainMedia = await page.evaluate(`(() => {
+        const islands = (document.body.dataset.islands || '').split(/\\s+/);
+        return {
+          rows: document.querySelectorAll('.dir-row[data-media]').length,
+          dirIslands: ['dirrows', 'dirzip'].every((name) => islands.includes(name)),
+          mediaInManifest: islands.includes('media'),
+          mediaIsland: window.__miradorIslands.mounted.includes('media'),
+          hosts: document.querySelectorAll('.media-viewer-host').length,
+          dialogs: document.querySelectorAll('dialog.media-viewer').length,
+        };
+      })()`);
+      t.eq('MED-02 media-free directory still mounts one global viewer host', plainMedia, { rows: 0, dirIslands: true, mediaInManifest: false, mediaIsland: false, hosts: 1, dialogs: 1 });
+      await openNav(page);
+      await clickNavFile(page, 'a-pixel.png');
+      t.eq('MED-02 nav media works from a media-free directory', await waitOpen(page), true);
+      await waitSettled(page);
+      const plainNav = await viewerState(page);
+      t.eq('MED-02 media-free directory nav viewer is single-item and keeps the directory URL', plainNav.name === 'a-pixel.png' && plainNav.count === null && plainNav.hasNav === false && await page.evaluate(`location.pathname === '/plain/'`), true);
+      await pressEscape(page);
+      await waitClosed(page);
+      t.eq('MED-02 Esc after a media-free directory nav preview returns focus to the nav toggle', await page.waitFor(`document.activeElement?.id === 'nav-toggle'`, 2500), true);
+
+      // Error page: the document-level host mounts and nav media still opens it.
+      await navigate(page, `${server.url}/missing-page`, '/missing-page');
+      await page.waitFor(`document.documentElement.dataset.appReady === '1' && document.querySelector('[data-error-page]') !== null`, 8000);
+      const errorMedia = await page.evaluate(`(() => {
+        const islands = (document.body.dataset.islands || '').split(/\\s+/);
+        return {
+          page: document.body.dataset.page,
+          pageIslands: ['toc', 'code', 'linetarget', 'export', 'source', 'minimap', 'dirrows', 'dirzip', 'islandhead'].filter((name) => islands.includes(name)),
+          mediaInManifest: islands.includes('media'),
+          mediaIsland: window.__miradorIslands.mounted.includes('media'),
+          hosts: document.querySelectorAll('.media-viewer-host').length,
+          dialogs: document.querySelectorAll('dialog.media-viewer').length,
+        };
+      })()`);
+      t.eq('MED-02 error page keeps the global media viewer host and no media island', errorMedia, { page: 'other', pageIslands: [], mediaInManifest: false, mediaIsland: false, hosts: 1, dialogs: 1 });
+      await openNav(page);
+      await clickNavFile(page, 'b-wide.png');
+      t.eq('MED-02 nav media works from an error page', await waitOpen(page), true);
+      await waitSettled(page);
+      t.eq('MED-02 error-page nav viewer is single-item and stays on the error page', await page.evaluate(`({
+        path: location.pathname,
+        name: document.querySelector('dialog.media-viewer .media-name')?.textContent,
+        count: document.querySelector('dialog.media-viewer .media-count'),
+        hosts: document.querySelectorAll('.media-viewer-host').length,
+      })`), { path: '/missing-page', name: 'b-wide.png', count: null, hosts: 1 });
+      await pressEscape(page);
+      await waitClosed(page);
+      t.eq('MED-02 Esc after an error-page nav preview returns focus to the nav toggle', await page.waitFor(`document.activeElement?.id === 'nav-toggle'`, 2500), true);
+
+      // Modifier clicks keep the normal link semantics (no viewer, no preventDefault).
+      await navigate(page, `${server.url}/`, '/');
+      await waitMediaMounted(page);
+      await openNav(page);
+      const modifier = await page.evaluate(`(() => {
+        let prevented = null;
+        const handler = (event) => { prevented = event.defaultPrevented; event.preventDefault(); };
+        window.addEventListener('click', handler, { once: true });
+        const anchor = Array.from(document.querySelectorAll('#nav-panel .nav-file')).find((el) => el.textContent.trim() === 'a-pixel.png');
+        anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
+        return { prevented, dialog: document.querySelector('dialog.media-viewer')?.open === true, navHidden: document.getElementById('nav-panel').getAttribute('aria-hidden') };
+      })()`);
+      t.eq('MED-02 ctrl-clicking a nav media file keeps the default link path', modifier, { prevented: false, dialog: false, navHidden: 'false' });
+      await pressEscape(page);
+      await waitClosed(page);
+
+      // ---------------------------------------------------------------------
       // No showModal fallback: links navigate to the raw file; raw img does nothing.
       // ---------------------------------------------------------------------
       await navigate(page, `${server.url}/`, '/');
@@ -425,66 +594,15 @@ export async function runMed02(t, ctx) {
       await realClick(page, '#raw-img');
       await sleep(150);
       t.eq('MED-02 without showModal raw img neither opens a viewer nor navigates', await page.evaluate(`location.pathname === '/gallery.md' && document.querySelector('dialog.media-viewer')?.open !== true`), true);
-    });
 
-    // -----------------------------------------------------------------------
-    // No JS: media island is never mounted; row links open raw files.
-    // -----------------------------------------------------------------------
-    const nojs = await ctx.browser.openPage();
-    try {
-      await nojs.setViewport(VIEWPORT.width, VIEWPORT.height);
-      await nojs.send('Emulation.setScriptExecutionDisabled', { value: true });
-      await nojs.goto(`${server.url}/`);
-      await nojs.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 8000);
-      const state = await nojs.evaluate(`({
-        islands: document.body.dataset.islands,
-        rows: document.querySelectorAll('.dir-row[data-media]').length,
-        host: !!document.querySelector('.media-viewer-host'),
-        dialog: !!document.querySelector('dialog.media-viewer'),
-        href: document.querySelector('.dir-row[data-media-src="/a-pixel.png"] a.nm')?.getAttribute('href'),
-      })`);
-      t.eq('MED-02 no-JS manifest still lists media but mounts no island host', state.islands.split(/\s+/).includes('media') && state.rows === 5 && state.host === false && state.dialog === false, true);
-      t.eq('MED-02 no-JS media row stays a normal link', state.href, '/a-pixel.png');
-      const box = await nojs.evaluate(`(() => { const a = document.querySelector('.dir-row[data-media-src="/a-pixel.png"] a.nm'); const r = a.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
-      await clickPoint(nojs, box.x, box.y);
-      t.eq('MED-02 no-JS row click opens the original image directly', await nojs.waitFor(`location.pathname === '/a-pixel.png' && document.contentType === 'image/png'`, 6000), true);
-      t.eq('MED-02 no-JS image document has no media host', await nojs.evaluate(`!!document.querySelector('.media-viewer-host')`), false);
-    } finally {
-      await nojs.close();
-    }
-  });
-
-  // -------------------------------------------------------------------------
-  // Media plugin disabled: no data-media, no media island, links open raw files.
-  // -------------------------------------------------------------------------
-  await withServer({
-    root,
-    noSettings: true,
-    unitName: 'media-off',
-    setupConfig: async (configDir) => {
-      const unitDir = join(configDir, 'instances', 'media-off');
-      await mkdir(unitDir, { recursive: true });
-      await writeFile(join(unitDir, 'settings.toml'), '[plugins]\next-media = false\n');
-    },
-  }, async (server) => {
-    const dir = await fetchHtml(`${server.url}/`);
-    t.eq('MED-02 media-off directory has no media rows', /data-media=/.test(dir.text), false);
-    t.eq('MED-02 media-off directory manifest omits media', islandTokens(dir.text).includes('media'), false);
-    const gate = await fetchHtml(`${server.url}/gallery.md`);
-    t.eq('MED-02 media-off markdown manifest omits media', islandTokens(gate.text).includes('media'), false);
-    t.includes('MED-02 media-off markdown keeps a.zoom markup', gate.text, 'class="zoom"');
-    await ctx.withPage(async (page) => {
-      await page.setViewport(VIEWPORT.width, VIEWPORT.height);
       await navigate(page, `${server.url}/`, '/');
-      await page.waitFor(`document.documentElement.dataset.islandsReady === 'ready'`, 6000);
-      t.eq('MED-02 media-off browser mounts no media host', await page.evaluate(`!!document.querySelector('.media-viewer-host')`), false);
-      await realClick(page, '.dir-row[data-file="a-pixel.png"] a.nm');
-      t.eq('MED-02 media-off row link navigates to the raw image', await page.waitFor(`location.pathname === '/a-pixel.png' && document.contentType === 'image/png'`, 5000), true);
-      t.eq('MED-02 media-off opens no viewer', await page.evaluate(`document.querySelector('dialog.media-viewer')?.open === true`), false);
-      await navigate(page, `${server.url}/gallery.md`, '/gallery.md');
-      await page.waitFor(`document.documentElement.dataset.islandsReady === 'ready'`, 6000);
-      await realClick(page, '.markdown-body a.zoom img', 0);
-      t.eq('MED-02 media-off a.zoom falls back to raw image navigation', await page.waitFor(`location.pathname === '/a-pixel.png' && document.contentType === 'image/png'`, 5000), true);
+      await waitMediaMounted(page);
+      await page.evaluate(`HTMLDialogElement.prototype.showModal = undefined`);
+      await openNav(page);
+      await clickNavFile(page, 'a-pixel.png');
+      t.eq('MED-02 without showModal a nav media file keeps normal link navigation', await page.waitFor(`location.pathname === '/a-pixel.png' && document.contentType === 'image/png'`, 5000), true);
+      t.eq('MED-02 without showModal a nav media file opens no viewer', await page.evaluate(`document.querySelector('dialog.media-viewer')?.open === true`), false);
     });
+
   });
 }

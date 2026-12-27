@@ -171,20 +171,7 @@ async function morePanelExportButtons(t, page, server) {
   await page.setViewport(1440, 900);
 }
 
-async function noJsAndNonMarkdown(t, ctx, server) {
-  await ctx.withPage(async (page) => {
-    await page.send('Emulation.setScriptExecutionDisabled', { value: true });
-    await page.goto(`${server.url}/doc.md`);
-    const state = await page.evaluate(`({
-      noJs: document.documentElement.classList.contains('no-js'),
-      actions: Array.from(document.querySelectorAll('.export-action')).map((el) => getComputedStyle(el).display),
-      menu: Boolean(document.getElementById('export-menu')),
-      text: document.body.textContent.includes('Export Entry'),
-    })`);
-    t.eq('without JS the export actions are hidden and the document stays readable', [state.noJs, state.actions.length, state.actions.every((display) => display === 'none'), state.menu, state.text], [true, 3, true, false, true]);
-    await page.send('Emulation.setScriptExecutionDisabled', { value: false });
-  });
-
+async function nonMarkdownPages(t, ctx, server) {
   await ctx.withPage(async (page) => {
     for (const uri of ['/', '/sub/', '/page.html', '/plain.txt', '/doc.md?raw=1']) {
       await page.goto(`${server.url}${uri}`);
@@ -202,6 +189,6 @@ export async function run(t, ctx) {
       await busyBlocksReopenAndRestores(t, page, server);
       await morePanelExportButtons(t, page, server);
     });
-    await noJsAndNonMarkdown(t, ctx, server);
+    await nonMarkdownPages(t, ctx, server);
   });
 }

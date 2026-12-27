@@ -7,7 +7,230 @@ pub(super) async fn handle(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
+    if headers.get(PAGE_API_HEADER).is_some() {
+        // A page-data request asks for the same route classification and
+        // rendering as a browser document navigation, but wants the structured
+        // payload instead of a full HTML document. Synthetic Fetch Metadata
+        // keeps the existing content negotiation (raw HTML, source pages,
+        // downloads) identical to a real navigation.
+        let mut api_headers = headers.clone();
+        if api_headers.get("x-mirador-nav").is_none() {
+            // A cold URL load (typed URL, refresh, new tab) must not look like
+            // an in-archive link click just because the API fetch carries the
+            // archive URL as its Referer. In-app navigation opts in explicitly.
+            api_headers.remove(header::REFERER);
+        }
+        api_headers.insert(
+            axum::http::header::HeaderName::from_static("sec-fetch-mode"),
+            axum::http::HeaderValue::from_static("navigate"),
+        );
+        api_headers.insert(
+            axum::http::header::HeaderName::from_static("sec-fetch-dest"),
+            axum::http::HeaderValue::from_static("document"),
+        );
+        let secure = state.tls;
+        let response = handle_inner(state, method, uri.clone(), api_headers, query).await;
+        let mut response = page_api_response(response).await;
+        if response.headers().get(PAGE_API_BYPASS_HEADER).is_some() {
+            response.headers_mut().remove(PAGE_API_BYPASS_HEADER);
+            append_cookie(
+                &mut response,
+                &format!(
+                    "{SHELL_BYPASS_COOKIE}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age=30{}",
+                    bypass_token(&uri),
+                    if secure { "; Secure" } else { "" }
+                ),
+            );
+        }
+        return response;
+    }
+    if is_browser_navigation(&headers) && bypass_cookie_matches(&headers, &uri) {
+        let secure = state.tls;
+        let mut response = handle_inner(state, method, uri, headers, query).await;
+        append_cookie(
+            &mut response,
+            &format!(
+                "{SHELL_BYPASS_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0{}",
+                if secure { "; Secure" } else { "" }
+            ),
+        );
+        return response;
+    }
+    if let Some(response) =
+        app_shell::maybe_shell_response(&state, &method, &uri, &headers, &query).await
+    {
+        return response;
+    }
     handle_inner(state, method, uri, headers, query).await
+}
+
+const PAGE_API_HEADER: &str = "x-mirador-page";
+const PAGE_API_BYPASS_HEADER: &str = "x-mirador-bypass";
+const PAGE_API_ERROR_LIMIT: usize = 64 * 1024;
+const SHELL_BYPASS_COOKIE: &str = "mirador_shell_bypass";
+
+fn bypass_token(uri: &Uri) -> String {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in uri
+        .path()
+        .bytes()
+        .chain(std::iter::once(b'?'))
+        .chain(uri.query().unwrap_or("").bytes())
+    {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+fn is_browser_navigation(headers: &HeaderMap) -> bool {
+    headers.get("sec-fetch-site").is_some()
+        && headers
+            .get("sec-fetch-mode")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|mode| mode.eq_ignore_ascii_case("navigate"))
+}
+
+fn bypass_cookie_matches(headers: &HeaderMap, uri: &Uri) -> bool {
+    let expected = bypass_token(uri);
+    let Some(cookie) = headers
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    cookie.split(';').any(|part| {
+        part.trim().split_once('=').is_some_and(|(name, value)| {
+            name.trim() == SHELL_BYPASS_COOKIE && value.trim() == expected
+        })
+    })
+}
+
+fn append_cookie(response: &mut Response, value: &str) {
+    if let Ok(value) = axum::http::HeaderValue::from_str(value) {
+        response.headers_mut().append(header::SET_COOKIE, value);
+    }
+}
+
+/// JSON envelope for `X-Mirador-Page` requests.
+///
+/// Page routes return the structured [`PagePayload`]; other responses become
+/// small instructions so the browser can perform the native lifecycle
+/// (redirect, open raw document/media, download, or show an error).
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum PageApiResponse {
+    Page {
+        #[serde(flatten)]
+        payload: PagePayload,
+    },
+    Redirect {
+        status: u16,
+        location: String,
+    },
+    Document {
+        status: u16,
+    },
+    File {
+        status: u16,
+    },
+    Error {
+        status: u16,
+        message: String,
+    },
+}
+
+fn page_api_json(response: PageApiResponse) -> Response {
+    match serde_json::to_value(response) {
+        Ok(value) => json_response(StatusCode::OK, value),
+        Err(_) => json_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            serde_json::json!({ "kind": "error", "status": 500, "message": "页面数据生成失败" }),
+        ),
+    }
+}
+
+async fn page_api_response(response: Response) -> Response {
+    let status = response.status();
+    if let Some(payload) = response.extensions().get::<PagePayload>().cloned() {
+        let payload_status = payload.status;
+        return match serde_json::to_value(PageApiResponse::Page { payload }) {
+            Ok(value) => json_response(status, value),
+            Err(_) => json_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                serde_json::json!({
+                    "kind": "error",
+                    "status": payload_status,
+                    "message": "页面数据生成失败"
+                }),
+            ),
+        };
+    }
+    let headers = response.headers();
+    if status.is_redirection()
+        && let Some(location) = headers
+            .get(header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+    {
+        return page_api_json(PageApiResponse::Redirect {
+            status: status.as_u16(),
+            location: location.to_string(),
+        });
+    }
+    if headers.get(header::CONTENT_DISPOSITION).is_some() {
+        let mut response = page_api_json(PageApiResponse::File {
+            status: status.as_u16(),
+        });
+        response.headers_mut().insert(
+            PAGE_API_BYPASS_HEADER,
+            axum::http::HeaderValue::from_static("1"),
+        );
+        return response;
+    }
+    if status.is_success() {
+        // Raw HTML/XHTML, media and other streamed files are opened natively by
+        // the browser; the page-data request only warmed server-side work
+        // (for example archive extraction) before that navigation.
+        let mut response = page_api_json(PageApiResponse::Document {
+            status: status.as_u16(),
+        });
+        response.headers_mut().insert(
+            PAGE_API_BYPASS_HEADER,
+            axum::http::HeaderValue::from_static("1"),
+        );
+        return response;
+    }
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let bytes = axum::body::to_bytes(response.into_body(), PAGE_API_ERROR_LIMIT)
+        .await
+        .unwrap_or_default();
+    let mut message = String::from_utf8_lossy(&bytes).trim().to_string();
+    if content_type.starts_with("application/json")
+        && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes)
+    {
+        if let Some(error) = value.get("error").and_then(|value| value.as_str()) {
+            message = error.to_string();
+        } else if let Some(text) = value.get("message").and_then(|value| value.as_str()) {
+            message = text.to_string();
+        }
+    }
+    if message.chars().count() > 512 {
+        message = format!("{}…", message.chars().take(512).collect::<String>());
+    }
+    match serde_json::to_value(PageApiResponse::Error {
+        status: status.as_u16(),
+        message,
+    }) {
+        Ok(value) => json_response(status, value),
+        Err(_) => json_response(
+            status,
+            serde_json::json!({ "kind": "error", "status": status.as_u16(), "message": "请求失败" }),
+        ),
+    }
 }
 
 pub(super) async fn handle_inner(
@@ -40,9 +263,7 @@ pub(super) async fn handle_inner(
         return refused;
     }
 
-    if state.plugins.preview(PreviewKind::Archive)
-        && let Some(request) = archive::detect(&state.root, rel).await
-    {
+    if let Some(request) = archive::detect(&state.root, rel).await {
         return handle_archive(&state, &request, raw_path, &uri, &query, &headers, is_head).await;
     }
 
@@ -150,28 +371,17 @@ impl FileRequest<'_> {
 /// request so the normal preview pipeline continues.
 async fn handle_special_queries(req: &FileRequest<'_>) -> Option<Response> {
     let marker = req.query.get("__mirador")?;
-    let markdown_enabled = req.state.plugins.preview(PreviewKind::Markdown);
     match marker.as_str() {
-        "export" => Some(
-            if req.state.plugins.action(ActionKind::Export)
-                && markdown_enabled
-                && req.info.kind == Kind::Markdown
-            {
-                render_page(req.state, req.path, req.rel, req.is_head).await
-            } else {
-                req.not_found().await
-            },
-        ),
-        "offline" => Some(
-            if !req.state.plugins.action(ActionKind::Export)
-                || !markdown_enabled
-                || req.info.kind != Kind::Markdown
-            {
-                req.not_found().await
-            } else {
-                offline_package(req.state, req.rel, req.query, req.is_head).await
-            },
-        ),
+        "export" => Some(if req.info.kind == Kind::Markdown {
+            render_page(req.state, req.path, req.rel, req.is_head).await
+        } else {
+            req.not_found().await
+        }),
+        "offline" => Some(if req.info.kind != Kind::Markdown {
+            req.not_found().await
+        } else {
+            offline_package(req.state, req.rel, req.query, req.is_head).await
+        }),
         _ => None,
     }
 }
@@ -179,39 +389,17 @@ async fn handle_special_queries(req: &FileRequest<'_>) -> Option<Response> {
 async fn serve_by_kind(req: &FileRequest<'_>) -> Response {
     let state = req.state;
     let (path, rel, info, size, is_head) = (req.path, req.rel, &req.info, req.size, req.is_head);
-    let source_enabled = state.plugins.preview(PreviewKind::Source);
-    let markdown_enabled = state.plugins.preview(PreviewKind::Markdown);
-    let html_enabled = state.plugins.preview(PreviewKind::Html);
     let raw = req.query.get("raw").is_some_and(|value| value == "1");
     match info.kind {
-        Kind::Binary if !markdown_enabled && !source_enabled => {
-            serve_file(state, path, info, size, false, is_head).await
-        }
-        Kind::Markdown if !markdown_enabled => serve_raw(state, path, info, size, is_head).await,
-        Kind::Text if !source_enabled => {
-            serve_plain_fallback(state, path, info, size, is_head).await
-        }
-        Kind::Html if raw && !source_enabled => {
-            serve_plain_fallback(state, path, info, size, is_head).await
-        }
-        // With the HTML plugin disabled, HTML/XHTML stays an attachment on the
-        // main origin instead of being inlined (PLG-02).
-        Kind::Html if !html_enabled => serve_file(state, path, info, size, true, is_head).await,
         Kind::Markdown => {
             let oversized = state.max_preview > 0 && size > state.max_preview;
             if raw || oversized {
-                if !source_enabled {
-                    return serve_raw(state, path, info, size, is_head).await;
-                }
                 return source_page(state, path, rel, info, req.mtime, is_head).await;
             }
             render_page(state, path, rel, is_head).await
         }
         Kind::Html => {
             if raw {
-                if !source_enabled {
-                    return serve_plain_fallback(state, path, info, size, is_head).await;
-                }
                 return source_page(state, path, rel, info, req.mtime, is_head).await;
             }
             // HTML/XHTML is served as the original bytes on the main origin:
@@ -227,28 +415,13 @@ async fn serve_by_kind(req: &FileRequest<'_>) -> Response {
 /// when the link's ordinary response is a direct download (or otherwise must
 /// not opt into delayed loading). `archive_enterable` is false at the archive
 /// depth limit, where an archive link is an ordinary file again.
-pub(super) async fn file_link_scene(
-    state: &AppState,
-    path: &Path,
-    archive_enterable: bool,
-) -> Option<&'static str> {
-    if archive_enterable
-        && state.plugins.preview(PreviewKind::Archive)
-        && archive::ArchiveKind::detect(path).is_some()
-    {
+pub(super) async fn file_link_scene(path: &Path, archive_enterable: bool) -> Option<&'static str> {
+    if archive_enterable && archive::ArchiveKind::detect(path).is_some() {
         return Some("extract");
     }
     let info = classify(path).await;
-    let html_preview = state.plugins.preview(PreviewKind::Html);
-    let markdown_preview = state.plugins.preview(PreviewKind::Markdown);
     match info.kind {
-        // Without the Markdown previewer this response is raw text, not a
-        // rendered page; leave it unmarked rather than guess a scene.
-        Kind::Markdown if markdown_preview => Some("preview"),
-        // Text keeps a readable text/plain fallback even without the source
-        // previewer, so its link always opens a page.
-        Kind::Text => Some("preview"),
-        Kind::Html if html_preview => Some("preview"),
+        Kind::Markdown | Kind::Text | Kind::Html => Some("preview"),
         Kind::Binary if browser_displays_mime(&info.mime) => Some("preview"),
         _ => None,
     }

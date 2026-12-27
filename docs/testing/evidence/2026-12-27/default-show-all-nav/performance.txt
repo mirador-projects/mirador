@@ -1,0 +1,20 @@
+2026-12-27 默认全显示与导航一致 — 性能测量（演示服务 root=仓库根，macOS 本地）
+
+对比基线：改动前（旧二进制，同一 root）/_nav?__mirador=nav = 41060 bytes，约 2.0–2.3 ms；根目录列表 43112 bytes。
+
+改动后：
+  /_nav?__mirador=nav  time=0.005478s size=55401
+  /_nav?__mirador=nav  time=0.004175s size=55401
+  /_nav?__mirador=nav  time=0.003215s size=55401
+  /_nav?__mirador=nav  time=0.002989s size=55401
+  /_nav?__mirador=nav  time=0.002757s size=55401
+
+  nav JSON bytes: 55401
+  root listing bytes: 48688
+  /web/node_modules/  time=0.001519s size=31321
+  /web/node_modules/  time=0.001443s size=31321
+  /web/node_modules/  time=0.001214s size=31321
+  /_nav?dir=web/node_modules bytes: 2536
+  /_nav?dir=.git bytes: 1441
+
+结论：仓库根 /_nav 从 41060 → 55401 bytes（约 +35%），响应仍约 2–3 ms；根列表 43112 → 48688 bytes；web/node_modules 32 行、约 31 KB、约 1.2–2 ms；隐藏目录/.git 懒加载 17 节点 1.4 KB。未做预载深度/条数上限优化（用户要求先展示再观察性能；后续可在设置忽略项之外单独优化）。

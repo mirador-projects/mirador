@@ -11,7 +11,7 @@ integration: tests/integration/source/view.mjs
 
 - **分块条件**：`size > 256 KiB` 且 `text.split('\n').count() > 500`。满足时服务端把完整文本按每 500 行切为 `<section class="source-chunk" data-start="…" data-rows="…" style="--rows:…">`，每块包含 `<pre class="gutter">纯数字</pre>`（无 `<a id>`）与 `<pre class="code">`；`source-wrap` 增加 `source-chunked` 与 `data-source-lines`、`data-chunk-lines="500"`、`--gutter-width: calc(26px + Nch)`；正文末尾追加 `文件较大（<size> · <N> 行），已分块加载完整内容。`。服务端不截断任何行，也不输出行锚点或高亮 HTML；块数、`data-start/data-rows` 与行数属性均由同一 `split('\n')` 序列生成。
 - **阈值与边界**：大小与行数都严格大于；恰好 256 KiB 不分块，多 1 字节且 >500 行才分块；>256 KiB 但 ≤500 行、>500 行但 ≤256 KiB 均不分块。500 行且带尾换行时 split 得到 501 行，因此分块为 500 + 1 行（末块只有一个空行）；499 行带尾换行或 500 行无尾换行时 split 均为 500 行，不分块。
-- **客户端分块增强**：`source.ts` 在挂载后按“距视口（或桌面 `.content-card`）±1500px”的邻近判定懒生成某块的 gutter 锚点并加入高亮队列；高亮队列经 `requestIdleCallback`（不可用时 16ms 定时器）每次只取一块处理，滚动/缩放后重新扫描。快速跳到远处时中间块不会被高亮，滚回时才补齐。高亮成功后块标记 `data-highlight-ready="1"`。分块锚点只在客户端生成，因此无 JS 时 `#L` 不可用。
+- **客户端分块增强**：`source.ts` 在挂载后按“距视口（或桌面 `.content-card`）±1500px”的邻近判定懒生成某块的 gutter 锚点并加入高亮队列；高亮队列经 `requestIdleCallback`（不可用时 16ms 定时器）每次只取一块处理，滚动/缩放后重新扫描。快速跳到远处时中间块不会被高亮，滚回时才补齐。高亮成功后块标记 `data-highlight-ready="1"`。分块锚点只在客户端生成。
 - **Markdown 按行高亮**：`highlightMarkdownLines` 把代码文本按 `\n` 拆开逐行交给 highlight.js，避免 `_` 等强调标记跨行配对并吞掉后续 `**加粗**`；结果中不存在跨换行的 `<span>`。
 - **Worker 路径**：单块代码文本超过 `256 * 1024` 字符时交给 `worker-highlight.ts`；普通小源码超过同一字符阈值也走 Worker。请求串行化；成功时写回 `innerHTML` 并加 `hljs` 类；超时固定 3000ms（终止 Worker，后续请求使用新 Worker）或 Worker 报错时解析为 `null`，代码块保留纯文本并标记 `data-highlight-skipped="1"`；块本身仍为 `data-highlight-ready="1"`。
 - **软换行**：任一行 `chars().count() > 4096` 且非轻量时 `source-wrap` 增加 `data-soft-wrap="1"`。`source-softwrap.ts` 在每次高亮/布局变化后把 `.code` 内的 HTML 按真实换行拆分，跨行 highlight.js span 在断点处闭合、下一行重新打开，并用 `.source-text-line` 块元素承载；gutter 锚点高度同步为对应换行行高，`#L` 目标覆盖层在高度变化后重算。视口宽度变化会重新换行并同步锚点与覆盖层。
@@ -44,7 +44,6 @@ integration: tests/integration/source/view.mjs
 | 普通行/高行定位 | `long.rs#L350`、`tall.txt#L1` | 普通行居中（实测中心偏 +40px）；高行顶部对齐（偏移约 74px） | 集成 |
 | 分块目标 | `chunk.txt#L750` | 懒生成第 2 块锚点与覆盖层、滚动到可见；其余块不生成 | 集成 + 单元 |
 | 越界/非数字 hash | `#L99999`、`#Lfoo` | 清除目标与覆盖层 | 集成 |
-| 无 JS 分块 | 禁用脚本打开 `chunk.txt#L750` | 3 块全文可读，0 锚点、无目标/覆盖层、无高亮 | 集成 |
 | `@supports` 回退 | CSS 契约脚本 + 当前 Chrome | 仅支持长属性时启用 content-visibility；打印恢复 visible | 跨层契约脚本 + 集成 |
 
 ## 验证映射
@@ -52,13 +51,13 @@ integration: tests/integration/source/view.mjs
 - 夹具：[`tests/fixtures/source/view/SRC-02/README.md`](../../../../tests/fixtures/source/view/SRC-02/README.md)（`small.rs`、`soft.rs`、`emphasis.md`、`longline.txt`；大文件与分块/Worker/高行由测试在临时副本生成）。
 - 单元测试：[`tests/unit/source/view/src_02_chunked_source_worker_soft_wrap.rs`](../../../../tests/unit/source/view/src_02_chunked_source_worker_soft_wrap.rs)（`cargo test --test unit_source view::src_02`），覆盖阈值矩阵与 off-by-one、分块 markup 与软换行边界。
 - 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定 `CHUNK_MARGIN = 1500`、`MAX_HIGHLIGHT_CHARS = 256 * 1024`、`WORKER_TIMEOUT = 3000`，校验 `content-visibility: auto` 与 `contain-intrinsic-*` 只出现在 `@supports` 块内、打印恢复 `visible`，以及软换行布局规则（`.source-text-line` 块级/pre-wrap/anywhere）。
-- 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-02`（`node tests/run-feature.mjs SRC-02`），真实 Chrome 验证分块懒加载、逐空闲块高亮、快速跳过/补齐、真实 Worker 成功/超时/错误、Markdown 按行高亮、软换行 span 重开与 resize、行号对齐、`#L` 定位及无 JS 行为。
+- 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-02`（`node tests/run-feature.mjs SRC-02`），真实 Chrome 验证分块懒加载、逐空闲块高亮、快速跳过/补齐、真实 Worker 成功/超时/错误、Markdown 按行高亮、软换行 span 重开与 resize、行号对齐与 `#L` 定位。
 - 实现入口：[`src/server/source.rs`](../../../../src/server/source.rs)（`source_chunked`、`source_lines`、`CHUNKED_SOURCE_THRESHOLD`、`SOURCE_CHUNK_LINES`、`SOFT_WRAP_LINE_CHARS`）、[`web/src/islands/source.ts`](../../../../web/src/islands/source.ts)、[`web/src/islands/source-softwrap.ts`](../../../../web/src/islands/source-softwrap.ts)、[`web/src/worker-highlight.ts`](../../../../web/src/worker-highlight.ts)、[`web/src/styles/base.css`](../../../../web/src/styles/base.css)、[`web/src/styles/shell.css`](../../../../web/src/styles/shell.css)。
 
 ## 已知边界
 
 - **行数 off-by-one**：分块/行数都基于 `split('\n')`，文件末尾换行会让行数 +1。500 行带尾换行被计为 501 行、切成 500 + 1 两段；末块是一个空行，不是 bug 修复目标，测试已固定该行为。
-- **分块服务端没有 `#L` 锚点**：分块 gutter 只有纯数字，`#L` 依赖客户端 `ensureGutter`；无 JS（或脚本失败）时 `#L` 不可用，但全文仍可读。这是无 JS 的已知降级边界。
+- **分块服务端没有 `#L` 锚点**：分块 gutter 只有纯数字，`#L` 依赖客户端 `ensureGutter`；脚本失败时 `#L` 不可用。这是客户端增强边界。
 - **“IntersectionObserver 以 `.content-card` 为 root”不是当前实现**：每块高亮/gutter 的邻近判定由 `source.ts` 的 `nearViewport()` 通过 `getBoundingClientRect()` 与 `.content-card`（桌面 `overflowY:auto` 时）或窗口视口比较、再由 scroll/resize 监听触发；`app.ts` 的 `IntersectionObserver` 只用于首次挂载 source 岛（视口 root，`rootMargin: 1200px`），不负责逐块观察。测试按当前行为断言“邻近块懒增强”，未依赖不存在的 IntersectionObserver。
 - **软换行多一个尾行**：服务端每行末尾追加 `\n`，文件以换行结尾时 `.source-text-line` 数量比 gutter 锚点多 1（`soft.rs` 实测 8 个行包装 / 7 个锚点，最后一个包装为空行）；前 N 个锚点与行高度/位置一致，末尾无锚点的空行是当前实现边界。`#L` 覆盖层只跟随存在锚点的行。
 - **普通行居中偏移**：`scrollIntoView({block:"center"})` 与 `.gutter a[id] { scroll-margin-top: 74px }` 叠加后，实测目标行中心比卡片中心低约 40px；测试断言“目标可见且中心偏差 ≤90px”，高行顶端偏移约 74px。不要据此推断精确居中公式。

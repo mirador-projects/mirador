@@ -118,7 +118,8 @@ export async function arc06(t, ctx) {
     t.includes('folder row offers folder zip', foldersPage.text, 'href="/folders.zip/docs/?download=zip"');
     t.includes('folder row keeps the data-zip hook', foldersPage.text, 'data-zip="1"');
     t.includes('folder page lists hidden files', foldersPage.text, 'data-file=".env"');
-    t.excludes('folder page filters hidden directories', foldersPage.text, '.hidden');
+    t.includes('folder page lists hidden directories', foldersPage.text, 'data-name=".hidden"');
+    t.includes('folder page links the hidden directory', foldersPage.text, 'href="/folders.zip/.hidden/"');
     const rootZip = await rawFetch(`${server.url}/folders.zip/?download=zip`);
     t.eq('archive root folder zip downloads', [rootZip.status, rootZip.headers.get('content-type'), (rootZip.headers.get('content-disposition') || '').includes('filename="folders.zip.zip"')], [200, 'application/zip', true]);
     const rootNames = zipNames(rootZip.buffer);

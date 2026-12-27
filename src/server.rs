@@ -35,14 +35,15 @@ use crate::file_icons;
 use crate::html_escape::{escape_html, escape_html_into};
 use crate::instance::{self, RuntimeContext};
 use crate::limits::Limits;
-use crate::plugin::{self, ActionKind, FormatEngine, IslandKind, PluginHost, PreviewKind};
-use crate::plugins::html::{self as html_plugin, FetchKind, fetch_kind};
-use crate::plugins::media as media_plugin;
+use crate::plugin::{self, FormatEngine, PluginHost};
 use crate::render::render_markdown_with_sourcepos;
+use crate::server::html_files::{self as html_plugin, FetchKind, fetch_kind};
+use crate::server::media_files as media_plugin;
 use crate::settings::{self, EffectiveSettings, StoredSettings};
 use crate::settings_link;
 use crate::util::random_hex;
 
+mod app_shell;
 mod archive_unlock;
 mod asset_routes;
 mod boot;
@@ -50,7 +51,9 @@ mod browse;
 mod content;
 mod dirzip;
 mod document;
+mod html_files;
 mod http;
+mod media_files;
 mod mime;
 mod nav;
 mod page;
@@ -65,16 +68,14 @@ mod tls;
 pub use boot::run;
 use boot::{format_addr, shutdown_signal};
 use browse::{handle_archive, list_dir};
-use content::{
-    format_source, html_document, offline_package, render_page, serve_file, serve_plain_fallback,
-    serve_raw,
-};
+use content::{format_source, html_document, offline_package, render_page, serve_file, serve_raw};
 use dirzip::{directory_zip, serve_dir_zip_token};
 use mime::*;
 use nav::nav;
 use page::{
-    Page, PageAction, PageHead, PageKind, PageMeta, error_page, error_page_titled, gap_crumb_html,
-    html_page, icon, island_head_html, page_crumbs, root_name,
+    Page, PageAction, PageHead, PageKind, PageMeta, PagePayload, error_page, error_page_titled,
+    gap_crumb_html, html_page, icon, instance_info_html, island_head_html, page_crumbs, root_name,
+    topbar_html,
 };
 use paths::*;
 use routing::{handle, handle_file};
@@ -93,113 +94,6 @@ use http::{
 
 const IMAGE_EXT: &[&str] = &[
     "png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico", "avif",
-];
-const TEXT_EXT: &[&str] = &[
-    "txt",
-    "log",
-    "csv",
-    "tsv",
-    "json",
-    "xml",
-    "html",
-    "htm",
-    "xhtml",
-    "xht",
-    "css",
-    "scss",
-    "sass",
-    "less",
-    "js",
-    "mjs",
-    "cjs",
-    "jsx",
-    "ts",
-    "tsx",
-    "vue",
-    "svelte",
-    "py",
-    "sh",
-    "bash",
-    "zsh",
-    "fish",
-    "c",
-    "cc",
-    "cpp",
-    "cxx",
-    "h",
-    "hpp",
-    "cs",
-    "java",
-    "kt",
-    "kts",
-    "go",
-    "rs",
-    "rb",
-    "php",
-    "pl",
-    "pm",
-    "lua",
-    "sql",
-    "ini",
-    "cfg",
-    "conf",
-    "properties",
-    "mf",
-    "env",
-    "diff",
-    "patch",
-    "mk",
-    "bat",
-    "ps1",
-    "rst",
-    "tex",
-    "yaml",
-    "yml",
-    "toml",
-    "gradle",
-    "lock",
-    "proto",
-    "graphql",
-    "gql",
-    "srt",
-    "vtt",
-    "mdx",
-];
-const TEXT_NAMES: &[&str] = &[
-    "Makefile",
-    "Dockerfile",
-    "Containerfile",
-    "README",
-    "LICENSE",
-    "NOTICE",
-    "Cargo.lock",
-    "Cargo.toml",
-    "go.mod",
-    "go.sum",
-    "pom.xml",
-    "build.gradle",
-    "build.gradle.kts",
-    "requirements.txt",
-    "Procfile",
-    "Gemfile",
-    "Rakefile",
-    "Vagrantfile",
-    ".gitignore",
-    ".gitattributes",
-    ".dockerignore",
-    ".editorconfig",
-    ".npmrc",
-    ".nvmrc",
-    ".env",
-];
-const SKIP_DIRS: &[&str] = &[
-    ".git",
-    ".svn",
-    ".hg",
-    ".idea",
-    ".vscode",
-    "node_modules",
-    "__pycache__",
 ];
 const PATH_SEGMENT_SET: &AsciiSet = &CONTROLS
     .add(b' ')

@@ -22,7 +22,7 @@ integration: tests/integration/runtime/cli.mjs
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | 复制+覆盖 | 源含 `max_preview=7K` 等；目标显式 `--port`/`--max-preview`/`--root` | 源配置被复制；显式值覆盖；其余继承；启动成功 | 单元 + 集成 |
-| 插件继承 | 源 `settings.toml` 含 `[plugins]` 关闭项 | 目标 `settings.toml` 保留插件表；运行生效 | 单元 + 集成 |
+| 格式化器插件继承 | 源 `settings.toml` 含 `[plugins] format-prettier = false` | 目标 `settings.toml` 保留该插件表 | 单元 + 集成 |
 | 同源 HTML 交付 | 目标显式新 root | 复制不产生 `trust.toml`；运行记录不含 `trusted`/`security_level`/`html_port`；目标主 origin 直接返回 HTML 原文（200，无重定向） | 集成（旧字段由单元覆盖） |
 | 托管 TLS 复制 | 源 TLS 路径位于 `instances/<源>/tls/` | 目标 `tls/` 出现同名证书/私钥，内容一致；目标 settings 路径改写为自身 `tls/`；目标 HTTPS 启动；源文件保留 | 单元 + 集成 |
 | 外部 TLS 路径 | 源 TLS 指向单元目录外 | 不复制、不创建目标 `tls/`；目标 settings 保持外部路径；目标 HTTPS 启动 | 集成 |

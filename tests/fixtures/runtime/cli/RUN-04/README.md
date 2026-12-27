@@ -4,7 +4,7 @@
 
 ## 覆盖内容
 
-- `--from` 复制源 `settings.toml` 并叠加显式 CLI；`[plugins]` 继承。
+- `--from` 复制源 `settings.toml` 并叠加显式 CLI；`[plugins]` 格式化器开关（`format-prettier = false`）继承。
 - 不写 `trust.toml`，settings 与运行记录不含旧 `safe`/`html_port`/`trusted`/`security_level` 字段；目标主 origin 直接返回 HTML 原文（200，无重定向）。
 - 托管 TLS（位于源单元 `tls/` 内）复制文件并把路径改写为目标单元路径，目标可 HTTPS 启动。
 - 外部 TLS 路径不复制、保持原路径。

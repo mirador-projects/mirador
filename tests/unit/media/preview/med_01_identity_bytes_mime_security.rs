@@ -468,24 +468,28 @@ async fn wildcard_accept_and_range_return_full_200_bytes() {
 }
 
 #[tokio::test]
-async fn media_plugin_disabled_removes_rows_islands_and_archive_media() {
+async fn formatter_switches_leave_media_rows_and_raw_bytes_intact() {
     let fixture = Fixture::new("root");
     fixture.write_bytes("pixel.png", &binary_payload("png"));
     fixture.write_bytes("tone.wav", &binary_payload("wav"));
     fixture.write("guide.md", "# Guide\n\n![pixel](pixel.png)\n");
     fixture.write_zip("bundle.zip", &[("pixel.png", &binary_payload("png"))]);
-    let state = media_disabled(fixture.root());
-    let router = router(state);
+    let router = router(with_formatters_disabled(fixture.root()));
 
+    // Directory media rows stay present even with every optional formatter
+    // switched off; the viewer itself is not a page island.
     let dir = page(&router, "/").await;
     let html = dir.text();
-    assert!(
-        media_rows(&html).is_empty(),
-        "disabled media rows must vanish"
-    );
+    for (file, kind) in [("pixel.png", "image"), ("tone.wav", "audio")] {
+        let row = media_row(&html, file)
+            .unwrap_or_else(|| panic!("missing media row for {file}: {html}"));
+        assert_eq!(row.kind, kind, "{file}");
+        assert_eq!(row.src, format!("/{file}"), "{file}");
+        assert_eq!(row.name, file, "{file}");
+    }
     assert!(
         !has_island(&html, "media"),
-        "directory must not mount media island"
+        "no media island in the directory"
     );
     // The files stay directly reachable as raw bytes.
     let pixel = nav_page(&router, "/pixel.png").await;
@@ -506,7 +510,10 @@ async fn media_plugin_disabled_removes_rows_islands_and_archive_media() {
 
     let archive = nav_page(&router, "/bundle.zip/").await;
     assert_eq!(archive.status, StatusCode::OK);
-    assert!(media_rows(&archive.text()).is_empty());
+    let row = media_row(&archive.text(), "pixel.png").expect("archive media row");
+    assert_eq!(row.kind, "image");
+    assert_eq!(row.src, "/bundle.zip/pixel.png");
+    assert!(!has_island(&archive.text(), "media"));
     let inner = nav_page(&router, "/bundle.zip/pixel.png").await;
     assert_eq!(inner.status, StatusCode::OK);
     assert_eq!(inner.content_type(), "image/png");
@@ -514,23 +521,41 @@ async fn media_plugin_disabled_removes_rows_islands_and_archive_media() {
 }
 
 #[tokio::test]
-async fn media_island_manifest_is_limited_to_directory_and_document_pages() {
+async fn media_viewer_is_a_global_service_and_never_a_page_island() {
     let fixture = Fixture::new("root");
     fixture.write_bytes("pixel.png", &binary_payload("png"));
     fixture.write("notes.txt", "plain notes\n");
     fixture.write("guide.md", "# Guide\n\n![pixel](pixel.png)\n");
+    fixture.write_zip("bundle.zip", &[("pixel.png", &binary_payload("png"))]);
     let router = router(state(fixture.root()));
 
+    // Media rows stay where they belong, but no page kind advertises a `media`
+    // island: the viewer is initialized once as a document-level service.
     let dir = page(&router, "/").await;
-    assert!(has_island(&dir.text(), "media"), "directory mounts media");
+    assert!(
+        media_row(&dir.text(), "pixel.png").is_some(),
+        "directory keeps its media row"
+    );
     let doc = nav_page(&router, "/guide.md").await;
     assert!(
-        has_island(&doc.text(), "media"),
-        "markdown doc mounts media"
+        doc.text().contains("class=\"zoom\""),
+        "markdown image stays wrapped"
     );
     let source = nav_page(&router, "/notes.txt").await;
-    assert!(
-        !has_island(&source.text(), "media"),
-        "source page has no media island"
-    );
+    let archive = nav_page(&router, "/bundle.zip/").await;
+    let missing = nav_page(&router, "/missing-page").await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+    for (kind, reply) in [
+        ("dir", &dir),
+        ("doc", &doc),
+        ("source", &source),
+        ("archive", &archive),
+        ("missing", &missing),
+    ] {
+        assert!(
+            !has_island(&reply.text(), "media"),
+            "{kind} page must never mount a media island: {:?}",
+            islands(&reply.text())
+        );
+    }
 }

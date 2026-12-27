@@ -64,9 +64,7 @@ async fn head_carries_meta_fonts_theme_boot_and_assets() {
 
     let html = &page.body;
     assert!(
-        html.starts_with(
-            "<!doctype html><html lang=\"zh-CN\" class=\"no-js\" data-palette=\"tide\">"
-        )
+        html.starts_with("<!doctype html><html lang=\"zh-CN\" class=\"js\" data-palette=\"tide\">")
     );
     let head = head_of(html);
     let preloads = [
@@ -126,9 +124,8 @@ async fn head_carries_meta_fonts_theme_boot_and_assets() {
         "four fonts + markdown.css + app.css + app.js share one asset version"
     );
 
-    // Boot script: no-js -> js first, whitelist-driven theme/palette defaults.
+    // Boot script: whitelist-driven theme/palette defaults (no-js fallback removed).
     for needle in [
-        "d.classList.remove('no-js');d.classList.add('js')",
         "var t=localStorage.getItem('mirador-theme')",
         "var p=localStorage.getItem('mirador-palette')",
         "if(t==='light'||t==='dark'){d.dataset.theme=t;d.dataset.themeMode=t;}",
@@ -211,6 +208,11 @@ async fn highlight_assets_follow_rendered_content() {
 async fn page_islands_match_page_kind() {
     let state = state("UI-01");
     let doc = get(&state, "/plain.md").await.body;
+    let doc_islands = attr(&doc, "data-islands");
+    assert_eq!(
+        doc_islands,
+        "appearance nav islandhead more totop scrollbar filetools toc code linetarget export"
+    );
     for island in [
         "appearance",
         "nav",
@@ -222,12 +224,22 @@ async fn page_islands_match_page_kind() {
         "toc",
         "code",
         "linetarget",
-        "media",
         "export",
     ] {
-        assert!(doc.contains(island), "doc islands missing {island}");
+        assert!(
+            doc_islands.split_whitespace().any(|entry| entry == island),
+            "doc islands missing {island}: {doc_islands}"
+        );
     }
+    assert!(
+        !doc_islands.split_whitespace().any(|entry| entry == "media"),
+        "the media viewer is a global service, not a page island: {doc_islands}"
+    );
     let source = get(&state, "/notes.txt").await.body;
+    assert_eq!(
+        attr(&source, "data-islands"),
+        "appearance nav islandhead more totop scrollbar filetools source minimap"
+    );
     assert!(
         source.contains("filetools") && source.contains("source") && source.contains("minimap")
     );
@@ -237,7 +249,13 @@ async fn page_islands_match_page_kind() {
     assert!(!source.contains("toc-rail") && !source.contains("content-card doc-card"));
 
     let dir = get(&state, "/").await.body;
-    assert!(dir.contains("dirrows") && dir.contains("dirzip") && dir.contains("media"));
+    let dir_islands = attr(&dir, "data-islands");
+    assert_eq!(
+        dir_islands,
+        "appearance nav dirrows dirzip more totop scrollbar"
+    );
+    assert!(dir_islands.contains("dirrows") && dir_islands.contains("dirzip"));
+    assert!(!dir_islands.split_whitespace().any(|entry| entry == "media"));
     assert!(!dir.contains("toc-rail") && !dir.contains(" filetools "));
     assert!(!dir.contains("islandhead") && !dir.contains(" source "));
 

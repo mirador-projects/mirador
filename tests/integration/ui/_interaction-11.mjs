@@ -1,5 +1,5 @@
 // UI-11: copy and information architecture across pages, overlays and settings.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withServer, withPage, fetchText, newSettingsLink, sleep } from '../../support/harness.mjs';
 import { click, press } from './_interaction-common.mjs';
@@ -10,17 +10,21 @@ const titleOf = (html) => /<title>([^<]*)<\/title>/.exec(html)?.[1] || '';
 async function prepare(ctx) {
   await mkdir(join(ctx.fixtureRoot, 'empty', 'deep'), { recursive: true });
   await mkdir(join(ctx.fixtureRoot, 'shallow-empty'), { recursive: true });
-  await mkdir(join(ctx.fixtureRoot, 'filtered', '.hidden'), { recursive: true });
-  await writeFile(join(ctx.fixtureRoot, 'filtered', '.hidden', 'keep.md'), '# hidden\n');
+  // The filtered state now only comes from entries whose metadata cannot be
+  // read; a mode-0444 directory lists names but cannot stat its children.
+  const filteredDir = join(ctx.fixtureRoot, 'filtered');
+  await mkdir(filteredDir, { recursive: true });
+  await writeFile(join(filteredDir, 'keep.md'), '# hidden\n');
+  return filteredDir;
 }
 
-async function pageCopy(t, server) {
+async function pageCopy(t, server, metadataRestricted) {
   const pages = [
     ['/doc.md', 'doc.md · mirador', '文案文档'],
     ['/src.rs', 'src.rs · 源码 · mirador', '文案源码页'],
     ['/', 'root · mirador', ''],
     ['/empty/deep/', 'deep · mirador', '此目录为空'],
-    ['/filtered/', 'filtered · mirador', '目录内容未显示'],
+    ...(metadataRestricted ? [['/filtered/', 'filtered · mirador', '目录内容未显示']] : []),
     ['/missing-page', '页面不存在 · mirador', '页面不存在'],
   ];
   for (const [path, title, heading] of pages) {
@@ -30,6 +34,9 @@ async function pageCopy(t, server) {
     const trustFree = !html.includes('此目录尚未受信任') && !html.includes('仍要打开吗？') && !html.includes('安全模式') && !html.includes('信任模式');
     const lands = [lang === 'zh-CN', titleOf(html) === title, heading === '' || html.includes(heading), !html.includes('命中'), !html.includes('mirador settings-link'), !html.includes('mirador run'), !/data-islands="[^"]*\bsettings\b/.test(html), trustFree];
     t.eq(`copy and IA contract for ${path}`, lands, [true, true, true, true, true, true, true, true]);
+  }
+  if (!metadataRestricted) {
+    t('filtered copy contract skipped (process can stat mode-0444 entries as root)', true);
   }
   const doc = (await fetchText(`${server.url}/doc.md`)).text;
   const actionLabels = [...doc.matchAll(/class="action[^"]*"[^>]*>[\s\S]*?<span>([^<]*)<\/span>/g)].map((match) => match[1]);
@@ -65,7 +72,7 @@ async function pageCopy(t, server) {
   t.eq('403 error page uses the 无法访问 heading, .error-icon and both fallback actions', [forbidden.status, titleOf(forbidden.text), forbidden.text.includes('<h1>无法访问</h1>'), forbidden.text.includes('class="error-icon"'), forbidden.text.includes('trust-'), forbidden.text.includes('返回上一页'), forbidden.text.includes('返回首页')], [403, '无法访问 · mirador', true, true, false, true, true]);
 }
 
-async function browserCopy(t, ctx, server) {
+async function browserCopy(t, ctx, server, metadataRestricted) {
   await withPage(ctx.browser, async (page) => {
     await page.setViewport(1440, 900);
     // Directory listing has no redundant group copy or item count.
@@ -83,10 +90,14 @@ async function browserCopy(t, ctx, server) {
     await page.waitFor(`document.querySelector('.empty-state') !== null`, 2500);
     const shallow = await page.evaluate(`({ state: document.querySelector('.empty-state')?.dataset.emptyState, title: document.querySelector('.empty-state h1')?.textContent, desc: document.querySelector('.empty-desc')?.textContent, actions: Array.from(document.querySelectorAll('[data-empty-action]')).map((a) => a.textContent.trim()) })`);
     t.eq('shallow empty state copy offers only the parent action', [shallow.state, shallow.title, shallow.desc, shallow.actions], ['shallow', '此目录为空', '暂无文件或子目录。', ['返回上一级']]);
-    await page.goto(`${server.url}/filtered/`);
-    await page.waitFor(`document.querySelector('.empty-state') !== null`, 2500);
-    const filtered = await page.evaluate(`({ state: document.querySelector('.empty-state')?.dataset.emptyState, title: document.querySelector('.empty-state h1')?.textContent, desc: document.querySelector('.empty-desc')?.textContent, chip: document.querySelector('.empty-chip')?.textContent.trim() })`);
-    t.eq('filtered empty state copy reports the hidden count', [filtered.state, filtered.title, filtered.desc, filtered.chip], ['filtered', '目录内容未显示', '暂无可显示的内容。', '1 项未显示']);
+    if (metadataRestricted) {
+      await page.goto(`${server.url}/filtered/`);
+      await page.waitFor(`document.querySelector('.empty-state') !== null`, 2500);
+      const filtered = await page.evaluate(`({ state: document.querySelector('.empty-state')?.dataset.emptyState, title: document.querySelector('.empty-state h1')?.textContent, desc: document.querySelector('.empty-desc')?.textContent, chip: document.querySelector('.empty-chip')?.textContent.trim() })`);
+      t.eq('filtered empty state copy reports the unreadable count', [filtered.state, filtered.title, filtered.desc, filtered.chip], ['filtered', '目录内容未显示', '暂无可显示的内容。', '1 项未显示']);
+    } else {
+      t('filtered browser copy skipped (process can stat mode-0444 entries as root)', true);
+    }
 
     // Archive notices are visible through the native details summary.
     await page.goto(`${server.url}/links.zip/`);
@@ -120,11 +131,12 @@ async function browserCopy(t, ctx, server) {
     const link = newSettingsLink(server);
     await page.goto(link);
     await page.waitFor(`location.pathname === '/settings' && document.getElementById('settings-page') !== null`, 5000);
-    const settings = await page.evaluate(`({ origin: location.origin, title: document.title, lang: document.documentElement.lang, h1: document.querySelector('.settings-standalone-head h1')?.textContent, islands: document.body.dataset.islands, buttons: Array.from(document.querySelectorAll('.settings-actions button')).map((b) => [b.value, b.textContent.trim()]), help: document.querySelectorAll('[data-tip]').length, helpPanels: document.querySelectorAll('.field-help').length, cmd: document.body.innerText.includes('mirador settings-link') || document.body.innerText.includes('mirador run'), topbar: !!document.querySelector('.topbar'), trustText: /Trust|trust|html_port|html-port|安全模式|安全级别|第二 origin/.test(document.body.innerText), fields: Array.from(document.querySelectorAll('input[name], select[name], textarea[name]')).map((el) => el.name) })`);
+    const settings = await page.evaluate(`({ origin: location.origin, title: document.title, lang: document.documentElement.lang, h1: document.querySelector('.settings-standalone-head h1')?.textContent, islands: document.body.dataset.islands, buttons: Array.from(document.querySelectorAll('.settings-actions button')).map((b) => [b.value, b.textContent.trim()]), help: document.querySelectorAll('.field-help-trigger').length, helpPanels: document.querySelectorAll('.field-help').length, mediaHosts: document.querySelectorAll('.media-viewer-host').length, cmd: document.body.innerText.includes('mirador settings-link') || document.body.innerText.includes('mirador run'), topbar: !!document.querySelector('.topbar'), trustText: /Trust|trust|html_port|html-port|安全模式|安全级别|第二 origin/.test(document.body.innerText), fields: Array.from(document.querySelectorAll('input[name], select[name], textarea[name]')).map((el) => el.name) })`);
     t.eq('settings page is a standalone zh-CN document with only the settings island', [settings.origin === server.settingsUrl, settings.title, settings.lang, settings.h1, settings.islands, settings.topbar], [true, '设置 · mirador', 'zh-CN', '设置', 'settings', false]);
     t.eq('settings page shows 保存 / 保存并重启 without command lines', [settings.buttons, settings.cmd], [[['save', '保存'], ['restart', '保存并重启']], false]);
     t.eq('settings page has no Trust/safe/html_port copy or form fields', [settings.trustText, settings.fields.filter((name) => ['trust', 'trusted', 'safe', 'security_level', 'html_port', 'html-port'].includes(name))], [false, []]);
     t.eq('settings page exposes help triggers and panels without asserting a fixed count', [settings.help > 0, settings.helpPanels > 0], [true, true]);
+    t.eq('standalone settings page never mounts the global media viewer host', settings.mediaHosts, 0);
     await page.evaluate(`(() => { const input = document.querySelector('input[name="archive_max_depth"]'); input.value = '3'; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await click(page, 'button[value="restart"]');
     const confirmOpen = await page.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 2500);
@@ -146,10 +158,16 @@ async function rootEmptyCopy(t, ctx) {
 }
 
 export async function run(t, ctx) {
-  await prepare(ctx);
-  await withServer({ root: ctx.fixtureRoot }, async (server) => {
-    await pageCopy(t, server);
-    await browserCopy(t, ctx, server);
-  });
+  const filteredDir = await prepare(ctx);
+  try {
+    await chmod(filteredDir, 0o444);
+    const metadataRestricted = await stat(join(filteredDir, 'keep.md')).then(() => false, () => true);
+    await withServer({ root: ctx.fixtureRoot }, async (server) => {
+      await pageCopy(t, server, metadataRestricted);
+      await browserCopy(t, ctx, server, metadataRestricted);
+    });
+  } finally {
+    await chmod(filteredDir, 0o755).catch(() => {});
+  }
   await rootEmptyCopy(t, ctx);
 }

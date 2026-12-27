@@ -11,11 +11,11 @@ integration: tests/integration/export/web.mjs
 
 ### 服务端入口与 token
 
-`?__mirador=offline` 仅对 Markdown 文件、Markdown 预览与导出插件均启用时进入 `offline_package`；其他文件 404。导出不再受 trust/safe/open 门禁限制：没有安全模式 403、没有 trusted 检查、没有一次性 `open` 令牌，`open` 查询参数被忽略。
+`?__mirador=offline` 仅对 Markdown 文件进入 `offline_package`；其他文件 404（导出与 Markdown 渲染固定内置，无插件开关）。导出不再受 trust/safe/open 门禁限制：没有安全模式 403、没有 trusted 检查、没有一次性 `open` 令牌，`open` 查询参数被忽略。
 
 无 `token` 时必须有 `prepare=1`（否则 400 JSON `{"error":"缺少 prepare 参数"}`）；`HEAD` 的 prepare 返回 405。prepare 同步调用 `offline::build_zip`，生成临时 ZIP 并返回 `{token,name,size,files}`，`name` 是 `<词干>.zip`（去掉 `.markdown`/`.md`）；`files` 是实际写入 ZIP 的条目数（含 `_mirador/*` 共享资产，改写后的 CSS 资产只计一次）。token 池与文件夹打包共用：`MAX_ZIP_TOKENS=8`、`ZIP_TOKEN_TTL=600s`、单包与池内总大小均受 `folder_zip_max_bytes`（默认 256MB）限制；溢出时淘汰最旧 token；单包超限返回 413 JSON（「离线包过大，无法导出」）。`?__mirador=offline&token=` 时必须路径与令牌绑定的 `rel` 完全一致才消费并下载，否则 410 且不消费；下载为 `application/zip` 附件，token 单次使用；未知/过期/重用均 410 文本「下载链接已失效，请重新点击下载」。`HEAD` 下载按 `stream_temp_zip` 返回头。临时 ZIP 在响应体结束/被丢弃或 token 被淘汰时删除。
 
-归档内 Markdown 的 offline 请求沿用同一入口、门禁与 token 语义：`rel` 仍是虚拟路径（如 `sample.zip/docs/a.md`），下载名仍取虚拟 rel 词干（`a.zip`），token 仍绑定虚拟 `rel`、单次使用并与文件夹打包共享池。离线包以归档最内层解压树为 root、入口相对该解压树路径（由 `walk.path.strip_prefix(win_root)` 得出，如 `docs/a.md`；嵌套 `outer.zip/inner.zip/doc.md` 取最内层树下的路径）构建，因此 ZIP 含入口 `index.html`、入口可达的文档与资源，不混入真实 root 文件或未引用条目；若入口无法映射到解压树（如归档链接解析到树外宿主路径），退回按真实 root 解析的原有行为（包内仅共享资产）。归档离线始终跟随解压根内链接文档，不读取根外；Export/Markdown 预览插件关闭或非 Markdown 条目仍 404。
+归档内 Markdown 的 offline 请求沿用同一入口、门禁与 token 语义：`rel` 仍是虚拟路径（如 `sample.zip/docs/a.md`），下载名仍取虚拟 rel 词干（`a.zip`），token 仍绑定虚拟 `rel`、单次使用并与文件夹打包共享池。离线包以归档最内层解压树为 root、入口相对该解压树路径（由 `walk.path.strip_prefix(win_root)` 得出，如 `docs/a.md`；嵌套 `outer.zip/inner.zip/doc.md` 取最内层树下的路径）构建，因此 ZIP 含入口 `index.html`、入口可达的文档与资源，不混入真实 root 文件或未引用条目；若入口无法映射到解压树（如归档链接解析到树外宿主路径），退回按真实 root 解析的原有行为（包内仅共享资产）。归档离线始终跟随解压根内链接文档，不读取根外；非 Markdown 条目仍 404。
 
 ### `build_zip` 打包
 
@@ -42,7 +42,9 @@ integration: tests/integration/export/web.mjs
 | 目录过滤/编码 | `sub/` 有 `a#b&c.md`、`.hidden.md`、`node_modules`、`target` | 目录页列可见项；链接 `a%23b%26c.md.html`；隐藏项不进包、不在列表 | 单元 + 集成 |
 | 子目录入口 | `nested/entry.md` | 入口 `index.html`；`nested/sibling.md.html`；相对链接 `nested/…` 与 `../index.html` | 单元 |
 | root 内链接跟随 | root 内链接文档、目录与软链接；`../outside.md` 根外目标 | 始终递归打包根内文档/资源；根内软链接按目标打包；根外目标不读取、不打包 | 单元 |
-| 入口门禁 | 非 Markdown / 插件关闭 / Markdown 关闭 | 非 Markdown 与目录标记 404/忽略；插件关闭 404 且岛不挂；Markdown 关闭 404 | 单元 + 集成 |
+| 入口门禁 | 非 Markdown / 目录标记 | 非 Markdown 404；目录路径上的标记不进入离线入口（按目录页处理） | 单元 + 集成 |
+| 常开入口 | Markdown `/doc.md` | `?__mirador=export` 200 渲染页、`?__mirador=offline&prepare=1` 200 JSON（无插件开关） | 集成 |
+| 格式化器全关 | 全部可选格式化器被禁用 | Markdown 入口与归档内 Markdown 入口仍可 `prepare=1` 返回 token | 单元 |
 | token 错误 | 缺 prepare、HEAD prepare、错误/未知/重用 token | 400 JSON；405；410 文本；路径不符不消费 | 单元 + 集成 |
 | 共享池/数量 | 9 次 offline prepare；再 mint 文件夹 zip | 第 1 个被淘汰、第 9 个有效；文件夹 token 继续淘汰最旧 offline；文件夹 token 可下载 | 单元 + 集成 |
 | 总大小/TTL | 小限制 `folder_zip_max_bytes`、`--folder-zip-max-bytes 1` | 总量超限淘汰最旧；单包超限 413；跨层契约固定 `ZIP_TOKEN_TTL=600`、`MAX_ZIP_TOKENS=8` | 单元 + 集成 + 跨层契约脚本 |
@@ -53,13 +55,13 @@ integration: tests/integration/export/web.mjs
 | 离线表格布局 | 解压后 `doc.md.html` 的长网址表 | 共享列宽运行时生效；短列 96px、地址列拿剩余宽度并换行；表格铺满正文、不滚动 | 集成 |
 | 归档虚拟入口 | `sample.zip/docs/a.md` | `?__mirador=export` 200；prepare 返回 `a.zip`，files 等于实际条目数；ZIP 含 `index.html`（入口正文、包内相对链接/图片）、可达文档/资源与 `_mirador/*`；真实 root 与未引用条目不入包；token 单次 | 单元 + 集成 |
 | 归档嵌套入口 | `outer.zip/inner.zip/doc.md` / `nested.zip/inner.zip/docs/a.md` | 以最内层解压树为 root、入口取相对路径；ZIP 含 `index.html`、引用文档与图片、`_mirador/*`；files 等于实际条目数 | 单元 + 集成 |
-| 归档门禁 | 插件关闭、非 Markdown | Export/Markdown 插件关闭或非 Markdown 404；归档离线始终跟随解压根内链接文档 | 单元 + 集成 |
+| 归档门禁 | 非 Markdown | 非 Markdown 404；归档离线始终跟随解压根内链接文档 | 单元 + 集成 |
 | `files` 统计 | 含改写 CSS 资产 / CSS 冲突改名 | `files` 等于 ZIP 实际条目数；每个改写 CSS 只写/计一次；prepare 与 builder 一致 | 单元 + 集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/export/web/EXP-05/README.md`](../../../../tests/fixtures/export/web/EXP-05/README.md)，含 `doc.md`（长网址表）、`simple.md`、`guide.md`、`nested/`、`sub/`（隐藏项与 `a#b&c.md`）、`page.html`+`assets/`、`collision.md`+`index.html`、`dir-conflict.md`+`pages/`、`encoding.md`+GBK `gbk.*`、小图片；`sample.zip` 由集成场景动态生成（含入口 Markdown、链接文档、HTML、CSS 与图片）。
-- 单元：`tests/unit_export.rs::web::exp_05_offline_package_tokens_security`，覆盖 `build_zip` 全部布局/改写/冲突/字体/编码/路径穿越、离线页内联表格运行时与共享 CSS 规则、始终跟随根内链接文档与软链接、根外目标不读取、`files` 实际条目数（含多 CSS 与 CSS 冲突改名）、prepare 与 token 生命周期/入口门禁/共享池/总大小、归档入口（解压树为 root、嵌套最内层树、真实 root 隔离、插件门禁）。
+- 单元：`tests/unit_export.rs::web::exp_05_offline_package_tokens_security`，覆盖 `build_zip` 全部布局/改写/冲突/字体/编码/路径穿越、离线页内联表格运行时与共享 CSS 规则、始终跟随根内链接文档与软链接、根外目标不读取、`files` 实际条目数（含多 CSS 与 CSS 冲突改名）、prepare 与 token 生命周期/入口门禁/共享池/总大小、格式化器全关仍可 prepare、归档入口（解压树为 root、嵌套最内层树、真实 root 隔离、非 Markdown 门禁）。
 - 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定 `src/server.rs` 的 `ZIP_TOKEN_TTL = 600s`、`MAX_ZIP_TOKENS = 8`、池满淘汰循环与总大小上限判定；TTL 时长无法用行为等待覆盖。
 - 集成：`tests/integration/export/web.mjs` 的 `EXP-05`（`_web-05.mjs`），真实二进制 HTTP、ZIP 读写、`files` 实际条目数、归档离线入口/资源/嵌套、浏览器进度/确认/错误、`file://` 离线运行与表格列宽布局。
 - 实现入口：[`src/offline.rs`](../../../../src/offline.rs)（`build_zip`、`collect_package_sources`、`package_path_map`、`build_page_entries`、`offline_page_html`、`write_package_zip`）、[`src/offline/html.rs`](../../../../src/offline/html.rs)、[`src/offline/rewrite.rs`](../../../../src/offline/rewrite.rs)、[`src/server/content.rs`](../../../../src/server/content.rs)（`offline_package`/`offline_package_with_source`）、[`src/server/browse/archive_offline.rs`](../../../../src/server/browse/archive_offline.rs)（归档内 Markdown 的离线入口与解压树映射）、[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（token 下载）、[`src/server.rs`](../../../../src/server.rs)（`store_zip_token`/`ZIP_TOKEN_TTL`/`MAX_ZIP_TOKENS`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`runOfflineExport`）、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)。
@@ -70,6 +72,5 @@ integration: tests/integration/export/web.mjs
 - root 外链接（如 `../outside.md` 或指向 root 外的软链接）不读取、不打包，链接保持相对包 root 的根相对地址（真实 root 包如 `/guide.md`，归档包相对解压树如 `/docs/guide.md`），在 `file://` 下不能跳转；未在预算/限制内收集的链接同理。单文件 HTML 导出会把这类链接绝对化，离线包没有（构建期没有可用的站点 origin）。
 - `_mirador/offline.css` 保留完整 app.css 的色板与大部分样式（只重写 `@font-face`、追加 Markdown/Highlight/离线补充），不按主题/色板裁剪；主题/色板通过 html 属性选择，体积大于单文件导出。
 - TTL（600s）与池上限（8）由 `tests/check-source-contracts.mjs` 固定；集成无法等待 10 分钟，未验证真实时间到期。总大小默认 256MB 的精确池行为在单元用 `with_limits` 验证，集成用 `--folder-zip-max-bytes 1` 验证 413。
-- 插件关闭时导出按钮在服务端标记中仍存在（EXP-01 已知边界）；本场景仅验证入口状态码与离线项行为。
 - 客户端 >1GiB 确认通过拦截 prepare 响应触发，真实服务器不会在测试中生成 1GiB 包；提示按 `(size/1024^3).toFixed(1)` 显示，实测 1073741825 字节显示「1.0 GB」。
 - 离线页复制按钮在 `file://` 下依赖 `execCommand` 回退（或安全上下文 Clipboard API）；自动化通过覆盖 `execCommand` 验证状态与动画，不验证系统剪贴板实际内容。

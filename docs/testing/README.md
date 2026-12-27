@@ -72,6 +72,53 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - 报告：[`reports/2026-12-27-unit-test-decoupling.md`](reports/2026-12-27-unit-test-decoupling.md)
 - 证据：[`evidence/2026-12-27/unit-test-decoupling/`](evidence/2026-12-27/unit-test-decoupling/)
 
+2026-12-27 前端应用壳、客户端路由、首访加载与可插拔能力改造（浏览器顶层导航先返回快速外壳与骨架，`X-Mirador-Page` 接口返回页面载荷，应用内客户端路由与历史、加载卡/超时、动态高亮资源、原生文档 bypass；新增 UI-12；删除无 JS 降级 UI-08 与全局搜索；新增外观主题/全站导航/文内目录/页内查找与复制/文件夹打包下载能力开关，`ext-highlight` 与 `ext-source` 解耦；`ALL LOCAL CHECKS PASSED`）：
+
+- 报告：[`reports/2026-12-27-frontend-app-capabilities.md`](reports/2026-12-27-frontend-app-capabilities.md)
+- 证据：[`evidence/2026-12-27/frontend-app-capabilities/`](evidence/2026-12-27/frontend-app-capabilities/)
+- 原型：[`evidence/2026-12-27/frontend-app-prototype/`](evidence/2026-12-27/frontend-app-prototype/)
+
+2026-12-27 全站导航媒体文件接入媒体岛（导航 `/_nav` 节点新增可选 `media` 字段；点击导航树里的图片/视频/音频不再直接打开原文件，而是复用页面媒体岛或由导航岛临时挂载同一查看器，单条播放列表、关闭导航并保持 URL、Esc 回焦 toggle；修饰键与无 `showModal` 保持原链接，Media 能力关闭时回退原文件；同步 BRW-07/BRW-08/MED-02 规范、夹具、单元与浏览器集成）：
+
+- 报告：[`reports/2026-12-27-nav-media-preview.md`](reports/2026-12-27-nav-media-preview.md)
+- 证据：[`evidence/2026-12-27/nav-media-preview/`](evidence/2026-12-27/nav-media-preview/)
+
+2026-12-27 媒体查看器工具栏：网页全屏改用独立图标 `open_in_full`（适应窗口保留 `fit_screen`，不再与网页全屏共用同一图标；新增图标映射与 UI 子集选择器、重建 61 图标的子集字体；行为/文案/布局不变；同步 MED-03 与 UI-10 规范、单元与浏览器集成）：
+
+- 报告：[`reports/2026-12-27-media-toolbar-icons.md`](reports/2026-12-27-media-toolbar-icons.md)
+- 证据：[`evidence/2026-12-27/media-toolbar-icons/`](evidence/2026-12-27/media-toolbar-icons/)
+
+2026-12-27 移除内置功能开关、仅保留格式化器可选（12 个内置功能插件移出插件宿主，全部固定常开；`PluginHost` 只保留核心能力记录与格式化器/系统工具/外部工具；媒体查看器改为文档级全局服务，页面 `data-islands` 不再含 `media`；设置页只剩核心能力与格式化器两组、摘要副标题「核心能力与可选格式化器」，删除 12 张 `ext-*` 卡片/帮助与两个插件分组；功能不删；同步 PLG-01/02/04、UI/BRW/MED/SRC/EXP/SEC/SET 等规范、夹具说明、单元/集成/契约测试）：
+
+- 报告：[`reports/2026-12-27-remove-builtin-switches.md`](reports/2026-12-27-remove-builtin-switches.md)
+- 证据：[`evidence/2026-12-27/remove-builtin-switches/`](evidence/2026-12-27/remove-builtin-switches/)
+- 原型：[`evidence/2026-12-27/plugin-switch-removal-prototype/`](evidence/2026-12-27/plugin-switch-removal-prototype/)
+
+2026-12-27 岛运行时收敛与清单契约（新增共享 `island-runtime.ts`，app.ts 与 app-shell.ts 共用；统一 `when` 懒调度/单例/清理/跨路由取消与 `registry` 诊断；`export` 保持 immediate、换页清除 ready 标志、重复清单名去重；未知岛名不再静默跳过；错误页回退清单命名常量；UI-10 新增注册表↔清单交叉校验、未知岛名注入、idle/visible 懒挂载与取消探针；两轮共 23 个测试文件收敛重复完整清单断言，完整页面清单矩阵保留在 UI-01/UI-10，设置页/错误页专用契约保留精确断言；不改变界面/文案/SSR/功能）：
+
+- 报告：[`reports/2026-12-27-island-runtime-contract.md`](reports/2026-12-27-island-runtime-contract.md)
+- 证据：[`evidence/2026-12-27/island-runtime-contract/`](evidence/2026-12-27/island-runtime-contract/)
+
+2026-12-27 岛运行时 P2：archive 显式标记与 export 拆分（`archive` 岛改由 `Page::archive_unlock` 显式触发，普通文档正文含 marker 不再误挂；`export.ts` 从 908 行拆为公开 facade + `standalone/confirm/render/menu` 四个模块，`run.ts` 直连子模块；行为/文案/断言数不变；动态 import、岛上下文 API 与跨语言 codegen 经评估不做并记录理由）：
+
+- 报告：[`reports/2026-12-27-island-runtime-p2.md`](reports/2026-12-27-island-runtime-p2.md)
+- 证据：[`evidence/2026-12-27/island-runtime-p2/`](evidence/2026-12-27/island-runtime-p2/)
+
+2026-12-27 构建脚本格式化与特殊文件名高亮修复（`web/build.mjs` 因混用尾逗号风格被内容门拒绝全部 Prettier 候选、回落到 144 行保守排版；内容门现仅对 JS/TS 闭合符前尾逗号按排版放行，并新增 build.mjs 浏览器回归；`.gitignore`/`.gitmodules`/`Cargo.lock` 增加文件名级标签与 hljs 映射；含修改过程记录与架构改进分析）：
+
+- 报告：[`reports/2026-12-27-format-highlight-fixes.md`](reports/2026-12-27-format-highlight-fixes.md)
+- 证据：[`evidence/2026-12-27/format-highlight-fixes/`](evidence/2026-12-27/format-highlight-fixes/)
+
+2026-12-27 统一文件类型元数据与内容保持门结构优化（新增 `src/file_types.rs` 单一登记表统一语言标签/hljs 高亮/目录图标/文本判定与内置 Prettier 映射，补齐别名与特殊文件并修正 `.toml`/`Cargo.lock` 等显示；新增 `trailing-comma.ts`/`equivalence.ts`，把 JS/TS 尾逗号特判升级为按语言家族的显式格式等价规则与共享分析，clike 候选覆盖 `none`/`es5`/`all`；混用风格 `web/build.mjs` 识别为 `es5`；同步契约、功能规范、夹具、报告与证据）：
+
+- 报告：[`reports/2026-12-27-file-type-registry-content-gate.md`](reports/2026-12-27-file-type-registry-content-gate.md)
+- 证据：[`evidence/2026-12-27/file-type-registry-content-gate/`](evidence/2026-12-27/file-type-registry-content-gate/)
+
+2026-12-27 默认全显示与导航一致性（按用户确认移除隐藏目录、`SKIP_DIRS`、`.DS_Store` 默认过滤；目录列表与导航树都显示全部条目，符号链接/FIFO/socket 作为文件行/文件节点、导航不展开链接目录；`filtered` 空态仅保留 metadata 读取失败；保留路径/越界安全边界与文件夹打包跳过链接；设置页“忽略文件夹”登记为 Issue #276、默认不忽略；开发前 `git gc` 使 `.git` 738→384 MB；报告含架构与性能分析及实测）：
+
+- 报告：[`reports/2026-12-27-default-show-all-navigation.md`](reports/2026-12-27-default-show-all-navigation.md)
+- 证据：[`evidence/2026-12-27/default-show-all-nav/`](evidence/2026-12-27/default-show-all-nav/)
+
 ## 旧文档与旧测试
 
 本轮的旧文档（历史 ADR、研究、发布说明、旧手册/参考/报告/证据）与旧测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）已在新规范、新夹具、新单元测试与新集成测试全部通过后删除；Git 历史保留追溯。当前仓库只保留新功能台账与工程门禁所需的文档；不再维护旧编号和旧测试命令。

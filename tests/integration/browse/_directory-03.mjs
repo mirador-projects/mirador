@@ -138,62 +138,46 @@ export async function runBrw03(t, ctx) {
         parentEncoded: emptySection(chinese.text).includes(`href="/${encodePath('中文 目录')}/" data-empty-action="parent"`),
       }, { hasDouble: false, parentEncoded: true });
 
-      const filtered = await fetchText(`${server.url}/filtered/`);
-      const filteredSection = checkEmpty(t, 'filtered', filtered.text, {
-        kind: 'filtered',
-        state: 'filtered',
-        filtered: 2,
-        actions: { parent: '/' },
-        noHome: true,
-        texts: ['<h1 id="empty-title">目录内容未显示</h1>', '<p class="empty-desc">暂无可显示的内容。</p>', '<span>2 项未显示</span>', 'data-icon="info"'],
-      });
-      t.eq('BRW-03 filtered: copy never exposes skip rules or hidden names', ['node_modules', '隐藏或跳过', '被过滤'].filter((word) => filtered.text.includes(word)), []);
-      t.eq('BRW-03 filtered: chip uses the info icon, not a lock', {
-        chip: filteredSection.includes('class="empty-chip"'),
-        lock: filteredSection.includes('data-icon="lock"'),
-      }, { chip: true, lock: false });
+      // Default: every real entry is shown. Hidden directories, node_modules and
+      // .DS_Store are ordinary rows, never filtered or counted in an empty state.
+      const mixed = await fetchText(`${server.url}/filtered/`);
+      t.eq('BRW-03 hidden directories and SKIP_DIRS are ordinary rows', {
+        status: mixed.status,
+        head: mixed.text.includes('class="dir-head"'),
+        hiddenDir: mixed.text.includes('data-name=".hidden"'),
+        modulesDir: mixed.text.includes('data-name="node_modules"'),
+        empty: mixed.text.includes('class="empty-state"'),
+        filteredAttr: mixed.text.includes('data-empty-filtered'),
+      }, { status: 200, head: true, hiddenDir: true, modulesDir: true, empty: false, filteredAttr: false });
 
       const skipped = await fetchText(`${server.url}/skipped-only/`);
-      checkEmpty(t, 'skipped-only', skipped.text, {
-        kind: 'filtered',
-        state: 'filtered',
-        filtered: 1,
-        actions: { parent: '/' },
-        noHome: true,
-        texts: ['<span>1 项未显示</span>'],
-      });
-      t.eq('BRW-03 skipped-only: no internal skip names leak', ['node_modules', '隐藏或跳过'].filter((word) => skipped.text.includes(word)), []);
+      t.eq('BRW-03 SKIP_DIRS-only directory lists its node_modules row', {
+        status: skipped.status,
+        row: skipped.text.includes('data-name="node_modules"'),
+        empty: skipped.text.includes('class="empty-state"'),
+      }, { status: 200, row: true, empty: false });
 
       const dsOnly = await fetchText(`${server.url}/ds-store-only/`);
-      checkEmpty(t, '.DS_Store only', dsOnly.text, {
-        kind: 'empty',
-        state: 'shallow',
-        filtered: 0,
-        actions: { parent: '/' },
-        noHome: true,
-      });
-      t.eq('BRW-03 .DS_Store only: no chip rendered', emptySection(dsOnly.text).includes('empty-chip'), false);
+      t.eq('BRW-03 .DS_Store-only directory lists .DS_Store as a file row', {
+        status: dsOnly.status,
+        row: dsOnly.text.includes('data-file=".DS_Store"'),
+        empty: dsOnly.text.includes('class="empty-state"'),
+      }, { status: 200, row: true, empty: false });
 
       const hiddenOnly = await fetchText(`${server.url}/hidden-dir-only/`);
-      checkEmpty(t, 'hidden dir only', hiddenOnly.text, {
-        kind: 'filtered',
-        state: 'filtered',
-        filtered: 1,
-        actions: { parent: '/' },
-        noHome: true,
-        texts: ['<span>1 项未显示</span>'],
-      });
-      t.eq('BRW-03 hidden-dir-only never leaks the hidden directory name', hiddenOnly.text.includes('.hidden'), false);
+      t.eq('BRW-03 hidden-directory-only directory lists the .hidden row', {
+        status: hiddenOnly.status,
+        row: hiddenOnly.text.includes('data-name=".hidden"'),
+        empty: hiddenOnly.text.includes('class="empty-state"'),
+      }, { status: 200, row: true, empty: false });
 
       const dsHidden = await fetchText(`${server.url}/ds-hidden/`);
-      checkEmpty(t, '.DS_Store + hidden dir', dsHidden.text, {
-        kind: 'filtered',
-        state: 'filtered',
-        filtered: 1,
-        actions: { parent: '/' },
-        noHome: true,
-        texts: ['<span>1 项未显示</span>'],
-      });
+      t.eq('BRW-03 .DS_Store plus hidden directory lists both rows', {
+        status: dsHidden.status,
+        dsStore: dsHidden.text.includes('data-file=".DS_Store"'),
+        hiddenDir: dsHidden.text.includes('data-name=".hidden"'),
+        empty: dsHidden.text.includes('class="empty-state"'),
+      }, { status: 200, dsStore: true, hiddenDir: true, empty: false });
 
       const hiddenFile = await fetchText(`${server.url}/only-hidden-file/`);
       t.eq('BRW-03 hidden files are visible content, not empty', {
@@ -226,8 +210,9 @@ export async function runBrw03(t, ctx) {
           filtered: 2,
           actions: { parent: '/' },
           noHome: true,
-          texts: ['<span>2 项未显示</span>'],
+          texts: ['<h1 id="empty-title">目录内容未显示</h1>', '<p class="empty-desc">暂无可显示的内容。</p>', '<span>2 项未显示</span>', 'data-icon="info"'],
         });
+        t.eq('BRW-03 metadata-failure copy never exposes skip rules or hidden names', ['node_modules', '隐藏或跳过', '被过滤'].filter((word) => nostats.text.includes(word)), []);
       } else {
         t('BRW-03 metadata-failure state skipped (process can stat mode-0444 entries as root)', true);
       }
@@ -298,13 +283,11 @@ export async function runBrw03(t, ctx) {
       });
       await withServer({ root: emptyRootDs, noSettings: true }, async (dsServer) => {
         const reply = await fetchText(`${dsServer.url}/`);
-        checkEmpty(t, 'root with only .DS_Store', reply.text, {
-          kind: 'empty',
-          state: 'root',
-          root: true,
-          noHome: true,
-          texts: ['根目录为空'],
-        });
+        t.eq('BRW-03 root with only .DS_Store is a normal listing', {
+          status: reply.status,
+          row: reply.text.includes('data-file=".DS_Store"'),
+          empty: reply.text.includes('class="empty-state"'),
+        }, { status: 200, row: true, empty: false });
       });
       const rootRestricted = await readdir(lockedRoot).then(() => false, () => true);
       if (rootRestricted) {
@@ -468,24 +451,6 @@ export async function runBrw03(t, ctx) {
 
       });
 
-    // ---------- No-JS empty state links (server-rendered) ----------
-    await ctx.withPage(async (page) => {
-      await page.send('Emulation.setScriptExecutionDisabled', { value: true });
-      await page.goto(`${server.url}/parent/child-empty/`);
-      t.eq('BRW-03 no-JS empty state keeps server-rendered copy and real links', await page.evaluate(`(() => {
-        const el = document.querySelector('.empty-state');
-        return {
-          state: el?.dataset.emptyState,
-          title: el.querySelector('h1')?.textContent,
-          parent: document.querySelector('[data-empty-action="parent"]')?.getAttribute('href'),
-          home: document.querySelector('[data-empty-action="home"]')?.getAttribute('href'),
-          dirHead: document.querySelector('.dir-head') !== null,
-        };
-      })()`), { state: 'deep', title: '此目录为空', parent: '/parent/', home: '/', dirHead: false });
-      await page.evaluate(`document.querySelector('[data-empty-action="parent"]').click()`);
-      t.eq('BRW-03 no-JS parent action lands on the parent directory', await page.waitFor(`location.pathname === '/parent/' && document.readyState === 'complete'`, 5000), true);
-      t.eq('BRW-03 parent page lists the empty child directory', await page.evaluate(`document.querySelector('.dir-row[data-name="child-empty"]') !== null`), true);
-    });
     });
   } finally {
     await chmod(nostatsDir, 0o755).catch(() => {});

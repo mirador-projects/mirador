@@ -16,7 +16,7 @@ integration: tests/integration/source/view.mjs
 - **同时分块**：若文件同时满足 `>256 KiB` 且 `>500` 行，仍按 SRC-02 的分块规则输出完整文本（每块纯数字 gutter、`source-chunked`），并同时带 `data-source-lite="1"`；提示同时包含轻量通知与「文件较大（…）」分块说明，但无锚点、语言类、高亮或格式化。
 - **按文件类型**：超限 Markdown 直开直接进入轻量源码页，不渲染 `.markdown-body`、不显示「预览」/导出；`?raw=1` 相同。超限 HTML 直开仍是原始 HTML 文档（无 mirador 外壳、无 CSP、原字节）；`?raw=1` 源码页为轻量。图片/音视频不受 `--max-preview` 限制，始终原字节内联，只有显式 `?download=1` 才是附件；目录行仍保留媒体标记。
 - **下载与编码**：`?download=1` 永远返回原字节附件，不受轻量模式影响；非 HTML 文本的下载 `Content-Type` 带检测 charset（如 GBK → `text/plain; charset=gbk`），轻量页编码徽标与复制 `data-charset` 同为检测结果。HTML 下载保持 `text/html` 且不强制 charset。
-- **无 JS**：轻量页的完整文本与纯数字 gutter 已由服务端输出；禁用脚本后仍可读全文。分块轻量页在没有 JS 时没有锚点，因此 `#L` 不可用。
+- **无 JS 降级**：已移除；禁用脚本不再承诺轻量页可读、分块或 `#L` 定位。
 
 ## 分支矩阵
 
@@ -34,21 +34,20 @@ integration: tests/integration/source/view.mjs
 | 超限 HTML | `page.html` 与 `?raw=1` | 直开原字节 HTML；源码页轻量且保留预览动作 | 单元 + 集成 |
 | 媒体不受限 | 40–42 B PNG/MP4/WAV 配 1 B/32 B 上限 | 原字节内联、无附件头、目录保留媒体标记；仅 `?download=1` 附件 | 单元 + 集成 |
 | 下载/编码 | `gbk-lite.txt`、`big.md`、`page.html` | 原字节附件；文本下载带检测 charset；HTML 不强制 charset | 单元 + 集成 |
-| 无 JS | 禁用脚本打开分块轻量页 | 2 块全文可读、0 锚点、无 minimap/find | 集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/source/view/SRC-03/README.md`](../../../../tests/fixtures/source/view/SRC-03/README.md)（`small.txt` 10 B、`exact.txt` 32 B、`over.txt` 33 B、`empty.txt`、`guide.md`、`big.md`、`page.html`、`img.png`/`clip.mp4`/`tone.wav`、`gbk-lite.txt`、`longline.txt`；分块轻量文件由集成临时生成）。
-- 单元测试：[`tests/unit/source/view/src_03_lightweight_source_mode.rs`](../../../../tests/unit/source/view/src_03_lightweight_source_mode.rs)（`cargo test --test unit_source view::src_03`），覆盖严格上限/0 值/空文件、轻量属性与岛屿、分块轻量、Markdown/HTML/媒体/下载/编码、无 JS 静态标记及夹具大小守卫。
-- 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-03`（`node tests/run-feature.mjs SRC-03`），真实 HTTP 与 Chrome 验证轻量页实际行为、分块轻量无 JS 可读、`--max-preview 0` 恢复普通源码。
+- 单元测试：[`tests/unit/source/view/src_03_lightweight_source_mode.rs`](../../../../tests/unit/source/view/src_03_lightweight_source_mode.rs)（`cargo test --test unit_source view::src_03`），覆盖严格上限/0 值/空文件、轻量属性与岛屿、分块轻量、Markdown/HTML/媒体/下载/编码、轻量静态标记及夹具大小守卫。
+- 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-03`（`node tests/run-feature.mjs SRC-03`），真实 HTTP 与 Chrome 验证轻量页实际行为、分块轻量以及 `--max-preview 0` 恢复普通源码。
 - 实现入口：[`src/server/source.rs`](../../../../src/server/source.rs)（`source_lite`、`source_lite_notice`、`source_lines_plain`）、[`src/server/page.rs`](../../../../src/server/page.rs)（轻量岛屿剔除与 highlight 资产判断）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（Markdown 超限/HTML 分支）、[`web/src/islands/source.ts`](../../../../web/src/islands/source.ts)（轻量早退）、[`web/src/islands/minimap.ts`](../../../../web/src/islands/minimap.ts)（轻量不挂）。
 
 ## 已知边界
 
 - **轻量 HTML 源码页仍带预览动作**：`source_page_head` 对非 Markdown 的 HTML 动作在两分支之外追加预览链接，因此轻量 HTML 源码页动作是「复制 / 下载 / 预览」，而轻量 Markdown 没有预览。测试固定了当前行为，未修改生产代码。
-- **轻量通知是固定文案**：即使高亮插件已关闭或没有格式化器，通知仍写「关闭语法高亮、缩略图、页内搜索和行锚点」；它以当前模式语义为准，不随插件状态动态改写。
+- **轻量通知是固定文案**：即使没有格式化器，通知仍写「关闭语法高亮、缩略图、页内搜索和行锚点」；它以当前模式语义为准，不随运行环境动态改写。
 - **媒体判定在文件类型层，不在源码页**：`--max-preview` 只作用于需要服务端解码/渲染的文本、源码与 Markdown/HTML 源码分支；媒体与二进制始终原字节内联，目录媒体标记也不受上限影响。
-- **HTML 回退/下载的 charset**：`streaming_charset` 只处理 Text/Markdown，HTML 直开、HTML `?download=1` 以及 `ext-source=false` 的 HTML 惰性 `text/plain` 回退都不强制 charset；这是 SRC-01/SEC-06 的既定边界。
+- **HTML 直开/下载的 charset**：`streaming_charset` 只处理 Text/Markdown，HTML 直开与 HTML `?download=1` 都不强制 charset；这是 SRC-01/SEC-06 的既定边界。
 - **`--max-preview` 与格式化上传上限是两套限制**：本类只验证源码页轻量判定；格式化上传/输出限制由 PLG 负责。
 - **`data-source-lite` 的页面级检测**：`page.rs` 通过页面正文是否包含 `data-source-lite="1"` 字符串判定轻量，从而剔除 source/minimap 岛与高亮资产；没有单独的 Page 标记。该实现依赖字符串出现，不影响当前页面结构。
-- **无 JS 分块轻量没有 `#L`**：与 SRC-02 相同，分块锚点只在客户端生成；轻量 + 无 JS 时全文可读但无法通过 `#L` 定位，这是降级边界。
+- **分块轻量没有 `#L`**：与 SRC-02 相同，分块锚点只在客户端生成；轻量页无法通过 `#L` 定位，这是客户端增强边界。

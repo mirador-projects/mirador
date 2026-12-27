@@ -14,24 +14,19 @@ fn dir_row_html(
     rel: &str,
     name: &str,
     metadata: &std::fs::Metadata,
-    can_zip: bool,
     inside_archive: bool,
 ) -> String {
     let href_raw = join_href(rel, name, true);
     let href = escape_html(&href_raw);
     let (mtime_secs, time_label) = mtime_parts(metadata);
     let loading_scene = if inside_archive { "extract" } else { "generic" };
-    let zip_link = if can_zip {
-        format!(
-            "<a class=\"dl zip\" href=\"{href}?download=zip\" \
-             aria-label=\"打包下载 {name}\" data-tip=\"下载\" data-zip=\"1\">{download}\
-             <span class=\"dl-label\">下载</span></a>",
-            name = escape_html(name),
-            download = icon("download")
-        )
-    } else {
-        String::new()
-    };
+    let zip_link = format!(
+        "<a class=\"dl zip\" href=\"{href}?download=zip\" \
+         aria-label=\"打包下载 {name}\" data-tip=\"下载\" data-zip=\"1\">{download}\
+         <span class=\"dl-label\">下载</span></a>",
+        name = escape_html(name),
+        download = icon("download")
+    );
     format!(
         "<div class=\"dir-row\" data-kind=\"dir\" data-name=\"{name}\" data-mtime=\"{mtime_secs}\">\
          <span class=\"file-icon folder\">{icon}</span>\
@@ -48,7 +43,6 @@ fn dir_row_html(
 }
 
 fn file_row_html(
-    state: &AppState,
     rel: &str,
     name: &str,
     metadata: &std::fs::Metadata,
@@ -63,7 +57,7 @@ fn file_row_html(
     let loading_attr = link_scene
         .map(|scene| format!(" data-loading-scene=\"{scene}\""))
         .unwrap_or_default();
-    let source_link = if html && state.plugins.action(ActionKind::HtmlSource) {
+    let source_link = if html {
         format!(
             "<a class=\"dl\" href=\"{href}?raw=1\" title=\"查看 {name} 源码\" \
              aria-label=\"查看 {name} 源码\" data-loading-scene=\"preview\">{code}\
@@ -74,11 +68,7 @@ fn file_row_html(
     } else {
         String::new()
     };
-    let media = if state.plugins.preview(PreviewKind::Media) {
-        media_plugin::media_kind(Path::new(name))
-    } else {
-        None
-    };
+    let media = media_plugin::media_kind(Path::new(name));
     let media_attrs = media
         .map(|kind| {
             format!(
@@ -123,7 +113,6 @@ fn file_row_html(
 }
 
 async fn file_row_for_entry(
-    state: &AppState,
     dir_path: &Path,
     rel: &str,
     name: &str,
@@ -134,41 +123,32 @@ async fn file_row_for_entry(
     // FIFOs and other non-regular entries must not be opened just to classify
     // their preview type; their row still renders, without a loading scene.
     if !metadata.is_file() {
-        return file_row_html(state, rel, name, metadata, None);
+        return file_row_html(rel, name, metadata, None);
     }
-    let scene = file_link_scene(state, &dir_path.join(name), !archive_at_limit).await;
+    let scene = file_link_scene(&dir_path.join(name), !archive_at_limit).await;
     let scene = if inside_archive {
         scene.map(|_| "extract")
     } else {
         scene
     };
-    file_row_html(state, rel, name, metadata, scene)
+    file_row_html(rel, name, metadata, scene)
 }
 
 pub(super) async fn dir_rows_html(
-    state: &AppState,
     path: &Path,
     rel: &str,
     entries: &[(bool, String, std::fs::Metadata)],
-    can_zip: bool,
     archive_at_limit: bool,
     inside_archive: bool,
 ) -> String {
     let mut rows = String::new();
     for (is_dir, name, metadata) in entries {
         if *is_dir {
-            rows.push_str(&dir_row_html(rel, name, metadata, can_zip, inside_archive));
+            rows.push_str(&dir_row_html(rel, name, metadata, inside_archive));
         } else {
-            let row = file_row_for_entry(
-                state,
-                path,
-                rel,
-                name,
-                metadata,
-                archive_at_limit,
-                inside_archive,
-            )
-            .await;
+            let row =
+                file_row_for_entry(path, rel, name, metadata, archive_at_limit, inside_archive)
+                    .await;
             rows.push_str(&row);
         }
     }

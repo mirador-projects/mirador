@@ -1,0 +1,107 @@
+2026-12-27 统一文件类型元数据与内容保持门 — 演示服务真实页面冒烟
+
+服务：http://127.0.0.1:8000（MIRADOR_CONFIG_DIR=.logs/mirador-demo-config，二进制 target/release/mirador，启动于最新构建）
+脚本：/tmp/smoke-file-types.mjs（Node HTTP + 真实 Chrome 浏览器格式化 build.mjs）
+
+PASS icon .gitignore -> settings
+PASS icon .gitmodules -> settings
+PASS icon .gitattributes -> settings
+PASS icon Cargo.lock -> toml
+PASS icon notes.rst -> document
+PASS icon page.dtd -> xml
+PASS icon sample.sass -> sass
+PASS icon Gemfile -> ruby
+PASS icon sample.mts -> typescript
+PASS icon sample.vue -> html
+PASS icon .env.local -> settings
+PASS icon .npmrc -> settings
+PASS icon docker-compose.yml -> docker
+PASS icon Dockerfile.dev -> docker
+PASS icon Makefile.dev -> makefile
+PASS sample.mts label — 200 TypeScript
+PASS sample.mts highlight — language-typescript
+PASS sample.mts formatter — prettier-typescript
+PASS sample.mts format action present
+PASS sample.vue label — 200 Vue
+PASS sample.vue highlight — language-xml
+PASS sample.vue formatter — prettier-vue
+PASS sample.vue format action present
+PASS data.json5 label — 200 JSON5
+PASS data.json5 highlight — language-json
+PASS data.json5 formatter — prettier-json5
+PASS data.json5 format action present
+PASS data.jsonc label — 200 JSONC
+PASS data.jsonc highlight — language-json
+PASS data.jsonc formatter — prettier-jsonc
+PASS data.jsonc format action present
+PASS events.jsonl label — 200 JSON Lines
+PASS events.jsonl highlight — language-json
+PASS events.jsonl formatter — none
+PASS config.toml label — 200 TOML
+PASS config.toml highlight — language-toml
+PASS config.toml formatter — none
+PASS app.properties label — 200 Properties
+PASS app.properties highlight — language-properties
+PASS app.properties formatter — prettier-dot-properties
+PASS app.properties format action present
+PASS .env.local label — 200 Env
+PASS .env.local highlight — language-properties
+PASS .env.local formatter — prettier-dot-properties
+PASS .env.local format action present
+PASS .gitignore label — 200 Git Ignore
+PASS .gitignore highlight — language-properties
+PASS .gitignore formatter — none
+PASS .gitmodules label — 200 Git Config
+PASS .gitmodules highlight — language-ini
+PASS .gitmodules formatter — none
+PASS .gitattributes label — 200 Git Attributes
+PASS .gitattributes highlight — language-properties
+PASS .gitattributes formatter — none
+PASS Cargo.lock label — 200 TOML
+PASS Cargo.lock highlight — language-toml
+PASS Cargo.lock formatter — none
+PASS notes.rst label — 200 reStructuredText
+PASS notes.rst highlight — no language class
+PASS notes.rst formatter — none
+PASS page.dtd label — 200 DTD
+PASS page.dtd highlight — language-xml
+PASS page.dtd formatter — none
+PASS page.shtml label — 200 HTML
+PASS page.shtml highlight — language-xml
+PASS page.shtml formatter — prettier-html
+PASS page.shtml format action present
+PASS docker-compose.yml label — 200 Docker Compose
+PASS docker-compose.yml highlight — language-yaml
+PASS docker-compose.yml formatter — prettier-yaml
+PASS docker-compose.yml format action present
+PASS Dockerfile.dev label — 200 Dockerfile
+PASS Dockerfile.dev highlight — language-dockerfile
+PASS Dockerfile.dev formatter — none
+PASS Makefile.dev label — 200 Makefile
+PASS Makefile.dev highlight — language-makefile
+PASS Makefile.dev formatter — none
+PASS go.sum label — 200 Go Module
+PASS go.sum highlight — no language class
+PASS go.sum formatter — none
+PASS Gemfile label — 200 Ruby
+PASS Gemfile highlight — language-ruby
+PASS Gemfile formatter — none
+PASS build.gradle label — 200 Gradle
+PASS build.gradle highlight — language-gradle
+PASS build.gradle formatter — none
+PASS sample.sass label — 200 Sass
+PASS sample.sass highlight — no language class
+PASS sample.sass formatter — none
+PASS sample.lock label — 200 文本
+PASS sample.lock highlight — no language class
+PASS sample.lock formatter — none
+PASS web/build.mjs uses prettier-babel — 200 prettier-babel
+PASS web/build.mjs formats through Prettier in browser
+PASS web/build.mjs first line stays one-line import — "import { build, transform } from 'esbuild';"
+PASS web/build.mjs plugins array expanded by Prettier
+PASS web/build.mjs keeps es5 trailing comma layout
+PASS web/build.mjs formatting shows no dialog and no island errors — []
+
+98 PASS / 0 FAIL
+
+说明：覆盖 15 个目录图标映射、23 个源码页标签/高亮/格式化器组合、web/build.mjs 真实浏览器 Prettier 格式化（单行 import、plugins 展开、保留 es5 尾逗号、无失败弹窗/岛错误）。

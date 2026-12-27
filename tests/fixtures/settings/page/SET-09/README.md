@@ -1,7 +1,7 @@
-# SET-09 · 设置帮助、折叠与无 JS
+# SET-09 · 设置帮助与折叠
 
 夹具 root 提供 `doc.md` 与 `small.txt`。帮助触发器/面板完全由服务端渲染，测试用真实
-鼠标、键盘、视口与禁用脚本的浏览器验证交互。
+鼠标、键盘与视口的浏览器验证交互。
 
 ## 覆盖分支
 
@@ -10,12 +10,11 @@
 - 桌面 hover/focus 打开、浮层贴在字段控件下方/空间不足翻转到上方、可移入面板、约 170ms
   离开延迟、点击固定、再次点击/关闭按钮/外点/Esc/滚动/缩放/折叠 details 关闭、单开、
   焦点归还与 ARIA 同步。
-- 依赖 tooltip（`.plugin-deps .settings-help[data-tip]`）升级为真实 DOM 气泡，支持
-  hover/focus/click 与 Escape 关闭。
+- 插件卡片帮助：`format-prettier` 卡片的 `plugin-format-prettier` 面板含格式化说明；
+  `插件与能力` 内只有「核心能力」与「格式化器」两个嵌套组（当前没有卡片会渲染 `.plugin-deps`
+  依赖气泡）。
 - 窄屏 ≤720px 内联展开、不横向溢出；无 TLS 配置时无 `tls_clear` 帮助；全局页只含
   `format_max_upload_bytes` 帮助，无 `trusted`/`security_level` 帮助。
-- 无 JS：原生 `<details>` 折叠可用；`html.no-js` 下触发器隐藏，面板仍带 `hidden` 属性
-  （实测记录于规范「已知边界」）。
 
 ## 动态内容
 

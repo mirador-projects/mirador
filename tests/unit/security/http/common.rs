@@ -18,7 +18,7 @@ use tower::ServiceExt as _;
 
 #[path = "../../../support/plugin_host.rs"]
 mod plugin_host;
-pub(super) use plugin_host::builtins_without;
+pub(super) use plugin_host::formatters_disabled;
 
 pub(super) fn write_files(root: &Path, files: &[(&str, &str)]) {
     for (name, content) in files {

@@ -354,13 +354,6 @@ pub(super) fn plugin_summary_html(
         .iter()
         .filter(|record| record.descriptor.kind == crate::plugin::PluginKind::Core)
         .collect();
-    let content: Vec<_> = host
-        .records
-        .iter()
-        .filter(|record| {
-            record.descriptor.kind != crate::plugin::PluginKind::Core && !is_format_plugin(record)
-        })
-        .collect();
     let formatters: Vec<_> = host
         .records
         .iter()
@@ -401,17 +394,8 @@ pub(super) fn plugin_summary_html(
     }
     let core_html = plugin_group_html(
         "核心能力",
-        "文件树、原始文件打开/下载、导航、主题设置与安全外壳；核心能力不可关闭。",
+        "文件树、原始文件打开/下载、面包屑与安全外壳；核心能力不可关闭。",
         &core,
-        form,
-        overrides,
-        &providers,
-        false,
-    );
-    let content_html = plugin_group_html(
-        "内容与预览",
-        "文件内容渲染与预览扩展；关闭后回落到基础行为。",
-        &content,
         form,
         overrides,
         &providers,
@@ -430,10 +414,10 @@ pub(super) fn plugin_summary_html(
     format!(
         "<details class=\"settings-group settings-disclosure settings-plugins\" id=\"settings-plugins\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">插件与能力</span>\
-         <span class=\"settings-summary-desc\">核心能力、内容与预览、格式化器开关</span></span>\
+         <span class=\"settings-summary-desc\">核心能力与可选格式化器</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
-         {core_html}{content_html}{format_html}\
+         {core_html}{format_html}\
          <div class=\"plugin-footnote\"><p class=\"settings-path\">插件目录：<br>{dirs_lines}</p>{diagnostics}</div>\
          <input type=\"hidden\" name=\"plugins_form\" value=\"1\"></div></details>",
         chevron = icon("chevron"),

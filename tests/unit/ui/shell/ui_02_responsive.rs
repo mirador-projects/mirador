@@ -135,7 +135,18 @@ async fn page_markup_is_viewport_ready_and_js_agnostic() {
     assert_eq!(body.matches("class=\"action").count(), 7);
     assert!(body.contains("class=\"island-meta\""));
     assert!(body.contains("more-menu island-more") && body.contains("more-menu island-meta-menu"));
-    assert!(body.contains("data-islands=\"appearance nav islandhead more totop scrollbar filetools toc code linetarget media export\""));
+    // The responsive chrome islands (head + overflow menu) are the ones this
+    // matrix collapses; the media viewer is a global service, not an island.
+    let body_islands = attr(&body, "data-islands");
+    let body_tokens: Vec<&str> = body_islands.split_whitespace().collect();
+    assert!(
+        body_tokens.contains(&"islandhead") && body_tokens.contains(&"more"),
+        "responsive islands missing: {body_islands}"
+    );
+    assert!(
+        !body_tokens.contains(&"media"),
+        "media must not be a page island: {body_islands}"
+    );
     assert!(!body.contains("search-open") && !body.contains("search-pop"));
     assert!(body.contains("id=\"find-open\"") && body.contains("id=\"find-panel\""));
     // Both the directory table and the long-name fixture exist for the matrix.

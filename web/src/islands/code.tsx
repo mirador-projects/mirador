@@ -3,11 +3,13 @@ import { useRef } from 'preact/hooks';
 import { copyWithFeedback } from '../copy-feedback';
 import { Icon } from '../icons';
 import { hasExplicitLanguage, languageOf, whenHljsReady } from '../utils';
+import type { IslandCleanup } from '../types';
 
 const MAX_HIGHLIGHT_CHARS = 256 * 1024;
 
 function CodeBar({ code, lang, skipped }: { code: HTMLElement; lang: string; skipped: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
+  const fileTools = (document.body.dataset.islands || '').split(/\s+/).includes('filetools');
 
   return (
     <>
@@ -16,7 +18,7 @@ function CodeBar({ code, lang, skipped }: { code: HTMLElement; lang: string; ski
         {lang}
         {skipped ? ' · 高亮已关闭' : ''}
       </span>
-      <button
+      {fileTools ? <button
         ref={button}
         class="copy-btn"
         type="button"
@@ -27,19 +29,27 @@ function CodeBar({ code, lang, skipped }: { code: HTMLElement; lang: string; ski
       >
         <Icon name="copy" />
         <span class="copy-label">复制</span>
-      </button>
+      </button> : null}
     </>
   );
 }
 
-export function mountMarkdownCode(): void {
+export function mountMarkdownCode(): IslandCleanup {
   const article = document.querySelector('.markdown-body');
-  if (!article) return;
+  if (!article) return () => {};
+  let disposed = false;
   const pending = new Set<{
     wrapper: HTMLElement;
     observer: IntersectionObserver | null;
     highlight: () => void;
   }>();
+  const built: Array<{
+    wrapper: HTMLElement;
+    pre: HTMLElement;
+    bar: HTMLElement;
+    skipped: boolean;
+    code: HTMLElement;
+  }> = [];
 
   function currentRoot(): HTMLElement | null {
     const card = document.querySelector<HTMLElement>('.content-card');
@@ -49,7 +59,7 @@ export function mountMarkdownCode(): void {
   function observe(record: { wrapper: HTMLElement; observer: IntersectionObserver | null; highlight: () => void }): void {
     record.observer?.disconnect();
     const observer = new IntersectionObserver((entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
+      if (disposed || !entries.some((entry) => entry.isIntersecting)) return;
       observer.disconnect();
       pending.delete(record);
       whenHljsReady(record.highlight);
@@ -59,9 +69,11 @@ export function mountMarkdownCode(): void {
   }
 
   const breakpoint = window.matchMedia('(max-width: 900px)');
-  breakpoint.addEventListener('change', () => {
+  const onBreakpoint = (): void => {
+    if (disposed) return;
     for (const record of pending) observe(record);
-  });
+  };
+  breakpoint.addEventListener('change', onBreakpoint);
 
   const blocks = Array.from(article.querySelectorAll<HTMLElement>('pre > code'));
   for (const code of blocks) {
@@ -77,12 +89,13 @@ export function mountMarkdownCode(): void {
 
     const lang = languageOf(code);
     const skipped = Boolean(code.textContent && code.textContent.length > MAX_HIGHLIGHT_CHARS);
+    built.push({ wrapper, pre, bar, skipped, code });
     if (skipped) code.dataset.highlightSkipped = '1';
     render(<CodeBar code={code} lang={lang} skipped={skipped} />, bar);
 
     if (skipped || !hasExplicitLanguage(code)) continue;
     const highlight = () => {
-      if (!window.hljs) return;
+      if (disposed || !code.isConnected || !window.hljs) return;
       try {
         window.hljs.highlightElement(code);
       } catch {
@@ -98,4 +111,23 @@ export function mountMarkdownCode(): void {
       whenHljsReady(highlight);
     }
   }
+
+  let cleaned = false;
+  return () => {
+    if (cleaned) return;
+    cleaned = true;
+    disposed = true;
+    breakpoint.removeEventListener('change', onBreakpoint);
+    for (const record of pending) record.observer?.disconnect();
+    pending.clear();
+    for (const item of built) {
+      render(null, item.bar);
+      if (item.skipped) delete item.code.dataset.highlightSkipped;
+      if (item.wrapper.parentNode) {
+        item.wrapper.parentNode.insertBefore(item.pre, item.wrapper);
+        item.wrapper.remove();
+      }
+    }
+    built.length = 0;
+  };
 }

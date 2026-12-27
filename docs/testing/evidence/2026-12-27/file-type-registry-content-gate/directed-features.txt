@@ -1,0 +1,14 @@
+2026-12-27 统一文件类型元数据与内容保持门 — 定向功能场景
+
+命令：node tests/run-feature.mjs SRC-01 PLG-09 UI-10 BRW-02 PLG-05 PLG-08 --jobs 1
+结果：EXIT:0
+
+[BRW-02] PASS=73 FAIL=0
+[PLG-05] PASS=29 FAIL=0
+[PLG-08] PASS=122 FAIL=0
+[PLG-09] PASS=192 FAIL=0
+[SRC-01] PASS=183 FAIL=0
+[UI-10] PASS=91 FAIL=0
+Features: 6  assertions: 690 passed, 0 failed, 0 with zero assertions, 0 failed
+
+说明：使用真实 target/release/mirador 与真实 Chrome 浏览器；6 个场景共 690 条断言全部通过。

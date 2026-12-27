@@ -41,6 +41,9 @@ struct NavNode {
     file_kind: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     loading_scene: Option<&'static str>,
+    /// Media viewer kind (`image`/`video`/`audio`); absent for non-media files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    media: Option<&'static str>,
     /// `None` means "not loaded yet"; `Some([])` is a loaded empty directory.
     #[serde(skip_serializing_if = "Option::is_none")]
     children: Option<Vec<NavNode>>,
@@ -48,6 +51,7 @@ struct NavNode {
 
 struct NavEntry {
     is_dir: bool,
+    is_regular: bool,
     name: String,
     path: PathBuf,
     rel: String,
@@ -74,22 +78,15 @@ fn nav_file_kind(path: &Path) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy)]
-struct NavLinkOptions {
-    html_preview: bool,
-    markdown_preview: bool,
-    archive_preview: bool,
-}
-
-fn nav_link_scene(path: &Path, options: NavLinkOptions) -> Option<&'static str> {
-    if options.archive_preview && archive::ArchiveKind::detect(path).is_some() {
+fn nav_link_scene(path: &Path) -> Option<&'static str> {
+    if archive::ArchiveKind::detect(path).is_some() {
         return Some("extract");
     }
     if html_plugin::is_html_path(path) {
-        return options.html_preview.then_some("preview");
+        return Some("preview");
     }
     match nav_file_kind(path) {
-        "doc" if options.markdown_preview => Some("preview"),
+        "doc" => Some("preview"),
         "text" | "image" | "pdf" => Some("preview"),
         _ if media_plugin::media_kind(path).is_some() => Some("preview"),
         _ => None,
@@ -103,9 +100,9 @@ fn nav_rel_path(root: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
-/// Split an internal nav path into safe components. `dir` rejects hidden and
-/// skipped directories; `active` allows a hidden last segment (e.g. `.env`).
-pub(super) fn nav_path_parts(raw: &str, allow_hidden: bool) -> Option<Vec<String>> {
+/// Split an internal nav path into safe components. Hidden names are ordinary
+/// entries; only traversal and malformed forms are rejected.
+pub(super) fn nav_path_parts(raw: &str) -> Option<Vec<String>> {
     if raw.is_empty() || raw.len() > NAV_PATH_MAX_LEN {
         return None;
     }
@@ -121,9 +118,6 @@ pub(super) fn nav_path_parts(raw: &str, allow_hidden: bool) -> Option<Vec<String
                 if cfg!(windows) && segment.contains(':') {
                     return None;
                 }
-                if !allow_hidden && (segment.starts_with('.') || SKIP_DIRS.contains(&segment)) {
-                    return None;
-                }
                 parts.push(segment.to_string());
             }
         }
@@ -132,7 +126,7 @@ pub(super) fn nav_path_parts(raw: &str, allow_hidden: bool) -> Option<Vec<String
 }
 
 fn nav_active_spine(raw: &str) -> Option<HashSet<String>> {
-    let parts = nav_path_parts(raw, true)?;
+    let parts = nav_path_parts(raw)?;
     let mut spine = HashSet::new();
     let mut prefix = String::new();
     for part in parts {
@@ -146,10 +140,15 @@ fn nav_active_spine(raw: &str) -> Option<HashSet<String>> {
 }
 
 fn nav_dir_relative(raw: &str) -> Option<String> {
-    let parts = nav_path_parts(raw, false)?;
+    let parts = nav_path_parts(raw)?;
     Some(parts.join("/"))
 }
 
+/// Read every entry in `dir` in the same way the directory listing does:
+/// hidden names, `.DS_Store`, symlinks and special files are all included.
+/// Directories stay directories; symlinks (including links to directories) and
+/// special files become file-like navigation nodes, matching the listing's
+/// non-following metadata.
 fn read_nav_entries(root: &Path, dir: &Path, partial: &mut bool) -> std::io::Result<Vec<NavEntry>> {
     let read_dir = std::fs::read_dir(dir)?;
     let mut entries = Vec::new();
@@ -163,9 +162,6 @@ fn read_nav_entries(root: &Path, dir: &Path, partial: &mut bool) -> std::io::Res
             }
         };
         let name = entry.file_name().to_string_lossy().to_string();
-        if name == ".DS_Store" {
-            continue;
-        }
         let file_type = match entry.file_type() {
             Ok(file_type) => file_type,
             Err(error) => {
@@ -175,14 +171,10 @@ fn read_nav_entries(root: &Path, dir: &Path, partial: &mut bool) -> std::io::Res
             }
         };
         let is_dir = file_type.is_dir();
-        if is_dir && (name.starts_with('.') || SKIP_DIRS.contains(&name.as_str())) {
-            continue;
-        }
-        if !is_dir && !file_type.is_file() {
-            continue;
-        }
+        let is_regular = file_type.is_file();
         entries.push(NavEntry {
             is_dir,
+            is_regular,
             rel: nav_rel_path(root, &entry.path()),
             sort_key: name.to_lowercase(),
             name,
@@ -203,7 +195,6 @@ fn nav_children(
     depth: usize,
     max_depth: usize,
     spine: &HashSet<String>,
-    links: NavLinkOptions,
     partial: &mut bool,
 ) -> std::io::Result<Vec<NavNode>> {
     let entries = read_nav_entries(root, dir, partial)?;
@@ -212,15 +203,7 @@ fn nav_children(
         if entry.is_dir {
             let load_children = depth + 1 < max_depth || spine.contains(&entry.rel);
             let children = if load_children {
-                match nav_children(
-                    root,
-                    &entry.path,
-                    depth + 1,
-                    max_depth,
-                    spine,
-                    links,
-                    partial,
-                ) {
+                match nav_children(root, &entry.path, depth + 1, max_depth, spine, partial) {
                     Ok(children) => Some(children),
                     Err(error) => {
                         eprintln!("nav: 无法读取目录 {}: {error}", entry.path.display());
@@ -238,6 +221,7 @@ fn nav_children(
                 href: None,
                 file_kind: None,
                 loading_scene: None,
+                media: None,
                 children,
             });
         } else {
@@ -247,7 +231,15 @@ fn nav_children(
                 path: entry.rel,
                 kind: "file",
                 file_kind: Some(nav_file_kind(&entry.path)),
-                loading_scene: nav_link_scene(&entry.path, links),
+                // Match directory rows: links and special files still render,
+                // but they do not opt into a loading scene because the target
+                // may be outside the root or not openable.
+                loading_scene: if entry.is_regular {
+                    nav_link_scene(&entry.path)
+                } else {
+                    None
+                },
+                media: media_plugin::media_kind(&entry.path),
                 children: None,
             });
         }
@@ -255,22 +247,10 @@ fn nav_children(
     Ok(nodes)
 }
 
-fn nav_payload(
-    root: &Path,
-    active: Option<&str>,
-    links: NavLinkOptions,
-) -> std::io::Result<NavPayload> {
+fn nav_payload(root: &Path, active: Option<&str>) -> std::io::Result<NavPayload> {
     let spine = active.and_then(nav_active_spine).unwrap_or_default();
     let mut partial = false;
-    let tree = nav_children(
-        root,
-        root,
-        0,
-        NAV_PRELOAD_DEPTH,
-        &spine,
-        links,
-        &mut partial,
-    )?;
+    let tree = nav_children(root, root, 0, NAV_PRELOAD_DEPTH, &spine, &mut partial)?;
     Ok(NavPayload {
         root: root_display_name(root),
         partial,
@@ -278,11 +258,7 @@ fn nav_payload(
     })
 }
 
-fn nav_dir_payload(
-    root: &Path,
-    raw: &str,
-    links: NavLinkOptions,
-) -> Result<NavDirPayload, StatusCode> {
+fn nav_dir_payload(root: &Path, raw: &str) -> Result<NavDirPayload, StatusCode> {
     let rel = nav_dir_relative(raw).ok_or(StatusCode::NOT_FOUND)?;
     let mut path = root.to_path_buf();
     for part in rel.split('/') {
@@ -303,7 +279,6 @@ fn nav_dir_payload(
         NAV_PRELOAD_DEPTH,
         NAV_PRELOAD_DEPTH,
         &HashSet::new(),
-        links,
         &mut partial,
     )
     .map_err(|error| {
@@ -338,17 +313,11 @@ pub(super) async fn nav(
     }
     let root = state.root.clone();
     let root_label = root.display().to_string();
-    let links = NavLinkOptions {
-        html_preview: state.plugins.preview(PreviewKind::Html),
-        markdown_preview: state.plugins.preview(PreviewKind::Markdown),
-        archive_preview: state.plugins.preview(PreviewKind::Archive),
-    };
     let dir = query.get("dir").cloned();
     let active = query.get("active").cloned();
 
     if let Some(dir) = dir {
-        return match tokio::task::spawn_blocking(move || nav_dir_payload(&root, &dir, links)).await
-        {
+        return match tokio::task::spawn_blocking(move || nav_dir_payload(&root, &dir)).await {
             Ok(Ok(payload)) => {
                 if payload.partial {
                     eprintln!("nav: 目录 {} 中部分条目无法读取", payload.dir);
@@ -366,7 +335,7 @@ pub(super) async fn nav(
         };
     }
 
-    match tokio::task::spawn_blocking(move || nav_payload(&root, active.as_deref(), links)).await {
+    match tokio::task::spawn_blocking(move || nav_payload(&root, active.as_deref())).await {
         Ok(Ok(payload)) => {
             if payload.partial {
                 eprintln!("nav: 部分目录无法读取，已返回不完整树");

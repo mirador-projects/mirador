@@ -128,7 +128,7 @@ struct SourceHeadInputs<'a> {
 
 fn source_page_head(input: SourceHeadInputs<'_>) -> PageHead {
     let crumbs = page_crumbs(input.state, input.rel, PageKind::Source);
-    let kind_label = source_language_label(input.path, input.info);
+    let kind_label = source_language_label(input.path);
     let mtime_label = format_mtime(input.mtime);
     let mut head = PageHead::new(&crumbs)
         .meta(
@@ -299,8 +299,7 @@ pub(super) async fn source_page(
     let chunked_mode = size as u64 > CHUNKED_SOURCE_THRESHOLD && total_lines > SOURCE_CHUNK_LINES;
     let name = path.file_name().and_then(OsStr::to_str).unwrap_or("文件");
     let preview_href = source_preview_href(info, rel);
-    let highlight_enabled = state.plugins.highlight_enabled();
-    let code_class = if source_lite || !highlight_enabled {
+    let code_class = if source_lite {
         String::new()
     } else {
         highlight_language(path)
@@ -380,6 +379,7 @@ pub(super) async fn source_page(
             rel: rel.to_string(),
             kind: PageKind::Source,
             body,
+            archive_unlock: false,
             topbar_title: Some(name.to_string()),
             gap_crumb,
             island_head,
@@ -389,115 +389,14 @@ pub(super) async fn source_page(
     .await
 }
 
-pub(super) fn source_language_label(path: &Path, info: &FileInfo) -> String {
-    if info.kind == Kind::Markdown {
-        return "Markdown".to_string();
-    }
-    let ext = path
-        .extension()
-        .and_then(OsStr::to_str)
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let label = match ext.as_str() {
-        "md" | "markdown" => "Markdown",
-        "mdx" => "MDX",
-        "html" | "htm" => "HTML",
-        "xhtml" | "xht" => "XHTML",
-        "xml" => "XML",
-        "xsd" => "XSD",
-        "dtd" => "DTD",
-        "bat" | "cmd" => "BAT",
-        "toml" => "TOML",
-        "ini" | "cfg" | "conf" | "properties" => "INI",
-        "yaml" | "yml" => "YAML",
-        "json" => "JSON",
-        "mf" => "Manifest",
-        "rs" => "Rust",
-        "py" => "Python",
-        "js" | "mjs" | "cjs" | "jsx" => "JavaScript",
-        "ts" | "tsx" => "TypeScript",
-        "go" => "Go",
-        "java" => "Java",
-        "kt" | "kts" => "Kotlin",
-        "c" | "h" => "C",
-        "cc" | "cpp" | "cxx" | "hpp" | "hh" => "C++",
-        "cs" => "C#",
-        "rb" => "Ruby",
-        "php" => "PHP",
-        "pl" | "pm" => "Perl",
-        "lua" => "Lua",
-        "sql" => "SQL",
-        "sh" | "bash" | "zsh" | "fish" => "Shell",
-        "css" => "CSS",
-        "scss" => "SCSS",
-        "sass" => "Sass",
-        "less" => "Less",
-        "diff" | "patch" => "Diff",
-        "swift" => "Swift",
-        "dart" => "Dart",
-        "scala" => "Scala",
-        "r" => "R",
-        "tex" => "LaTeX",
-        "proto" => "Protobuf",
-        "graphql" | "gql" => "GraphQL",
-        _ => match path.file_name().and_then(OsStr::to_str).unwrap_or("") {
-            "Dockerfile" | "Containerfile" => "Dockerfile",
-            "Makefile" => "Makefile",
-            _ => "文本",
-        },
-    };
-    label.to_string()
+pub(super) fn source_language_label(path: &Path) -> String {
+    crate::file_types::label_for_path(path)
+        .unwrap_or("文本")
+        .to_string()
 }
 
 fn highlight_language(path: &Path) -> Option<&'static str> {
-    let name = path.file_name().and_then(OsStr::to_str).unwrap_or("");
-    match name {
-        "Dockerfile" | "Containerfile" => return Some("dockerfile"),
-        "Makefile" => return Some("makefile"),
-        _ => {}
-    }
-    let ext = path
-        .extension()
-        .and_then(OsStr::to_str)
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    Some(match ext.as_str() {
-        "rs" => "rust",
-        "py" => "python",
-        "js" | "mjs" | "cjs" | "jsx" => "javascript",
-        "ts" | "tsx" => "typescript",
-        "go" => "go",
-        "java" => "java",
-        "kt" | "kts" => "kotlin",
-        "c" | "h" => "c",
-        "cc" | "cpp" | "cxx" | "hpp" | "hh" => "cpp",
-        "cs" => "csharp",
-        "rb" => "ruby",
-        "php" => "php",
-        "pl" | "pm" => "perl",
-        "lua" => "lua",
-        "sql" => "sql",
-        "sh" | "bash" | "zsh" | "fish" => "bash",
-        "yaml" | "yml" => "yaml",
-        "toml" | "ini" | "cfg" | "conf" | "properties" | "env" => "ini",
-        "json" | "json5" | "jsonc" => "json",
-        "xml" | "html" | "htm" | "xhtml" | "xht" | "xsd" | "dtd" => "xml",
-        "bat" | "cmd" => "dos",
-        "css" => "css",
-        "scss" => "scss",
-        "sass" => "sass",
-        "less" => "less",
-        "md" | "markdown" | "mdx" => "markdown",
-        "diff" | "patch" => "diff",
-        "swift" => "swift",
-        "dart" => "dart",
-        "scala" => "scala",
-        "r" => "r",
-        "tex" => "latex",
-        "proto" => "protobuf",
-        "graphql" | "gql" => "graphql",
-        _ => return None,
-    })
+    crate::file_types::highlight_for_path(path)
 }
 
 /// Build the source container's format-provider attributes. Source types with

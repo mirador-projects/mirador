@@ -1,4 +1,5 @@
 import { isFreshTarget, saveReturnTarget, takeReturnTarget, type ReturnTarget } from '../return-position';
+import type { IslandCleanup } from '../types';
 
 /**
  * Directory rows keep their action icons visible. The action column is fixed
@@ -23,33 +24,50 @@ function findRow(name: string): HTMLElement | null {
 
 /// 短暂高亮来源行。`y` 存在时恢复原滚动位置（来源行当时就在视口内，不强行
 /// 改变滚动偏移）；没有 `y`（文件页面包屑）时保持原来的居中定位。
-function flashRow(row: HTMLElement, y?: number): void {
-  requestAnimationFrame(() => {
+function flashRow(row: HTMLElement, y?: number): IslandCleanup {
+  let frame = 0;
+  let timer = 0;
+  let disposed = false;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    if (disposed) return;
     const card = document.querySelector<HTMLElement>('.content-card');
     if (typeof y === 'number' && card) card.scrollTop = y;
     else row.scrollIntoView({ block: 'center', inline: 'nearest' });
     row.classList.add('is-return');
-    window.setTimeout(() => row.classList.remove('is-return'), RETURN_FLASH_MS);
+    timer = window.setTimeout(() => row.classList.remove('is-return'), RETURN_FLASH_MS);
   });
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    if (frame) cancelAnimationFrame(frame);
+    if (timer) window.clearTimeout(timer);
+    row.classList.remove('is-return');
+  };
 }
 
-function applyReturnTarget(target: ReturnTarget | null): void {
-  if (!target || target.dir !== window.location.pathname || !isFreshTarget(target)) return;
+function applyReturnTarget(target: ReturnTarget | null): IslandCleanup {
+  if (!target || target.dir !== window.location.pathname || !isFreshTarget(target)) return () => {};
   if (target.file) {
     const row = findRow(target.file);
     if (row) {
-      flashRow(row, typeof target.y === 'number' ? target.y : undefined);
-      return;
+      return flashRow(row, typeof target.y === 'number' ? target.y : undefined);
     }
   }
   if (typeof target.y === 'number') {
     const card = document.querySelector<HTMLElement>('.content-card');
     if (card) {
-      requestAnimationFrame(() => {
+      let frame = requestAnimationFrame(() => {
+        frame = 0;
         card.scrollTop = target.y ?? 0;
       });
+      return () => {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+      };
     }
   }
+  return () => {};
 }
 
 /// 点击目录行里会导航的链接（文件、目录、压缩包或包内条目）时记录来源目录、
@@ -84,11 +102,12 @@ function rememberRowPosition(event: MouseEvent): void {
 /// The filename is the only link in a directory row. Tapping the icon,
 /// metadata or blank space should follow it as well, except for row actions
 /// and media rows (which open the preview viewer from the whole row).
-function mountRowNavigation(): void {
+function mountRowNavigation(): IslandCleanup {
   let pressedRow: HTMLElement | null = null;
   let pressX = 0;
   let pressY = 0;
   let clearTimer = 0;
+  let disposed = false;
   const clearPressed = (): void => {
     window.clearTimeout(clearTimer);
     pressedRow?.classList.remove('is-pressed');
@@ -100,7 +119,7 @@ function mountRowNavigation(): void {
     window.clearTimeout(clearTimer);
     clearTimer = window.setTimeout(clearPressed, 450);
   };
-  document.addEventListener('pointerdown', (event) => {
+  const onPointerDown = (event: PointerEvent): void => {
     if (event.button !== 0) return;
     const target = event.target as Element | null;
     const row = target?.closest<HTMLElement>('.dir-row');
@@ -110,15 +129,12 @@ function mountRowNavigation(): void {
     pressY = event.clientY;
     row.classList.add('is-pressed');
     pressedRow = row;
-  }, { passive: true });
-  document.addEventListener('pointermove', (event) => {
+  };
+  const onPointerMove = (event: PointerEvent): void => {
     if (!pressedRow) return;
     if (Math.abs(event.clientX - pressX) > 8 || Math.abs(event.clientY - pressY) > 8) clearPressed();
-  }, { passive: true });
-  document.addEventListener('pointerup', releasePressed, { passive: true });
-  document.addEventListener('pointercancel', clearPressed, { passive: true });
-  window.addEventListener('pagehide', clearPressed, { passive: true });
-  document.addEventListener('click', (event) => {
+  };
+  const onClick = (event: MouseEvent): void => {
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = event.target as Element | null;
@@ -130,7 +146,24 @@ function mountRowNavigation(): void {
     const selection = window.getSelection?.();
     if (selection && selection.toString().trim().length > 0) return;
     link.click();
-  });
+  };
+  document.addEventListener('pointerdown', onPointerDown, { passive: true });
+  document.addEventListener('pointermove', onPointerMove, { passive: true });
+  document.addEventListener('pointerup', releasePressed, { passive: true });
+  document.addEventListener('pointercancel', clearPressed, { passive: true });
+  window.addEventListener('pagehide', clearPressed, { passive: true });
+  document.addEventListener('click', onClick);
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    document.removeEventListener('pointerdown', onPointerDown);
+    document.removeEventListener('pointermove', onPointerMove);
+    document.removeEventListener('pointerup', releasePressed);
+    document.removeEventListener('pointercancel', clearPressed);
+    window.removeEventListener('pagehide', clearPressed);
+    document.removeEventListener('click', onClick);
+    clearPressed();
+  };
 }
 
 interface RowState {
@@ -159,14 +192,14 @@ function compareText(a: string, b: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function mountDirSort(): void {
+function mountDirSort(): IslandCleanup {
   const list = document.querySelector<HTMLElement>('.dir-list');
   const head = list?.querySelector<HTMLElement>('.dir-head');
-  if (!list || !head) return;
+  if (!list || !head) return () => {};
   const listEl = list;
   const headEl = head;
   const rows = Array.from(listEl.querySelectorAll<HTMLElement>(':scope > .dir-row'));
-  if (rows.length === 0) return;
+  if (rows.length === 0) return () => {};
   const buttons = Array.from(headEl.querySelectorAll<HTMLButtonElement>('.dir-sort'));
   let state: { key: SortKey | null; dir: SortDir } = { key: null, dir: 'asc' };
 
@@ -210,9 +243,10 @@ function mountDirSort(): void {
     updateHead();
   }
 
+  const cleanups: IslandCleanup[] = [];
   for (const button of buttons) {
     button.disabled = false;
-    button.addEventListener('click', () => {
+    const onClick = (): void => {
       const key = button.dataset.sort;
       if (key !== 'name' && key !== 'size' && key !== 'time') return;
       if (state.key === key) {
@@ -223,19 +257,33 @@ function mountDirSort(): void {
         state = { key, dir: 'asc' };
       }
       applySort();
-    });
+    };
+    button.addEventListener('click', onClick);
+    cleanups.push(() => button.removeEventListener('click', onClick));
   }
   updateHead();
+  return () => {
+    for (const cleanup of cleanups) cleanup();
+  };
 }
 
-export function mountDirRows(): void {
-  mountDirSort();
-  mountRowNavigation();
-  applyReturnTarget(takeReturnTarget(window.location.pathname));
-  document.addEventListener('click', rememberRowPosition);
-  window.addEventListener('pageshow', (event) => {
+export function mountDirRows(): IslandCleanup {
+  const cleanups: IslandCleanup[] = [];
+  cleanups.push(mountDirSort());
+  cleanups.push(mountRowNavigation());
+  let returnCleanup = applyReturnTarget(takeReturnTarget(window.location.pathname));
+  const onRemember = (event: MouseEvent): void => rememberRowPosition(event);
+  document.addEventListener('click', onRemember);
+  cleanups.push(() => document.removeEventListener('click', onRemember));
+  const onPageShow = (event: PageTransitionEvent): void => {
     if (!event.persisted) return;
-    applyReturnTarget(takeReturnTarget(window.location.pathname));
+    returnCleanup();
+    returnCleanup = applyReturnTarget(takeReturnTarget(window.location.pathname));
+  };
+  window.addEventListener('pageshow', onPageShow);
+  cleanups.push(() => {
+    window.removeEventListener('pageshow', onPageShow);
+    returnCleanup();
   });
   const states: RowState[] = [];
   for (const row of document.querySelectorAll<HTMLElement>('.dir-row')) {
@@ -247,31 +295,39 @@ export function mountDirRows(): void {
     if (!actions.querySelector('.dl')) continue;
     states.push({ actions, more, panel, button });
   }
-  if (states.length === 0) return;
-
-  function apply(): void {
-    const slots = ROW_SLOTS;
-    for (const state of states) {
-      const items = rowItems(state);
-      const total = items.length;
-      const hidden = total > slots;
-      const visible = hidden ? 1 : total;
-      const wasOpen = !state.panel.hidden;
-      state.panel.hidden = !hidden || !wasOpen;
-      state.button.setAttribute('aria-expanded', String(!state.panel.hidden));
-      state.more.hidden = !hidden;
-      items.forEach((item, index) => {
-        const host = index < visible ? state.actions : state.panel;
-        if (item.parentElement !== host) host.appendChild(item);
-      });
-      // Keep the "more" trigger as the last item so the popup stays anchored
-      // to the right edge of the action column.
-      if (state.more.parentElement !== state.actions) {
-        state.actions.appendChild(state.more);
+  if (states.length > 0) {
+    function apply(): void {
+      const slots = ROW_SLOTS;
+      for (const state of states) {
+        const items = rowItems(state);
+        const total = items.length;
+        const hidden = total > slots;
+        const visible = hidden ? 1 : total;
+        const wasOpen = !state.panel.hidden;
+        state.panel.hidden = !hidden || !wasOpen;
+        state.button.setAttribute('aria-expanded', String(!state.panel.hidden));
+        state.more.hidden = !hidden;
+        items.forEach((item, index) => {
+          const host = index < visible ? state.actions : state.panel;
+          if (item.parentElement !== host) host.appendChild(item);
+        });
+        // Keep the "more" trigger as the last item so the popup stays anchored
+        // to the right edge of the action column.
+        if (state.more.parentElement !== state.actions) {
+          state.actions.appendChild(state.more);
+        }
       }
     }
+    apply();
+    const onResize = (): void => apply();
+    window.addEventListener('resize', onResize);
+    cleanups.push(() => window.removeEventListener('resize', onResize));
   }
 
-  apply();
-  window.addEventListener('resize', apply);
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    for (let index = cleanups.length - 1; index >= 0; index -= 1) cleanups[index]();
+  };
 }

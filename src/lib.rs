@@ -8,6 +8,7 @@ pub mod assets;
 pub mod cli;
 pub mod encoding;
 pub mod file_icons;
+pub mod file_types;
 pub mod fsutil;
 mod html_escape;
 pub mod instance;

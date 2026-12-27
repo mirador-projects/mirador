@@ -1,6 +1,4 @@
 // ARC-01: format detection, virtual paths, archive directories and downloads.
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { fetchText, withServer } from '../../support/harness.mjs';
 import {
   browserDownload,
@@ -234,34 +232,4 @@ export async function arc01(t, ctx) {
     });
   });
 
-  // Archive preview plugin disabled: virtual paths disappear; the container is
-  // only reachable as an ordinary file.
-  await withServer({
-    root,
-    noSettings: true,
-    unitName: 'arc01-noplugin',
-    setupConfig: async (configDir) => {
-      const dir = join(configDir, 'instances', 'arc01-noplugin');
-      await mkdir(dir, { recursive: true });
-      await writeFile(join(dir, 'settings.toml'), '[plugins]\next-archive = false\n');
-    },
-  }, async (server) => {
-    for (const uri of ['/sample.zip/', '/sample.zip/docs/a.md', '/sample.zip/inner.zip/', '/real.zip/nested-real.zip/', '/folders.zip/docs/?download=zip']) {
-      t.eq(`plugin off hides virtual path ${uri}`, (await docRequest(`${server.url}${uri}`)).status, 404);
-    }
-    const rawContainer = await rawFetch(`${server.url}/sample.zip`);
-    t.eq('plugin off keeps the container reachable as a file', [rawContainer.status, rawContainer.headers.get('content-type')], [200, 'application/zip']);
-    t.eq('plugin off container bytes stay raw', rawContainer.buffer.subarray(0, 2).toString('latin1'), 'PK');
-    const realDoc = await fetchText(`${server.url}/docs/a.md`);
-    t.eq('plugin off leaves real Markdown previews alone', realDoc.status, 200);
-    t.includes('plugin off real Markdown still renders', realDoc.text, '<article');
-    const home = await fetchText(`${server.url}/`);
-    t.excludes('plugin off removes the archive extract loading scene', home.text, 'data-loading-scene="extract"');
-    const nav = await fetchText(`${server.url}/_nav?__mirador=nav`, { headers: { accept: 'application/json' } });
-    const nodes = [];
-    const walk = (items) => { for (const item of items || []) { nodes.push(item); walk(item.children); } };
-    walk(JSON.parse(nav.text).tree);
-    const node = nodes.find((item) => item.name === 'sample.zip');
-    t.eq('plugin off nav lists the archive as a plain file without extract scene', [node?.type, node?.file_kind, node?.loading_scene ?? null], ['file', 'binary', null]);
-  });
 }

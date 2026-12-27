@@ -1,216 +1,337 @@
 // ---------------------------------------------------------------------------
-// PLG-02 内置插件贡献、禁用回退与页面联动
+// PLG-02 内置贡献：核心能力记录与 Prettier 格式化 Provider
 // ---------------------------------------------------------------------------
+//
+// Built-in site features (Markdown, source, media, archives, export, ...) are
+// compiled in and always enabled; they no longer contribute typed ports or
+// plugin-switchable fallbacks. The only built-in extension records left are
+// the two Prettier plugins, which contribute formatter providers on top of the
+// read-only core capability records. These tests pin that shape and assert the
+// core records and capabilities stay active regardless of formatter switches.
 
 use super::*;
 
-#[cfg(unix)]
-fn disabled(env: &ControlEnv, pairs: &[(&str, bool)]) -> PluginHost {
-    PluginHost::load_with_env(&env.host_env(), &overrides(pairs))
+const CORE_CAPABILITIES: [&str; 15] = [
+    "assets",
+    "core.csp",
+    "core.encoding",
+    "core.fs",
+    "core.layout",
+    "core.mime",
+    "core.navigation",
+    "core.path",
+    "core.runtime",
+    "core.settings",
+    "core.shell",
+    "page.actions",
+    "page.islands",
+    "page.shell",
+    "routes",
+];
+
+const PRETTIER_PROVIDER_IDS: [&str; 19] = [
+    "prettier-json",
+    "prettier-json5",
+    "prettier-jsonc",
+    "prettier-babel",
+    "prettier-typescript",
+    "prettier-css",
+    "prettier-scss",
+    "prettier-less",
+    "prettier-html",
+    "prettier-vue",
+    "prettier-svelte",
+    "prettier-markdown",
+    "prettier-mdx",
+    "prettier-yaml",
+    "prettier-graphql",
+    "prettier-xml",
+    "prettier-ini",
+    "prettier-dot-properties",
+    "prettier-java",
+];
+
+fn formatter_overrides() -> BTreeMap<String, bool> {
+    BTreeMap::from([
+        ("format-prettier".to_string(), false),
+        ("format-prettier-java".to_string(), false),
+    ])
 }
 
 #[test]
-fn builtin_plugins_publish_exact_typed_contributions() {
+fn builtins_publish_prettier_providers_only() {
     let host = PluginHost::builtins();
-    let mut previews: Vec<(PreviewKind, u16, &str)> = host
-        .previews
+    let provider_ids: Vec<&str> = host
+        .providers
         .iter()
-        .map(|p| (p.kind, p.priority, p.plugin_id.as_str()))
+        .map(|provider| provider.id.as_str())
         .collect();
-    previews.sort_by_key(|(kind, _, _)| *kind);
-    assert_eq!(
-        previews,
-        vec![
-            (PreviewKind::Archive, 900, "ext-archive"),
-            (PreviewKind::Html, 800, "ext-html"),
-            (PreviewKind::Markdown, 700, "ext-markdown"),
-            (PreviewKind::Media, 600, "ext-media"),
-            (PreviewKind::Source, 100, "ext-source"),
-        ]
-    );
-    let actions: Vec<(ActionKind, &str)> = host
-        .actions
-        .iter()
-        .map(|a| (a.action, a.plugin_id.as_str()))
-        .collect();
-    assert_eq!(
-        actions,
-        vec![
-            (ActionKind::HtmlSource, "ext-source"),
-            (ActionKind::Export, "ext-export")
-        ]
-    );
-    let mut islands: Vec<(IslandKind, &str)> = host
-        .islands
-        .iter()
-        .map(|i| (i.island, i.plugin_id.as_str()))
-        .collect();
-    islands.sort_by_key(|(kind, _)| *kind);
-    assert_eq!(
-        islands,
-        vec![
-            (IslandKind::Media, "ext-media"),
-            (IslandKind::Toc, "ext-markdown"),
-            (IslandKind::Code, "ext-markdown"),
-            (IslandKind::LineTarget, "ext-markdown"),
-            (IslandKind::Source, "ext-source"),
-            (IslandKind::Minimap, "ext-source"),
-            (IslandKind::Export, "ext-export"),
-        ]
-    );
-    let assets: Vec<(AssetKind, &str)> = host
-        .assets
-        .iter()
-        .map(|a| (a.asset, a.plugin_id.as_str()))
-        .collect();
-    assert_eq!(
-        assets,
-        vec![
-            (AssetKind::HighlightCss, "ext-highlight"),
-            (AssetKind::HighlightJs, "ext-highlight"),
-        ]
-    );
-    let services: Vec<(ServiceKind, &str)> = host
-        .services
-        .iter()
-        .map(|s| (s.service, s.plugin_id.as_str()))
-        .collect();
-    assert_eq!(services, vec![(ServiceKind::Highlight, "ext-highlight")]);
-    for kind in [
-        PreviewKind::Archive,
-        PreviewKind::Html,
-        PreviewKind::Markdown,
-        PreviewKind::Media,
-        PreviewKind::Source,
-    ] {
-        assert!(host.preview(kind), "{kind:?}");
+    assert_eq!(provider_ids, PRETTIER_PROVIDER_IDS);
+
+    for provider in &host.providers {
+        assert_eq!(
+            provider.priority, 200,
+            "built-in Prettier priority: {}",
+            provider.id
+        );
+        assert!(
+            matches!(provider.engine, FormatEngine::Prettier { .. }),
+            "{} must use the Prettier engine",
+            provider.id
+        );
+        let expected_plugin = if provider.id == "prettier-java" {
+            "format-prettier-java"
+        } else {
+            "format-prettier"
+        };
+        assert_eq!(provider.plugin_id, expected_plugin, "{}", provider.id);
+        let expected_worker = if expected_plugin == "format-prettier-java" {
+            "java"
+        } else {
+            "core"
+        };
+        assert_eq!(
+            provider.engine.prettier_parser(),
+            provider.id.strip_prefix("prettier-"),
+            "parser follows the provider id: {}",
+            provider.id
+        );
+        assert_eq!(
+            provider.engine.prettier_worker(),
+            Some(expected_worker),
+            "worker for {}",
+            provider.id
+        );
+        let record = record(&host, expected_plugin);
+        assert!(
+            record.provider_ids.contains(&provider.id),
+            "{} must be recorded on {}",
+            provider.id,
+            expected_plugin
+        );
     }
-    for action in [ActionKind::HtmlSource, ActionKind::Export] {
-        assert!(host.action(action), "{action:?}");
+    let prettier = record(&host, "format-prettier");
+    assert_eq!(prettier.descriptor.kind, PluginKind::Builtin);
+    assert_eq!(prettier.provider_ids.len(), 18);
+    let java = record(&host, "format-prettier-java");
+    assert_eq!(java.descriptor.kind, PluginKind::Builtin);
+    assert_eq!(java.provider_ids, vec!["prettier-java".to_string()]);
+    assert_eq!(host.providers.len(), 19);
+
+    // Every provider belongs to an active built-in record; no feature port
+    // records (preview/action/island/asset/service) exist any more.
+    for provider in &host.providers {
+        let owner = record(&host, &provider.plugin_id);
+        assert!(owner.active, "{}", provider.plugin_id);
+        assert_eq!(owner.status, PluginStatus::Active);
     }
-    for island in [
-        IslandKind::Media,
-        IslandKind::Toc,
-        IslandKind::Code,
-        IslandKind::LineTarget,
-        IslandKind::Source,
-        IslandKind::Minimap,
-        IslandKind::Export,
-    ] {
-        assert!(host.island(island), "{island:?}");
-    }
-    assert!(host.highlight_enabled());
-}
-
-#[cfg(unix)]
-#[test]
-fn closing_each_builtin_rolls_back_its_ports_and_dependents() {
-    let env = ControlEnv::new();
-
-    let host = disabled(&env, &[("ext-markdown", false)]);
-    assert!(!host.preview(PreviewKind::Markdown));
-    assert!(!host.island(IslandKind::Toc));
-    assert!(!host.island(IslandKind::Code));
-    assert!(!host.island(IslandKind::LineTarget));
-    assert!(!host.action(ActionKind::Export));
-    assert!(!host.island(IslandKind::Export));
-    assert_eq!(record(&host, "ext-export").status, PluginStatus::Blocked);
-    assert!(host.preview(PreviewKind::Source));
-    assert!(host.preview(PreviewKind::Html));
-    assert!(host.island(IslandKind::Source));
-
-    let host = disabled(&env, &[("ext-source", false)]);
-    assert!(!host.preview(PreviewKind::Source));
-    assert!(!host.action(ActionKind::HtmlSource));
-    assert!(!host.island(IslandKind::Source));
-    assert!(!host.island(IslandKind::Minimap));
-    assert_eq!(record(&host, "ext-highlight").status, PluginStatus::Blocked);
-    assert!(!host.highlight_enabled());
-    assert!(!host.service(ServiceKind::Highlight));
-    assert!(!host.asset(AssetKind::HighlightCss));
-    assert!(!host.asset(AssetKind::HighlightJs));
-    assert!(host.preview(PreviewKind::Markdown));
-    assert!(host.island(IslandKind::Toc));
-    assert!(host.preview(PreviewKind::Html));
-
-    let host = disabled(&env, &[("ext-html", false)]);
-    assert!(!host.preview(PreviewKind::Html));
-    assert_eq!(record(&host, "ext-export").status, PluginStatus::Blocked);
+    let mut record_ids: Vec<&str> = host
+        .records
+        .iter()
+        .map(|record| record.descriptor.id.as_str())
+        .collect();
+    record_ids.sort_unstable();
     assert_eq!(
-        record(&host, "ext-export").reason.as_deref(),
-        Some("缺少依赖: ext.html")
-    );
-    assert!(!host.action(ActionKind::Export));
-    assert!(host.preview(PreviewKind::Markdown));
-
-    let host = disabled(&env, &[("ext-media", false)]);
-    assert!(!host.preview(PreviewKind::Media));
-    assert!(!host.island(IslandKind::Media));
-    assert!(host.preview(PreviewKind::Source));
-
-    let host = disabled(&env, &[("ext-archive", false)]);
-    assert!(!host.preview(PreviewKind::Archive));
-    assert!(host.preview(PreviewKind::Html));
-
-    let host = disabled(&env, &[("ext-highlight", false)]);
-    assert!(!host.highlight_enabled());
-    assert!(!host.service(ServiceKind::Highlight));
-    assert!(!host.asset(AssetKind::HighlightCss));
-    assert!(!host.asset(AssetKind::HighlightJs));
-    assert!(host.preview(PreviewKind::Source));
-    assert_eq!(
-        record(&host, "ext-highlight").status,
-        PluginStatus::Disabled
-    );
-
-    let host = disabled(&env, &[("ext-export", false)]);
-    assert!(!host.action(ActionKind::Export));
-    assert!(!host.island(IslandKind::Export));
-    assert!(host.preview(PreviewKind::Markdown));
-    assert!(host.preview(PreviewKind::Html));
-}
-
-#[cfg(unix)]
-#[test]
-fn multi_plugin_disable_combinations_keep_independent_ports() {
-    let env = ControlEnv::new();
-    let host = disabled(&env, &[("ext-markdown", false), ("ext-html", false)]);
-    let export = record(&host, "ext-export");
-    assert_eq!(export.status, PluginStatus::Blocked);
-    assert_eq!(
-        export.reason.as_deref(),
-        Some("缺少依赖: ext.markdown, ext.html")
-    );
-    assert!(!host.action(ActionKind::Export));
-    assert!(host.action(ActionKind::HtmlSource));
-    assert!(host.island(IslandKind::Media));
-
-    let host = disabled(&env, &[("ext-source", false), ("ext-highlight", false)]);
-    assert!(!host.preview(PreviewKind::Source));
-    assert!(!host.highlight_enabled());
-    assert!(host.preview(PreviewKind::Markdown));
-    assert_eq!(
-        record(&host, "ext-highlight").status,
-        PluginStatus::Disabled
+        record_ids,
+        [
+            "core-fs",
+            "core-navigation",
+            "core-runtime",
+            "core-security",
+            "core-settings",
+            "core-shell",
+            "format-prettier",
+            "format-prettier-java",
+        ]
     );
 }
 
 #[test]
-fn portable_revert_checks_need_no_system_tools() {
-    // Pure host-level assertion that also documents the preview order used
-    // by routing when multiple preview plugins are enabled.
+fn prettier_provider_matching_covers_extensions_and_file_names() {
     let host = PluginHost::builtins();
-    let ordered: Vec<&str> = host
-        .previews
+    let cases = [
+        ("data.json", Some("prettier-json")),
+        ("data.json5", Some("prettier-json5")),
+        ("data.jsonc", Some("prettier-jsonc")),
+        ("app.js", Some("prettier-babel")),
+        ("app.mjs", Some("prettier-babel")),
+        ("app.jsx", Some("prettier-babel")),
+        ("app.ts", Some("prettier-typescript")),
+        ("app.tsx", Some("prettier-typescript")),
+        ("style.css", Some("prettier-css")),
+        ("style.scss", Some("prettier-scss")),
+        ("style.less", Some("prettier-less")),
+        ("page.html", Some("prettier-html")),
+        ("page.xhtml", Some("prettier-html")),
+        ("App.vue", Some("prettier-vue")),
+        ("App.svelte", Some("prettier-svelte")),
+        ("doc.md", Some("prettier-markdown")),
+        ("doc.markdown", Some("prettier-markdown")),
+        ("doc.mdx", Some("prettier-mdx")),
+        ("config.yaml", Some("prettier-yaml")),
+        ("config.yml", Some("prettier-yaml")),
+        ("schema.graphql", Some("prettier-graphql")),
+        ("feed.xml", Some("prettier-xml")),
+        ("app.ini", Some("prettier-ini")),
+        (".editorconfig", Some("prettier-ini")),
+        ("app.properties", Some("prettier-dot-properties")),
+        (".env", Some("prettier-dot-properties")),
+        (".env.local", Some("prettier-dot-properties")),
+        ("Main.java", Some("prettier-java")),
+        // Formats handled only by optional system tools stay unmatched.
+        ("demo.rs", None),
+        ("script.sh", None),
+        ("main.go", None),
+        ("main.py", None),
+        ("unknown.zzz", None),
+    ];
+    for (path, expected) in cases {
+        assert_eq!(
+            host.format_provider(Path::new(path))
+                .map(|provider| provider.id.as_str()),
+            expected,
+            "provider for {path}"
+        );
+        assert_eq!(
+            host.format_providers(Path::new(path)).len(),
+            usize::from(expected.is_some()),
+            "only one built-in provider matches {path}"
+        );
+    }
+    // Matching is case-insensitive on the extension.
+    assert_eq!(
+        host.format_provider(Path::new("DATA.JSON"))
+            .map(|provider| provider.id.as_str()),
+        Some("prettier-json")
+    );
+    assert_eq!(
+        host.format_provider(Path::new("APP.JAVA"))
+            .map(|provider| provider.id.as_str()),
+        Some("prettier-java")
+    );
+    assert_eq!(
+        host.provider_by_id("prettier-markdown")
+            .map(|p| p.label.as_str()),
+        Some("Prettier (markdown)")
+    );
+    assert!(host.provider_by_id("prettier-missing").is_none());
+}
+
+#[test]
+fn core_capabilities_are_read_only_and_survive_formatter_switches() {
+    let host = PluginHost::load_with_env(&PluginHostEnv::default(), &formatter_overrides());
+
+    // All six core records stay active; their capabilities form the complete
+    // capability set when every formatter is off.
+    let core_ids = [
+        "core-runtime",
+        "core-fs",
+        "core-security",
+        "core-navigation",
+        "core-settings",
+        "core-shell",
+    ];
+    for id in core_ids {
+        let core = record(&host, id);
+        assert_eq!(core.descriptor.kind, PluginKind::Core, "{id}");
+        assert_eq!(core.status, PluginStatus::Active, "{id}");
+        assert!(core.active, "{id}");
+        assert_eq!(core.reason, None, "{id}");
+    }
+    for id in ["format-prettier", "format-prettier-java"] {
+        let formatter = record(&host, id);
+        assert_eq!(formatter.status, PluginStatus::Disabled, "{id}");
+        assert!(!formatter.active, "{id}");
+        assert!(formatter.provider_ids.is_empty(), "{id}");
+    }
+    let expected: std::collections::BTreeSet<String> = CORE_CAPABILITIES
         .iter()
-        .map(|processor| processor.kind.id())
+        .map(|capability| capability.to_string())
         .collect();
     assert_eq!(
-        ordered,
-        vec!["markdown", "source", "media", "archive", "html"]
+        host.capabilities, expected,
+        "formatter switches must not remove core capabilities or leave format capabilities"
     );
-    assert_eq!(host.actions.len(), 2);
-    assert_eq!(host.islands.len(), 7);
-    assert_eq!(host.assets.len(), 2);
-    assert_eq!(host.services.len(), 1);
+    assert!(!host.capabilities.contains("format"));
+    assert!(host.providers.is_empty());
+    assert!(
+        host.records
+            .iter()
+            .all(|record| !record.descriptor.id.starts_with("ext-")),
+        "no removed built-in feature plugin records remain: {:?}",
+        host.records
+            .iter()
+            .map(|record| record.descriptor.id.as_str())
+            .collect::<Vec<_>>()
+    );
+    let non_core: Vec<&str> = host
+        .records
+        .iter()
+        .filter(|record| record.descriptor.kind != PluginKind::Core)
+        .map(|record| record.descriptor.id.as_str())
+        .collect();
+    assert!(
+        non_core
+            .iter()
+            .all(|id| id.starts_with("format-") || id.starts_with("plugin.")),
+        "only formatter records may be switchable: {non_core:?}"
+    );
+    // Unavailable system tools are still listed but never register providers.
+    assert!(
+        host.records
+            .iter()
+            .any(|record| record.descriptor.id == "format-system-rustfmt"
+                && record.status == PluginStatus::Unavailable),
+        "{:?}",
+        host.records
+            .iter()
+            .map(|record| (record.descriptor.id.as_str(), record.status))
+            .collect::<Vec<_>>()
+    );
+    assert!(host.missing_system_tools.contains(&"rustfmt".to_string()));
+}
+
+#[test]
+fn core_overrides_cannot_disable_records_or_capabilities() {
+    let overrides = BTreeMap::from([
+        ("core-runtime".to_string(), false),
+        ("core-fs".to_string(), false),
+        ("core-shell".to_string(), false),
+    ]);
+    let host = PluginHost::load_with_env(&PluginHostEnv::default(), &overrides);
+    for id in ["core-runtime", "core-fs", "core-shell"] {
+        let core = record(&host, id);
+        assert_eq!(core.status, PluginStatus::Active, "{id}");
+        assert!(core.active, "{id}");
+        assert_eq!(core.reason, None, "{id}");
+    }
+    for id in ["core-runtime", "core-fs", "core-shell"] {
+        assert!(
+            host.diagnostics
+                .iter()
+                .any(|line| line.contains(&format!("核心插件 {id} 不可关闭，已忽略配置"))),
+            "missing diagnostic for {id}: {:?}",
+            host.diagnostics
+        );
+    }
+    assert!(
+        CORE_CAPABILITIES
+            .iter()
+            .all(|capability| host.capabilities.contains(*capability)),
+        "{:?}",
+        host.capabilities
+    );
+    // Core overrides never touch formatter composition: Prettier stays active.
+    assert_eq!(
+        record(&host, "format-prettier").status,
+        PluginStatus::Active
+    );
+    assert_eq!(
+        record(&host, "format-prettier-java").status,
+        PluginStatus::Active
+    );
+    assert_eq!(host.providers.len(), 19);
+    assert!(host.capabilities.contains("format"));
+    assert!(host.capabilities.contains("format:format-prettier"));
+    assert!(host.capabilities.contains("format:format-prettier-java"));
 }

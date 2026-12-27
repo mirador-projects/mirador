@@ -1,0 +1,105 @@
+(node:78741) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 1 feature(s) across 1 module(s) with 1 job(s)
+
+== feature: UI-10 字体、图标、资产按需加载、压缩与零外链 ==
+  [32mok[0m   document head preloads the four UI fonts
+  [32mok[0m   head loads app/markdown styles and app.js through marked asset URLs
+  [32mok[0m   head has no external script, stylesheet, font or placeholder host
+  [32mok[0m   app.css substitutes the asset version into every @font-face URL
+  [32mok[0m   app.css declares every font-face and UI icon family
+  [32mok[0m   app.css contains no external http(s) resource URL
+  [32mok[0m   asset app.js has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset app.css has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset tablelayout.js has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset markdown.css has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset highlight.js has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset highlight.css has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset hlworker.js has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset formatworker-core.js has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset formatworker-java.js has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset web-tree-sitter.wasm has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset tree-sitter-java_orchard.wasm has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset roboto-latin-wght-normal.woff2 has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset roboto-latin-wght-italic.woff2 has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset roboto-mono-latin-wght-normal.woff2 has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset material-symbols-rounded.woff2 has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   asset material-symbols-rounded-ui.woff2 has MIME, immutable cache, nosniff and a real payload
+  [32mok[0m   the full Material Symbols fallback font is a large ~5MB woff2
+  [32mok[0m   asset URL without the internal marker is an ordinary missing file path
+  [32mok[0m   asset URL with the wrong internal marker is 404 too
+  [32mok[0m   HTML pages are gzip-compressed with Vary: accept-encoding
+  [32mok[0m   assets negotiate brotli/gzip and keep Vary: accept-encoding
+  [32mok[0m   island manifest for /doc-plain.md
+  [32mok[0m   island manifest for /doc-code.md
+  [32mok[0m   island manifest for /code.rs
+  [32mok[0m   island manifest for /code.rs?raw=1
+  [32mok[0m   island manifest for /
+  [32mok[0m   island manifest for /icons/
+  [32mok[0m   island manifest for /sample.zip/
+  [32mok[0m   island manifest for /encrypted.zip/
+  [32mok[0m   /code.rs never mounts document-only islands
+  [32mok[0m   /code.rs?raw=1 never mounts document-only islands
+  [32mok[0m   / never mounts document-only islands
+  [32mok[0m   /icons/ never mounts document-only islands
+  [32mok[0m   settings island is never mounted on main-origin pages
+  [32mok[0m   archive island appears only on the encrypted password prompt
+  [32mok[0m   settings page is the only page carrying the settings island
+  [32mok[0m   known extensions and names map to embedded SVG file icons
+  [32mok[0m   unknown file types fall back to the draft Material Symbols glyph
+  [32mok[0m   folders use the folder Material Symbols glyph inside the same 40px block
+  [32mok[0m   every file icon block is 40px on the shared neutral background
+  [32mok[0m   embedded file icons never contain scripts or external references
+  [32mok[0m   normal source page loads highlight.js/css and highlights the code
+  [32mok[0m   normal source page does not preload the highlight or format workers
+  [32mok[0m   icon glyphs render via data-icon/::before and keep button text clean
+  [32mok[0m   every icon carries an explicit data-icon text for the pseudo-element
+  [32mok[0m   document with a <pre> loads highlight assets and highlights it
+  [32mok[0m   document without code never requests highlight assets
+  [32mok[0m   document page makes only same-origin (or data:) requests
+  [32mok[0m   document page fetches only the four preloaded UI fonts, not the full 5MB fallback
+  [32mok[0m   every asset request carries the internal marker and version
+  [32mok[0m   formatting loads the format worker on demand
+  [32mok[0m   oversized single-block source requests hlworker.js on demand
+  [32mok[0m   oversized text source switches to lightweight mode without source/minimap islands
+  [32mok[0m   island runtime reports no errors on /doc-plain.md
+  [32mok[0m   island runtime reports no errors on /code.rs
+  [32mok[0m   island runtime reports no errors on /
+  [32mok[0m   island runtime reports no errors on /icons/
+  [32mok[0m   island runtime reports no errors on /sample.zip/
+  [32mok[0m   island runtime reports no errors on /encrypted.zip/
+  [32mok[0m   error page fallback uses the fixed chrome manifest
+  [32mok[0m   settings page mounts only the settings island
+  [32mok[0m   settings page reports no island errors
+  [32mok[0m   client registry declares all 17 islands
+  [32mok[0m   representative page manifests cover every registered island
+  [32mok[0m   every manifest island name is registered by the client
+  [32mok[0m   unknown island names are reported instead of silently skipped
+  [32mok[0m   unknown island names are never marked as mounted
+  [32mok[0m   unknown island names are not added to the registry
+  [32mok[0m   immediate islands after an unknown manifest entry still mount
+  [32mok[0m   later islands still mount after an unknown manifest entry
+  [32mok[0m   document page waits for idle callbacks before mounting code/linetarget
+  [32mok[0m   idle islands are registered with the shared 1000ms timeout
+  [32mok[0m   primary export and TOC islands mount before idle work
+  [32mok[0m   idle callback mounts code/linetarget
+  [32mok[0m   idle mounts leave no island errors
+  [32mok[0m   route change cancels every pending idle island callback
+  [32mok[0m   stale idle callbacks never mount the previous page islands
+  [32mok[0m   stale idle callbacks leave no island errors
+  [32mok[0m   immediate source island mounts on the new page
+  [32mok[0m   singleton/global services stay single-instance across a route change
+  [32mok[0m   visible source island is not mounted before intersection
+  [32mok[0m   immediate minimap island mounts while source waits for intersection
+  [32mok[0m   visible island uses the shared 1200px root margin
+  [32mok[0m   intersection mounts the visible source island
+  [32mok[0m   visible island leaves no errors
+
+[UI-10] PASS=91 FAIL=0
+
+(node:78742) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [ui/interaction.mjs] 5.3s
+
+Features: 1  assertions: 91 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 5.3s

@@ -1,0 +1,4 @@
+# SRC-01 fixture ignore list
+*.fixture-tmp
+!keep.fixture-tmp
+build/

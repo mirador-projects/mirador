@@ -75,7 +75,7 @@ async fn shell_headers_groups_and_field_exclusions() {
     assert_eq!(reply.header("x-content-type-options"), Some("nosniff"));
     let html = &reply.body;
     assert!(html.contains("<title>设置 · mirador</title>"));
-    assert!(html.contains("class=\"no-js settings-standalone-html\""));
+    assert!(html.contains("class=\"settings-standalone-html js\""));
     assert!(html.contains("data-page=\"settings\""));
     assert!(html.contains("data-islands=\"settings\""));
     assert!(html.contains("<h1>设置</h1>"));
@@ -143,8 +143,17 @@ async fn shell_headers_groups_and_field_exclusions() {
     assert!(!html.contains("settings-trust-list"));
     assert!(!html.contains("插件提供者"));
     assert!(!html.contains("formatter_path_"));
+    assert!(html.contains("核心能力与可选格式化器"));
     assert!(names.iter().any(|name| name == "plugin:format-prettier"));
-    assert!(names.iter().any(|name| name == "plugin:ext-highlight"));
+    assert!(
+        names
+            .iter()
+            .any(|name| name == "plugin:format-prettier-java")
+    );
+    assert!(
+        !names.iter().any(|name| name.starts_with("plugin:ext-")),
+        "removed built-in feature switches must not render"
+    );
     assert!(!names.iter().any(|name| name == "plugin:core-fs"));
     assert!(html.contains(
         "<button class=\"action\" type=\"submit\" name=\"action\" value=\"save\">保存</button>"

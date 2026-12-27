@@ -288,7 +288,7 @@ pub(super) async fn settings_document(
         version,
         &nonce,
         &DocumentHead {
-            html_class: "no-js settings-standalone-html",
+            html_class: "settings-standalone-html js",
             title: "设置",
             description: None,
             noindex: true,

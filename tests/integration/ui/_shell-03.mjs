@@ -376,34 +376,6 @@ export async function runUi03(t, ctx) {
         && print.bodyBackground === 'rgb(255, 255, 255)' && print.scheme === 'light', true, JSON.stringify(print));
       await page.send('Emulation.setEmulatedMedia', { media: 'screen' });
 
-      // ---------- app.js failure keeps native scrolling on the card ----------
-      const blocked = await ctx.browser.openPage();
-      try {
-        await blocked.send('Network.enable');
-        await blocked.send('Network.setBlockedURLs', { urls: ['*/_assets/app.js*'] });
-        await blocked.setViewport(1440, 900);
-        await blocked.goto(`${server.url}/doc.md`);
-        await waitUntil(blocked, `document.documentElement.classList.contains('js')`, { timeout: 2500 });
-        await blocked.evaluate(`document.querySelector('.content-card').scrollTop = 300`);
-        await waitUntil(blocked, `document.querySelector('.content-card').scrollTop > 0`, { timeout: 1500 });
-        const noJs = await blocked.evaluate(`(() => {
-          const card = document.querySelector('.content-card');
-          return {
-            hasCardScrollbar: document.body.classList.contains('has-card-scrollbar'),
-            rail: Boolean(document.querySelector('.card-scrollbar')),
-            totop: Boolean(document.querySelector('.totop')),
-            cardTop: card.scrollTop,
-            windowY: window.scrollY,
-            cardOverflowY: getComputedStyle(card).overflowY,
-            htmlOverflowY: getComputedStyle(document.documentElement).overflowY,
-          };
-        })()`);
-        t.eq('UI-03 app.js failure leaves native scrolling on the card with no custom rail/totop',
-          !noJs.hasCardScrollbar && !noJs.rail && !noJs.totop && noJs.cardTop > 0 && noJs.windowY === 0
-          && noJs.cardOverflowY === 'auto' && noJs.htmlOverflowY === 'hidden', true, JSON.stringify(noJs));
-      } finally {
-        await blocked.close();
-      }
     }, { width: 1440, height: 900 });
 
     // ---------- lightweight source: scrollbar island owns the desktop rail ----------

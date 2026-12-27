@@ -1,3 +1,5 @@
+import type { IslandCleanup } from '../types';
+
 interface SourceRange {
   start: number;
   end: number;
@@ -16,7 +18,7 @@ function parseRange(value: string | undefined): SourceRange | null {
   return { start, end };
 }
 
-function addCodeLineAnchors(article: HTMLElement): number {
+function addCodeLineAnchors(article: HTMLElement, created: HTMLElement[]): number {
   let added = 0;
   for (const pre of article.querySelectorAll<HTMLElement>('pre[data-sourcepos]')) {
     const code = pre.querySelector<HTMLElement>('code');
@@ -39,6 +41,7 @@ function addCodeLineAnchors(article: HTMLElement): number {
       const span = document.createElement('span');
       span.className = 'src-line';
       span.id = `L${line}`;
+      created.push(span);
       return span;
     };
     if (code.firstChild) {
@@ -57,16 +60,26 @@ function addCodeLineAnchors(article: HTMLElement): number {
   return added;
 }
 
-export function mountLineTarget(): void {
+export function mountLineTarget(): IslandCleanup {
   const article = document.querySelector<HTMLElement>('.markdown-body');
-  if (!article) return;
+  if (!article) return () => {};
   const root = article;
+  const created: HTMLElement[] = [];
   let highlightTimer = 0;
   let lastAppliedHash = '';
-  addCodeLineAnchors(article);
+  let scrollFrame = 0;
+  let queued = 0;
+  let observer: MutationObserver | null = null;
+  let disposed = false;
+  addCodeLineAnchors(article, created);
 
   function clearHighlight(): void {
     window.clearTimeout(highlightTimer);
+    highlightTimer = 0;
+    if (scrollFrame) {
+      window.cancelAnimationFrame(scrollFrame);
+      scrollFrame = 0;
+    }
     root.querySelectorAll('.line-target').forEach((node) => node.classList.remove('line-target'));
   }
 
@@ -106,7 +119,9 @@ export function mountLineTarget(): void {
     const scrollTarget = lineAnchor && target.contains(lineAnchor) ? lineAnchor : target;
     target.classList.add('line-target');
     highlightTimer = window.setTimeout(() => target.classList.remove('line-target'), 2400);
-    window.requestAnimationFrame(() => {
+    scrollFrame = window.requestAnimationFrame(() => {
+      scrollFrame = 0;
+      if (disposed) return;
       const card = target.closest<HTMLElement>('.content-card');
       if (card && card.scrollHeight > card.clientHeight) {
         const head = card.querySelector<HTMLElement>('.island-head');
@@ -122,15 +137,30 @@ export function mountLineTarget(): void {
   apply();
   window.addEventListener('hashchange', apply);
   if (typeof MutationObserver === 'function') {
-    let queued = 0;
-    const observer = new MutationObserver(() => {
-      if (queued) return;
+    observer = new MutationObserver(() => {
+      if (disposed || queued) return;
       queued = window.requestAnimationFrame(() => {
         queued = 0;
-        const added = addCodeLineAnchors(article);
+        if (disposed) return;
+        const added = addCodeLineAnchors(article, created);
         if (added > 0 && window.location.hash.startsWith('#L') && window.location.hash !== lastAppliedHash) apply();
       });
     });
     observer.observe(article, { subtree: true, childList: true });
   }
+
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    window.removeEventListener('hashchange', apply);
+    observer?.disconnect();
+    observer = null;
+    if (queued) {
+      window.cancelAnimationFrame(queued);
+      queued = 0;
+    }
+    clearHighlight();
+    for (const node of created) node.remove();
+    created.length = 0;
+  };
 }

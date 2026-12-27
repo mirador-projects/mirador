@@ -176,7 +176,7 @@ pub fn theme_boot_script(nonce: &str) -> String {
         .join("||");
     format!(
         "<script nonce=\"{nonce}\">(function(){{var d=document.documentElement;\
-         d.classList.remove('no-js');d.classList.add('js');try{{\
+         try{{\
          var t=localStorage.getItem('{theme_key}');\
          if({explicit_modes}){{d.dataset.theme=t;d.dataset.themeMode=t;}}\
          else if(t==='system'){{d.dataset.themeMode='system';}}\

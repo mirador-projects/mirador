@@ -1,8 +1,12 @@
-import { buildStandaloneHtml, exportIssuesMessage, confirmPartialExport, safeName, flashDone, download, Progress, renderPng, createExportMenu } from '../export';
+import { buildStandaloneHtml } from './standalone';
+import { exportIssuesMessage, confirmPartialExport, dismissExportConfirm } from './confirm';
+import { safeName, flashDone, download, renderPng, type Progress } from './render';
+import { createExportMenu } from './menu';
 import { readExportMaxBytes, readExportMaxPages, readExportMaxDepth } from './embed';
 import { showToast } from '../../utils';
 import { resolvedPalette, resolvedTheme } from '../../theme';
 import { showLoading, type LoadingHandle } from '../../ui/loading';
+import type { IslandCleanup } from '../../types';
 
 interface ExportProgress {
   begin: (label: string) => boolean;
@@ -10,6 +14,8 @@ interface ExportProgress {
   update: Progress;
   start: (label: string) => void;
   end: () => void;
+  cancel: () => void;
+  cancelled: () => boolean;
 }
 
 function createExportProgress(
@@ -17,6 +23,7 @@ function createExportProgress(
   onBegin?: () => void,
 ): ExportProgress {
   let busy = false;
+  let disposed = false;
   let progressHandle: LoadingHandle | null = null;
 
   const update: Progress = (value, label, options) => {
@@ -34,6 +41,7 @@ function createExportProgress(
   };
 
   const start = (label: string): void => {
+    if (disposed) return;
     if (!progressHandle) {
       progressHandle = showLoading({
         scene: 'export',
@@ -56,7 +64,7 @@ function createExportProgress(
   };
 
   const begin = (label: string): boolean => {
-    if (busy) return false;
+    if (busy || disposed) return false;
     onBegin?.();
     busy = true;
     start(label);
@@ -68,7 +76,14 @@ function createExportProgress(
     end();
   };
 
-  return { begin, finish, update, start, end };
+  const cancel = (): void => {
+    if (disposed) return;
+    disposed = true;
+    busy = false;
+    end();
+  };
+
+  return { begin, finish, update, start, end, cancel, cancelled: () => disposed };
 }
 
 /** Single-file HTML export: build, warn about omissions, then download. */
@@ -89,6 +104,7 @@ async function runSingleHtmlExport(
       options.maxDepth,
       progress.update,
     );
+    if (progress.cancelled()) return;
     const warning = exportIssuesMessage(
       result.issues,
       options.maxBytes,
@@ -101,15 +117,18 @@ async function runSingleHtmlExport(
         if (button) button.disabled = true;
       }
       const confirmed = await confirmPartialExport(warning, htmlButton);
-      if (!confirmed) return;
+      if (!confirmed || progress.cancelled()) return;
       progress.start('写入文件');
     }
+    if (progress.cancelled()) return;
     progress.update(0.94, '写入文件');
     download(new Blob([result.html], { type: 'text/html;charset=utf-8' }), `${safeName(name)}.html`);
     if (htmlButton) flashDone(htmlButton);
   } catch (error) {
-    console.error('[mirador] export html failed', error);
-    showToast('导出失败，请重试');
+    if (!progress.cancelled()) {
+      console.error('[mirador] export html failed', error);
+      showToast('导出失败，请重试');
+    }
   } finally {
     progress.finish();
   }
@@ -141,11 +160,13 @@ async function runOfflineExport(
     if (!response.ok || typeof data.token !== 'string') {
       throw new Error(typeof data.error === 'string' ? data.error : '导出离线包失败，请重试');
     }
+    if (progress.cancelled()) return;
     const size = typeof data.size === 'number' ? data.size : 0;
     if (size > 1024 * 1024 * 1024) {
       const gb = (size / (1024 * 1024 * 1024)).toFixed(1);
       if (!window.confirm(`离线包约 ${gb} GB，是否继续导出？`)) return;
     }
+    if (progress.cancelled()) return;
     progress.update(0.9, '下载离线包');
     const target = new URL(baseUrl, location.href);
     target.searchParams.set('__mirador', 'offline');
@@ -158,8 +179,10 @@ async function runOfflineExport(
     link.remove();
     if (htmlButton) flashDone(htmlButton);
   } catch (error) {
-    console.error('[mirador] export offline failed', error);
-    showToast(error instanceof Error ? error.message : '导出离线包失败，请重试');
+    if (!progress.cancelled()) {
+      console.error('[mirador] export offline failed', error);
+      showToast(error instanceof Error ? error.message : '导出离线包失败，请重试');
+    }
   } finally {
     progress.finish();
   }
@@ -170,29 +193,35 @@ function bindPngExport(
   pngButton: HTMLButtonElement | null,
   name: string,
   progress: ExportProgress,
-): void {
-  pngButton?.addEventListener('click', async () => {
+): IslandCleanup {
+  if (!pngButton) return () => {};
+  const onClick = async (): Promise<void> => {
     const article = document.querySelector<HTMLElement>('.markdown-body');
-    if (!article || !progress.begin('准备导出')) return;
+    if (!article || progress.cancelled() || !progress.begin('准备导出')) return;
     try {
-      await renderPng(article, name, progress.update);
+      await renderPng(article, name, progress.update, () => progress.cancelled());
+      if (progress.cancelled()) return;
       flashDone(pngButton!);
     } catch (error) {
-      console.error('[mirador] export png failed', error);
-      showToast(error instanceof Error && error.message === '文档过长'
-        ? '文档太长，请改用导出 PDF'
-        : '导出失败，请重试');
+      if (!progress.cancelled()) {
+        console.error('[mirador] export png failed', error);
+        showToast(error instanceof Error && error.message === '文档过长'
+          ? '文档太长，请改用导出 PDF'
+          : '导出失败，请重试');
+      }
     } finally {
       progress.finish();
     }
-  });
+  };
+  pngButton.addEventListener('click', onClick);
+  return () => pngButton.removeEventListener('click', onClick);
 }
 
-export function mountExport(): void {
+export function mountExport(): IslandCleanup {
   const pngButton = document.getElementById('export-png') as HTMLButtonElement | null;
   const pdfButton = document.getElementById('export-pdf') as HTMLButtonElement | null;
   const htmlButton = document.getElementById('export-html') as HTMLButtonElement | null;
-  if (!pngButton && !pdfButton && !htmlButton) return;
+  if (!pngButton && !pdfButton && !htmlButton) return () => {};
 
   const name = pngButton?.dataset.exportName || document.title.replace(/ · mirador$/, '');
   const exportMaxBytes = readExportMaxBytes(htmlButton);
@@ -204,26 +233,34 @@ export function mountExport(): void {
   const buttons = [pngButton, pdfButton, htmlButton].filter(Boolean) as HTMLButtonElement[];
   const exportMenu = htmlButton ? createExportMenu(htmlButton) : null;
   const progress = createExportProgress(buttons, () => exportMenu?.close());
+  const cleanups: IslandCleanup[] = [];
 
-  downloadLink?.addEventListener('click', (event) => {
-    if (downloadLink.classList.contains('is-done')) {
-      event.preventDefault();
-      return;
-    }
-    flashDone(downloadLink);
-  });
+  if (downloadLink) {
+    const link = downloadLink;
+    const onDownloadClick = (event: MouseEvent): void => {
+      if (link.classList.contains('is-done')) {
+        event.preventDefault();
+        return;
+      }
+      flashDone(link);
+    };
+    link.addEventListener('click', onDownloadClick);
+    cleanups.push(() => link.removeEventListener('click', onDownloadClick));
+  }
 
-  pdfButton?.addEventListener('click', () => {
+  const onPdfClick = (): void => {
     // 交给浏览器打印：打印样式已隐藏顶栏、岛页头、面包屑与 TOC，只留正文。
     window.print();
-  });
+  };
+  pdfButton?.addEventListener('click', onPdfClick);
+  cleanups.push(() => pdfButton?.removeEventListener('click', onPdfClick));
 
   if (htmlButton && exportMenu) {
-    htmlButton.addEventListener('click', () => {
+    const onHtmlClick = (): void => {
       if (exportMenu.isOpen()) exportMenu.close();
       else exportMenu.open();
-    });
-    exportMenu.single.addEventListener('click', () => {
+    };
+    const onSingle = (): void => {
       exportMenu.close(true);
       void runSingleHtmlExport(
         name,
@@ -235,14 +272,35 @@ export function mountExport(): void {
         htmlButton,
         progress,
       );
-    });
-    exportMenu.offline.addEventListener('click', () => {
+    };
+    const onOffline = (): void => {
       exportMenu.close(true);
       void runOfflineExport(htmlButton, progress);
+    };
+    const onWindowResize = (): void => exportMenu.close();
+    const onDocumentScroll = (): void => exportMenu.close();
+    htmlButton.addEventListener('click', onHtmlClick);
+    exportMenu.single.addEventListener('click', onSingle);
+    exportMenu.offline.addEventListener('click', onOffline);
+    window.addEventListener('resize', onWindowResize);
+    document.addEventListener('scroll', onDocumentScroll, true);
+    cleanups.push(() => {
+      htmlButton.removeEventListener('click', onHtmlClick);
+      exportMenu.single.removeEventListener('click', onSingle);
+      exportMenu.offline.removeEventListener('click', onOffline);
+      window.removeEventListener('resize', onWindowResize);
+      document.removeEventListener('scroll', onDocumentScroll, true);
     });
-    window.addEventListener('resize', () => exportMenu.close());
-    document.addEventListener('scroll', () => exportMenu.close(), true);
   }
 
-  bindPngExport(pngButton, name, progress);
+  cleanups.push(bindPngExport(pngButton, name, progress));
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    dismissExportConfirm();
+    progress.cancel();
+    exportMenu?.destroy();
+    for (const cleanup of cleanups) cleanup();
+  };
 }

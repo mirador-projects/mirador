@@ -18,7 +18,7 @@
 
 ## 覆盖分支
 
-扩展名到 `image/video/audio` 的映射、大小写、`data-media*` 三属性与 HTML/路径编码、媒体行无 `?raw=1`、`.xhtml` 非媒体但保留源码入口、`.svg` 是 image、PDF 非媒体、真实二进制原字节与 MIME 直发、伪媒体嗅探边界、`HEAD`/`Content-Disposition`/charset、SVG 直开 sandbox CSP 与 `?download=1`、`<img>` 嵌入、`--max-preview` 不影响媒体且媒体不进入轻量源码模式、媒体插件关闭（`ext-media=false`，场景在临时配置目录写入 `plugins.toml`，不在仓库生成）、归档内媒体、`Accept: */*`、`Range` 当前返回 200 全量且无 `Accept-Ranges`。
+扩展名到 `image/video/audio` 的映射、大小写、`data-media*` 三属性与 HTML/路径编码、媒体行无 `?raw=1`、`.xhtml` 非媒体但保留源码入口、`.svg` 是 image、PDF 非媒体、真实二进制原字节与 MIME 直发、伪媒体嗅探边界、`HEAD`/`Content-Disposition`/charset、SVG 直开 sandbox CSP 与 `?download=1`、`<img>` 嵌入、`--max-preview` 不影响媒体且媒体不进入轻量源码模式、归档内媒体、`Accept: */*`、`Range` 当前返回 200 全量且无 `Accept-Ranges`。媒体识别固定内置（无插件开关），不设关闭场景。
 
 ## 运行与清理
 
@@ -27,4 +27,4 @@ cargo test --test unit_media
 node tests/run-feature.mjs MED-01
 ```
 
-`--max-preview 64`、`ext-media=false` 的配置与临时根由集成场景在临时目录生成并清理；夹具源文件只读。音视频是否可解码取决于浏览器，本场景对媒体识别/原字节/MIME 做确定性断言，不依赖每个平台解码一致。
+`--max-preview 64` 的配置与临时根由集成场景在临时目录生成并清理；夹具源文件只读。音视频是否可解码取决于浏览器，本场景对媒体识别/原字节/MIME 做确定性断言，不依赖每个平台解码一致。

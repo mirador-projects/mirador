@@ -10,8 +10,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use mirador::plugin::{
-    ActionKind, AssetKind, Context, Effect, IslandKind, PluginHost, PluginKind, PluginStatus,
-    PreviewKind, ServiceKind, is_supported_system_tool,
+    Context, Effect, PluginHost, PluginHostEnv, PluginKind, PluginStatus, is_supported_system_tool,
 };
 #[cfg(unix)]
 use mirador::plugin::{FormatEngine, FormatProvider, execute_format_provider};
