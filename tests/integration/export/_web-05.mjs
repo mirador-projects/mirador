@@ -91,10 +91,11 @@ async function packageCheck(t, server) {
     index.includes('<link rel="stylesheet" href="_mirador/offline.css">'),
     index.includes('<script src="_mirador/highlight.min.js"></script>'),
     index.includes('href="guide.md.html"') && index.includes('href="sub/index.html"') && index.includes('href="page.html"'),
-    index.includes('href="collision.md.html"') && index.includes('href="dir-conflict.md.html"') && index.includes('href="encoding.md.html"'),
-    index.includes('src="pic.png"') && index.includes('src="pixel.webp"'),
-    !index.includes('nav-panel') && !index.includes('search-pop') && !index.includes('toc-rail') && !index.includes('app.js'),
-  ], [true, true, true, true, true, true, true, true]);
+      index.includes('href="collision.md.html"') && index.includes('href="dir-conflict.md.html"') && index.includes('href="encoding.md.html"'),
+      index.includes('src="pic.png"') && index.includes('src="pixel.webp"'),
+      index.includes('data-table-layout') && index.includes('data-table-nowrap'),
+      !index.includes('nav-panel') && !index.includes('search-pop') && !index.includes('toc-rail') && !index.includes('app.js'),
+    ], [true, true, true, true, true, true, true, true, true]);
   const sub = text('sub/index.html');
   t.eq('directory page hides dotfiles/node_modules/target and encodes special link names', [
     sub.includes('href="child.md.html"') && sub.includes('href="inner.md.html"'),
@@ -275,10 +276,24 @@ async function offlineBrowserFlow(t, ctx, server) {
           copyButtons: document.querySelectorAll('.copy-btn').length,
           links: Array.from(document.querySelectorAll('.markdown-body a[href]')).map((a) => a.getAttribute('href')).filter((href) => href && !href.startsWith('#')),
           fonts: Array.from(document.fonts).map((face) => face.family),
+          tables: (() => {
+            const table = document.querySelector('.markdown-body table[data-table-layout]');
+            const wrap = table?.closest('.table-scroll');
+            const cols = table ? Array.from(table.querySelectorAll(':scope > colgroup[data-table-cols] > col')).map((col) => Math.round(parseFloat(col.style.width))) : [];
+            const longCell = table?.querySelector('tbody tr td:nth-child(2)');
+            return {
+              layouts: document.querySelectorAll('.markdown-body table[data-table-layout]').length,
+              cols,
+              fills: Boolean(table && wrap && Math.abs(table.getBoundingClientRect().width - wrap.getBoundingClientRect().width) <= 2),
+              scrollable: Boolean(wrap && wrap.scrollWidth > wrap.clientWidth + 1),
+              longWrapped: Boolean(longCell && longCell.getBoundingClientRect().height > 40),
+            };
+          })(),
         };
       })()`);
       t.eq('offline package opens from file:// with its theme/palette applied', [state.theme, state.palette, state.primary, state.surface, state.bodyBg, state.title], ['dark', 'rose', '#ffb0cb', '#191114', 'rgb(25, 17, 20)', 'doc.md']);
       t.eq('offline page runs highlight.js, builds copy buttons and embeds fonts', [state.hljs, state.copyButtons >= 1, state.fonts.includes('Roboto') && state.fonts.includes('Roboto Mono')], [true, true, true]);
+      t.eq('offline page applies the shared table layout and wraps the long URL column', [state.tables.layouts, state.tables.fills, state.tables.scrollable, state.tables.cols[0] === 96, state.tables.cols[1] >= 1000, state.tables.longWrapped], [1, true, false, true, true, true]);
       t.eq('offline links stay package-relative', [state.links.includes('guide.md.html'), state.links.includes('sub/index.html'), state.links.includes('page.html')], [true, true, true]);
       await offline.evaluate(`document.execCommand = () => true;`);
       await click(offline, '.copy-btn');

@@ -4,8 +4,9 @@
 
 ## 覆盖分支
 
-- `doc.md`：只保留正文、`lang=zh-CN`、`no-export-js`、当前主题/色板、内嵌 CSS/字体/运行时；无顶栏/面包屑/TOC/操作；无外部资源 URL；PNG/JPEG/GIF/SVG/WebP 与 data URI 原字节内嵌；`picture/source/srcset` 改写；同源文档链接 `#pN`、锚点与绝对 URL；`?raw/download/view/__mirador`、根 `/`、外链与纯文本链接保留绝对 URL。
-- 两种主题/色板：light + tide 与 dark + moss（`data-theme`/`data-palette`、当前色板裁剪、跳过 `@media print` 并补导出打印兜底）。
+- `doc.md`：只保留正文、`lang=zh-CN`、`no-export-js`、当前主题/色板、内嵌 CSS/字体/运行时；无顶栏/面包屑/TOC/操作；无外部资源 URL；PNG/JPEG/GIF/SVG/WebP 与 data URI 原字节内嵌；`picture/source/srcset` 改写；同源文档链接 `#pN`、锚点与绝对 URL；`?raw/download/view/__mirador`、根 `/`、外链与纯文本链接保留绝对 URL；裸表与长网址表用于离线表格布局与缩放重排。
+- 两种主题/色板：light + tide 与 dark + moss（`data-theme`/`data-palette`、当前色板裁剪；`@media print` 整段复用站点打印规则，不再手写表格兜底）。
+- 表格运行时：导出页内嵌共享 `tablelayout.js`；`file://` 打开后列宽按 96px 保底/320px 阈值计算，缩放窗口会重算。
 - 字体按需：`plain.md` 只内嵌 Roboto 正体；`guide.md` 追加斜体与 Roboto Mono；不内嵌 Material Symbols。
 - HTML 页资源（`html-doc.md` → `page.html`）：`<link>` CSS、`@import`、`url()`、style 属性 URL 内嵌；classic 脚本内联执行；module / 非 JS 脚本保留绝对 URL 并计 scripts；音视频/iframe 绝对化；HTML 页标题/样式/脚本切换。
 - 原始 HTML 行为（`raw.md`）与 `file://` 离线打开：脚本与 onclick 执行、复制按钮反馈、主题字体加载、零外部请求；无 JS 时正文可读、复制按钮隐藏。

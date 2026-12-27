@@ -24,6 +24,8 @@ bash tests/run-all.sh                    # 本地全量验收
 node tests/visual-story.mjs --out docs/testing/evidence/<YYYY-MM-DD>/<主题>  # 代表性页面/终端截图证据
 ```
 
+`bash tests/run-all.sh` 在实时输出到终端的同时，把完整日志写入固定的 `.logs/run-all.log`；`.logs/` 已在 `.gitignore` 中排除，验收日志不进入 Git，也不需要复制到证据目录。需要改路径时可设置 `MIRADOR_RUN_ALL_LOG`。
+
 CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁，Windows 跑 Rust 测试、类型检查与构建。PR 不跑 macOS，macOS 由本地与 Release 构建覆盖；最低 Rust 1.93、固定 Chromium 111/109/105、依赖审计各自是独立 job。
 
 ## 全量后的证据与报告
@@ -54,6 +56,11 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 
 - 报告：[`reports/2026-12-27-ui-07-folder-zip-timeout.md`](reports/2026-12-27-ui-07-folder-zip-timeout.md)
 - 证据：[`evidence/2026-12-27/ui-07-zip-timeout/`](evidence/2026-12-27/ui-07-zip-timeout/)
+
+2026-12-27 Markdown 表格列宽规则与共享运行时（96px 保底 / 320px 换行阈值；短列不换行、长列分剩余宽度并折行；表格铺满正文，实际总宽超正文才横向滚动；同步预览、离线 HTML、离线包、PDF 与 PNG；表格样式/列宽脚本/打印规则集中共用）：
+
+- 报告：[`reports/2026-12-27-table-width.md`](reports/2026-12-27-table-width.md)
+- 证据：[`evidence/2026-12-27/table-width/`](evidence/2026-12-27/table-width/)
 
 ## 旧文档与旧测试
 

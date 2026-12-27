@@ -30,7 +30,7 @@ export async function runMd02(t, ctx) {
     t.includes('MD-02 trailing cell renders', article, '<td>末列</td>');
     t.includes('MD-02 rule before table stays a rule', article, '<hr data-sourcepos="10:1-10:3" />');
     t.includes('MD-02 table after rule exists', article, '<th><span class="src-line" id="L12"></span>表前</th>');
-    // Raw HTML tables are not wrapped by the server; app.js adds the wrapper.
+    // Raw HTML tables are not wrapped by the server; the shared table runtime adds the wrapper.
     t.includes('MD-02 raw html table passes through unwrapped', article, '<table class="raw-table"><tr><td>裸表</td></tr></table>');
     t.excludes('MD-02 raw html table is not server-wrapped', article, '<div class="table-scroll"><table class="raw-table">');
 
@@ -153,7 +153,7 @@ export async function runMd02(t, ctx) {
         `(() => { const table = document.querySelector('.markdown-body table'); return Boolean(table && table.parentElement.classList.contains('table-scroll')); })()`,
         3000,
       );
-      t.eq('MD-02 raw html table is wrapped by app.js', wrapped, true);
+      t.eq('MD-02 raw html table is wrapped by the shared table layout runtime', wrapped, true);
       const raw = await page.evaluate(`(() => {
         const table = document.querySelector('.markdown-body table');
         const wrap = table?.closest('.table-scroll');

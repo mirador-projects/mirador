@@ -130,6 +130,53 @@ async function pngMissingImage(t, page, server) {
   await waitRecovery(page, '#export-png');
 }
 
+async function pngWideTable(t, page, server) {
+  await page.setViewport(1440, 900);
+  await mountExport(page, `${server.url}/wide-table.md`);
+  await page.waitFor(`document.querySelectorAll('.markdown-body table[data-table-layout]').length === 1`, 4000);
+  const layout = await page.evaluate(`(() => {
+    const article = document.querySelector('.markdown-body');
+    const table = article.querySelector('table');
+    const wrap = table.closest('.table-scroll');
+    return {
+      articleWidth: Math.round(article.getBoundingClientRect().width),
+      tableWidth: Math.round(table.getBoundingClientRect().width),
+      wrapWidth: Math.round(wrap.getBoundingClientRect().width),
+      scrollable: wrap.scrollWidth > wrap.clientWidth + 1,
+    };
+  })()`);
+  t.eq('PNG wide-table page starts with a table wider than the prose', [layout.tableWidth > layout.wrapWidth, layout.scrollable], [true, true]);
+  await installDownloadCapture(page);
+  await click(page, '#export-png');
+  await waitForDownload(page, 1, 15000);
+  const png = await inspectPng(page);
+  await waitRecovery(page, '#export-png');
+  const expectedCanvas = layout.articleWidth + (layout.tableWidth - layout.wrapWidth);
+  const extension = await page.evaluate(`(async () => {
+    const entry = window.__downloads[0];
+    const bitmap = await createImageBitmap(entry.blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d');
+    context.drawImage(bitmap, 0, 0);
+    const scale = bitmap.width / ${expectedCanvas};
+    const startX = Math.min(bitmap.width - 1, Math.round(${layout.articleWidth} * scale) + 4);
+    const data = context.getImageData(startX, 0, bitmap.width - startX, bitmap.height).data;
+    let ink = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] < 245 || data[i + 1] < 245 || data[i + 2] < 245) ink += 1;
+    }
+    return { width: bitmap.width, ink };
+  })()`);
+  t.eq('PNG widens its canvas to include the full wide table', [
+    png.width > Math.round(layout.articleWidth * 2),
+    png.width >= Math.round(expectedCanvas * 1.5),
+    png.height > 200,
+  ], [true, true, true]);
+  t.eq('PNG renders table content in the widened right-hand area', extension.ink > 100, true);
+}
+
 async function pngScaling(t, page, server) {
   const measure = async (name) => {
     await mountExport(page, `${server.url}/${name}`);
@@ -308,6 +355,7 @@ export async function run(t, ctx) {
       await pngSlowImageDockAndPrint(t, page, server);
       await pngMissingImage(t, page, server);
       await pngScaling(t, page, server);
+      await pngWideTable(t, page, server);
       await pngTooLong(t, page, server);
       await singleHtmlDoneLock(t, page, server);
       await printPdf(t, page, server);

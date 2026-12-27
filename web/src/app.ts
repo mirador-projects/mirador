@@ -3,12 +3,14 @@ import './styles/base.css';
 import './styles/shell.css';
 import './styles/m3.css';
 import './styles/m3-components.css';
+import './styles/tables.css';
 import './styles/settings.css';
 import './styles/format.css';
 import './styles/palettes-dark.css';
 import './styles/loading.css';
 import './styles/settings-help.css';
 import { islands } from './islands';
+import { installTableLayout } from './table-layout';
 import type { IslandDefinition } from './types';
 import { installNavigationLoading } from './ui/loading';
 
@@ -57,17 +59,6 @@ function mountIdle(island: IslandDefinition): void {
   const idle = (window as IdleWindow).requestIdleCallback;
   if (idle) idle(() => run(island), { timeout: 1000 });
   else window.setTimeout(() => run(island), 0);
-}
-
-/// 服务端渲染的 Markdown 表格已包在 .table-scroll 中；裸 HTML <table> 在这里补齐。
-function wrapRawTables(): void {
-  for (const table of Array.from(document.querySelectorAll<HTMLTableElement>('.markdown-body table'))) {
-    if (table.parentElement?.classList.contains('table-scroll')) continue;
-    const wrap = document.createElement('div');
-    wrap.className = 'table-scroll';
-    table.parentNode?.insertBefore(wrap, table);
-    wrap.appendChild(table);
-  }
 }
 
 const RIPPLE_SELECTOR = [
@@ -144,7 +135,7 @@ function boot(): void {
   document.documentElement.classList.remove('no-js');
   document.documentElement.classList.add('js');
   installNavigationLoading();
-  wrapRawTables();
+  installTableLayout();
   initRipple();
   initHistoryBack();
   window.__miradorIslands = { mounted: [], errors: [] };

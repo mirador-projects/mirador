@@ -6,6 +6,32 @@
 
 ## 未发布
 
+> 各批次条目保留当时的验收总数；当前总数以最新批次为准。
+
+### 表格列宽规则与共享运行时
+
+- **表格列宽**：Markdown 表格在预览中不再“一超过正文就整表横向滚动”。列宽保底
+  96px，单行内容（含左右内边距）超过 320px 视为长列；短列保持内容宽度、不换行，
+  长列优先拿剩余宽度，仍放不下时在列内换行（长网址/连续英文允许断行）。表格能放进
+  正文时铺满正文，只有各列排完的实际总宽超过正文时 `.table-scroll` 才横向滚动，
+  页面本身不横向溢出。
+- **导出同步**：离线 HTML 与离线包内嵌同一份列宽运行时，`file://` 打开与缩放窗口
+  均生效；PNG 导出把宽表画布加宽到完整显示；PDF/打印仍收拢到纸张宽度并重置屏幕
+  列宽，继续折行不裁列。
+- **共享实现**：表格样式集中到 `web/src/styles/tables.css`（移除 base/m3/
+  m3-components 中的旧表格定义与导出侧手写打印兜底）；列宽逻辑集中到
+  `web/src/table-layout.ts`，预览随 `app.js` 使用同一源模块，独立构建的
+  `tablelayout.js` 供单文件导出和离线包内嵌；新增 `tablelayout.js` 资产路由。
+- **验收日志**：`tests/run-all.sh` 把完整输出同时写入固定 `.logs/run-all.log`
+  （可用 `MIRADOR_RUN_ALL_LOG` 覆盖；`/.logs/` 已加入 `.gitignore`），
+  证据目录不再存放运行日志。
+- **功能点/测试**：MD-02/MD-05/EXP-02/EXP-03/EXP-05/UI-09/UI-10/DLV-01/DLV-04 的规范、
+  夹具、单元与集成同步；新增 12 列宽表夹具、离线列宽/缩放重排与 PNG 宽表场景。
+  当前总数：**579** 项 Rust 测试（9 ignored）、**93** 功能点 / **9159** 条断言、
+  **1473** 分支行、**1483** 文档链接。`bash tests/run-all.sh` 全量本地验收通过
+  （`ALL LOCAL CHECKS PASSED`：Rust 测试、功能集成、工程门禁、依赖审计、性能、
+  基线探针与产物冒烟）；详见 `docs/testing/reports/2026-12-27-table-width.md`。
+
 ### 简化：移除 Trust、安全模式与 HTML 第二 origin
 
 - **Workspace Trust 整套移除**：删除 `trust.toml`、`--trust`/`--untrusted`、TTY 信任询问、

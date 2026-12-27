@@ -56,6 +56,7 @@ fn main() {
         for asset in [
             "app.js",
             "app.css",
+            "tablelayout.js",
             "hlworker.js",
             "formatworker-core.js",
             "formatworker-java.js",
@@ -96,6 +97,7 @@ fn main() {
     for asset in [
         "app.js",
         "app.css",
+        "tablelayout.js",
         "hlworker.js",
         "formatworker-core.js",
         "formatworker-java.js",

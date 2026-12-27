@@ -7,6 +7,7 @@ import { click, rawRequest, captureRequests } from './_interaction-common.mjs';
 const ASSET_SPECS = [
   ['app.js', 'text/javascript; charset=utf-8'],
   ['app.css', 'text/css; charset=utf-8'],
+  ['tablelayout.js', 'text/javascript; charset=utf-8'],
   ['markdown.css', 'text/css; charset=utf-8'],
   ['highlight.js', 'text/javascript; charset=utf-8'],
   ['highlight.css', 'text/css; charset=utf-8'],
@@ -51,6 +52,7 @@ async function headAndAssets(t, server) {
     if (mime === 'font/woff2') bodyOk = magic === '774f4632' && response.body.length > 10_000;
     if (mime === 'application/wasm') bodyOk = magic === '0061736d';
     if (name === 'app.css') bodyOk = response.body.includes(Buffer.from(`v=${version}`));
+    if (name === 'tablelayout.js') bodyOk = response.body.includes(Buffer.from('data-table-layout')) && response.body.includes(Buffer.from('data-table-nowrap'));
     t.eq(`asset ${name} has MIME, immutable cache, nosniff and a real payload`, [response.status, response.headers['content-type'], response.headers['cache-control'], response.headers['x-content-type-options'], bodyOk], [200, mime, 'public, max-age=31536000, immutable', 'nosniff', true]);
   }
   const fullFont = await rawRequest(`${server.url}/_assets/material-symbols-rounded.woff2?__mirador=asset&v=${version}`);

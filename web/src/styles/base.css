@@ -262,20 +262,6 @@ html.no-js .export-action { display: none !important; }
 .markdown-body blockquote :first-child { margin-top: 0; }
 .markdown-body blockquote :last-child { margin-bottom: 0; }
 .markdown-body img { max-width: 100%; height: auto; border-radius: 6px; }
-.markdown-body table {
-  display: block;
-  width: 100%;
-  max-width: 100%;
-  margin: 12px 0 18px;
-  overflow-x: auto;
-}
-.markdown-body th, .markdown-body td { padding: 7px 10px; }
-/* 表格带竖线：单元格四边描边，表头用浅底区分；外层 .table-scroll 负责窄屏横向滚动 */
-.markdown-body table { border-collapse: collapse; }
-.markdown-body .table-scroll { display: block; width: 100%; max-width: 100%; margin: 12px 0 18px; overflow-x: auto; }
-.markdown-body .table-scroll > table { display: table; width: 100%; max-width: none; margin: 0; overflow: visible; border-collapse: collapse; table-layout: auto; }
-.markdown-body th, .markdown-body td { border: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; word-break: break-word; min-width: 4em; }
-.markdown-body thead th { background: var(--surface-2); border-bottom-color: var(--border-strong); }
 /* 任务列表：复选框只读，条目去掉项目符号 */
 .markdown-body ul.contains-task-list { padding-left: 1.5em; }
 .markdown-body .task-list-item { list-style: none; }

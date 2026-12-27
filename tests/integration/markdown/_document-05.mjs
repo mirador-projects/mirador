@@ -294,25 +294,52 @@ export async function runMd05(t, ctx) {
       await pressEscape(page);
       await waitDialogClosed(page);
 
-      // --- wide table scrolling -------------------------------------------
+      // --- table width rules: one wrap threshold, long column wraps, many columns scroll ---
       await page.goto(`${server.url}/wide-table.md`);
-      await page.waitFor(`document.querySelector('.table-scroll') !== null`, 3000);
+      await page.waitFor(`document.querySelector('.table-scroll table[data-table-layout]') !== null`, 3000);
       const wide = await page.evaluate(`(() => {
         const wrap = document.querySelector('.table-scroll');
         const table = wrap.querySelector('table');
+        const cols = Array.from(table.querySelectorAll(':scope > colgroup[data-table-cols] > col')).map((col) => Math.round(parseFloat(col.style.width)));
+        const headers = Array.from(table.querySelectorAll('thead th'));
+        const longCell = table.querySelector('tbody tr td:nth-child(2)');
+        return {
+          overflow: getComputedStyle(wrap).overflowX,
+          scrollable: wrap.scrollWidth > wrap.clientWidth,
+          tableFills: Math.abs(table.getBoundingClientRect().width - wrap.getBoundingClientRect().width) <= 2,
+          tableWider: table.getBoundingClientRect().width > wrap.clientWidth + 1,
+          cols,
+          shortNowrap: headers[0].hasAttribute('data-table-nowrap'),
+          longNowrap: headers[1].hasAttribute('data-table-nowrap'),
+          longWrapped: longCell.getBoundingClientRect().height > 40,
+          docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+        };
+      })()`);
+      t.eq('MD-05 long table fills prose width without horizontal overflow', [wide.overflow, wide.scrollable, wide.tableFills, wide.tableWider], ['auto', false, true, false]);
+      t.eq('MD-05 long table keeps the short column narrow and gives the remaining width to the long column', [wide.cols[0] === 96, wide.cols[1] >= 900, wide.shortNowrap, wide.longNowrap], [true, true, true, false]);
+      t.eq('MD-05 long URL wraps inside its column instead of scrolling the table', wide.longWrapped, true);
+      t.eq('MD-05 wide table does not overflow the document', wide.docOverflow, false);
+
+      await page.goto(`${server.url}/many-columns.md`);
+      await page.waitFor(`document.querySelector('.table-scroll table[data-table-layout]') !== null`, 3000);
+      const many = await page.evaluate(`(() => {
+        const wrap = document.querySelector('.table-scroll');
+        const table = wrap.querySelector('table');
+        const cols = Array.from(table.querySelectorAll(':scope > colgroup[data-table-cols] > col')).map((col) => Math.round(parseFloat(col.style.width)));
+        const cells = Array.from(table.querySelectorAll('thead th'));
         wrap.scrollLeft = 160;
         return {
           overflow: getComputedStyle(wrap).overflowX,
           scrollable: wrap.scrollWidth > wrap.clientWidth,
           tableWider: table.getBoundingClientRect().width > wrap.clientWidth + 1,
           scrolled: wrap.scrollLeft > 0,
+          cols,
+          allNowrap: cells.every((cell) => cell.hasAttribute('data-table-nowrap')),
           docOverflow: document.documentElement.scrollWidth > innerWidth + 1,
         };
       })()`);
-      t.eq('MD-05 wide table wrapper scrolls horizontally', wide.overflow, 'auto');
-      t.eq('MD-05 wide table overflows its scroll wrapper', wide.scrollable && wide.tableWider, true);
-      t.eq('MD-05 wide table can scroll to reveal content', wide.scrolled, true);
-      t.eq('MD-05 wide table does not overflow the document', wide.docOverflow, false);
+      t.eq('MD-05 many-column table scrolls horizontally only inside the table wrapper', [many.overflow, many.scrollable, many.tableWider, many.scrolled, many.docOverflow], ['auto', true, true, true, false]);
+      t.eq('MD-05 many-column table keeps every short column at least 96px and single-line', [many.cols.length, many.cols.every((width) => width >= 96), many.allNowrap], [12, true, true]);
 
       // --- notoc document hides TOC placeholders ---------------------------
       await page.goto(`${server.url}/notoc.md`);

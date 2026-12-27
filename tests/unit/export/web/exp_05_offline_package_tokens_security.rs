@@ -94,6 +94,10 @@ fn build_zip_rewrites_links_css_encoding_and_collisions() {
     assert!(index.contains("<script src=\"_mirador/highlight.min.js\"></script>"));
     assert!(index.contains("data-mirador-markdown=\"1\""));
     assert!(
+        index.contains("data-table-layout") && index.contains("data-table-nowrap"),
+        "offline page must inline the shared table layout runtime"
+    );
+    assert!(
         !index.contains("app.js") && !index.contains("nav-panel") && !index.contains("search-pop")
     );
     assert!(!index.contains("toc-rail") && !index.contains("toc-island"));
@@ -179,6 +183,11 @@ fn build_zip_rewrites_links_css_encoding_and_collisions() {
     assert!(!css.contains("mirador.invalid") && !css.contains("/_assets/roboto"));
     assert!(css.contains("html.no-export-js .copy-btn"));
     assert!(css.contains("@media print"));
+    assert!(css.contains(
+        ".markdown-body .table-scroll{overflow:visible!important;background:transparent!important}"
+    ));
+    assert!(css.contains(".markdown-body table[data-table-layout]"));
+    assert!(css.contains(".markdown-body col{width:auto!important}"));
     assert_eq!(
         zip_bytes(&bytes, "_mirador/highlight.min.js"),
         mirador::assets::HIGHLIGHT_JS

@@ -45,6 +45,8 @@ fn png_renderer_constants_scaling_and_error_copy_are_locked() {
     assert!(EXPORT_TS.contains("context.drawImage(img, 0, 0);"));
     assert!(EXPORT_TS.contains("canvas.toDataURL('image/png')"));
     assert!(EXPORT_TS.contains("await document.fonts.ready;"));
+    assert!(EXPORT_TS.contains("layoutMarkdownTables(article);"));
+    assert!(EXPORT_TS.contains("expandTablesForImage(clone, width)"));
     assert!(EXPORT_TS.contains("new XMLSerializer().serializeToString(wrapper)"));
     assert!(EXPORT_TS.contains("canvas.toBlob(resolve, 'image/png')"));
     assert!(EXPORT_TS.contains("const url = URL.createObjectURL(blob);"));
@@ -80,8 +82,17 @@ fn print_css_hides_shell_chrome_and_keeps_content_readable() {
     // Shell chrome, navigation, TOC, media, code bars and overlays.
     assert!(css.contains(".topbar,.nav-panel,.nav-scrim,.page-head,.doc-head,.island-head,.gap-crumb,.find-panel,.toc-rail,.toc-inline,.media-viewer,.totop,.code-bar,.card-scrollbar{display:none!important}"));
     // Wide tables: fixed layout, wrapping anywhere, cells may shrink, no clipping.
-    assert!(css.contains(".markdown-body .table-scroll{overflow:visible!important}"));
-    assert!(css.contains(".markdown-body table,.markdown-body .table-scroll>table{display:table!important;width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed!important"));
+    // The same print block lives in tables.css and is shared with single-file HTML.
+    assert!(css.contains(
+        ".markdown-body .table-scroll{overflow:visible!important;background:transparent!important}"
+    ));
+    assert!(css.contains(
+        ".markdown-body table,.markdown-body .table-scroll>table{display:table!important;width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed!important;overflow:visible!important;break-inside:auto}"
+    ));
+    assert!(css.contains(".markdown-body col{width:auto!important}"));
+    assert!(css.contains(
+        ".markdown-body th,.markdown-body td{width:auto!important;min-width:0!important;"
+    ));
     assert!(css.contains("overflow-wrap:anywhere!important"));
     assert!(css.contains("word-break:break-word!important"));
     assert!(css.contains("min-width:0!important"));

@@ -711,13 +711,6 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
 .markdown-body .task-list-item input[type="checkbox"]:checked::after,
 .markdown-body .task-list-item-checkbox:checked::after { content: ""; position: absolute; left: 3px; top: 0; width: 5px; height: 9px; border-right: 2px solid var(--md-sys-color-on-primary); border-bottom: 2px solid var(--md-sys-color-on-primary); transform: rotate(40deg); }
 .markdown-body hr { border: 0; border-top: 1px solid var(--md-sys-color-outline-variant); margin: 24px 0; }
-.markdown-body .table-scroll { width: 100%; max-width: 100%; margin: 12px 0 18px; overflow-x: auto; border-radius: var(--md-sys-shape-corner-medium); background: var(--md-sys-color-surface-container-low); }
-.markdown-body .table-scroll > table,
-.markdown-body table { display: table; width: max-content; min-width: 100%; max-width: none; margin: 0; border-collapse: collapse; table-layout: auto; font: var(--md-sys-typescale-body-medium); } /* 屏幕下短列/表头按内容保宽，长 URL 等不可断字段由 .table-scroll 横向滚动；打印兜底见 @media print */
-.markdown-body th, .markdown-body td { min-width: 4.5em; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--md-sys-color-outline-variant); text-align: left; vertical-align: top; overflow-wrap: break-word; word-break: normal; } .markdown-body th { white-space: nowrap; }
-.markdown-body thead th { background: var(--md-sys-color-surface-container); color: var(--md-sys-color-on-surface); font-weight: 500; }
-.markdown-body tr:nth-child(even) td { background: transparent; }
-.markdown-body tr:last-child td { border-bottom: 0; }
 .markdown-body img { max-width: 100%; height: auto; border-radius: var(--md-sys-shape-corner-medium); display: block; }
 .markdown-body figure { margin: 18px 0; }
 .markdown-body figcaption { margin-top: 6px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); text-align: center; }
@@ -896,9 +889,6 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
   .topbar, .gap-crumb, .nav-panel, .nav-scrim, .island-head, .toc-rail, .toc-island, .toc-inline, .media-viewer, .totop, .code-bar, .card-scrollbar { display: none !important; }
   .content-card { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: #ffffff !important; }
   .doc-prose .markdown-body, .markdown-body { max-width: none !important; padding: 0 !important; margin: 0 !important; }
-  .markdown-body .table-scroll { overflow: visible !important; background: transparent !important; }
-  .markdown-body table, .markdown-body .table-scroll > table { display: table !important; width: 100% !important; min-width: 0 !important; max-width: 100% !important; table-layout: fixed !important; overflow: visible !important; break-inside: auto; }
-  .markdown-body th, .markdown-body td { min-width: 0 !important; border: 0 !important; border-bottom: 1px solid #cac4d0 !important; white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; } .markdown-body th *, .markdown-body td * { white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
 }
 .markdown-body mark.find-hit { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
 .markdown-body mark.find-hit.is-active { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }

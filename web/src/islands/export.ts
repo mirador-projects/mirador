@@ -6,6 +6,7 @@ import { pushLayer } from '../ui/layers';
 import { showLoading, type LoadingHandle } from '../ui/loading';
 import { openModal, type ModalHandle } from '../ui/modal';
 import { highlightInWorker } from '../worker-highlight';
+import { expandTablesForImage, layoutMarkdownTables } from '../table-layout';
 import { DEFAULT_EXPORT_MAX_BYTES, ExportBudget, EXPORT_FETCH_TIMEOUT_MS, IMAGE_WAIT_MS, MAX_AREA, MAX_SCALE, MAX_SIDE, ExportLinkIssue, ExportIssues, createExportIssues, createExportBudget, readExportMaxBytes, readExportMaxPages, readExportMaxDepth, embedImages, collectCss, paletteFor, embeddedExportFontFaces, needsItalicFont, needsMonoFont, collectExportCss, prepareCodeBlocks, exportRuntimeScript } from './export/embed';
 import { BuildResult, ExportDoc, normalizeDocKey, collectDocLinks, rewriteDocLinks, embedStylesheets, embedScripts, absolutizeAttributes, rewriteStyleAttributes, highlightMarkdownCode, countMediaElements, serializeHtmlDocument, fetchLinkedDoc } from './export/assets';
 
@@ -148,6 +149,7 @@ function exportDocumentHtml(
   css: string,
   extra: string,
   scope: HTMLElement,
+  tableRuntime: string,
   runtimePages: unknown[],
   theme: string,
   palette: string,
@@ -155,7 +157,26 @@ function exportDocumentHtml(
   return `<!doctype html><html lang="zh-CN" class="no-export-js" data-theme="${theme}" data-palette="${palette}">` +
     `<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
     `<title>${escapeHtml(title)}</title><style>${css}\n${extra}</style></head>` +
-    `<body>${scope.outerHTML}${exportRuntimeScript(runtimePages)}</body></html>`;
+    `<body>${scope.outerHTML}${tableRuntime ? `<script>${inlineScript(tableRuntime)}</script>` : ''}${exportRuntimeScript(runtimePages)}</body></html>`;
+}
+
+function inlineScript(source: string): string {
+  return source.replace(/<\/script/gi, '<\\/script');
+}
+
+/** 导出页内嵌与预览同一份列宽运行时，保证离线打开后缩放/切换文档仍一致。 */
+async function loadTableLayoutRuntime(): Promise<string> {
+  const appScript = document.querySelector<HTMLScriptElement>('script[src*="/_assets/app.js"]');
+  const src = appScript?.getAttribute('src') || '';
+  const version = /[?&]v=([^&#]+)/.exec(src)?.[1] || '';
+  const url = `/_assets/tablelayout.js?__mirador=asset${version ? `&v=${version}` : ''}`;
+  try {
+    const response = await fetch(url, { credentials: 'same-origin' });
+    if (!response.ok) return '';
+    return await response.text();
+  } catch {
+    return '';
+  }
 }
 
 /** Print-oriented styles and embedded font faces for the exported file. */
@@ -173,9 +194,6 @@ html.no-export-js .copy-btn { display: none; }
   html { color-scheme: light; } html, body { background: #ffffff !important; color: var(--fg) !important; }
   .code-bar, .copy-btn { display: none; } body > .doc-prose { padding: 0; }
   .doc-prose .markdown-body { max-width: none; padding: 0; }
-  /* 单文件导出不含 app.css 的 @media print；这里补齐表格打印兜底，避免宽表裁列/横向溢出。 */
-  .markdown-body .table-scroll { overflow: visible !important; background: transparent !important; } .markdown-body table, .markdown-body .table-scroll > table { display: table !important; width: 100% !important; min-width: 0 !important; max-width: 100% !important; table-layout: fixed !important; overflow: visible !important; break-inside: auto; }
-  .markdown-body th, .markdown-body td { min-width: 0 !important; white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; } .markdown-body th *, .markdown-body td * { white-space: normal !important; overflow-wrap: anywhere !important; word-break: break-word !important; }
 }`;
 }
 
@@ -222,7 +240,8 @@ export async function buildStandaloneHtml(
   const css = collectExportCss({ root: cssScope, theme, palette });
   advance(0.86, '内嵌字体');
   const extra = await exportExtraCss(cssScope);
-  const html = exportDocumentHtml(title, css, extra, scope, runtimePages, theme, palette);
+  const tableRuntime = await loadTableLayoutRuntime();
+  const html = exportDocumentHtml(title, css, extra, scope, tableRuntime, runtimePages, theme, palette);
   advance(0.9, '组装文件');
   return { html, issues };
 }
@@ -672,11 +691,12 @@ async function renderCanvas(
 ): Promise<Rendered> {
   progress(0.02, '准备字体');
   await document.fonts.ready;
+  layoutMarkdownTables(article);
   progress(0.04, '等待图片');
   await waitForImages(article);
 
   const rect = article.getBoundingClientRect();
-  const width = Math.ceil(rect.width);
+  let width = Math.ceil(rect.width);
   if (!width) throw new Error('正文为空');
 
   progress(0.08, '复制正文');
@@ -697,6 +717,7 @@ async function renderCanvas(
   measureHost.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none;';
   measureHost.appendChild(clone);
   document.body.appendChild(measureHost);
+  width = Math.max(width, expandTablesForImage(clone, width));
   const height = Math.ceil(clone.getBoundingClientRect().height);
   measureHost.removeChild(clone);
   measureHost.remove();

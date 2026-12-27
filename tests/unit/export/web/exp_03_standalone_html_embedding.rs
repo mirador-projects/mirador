@@ -30,7 +30,10 @@ fn standalone_document_contract_covers_theme_fonts_assets_and_runtime() {
 
     // Theme/palette pruning and print overlay.
     assert!(EMBED_TS.contains("export function collectExportCss(filter: CssFilter): string"));
-    assert!(EMBED_TS.contains("if (/print/i.test(media)) continue;"));
+    assert!(EMBED_TS.contains("if (/print/i.test(media)) {"));
+    assert!(EMBED_TS.contains("const inner = collect(rule.cssRules, true);"));
+    assert!(EMBED_TS.contains("selector.includes('[data-table-')"));
+    assert!(EMBED_TS.contains("includeAll || keepExportRule(rule.selectorText, filter)"));
     assert!(EMBED_TS.contains(
         r"if (/prefers-color-scheme:\s*dark/i.test(media) && filter.theme !== 'dark') continue;"
     ));
@@ -44,16 +47,15 @@ fn standalone_document_contract_covers_theme_fonts_assets_and_runtime() {
         EXPORT_TS.contains("const css = collectExportCss({ root: cssScope, theme, palette });")
     );
     assert!(EXPORT_TS.contains("const extra = await exportExtraCss(cssScope);"));
-    // Standalone HTML skips app.css @media print, so the extra block carries the
-    // wide-table fallback itself.
+    // Standalone HTML reuses the shared @media print rules from app.css and
+    // embeds the same table layout runtime for offline tables.
     assert!(EXPORT_TS.contains("@media print {"));
     assert!(EXPORT_TS.contains("@page { margin: 16mm 14mm; }"));
-    assert!(EXPORT_TS.contains("table-layout: fixed !important"));
-    assert!(EXPORT_TS.contains("overflow-wrap: anywhere !important"));
-    assert!(EXPORT_TS.contains("word-break: break-word !important"));
-    assert!(EXPORT_TS.contains("min-width: 0 !important"));
-    assert!(EXPORT_TS.contains("break-inside: auto"));
-    assert!(EXPORT_TS.contains("html { color-scheme: light; }"));
+    assert!(EXPORT_TS.contains("function loadTableLayoutRuntime(): Promise<string>"));
+    assert!(EXPORT_TS.contains("/_assets/tablelayout.js?__mirador=asset"));
+    assert!(EXPORT_TS.contains("const tableRuntime = await loadTableLayoutRuntime();"));
+    assert!(EXPORT_TS.contains("inlineScript(tableRuntime)"));
+    assert!(EXPORT_TS.contains("function inlineScript(source: string): string"));
 
     // Fonts: Roboto regular always, italic/mono only when the body needs them;
     // Material Symbols is never part of the export font set.

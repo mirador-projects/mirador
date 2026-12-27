@@ -6,6 +6,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# 全量验收固定日志：默认写到仓库根 .logs/run-all.log（已在 .gitignore 排除），
+# 终端仍实时输出；需要换位置时可用 MIRADOR_RUN_ALL_LOG 覆盖。
+LOG_FILE="${MIRADOR_RUN_ALL_LOG:-$ROOT/.logs/run-all.log}"
+mkdir -p "$(dirname "$LOG_FILE")"
+exec > >(tee "$LOG_FILE") 2>&1
+printf 'log: %s\n' "$LOG_FILE"
+
 section() {
   local now
   now=$(date +%s)

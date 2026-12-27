@@ -7,7 +7,7 @@
 - 键盘与焦点：Tab 顺序（品牌/导航/搜索/外观/实例/面包屑/搜索/复制）、`:focus-visible` 2px 实线轮廓、Enter 打开导航并聚焦关闭按钮、Space 打开外观浮层、`/` 打开搜索并聚焦输入框；图标按钮 `aria-label`、`aria-current`、`aria-expanded`、live region（主题状态、复制状态、查找计数、loading、toast、媒体计数/缩放）。
 - 导出确认弹窗：Tab 陷阱（取消 ↔ 继续导出 ↔ 帮助 ↔ 复制反馈）、帮助 tip 打开与 Esc 先关 tip 再关弹窗、关闭后焦点回到导出按钮。
 - `prefers-reduced-motion`（`Emulation.setEmulatedMedia` features）：全局动画/过渡为 none、ripple 不插入、loading 保留静态帧、媒体即时关闭、TOC 岛无淡入。
-- 打印（`Emulation.setEmulatedMedia` print + `Page.printToPDF`）：隐藏顶栏/面包屑/导航/TOC/岛头/代码条/滚动条/回顶/媒体；强制浅色白底；宽表 fixed 布局 + `overflow-wrap:anywhere`、长 URL 折行不裁切；PDF `%PDF-`；非文档页（目录）打印隐藏外壳。
+- 打印（`Emulation.setEmulatedMedia` print + `Page.printToPDF`）：隐藏顶栏/面包屑/导航/TOC/岛头/代码条/滚动条/回顶/媒体；强制浅色白底；宽表 fixed 布局、重置屏幕列宽 + `overflow-wrap:anywhere`、长 URL 折行不裁切；PDF `%PDF-`；非文档页（目录）打印隐藏外壳。打印规则与单文件导出共用 `tables.css`。
 - 媒体预览（`pic.png`）、TOC 岛与导出确认用到的 `export-confirm.md`（含不存在链接）。
 
 ## 运行
