@@ -1,6 +1,6 @@
 # 默认全显示与导航一致性 — 证据
 
-日期：2026-12-27。本批移除目录列表与导航树的默认隐藏/`SKIP_DIRS`/`.DS_Store` 过滤，导航与目录列表一致显示隐藏项、符号链接与特殊文件；设置页“忽略文件夹”登记为后续 Issue #276（默认不忽略）。同时记录开发前的仓库 `git gc` 与全显示后的导航/目录性能对比。本批不新增布局或文案模板，不新增截图；以单元/集成/浏览器断言、真实 HTTP 冒烟、性能与全量日志为证据。
+日期：2026-12-27。本批移除目录列表与导航树的默认隐藏/`SKIP_DIRS`/`.DS_Store` 过滤，导航与目录列表一致显示隐藏项、符号链接与特殊文件；当前不提供忽略文件夹设置（原跟踪 Issue 已按用户要求取消）。同时记录开发前的仓库 `git gc` 与全显示后的导航/目录性能对比。本批不新增布局或文案模板，不新增截图；以单元/集成/浏览器断言、真实 HTTP 冒烟、性能与全量日志为证据。
 
 - 报告：[`2026-12-27-default-show-all-navigation.md`](../../../reports/2026-12-27-default-show-all-navigation.md)
 - 全量验收摘要：[`acceptance-summary.txt`](acceptance-summary.txt)（完整日志由 `tests/run-all.sh` 写入本地 `.logs/run-all.log`，不入库）
@@ -9,8 +9,8 @@
 - 性能对比：[`performance.txt`](performance.txt)（`/_nav` 41,060 → 55,401 B，约 2–3 ms；根列表 43,112 → 48,688 B；`web/node_modules` 32 行）
 - 仓库 gc：[`git-gc.txt`](git-gc.txt)（`.git` 738 MB → 384 MB；format-tools 子模块 263 MB 不变）
 - 规范：[`BRW-01.md`](../../../../../docs/features/browse/directory/BRW-01.md)、[`BRW-03.md`](../../../../../docs/features/browse/directory/BRW-03.md)、[`BRW-07.md`](../../../../../docs/features/browse/nav/BRW-07.md)、[`SEC-04.md`](../../../../../docs/features/security/boundary/SEC-04.md)、[`UI-06.md`](../../../../../docs/features/ui/interaction/UI-06.md)、[`UI-11.md`](../../../../../docs/features/ui/interaction/UI-11.md)、[`ARC-06.md`](../../../../../docs/features/archives/browse/ARC-06.md)
-- 后续 Issue：[#276 设置页增加忽略文件夹配置（默认不忽略）](https://github.com/mirador-projects/mirador/issues/276)；PR 总 Issue：[#275](https://github.com/mirador-projects/mirador/issues/275)
-- 架构分析：见报告第 4 节（共享目录扫描/忽略策略、文件分类/加载场景、路径校验基础函数、预载/大目录性能、文档扫描常量重命名）。
+- 后续设置：忽略文件夹设置已取消（原跟踪 Issue 已删除）；PR 总 Issue：[#275](https://github.com/mirador-projects/mirador/issues/275)
+- 架构分析：见报告第 4 节（共享目录扫描/条目分类、文件分类/加载场景、路径校验基础函数、预载/大目录性能、文档扫描常量重命名）。
 
 ## 关键验证
 

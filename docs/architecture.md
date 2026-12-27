@@ -31,7 +31,7 @@
 
 ## 内容管线
 
-- 目录：`src/server/browse.rs`、`rows.rs`、`dirzip.rs` 生成固定五列目录行、空态、面包屑、行操作、文件夹打包与服务端初排；客户端 `dirrows.ts` 做排序、整行导航、返回定位与两槽位操作溢出。目录不自动寻找 `index.html`，缺尾斜杠 301，文件带尾斜杠 404。目录列表与导航树默认不忽略任何条目：隐藏目录、`node_modules`、`__pycache__`、`.DS_Store`、符号链接与特殊文件都会显示；导航与目录列表一致（链接/特殊条目按文件节点列出、不展开；懒加载 `dir=` 仍只展开真实目录）；后续设置页忽略文件夹（#276）将作为可配置过滤，默认空。
+- 目录：`src/server/browse.rs`、`rows.rs`、`dirzip.rs` 生成固定五列目录行、空态、面包屑、行操作、文件夹打包与服务端初排；客户端 `dirrows.ts` 做排序、整行导航、返回定位与两槽位操作溢出。目录不自动寻找 `index.html`，缺尾斜杠 301，文件带尾斜杠 404。目录列表与导航树默认不忽略任何条目：隐藏目录、`node_modules`、`__pycache__`、`.DS_Store`、符号链接与特殊文件都会显示；导航与目录列表一致（链接/特殊条目按文件节点列出、不展开；懒加载 `dir=` 仍只展开真实目录）。
 - Markdown：`src/render.rs` 使用 comrak + 自定义 formatter，统一 `rewrite_target` 管线处理相对/根相对/绝对目标、双重解码与单次编码、协议白名单、图片 zoom 包装、标题 id/锚点、表格 `style="text-align"`、删除线 `<s>`。`render_markdown_with_sourcepos` 为文档页输出块级 `data-sourcepos` 与代码行锚点；普通渲染不带 sourcepos。
 - 源码/文本：`src/server/source.rs` 生成行号/高亮类名（服务端不输出高亮 HTML）、分块与轻量模式，标签与高亮语言来自 `src/file_types.rs`，`web/src/islands/source.ts`/`minimap.ts`/`filetools.ts` 提供懒高亮、Worker、软换行、行定位、查找、复制与 minimap。超大文件（`--max-preview`）只给轻量源码；Markdown 超限直接源码；HTML 仍正常渲染而源码页轻量。
 - 文件类型登记表：`src/file_types.rs` 是文件类型元数据的唯一来源，每条 `FileType` 含 `label`、`highlight`、`icon`、`text` 与 `file_names`/`file_prefixes`/`extensions` 匹配键；匹配大小写不敏感，优先级为精确文件名 > 文件名前缀 > 扩展名（取最后一个 `.` 之后，点前 stem 与扩展名均非空）。`src/server/source.rs`（`source_language_label`/`highlight_language`）、`src/file_icons.rs`（`file_icon_name`）与 `src/server/mime.rs`（`is_text_ext`/`is_text_name`）全部委托登记表；`file_icons.rs` 仍保留 40 个内嵌 SVG 资产，未知类型回退 `draft`。登记表不接管 Markdown/HTML/图片/媒体/归档等 HTTP 分类策略。
