@@ -1,15 +1,12 @@
 //! SRC-04: copy, download, minimap/scrollbar and line targeting.
+//!
+//! Find/debounce/copy-feedback/minimap constants and minimap layout CSS live in
+//! `tests/check-source-contracts.mjs`; browser scenarios cover find, copy,
+//! minimap, scrollbar and line-target behavior.
 
 use axum::http::StatusCode;
 
 use super::support::*;
-
-const FILETOOLS_TS: &str = include_str!("../../../../web/src/islands/filetools.ts");
-const COPY_FEEDBACK_TS: &str = include_str!("../../../../web/src/copy-feedback.ts");
-const MINIMAP_TS: &str = include_str!("../../../../web/src/islands/minimap.ts");
-const CARDSCROLL_TS: &str = include_str!("../../../../web/src/islands/cardscroll.ts");
-const SOURCE_TS: &str = include_str!("../../../../web/src/islands/source.ts");
-const BASE_CSS: &str = include_str!("../../../../web/src/styles/base.css");
 
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -201,131 +198,4 @@ async fn line_anchors_and_filetools_island_follow_chunk_and_lite_mode() {
 fn lite_has_source_island(html: &str) -> bool {
     let islands = data_islands(html);
     islands.contains(&"source".to_string()) || islands.contains(&"minimap".to_string())
-}
-
-#[test]
-fn client_assets_pin_copy_minimap_and_line_target_contracts() {
-    // Find: roots, ignored nodes, Unicode folding with offsets, single text
-    // node matching, 2000 mark cap, debounce/keys, rerun events and close.
-    for needle in [
-        "document.querySelector<HTMLElement>('.markdown-body')",
-        "document.querySelector<HTMLElement>('.source-wrap:not([hidden])')",
-        "document.querySelector<HTMLElement>('.source-wrap')",
-        "'.gutter, .code-bar, .copy-btn, .find-panel, .sr-only, script, style'",
-        "const limit = 2000;",
-        "function foldWithOffsets(text: string): FoldedText",
-        "timer = window.setTimeout(run, 120);",
-        "event.key === 'Enter'",
-        "event.shiftKey ? -1 : 1",
-        "event.key === 'Escape'",
-        "scheme.setStart(node, ranges[i][0]);",
-        "window.clearTimeout(timer);",
-        "document.addEventListener('mirador:highlighted'",
-        "document.addEventListener('mirador:source-format-change'",
-        "mark.scrollIntoView({ block: 'center', inline: 'nearest' });",
-    ] {
-        assert!(
-            FILETOOLS_TS.contains(needle),
-            "filetools.ts missing {needle:?}"
-        );
-    }
-    // Copy: fetch ?download=1, header charset or button fallback, TextDecoder
-    // fallback, busy label and failure toast.
-    for needle in [
-        "fetch(`${location.pathname}?download=1`",
-        "const match = /charset\\s*=\\s*\"?([^;\"\\s]+)/i.exec(contentType);",
-        "new TextDecoder(label).decode(buffer)",
-        "new TextDecoder('utf-8').decode(buffer)",
-        "busyLabel: '读取中…'",
-        "showToast('复制失败：请允许剪贴板权限，或使用下载')",
-    ] {
-        assert!(
-            FILETOOLS_TS.contains(needle),
-            "filetools.ts missing {needle:?}"
-        );
-    }
-    for needle in [
-        "export const COPY_FEEDBACK_MS = 3000;",
-        "setState(button, 'copied')",
-        "setState(button, 'failed')",
-        "button.dataset.copyState = state;",
-        "if (button.dataset.copyState === 'busy') return false;",
-        "button.setAttribute('aria-busy', 'true');",
-    ] {
-        assert!(
-            COPY_FEEDBACK_TS.contains(needle),
-            "copy-feedback.ts missing {needle:?}"
-        );
-    }
-
-    // Minimap: canvas + view + minimap-owned card scrollbar, tile cache, fade,
-    // theme/color/format observers, <900 hide, lightweight guard, null context.
-    for needle in [
-        "const DEFAULT_WIDTH = 120;",
-        "const TILE_LINES = 1024;",
-        "const MAX_TILES = 8;",
-        "const MIN_SLIDER = 24;",
-        "const SCROLL_FADE_MS = 900;",
-        "const COLOR_REFRESH_MS = 80;",
-        "host.setAttribute(\"aria-hidden\", \"true\");",
-        "this.scrollbar.setAttribute(\"aria-hidden\", \"true\");",
-        "private tileAt(index: number): HTMLCanvasElement | null",
-        "private scrollToPointer(clientY: number): void",
-        "private scrollToRail(clientY: number): void",
-        "this.card.scrollTop += event.deltaY;",
-        "this.view.hidden = !canScroll;",
-        "attributeFilter: [\"data-theme\", \"data-theme-mode\"]",
-        "new ResizeObserver(() => this.scheduleLayout())",
-        "document.addEventListener(\"mirador:source-format-change\"",
-        "this.tiles.clear();",
-        "private refreshColors(): void",
-        "sourceWrap.hasAttribute(\"data-source-lite\")",
-        "const context = canvas.getContext(\"2d\");",
-        "host.remove();",
-    ] {
-        assert!(MINIMAP_TS.contains(needle), "minimap.ts missing {needle:?}");
-    }
-    for needle in [
-        "position: absolute; top: 0; z-index: 3; width: var(--minimap-width);",
-        "@media (max-width: 900px) { .minimap { display: none; } }",
-        ".minimap.is-scrolling .minimap-view { opacity: 1; }",
-        "body[data-page=\"source\"][data-source-lite=\"1\"] { --minimap-reserve: 0px; }",
-    ] {
-        assert!(BASE_CSS.contains(needle), "base.css missing {needle:?}");
-    }
-    // The generic card scrollbar yields the desktop source page to minimap and
-    // takes over on narrow viewports / lite pages.
-    for needle in [
-        "this.sourceNormal =",
-        "document.body.dataset.page === 'source' && document.body.dataset.sourceLite !== '1'",
-        "return !(this.sourceNormal && !this.mobileQuery.matches);",
-        "SCROLL_FADE_MS",
-        "new ResizeObserver(() => this.scheduleLayout())",
-    ] {
-        assert!(
-            CARDSCROLL_TS.contains(needle),
-            "cardscroll.ts missing {needle:?}"
-        );
-    }
-
-    // Line targeting: small-source overlay, chunked lazy gutter navigation and
-    // the shared scroll anchor alignment (center vs tall-line start).
-    for needle in [
-        "window.location.hash.match(/^#L(\\d+)$/)",
-        "lineOverlay.className = \"source-target-line\";",
-        "window.addEventListener(\"hashchange\", apply);",
-        "document.addEventListener(\"mirador:source-format-change\", apply);",
-        "const block = anchor.getBoundingClientRect().height > viewport ? \"start\" : \"center\";",
-        "anchor.scrollIntoView({ block });",
-        "function goHash(): void",
-        "const chunk = line > 0 ? chunks[Math.floor((line - 1) / chunkSize)] : null;",
-        "if (!line || (total && line > total) || !chunk) {",
-        "window.addEventListener(\"hashchange\", goHash);",
-        "if (window.location.hash) goHash();",
-        "anchor.id = `L${line}`;",
-        "ensureGutter(chunk);",
-        "source.dataset.softWrap === \"1\"",
-    ] {
-        assert!(SOURCE_TS.contains(needle), "source.ts missing {needle:?}");
-    }
 }

@@ -20,7 +20,7 @@
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、21 个小类、88 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1377 分支行、88 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、21 个小类、88 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1379 分支行、88 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -38,19 +38,19 @@
 
 - **真实数据与真实工具**：大文件/归档/大条目/高字典等用例不得用空行填充、伪造大小头或假工具模拟；运行时把真实内容生成到临时目录（含结束标记以校验完整字节），仓库不提交 >1 MB 的测试数据。大归档/大文件夹通过测试参数压低阈值触发（如 `--archive-max-*`、`--folder-zip-max-bytes`、`--max-preview`），并在规范/夹具 README 写明数据大小、阈值和配置。真实工具（如 `rustfmt`）缺失时用例显式失败，不静默跳过。
 - **真实边界**：集成测试使用真实二进制、真实配置目录、真实 HTTP/PTY/Chrome，不 mock 业务实现。只允许对浏览器/网络边界使用 CDP 延迟、Fetch 拦截、计时器缩短、Worker 注入等探针，且不改变被验证的行为。
-- **等待与偶发**：时序等待以可观测状态轮询为主，不把单次固定 sleep 当同步手段；滚动/动画/副作用要等 DOM 与布局稳定。浏览器下载断言按预期文件名等待，不取临时下载目录里的第一份文件（Chrome 后台组件下载如 `downloads.html` 可能落入同一目录），统一用 `browserDownload({ expected })`。测试内加速真实定时器时，记录真实请求值并用单元静态断言固定真实常量（如 `ZIP_TIMEOUT = 120000`、`NAVIGATION_TIMEOUT = 15000`）。偶发失败要修根因，并在报告/证据中保留失败与复跑记录。
+- **等待与偶发**：时序等待以可观测状态轮询为主，不把单次固定 sleep 当同步手段；滚动/动画/副作用要等 DOM 与布局稳定。浏览器下载断言按预期文件名等待，不取临时下载目录里的第一份文件（Chrome 后台组件下载如 `downloads.html` 可能落入同一目录），统一用 `browserDownload({ expected })`。测试内加速真实定时器时，记录真实请求值并用单元/跨层契约测试固定真实常量（如 `ZIP_TIMEOUT = 120000`、`NAVIGATION_TIMEOUT = 15000`，见 `tests/check-source-contracts.mjs`）。偶发失败要修根因，并在报告/证据中保留失败与复跑记录。
 - **临时目录与下载**：测试不写仓库；使用 `ctx.fixtureRoot` 临时副本、临时配置目录与随机端口。浏览器下载由 harness 定向到系统临时目录并清理，不写入用户 `~/Downloads`；调试可设 `MIRADOR_KEEP_DOWNLOADS=1` 保留并打印路径。
 - **测试文件规模**：测试文件（`tests/**`，不含 `fixtures/`）≤1500 行；超出时把场景拆到同目录 `_` 前缀 helper（runner 与 feature-map 跳过），不要删断言或压缩可读性。生产文件/函数与基线规则见「跨切面硬约束」。
 
 ## 验收与 CI（当前）
 
-- **本地全量**：运行 [`tests/run-all.sh`](tests/run-all.sh)（`bash tests/run-all.sh`）依次执行 web typecheck → rust fmt → clippy → `cargo test --locked` → 功能追踪 → 文档链接 → CSS/JS 基线 → 代码规模 → `cargo audit` + `cargo deny` → release 构建 → 功能集成 → `baseline-probe --profile=111` → 源码性能 → 产物冒烟；全绿输出 `ALL LOCAL CHECKS PASSED`（本地约 2 分钟）。
+- **本地全量**：运行 [`tests/run-all.sh`](tests/run-all.sh)（`bash tests/run-all.sh`）依次执行 web typecheck → rust fmt → clippy → `cargo test --locked` → 功能追踪 → 源码契约 → 文档链接 → CSS/JS 基线 → 代码规模 → `cargo audit` + `cargo deny` → release 构建 → 功能集成 → `baseline-probe --profile=111` → 源码性能 → 产物冒烟；全绿输出 `ALL LOCAL CHECKS PASSED`（本地约 2 分钟）。
 - **CI**（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）：`pull_request` 与 `workflow_dispatch` 触发，`main` 合并后不重复跑。仅改动 `docs/` 与根级 `*.md` 的文档 PR 只跑文档链接检查；`tests/`、`fixtures/`、workflow 改动按代码 PR 跑完整 CI。
-  - `test`（Ubuntu 24.04 + Windows）：typecheck、文档链接、CSS/JS 基线、代码规模、功能追踪、clippy、`cargo test`、release 构建；Linux 另跑 fmt、产物冒烟、功能集成与源码性能；Windows 不跑功能集成。
+  - `test`（Ubuntu 24.04 + Windows）：typecheck、文档链接、源码契约、CSS/JS 基线、代码规模、功能追踪、clippy、`cargo test`、release 构建；Linux 另跑 fmt、产物冒烟、功能集成与源码性能；Windows 不跑功能集成。
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`。
-- **当前基线（截至 2026-12-27 最近一次全量）**：Rust **535 passed / 9 ignored**；**88 features / 8595 assertions**；**1377** 分支行；**1429** 文档链接；代码规模 生产 135 文件 / 测试 249 文件 / 生产函数 1785，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **当前基线（截至 2026-12-27 最近一次全量）**：Rust **526 passed / 1 ignored**；**88 features / 8599 assertions**；**1379** 分支行；**1461** 文档链接；代码规模 生产 135 文件 / 测试 254 文件 / 生产函数 1806，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 
@@ -104,6 +104,7 @@ node tests/run-feature.mjs runtime      # 单个大类
 node tests/run-feature.mjs PLG-06 ARC-03 ARC-06 --jobs 1
 node tests/check-feature-map.mjs        # 校验追踪
 node tests/check-feature-map.mjs --write
+node tests/check-source-contracts.mjs   # 跨层源码契约（跨平台）
 node tests/check-doc-links.mjs
 node tests/check-css-baseline.mjs
 node tests/check-js-baseline.mjs

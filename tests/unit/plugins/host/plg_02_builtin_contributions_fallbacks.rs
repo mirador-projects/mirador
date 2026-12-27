@@ -4,15 +4,9 @@
 
 use super::*;
 
-fn disabled(overrides: &[(&str, bool)]) -> PluginHost {
-    PluginHost::load(&overrides_owned(overrides))
-}
-
-fn overrides_owned(pairs: &[(&str, bool)]) -> BTreeMap<String, bool> {
-    pairs
-        .iter()
-        .map(|(id, value)| ((*id).to_string(), *value))
-        .collect()
+#[cfg(unix)]
+fn disabled(env: &ControlEnv, pairs: &[(&str, bool)]) -> PluginHost {
+    PluginHost::load_with_env(&env.host_env(), &overrides(pairs))
 }
 
 #[test]
@@ -111,10 +105,9 @@ fn builtin_plugins_publish_exact_typed_contributions() {
 #[cfg(unix)]
 #[test]
 fn closing_each_builtin_rolls_back_its_ports_and_dependents() {
-    let _lock = lock_env();
-    let (_env, _scope) = ControlEnv::new();
+    let env = ControlEnv::new();
 
-    let host = disabled(&[("ext-markdown", false)]);
+    let host = disabled(&env, &[("ext-markdown", false)]);
     assert!(!host.preview(PreviewKind::Markdown));
     assert!(!host.island(IslandKind::Toc));
     assert!(!host.island(IslandKind::Code));
@@ -126,7 +119,7 @@ fn closing_each_builtin_rolls_back_its_ports_and_dependents() {
     assert!(host.preview(PreviewKind::Html));
     assert!(host.island(IslandKind::Source));
 
-    let host = disabled(&[("ext-source", false)]);
+    let host = disabled(&env, &[("ext-source", false)]);
     assert!(!host.preview(PreviewKind::Source));
     assert!(!host.action(ActionKind::HtmlSource));
     assert!(!host.island(IslandKind::Source));
@@ -140,7 +133,7 @@ fn closing_each_builtin_rolls_back_its_ports_and_dependents() {
     assert!(host.island(IslandKind::Toc));
     assert!(host.preview(PreviewKind::Html));
 
-    let host = disabled(&[("ext-html", false)]);
+    let host = disabled(&env, &[("ext-html", false)]);
     assert!(!host.preview(PreviewKind::Html));
     assert_eq!(record(&host, "ext-export").status, PluginStatus::Blocked);
     assert_eq!(
@@ -150,16 +143,16 @@ fn closing_each_builtin_rolls_back_its_ports_and_dependents() {
     assert!(!host.action(ActionKind::Export));
     assert!(host.preview(PreviewKind::Markdown));
 
-    let host = disabled(&[("ext-media", false)]);
+    let host = disabled(&env, &[("ext-media", false)]);
     assert!(!host.preview(PreviewKind::Media));
     assert!(!host.island(IslandKind::Media));
     assert!(host.preview(PreviewKind::Source));
 
-    let host = disabled(&[("ext-archive", false)]);
+    let host = disabled(&env, &[("ext-archive", false)]);
     assert!(!host.preview(PreviewKind::Archive));
     assert!(host.preview(PreviewKind::Html));
 
-    let host = disabled(&[("ext-highlight", false)]);
+    let host = disabled(&env, &[("ext-highlight", false)]);
     assert!(!host.highlight_enabled());
     assert!(!host.service(ServiceKind::Highlight));
     assert!(!host.asset(AssetKind::HighlightCss));
@@ -170,7 +163,7 @@ fn closing_each_builtin_rolls_back_its_ports_and_dependents() {
         PluginStatus::Disabled
     );
 
-    let host = disabled(&[("ext-export", false)]);
+    let host = disabled(&env, &[("ext-export", false)]);
     assert!(!host.action(ActionKind::Export));
     assert!(!host.island(IslandKind::Export));
     assert!(host.preview(PreviewKind::Markdown));
@@ -180,9 +173,8 @@ fn closing_each_builtin_rolls_back_its_ports_and_dependents() {
 #[cfg(unix)]
 #[test]
 fn multi_plugin_disable_combinations_keep_independent_ports() {
-    let _lock = lock_env();
-    let (_env, _scope) = ControlEnv::new();
-    let host = disabled(&[("ext-markdown", false), ("ext-html", false)]);
+    let env = ControlEnv::new();
+    let host = disabled(&env, &[("ext-markdown", false), ("ext-html", false)]);
     let export = record(&host, "ext-export");
     assert_eq!(export.status, PluginStatus::Blocked);
     assert_eq!(
@@ -193,7 +185,7 @@ fn multi_plugin_disable_combinations_keep_independent_ports() {
     assert!(host.action(ActionKind::HtmlSource));
     assert!(host.island(IslandKind::Media));
 
-    let host = disabled(&[("ext-source", false), ("ext-highlight", false)]);
+    let host = disabled(&env, &[("ext-source", false), ("ext-highlight", false)]);
     assert!(!host.preview(PreviewKind::Source));
     assert!(!host.highlight_enabled());
     assert!(host.preview(PreviewKind::Markdown));

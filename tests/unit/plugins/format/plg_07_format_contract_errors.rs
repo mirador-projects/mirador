@@ -1,111 +1,127 @@
-#![allow(clippy::await_holding_lock)]
 use super::*;
 
 // ---------------------------------------------------------------------------
 // PLG-07 /_format 契约、系统格式化与错误分类
+//
+// 路由标记、请求/响应字段、客户端解析字段与 33 MiB/32 MiB 上限常量由
+// `tests/check-source-contracts.mjs` 的 PLG-07 跨层契约固定；方法、状态码、
+// 文案与失败分类行为由下面的单元测试和 PLG-07 集成覆盖。
 // ---------------------------------------------------------------------------
 
-#[test]
-fn format_route_contract_is_pinned_in_server_sources() {
-    let content = source_text("src/server/content.rs");
-    for needle in [
-        "pub(super) async fn format_source",
-        "internal_marker(&query) != Some(\"format\")",
-        "if request.method() != Method::POST",
-        "StatusCode::METHOD_NOT_ALLOWED",
-        "\"这个操作暂时不支持\"",
-        "33 * 1024 * 1024",
-        "\"请求体过大\"",
-        "\"请求格式不正确\"",
-        "state.plugins.provider_by_id(&request.provider)",
-        "\"找不到对应的格式化器\"",
-        "!matches!(provider.engine, FormatEngine::System { .. })",
-        "\"该格式化器在浏览器端运行\"",
-        "let hard_limit = 32 * 1024 * 1024u64;",
-        "state.max_preview.min(hard_limit)",
-        "\"文件超过预览上限，无法格式化\"",
-        "StatusCode::UNPROCESSABLE_ENTITY",
-        "\"kind\": error.kind",
-        "\"message\": error.message",
-        "\"hint\": error.hint",
-        "text_response(StatusCode::OK, formatted)",
-    ] {
-        assert!(content.contains(needle), "content.rs missing {needle:?}");
-    }
-    let server = source_text("src/server.rs");
-    assert!(server.contains(".route(\"/_format\", any(format_source))"));
-    let entry = source_text("src/server.rs");
-    assert!(entry.contains("format_source"));
+#[cfg(unix)]
+#[tokio::test]
+async fn stderr_parse_failure_is_classified_and_redacted() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
+    let provider = script_provider(
+        env.root(),
+        "parse",
+        "printf 'error: unexpected token' >&2\nexit 2",
+        5000,
+    );
+    let failure = execute_format_provider(&host, &provider, "input", "a.txt")
+        .await
+        .unwrap_err();
+    assert_eq!(failure.kind, "parse");
+    assert_eq!(failure.message, "当前格式化器无法解析这个文件。");
+    assert_eq!(failure.hint, "文件可能使用了它暂不支持的语法或版本。");
+    let serialized = serde_json::to_string(&failure).unwrap();
+    assert!(!serialized.contains("unexpected token"), "{serialized}");
+    assert!(!serialized.contains("stderr"), "{serialized}");
 }
 
 #[cfg(unix)]
 #[tokio::test]
-async fn stderr_classification_never_echoes_raw_output() {
-    let _lock = lock_env();
-    let tmp = tempfile::tempdir().unwrap();
-    let host = default_host();
-    let cases: &[(&str, &str, &str, &str, &str, &str)] = &[
-        (
-            "parse",
-            "printf 'error: unexpected token' >&2\nexit 2",
-            "parse",
-            "当前格式化器无法解析这个文件。",
-            "文件可能使用了它暂不支持的语法或版本。",
-            "unexpected token",
-        ),
-        (
-            "offline",
-            "printf 'failed to fetch schema catalog' >&2\nexit 1",
-            "offline",
-            "格式化器尝试联网获取配置，已被阻止。",
-            "请改用不需要联网的格式化器。",
-            "schema catalog",
-        ),
-        (
-            "incompatible",
-            "printf 'unsupported edition 2015' >&2\nexit 1",
-            "incompatible",
-            "当前格式化器的语言版本与这个文件不匹配。",
-            "可在设置页选择兼容该语言版本的格式化器。",
-            "edition 2015",
-        ),
-        (
-            "unknown",
-            "printf 'rustfmt exploded with SECRET-TOKEN' >&2\nexit 2",
-            "unknown",
-            "格式化器没有返回结果。",
-            "可在设置页检查工具配置。",
-            "SECRET-TOKEN",
-        ),
-    ];
-    for (name, body, kind, message, hint, secret) in cases {
-        let provider = script_provider(tmp.path(), name, body, 5000);
-        let failure = execute_format_provider(&host, &provider, "input", "a.txt")
-            .await
-            .unwrap_err();
-        assert_eq!(failure.kind, *kind, "{name}");
-        assert_eq!(failure.message, *message, "{name}");
-        assert_eq!(failure.hint, *hint, "{name}");
-        let serialized = serde_json::to_string(&failure).unwrap();
-        assert!(!serialized.contains(secret), "{name}: {serialized}");
-        assert!(!serialized.contains("stderr"), "{name}: {serialized}");
-    }
+async fn stderr_offline_failure_is_classified_and_redacted() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
+    let provider = script_provider(
+        env.root(),
+        "offline",
+        "printf 'failed to fetch schema catalog' >&2\nexit 1",
+        5000,
+    );
+    let failure = execute_format_provider(&host, &provider, "input", "a.txt")
+        .await
+        .unwrap_err();
+    assert_eq!(failure.kind, "offline");
+    assert_eq!(failure.message, "格式化器尝试联网获取配置，已被阻止。");
+    assert_eq!(failure.hint, "请改用不需要联网的格式化器。");
+    let serialized = serde_json::to_string(&failure).unwrap();
+    assert!(!serialized.contains("schema catalog"), "{serialized}");
+    assert!(!serialized.contains("stderr"), "{serialized}");
+}
 
+#[cfg(unix)]
+#[tokio::test]
+async fn stderr_incompatible_failure_is_classified_and_redacted() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
+    let provider = script_provider(
+        env.root(),
+        "incompatible",
+        "printf 'unsupported edition 2015' >&2\nexit 1",
+        5000,
+    );
+    let failure = execute_format_provider(&host, &provider, "input", "a.txt")
+        .await
+        .unwrap_err();
+    assert_eq!(failure.kind, "incompatible");
+    assert_eq!(failure.message, "当前格式化器的语言版本与这个文件不匹配。");
+    assert_eq!(failure.hint, "可在设置页选择兼容该语言版本的格式化器。");
+    let serialized = serde_json::to_string(&failure).unwrap();
+    assert!(!serialized.contains("edition 2015"), "{serialized}");
+    assert!(!serialized.contains("stderr"), "{serialized}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stderr_unknown_failure_never_echoes_raw_output() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
+    let provider = script_provider(
+        env.root(),
+        "unknown",
+        "printf 'rustfmt exploded with SECRET-TOKEN' >&2\nexit 2",
+        5000,
+    );
+    let failure = execute_format_provider(&host, &provider, "input", "a.txt")
+        .await
+        .unwrap_err();
+    assert_eq!(failure.kind, "unknown");
+    assert_eq!(failure.message, "格式化器没有返回结果。");
+    assert_eq!(failure.hint, "可在设置页检查工具配置。");
+    let serialized = serde_json::to_string(&failure).unwrap();
+    assert!(!serialized.contains("SECRET-TOKEN"), "{serialized}");
+    assert!(!serialized.contains("stderr"), "{serialized}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn non_utf8_stdout_is_classified_as_invalid() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
     // Non-UTF-8 stdout is classified as invalid, not lossily decoded.
-    let invalid = script_provider(tmp.path(), "invalid", "printf '\\377'", 5000);
+    let invalid = script_provider(env.root(), "invalid", "printf '\\377'", 5000);
     let failure = execute_format_provider(&host, &invalid, "input", "a.txt")
         .await
         .unwrap_err();
     assert_eq!(failure.kind, "invalid");
     assert_eq!(failure.message, "格式化器返回了无法识别的内容。");
     assert_eq!(failure.hint, "可在设置页更换格式化器。");
+}
 
+#[cfg(unix)]
+#[tokio::test]
+async fn missing_command_is_unavailable() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
     // Missing/unspawnable command is unavailable.
     let missing = sys_provider(
         "missing-provider",
         "missing-plugin",
         &["txt"],
-        &tmp.path().join("does-not-exist"),
+        &env.root().join("does-not-exist"),
         &[],
         &[],
         &[],
@@ -121,7 +137,13 @@ async fn stderr_classification_never_echoes_raw_output() {
         failure.hint,
         "请在设置页确认工具路径可用，或更换其他格式化器。"
     );
+}
 
+#[cfg(unix)]
+#[tokio::test]
+async fn browser_provider_is_unavailable_on_server() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
     // Prettier providers are browser-side only: the server endpoint cannot
     // execute them and returns a dedicated product message.
     let prettier = host.provider_by_id("prettier-json").unwrap().clone();
@@ -135,22 +157,20 @@ async fn stderr_classification_never_echoes_raw_output() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn output_limit_timeout_and_busy_gate() {
-    let _lock = lock_env();
-    let tmp = tempfile::tempdir().unwrap();
-    let host = default_host().with_format_limits(FormatLimits {
+async fn output_limit_allows_exact_size_and_rejects_one_byte_over() {
+    let env = ControlEnv::new();
+    let host = default_host(&env).with_format_limits(FormatLimits {
         max_output_bytes: 8,
         max_concurrency: 1,
     });
-
-    let eight = script_provider(tmp.path(), "eight", "printf '12345678'", 5000);
+    let eight = script_provider(env.root(), "eight", "printf '12345678'", 5000);
     assert_eq!(
         execute_format_provider(&host, &eight, "input", "a.txt")
             .await
             .unwrap(),
         "12345678"
     );
-    let nine = script_provider(tmp.path(), "nine", "printf '123456789'", 5000);
+    let nine = script_provider(env.root(), "nine", "printf '123456789'", 5000);
     let failure = execute_format_provider(&host, &nine, "input", "a.txt")
         .await
         .unwrap_err();
@@ -162,9 +182,15 @@ async fn output_limit_timeout_and_busy_gate() {
             .unwrap()
             .contains("123456789")
     );
+}
 
+#[cfg(unix)]
+#[tokio::test]
+async fn timeout_reports_configured_duration_and_aborts_child() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
     // Timeout is reported with the configured duration and leaves no output.
-    let slow = script_provider(tmp.path(), "slow", "/bin/sleep 2\n/bin/cat", 100);
+    let slow = script_provider(env.root(), "slow", "/bin/sleep 2\n/bin/cat", 100);
     let started = tokio::time::Instant::now();
     let failure = execute_format_provider(&host, &slow, "input", "a.txt")
         .await
@@ -176,12 +202,21 @@ async fn output_limit_timeout_and_busy_gate() {
         started.elapsed() < Duration::from_millis(1800),
         "timeout must abort the child instead of waiting for /bin/sleep 2"
     );
+}
 
+#[cfg(unix)]
+#[tokio::test]
+async fn busy_gate_rejects_second_request_without_queueing() {
+    let env = ControlEnv::new();
+    let host = default_host(&env).with_format_limits(FormatLimits {
+        max_output_bytes: 8,
+        max_concurrency: 1,
+    });
     // Concurrency gate: while one request holds the only slot, another
     // request is rejected immediately with `busy` (no queueing).
-    let marker = tmp.path().join("busy-started");
+    let marker = env.root().join("busy-started");
     let program = write_script(
-        tmp.path(),
+        env.root(),
         "hold",
         &script(": > \"$MARK\"\n/bin/sleep 0.4\n/bin/cat"),
     );
@@ -212,16 +247,21 @@ async fn output_limit_timeout_and_busy_gate() {
     assert_eq!(failure.kind, "busy");
     assert_eq!(failure.message, "当前有格式化任务正在进行。");
     assert_eq!(failure.hint, "请等当前任务完成后再试。");
+}
 
+#[cfg(unix)]
+#[tokio::test]
+async fn two_slots_accept_parallel_requests() {
+    let env = ControlEnv::new();
     // With two slots a second concurrent request is accepted and runs.
-    let host2 = default_host().with_format_limits(FormatLimits {
+    let host2 = default_host(&env).with_format_limits(FormatLimits {
         max_output_bytes: 1024,
         max_concurrency: 2,
     });
-    let marker2 = tmp.path().join("second-started");
-    let marker3 = tmp.path().join("third-started");
+    let marker2 = env.root().join("second-started");
+    let marker3 = env.root().join("third-started");
     let program2 = write_script(
-        tmp.path(),
+        env.root(),
         "hold2",
         &script(": > \"$MARK\"\n/bin/sleep 0.3\n/bin/cat"),
     );
@@ -264,19 +304,13 @@ async fn output_limit_timeout_and_busy_gate() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn fallback_retries_only_retryable_failures_and_keeps_first_failure() {
-    let _lock = lock_env();
-    let tmp = tempfile::tempdir().unwrap();
-    let host = default_host();
-    let limited = default_host().with_format_limits(FormatLimits {
-        max_output_bytes: 8,
-        max_concurrency: 2,
-    });
-
+async fn fallback_retries_retryable_parse_failure_and_returns_fallback_output() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
     // Retryable parse/incompatible failure: the fallback args run and win.
-    let first = tmp.path().join("retried");
+    let first = env.root().join("retried");
     let program = write_script(
-        tmp.path(),
+        env.root(),
         "retry",
         &script(
             "if [ -f \"$FIRST\" ]; then printf 'ok'; else : > \"$FIRST\"; printf 'error: unexpected token' >&2; exit 1; fi",
@@ -299,10 +333,16 @@ async fn fallback_retries_only_retryable_failures_and_keeps_first_failure() {
             .unwrap(),
         "ok"
     );
+}
 
+#[cfg(unix)]
+#[tokio::test]
+async fn fallback_returns_first_failure_when_all_attempts_fail() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
     // When every attempt fails, the first failure kind is returned.
     let all_fail_program = write_script(
-        tmp.path(),
+        env.root(),
         "allfail",
         &script("printf 'error: unexpected token' >&2\nexit 1"),
     );
@@ -322,11 +362,21 @@ async fn fallback_retries_only_retryable_failures_and_keeps_first_failure() {
         .unwrap_err();
     assert_eq!(failure.kind, "parse");
     assert!(!failure.message.contains("unexpected token"));
+}
 
+#[cfg(unix)]
+#[tokio::test]
+async fn fallback_does_not_retry_output_timeout_or_unavailable() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
+    let limited = default_host(&env).with_format_limits(FormatLimits {
+        max_output_bytes: 8,
+        max_concurrency: 2,
+    });
     // Output overflow is not retryable: only the primary invocation runs.
-    let count = tmp.path().join("count");
+    let count = env.root().join("count");
     let overflow_program = write_script(
-        tmp.path(),
+        env.root(),
         "overflow-count",
         &script("printf x >> \"$COUNT\"\nprintf '123456789'"),
     );
@@ -350,9 +400,9 @@ async fn fallback_retries_only_retryable_failures_and_keeps_first_failure() {
     // Timeout is not retryable either. Give the shell ample time to write its
     // marker before the timeout wins; 500ms was tight when cargo runs the
     // plugin tests concurrently on a loaded machine.
-    let count2 = tmp.path().join("count-timeout");
+    let count2 = env.root().join("count-timeout");
     let timeout_program = write_script(
-        tmp.path(),
+        env.root(),
         "timeout-count",
         &script("printf x >> \"$COUNT\"\n/bin/sleep 5\nprintf 'late'"),
     );
@@ -373,12 +423,12 @@ async fn fallback_retries_only_retryable_failures_and_keeps_first_failure() {
     assert_eq!(failure.kind, "timeout");
     assert_eq!(std::fs::read_to_string(&count2).unwrap(), "x");
 
-    // Unavailable is not retryable; invalid UTF-8 is retryable.
+    // Unavailable is not retryable.
     let missing = sys_provider(
         "missing-fallback",
         "missing-plugin",
         &["txt"],
-        &tmp.path().join("nope"),
+        &env.root().join("nope"),
         &[],
         &[&["--fallback"]],
         &[],
@@ -392,9 +442,17 @@ async fn fallback_retries_only_retryable_failures_and_keeps_first_failure() {
             .kind,
         "unavailable"
     );
-    let invalid_once = tmp.path().join("invalid-once");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn fallback_retries_invalid_utf8_output() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
+    // Invalid UTF-8 is retryable.
+    let invalid_once = env.root().join("invalid-once");
     let invalid_program = write_script(
-        tmp.path(),
+        env.root(),
         "invalid-retry",
         &script(
             "if [ ! -f \"$ONCE\" ]; then : > \"$ONCE\"; printf '\\377'; else printf 'fixed'; fi",
@@ -421,16 +479,14 @@ async fn fallback_retries_only_retryable_failures_and_keeps_first_failure() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn execution_uses_temp_cwd_minimal_env_and_filename_substitution() {
-    let _lock = lock_env();
-    let tmp = tempfile::tempdir().unwrap();
-    let leak = EnvScope::set(&[("MIRADOR_TEST_LEAK", "leaked")]);
-    let host = default_host();
+async fn execution_uses_temp_cwd_and_minimal_environment() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
     let program = write_script(
-        tmp.path(),
+        env.root(),
         "inspect",
         &script(
-            "printf 'ARGS:'\nfor a in \"$@\"; do printf ' [%s]' \"$a\"; done\nprintf '\\nPWD:%s\\nHOME:%s\\nNO_COLOR:%s\\nTERM:%s\\nCLICOLOR:%s\\nTOMBI:%s\\nLEAK:%s\\n' \"$PWD\" \"$HOME\" \"$NO_COLOR\" \"$TERM\" \"$CLICOLOR\" \"$TOMBI_OFFLINE\" \"$MIRADOR_TEST_LEAK\"\n/bin/cat",
+            "printf 'PWD:%s\\nHOME:%s\\nPATH:%s\\nNO_COLOR:%s\\nTERM:%s\\nCLICOLOR:%s\\nTOMBI:%s\\n' \"$PWD\" \"$HOME\" \"$PATH\" \"$NO_COLOR\" \"$TERM\" \"$CLICOLOR\" \"$TOMBI_OFFLINE\"\nprintf 'ENV:\\n'\n/usr/bin/env\nprintf 'BODY:\\n'\n/bin/cat",
         ),
     );
     let provider = sys_provider(
@@ -438,9 +494,122 @@ async fn execution_uses_temp_cwd_minimal_env_and_filename_substitution() {
         "inspect-plugin",
         &["txt"],
         &program,
-        &["--file", "{filename}", "dir/{filename}"],
+        &[],
         &[],
         &[("TOMBI_OFFLINE", "true")],
+        5000,
+        1,
+    );
+    let output = execute_format_provider(&host, &provider, "body\n", "nested/a.txt")
+        .await
+        .unwrap();
+    assert!(output.contains("NO_COLOR:1\n"), "{output}");
+    assert!(output.contains("TERM:dumb\n"), "{output}");
+    assert!(output.contains("CLICOLOR:0\n"), "{output}");
+    assert!(output.contains("TOMBI:true\n"), "{output}");
+    let pwd = output.lines().find_map(|l| l.strip_prefix("PWD:")).unwrap();
+    assert_ne!(Path::new(pwd), std::env::current_dir().unwrap());
+    assert!(!pwd.starts_with(env!("CARGO_MANIFEST_DIR")), "{pwd}");
+    assert_child_home(&output, Some(env.home.as_os_str()));
+    // The formatter receives only the snapshot it was given plus its explicit
+    // provider env; arbitrary parent variables are never inherited.
+    let child_env = parse_child_env(&output);
+    for key in child_env.keys() {
+        assert!(
+            matches!(
+                key.as_str(),
+                "HOME"
+                    | "PATH"
+                    | "PWD"
+                    | "SHLVL"
+                    | "_"
+                    | "NO_COLOR"
+                    | "TERM"
+                    | "CLICOLOR"
+                    | "TOMBI_OFFLINE"
+            ),
+            "unexpected inherited env var {key}: {output}"
+        );
+    }
+    assert_eq!(
+        child_env.get("HOME").map(|value| Path::new(value.as_str())),
+        Some(env.home.as_path()),
+        "{output}"
+    );
+    assert_eq!(
+        child_env.get("PATH").map(|value| Path::new(value.as_str())),
+        Some(env.bin.as_path()),
+        "{output}"
+    );
+    assert_eq!(
+        child_env.get("NO_COLOR").map(String::as_str),
+        Some("1"),
+        "{output}"
+    );
+    assert_eq!(
+        child_env.get("TERM").map(String::as_str),
+        Some("dumb"),
+        "{output}"
+    );
+    assert_eq!(
+        child_env.get("CLICOLOR").map(String::as_str),
+        Some("0"),
+        "{output}"
+    );
+    assert_eq!(
+        child_env.get("TOMBI_OFFLINE").map(String::as_str),
+        Some("true"),
+        "{output}"
+    );
+    assert!(output.ends_with("BODY:\nbody\n"), "{output}");
+
+    // Only the explicit provider env is injected; without tool env the
+    // whitelisted tool variable is absent.
+    let without_tool_env = sys_provider(
+        "inspect",
+        "inspect-plugin",
+        &["txt"],
+        &program,
+        &[],
+        &[],
+        &[],
+        5000,
+        1,
+    );
+    let output = execute_format_provider(&host, &without_tool_env, "body\n", "nested/a.txt")
+        .await
+        .unwrap();
+    assert!(
+        output.contains("TOMBI:\n"),
+        "provider has no tool env: {output}"
+    );
+    assert_eq!(
+        parse_child_env(&output).get("TOMBI_OFFLINE"),
+        None,
+        "{output}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn execution_substitutes_filename_basename_and_falls_back_to_source_txt() {
+    let env = ControlEnv::new();
+    let host = default_host(&env);
+    let program = write_script(
+        env.root(),
+        "inspect-args",
+        &script(
+            "printf 'ARGS:'\nfor a in \"$@\"; do printf ' [%s]' \"$a\"; done\nprintf '\\nBODY:\\n'\n/bin/cat",
+        ),
+    );
+    let provider = sys_provider(
+        "inspect-args",
+        "inspect-plugin",
+        &["txt"],
+        &program,
+        &["--file", "{filename}", "dir/{filename}"],
+        &[],
+        &[],
         5000,
         1,
     );
@@ -451,27 +620,7 @@ async fn execution_uses_temp_cwd_minimal_env_and_filename_substitution() {
         output.contains("ARGS: [--file] [a.txt] [dir/a.txt]\n"),
         "{output}"
     );
-    assert!(output.contains("NO_COLOR:1\n"), "{output}");
-    assert!(output.contains("TERM:dumb\n"), "{output}");
-    assert!(output.contains("CLICOLOR:0\n"), "{output}");
-    assert!(output.contains("TOMBI:true\n"), "{output}");
-    assert!(
-        output.contains("LEAK:\n"),
-        "inherited env must be cleared: {output}"
-    );
-    assert!(!output.contains("leaked"), "{output}");
-    let pwd = output.lines().find_map(|l| l.strip_prefix("PWD:")).unwrap();
-    assert_ne!(Path::new(pwd), std::env::current_dir().unwrap());
-    assert!(!pwd.starts_with(env!("CARGO_MANIFEST_DIR")), "{pwd}");
-    let home = output
-        .lines()
-        .find_map(|l| l.strip_prefix("HOME:"))
-        .unwrap();
-    assert_eq!(
-        Some(std::ffi::OsString::from(home)),
-        std::env::var_os("HOME")
-    );
-    assert!(output.ends_with("body\n"));
+    assert!(output.ends_with("BODY:\nbody\n"), "{output}");
 
     // Empty filename falls back to source.txt; only the basename is used.
     let output = execute_format_provider(&host, &provider, "x", "")
@@ -481,11 +630,28 @@ async fn execution_uses_temp_cwd_minimal_env_and_filename_substitution() {
         output.contains("ARGS: [--file] [source.txt] [dir/source.txt]"),
         "{output}"
     );
-    drop(leak);
+}
+
+/// Parse the `ENV:`/`BODY:` block printed by the inspection scripts.
+#[cfg(unix)]
+fn parse_child_env(output: &str) -> BTreeMap<String, String> {
+    let block = output
+        .split("\nENV:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\nBODY:\n").next())
+        .unwrap_or_else(|| panic!("formatter output missing ENV block: {output}"));
+    let mut env = BTreeMap::new();
+    for line in block.lines() {
+        let (key, value) = line
+            .split_once('=')
+            .unwrap_or_else(|| panic!("malformed env line {line:?}: {output}"));
+        env.insert(key.to_string(), value.to_string());
+    }
+    env
 }
 
 #[test]
-fn failure_serialization_fields_match_the_client_contract() {
+fn failure_serialization_exposes_kind_message_hint() {
     let failure = FormatFailure {
         kind: "parse",
         message: "m".to_string(),
@@ -496,21 +662,4 @@ fn failure_serialization_fields_match_the_client_contract() {
     assert_eq!(value["kind"], "parse");
     assert_eq!(value["message"], "m");
     assert_eq!(value["hint"], "h");
-    let format_ts = source_text("web/src/format.ts");
-    for needle in [
-        "/_format?__mirador=format",
-        "method: 'POST'",
-        "JSON.stringify({ provider, filename, content: code })",
-        "credentials: 'same-origin'",
-        "parseFailurePayload",
-        "typeof payload.kind === 'string'",
-        "typeof payload.message === 'string'",
-        "typeof payload.hint === 'string'",
-        "AbortController",
-    ] {
-        assert!(
-            format_ts.contains(needle) || format_ts.contains(&needle.replace('\'', "\"")),
-            "format.ts missing {needle:?}"
-        );
-    }
 }

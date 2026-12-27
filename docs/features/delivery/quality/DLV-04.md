@@ -18,12 +18,13 @@ integration: tests/integration/delivery/quality.mjs
 | Rust lint | `cargo clippy --all-targets --locked -- -D warnings` | 拒绝警告 |
 | Rust 测试 | `cargo test --locked` | 新功能单元/契约测试 + 剩余纯工程单测 |
 | 功能可追踪 | `node tests/check-feature-map.mjs` | 功能树、规范、夹具、单元、集成一一对应 |
+| 源码契约 | `node tests/check-source-contracts.mjs` | 跨层真实常量、回退/资源嵌入/安全不变量与固定文案；跨平台（Node `fs`/`path`），逐项 PASS/FAIL |
 | 文档链接 | `node tests/check-doc-links.mjs` | 内部 Markdown 链接可解析 |
 | 代码规模 | `node tests/check-code-standards.mjs` | 生产文件 ≤1000 行、测试文件 ≤1500 行、生产函数 ≤150 行；超限登记且只许下降 |
 | 依赖审计 | `cargo audit`；`cargo deny check advisories licenses bans sources` | 漏洞、许可证、禁用源 |
 | 产物冒烟 | `bash tests/smoke-artifact.sh target/release/mirador` | 无仓库依赖的发布二进制基础行为 |
 
-`tests/run-all.sh` 依次执行上述门禁、构建 release、运行全部功能集成套件、111 基线探针、源码性能预算和产物冒烟。脚本同时把完整输出写入固定的 `.logs/run-all.log`（可用 `MIRADOR_RUN_ALL_LOG` 覆盖路径），终端仍实时显示；`.logs/` 已在 `.gitignore` 中排除，验收日志不进入 Git，也不写入 `docs/testing/evidence/`。CI 的 `test` job 在 Linux 跑完整链路（另含 Windows Rust 测试/构建），`msrv`、`baseline`、`audit` 独立 job 分别验证最低 Rust、旧 Chromium 与依赖审计。`deny.toml` 定义许可证/禁用项策略。
+`tests/run-all.sh` 依次执行上述门禁、构建 release、运行全部功能集成套件、111 基线探针、源码性能预算和产物冒烟。脚本同时把完整输出写入固定的 `.logs/run-all.log`（可用 `MIRADOR_RUN_ALL_LOG` 覆盖路径），终端仍实时显示；`.logs/` 已在 `.gitignore` 中排除，验收日志不进入 Git，也不写入 `docs/testing/evidence/`。CI 的 `test` job 在 Linux 跑完整链路（Windows 同跑 typecheck、文档链接、源码契约、基线/规模/功能追踪、Rust 测试与构建），`msrv`、`baseline`、`audit` 独立 job 分别验证最低 Rust、旧 Chromium 与依赖审计。`deny.toml` 定义许可证/禁用项策略。
 
 ## 分支矩阵
 
@@ -31,6 +32,7 @@ integration: tests/integration/delivery/quality.mjs
 |---|---|---|---|
 | 类型/格式/lint | 前端或 Rust 违规 | typecheck/fmt/clippy 失败 | 集成（真实运行）+ CI |
 | 功能追踪 | 缺少规范/夹具/单元/集成或索引过期 | `check-feature-map.mjs` 失败并列出 ID 与期望路径 | 集成（真实运行） |
+| 源码契约 | 跨层常量/回退/安全不变量被改动 | `check-source-contracts.mjs` 逐项 FAIL 并列出文件与期望片段，退出码非 0 | 集成（真实运行）+ 单元 |
 | 代码规模 | 新增超限文件/函数或未收紧基线 | 失败；超限项只能下降 | 集成（真实运行） |
 | 文档链接 | 新文档死链 | `check-doc-links.mjs` 失败 | 集成 |
 | 依赖审计 | 漏洞/许可证/禁用源 | `cargo audit`/`cargo deny` 失败 | run-all + CI |
@@ -41,12 +43,13 @@ integration: tests/integration/delivery/quality.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/delivery/quality/DLV-04/README.md`](../../../../tests/fixtures/delivery/quality/DLV-04/README.md)。
-- 单元测试：`tests/unit_delivery.rs::quality::dlv_04_engineering_gates`（脚本/工作流/配置接线、门禁清单、旧的被删路径不得再被引用）。
-- 集成测试：`tests/integration/delivery/quality.mjs` 的 `DLV-04`（真实运行 typecheck、fmt、功能追踪、文档链接、代码规模；静态核对 clippy/audit/deny 接线）。
-- 实现入口：[`tests/run-all.sh`](../../../../tests/run-all.sh)、[`.github/workflows/ci.yml`](../../../../.github/workflows/ci.yml)、[`tests/check-feature-map.mjs`](../../../../tests/check-feature-map.mjs)、[`tests/check-doc-links.mjs`](../../../../tests/check-doc-links.mjs)、[`tests/check-code-standards.mjs`](../../../../tests/check-code-standards.mjs)、[`deny.toml`](../../../../deny.toml)。
+- 单元测试：`tests/unit_delivery.rs::quality::dlv_04_engineering_gates`（脚本/工作流/配置接线、门禁清单含 `check-source-contracts.mjs`、旧的被删路径不得再被引用）。
+- 集成测试：`tests/integration/delivery/quality.mjs` 的 `DLV-04`（真实运行 typecheck、fmt、功能追踪、源码契约、文档链接、代码规模；静态核对 clippy/audit/deny 接线与 run-all/CI 的脚本登记）。
+- 实现入口：[`tests/run-all.sh`](../../../../tests/run-all.sh)、[`.github/workflows/ci.yml`](../../../../.github/workflows/ci.yml)、[`tests/check-feature-map.mjs`](../../../../tests/check-feature-map.mjs)、[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs)、[`tests/check-doc-links.mjs`](../../../../tests/check-doc-links.mjs)、[`tests/check-code-standards.mjs`](../../../../tests/check-code-standards.mjs)、[`deny.toml`](../../../../deny.toml)。
 
 ## 已知边界
 
 - `cargo audit`/`cargo deny` 需要已安装对应工具和可用的漏洞库/registry 数据；本地 run-all 与 CI audit job 都显式执行，功能集成场景不重复拉取漏洞库，只验证接线与配置。
 - 代码规模门禁允许测试文件最多 1500 行；新功能按小类拆分文件，避免单文件继续膨胀。
 - 旧的按模块聚合套件、golden、旧内联测试和大段历史文档已移除；门禁不再为旧资产保留豁免。
+- 源码契约脚本只读仓库内 authored 源码（`web/src/**`、`src/server.rs` 等）与 `web/build.mjs`，不读取构建产物或浏览器状态；因此它在 CI 的 Ubuntu 与 Windows `test` job 中都能先于构建运行。行为可观测的页面/HTTP/导出交互不进入该脚本，仍由 Rust 行为测试与真实 Chrome 集成覆盖。

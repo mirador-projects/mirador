@@ -498,6 +498,7 @@ pub struct PluginHost {
     pub plugin_dirs: Vec<PathBuf>,
     pub missing_system_tools: Vec<String>,
     format_gate: Arc<FormatGate>,
+    formatter_env: Option<FormatterProcessEnv>,
 }
 
 impl PluginHost {
@@ -688,6 +689,7 @@ fn compose(
         plugin_dirs,
         missing_system_tools,
         format_gate: Arc::new(FormatGate::new(FormatLimits::default())),
+        formatter_env: None,
     }
 }
 
@@ -696,6 +698,15 @@ impl PluginHost {
     /// process, so the gate (semaphore + output cap) is fixed for that run.
     pub fn with_format_limits(mut self, limits: FormatLimits) -> Self {
         self.format_gate = Arc::new(FormatGate::new(limits));
+        self
+    }
+
+    /// Attach an explicit formatter process-environment snapshot to an already
+    /// composed host (for example [`PluginHost::builtins`] in tests). Plugin
+    /// discovery and records are unaffected; only the `PATH`/`HOME`/
+    /// `SystemRoot` passed to system formatter children use this snapshot.
+    pub fn with_formatter_env(mut self, env: &PluginHostEnv) -> Self {
+        self.formatter_env = Some(FormatterProcessEnv::from_plugin_env(env));
         self
     }
 
@@ -711,7 +722,11 @@ impl PluginHost {
     }
 
     /// Built-in composition used by unit tests and library callers; includes
-    /// Prettier, never probes the host machine or reads plugin directories.
+    /// Prettier, never probes the host machine or reads plugin directories. The
+    /// formatter environment snapshot stays unset and empty: formatter
+    /// execution reads no process environment. Attach an explicit snapshot
+    /// with [`PluginHost::with_formatter_env`] when a host needs `PATH`/`HOME`
+    /// for system formatter children.
     pub fn builtins() -> Self {
         let plugins = crate::plugins::builtin_plugins();
         compose(
@@ -725,10 +740,21 @@ impl PluginHost {
 
     /// Full startup composition for the binary: built-ins + optional system
     /// tools in PATH + external manifests from `plugins/` directories.
+    /// Snapshots the current process environment once and delegates to
+    /// [`PluginHost::load_with_env`].
     pub fn load(overrides: &BTreeMap<String, bool>) -> Self {
+        Self::load_with_env(&PluginHostEnv::from_process(), overrides)
+    }
+
+    /// Compose from an explicit [`PluginHostEnv`]: `config_dir` supplies
+    /// `plugins.toml` and `plugins/`, `path_dirs` resolves system tools and
+    /// manifest commands, and `exe_plugin_dir`/`config_dir` supply manifest
+    /// directories. The same environment's `PATH`/`HOME`/`SystemRoot` snapshot
+    /// is retained for formatter children; the process environment is not read.
+    pub fn load_with_env(env: &PluginHostEnv, overrides: &BTreeMap<String, bool>) -> Self {
         let mut plugins = crate::plugins::builtin_plugins();
         let mut missing_system_tools = Vec::new();
-        let (plugin_config, config_diagnostics) = load_plugin_config();
+        let (plugin_config, config_diagnostics) = load_plugin_config_in(env.config_dir.as_deref());
         let mut grouped: Vec<(&'static str, Vec<&'static SystemToolSpec>)> = Vec::new();
         for spec in SYSTEM_TOOLS {
             if let Some(group) = grouped
@@ -756,7 +782,8 @@ impl PluginHost {
                     None
                 }
             });
-            let program = configured_program.or_else(|| resolve_program(command));
+            let program =
+                configured_program.or_else(|| resolve_program_in(command, &env.path_dirs));
             if program.is_none() && !missing_system_tools.iter().any(|tool| tool == command) {
                 missing_system_tools.push(command.to_string());
             }
@@ -784,11 +811,13 @@ impl PluginHost {
                 program,
             }) as Box<dyn Plugin>);
         }
-        let dirs = plugin_dirs();
-        let (manifest_plugins, mut diagnostics) = load_manifest_plugins(&dirs);
+        let dirs = plugin_dirs_from(env.exe_plugin_dir.as_deref(), env.config_dir.as_deref());
+        let (manifest_plugins, mut diagnostics) = load_manifest_plugins(&dirs, &env.path_dirs);
         diagnostics.extend(config_diagnostics);
         plugins.extend(manifest_plugins);
-        compose(plugins, dirs, missing_system_tools, diagnostics, overrides)
+        let mut host = compose(plugins, dirs, missing_system_tools, diagnostics, overrides);
+        host.formatter_env = Some(FormatterProcessEnv::from_plugin_env(env));
+        host
     }
 }
 
@@ -796,9 +825,12 @@ mod config;
 mod discovery;
 mod format;
 pub use config::{
-    PreparedPluginConfigUpdate, format_max_upload_limit, load_plugin_config,
-    plugin_config_revision, prepare_plugin_config_update, update_plugin_config,
+    PreparedPluginConfigUpdate, format_max_upload_limit, format_max_upload_limit_in,
+    load_plugin_config, load_plugin_config_in, plugin_config_revision, plugin_config_revision_in,
+    prepare_plugin_config_update, prepare_plugin_config_update_in, update_plugin_config,
+    update_plugin_config_in,
 };
-pub use discovery::is_supported_system_tool;
 use discovery::*;
+pub use discovery::{PluginHostEnv, is_supported_system_tool};
+use format::FormatterProcessEnv;
 pub use format::{FormatFailure, execute_format_provider};

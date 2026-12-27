@@ -146,7 +146,10 @@ fn normalize_display_path(path: &Path) -> String {
 }
 
 /// "实例信息" card, laid out like the "运行状态" card below it.
-pub(super) fn settings_config_banner(location: &instance::InstanceLocation) -> String {
+pub(super) fn settings_config_banner(
+    location: &instance::InstanceLocation,
+    shared_config_dir: &Path,
+) -> String {
     let copy_icon = icon("copy");
     let unit_name = escape_html(&location.display_name());
     let config_dir = escape_html(&normalize_display_path(&location.config_dir));
@@ -175,7 +178,7 @@ pub(super) fn settings_config_banner(location: &instance::InstanceLocation) -> S
          </dl></section></div></section>",
         unit_row = unit_row,
         config_row = config_row,
-        plugins = escape_html(&settings::plugins_path_display()),
+        plugins = escape_html(&settings::plugins_path_display_in(Some(shared_config_dir))),
         copy_icon = copy_icon,
         head_icon = icon("description"),
     )

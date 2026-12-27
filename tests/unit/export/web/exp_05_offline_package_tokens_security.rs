@@ -1,4 +1,8 @@
 //! EXP-05: offline package builder, prepare/download tokens and security boundary.
+//!
+//! The token TTL/pool constants are pinned in `tests/check-source-contracts.mjs`;
+//! pool eviction, total-size budgeting and single-use token behavior are
+//! exercised below.
 
 use super::support::*;
 
@@ -9,8 +13,6 @@ use axum::http::{Method, StatusCode};
 use mirador::limits::{FolderZipLimits, Limits};
 use mirador::offline::build_zip;
 use mirador::server::app;
-
-const SERVER_RS: &str = include_str!("../../../../src/server.rs");
 
 fn names_set(bytes: &[u8]) -> BTreeSet<String> {
     zip_names(bytes).into_iter().collect()
@@ -459,14 +461,6 @@ async fn prepare_download_tokens_are_single_use_path_bound_and_secure() {
 
 #[tokio::test]
 async fn zip_tokens_share_one_pool_and_obey_count_total_size_and_ttl() {
-    assert!(SERVER_RS.contains("const ZIP_TOKEN_TTL: Duration = Duration::from_secs(600);"));
-    assert!(SERVER_RS.contains("const MAX_ZIP_TOKENS: usize = 8;"));
-    assert!(SERVER_RS.contains("while tokens.len() >= MAX_ZIP_TOKENS"));
-    assert!(
-        SERVER_RS
-            .contains("tokens.values().map(|entry| entry.size).sum::<u64>() + size > max_bytes")
-    );
-
     let root = fixture_root("EXP-05");
     let router = app(state(&root));
 

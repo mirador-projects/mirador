@@ -31,13 +31,14 @@ integration: tests/integration/plugins/format.mjs
 | 失败与简单格式化 | 失败 rs/css/sh：rs 可保守、css 可保守、sh 不可保守 | rs 弹窗有「简单格式化」并获得焦点；css 点击保守排版后显示格式化视图；sh 弹窗只有「确定」、焦点在 keep；均保留原文、隐藏 stderr | 集成（浏览器） |
 | 重试恢复 | 一次性失败（标记文件）后再次点击 | 首次失败弹窗；keep 后焦点回按钮；再次点击成功（fetch 计数 2），输出只改空白 | 集成（浏览器） |
 | Worker 解析失败 | 非法 JSON（仅 Prettier 候选） | 失败弹窗文案「当前格式化器无法解析这个文件。」；保留原文；不产生格式化视图 | 集成（浏览器） |
-| 失败恢复契约 | 源码静态检查 | `contentRejected`/`firstFailure`/`conservativeFormat`/`canConservative`/弹窗按钮与焦点逻辑存在且无绕过门禁的展示路径 | 单元（静态契约） |
+| 跨层门禁与弹窗契约 | `content.ts`/`conservative.ts`/`prettier-options.ts`/`source.ts` | 内容门、保守排版与选项候选共享同一家族名单与纯函数导出；失败弹窗 id/标题/描述及 keep/conservative 动作属性稳定 | 跨层契约脚本 + 集成（纯函数/浏览器） |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/plugins/format/PLG-09/README.md`](../../../../tests/fixtures/plugins/format/PLG-09/README.md)（`mut/*.js` 七类变异、`fallback.js`、`fail.rs`、`fail.sh`、`fail.css`、`recover.rs`、`bad.json`）。
-- 单元测试：`tests/unit_plugins.rs::format::plg_09_content_gate_fallbacks`（`tests/unit/plugins/format/plg_09_content_gate_fallbacks.rs`）：`content.ts`/`conservative.ts`/`prettier-options.ts`/Worker/`source.ts` 的内容门、候选降级、失败弹窗与缓存契约静态断言；夹具态一致性校验。
+- 单元测试：`tests/unit_plugins.rs::format::plg_09_content_gate_fallbacks`（`tests/unit/plugins/format/plg_09_content_gate_fallbacks.rs`）：夹具态一致性校验（`mut/*.js` 七类变异、`fallback.js`、`fail.rs`、`fail.sh` 原文），确保浏览器场景与假格式化器驱动的变异不会退化为空操作。内容门/保守排版/选项矩阵与候选降级/失败弹窗行为由集成覆盖，跨层家族名单与弹窗 hook 由跨层契约脚本固定。
 - 集成测试：`tests/integration/plugins/format.mjs` 的 `PLG-09`：用 esbuild 加载真实 `web/src/format` 纯函数断言门禁/保守排版/选项矩阵；真实浏览器 + 假格式化器验证系统被拒后的候选降级、全部改写走保守、失败弹窗按钮可用性、焦点、重试恢复与 Worker 解析失败。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 的 PLG-09 组固定 `contentFamily`、`conservativeFormat`、`prettierOptionCandidates` 对同一份 15 个格式家族名单（clike/java/json/json5/jsonc/generic/css/html/xml/yaml/properties/ini/markdown/graphql/shell）的映射，`content.ts`/`conservative.ts`/`prettier-options.ts` 的纯函数导出与基础 Prettier 选项常量（printWidth 100、tabWidth 2、LF、`embeddedLanguageFormatting: 'off'`、`quoteProps: 'preserve'`、properties/ini 的 1_000_000 宽、svelte 的 `auto` 兜底、xml 的 strict 候选），以及 `source.ts` 失败弹窗 id/标题/描述与 `data-format-failure="keep"`/`"conservative"` 动作 hook。
 - 实现入口：[`web/src/format/content.ts`](../../../../web/src/format/content.ts)、[`web/src/format/conservative.ts`](../../../../web/src/format/conservative.ts)、[`web/src/format/prettier-options.ts`](../../../../web/src/format/prettier-options.ts)、[`web/src/format/worker-core.ts`](../../../../web/src/format/worker-core.ts)、[`web/src/format/worker-java.ts`](../../../../web/src/format/worker-java.ts)、[`web/src/islands/source.ts`](../../../../web/src/islands/source.ts)（`FormatController.requestFormat`/`showFailure`）。
 
 ## 实现入口
@@ -56,4 +57,4 @@ integration: tests/integration/plugins/format.mjs
 - Worker 解析失败（坏 JSON 等）时 Prettier 完全没产出候选，不进入保守兜底分支；直接显示失败弹窗。若同时有系统候选产出了被拒内容，则会走保守结果而不是失败弹窗（见上一条）。
 - 内容保持门按扩展名/parser 推断词法家族，不理解的扩展名落入 `generic`（`//`、`/* */`、引号、模板字符串为 raw），因此非常规模板块（如某些 DSL）可能把更多内容当 raw 或普通 token；当前支持矩阵见 `contentFamily`。
 - 失败弹窗文案仅显示 `failure.message`，不显示 `hint`、设置命令或工具名；`kind` 只用于分类/前端动作，不直接展示给用户。原始 stderr 永远不出现在弹窗中（服务端已在分类时丢弃）。
-- 自动化通过 esbuild 在 Node 中直接加载 TypeScript 纯函数，要求 `web/node_modules` 存在（与构建/Worker 场景相同）；Rust 单元层只能做静态契约与夹具一致性校验，不能替代这条真实函数矩阵。
+- 自动化通过 esbuild 在 Node 中直接加载 TypeScript 纯函数，要求 `web/node_modules` 存在（与构建/Worker 场景相同）；Rust 单元层只保留夹具一致性校验，内容门/保守排版/选项矩阵由这条真实函数矩阵覆盖，跨层家族名单、纯函数导出与弹窗 hook 由 `tests/check-source-contracts.mjs` PLG-09 组固定；`readCStyleRaw`/`reflow*`/`canConservative`/`contentRejected` 等内部函数、变量与分支片段不再逐字断言。

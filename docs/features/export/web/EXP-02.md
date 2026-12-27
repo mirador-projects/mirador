@@ -29,35 +29,37 @@ integration: tests/integration/export/web.mjs
 |---|---|---|---|
 | PNG 2x + 白底 + 当前色板 | 深色 + moss 页面，注入 moss 主色块与红色图片 | 下载 `doc.png`（PNG 魔数）；宽 2×正文；角像素白；色块像素 `rgb(47,106,67)`；红图像素存在 | 浏览器 |
 | PNG 文件名 | `导出 笔记.md` | 下载名 `导出 笔记.png` | 浏览器 |
-| 图片等待上限 | 注入被暂停的慢图 | dock 显示「等待图片」4%、按钮禁用、打印下隐藏；约 3 秒后完成 `doc.png` | 浏览器 + 单元 |
+| 图片等待上限 | 注入被暂停的慢图 | dock 显示「等待图片」4%、按钮禁用、打印下隐藏；约 3 秒后完成 `doc.png` | 浏览器 + 跨层契约脚本 |
 | 图片加载失败 | `media.md` 的缺失图片 | 立即按 load-error 结束，不等待 3 秒；无 toast | 浏览器 |
 | 长文档缩降级 | 临时生成 `mid.md`(≈8k 高)/`tall.md`(≈11k 高) | 1.5x / 1x；宽高不超过 16000；PNG 仍有效 | 浏览器 |
 | 超长失败 | 临时生成 `huge.md`(≈55k 高) | toast「文档太长，请改用导出 PDF」；无下载；按钮恢复 | 浏览器 |
-| 常量与算法 | 源码 | `MAX_SIDE=16000`、`MAX_AREA=120000000`、`MAX_SCALE=2`、`IMAGE_WAIT_MS=3000`、`DONE_MS=500`；`floor(limit*2)/2`、`<1` 抛错；`toBlob('image/png')`、`toDataURL` 重画图片 | 单元 |
+| 常量与算法 | 源码与行为 | `MAX_SIDE=16000`、`MAX_AREA=120000000`、`MAX_SCALE=2`、`IMAGE_WAIT_MS=3000`、`DONE_MS=500`；`floor(limit*2)/2`、`<1` 抛错；PNG 2x/降级/失败与图片重绘结果由浏览器验证 | 跨层契约脚本 + 浏览器 |
 | PNG 宽表完整展示 | `wide-table.md`（12 列，实际宽 > 正文） | 导出前重算列宽；画布宽度超过正文 2×，右侧扩展区域有表格内容；不裁列 | 浏览器 |
 | done 锁 | PNG / 单文件 HTML | 完成后 `is-done` + disabled + check；约 500ms 后恢复；锁内点击不重复下载 | 浏览器 |
 | loading dock | PNG / 单文件 HTML | 底部卡片、场景 export、阶段文案、进度；完成后移除、按钮恢复 | 浏览器 |
-| PDF 按钮 | 点击 `#export-pdf` | `window.print()` 被调用一次 | 浏览器 + 单元 |
-| 打印外壳 | 文档页 print 媒体 | 隐藏 topbar/面包屑/导航/TOC/岛头/媒体/回顶/滚动条/代码条/查找/loading；白底浅色文字 | 浏览器 + 单元 |
-| 打印分页 | 含代码/引用/图片/列表/表格的 doc | pre/blockquote/img/li/tr `break-inside: avoid`，table 可拆；标题 `break-after: avoid` | 浏览器 + 单元 |
+| PDF 按钮 | 点击 `#export-pdf` | `window.print()` 被调用一次 | 浏览器 |
+| 打印外壳 | 文档页 print 媒体 | 隐藏 topbar/面包屑/导航/TOC/岛头/媒体/回顶/滚动条/代码条/查找/loading；白底浅色文字 | 浏览器 + 跨层契约脚本 |
+| 打印分页 | 含代码/引用/图片/列表/表格的 doc | pre/blockquote/img/li/tr `break-inside: avoid`，table 可拆；标题 `break-after: avoid` | 浏览器 + 跨层契约脚本 |
 | 宽表打印 | `jdbc-table.md` print | fixed、overflow visible、单元格不裁、文档不横向溢出、长 URL 折行；生成 PDF | 浏览器 |
-| 目录/错误页打印 | `/`、缺失文件 | 隐藏外壳，保留行/错误卡与白底；均生成 PDF | 浏览器 + 单元 |
-| 无 JS | 脚本禁用 | 导出动作隐藏；正文可读 | 浏览器 + 单元 |
+| 目录/错误页打印 | `/`、缺失文件 | 隐藏外壳，保留行/错误卡与白底；均生成 PDF | 浏览器 + 跨层契约脚本 |
+| 无 JS | 脚本禁用 | 导出动作隐藏；正文可读 | 浏览器 + 跨层契约脚本（见 EXP-01） |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/export/web/EXP-02/README.md`](../../../../tests/fixtures/export/web/EXP-02/README.md)，含 `doc.md`、`jdbc-table.md`、`wide-table.md`（12 列宽表，用于 PNG 加宽画布）、`media.md`、`导出 笔记.md`、`red.png` 与复制的小图片。
 - 动态输入：集成场景在临时 root 生成 `mid.md` / `tall.md` / `huge.md`，通过 CDP Fetch 暂停 `slow.png` 请求验证 3 秒上限；不写入仓库。
-- 单元：`tests/unit_export.rs::web::exp_02_png_pdf_print_styles`，锁定 PNG 常量/缩放/错误文案/下载与 done 锁、表格列宽运行时接入、打印 CSS 规则、服务端打印目标标记、宽表/错误页内容与 CJK 文件名。
+- 单元：`tests/unit_export.rs::web::exp_02_png_pdf_print_styles`，覆盖服务端打印目标标记、宽表/错误页内容与 CJK 文件名。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定 `MAX_SIDE`/`MAX_AREA`/`MAX_SCALE`/`IMAGE_WAIT_MS`/`EXPORT_FETCH_TIMEOUT_MS`/`DONE_MS`、缩放公式与 `<1` 失败、「文档过长」→「文档太长，请改用导出 PDF」文案、文件名非法字符净化，以及 `shell.css`/`tables.css`/`loading.css` 的打印规则（强制浅色、白底、隐藏外壳、表格固定布局与折行、`@page` 边距、loading 不打印）；脚本校验所有 authored CSS 都被 `app.ts` 导入。
 - 集成：`tests/integration/export/web.mjs` 的 `EXP-02`（`_web-02.mjs`），真实 Chrome 的 Blob/图像解码、像素取色、3 秒等待、降级/失败、PNG 宽表加宽、打印媒体计算样式与 `Page.printToPDF`。
 - 实现入口：[`web/src/islands/export.ts`](../../../../web/src/islands/export.ts)（`renderCanvas`、`renderPng`、`safeName`、`flashDone`、`download`、`exportExtraCss`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（常量、字体/样式收集）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（按钮绑定、进度、toast）、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)（列宽与 PNG 画布扩展）、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)（表格屏幕/打印规则）、[`web/src/styles/m3-components.css`](../../../../web/src/styles/m3-components.css)、[`web/src/styles/shell.css`](../../../../web/src/styles/shell.css)、[`web/src/styles/loading.css`](../../../../web/src/styles/loading.css)。
 
 ## 已知边界
 
 - 接近 `MAX_SIDE` 的长文档导出可能很慢：一次高度约 15932px 的探测在 20 秒内未完成下载，而 10982px（1x）与 8012px（1.5x）约 0.5 秒完成、55532px 立即失败。测试使用 8k/11k/55k 三档覆盖降级与失败，不锁定近 16000px 的耗时。
-- `MAX_AREA` 在本站正文宽度（约 1200px）下不会先于 `MAX_SIDE` 触发，因此由源码契约与缩放公式覆盖，没有单独的浏览器边界样例。
+- `MAX_AREA` 在本站正文宽度（约 1200px）下不会先于 `MAX_SIDE` 触发，因此由 `tests/check-source-contracts.mjs` 的常量与缩放公式契约覆盖，没有单独的浏览器边界样例。
 - 图片等待 3 秒超时后 PNG 仍会生成，但尚未加载完成的图片不会进入画布（克隆体保留原始地址，SVG 作为图片渲染时不会回源加载外部图片）。测试只断言导出完成与耗时。
 - 打印验收基于计算样式与整页 `Page.printToPDF` 字节头/大小，不做逐页视觉或分页位置比对；不同浏览器打印引擎的分页差异不在自动化范围。
 - 打印 CSS 中 `table` 明确设置 `break-inside: auto`（便于宽表跨页），只有 `tr/li` 避免拆分；这与 `pre/blockquote/img` 的避免拆分不同。
 - PNG 宽表导出会加宽画布（仍受 `MAX_SIDE`/`MAX_AREA` 与缩放降级约束）；正文文字宽度保持原样，表格向右扩展。
 - PDF 按钮的验证通过替换 `window.print` 计数完成；无头 Chrome 不弹出系统打印对话框。真实 PDF 生成由 `Page.printToPDF` 在 print 媒体下单独验证。
+- 打印 CSS 不再逐字比对压缩后的 `app.css`：脚本对 authored `web/src/styles/*.css` 做空白归一后的规则断言（含 `@supports`/`@media print` 块），浏览器验证打印媒体下的计算样式与 PDF 输出。`DONE_MS = 500` 与 `IMAGE_WAIT_MS = 3000` 由脚本固定真实值，浏览器只断言约 500ms 恢复与约 3 秒上限的时间窗口；PNG 渲染内部函数调用（`inlineImages`/`drawImage`/`toDataURL` 等）由像素与离线请求行为覆盖，不再逐字断言源码。

@@ -92,7 +92,8 @@ integration: tests/integration/settings/page.mjs
 - 全局页的 formatter 路径校验错误（未知/相对/换行）由服务端返回 400，`settings_error_field`
   没有对应字段映射，因此只在确认弹窗内显示文案、没有“定位到字段”按钮；客户端校验主要覆盖
   绝对路径与上传上限。
-- 全局保存直接读取 `MIRADOR_CONFIG_DIR` 下的 `plugins.toml`；多实例同时修改时由 revision
+- 全局保存读写启动时解析出的共享配置目录（`runtime.instance.base_dir`，来自
+  `MIRADOR_CONFIG_DIR`/启动配置目录）下的 `plugins.toml`，不再在请求时重读进程环境；多实例同时修改时由 revision
   冲突保护，后提交者得到 409 且不覆盖文件。旧 `trust.toml` 即使存在也不会被读取或改写。
 - 回滚是尽力而为：正常写入失败会在锁内恢复 `plugins.toml` 快照并清理本次新建工具与临时
   文件（SET-02）；若回滚写回自身也失败（磁盘/权限故障），只记录 stderr warning，不能保证

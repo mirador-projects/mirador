@@ -83,6 +83,8 @@ jobs:
         run: node tests/check-code-standards.mjs
       - name: Feature traceability
         run: node tests/check-feature-map.mjs
+      - name: Source contracts
+        run: node tests/check-source-contracts.mjs
       - name: Install expect (Linux)
         if: runner.os == 'Linux'
         run: |

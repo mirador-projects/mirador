@@ -156,6 +156,13 @@ async fn shell_headers_groups_and_field_exclusions() {
     assert!(html.contains("id=\"settings-runtime-banner\""));
     assert!(html.contains("id=\"settings-running-main-port\">8000<"));
     assert!(html.contains("data-copy-config=\"#settings-plugins-path\""));
+    let plugins_path = h.base_dir.join("plugins.toml").display().to_string();
+    assert!(
+        html.contains(&format!(
+            "id=\"settings-plugins-path\" title=\"{plugins_path}\">{plugins_path}</code>"
+        )),
+        "settings page must show the shared config dir supplied by the runtime: {html}"
+    );
     assert!(!html.contains("已保存待重启"));
     assert!(!has_input(html, "tls_clear"));
     let triggers = help_trigger_keys(html);

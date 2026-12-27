@@ -1,17 +1,15 @@
-//! UI-07: loading overlay markup, scenes, lifecycle constants and CSS.
+//! UI-07: server loading-scene markup, error/empty-state links and navigation.
+//!
+//! Loading constants, controller roles, scene animations and the
+//! reduced-motion/print CSS fallbacks live in `tests/check-source-contracts.mjs`;
+//! overlay lifecycle and scene rendering are covered by the browser scenario.
 
 use axum::Router;
 use axum::body::Body;
 use axum::body::to_bytes;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::assets::app_css;
 use mirador::server::{AppState, app};
 use tower::ServiceExt;
-
-const LOADING_TS: &str = include_str!("../../../../web/src/ui/loading.ts");
-const SCENES_TS: &str = include_str!("../../../../web/src/ui/loading-scenes.ts");
-const LOADING_CSS: &str = include_str!("../../../../web/src/styles/loading.css");
-const DIRZIP_TS: &str = include_str!("../../../../web/src/islands/dirzip.ts");
 
 fn fixture_root(id: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -35,122 +33,6 @@ async fn get(app: Router, uri: &str) -> (StatusCode, HeaderMap, String) {
     let headers = response.headers().clone();
     let body = to_bytes(response.into_body(), 20_000_000).await.unwrap();
     (status, headers, String::from_utf8_lossy(&body).into_owned())
-}
-
-#[test]
-fn navigation_loading_constants_and_whitelist_are_stable() {
-    assert!(LOADING_TS.contains("const NAVIGATION_DELAY = 180;"));
-    assert!(LOADING_TS.contains("const NAVIGATION_TIMEOUT = 15000;"));
-    // Folder zip runs the real timeout branch at test speed; pin the real value.
-    assert!(DIRZIP_TS.contains("const ZIP_TIMEOUT = 120000;"));
-    for message in ["正在解压…", "正在格式化…", "正在导出…", "正在加载…"] {
-        assert!(
-            LOADING_TS.contains(message),
-            "missing navigation copy: {message}"
-        );
-    }
-    for exclusion in [
-        "anchor.hasAttribute('download')",
-        "anchor.hasAttribute('data-no-loading')",
-        "anchor.matches('a[data-zip]')",
-        "url.searchParams.has('download')",
-        "samePageTarget(url)",
-        "targetAttr !== '_self'",
-        "url.origin !== window.location.origin",
-        "formtarget",
-        "method !== 'get' && method !== 'post'",
-    ] {
-        assert!(
-            LOADING_TS.contains(exclusion),
-            "missing navigation-loading rule: {exclusion}"
-        );
-    }
-    assert!(LOADING_TS.contains("document.addEventListener('click', onClickCapture, true)"));
-    assert!(LOADING_TS.contains("document.addEventListener('submit', onSubmitCapture, true)"));
-    assert!(LOADING_TS.contains("window.addEventListener('pagehide', clearNavigationLoading)"));
-    assert!(LOADING_TS.contains("window.addEventListener('pageshow', clearNavigationLoading)"));
-}
-
-#[test]
-fn loading_scenes_cover_five_inline_svg_frames_and_error_stage() {
-    for scene in ["extract", "format", "preview", "export", "generic"] {
-        assert!(
-            SCENES_TS.contains(&format!("  {scene}: `")),
-            "missing scene {scene}"
-        );
-    }
-    assert!(
-        !SCENES_TS.contains("  search: `") && !SCENES_TS.contains("'search'"),
-        "search scene must be removed"
-    );
-    assert!(SCENES_TS.contains("export const LOADING_SCENES: readonly LoadingScene[]"));
-    assert!(SCENES_TS.contains("LOADING_ERROR_ICON"));
-    assert!(SCENES_TS.contains("data-icon=\"error\""));
-    assert!(SCENES_TS.contains("export function loadingSceneSvg"));
-    assert!(SCENES_TS.contains("export function isLoadingScene"));
-    assert!(SCENES_TS.contains("viewBox=\"0 0 48 48\""));
-    assert!(
-        !SCENES_TS.contains("<script"),
-        "scenes must stay static inline SVG"
-    );
-    assert!(
-        !SCENES_TS.contains("https://"),
-        "scenes must not reference external resources"
-    );
-    // The unified controller exposes one overlay with status/progress/cancel roles.
-    for needle in [
-        "root.className = 'loading-overlay'",
-        "root.dataset.loadingOverlay = '1'",
-        "card.setAttribute('role', 'status')",
-        "card.setAttribute('aria-live', 'polite')",
-        "progress.setAttribute('role', 'progressbar')",
-        "progress.setAttribute('aria-valuemin', '0')",
-        "progress.setAttribute('aria-valuemax', '100')",
-        "cancel.className = 'action loading-cancel'",
-        "id: 'loading-overlay'",
-        "dismissOnOutside: false",
-        "export function showLoading",
-        "export function installNavigationLoading",
-    ] {
-        assert!(
-            LOADING_TS.contains(needle),
-            "missing loading controller contract: {needle}"
-        );
-    }
-}
-
-#[test]
-fn loading_css_keeps_static_reduced_motion_frame_and_hides_on_print() {
-    for needle in [
-        "animation: loading-overlay-in 160ms ease-out",
-        "animation: loading-card-in 180ms cubic-bezier",
-        ".loading-overlay[data-tone=\"error\"] .loading-message",
-        ".loading-overlay[data-dock=\"bottom\"]",
-        "@keyframes loading-overlay-in",
-        "@keyframes loading-card-in",
-        "@media (prefers-reduced-motion: reduce)",
-        "animation: none !important",
-        "@media print",
-        ".loading-overlay { display: none !important; }",
-    ] {
-        assert!(
-            LOADING_CSS.contains(needle),
-            "missing loading CSS: {needle}"
-        );
-    }
-    let css = app_css();
-    assert!(
-        css.contains(".loading-overlay{position:fixed;inset:0;z-index:210"),
-        "overlay base missing"
-    );
-    assert!(
-        css.contains("@media(prefers-reduced-motion:reduce){.loading-overlay,.loading-overlay *{animation:none!important;transition:none!important}"),
-        "reduced-motion loading rule missing"
-    );
-    assert!(
-        css.contains("@media print{.loading-overlay{display:none!important}"),
-        "print loading rule missing"
-    );
 }
 
 #[tokio::test]

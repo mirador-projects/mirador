@@ -1,3 +1,5 @@
+use std::ffi::{OsStr, OsString};
+
 use super::*;
 
 pub(super) struct SystemToolSpec {
@@ -243,6 +245,7 @@ pub(super) struct ManifestPlugin {
     command: String,
     args: Vec<String>,
     timeout_ms: u64,
+    path_dirs: Vec<PathBuf>,
 }
 
 impl Plugin for ManifestPlugin {
@@ -251,7 +254,8 @@ impl Plugin for ManifestPlugin {
     }
 
     fn check(&self, _ctx: &Context) -> Result<(), String> {
-        if resolve_manifest_program(&self.manifest_dir, &self.command).is_some() {
+        if resolve_manifest_program_in(&self.manifest_dir, &self.command, &self.path_dirs).is_some()
+        {
             Ok(())
         } else {
             Err(format!("找不到插件命令: {}", self.command))
@@ -259,8 +263,9 @@ impl Plugin for ManifestPlugin {
     }
 
     fn activate(&self, ctx: &mut Context) -> Result<Effect, String> {
-        let program = resolve_manifest_program(&self.manifest_dir, &self.command)
-            .ok_or_else(|| format!("找不到插件命令: {}", self.command))?;
+        let program =
+            resolve_manifest_program_in(&self.manifest_dir, &self.command, &self.path_dirs)
+                .ok_or_else(|| format!("找不到插件命令: {}", self.command))?;
         let provider = FormatProvider {
             id: format!("plugin-{}", self.id),
             plugin_id: self.descriptor.id.clone(),
@@ -280,9 +285,124 @@ impl Plugin for ManifestPlugin {
     }
 }
 
-pub(super) fn split_path_env() -> Vec<PathBuf> {
-    std::env::var_os("PATH")
-        .map(|value| std::env::split_paths(&value).collect())
+/// Explicit environment for plugin discovery and formatter execution.
+///
+/// Production snapshots the process environment once at startup with
+/// [`PluginHostEnv::from_process`] or [`PluginHostEnv::for_config_dir`]. Tests
+/// can build an isolated environment from [`PluginHostEnv::default`] plus the
+/// `with_*` builders. Fields are public so callers can also construct or
+/// adjust a snapshot directly.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PluginHostEnv {
+    /// Directory holding the shared `plugins.toml` and `plugins/` manifests.
+    pub config_dir: Option<PathBuf>,
+    /// Directories searched for system tool and manifest executables.
+    pub path_dirs: Vec<PathBuf>,
+    /// Raw `PATH` value passed to formatter children.
+    pub path_value: Option<OsString>,
+    /// `HOME` value passed to formatter children.
+    pub home: Option<OsString>,
+    /// Windows `SystemRoot` value passed to formatter children.
+    pub system_root: Option<OsString>,
+    /// Executable-adjacent `plugins/` directory.
+    pub exe_plugin_dir: Option<PathBuf>,
+}
+
+impl PluginHostEnv {
+    /// Snapshot the current process environment: config directory resolution
+    /// (`MIRADOR_CONFIG_DIR` or user project dirs), `PATH`, `HOME`,
+    /// `SystemRoot` and the executable-adjacent `plugins/` directory.
+    pub fn from_process() -> Self {
+        Self {
+            config_dir: crate::settings::config_dir(),
+            ..Self::from_process_without_config()
+        }
+    }
+
+    /// Use `dir` as the config directory and snapshot the remaining process
+    /// values (`PATH`, `HOME`, `SystemRoot`, executable-adjacent `plugins/`).
+    pub fn for_config_dir(dir: &Path) -> Self {
+        Self {
+            config_dir: Some(dir.to_path_buf()),
+            ..Self::from_process_without_config()
+        }
+    }
+
+    fn from_process_without_config() -> Self {
+        let path_value = std::env::var_os("PATH");
+        Self {
+            config_dir: None,
+            path_dirs: split_path_value(path_value.as_deref()),
+            path_value,
+            home: std::env::var_os("HOME"),
+            system_root: std::env::var_os("SystemRoot"),
+            exe_plugin_dir: exe_plugin_dir_from_process(),
+        }
+    }
+
+    /// Set the config directory used for `plugins.toml` and `plugins/`.
+    pub fn with_config_dir(mut self, dir: impl AsRef<Path>) -> Self {
+        self.config_dir = Some(dir.as_ref().to_path_buf());
+        self
+    }
+
+    /// Set the `PATH` lookup directories and the raw `PATH` value passed to
+    /// formatter children. Panics when the directories cannot be joined into
+    /// one `PATH` value (for example an entry containing the separator).
+    pub fn with_path_dirs<I, P>(mut self, dirs: I) -> Self
+    where
+        I: IntoIterator<Item = P>,
+        P: AsRef<Path>,
+    {
+        let dirs: Vec<PathBuf> = dirs
+            .into_iter()
+            .map(|dir| dir.as_ref().to_path_buf())
+            .collect();
+        let value = std::env::join_paths(&dirs)
+            .unwrap_or_else(|error| panic!("无法构造 PATH 环境值: {error}"));
+        self.path_value = Some(value);
+        self.path_dirs = dirs;
+        self
+    }
+
+    /// Set the raw `PATH` value and derive the lookup directories from it.
+    pub fn with_path_value(mut self, value: impl AsRef<OsStr>) -> Self {
+        let value = value.as_ref().to_os_string();
+        self.path_dirs = split_path_value(Some(&value));
+        self.path_value = Some(value);
+        self
+    }
+
+    /// Set the `HOME` value passed to formatter children.
+    pub fn with_home(mut self, home: impl AsRef<OsStr>) -> Self {
+        self.home = Some(home.as_ref().to_os_string());
+        self
+    }
+
+    /// Set the Windows `SystemRoot` value passed to formatter children.
+    pub fn with_system_root(mut self, root: impl AsRef<OsStr>) -> Self {
+        self.system_root = Some(root.as_ref().to_os_string());
+        self
+    }
+
+    /// Set the executable-adjacent `plugins/` directory.
+    pub fn with_exe_plugin_dir(mut self, dir: impl AsRef<Path>) -> Self {
+        self.exe_plugin_dir = Some(dir.as_ref().to_path_buf());
+        self
+    }
+
+    /// Do not discover manifests next to the executable.
+    pub fn without_exe_plugin_dir(mut self) -> Self {
+        self.exe_plugin_dir = None;
+        self
+    }
+}
+
+/// Split a raw `PATH` value into its entries. A missing value yields no
+/// entries, matching `std::env::split_paths` on an unset variable.
+pub(super) fn split_path_value(value: Option<&OsStr>) -> Vec<PathBuf> {
+    value
+        .map(|value| std::env::split_paths(value).collect())
         .unwrap_or_default()
 }
 
@@ -314,12 +434,14 @@ pub(super) fn executable_path(path: &Path) -> Option<PathBuf> {
     None
 }
 
-pub(super) fn resolve_program(program: &str) -> Option<PathBuf> {
+/// Resolve `program` against explicit lookup directories. An absolute or
+/// multi-component path is checked as-is instead of searched.
+pub(super) fn resolve_program_in(program: &str, path_dirs: &[PathBuf]) -> Option<PathBuf> {
     let candidate = Path::new(program);
     if candidate.is_absolute() || candidate.components().count() > 1 {
         return executable_path(candidate);
     }
-    for dir in split_path_env() {
+    for dir in path_dirs {
         if let Some(path) = executable_path(&dir.join(program)) {
             return Some(path);
         }
@@ -328,8 +450,12 @@ pub(super) fn resolve_program(program: &str) -> Option<PathBuf> {
 }
 
 /// Manifest commands may name a path relative to the manifest's own directory;
-/// otherwise a bare name falls back to PATH.
-pub(super) fn resolve_manifest_program(manifest_dir: &Path, command: &str) -> Option<PathBuf> {
+/// otherwise a bare name falls back to the explicit `PATH` directories.
+pub(super) fn resolve_manifest_program_in(
+    manifest_dir: &Path,
+    command: &str,
+    path_dirs: &[PathBuf],
+) -> Option<PathBuf> {
     let trimmed = command.trim();
     if trimmed.is_empty() {
         return None;
@@ -344,17 +470,27 @@ pub(super) fn resolve_manifest_program(manifest_dir: &Path, command: &str) -> Op
     if candidate.components().count() > 1 {
         return None;
     }
-    resolve_program(trimmed)
+    resolve_program_in(trimmed, path_dirs)
 }
 
-pub(super) fn plugin_dirs() -> Vec<PathBuf> {
+/// Executable-adjacent `plugins/` directory captured from `current_exe`.
+pub(super) fn exe_plugin_dir_from_process() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.parent().map(|parent| parent.join("plugins"))
+}
+
+/// Plugin manifest directories for explicit environment values, in discovery
+/// order: executable-adjacent `plugins/` first, then `<config>/plugins/`,
+/// deduplicated while preserving order.
+pub(super) fn plugin_dirs_from(
+    exe_plugin_dir: Option<&Path>,
+    config_dir: Option<&Path>,
+) -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(parent) = exe.parent()
-    {
-        dirs.push(parent.join("plugins"));
+    if let Some(dir) = exe_plugin_dir {
+        dirs.push(dir.to_path_buf());
     }
-    if let Some(config) = crate::settings::config_dir() {
+    if let Some(config) = config_dir {
         dirs.push(config.join("plugins"));
     }
     let mut seen = BTreeSet::new();
@@ -362,7 +498,10 @@ pub(super) fn plugin_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-pub(super) fn load_manifest_plugins(dirs: &[PathBuf]) -> (Vec<Box<dyn Plugin>>, Vec<String>) {
+pub(super) fn load_manifest_plugins(
+    dirs: &[PathBuf],
+    path_dirs: &[PathBuf],
+) -> (Vec<Box<dyn Plugin>>, Vec<String>) {
     let mut plugins = Vec::new();
     let mut diagnostics = Vec::new();
     let mut seen_ids = BTreeSet::new();
@@ -463,6 +602,7 @@ pub(super) fn load_manifest_plugins(dirs: &[PathBuf]) -> (Vec<Box<dyn Plugin>>, 
                 command: manifest.command,
                 args: manifest.args,
                 timeout_ms,
+                path_dirs: path_dirs.to_vec(),
             }) as Box<dyn Plugin>);
         }
     }

@@ -189,9 +189,18 @@ async fn exchange_cookie_session_and_route_boundaries() {
 }
 
 #[tokio::test]
-async fn lock_endpoint_throttle_delay_and_no_cookie() {
+async fn lock_endpoint_boundaries_and_no_cookie() {
     let h = Harness::new();
-    let cookie = h.login().await;
+    // Two sessions from the same link stay live together; a lock without a
+    // cookie must leave both untouched.
+    let link = h.generate_link();
+    let first = h.exchange(&link.token).await;
+    assert_eq!(first.status, StatusCode::SEE_OTHER);
+    let cookie = first.cookie().unwrap();
+    let second = h.exchange(&link.token).await;
+    assert_eq!(second.status, StatusCode::SEE_OTHER);
+    let other = second.cookie().unwrap();
+    assert_ne!(cookie, other);
     let lock = |cookie: Option<String>| {
         let h = &h;
         async move {
@@ -219,7 +228,7 @@ async fn lock_endpoint_throttle_delay_and_no_cookie() {
             }
         }
     };
-    assert_eq!(lock(None).await.status, StatusCode::NO_CONTENT);
+    // Marker and method checks are route boundaries; they never touch sessions.
     assert_eq!(
         h.get("/settings/lock?__mirador=settings", None)
             .await
@@ -232,44 +241,25 @@ async fn lock_endpoint_throttle_delay_and_no_cookie() {
             .status,
         StatusCode::NOT_FOUND
     );
-    // Refresh last_seen by loading the page, then lock immediately: ignored.
+    // A lock without a cookie answers 204 and does not affect any live session.
+    let no_cookie = lock(None).await;
+    assert_eq!(no_cookie.status, StatusCode::NO_CONTENT);
+    assert_eq!(no_cookie.header("x-content-type-options"), Some("nosniff"));
+    assert_eq!(no_cookie.header("cache-control"), Some("no-store"));
     assert_eq!(h.page(&cookie).await.status, StatusCode::OK);
-    let throttled = lock(Some(cookie.clone())).await;
-    assert_eq!(throttled.status, StatusCode::NO_CONTENT);
-    assert_eq!(throttled.header("x-content-type-options"), Some("nosniff"));
-    assert_eq!(throttled.header("cache-control"), Some("no-store"));
-    tokio::time::sleep(Duration::from_millis(380)).await;
-    let ping = h.get(&format!("{CLEAN}&ping=1"), Some(&cookie)).await;
-    assert_eq!(
-        ping.status,
-        StatusCode::OK,
-        "the throttled lock was ignored"
-    );
-    // An idle lock schedules removal after the delay.
-    tokio::time::sleep(Duration::from_millis(220)).await;
-    assert_eq!(
-        lock(Some(cookie.clone())).await.status,
-        StatusCode::NO_CONTENT
-    );
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-    let mut removed = false;
-    while tokio::time::Instant::now() < deadline {
-        if h.get(&format!("{CLEAN}&ping=1"), Some(&cookie))
-            .await
-            .status
-            == StatusCode::NOT_FOUND
-        {
-            removed = true;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(40)).await;
-    }
-    assert!(removed, "accepted lock removes the session");
-    assert_eq!(h.page(&cookie).await.status, StatusCode::NOT_FOUND);
-    // A no-cookie lock does not affect another session.
-    let other = h.login().await;
-    assert_eq!(lock(None).await.status, StatusCode::NO_CONTENT);
     assert_eq!(h.page(&other).await.status, StatusCode::OK);
+
+    // A lock carrying a valid session always answers 204 with the same
+    // headers. The 150ms throttle and the ~300ms delayed removal are real-time
+    // windows owned by the real-binary SET-04 integration scenario; this unit
+    // test deliberately does not sleep or infer session state from wall time.
+    let session_lock = lock(Some(cookie)).await;
+    assert_eq!(session_lock.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        session_lock.header("x-content-type-options"),
+        Some("nosniff")
+    );
+    assert_eq!(session_lock.header("cache-control"), Some("no-store"));
 }
 
 #[tokio::test]

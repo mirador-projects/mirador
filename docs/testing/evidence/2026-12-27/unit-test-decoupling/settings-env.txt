@@ -1,0 +1,30 @@
+$ cargo test --locked --test unit_settings
+-----
+test page::set_10_tls_editor_https::tls_upload_validation_errors_clean_up_and_leave_settings_alone ... ok
+test config::set_01_settings_priority_tolerance_and_atomic_save::write_lock_blocks_concurrent_saves_and_times_out ... ok
+
+test result: ok. 50 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 2.58s
+
+
+$ cargo test --locked --test unit_settings -- --ignored --list
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running tests/unit_settings.rs (target/debug/build/mirador/53c6b87a4fba47de/out/unit_settings-53c6b87a4fba47de)
+config::isolated_env::helper_project_dirs_fallback: test
+
+1 test, 0 benchmarks
+
+$ MIRADOR_CONFIG_DIR=/nonexistent cargo test --locked --test unit_settings page::
+test page::set_10_tls_editor_https::tls_upload_managed_mixed_manual_and_clear_lifecycle ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.19s
+
+
+$ cargo test --locked --test unit_settings -- --ignored  # expected: only the ProjectDirs fallback helper
+
+
+failures:
+    config::isolated_env::helper_project_dirs_fallback
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 50 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--test unit_settings`

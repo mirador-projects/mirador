@@ -36,23 +36,25 @@ stderr 分类为：含 `let chains`/`unsupported edition`/`edition`/`unsupported
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
-| 方法与标记 | GET（带/不带标记）、POST（不带标记）、非 POST（带标记） | 未标记 GET `/ _format` 404；未标记 POST 405；带标记 GET 405「这个操作暂时不支持」 | 单元（静态契约）+ 集成 |
+| 方法与标记 | GET（带/不带标记）、POST（不带标记）、非 POST（带标记） | 未标记 GET `/ _format` 404；未标记 POST 405；带标记 GET 405「这个操作暂时不支持」 | 跨层契约脚本 + 集成 |
 | 请求校验 | 非 JSON、缺 provider、未知 provider、Prettier provider | 400 分别给出「请求格式不正确」「找不到对应的格式化器」「该格式化器在浏览器端运行」 | 集成 |
 | 成功响应 | echo provider、带嵌套文件名 | 200 `text/plain`；内容原样；`{filename}` 只传 basename | 集成 |
-| 内容上限 | `--max-preview 64`，内容 65/8 字节 | 65 → 413「文件超过预览上限，无法格式化」；8 → 200 | 单元（常量/静态）+ 集成 |
-| 硬上限与 body | `--max-preview 64M`：32 MiB+1 内容 / 33 MiB+1 body | 前者 413 preview 文案；后者 413「请求体过大」 | 集成 |
-| 输出上限 | `--format-max-output-bytes 8`：8/9 字节 stdout | 8 通过；9 → 422 `output` + 包含 8 字节的上限文案 | 单元 + 集成 |
-| 并发 gate | 并发 1 时持有一个慢请求再发第二个 | 立即 422 `busy`，不排队；首个请求完成后正常返回 | 单元 + 集成 |
-| 超时 | manifest `timeout_ms=100` + 2 秒休眠 | 约 100ms 返回 422 `timeout`，消息「格式化超时（100 ms）。」；子进程被杀 | 单元 + 集成 |
-| 失败分类 | parse/offline/incompatible/unknown/invalid/unavailable | 422 JSON 三字段与文案精确匹配；响应不含原始 stderr/工具名/敏感串 | 单元 + 集成 |
-| 重试策略 | rustfmt 2024 失败回退 2021；output/timeout/unavailable 不重试；invalid/parse 可重试 | 回退成功输出；不可重试只执行一次；全部失败返回首个失败 | 单元 + 集成 |
-| 执行沙箱 | 泄漏环境变量、cwd、NO_COLOR、工具 env | 临时 cwd；泄漏变量为空；PATH/HOME 保留；NO_COLOR=1/TERM=dumb/CLICOLOR=0；tombi/rustfmt 环境与参数正确 | 单元 |
+| 内容上限 | `--max-preview 64`，内容 65/8 字节 | 65 → 413「文件超过预览上限，无法格式化」；8 → 200 | 跨层契约脚本 + 集成 |
+| 硬上限与 body | `--max-preview 64M`：32 MiB+1 内容 / 33 MiB+1 body | 前者 413 preview 文案；后者 413「请求体过大」 | 跨层契约脚本 + 集成 |
+| 输出上限 | `--format-max-output-bytes 8`：8/9 字节 stdout | 8 通过；9 → 422 `output` + 包含 8 字节的上限文案 | 单元（独立输出上限测试）+ 集成 |
+| 并发 gate | 并发 1 时持有一个慢请求再发第二个 | 立即 422 `busy`，不排队；首个请求完成后正常返回 | 单元（独立 busy gate 与双槽并发测试）+ 集成 |
+| 超时 | manifest `timeout_ms=100` + 2 秒休眠 | 约 100ms 返回 422 `timeout`，消息「格式化超时（100 ms）。」；子进程被杀 | 单元（独立超时测试）+ 集成 |
+| 失败分类 | parse/offline/incompatible/unknown/invalid/unavailable | 422 JSON 三字段与文案精确匹配；响应不含原始 stderr/工具名/敏感串 | 单元（按错误类别/分支各自独立，含浏览器 provider 的 unavailable）+ 集成 |
+| 请求/响应字段与客户端解析 | 服务端 `/_format` 与 `web/src/format.ts` | 请求字段 `provider`/`filename`/`content`、POST + 同源 + `__mirador=format`、422 字段 `kind`/`message`/`hint` 与客户端解析/超时中止一致 | 跨层契约脚本 + 单元（`FormatFailure` 序列化）+ 集成 |
+| 重试策略 | rustfmt 2024 失败回退 2021；output/timeout/unavailable 不重试；invalid/parse 可重试 | 回退成功输出；不可重试只执行一次；全部失败返回首个失败 | 单元（成功回退、全失败保首因、不可重试、invalid 重试各自独立）+ 集成 |
+| 执行沙箱 | 泄漏环境变量、cwd、NO_COLOR、工具 env | 临时 cwd；泄漏变量为空；PATH/HOME 保留；NO_COLOR=1/TERM=dumb/CLICOLOR=0；provider 显式 env 生效，无工具 env 时不注入 `TOMBI_OFFLINE` | 单元（cwd/env 与 `{filename}` 各自独立）；内置 tombi/rustfmt 的参数与环境规格归 PLG-03 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/plugins/format/PLG-07/README.md`](../../../../tests/fixtures/plugins/format/PLG-07/README.md)（`data.json`、`sample.txt`、`sample.sh`、`sample.rs`；假格式化器与 manifest 动态生成）。
-- 单元测试：`tests/unit_plugins.rs::format::plg_07_format_contract_errors`（`tests/unit/plugins/format/plg_07_format_contract_errors.rs`）：错误分类矩阵与 stderr 脱敏、输出/超时/busy gate、fallback 重试策略、临时 cwd/环境/`{filename}`、`FormatFailure` 序列化与路由静态契约。
+- 单元测试：`tests/unit_plugins.rs::format::plg_07_format_contract_errors`（`tests/unit/plugins/format/plg_07_format_contract_errors.rs`）：stderr 分类按 parse/offline/incompatible/unknown 各自独立并校验脱敏，invalid/unavailable（缺失命令、浏览器 provider）各自独立；输出上限、超时、busy gate、双槽并发各自独立；fallback 按成功回退、全失败保首因、output/timeout/unavailable 不可重试、invalid 可重试各自独立；临时 cwd 与最小环境（含无工具 env 时不注入 `TOMBI_OFFLINE`）和 `{filename}` basename/空文件名回退各自独立；`FormatFailure` 序列化固定恒为 `kind`/`message`/`hint` 三字段。
 - 集成测试：`tests/integration/plugins/format.mjs` 的 `PLG-07`：真实二进制验证方法/标记/JSON 字段、成功与 422 分类、busy、超时、rustfmt 回退、max-preview/输出上限/硬上限/body 上限区分；body 上限用 `node:http` 原始请求分阶段发送以避开提前关闭连接的 TCP RST 竞态。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 的 PLG-07 组固定 `/_format` 路由挂载与 `format` 标记、仅 POST、请求字段 `provider`/`filename`/`content`、422 失败字段 `kind`/`message`/`hint`、33 MiB 请求体与 32 MiB 内容硬上限，以及 `web/src/format.ts` 的 `/_format?__mirador=format` POST 同源请求、请求体字段、失败三字段校验与 `AbortController` 超时中止。
 - 实现入口：[`src/server/content.rs`](../../../../src/server/content.rs)（`format_source`）、[`src/plugin/format.rs`](../../../../src/plugin/format.rs)（`execute_format_provider`、`run_system_formatter`、`FormatFailure`）、[`src/plugin.rs`](../../../../src/plugin.rs)（`FormatGate`）、[`web/src/format.ts`](../../../../web/src/format.ts)（客户端请求与失败解析）。
 
 ## 实现入口
@@ -70,7 +72,8 @@ stderr 分类为：含 `let chains`/`unsupported edition`/`edition`/`unsupported
 - **stderr 分类是关键词启发式**：同一 stderr 同时命中多类时按 incompatibility → offline → parse → unknown 的顺序归并（edition 优先于 error）；未命中的报错归为 unknown。分类只影响文案与前端动作，不会重试业务错误（只有 fallback 参数会重试可重试类）。
 - **输出上限按 stdout 字节数**：等于上限通过，超过 1 字节即失败；错误消息用 `size_label`（如 8 → 「8 字节」，32M → 「32 MB」）。stdin 写入失败但 stdout 非空时仍按 stdout 判定（不额外报 invalid）。
 - **body/内容边界**：body 由 axum 在 33 MiB 拦截，内容限制在解析后检查，所以 32 MiB–33 MiB 的内容会命中 hard/`max_preview` 文案，超过 33 MiB 的 body 命中「请求体过大」。当 `max_preview > 32 MiB` 时实际内容上限仍是 32 MiB；`max_preview = 0` 也使用 32 MiB 硬上限。
+- **静态源码契约边界**：`format_source` 的方法/校验分支与方法名、错误文案位置不再逐字断言；路由/标记/请求与响应字段/内容上限由 `tests/check-source-contracts.mjs` PLG-07 组固定，状态码/文案/分类/并发/超时/回退/沙箱行为由本页单元与集成覆盖。
 - **超限 body 的响应可能被 RST 丢弃**：服务端在 extractor 达到 33 MiB 时立即返回 413 并停止读取/关闭连接；若客户端此时仍在发送，内核未读数据会触发 TCP RST，客户端可能只看到 `fetch failed`/`EPIPE` 而拿不到 413。服务端文案与状态码本身是确定的；集成测试先送满 33 MiB、待服务端吸收后再补 1 字节，以稳定观察该 413。
 - 超时只到毫秒精度且无重试；`kill_on_drop` 依赖子进程句柄释放，无法在单元测试里直接断言信号类型，自动化以「响应在超时附近返回且后续尝试计数为 1」验证未重试/未等待完整休眠。
-- 系统格式化器执行时 cwd 是 `tempfile::tempdir()` 创建的临时目录（每次请求一个），测试无法预知具体路径；环境变量白名单意味着代理、locale、自定义工具 env 不会继承，只有 provider 显式 `env` 与 tombi 内置 `TOMBI_OFFLINE=true` 可见。
+- 系统格式化器执行时 cwd 是 `tempfile::tempdir()` 创建的临时目录（每次请求一个），测试无法预知具体路径；环境变量白名单意味着代理、locale、自定义工具 env 不会继承，只有 provider 显式 `env` 与 tombi 内置 `TOMBI_OFFLINE=true` 可见。通用执行环境契约（临时 cwd、env 白名单、`{filename}` basename 与空文件名回退）的单元断言归 PLG-07（吸收原 PLG-03 `manifest_execution_*` 中的等价断言）；PLG-03 单元保留 manifest 命令解析/参数透传与内置 tombi env、rustfmt 回退，manifest `{filename}` 的集成断言保留在 PLG-03 场景。
 - manifest 没有 `fallback_args`；只有 rustfmt 系统工具有 2021 回退。自定义 manifest 若需多尝试只能拆多个 provider/候选链。

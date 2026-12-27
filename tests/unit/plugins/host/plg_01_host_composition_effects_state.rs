@@ -327,8 +327,7 @@ fn builtins_expose_no_failed_or_blocked_records() {
 #[cfg(unix)]
 #[test]
 fn overrides_disable_block_and_ignore_core_false_with_diagnostics() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
+    let env = ControlEnv::new();
     write_script(&env.bin, "rustfmt", &script("printf '\\n\\n'\n/bin/cat"));
     let overrides = overrides(&[
         ("core-fs", false),
@@ -338,7 +337,7 @@ fn overrides_disable_block_and_ignore_core_false_with_diagnostics() {
         ("format-prettier-java", false),
         ("format-system-rustfmt", false),
     ]);
-    let host = PluginHost::load(&overrides);
+    let host = PluginHost::load_with_env(&env.host_env(), &overrides);
 
     // Core false is ignored, still active, with a diagnostic.
     let core_fs = record(&host, "core-fs");
@@ -424,8 +423,7 @@ fn overrides_disable_block_and_ignore_core_false_with_diagnostics() {
 #[cfg(unix)]
 #[test]
 fn missing_manifest_command_is_unavailable_while_valid_manifest_is_active() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
+    let env = ControlEnv::new();
     let plugins = env.plugins_dir();
     std::fs::create_dir_all(&plugins).unwrap();
     write_manifest(&plugins.join("good.toml"), "good", &["good"], "goodfmt");
@@ -436,7 +434,7 @@ fn missing_manifest_command_is_unavailable_while_valid_manifest_is_active() {
         &["missing"],
         "definitely-not-a-real-formatter-xyz",
     );
-    let host = PluginHost::load(&BTreeMap::new());
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     let good = record(&host, "plugin.good");
     assert_eq!(good.status, PluginStatus::Active);
     assert_eq!(good.provider_ids, vec!["plugin-good".to_string()]);
@@ -457,7 +455,8 @@ fn missing_manifest_command_is_unavailable_while_valid_manifest_is_active() {
 
     // Disabling an unavailable manifest turns it into Disabled without
     // probing or activating it.
-    let disabled = PluginHost::load(&overrides(&[("plugin.missing", false)]));
+    let disabled =
+        PluginHost::load_with_env(&env.host_env(), &overrides(&[("plugin.missing", false)]));
     let missing = record(&disabled, "plugin.missing");
     assert_eq!(missing.status, PluginStatus::Disabled);
     assert_eq!(missing.reason.as_deref(), Some("插件配置中已关闭"));
@@ -466,8 +465,7 @@ fn missing_manifest_command_is_unavailable_while_valid_manifest_is_active() {
 #[cfg(unix)]
 #[test]
 fn provider_ids_effective_paths_and_plugin_dirs_are_reported() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
+    let env = ControlEnv::new();
     let biome = write_script(&env.bin, "biome", &script("printf ' '; /bin/cat"));
     let rustfmt = write_script(&env.bin, "rustfmt", &script("/bin/cat"));
     let plugins = env.plugins_dir();
@@ -482,7 +480,12 @@ fn provider_ids_effective_paths_and_plugin_dirs_are_reported() {
         &["loc"],
         "bin/localfmt",
     );
-    let host = PluginHost::load(&BTreeMap::new());
+    // Inject an explicit executable-adjacent plugin directory instead of
+    // relying on whatever sits next to the test binary.
+    let exe_plugins = env.root().join("exe-plugins");
+    std::fs::create_dir_all(&exe_plugins).unwrap();
+    let host_env = env.host_env().with_exe_plugin_dir(&exe_plugins);
+    let host = PluginHost::load_with_env(&host_env, &BTreeMap::new());
 
     let biome_record = record(&host, "format-system-biome");
     assert_eq!(biome_record.status, PluginStatus::Active);
@@ -526,23 +529,22 @@ fn provider_ids_effective_paths_and_plugin_dirs_are_reported() {
     assert!(host.format_provider(Path::new("unknown.zzz")).is_none());
 
     // Plugin dirs: executable-adjacent first, config/plugins second, no dup.
-    let exe_plugins = std::env::current_exe()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("plugins");
     assert_eq!(host.plugin_dirs[0], exe_plugins);
     assert_eq!(host.plugin_dirs[1], plugins);
     let unique: std::collections::BTreeSet<_> = host.plugin_dirs.iter().collect();
     assert_eq!(unique.len(), host.plugin_dirs.len());
+
+    // An executable-adjacent directory equal to `<config>/plugins` is deduped.
+    let same = env.host_env().with_exe_plugin_dir(env.plugins_dir());
+    let deduped = PluginHost::load_with_env(&same, &BTreeMap::new());
+    assert_eq!(deduped.plugin_dirs, vec![plugins]);
 }
 
 #[cfg(unix)]
 #[test]
 fn system_tool_records_report_missing_tools_and_plugin_dirs() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
-    let host = PluginHost::load(&BTreeMap::new());
+    let env = ControlEnv::new();
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     assert_eq!(
         host.missing_system_tools,
         vec![

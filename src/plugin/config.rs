@@ -36,7 +36,14 @@ impl Default for PluginConfig {
 /// biome = "/opt/homebrew/bin/biome"
 /// ```
 pub fn load_plugin_config() -> (PluginConfig, Vec<String>) {
-    let Some(dir) = crate::settings::config_dir() else {
+    let dir = crate::settings::config_dir();
+    load_plugin_config_in(dir.as_deref())
+}
+
+/// Read `<dir>/plugins.toml` without consulting the process environment.
+/// `None` behaves like a missing config directory.
+pub fn load_plugin_config_in(dir: Option<&Path>) -> (PluginConfig, Vec<String>) {
+    let Some(dir) = dir else {
         return (PluginConfig::default(), Vec::new());
     };
     let path = dir.join("plugins.toml");
@@ -102,14 +109,21 @@ fn validated_upload_limit(raw: Option<String>, diagnostics: &mut Vec<String>) ->
 
 /// Effective global formatter executable upload cap from `plugins.toml`.
 pub fn format_max_upload_limit() -> u64 {
-    let (config, _) = load_plugin_config();
+    let dir = crate::settings::config_dir();
+    format_max_upload_limit_in(dir.as_deref())
+}
+
+/// Effective formatter upload cap read from `<dir>/plugins.toml`.
+pub fn format_max_upload_limit_in(dir: Option<&Path>) -> u64 {
+    let (config, _) = load_plugin_config_in(dir);
     crate::cli::parse_size_for(&config.format_max_upload_bytes, "格式化器上传上限")
         .ok()
         .filter(|value| *value > 0)
         .unwrap_or(crate::limits::DEFAULT_FORMAT_MAX_UPLOAD_BYTES)
 }
 
-pub(super) fn plugin_config_revision_in(dir: &Path) -> String {
+/// Raw-byte revision of `<dir>/plugins.toml`; a missing file hashes as empty.
+pub fn plugin_config_revision_in(dir: &Path) -> String {
     use sha2::{Digest, Sha256};
     let bytes = std::fs::read(dir.join("plugins.toml")).unwrap_or_default();
     let digest = Sha256::digest(&bytes);
@@ -180,11 +194,22 @@ pub fn prepare_plugin_config_update(
     let Some(dir) = crate::settings::config_dir() else {
         return Err("配置目录不可用".to_string());
     };
-    let lock = lock_plugin_config_dir(&dir)?;
-    if expected_revision != plugin_config_revision_in(&dir) {
+    prepare_plugin_config_update_in(&dir, expected_revision, update)
+}
+
+/// Same staged update as [`prepare_plugin_config_update`], against an explicit
+/// config directory. Both the revision and the loaded config come from `dir`,
+/// so no process environment or second config directory is consulted.
+pub fn prepare_plugin_config_update_in(
+    dir: &Path,
+    expected_revision: &str,
+    update: impl FnOnce(&mut PluginConfig) -> Result<(), String>,
+) -> Result<PreparedPluginConfigUpdate, String> {
+    let lock = lock_plugin_config_dir(dir)?;
+    if expected_revision != plugin_config_revision_in(dir) {
         return Err("插件配置已被其他实例修改，请刷新设置页后重试".to_string());
     }
-    let (mut config, _) = load_plugin_config();
+    let (mut config, _) = load_plugin_config_in(Some(dir));
     update(&mut config)?;
     let file = PluginConfigFile {
         plugins: config.overrides,
@@ -209,4 +234,14 @@ pub fn update_plugin_config(
     update: impl FnOnce(&mut PluginConfig) -> Result<(), String>,
 ) -> Result<(), String> {
     prepare_plugin_config_update(expected_revision, update)?.commit()
+}
+
+/// Update `<dir>/plugins.toml` under a file lock, reading the current config
+/// from `dir` only.
+pub fn update_plugin_config_in(
+    dir: &Path,
+    expected_revision: &str,
+    update: impl FnOnce(&mut PluginConfig) -> Result<(), String>,
+) -> Result<(), String> {
+    prepare_plugin_config_update_in(dir, expected_revision, update)?.commit()
 }

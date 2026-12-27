@@ -1,7 +1,8 @@
 //! Rust unit/contract tests for the plugins category.
-// Shell-script formatter probes are Unix-only; their shared helpers and
-// imports stay compiled on Windows for the portable tests.
-#![cfg_attr(windows, allow(dead_code, unused_imports))]
+// Shell-script formatter probes are Unix-only; the shared harness lives in
+// `common.rs`, and the portable provider/record contracts compile on Windows.
+#[path = "unit/plugins/common.rs"]
+mod common;
 #[path = "unit/plugins/format.rs"]
 mod format;
 #[path = "unit/plugins/host.rs"]

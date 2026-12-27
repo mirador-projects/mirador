@@ -57,7 +57,8 @@ integration: tests/integration/source/view.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/source/view/SRC-04/README.md`](../../../../tests/fixtures/source/view/SRC-04/README.md)（`find.txt`、`demo.rs`、`gbk.txt`、`utf16le.txt`、`utf8.txt`、`page.html`、`format.json`；长源码/分块/Worker/大标记文件由集成在临时副本生成）。
-- 单元测试：[`tests/unit/source/view/src_04_copy_download_minimap_scroll_and_line_target.rs`](../../../../tests/unit/source/view/src_04_copy_download_minimap_scroll_and_line_target.rs)（`cargo test --test unit_source view::src_04`），覆盖复制 charset/下载策略、轻量/普通页的查找与岛屿标记、客户端模块（查找/复制/minimap/滚动条/行定位）契约。
+- 单元测试：[`tests/unit/source/view/src_04_copy_download_minimap_scroll_and_line_target.rs`](../../../../tests/unit/source/view/src_04_copy_download_minimap_scroll_and_line_target.rs)（`cargo test --test unit_source view::src_04`），覆盖复制 charset/下载策略、轻量/普通页的查找与岛屿标记、分块/轻量页的锚点与岛屿行为。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定查找标记上限 `2000`、输入防抖 `120ms`、复制反馈 `3000ms`、toast 默认 `2400ms`、minimap 几何/缓存/淡出常量（120/1024/8/24/900/80）与 minimap 布局 CSS（900px 隐藏、轻量不预留列）。
 - 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-04`（`node tests/run-feature.mjs SRC-04`），真实 Chrome 验证查找基础/防抖/循环/上限、复制 busy/copied/failed 与编码、minimap 几何/缓存/交互/淡出/缩放/主题/高亮/格式化、无 context、小/高/分块目标与格式化联动。
 - 实现入口：[`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)、[`web/src/islands/minimap.ts`](../../../../web/src/islands/minimap.ts)、[`web/src/islands/cardscroll.ts`](../../../../web/src/islands/cardscroll.ts)、[`web/src/islands/source.ts`](../../../../web/src/islands/source.ts)、[`web/src/copy-feedback.ts`](../../../../web/src/copy-feedback.ts)、[`web/src/utils.ts`](../../../../web/src/utils.ts)、[`web/src/styles/base.css`](../../../../web/src/styles/base.css)、[`src/server/source.rs`](../../../../src/server/source.rs)。
 
@@ -73,3 +74,4 @@ integration: tests/integration/source/view.mjs
 - **格式化视图**：`FormatController` 隐藏原 `.source-wrap` 并移除其 `id="L…"`，新视图重建锚点；minimap/find/行定位均按可见根重绑。`source-format-view` 自身不参与 `data-soft-wrap` 的软换行包装；本类只验证短行格式化与联动，长行格式化/内容保持规则属于 PLG。
 - **桌面源码轨道归属**：普通源码 ≥901px 只有 minimap 创建的 `.card-scrollbar`（`scrollbar` 岛让位）；≤900px minimap 隐藏后由 `scrollbar` 岛创建自己的轨道，DOM 中可能同时存在两条但只有一条可见。`find-panel` 与 `.totop` 的内联 `right` 仅在 JS 运行期由 minimap/cardscroll 计算。
 - **TOC 点击不写 hash**：源码页不挂 TOC 岛，本类不涉及；该结论属于 UI-05 文档页范围。
+- **客户端内部实现不作为契约**：`minimap.ts` 的 private 方法签名（`tileAt`/`scrollToPointer`/`scrollToRail`/`refreshColors`）、`cardscroll.ts` 的内部字段与 `source.ts` 的行定位内部函数名/变量不再逐字断言；这些模块的可观察行为由 `SRC-04` 集成场景覆盖，真实常量与布局 CSS 由脚本固定。

@@ -132,6 +132,7 @@ mod dlv_02_toolchain_and_ci {
         assert!(ci.contains("ubuntu-24.04"));
         assert!(ci.contains("windows-latest"));
         assert!(ci.contains("Feature traceability"));
+        assert!(ci.contains("Source contracts"));
         assert!(ci.contains("Feature integration suites"));
         assert!(ci.contains("cargo audit"));
         assert!(ci.contains("cargo deny check advisories licenses bans sources"));
@@ -155,6 +156,7 @@ mod dlv_02_toolchain_and_ci {
         assert!(run_all.contains("cargo audit"));
         assert!(run_all.contains("cargo deny check advisories licenses bans sources"));
         assert!(run_all.contains("smoke-artifact.sh"));
+        assert!(run_all.contains("node tests/check-source-contracts.mjs"));
     }
 
     #[test]

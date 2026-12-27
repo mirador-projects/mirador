@@ -45,7 +45,7 @@ integration: tests/integration/export/web.mjs
 | 入口门禁 | 非 Markdown / 插件关闭 / Markdown 关闭 | 非 Markdown 与目录标记 404/忽略；插件关闭 404 且岛不挂；Markdown 关闭 404 | 单元 + 集成 |
 | token 错误 | 缺 prepare、HEAD prepare、错误/未知/重用 token | 400 JSON；405；410 文本；路径不符不消费 | 单元 + 集成 |
 | 共享池/数量 | 9 次 offline prepare；再 mint 文件夹 zip | 第 1 个被淘汰、第 9 个有效；文件夹 token 继续淘汰最旧 offline；文件夹 token 可下载 | 单元 + 集成 |
-| 总大小/TTL | 小限制 `folder_zip_max_bytes`、`--folder-zip-max-bytes 1` | 总量超限淘汰最旧；单包超限 413；源码 `ZIP_TOKEN_TTL=600`、`MAX_ZIP_TOKENS=8` | 单元 + 集成 |
+| 总大小/TTL | 小限制 `folder_zip_max_bytes`、`--folder-zip-max-bytes 1` | 总量超限淘汰最旧；单包超限 413；跨层契约固定 `ZIP_TOKEN_TTL=600`、`MAX_ZIP_TOKENS=8` | 单元 + 集成 + 跨层契约脚本 |
 | 客户端进度/完成 | 真实 prepare 挂起 | 底部不确定动画、按钮禁用、菜单关闭；释放后 anchor 带 token 下载 `doc.zip`，dock 移除、done 锁与恢复 | 集成 |
 | >1GiB 确认 | 拦截 prepare 返回 1073741825 字节 | 确认文案「离线包约 1.0 GB，是否继续导出？」；取消 0 下载；继续下载带 token/名称 | 集成 |
 | 客户端错误 | 500 JSON 错误 / 畸形响应 | 服务端错误文案 toast / 通用「导出离线包失败，请重试」；dock 移除、按钮恢复、无下载 | 集成 |
@@ -59,7 +59,8 @@ integration: tests/integration/export/web.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/export/web/EXP-05/README.md`](../../../../tests/fixtures/export/web/EXP-05/README.md)，含 `doc.md`（长网址表）、`simple.md`、`guide.md`、`nested/`、`sub/`（隐藏项与 `a#b&c.md`）、`page.html`+`assets/`、`collision.md`+`index.html`、`dir-conflict.md`+`pages/`、`encoding.md`+GBK `gbk.*`、小图片；`sample.zip` 由集成场景动态生成（含入口 Markdown、链接文档、HTML、CSS 与图片）。
-- 单元：`tests/unit_export.rs::web::exp_05_offline_package_tokens_security`，覆盖 `build_zip` 全部布局/改写/冲突/字体/编码/路径穿越、离线页内联表格运行时与共享 CSS 规则、始终跟随根内链接文档与软链接、根外目标不读取、`files` 实际条目数（含多 CSS 与 CSS 冲突改名）、prepare 与 token 生命周期/入口门禁/共享池/总大小/TTL 常量、归档入口（解压树为 root、嵌套最内层树、真实 root 隔离、插件门禁）。
+- 单元：`tests/unit_export.rs::web::exp_05_offline_package_tokens_security`，覆盖 `build_zip` 全部布局/改写/冲突/字体/编码/路径穿越、离线页内联表格运行时与共享 CSS 规则、始终跟随根内链接文档与软链接、根外目标不读取、`files` 实际条目数（含多 CSS 与 CSS 冲突改名）、prepare 与 token 生命周期/入口门禁/共享池/总大小、归档入口（解压树为 root、嵌套最内层树、真实 root 隔离、插件门禁）。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定 `src/server.rs` 的 `ZIP_TOKEN_TTL = 600s`、`MAX_ZIP_TOKENS = 8`、池满淘汰循环与总大小上限判定；TTL 时长无法用行为等待覆盖。
 - 集成：`tests/integration/export/web.mjs` 的 `EXP-05`（`_web-05.mjs`），真实二进制 HTTP、ZIP 读写、`files` 实际条目数、归档离线入口/资源/嵌套、浏览器进度/确认/错误、`file://` 离线运行与表格列宽布局。
 - 实现入口：[`src/offline.rs`](../../../../src/offline.rs)（`build_zip`、`collect_package_sources`、`package_path_map`、`build_page_entries`、`offline_page_html`、`write_package_zip`）、[`src/offline/html.rs`](../../../../src/offline/html.rs)、[`src/offline/rewrite.rs`](../../../../src/offline/rewrite.rs)、[`src/server/content.rs`](../../../../src/server/content.rs)（`offline_package`/`offline_package_with_source`）、[`src/server/browse/archive_offline.rs`](../../../../src/server/browse/archive_offline.rs)（归档内 Markdown 的离线入口与解压树映射）、[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（token 下载）、[`src/server.rs`](../../../../src/server.rs)（`store_zip_token`/`ZIP_TOKEN_TTL`/`MAX_ZIP_TOKENS`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`runOfflineExport`）、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)。
 
@@ -68,7 +69,7 @@ integration: tests/integration/export/web.mjs
 - 归档离线入口若无法映射到最内层解压树（例如归档链接解析到解压树外的宿主路径），退回按真实 root 解析的原有行为，包内仅含 `_mirador/*` 共享资产；正常归档条目（含嵌套归档）按最内层解压树构建，不混入真实 root 或未引用条目。
 - root 外链接（如 `../outside.md` 或指向 root 外的软链接）不读取、不打包，链接保持相对包 root 的根相对地址（真实 root 包如 `/guide.md`，归档包相对解压树如 `/docs/guide.md`），在 `file://` 下不能跳转；未在预算/限制内收集的链接同理。单文件 HTML 导出会把这类链接绝对化，离线包没有（构建期没有可用的站点 origin）。
 - `_mirador/offline.css` 保留完整 app.css 的色板与大部分样式（只重写 `@font-face`、追加 Markdown/Highlight/离线补充），不按主题/色板裁剪；主题/色板通过 html 属性选择，体积大于单文件导出。
-- TTL（600s）与池上限（8）由源码常量/单元断言覆盖；集成无法等待 10 分钟，未验证真实时间到期。总大小默认 256MB 的精确池行为在单元用 `with_limits` 验证，集成用 `--folder-zip-max-bytes 1` 验证 413。
+- TTL（600s）与池上限（8）由 `tests/check-source-contracts.mjs` 固定；集成无法等待 10 分钟，未验证真实时间到期。总大小默认 256MB 的精确池行为在单元用 `with_limits` 验证，集成用 `--folder-zip-max-bytes 1` 验证 413。
 - 插件关闭时导出按钮在服务端标记中仍存在（EXP-01 已知边界）；本场景仅验证入口状态码与离线项行为。
 - 客户端 >1GiB 确认通过拦截 prepare 响应触发，真实服务器不会在测试中生成 1GiB 包；提示按 `(size/1024^3).toFixed(1)` 显示，实测 1073741825 字节显示「1.0 GB」。
 - 离线页复制按钮在 `file://` 下依赖 `execCommand` 回退（或安全上下文 Clipboard API）；自动化通过覆盖 `execCommand` 验证状态与动画，不验证系统剪贴板实际内容。

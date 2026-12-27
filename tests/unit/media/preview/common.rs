@@ -1,38 +1,18 @@
 //! Shared helpers for the media preview unit/contract tests.
 #![allow(dead_code)]
 
-use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::plugin::{PluginHost, load_plugin_config};
 use mirador::server::{AppState, app};
 use tower::ServiceExt;
 
-/// Serialize tests that mutate `MIRADOR_CONFIG_DIR` while composing plugins.
-static ENV_LOCK: Mutex<()> = Mutex::new(());
-
-/// Restores one process environment variable even when a test panics.
-struct EnvRestore {
-    key: &'static str,
-    previous: Option<OsString>,
-}
-
-impl Drop for EnvRestore {
-    fn drop(&mut self) {
-        // SAFETY: callers hold ENV_LOCK for the whole mutation lifetime.
-        unsafe {
-            match self.previous.take() {
-                Some(value) => std::env::set_var(self.key, value),
-                None => std::env::remove_var(self.key),
-            }
-        }
-    }
-}
+#[path = "../../../support/plugin_host.rs"]
+mod plugin_host;
 
 /// A temporary root directory that keeps its `TempDir` alive.
 pub struct Fixture {
@@ -104,30 +84,10 @@ pub fn with_max_preview(root: &Path, max_preview: u64) -> AppState {
     build(root, max_preview)
 }
 
-/// State whose plugin host has `ext-media` switched off through the real
-/// `plugins.toml` loader. Process env is restored before returning.
+/// State whose plugin host has `ext-media` switched off, without reading the
+/// process environment or `plugins.toml`.
 pub fn media_disabled(root: &Path) -> AppState {
-    let _guard = ENV_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let config = tempfile::tempdir().expect("plugin config tempdir");
-    std::fs::write(
-        config.path().join("plugins.toml"),
-        "[plugins]\next-media = false\n",
-    )
-    .expect("write plugins.toml");
-    let previous = std::env::var_os("MIRADOR_CONFIG_DIR");
-    let _restore = EnvRestore {
-        key: "MIRADOR_CONFIG_DIR",
-        previous,
-    };
-    // SAFETY: ENV_LOCK is held for the mutation + synchronous PluginHost::load.
-    unsafe { std::env::set_var("MIRADOR_CONFIG_DIR", config.path()) };
-    // `PluginHost::load` composes the overrides it is given; the global
-    // plugins.toml is read through load_plugin_config and passed explicitly.
-    let (plugins_config, _) = load_plugin_config();
-    let host = PluginHost::load(&plugins_config.overrides);
-    state(root).with_plugins(Arc::new(host))
+    state(root).with_plugins(Arc::new(plugin_host::builtins_without(&["ext-media"])))
 }
 
 /// Build the standard main-origin router.

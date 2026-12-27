@@ -1,6 +1,5 @@
 //! UI-10: fonts, icons, on-demand assets, compression and zero external requests.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::Router;
@@ -9,9 +8,11 @@ use axum::body::to_bytes;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use mirador::assets::{app_css, asset_version};
 use mirador::file_icons::{file_icon_name, file_icon_svg};
-use mirador::plugin::PluginHost;
 use mirador::server::{AppState, app};
 use tower::ServiceExt;
+
+#[path = "../../../support/plugin_host.rs"]
+mod plugin_host;
 
 const FILE_ICON_NAMES: [&str; 40] = [
     "markdown",
@@ -377,10 +378,7 @@ async fn lightweight_source_and_disabled_highlight_skip_assets_and_islands() {
     );
 
     // Highlight plugin off: no assets, no language class, source still readable.
-    let plugins = Arc::new(PluginHost::load(&BTreeMap::from([(
-        "ext-highlight".to_string(),
-        false,
-    )])));
+    let plugins = Arc::new(plugin_host::builtins_without(&["ext-highlight"]));
     let off = state(&fixture_root("UI-10")).with_plugins(plugins);
     let (status, html_body) = html(app(off), "/code.rs").await;
     assert_eq!(status, StatusCode::OK);

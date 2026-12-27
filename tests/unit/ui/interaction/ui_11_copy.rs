@@ -366,15 +366,8 @@ async fn settings_copy_contract() {
             "missing global settings copy: {needle}"
         );
     }
-    // Help triggers exist in the settings help module; no legacy fixed count is asserted.
-    assert!(
-        SETTINGS_HELP_RS.contains("pub(super) fn field_trigger"),
-        "settings help trigger source missing"
-    );
-    assert!(
-        SETTINGS_HELP_RS.contains("pub(super) fn field_panel"),
-        "settings help panel source missing"
-    );
+    // Help triggers/panels are exercised through the rendered settings page and
+    // browser scenario; the private helper signatures are not a public contract.
     // Trust, safe and html_port are gone from the settings templates and help.
     for (label, source) in [
         ("page_form", PAGE_FORM_RS),

@@ -96,7 +96,7 @@ integration: tests/integration/settings/config.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/settings/config/SET-02/README.md`](../../../../tests/fixtures/settings/config/SET-02/README.md)。`root/` 只含可启动的 `doc.md`、`notes.txt`；`plugins.toml`、`plugins.lock`、`tools/`、上传工具与全局设置进程均在临时配置目录生成。
-- 单元测试：`tests/unit_settings.rs::config::set_02_global_save_transaction`，位于 [`tests/unit/settings/config/set_02_global_save_transaction.rs`](../../../../tests/unit/settings/config/set_02_global_save_transaction.rs)。覆盖 prepare 暂存/不落盘、`plugins.lock` 跨 prepare..commit 阻塞与 revision 冲突、drop 释放锁、commit 原子写与 0600、原始字节 revision、`update_plugin_config` 冲突/成功、目录目标写失败留存 `.tmp`、旧 `trust.toml` 保持不变。依赖 `MIRADOR_CONFIG_DIR` 的用例通过隔离 `helper_*` 子进程执行。
+- 单元测试：`tests/unit_settings.rs::config::set_02_global_save_transaction`，位于 [`tests/unit/settings/config/set_02_global_save_transaction.rs`](../../../../tests/unit/settings/config/set_02_global_save_transaction.rs)。覆盖 prepare 暂存/不落盘、`plugins.lock` 跨 prepare..commit 阻塞与 revision 冲突、drop 释放锁、commit 原子写与 0600、原始字节 revision、`update_plugin_config` 冲突/成功、目录目标写失败留存 `.tmp`、旧 `trust.toml` 保持不变。测试直接向显式临时目录调用 `prepare_plugin_config_update_in`/`update_plugin_config_in`/`load_plugin_config_in`/`plugin_config_revision_in`，不改进程环境、不启动 helper 子进程。
 - 集成测试：`tests/integration/settings/config.mjs` 的 `SET-02`（`browser: false`），使用真实二进制与临时配置目录，覆盖全局页无 Trust 字段、成功保存 + 上传 0600/0755、JSON 只返回 `plugins_revision`、stale/缺 revision、revision 冲突不写文件、`plugins.toml` 目录导致 500 时快照/临时文件/新工具回滚且旧工具保留、回滚后再次保存成功。
 - 相关场景：全局页表单字段/浏览器确认与原地保存见 SET-06；`plugins.toml` 读取/诊断/共享与上传限制见 SET-03；保存确认与错误恢复见 SET-08。
 
@@ -107,7 +107,7 @@ integration: tests/integration/settings/config.mjs
 - [`src/server/settings_ui/form.rs`](../../../../src/server/settings_ui/form.rs)：`uploaded_tool_path`、`save_uploaded_tool`。
 - [`src/server/settings_ui/plugins.rs`](../../../../src/server/settings_ui/plugins.rs)：`formatter_paths_from_form`。
 - [`src/server/settings_ui/save_form.rs`](../../../../src/server/settings_ui/save_form.rs)：`read_save_form`（multipart 解析）。
-- [`src/plugin/config.rs`](../../../../src/plugin/config.rs)：`PreparedPluginConfigUpdate`、`prepare_plugin_config_update`、`plugin_config_revision`、`load_plugin_config`。
+- [`src/plugin/config.rs`](../../../../src/plugin/config.rs)：`PreparedPluginConfigUpdate`、`prepare_plugin_config_update`/`prepare_plugin_config_update_in`、`update_plugin_config`/`update_plugin_config_in`、`plugin_config_revision`/`plugin_config_revision_in`、`load_plugin_config`/`load_plugin_config_in`。
 - [`web/src/islands/global-settings-controller.ts`](../../../../web/src/islands/global-settings-controller.ts)：全局确认文案子类；通用保存/校验见 `settings-controller.ts`/`settings-session.ts`。
 
 ## 已知边界

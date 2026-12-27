@@ -39,14 +39,14 @@ integration: tests/integration/export/web.mjs
 | HTML 页切换/历史 | 根→HTML→Markdown→后退→后退；深链 `#p6-section`→`#p1` | 标题/body class/脚本/CSS 恢复；历史与深链正确；切回根恢复 title=doc | 浏览器 |
 | 零外部请求 | 干净导出文件 `file://` | 仅 file:/data: 请求 | 浏览器 |
 | 无 JS | 导出文件禁用脚本 | 根正文可读；`.copy-btn` 隐藏；无外壳 | 浏览器 |
-| 404 分组 | `missing-a.md`、`missing-b.md` | 同组两条路径；HTTP 404；原因不归咎导出设置 | 浏览器 + 单元 |
-| 状态/超时分组 | 403、500、418、3 秒超时、网络失败、200 无正文 | 对应标签/建议/诊断码；按首次出现顺序分组 | 浏览器 + 单元 |
-| 非目录 | 无扩展名普通文件 `plain` | 归入「链接目标不是文档或目录」，路径 `/plain/` | 浏览器 + 单元 |
-| 页数上限 | `--export-max-pages 1` + `chain.md` | 分组「超过单文件页数上限（1）」/路径 `/chain3.md`/提示「当前 1」；确认后 2 页 + 绝对链接 | 浏览器 + 单元 |
+| 404 分组 | `missing-a.md`、`missing-b.md` | 同组两条路径；HTTP 404；原因不归咎导出设置 | 浏览器 + 跨层契约脚本 |
+| 状态/超时分组 | 403、500、418、3 秒超时、网络失败、200 无正文 | 对应标签/建议/诊断码；按首次出现顺序分组 | 浏览器 + 跨层契约脚本 |
+| 非目录 | 无扩展名普通文件 `plain` | 归入「链接目标不是文档或目录」，路径 `/plain/` | 浏览器 |
+| 页数上限 | `--export-max-pages 1` + `chain.md` | 分组「超过单文件页数上限（1）」/路径 `/chain3.md`/提示「当前 1」；确认后 2 页 + 绝对链接 | 浏览器 + 跨层契约脚本 |
 | 深度上限 | `--export-max-depth 1` | 分组「超过导出深度上限（1）」/提示「当前 1」；取消不下载、回焦 | 浏览器 |
-| 预算上限 | `--export-max-bytes 1` | 分组「超出导出资源上限（1）」/1 B 提示/反馈含 1 B；确认后仅根页 + 绝对链接 | 浏览器 + 单元 |
+| 预算上限 | `--export-max-bytes 1` | 分组「超出导出资源上限（1）」/1 B 提示/反馈含 1 B；确认后仅根页 + 绝对链接 | 浏览器 + 跨层契约脚本 |
 | 不限制 | 三项上限均为 0 + 404 链接 | 复制反馈写「导出资源上限 不限制；导出最大页数 不限制；导出最大深度 不限制」 | 浏览器 |
-| 确认弹窗生命周期 | 取消、Esc、外点、继续 | 默认焦点取消；Tab 陷阱；确认前 0 下载；取消/Esc/外点 0 下载；继续 1 下载；Esc/取消回焦 `#export-html` | 浏览器 + 单元 |
+| 确认弹窗生命周期 | 取消、Esc、外点、继续 | 默认焦点取消；Tab 陷阱；确认前 0 下载；取消/Esc/外点 0 下载；继续 1 下载；Esc/取消回焦 `#export-html` | 浏览器 |
 | 帮助 tip | 404 分组帮助触发器 | tooltip 含原因/建议/诊断码；Esc 先关 tip 再关弹窗 | 浏览器 |
 | 复制反馈 | 成功/失败 | 标签/aria/图标切换；成功文本完整；失败 toast；3 秒回 idle | 浏览器 |
 | 失败/完成/取消 | Blob 创建抛错；正常完成 | 失败 toast「导出失败，请重试」并恢复；完成移除 dock；取消恢复按钮 | 浏览器 |
@@ -55,7 +55,8 @@ integration: tests/integration/export/web.mjs
 
 - 夹具：[`tests/fixtures/export/web/EXP-04/README.md`](../../../../tests/fixtures/export/web/EXP-04/README.md)，含 `doc.md`、`guide.md`、`deep/`、`sub/`、`page.html`、`issues.md`、`missing-only.md`、`chain*.md`、`plain` 等。
 - 动态/拦截：403/500/418/超时/网络/无正文由 CDP Fetch 拦截；404 与非目录用真实服务；导出文件写入临时目录用 `file://` 打开。
-- 单元：`tests/unit_export.rs::web::exp_04_standalone_recursion_confirm`，锁定 BFS/去重/始终跟随（无 `followLinks` 分支、不读取 follow-links 属性）/链接分类/请求标记/目录判定/运行时路由契约、全部问题分组文案与确认弹窗源码契约、夹具服务端路由。
+- 单元：`tests/unit_export.rs::web::exp_04_standalone_recursion_confirm`，覆盖夹具服务端路由（Markdown 预览/raw/download/目录/HTML 页与缺失页）、内部查询标记与无扩展名文件不被当作目录。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定已移除 trust 门禁（`export.ts`/`run.ts` 不再有 `followLinks`/`exportFollowLinks`/`exportOfflineOpen`）、内部查询标记 `raw/download/view/__mirador`（无 `open`）、Markdown/HTML 文档类型与同源目录判定、跨源/内部查询/锚点保留规则、`#pN-<anchor>` 页哈希、Markdown 抓取 `?__mirador=export` 标记、`missing-content`/`not-directory`/`timeout`/`network`/`budget` 诊断原因、`depth-limit`/`page-limit` 记录、确认弹窗标题/正文/副标题原因/按钮/复制反馈标签与 11 个问题分组标签。
 - 集成：`tests/integration/export/web.mjs` 的 `EXP-04`（`_web-04.mjs`），真实二进制与 Chrome 的递归、锚点/历史/深链、弹窗键盘/焦点/复制、限制服务和失败状态。
 - 实现入口：[`web/src/islands/export.ts`](../../../../web/src/islands/export.ts)（`collectExportPages`、`exportIssuesMessage`、`buildExportLinkIssueGroups`、`confirmPartialExport`）、[`web/src/islands/export/assets.ts`](../../../../web/src/islands/export/assets.ts)（`parseDocLink`、`collectDocLinks`、`rewriteDocLinks`、`fetchLinkedDoc`、`buildDirectoryArticle`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（`exportRuntimeScript`、导航脚本）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)。
 
@@ -68,3 +69,4 @@ integration: tests/integration/export/web.mjs
 - 页数/深度/预算都触发时，副标题原因会合并成「超出导出大小上限，超过链接文档页数或深度限制」；不同原因的分组仍各自显示。`0` 仅在反馈与提示中显示为「不限制」；对应上限不会触发。
 - HTML 页内脚本在每次切入该页时重新执行（通过重建 `<script>`），因此多次前进/后退会重复脚本副作用；这是运行时按原行为恢复脚本的结果。
 - 导出前检查不到 `#export-html` 按钮被禁用或不存在时，`confirmPartialExport` 的 `returnFocus` 为空，关闭后不回焦；常规从按钮发起时回焦到按钮（按钮恢复可用后重试）。
+- BFS/去重/循环安全、目录正文重建、运行时页面切换/历史/深链、焦点陷阱、帮助 tip、复制反馈文本和确认后下载由浏览器集成覆盖；`collectExportPages`/`parseRoute`/`showHtml`/`showMarkdown` 等内部函数与分支字面量不再逐字断言。问题分组的长段原因/建议/诊断格式由集成反馈文本断言与脚本中的分组标签/诊断原因共同固定。
