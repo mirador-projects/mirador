@@ -8,11 +8,12 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
-### 系统格式化器瞬态启动失败修复（PLG-07 CI 偶发）
+### CI 偶发失败修复（PLG-07 瞬态启动、UI-04 minimap 同步）
 
 - **问题**：PR #279 清理文档时 Ubuntu CI 的 `fallback_does_not_retry_output_timeout_or_unavailable` 偶发失败（期望 `output` 得到 `unavailable`）；该 PR 无生产代码/断言改动。根因是测试刚写入脚本就立即执行，并行测试线程 fork 继承可写 fd，Linux 返回 `ETXTBSY`（容器内复现 `Text file busy`），被 `run_system_formatter` 直接归为 `unavailable`。
 - **修复**：`src/plugin/format.rs` 的 `command.spawn()` 对 `ExecutableFileBusy`/`Interrupted`/`WouldBlock` 最多重试 9 次 × 10ms，仍失败才归 `unavailable`；`NotFound`/权限等不重试，`fallback_args` 与错误分类/文案不变。新增 `formatter_output_survives_a_transiently_open_executable`（Linux 覆盖重试窗口、macOS 直接成功路径）；PLG-07 规范记录该边界。Rust 单元 526 → 527。
 - **验证**：定向 `unit_plugins format::plg_07` 19 passed；本地全量 `ALL LOCAL CHECKS PASSED`（Rust **527 passed / 1 ignored**；**88 features / 8647 assertions**；1381 分支行；源码契约 465；文档链接 **1665**；生产 143 / 测试 255 / 生产函数 1950，超限 0）；PR #279 修复后 CI Ubuntu（含 Linux 新测试）/Windows/msrv/baseline/audit/ci 全绿。报告见 `docs/testing/reports/2026-12-28-plg07-startup-retry.md`，证据见 `docs/testing/evidence/2026-12-28/plg07-startup-retry/`。
+- **UI-04 minimap 断言偶发**：同一 PR 第二次 Ubuntu CI 的 `switching only the palette leaves the minimap canvas unchanged` 偶发失败（本 PR 未改 UI；本地与上次 CI 通过）。根因是断言在源码懒高亮/minimap 80ms 颜色刷新完成前取基线，延迟重绘被误判为调色板导致。修复仅测试同步：等待源码高亮与两帧稳定、打开外观浮层后再取基线，并用 `stableCanvasData` 轮询到 canvas 稳定；UI-04 定向 32 assertions 通过，断言总数不变。
 
 ### 默认全显示与导航一致性（移除隐藏/跳过过滤）与仓库 gc
 

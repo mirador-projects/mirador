@@ -17,6 +17,19 @@ function twoFrames(page) {
   return page.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
 }
 
+async function stableCanvasData(page) {
+  // Wait until the minimap canvas stops changing (lazy source highlight and
+  // the minimap's 80ms color refresh can land after the first paint).
+  let previous = '';
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const current = await page.evaluate(`document.querySelector('.minimap canvas')?.toDataURL() || ''`);
+    if (current && current === previous) return current;
+    previous = current;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return previous;
+}
+
 async function appearanceState(page) {
   return page.evaluate(`(() => {
     const toggle = document.getElementById('appearance-toggle');
@@ -354,14 +367,22 @@ export async function runUi04(t, ctx) {
       await waitIsland(page, 'minimap');
       await waitIsland(page, 'appearance');
       await page.waitFor(`document.querySelector('.minimap')?.dataset.lines`, 5000);
-      await twoFrames(page);
       await page.waitFor(`document.querySelector('.minimap canvas')?.width > 0`, 2000);
-      const canvasBefore = await page.evaluate(`document.querySelector('.minimap canvas').toDataURL()`);
+      await page.waitFor(
+        `document.querySelector('.source-wrap code')?.classList.contains('hljs') || document.querySelector('.source-wrap code')?.dataset.highlightSkipped === '1'`,
+        5000,
+      );
+      await twoFrames(page);
       await realClick(page, '#appearance-toggle');
       await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false`, 1500);
+      await twoFrames(page);
+      const canvasBefore = await stableCanvasData(page);
       await realClick(page, '[data-palette-opt="moss"]');
       await twoFrames(page);
-      const afterPalette = await page.evaluate(`({ data: document.querySelector('.minimap canvas').toDataURL(), palette: document.documentElement.dataset.palette })`);
+      const afterPalette = {
+        data: await stableCanvasData(page),
+        palette: await page.evaluate(`document.documentElement.dataset.palette`),
+      };
       t.eq('UI-04 current boundary: switching only the palette leaves the minimap canvas unchanged',
         afterPalette.palette === 'moss' && afterPalette.data === canvasBefore, true,
         `palette=${afterPalette.palette} changed=${afterPalette.data !== canvasBefore}`);
