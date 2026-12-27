@@ -1,107 +1,13 @@
 //! EXP-02: PNG/PDF export and print styles.
+//!
+//! PNG limits/scaling/done-lock constants and print CSS rules live in
+//! `tests/check-source-contracts.mjs`; PNG pixels, degradation, print layout and
+//! `Page.printToPDF` are covered by the browser scenario.
 
 use super::support::*;
 
 use axum::http::StatusCode;
-use mirador::assets::app_css;
 use mirador::server::app;
-
-const EXPORT_TS: &str = include_str!("../../../../web/src/islands/export.ts");
-const EMBED_TS: &str = include_str!("../../../../web/src/islands/export/embed.ts");
-const RUN_TS: &str = include_str!("../../../../web/src/islands/export/run.ts");
-
-#[test]
-fn png_renderer_constants_scaling_and_error_copy_are_locked() {
-    // Limits and timeouts.
-    assert!(EMBED_TS.contains("export const MAX_SIDE = 16000;"));
-    assert!(EMBED_TS.contains("export const MAX_AREA = 120_000_000;"));
-    assert!(EMBED_TS.contains("export const MAX_SCALE = 2;"));
-    assert!(EMBED_TS.contains("export const IMAGE_WAIT_MS = 3000;"));
-    assert!(EMBED_TS.contains("export const EXPORT_FETCH_TIMEOUT_MS = 3000;"));
-
-    // PNG is always rendered with light tokens and a white background while the
-    // palette is the one currently selected in the page.
-    assert!(EXPORT_TS.contains("renderCanvas(article, 'light', MAX_SCALE, progress)"));
-    assert!(EXPORT_TS.contains("const paletteVars = paletteFor(theme, resolvedPalette());"));
-    assert!(EXPORT_TS.contains("const background = theme === 'dark' ? '#111317' : '#ffffff';"));
-    assert!(EXPORT_TS.contains("context.fillStyle = background;"));
-
-    // 2x cap plus MAX_SIDE/MAX_AREA degradation and the hard failure below 1x.
-    assert!(EXPORT_TS.contains("MAX_SIDE / width"));
-    assert!(EXPORT_TS.contains("MAX_SIDE / height"));
-    assert!(EXPORT_TS.contains("Math.sqrt(MAX_AREA / (width * height))"));
-    assert!(EXPORT_TS.contains("const scale = Math.floor(limit * 2) / 2;"));
-    assert!(EXPORT_TS.contains("if (!Number.isFinite(scale) || scale < 1)"));
-    assert!(EXPORT_TS.contains("throw new Error('文档过长')"));
-    assert!(RUN_TS.contains("error.message === '文档过长'"));
-    assert!(RUN_TS.contains("'文档太长，请改用导出 PDF'"));
-    assert!(RUN_TS.contains("'导出失败，请重试'"));
-
-    // Image waiting is capped at IMAGE_WAIT_MS; loaded images are redrawn via a
-    // canvas so the exported SVG never points back at server assets.
-    assert!(EXPORT_TS.contains("const timeout = window.setTimeout(finish, IMAGE_WAIT_MS);"));
-    assert!(EXPORT_TS.contains("img.addEventListener('error', finish);"));
-    assert!(EXPORT_TS.contains("inlineImages(article, clone);"));
-    assert!(EXPORT_TS.contains("context.drawImage(img, 0, 0);"));
-    assert!(EXPORT_TS.contains("canvas.toDataURL('image/png')"));
-    assert!(EXPORT_TS.contains("await document.fonts.ready;"));
-    assert!(EXPORT_TS.contains("layoutMarkdownTables(article);"));
-    assert!(EXPORT_TS.contains("expandTablesForImage(clone, width)"));
-    assert!(EXPORT_TS.contains("new XMLSerializer().serializeToString(wrapper)"));
-    assert!(EXPORT_TS.contains("canvas.toBlob(resolve, 'image/png')"));
-    assert!(EXPORT_TS.contains("const url = URL.createObjectURL(blob);"));
-
-    // Filename sanitising and the 500ms done lock.
-    assert!(
-        EXPORT_TS
-            .contains(r#"const cleaned = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();"#)
-    );
-    assert!(EXPORT_TS.contains("return cleaned || 'document';"));
-    assert!(EXPORT_TS.contains("const DONE_MS = 500;"));
-    assert!(EXPORT_TS.contains("target.classList.add('is-done')"));
-    assert!(EXPORT_TS.contains("target.disabled = true;"));
-    assert!(EXPORT_TS.contains("target.classList.remove('is-done')"));
-    assert!(RUN_TS.contains("flashDone(pngButton!)"));
-    assert!(RUN_TS.contains("window.print()"));
-    assert!(RUN_TS.contains("document.getElementById('export-png')"));
-}
-
-#[test]
-fn print_css_hides_shell_chrome_and_keeps_content_readable() {
-    let css = app_css();
-    // Forced light scheme and white page, even when the screen theme is dark.
-    assert!(
-        css.contains("@media print{html{color-scheme:light}"),
-        "missing print color scheme"
-    );
-    assert!(css.contains("html,body{background:#fff!important;color:var(--fg)!important}"));
-    assert!(
-        css.contains(".loading-overlay{display:none!important}"),
-        "loading overlay must not print"
-    );
-    // Shell chrome, navigation, TOC, media, code bars and overlays.
-    assert!(css.contains(".topbar,.nav-panel,.nav-scrim,.page-head,.doc-head,.island-head,.gap-crumb,.find-panel,.toc-rail,.toc-inline,.media-viewer,.totop,.code-bar,.card-scrollbar{display:none!important}"));
-    // Wide tables: fixed layout, wrapping anywhere, cells may shrink, no clipping.
-    // The same print block lives in tables.css and is shared with single-file HTML.
-    assert!(css.contains(
-        ".markdown-body .table-scroll{overflow:visible!important;background:transparent!important}"
-    ));
-    assert!(css.contains(
-        ".markdown-body table,.markdown-body .table-scroll>table{display:table!important;width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed!important;overflow:visible!important;break-inside:auto}"
-    ));
-    assert!(css.contains(".markdown-body col{width:auto!important}"));
-    assert!(css.contains(
-        ".markdown-body th,.markdown-body td{width:auto!important;min-width:0!important;"
-    ));
-    assert!(css.contains("overflow-wrap:anywhere!important"));
-    assert!(css.contains("word-break:break-word!important"));
-    assert!(css.contains("min-width:0!important"));
-    // Code blocks, quotes, images, rows and headings keep pagination sane.
-    assert!(css.contains("pre,blockquote,table,img{break-inside:avoid}"));
-    assert!(css.contains("tr,li{break-inside:avoid}"));
-    assert!(css.contains("h1,h2,h3,h4,h5,h6{break-after:avoid}"));
-    assert!(css.contains("@page{margin:16mm 14mm}"));
-}
 
 #[tokio::test]
 async fn markup_exposes_print_targets_and_wide_table_for_pdf() {

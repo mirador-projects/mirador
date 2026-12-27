@@ -1,3 +1,5 @@
+#[cfg(not(windows))]
+use super::probe::run_helper;
 use super::*;
 use std::collections::{BTreeMap, HashSet};
 use std::io;
@@ -13,9 +15,9 @@ use mirador::fsutil::{
 };
 use mirador::limits::Limits;
 use mirador::settings::{
-    EffectiveSettings, SettingsWriteLock, StoredSettings, apply_stored, effective_from_stored,
-    explicit_flags, load_stored_from, save_stored_to, save_stored_to_if_revision,
-    settings_revision,
+    EffectiveSettings, SettingsWriteLock, StoredSettings, apply_stored, config_dir_from,
+    effective_from_stored, explicit_flags, load_stored_from, plugins_path_display_in,
+    prepare_config_dir_from, save_stored_to, save_stored_to_if_revision, settings_revision,
 };
 
 fn cli(args: &[&str]) -> Cli {
@@ -1034,9 +1036,10 @@ fn atomic_write_helpers_cover_temp_rename_and_fallback_failures() {
 }
 
 #[test]
-fn config_dir_env_canonicalizes_creates_and_falls_back() {
-    // 1) Existing directory reached through a symlink: both config_dir and
-    //    prepare_config_dir return the canonical target.
+fn config_dir_env_canonicalizes_symlinked_directory() {
+    // Existing directory reached through a symlink: both config_dir_from and
+    // prepare_config_dir_from return the canonical target, and the displayed
+    // plugins path is based on that target.
     let parent = tempfile::tempdir().unwrap();
     let real = parent.path().join("real-config");
     std::fs::create_dir_all(&real).unwrap();
@@ -1049,90 +1052,56 @@ fn config_dir_env_canonicalizes_creates_and_falls_back() {
     #[cfg(not(unix))]
     let link = real.clone();
     let real_canonical = std::fs::canonicalize(&real).unwrap();
-    run_helper!(
-        "helper_config_dir_symlink",
-        "MIRADOR_CONFIG_DIR" => &link,
-        "MIRADOR_TEST_REAL" => &real_canonical,
+    assert_eq!(
+        config_dir_from(Some(link.as_os_str())).expect("config dir"),
+        real_canonical,
+        "an existing symlinked config dir resolves to its canonical target"
     );
+    let prepared = prepare_config_dir_from(Some(link.as_os_str())).expect("prepared config dir");
+    assert_eq!(prepared, real_canonical);
+    assert!(prepared.is_dir(), "the prepared config dir exists");
+    assert_eq!(
+        plugins_path_display_in(Some(&real_canonical)),
+        real_canonical.join("plugins.toml").display().to_string()
+    );
+}
 
-    // 2) Missing nested directory: config_dir returns the raw spelling;
-    //    prepare_config_dir creates it and returns the canonical path.
+#[test]
+fn config_dir_env_creates_missing_nested_directories() {
+    // Missing nested directory: config_dir_from keeps the raw spelling;
+    // prepare_config_dir_from creates it and returns the canonical path, and
+    // the next config_dir_from sees the now-existing canonical directory.
     let nested_parent = tempfile::tempdir().unwrap();
     let nested = nested_parent.path().join("a").join("b").join("config");
-    run_helper!(
-        "helper_config_dir_creates",
-        "MIRADOR_CONFIG_DIR" => &nested,
-    );
-    assert!(
-        nested.is_dir(),
-        "prepare_config_dir created the nested config dir"
-    );
-
-    // 3) Empty/whitespace MIRADOR_CONFIG_DIR falls back to ProjectDirs under HOME.
-    //    Windows ProjectDirs uses the OS known-folder API, not HOME/XDG, so this
-    //    check only runs on Unix where the env override isolates the location.
-    #[cfg(not(windows))]
-    {
-        let home = tempfile::tempdir().unwrap();
-        run_helper!(
-            "helper_project_dirs_fallback",
-            "MIRADOR_CONFIG_DIR" => "   ",
-            "HOME" => home.path(),
-            "XDG_CONFIG_HOME" => home.path().join("xdg"),
-        );
-    }
-}
-
-#[test]
-#[ignore = "invoked by config_dir_env_canonicalizes_creates_and_falls_back"]
-fn helper_config_dir_symlink() {
-    use mirador::settings::{config_dir, plugins_path_display, prepare_config_dir};
-    let expected = helper_path("MIRADOR_TEST_REAL");
-    let dir = config_dir().expect("config dir");
-    assert_eq!(dir, expected);
-    let prepared = prepare_config_dir().expect("prepared config dir");
-    assert_eq!(prepared, expected);
-    assert!(prepared.is_dir());
+    assert!(!nested.exists());
     assert_eq!(
-        plugins_path_display(),
-        expected.join("plugins.toml").display().to_string()
-    );
-}
-
-#[test]
-#[ignore = "invoked by config_dir_env_canonicalizes_creates_and_falls_back"]
-fn helper_config_dir_creates() {
-    use mirador::settings::{config_dir, prepare_config_dir};
-    let raw = helper_path("MIRADOR_CONFIG_DIR");
-    assert!(!raw.exists());
-    assert_eq!(
-        config_dir().expect("config dir"),
-        raw,
+        config_dir_from(Some(nested.as_os_str())).expect("config dir"),
+        nested,
         "missing dirs stay raw"
     );
-    let prepared = prepare_config_dir().expect("prepared config dir");
-    assert!(prepared.is_dir());
-    assert_eq!(prepared, std::fs::canonicalize(&raw).unwrap());
-    assert_eq!(config_dir().expect("config dir"), prepared);
+    let prepared = prepare_config_dir_from(Some(nested.as_os_str())).expect("prepared config dir");
+    assert!(prepared.is_dir(), "the nested config dir was created");
+    assert_eq!(prepared, std::fs::canonicalize(&nested).unwrap());
+    assert_eq!(
+        config_dir_from(Some(nested.as_os_str())).expect("config dir"),
+        prepared
+    );
 }
 
 #[cfg(not(windows))]
 #[test]
-#[ignore = "invoked by config_dir_env_canonicalizes_creates_and_falls_back"]
-fn helper_project_dirs_fallback() {
-    use mirador::settings::{config_dir, prepare_config_dir};
-    let home = std::fs::canonicalize(helper_path("HOME")).unwrap();
-    let dir = prepare_config_dir().expect("project config dir");
-    assert!(
-        dir.starts_with(&home),
-        "{} should live under {}",
-        dir.display(),
-        home.display()
+fn config_dir_env_blank_falls_back_to_project_dirs() {
+    // Empty/whitespace MIRADOR_CONFIG_DIR falls back to ProjectDirs under HOME.
+    // ProjectDirs reads process-global HOME/XDG platform state, so this is the
+    // only remaining child-process helper in SET-01. Windows ProjectDirs uses
+    // the OS known-folder API, not HOME/XDG, so this check only runs on Unix
+    // where the env override isolates the location.
+    let home = tempfile::tempdir().unwrap();
+    run_helper!(
+        "config::isolated_env",
+        "helper_project_dirs_fallback",
+        "MIRADOR_CONFIG_DIR" => "   ",
+        "HOME" => home.path(),
+        "XDG_CONFIG_HOME" => home.path().join("xdg"),
     );
-    assert_eq!(
-        dir.file_name().and_then(|name| name.to_str()),
-        Some("mirador")
-    );
-    assert!(dir.is_dir());
-    assert_eq!(config_dir().expect("config dir"), dir);
 }

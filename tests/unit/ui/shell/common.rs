@@ -83,23 +83,44 @@ pub fn head_of(body: &str) -> &str {
 ///
 /// The shipped bundle is minified by esbuild; static contract assertions keep
 /// reading the authored stylesheets so selectors stay readable and stable.
+/// The import order is read from `app.ts` so a newly added stylesheet cannot
+/// silently drift out of this helper.
 pub fn css() -> String {
-    const FILES: [&str; 10] = [
-        "tokens.css",
-        "base.css",
-        "shell.css",
-        "m3.css",
-        "m3-components.css",
-        "settings.css",
-        "format.css",
-        "palettes-dark.css",
-        "loading.css",
-        "settings-help.css",
-    ];
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("web/src/styles");
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let app_ts = std::fs::read_to_string(repo.join("web/src/app.ts"))
+        .expect("read web/src/app.ts for the CSS cascade order");
+    let mut files = Vec::new();
+    for line in app_ts.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("import ") else {
+            continue;
+        };
+        let rest = rest.trim();
+        let Some(rest) = rest
+            .strip_prefix("'./styles/")
+            .or_else(|| rest.strip_prefix("\"./styles/"))
+        else {
+            continue;
+        };
+        let Some(file) = rest.split(['\'', '"']).next() else {
+            continue;
+        };
+        if file.ends_with(".css") {
+            files.push(file.to_string());
+        }
+    }
+    assert!(
+        !files.is_empty(),
+        "web/src/app.ts should import at least one ./styles/*.css file"
+    );
+    let dir = repo.join("web/src/styles");
     let mut out = String::new();
-    for file in FILES {
-        out.push_str(&std::fs::read_to_string(dir.join(file)).unwrap());
+    for file in files {
+        out.push_str(
+            &std::fs::read_to_string(dir.join(&file)).unwrap_or_else(|error| {
+                panic!("read authored stylesheet {file}: {error}");
+            }),
+        );
         out.push('\n');
     }
     out

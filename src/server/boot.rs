@@ -1,4 +1,5 @@
 use super::*;
+use crate::plugin::PluginHostEnv;
 
 /// Bind the main listener. A conflicting port is a startup error; there is no
 /// automatic port shifting.
@@ -166,7 +167,11 @@ pub async fn run(
     effective: EffectiveSettings,
     instance_ctx: Arc<RuntimeContext>,
 ) -> anyhow::Result<RunOutcome> {
-    let plugins = Arc::new(PluginHost::load(&effective.plugins).with_format_limits(limits.format));
+    let plugin_env = PluginHostEnv::for_config_dir(&instance_ctx.base_dir);
+    let plugins = Arc::new(
+        PluginHost::load_with_env(&plugin_env, &effective.plugins)
+            .with_format_limits(limits.format),
+    );
     if !plugins.diagnostics.is_empty() {
         for diagnostic in &plugins.diagnostics {
             eprintln!("mirador: 插件：{diagnostic}");

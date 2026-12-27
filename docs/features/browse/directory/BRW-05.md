@@ -52,7 +52,7 @@ integration: tests/integration/browse/directory.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/browse/directory/BRW-05/README.md`](../../../../tests/fixtures/browse/directory/BRW-05/README.md)（隐藏/`.git`/`node_modules`/空目录/符号链接/FIFO/归档在临时副本生成）。
-- 单元测试：`tests/unit_browse.rs::directory::brw_05_folder_zip_tokens`，覆盖内容/跳过/前缀、prepare/token 语义、规范化、池与上限、HEAD、始终可用、归档虚拟根与嵌套。
+- 单元测试：`tests/unit_browse.rs::directory::brw_05_folder_zip_tokens`，覆盖内容/跳过/前缀、prepare/token 语义、规范化、池与上限、HEAD、始终可用、归档虚拟根与嵌套；Unix 下用 `libc::mkfifo` 创建 FIFO 并显式断言返回 0，创建失败即测试失败，不再忽略 `mkfifo` 结果。
 - 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-05`（`browser:false`），真实二进制 HTTP 验证 `--folder-zip-max-bytes`、共享池、归档虚拟路径与无 JS 链接；浏览器遮罩/取消/超时见 UI-07 与归档类。
 - 实现入口：[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（`directory_zip`、`prepare_dir_zip`、`serve_dir_zip_token`、`stream_temp_zip`、`build_dir_zip`、`folder_zip_name`、`normalize_dir_rel`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`serve_archive_directory`、`handle_archive_root`）、[`src/server.rs`](../../../../src/server.rs)（`store_zip_token`、`ZIP_TOKEN_TTL`、`MAX_ZIP_TOKENS`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`offline_package`）。
 
@@ -65,5 +65,6 @@ integration: tests/integration/browse/directory.mjs
 - 打包基于 `WalkDir` 的遍历顺序与系统文件名顺序，不保证 zip 内条目排序稳定。
 - 文件夹打包始终可用，没有模式门禁；symlink 一律跳过，即使链接目标位于 root 内。
 - 归档虚拟目录打包的是解压缓存子树；归档内被物化的符号链接会作为真实符号链接存在，仍被 `build_dir_zip` 跳过。
+- FIFO/套接字等非常规文件只在 Unix 单元（`#[cfg(unix)]`）与 Linux 集成中创建；Windows CI 只跑单元且不创建 FIFO，链接、隐藏文件与归档等其余分支仍覆盖。
 - `?download=1` 对归档容器是容器下载；对真实目录与归档虚拟目录都只是列表页。
 - 空文件夹 zip 只有目录项；一些解压工具可能不显示该目录项，但 zip 结构上存在。

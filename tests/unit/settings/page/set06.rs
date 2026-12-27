@@ -32,6 +32,20 @@ async fn global_page_structure_fields_and_confirm_note() {
             "missing path row {id}"
         );
     }
+    let plugins_path = h.base_dir.join("plugins.toml").display().to_string();
+    let tools_path = h.base_dir.join("tools").display().to_string();
+    assert!(
+        html.contains(&format!(
+            "id=\"settings-plugins-path\" title=\"{plugins_path}\">{plugins_path}</code>"
+        )),
+        "global page must show the shared config dir supplied by the runtime: {html}"
+    );
+    assert!(
+        html.contains(&format!(
+            "id=\"settings-tools-path\" title=\"{tools_path}\">{tools_path}</code>"
+        )),
+        "global page must show the tools dir under the shared config dir: {html}"
+    );
     assert_eq!(html.matches("data-copy-config=\"").count(), 2);
     assert!(html.contains("aria-label=\"复制插件与格式化器路径\""));
     assert!(html.contains("aria-label=\"复制工具目录路径\""));

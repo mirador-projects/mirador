@@ -1,10 +1,8 @@
 //! SEC-06: HTML/XHTML top-level documents, source, download and archive entries.
 
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use mirador::plugin::PluginHost;
 use mirador::server::app;
 
 use super::common::*;
@@ -153,8 +151,7 @@ async fn disabled_html_plugin_keeps_html_an_attachment_on_the_main_origin() {
     let dir = html_fixture();
     let root = root_of(&dir);
     let html_bytes = std::fs::read(root.join("index.html")).unwrap();
-    let overrides = BTreeMap::from([("ext-html".to_string(), false)]);
-    let host = Arc::new(PluginHost::load(&overrides));
+    let host = Arc::new(builtins_without(&["ext-html"]));
     let app = app(state(&root).with_plugins(host));
 
     // ext-html off (PLG-02): the original bytes on the main origin as an

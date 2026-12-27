@@ -1,4 +1,5 @@
 use super::*;
+use crate::plugin::PluginHostEnv;
 
 pub(super) struct SettingsProcessLock {
     path: PathBuf,
@@ -99,7 +100,11 @@ pub(super) async fn prepare_settings_run(
     let limits = effective
         .limits()
         .map_err(|message| anyhow::anyhow!("资源限制配置无效：{message}"))?;
-    let plugins = Arc::new(PluginHost::load(&effective.plugins).with_format_limits(limits.format));
+    let plugin_env = PluginHostEnv::for_config_dir(&runtime_ctx.base_dir);
+    let plugins = Arc::new(
+        PluginHost::load_with_env(&plugin_env, &effective.plugins)
+            .with_format_limits(limits.format),
+    );
     let runtime = Arc::new(RuntimeSettings {
         snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
             startup: effective.clone(),

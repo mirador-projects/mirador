@@ -389,11 +389,14 @@ async fn tls_absolute_paths_pairing_and_invalid_material() {
     let h = Harness::new();
     let cookie = h.login().await;
     let before = h.read_settings();
-    let suffix = std::process::id();
-    let missing_cert = std::env::temp_dir().join(format!("mirador-missing-cert-{suffix}.pem"));
-    let missing_key = std::env::temp_dir().join(format!("mirador-missing-key-{suffix}.pem"));
-    let _ = std::fs::remove_file(&missing_cert);
-    let _ = std::fs::remove_file(&missing_key);
+    // Missing TLS files live under this test's temporary harness directory:
+    // absolute, never created, and never in the shared system temp directory.
+    let missing_cert = h.base_dir.join("missing-cert.pem");
+    let missing_key = h.base_dir.join("missing-key.pem");
+    assert!(
+        !missing_cert.exists() && !missing_key.exists(),
+        "the TLS fixtures must stay missing for the read-failure branch"
+    );
     let missing_cert = missing_cert.to_string_lossy().to_string();
     let missing_key = missing_key.to_string_lossy().to_string();
 

@@ -262,7 +262,10 @@ pub(super) async fn render_settings_page(
         tls: &tls,
         plugin_overrides: &snapshot.effective.plugins,
     });
-    let config_banner = settings_config_banner(&profile_location);
+    // The settings process always renders with a run-unit runtime that records
+    // the shared config directory; never re-read the process environment here.
+    let shared_config_dir = runtime.instance.base_dir.clone();
+    let config_banner = settings_config_banner(&profile_location, &shared_config_dir);
     let body = format!(
         "<div class=\"content-card settings-standalone-card\" id=\"settings-page\" data-session-ms=\"{session_ms}\">\
          <header class=\"settings-standalone-head\"><h1>设置</h1></header>\

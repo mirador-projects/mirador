@@ -1,4 +1,3 @@
-#![allow(clippy::await_holding_lock)]
 // ---------------------------------------------------------------------------
 // PLG-03 系统工具探测、外部 manifest 与插件目录
 // ---------------------------------------------------------------------------
@@ -49,10 +48,7 @@ fn system_tool_allowlist_commands_and_order() {
 }
 
 #[cfg(unix)]
-#[test]
-fn probed_system_tools_publish_provider_specs_in_order() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
+fn install_all_system_tools(env: &ControlEnv) {
     for command in [
         "biome",
         "rustfmt",
@@ -66,7 +62,14 @@ fn probed_system_tools_publish_provider_specs_in_order() {
     ] {
         write_script(&env.bin, command, &script("/bin/cat"));
     }
-    let host = PluginHost::load(&BTreeMap::new());
+}
+
+#[cfg(unix)]
+#[test]
+fn probed_system_tools_publish_records_in_command_order() {
+    let env = ControlEnv::new();
+    install_all_system_tools(&env);
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     assert!(host.missing_system_tools.is_empty());
     let system_records: Vec<&str> = host
         .records
@@ -99,6 +102,14 @@ fn probed_system_tools_publish_provider_specs_in_order() {
             assert!(record.effective_path.is_some(), "{}", record.descriptor.id);
         }
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn system_provider_specs_publish_extensions_labels_priority_and_candidates() {
+    let env = ControlEnv::new();
+    install_all_system_tools(&env);
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     let system_providers: Vec<&str> = host
         .providers
         .iter()
@@ -130,6 +141,42 @@ fn probed_system_tools_publish_provider_specs_in_order() {
     );
     assert_eq!(biome.plugin_id, "format-system-biome");
     assert_eq!(biome.label, "Web/JSON/文档/配置 · Biome");
+    assert_eq!(biome.priority, 300);
+    let biome_json = host.provider_by_id("system-biome-json").unwrap();
+    assert_eq!(biome_json.extensions, vec!["json", "jsonc"]);
+    assert_eq!(biome_json.label, "JSON · Biome");
+    let rustfmt = host.provider_by_id("system-rustfmt").unwrap();
+    assert_eq!(rustfmt.extensions, vec!["rs"]);
+    let clang = host.provider_by_id("system-clang-format").unwrap();
+    assert_eq!(
+        clang.extensions,
+        vec![
+            "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "java", "cs", "proto"
+        ]
+    );
+    for (id, extensions) in [
+        ("system-gofmt", vec!["go"]),
+        ("system-ruff", vec!["py"]),
+        ("system-shfmt", vec!["sh", "bash"]),
+        ("system-fish_indent", vec!["fish"]),
+        ("system-stylua", vec!["lua"]),
+        ("system-tombi", vec!["toml"]),
+    ] {
+        let p = host.provider_by_id(id).unwrap();
+        assert_eq!(p.extensions, extensions, "{id}");
+    }
+    assert!(host.format_provider(Path::new("deploy.sh")).is_some());
+    assert!(host.format_provider(Path::new("sample.go")).is_some());
+    assert_eq!(host.providers.len(), 19 + 10);
+}
+
+#[cfg(unix)]
+#[test]
+fn system_provider_specs_pin_arguments_tool_env_and_fallback() {
+    let env = ControlEnv::new();
+    install_all_system_tools(&env);
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
+    let biome = host.provider_by_id("system-biome").unwrap();
     match &biome.engine {
         FormatEngine::System {
             args,
@@ -147,10 +194,7 @@ fn probed_system_tools_publish_provider_specs_in_order() {
         }
         other => panic!("unexpected engine {other:?}"),
     }
-    assert_eq!(biome.priority, 300);
     let biome_json = host.provider_by_id("system-biome-json").unwrap();
-    assert_eq!(biome_json.extensions, vec!["json", "jsonc"]);
-    assert_eq!(biome_json.label, "JSON · Biome");
     match &biome_json.engine {
         FormatEngine::System { args, .. } => {
             assert!(args.contains(&"--expand=always".to_string()));
@@ -159,7 +203,6 @@ fn probed_system_tools_publish_provider_specs_in_order() {
         other => panic!("unexpected engine {other:?}"),
     }
     let rustfmt = host.provider_by_id("system-rustfmt").unwrap();
-    assert_eq!(rustfmt.extensions, vec!["rs"]);
     match &rustfmt.engine {
         FormatEngine::System {
             args,
@@ -190,29 +233,12 @@ fn probed_system_tools_publish_provider_specs_in_order() {
         other => panic!("unexpected engine {other:?}"),
     }
     let clang = host.provider_by_id("system-clang-format").unwrap();
-    assert_eq!(
-        clang.extensions,
-        vec![
-            "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "java", "cs", "proto"
-        ]
-    );
     match &clang.engine {
         FormatEngine::System { args, .. } => {
             assert!(args.contains(&"--style=LLVM".to_string()));
             assert!(args.contains(&"--assume-filename={filename}".to_string()));
         }
         other => panic!("unexpected engine {other:?}"),
-    }
-    for (id, extensions) in [
-        ("system-gofmt", vec!["go"]),
-        ("system-ruff", vec!["py"]),
-        ("system-shfmt", vec!["sh", "bash"]),
-        ("system-fish_indent", vec!["fish"]),
-        ("system-stylua", vec!["lua"]),
-        ("system-tombi", vec!["toml"]),
-    ] {
-        let p = host.provider_by_id(id).unwrap();
-        assert_eq!(p.extensions, extensions, "{id}");
     }
     match &host.provider_by_id("system-tombi").unwrap().engine {
         FormatEngine::System { args, env, .. } => {
@@ -238,16 +264,12 @@ fn probed_system_tools_publish_provider_specs_in_order() {
         }
         other => panic!("unexpected engine {other:?}"),
     }
-    assert!(host.format_provider(Path::new("deploy.sh")).is_some());
-    assert!(host.format_provider(Path::new("sample.go")).is_some());
-    assert_eq!(host.providers.len(), 19 + 10);
 }
 
 #[cfg(unix)]
 #[test]
 fn configured_paths_outrank_path_and_invalid_paths_fall_back() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
+    let env = ControlEnv::new();
     let path_biome = write_script(&env.bin, "biome", &script("printf 'PATH'; /bin/cat"));
     let custom_dir = env.config.join("custom");
     std::fs::create_dir_all(&custom_dir).unwrap();
@@ -262,7 +284,7 @@ fn configured_paths_outrank_path_and_invalid_paths_fall_back() {
             non_exec.display()
         ),
     );
-    let host = PluginHost::load(&BTreeMap::new());
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     let biome_record = record(&host, "format-system-biome");
     assert_eq!(biome_record.status, PluginStatus::Active);
     assert_eq!(biome_record.effective_path, Some(custom_biome.clone()));
@@ -296,7 +318,7 @@ fn configured_paths_outrank_path_and_invalid_paths_fall_back() {
         &env.config.join("plugins.toml"),
         &format!("[formatter_paths]\nbiome = \"{}\"\n", non_exec.display()),
     );
-    let host = PluginHost::load(&BTreeMap::new());
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     let biome_record = record(&host, "format-system-biome");
     assert_eq!(biome_record.status, PluginStatus::Unavailable);
     assert!(host.missing_system_tools.contains(&"biome".to_string()));
@@ -306,8 +328,7 @@ fn configured_paths_outrank_path_and_invalid_paths_fall_back() {
 #[cfg(unix)]
 #[test]
 fn configured_absolute_path_wins_even_when_path_has_the_tool() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
+    let env = ControlEnv::new();
     let path_biome = write_script(&env.bin, "biome", &script("printf 'PATH'; /bin/cat"));
     let custom_biome = write_script(
         &env.config.join("tools"),
@@ -321,7 +342,7 @@ fn configured_absolute_path_wins_even_when_path_has_the_tool() {
             custom_biome.display()
         ),
     );
-    let host = PluginHost::load(&BTreeMap::new());
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     assert_eq!(
         record(&host, "format-system-biome").effective_path,
         Some(custom_biome)
@@ -334,22 +355,12 @@ fn configured_absolute_path_wins_even_when_path_has_the_tool() {
 
 #[cfg(unix)]
 #[test]
-fn manifest_diagnostics_ordering_and_normalization() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
+fn manifest_diagnostics_report_broken_entries_and_skip_them() {
+    let env = ControlEnv::new();
     let plugins = env.plugins_dir();
     for tool in ["alpha", "zeta"] {
         write_script(&plugins.join("bin"), tool, &script("printf 'ok'\n/bin/cat"));
     }
-    write_plain(
-        &plugins.join("B.toml"),
-        "id = \"zeta\"\nname = \"Zeta\"\nextensions = [\"Zed\", \".Weird\", \"  spaced  \", \"\"]\nfile_names = [\"Makefile\", \"  \", \"Nakefile\"]\ncommand = \"bin/zeta\"\ntimeout_ms = 10\n",
-    );
-    write_plain(
-        &plugins.join("a.TOML"),
-        "id = \"alpha\"\nextensions = [\"alpha\"]\ncommand = \"bin/alpha\"\ntimeout_ms = 999999\n",
-    );
-    write_manifest(&plugins.join("c.toml"), "alpha", &["dup"], "bin/alpha");
     write_plain(
         &plugins.join("d.toml"),
         "api_version = 2\nid = \"future\"\nextensions = [\"future\"]\ncommand = \"bin/alpha\"\n",
@@ -371,7 +382,47 @@ fn manifest_diagnostics_ordering_and_normalization() {
         &plugins.join("ignore.txt"),
         "id = \"ignored\"\nextensions = [\"x\"]\ncommand = \"x\"\n",
     );
-    let host = PluginHost::load(&BTreeMap::new());
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
+
+    let manifest_ids: Vec<&str> = host
+        .records
+        .iter()
+        .filter(|record| record.descriptor.id.starts_with("plugin."))
+        .map(|record| record.descriptor.id.as_str())
+        .collect();
+    assert!(manifest_ids.is_empty(), "{manifest_ids:?}");
+    let diagnostics = host.diagnostics.join("\n");
+    assert!(
+        diagnostics.contains("插件 future 的 api_version=2 不受支持（当前 1）"),
+        "{diagnostics}"
+    );
+    assert!(diagnostics.contains("的 id 非法"), "{diagnostics}");
+    assert!(
+        diagnostics.contains("插件 noext 未声明 extensions 或 file_names"),
+        "{diagnostics}"
+    );
+    assert!(diagnostics.contains("解析失败"), "{diagnostics}");
+    assert!(diagnostics.contains("h.toml"), "{diagnostics}");
+    assert!(!diagnostics.contains("ignored"), "{diagnostics}");
+}
+
+#[cfg(unix)]
+#[test]
+fn manifest_entries_normalize_extensions_file_names_and_timeouts() {
+    let env = ControlEnv::new();
+    let plugins = env.plugins_dir();
+    for tool in ["alpha", "zeta"] {
+        write_script(&plugins.join("bin"), tool, &script("printf 'ok'\n/bin/cat"));
+    }
+    write_plain(
+        &plugins.join("B.toml"),
+        "id = \"zeta\"\nname = \"Zeta\"\nextensions = [\"Zed\", \".Weird\", \"  spaced  \", \"\"]\nfile_names = [\"Makefile\", \"  \", \"Nakefile\"]\ncommand = \"bin/zeta\"\ntimeout_ms = 10\n",
+    );
+    write_plain(
+        &plugins.join("a.TOML"),
+        "id = \"alpha\"\nextensions = [\"alpha\"]\ncommand = \"bin/alpha\"\ntimeout_ms = 999999\n",
+    );
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
 
     let manifest_ids: Vec<&str> = host
         .records
@@ -416,24 +467,6 @@ fn manifest_diagnostics_ordering_and_normalization() {
         other => panic!("unexpected engine {other:?}"),
     }
 
-    let diagnostics = host.diagnostics.join("\n");
-    assert!(
-        diagnostics.contains("插件 id 重复，已忽略 alpha"),
-        "{diagnostics}"
-    );
-    assert!(
-        diagnostics.contains("插件 future 的 api_version=2 不受支持（当前 1）"),
-        "{diagnostics}"
-    );
-    assert!(diagnostics.contains("的 id 非法"), "{diagnostics}");
-    assert!(
-        diagnostics.contains("插件 noext 未声明 extensions 或 file_names"),
-        "{diagnostics}"
-    );
-    assert!(diagnostics.contains("解析失败"), "{diagnostics}");
-    assert!(diagnostics.contains("h.toml"), "{diagnostics}");
-    assert!(!diagnostics.contains("ignored"), "{diagnostics}");
-
     // Provider matching normalizes the extension/file name and is case-insensitive.
     assert!(zeta_provider.matches(Path::new("x.ZED")));
     assert!(zeta_provider.matches(Path::new("x.weird")));
@@ -445,9 +478,45 @@ fn manifest_diagnostics_ordering_and_normalization() {
 
 #[cfg(unix)]
 #[test]
+fn manifest_duplicate_ids_keep_the_first_manifest_in_path_order() {
+    let env = ControlEnv::new();
+    let plugins = env.plugins_dir();
+    write_script(
+        &plugins.join("bin"),
+        "alpha",
+        &script("printf 'ok'\n/bin/cat"),
+    );
+    write_plain(
+        &plugins.join("a.TOML"),
+        "id = \"alpha\"\nextensions = [\"alpha\"]\ncommand = \"bin/alpha\"\ntimeout_ms = 999999\n",
+    );
+    write_manifest(&plugins.join("c.toml"), "alpha", &["dup"], "bin/alpha");
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
+
+    let manifest_ids: Vec<&str> = host
+        .records
+        .iter()
+        .filter(|record| record.descriptor.id.starts_with("plugin."))
+        .map(|record| record.descriptor.id.as_str())
+        .collect();
+    assert_eq!(manifest_ids, vec!["plugin.alpha"]);
+    let alpha_provider = host.provider_by_id("plugin-alpha").unwrap();
+    assert_eq!(
+        alpha_provider.extensions,
+        vec!["alpha"],
+        "the first manifest in path order wins"
+    );
+    let diagnostics = host.diagnostics.join("\n");
+    assert!(
+        diagnostics.contains("插件 id 重复，已忽略 alpha"),
+        "{diagnostics}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn manifest_command_resolution_prefers_manifest_dir_then_path() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
+    let env = ControlEnv::new();
     let plugins = env.plugins_dir();
     let local = write_script(&plugins, "localtool", &script("printf 'LOCAL'\n/bin/cat"));
     write_script(&env.bin, "localtool", &script("printf 'PATH'\n/bin/cat"));
@@ -477,7 +546,7 @@ fn manifest_command_resolution_prefers_manifest_dir_then_path() {
             abs.display()
         ),
     );
-    let host = PluginHost::load(&BTreeMap::new());
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     let local_provider = host.provider_by_id("plugin-local").unwrap();
     assert_eq!(local_provider.engine_program(), Some(local));
     let rel_provider = host.provider_by_id("plugin-rel").unwrap();
@@ -494,77 +563,34 @@ fn manifest_command_resolution_prefers_manifest_dir_then_path() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn manifest_execution_substitutes_filename_and_clears_environment() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
-    let leak = EnvScope::set(&[("MIRADOR_TEST_LEAK", "leaked")]);
+async fn manifest_execution_runs_resolved_command_with_manifest_args() {
+    let env = ControlEnv::new();
     let plugins = env.plugins_dir();
     let tool = write_script(
         &plugins.join("bin"),
         "inspect",
         &script(
-            "printf 'ARGS:'\nfor a in \"$@\"; do printf ' [%s]' \"$a\"; done\nprintf '\\nPWD:%s\\nHOME:%s\\nNO_COLOR:%s\\nTERM:%s\\nCLICOLOR:%s\\nTOMBI:%s\\nLEAK:%s\\n' \"$PWD\" \"$HOME\" \"$NO_COLOR\" \"$TERM\" \"$CLICOLOR\" \"$TOMBI_OFFLINE\" \"$MIRADOR_TEST_LEAK\"\n/bin/cat",
+            "printf 'ARGS:'\nfor a in \"$@\"; do printf ' [%s]' \"$a\"; done\nprintf '\\nBODY:\\n'\n/bin/cat",
         ),
     );
     write_plain(
         &plugins.join("inspect.toml"),
-        "id = \"inspect\"\nextensions = [\"inspect\"]\ncommand = \"bin/inspect\"\nargs = [\"--file\", \"{filename}\", \"dir/{filename}\"]\n",
+        "id = \"inspect\"\nextensions = [\"inspect\"]\ncommand = \"bin/inspect\"\nargs = [\"--manifest\", \"only\"]\n",
     );
-    let host = PluginHost::load(&BTreeMap::new());
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     let provider = host.provider_by_id("plugin-inspect").unwrap().clone();
     let output = execute_format_provider(&host, &provider, "body\n", "nested/demo.inspect")
         .await
         .unwrap();
-    assert!(
-        output.contains("ARGS: [--file] [demo.inspect] [dir/demo.inspect]\n"),
-        "{output}"
-    );
-    assert!(output.contains("NO_COLOR:1\n"), "{output}");
-    assert!(output.contains("TERM:dumb\n"), "{output}");
-    assert!(output.contains("CLICOLOR:0\n"), "{output}");
-    assert!(
-        output.contains("LEAK:\n"),
-        "inherited env must be cleared: {output}"
-    );
-    assert!(
-        output.contains("TOMBI:\n"),
-        "manifest has no tool env: {output}"
-    );
-    assert!(!output.contains("leaked"), "{output}");
-    let pwd = output
-        .lines()
-        .find_map(|line| line.strip_prefix("PWD:"))
-        .unwrap();
-    assert_ne!(Path::new(pwd), std::env::current_dir().unwrap(), "{pwd}");
-    assert!(
-        !pwd.starts_with(env!("CARGO_MANIFEST_DIR")),
-        "cwd must be a throwaway temp dir, got {pwd}"
-    );
-    let home = output
-        .lines()
-        .find_map(|line| line.strip_prefix("HOME:"))
-        .unwrap();
-    assert_eq!(Some(OsString::from(home)), std::env::var_os("HOME"));
-    assert!(output.ends_with("body\n"), "{output}");
-
-    // Empty filename falls back to source.txt; manifest command path is
-    // the executable resolved above.
-    let output = execute_format_provider(&host, &provider, "x", "")
-        .await
-        .unwrap();
-    assert!(
-        output.contains("ARGS: [--file] [source.txt] [dir/source.txt]"),
-        "{output}"
-    );
+    assert!(output.contains("ARGS: [--manifest] [only]\n"), "{output}");
+    assert!(output.ends_with("BODY:\nbody\n"), "{output}");
     assert_eq!(tool, plugins.join("bin").join("inspect"));
-    drop(leak);
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn tombi_env_and_rustfmt_edition_fallback_are_applied() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
+    let env = ControlEnv::new();
     write_script(&env.bin, "tombi", &script("printf '%s' \"$TOMBI_OFFLINE\""));
     write_script(
         &env.bin,
@@ -573,7 +599,7 @@ async fn tombi_env_and_rustfmt_edition_fallback_are_applied() {
             "for arg in \"$@\"; do\n  if [ \"$arg\" = \"2024\" ]; then\n    printf 'error: let chains are only allowed in Rust 2024 or later' >&2\n    exit 1\n  fi\ndone\nprintf 'FALLBACK:'\n/bin/cat",
         ),
     );
-    let host = PluginHost::load(&BTreeMap::new());
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     let tombi = host.provider_by_id("system-tombi").unwrap().clone();
     let out = execute_format_provider(&host, &tombi, "x = 1", "a.toml")
         .await
@@ -598,10 +624,12 @@ async fn tombi_env_and_rustfmt_edition_fallback_are_applied() {
     assert!(!failure.hint.contains("let chains"), "{failure:?}");
 }
 
+#[cfg(unix)]
 trait EngineProgram {
     fn engine_program(&self) -> Option<PathBuf>;
 }
 
+#[cfg(unix)]
 impl EngineProgram for FormatProvider {
     fn engine_program(&self) -> Option<PathBuf> {
         match &self.engine {

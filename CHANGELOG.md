@@ -8,6 +8,16 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### 单元测试去耦、显式环境注入与静态契约治理
+
+- **生产侧显式环境注入**：`settings` 增加 `config_dir_from`/`prepare_config_dir_from`/`plugins_path_display_in`，plugin config 增加 `load_plugin_config_in`/`format_max_upload_limit_in`/`plugin_config_revision_in`/`prepare_plugin_config_update_in`/`update_plugin_config_in`（旧无参 API 保留为兼容包装）；新增 `PluginHostEnv`（config_dir、PATH、HOME、SystemRoot、exe 插件目录）与 `PluginHost::load_with_env`，discovery/ManifestPlugin 使用显式 PATH，formatter 子进程使用 host 环境快照、不再读 `std::env`；设置页、全局页、boot/settings 进程用 `runtime.instance.base_dir`/`for_config_dir` 显式目录；移除 `FormatterProcessEnv::from_process` 回退与旧 discovery 包装。行为保持不变。
+- **测试去环境耦合**：settings 9 个 `#[ignore]` helper 降为 1 个（仅空白 `MIRADOR_CONFIG_DIR` 回退 `ProjectDirs`），其余 SET-01/02/03 用例直接调用显式目录 API；`unit_plugins` 删除 `ENV_LOCK`/`EnvScope`/`EnvLock`/`set_var`，改用 `PluginHostEnv`，`env -i` 污染环境运行仍 63 passed；media 删除 `ENV_LOCK`/`MIRADOR_CONFIG_DIR` 修改，media/security/ui/export 的插件关闭测试用 `tests/support/plugin_host.rs::builtins_without`；设置页测试新增 base_dir 路径断言并在 `MIRADOR_CONFIG_DIR=/nonexistent` 下通过。
+- **时序与外部工具**：SET-04 删除 380ms/220ms 实时等待与轮询，150ms 节流/约 300ms 延迟删除由真实二进制集成覆盖，单元保留确定性锁/会话边界；SEC-09 删除 openssl 缺失时静默跳过，有效证书/错配正例迁入集成，单元只保留跨平台坏输入；BRW-05 改用 `libc::mkfifo` 并显式断言。
+- **plugins 超级测试与去重**：plg_03 8→12、plg_07 6→18 拆分；PLG-04/10 的 `plugins.toml` 读取/诊断/revision/更新/上传校验归 SET-02/03；PLG-03/PLG-07 执行环境按 manifest 与 system formatter 归属收窄；PLG-04 两条精确断言迁入 SET-03；PLG-05/08 不同层覆盖保留。
+- **静态源码契约**：新增 `tests/check-source-contracts.mjs`（940 行、392 项检查，跨平台 Node fs/path，登记 `run-all.sh` 与 CI Ubuntu+Windows）集中 UI/导出/源码/Markdown/plugins 的跨层常量、回退、资源嵌入/安全不变量与固定文案；删除 27 个纯静态测试函数及私有方法签名/内部变量/大段模板/压缩 CSS 断言；保留 UI shell authored CSS、UI-11 用户文案与 DLV 交付元数据契约；CSS 级联从 `app.ts` 读取，修复 `tables.css` 漂移。
+- **文档与规范**：同步 SET/PLG/SEC/BRW/UI/SRC/EXP/MD/DLV 验证映射与已知边界、`tests/README.md`、`AGENTS.md`、验收索引与报告证据。
+- **验收**：`bash tests/run-all.sh` 全量通过（`ALL LOCAL CHECKS PASSED`）：**526** 项 Rust 测试（1 ignored / 0 failed）、**88** 功能点 / **8599** 条断言、**1379** 分支行、**1461** 文档链接；源码契约 **392** 项；代码规模生产 135 文件 / 测试 254 文件 / 生产函数 1806，超限 0。说明与证据见 `docs/testing/reports/2026-12-27-unit-test-decoupling.md` 与 `docs/testing/evidence/2026-12-27/unit-test-decoupling/`。
+
 ### 移除全文搜索（保留主岛页内查找）
 
 - **全文搜索整体移除**：删除 `/search` 路由与搜索页、顶栏搜索入口/弹层、`/` 快捷键、

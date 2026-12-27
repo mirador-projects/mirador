@@ -1,0 +1,20 @@
+$ node tests/check-source-contracts.mjs | tail -n 3
+PASS PLG-10 — settings-link never copies the shared plugins.toml
+
+source contracts OK (392 checks)
+
+$ wc -l tests/check-source-contracts.mjs
+     940 tests/check-source-contracts.mjs
+
+$ cargo test --locked --test unit_ui --test unit_export --test unit_source --test unit_markdown --test unit_delivery --test unit_plugins
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.73s
+test result: ok. 74 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+test result: ok. 63 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.19s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 67 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+Static migration summary:
+- Removed 11 non-plugin static test functions and 16 plugin static test functions; moved cross-layer constants/fallbacks/mappings into tests/check-source-contracts.mjs (392 checks).
+- UI shell authored CSS assertions, UI-11 copy assertions and DLV delivery/CI metadata checks retained intentionally.
+- Plugins super tests split: plg_03 8→12, plg_07 6→18; duplicate config/upload/execution assertions handed to SET-02/03 or PLG-07; PLG-04 exact assertions moved to SET-03.

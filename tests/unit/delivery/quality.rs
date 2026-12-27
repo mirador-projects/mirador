@@ -25,6 +25,7 @@ mod dlv_04_engineering_gates {
             "cargo test --locked",
             "node tests/check-feature-map.mjs",
             "node tests/check-doc-links.mjs",
+            "node tests/check-source-contracts.mjs",
             "node tests/check-css-baseline.mjs",
             "node tests/check-js-baseline.mjs",
             "node tests/check-code-standards.mjs",
@@ -52,6 +53,7 @@ mod dlv_04_engineering_gates {
             "cargo test --locked",
             "node tests/check-feature-map.mjs",
             "node tests/check-doc-links.mjs",
+            "node tests/check-source-contracts.mjs",
             "node tests/check-css-baseline.mjs",
             "node tests/check-js-baseline.mjs",
             "node tests/check-code-standards.mjs",
@@ -77,6 +79,7 @@ mod dlv_04_engineering_gates {
             "tests/check-js-baseline.mjs",
             "tests/check-code-standards.mjs",
             "tests/check-feature-map.mjs",
+            "tests/check-source-contracts.mjs",
             "tests/perf-source.mjs",
             "tests/smoke-artifact.sh",
             "tests/baseline-probe.mjs",
@@ -100,6 +103,9 @@ mod dlv_04_engineering_gates {
         assert!(feature_map.contains("feature-taxonomy.json"));
         assert!(feature_map.contains("--write"));
         assert!(feature_map.contains("feature map OK"));
+        let contracts = text("tests/check-source-contracts.mjs");
+        assert!(contracts.contains("source contracts OK"));
+        assert!(contracts.contains("process.exitCode = 1"));
     }
 
     #[test]

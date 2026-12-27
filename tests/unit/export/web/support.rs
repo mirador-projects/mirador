@@ -13,9 +13,11 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::plugin::PluginHost;
 use mirador::server::AppState;
 use tower::ServiceExt;
+
+#[path = "../../../support/plugin_host.rs"]
+mod plugin_host;
 
 pub(super) fn fixture_root(id: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -28,12 +30,18 @@ pub(super) fn state(root: &Path) -> AppState {
     AppState::new(fs::canonicalize(root).unwrap(), 0)
 }
 
+/// State whose plugin host has some built-in extensions switched off.
+///
+/// `overrides` keeps the loader-shaped `(plugin_id, enabled)` pairs; only
+/// `false` entries (disabling a built-in) are supported because the host is
+/// built from `PluginHost::builtins()` without host probing.
 pub(super) fn with_plugins(state: AppState, overrides: &[(&str, bool)]) -> AppState {
-    let map = overrides
-        .iter()
-        .map(|(id, enabled)| ((*id).to_string(), *enabled))
-        .collect();
-    state.with_plugins(Arc::new(PluginHost::load(&map)))
+    assert!(
+        overrides.iter().all(|(_, enabled)| !*enabled),
+        "with_plugins only supports disabling built-in plugins"
+    );
+    let disabled: Vec<&str> = overrides.iter().map(|(id, _)| *id).collect();
+    state.with_plugins(Arc::new(plugin_host::builtins_without(&disabled)))
 }
 
 pub(super) async fn send(app: Router, request: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {

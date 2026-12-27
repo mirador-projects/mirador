@@ -1,0 +1,44 @@
+$ grep -rn "std::env::var\\|set_var\\|remove_var\\|env::var" src | grep -v "env::var_os(\\\"PATH\\\")\\|MIRADOR_CONFIG_DIR\\|HOME\\|SystemRoot"
+src/plugin/discovery.rs:332:        let path_value = std::env::var_os("PATH");
+src/plugin/discovery.rs:337:            home: std::env::var_os("HOME"),
+src/plugin/discovery.rs:338:            system_root: std::env::var_os("SystemRoot"),
+src/instances_cli.rs:134:    if let Ok(value) = std::env::var("COLUMNS")
+src/settings.rs:40:    let raw = std::env::var_os("MIRADOR_CONFIG_DIR");
+src/settings.rs:55:    let raw = std::env::var_os("MIRADOR_CONFIG_DIR");
+
+$ grep -rn "config_dir()\\|plugins_path_display()\\|load_plugin_config()\\|format_max_upload_limit()\\|plugin_config_revision()\\|PluginHost::load(" src
+src/plugin/config.rs:38:pub fn load_plugin_config() -> (PluginConfig, Vec<String>) {
+src/plugin/config.rs:39:    let dir = crate::settings::config_dir();
+src/plugin/config.rs:111:pub fn format_max_upload_limit() -> u64 {
+src/plugin/config.rs:112:    let dir = crate::settings::config_dir();
+src/plugin/config.rs:137:pub fn plugin_config_revision() -> String {
+src/plugin/config.rs:138:    let Some(dir) = crate::settings::config_dir() else {
+src/plugin/config.rs:194:    let Some(dir) = crate::settings::config_dir() else {
+src/plugin/discovery.rs:317:            config_dir: crate::settings::config_dir(),
+src/main.rs:238:    let base = settings::config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
+src/settings.rs:65:pub fn plugins_path_display() -> String {
+
+$ grep -rn "PluginHost::load_with_env\\|for_config_dir" src
+src/plugin/format.rs:8:/// [`PluginHost::load_with_env`] and [`PluginHost::with_formatter_env`] fill
+src/plugin/discovery.rs:291:/// [`PluginHostEnv::from_process`] or [`PluginHostEnv::for_config_dir`]. Tests
+src/plugin/discovery.rs:324:    pub fn for_config_dir(dir: &Path) -> Self {
+src/server/settings_ui/global.rs:57:    let plugin_env = PluginHostEnv::for_config_dir(base);
+src/server/settings_ui/global.rs:58:    let plugins = Arc::new(PluginHost::load_with_env(&plugin_env, &BTreeMap::new()));
+src/server/settings_ui/process.rs:103:    let plugin_env = PluginHostEnv::for_config_dir(&runtime_ctx.base_dir);
+src/server/settings_ui/process.rs:105:        PluginHost::load_with_env(&plugin_env, &effective.plugins)
+src/server/boot.rs:170:    let plugin_env = PluginHostEnv::for_config_dir(&instance_ctx.base_dir);
+src/server/boot.rs:172:        PluginHost::load_with_env(&plugin_env, &effective.plugins)
+src/plugin.rs:744:    /// [`PluginHost::load_with_env`].
+
+$ git diff --stat -- src
+ src/plugin.rs                       |  50 ++++++++--
+ src/plugin/config.rs                |  47 ++++++++--
+ src/plugin/discovery.rs             | 176 ++++++++++++++++++++++++++++++++----
+ src/plugin/format.rs                |  35 ++++++-
+ src/server/boot.rs                  |   7 +-
+ src/server/settings_ui/editor.rs    |   5 +-
+ src/server/settings_ui/global.rs    |  82 ++++++++++-------
+ src/server/settings_ui/page_form.rs |   7 +-
+ src/server/settings_ui/process.rs   |   7 +-
+ src/settings.rs                     |  46 +++++++---
+ 10 files changed, 374 insertions(+), 88 deletions(-)

@@ -25,6 +25,9 @@ cargo test --test unit_runtime
 # 校验并重建功能索引
 node tests/check-feature-map.mjs
 node tests/check-feature-map.mjs --write
+
+# 跨层静态契约（真实常量、回退、资源嵌入/安全不变量与固定文案）
+node tests/check-source-contracts.mjs
 ```
 
 集成运行器按「小类」拆成独立子进程并行执行（默认最多 4 个）；每个场景由运行器调用 `copyFixture` 把所属夹具的 `root/` 复制到临时目录，结束后清理。场景通过 `ctx.fixtureRoot` 使用副本，绝不修改 `tests/fixtures/` 源文件。
@@ -67,6 +70,11 @@ export const features = [
 - 每个功能点在小类文件中有一个 `mod <feature_module>`（例如 `mod run_10_instances_output`），与规范 frontmatter 的 `unit` 字段一致。
 - 纯函数/类型/渲染/编码/配置/插件宿主等优先在 Rust 层覆盖分支；HTTP 路由与浏览器交互在集成场景覆盖。
 - 单元测试可以直接构造公开类型、调用公开函数、读临时目录；不得修改仓库文件。
+- 共享测试辅助放同目录 `common.rs`/`support.rs`/`harness.rs` 或 `tests/support/`（Rust 辅助）；新增辅助模块不改 feature 模块名与规范 frontmatter 的 `unit` 路径。`unit_plugins` 用 `PluginHostEnv` 显式注入 config/PATH/HOME/插件目录与 formatter 环境，测试不读写进程环境；`unit_settings` 配置用例直接调用显式目录 API（`config_dir_from`/`prepare_config_dir_from` 与 `*_in`），只有空白 `MIRADOR_CONFIG_DIR` 回退 `ProjectDirs` 保留唯一 `#[ignore]` 子进程 helper（`config/_probe.rs` + `_isolated_env.rs`，`MIRADOR_TEST_ISOLATED` 标记，不能单独运行）。
+- 只验证服务器渲染/路由且需要关闭某个内置插件的测试，用 `tests/support/plugin_host.rs::builtins_without` 构造无宿主读取的 host，不要调用 `PluginHost::load`；插件组合、诊断和真实 `plugins.toml`/PATH 行为仍由 `unit_plugins` 的显式 `PluginHostEnv` 测试与集成场景覆盖。
+- 静态契约分层：行为可观测的页面 DOM/HTTP/路由/导出行为与文案由集成场景或服务端行为断言覆盖，不再逐字断言生产源码；行为观察不到或跨 Rust/TS/CSS 的真实常量、回退规则、资源嵌入/安全不变量与固定文案集中到 [`check-source-contracts.mjs`](check-source-contracts.mjs)（跨平台、只用 Node `fs`/`path`，逐项 PASS/FAIL、失败非零退出，在 `run-all.sh` 与 CI 的 Ubuntu/Windows `test` job 运行）。私有函数签名、内部变量、大段模板/分支字面量与压缩 CSS 不作为契约。
+- `check-source-contracts.mjs` 当前按功能分组（392 项检查）：CSS 导入图（所有 authored 样式表进入构建）、UI-07（loading 常量/角色/回退 CSS）、SRC-02（分块/Worker 阈值与 `@supports` 回退）、SRC-04（查找/复制/minimap 常量与布局 CSS）、EXP-01..05（导出信任门禁移除、PNG 缩放/打印、单文件 HTML 嵌入与 CORS 成功分支、递归路由/确认文案、token 池常量）、MD-05（表格 CSS/列宽运行时/构建入口）、PLG-04（插件卡片/开关/依赖/帮助 hooks 与诊断文案）、PLG-06（格式化属性/阈值/事件/弹窗 hooks）、PLG-07（`/_format` 路由/字段/上限/客户端请求）、PLG-08（Worker 构建入口/嵌入资产/曝光/CSP/超时）、PLG-09（内容门家族/Prettier 选项/弹窗 hooks）、PLG-10（CLI/设置字段/上传存储边界）；新增跨层契约优先登记到对应分组，而不是回到 Rust 逐字断言。
+- UI shell 的 authored CSS 断言保留在 `tests/unit/ui/shell/`：这些断言只读 `web/src/styles/*.css`（按 `web/src/app.ts` 的实际导入顺序拼接，不手写文件清单），用于锁定可读选择器、级联顺序与无障碍/移动断点契约；跨层常量与回退规则仍归 `check-source-contracts.mjs`。新增样式表只需在 `app.ts` 导入，脚本会校验所有 authored CSS 都进入构建。
 - 不新增生产代码仅为了测试；如果行为有疑问，先以实际运行结果为准并在规范「已知边界」记录，同时告知 Lead。
 
 ## 规范约定
@@ -99,6 +107,7 @@ integration: tests/integration/runtime/ops.mjs
 - `tests/check-doc-links.mjs`、`tests/check-css-baseline.mjs`、`tests/check-js-baseline.mjs`
 - `tests/check-code-standards.mjs`（含 `tests/code-size-baseline.json`）
 - `tests/check-feature-map.mjs`（功能、规范、夹具、单元、集成追踪）
+- `tests/check-source-contracts.mjs`（跨层源码契约：真实常量、回退/资源嵌入/安全不变量与固定文案；跨平台，CI Ubuntu + Windows）
 - `tests/perf-source.mjs`、`tests/smoke-artifact.sh`、`tests/baseline-probe.mjs`
 - 依赖审计：`cargo audit` / `cargo deny check advisories licenses bans sources`
 

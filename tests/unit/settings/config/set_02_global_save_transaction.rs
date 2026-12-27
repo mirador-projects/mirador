@@ -8,6 +8,12 @@
 //! snapshot, cleaning the temp file and removing newly created tools) is
 //! exercised against the real binary in `tests/integration/settings/config.mjs`
 //! SET-02.
+//!
+//! Every test below creates its own temporary config directory and drives the
+//! explicit-directory APIs (`prepare_plugin_config_update_in`,
+//! `update_plugin_config_in`, `load_plugin_config_in`,
+//! `plugin_config_revision_in`), so nothing depends on the process-global
+//! `MIRADOR_CONFIG_DIR` or launches a helper child binary.
 
 use super::*;
 use std::sync::mpsc;
@@ -16,7 +22,8 @@ use std::time::Duration;
 
 use mirador::fsutil::atomic_temp_path;
 use mirador::plugin::{
-    load_plugin_config, plugin_config_revision, prepare_plugin_config_update, update_plugin_config,
+    load_plugin_config_in, plugin_config_revision_in, prepare_plugin_config_update_in,
+    update_plugin_config_in,
 };
 
 #[test]
@@ -24,46 +31,14 @@ fn staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched(
     let parent = tempfile::tempdir().unwrap();
     let config_dir = parent.path().join("config");
     std::fs::create_dir_all(&config_dir).unwrap();
-    run_helper!(
-        "helper_staged_plugins_update_commits",
-        "MIRADOR_CONFIG_DIR" => std::fs::canonicalize(&config_dir).unwrap(),
-    );
-}
-
-#[test]
-fn prepare_holds_the_lock_and_rejects_concurrent_or_stale_writers() {
-    let parent = tempfile::tempdir().unwrap();
-    let config_dir = parent.path().join("config");
-    std::fs::create_dir_all(&config_dir).unwrap();
-    run_helper!(
-        "helper_prepare_holds_lock_and_checks_revision",
-        "MIRADOR_CONFIG_DIR" => std::fs::canonicalize(&config_dir).unwrap(),
-    );
-}
-
-#[test]
-fn failed_plugins_write_leaves_the_existing_target_in_place() {
-    let parent = tempfile::tempdir().unwrap();
-    let config_dir = parent.path().join("config");
-    std::fs::create_dir_all(&config_dir).unwrap();
-    run_helper!(
-        "helper_failed_plugins_write_is_left_for_rollback",
-        "MIRADOR_CONFIG_DIR" => std::fs::canonicalize(&config_dir).unwrap(),
-    );
-}
-
-#[test]
-#[ignore = "invoked by staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched"]
-fn helper_staged_plugins_update_commits() {
-    let config_dir = helper_path("MIRADOR_CONFIG_DIR");
     let path = config_dir.join("plugins.toml");
     let trust_path = config_dir.join("trust.toml");
     let old_trust = "[roots.\"/old/root\"]\ntrusted = true\nsecurity_level = 2\n";
     std::fs::write(&trust_path, old_trust).unwrap();
     assert!(!path.exists());
-    assert_eq!(plugin_config_revision(), EMPTY_SHA256);
+    assert_eq!(plugin_config_revision_in(&config_dir), EMPTY_SHA256);
 
-    let prepared = prepare_plugin_config_update(EMPTY_SHA256, |config| {
+    let prepared = prepare_plugin_config_update_in(&config_dir, EMPTY_SHA256, |config| {
         config
             .formatter_paths
             .insert("biome".to_string(), "/opt/biome".to_string());
@@ -78,11 +53,11 @@ fn helper_staged_plugins_update_commits() {
         !path.exists(),
         "prepare stages the update without making it visible"
     );
-    assert_eq!(plugin_config_revision(), EMPTY_SHA256);
+    assert_eq!(plugin_config_revision_in(&config_dir), EMPTY_SHA256);
 
     prepared.commit().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(plugin_config_revision(), sha256_text(&text));
+    assert_eq!(plugin_config_revision_in(&config_dir), sha256_text(&text));
     assert!(text.contains("biome = \"/opt/biome\""), "{text}");
     assert!(text.contains("format_max_upload_bytes = \"64M\""), "{text}");
     assert!(
@@ -99,7 +74,7 @@ fn helper_staged_plugins_update_commits() {
         !atomic_temp_path(&path).exists(),
         "the staged temp file is renamed into place"
     );
-    let (loaded, diagnostics) = load_plugin_config();
+    let (loaded, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     assert_eq!(
         loaded.formatter_paths.get("biome").map(String::as_str),
@@ -114,13 +89,14 @@ fn helper_staged_plugins_update_commits() {
 }
 
 #[test]
-#[ignore = "invoked by prepare_holds_the_lock_and_rejects_concurrent_or_stale_writers"]
-fn helper_prepare_holds_lock_and_checks_revision() {
-    let config_dir = helper_path("MIRADOR_CONFIG_DIR");
+fn prepare_holds_the_lock_and_rejects_concurrent_or_stale_writers() {
+    let parent = tempfile::tempdir().unwrap();
+    let config_dir = parent.path().join("config");
+    std::fs::create_dir_all(&config_dir).unwrap();
     let path = config_dir.join("plugins.toml");
     let lock_path = config_dir.join("plugins.lock");
 
-    let first = prepare_plugin_config_update(EMPTY_SHA256, |config| {
+    let first = prepare_plugin_config_update_in(&config_dir, EMPTY_SHA256, |config| {
         config
             .formatter_paths
             .insert("biome".to_string(), "/opt/biome".to_string());
@@ -135,9 +111,10 @@ fn helper_prepare_holds_lock_and_checks_revision() {
 
     // A second prepare blocks on the plugins lock until the first commits,
     // then sees the new revision as stale.
+    let contender_dir = config_dir.clone();
     let (result_tx, result_rx) = mpsc::channel();
     let contender = thread::spawn(move || {
-        let result = prepare_plugin_config_update(EMPTY_SHA256, |config| {
+        let result = prepare_plugin_config_update_in(&contender_dir, EMPTY_SHA256, |config| {
             config
                 .formatter_paths
                 .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
@@ -152,7 +129,7 @@ fn helper_prepare_holds_lock_and_checks_revision() {
     );
     first.commit().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(plugin_config_revision(), sha256_text(&text));
+    assert_eq!(plugin_config_revision_in(&config_dir), sha256_text(&text));
     let stale = result_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("contender finishes after commit")
@@ -162,24 +139,24 @@ fn helper_prepare_holds_lock_and_checks_revision() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
 
     // Dropping a prepared update releases the lock and leaves the file alone.
-    let revision = plugin_config_revision();
-    let dropped = prepare_plugin_config_update(&revision, |config| {
+    let revision = plugin_config_revision_in(&config_dir);
+    let dropped = prepare_plugin_config_update_in(&config_dir, &revision, |config| {
         config.formatter_paths.clear();
         Ok(())
     })
     .unwrap();
     drop(dropped);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
-    assert_eq!(plugin_config_revision(), revision);
+    assert_eq!(plugin_config_revision_in(&config_dir), revision);
 
-    let next = prepare_plugin_config_update(&revision, |config| {
+    let next = prepare_plugin_config_update_in(&config_dir, &revision, |config| {
         config.formatter_paths.clear();
         config.format_max_upload_bytes = "128M".to_string();
         Ok(())
     })
     .unwrap();
     next.commit().unwrap();
-    let (loaded, diagnostics) = load_plugin_config();
+    let (loaded, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     assert!(loaded.formatter_paths.is_empty());
     assert_eq!(loaded.format_max_upload_bytes, "128M");
@@ -187,8 +164,8 @@ fn helper_prepare_holds_lock_and_checks_revision() {
 
     // A stale direct update is rejected before staging; the current revision
     // is accepted. Appending a comment changes the raw-byte revision.
-    let current = plugin_config_revision();
-    let stale_direct = update_plugin_config(&revision, |config| {
+    let current = plugin_config_revision_in(&config_dir);
+    let stale_direct = update_plugin_config_in(&config_dir, &revision, |config| {
         config.format_max_upload_bytes = "1M".to_string();
         Ok(())
     })
@@ -198,17 +175,29 @@ fn helper_prepare_holds_lock_and_checks_revision() {
         "{stale_direct}"
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
-    assert_eq!(plugin_config_revision(), current);
+    assert_eq!(plugin_config_revision_in(&config_dir), current);
     let commented = format!("{text}\n# external edit\n");
     std::fs::write(&path, &commented).unwrap();
-    assert_ne!(plugin_config_revision(), current);
-    assert_eq!(plugin_config_revision(), sha256_text(&commented));
-    update_plugin_config(&plugin_config_revision(), |config| {
-        config.format_max_upload_bytes = "32M".to_string();
-        Ok(())
-    })
+    assert_ne!(plugin_config_revision_in(&config_dir), current);
+    assert_eq!(
+        plugin_config_revision_in(&config_dir),
+        sha256_text(&commented)
+    );
+    update_plugin_config_in(
+        &config_dir,
+        &plugin_config_revision_in(&config_dir),
+        |config| {
+            config.format_max_upload_bytes = "32M".to_string();
+            Ok(())
+        },
+    )
     .unwrap();
-    assert_eq!(load_plugin_config().0.format_max_upload_bytes, "32M");
+    assert_eq!(
+        load_plugin_config_in(Some(&config_dir))
+            .0
+            .format_max_upload_bytes,
+        "32M"
+    );
     assert!(
         !atomic_temp_path(&path).exists(),
         "no temp file remains after a successful commit"
@@ -216,15 +205,16 @@ fn helper_prepare_holds_lock_and_checks_revision() {
 }
 
 #[test]
-#[ignore = "invoked by failed_plugins_write_leaves_the_existing_target_in_place"]
-fn helper_failed_plugins_write_is_left_for_rollback() {
-    let config_dir = helper_path("MIRADOR_CONFIG_DIR");
+fn failed_plugins_write_leaves_the_existing_target_in_place() {
+    let parent = tempfile::tempdir().unwrap();
+    let config_dir = parent.path().join("config");
+    std::fs::create_dir_all(&config_dir).unwrap();
     let path = config_dir.join("plugins.toml");
     std::fs::create_dir(&path).unwrap();
-    let before = plugin_config_revision();
+    let before = plugin_config_revision_in(&config_dir);
     assert_eq!(before, EMPTY_SHA256);
 
-    let prepared = prepare_plugin_config_update(&before, |config| {
+    let prepared = prepare_plugin_config_update_in(&config_dir, &before, |config| {
         config
             .formatter_paths
             .insert("biome".to_string(), "/opt/biome".to_string());
@@ -238,7 +228,7 @@ fn helper_failed_plugins_write_is_left_for_rollback() {
     // The target is still the directory; the failed atomic write left its
     // temp file behind for the global transaction rollback to clean up.
     assert!(path.is_dir(), "a failed write must not replace the target");
-    assert_eq!(plugin_config_revision(), before);
+    assert_eq!(plugin_config_revision_in(&config_dir), before);
     assert!(
         atomic_temp_path(&path).exists(),
         "failed rename leaves plugins.toml.tmp for the caller to clean"

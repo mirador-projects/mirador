@@ -1,6 +1,31 @@
 //! System formatter execution and user-facing failure classification.
 
+use std::ffi::OsString;
+
 use super::*;
+
+/// PATH/HOME/SystemRoot snapshot passed to system formatter children.
+/// [`PluginHost::load_with_env`] and [`PluginHost::with_formatter_env`] fill
+/// it from the explicit [`PluginHostEnv`]; a host composed without a snapshot
+/// (`PluginHost::builtins`) passes no `PATH`/`HOME`/`SystemRoot` to children
+/// and never reads the process environment.
+#[derive(Debug, Clone, Default)]
+pub(super) struct FormatterProcessEnv {
+    path: Option<OsString>,
+    home: Option<OsString>,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    system_root: Option<OsString>,
+}
+
+impl FormatterProcessEnv {
+    pub(super) fn from_plugin_env(env: &PluginHostEnv) -> Self {
+        Self {
+            path: env.path_value.clone(),
+            home: env.home.clone(),
+            system_root: env.system_root.clone(),
+        }
+    }
+}
 
 /// A classified formatter failure. `kind` drives the client's language and
 /// actions; `message` / `hint` are the user-facing copy. Raw stderr never
@@ -118,6 +143,7 @@ async fn run_system_formatter(
     program: &Path,
     args: &[String],
     env: &[(String, String)],
+    formatter_env: &FormatterProcessEnv,
     timeout_ms: u64,
     content: &str,
     output_limit: usize,
@@ -132,14 +158,14 @@ async fn run_system_formatter(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
-    if let Some(path) = std::env::var_os("PATH") {
+    if let Some(path) = &formatter_env.path {
         command.env("PATH", path);
     }
-    if let Some(home) = std::env::var_os("HOME") {
+    if let Some(home) = &formatter_env.home {
         command.env("HOME", home);
     }
     #[cfg(windows)]
-    if let Some(root) = std::env::var_os("SystemRoot") {
+    if let Some(root) = &formatter_env.system_root {
         command.env("SystemRoot", root);
     }
     command
@@ -217,6 +243,8 @@ pub async fn execute_format_provider(
         .unwrap_or("source.txt");
     let temp = tempfile::tempdir()
         .map_err(|_| FormatFailure::new("unknown", "无法准备格式化环境。", "请稍后重试。"))?;
+    let default_env = FormatterProcessEnv::default();
+    let formatter_env = host.formatter_env.as_ref().unwrap_or(&default_env);
     let mut first_failure: Option<FormatFailure> = None;
     let mut attempts = 0usize;
     let total = 1 + fallback_args.len();
@@ -230,6 +258,7 @@ pub async fn execute_format_provider(
             program,
             &resolved_args,
             env,
+            formatter_env,
             *timeout_ms,
             content,
             gate.output_limit,

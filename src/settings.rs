@@ -5,6 +5,7 @@
 //! that saved file as the source of truth.
 
 use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -14,15 +15,19 @@ use crate::cli::Cli;
 use crate::fsutil::{self, AtomicFallback, LockMode, WriteMode};
 use crate::limits::{ArchiveLimits, FolderZipLimits, FormatLimits, Limits};
 
-pub fn config_dir() -> Option<PathBuf> {
-    let raw = if let Ok(dir) = std::env::var("MIRADOR_CONFIG_DIR")
-        && !dir.trim().is_empty()
-    {
-        PathBuf::from(dir)
-    } else {
-        directories::ProjectDirs::from("", "", "mirador")?
+/// Resolve the base configuration directory from an explicit
+/// `MIRADOR_CONFIG_DIR` value, falling back to the per-user project
+/// directories when the override is absent or blank.
+///
+/// An existing directory is canonicalized so lock/instance/run identities do
+/// not split across symlinked path spellings; a missing directory keeps the
+/// caller's spelling so [`prepare_config_dir_from`] can create it.
+pub fn config_dir_from(raw: Option<&OsStr>) -> Option<PathBuf> {
+    let raw = match raw {
+        Some(value) if !value.to_string_lossy().trim().is_empty() => PathBuf::from(value),
+        _ => directories::ProjectDirs::from("", "", "mirador")?
             .config_dir()
-            .to_path_buf()
+            .to_path_buf(),
     };
     if raw.is_dir() {
         std::fs::canonicalize(&raw).ok().or(Some(raw))
@@ -31,20 +36,35 @@ pub fn config_dir() -> Option<PathBuf> {
     }
 }
 
+pub fn config_dir() -> Option<PathBuf> {
+    let raw = std::env::var_os("MIRADOR_CONFIG_DIR");
+    config_dir_from(raw.as_deref())
+}
+
 /// Ensure the base config directory exists and return its canonical path so
 /// lock/instance/run identities do not split across symlinked path spellings.
-pub fn prepare_config_dir() -> Option<PathBuf> {
-    let raw = config_dir()?;
+pub fn prepare_config_dir_from(raw: Option<&OsStr>) -> Option<PathBuf> {
+    let raw = config_dir_from(raw)?;
     if std::fs::create_dir_all(&raw).is_err() {
         return Some(raw);
     }
     std::fs::canonicalize(&raw).ok().or(Some(raw))
 }
 
-pub fn plugins_path_display() -> String {
-    config_dir()
-        .map(|dir| dir.join("plugins.toml").display().to_string())
+pub fn prepare_config_dir() -> Option<PathBuf> {
+    let raw = std::env::var_os("MIRADOR_CONFIG_DIR");
+    prepare_config_dir_from(raw.as_deref())
+}
+
+/// Display path of the shared `plugins.toml` inside an explicit config dir.
+pub fn plugins_path_display_in(dir: Option<&Path>) -> String {
+    dir.map(|dir| dir.join("plugins.toml").display().to_string())
         .unwrap_or_else(|| "(配置目录不可用)".to_string())
+}
+
+pub fn plugins_path_display() -> String {
+    let dir = config_dir();
+    plugins_path_display_in(dir.as_deref())
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

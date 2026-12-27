@@ -56,14 +56,13 @@ fn back_to_top_and_toc_rail_rules() {
 #[test]
 fn source_minimap_and_lightweight_boundaries_css() {
     let css = normalized_css();
+    // The 900px hide rule, minimap positioning, scroll opacity and lightweight
+    // reserve zeroing are pinned in tests/check-source-contracts.mjs (SRC-04);
+    // here we keep the shell-layout pieces that script does not cover.
     for needle in [
         "body[data-page=\"source\"] { --minimap-reserve: calc(var(--minimap-width) + var(--minimap-gap) + 28px); }",
-        "body[data-page=\"source\"][data-source-lite=\"1\"] { --minimap-reserve: 0px; }",
         "body[data-page=\"source\"] .source-wrap { margin-right: var(--minimap-reserve, 0px); }",
-        "@media (max-width: 900px) { .minimap { display: none; } }",
-        ".minimap { position: absolute; top: 0; z-index: 3; width: var(--minimap-width);",
         ".minimap-view { position: absolute; left: 0; right: 0; top: 0; height: 0;",
-        ".minimap.is-scrolling .minimap-view { opacity: 1; }",
         "--minimap-width: 120px;",
         "--minimap-gap: 8px;",
     ] {
@@ -76,7 +75,9 @@ fn source_minimap_and_lightweight_boundaries_css() {
 fn print_and_no_js_boundaries_css() {
     let css = normalized_css();
     assert!(css.contains("@media print { html, body { height: auto; overflow: visible; } .app { height: auto; display: block; } .content-card { height: auto; overflow: visible; } }"));
-    assert!(css.contains(".topbar, .nav-panel, .nav-scrim, .page-head, .doc-head, .island-head, .gap-crumb, .find-panel, .toc-rail, .toc-inline, .media-viewer, .totop, .code-bar, .card-scrollbar { display: none !important; }"));
+    // The shell-chrome print hiding selector is pinned in
+    // tests/check-source-contracts.mjs (EXP-02); keep the no-JS and component
+    // layer print boundaries here.
     assert!(css.contains("html.no-js .appearance-toggle, html.no-js .instance-toggle, html.no-js .instance-pop, html.no-js .toc-rail, html.no-js .toc-inline { display: none !important; }"));
     assert!(css.contains(".topbar, .gap-crumb, .nav-panel, .nav-scrim, .island-head, .toc-rail, .toc-island, .toc-inline, .media-viewer, .totop, .code-bar, .card-scrollbar { display: none !important; }"));
     assert!(!css.contains(".search-pop"));

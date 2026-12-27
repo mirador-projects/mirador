@@ -2,17 +2,37 @@
 //! contracts (`settings.toml`, global plugins + uploads save, `plugins.toml`).
 //!
 //! Pure file/CLI logic is exercised directly through the library surface in
-//! temporary directories. Functions that resolve `MIRADOR_CONFIG_DIR` read
-//! process-global environment state, so each of those checks runs an ignored
-//! helper in a child copy of this test binary with an isolated environment;
-//! the parent asserts the child result and inspects the files it produced.
+//! temporary directories. Configuration-directory resolution and plugin config
+//! reads/writes go through the explicit-directory APIs (`config_dir_from`,
+//! `prepare_config_dir_from`, `plugins_path_display_in`, and the
+//! `*_plugin_config*_in` / `format_max_upload_limit_in` family), and host
+//! composition uses `PluginHost::load_with_env` with a `PluginHostEnv`, so
+//! tests do not read the process-global `MIRADOR_CONFIG_DIR`.
+//!
+//! The child-process probe lives in `tests/unit/settings/config/_probe.rs`:
+//!
+//! - `helper_path()` reads paths passed through the child environment and
+//!   refuses to run unless `MIRADOR_TEST_ISOLATED=1` marks a parent-launched
+//!   child, so `cargo test -- --ignored` fails loudly instead of touching the
+//!   real user configuration.
+//! - `run_helper!` takes the helper module and function explicitly
+//!   (`"config::isolated_env"`, `"helper_project_dirs_fallback"`), passes
+//!   `MIRADOR_TEST_ISOLATED=1` plus the requested env vars, drains child
+//!   stdout/stderr while waiting at most 30 seconds, and requires a successful
+//!   exit with exactly `test result: ok. 1 passed`.
+//!
+//! The only remaining helper is `_isolated_env.rs::helper_project_dirs_fallback`
+//! (the blank `MIRADOR_CONFIG_DIR` fallback depends on process-global
+//! `HOME`/`XDG` state read by `ProjectDirs`). Its `#[ignore]` reason names the
+//! single parent test that invokes it.
 //!
 //! Feature modules live in `tests/unit/settings/config/<module>.rs` and are
 //! included here with `#[path]`, so the spec frontmatter unit paths stay
-//! `tests/unit_settings.rs::config::<module>`.
+//! `tests/unit_settings.rs::config::set_01...` / `set_02...` / `set_03...`;
+//! the remaining helper is listed as
+//! `config::isolated_env::helper_project_dirs_fallback`.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
@@ -58,38 +78,12 @@ fn default_file_mode(dir: &Path) -> u32 {
     file_mode(&probe)
 }
 
-fn helper_path(name: &str) -> PathBuf {
-    assert!(
-        std::env::var_os("MIRADOR_TEST_ISOLATED").is_some(),
-        "isolated helpers only run from their parent test"
-    );
-    std::env::var_os(name)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| panic!("isolated helper requires {name}"))
-}
-
-/// Run `helper_*` from this module in a child test binary with extra env vars.
-macro_rules! run_helper {
-    ($name:literal, $($key:literal => $value:expr),* $(,)?) => {{
-        let module = module_path!();
-        let module = module
-            .strip_prefix(concat!(env!("CARGO_CRATE_NAME"), "::"))
-            .unwrap_or(module);
-        let full = format!("{module}::{}", $name);
-        let mut command = Command::new(std::env::current_exe().expect("test binary"));
-        command.args(["--exact", &full, "--ignored", "--nocapture"]);
-        command.env("MIRADOR_TEST_ISOLATED", "1");
-        $(command.env($key, $value);)*
-        let output = command.output().expect("spawn isolated helper");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success() && stdout.contains("1 passed"),
-            "isolated helper {full} did not run exactly one passing test\n--- stdout ---\n{stdout}\n--- stderr ---\n{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        output
-    }};
-}
+#[cfg(not(windows))]
+#[path = "config/_isolated_env.rs"]
+mod isolated_env;
+#[cfg(not(windows))]
+#[path = "config/_probe.rs"]
+mod probe;
 
 #[path = "config/set_01_settings_priority_tolerance_and_atomic_save.rs"]
 mod set_01_settings_priority_tolerance_and_atomic_save;

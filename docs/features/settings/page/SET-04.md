@@ -41,9 +41,9 @@ reload 误杀），空闲后接受并以约 300ms 延迟删除会话。前端在
 | 错误/过期 access | 错 token / 过期记录 | 错误 token 404 且链接保留；过期 404 且链接被删除 | 单元 + 集成 |
 | 无会话访问 | 无 Cookie 或旧 Cookie | 404 结束页、运行单元命令文案、无表单 | 单元 + 集成 |
 | ping | 有/无会话、带/不带标记 | 200 `ok`（`text/plain`、nosniff、长度 2）/ 404 | 单元 + 集成 |
-| lock 节流 | 页面加载后 150ms 内 POST | 204，不删除会话 | 单元 + 集成 |
-| lock 生效 | 空闲后 POST | 204；约 300ms 后会话失效，页面 404 | 单元 + 集成 |
-| lock 边界 | 无 Cookie、非 POST、无标记 | 204 不影响他人 / 405 / 404 | 单元 + 集成 |
+| lock 节流 | 页面加载后 150ms 内 POST | 204，不删除会话 | 集成 |
+| lock 生效 | 空闲后 POST | 204；约 300ms 后会话失效，页面 404 | 集成 |
+| lock 边界 | 无 Cookie、非 POST、无标记、带会话 POST | 无 Cookie 204 不影响其它会话 / 405 / 404 / 带会话 204 + nosniff + no-store | 单元 + 集成 |
 | TLS Cookie | HTTPS 监听 | `Set-Cookie` 含 `Secure` | 单元 + 集成 |
 | 浏览器生命周期 | reload、离开、bfcache、计时到期 | reload 保留；离开锁定；persisted pageshow reload；到期显示结束卡片 | 集成 |
 | keepUnlocked | 确认框打开后取消再离开 | 实测会话保持（见已知边界） | 集成 |
@@ -52,9 +52,13 @@ reload 误杀），空闲后接受并以约 300ms 延迟删除会话。前端在
 
 - 夹具：[`tests/fixtures/settings/page/SET-04/README.md`](../../../../tests/fixtures/settings/page/SET-04/README.md)。
 - 单元测试：`tests/unit_settings.rs::page::set_04_link_session_lock`（链接 TTL/替换/过期、
-  Cookie 属性、路由边界、lock 节流与延迟删除、TLS Secure、固定严格 CSP + frame 防线）。
+  Cookie 属性与 Secure 开关、路由边界、无 Cookie 锁不影响其它会话、锁响应头、TLS Secure、
+  固定严格 CSP + frame 防线）。单元不等待实时窗口：`150ms` 节流与约 `300ms` 延迟删除不在
+  单元中用 sleep 验证。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-04`（真实二进制链接、真实浏览器
-  `pagehide`/beacon、reload、bfcache 模拟、计时 UI 与取消确认框边界）。
+  `pagehide`/beacon、reload、bfcache 模拟、计时 UI 与取消确认框边界），并覆盖真实设置进程的
+  `150ms` lock 节流（立即 POST 后等待超过延迟窗口仍保持会话）与约 `300ms` 延迟删除（空闲后
+  POST 并轮询到会话 404）。
 - 实现入口：[`src/settings_link.rs`](../../../../src/settings_link.rs)、
   [`src/server/settings_ui/process.rs`](../../../../src/server/settings_ui/process.rs)、
   [`src/server/settings_ui/editor.rs`](../../../../src/server/settings_ui/editor.rs)、
@@ -71,6 +75,10 @@ reload 误杀），空闲后接受并以约 300ms 延迟删除会话。前端在
   使旧会话失效”同时包含内存会话消失与链接哈希不匹配两层原因。单元测试在单进程内直接
   替换 `settings-link.toml` 覆盖了哈希失配路径。
 - `?ping=1` 在有效会话下不刷新 `last_seen`，因此不会阻止 lock；页面 GET 会刷新 `last_seen`。
+- **lock 时间窗口只在真实二进制集成验证**：`150ms` 节流与约 `300ms` 延迟删除依赖墙钟，
+  单元测试不等待时间窗口，只保留确定性的路由边界、204 响应头与无 Cookie 锁会话隔离；
+  若调整这两个常量，需同步集成场景的等待/断言与本节说明。集成场景在极端卡顿机器上仍依赖
+  请求往返远小于 `150ms` 才能证明节流分支，属于真实时间窗口的固有限制。
 - lock 的延迟删除是服务端内存行为：进程退出、链接到期或会话过期同样会使 Cookie 失效。
 - 会话到期 UI 由前端 `data-session-ms` 计时触发，不额外请求服务端；到期时页面替换为前端
   生成的结束卡片（`.settings-ended-message`，不带服务端 `settings-session-ended` 类）。

@@ -8,6 +8,7 @@ use super::global_tx::{
     commit_global_updates, snapshot_config as snapshot_global_config, write_formatter_uploads,
 };
 use super::*;
+use crate::plugin::PluginHostEnv;
 
 pub const GLOBAL_SETTINGS_CODE: &str = "global-settings";
 const GLOBAL_DIR: &str = "global-settings";
@@ -53,7 +54,8 @@ fn global_runtime(base: &Path) -> Arc<RuntimeSettings> {
 }
 
 fn global_state(base: &Path, runtime: Arc<RuntimeSettings>) -> AppState {
-    let plugins = Arc::new(PluginHost::load(&BTreeMap::new()));
+    let plugin_env = PluginHostEnv::for_config_dir(base);
+    let plugins = Arc::new(PluginHost::load_with_env(&plugin_env, &BTreeMap::new()));
     AppState::new(base.to_path_buf(), 0)
         .with_runtime(runtime)
         .with_plugins(plugins)
@@ -249,7 +251,14 @@ async fn global_settings_page(
             None => false,
         }
     };
-    let body = render_global_settings_page(&runtime, session_ms, None, flash, None);
+    let body = render_global_settings_page(
+        &runtime,
+        &runtime.instance.base_dir,
+        session_ms,
+        None,
+        flash,
+        None,
+    );
     let mut response =
         global_settings_document(&state, StatusCode::OK, body, method == Method::HEAD).await;
     if method == Method::HEAD {
@@ -270,16 +279,19 @@ async fn global_error_response(
     if wants_json {
         return save_json_error(message, SaveErrorDialog::Confirm, status);
     }
-    let body = render_global_settings_page(runtime, session_ms, Some(form), false, Some(message));
+    let body = render_global_settings_page(
+        runtime,
+        &runtime.instance.base_dir,
+        session_ms,
+        Some(form),
+        false,
+        Some(message),
+    );
     global_settings_document(state, status, body, false).await
 }
 
-fn global_paths_section() -> String {
-    let config_dir = crate::settings::config_dir();
-    let tools = config_dir
-        .as_ref()
-        .map(|dir| dir.join("tools").display().to_string())
-        .unwrap_or_default();
+fn global_paths_section(base_dir: &Path) -> String {
+    let tools = base_dir.join("tools").display().to_string();
     let copy_icon = icon("copy");
     let row = |label: &str, id: &str, value: &str, copy_label: &str| {
         format!(
@@ -306,7 +318,7 @@ fn global_paths_section() -> String {
         plugins = row(
             "插件与格式化器",
             "settings-plugins-path",
-            &crate::settings::plugins_path_display(),
+            &crate::settings::plugins_path_display_in(Some(base_dir)),
             "复制插件与格式化器路径"
         ),
         tools = row(
@@ -318,8 +330,8 @@ fn global_paths_section() -> String {
     )
 }
 
-fn global_formatters_section(form: Option<&HashMap<String, String>>) -> String {
-    let (plugin_config, _) = crate::plugin::load_plugin_config();
+fn global_formatters_section(form: Option<&HashMap<String, String>>, base_dir: &Path) -> String {
+    let (plugin_config, _) = crate::plugin::load_plugin_config_in(Some(base_dir));
     let upload_limit_field = limit_size_field_html(
         form,
         "format_max_upload_bytes",
@@ -398,6 +410,7 @@ fn global_confirm_dialog(confirm_error: Option<&str>) -> String {
 
 fn render_global_settings_page(
     runtime: &RuntimeSettings,
+    base_dir: &Path,
     session_ms: u64,
     form: Option<&HashMap<String, String>>,
     flash: bool,
@@ -419,11 +432,11 @@ fn render_global_settings_page(
          </form>{confirm_dialog}</div>",
         session_ms = session_ms,
         notice = notice,
-        paths = global_paths_section(),
+        paths = global_paths_section(base_dir),
         form_start = "<form class=\"settings-form\" id=\"global-settings-form\" method=\"post\" enctype=\"multipart/form-data\" action=\"/settings?__mirador=settings\">",
         csrf = escape_html(&runtime.csrf),
-        plugins_revision = escape_html(&crate::plugin::plugin_config_revision()),
-        formatters = global_formatters_section(form),
+        plugins_revision = escape_html(&crate::plugin::plugin_config_revision_in(base_dir)),
+        formatters = global_formatters_section(form, base_dir),
         confirm_dialog = global_confirm_dialog(error),
     )
 }
@@ -491,6 +504,7 @@ async fn global_settings_save(
         form: &form,
         wants_json,
     };
+    let base_dir = runtime.instance.base_dir.clone();
     let Some(expected_plugins) = form
         .get("plugins_revision")
         .map(String::as_str)
@@ -503,7 +517,7 @@ async fn global_settings_save(
             )
             .await;
     };
-    let (upload_limit, upload_limit_bytes) = match global_upload_limit_from_form(&form) {
+    let (upload_limit, upload_limit_bytes) = match global_upload_limit_from_form(&base_dir, &form) {
         Ok(limit) => limit,
         Err(message) => {
             return failure.response(&message, StatusCode::BAD_REQUEST).await;
@@ -520,23 +534,23 @@ async fn global_settings_save(
             .response(&message, StatusCode::PAYLOAD_TOO_LARGE)
             .await;
     }
-    let base_dir = runtime.instance.base_dir.clone();
     for (command, bytes) in &formatter_uploads {
         let path = uploaded_tool_path(&base_dir, command, bytes);
         formatter_paths.insert(command.clone(), path.to_string_lossy().to_string());
     }
-    let prepared = match prepare_global_plugins(expected_plugins, formatter_paths, upload_limit) {
-        Ok(prepared) => prepared,
-        Err((message, status)) => {
-            return failure.response(&message, status).await;
-        }
-    };
+    let prepared =
+        match prepare_global_plugins(&base_dir, expected_plugins, formatter_paths, upload_limit) {
+            Ok(prepared) => prepared,
+            Err((message, status)) => {
+                return failure.response(&message, status).await;
+            }
+        };
     let commit = write_global_settings(&base_dir, &formatter_uploads, &prepared);
     drop(prepared);
     if let Err((message, status)) = commit {
         return failure.response(&message, status).await;
     }
-    global_save_success(&runtime, &session_token, wants_json)
+    global_save_success(&base_dir, &runtime, &session_token, wants_json)
 }
 
 /// Snapshot `plugins.toml`, write uploaded tools and commit the staged plugins
@@ -547,13 +561,7 @@ fn write_global_settings(
     uploads: &BTreeMap<String, Vec<u8>>,
     prepared_plugins: &crate::plugin::PreparedPluginConfigUpdate,
 ) -> Result<(), (String, StatusCode)> {
-    let Some(config_dir) = crate::settings::config_dir() else {
-        return Err((
-            "保存全局设置失败：配置目录不可用".to_string(),
-            StatusCode::INTERNAL_SERVER_ERROR,
-        ));
-    };
-    let plugins_path = config_dir.join("plugins.toml");
+    let plugins_path = base_dir.join("plugins.toml");
     let plugins_snapshot = snapshot_global_config(&plugins_path);
     let created_tools = write_formatter_uploads(base_dir, uploads).map_err(|message| {
         (
@@ -570,6 +578,7 @@ fn write_global_settings(
 }
 
 fn global_save_success(
+    base_dir: &Path,
     runtime: &Arc<RuntimeSettings>,
     session_token: &str,
     wants_json: bool,
@@ -581,7 +590,7 @@ fn global_save_success(
                 "ok": true,
                 "action": "save",
                 "redirect": "/settings?__mirador=settings",
-                "plugins_revision": crate::plugin::plugin_config_revision(),
+                "plugins_revision": crate::plugin::plugin_config_revision_in(base_dir),
             }),
         );
     }
@@ -597,11 +606,12 @@ fn global_save_success(
 }
 
 fn prepare_global_plugins(
+    base_dir: &Path,
     expected_revision: &str,
     formatter_paths: BTreeMap<String, String>,
     upload_limit: Option<String>,
 ) -> Result<crate::plugin::PreparedPluginConfigUpdate, (String, StatusCode)> {
-    crate::plugin::prepare_plugin_config_update(expected_revision, |config| {
+    crate::plugin::prepare_plugin_config_update_in(base_dir, expected_revision, |config| {
         config.formatter_paths = formatter_paths;
         if let Some(limit) = upload_limit {
             config.format_max_upload_bytes = limit;
@@ -619,12 +629,16 @@ fn prepare_global_plugins(
 }
 
 fn global_upload_limit_from_form(
+    base_dir: &Path,
     form: &HashMap<String, String>,
 ) -> Result<(Option<String>, u64), String> {
     if !form.contains_key("format_max_upload_bytes")
         && !form.contains_key("format_max_upload_bytes_value")
     {
-        return Ok((None, crate::plugin::format_max_upload_limit()));
+        return Ok((
+            None,
+            crate::plugin::format_max_upload_limit_in(Some(base_dir)),
+        ));
     }
     let raw = form_size_value(form, "format_max_upload_bytes", "格式化器上传上限", None)?;
     let bytes =

@@ -6,7 +6,8 @@ use super::*;
 
 #[test]
 fn builtin_prettier_extension_and_file_name_matrix() {
-    let host = default_host();
+    let env = ControlEnv::new();
+    let host = default_host(&env);
     let cases: &[(&str, &str, &str, &str)] = &[
         ("json", "prettier-json", "json", "core"),
         ("json5", "prettier-json5", "json5", "core"),
@@ -124,7 +125,8 @@ fn builtin_prettier_extension_and_file_name_matrix() {
 
 #[test]
 fn priority_is_system_then_prettier_then_manifest() {
-    let mut host = default_host();
+    let env = ControlEnv::new();
+    let mut host = default_host(&env);
     host.providers.push(sys_provider(
         "system-biome-json",
         "format-system-biome",
@@ -219,7 +221,8 @@ fn priority_is_system_then_prettier_then_manifest() {
 
 #[test]
 fn equal_priority_preserves_registration_order() {
-    let mut host = default_host();
+    let env = ControlEnv::new();
+    let mut host = default_host(&env);
     host.providers
         .push(prettier_provider("p-150-a", "p-a", &["zzz"], 150));
     host.providers
@@ -243,7 +246,8 @@ fn equal_priority_preserves_registration_order() {
 
 #[test]
 fn removing_prettier_or_manifest_changes_candidates() {
-    let mut host = default_host();
+    let env = ControlEnv::new();
+    let mut host = default_host(&env);
     host.providers.push(sys_provider(
         "system-biome-json",
         "format-system-biome",
@@ -288,15 +292,14 @@ fn removing_prettier_or_manifest_changes_candidates() {
 #[cfg(unix)]
 #[test]
 fn manifest_multi_extension_candidates_and_overrides_via_load() {
-    let _lock = lock_env();
-    let (env, _scope) = ControlEnv::new();
+    let env = ControlEnv::new();
     let plugins = env.plugins_dir();
     write_script(&plugins.join("bin"), "multi", &script("printf 'ok'"));
     write_plain(
         &plugins.join("multi.toml"),
         "id = \"multi\"\nextensions = [\"json\", \"JSON5\"]\nfile_names = [\"SpecialFile\"]\ncommand = \"bin/multi\"\n",
     );
-    let host = PluginHost::load(&BTreeMap::new());
+    let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     assert_eq!(
         chain(&host, "data.json"),
         vec!["prettier-json", "plugin-multi"]
@@ -316,22 +319,25 @@ fn manifest_multi_extension_candidates_and_overrides_via_load() {
     assert_eq!(provider.file_names, vec!["SpecialFile"]);
     assert_eq!(provider.priority, 100);
 
-    let no_prettier = PluginHost::load(&overrides(&[("format-prettier", false)]));
+    let no_prettier =
+        PluginHost::load_with_env(&env.host_env(), &overrides(&[("format-prettier", false)]));
     assert_eq!(chain(&no_prettier, "data.json"), vec!["plugin-multi"]);
     assert_eq!(chain(&no_prettier, "data.json5"), vec!["plugin-multi"]);
-    let no_manifest = PluginHost::load(&overrides(&[("plugin.multi", false)]));
+    let no_manifest =
+        PluginHost::load_with_env(&env.host_env(), &overrides(&[("plugin.multi", false)]));
     assert_eq!(chain(&no_manifest, "data.json"), vec!["prettier-json"]);
     assert!(chain(&no_manifest, "specialfile").is_empty());
-    let neither = PluginHost::load(&overrides(&[
-        ("format-prettier", false),
-        ("plugin.multi", false),
-    ]));
+    let neither = PluginHost::load_with_env(
+        &env.host_env(),
+        &overrides(&[("format-prettier", false), ("plugin.multi", false)]),
+    );
     assert!(chain(&neither, "data.json").is_empty());
 }
 
 #[test]
 fn java_prettier_is_an_independent_builtin_provider() {
-    let host = default_host();
+    let env = ControlEnv::new();
+    let host = default_host(&env);
     let java = host.format_provider(Path::new("Sample.java")).unwrap();
     assert_eq!(java.id, "prettier-java");
     assert_eq!(java.plugin_id, "format-prettier-java");

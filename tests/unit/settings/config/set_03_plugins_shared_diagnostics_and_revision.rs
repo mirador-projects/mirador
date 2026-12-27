@@ -1,10 +1,28 @@
+//! SET-03 shared `plugins.toml` diagnostics and revision.
+//!
+//! Reading diagnostics, the supported-tool allowlist and staged updates all
+//! live in `src/plugin/config.rs`. Every test below prepares its own temporary
+//! config directory and calls the explicit-directory APIs
+//! (`load_plugin_config_in`, `format_max_upload_limit_in`,
+//! `plugin_config_revision_in`, `prepare_plugin_config_update_in`,
+//! `update_plugin_config_in`) or builds a `PluginHost` from an explicit
+//! `PluginHostEnv`, so nothing resolves `MIRADOR_CONFIG_DIR` from the process
+//! environment or launches a helper child binary.
+
 use super::*;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
+
 use mirador::limits::DEFAULT_FORMAT_MAX_UPLOAD_BYTES;
 use mirador::plugin::{
-    PluginHost, format_max_upload_limit, is_supported_system_tool, load_plugin_config,
-    plugin_config_revision, prepare_plugin_config_update, update_plugin_config,
+    PluginHost, PluginHostEnv, format_max_upload_limit_in, is_supported_system_tool,
+    load_plugin_config_in, plugin_config_revision_in, prepare_plugin_config_update_in,
+    update_plugin_config_in,
 };
-use std::collections::BTreeMap;
 
 const DEFAULT_UPLOAD_TEXT: &str = "256M";
 
@@ -13,57 +31,17 @@ fn plugin_config_reads_diagnostics_and_allowlist() {
     let parent = tempfile::tempdir().unwrap();
     let config_dir = parent.path().join("config");
     std::fs::create_dir_all(&config_dir).unwrap();
-    run_helper!(
-        "helper_plugin_config_and_diagnostics",
-        "MIRADOR_CONFIG_DIR" => std::fs::canonicalize(&config_dir).unwrap(),
-    );
-}
-
-#[test]
-fn plugin_prepare_stages_under_lock_and_checks_revision() {
-    let parent = tempfile::tempdir().unwrap();
-    let config_dir = parent.path().join("config");
-    std::fs::create_dir_all(&config_dir).unwrap();
-    run_helper!(
-        "helper_plugin_prepare_commit",
-        "MIRADOR_CONFIG_DIR" => std::fs::canonicalize(&config_dir).unwrap(),
-    );
-}
-
-#[test]
-fn plugin_host_consumes_passed_overrides_not_plugins_table() {
-    let parent = tempfile::tempdir().unwrap();
-    let config_dir = parent.path().join("config");
-    let empty_path = parent.path().join("empty-path");
-    let tool = parent.path().join("fake-biome");
-    std::fs::create_dir_all(&config_dir).unwrap();
-    std::fs::create_dir_all(&empty_path).unwrap();
-    std::fs::write(&tool, "#!/bin/sh\ncat\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    run_helper!(
-        "helper_plugin_host_consumption",
-        "MIRADOR_CONFIG_DIR" => std::fs::canonicalize(&config_dir).unwrap(),
-        "MIRADOR_TEST_TOOL" => std::fs::canonicalize(&tool).unwrap(),
-        "PATH" => std::fs::canonicalize(&empty_path).unwrap(),
-    );
-}
-
-#[test]
-#[ignore = "invoked by plugin config tests"]
-fn helper_plugin_config_and_diagnostics() {
-    let config_dir = helper_path("MIRADOR_CONFIG_DIR");
     let path = config_dir.join("plugins.toml");
 
-    let (config, diagnostics) = load_plugin_config();
+    let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert!(config.overrides.is_empty() && config.formatter_paths.is_empty());
     assert_eq!(config.format_max_upload_bytes, DEFAULT_UPLOAD_TEXT);
     assert!(diagnostics.is_empty());
-    assert_eq!(format_max_upload_limit(), DEFAULT_FORMAT_MAX_UPLOAD_BYTES);
-    assert_eq!(plugin_config_revision(), EMPTY_SHA256);
+    assert_eq!(
+        format_max_upload_limit_in(Some(&config_dir)),
+        DEFAULT_FORMAT_MAX_UPLOAD_BYTES
+    );
+    assert_eq!(plugin_config_revision_in(&config_dir), EMPTY_SHA256);
 
     for supported in [
         "biome",
@@ -95,7 +73,7 @@ fn helper_plugin_config_and_diagnostics() {
 
     let valid = "format_max_upload_bytes = \" 16M \"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \" /opt/biome \"\nblack = \"/opt/black\"\nrustfmt = \"   \"\n[extra]\nignored = 1\n";
     std::fs::write(&path, valid).unwrap();
-    let (config, diagnostics) = load_plugin_config();
+    let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert_eq!(config.overrides.len(), 2);
     assert_eq!(config.overrides.get("format-prettier"), Some(&false));
     assert_eq!(config.overrides.get("format-prettier-java"), Some(&true));
@@ -105,30 +83,39 @@ fn helper_plugin_config_and_diagnostics() {
     );
     assert_eq!(config.format_max_upload_bytes, "16M");
     assert_eq!(diagnostics, vec!["未知的格式化器路径配置: black"]);
-    assert_eq!(format_max_upload_limit(), 16 * 1024 * 1024);
-    assert_eq!(plugin_config_revision(), sha256_text(valid));
+    assert_eq!(
+        format_max_upload_limit_in(Some(&config_dir)),
+        16 * 1024 * 1024
+    );
+    assert_eq!(plugin_config_revision_in(&config_dir), sha256_text(valid));
 
     std::fs::write(&path, "format_max_upload_bytes = \"abc\"\n").unwrap();
-    let (config, diagnostics) = load_plugin_config();
+    let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert_eq!(config.format_max_upload_bytes, DEFAULT_UPLOAD_TEXT);
     assert_eq!(
         diagnostics,
         vec!["无效的 格式化器上传上限: abc，已使用默认值"]
     );
-    assert_eq!(format_max_upload_limit(), DEFAULT_FORMAT_MAX_UPLOAD_BYTES);
+    assert_eq!(
+        format_max_upload_limit_in(Some(&config_dir)),
+        DEFAULT_FORMAT_MAX_UPLOAD_BYTES
+    );
 
     std::fs::write(&path, "format_max_upload_bytes = \"0\"\n").unwrap();
-    let (config, diagnostics) = load_plugin_config();
+    let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert_eq!(config.format_max_upload_bytes, DEFAULT_UPLOAD_TEXT);
     assert_eq!(
         diagnostics,
         vec!["格式化器上传上限必须大于 0，已使用默认值"]
     );
-    assert_eq!(format_max_upload_limit(), DEFAULT_FORMAT_MAX_UPLOAD_BYTES);
+    assert_eq!(
+        format_max_upload_limit_in(Some(&config_dir)),
+        DEFAULT_FORMAT_MAX_UPLOAD_BYTES
+    );
 
     let relative = "[formatter_paths]\nbiome = \"relative/biome\"\n";
     std::fs::write(&path, relative).unwrap();
-    let (config, diagnostics) = load_plugin_config();
+    let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert_eq!(
         config.formatter_paths.get("biome").map(String::as_str),
         Some("relative/biome"),
@@ -138,37 +125,60 @@ fn helper_plugin_config_and_diagnostics() {
 
     let malformed = "plugins = [\n";
     std::fs::write(&path, malformed).unwrap();
-    let (config, diagnostics) = load_plugin_config();
+    let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert!(config.overrides.is_empty() && config.formatter_paths.is_empty());
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert!(diagnostics[0].contains("解析失败"), "{diagnostics:?}");
     assert!(diagnostics[0].contains("plugins.toml"), "{diagnostics:?}");
     assert_eq!(
-        plugin_config_revision(),
+        plugin_config_revision_in(&config_dir),
         sha256_text(malformed),
         "malformed bytes are still hashed raw"
     );
 
     let non_utf8 = [0xffu8, 0xfe, b'\n'];
     std::fs::write(&path, non_utf8).unwrap();
-    assert_eq!(plugin_config_revision(), sha256_bytes(&non_utf8));
-    let (config, diagnostics) = load_plugin_config();
+    assert_eq!(
+        plugin_config_revision_in(&config_dir),
+        sha256_bytes(&non_utf8)
+    );
+    let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert_eq!(config.format_max_upload_bytes, DEFAULT_UPLOAD_TEXT);
     assert_eq!(diagnostics.len(), 1);
     assert!(diagnostics[0].contains("无法读取"), "{diagnostics:?}");
-    assert_eq!(format_max_upload_limit(), DEFAULT_FORMAT_MAX_UPLOAD_BYTES);
+    assert_eq!(
+        format_max_upload_limit_in(Some(&config_dir)),
+        DEFAULT_FORMAT_MAX_UPLOAD_BYTES
+    );
 }
 
 #[test]
-#[ignore = "invoked by plugin config tests"]
-fn helper_plugin_prepare_commit() {
-    use std::sync::mpsc;
-    use std::thread;
-    use std::time::Duration;
-    let config_dir = helper_path("MIRADOR_CONFIG_DIR");
+fn plugin_prepare_stages_under_lock_and_checks_revision() {
+    let parent = tempfile::tempdir().unwrap();
+    let config_dir = parent.path().join("config");
+    std::fs::create_dir_all(&config_dir).unwrap();
     let path = config_dir.join("plugins.toml");
 
-    let prepared = prepare_plugin_config_update(EMPTY_SHA256, |config| {
+    // A first save without touching the upload cap serializes the documented
+    // default ("256M") instead of omitting it.
+    let defaults_dir = parent.path().join("defaults-config");
+    std::fs::create_dir_all(&defaults_dir).unwrap();
+    let defaults_prepared =
+        prepare_plugin_config_update_in(&defaults_dir, EMPTY_SHA256, |config| {
+            config
+                .formatter_paths
+                .insert("biome".to_string(), "/opt/biome".to_string());
+            Ok(())
+        })
+        .unwrap();
+    defaults_prepared.commit().unwrap();
+    let defaults_saved = std::fs::read_to_string(defaults_dir.join("plugins.toml")).unwrap();
+    assert!(
+        defaults_saved.contains("format_max_upload_bytes = \"256M\""),
+        "{defaults_saved}"
+    );
+
+    let prepared = prepare_plugin_config_update_in(&config_dir, EMPTY_SHA256, |config| {
         config
             .formatter_paths
             .insert("biome".to_string(), "/opt/biome".to_string());
@@ -177,11 +187,11 @@ fn helper_plugin_prepare_commit() {
     })
     .unwrap();
     assert!(!path.exists(), "prepare only stages the update in memory");
-    assert_eq!(plugin_config_revision(), EMPTY_SHA256);
+    assert_eq!(plugin_config_revision_in(&config_dir), EMPTY_SHA256);
     drop(prepared);
     assert!(!path.exists(), "dropping a prepared update writes nothing");
 
-    let prepared = prepare_plugin_config_update(EMPTY_SHA256, |config| {
+    let prepared = prepare_plugin_config_update_in(&config_dir, EMPTY_SHA256, |config| {
         config
             .formatter_paths
             .insert("biome".to_string(), "/opt/biome".to_string());
@@ -189,9 +199,13 @@ fn helper_plugin_prepare_commit() {
         Ok(())
     })
     .unwrap();
+    let contender_dir = config_dir.clone();
+    let stale_closure_ran = Arc::new(AtomicBool::new(false));
+    let stale_closure_flag = stale_closure_ran.clone();
     let (result_tx, result_rx) = mpsc::channel();
     let contender = thread::spawn(move || {
-        let result = prepare_plugin_config_update(EMPTY_SHA256, |config| {
+        let result = prepare_plugin_config_update_in(&contender_dir, EMPTY_SHA256, |config| {
+            stale_closure_flag.store(true, Ordering::SeqCst);
             config
                 .formatter_paths
                 .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
@@ -213,7 +227,7 @@ fn helper_plugin_prepare_commit() {
         parsed["formatter_paths"]["biome"].as_str(),
         Some("/opt/biome")
     );
-    assert_eq!(plugin_config_revision(), sha256_text(&text));
+    assert_eq!(plugin_config_revision_in(&config_dir), sha256_text(&text));
     #[cfg(unix)]
     assert_eq!(file_mode(&path), 0o600, "plugins.toml is private (0600)");
     assert!(!path.with_extension("toml.tmp").exists());
@@ -221,31 +235,36 @@ fn helper_plugin_prepare_commit() {
         .recv_timeout(Duration::from_secs(5))
         .expect("contender finishes after commit")
         .unwrap_err();
-    assert!(stale.contains("插件配置已被其他实例修改"), "{stale}");
+    assert_eq!(stale, "插件配置已被其他实例修改，请刷新设置页后重试");
+    assert!(
+        !stale_closure_ran.load(Ordering::SeqCst),
+        "a stale prepare must reject before running the update closure"
+    );
     contender.join().unwrap();
 
     // A failing update releases the lock and leaves the file untouched.
-    let revision = plugin_config_revision();
-    let error = prepare_plugin_config_update(&revision, |_| Err("boom".to_string()))
-        .err()
-        .expect("update failure");
+    let revision = plugin_config_revision_in(&config_dir);
+    let error =
+        prepare_plugin_config_update_in(&config_dir, &revision, |_| Err("boom".to_string()))
+            .err()
+            .expect("update failure");
     assert_eq!(error, "boom");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
-    assert_eq!(plugin_config_revision(), revision);
+    assert_eq!(plugin_config_revision_in(&config_dir), revision);
 
     // Updates preserve existing overrides and paths, drop unknown/empty
     // paths, and rewrite the file with the canonical shape.
     let seeded = "format_max_upload_bytes = \"32M\"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \"/opt/biome\"\nblack = \"/opt/black\"\nshfmt = \"  \"\n";
     std::fs::write(&path, seeded).unwrap();
-    let revision = plugin_config_revision();
-    update_plugin_config(&revision, |config| {
+    let revision = plugin_config_revision_in(&config_dir);
+    update_plugin_config_in(&config_dir, &revision, |config| {
         config
             .formatter_paths
             .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
         Ok(())
     })
     .unwrap();
-    let (config, diagnostics) = load_plugin_config();
+    let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert_eq!(config.overrides.len(), 2);
     assert_eq!(config.overrides.get("format-prettier"), Some(&false));
     assert_eq!(
@@ -267,20 +286,23 @@ fn helper_plugin_prepare_commit() {
         rewritten.contains("format-prettier-java = true"),
         "{rewritten}"
     );
-    assert_eq!(plugin_config_revision(), sha256_text(&rewritten));
-    let error = update_plugin_config(&revision, |_| Ok(())).unwrap_err();
+    assert_eq!(
+        plugin_config_revision_in(&config_dir),
+        sha256_text(&rewritten)
+    );
+    let error = update_plugin_config_in(&config_dir, &revision, |_| Ok(())).unwrap_err();
     assert!(error.contains("插件配置已被其他实例修改"), "{error}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), rewritten);
 
-    let revision = plugin_config_revision();
-    update_plugin_config(&revision, |config| {
+    let revision = plugin_config_revision_in(&config_dir);
+    update_plugin_config_in(&config_dir, &revision, |config| {
         config.format_max_upload_bytes = "1M".to_string();
         Ok(())
     })
     .unwrap();
-    assert_eq!(format_max_upload_limit(), 1024 * 1024);
-    let revision = plugin_config_revision();
-    update_plugin_config(&revision, |config| {
+    assert_eq!(format_max_upload_limit_in(Some(&config_dir)), 1024 * 1024);
+    let revision = plugin_config_revision_in(&config_dir);
+    update_plugin_config_in(&config_dir, &revision, |config| {
         config.formatter_paths.clear();
         Ok(())
     })
@@ -294,20 +316,37 @@ fn helper_plugin_prepare_commit() {
 
     let commented = format!("{cleared}\n# external edit\n");
     std::fs::write(&path, &commented).unwrap();
-    assert_eq!(plugin_config_revision(), sha256_text(&commented));
-    let revision = plugin_config_revision();
-    update_plugin_config(&revision, |_| Ok(())).unwrap();
     assert_eq!(
-        plugin_config_revision(),
+        plugin_config_revision_in(&config_dir),
+        sha256_text(&commented)
+    );
+    let revision = plugin_config_revision_in(&config_dir);
+    update_plugin_config_in(&config_dir, &revision, |_| Ok(())).unwrap();
+    assert_eq!(
+        plugin_config_revision_in(&config_dir),
         sha256_text(&std::fs::read_to_string(&path).unwrap())
     );
 }
 
 #[test]
-#[ignore = "invoked by plugin config tests"]
-fn helper_plugin_host_consumption() {
-    let config_dir = helper_path("MIRADOR_CONFIG_DIR");
-    let tool = helper_path("MIRADOR_TEST_TOOL");
+fn plugin_host_consumes_passed_overrides_not_plugins_table() {
+    let parent = tempfile::tempdir().unwrap();
+    let config_dir = parent.path().join("config");
+    let empty_path = parent.path().join("empty-path");
+    let tool = parent.path().join("fake-biome");
+    std::fs::create_dir_all(&config_dir).unwrap();
+    std::fs::create_dir_all(&empty_path).unwrap();
+    std::fs::write(&tool, "#!/bin/sh\ncat\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let tool = std::fs::canonicalize(&tool).unwrap_or(tool);
+
+    let env = PluginHostEnv::default()
+        .with_config_dir(&config_dir)
+        .with_path_dirs([&empty_path]);
     let path = config_dir.join("plugins.toml");
     let tool_s = tool.to_string_lossy().to_string();
     std::fs::write(
@@ -319,7 +358,7 @@ fn helper_plugin_host_consumption() {
     )
     .unwrap();
 
-    let host = PluginHost::load(&BTreeMap::new());
+    let host = PluginHost::load_with_env(&env, &BTreeMap::new());
     let find = |host: &PluginHost, id: &str| {
         host.records
             .iter()
@@ -343,7 +382,10 @@ fn helper_plugin_host_consumption() {
     );
     assert!(host.diagnostics.is_empty(), "{:?}", host.diagnostics);
 
-    let overridden = PluginHost::load(&BTreeMap::from([("format-prettier".to_string(), false)]));
+    let overridden = PluginHost::load_with_env(
+        &env,
+        &BTreeMap::from([("format-prettier".to_string(), false)]),
+    );
     let disabled = overridden
         .records
         .iter()
@@ -356,7 +398,7 @@ fn helper_plugin_host_consumption() {
     // Removing the path makes the next host load unable to find biome: the
     // file is read at process/host start, not per format request.
     std::fs::write(&path, "[plugins]\nformat-prettier = false\n").unwrap();
-    let reloaded = PluginHost::load(&BTreeMap::new());
+    let reloaded = PluginHost::load_with_env(&env, &BTreeMap::new());
     let biome = find(&reloaded, "format-system-biome");
     assert!(!biome.active);
     assert_eq!(biome.status, mirador::plugin::PluginStatus::Unavailable);
@@ -382,7 +424,7 @@ fn helper_plugin_host_consumption() {
         "format_max_upload_bytes = \"0\"\n[formatter_paths]\nblack = \"/opt/black\"\n",
     )
     .unwrap();
-    let diagnosed = PluginHost::load(&BTreeMap::new());
+    let diagnosed = PluginHost::load_with_env(&env, &BTreeMap::new());
     assert!(
         diagnosed
             .diagnostics

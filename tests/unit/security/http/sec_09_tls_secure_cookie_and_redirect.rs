@@ -5,9 +5,15 @@
 //! are private to `src/server/tls.rs`, so the byte-level redirect matrix and
 //! live TLS/plaintext interleaving run through the real binary in
 //! `tests/integration/security/http.mjs`.
+//!
+//! Valid X.509 certificates need `openssl`. The positive loader cases that
+//! depend on a real certificate/key pair (valid pair loads, missing/bad key
+//! against a valid certificate, mismatched pair) run through the real binary
+//! in `tests/integration/security/_http-09.mjs`, where a missing tool fails the
+//! scenario explicitly. This unit file keeps the cross-platform bad-input
+//! assertions that need no external tool and never skips a case silently.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
 use axum::http::StatusCode;
 use clap::Parser as _;
@@ -22,32 +28,6 @@ fn load_tls_error(cert: &Path, key: &Path) -> String {
         Ok(_) => panic!("expected TLS load to fail for {}", cert.display()),
         Err(error) => error.to_string(),
     }
-}
-
-fn openssl_pair(dir: &Path, name: &str) -> Option<(PathBuf, PathBuf)> {
-    let cert = dir.join(format!("{name}.cert.pem"));
-    let key = dir.join(format!("{name}.key.pem"));
-    let generated = Command::new("openssl")
-        .args([
-            "req",
-            "-x509",
-            "-newkey",
-            "rsa:2048",
-            "-nodes",
-            "-keyout",
-            key.to_str()?,
-            "-out",
-            cert.to_str()?,
-            "-days",
-            "2",
-            "-subj",
-            "/CN=localhost",
-            "-addext",
-            "subjectAltName=DNS:localhost,IP:127.0.0.1",
-        ])
-        .output()
-        .ok()?;
-    (generated.status.success() && cert.is_file() && key.is_file()).then_some((cert, key))
 }
 
 fn tls_fixture() -> tempfile::TempDir {
@@ -117,31 +97,11 @@ fn tls_flags_must_be_paired_and_loader_rejects_bad_input() {
     let error = load_tls_error(&malformed, &missing_key);
     assert!(error.contains("无法解析 TLS 证书"), "{error}");
 
-    // Valid pairs require openssl, exactly like the integration harness.
-    let Some((cert, key)) = openssl_pair(dir.path(), "first") else {
-        return;
-    };
-    let error = load_tls_error(&cert, &missing_key);
-    assert!(error.contains("无法读取 TLS 私钥"), "{error}");
-    let bad_key = dir.path().join("bad-key.pem");
-    std::fs::write(&bad_key, b"not a private key\n").unwrap();
-    let error = load_tls_error(&cert, &bad_key);
-    assert!(error.contains("无法解析 TLS 私钥"), "{error}");
-    assert!(
-        load_tls(&cert, &key).is_ok(),
-        "valid cert/key pair must load"
-    );
-
-    let second_dir = dir.path().join("second");
-    std::fs::create_dir_all(&second_dir).unwrap();
-    let Some((_other_cert, other_key)) = openssl_pair(&second_dir, "second") else {
-        return;
-    };
-    let error = load_tls_error(&cert, &other_key);
-    assert!(
-        error.contains("TLS 证书与私钥不匹配或格式无效"),
-        "mismatched pair: {error}"
-    );
+    // Cases that need an openssl-generated valid certificate (valid pair
+    // loads, valid certificate with missing/bad private key, certificate/key
+    // mismatch) live in the SEC-09 integration scenario. That scenario fails
+    // explicitly when openssl is unavailable, so no positive case disappears
+    // silently on Windows or minimal environments.
 }
 
 #[tokio::test]

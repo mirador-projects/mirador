@@ -1,14 +1,12 @@
 //! SRC-02: large-file chunks, client worker highlighting and soft wrap.
+//!
+//! Real constants, the `@supports` content-visibility fallback and soft-wrap
+//! layout rules live in `tests/check-source-contracts.mjs`; browser scenarios
+//! cover lazy highlighting, the Worker timeout/error fallback and line targets.
 
 use axum::http::StatusCode;
 
 use super::support::*;
-
-const SOURCE_TS: &str = include_str!("../../../../web/src/islands/source.ts");
-const SOFT_WRAP_TS: &str = include_str!("../../../../web/src/islands/source-softwrap.ts");
-const WORKER_TS: &str = include_str!("../../../../web/src/worker-highlight.ts");
-const BASE_CSS: &str = include_str!("../../../../web/src/styles/base.css");
-const SHELL_CSS: &str = include_str!("../../../../web/src/styles/shell.css");
 
 fn numbered_lines(count: usize, width: usize) -> String {
     let mut out = String::new();
@@ -263,86 +261,4 @@ async fn soft_wrap_boundary_and_lite_suppression() {
     assert!(wrap.contains("data-source-lite=\"1\""), "{wrap}");
     assert!(!wrap.contains("data-soft-wrap"), "{wrap}");
     assert!(lite_chunked.contains("已分块加载完整内容"));
-}
-
-#[test]
-fn client_assets_pin_content_visibility_lazy_highlight_and_soft_wrap_contracts() {
-    // content-visibility is gated behind @supports with matching intrinsic
-    // sizing so browsers without the longhands render every chunk.
-    let supports = BASE_CSS
-        .find("@supports (contain-intrinsic-width: none) and (contain-intrinsic-height: 1px)")
-        .expect("content-visibility @supports gate");
-    let gate = &BASE_CSS[supports..];
-    let block_end = gate.find("\n}\n").expect("end of @supports block");
-    let block = &gate[..block_end];
-    assert!(block.contains("content-visibility: auto;"), "{block}");
-    assert!(block.contains("contain-intrinsic-width: none;"), "{block}");
-    assert!(
-        block.contains("contain-intrinsic-height: calc(var(--rows) * 21px + 28px);"),
-        "{block}"
-    );
-    // Print restores normal layout.
-    assert!(
-        SHELL_CSS.contains("@media print")
-            && SHELL_CSS.contains(".source-chunk { content-visibility: visible; }"),
-        "print must make chunks visible"
-    );
-    // Soft-wrap layout uses per-line blocks and normal wrapping.
-    for needle in [
-        ".source-wrap[data-soft-wrap=\"1\"] .source .code code,",
-        ".source-wrap[data-soft-wrap=\"1\"] .source-chunk .code code { white-space: normal; }",
-        ".source-wrap[data-soft-wrap=\"1\"] .source-text-line {",
-        "display: block; min-height: 21px; white-space: pre-wrap; overflow-wrap: anywhere;",
-    ] {
-        assert!(BASE_CSS.contains(needle), "base.css missing {needle:?}");
-    }
-
-    // Source island: proximity-based lazy chunks, one chunk per idle round,
-    // lazy gutter anchors and Worker fallback marker.
-    for needle in [
-        "const CHUNK_MARGIN = 1500;",
-        "const MAX_HIGHLIGHT_CHARS = 256 * 1024;",
-        "requestIdleCallback",
-        "const chunk = highlightQueue.shift();",
-        "if (highlightQueue.length > 0) scheduleHighlight();",
-        "chunk.dataset.highlightReady = \"1\";",
-        "code.dataset.highlightSkipped = \"1\";",
-        "highlightMarkdownLines",
-        "anchor.id = `L${line}`;",
-        "chunk.dataset.gutterReady = \"1\";",
-        "function ensureGutter(chunk: HTMLElement): void",
-        "function goHash(): void",
-        "scrollAnchorIntoView",
-        "if (window.location.hash) goHash();",
-    ] {
-        assert!(SOURCE_TS.contains(needle), "source.ts missing {needle:?}");
-    }
-    // The highlight queue is serialized through a single Worker with a 3s
-    // timeout; a timed-out or errored worker resolves null (plain fallback).
-    for needle in [
-        "const WORKER_TIMEOUT = 3000;",
-        "current.terminate();",
-        "job.resolve(null);",
-        "done.resolve(null);",
-        "created.terminate();",
-    ] {
-        assert!(
-            WORKER_TS.contains(needle),
-            "worker-highlight.ts missing {needle:?}"
-        );
-    }
-    // Soft wrap splits highlighted HTML at newlines while reopening spans,
-    // syncs gutter heights and re-runs the hash target overlay.
-    for needle in [
-        "function splitHighlightedLines(html: string): string[]",
-        "class=\"source-text-line\"",
-        "function syncSoftGutter(code: HTMLElement): boolean",
-        "window.dispatchEvent(new Event(\"hashchange\"))",
-        "attributeFilter: [\"hidden\"]",
-    ] {
-        assert!(
-            SOFT_WRAP_TS.contains(needle),
-            "source-softwrap.ts missing {needle:?}"
-        );
-    }
 }

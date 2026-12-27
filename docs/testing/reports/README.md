@@ -11,6 +11,7 @@
 | 2026-12-27 | UI-07：文件夹打包下载 120 秒超时用例 + 全量偶发失败修复 | [2026-12-27-ui-07-folder-zip-timeout.md](2026-12-27-ui-07-folder-zip-timeout.md) | [evidence/2026-12-27/ui-07-zip-timeout/](../evidence/2026-12-27/ui-07-zip-timeout/) |
 | 2026-12-27 | Markdown 表格列宽规则与共享运行时（预览/离线 HTML/离线包/PDF/PNG） | [2026-12-27-table-width.md](2026-12-27-table-width.md) | [evidence/2026-12-27/table-width/](../evidence/2026-12-27/table-width/) |
 | 2026-12-27 | 移除全文搜索（保留主岛页内查找） | [2026-12-27-remove-search.md](2026-12-27-remove-search.md) | [evidence/2026-12-27/remove-search/](../evidence/2026-12-27/remove-search/) |
+| 2026-12-27 | 单元测试去耦、显式环境注入与静态契约治理 | [2026-12-27-unit-test-decoupling.md](2026-12-27-unit-test-decoupling.md) | [evidence/2026-12-27/unit-test-decoupling/](../evidence/2026-12-27/unit-test-decoupling/) |
 
 ## 报告格式
 

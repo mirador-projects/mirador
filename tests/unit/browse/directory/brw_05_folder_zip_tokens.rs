@@ -23,7 +23,13 @@ fn zip_fixture() -> Fixture {
         fixture.symlink("a.md", "docs/link-file");
         fixture.symlink("sub", "docs/link-dir");
         let fifo = fixture.path("docs/pipe.fifo");
-        let _ = std::process::Command::new("mkfifo").arg(&fifo).status();
+        let c_path = std::ffi::CString::new(fifo.to_string_lossy().as_bytes()).unwrap();
+        assert_eq!(
+            unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) },
+            0,
+            "mkfifo must create the special file at {}",
+            fifo.display()
+        );
     }
     fixture
 }

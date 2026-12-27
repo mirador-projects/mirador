@@ -1,14 +1,13 @@
 //! EXP-01: export entry points, action order, menu attributes and permissions.
+//!
+//! No-JS action hiding and trust-era UI removal are cross-layer contracts pinned
+//! in `tests/check-source-contracts.mjs`; menu roles/focus/close behavior is
+//! covered by the browser scenario.
 
 use super::support::*;
 
-use axum::http::{Method, StatusCode};
-use mirador::assets::app_css;
+use axum::http::StatusCode;
 use mirador::server::app;
-
-const MENU_TS: &str = include_str!("../../../../web/src/islands/export.ts");
-const RUN_TS: &str = include_str!("../../../../web/src/islands/export/run.ts");
-const DOC_TS: &str = include_str!("../../../../src/server/content.rs");
 
 /// Collect `class="action…"` targets (button ids or link hrefs) in DOM order.
 fn action_targets(html: &str) -> Vec<String> {
@@ -254,14 +253,10 @@ async fn export_entries_require_markdown_and_enabled_plugins() {
 }
 
 #[tokio::test]
-async fn no_js_hides_export_actions_and_menu_contract_is_locked() {
-    // Without JS the export controls stay out of the page: app.css hides every
-    // .export-action when the html element keeps its no-js class.
-    let css = app_css();
-    assert!(
-        css.contains("html.no-js .export-action{display:none!important}"),
-        "missing no-js export rule"
-    );
+async fn no_js_markup_keeps_export_actions_hidden_until_scripts_run() {
+    // Without JS the export controls stay out of the page: the server keeps the
+    // no-js class and the authored CSS/script contract is in
+    // tests/check-source-contracts.mjs; browser coverage asserts computed display.
     let root = fixture_root("EXP-01");
     let html = get_doc(&app(state(&root)), "/doc.md").await.2;
     assert!(
@@ -269,63 +264,4 @@ async fn no_js_hides_export_actions_and_menu_contract_is_locked() {
         "{html}"
     );
     assert!(html.contains("class=\"action export-action\""));
-
-    // Menu contract: accessible roles, aria wiring and the PNG/PDF/download
-    // split lives in the island implementation.
-    for needle in [
-        "root.setAttribute('role', 'menu')",
-        "root.setAttribute('aria-label', '导出 HTML')",
-        "item.setAttribute('role', 'menuitem')",
-        "button.setAttribute('aria-haspopup', 'menu')",
-        "button.setAttribute('aria-controls', root.id)",
-        "button.setAttribute('aria-expanded', 'false')",
-        "single.focus({ preventScroll: true })",
-        "event.key !== 'ArrowDown' && event.key !== 'ArrowUp'",
-        "onDismiss: (reason) => close(reason === 'escape')",
-    ] {
-        assert!(
-            MENU_TS.contains(needle),
-            "export.ts missing menu contract: {needle}"
-        );
-    }
-    assert!(
-        RUN_TS.contains("window.print()"),
-        "PDF must hand off to window.print()"
-    );
-    assert!(
-        RUN_TS.contains("exportMenu.close()"),
-        "starting an export closes the menu"
-    );
-    assert!(
-        RUN_TS.contains("window.addEventListener('resize'"),
-        "resize closes the menu"
-    );
-    assert!(
-        RUN_TS.contains("document.addEventListener('scroll'"),
-        "scroll closes the menu"
-    );
-    assert!(
-        RUN_TS.contains("export-png")
-            && RUN_TS.contains("export-pdf")
-            && RUN_TS.contains("export-html")
-    );
-    assert!(
-        DOC_TS.contains("export-follow-links"),
-        "server renders follow-links flag"
-    );
-    assert!(
-        !DOC_TS.contains("export-offline-open") && !DOC_TS.contains("export-offline-disabled"),
-        "export is no longer gated by trust/safe/open tokens"
-    );
-    assert!(
-        !MENU_TS.contains("exportOfflineDisabled") && !MENU_TS.contains("当前模式下不可用"),
-        "offline menu keeps no trust/safe-only disabled branch"
-    );
-    assert!(
-        !RUN_TS.contains("exportOfflineOpen")
-            && !RUN_TS.contains("followLinks")
-            && !RUN_TS.contains("followExportLinks"),
-        "island no longer reads trust-era offline/follow attributes"
-    );
-    let _ = Method::GET;
 }

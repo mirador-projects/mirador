@@ -33,12 +33,13 @@ Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复�
 | busy | 单文件导出挂起期间 | 三按钮禁用、菜单关闭、加载 dock 显示、禁用按钮不能重新打开 | 浏览器 |
 | 更多面板 | 760px 折叠后 | PNG 保持打开；PDF 关闭并打印；下载 650ms 后关闭；导出 HTML 菜单打开但定位随面板关闭时机变化 | 浏览器 |
 | 更多面板已知边界 | 760px 从更多面板点导出 HTML | 面板先关闭、菜单仍打开并聚焦首项；实测位置 27px/487px（另一探测为 8px/8px） | 浏览器 |
-| 无 JS | 脚本执行禁用 | 三个导出动作 `display:none`；无菜单；正文可读 | 单元 + 浏览器 |
+| 无 JS | 脚本执行禁用 | 三个导出动作 `display:none`；无菜单；正文可读 | 跨层契约脚本 + 浏览器 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/export/web/EXP-01/README.md`](../../../../tests/fixtures/export/web/EXP-01/README.md)，`doc.md`、`guide.md`、`notes.markdown`、`page.html`、`plain.txt`、`sub/` 与复制的 `pic.png` 等小样例。
-- 单元：`tests/unit_export.rs::web::exp_01_entry_menu_and_permissions`，覆盖动作顺序、data 属性（始终 follow-links=1，无 offline-open/disabled）、非 Markdown、插件开关、`?__mirador=export`、无 JS CSS 与菜单源码契约（不含 offline-open/disabled 读取与文案）。
+- 单元：`tests/unit_export.rs::web::exp_01_entry_menu_and_permissions`，覆盖动作顺序、data 属性（始终 follow-links=1，无 offline-open/disabled）、非 Markdown、插件开关、`?__mirador=export` 与服务端无 JS 标记；菜单角色/焦点/键盘/关闭行为由浏览器场景覆盖，不再逐字断言 `export.ts`/`run.ts` 内部实现。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定 `html.no-js .export-action` 隐藏规则（authored `base.css`）与已删除的 trust 分支（`export.ts` 无 `exportOfflineDisabled`/「当前模式下不可用」，`run.ts` 无 `exportOfflineOpen`/`followLinks`/`followExportLinks`）。
 - 集成：`tests/integration/export/web.mjs` 的 `EXP-01`（`_web-01.mjs`），真实二进制与 Chrome 中的菜单键盘/焦点、更多面板、busy 阻止重开与无 JS 变体。
 - 实现入口：[`src/server/content.rs`](../../../../src/server/content.rs)（`doc_page_head`、`offline_package`）、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_islands`、`island_head_html`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_special_queries`）、[`web/src/islands/export.ts`](../../../../web/src/islands/export.ts)（`createExportMenu`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`mountExport`）、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)。
 
@@ -50,3 +51,4 @@ Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复�
 - 目录路径上的 `?__mirador=export` / `?__mirador=offline` 标记被忽略并渲染目录页（沿用 SEC-05 的「真实文件/目录优先」路由语义），并非 404；只有文件的导出入口按 Markdown 条件返回 404。
 - 更多面板中的 PNG 导出完成后面板保持打开；本次真实浏览器测试中未复现「程序化下载点击导致菜单关闭」，仅验证下载链接的 650ms 延迟关闭。
 - 导出按钮没有 JS 时由 CSS 隐藏而非移除；页面源代码中仍存在三个按钮。
+- 导出菜单的无障碍属性、`window.print()` 交接、resize/scroll 关闭由集成浏览器行为验证；这些内部调用语句不作为源码契约。
