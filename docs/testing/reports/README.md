@@ -22,6 +22,15 @@
 | 2026-12-27 | 统一文件类型元数据（标签/高亮/图标/文本判定单一登记表）与内容保持门结构（共享尾逗号分析、按家族等价规则、5 组候选） | [2026-12-27-file-type-registry-content-gate.md](2026-12-27-file-type-registry-content-gate.md) | [evidence/2026-12-27/file-type-registry-content-gate/](../evidence/2026-12-27/file-type-registry-content-gate/) |
 | 2026-12-27 | 默认全显示与导航一致性（移除隐藏/SKIP/.DS_Store 过滤；链接/特殊文件导航与列表一致；git gc；架构与性能分析） | [2026-12-27-default-show-all-navigation.md](2026-12-27-default-show-all-navigation.md) | [evidence/2026-12-27/default-show-all-nav/](../evidence/2026-12-27/default-show-all-nav/) |
 | 2026-12-28 | PLG-07 系统格式化器瞬态启动失败修复（Linux ETXTBSY 重试 + 定向测试） | [2026-12-28-plg07-startup-retry.md](2026-12-28-plg07-startup-retry.md) | [evidence/2026-12-28/plg07-startup-retry/](../evidence/2026-12-28/plg07-startup-retry/) |
+| 2026-12-28 | 多根模式：根模型/CLI/迁移、前缀路由与跨根隔离、目录选择页、设置页根列表（RUN-11/SEC-10/BRW-09/UI-13/SET-11） | [2026-12-28-multi-root.md](2026-12-28-multi-root.md) | [evidence/2026-12-28/multi-root/](../evidence/2026-12-28/multi-root/) |
+| 2026-12-28 | 顶栏「实例信息」增加「目录」行（当前根名称；UI-01） | [2026-12-28-instance-info-directory.md](2026-12-28-instance-info-directory.md) | [evidence/2026-12-28/instance-root-name/](../evidence/2026-12-28/instance-root-name/) |
+| 2026-12-28 | 导航岛目录默认收起（文档级会话状态：SPA 换页保持、刷新后收起、不读写 localStorage；BRW-08/BRW-09） | [2026-12-28-nav-default-collapsed.md](2026-12-28-nav-default-collapsed.md) | [evidence/2026-12-28/nav-default-collapsed/](../evidence/2026-12-28/nav-default-collapsed/) |
+| 2026-12-28 | 移除配置迁移脚本（旧 `root` 失败改为手动改为 `[roots]` 提示）+ `--from` 多根覆盖本地实例验证 | [2026-12-28-remove-migration-script.md](2026-12-28-remove-migration-script.md) | [evidence/2026-12-28/remove-migration-script/](../evidence/2026-12-28/remove-migration-script/) |
+| 2026-12-28 | 根内首页回根目录 + 顶栏「返回目录页」按钮（`/` 仅作选择页入口；移除 `homeHref`/`data-home-href`；移动端多根顶栏不换行） | [2026-12-28-root-home-and-roots-entry.md](2026-12-28-root-home-and-roots-entry.md) | [evidence/2026-12-28/root-home-and-roots-entry/](../evidence/2026-12-28/root-home-and-roots-entry/) |
+| 2026-12-28 | 顶栏主页按钮 hover 提示 + `house` 图标（`data-tip="返回首页"` 左对齐 tooltip；错误页/空态仍 `home`；UI 子集 63 图标） | [2026-12-28-home-button-tooltip-icon.md](2026-12-28-home-button-tooltip-icon.md) | [evidence/2026-12-28/home-button-tooltip-icon/](../evidence/2026-12-28/home-button-tooltip-icon/) |
+| 2026-12-28 | 用户测试反馈第一批修复（移动导出父子菜单、导出原生滚动、设置链接 HTTP、`.repo` INI 高亮、主岛阴影统一） | [2026-12-28-tester-feedback-batch1.md](2026-12-28-tester-feedback-batch1.md) | [evidence/2026-12-28/tester-feedback-batch1/](../evidence/2026-12-28/tester-feedback-batch1/) |
+| 2026-12-28 | 用户测试反馈第二批修复（顶栏文件名/手机完整名、手机目录排序、上传组件一格一值互斥、压缩包提示与缓存帮助；2026-12-29 实测修正：更多菜单重绑后可见、排序改为点「完成」生效） | [2026-12-28-tester-feedback-batch2.md](2026-12-28-tester-feedback-batch2.md) | [evidence/2026-12-28/tester-feedback-batch2/](../evidence/2026-12-28/tester-feedback-batch2/) |
+| 2026-12-29 | 顶栏「运行信息」+ 全局设置保存时格式化器身份校验（9 格全验、流式进度、多错误列表与定位、保存中焦点） | [2026-12-29-format-validation-and-running-info.md](2026-12-29-format-validation-and-running-info.md) | [evidence/2026-12-29/format-validation-and-running-info/](../evidence/2026-12-29/format-validation-and-running-info/) |
 
 ## 报告格式
 

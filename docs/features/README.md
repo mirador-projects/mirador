@@ -5,22 +5,22 @@
 本目录是 mirador 的唯一功能台账：每个功能点对应一份规范、一份夹具、一个单元测试组和一条真实二进制/浏览器集成场景。
 测试与夹具也按同一「功能大类 → 功能小类 → 功能点」层级组织，详见 [`tests/README.md`](../../tests/README.md)。
 
-共 **88** 个功能点、**21** 个功能小类、**13** 个功能大类。
+共 **93** 个功能点、**21** 个功能小类、**13** 个功能大类。
 
 | 功能大类 | 功能小类数 | 功能点数 |
 |---|---:|---:|
-| 运行单元与启动（`runtime`） | 2 | 10 |
-| 设置页与配置（`settings`） | 2 | 10 |
+| 运行单元与启动（`runtime`） | 2 | 11 |
+| 设置页与配置（`settings`） | 2 | 11 |
 | 插件与格式化（`plugins`） | 2 | 10 |
-| 安全、HTTP 与 HTML（`security`） | 2 | 7 |
-| 目录与导航（`browse`） | 2 | 8 |
+| 安全、HTTP 与 HTML（`security`） | 2 | 8 |
+| 目录与导航（`browse`） | 2 | 9 |
 | Markdown 渲染（`markdown`） | 2 | 7 |
 | 源码与文本（`source`） | 1 | 4 |
 | 编码检测（`encoding`） | 1 | 2 |
 | 压缩包（`archives`） | 1 | 6 |
 | 媒体预览（`media`） | 1 | 3 |
 | 导出（`export`） | 1 | 5 |
-| 界面外壳与交互（`ui`） | 2 | 11 |
+| 界面外壳与交互（`ui`） | 2 | 12 |
 | 交付与质量（`delivery`） | 2 | 5 |
 
 ## 运行单元与启动（`runtime`）
@@ -35,6 +35,7 @@
 | **RUN-04** --from 复制运行单元与托管 TLS | [规范](runtime/cli/RUN-04.md) | [夹具](../../tests/fixtures/runtime/cli/RUN-04) | [单元](../../tests/unit_runtime.rs) | [集成](../../tests/integration/runtime/cli.mjs) |
 | **RUN-05** 运行锁、单实例与陈旧运行时清理 | [规范](runtime/cli/RUN-05.md) | [夹具](../../tests/fixtures/runtime/cli/RUN-05) | [单元](../../tests/unit_runtime.rs) | [集成](../../tests/integration/runtime/cli.mjs) |
 | **RUN-06** 监听绑定、端口规则与启动校验顺序 | [规范](runtime/cli/RUN-06.md) | [夹具](../../tests/fixtures/runtime/cli/RUN-06) | [单元](../../tests/unit_runtime.rs) | [集成](../../tests/integration/runtime/cli.mjs) |
+| **RUN-11** 多根 --root、[roots] 持久化与严格加载 | [规范](runtime/cli/RUN-11.md) | [夹具](../../tests/fixtures/runtime/cli/RUN-11) | [单元](../../tests/unit_runtime.rs) | [集成](../../tests/integration/runtime/cli.mjs) |
 
 ### 实例与设置链接（`ops`）
 
@@ -66,6 +67,7 @@
 | **SET-08** 保存确认、revision 冲突、错误恢复与反馈 | [规范](settings/page/SET-08.md) | [夹具](../../tests/fixtures/settings/page/SET-08) | [单元](../../tests/unit_settings.rs) | [集成](../../tests/integration/settings/page.mjs) |
 | **SET-09** 设置帮助与折叠 | [规范](settings/page/SET-09.md) | [夹具](../../tests/fixtures/settings/page/SET-09) | [单元](../../tests/unit_settings.rs) | [集成](../../tests/integration/settings/page.mjs) |
 | **SET-10** TLS 配置编辑、证书上传与生效 | [规范](settings/page/SET-10.md) | [夹具](../../tests/fixtures/settings/page/SET-10) | [单元](../../tests/unit_settings.rs) | [集成](../../tests/integration/settings/page.mjs) |
+| **SET-11** 设置页根列表编辑器与多根运行状态 | [规范](settings/page/SET-11.md) | [夹具](../../tests/fixtures/settings/page/SET-11) | [单元](../../tests/unit_settings.rs) | [集成](../../tests/integration/settings/page.mjs) |
 
 ## 插件与格式化（`plugins`）
 
@@ -98,6 +100,7 @@
 | **SEC-03** CSP、nonce 与安全响应头 | [规范](security/boundary/SEC-03.md) | [夹具](../../tests/fixtures/security/boundary/SEC-03) | [单元](../../tests/unit_security.rs) | [集成](../../tests/integration/security/boundary.mjs) |
 | **SEC-04** 路径归一化、符号链接与特殊文件 | [规范](security/boundary/SEC-04.md) | [夹具](../../tests/fixtures/security/boundary/SEC-04) | [单元](../../tests/unit_security.rs) | [集成](../../tests/integration/security/boundary.mjs) |
 | **SEC-05** 内部 URL 标记与真实文件优先 | [规范](security/boundary/SEC-05.md) | [夹具](../../tests/fixtures/security/boundary/SEC-05) | [单元](../../tests/unit_security.rs) | [集成](../../tests/integration/security/boundary.mjs) |
+| **SEC-10** 多根前缀路由、根名解析与跨根隔离 | [规范](security/boundary/SEC-10.md) | [夹具](../../tests/fixtures/security/boundary/SEC-10) | [单元](../../tests/unit_security.rs) | [集成](../../tests/integration/security/boundary.mjs) |
 
 ### HTTP 与 HTML（`http`）
 
@@ -120,6 +123,7 @@
 | **BRW-04** 面包屑与返回原行定位 | [规范](browse/directory/BRW-04.md) | [夹具](../../tests/fixtures/browse/directory/BRW-04) | [单元](../../tests/unit_browse.rs) | [集成](../../tests/integration/browse/directory.mjs) |
 | **BRW-05** 文件夹打包下载与 token | [规范](browse/directory/BRW-05.md) | [夹具](../../tests/fixtures/browse/directory/BRW-05) | [单元](../../tests/unit_browse.rs) | [集成](../../tests/integration/browse/directory.mjs) |
 | **BRW-06** 目录/文件路由、MIME 与下载 | [规范](browse/directory/BRW-06.md) | [夹具](../../tests/fixtures/browse/directory/BRW-06) | [单元](../../tests/unit_browse.rs) | [集成](../../tests/integration/browse/directory.mjs) |
+| **BRW-09** 多根 URL 前缀、面包屑与导航 | [规范](browse/directory/BRW-09.md) | [夹具](../../tests/fixtures/browse/directory/BRW-09) | [单元](../../tests/unit_browse.rs) | [集成](../../tests/integration/browse/directory.mjs) |
 
 ### 全站导航（`nav`）
 
@@ -213,6 +217,7 @@
 | **UI-03** 固定主岛、内部滚动、自定义滚动条与回顶 | [规范](ui/shell/UI-03.md) | [夹具](../../tests/fixtures/ui/shell/UI-03) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/shell.mjs) |
 | **UI-04** 主题、六色板与外观浮层 | [规范](ui/shell/UI-04.md) | [夹具](../../tests/fixtures/ui/shell/UI-04) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/shell.mjs) |
 | **UI-05** TOC 三形态、scroll-spy 与细轨 | [规范](ui/shell/UI-05.md) | [夹具](../../tests/fixtures/ui/shell/UI-05) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/shell.mjs) |
+| **UI-13** 多根选择页、响应式断点与完整根名提示 | [规范](ui/shell/UI-13.md) | [夹具](../../tests/fixtures/ui/shell/UI-13) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/shell.mjs) |
 
 ### 交互（`interaction`）
 

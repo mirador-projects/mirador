@@ -1,4 +1,4 @@
-//! UI shell unit/contract tests (UI-01..UI-05).
+//! UI shell unit/contract tests (UI-01..UI-05, UI-13).
 //!
 //! The feature modules live in `tests/unit/ui/shell/`; each one maps to a
 //! `mod ui_0N_*` entry and its spec frontmatter.
@@ -15,3 +15,5 @@ mod ui_03_scroll;
 mod ui_04_theme;
 #[path = "shell/ui_05_toc.rs"]
 mod ui_05_toc;
+#[path = "shell/ui_13_roots_page.rs"]
+mod ui_13_roots_page;

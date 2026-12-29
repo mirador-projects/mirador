@@ -7,6 +7,7 @@ import {
   occupyPort,
   readRecord,
   readRecords,
+  firstRoot,
   readSettings,
   realpath,
   releaseFlock,
@@ -210,7 +211,7 @@ export const feature = {
       settings = await readSettings(conflictCfg, 'conflict-unit');
       t.eq('port conflict still persists the requested port', settings.fields.port, occupiedPort);
       t.eq('port conflict still persists explicit options', settings.fields.max_preview, '6K');
-      t.eq('port conflict persists canonical root', settings.fields.root, canonicalRoot);
+      t.eq('port conflict persists canonical root', firstRoot(settings), canonicalRoot);
       t.eq('port conflict writes no trust config', existsSync(join(conflictCfg, 'trust.toml')), false);
       t.eq('port conflict writes no runtime record', (await readRecords(conflictCfg)).length, 0);
 

@@ -44,18 +44,18 @@ button, input, select, textarea { font: inherit; }
   [data-icon="chevron_right"], [data-icon="close"], [data-icon="code"],
   [data-icon="code_blocks"], [data-icon="computer"], [data-icon="content_copy"],
   [data-icon="css"], [data-icon="dark_mode"], [data-icon="data_object"], [data-icon="database"],
-  [data-icon="description"], [data-icon="download"], [data-icon="draft"], [data-icon="error"],
+  [data-icon="delete"], [data-icon="description"], [data-icon="download"], [data-icon="draft"], [data-icon="error"],
   [data-icon="file_json"], [data-icon="fit_screen"],
   [data-icon="folder"], [data-icon="folder_zip"], [data-icon="format_align_left"],
   [data-icon="format_list_numbered"], [data-icon="fullscreen"],
-  [data-icon="home"], [data-icon="html"], [data-icon="image"], [data-icon="info"],
+  [data-icon="home"], [data-icon="house"], [data-icon="html"], [data-icon="image"], [data-icon="info"],
   [data-icon="javascript"], [data-icon="keyboard_double_arrow_right"], [data-icon="light_mode"],
   [data-icon="list"], [data-icon="lock"], [data-icon="markdown"], [data-icon="menu"],
   [data-icon="more_horiz"], [data-icon="more_vert"], [data-icon="movie"],
   [data-icon="music_note"], [data-icon="open_in_full"], [data-icon="open_in_new"], [data-icon="palette"],
   [data-icon="photo"], [data-icon="picture_as_pdf"], [data-icon="print"],
   [data-icon="refresh"], [data-icon="remove"], [data-icon="schedule"], [data-icon="search"],
-  [data-icon="slideshow"], [data-icon="table_chart"], [data-icon="terminal"],
+  [data-icon="slideshow"], [data-icon="swap_vert"], [data-icon="table_chart"], [data-icon="terminal"],
   [data-icon="text_fields"], [data-icon="toc"], [data-icon="translate"],
   [data-icon="verified_user"], [data-icon="visibility"]
 ) { font-family: "Material Symbols Rounded UI", "Material Symbols Rounded"; }
@@ -184,9 +184,6 @@ svg.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
   background: var(--md-sys-color-surface);
   box-shadow: var(--md-sys-elevation-1);
 }
-body[data-page="source"] .content-card,
-body[data-page="dir"] .content-card,
-body[data-page="other"] .content-card { box-shadow: none; }
 .topbar-title h1 { font: var(--md-sys-typescale-title-medium); font-weight: 600; letter-spacing: 0; }
 .island-head {
   background: var(--surface-translucent);
@@ -343,6 +340,183 @@ body[data-page="other"] .content-card { box-shadow: none; }
 }
 .row-more .more-panel { width: 156px; }
 .row-more .more-panel .dl-label { font: var(--md-sys-typescale-label-large); font-size: 13px; }
+
+/* ---- Mobile directory sort toolbar + bottom sheet (≤720) ----
+   Desktop keeps the table header untouched: the toolbar only appears where
+   the header is hidden. Both are rendered by the server so no-JS users keep
+   the default order with a disabled 排序 button. */
+.dir-toolbar { display: none; }
+.dir-sort-summary { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }
+.dir-sort-caption { color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); }
+.dir-sort-value { color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-label-large); font-weight: 600; }
+.dir-sort-open {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font: var(--md-sys-typescale-label-large);
+  cursor: pointer;
+  transition: filter var(--md-sys-motion-duration-short-2) linear;
+}
+.dir-sort-open .icon.material-symbols-rounded { width: 20px; height: 20px; font-size: 20px; }
+.dir-sort-open:disabled { opacity: .62; cursor: default; }
+.dir-sort-open:active:not(:disabled) { filter: brightness(.94); }
+.dir-sheet-scrim {
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  z-index: 1000;
+  background: rgba(0, 0, 0, .32);
+  opacity: 0;
+  transition: opacity .2s ease;
+  touch-action: none;
+  overscroll-behavior: contain;
+}
+.dir-sheet-scrim.is-open { opacity: 1; }
+.dir-sheet {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  z-index: 1001;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 520px;
+  max-height: 88vh;
+  max-height: 88dvh;
+  overflow-y: auto;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 28px 28px 0 0;
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-3);
+  transform: translate(-50%, 100%);
+  transition: transform .24s cubic-bezier(.2, 0, 0, 1);
+}
+.dir-sheet.is-open { transform: translate(-50%, 0); }
+.dir-sheet-handle { width: 32px; height: 4px; margin: 10px auto 2px; border-radius: 9999px; background: var(--md-sys-color-outline-variant); }
+.dir-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 52px; padding: 0 12px 0 20px; }
+.dir-sheet-head h2 { margin: 0; padding: 0; border: 0; font: var(--md-sys-typescale-title-large); font-weight: 500; outline: none; }
+.dir-sheet-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  cursor: pointer;
+}
+.dir-sheet-close .icon.material-symbols-rounded { width: 22px; height: 22px; font-size: 22px; }
+.dir-sheet-body { padding: 2px 12px 0; }
+.dir-section-label { margin: 8px 8px 4px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-medium); font-weight: 500; }
+.dir-field-options { display: flex; flex-direction: column; }
+.dir-radio-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-medium);
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-body-large);
+  text-align: left;
+  cursor: pointer;
+}
+.dir-radio-row[aria-checked="true"] {
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 500;
+}
+.dir-radio-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  border: 2px solid var(--md-sys-color-outline);
+  border-radius: 50%;
+}
+.dir-radio-row[aria-checked="true"] .dir-radio-dot { border-color: var(--md-sys-color-primary); }
+.dir-radio-row[aria-checked="true"] .dir-radio-dot::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--md-sys-color-primary);
+}
+.dir-dir-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 8px 0; }
+.dir-segment {
+  height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-label-large);
+  cursor: pointer;
+}
+.dir-segment[aria-checked="true"] {
+  border-color: transparent;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font-weight: 600;
+}
+.dir-sort-hint { margin: 8px 8px 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); }
+.dir-sheet-foot { padding: 16px 20px; }
+.dir-sheet-done {
+  width: 100%;
+  height: 48px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+  font: var(--md-sys-typescale-label-large);
+  cursor: pointer;
+}
+.dir-sort-open:focus-visible,
+.dir-sheet-close:focus-visible,
+.dir-radio-row:focus-visible,
+.dir-segment:focus-visible,
+.dir-sheet-done:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .dir-sheet-scrim, .dir-sheet, .dir-sort-open { transition: none !important; }
+}
+
+@media screen and (max-width: 720px) {
+  /* No table header on phones: a sticky toolbar shows the current sort and
+     opens the bottom sheet instead. */
+  .dir-head { display: none; }
+  .dir-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 56px;
+    padding: 6px 24px;
+    position: sticky;
+    top: var(--dir-head-top);
+    z-index: 5;
+    background: var(--md-sys-color-surface-container-low);
+    border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  }
+}
 
 /* Markdown 正文 */
 .markdown-body { color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-body-large); line-height: 28px; }

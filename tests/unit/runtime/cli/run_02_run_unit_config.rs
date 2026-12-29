@@ -4,6 +4,9 @@ use std::path::Path;
 #[cfg(unix)]
 use mirador::instance::RuntimeContext;
 use mirador::instance::{InstanceLocation, location_for_run_unit};
+use mirador::roots::RootMap;
+#[cfg(unix)]
+use mirador::roots::RootSet;
 use mirador::settings::{
     EffectiveSettings, StoredSettings, apply_stored, effective_from_stored, explicit_flags,
     load_stored_from, save_stored_to,
@@ -16,7 +19,7 @@ fn sample_stored() -> StoredSettings {
         host: Some("0.0.0.0".to_string()),
         port: Some(9100),
         plugins: BTreeMap::from([("format-prettier".to_string(), false)]),
-        root: Some("/stored/root".to_string()),
+        roots: Some(RootMap::single("default", "/stored/root")),
         max_preview: Some("1K".to_string()),
         export_max_bytes: Some("8M".to_string()),
         export_max_pages: Some(11),
@@ -127,13 +130,13 @@ fn existing_run_unit_directory_is_canonicalized_and_runtime_context_exposes_path
 
     let ctx = RuntimeContext::new(
         dir.path().to_path_buf(),
-        dir.path().to_path_buf(),
+        RootSet::single_default(dir.path().to_path_buf()),
         "abcd2345".to_string(),
         dir.path().join("run/locks/abcd2345.lock"),
         location.clone(),
     );
     assert_eq!(ctx.base_dir, dir.path());
-    assert_eq!(ctx.root, dir.path());
+    assert_eq!(ctx.roots.primary_path(), Some(dir.path()));
     assert_eq!(ctx.code, "abcd2345");
     assert_eq!(ctx.unit_name(), "team");
     assert_eq!(ctx.config_id(), "team");
@@ -156,7 +159,8 @@ fn stored_settings_round_trip_saves_plugins_and_ignores_unknown_fields() {
     for expected in [
         "host = \"0.0.0.0\"",
         "port = 9100",
-        "root = \"/stored/root\"",
+        "[roots]",
+        "default = \"/stored/root\"",
         "max_preview = \"1K\"",
         "export_max_pages = 11",
         "archive_max_depth = 3",
@@ -171,7 +175,14 @@ fn stored_settings_round_trip_saves_plugins_and_ignores_unknown_fields() {
     let loaded = load_stored_from(&path);
     assert_eq!(loaded.host.as_deref(), Some("0.0.0.0"));
     assert_eq!(loaded.port, Some(9100));
-    assert_eq!(loaded.root.as_deref(), Some("/stored/root"));
+    assert_eq!(
+        loaded
+            .roots
+            .as_ref()
+            .and_then(|roots| roots.entries().first())
+            .map(|(name, path)| (name.as_str(), path.as_str())),
+        Some(("default", "/stored/root"))
+    );
     assert_eq!(loaded.max_preview.as_deref(), Some("1K"));
     assert_eq!(loaded.export_max_bytes.as_deref(), Some("8M"));
     assert_eq!(loaded.export_max_pages, Some(11));
@@ -259,7 +270,10 @@ fn apply_stored_fills_missing_flags_and_explicit_cli_wins() {
     apply_stored(&mut cli, &stored, &explicit);
     assert_eq!(cli.host, "0.0.0.0");
     assert_eq!(cli.port, 9100);
-    assert_eq!(cli.root.as_deref(), Some(Path::new("/stored/root")));
+    assert!(
+        cli.root.is_empty(),
+        "stored roots are resolved separately, not copied into --root"
+    );
     assert_eq!(cli.max_preview, "1K");
     assert_eq!(cli.export_max_bytes, "8M");
     assert_eq!(cli.export_max_pages, 11);
@@ -336,7 +350,7 @@ fn apply_stored_fills_missing_flags_and_explicit_cli_wins() {
     apply_stored(&mut cli, &stored, &explicit);
     assert_eq!(cli.host, "10.0.0.1");
     assert_eq!(cli.port, 9300);
-    assert_eq!(cli.root.as_deref(), Some(Path::new("/cli/root")));
+    assert_eq!(cli.root, vec!["/cli/root".to_string()]);
     assert_eq!(cli.max_preview, "9K");
     assert_eq!(cli.export_max_pages, 21);
     assert_eq!(cli.archive_max_bytes, "160M");
@@ -459,7 +473,7 @@ fn effective_settings_defaults_and_stored_overlay_are_consistent() {
     let defaults = EffectiveSettings::from_cli(&parse_cli(&[]), root);
     assert_eq!(defaults.host, "127.0.0.1");
     assert_eq!(defaults.port, 8000);
-    assert_eq!(defaults.root, root);
+    assert_eq!(defaults.roots.primary_path(), Some(root));
     assert_eq!(defaults.max_preview, "20M");
     assert_eq!(defaults.archive_max_depth, 2);
     assert_eq!(
@@ -470,7 +484,7 @@ fn effective_settings_defaults_and_stored_overlay_are_consistent() {
 
     let stored = StoredSettings {
         port: Some(9400),
-        root: Some("/saved/root".to_string()),
+        roots: Some(RootMap::single("default", "/saved/root")),
         max_preview: Some("4K".to_string()),
         plugins: BTreeMap::from([("format-prettier".to_string(), false)]),
         tls_cert: Some("/saved/cert.pem".to_string()),
@@ -480,7 +494,7 @@ fn effective_settings_defaults_and_stored_overlay_are_consistent() {
     };
     let merged = effective_from_stored(&stored, &defaults);
     assert_eq!(merged.port, 9400);
-    assert_eq!(merged.root, Path::new("/saved/root"));
+    assert_eq!(merged.roots.primary_path(), Some(Path::new("/saved/root")));
     assert_eq!(merged.max_preview, "4K");
     assert_eq!(merged.plugins.get("format-prettier"), Some(&false));
     assert_eq!(
@@ -495,7 +509,14 @@ fn effective_settings_defaults_and_stored_overlay_are_consistent() {
     let round_trip = defaults.to_stored();
     assert_eq!(round_trip.host.as_deref(), Some("127.0.0.1"));
     assert_eq!(round_trip.port, Some(8000));
-    assert_eq!(round_trip.root.as_deref(), Some("/tmp/root"));
+    assert_eq!(
+        round_trip
+            .roots
+            .as_ref()
+            .and_then(|roots| roots.entries().first())
+            .map(|(name, path)| (name.as_str(), path.as_str())),
+        Some(("default", "/tmp/root"))
+    );
     assert_eq!(round_trip.max_preview.as_deref(), Some("20M"));
     assert_eq!(round_trip.archive_max_depth, Some(2));
     assert_eq!(
@@ -509,35 +530,44 @@ fn root_resolution_canonicalizes_paths_and_reports_errors() {
     let dir = tempfile::tempdir().unwrap();
     let canonical_dir = std::fs::canonicalize(dir.path()).unwrap();
     let parsed = parse_cli(&["--root", dir.path().to_str().unwrap()]);
-    assert_eq!(parsed.resolve_root().unwrap(), canonical_dir);
+    assert_eq!(
+        parsed.resolve_roots().unwrap().primary_path(),
+        Some(canonical_dir.as_path())
+    );
 
     let file = dir.path().join("file.md");
     touch(&file, "# file\n");
     let error = parse_cli(&["--root", file.to_str().unwrap()])
-        .resolve_root()
+        .resolve_roots()
         .unwrap_err()
         .to_string();
     assert!(error.contains("根目录不是目录"), "{error}");
 
     let missing = dir.path().join("missing");
     let error = parse_cli(&["--root", missing.to_str().unwrap()])
-        .resolve_root()
+        .resolve_roots()
         .unwrap_err()
         .to_string();
     assert!(error.contains("无法解析根目录"), "{error}");
 
-    let default = parse_cli(&[]).resolve_root().unwrap();
+    let default = parse_cli(&[]).resolve_roots().unwrap();
     let cwd = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
-    assert_eq!(default, cwd);
+    assert_eq!(default.primary_path(), Some(cwd.as_path()));
+    assert_eq!(default.entries()[0].name.as_str(), "default");
+    assert!(
+        default
+            .primary_path()
+            .is_some_and(|path| path.is_absolute())
+    );
 
     #[cfg(unix)]
     {
         let link = dir.path().join("root-link");
         std::os::unix::fs::symlink(dir.path(), &link).unwrap();
         let resolved = parse_cli(&["--root", link.to_str().unwrap()])
-            .resolve_root()
+            .resolve_roots()
             .unwrap();
-        assert_eq!(resolved, canonical_dir);
+        assert_eq!(resolved.primary_path(), Some(canonical_dir.as_path()));
     }
 }
 

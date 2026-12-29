@@ -10,6 +10,7 @@ use crate::limits::{
     TEXT_ARCHIVE_MAX_BYTES, TEXT_ARCHIVE_MAX_ENTRY_BYTES, TEXT_ARCHIVE_MAX_EXTRACTED_BYTES,
     TEXT_FOLDER_ZIP_MAX_BYTES, TEXT_FORMAT_MAX_OUTPUT_BYTES,
 };
+use crate::roots::{self, RootSet};
 
 /// Default maximum archive nesting layers: outermost archive = layer 1, so 2
 /// allows one nested archive to be entered. Configurable to 1..=5.
@@ -18,7 +19,7 @@ pub const DEFAULT_ARCHIVE_MAX_DEPTH: u32 = 2;
 /// Server options accepted by the `run` subcommand.
 #[derive(Debug, Clone, PartialEq, Eq, Parser)]
 pub struct Cli {
-    /// 监听地址；默认只监听本机，局域网访问设为 0.0.0.0（无认证，整个 root 可读）
+    /// 监听地址；默认只监听本机，局域网访问设为 0.0.0.0（无认证，所有根目录可读）
     #[arg(global = true, long, default_value = "127.0.0.1")]
     pub host: String,
 
@@ -26,9 +27,15 @@ pub struct Cli {
     #[arg(global = true, long, default_value_t = 8000)]
     pub port: u16,
 
-    /// 服务根目录；默认当前目录
-    #[arg(global = true, long)]
-    pub root: Option<PathBuf>,
+    /// 服务根目录；可写多个。单根可用路径（保存为根名 default）或 name:path；多根每项用 name:path（如 文档:./docs 设计:./design）；相对路径含冒号时写成 ./foo:bar；默认当前目录
+    #[arg(
+        global = true,
+        long,
+        value_name = "ROOT",
+        num_args = 1..,
+        action = clap::ArgAction::Append
+    )]
+    pub root: Vec<String>,
 
     /// 超过该大小的 Markdown 直接显示源码，源码页启用轻量模式（关闭高亮/缩略图/页内搜索/行锚点）；0 = 不限制
     #[arg(global = true, long = "max-preview", default_value = "20M")]
@@ -153,18 +160,14 @@ pub enum Commands {
 }
 
 impl Cli {
-    /// Resolve and validate `--root` (or the current directory).
-    pub fn resolve_root(&self) -> Result<PathBuf> {
-        let raw = match &self.root {
-            Some(path) => path.clone(),
-            None => std::env::current_dir().context("无法获取当前目录")?,
-        };
-        let root = std::fs::canonicalize(&raw)
-            .with_context(|| format!("无法解析根目录: {}", raw.display()))?;
-        if !root.is_dir() {
-            bail!("根目录不是目录: {}", root.display());
+    /// Resolve and validate explicit `--root` values, or the current directory
+    /// when no root was passed on the command line.
+    pub fn resolve_roots(&self) -> Result<RootSet> {
+        if self.root.is_empty() {
+            roots::default_root_set().map_err(anyhow::Error::from)
+        } else {
+            roots::roots_from_cli_values(&self.root).map_err(anyhow::Error::from)
         }
-        Ok(root)
     }
 
     /// Parse `--max-preview` into bytes. Supports bare bytes, K, M, G (case-insensitive).

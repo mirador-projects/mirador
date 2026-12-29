@@ -211,7 +211,7 @@ async function operationScenes(t, page, server) {
   await setNetworkLatency(page, 0);
   let log = await readLoadingEvents(page);
   let show = showsOf(log)[0] || null;
-  t.eq('archive entry navigation uses the extract scene and copy', Boolean(show && show.text === '正在解压…' && show.scene === 'extract' && show.sceneAnimations.includes('ex-item') && show.t - log.clickAt >= 150), true);
+  t.eq('archive entry navigation uses the extract scene and copy', Boolean(show && show.text === '正在打开压缩包…' && show.scene === 'extract' && show.sceneAnimations.includes('ex-item') && show.t - log.clickAt >= 150), true);
 
   // Formatting: delayed non-cancellable format scene.
   await page.goto(`${server.url}/format.json`);

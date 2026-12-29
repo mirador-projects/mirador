@@ -29,7 +29,7 @@ fn assert_page_islands(html: &str, present: &[&str], absent: &[&str]) {
 fn fixed_shell_and_single_scroll_container_css() {
     let css = normalized_css();
     for needle in [
-        "@media (min-width: 901px) { html, body { height: 100%; overflow-x: auto; overflow-y: hidden; }",
+        "@media (min-width: 901px) { html:has(.app), body:has(.app) { height: 100%; overflow-x: auto; overflow-y: hidden; }",
         ".app { height: 100vh; height: 100dvh; display: flex; flex-direction: column; padding-top: 12px; padding-bottom: 16px; }",
         ".shell { flex: 1 1 auto; min-height: 0; margin-top: var(--island-gap); }",
         ".main { height: 100%; min-height: 0; }",
@@ -97,7 +97,7 @@ fn source_minimap_and_lightweight_boundaries_css() {
 #[test]
 fn print_and_component_boundaries_css() {
     let css = normalized_css();
-    assert!(css.contains("@media print { html, body { height: auto; overflow: visible; } .app { height: auto; display: block; } .content-card { height: auto; overflow: visible; } }"));
+    assert!(css.contains("@media print { html, body { height: auto; overflow: visible; } html:has(.app), body:has(.app) { height: auto; overflow: visible; } .app { height: auto; display: block; } .content-card { height: auto; overflow: visible; } }"));
     // The shell-chrome print hiding selector is pinned in
     // tests/check-source-contracts.mjs (EXP-02); keep the component-layer
     // print boundaries here.

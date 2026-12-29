@@ -14,6 +14,7 @@ use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
 use crate::fsutil::{self, AtomicFallback, LockMode, WriteMode};
+use crate::roots::RootSet;
 
 const RUN_DIR: &str = "run";
 const LOCK_DIR: &str = "locks";
@@ -53,7 +54,7 @@ impl InstanceLocation {
 #[derive(Debug)]
 pub struct RuntimeContext {
     pub base_dir: PathBuf,
-    pub root: PathBuf,
+    pub roots: RootSet,
     pub code: String,
     pub lock_path: PathBuf,
     location: Mutex<InstanceLocation>,
@@ -62,18 +63,24 @@ pub struct RuntimeContext {
 impl RuntimeContext {
     pub fn new(
         base_dir: PathBuf,
-        root: PathBuf,
+        roots: RootSet,
         code: String,
         lock_path: PathBuf,
         location: InstanceLocation,
     ) -> Self {
         Self {
             base_dir,
-            root,
+            roots,
             code,
             lock_path,
             location: Mutex::new(location),
         }
+    }
+
+    /// First configured root, used by single-root display and legacy settings
+    /// process paths. Request handling reads the request-scoped root instead.
+    pub fn primary_root(&self) -> &Path {
+        self.roots.primary_path().unwrap_or_else(|| Path::new(""))
     }
 
     /// User-facing identity: the run-unit name.
@@ -341,7 +348,7 @@ pub struct RuntimeRecord {
     pub pid: u32,
     pub started_unix: u64,
     pub version: String,
-    pub root: String,
+    pub roots: RootSet,
     /// Canonical startup working directory: the default `--root` for this
     /// instance. The settings process uses it to tell a CLI root override
     /// apart from the built-in default.

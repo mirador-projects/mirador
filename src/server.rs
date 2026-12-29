@@ -36,7 +36,8 @@ use crate::html_escape::{escape_html, escape_html_into};
 use crate::instance::{self, RuntimeContext};
 use crate::limits::Limits;
 use crate::plugin::{self, FormatEngine, PluginHost};
-use crate::render::render_markdown_with_sourcepos;
+use crate::render::render_markdown_mounted;
+use crate::roots::{RootEntry, RootSet};
 use crate::server::html_files::{self as html_plugin, FetchKind, fetch_kind};
 use crate::server::media_files as media_plugin;
 use crate::settings::{self, EffectiveSettings, StoredSettings};
@@ -59,12 +60,14 @@ mod nav;
 mod page;
 mod page_icon;
 mod paths;
+mod root_page;
 mod routing;
 mod settings_help;
 mod settings_runtime;
 mod settings_ui;
 mod source;
 mod tls;
+mod url;
 pub use boot::run;
 use boot::{format_addr, shutdown_signal};
 use browse::{handle_archive, list_dir};
@@ -74,7 +77,7 @@ use mime::*;
 use nav::nav;
 use page::{
     Page, PageAction, PageHead, PageKind, PageMeta, PagePayload, error_page, error_page_titled,
-    gap_crumb_html, html_page, icon, instance_info_html, island_head_html, page_crumbs, root_name,
+    gap_crumb_html, html_page, icon, instance_info_html, island_head_html, page_crumbs,
     topbar_html,
 };
 use paths::*;
@@ -86,6 +89,7 @@ pub use settings_ui::{
 use source::source_page;
 use tls::TlsListener;
 pub use tls::load_tls;
+use url::*;
 
 use http::{
     empty_response, file_response, html_response, json_response, plain_error, redirect, see_other,
@@ -129,7 +133,7 @@ const SVG_SANDBOX_CSP: &str = "sandbox allow-top-navigation-by-user-activation";
 /// next start but must never change what this process is serving.
 #[derive(Clone)]
 pub struct RunningState {
-    pub root: PathBuf,
+    pub roots: RootSet,
     pub main_port: u16,
 }
 
@@ -182,7 +186,7 @@ pub enum RunOutcome {
 
 #[derive(Clone)]
 pub struct AppState {
-    pub root: PathBuf,
+    pub roots: RootSet,
     pub runtime: Option<Arc<RuntimeSettings>>,
     pub plugins: Arc<PluginHost>,
     pub max_preview: u64,
@@ -203,12 +207,17 @@ pub struct AppState {
     /// Cookie-scoped in-memory unlock grants for encrypted archives (#215).
     pub archive_unlocks: archive::ArchiveUnlocks,
     zip_tokens: Arc<Mutex<HashMap<String, ZipToken>>>,
-    cache: Arc<Mutex<HashMap<PathBuf, CacheEntry>>>,
+    /// Rendered Markdown cache. The key includes the root name so two roots
+    /// that mount the same physical directory never share prefixed HTML.
+    cache: Arc<Mutex<HashMap<(String, PathBuf), CacheEntry>>>,
 }
 
 /// A folder zip that has been built into the system temp directory and waits
 /// for the browser to fetch it. Dropping the entry deletes the temp file.
 struct ZipToken {
+    /// Name of the root that created this token; one-time tokens never cross
+    /// roots even when two roots share the same relative path.
+    root: String,
     rel: String,
     name: String,
     path: tempfile::TempPath,
@@ -233,8 +242,12 @@ struct CacheEntry {
 
 impl AppState {
     pub fn new(root: PathBuf, max_preview: u64) -> Self {
+        Self::with_roots(RootSet::single_default(root), max_preview)
+    }
+
+    pub fn with_roots(roots: RootSet, max_preview: u64) -> Self {
         Self {
-            root,
+            roots,
             runtime: None,
             plugins: Arc::new(PluginHost::builtins()),
             max_preview,
@@ -251,6 +264,12 @@ impl AppState {
             zip_tokens: Arc::new(Mutex::new(HashMap::new())),
             cache: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// First configured root. Handlers that have not been migrated to the
+    /// request-scoped root yet read this; new code must use the request root.
+    pub fn primary_root(&self) -> &Path {
+        self.roots.primary_path().unwrap_or_else(|| Path::new(""))
     }
 
     pub fn with_verbose(mut self, verbose: bool) -> Self {
@@ -300,6 +319,7 @@ impl AppState {
 
     fn store_zip_token(
         &self,
+        root: &str,
         rel: &str,
         name: String,
         path: tempfile::TempPath,
@@ -328,6 +348,7 @@ impl AppState {
         tokens.insert(
             token.clone(),
             ZipToken {
+                root: root.to_string(),
                 rel: rel.to_string(),
                 name,
                 path,
@@ -355,16 +376,24 @@ struct FileInfo {
 }
 
 pub fn app(state: AppState) -> Router {
-    asset_routes::with_main_assets(
-        Router::new()
-            .route("/_format", any(format_source))
-            .route("/_nav", get(nav))
-            .route("/_archive", any(archive_unlock::archive_unlock_route)),
-    )
-    .fallback(handle)
-    .with_state(state.clone())
-    .layer(middleware::from_fn_with_state(state, log_request))
-    .layer(CompressionLayer::new())
+    let mut routes = Router::new()
+        .route("/_format", any(format_source))
+        .route("/_nav", get(nav))
+        .route("/_archive", any(archive_unlock::archive_unlock_route));
+    if !state.roots.is_single() {
+        // Root-scoped internal endpoints exist only for multi-root profiles;
+        // single-root routing keeps exactly the origin-level paths above (a
+        // real `/<dir>/_nav` keeps its previous ordinary file/directory path).
+        routes = routes.route("/{root}/_nav", get(nav)).route(
+            "/{root}/_archive",
+            any(archive_unlock::archive_unlock_route),
+        );
+    }
+    asset_routes::with_main_assets(routes)
+        .fallback(handle)
+        .with_state(state.clone())
+        .layer(middleware::from_fn_with_state(state, log_request))
+        .layer(CompressionLayer::new())
 }
 
 /// `--verbose` access log. Request paths are enough to tell whether the browser

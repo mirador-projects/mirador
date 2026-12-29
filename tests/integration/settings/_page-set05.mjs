@@ -16,7 +16,7 @@ import {
 
 const GROUPS = ['服务', '内容与预览', '导出', '资源限制', 'TLS 与诊断', '插件与能力'];
 const ALLOWED_FIELDS = [
-  'host', 'port', 'root', 'verbose',
+  'host', 'port', 'root_name_0', 'root_path_0', 'verbose',
   'max_preview', 'max_preview_value', 'max_preview_unit',
   'export_max_bytes', 'export_max_bytes_value', 'export_max_bytes_unit',
   'export_max_pages', 'export_max_depth', 'archive_max_depth',
@@ -152,22 +152,26 @@ export const set05 = {
       t.eq('runtime card has no pending section before a save', html.includes('已保存待重启'), false);
       t.eq('initial form values echo the running instance', {
         host: values.host, port: values.port,
-        root: values.root, maxValue: values.max_preview_value, maxUnit: values.max_preview_unit,
+        rootName: values.root_name_0, rootPath: values.root_path_0,
+        maxValue: values.max_preview_value, maxUnit: values.max_preview_unit,
         maxBase: values.max_preview, exportValue: values.export_max_bytes_value, exportUnit: values.export_max_bytes_unit,
         exportPages: values.export_max_pages, exportDepth: values.export_max_depth,
         archiveDepth: values.archive_max_depth, archiveBytes: values.archive_max_bytes_value,
         formatConcurrency: values.format_max_concurrency,
       }, {
-        host: '127.0.0.1', port: String(server.port), root,
+        host: '127.0.0.1', port: String(server.port), rootName: 'default', rootPath: root,
         maxValue: '20', maxUnit: 'M', maxBase: '20M', exportValue: '50', exportUnit: 'M',
         exportPages: '200', exportDepth: '16', archiveDepth: '2', archiveBytes: '200',
         formatConcurrency: '2',
       });
       const baseline = JSON.parse(decodeEntities(/id="settings-unit-baseline" value="([^"]*)"/.exec(html)?.[1] || '{}'));
-      t.eq('baseline JSON covers defaults and root', {
-        host: baseline.host, port: baseline.port, root: baseline.root,
+      t.eq('baseline JSON covers defaults without the root list', {
+        host: baseline.host, port: baseline.port,
         max_preview: baseline.max_preview, archive_max_bytes: baseline.archive_max_bytes,
-      }, { host: '127.0.0.1', port: String(server.port), root, max_preview: '20M', archive_max_bytes: '200M' });
+      }, { host: '127.0.0.1', port: String(server.port), max_preview: '20M', archive_max_bytes: '200M' });
+      t.eq('flat baseline has no legacy single root key', 'root' in baseline, false);
+      const rootsBaseline = JSON.parse(decodeEntities(/id="settings-roots-baseline" value="([^"]*)"/.exec(html)?.[1] || '[]'));
+      t.eq('root-list baseline keeps name, path and order', rootsBaseline, [{ name: 'default', path: root }]);
       t.eq('baseline JSON omits removed safe/html_port keys', ['safe', 'html_port'].filter((key) => key in baseline), []);
       t.eq('baseline JSON omits removed search keys', ['no_search', 'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file'].filter((key) => key in baseline), []);
 
@@ -190,21 +194,23 @@ export const set05 = {
       const settingsBefore = await readFile(server.settingsPath, 'utf8');
       const badRoot = `<script>alert("root")</script>`;
       const badRootSave = await postForm(clean, cookie, {
-        ...formValues(afterJson.text), action: 'save', root: badRoot, max_preview_value: '33',
+        ...formValues(afterJson.text), action: 'save', root_path_0: badRoot, max_preview_value: '33',
       }, { accept: 'text/html' });
       const badRootHtml = await badRootSave.text();
       t.eq('invalid root re-render answers 400', badRootSave.status, 400);
       t.excludes('escape: raw script never reappears', badRootHtml, `<script>alert("root")</script>`);
       t.includes('escape: root value is entity encoded', badRootHtml, '&lt;script&gt;alert(&quot;root&quot;)&lt;/script&gt;');
-      t.includes('escape: dialog error is entity encoded', badRootHtml, 'data-confirm-field="root"');
+      t.includes('escape: dialog error is entity encoded', badRootHtml, 'data-confirm-field="root_path_0"');
       t.includes('error re-render preserves other edited fields', badRootHtml, 'name="max_preview_value" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" value="33"');
-      t.includes('error re-render marks the dialog to reopen', badRootHtml, 'data-open-confirm="1" data-confirm-action="save" data-confirm-field="root"');
+      t.includes('error re-render marks the dialog to reopen', badRootHtml, 'data-open-confirm="1" data-confirm-action="save" data-confirm-field="root_path_0"');
       t.includes('error re-render keeps the dialog message', badRootHtml, '根目录不存在或无法访问：&lt;script&gt;alert(&quot;root&quot;)&lt;/script&gt;');
+      t.includes('error re-render renders the row error below the row', badRootHtml, 'id="settings-error-root_path_0" role="alert"');
+      t.includes('error re-render marks the row input invalid', badRootHtml, 'name="root_path_0" value="&lt;script&gt;alert(&quot;root&quot;)&lt;/script&gt;" placeholder="目录路径" aria-label="根目录路径" data-label="根目录" autocomplete="off" spellcheck="false" aria-invalid="true"');
       t.eq('failed save leaves settings.toml unchanged', await readFile(server.settingsPath, 'utf8'), settingsBefore);
       t.eq('form revision is still the same after failed save', formValues(badRootHtml).settings_revision, revBefore);
       const badHost = 'bad<script> host';
       const badHostSave = await postForm(clean, cookie, {
-        ...formValues(badRootHtml), action: 'save', root, host: badHost,
+        ...formValues(badRootHtml), action: 'save', root_path_0: root, host: badHost,
       }, { accept: 'text/html' });
       const badHostHtml = await badHostSave.text();
       t.eq('invalid host re-render answers 400', badHostSave.status, 400);
@@ -235,7 +241,7 @@ export const set05 = {
       const altRoot = await realpath(altPath);
       await writeFile(join(altRoot, 'only-alt.txt'), 'alt only\n');
       const changed = await postJson(clean, cookie, {
-        ...values, action: 'save', root: altRoot,
+        ...values, action: 'save', root_path_0: altRoot,
       });
       t.eq('pending root save succeeds', changed.status, 200);
       const pending = await fetchText(clean, { headers: { cookie } });
@@ -246,7 +252,7 @@ export const set05 = {
       t.excludes('pending card omits unchanged main port', pending.text, 'id="settings-saved-main-port"');
       t.includes('running card still shows the old root', pending.text, `id="settings-running-root" title="${root}"`);
       t.includes('saved pending card shows the alt root', pending.text, `id="settings-saved-root" title="${altRoot}"`);
-      t.eq('form fields echo the saved pending root', formValues(pending.text).root, altRoot);
+      t.eq('form fields echo the saved pending root', [formValues(pending.text).root_name_0, formValues(pending.text).root_path_0], ['default', altRoot]);
       t.eq('save-only does not switch the running main service', (await fetchText(`${server.url}/doc.md`)).status, 200);
       t.eq('save-only root is not served before restart', (await fetch(`${server.url}/only-alt.txt`)).status, 404);
     });

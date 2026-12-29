@@ -6,6 +6,7 @@ import {
   freePort,
   httpsRequest,
   readRecords,
+  firstRoot,
   readSettings,
   realpath,
   runCli,
@@ -79,7 +80,7 @@ export const feature = {
       t.eq('--from inherits folder zip limit', dst1Settings.fields.folder_zip_max_bytes, '5M');
       t.eq('--from inherits archive depth', dst1Settings.fields.archive_max_depth, 3);
       t.eq('--from explicit max-preview overrides source', dst1Settings.fields.max_preview, '9K');
-      t.eq('--from explicit root overrides source', dst1Settings.fields.root, canonicalRootB);
+      t.eq('--from explicit root overrides source', firstRoot(dst1Settings), canonicalRootB);
       t.eq('--from inherits plugin overrides', dst1Settings.text.includes('format-prettier = false'), true);
       t.eq(
         '--from rewrites managed TLS cert path to the target unit',
@@ -117,7 +118,7 @@ export const feature = {
         ['run', 'dst-same', '--from', 'src1', '--host', '127.0.0.1', '--port', String(portSame)],
         cfg1,
       );
-      t.eq('same-root copy keeps the source root', (await readSettings(cfg1, 'dst-same')).fields.root, rootA);
+      t.eq('same-root copy keeps the source root', firstRoot(await readSettings(cfg1, 'dst-same')), rootA);
       t.eq(
         'same-root copy record omits removed trust fields',
         ['html_port', 'trusted', 'security_level'].some((key) => key in sameRoot.record),
@@ -271,9 +272,10 @@ export const feature = {
         [
           'host = "127.0.0.1"',
           'port = 1234',
-          `root = ${JSON.stringify(rootA)}`,
           `tls_cert = ${JSON.stringify(join(brokenTls, 'missing-cert.pem'))}`,
           `tls_key = ${JSON.stringify(join(brokenTls, 'missing-key.pem'))}`,
+          '[roots]',
+          `default = ${JSON.stringify(rootA)}`,
           '',
         ].join('\n'),
       );

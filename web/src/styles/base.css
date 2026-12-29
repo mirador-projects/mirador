@@ -47,6 +47,34 @@
 .appearance-opt[aria-checked="true"] { background: var(--accent-wash); color: var(--accent); font-weight: 600; }
 .appearance-opt .icon { width: 14px; height: 14px; }
 
+/* 通用 body 级浮层提示（UI-13 根卡完整根名、UI-01 顶栏截断文件名共用）。
+   定位/收起/触屏与减弱动效由 web/src/ui/tooltip.ts 处理；这里只给视觉与
+   默认尺寸。各功能在各自样式表里补 max-width / z-index 等差异。 */
+.ui-tooltip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 80;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(400px, calc(100vw - 16px));
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--md-sys-color-inverse-surface);
+  color: var(--md-sys-color-inverse-on-surface);
+  box-shadow: var(--md-sys-elevation-2);
+  font-family: var(--md-ref-typeface-plain);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  user-select: none;
+}
+.ui-tooltip[hidden] { display: none !important; }
+
 /* shell */
 
 /* directory */
@@ -365,10 +393,7 @@ body.has-card-scrollbar .content-card::-webkit-scrollbar { width: 0; height: 0; 
 /* Source pages fill the island: a short file still gets a full-height code
    surface and gutter instead of a strip followed by blank card. */
 body[data-page="source"] .content-card { display: flex; flex-direction: column; }
-/* 非 Markdown 预览页：主岛只保留描边，不再投影 */
-body[data-page="source"] .content-card,
-body[data-page="dir"] .content-card,
-body[data-page="other"] .content-card { box-shadow: none; }
+/* 所有主表面（主岛/顶栏/TOC 岛/根卡）共享同一 elevation-1 阴影（见 m3-components.css）。 */
 body[data-page="source"] .island-head { flex: 0 0 auto; }
 body[data-page="source"] .source-wrap {
   flex: 1 0 auto;

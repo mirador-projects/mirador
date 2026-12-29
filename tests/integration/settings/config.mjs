@@ -24,6 +24,17 @@ import {
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+
+/** Shell formatter stub that also answers the save-time `--version` identity probe. */
+const formatterProbeScript = (command, tag = '') =>
+  `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "${command} 1.0.0"; exit 0; fi\n${tag ? `# ${tag}\n` : ''}`;
+const paddedFormatterScript = (command, minBytes, tag = '') => {
+  let text = formatterProbeScript(command, tag);
+  if (text.length < minBytes) {
+    text += `#${'x'.repeat(Math.max(0, minBytes - text.length - 2))}\n`;
+  }
+  return Buffer.from(text);
+};
 const hashText = (text) => sha256(Buffer.from(text, 'utf8'));
 const exists = (path) => existsSync(path);
 
@@ -275,7 +286,6 @@ export const features = [
             'host = "127.0.0.1"',
             `port = ${storedPort}`,
             'html_port = 9101',
-            `root = ${JSON.stringify(realRoot)}`,
             'safe = true',
             'max_preview = "7K"',
             'archive_max_depth = 9',
@@ -283,6 +293,9 @@ export const features = [
             'search_scan_files = 999',
             'some_unknown = "ignored"',
             '# a comment that the canonical writeback does not keep',
+            '',
+            '[roots]',
+            `default = ${JSON.stringify(realRoot)}`,
             '',
             '[plugins]',
             'format-prettier = false',
@@ -298,15 +311,17 @@ export const features = [
         }
         t.eq('stored port is used when --port is absent', stored.mainPort, storedPort);
         t.eq('removed html_port key is ignored (no second origin)', 'html_port' in stored.record, false);
-        t.eq('stored root is used when --root is absent', stored.record.root, realRoot);
+        t.eq('stored root is used when --root is absent', stored.record.roots?.[0]?.path, realRoot);
+        t.eq('stored root is recorded under the default name', stored.record.roots?.[0]?.name, 'default');
         const written = await readText(settingsFile);
         t.eq('writeback keeps stored max_preview', written.includes('max_preview = "7K"'), true);
         t.eq('writeback drops removed safe/html_port/search keys and old keys are ignored', !written.includes('safe') && !written.includes('html_port') && !written.includes('no_search') && !written.includes('search_scan_files'), true, written);
         t.eq('out-of-range stored archive_max_depth falls back to the default', written.includes('archive_max_depth = 2') && !written.includes('archive_max_depth = 9'), true);
         t.eq('writeback keeps the stored plugin override', written.includes('[plugins]') && written.includes('format-prettier = false'), true);
         t.eq('writeback drops unknown keys and comments', !written.includes('some_unknown') && !written.includes('a comment'), true);
-        t.eq('writeback stores the canonical root', written.includes(`root = ${JSON.stringify(realRoot)}`), true);
-        t.eq('writeback includes every canonical scalar field', ['host', 'port', 'root', 'max_preview', 'export_max_bytes', 'export_max_pages', 'export_max_depth', 'archive_max_bytes', 'archive_max_extracted_bytes', 'archive_max_entries', 'archive_max_entry_bytes', 'archive_cache_bytes', 'folder_zip_max_bytes', 'format_max_output_bytes', 'format_max_concurrency', 'archive_max_depth', 'verbose'].every((key) => written.includes(`${key} = `)), true);
+        t.eq('writeback stores the canonical root under [roots] default', written.includes('[roots]') && written.includes(`default = ${JSON.stringify(realRoot)}`), true);
+        t.eq('writeback never writes the removed root key', written.includes('root = '), false);
+        t.eq('writeback includes every canonical scalar field', ['host', 'port', 'max_preview', 'export_max_bytes', 'export_max_pages', 'export_max_depth', 'archive_max_bytes', 'archive_max_extracted_bytes', 'archive_max_entries', 'archive_max_entry_bytes', 'archive_cache_bytes', 'folder_zip_max_bytes', 'format_max_output_bytes', 'format_max_concurrency', 'archive_max_depth', 'verbose'].every((key) => written.includes(`${key} = `)), true);
         t.eq('writeback omits removed search fields', ['no_search', 'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file'].every((key) => !written.includes(`${key} = `)), true);
         t.eq('writeback omits unset TLS fields', !written.includes('tls_cert') && !written.includes('tls_key'), true);
         const settingsMode = await modeOf(settingsFile);
@@ -330,25 +345,47 @@ export const features = [
         t.eq('removed html_port/safe keys stay out of later writebacks', !explicitWritten.includes('html_port') && !explicitWritten.includes('safe'), true);
         await explicit.stop();
 
-        // 6) Corrupt settings load as defaults, keep a byte-for-byte backup, and
-        //    are then replaced by the canonical writeback.
+        // 6) Corrupt settings fail startup: the file is never silently replaced
+        //    by defaults and is left byte-for-byte untouched.
         const corruptConfig = join(tmp, 'corrupt-config');
         const corruptDir = join(corruptConfig, 'instances', 'set01-corrupt');
         await mkdir(corruptDir, { recursive: true });
         const corruptFile = join(corruptDir, 'settings.toml');
-        await writeFile(corruptFile, 'host = "broken\nunknown = 1\n');
-        const corrupt = track(await spawnUnit({
+        const corruptOriginal = 'host = "broken\nunknown = 1\n';
+        await writeFile(corruptFile, corruptOriginal);
+        const corrupt = await spawnUnit({
           binary,
           configDir: corruptConfig,
           unitName: 'set01-corrupt',
           args: ['--root', ctx.fixtureRoot, '--port', '0'],
-        }));
-        const corruptLog = corrupt.output().stderr;
-        t.eq('corrupt settings.toml prints a parse warning', corruptLog.includes('warning: could not parse settings') && corruptLog.includes(corruptFile), true, corruptLog);
-        const recovered = await readText(corruptFile);
-        t.eq('corrupt settings.toml is replaced by the canonical writeback', recovered.includes('host = "127.0.0.1"') && recovered.includes('port = 0') && recovered.includes(`root = ${JSON.stringify(realRoot)}`) && !recovered.includes('broken'), true);
-        t.eq('corrupt settings.toml is backed up byte-for-byte before overwrite', await readText(`${corruptFile}.bak`), 'host = "broken\nunknown = 1\n');
-        await corrupt.stop();
+          wait: false,
+        });
+        const corruptExit = await corrupt.waitExit();
+        t.eq('corrupt settings.toml fails startup', corruptExit.code !== 0, true);
+        t.includes('corrupt settings.toml reports a parse error', corruptExit.stderr, '运行单元配置无法解析：');
+        t.includes('corrupt settings.toml asks for repair', corruptExit.stderr, '请修复该文件后重试');
+        t.eq('corrupt settings.toml is left untouched', await readText(corruptFile), corruptOriginal);
+        t.eq('corrupt settings.toml writes no backup during failed startup', exists(`${corruptFile}.bak`), false);
+
+        // 6a) The removed single `root` key is rejected with a manual
+        //     [roots] conversion hint instead of being read or ignored.
+        const legacyConfig = join(tmp, 'legacy-config');
+        const legacyDir = join(legacyConfig, 'instances', 'set01-legacy');
+        await mkdir(legacyDir, { recursive: true });
+        const legacyFile = join(legacyDir, 'settings.toml');
+        const legacyOriginal = ['host = "127.0.0.1"', 'port = 0', `root = ${JSON.stringify(realRoot)}`, ''].join('\n');
+        await writeFile(legacyFile, legacyOriginal);
+        const legacy = await spawnUnit({
+          binary,
+          configDir: legacyConfig,
+          unitName: 'set01-legacy',
+          args: [],
+          wait: false,
+        });
+        const legacyExit = await legacy.waitExit();
+        t.eq('legacy root key fails startup', legacyExit.code !== 0, true);
+        t.includes('legacy root key asks to convert root into [roots]', legacyExit.stderr, '运行单元配置仍是旧格式（root 字段），请把 settings.toml 的 root 改为 [roots] 表后重试：');
+        t.eq('legacy root key leaves the file untouched', await readText(legacyFile), legacyOriginal);
 
         // 6b) A single wrong field type drops only that field: valid settings
         //     survive and the damaged original is backed up before writeback.
@@ -360,7 +397,8 @@ export const features = [
           'max_preview = "7K"',
           'archive_max_depth = "not-a-number"',
           'port = 0',
-          `root = ${JSON.stringify(realRoot)}`,
+          '[roots]',
+          `default = ${JSON.stringify(realRoot)}`,
           '[plugins]',
           'format-prettier = false',
           'format-prettier-java = "not-a-bool"',
@@ -386,7 +424,7 @@ export const features = [
         const badLimitDir = join(badLimitConfig, 'instances', 'set01-bad-limit');
         await mkdir(badLimitDir, { recursive: true });
         const badLimitFile = join(badLimitDir, 'settings.toml');
-        const badLimitText = [`root = ${JSON.stringify(realRoot)}`, 'port = 0', 'archive_max_bytes = "0"', ''].join('\n');
+        const badLimitText = ['port = 0', 'archive_max_bytes = "0"', '[roots]', `default = ${JSON.stringify(realRoot)}`, ''].join('\n');
         await writeFile(badLimitFile, badLimitText);
         const badLimit = await spawnUnit({ binary, configDir: badLimitConfig, unitName: 'set01-bad-limit', args: [], wait: false });
         const badExit = await badLimit.waitExit();
@@ -401,9 +439,10 @@ export const features = [
         await mkdir(tlsDir, { recursive: true });
         const tlsFile = join(tlsDir, 'settings.toml');
         await writeFile(tlsFile, [
-          `root = ${JSON.stringify(realRoot)}`,
           'port = 0',
           `tls_cert = ${JSON.stringify(certs.cert)}`,
+          '[roots]',
+          `default = ${JSON.stringify(realRoot)}`,
           '',
         ].join('\n'));
         const tls = track(await spawnUnit({
@@ -422,9 +461,10 @@ export const features = [
         await mkdir(halfTlsDir, { recursive: true });
         const halfTlsFile = join(halfTlsDir, 'settings.toml');
         const halfTlsText = [
-          `root = ${JSON.stringify(realRoot)}`,
           'port = 0',
           `tls_cert = ${JSON.stringify(certs.cert)}`,
+          '[roots]',
+          `default = ${JSON.stringify(realRoot)}`,
           '',
         ].join('\n');
         await writeFile(halfTlsFile, halfTlsText);
@@ -473,7 +513,7 @@ export const features = [
         t.eq('no trust.toml exists before saving', exists(trustFile), false);
 
         // 2) Successful save: plugins.toml (0600) + content-addressed tool (0755).
-        const toolBytes = Buffer.from('#!/bin/sh\n# global transaction tool\n');
+        const toolBytes = Buffer.from(formatterProbeScript('biome', 'global transaction tool'));
         const toolDigest = sha256(toolBytes).slice(0, 12);
         const toolPath = join(realConfig, 'tools', `biome-${toolDigest}`);
         let saved = await global.post({
@@ -508,12 +548,14 @@ export const features = [
         revisions = revisionFields(page.text);
         await writeFile(pluginsFile, `${await readText(pluginsFile)}\n# external plugins edit\n`);
         const commentedPlugins = await readFile(pluginsFile);
-        const staleUpload = Buffer.from('#!/bin/sh\n# stale transaction upload\n');
+        const staleUpload = Buffer.from(formatterProbeScript('biome', 'stale transaction upload'));
         const staleDigest = sha256(staleUpload).slice(0, 12);
         saved = await global.post({
           csrf: revisions.csrf,
           plugins_revision: revisions.plugins_revision,
-          formatter_path_biome: '/opt/should-not-be-written',
+          // The current saved path is the old-page echo of the same slot; the
+          // upload replaces it (a different new path would be a 400 first).
+          formatter_path_biome: '/opt/biome-json',
           formatter_file_biome: new Blob([staleUpload]),
         });
         let errorBody = await saved.text();
@@ -540,13 +582,12 @@ export const features = [
         page = await global.get();
         revisions = revisionFields(page.text);
         t.eq('directory plugins.toml hashes as the empty revision', revisions.plugins_revision, EMPTY_SHA256);
-        const rollbackUpload = Buffer.from('#!/bin/sh\n# rollback tool\n');
+        const rollbackUpload = Buffer.from(formatterProbeScript('rustfmt', 'rollback tool'));
         const rollbackDigest = sha256(rollbackUpload).slice(0, 12);
         const rollbackTool = join(realConfig, 'tools', `rustfmt-${rollbackDigest}`);
         saved = await global.post({
           csrf: revisions.csrf,
           plugins_revision: revisions.plugins_revision,
-          formatter_path_rustfmt: '/opt/should-not-persist',
           formatter_file_rustfmt: new Blob([rollbackUpload]),
         });
         errorBody = await saved.text();
@@ -667,11 +708,10 @@ export const features = [
         revisions = revisionFields(page.text);
         t.eq('appending a comment changes the raw byte revision', revisions.plugins_revision !== diagRevision && revisions.plugins_revision === sha256(commentedBytes), true);
         const staleRevision = diagRevision;
-        const uploadBlob = Buffer.from('#!/bin/sh\n# stale upload\n');
+        const uploadBlob = Buffer.from(formatterProbeScript('biome', 'stale upload'));
         let saved = await global.post({
           csrf: revisions.csrf,
           plugins_revision: staleRevision,
-          formatter_path_biome: '/opt/new-biome',
           formatter_file_biome: new Blob([uploadBlob]),
         });
         let errorBody = await saved.text();
@@ -694,7 +734,7 @@ export const features = [
         //    keeps the upload limit when the form omits it, writes content-addressed
         //    tools with 0755, enforces the current limit, and honors a same-save raise.
         const seeded = [
-          'format_max_upload_bytes = "16"',
+          'format_max_upload_bytes = "128"',
           '[plugins]',
           'format-prettier = false',
           'format-prettier-java = true',
@@ -707,7 +747,7 @@ export const features = [
         await writeFile(pluginsFile, seeded);
         page = await global.get();
         revisions = revisionFields(page.text);
-        t.eq('global page reads the seeded upload limit and path', [uploadLimitValue(page.text), uploadLimitUnit(page.text), hidden(page.text, 'formatter_path_biome'), hidden(page.text, 'formatter_path_rustfmt')], ['16', 'B', '', '/nonexistent/rustfmt']);
+        t.eq('global page reads the seeded upload limit and path', [uploadLimitValue(page.text), uploadLimitUnit(page.text), hidden(page.text, 'formatter_path_biome'), hidden(page.text, 'formatter_path_rustfmt')], ['128', 'B', '', '/nonexistent/rustfmt']);
 
         saved = await global.post({
           csrf: revisions.csrf,
@@ -717,16 +757,16 @@ export const features = [
         });
         t.eq('global save writes formatter paths', saved.status, 303);
         let writtenPlugins = await readText(pluginsFile);
-        t.eq('global save keeps the upload limit when the field is omitted', writtenPlugins.includes('format_max_upload_bytes = "16"'), true);
+        t.eq('global save keeps the upload limit when the field is omitted', writtenPlugins.includes('format_max_upload_bytes = "128"'), true);
         t.eq('global save preserves [plugins] entries', writtenPlugins.includes('[plugins]') && writtenPlugins.includes('format-prettier = false') && writtenPlugins.includes('format-prettier-java = true'), true);
         t.eq('global save replaces formatter_paths and drops unknown/empty/cleared tools', writtenPlugins.includes('biome = "/opt/biome"') && !writtenPlugins.includes('black') && !writtenPlugins.includes('rustfmt') && !writtenPlugins.includes('[formatter_paths]\n\n'), true, writtenPlugins);
         page = await global.get();
         t.eq('global save refreshes the plugins revision to the new raw bytes', hidden(page.text, 'plugins_revision'), sha256(await readFile(pluginsFile)));
 
-        // Upload a 9-byte tool: accepted under the 16-byte limit.
+        // Upload a probe-aware tool: accepted under the seeded 128-byte limit.
         revisions = revisionFields(page.text);
-        const rustBytes = Buffer.from('#!/bin/sh');
-        t.eq('small upload fits the seeded limit', rustBytes.length <= 16, true);
+        const rustBytes = paddedFormatterScript('rustfmt', 80, 'v1');
+        t.eq('small upload fits the seeded limit', rustBytes.length <= 128, true);
         const rustDigest = sha256(rustBytes).slice(0, 12);
         saved = await global.post({
           csrf: revisions.csrf,
@@ -757,8 +797,8 @@ export const features = [
 
         page = await global.get();
         revisions = revisionFields(page.text);
-        const rustBytes2 = Buffer.from('#!/bin/sh\n#v2\n');
-        t.eq('second upload fits the seeded limit', rustBytes2.length <= 16, true);
+        const rustBytes2 = paddedFormatterScript('rustfmt', 80, 'v2');
+        t.eq('second upload fits the seeded limit', rustBytes2.length <= 128, true);
         const rustDigest2 = sha256(rustBytes2).slice(0, 12);
         saved = await global.post({
           csrf: revisions.csrf,
@@ -775,7 +815,7 @@ export const features = [
         revisions = revisionFields(page.text);
         const pluginsBeforeReject = await readFile(pluginsFile);
         const toolsBeforeReject = (await readdir(toolsDir)).sort();
-        const bigBytes = Buffer.alloc(32, 'x');
+        const bigBytes = paddedFormatterScript('biome', 200, 'big upload');
         saved = await global.post({
           csrf: revisions.csrf,
           plugins_revision: revisions.plugins_revision,
@@ -785,7 +825,7 @@ export const features = [
         });
         errorBody = await saved.text();
         t.eq('upload over the current plugins.toml limit returns 413', saved.status, 413);
-        t.includes('upload limit error names the current limit', errorBody, '可执行文件超过上传上限（16 字节）');
+        t.includes('upload limit error names the current limit', errorBody, '可执行文件超过上传上限（128 字节）');
         t.eq('rejected upload writes no config or tool file', [
           Buffer.compare(await readFile(pluginsFile), pluginsBeforeReject),
           (await readdir(toolsDir)).sort(),
@@ -816,6 +856,43 @@ export const features = [
         t.eq('older tool files are kept alongside the new upload', (await readdir(toolsDir)).sort(), [`biome-${bigDigest}`, `rustfmt-${rustDigest}`, `rustfmt-${rustDigest2}`].sort());
         page = await global.get();
         t.eq('global page reflects the new upload limit and revision', [uploadLimitValue(page.text), uploadLimitUnit(page.text), hidden(page.text, 'plugins_revision')], ['1024', 'B', sha256(await readFile(pluginsFile))]);
+
+        // Dual-value rule: a new path + file is a 400 and writes nothing;
+        // the current managed path + file is the old-page echo and replaces.
+        revisions = revisionFields(page.text);
+        const pluginsBeforeDual = await readFile(pluginsFile);
+        const toolsBeforeDual = (await readdir(toolsDir)).sort();
+        saved = await global.post({
+          csrf: revisions.csrf,
+          plugins_revision: revisions.plugins_revision,
+          formatter_path_biome: '/opt/conflict-biome',
+          formatter_file_biome: new Blob([Buffer.from('#!/bin/sh\n# conflict\n')]),
+        });
+        errorBody = await saved.text();
+        t.eq('new formatter path + file returns 400', saved.status, 400);
+        t.includes('dual-value error names the formatter', errorBody, '格式化器 biome 不能既填路径又上传文件，请刷新页面后重试。');
+        t.eq('dual-value conflict writes no config or tool file', [
+          Buffer.compare(await readFile(pluginsFile), pluginsBeforeDual),
+          (await readdir(toolsDir)).sort(),
+        ], [0, toolsBeforeDual]);
+
+        const echoBytes = Buffer.from(formatterProbeScript('biome', 'echo replace'));
+        const echoDigest = sha256(echoBytes).slice(0, 12);
+        const echoTool = join(realConfig, 'tools', `biome-${echoDigest}`);
+        saved = await global.post({
+          csrf: revisions.csrf,
+          plugins_revision: revisions.plugins_revision,
+          formatter_path_biome: bigTool,
+          formatter_file_biome: new Blob([echoBytes]),
+        });
+        t.eq('current managed path + file treats the path as echo and replaces it', saved.status, 303);
+        writtenPlugins = await readText(pluginsFile);
+        t.eq('echo replacement points plugins.toml at the new tool and keeps the old one', [
+          exists(echoTool),
+          Buffer.compare(await readFile(echoTool), echoBytes),
+          writtenPlugins.includes(`biome = ${JSON.stringify(echoTool)}`),
+          exists(bigTool),
+        ], [true, 0, true, true]);
 
         // 5) formatter_paths are shared and take effect at host start, not per request.
         await writeFile(pluginsFile, `[formatter_paths]\nbiome = ${JSON.stringify(await realpath(fakeBiome))}\n`);

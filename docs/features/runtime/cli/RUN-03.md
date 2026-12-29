@@ -21,7 +21,7 @@ integration: tests/integration/runtime/cli.mjs
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
-| 首次启动 | 新名字 + root + 空闲端口 | 写 settings、运行记录（code/profile/config_dir/settings_path/pid/root/main_origin/main_port/effective；不含 html_port/trusted/security_level），banner 无 html/safe/trust/security 行，HTTP 可访问 | 单元 + 集成 |
+| 首次启动 | 新名字 + root + 空闲端口 | 写 settings（`[roots]`）与运行记录（code/profile/config_dir/settings_path/pid/`roots` 有序列表/`default_root`/main_origin/main_port/effective；不含 `root` 字段与 html_port/trusted/security_level），banner 无 html/safe/trust/security 行，HTTP 可访问 | 单元 + 集成 |
 | 同名运行中 | 同名字再 `run`（不同 `--max-preview`/端口） | 退出 0，stdout「运行单元 <name> 已在运行：主地址 …」；settings 不变；仍只有一条运行记录 | 单元 + 集成 |
 | `--from` 目标已存在 | 已运行或未运行的目标名 | 退出 1，报「运行单元已存在：…不能从其他运行单元创建…」；目标配置不变 | 集成 |
 | 锁被占用（无记录） | 外部进程持有 `run.lock` | 退出 1，stderr「运行单元 <name> 已在运行」；settings 不变 | 单元 + 集成 |
@@ -29,6 +29,7 @@ integration: tests/integration/runtime/cli.mjs
 | 停止后重跑 | 停主进程后同名字带新选项 | 写回新值、新运行码、旧记录被清理、新端口可访问 | 单元 + 集成 |
 | 启动前置失败 | 无效 root/limits/TLS | 退出非 0；`run.lock` 存在；无 `settings.toml`、不产生 `trust.toml`；无运行记录 | 集成 |
 | 端口冲突副作用 | 占用请求端口后 `run` | 退出 1 报端口占用；settings 已写、不产生 `trust.toml`；无运行记录；锁释放后可重跑 | 集成 |
+| 旧运行记录不兼容 | `run/<code>.toml` 仅含旧 `root` 字段（无 `roots`） | 解析失败被当作无效记录清理，不参与在线判定/同名运行中判断；新启动重建 `[[roots]]` 记录 | 单元 + 集成 |
 
 ## 验证映射
 
@@ -44,3 +45,4 @@ integration: tests/integration/runtime/cli.mjs
 - 同名运行中的第二次 `run` 不做任何配置校验/写回（在锁后直接报告运行中），因此本次非法的 `--max-preview` 等参数甚至不会被解析验证；`--from` 的目标存在检查发生在锁与写回之前。
 - 双进程竞态的失败信息取决于时序：先写运行记录则第二条返回退出 0；否则返回「运行单元 <name> 已在运行」。
 - 运行单元在 `settings.toml` 写回后、服务器绑定前崩溃会留下已保存配置与陈旧 `run.lock`（锁由 OS 释放）；下次启动会清理陈旧运行记录。
+- 运行记录字段由单 `root` 改为 `[[roots]]` 有序列表（`RuntimeRecord.roots: RootSet`），旧记录不兼容、被视为无效记录清理（见 RUN-11/RUN-05）；升级前应先停止旧实例：旧记录不会被识别为在线记录，并会在启动清理时删除。运行记录的在线判定仍按 `lock_path` 是否被持有进行。

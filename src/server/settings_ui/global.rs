@@ -9,6 +9,12 @@ use super::global_tx::{
 };
 use super::*;
 use crate::plugin::PluginHostEnv;
+use axum::body::{Body, Bytes};
+use axum::http::header;
+use futures_core::Stream;
+use std::pin::Pin;
+use std::task::{Context, Poll};
+use tokio::sync::mpsc;
 
 pub const GLOBAL_SETTINGS_CODE: &str = "global-settings";
 const GLOBAL_DIR: &str = "global-settings";
@@ -24,16 +30,15 @@ fn global_runtime(base: &Path) -> Arc<RuntimeSettings> {
     };
     let instance = Arc::new(RuntimeContext::new(
         base.to_path_buf(),
-        base.to_path_buf(),
+        RootSet::single_default(base.to_path_buf()),
         GLOBAL_SETTINGS_CODE.to_string(),
         lock_path,
         location,
     ));
     let cli = crate::cli::Cli::try_parse_from(["mirador"]).expect("内置默认参数必须可解析");
-    let mut effective = EffectiveSettings::from_cli(&cli, base);
-    effective.root = base.to_path_buf();
+    let effective = EffectiveSettings::from_cli(&cli, base);
     let running = RunningState {
-        root: base.to_path_buf(),
+        roots: RootSet::single_default(base.to_path_buf()),
         main_port: 0,
     };
     let snapshot = RuntimeSnapshot {
@@ -341,26 +346,39 @@ fn global_formatters_section(form: Option<&HashMap<String, String>>, base_dir: &
     let mut rows = String::new();
     for (command, label) in PluginHost::formatter_tool_commands() {
         let name = format!("formatter_path_{command}");
+        let file_name = format!("formatter_file_{command}");
         let value = form
             .and_then(|values| values.get(&name))
             .cloned()
             .or_else(|| plugin_config.formatter_paths.get(command).cloned())
             .unwrap_or_default();
+        let uploaded = is_uploaded_tool_path(base_dir, command, &value);
+        let short_label = label.rsplit(" · ").next().unwrap_or(label);
+        let file_aria_label = format!("上传 {command} 可执行文件");
+        let remove_aria_label = format!("移除 {short_label} 上传文件");
+        let picker = path_picker_html(&PathPickerInput {
+            field_name: &name,
+            file_name: &file_name,
+            value: &value,
+            placeholder: "不填则自动查找",
+            path_title: "选择本机可执行文件上传（会替换路径）",
+            accept: None,
+            file_aria_label: &file_aria_label,
+            remove_aria_label: &remove_aria_label,
+            input_aria_label: Some(label),
+            uploaded,
+        });
         rows.push_str(&format!(
-            "<label class=\"settings-field\"><span>{label} 路径</span>\
-             <div class=\"path-picker\">\
-             <input class=\"path-picker-input\" name=\"formatter_path_{command}\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{value}\">\
-             <label class=\"path-picker-button\" title=\"选择本机可执行文件上传\"><span class=\"path-picker-label\">选择文件</span>\
-             <input class=\"path-picker-file\" type=\"file\" name=\"formatter_file_{command}\" aria-label=\"上传 {command} 可执行文件\"></label></div></label>",
+            "<div class=\"settings-field\"><span>{label}</span>{picker}</div>",
             label = escape_html(label),
-            value = escape_html(&value),
+            picker = picker,
         ));
     }
     format!(
         "<details class=\"settings-group settings-disclosure\" open>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\">\
          <span class=\"settings-summary-title\">格式化器与工具</span>\
-         <span class=\"settings-summary-desc\">路径留空时沿用 PATH 探测与内置回退</span></span>\
+         <span class=\"settings-summary-desc\">没填路径也没上传时，自动查找 PATH 或使用内置格式化器</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span>\
          <span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">{rows}{upload_limit_field}</div></details>",
@@ -397,12 +415,14 @@ fn global_confirm_dialog(confirm_error: Option<&str>) -> String {
          <div class=\"settings-dialog-error-area\" id=\"settings-confirm-error-area\"{confirm_error_hidden}>\
          <p class=\"settings-profile-error\" id=\"settings-confirm-error\" role=\"alert\"{confirm_error_hidden}>{confirm_error_text}</p>\
          <button class=\"action settings-dialog-goto\" type=\"button\" id=\"settings-confirm-goto\" hidden>定位到问题字段</button></div>\
+         {busy}\
          <div class=\"settings-profile-actions\"><button class=\"action\" type=\"button\" id=\"settings-confirm-cancel\">取消</button>\
          <button class=\"action primary\" type=\"button\" id=\"settings-confirm-confirm\">确认保存</button></div>\
          </form></dialog>",
         confirm_open_attr = confirm_open_attr,
         confirm_error_hidden = confirm_error_hidden,
         confirm_error_text = confirm_error_text,
+        busy = CONFIRM_BUSY_ROW,
         icon = icon("description"),
         info_icon = icon("info"),
     )
@@ -464,6 +484,139 @@ impl GlobalSaveFailure<'_> {
     }
 }
 
+struct NdjsonStream(mpsc::Receiver<String>);
+
+impl Stream for NdjsonStream {
+    type Item = Result<Bytes, std::convert::Infallible>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        match self.0.poll_recv(cx) {
+            Poll::Ready(Some(line)) => Poll::Ready(Some(Ok(Bytes::from(line)))),
+            Poll::Ready(None) => Poll::Ready(None),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+fn ndjson_line(value: serde_json::Value) -> String {
+    format!("{value}\n")
+}
+
+fn ndjson_response(receiver: mpsc::Receiver<String>) -> Response {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/x-ndjson; charset=utf-8")
+        .header(header::CACHE_CONTROL, "no-store")
+        .header("X-Content-Type-Options", "nosniff")
+        .body(Body::from_stream(NdjsonStream(receiver)))
+        .expect("ndjson response has valid headers")
+}
+
+fn global_error_payload(message: &str) -> serde_json::Value {
+    serde_json::json!({
+        "ok": false,
+        "error": message,
+        "field": settings_error_field(message),
+        "dialog": SaveErrorDialog::Confirm.name(),
+    })
+}
+
+fn formatter_validation_error_payload(issues: &[FormatterIssue]) -> serde_json::Value {
+    serde_json::json!({
+        "ok": false,
+        "error": FormatterIssue::summary(issues),
+        "field": issues.first().map(|issue| issue.field.clone()),
+        "dialog": SaveErrorDialog::Confirm.name(),
+        "errors": issues.iter().map(|issue| serde_json::json!({
+            "field": issue.field,
+            "message": issue.message,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn global_save_success_payload(
+    base_dir: &Path,
+    uploaded: &serde_json::Map<String, serde_json::Value>,
+) -> serde_json::Value {
+    serde_json::json!({
+        "ok": true,
+        "action": "save",
+        "redirect": "/settings?__mirador=settings",
+        "plugins_revision": crate::plugin::plugin_config_revision_in(base_dir),
+        "uploaded": uploaded,
+    })
+}
+
+/// Everything a streamed global save needs after validation passed; kept in
+/// one struct so the async job stays readable and within argument limits.
+struct StreamingGlobalSave {
+    runtime: Arc<RuntimeSettings>,
+    base_dir: PathBuf,
+    expected_plugins: String,
+    upload_limit: Option<String>,
+    formatter_paths: BTreeMap<String, String>,
+    formatter_uploads: BTreeMap<String, Vec<u8>>,
+    uploaded: serde_json::Map<String, serde_json::Value>,
+    targets: Vec<FormatterTarget>,
+}
+
+/// Run formatter probes while streaming progress events, then prepare and
+/// commit the global update with the same transaction used by the JSON path.
+fn start_streaming_global_save(save: StreamingGlobalSave) -> Response {
+    let StreamingGlobalSave {
+        runtime,
+        base_dir,
+        expected_plugins,
+        upload_limit,
+        formatter_paths,
+        formatter_uploads,
+        uploaded,
+        targets,
+    } = save;
+    let (tx, rx) = mpsc::channel::<String>(32);
+    let progress_tx = tx.clone();
+    tokio::spawn(async move {
+        let issues = validate_formatter_targets(targets, move |progress| {
+            let event = serde_json::json!({
+                "progress": { "done": progress.done, "total": progress.total }
+            });
+            let _ = progress_tx.try_send(ndjson_line(event));
+        })
+        .await;
+        if !issues.is_empty() {
+            let _ = tx
+                .send(ndjson_line(formatter_validation_error_payload(&issues)))
+                .await;
+            return;
+        }
+        let _guard = runtime.save_lock.lock().await;
+        let prepared = match prepare_global_plugins(
+            &base_dir,
+            &expected_plugins,
+            formatter_paths,
+            upload_limit,
+        ) {
+            Ok(prepared) => prepared,
+            Err((message, _status)) => {
+                let _ = tx.send(ndjson_line(global_error_payload(&message))).await;
+                return;
+            }
+        };
+        let commit = write_global_settings(&base_dir, &formatter_uploads, &prepared);
+        drop(prepared);
+        if let Err((message, _status)) = commit {
+            let _ = tx.send(ndjson_line(global_error_payload(&message))).await;
+            return;
+        }
+        let _ = tx
+            .send(ndjson_line(global_save_success_payload(
+                &base_dir, &uploaded,
+            )))
+            .await;
+    });
+    ndjson_response(rx)
+}
+
 async fn global_settings_save(
     State(state): State<AppState>,
     method: Method,
@@ -477,13 +630,18 @@ async fn global_settings_save(
     let Some(runtime) = state.runtime.clone() else {
         return settings_not_found_response(false);
     };
-    let wants_json = wants_json_response(&headers);
+    let streaming = wants_ndjson_response(&headers);
+    let wants_json = wants_json_response(&headers) || streaming;
     let (session_token, session_ms) =
         match require_settings_session(&state, &runtime, &headers, wants_json).await {
             Ok(session) => session,
             Err(response) => return response,
         };
-    let _guard = runtime.save_lock.lock().await;
+    let _guard = if streaming {
+        None
+    } else {
+        Some(runtime.save_lock.lock().await)
+    };
     let SaveFormData {
         form,
         formatter_uploads,
@@ -534,9 +692,66 @@ async fn global_settings_save(
             .response(&message, StatusCode::PAYLOAD_TOO_LARGE)
             .await;
     }
+    // One slot holds one value: a new path submitted together with a file is a
+    // conflict (old page / no-JS), while the current saved value is the old
+    // echo and the upload replaces it. Kept after path validation and the
+    // upload limit, before the revision check.
+    let current_plugin_config = crate::plugin::load_plugin_config_in(Some(&base_dir)).0;
+    for command in formatter_uploads.keys() {
+        let Some(submitted) = formatter_paths.get(command) else {
+            continue;
+        };
+        let current = current_plugin_config
+            .formatter_paths
+            .get(command)
+            .map(String::as_str)
+            .unwrap_or("");
+        if submitted != current {
+            return failure
+                .response(
+                    &format!("格式化器 {command} 不能既填路径又上传文件，请刷新页面后重试。"),
+                    StatusCode::BAD_REQUEST,
+                )
+                .await;
+        }
+    }
+    let mut uploaded = serde_json::Map::new();
     for (command, bytes) in &formatter_uploads {
         let path = uploaded_tool_path(&base_dir, command, bytes);
-        formatter_paths.insert(command.clone(), path.to_string_lossy().to_string());
+        let path_text = path.to_string_lossy().to_string();
+        uploaded.insert(
+            format!("formatter_path_{command}"),
+            serde_json::Value::String(path_text.clone()),
+        );
+        formatter_paths.insert(command.clone(), path_text);
+    }
+    let targets = collect_formatter_targets(&base_dir, &formatter_paths, &formatter_uploads);
+    if streaming {
+        return start_streaming_global_save(StreamingGlobalSave {
+            runtime: runtime.clone(),
+            base_dir,
+            expected_plugins: expected_plugins.to_string(),
+            upload_limit,
+            formatter_paths,
+            formatter_uploads,
+            uploaded,
+            targets,
+        });
+    }
+    let issues = validate_formatter_targets(targets, |_| {}).await;
+    if !issues.is_empty() {
+        if wants_json {
+            return json_response(
+                StatusCode::BAD_REQUEST,
+                formatter_validation_error_payload(&issues),
+            );
+        }
+        let mut message = FormatterIssue::summary(&issues);
+        for issue in &issues {
+            message.push(' ');
+            message.push_str(&issue.message);
+        }
+        return failure.response(&message, StatusCode::BAD_REQUEST).await;
     }
     let prepared =
         match prepare_global_plugins(&base_dir, expected_plugins, formatter_paths, upload_limit) {
@@ -550,7 +765,7 @@ async fn global_settings_save(
     if let Err((message, status)) = commit {
         return failure.response(&message, status).await;
     }
-    global_save_success(&base_dir, &runtime, &session_token, wants_json)
+    global_save_success(&base_dir, &runtime, &session_token, wants_json, &uploaded)
 }
 
 /// Snapshot `plugins.toml`, write uploaded tools and commit the staged plugins
@@ -582,16 +797,12 @@ fn global_save_success(
     runtime: &Arc<RuntimeSettings>,
     session_token: &str,
     wants_json: bool,
+    uploaded: &serde_json::Map<String, serde_json::Value>,
 ) -> Response {
     if wants_json {
         return json_response(
             StatusCode::OK,
-            serde_json::json!({
-                "ok": true,
-                "action": "save",
-                "redirect": "/settings?__mirador=settings",
-                "plugins_revision": crate::plugin::plugin_config_revision_in(base_dir),
-            }),
+            global_save_success_payload(base_dir, uploaded),
         );
     }
     if let Some(session) = runtime

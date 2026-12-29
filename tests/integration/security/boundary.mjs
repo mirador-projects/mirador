@@ -1,5 +1,6 @@
-// SEC-03..SEC-05: CSP/nonce/security headers, path safety and internal URL
-// markers. Real binary, real config dirs and headless browser.
+// SEC-03..SEC-05, SEC-10: CSP/nonce/security headers, path safety, internal URL
+// markers and multi-root routing boundaries. Real binary, real config dirs and
+// headless browser.
 import { spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import net from 'node:net';
@@ -12,6 +13,7 @@ import {
   withServer,
 } from '../../support/harness.mjs';
 import { IS_WINDOWS, rawRequest } from './_boundary-helpers.mjs';
+import { runSec10 } from './_boundary-10.mjs';
 
 function nonceOf(csp) {
   const match = /script-src 'nonce-([0-9a-f]+)'/.exec(csp || '');
@@ -549,6 +551,15 @@ export const features = [
       } finally {
         for (const dir of extraDirs) await rm(dir, { recursive: true, force: true }).catch(() => {});
       }
+    },
+  },
+
+  {
+    id: 'SEC-10',
+    title: '多根前缀路由、根名解析与跨根隔离',
+    browser: false,
+    async run(t, ctx) {
+      await runSec10(t, ctx);
     },
   },
 ];

@@ -14,10 +14,12 @@ use mirador::fsutil::{
     publish_temp_file, retry_lock, write_atomic, write_file, write_private,
 };
 use mirador::limits::Limits;
+use mirador::roots::RootMap;
 use mirador::settings::{
     EffectiveSettings, SettingsWriteLock, StoredSettings, apply_stored, config_dir_from,
-    effective_from_stored, explicit_flags, load_stored_from, plugins_path_display_in,
-    prepare_config_dir_from, save_stored_to, save_stored_to_if_revision, settings_revision,
+    effective_from_stored, explicit_flags, load_stored_checked, load_stored_from,
+    plugins_path_display_in, prepare_config_dir_from, save_stored_to, save_stored_to_if_revision,
+    settings_revision,
 };
 
 fn cli(args: &[&str]) -> Cli {
@@ -33,7 +35,7 @@ fn full_stored() -> StoredSettings {
         host: Some("0.0.0.0".to_string()),
         port: Some(9100),
         plugins: BTreeMap::from([("format-prettier".to_string(), false)]),
-        root: Some("/stored/root".to_string()),
+        roots: Some(RootMap::single("default", "/stored/root")),
         max_preview: Some("7K".to_string()),
         export_max_bytes: Some("3M".to_string()),
         export_max_pages: Some(11),
@@ -79,7 +81,7 @@ fn stored_defaults_for_missing_empty_unknown_and_invalid_files() {
     let loaded = load_stored_from(&path);
     assert_eq!(loaded.max_preview.as_deref(), Some("9K"));
     assert_eq!(loaded.plugins.get("format-prettier"), Some(&false));
-    assert!(loaded.port.is_none() && loaded.host.is_none() && loaded.root.is_none());
+    assert!(loaded.port.is_none() && loaded.host.is_none() && loaded.roots.is_none());
     let reserialized = toml::to_string_pretty(&loaded).unwrap();
     assert!(!reserialized.contains("some_unknown"), "{reserialized}");
     assert!(!reserialized.contains("[weird]"), "{reserialized}");
@@ -106,12 +108,16 @@ fn stored_defaults_for_missing_empty_unknown_and_invalid_files() {
     assert_eq!(mixed_plugins.plugins.get("format-prettier"), Some(&false));
     assert_eq!(mixed_plugins.plugins.get("format-prettier-java"), None);
 
+    // Malformed TOML and invalid UTF-8 fail the strict startup loader; the
+    // tolerant reader used by the settings page still falls back to defaults.
     std::fs::write(&path, "not = [valid").unwrap();
+    assert!(load_stored_checked(&path).is_err());
     assert_eq!(
         toml::to_string_pretty(&load_stored_from(&path)).unwrap(),
         ""
     );
     std::fs::write(&path, [0xff, 0x00, 0xfe]).unwrap();
+    assert!(load_stored_checked(&path).is_err());
     assert_eq!(
         toml::to_string_pretty(&load_stored_from(&path)).unwrap(),
         ""
@@ -161,7 +167,6 @@ fn startup_writeback_shape_and_corrupt_backup() {
     for key in [
         "host",
         "port",
-        "root",
         "max_preview",
         "export_max_bytes",
         "export_max_pages",
@@ -189,7 +194,18 @@ fn startup_writeback_shape_and_corrupt_backup() {
         "empty plugin map must be omitted"
     );
     assert_eq!(table["archive_max_depth"].as_integer(), Some(4));
-    assert_eq!(table["root"].as_str(), Some("/tmp/root"));
+    let roots = table
+        .get("roots")
+        .and_then(toml::Value::as_table)
+        .expect("settings must persist [roots]");
+    assert_eq!(
+        roots.get("default").and_then(toml::Value::as_str),
+        Some("/tmp/root")
+    );
+    assert!(
+        !table.contains_key("root"),
+        "legacy root must not be written"
+    );
     assert_eq!(table["tls_cert"].as_str(), Some("/c.pem"));
     assert!(
         text.rfind("verbose =").unwrap() < text.rfind("[plugins]").unwrap_or(usize::MAX),
@@ -300,7 +316,10 @@ fn apply_stored_fills_only_unset_fields_and_explicit_flags_win() {
     apply_stored(&mut target, &stored, &HashSet::new());
     assert_eq!(target.host, "0.0.0.0");
     assert_eq!(target.port, 9100);
-    assert_eq!(target.root.as_deref(), Some(Path::new("/stored/root")));
+    assert!(
+        target.root.is_empty(),
+        "stored roots are resolved separately, not copied into --root"
+    );
     assert_eq!(target.max_preview, "7K");
     assert_eq!(target.export_max_bytes, "3M");
     assert_eq!(target.export_max_pages, 11);
@@ -342,10 +361,7 @@ fn apply_stored_fills_only_unset_fields_and_explicit_flags_win() {
     apply_stored(&mut explicit_target, &stored, &explicit);
     assert_eq!(explicit_target.host, "127.0.0.1");
     assert_eq!(explicit_target.port, 9123);
-    assert_eq!(
-        explicit_target.root.as_deref(),
-        Some(Path::new("/tmp/explicit"))
-    );
+    assert_eq!(explicit_target.root, vec!["/tmp/explicit".to_string()]);
     assert_eq!(explicit_target.max_preview, "3K");
     assert_eq!(explicit_target.archive_max_depth, 4);
     assert!(explicit_target.verbose);
@@ -562,7 +578,7 @@ fn effective_from_stored_overlays_without_range_filtering() {
     let stored = StoredSettings {
         port: Some(9),
         max_preview: Some("1K".to_string()),
-        root: Some("/stored/root".to_string()),
+        roots: Some(RootMap::single("default", "/stored/root")),
         archive_max_depth: Some(9),
         plugins: BTreeMap::from([("format-prettier".to_string(), false)]),
         ..Default::default()
@@ -570,7 +586,10 @@ fn effective_from_stored_overlays_without_range_filtering() {
     let effective = effective_from_stored(&stored, &defaults);
     assert_eq!(effective.port, 9);
     assert_eq!(effective.max_preview, "1K");
-    assert_eq!(effective.root, PathBuf::from("/stored/root"));
+    assert_eq!(
+        effective.roots.primary_path(),
+        Some(Path::new("/stored/root"))
+    );
     assert_eq!(
         effective.archive_max_depth, 9,
         "the settings-page overlay does not range-filter stored depth (unlike apply_stored)"
@@ -581,7 +600,8 @@ fn effective_from_stored_overlays_without_range_filtering() {
     assert_eq!(effective.export_max_pages, 200);
 
     let empty = effective_from_stored(&StoredSettings::default(), &defaults);
-    assert_eq!(empty.root, PathBuf::from("/default/root"));
+    assert_eq!(empty.roots.primary_path(), Some(Path::new("/default/root")));
+    assert_eq!(empty.roots.entries()[0].name.as_str(), "default");
     assert_eq!(
         empty.plugins.get("format-prettier-java"),
         Some(&false),

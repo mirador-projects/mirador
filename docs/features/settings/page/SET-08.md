@@ -10,16 +10,26 @@ integration: tests/integration/settings/page.mjs
 ## 行为
 
 前端保存拦截 `form.settings-form` 提交：先 `syncSizeInputs` + `validateAll`，通过后与
-`#settings-unit-baseline` 基线比较收集最终改动。无改动时直接按被点击的按钮提交（`save` 或
+`#settings-unit-baseline` 及根列表的 `#settings-roots-baseline` 基线比较收集最终改动
+（根列表作为「服务」分组的一项 `根目录`，值为按顺序的 `名称：路径`、多项用 `；` 连接，见
+SET-11；修改/新增/删除/重排都计入）。无改动时直接按被点击的按钮提交（`save` 或
 `restart`），不打开确认弹窗；有改动时打开 `#settings-confirm-dialog`：展示按折叠组标题
 分组的清单（每组「N 项」）、字段标签与格式化后的值（复选框 开启/关闭、下拉选项文本、大小
-「20 MB」/「0（不限制）」）、长路径加 `.is-path` 并以 `<wbr>` 断行；描述为「共 N 项配置将
+「20 MB」/「0（不限制）」、路径选择器一格一项：`上传 {文件名}` / `已上传` / `已移除` /
+`（空）`）、长路径加 `.is-path` 并以 `<wbr>` 断行；描述为「共 N 项配置将
 写入运行单元配置，确认后立即保存。」；确认按钮随按钮文案切换「确认保存」/「确认保存并
 重启」。取消/Escape 关闭且不保存（保留编辑）；`pendingSubmitter` 重置；重复打开文案恢复。
 
-确认后通过 `fetch` POST（`Accept: application/json`，`cache: no-store`）：
+确认后通过 `fetch` POST（运行单元页 `Accept: application/json`；全局设置页用
+`Accept: application/x-ndjson` 流式进度，见 SET-06；`cache: no-store`）：
 
-- 保存中弹窗 `aria-busy=true`，确认/取消/定位按钮全部 disabled；Escape 与取消均不能关闭。
+- 保存中弹窗 `aria-busy=true`，确认/取消/定位按钮全部 disabled 并变淡；Escape 与取消均不能关闭。
+  保存开始时焦点移到弹窗宿主（`tabindex=-1`，弹窗不画焦点环），避免可滚动变更清单在按钮禁用后
+  继承焦点显示蓝框；失败/完成后由既有逻辑聚焦首个定位或确认按钮。
+  请求开始约 150ms 后仍未完成时，在提示条与按钮之间显示等待行（`.settings-confirm-busy`，
+  `role=status`/`aria-live=polite`）：16px 旋转指示 + `正在保存设置…`（`prefers-reduced-motion`
+  时停止旋转）；全局页校验格式化器时同一等待行显示 `正在校验格式化器…` 与进度（见 SET-06）；
+  保存成功/失败后等待行隐藏、按钮恢复。
 - 200 且 `{ok:true}`：保存按钮 → 关闭弹窗、写回响应中的 revision、清空/刷新基线（初始字段与
   baseline 均为当前值）、更新分组“已修改”标记、原地 `showToast("保存成功", 1000)`，保持
   DOM 节点与滚动位置，不显示页面顶部成功提示；重启按钮 → `window.location.assign` 跳到
@@ -31,7 +41,9 @@ integration: tests/integration/settings/page.mjs
   `设置链接已失效，本次保存未执行…`）、409（`保存设置失败：配置已被其他实例修改，请刷新
   设置页后重试`）、413（`TLS 文件不能超过 1 MB`）、500（`请求重启服务失败：…`）、网络
   失败（`无法连接设置服务，请检查服务是否仍在运行后重试。`），以及非 JSON 的 HTTP 兜底
-  `保存设置失败（HTTP N），请重试。`。错误后按钮恢复可用，可修正后再次确认重试。
+  `保存设置失败（HTTP N），请重试。`。根列表行级错误使用结构化动态字段
+  `root_name_{id}`/`root_path_{id}`/`root_rows`（普通 POST 为 `data-confirm-field`，见
+  SET-11），非根字段仍按既有映射；错误后按钮恢复可用，可修正后再次确认重试。
 
 普通 HTML 表单（Accept 非 JSON）失败时服务端重渲染 400 页面：保留值、错误 JSON/
 文本、`data-open-confirm="1"`、`data-confirm-action`、`data-confirm-field`；JS 加载后
@@ -45,18 +57,20 @@ integration: tests/integration/settings/page.mjs
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | 无改动保存 | 未编辑点保存 | 不弹窗，直接 Toast；无页面 flash | 集成 |
-| 有改动确认 | 改 root/preview | 分组清单、计数、路径 `<wbr>`、描述与按钮文案 | 集成 |
+| 有改动确认 | 改根列表/preview | 分组清单、计数（`根目录` 值 `名称：路径` 多项 `；`）、路径 `<wbr>`、描述与按钮文案 | 集成 |
 | 取消/Escape | 确认框中取消 | 关闭不保存；编辑保留；再次打开文案正确 | 集成 |
-| 保存中 | 慢网络 | `aria-busy`、按钮禁用；Escape/取消不能关闭 | 集成 |
+| 保存中 | 慢网络 | `aria-busy`、按钮禁用变淡、焦点留在弹窗；约 150ms 后显示 `正在保存设置…` 等待行（旋转指示）；Escape/取消不能关闭；完成后隐藏 | 集成 |
+| 保存中·格式化器校验 | 全局页 9 格探测（见 SET-06） | 同一等待行改为 `正在校验格式化器…（done/total）` + 进度条；失败转多错误列表 | 集成（SET-06） |
 | 成功反馈 | 确认保存 | Toast ~1s、关弹窗、同节点、保持滚动、revision 更新、基线刷新 | 单元 + 集成 |
 | 400 字段错误 | 占用端口 | 弹窗内错误、字段标记、组展开、`定位到「监听端口」` 可跳转聚焦 | 集成 |
 | 403 CSRF | 篡改 csrf | 弹窗内错误、无字段定位、文件未改 | 单元 + 集成 |
 | 404 会话失效 | 弹窗打开期间 lock | 弹窗内会话失效提示、无定位 | 集成 |
 | 409 冲突 | 两标签页旧 revision | 409 留弹窗；文件保留先保存者；刷新后可恢复 | 单元 + 集成 |
 | 413 上传 | >1MB TLS 文件 | 弹窗内「TLS 文件不能超过 1 MB」，未写 tls 目录 | 单元 + 集成 |
+| 上传/移除计数 | 仅选文件或移除已上传项；tls_clear 勾选 | `.path-picker` 一格一项：`上传 {文件名}`/`已移除` 弹确认；`tls_clear` 只算 1 项 | 集成 |
 | 500 重启 | run 目录只读 | 弹窗内「请求重启服务失败」，配置已写、链接保留（实测） | 单元 + 集成 |
 | 网络失败 | 离线确认 | 连接错误留弹窗、控件恢复；恢复后重试成功 | 集成 |
-| data-open-confirm | 原生表单 POST 400 | 加载后自动开弹窗、错误/字段/按钮文案/值恢复；goto 聚焦 | 集成 |
+| data-open-confirm | 原生表单 POST 400（如 `root_path_0` 不存在） | 加载后自动开弹窗、错误/字段/按钮文案/值恢复；行输入 `aria-invalid` 与行下错误；goto 聚焦 | 集成 |
 | 保存并重启 | 有改动确认/无改动直接 | 旧链接失效并进入结束页；重启后应用值；无改动不弹窗 | 集成 |
 | 原生保存 | 普通 POST | 303 + 一次性 flash；JSON 不写 flash | 单元 + 集成 |
 | 并发保存 | 同 revision 两个请求 | 一个成功一个 409，文件为成功者值 | 集成 |
@@ -67,7 +81,7 @@ integration: tests/integration/settings/page.mjs
 - 单元测试：`tests/unit_settings.rs::page::set_08_save_confirm_feedback`（JSON 保存形状/
   revision/CSRF/Origin/会话错误、保存并重启撤销链接、重启失败 500 与配置已提交、普通表单
   flash 与 JSON 无 flash）。
-- 集成测试：`tests/integration/settings/page.mjs` 的 `SET-08`（无改动/有改动确认、清单分组与
+- 集成测试：`tests/integration/settings/page.mjs` 的 `SET-08`（含慢速保存的等待行文案/显示时机/按钮变淡/完成隐藏；无改动/有改动确认、清单分组与
   路径断行、保存中禁用、400/403/404/409/413/500/离线/重试、`data-open-confirm` 恢复、
   保存并重启、无改动重启与并发保存）。
 - 实现入口：[`src/server/settings_ui/save.rs`](../../../../src/server/settings_ui/save.rs)、
@@ -80,9 +94,12 @@ integration: tests/integration/settings/page.mjs
 
 ## 已知边界
 
-- **上传文件不计入改动（实测）**：仅选择 `/` 上传文件但未改任何文本字段时，`collectFinalChanges`
-  为空 → 不弹确认直接提交；确认清单也不列文件上传/移除文件项。上传与文本改动同时存在时，
-  弹窗只列文本改动，但提交仍包含文件。
+- **路径选择器按一格一项计数**：已选文件值为 `上传 {文件名}`、移除已上传项为 `已移除`、
+  清空手填路径为 `（空）`；基线记录 `data-uploaded` + 隐藏托管路径，上传后原地切为
+  `已上传` 并刷新基线，再次保存不会丢配置。`tls_clear` 勾选时被禁用的证书/私钥选择器不计入，
+  只列 `移除 TLS 配置（改回 HTTP）` 一项。
+- **非 JS 错误重渲染丢已选文件**：已选（待保存）文件只在 JS 页面内保留；普通表单错误
+  重渲染后只能回显路径/已上传状态（JSON 流程保留 DOM 与已选文件）。
 - **重启失败已写配置（实测）**：500 来自 `finish_restart` 写入重启请求失败；此时
   `settings.toml` 已在同一保存中提交，且链接/会话未撤销。用户修正后再次保存/重试可能应用
   已保存值。
@@ -92,4 +109,4 @@ integration: tests/integration/settings/page.mjs
 - 前端字段错误与确认弹窗错误分离：弹窗打开时错误只进弹窗（`showConfirmError`），不显示
   页面顶部条；弹窗关闭后的服务端错误才落到 `#settings-inline-error`。
 - 并发保存由服务端 `save_lock` 串行化 + revision 检查保证一成一败；顺序由到达锁的顺序决定。
-- 确认清单只收集当前表单字段；已删除的 `safe`/`html_port` 不再出现。全局设置页复用同一控制器，确认说明由 `GlobalSettingsController` 覆盖为「确认后保存到全局配置。」（见 SET-06）。
+- 确认清单收集当前表单字段与根列表一项；保存成功后刷新扁平基线、根列表基线（当前行成为新基线）与「已修改」计数；已删除的 `safe`/`html_port` 不再出现。全局设置页复用同一控制器，确认说明由 `GlobalSettingsController` 覆盖为「确认后保存到全局配置。」（见 SET-06）。

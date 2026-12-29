@@ -31,14 +31,18 @@ const URL_SEGMENT_SET: &AsciiSet = &CONTROLS
 #[derive(Debug, Default)]
 struct RenderCtx {
     doc_rel: String,
+    /// Prefix for root-relative links: `/` for standalone/offline output and
+    /// `/<encoded-root>/` for multi-root online pages.
+    link_prefix: String,
     line_anchors: bool,
     last_anchor_line: usize,
 }
 
 impl RenderCtx {
-    fn new(doc_rel: &str, line_anchors: bool) -> Self {
+    fn new(doc_rel: &str, link_prefix: &str, line_anchors: bool) -> Self {
         Self {
             doc_rel: doc_rel.to_string(),
+            link_prefix: link_prefix.to_string(),
             line_anchors,
             last_anchor_line: 0,
         }
@@ -50,16 +54,23 @@ impl RenderCtx {
 /// `doc_rel` is the document path relative to the server root, decoded and
 /// without a leading slash (for example `guide/install.md`).
 pub fn render_markdown(input: &str, doc_rel: &str) -> String {
-    render_markdown_inner(input, doc_rel, false)
+    render_markdown_inner(input, doc_rel, false, "/")
 }
 
 /// Like [`render_markdown`], but adds `data-sourcepos` to rendered blocks so
 /// the browser can map a source line to the block that contains it.
 pub fn render_markdown_with_sourcepos(input: &str, doc_rel: &str) -> String {
-    render_markdown_inner(input, doc_rel, true)
+    render_markdown_inner(input, doc_rel, true, "/")
 }
 
-fn render_markdown_inner(input: &str, doc_rel: &str, sourcepos: bool) -> String {
+/// Multi-root online rendering: root-relative Markdown links are mounted under
+/// the current root (`/<encoded-root>/...`). Offline packages and single-root
+/// pages pass `/` so their output stays byte-identical to the historic form.
+pub fn render_markdown_mounted(input: &str, doc_rel: &str, link_prefix: &str) -> String {
+    render_markdown_inner(input, doc_rel, true, link_prefix)
+}
+
+fn render_markdown_inner(input: &str, doc_rel: &str, sourcepos: bool, link_prefix: &str) -> String {
     let arena = Arena::new();
     let mut options = Options::default();
     options.extension.table = true;
@@ -88,7 +99,7 @@ fn render_markdown_inner(input: &str, doc_rel: &str, sourcepos: bool) -> String 
     let root = parse_document(&arena, input, &options);
     trim_autolink_tails(&arena, root);
     let mut output = String::new();
-    let ctx = RenderCtx::new(doc_rel, sourcepos);
+    let ctx = RenderCtx::new(doc_rel, link_prefix, sourcepos);
     MvFormatter::format_document(root, &options, &mut output, ctx).expect("format markdown");
     if sourcepos {
         output = add_code_line_anchors(&output);
@@ -266,7 +277,7 @@ create_formatter!(MvFormatter<RenderCtx>, {
             // Rejected targets render as their label content, never as a link.
             return Ok(ChildRendering::HTML);
         }
-        let url = rewrite_target(&nl.url, &context.user.doc_rel);
+        let url = rewrite_target(&nl.url, &context.user.doc_rel, &context.user.link_prefix);
         if entering {
             context.write_str("<a href=\"")?;
             context.escape_href(&url)?;
@@ -288,7 +299,7 @@ create_formatter!(MvFormatter<RenderCtx>, {
                 Ok(ChildRendering::HTML)
             };
         }
-        let url = rewrite_target(&nl.url, &context.user.doc_rel);
+        let url = rewrite_target(&nl.url, &context.user.doc_rel, &context.user.link_prefix);
         let mut ancestor = node.parent();
         let mut inside_link = false;
         while let Some(parent) = ancestor {
@@ -408,7 +419,7 @@ fn is_safe_link(url: &str) -> bool {
     true
 }
 
-fn rewrite_target(target: &str, doc_rel: &str) -> String {
+fn rewrite_target(target: &str, doc_rel: &str, link_prefix: &str) -> String {
     let target = target.trim();
     if target.is_empty()
         || target.starts_with('#')
@@ -426,7 +437,7 @@ fn rewrite_target(target: &str, doc_rel: &str) -> String {
             .collect::<Vec<_>>()
             .join("/");
         if !encoded_doc.is_empty() {
-            return format!("/{encoded_doc}{suffix}");
+            return format!("{link_prefix}{encoded_doc}{suffix}");
         }
         return target.to_string();
     }
@@ -465,9 +476,9 @@ fn rewrite_target(target: &str, doc_rel: &str) -> String {
         .collect::<Vec<_>>()
         .join("/");
     if root_relative || !encoded.is_empty() {
-        format!("/{encoded}{suffix}")
+        format!("{link_prefix}{encoded}{suffix}")
     } else {
-        format!("/{suffix}")
+        format!("{link_prefix}{suffix}")
     }
 }
 

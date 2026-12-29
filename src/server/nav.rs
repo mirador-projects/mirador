@@ -4,7 +4,6 @@
 //! Moved out of `server.rs` as part of #170 (nav subdomain). Behaviour,
 //! routes and payload fields are unchanged.
 
-use super::page::root_display_name;
 use super::*;
 
 /// How many directory levels the initial navigation response contains. The
@@ -191,6 +190,7 @@ fn read_nav_entries(root: &Path, dir: &Path, partial: &mut bool) -> std::io::Res
 
 fn nav_children(
     root: &Path,
+    urls: &UrlSpace,
     dir: &Path,
     depth: usize,
     max_depth: usize,
@@ -203,7 +203,15 @@ fn nav_children(
         if entry.is_dir {
             let load_children = depth + 1 < max_depth || spine.contains(&entry.rel);
             let children = if load_children {
-                match nav_children(root, &entry.path, depth + 1, max_depth, spine, partial) {
+                match nav_children(
+                    root,
+                    urls,
+                    &entry.path,
+                    depth + 1,
+                    max_depth,
+                    spine,
+                    partial,
+                ) {
                     Ok(children) => Some(children),
                     Err(error) => {
                         eprintln!("nav: 无法读取目录 {}: {error}", entry.path.display());
@@ -227,7 +235,7 @@ fn nav_children(
         } else {
             nodes.push(NavNode {
                 name: entry.name,
-                href: Some(format!("/{}", encode_path(&entry.rel))),
+                href: Some(urls.page(&entry.rel)),
                 path: entry.rel,
                 kind: "file",
                 file_kind: Some(nav_file_kind(&entry.path)),
@@ -247,18 +255,28 @@ fn nav_children(
     Ok(nodes)
 }
 
-fn nav_payload(root: &Path, active: Option<&str>) -> std::io::Result<NavPayload> {
+fn nav_payload(
+    root: &Path,
+    display_name: &str,
+    urls: &UrlSpace,
+    active: Option<&str>,
+) -> std::io::Result<NavPayload> {
     let spine = active.and_then(nav_active_spine).unwrap_or_default();
     let mut partial = false;
-    let tree = nav_children(root, root, 0, NAV_PRELOAD_DEPTH, &spine, &mut partial)?;
+    let tree = nav_children(root, urls, root, 0, NAV_PRELOAD_DEPTH, &spine, &mut partial)?;
     Ok(NavPayload {
-        root: root_display_name(root),
+        root: display_name.to_string(),
         partial,
         tree,
     })
 }
 
-fn nav_dir_payload(root: &Path, raw: &str) -> Result<NavDirPayload, StatusCode> {
+fn nav_dir_payload(
+    root: &Path,
+    display_name: &str,
+    urls: &UrlSpace,
+    raw: &str,
+) -> Result<NavDirPayload, StatusCode> {
     let rel = nav_dir_relative(raw).ok_or(StatusCode::NOT_FOUND)?;
     let mut path = root.to_path_buf();
     for part in rel.split('/') {
@@ -275,6 +293,7 @@ fn nav_dir_payload(root: &Path, raw: &str) -> Result<NavDirPayload, StatusCode> 
     let mut partial = false;
     let nodes = nav_children(
         root,
+        urls,
         &canonical,
         NAV_PRELOAD_DEPTH,
         NAV_PRELOAD_DEPTH,
@@ -286,7 +305,7 @@ fn nav_dir_payload(root: &Path, raw: &str) -> Result<NavDirPayload, StatusCode> 
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
     Ok(NavDirPayload {
-        root: root_display_name(root),
+        root: display_name.to_string(),
         dir: rel,
         partial,
         nodes,
@@ -308,16 +327,39 @@ pub(super) async fn nav(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    if internal_marker(&query) != Some("nav") {
+    let route = url::resolve_route(&state.roots, uri.path());
+    let matched = internal_marker(&query) == Some("nav")
+        && matches!(
+            &route.target,
+            RouteTarget::Root { root, rel, .. }
+                if rel == "_nav" && root.urls.is_multi() == !state.roots.is_single()
+        );
+    if !matched {
         return handle(State(state), method, uri, headers, Query(query)).await;
     }
-    let root = state.root.clone();
-    let root_label = root.display().to_string();
+    let Some(root) = route.target.root().cloned() else {
+        return error_page(
+            &state,
+            None,
+            StatusCode::NOT_FOUND,
+            "这个文件不存在，或已被移动",
+            false,
+        )
+        .await;
+    };
+    let root_path = root.entry.path.clone();
+    let root_label = root.display_name.clone();
+    let display_name = root.display_name.clone();
+    let urls = root.urls.clone();
     let dir = query.get("dir").cloned();
     let active = query.get("active").cloned();
 
     if let Some(dir) = dir {
-        return match tokio::task::spawn_blocking(move || nav_dir_payload(&root, &dir)).await {
+        return match tokio::task::spawn_blocking(move || {
+            nav_dir_payload(&root_path, &display_name, &urls, &dir)
+        })
+        .await
+        {
             Ok(Ok(payload)) => {
                 if payload.partial {
                     eprintln!("nav: 目录 {} 中部分条目无法读取", payload.dir);
@@ -335,7 +377,11 @@ pub(super) async fn nav(
         };
     }
 
-    match tokio::task::spawn_blocking(move || nav_payload(&root, active.as_deref())).await {
+    match tokio::task::spawn_blocking(move || {
+        nav_payload(&root_path, &display_name, &urls, active.as_deref())
+    })
+    .await
+    {
         Ok(Ok(payload)) => {
             if payload.partial {
                 eprintln!("nav: 部分目录无法读取，已返回不完整树");

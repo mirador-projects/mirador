@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::cli::Cli;
 use crate::fsutil::{self, AtomicFallback, LockMode, WriteMode};
 use crate::limits::{ArchiveLimits, FolderZipLimits, FormatLimits, Limits};
+use crate::roots::{RootEntry, RootMap, RootName, RootSet};
 
 /// Resolve the base configuration directory from an explicit
 /// `MIRADOR_CONFIG_DIR` value, falling back to the per-user project
@@ -73,10 +74,12 @@ pub struct StoredSettings {
     pub host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<u16>,
+    /// Canonical root list, written before the optional `[plugins]` table so
+    /// migrated and app-written profiles share the same table order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roots: Option<RootMap>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub plugins: BTreeMap<String, bool>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub root: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_preview: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -117,7 +120,7 @@ pub struct EffectiveSettings {
     pub port: u16,
     #[serde(default)]
     pub plugins: BTreeMap<String, bool>,
-    pub root: PathBuf,
+    pub roots: RootSet,
     pub max_preview: String,
     pub export_max_bytes: String,
     pub export_max_pages: u32,
@@ -153,11 +156,15 @@ fn default_archive_max_depth() -> u32 {
 
 impl EffectiveSettings {
     pub fn from_cli(cli: &Cli, root: &Path) -> Self {
+        Self::from_cli_roots(cli, RootSet::single_default(root.to_path_buf()))
+    }
+
+    pub fn from_cli_roots(cli: &Cli, roots: RootSet) -> Self {
         Self {
             host: cli.host.clone(),
             port: cli.port,
             plugins: BTreeMap::new(),
-            root: root.to_path_buf(),
+            roots,
             max_preview: cli.max_preview.clone(),
             export_max_bytes: cli.export_max_bytes.clone(),
             export_max_pages: cli.export_max_pages,
@@ -182,7 +189,7 @@ impl EffectiveSettings {
             host: Some(self.host.clone()),
             port: Some(self.port),
             plugins: self.plugins.clone(),
-            root: Some(self.root.to_string_lossy().to_string()),
+            roots: Some(self.roots.to_map()),
             max_preview: Some(self.max_preview.clone()),
             export_max_bytes: Some(self.export_max_bytes.clone()),
             export_max_pages: Some(self.export_max_pages),
@@ -224,12 +231,34 @@ pub fn effective_from_stored(
     };
     if let (Some(target), Some(saved)) = (value.as_object_mut(), saved.as_object()) {
         for (key, item) in saved {
-            if !item.is_null() {
-                target.insert(key.clone(), item.clone());
+            // Roots are validated and ordered separately from the generic
+            // scalar overlay: stored `[roots]` is a name → path map while the
+            // effective snapshot uses an ordered root list.
+            if key == "roots" || key == "root" || item.is_null() {
+                continue;
             }
+            target.insert(key.clone(), item.clone());
         }
     }
-    serde_json::from_value(value).unwrap_or_else(|_| defaults.clone())
+    let mut effective = serde_json::from_value(value).unwrap_or_else(|_| defaults.clone());
+    if let Some(map) = &stored.roots
+        && let Some(roots) = root_set_from_map(map)
+    {
+        effective.roots = roots;
+    }
+    effective
+}
+
+/// Convert persisted raw roots into an ordered set without touching the
+/// filesystem. Used for the settings-page snapshot and baseline; path
+/// validation happens when the form is saved.
+pub fn root_set_from_map(map: &RootMap) -> Option<RootSet> {
+    let mut entries = Vec::with_capacity(map.len());
+    for (raw_name, raw_path) in map.entries() {
+        let name = RootName::parse(raw_name).ok()?;
+        entries.push(RootEntry::new(name, PathBuf::from(raw_path.trim())));
+    }
+    RootSet::from_entries(entries).ok()
 }
 
 impl EffectiveSettings {
@@ -320,102 +349,128 @@ fn dropped_field_warning(warnings: &mut Vec<String>, path: &Path, field: &str) {
     ));
 }
 
-fn analyze_stored_text(path: &Path, text: &str) -> StoredAnalysis {
-    if let Ok(value) = toml::from_str::<StoredSettings>(text) {
-        return StoredAnalysis {
-            value,
-            warnings: Vec::new(),
-            corrupted: false,
-        };
-    }
-    let parsed = match toml::from_str::<toml::Value>(text) {
-        Ok(value) => value,
-        Err(err) => {
-            return StoredAnalysis {
-                value: StoredSettings::default(),
-                warnings: vec![format!(
-                    "warning: could not parse settings {}: {err}",
-                    path.display()
-                )],
-                corrupted: true,
-            };
-        }
-    };
+/// Parse one settings file. A file that is not valid TOML, uses the removed
+/// single `root` key, or has a malformed `[roots]` table is a hard error:
+/// startup must not silently fall back to the current directory. Invalid
+/// non-root fields keep the historic tolerant behaviour (warn and drop).
+fn analyze_stored_text(path: &Path, text: &str) -> Result<StoredAnalysis, String> {
+    let parsed = toml::from_str::<toml::Value>(text).map_err(|err| {
+        format!(
+            "运行单元配置无法解析：{}（{err}）。请修复该文件后重试。",
+            path.display()
+        )
+    })?;
     let Some(table) = parsed.as_table() else {
-        return StoredAnalysis {
-            value: StoredSettings::default(),
-            warnings: vec![format!(
-                "warning: could not parse settings {}: expected a table",
-                path.display()
-            )],
-            corrupted: true,
-        };
+        return Err(format!(
+            "运行单元配置无法解析：{}（顶层必须是表）。请修复该文件后重试。",
+            path.display()
+        ));
     };
     let mut clean = toml::Table::new();
     let mut warnings = Vec::new();
+    let mut roots: Option<RootMap> = None;
     for (key, item) in table {
-        if key == "plugins" {
-            if let Some(plugins) = item.as_table() {
-                let mut kept = toml::Table::new();
-                for (id, flag) in plugins {
-                    if flag.is_bool() {
-                        kept.insert(id.clone(), flag.clone());
-                    } else {
-                        dropped_field_warning(&mut warnings, path, &format!("plugins.{id}"));
-                    }
+        match key.as_str() {
+            "root" => {
+                return Err(format!(
+                    "运行单元配置仍是旧格式（root 字段），请把 settings.toml 的 root 改为 [roots] 表后重试：{}",
+                    path.display()
+                ));
+            }
+            "roots" => {
+                let Some(root_table) = item.as_table() else {
+                    return Err("根目录配置无效：[roots] 必须是名称到路径的映射。".to_string());
+                };
+                let mut entries = Vec::with_capacity(root_table.len());
+                for (name, value) in root_table {
+                    let Some(path_text) = value.as_str() else {
+                        return Err("根目录配置无效：[roots] 必须是名称到路径的映射。".to_string());
+                    };
+                    entries.push((name.clone(), path_text.to_string()));
                 }
-                clean.insert(key.clone(), toml::Value::Table(kept));
-            } else {
-                dropped_field_warning(&mut warnings, path, "plugins");
+                roots = Some(RootMap::new(entries));
             }
-            continue;
-        }
-        let mut single = toml::Table::new();
-        single.insert(key.clone(), item.clone());
-        match single.try_into::<StoredSettings>() {
-            Ok(_) => {
-                clean.insert(key.clone(), item.clone());
+            "plugins" => {
+                if let Some(plugins) = item.as_table() {
+                    let mut kept = toml::Table::new();
+                    for (id, flag) in plugins {
+                        if flag.is_bool() {
+                            kept.insert(id.clone(), flag.clone());
+                        } else {
+                            dropped_field_warning(&mut warnings, path, &format!("plugins.{id}"));
+                        }
+                    }
+                    clean.insert(key.clone(), toml::Value::Table(kept));
+                } else {
+                    dropped_field_warning(&mut warnings, path, "plugins");
+                }
             }
-            Err(_) => dropped_field_warning(&mut warnings, path, key),
+            _ => {
+                let mut single = toml::Table::new();
+                single.insert(key.clone(), item.clone());
+                match single.try_into::<StoredSettings>() {
+                    Ok(_) => {
+                        clean.insert(key.clone(), item.clone());
+                    }
+                    Err(_) => dropped_field_warning(&mut warnings, path, key),
+                }
+            }
         }
     }
-    let value = clean.try_into::<StoredSettings>().unwrap_or_default();
-    StoredAnalysis {
+    let mut value = clean.try_into::<StoredSettings>().unwrap_or_default();
+    value.roots = roots;
+    Ok(StoredAnalysis {
         value,
+        corrupted: !warnings.is_empty(),
         warnings,
-        corrupted: true,
-    }
+    })
 }
 
-fn analyze_stored_bytes(path: &Path, bytes: &[u8]) -> StoredAnalysis {
+fn stored_bytes_corrupted(path: &Path, bytes: &[u8]) -> bool {
     match std::str::from_utf8(bytes) {
-        Ok(text) => analyze_stored_text(path, text),
-        Err(error) => StoredAnalysis {
-            value: StoredSettings::default(),
-            warnings: vec![format!(
-                "warning: could not read settings {}: {error}",
-                path.display()
-            )],
-            corrupted: true,
+        Ok(text) => match analyze_stored_text(path, text) {
+            Ok(analysis) => analysis.corrupted,
+            Err(_) => true,
         },
+        Err(_) => true,
     }
 }
 
-pub fn load_stored_from(path: &Path) -> StoredSettings {
-    match std::fs::read(path) {
-        Ok(bytes) => {
-            let analysis = analyze_stored_bytes(path, &bytes);
-            for warning in &analysis.warnings {
-                eprintln!("{warning}");
-            }
-            analysis.value
+/// Load a settings file for startup or migration. Missing files are an empty
+/// profile; unreadable, malformed or old-format files are hard errors.
+pub fn load_stored_checked(path: &Path) -> Result<StoredSettings> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(StoredSettings::default());
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => StoredSettings::default(),
         Err(error) => {
-            eprintln!(
-                "warning: could not read settings {}: {error}",
+            return Err(anyhow::anyhow!(
+                "无法读取运行单元配置：{}（{error}）",
                 path.display()
-            );
+            ));
+        }
+    };
+    let text = std::str::from_utf8(&bytes).map_err(|error| {
+        anyhow::anyhow!(
+            "运行单元配置无法解析：{}（{error}）。请修复该文件后重试。",
+            path.display()
+        )
+    })?;
+    let analysis = analyze_stored_text(path, text).map_err(anyhow::Error::msg)?;
+    for warning in &analysis.warnings {
+        eprintln!("{warning}");
+    }
+    Ok(analysis.value)
+}
+
+/// Tolerant reader used by the settings page and tests: parse failures fall
+/// back to defaults with a warning. Startup uses [`load_stored_checked`].
+pub fn load_stored_from(path: &Path) -> StoredSettings {
+    match load_stored_checked(path) {
+        Ok(value) => value,
+        Err(error) => {
+            eprintln!("warning: {error}");
             StoredSettings::default()
         }
     }
@@ -494,7 +549,7 @@ impl SettingsWriteLock {
 
     pub fn write(&self, path: &Path, settings: &StoredSettings) -> Result<()> {
         if let Ok(raw) = std::fs::read(path)
-            && analyze_stored_bytes(path, &raw).corrupted
+            && stored_bytes_corrupted(path, &raw)
         {
             backup_corrupt_settings(path, &raw)?;
         }
@@ -567,11 +622,6 @@ fn apply_stored_service(cli: &mut Cli, stored: &StoredSettings, explicit: &HashS
         && let Some(port) = stored.port
     {
         cli.port = port;
-    }
-    if !explicit.contains("root")
-        && let Some(root) = &stored.root
-    {
-        cli.root = Some(PathBuf::from(root));
     }
     if !explicit.contains("max_preview")
         && let Some(max_preview) = &stored.max_preview
@@ -664,4 +714,25 @@ fn apply_stored_limits(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSe
 pub fn apply_stored(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&'static str>) {
     apply_stored_service(cli, stored, explicit);
     apply_stored_limits(cli, stored, explicit);
+}
+
+/// Decide this run's ordered root set.
+///
+/// An explicit `--root` (one or more values) replaces the whole stored set.
+/// Otherwise stored `[roots]` are used; a profile without roots uses the
+/// current directory as a single `default` root. Stored roots are validated
+/// only when they are actually selected, so an explicit `--root` can recover
+/// from a saved profile whose directories are gone or invalid.
+pub fn resolve_run_roots(
+    cli: &Cli,
+    stored: &StoredSettings,
+    explicit: &HashSet<&'static str>,
+) -> Result<RootSet> {
+    if explicit.contains("root") || !cli.root.is_empty() {
+        return crate::roots::roots_from_cli_values(&cli.root).map_err(anyhow::Error::from);
+    }
+    match &stored.roots {
+        Some(map) => map.to_root_set().map_err(anyhow::Error::from),
+        None => crate::roots::default_root_set().map_err(anyhow::Error::from),
+    }
 }

@@ -27,7 +27,7 @@ async function firstLoad(t, ctx, server) {
     t.eq(
       'UI-12 slow page API shows the shared loading card after the anti-flash delay',
       await page.waitFor(
-        `document.querySelector('.loading-overlay .loading-message')?.textContent === '正在解压…'`,
+        `document.querySelector('.loading-overlay .loading-message')?.textContent === '正在打开压缩包…'`,
         5000,
       ),
       true,

@@ -3,6 +3,7 @@
 //! readable and the file-size baseline in check.
 
 use super::*;
+use crate::roots::RootMap;
 
 fn startup_port(snapshot: &RuntimeSnapshot) -> Option<u16> {
     Some(snapshot.startup.port)
@@ -88,10 +89,86 @@ fn status_path_row(id: &str, label: &str, path: &str) -> String {
     )
 }
 
+fn root_status_row_multi(id: &str, label: &str, name: &str, path: &str) -> String {
+    let label_cell = if label.is_empty() {
+        "<dt aria-hidden=\"true\"></dt>".to_string()
+    } else {
+        format!("<dt>{}</dt>", escape_html(label))
+    };
+    format!(
+        "<div class=\"settings-config-row\">{label_cell}<dd class=\"settings-config-path-row\">\
+         <span class=\"settings-root-chip\">{name}</span>\
+         <code class=\"settings-config-path\" id=\"{id}\" title=\"{path}\">{path}</code>\
+         <button class=\"settings-copy-btn\" type=\"button\" data-copy-config=\"#{id}\" aria-label=\"复制「{name}」的根目录路径\" title=\"复制根目录路径\">{copy}</button></dd></div>",
+        name = escape_html(name),
+        path = escape_html(path),
+        copy = icon("copy"),
+    )
+}
+
+/// Rows for the configured roots. A single root keeps the original
+/// `根目录` path row; multiple roots show one row per root with its name.
+fn root_status_rows(roots: &RootSet, id_prefix: &str, label: &str) -> String {
+    if let Some(single) = roots.first()
+        && roots.is_single()
+    {
+        return status_path_row(id_prefix, label, &single.path.to_string_lossy());
+    }
+    let mut rows = String::new();
+    for (index, entry) in roots.iter().enumerate() {
+        let id = if index == 0 {
+            id_prefix.to_string()
+        } else {
+            format!("{id_prefix}-{index}")
+        };
+        // The `根目录` label belongs to the first row only; the others align
+        // under it and carry their name chip.
+        let row_label = if index == 0 { label } else { "" };
+        rows.push_str(&root_status_row_multi(
+            &id,
+            row_label,
+            &roots.display_name(entry),
+            &entry.path.to_string_lossy(),
+        ));
+    }
+    rows
+}
+
+/// Rows for the persisted root list shown under "已保存待重启". The saved map
+/// is rendered as written (single root keeps the plain path row); comparisons
+/// stay on the raw name/path pair so a renamed or reordered list is pending
+/// even when every directory is unchanged.
+fn saved_root_rows(map: &RootMap, id_prefix: &str, label: &str) -> String {
+    if map.len() == 1 {
+        return status_path_row(id_prefix, label, &map.entries()[0].1);
+    }
+    let mut rows = String::new();
+    for (index, (name, path)) in map.entries().iter().enumerate() {
+        let id = if index == 0 {
+            id_prefix.to_string()
+        } else {
+            format!("{id_prefix}-{index}")
+        };
+        let row_label = if index == 0 { label } else { "" };
+        rows.push_str(&root_status_row_multi(&id, row_label, name.trim(), path));
+    }
+    rows
+}
+
+fn saved_roots_equal(map: &RootMap, running: &RootSet) -> bool {
+    map.len() == running.len()
+        && map
+            .entries()
+            .iter()
+            .zip(running.iter())
+            .all(|((name, path), entry)| {
+                name.trim() == entry.name.as_str() && path.trim() == entry.path.to_string_lossy()
+            })
+}
+
 /// Left half of the runtime card: what this process actually serves.
 fn running_status_rows(snapshot: &RuntimeSnapshot) -> String {
     let running = &snapshot.running;
-    let running_root = running.root.to_string_lossy().to_string();
     format!(
         "{}{}",
         status_row(
@@ -100,7 +177,7 @@ fn running_status_rows(snapshot: &RuntimeSnapshot) -> String {
             &running.main_port.to_string(),
             "",
         ),
-        status_path_row("settings-running-root", "根目录", &running_root),
+        root_status_rows(&running.roots, "settings-running-root", "根目录"),
     )
 }
 
@@ -115,20 +192,24 @@ fn saved_status_section(
         return String::new();
     }
     let running = &snapshot.running;
-    let saved_root = baseline.root.clone().unwrap_or_default();
+    let saved_roots = baseline.roots.as_ref();
     let saved_main = baseline
         .port
         .map(|port| port.to_string())
         .unwrap_or_default();
     let mut pending: Vec<&str> = Vec::new();
     let mut rows = String::new();
-    if saved_root != running.root.to_string_lossy() {
+    let roots_changed = saved_roots.is_none_or(|saved| !saved_roots_equal(saved, &running.roots));
+    if roots_changed {
         pending.push("根目录");
-        rows.push_str(&status_path_row(
-            "settings-saved-root",
-            "根目录",
-            &saved_root,
-        ));
+        match saved_roots {
+            Some(saved) if !saved.is_empty() => {
+                rows.push_str(&saved_root_rows(saved, "settings-saved-root", "根目录"));
+            }
+            _ => {
+                rows.push_str(&status_path_row("settings-saved-root", "根目录", ""));
+            }
+        }
     }
     if baseline.port != Some(running.main_port) {
         pending.push("监听端口");

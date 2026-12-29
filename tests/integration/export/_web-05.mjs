@@ -263,6 +263,16 @@ async function offlineBrowserFlow(t, ctx, server) {
       const requests = await captureRequests(offline);
       await offline.goto(fileUrl);
       await offline.waitFor(`document.body.textContent.includes('离线包文档') && document.querySelector('.copy-btn') !== null`, 6000);
+      // Table widths are recomputed after the embedded fonts finish loading.
+      await offline.waitFor(`(() => {
+        const table = document.querySelector('.markdown-body table[data-table-layout]');
+        const wrap = table?.closest('.table-scroll');
+        const cell = table?.querySelector('tbody tr td:nth-child(2)');
+        const cols = table ? Array.from(table.querySelectorAll(':scope > colgroup[data-table-cols] > col')).map((col) => Math.round(parseFloat(col.style.width))) : [];
+        return Boolean(table && wrap && cols.length >= 2 && cols[0] === 96 && cols[1] >= 1000)
+          && Math.abs(table.getBoundingClientRect().width - wrap.getBoundingClientRect().width) <= 2
+          && Boolean(cell && cell.getBoundingClientRect().height > 40);
+      })()`, 5000);
       const state = await offline.evaluate(`(() => {
         const style = getComputedStyle(document.documentElement);
         return {
@@ -294,6 +304,13 @@ async function offlineBrowserFlow(t, ctx, server) {
       t.eq('offline package opens from file:// with its theme/palette applied', [state.theme, state.palette, state.primary, state.surface, state.bodyBg, state.title], ['dark', 'rose', '#ffb0cb', '#191114', 'rgb(25, 17, 20)', 'doc.md']);
       t.eq('offline page runs highlight.js, builds copy buttons and embeds fonts', [state.hljs, state.copyButtons >= 1, state.fonts.includes('Roboto') && state.fonts.includes('Roboto Mono')], [true, true, true]);
       t.eq('offline page applies the shared table layout and wraps the long URL column', [state.tables.layouts, state.tables.fills, state.tables.scrollable, state.tables.cols[0] === 96, state.tables.cols[1] >= 1000, state.tables.longWrapped], [1, true, false, true, true, true]);
+      // Offline documents scroll natively on narrow viewports instead of inheriting
+      // the app shell's fixed viewport lock.
+      await offline.setViewport(390, 420);
+      const narrowScroll = await offline.evaluate(`(() => { const se = document.scrollingElement; const overflowY = getComputedStyle(document.documentElement).overflowY; se.scrollTop = se.scrollHeight; return { overflowY, canScroll: se.scrollHeight > se.clientHeight + 1, scrolledTo: se.scrollTop }; })()`);
+      t.eq('offline package keeps native page scrolling at 390px', [narrowScroll.overflowY !== 'hidden', narrowScroll.canScroll, narrowScroll.scrolledTo > 0], [true, true, true]);
+      await offline.evaluate(`document.scrollingElement.scrollTop = 0`);
+      await offline.setViewport(1440, 900);
       t.eq('offline links stay package-relative', [state.links.includes('guide.md.html'), state.links.includes('sub/index.html'), state.links.includes('page.html')], [true, true, true]);
       await offline.evaluate(`document.execCommand = () => true;`);
       await click(offline, '.copy-btn');

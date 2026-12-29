@@ -16,7 +16,6 @@ use super::*;
 use zeroize::Zeroizing;
 
 pub(super) const ARCHIVE_COOKIE: &str = "mirador_archive_unlock";
-const UNLOCK_ENDPOINT: &str = "/_archive?__mirador=archive";
 const MAX_UNLOCK_BODY_BYTES: usize = 64 * 1024;
 const MAX_PASSWORD_BYTES: usize = 1024;
 const MAX_TARGET_BYTES: usize = 8192;
@@ -34,7 +33,7 @@ pub(super) struct ArchivePrompt {
 }
 
 impl ArchivePrompt {
-    fn new(archive_rel: &str, outer_archive_rel: &str) -> Self {
+    fn new(archive_rel: &str, outer_archive_rel: &str, urls: &UrlSpace) -> Self {
         let label = archive_rel
             .rsplit('/')
             .next()
@@ -42,13 +41,11 @@ impl ArchivePrompt {
             .to_string();
         let cancel_href = if archive_rel == outer_archive_rel {
             match outer_archive_rel.rsplit_once('/') {
-                Some((parent, _)) if !parent.is_empty() => {
-                    format!("/{}/", encode_path(parent))
-                }
-                _ => "/".to_string(),
+                Some((parent, _)) if !parent.is_empty() => urls.dir(parent),
+                _ => urls.root_home().to_string(),
             }
         } else {
-            format!("/{}/", encode_path(outer_archive_rel.trim_end_matches('/')))
+            urls.dir(outer_archive_rel.trim_end_matches('/'))
         };
         Self {
             archive_rel: archive_rel.to_string(),
@@ -68,6 +65,9 @@ enum CookieAction {
 /// in `handle_archive` (or by the unlock endpoint) and dropped at the end of
 /// the request; the cookie is written back through `apply_cookie`.
 pub(super) struct ArchiveAccess {
+    /// Root scope for URLs, prompt cancel targets, unlock grants and Referer
+    /// checks. Set once when the access is created for a request.
+    root: RequestRoot,
     unlocks: archive::ArchiveUnlocks,
     secure: bool,
     session_id: Option<String>,
@@ -90,8 +90,9 @@ pub(super) struct ArchiveAccess {
 impl ArchiveAccess {
     pub(super) fn from_request(
         state: &AppState,
+        root: &RequestRoot,
         headers: &HeaderMap,
-        raw_path: &str,
+        target_rel: &str,
         query: Option<&str>,
     ) -> Self {
         let cookie_id = session_cookie(headers);
@@ -101,11 +102,9 @@ impl ArchiveAccess {
         let session_id = session
             .as_ref()
             .map(|_| cookie_id.clone().unwrap_or_default());
-        let target_rel = percent_decode_str(raw_path)
-            .decode_utf8()
-            .map(|value| value.trim_start_matches('/').to_string())
-            .unwrap_or_else(|_| raw_path.trim_start_matches('/').to_string());
+        let target_rel = target_rel.trim_start_matches('/').to_string();
         Self {
+            root: root.clone(),
             unlocks: state.archive_unlocks.clone(),
             secure: state.tls,
             session_id,
@@ -152,7 +151,7 @@ impl ArchiveAccess {
         } else {
             self.outer_archive_rel.as_str()
         };
-        ArchivePrompt::new(&request.archive_rel, outer)
+        ArchivePrompt::new(&request.archive_rel, outer, &self.root.urls)
     }
 
     pub(super) fn has_grants(&self) -> bool {
@@ -165,7 +164,8 @@ impl ArchiveAccess {
         if self.denied_grants {
             return None;
         }
-        self.session.as_ref()?.password_for(archive)
+        let scope = self.root.entry.name.as_str();
+        self.session.as_ref()?.password_for_scoped(scope, archive)
     }
 
     /// The one candidate password from an unlock POST; consumed at most once.
@@ -181,9 +181,10 @@ impl ArchiveAccess {
     /// cookie on first grant).
     pub(super) fn grant(&mut self, archive: &Path, password: &str) {
         let created = self.session.is_none();
+        let scope = self.root.entry.name.as_str().to_string();
         let id = self
             .unlocks
-            .grant(self.session_id.as_deref(), archive, password);
+            .grant_scoped(self.session_id.as_deref(), &scope, archive, password);
         if created || self.session_id.as_deref() != Some(id.as_str()) {
             self.cookie_action = CookieAction::Set(id.clone());
         }
@@ -298,7 +299,11 @@ pub(super) fn is_reload(headers: &HeaderMap) -> bool {
 /// decide whether an existing cookie session may be reused on an in-archive
 /// link click (the cookie itself is the security boundary; a missing Referer
 /// just asks again).
-pub(super) fn referer_inside_archive(headers: &HeaderMap, archive_rel: &str) -> bool {
+pub(super) fn referer_inside_archive(
+    headers: &HeaderMap,
+    archive_rel: &str,
+    root_prefix: &str,
+) -> bool {
     let archive_rel = archive_rel.trim_matches('/');
     if archive_rel.is_empty() {
         return false;
@@ -309,13 +314,13 @@ pub(super) fn referer_inside_archive(headers: &HeaderMap, archive_rel: &str) -> 
     else {
         return false;
     };
-    let Some(path) = referer_path(headers, referer) else {
+    let Some(path) = referer_path(headers, referer, root_prefix) else {
         return false;
     };
     path == archive_rel || path.starts_with(&format!("{archive_rel}/"))
 }
 
-fn referer_path(headers: &HeaderMap, referer: &str) -> Option<String> {
+fn referer_path(headers: &HeaderMap, referer: &str, root_prefix: &str) -> Option<String> {
     let without_fragment = referer.split('#').next().unwrap_or(referer);
     let without_query = without_fragment
         .split('?')
@@ -343,13 +348,18 @@ fn referer_path(headers: &HeaderMap, referer: &str) -> Option<String> {
     } else {
         return None;
     };
+    // Decode both sides before stripping: the URL path may encode the root name
+    // (`/%E6%96%87%E6%A1%A3/...`) while `root_prefix` already carries that
+    // percent-encoded form, and browsers may also send literal UTF-8 paths.
     let decoded = percent_decode_str(path).decode_utf8().ok()?;
-    Some(
-        decoded
-            .trim_start_matches('/')
-            .trim_end_matches('/')
-            .to_string(),
-    )
+    let decoded_prefix = percent_decode_str(root_prefix).decode_utf8().ok()?;
+    let without_leading = decoded.strip_prefix('/').unwrap_or(&decoded);
+    let relative = match decoded_prefix.strip_prefix('/') {
+        Some("") => without_leading,
+        Some(prefix) => without_leading.strip_prefix(prefix)?,
+        None => without_leading,
+    };
+    Some(relative.trim_matches('/').to_string())
 }
 
 /// Entry gate for archive document requests: reuse the session only for
@@ -363,7 +373,10 @@ pub(super) fn apply_entry_gate(access: &mut ArchiveAccess, headers: &HeaderMap) 
     if access.take_unlock_pass() {
         return;
     }
-    if !is_reload(headers) && referer_inside_archive(headers, access.outer_archive_rel()) {
+    let root_prefix = access.root.urls.mount_prefix().to_string();
+    if !is_reload(headers)
+        && referer_inside_archive(headers, access.outer_archive_rel(), &root_prefix)
+    {
         return;
     }
     access.deny_grants();
@@ -380,7 +393,14 @@ pub(super) async fn unlock_page(
     is_head: bool,
 ) -> Response {
     let Some(prompt) = access.pending.clone() else {
-        return error_page(state, StatusCode::BAD_REQUEST, "压缩包无法预览", is_head).await;
+        return error_page(
+            state,
+            Some(&access.root),
+            StatusCode::BAD_REQUEST,
+            "压缩包无法预览",
+            is_head,
+        )
+        .await;
     };
     let target = access.target_rel();
     let query = access.raw_query();
@@ -388,6 +408,7 @@ pub(super) async fn unlock_page(
     let target_attr = escape_html(target);
     let query_attr = escape_html(query);
     let cancel_attr = escape_html(&prompt.cancel_href);
+    let endpoint = format!("{}?__mirador=archive", access.root.urls.archive_api());
     let (error_hidden, error_text) = match error {
         Some(message) => ("", escape_html(message)),
         None => (" hidden", String::new()),
@@ -412,7 +433,7 @@ pub(super) async fn unlock_page(
          <div class=\"archive-lock-actions\"><a class=\"action\" id=\"archive-unlock-cancel\" href=\"{cancel_attr}\" data-loading-scene=\"generic\">取消</a>\
          <button class=\"action primary\" id=\"archive-unlock-submit\" type=\"submit\">解锁预览</button></div>\
          </form></dialog>",
-        endpoint = UNLOCK_ENDPOINT,
+        endpoint = escape_html(&endpoint),
         lock = icon("lock"),
     );
     let body = format!("<div class=\"content-card archive-lock-page\">{dialog}</div>");
@@ -422,11 +443,12 @@ pub(super) async fn unlock_page(
     } else {
         PageKind::Doc
     };
-    let crumbs = page_crumbs(state, trimmed, crumb_kind);
+    let crumbs = page_crumbs(&access.root, trimmed, crumb_kind);
     let gap_crumb = gap_crumb_html(&crumbs);
     let title = trimmed.rsplit('/').next().unwrap_or("压缩包").to_string();
     html_page(
         state,
+        Some(&access.root),
         StatusCode::OK,
         Page {
             title: "需要密码".to_string(),
@@ -514,8 +536,8 @@ fn normalize_query(raw: &str) -> Result<String, &'static str> {
     Ok(trimmed.to_string())
 }
 
-fn target_location(rel: &str, query: &str) -> String {
-    let path = format!("/{}", encode_path(rel));
+fn target_location(root: &RequestRoot, rel: &str, query: &str) -> String {
+    let path = root.urls.page(rel);
     if query.is_empty() {
         path
     } else {
@@ -540,6 +562,7 @@ fn parse_query_map(raw: &str) -> HashMap<String, String> {
 
 async fn unlock_form_error(
     state: &AppState,
+    root: &RequestRoot,
     want_json: bool,
     status: StatusCode,
     message: &str,
@@ -550,7 +573,7 @@ async fn unlock_form_error(
             serde_json::json!({ "status": "error", "message": message }),
         )
     } else {
-        error_page(state, status, message, false).await
+        error_page(state, Some(root), status, message, false).await
     }
 }
 
@@ -562,6 +585,7 @@ async fn unlock_form_error(
 /// rendered JSON/HTML error response.
 async fn read_unlock_form(
     state: &AppState,
+    root: &RequestRoot,
     want_json: bool,
     body: axum::body::Body,
 ) -> Result<(UnlockForm, String, String), Response> {
@@ -570,6 +594,7 @@ async fn read_unlock_form(
         Err(_) => {
             return Err(unlock_form_error(
                 state,
+                root,
                 want_json,
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "请求体过大",
@@ -580,25 +605,40 @@ async fn read_unlock_form(
     let form = match parse_unlock_form(&bytes) {
         Ok(form) => form,
         Err(message) => {
-            return Err(
-                unlock_form_error(state, want_json, StatusCode::BAD_REQUEST, message).await,
-            );
+            return Err(unlock_form_error(
+                state,
+                root,
+                want_json,
+                StatusCode::BAD_REQUEST,
+                message,
+            )
+            .await);
         }
     };
     let target_rel = match normalize_target(&form.path) {
         Ok(target) => target,
         Err(message) => {
-            return Err(
-                unlock_form_error(state, want_json, StatusCode::BAD_REQUEST, message).await,
-            );
+            return Err(unlock_form_error(
+                state,
+                root,
+                want_json,
+                StatusCode::BAD_REQUEST,
+                message,
+            )
+            .await);
         }
     };
     let target_query = match normalize_query(&form.query) {
         Ok(query) => query,
         Err(message) => {
-            return Err(
-                unlock_form_error(state, want_json, StatusCode::BAD_REQUEST, message).await,
-            );
+            return Err(unlock_form_error(
+                state,
+                root,
+                want_json,
+                StatusCode::BAD_REQUEST,
+                message,
+            )
+            .await);
         }
     };
     Ok((form, target_rel, target_query))
@@ -606,8 +646,10 @@ async fn read_unlock_form(
 
 /// Validate the submitted password against the next locked layer and build the
 /// JSON or HTML response, keeping the unlock cookie attached.
+#[allow(clippy::too_many_arguments)]
 async fn unlock_response(
     state: &AppState,
+    root: &RequestRoot,
     want_json: bool,
     headers: &HeaderMap,
     form: UnlockForm,
@@ -615,9 +657,9 @@ async fn unlock_response(
     target_query: &str,
     outer_request: ArchiveRequest,
 ) -> Response {
-    let raw_path = format!("/{}", encode_path(target_rel));
     let query_map = parse_query_map(target_query);
-    let mut access = ArchiveAccess::from_request(state, headers, &raw_path, Some(target_query));
+    let mut access =
+        ArchiveAccess::from_request(state, root, headers, target_rel, Some(target_query));
     access.set_outer_archive(&outer_request.archive_rel);
     let prompt = access.prompt_for(&outer_request);
     if form.password.is_empty() || form.password.len() > MAX_PASSWORD_BYTES {
@@ -639,7 +681,15 @@ async fn unlock_response(
         return response;
     }
     access = access.with_candidate(form.password);
-    let attempt = unlock_attempt(state, &outer_request, &raw_path, &query_map, &mut access).await;
+    let attempt = unlock_attempt(
+        state,
+        root,
+        &outer_request,
+        target_rel,
+        &query_map,
+        &mut access,
+    )
+    .await;
     let mut response = match attempt {
         Ok(()) => {
             access.set_unlock_pass();
@@ -648,11 +698,11 @@ async fn unlock_response(
                     StatusCode::OK,
                     serde_json::json!({
                         "status": "ready",
-                        "redirect": target_location(target_rel, target_query),
+                        "redirect": target_location(root, target_rel, target_query),
                     }),
                 )
             } else {
-                see_other(&target_location(target_rel, target_query))
+                see_other(&target_location(root, target_rel, target_query))
             }
         }
         Err(page) => unlock_attempt_error(state, want_json, &access, prompt, page).await,
@@ -739,12 +789,46 @@ pub(super) async fn archive_unlock_route(
     Query(query): Query<HashMap<String, String>>,
     request: Request,
 ) -> Response {
-    if internal_marker(&query) != Some("archive") {
+    let route = url::resolve_route(&state.roots, request.uri().path());
+    let matched = internal_marker(&query) == Some("archive")
+        && matches!(
+            &route.target,
+            RouteTarget::Root { root, rel, .. }
+                if rel == "_archive" && root.urls.is_multi() == !state.roots.is_single()
+        );
+    if !matched
+        && internal_marker(&query) == Some("archive")
+        && state.roots.len() > 1
+        && matches!(&route.target, RouteTarget::UnknownRoot)
+    {
+        // Multi-root profiles scope this endpoint under a root. An origin-level
+        // `/_archive?__mirador=archive` (or a path under an unknown root) is a
+        // missing page, not a content request.
+        return error_page(
+            &state,
+            None,
+            StatusCode::NOT_FOUND,
+            "这个文件不存在，或已被移动",
+            request.method() == Method::HEAD,
+        )
+        .await;
+    }
+    if !matched {
         let method = request.method().clone();
         let uri = request.uri().clone();
         let headers = request.headers().clone();
         return handle(State(state), method, uri, headers, Query(query)).await;
     }
+    let Some(root) = route.target.root().cloned() else {
+        return error_page(
+            &state,
+            None,
+            StatusCode::NOT_FOUND,
+            "这个文件不存在，或已被移动",
+            false,
+        )
+        .await;
+    };
     if request.method() != Method::POST {
         return text_response(StatusCode::METHOD_NOT_ALLOWED, "这个操作暂时不支持");
     }
@@ -754,14 +838,16 @@ pub(super) async fn archive_unlock_route(
         .get(header::ACCEPT)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|value| value.contains("application/json"));
-    let (form, target_rel, target_query) = match read_unlock_form(&state, want_json, body).await {
-        Ok(parsed) => parsed,
-        Err(response) => return response,
-    };
-    let Some(outer_request) = archive::detect(&state.root, target_rel.trim_end_matches('/')).await
+    let (form, target_rel, target_query) =
+        match read_unlock_form(&state, &root, want_json, body).await {
+            Ok(parsed) => parsed,
+            Err(response) => return response,
+        };
+    let Some(outer_request) = archive::detect(root.path(), target_rel.trim_end_matches('/')).await
     else {
         return unlock_form_error(
             &state,
+            &root,
             want_json,
             StatusCode::NOT_FOUND,
             "压缩包不存在或已移动",
@@ -770,6 +856,7 @@ pub(super) async fn archive_unlock_route(
     };
     unlock_response(
         &state,
+        &root,
         want_json,
         &headers,
         form,
@@ -784,19 +871,30 @@ pub(super) async fn archive_unlock_route(
 /// password; a locked layer sets `access.pending` (or `bad_password`).
 async fn unlock_attempt(
     state: &AppState,
+    root: &RequestRoot,
     outer_request: &ArchiveRequest,
-    raw_path: &str,
+    target_rel: &str,
     query: &HashMap<String, String>,
     access: &mut ArchiveAccess,
 ) -> Result<(), Response> {
-    let outer = match load_archive(state, outer_request, false, access).await {
+    let outer = match load_archive(state, root, outer_request, false, access).await {
         Ok(outer) => outer,
         Err(response) => return Err(*response),
     };
     if outer_request.entry_rel.trim_matches('/').is_empty() {
         return Ok(());
     }
-    walk_archive(state, outer_request, outer, raw_path, query, false, access)
-        .await
-        .map(|_| ())
+    let raw_path = format!("/{}", encode_path(target_rel));
+    walk_archive(
+        state,
+        root,
+        outer_request,
+        outer,
+        &raw_path,
+        query,
+        false,
+        access,
+    )
+    .await
+    .map(|_| ())
 }

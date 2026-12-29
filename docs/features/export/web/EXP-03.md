@@ -20,6 +20,7 @@ integration: tests/integration/export/web.mjs
 - 代码：`highlightMarkdownCode` 对每块 `pre > code` 在 Worker 中高亮（单块文本 >256K 字符时跳过并标记 `data-highlight-skipped="1"`）；`prepareCodeBlocks` 为每块补 `.code-block`/`.code-bar`（语言名，跳过时追加「高亮已关闭」）与 `.copy-btn`（复制图标与 `复制` 文案）。复制由内联脚本处理，兼容 Clipboard API 与旧式 `execCommand`，更新 `data-copy-state`、`.copy-label`、`aria-label` 与 SVG 图标，3 秒后恢复。
 - 字体：只内嵌 Roboto 正体（始终）、Roboto 斜体（正文含 `em/i/cite/var/dfn`）与 Roboto Mono（含 `code/pre/kbd/samp`），`@font-face` 改写为 woff2 data URI；不内嵌 Material Symbols。`plain.md` 只得到 1 个字体面；含斜体与代码的 `doc.md` 得到 3 个。
 - 主题/色板：`collectExportCss` 按当前主题/色板裁剪屏幕样式，跳过非当前主题的深色规则与其他色板规则（`:root` 浅色基础 token 始终保留），保留 `@data-copy-state` 复制反馈规则与表格运行时选择器（`[data-table-*]`）。`@media print` 规则整段复用站点样式（含共享表格打印规则），不再在导出侧手写表格兜底；导出额外补上导出页专用项：隐藏 `.code-bar/.copy-btn`、`@page` 边距与 `.doc-prose` 间距。浅色/tide 导出不含 moss/rose 与 `[data-theme="dark"]`；深色/moss 导出包含 `[data-palette="moss"]` 与 `[data-theme="dark"]`。
+- 滚动：导出文档是 standalone 文档，不继承应用的固定外壳视口锁（只有含 `.app` 的页面才锁 html/body 并让主岛内部滚动）；任何宽度下都是原生页面滚动，≤900px 也能滚到文档底部，窄屏不会出现“内容被裁住、没有滚动条”。导出仍携带站点样式，但固定外壳根规则通过 `:has(.app)` 只作用于应用页面。
 - 运行时：内联 `__MIRADOR_PAGES_LIST`、导航脚本与复制脚本；`no-export-js` 在脚本启动时移除，脚本运行前 `.copy-btn` 由 CSS 隐藏。`file://` 打开后无外部请求，字体、样式、脚本均由文档内提供。无 JS 降级已移除：禁用脚本不再作为导出文件的受支持阅读路径。
 
 HTML 页资源（`html-doc.md` 链接的 `page.html`）由递归导出收集后单独内嵌：
@@ -34,6 +35,7 @@ HTML 页资源（`html-doc.md` 链接的 `page.html`）由递归导出收集后�
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | 干净单文件导出 | light+tide 的 `doc.md` | `lang=zh-CN`、`no-export-js`、light/tide、只留正文、无外壳/按钮/外部资源 | 浏览器 + 跨层契约脚本 |
+| 原生页面滚动 | 390×420 打开导出的单文件 HTML | `html/body` overflow-y 非 hidden；`scrollHeight > clientHeight`；设置 `scrollTop` 后可滚动到文档底部 | 浏览器 |
 | 资源内嵌 | PNG/JPEG/GIF/SVG/WebP、data URI、`picture/source/srcset` | data URI 字节与夹具原字节一致；srcset 改写；data URI 保留 | 浏览器 |
 | 主题/色板裁剪 | light+tide 与 dark+moss | 仅当前色板/主题规则；离线后 `--md-sys-color-primary` 分别为 moss 浅/深值 | 浏览器 |
 | 字体按需 | `plain.md` vs `doc.md` | 1 个 vs 3 个 Roboto `@font-face`（正/斜/Mono）；无 Material Symbols | 浏览器 + 跨层契约脚本 |

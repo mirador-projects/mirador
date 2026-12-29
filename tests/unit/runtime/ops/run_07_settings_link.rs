@@ -200,7 +200,7 @@ fn link_paths_and_origin_reachability_helpers() {
     assert_eq!(location.link_path(), link_path_in(dir.path()));
     let ctx = RuntimeContext::new(
         dir.path().to_path_buf(),
-        dir.path().to_path_buf(),
+        mirador::roots::RootSet::single_default(dir.path().to_path_buf()),
         "abcd2345".to_string(),
         dir.path().join("run/locks/abcd2345.lock"),
         location,

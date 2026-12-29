@@ -41,7 +41,7 @@ async fn server_marks_navigations_forms_rows_and_archives() {
     // Document: brand + source carry scenes; download buttons do not.
     let (_, _, doc) = get(app.clone(), "/doc.md").await;
     assert!(
-        doc.contains("href=\"/\" aria-label=\"返回首页\" data-loading-scene=\"generic\""),
+        doc.contains("href=\"/\" aria-label=\"返回首页\" data-tip=\"返回首页\" data-loading-scene=\"generic\""),
         "{doc}"
     );
     assert!(

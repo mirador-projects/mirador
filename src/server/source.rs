@@ -88,11 +88,11 @@ fn source_chunked(text: &str, chunk_lines: usize, code_class: &str) -> (String, 
 }
 
 /// Preview target for HTML source pages: always the same-origin document.
-fn source_preview_href(info: &FileInfo, rel: &str) -> Option<String> {
+fn source_preview_href(info: &FileInfo, root: &RequestRoot, rel: &str) -> Option<String> {
     if info.kind != Kind::Html {
         return None;
     }
-    Some(format!("/{}", encode_path(rel)))
+    Some(root.urls.page(rel))
 }
 
 /// One-line notice shown when the file exceeds `--max-preview`.
@@ -112,7 +112,7 @@ fn source_lite_notice(size: usize, source_lite: bool) -> String {
 
 /// Inputs for the source page island head.
 struct SourceHeadInputs<'a> {
-    state: &'a AppState,
+    root: &'a RequestRoot,
     path: &'a Path,
     rel: &'a str,
     info: &'a FileInfo,
@@ -127,7 +127,7 @@ struct SourceHeadInputs<'a> {
 }
 
 fn source_page_head(input: SourceHeadInputs<'_>) -> PageHead {
-    let crumbs = page_crumbs(input.state, input.rel, PageKind::Source);
+    let crumbs = page_crumbs(input.root, input.rel, PageKind::Source);
     let kind_label = source_language_label(input.path);
     let mtime_label = format_mtime(input.mtime);
     let mut head = PageHead::new(&crumbs)
@@ -171,7 +171,7 @@ fn source_page_head(input: SourceHeadInputs<'_>) -> PageHead {
     );
     if input.source_lite {
         head = head.action(PageAction::link(
-            format!("/{}?download=1", encode_path(input.rel)),
+            format!("{}?download=1", input.root.urls.page(input.rel)),
             "下载",
             "download",
         ));
@@ -179,7 +179,7 @@ fn source_page_head(input: SourceHeadInputs<'_>) -> PageHead {
     if input.info.kind == Kind::Markdown {
         if !input.source_lite {
             head = head.action(
-                PageAction::link(format!("/{}", encode_path(input.rel)), "预览", "book")
+                PageAction::link(input.root.urls.page(input.rel), "预览", "book")
                     .loading("preview"),
             );
         }
@@ -262,6 +262,7 @@ impl SourceView<'_> {
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn source_page(
     state: &AppState,
+    root: &RequestRoot,
     path: &Path,
     rel: &str,
     info: &FileInfo,
@@ -273,6 +274,7 @@ pub(super) async fn source_page(
         Err(_) => {
             return error_page(
                 state,
+                Some(root),
                 StatusCode::NOT_FOUND,
                 "这个文件不存在，或已被移动",
                 is_head,
@@ -286,7 +288,7 @@ pub(super) async fn source_page(
             kind: Kind::Binary,
             mime: "application/octet-stream".to_string(),
         };
-        return serve_file(state, path, &binary, size as u64, true, is_head).await;
+        return serve_file(state, root, path, &binary, size as u64, true, is_head).await;
     };
     let encoding_label = decoded.label();
     let charset = decoded.detected.charset().to_string();
@@ -298,7 +300,7 @@ pub(super) async fn source_page(
     let total_lines = text.split('\n').count();
     let chunked_mode = size as u64 > CHUNKED_SOURCE_THRESHOLD && total_lines > SOURCE_CHUNK_LINES;
     let name = path.file_name().and_then(OsStr::to_str).unwrap_or("文件");
-    let preview_href = source_preview_href(info, rel);
+    let preview_href = source_preview_href(info, root, rel);
     let code_class = if source_lite {
         String::new()
     } else {
@@ -350,7 +352,7 @@ pub(super) async fn source_page(
     let (source_markup, line_count) = view.markup();
     let lite_notice = source_lite_notice(size, source_lite);
     let head = source_page_head(SourceHeadInputs {
-        state,
+        root,
         path,
         rel,
         info,
@@ -373,6 +375,7 @@ pub(super) async fn source_page(
     );
     html_page(
         state,
+        Some(root),
         StatusCode::OK,
         Page {
             title: format!("{name} · 源码"),

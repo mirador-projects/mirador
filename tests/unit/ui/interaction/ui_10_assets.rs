@@ -185,6 +185,30 @@ fn css_embeds_fonts_and_ui_icon_ligatures_without_external_urls() {
     assert!(css.contains(&format!(
         "material-symbols-rounded.woff2?__mirador=asset&v={version}"
     )));
+    // Mobile directory sorting uses swap_vert from the embedded UI subset.
+    assert!(
+        css.contains("[data-icon=swap_vert]"),
+        "swap_vert must hit the UI icon subset selector"
+    );
+}
+
+#[test]
+fn ui_icon_subset_contains_swap_vert_for_directory_sorting() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let bytes = std::fs::read(repo.join("assets/fonts/material-symbols-rounded-ui.woff2"))
+        .expect("embedded Material Symbols UI subset");
+    assert_eq!(&bytes[..4], b"wOF2", "UI subset keeps the woff2 magic");
+    // 64 icons after adding swap_vert to the 63-icon subset.
+    assert_eq!(
+        bytes.len(),
+        56_532,
+        "rebuild the UI subset with tools/build-assets/subset-material-symbols.py after icon changes"
+    );
+    let css = app_css();
+    assert!(
+        css.contains("font-family:Material Symbols Rounded UI,Material Symbols Rounded"),
+        "UI subset stays the first font in the icon selector"
+    );
 }
 
 #[tokio::test]
@@ -585,7 +609,7 @@ async fn file_icon_inventory_and_icon_markup_contract() {
 #[tokio::test]
 async fn ui_icon_spans_keep_buttons_text_clean_and_use_data_icon() {
     let app = app(state(&fixture_root("UI-10")));
-    let (_, doc) = html(app, "/doc-plain.md").await;
+    let (_, doc) = html(app.clone(), "/doc-plain.md").await;
     assert!(doc.contains("id=\"appearance-toggle\""), "{doc}");
     assert!(
         doc.contains("data-icon=\"palette\" aria-hidden=\"true\"></span>"),
@@ -623,4 +647,14 @@ async fn ui_icon_spans_keep_buttons_text_clean_and_use_data_icon() {
         cursor = end + 1;
     }
     assert!(checked > 5, "expected icon spans, got {checked}");
+
+    // Directory toolbar reuses the same data-icon span contract for swap_vert
+    // and keeps the 排序 label as its text.
+    let (_, dir) = html(app, "/").await;
+    assert!(
+        dir.contains(
+            "class=\"dir-sort-open\" type=\"button\" aria-haspopup=\"dialog\" aria-controls=\"dir-sort-sheet\" aria-expanded=\"false\" disabled><span class=\"icon material-symbols-rounded\" data-icon=\"swap_vert\" aria-hidden=\"true\"></span><span>排序</span>"
+        ),
+        "{dir}"
+    );
 }

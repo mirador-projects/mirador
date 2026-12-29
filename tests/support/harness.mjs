@@ -93,21 +93,46 @@ export async function waitHttp(url, timeoutMs = 10000) {
   return false;
 }
 
+function parseRuntimeValue(raw) {
+  if (raw.startsWith('"') && raw.endsWith('"')) {
+    try { return JSON.parse(raw); } catch { return raw.slice(1, -1); }
+  }
+  if (raw === 'true' || raw === 'false') return raw === 'true';
+  if (/^\d+$/.test(raw)) return Number(raw);
+  return raw;
+}
+
+/** Parse top-level runtime scalars plus the `[[roots]]` array of tables. */
 function parseRuntimeToml(text) {
   const record = {};
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^([a-z_]+)\s*=\s*(.*)$/.exec(line.trim());
-    if (!match) continue;
-    const raw = match[2].trim();
-    if (raw.startsWith('"') && raw.endsWith('"')) {
-      record[match[1]] = JSON.parse(raw);
-    } else if (raw === 'true' || raw === 'false') {
-      record[match[1]] = raw === 'true';
-    } else if (/^\d+$/.test(raw)) {
-      record[match[1]] = Number(raw);
-    } else {
-      record[match[1]] = raw;
+  const roots = [];
+  let currentRoot = null;
+  let inNestedTable = false;
+  for (const rawLine of String(text).split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (/^\[\[roots\]\]$/.test(line)) {
+      currentRoot = {};
+      roots.push(currentRoot);
+      inNestedTable = false;
+      continue;
     }
+    if (line.startsWith('[')) {
+      currentRoot = null;
+      inNestedTable = true;
+      continue;
+    }
+    const match = /^([a-z_]+)\s*=\s*(.*)$/.exec(line);
+    if (!match) continue;
+    if (currentRoot) {
+      currentRoot[match[1]] = parseRuntimeValue(match[2].trim());
+    } else if (!inNestedTable) {
+      record[match[1]] = parseRuntimeValue(match[2].trim());
+    }
+  }
+  if (roots.length > 0) {
+    record.roots = roots;
+    record.root = roots.length === 1 ? roots[0].path : null;
   }
   return record;
 }
@@ -149,7 +174,13 @@ function latestRuntimeRecordSync(server) {
     ? records.find((record) => record.config_dir === server.instanceDir)
     : null;
   if (byConfig) return byConfig;
-  const byRoot = records.filter((record) => record.root === server.root);
+  const configuredRoots = server.roots || [server.root];
+  const byRoot = records.filter((record) => {
+    if (Array.isArray(record.roots) && record.roots.length > 0) {
+      return record.roots.some((entry) => configuredRoots.includes(entry.path));
+    }
+    return configuredRoots.includes(record.root);
+  });
   byRoot.sort((left, right) => (right.started_unix || 0) - (left.started_unix || 0));
   return byRoot[0] || null;
 }
@@ -165,15 +196,26 @@ export function refreshServerRecord(server) {
   return record;
 }
 
-export async function startServer({ root, extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false, noSettings = false, port: requestedPort, unitName: requestedUnitName, cwd } = {}) {
-  if (!root) throw new Error('startServer requires root');
+export async function startServer({ root, roots, extraArgs = [], env = {}, setupConfig, configDir: providedConfigDir, omitRoot = false, noSettings = false, port: requestedPort, unitName: requestedUnitName, cwd } = {}) {
+  if (!root && !roots) throw new Error('startServer requires root');
+  // `roots` starts a multi-root (or named single-root) profile:
+  //   roots: ['./docs', { name: '文档', path: './docs' }, ...]
+  // Existing tests pass only `root` and keep the single `--root <path>` form.
+  const rootSpecs = roots || [root];
+  const rootPaths = rootSpecs.map((entry) => (typeof entry === 'string' ? entry : entry.path));
+  const firstRoot = root ?? rootPaths[0];
   const binary = findBinary();
   let lastError = '';
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const port = requestedPort ?? await freePort();
     const unitName = requestedUnitName || `u${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     const flags = ['run', unitName, '--host', '127.0.0.1', '--port', String(port)];
-    if (!omitRoot) flags.push('--root', root);
+    if (!omitRoot) {
+      for (const entry of rootSpecs) {
+        if (typeof entry === 'string') flags.push('--root', entry);
+        else flags.push('--root', `${entry.name}:${entry.path}`);
+      }
+    }
     flags.push(...extraArgs);
     const configDir = providedConfigDir || await mkdtemp(join(tmpdir(), 'mirador-config-'));
     if (setupConfig) await setupConfig(configDir);
@@ -261,7 +303,8 @@ export async function startServer({ root, extraArgs = [], env = {}, setupConfig,
       const server = {
         url,
         port: runtimeRecord.main_port || port,
-        root,
+        root: firstRoot,
+        roots: rootPaths,
         binary,
         configDir,
         instanceDir: runtimeRecord.config_dir || null,

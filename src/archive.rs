@@ -387,7 +387,9 @@ pub struct ArchiveUnlocks {
 }
 
 pub struct UnlockSession {
-    grants: Mutex<HashMap<PathBuf, Zeroizing<String>>>,
+    /// Grants are scoped by root name so the same physical archive mounted
+    /// under two roots does not inherit an unlock from the other root.
+    grants: Mutex<HashMap<(String, PathBuf), Zeroizing<String>>>,
     unlock_pass: AtomicBool,
     last_used: Mutex<Instant>,
 }
@@ -419,6 +421,17 @@ impl ArchiveUnlocks {
     /// Store `password` for `archive` under an existing session or a fresh
     /// one. Returns the (possibly new) session id for the cookie.
     pub fn grant(&self, id: Option<&str>, archive: &Path, password: &str) -> String {
+        self.grant_scoped(id, "", archive, password)
+    }
+
+    /// Root-scoped variant of [`Self::grant`].
+    pub fn grant_scoped(
+        &self,
+        id: Option<&str>,
+        scope: &str,
+        archive: &Path,
+        password: &str,
+    ) -> String {
         let mut sessions = lock_recover(&self.sessions);
         prune_unlocks(&mut sessions);
         let (session_id, session) = match id.and_then(|id| sessions.get(id).cloned()) {
@@ -430,7 +443,7 @@ impl ArchiveUnlocks {
                 (new_id, session)
             }
         };
-        session.grant(archive, password);
+        session.grant_scoped(scope, archive, password);
         while sessions.len() > MAX_UNLOCK_SESSIONS {
             let victim = sessions
                 .iter()
@@ -451,12 +464,21 @@ impl ArchiveUnlocks {
 impl UnlockSession {
     /// Password for one archive layer, if this session unlocked it.
     pub fn password_for(&self, archive: &Path) -> Option<Zeroizing<String>> {
-        lock_recover(&self.grants).get(archive).cloned()
+        self.password_for_scoped("", archive)
     }
 
-    fn grant(&self, archive: &Path, password: &str) {
+    /// Root-scoped variant of [`Self::password_for`].
+    pub fn password_for_scoped(&self, scope: &str, archive: &Path) -> Option<Zeroizing<String>> {
         lock_recover(&self.grants)
-            .insert(archive.to_path_buf(), Zeroizing::new(password.to_string()));
+            .get(&(scope.to_string(), archive.to_path_buf()))
+            .cloned()
+    }
+
+    fn grant_scoped(&self, scope: &str, archive: &Path, password: &str) {
+        lock_recover(&self.grants).insert(
+            (scope.to_string(), archive.to_path_buf()),
+            Zeroizing::new(password.to_string()),
+        );
         self.touch();
     }
 

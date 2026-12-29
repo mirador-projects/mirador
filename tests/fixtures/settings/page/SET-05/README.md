@@ -12,12 +12,13 @@
   `X-Frame-Options: DENY`、`Referrer-Policy: same-origin`。
 - 字段全集与排除项：无 `html_port`/`safe`/`trusted`/`security_level`/Trust 行/安全模式、
   无 `no_search`/`search_*`、无 `settings_port`/`port_tries`/`profile_name`、无全局格式化器路径与上传上限；
-  6 个折叠组初始收起；TLS 未配置时不渲染 `tls_clear`。
+  6 个折叠组初始收起；TLS 未配置时不渲染 `tls_clear`；TLS 两个 `.path-picker` 标题为
+  `TLS 证书`/`TLS 私钥`，路径态渲染输入框 +「上传文件」+ 移除动作。
 - 实例信息卡（无 Trust 行）、运行状态卡（监听端口与根目录，无 HTML 第二 origin 行）、
   已保存待重启卡（根目录与监听端口）、baseline JSON、页面字段回显、普通保存 flash、
   JSON 保存无页面 flash。
-- 会话结束页；表单错误回填与 HTML 转义（root/自定义 host 注入 `<script>`）；错误重渲染的
-  `data-open-confirm`。
+- 会话结束页；表单错误回填与 HTML 转义（`root_path_0`/自定义 host 注入 `<script>`）；错误
+  重渲染的 `data-open-confirm`（根行错误字段 `root_path_0`，根列表契约见 SET-11）。
 
 ## 动态内容
 

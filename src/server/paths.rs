@@ -39,15 +39,3 @@ pub(super) async fn resolve_path(root: &Path, rel: &str) -> Result<PathBuf, Stat
     }
     Ok(canonical)
 }
-
-pub(super) fn directory_redirect_location(rel: &str, query: Option<&str>) -> String {
-    let path = if rel.is_empty() {
-        "/".to_string()
-    } else {
-        format!("/{}/", encode_path(rel))
-    };
-    match query {
-        Some(query) => format!("{path}?{query}"),
-        None => path,
-    }
-}

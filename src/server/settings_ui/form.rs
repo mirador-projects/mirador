@@ -140,7 +140,16 @@ pub(super) fn resource_limits_from_form(
     })
 }
 
-pub(crate) fn settings_from_form(form: &HashMap<String, String>) -> Result<StoredSettings, String> {
+/// Parsed run-unit settings: the persisted profile plus the already validated
+/// root set, so save-only does not canonicalize the roots a second time.
+pub(crate) struct ParsedSettings {
+    pub(crate) stored: StoredSettings,
+    pub(crate) roots: RootSet,
+}
+
+pub(crate) fn settings_from_form(
+    form: &HashMap<String, String>,
+) -> Result<ParsedSettings, SettingsFormError> {
     let text = |name: &str| {
         form.get(name)
             .map(|value| value.trim().to_string())
@@ -148,38 +157,35 @@ pub(crate) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
     };
     let host = text("host");
     if host.is_empty() || host.chars().any(char::is_whitespace) {
-        return Err("监听地址不能为空，也不能包含空白字符".to_string());
+        return Err(SettingsFormError::plain(
+            "监听地址不能为空，也不能包含空白字符",
+        ));
     }
     let port: u16 = text("port")
         .parse()
-        .map_err(|_| "端口必须是 0–65535 的整数".to_string())?;
-    let root_raw = text("root");
-    if root_raw.is_empty() {
-        return Err("根目录不能为空".to_string());
-    }
-    let root = std::fs::canonicalize(&root_raw)
-        .map_err(|_| format!("根目录不存在或无法访问：{root_raw}"))?;
-    if !root.is_dir() {
-        return Err(format!("根目录不是目录：{root_raw}"));
-    }
-    std::fs::read_dir(&root).map_err(|_| format!("根目录无法读取（权限不足）：{root_raw}"))?;
-    let max_preview = form_size_value(form, "max_preview", "--max-preview", None)?;
-    let export_max_bytes = form_size_value(form, "export_max_bytes", "--export-max-bytes", None)?;
+        .map_err(|_| SettingsFormError::plain("端口必须是 0–65535 的整数"))?;
+    let roots = roots_from_form(form)?;
+    let max_preview = form_size_value(form, "max_preview", "--max-preview", None)
+        .map_err(SettingsFormError::plain)?;
+    let export_max_bytes = form_size_value(form, "export_max_bytes", "--export-max-bytes", None)
+        .map_err(SettingsFormError::plain)?;
     let export_max_pages: u32 = text("export_max_pages")
         .parse()
-        .map_err(|_| "导出最大页数必须是整数".to_string())?;
+        .map_err(|_| SettingsFormError::plain("导出最大页数必须是整数"))?;
     let export_max_depth: u32 = text("export_max_depth")
         .parse()
-        .map_err(|_| "导出最大深度必须是整数".to_string())?;
-    let limits = resource_limits_from_form(form)?;
+        .map_err(|_| SettingsFormError::plain("导出最大深度必须是整数"))?;
+    let limits = resource_limits_from_form(form).map_err(SettingsFormError::plain)?;
     let archive_max_depth = match form.get("archive_max_depth") {
         Some(raw) => {
             let value: u32 = raw
                 .trim()
                 .parse()
-                .map_err(|_| "压缩包最大嵌套深度必须是 1–5 的整数".to_string())?;
+                .map_err(|_| SettingsFormError::plain("压缩包最大嵌套深度必须是 1–5 的整数"))?;
             if !(1..=5).contains(&value) {
-                return Err("压缩包最大嵌套深度必须是 1–5 的整数".to_string());
+                return Err(SettingsFormError::plain(
+                    "压缩包最大嵌套深度必须是 1–5 的整数",
+                ));
             }
             value
         }
@@ -190,7 +196,7 @@ pub(crate) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
         host: Some(host),
         port: Some(port),
         plugins: Default::default(),
-        root: Some(root.to_string_lossy().to_string()),
+        roots: Some(roots.map),
         max_preview: Some(max_preview),
         export_max_bytes: Some(export_max_bytes),
         export_max_pages: Some(export_max_pages),
@@ -208,8 +214,11 @@ pub(crate) fn settings_from_form(form: &HashMap<String, String>) -> Result<Store
         tls_key: None,
         verbose: Some(form_checkbox(form, "verbose")),
     };
-    stored.limits()?;
-    Ok(stored)
+    stored.limits().map_err(SettingsFormError::plain)?;
+    Ok(ParsedSettings {
+        stored,
+        roots: roots.set,
+    })
 }
 
 pub(super) async fn validate_listen_preflight(
@@ -318,33 +327,68 @@ pub(crate) fn remove_managed_tls_files(dir: &Path) {
     let _ = std::fs::remove_dir(dir);
 }
 
+/// Result of resolving the TLS form: stored paths plus the fields that were
+/// really uploaded during this save (mapped to their managed paths).
+pub(super) struct ResolvedTls {
+    pub(super) cert: Option<String>,
+    pub(super) key: Option<String>,
+    pub(super) uploaded: Vec<(&'static str, String)>,
+}
+
+/// Resolve TLS paths and uploads from one save request.
+///
+/// A slot holds one value: a submitted path that differs from the currently
+/// saved value while a new file is also present is rejected instead of picking
+/// one silently. A path equal to the current value is the old-page echo of the
+/// stored managed path, so the upload replaces it.
 pub(super) fn resolve_tls_settings(
     form: &HashMap<String, String>,
     cert_upload: Option<&[u8]>,
     key_upload: Option<&[u8]>,
     current: &(Option<PathBuf>, Option<PathBuf>),
     tls_dir: &Path,
-) -> Result<(Option<String>, Option<String>), String> {
+) -> Result<ResolvedTls, String> {
     let clear = form_checkbox(form, "tls_clear");
     if clear {
         if cert_upload.is_some() || key_upload.is_some() {
             return Err("不要同时选择 TLS 文件和移除配置".to_string());
         }
-        return Ok((None, None));
+        return Ok(ResolvedTls {
+            cert: None,
+            key: None,
+            uploaded: Vec::new(),
+        });
     }
-    let manual_cert = parse_tls_path_field(form, "tls_cert_path", "TLS 证书路径")?;
-    let manual_key = parse_tls_path_field(form, "tls_key_path", "TLS 私钥路径")?;
-    let manual_cert = match manual_cert {
+    let cert_field = parse_tls_path_field(form, "tls_cert_path", "TLS 证书路径")?;
+    let key_field = parse_tls_path_field(form, "tls_key_path", "TLS 私钥路径")?;
+    let manual_cert = match &cert_field {
         None => current.0.clone(),
-        Some(value) => value,
+        Some(value) => value.clone(),
     };
-    let manual_key = match manual_key {
+    let manual_key = match &key_field {
         None => current.1.clone(),
-        Some(value) => value,
+        Some(value) => value.clone(),
     };
+    for (label, submitted, current_value, uploading) in [
+        ("TLS 证书", &cert_field, &current.0, cert_upload.is_some()),
+        ("TLS 私钥", &key_field, &current.1, key_upload.is_some()),
+    ] {
+        if !uploading {
+            continue;
+        }
+        if let Some(Some(path)) = submitted
+            && current_value.as_deref() != Some(path.as_path())
+        {
+            return Err(format!("{label}不能既填路径又上传文件，请刷新页面后重试。"));
+        }
+    }
     if cert_upload.is_none() && key_upload.is_none() {
         if manual_cert.is_none() && manual_key.is_none() {
-            return Ok((None, None));
+            return Ok(ResolvedTls {
+                cert: None,
+                key: None,
+                uploaded: Vec::new(),
+            });
         }
         let (Some(cert), Some(key)) = (&manual_cert, &manual_key) else {
             return Err("启用 TLS 需要同时提供证书和私钥".to_string());
@@ -352,10 +396,11 @@ pub(super) fn resolve_tls_settings(
         if let Err(error) = load_tls(cert, key) {
             return Err(format!("TLS 配置无效：{error}"));
         }
-        return Ok((
-            Some(cert.to_string_lossy().to_string()),
-            Some(key.to_string_lossy().to_string()),
-        ));
+        return Ok(ResolvedTls {
+            cert: Some(cert.to_string_lossy().to_string()),
+            key: Some(key.to_string_lossy().to_string()),
+            uploaded: Vec::new(),
+        });
     }
     std::fs::create_dir_all(tls_dir)
         .map_err(|error| format!("无法创建 TLS 配置目录 {}：{error}", tls_dir.display()))?;
@@ -423,10 +468,20 @@ pub(super) fn resolve_tls_settings(
         manual_key.unwrap_or_else(|| key_final.clone())
     };
     cleanup();
-    Ok((
-        Some(final_cert.to_string_lossy().to_string()),
-        Some(final_key.to_string_lossy().to_string()),
-    ))
+    let cert_text = final_cert.to_string_lossy().to_string();
+    let key_text = final_key.to_string_lossy().to_string();
+    let mut uploaded = Vec::new();
+    if cert_upload.is_some() {
+        uploaded.push(("tls_cert_path", cert_text.clone()));
+    }
+    if key_upload.is_some() {
+        uploaded.push(("tls_key_path", key_text.clone()));
+    }
+    Ok(ResolvedTls {
+        cert: Some(cert_text),
+        key: Some(key_text),
+        uploaded,
+    })
 }
 
 pub(super) fn settings_field_value(

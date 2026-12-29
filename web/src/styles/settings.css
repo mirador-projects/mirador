@@ -28,12 +28,34 @@
 @media (hover: hover) {
   .settings-field .path-picker-button:hover { background: var(--md-sys-color-surface-container-highest); }
 }
-.settings-field .path-picker-button.has-file { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
 .path-picker-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-field .path-picker-file { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; border-radius: 0; white-space: nowrap; background: transparent; }
 .settings-field input:disabled, .settings-field select:disabled { opacity: 0.6; }
 .path-picker.is-disabled { opacity: 0.55; }
-.path-picker.is-disabled .path-picker-button { pointer-events: none; }
+.path-picker.is-disabled .path-picker-button, .path-picker.is-disabled .path-picker-remove { pointer-events: none; }
+/* One slot, one value: selected (pending) and uploaded states replace the text
+   input with a chip + replace/remove actions. */
+.path-picker-chip { display: none; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-body-medium); }
+.path-picker-chip .icon { flex: 0 0 auto; width: 18px; height: 18px; font-size: 18px; color: var(--md-sys-color-on-surface-variant); }
+.path-picker-chip-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path-picker-remove { display: none; align-items: center; justify-content: center; flex: 0 0 auto; min-height: 32px; padding: 0 10px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 8px; background: transparent; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-large); cursor: pointer; white-space: nowrap; }
+@media (hover: hover) {
+  .path-picker-remove:hover { background: var(--md-sys-color-surface-container-highest); }
+}
+.path-picker-remove:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+.settings-field .path-picker.is-upload { align-items: center; gap: 8px; min-height: 42px; padding: 4px 4px 4px 12px; border: 1px solid var(--md-sys-color-outline); background: var(--md-sys-color-surface-container-lowest); }
+.settings-field .path-picker.is-upload .path-picker-input { display: none; }
+.settings-field .path-picker.is-upload .path-picker-chip { display: inline-flex; }
+.settings-field .path-picker.is-upload .path-picker-remove { display: inline-flex; }
+.settings-field .path-picker.is-upload .path-picker-button { max-width: none; min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; }
+.settings-field .path-picker.is-uploaded .path-picker-chip { color: var(--md-sys-color-primary); font: var(--md-sys-typescale-label-large); }
+.settings-field .path-picker.is-uploaded .path-picker-chip .icon { color: var(--md-sys-color-primary); }
+@media (max-width: 560px) {
+  .settings-field .path-picker.is-upload { flex-wrap: wrap; padding: 6px 4px 6px 12px; }
+  .settings-field .path-picker.is-upload .path-picker-chip { flex: 1 1 100%; }
+  .settings-field .path-picker.is-upload .path-picker-button { flex: 1 1 auto; justify-content: center; }
+  .settings-field .path-picker.is-upload .path-picker-remove { flex: 0 0 auto; }
+}
 .settings-check { display: flex; align-items: center; gap: 8px; font: var(--md-sys-typescale-body-medium); color: var(--md-sys-color-on-surface); }
 .settings-check input { width: 18px; height: 18px; accent-color: var(--md-sys-color-primary); }
 .settings-path { margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); }
@@ -44,6 +66,8 @@
   max-height: min(88vh, 780px);
   overflow: hidden;
 }
+.settings-confirm-dialog:focus,
+.settings-confirm-dialog:focus-visible { outline: none; }
 .settings-confirm-dialog .settings-profile-form {
   max-height: min(88vh, 780px);
   grid-template-rows: auto minmax(0, 1fr) auto auto;
@@ -432,3 +456,167 @@ details.settings-disclosure[open] > .settings-summary { border-radius: 15px 15px
 }
 .settings-confirm-note .icon { width: 18px; height: 18px; margin-top: 1px; font-size: 18px; }
 .settings-confirm-note p { margin: 0; }
+
+/* Root-list editor and multi-root runtime rows (SET-11) */
+.settings-roots { display: grid; gap: 8px; min-width: 0; }
+.settings-root-columns, .settings-root-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 160px) minmax(0, 1fr) 32px;
+  gap: 8px 12px;
+  align-items: center;
+  min-width: 0;
+}
+.settings-root-columns {
+  gap: 0 12px;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-small);
+  line-height: 1.4;
+}
+.settings-root-columns span { padding: 0 2px; }
+.settings-roots-list { display: grid; gap: 8px; min-width: 0; }
+.settings-roots-field .settings-root-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--md-sys-color-outline);
+  border-radius: 10px;
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-body-medium);
+}
+.settings-roots-field .settings-root-input::placeholder {
+  color: var(--md-sys-color-on-surface-variant);
+  opacity: 1;
+}
+.settings-roots-field .settings-root-input:focus-visible {
+  outline: 2px solid var(--md-sys-color-focus-ring);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+.settings-roots-field .settings-root-input[aria-invalid="true"] {
+  border-color: var(--md-sys-color-error);
+}
+.settings-root-row > .settings-root-error { grid-column: 1 / -1; margin: 0; }
+.settings-roots-error { margin: 0; }
+.settings-root-delete {
+  justify-self: end;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.settings-root-delete .icon.material-symbols-rounded {
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+}
+.settings-root-delete:disabled { opacity: 0.38; cursor: default; }
+.settings-root-delete:focus-visible {
+  outline: 2px solid var(--md-sys-color-focus-ring);
+  outline-offset: 1px;
+}
+@media (hover: hover) {
+  .settings-root-delete:hover:not(:disabled) {
+    background: var(--md-sys-color-surface-container-highest);
+    color: var(--md-sys-color-on-surface);
+  }
+}
+.settings-root-add { justify-self: start; margin-top: 2px; padding: 6px 14px; }
+.settings-root-add span:not(.icon) { display: inline; }
+.settings-root-chip {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 45%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font: var(--md-sys-typescale-label-small);
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+  .settings-root-columns { display: none; }
+  .settings-root-row {
+    grid-template-columns: minmax(0, 1fr) 32px;
+    gap: 8px;
+  }
+  .settings-root-row .settings-root-name { grid-column: 1; grid-row: 1; }
+  .settings-root-row .settings-root-path { grid-column: 1 / -1; grid-row: 2; }
+  .settings-root-row .settings-root-delete { grid-column: 2; grid-row: 1; align-self: center; }
+  .settings-root-row > .settings-root-error { grid-column: 1 / -1; }
+}
+
+/* Save-time formatter validation: busy row, multi-error list and field error. */
+.settings-confirm-busy {
+  display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  font: var(--md-sys-typescale-body-small); line-height: 1.5;
+}
+.settings-confirm-busy[hidden] { display: none; }
+.settings-confirm-busy-line { display: flex; align-items: center; gap: 10px; }
+.settings-confirm-spinner {
+  flex: 0 0 auto; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+  animation: settings-spin .8s linear infinite;
+}
+@keyframes settings-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .settings-confirm-spinner { animation: none; }
+}
+.settings-confirm-progress {
+  height: 4px; border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.settings-confirm-progress[hidden] { display: none; }
+.settings-confirm-progress-fill {
+  display: block; height: 100%; border-radius: inherit; background: currentColor;
+  transition: width 160ms ease;
+}
+.settings-confirm-dialog[aria-busy="true"] .settings-profile-actions .action {
+  opacity: 0.55; cursor: default;
+}
+.settings-confirm-errors { display: grid; gap: 8px; min-width: 0; }
+.settings-confirm-error-summary {
+  margin: 0; color: var(--md-sys-color-error);
+  font: var(--md-sys-typescale-label-medium); line-height: 1.5;
+}
+.settings-confirm-error-rows {
+  display: grid; gap: 8px; max-height: min(30vh, 200px);
+  overflow: auto; box-sizing: border-box;
+  padding: 5px 6px 5px 5px; scroll-padding: 5px;
+}
+.settings-confirm-error-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; gap: 8px;
+}
+.settings-confirm-error-row .settings-profile-error {
+  display: flex; align-items: flex-start; gap: 8px; line-height: 1.5;
+}
+.settings-confirm-error-row .settings-profile-error .icon {
+  flex: 0 0 auto; width: 18px; height: 18px; font-size: 18px; margin-top: 1px;
+}
+.settings-confirm-error-row .settings-dialog-goto { justify-self: end; }
+@media screen and (max-width: 640px) {
+  .settings-confirm-error-row { grid-template-columns: 1fr; }
+  .settings-confirm-error-row .settings-dialog-goto { justify-self: start; }
+}
+.settings-field-error:not(.settings-root-error):not([hidden]) {
+  display: flex; align-items: flex-start; gap: 6px;
+}
+.settings-field-error:not(.settings-root-error) .icon {
+  flex: 0 0 auto; width: 16px; height: 16px; font-size: 16px; margin-top: 1px;
+}
+.settings-field .path-picker.is-invalid { border-color: var(--md-sys-color-error); }
+.settings-field .path-picker.is-invalid .path-picker-input,
+.settings-field .path-picker.is-invalid .path-picker-button {
+  border-color: var(--md-sys-color-error);
+}
+.settings-field .path-picker.is-invalid .path-picker-button {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}

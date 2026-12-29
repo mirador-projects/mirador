@@ -104,7 +104,7 @@ export const feature = {
           'pid = 999999',
           'started_unix = 1',
           'version = "test"',
-          `root = ${JSON.stringify(root)}`,
+          `roots = [{ name = "default", path = ${JSON.stringify(root)} }]`,
           `lock_path = ${JSON.stringify(deadLock)}`,
           'main_origin = "http://127.0.0.1:1"',
           'main_port = 1',

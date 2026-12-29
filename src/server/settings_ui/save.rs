@@ -70,7 +70,7 @@ pub(super) fn revoke_and_notify_restart(runtime: &Arc<RuntimeSettings>, original
 pub(super) fn apply_saved_snapshot(
     runtime: &Arc<RuntimeSettings>,
     stored: &crate::settings::StoredSettings,
-    new_root: PathBuf,
+    new_roots: RootSet,
     session_token: &str,
     remember_saved: bool,
 ) {
@@ -82,7 +82,7 @@ pub(super) fn apply_saved_snapshot(
         host: stored.host.clone().unwrap_or_else(|| current.host.clone()),
         port: stored.port.unwrap_or(current.port),
         plugins: stored.plugins.clone(),
-        root: new_root,
+        roots: new_roots,
         max_preview: stored
             .max_preview
             .clone()
@@ -148,14 +148,19 @@ pub(super) fn apply_saved_snapshot(
 pub(super) fn finish_save_only(
     runtime: &Arc<RuntimeSettings>,
     stored: &crate::settings::StoredSettings,
-    new_root: PathBuf,
+    new_roots: RootSet,
     session_token: &str,
     wants_json: bool,
+    uploaded: &[(&'static str, String)],
 ) -> Response {
-    apply_saved_snapshot(runtime, stored, new_root, session_token, !wants_json);
+    apply_saved_snapshot(runtime, stored, new_roots, session_token, !wants_json);
     if wants_json {
         let settings_revision =
             crate::settings::settings_revision(&runtime.instance.settings_path());
+        let uploaded = uploaded
+            .iter()
+            .map(|(field, path)| (field.to_string(), serde_json::Value::String(path.clone())))
+            .collect::<serde_json::Map<String, serde_json::Value>>();
         return json_response(
             StatusCode::OK,
             serde_json::json!({
@@ -163,6 +168,7 @@ pub(super) fn finish_save_only(
                 "action": "save",
                 "redirect": "/settings?__mirador=settings",
                 "settings_revision": settings_revision,
+                "uploaded": uploaded,
             }),
         );
     }
@@ -250,12 +256,17 @@ pub(super) async fn parse_stored_form(
     form: &HashMap<String, String>,
     snapshot: &RuntimeSnapshot,
     failure: &SaveFailure<'_>,
-) -> Result<crate::settings::StoredSettings, Response> {
-    let mut stored = match settings_from_form(form) {
-        Ok(stored) => stored,
-        Err(message) => {
+) -> Result<(crate::settings::StoredSettings, RootSet), Response> {
+    let (mut stored, roots) = match settings_from_form(form) {
+        Ok(parsed) => (parsed.stored, parsed.roots),
+        Err(error) => {
             return Err(failure
-                .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
+                .respond_field(
+                    &error.message,
+                    error.field.as_deref(),
+                    SaveErrorDialog::Confirm,
+                    StatusCode::BAD_REQUEST,
+                )
                 .await);
         }
     };
@@ -278,7 +289,7 @@ pub(super) async fn parse_stored_form(
             .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
             .await);
     }
-    Ok(stored)
+    Ok((stored, roots))
 }
 
 /// TLS uploads resolved against the current listener configuration.
@@ -295,7 +306,7 @@ pub(super) async fn apply_tls_uploads(
     save_location: &instance::InstanceLocation,
     stored: &mut crate::settings::StoredSettings,
     failure: &SaveFailure<'_>,
-) -> Result<(), Response> {
+) -> Result<Vec<(&'static str, String)>, Response> {
     let current_tls = {
         let snapshot = runtime.snapshot.lock().unwrap();
         (
@@ -310,20 +321,18 @@ pub(super) async fn apply_tls_uploads(
         &current_tls,
         &save_location.tls_dir(),
     ) {
-        Ok((cert, key)) => {
-            if cert.is_none() && key.is_none() {
+        Ok(resolved) => {
+            if resolved.cert.is_none() && resolved.key.is_none() {
                 remove_managed_tls_files(&save_location.tls_dir());
             }
-            stored.tls_cert = cert;
-            stored.tls_key = key;
+            stored.tls_cert = resolved.cert;
+            stored.tls_key = resolved.key;
+            Ok(resolved.uploaded)
         }
-        Err(message) => {
-            return Err(failure
-                .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
-                .await);
-        }
+        Err(message) => Err(failure
+            .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
+            .await),
     }
-    Ok(())
 }
 
 /// Resolve the settings session or the expired-session response.
@@ -373,7 +382,7 @@ async fn commit_saved_settings(
     runtime: &Arc<RuntimeSettings>,
     uploads: TlsUploads<'_>,
     failure: &SaveFailure<'_>,
-) -> Result<(), Response> {
+) -> Result<Vec<(&'static str, String)>, Response> {
     let Some(expected_revision) = form
         .get("settings_revision")
         .map(String::as_str)
@@ -409,7 +418,7 @@ async fn commit_saved_settings(
             )
             .await);
     }
-    apply_tls_uploads(uploads, runtime, save_location, stored, failure).await?;
+    let uploaded = apply_tls_uploads(uploads, runtime, save_location, stored, failure).await?;
     if let Err(error) = write_lock.write(&path, stored) {
         return Err(failure
             .respond(
@@ -419,7 +428,7 @@ async fn commit_saved_settings(
             )
             .await);
     }
-    Ok(())
+    Ok(uploaded)
 }
 
 pub(super) async fn settings_save(
@@ -465,18 +474,18 @@ pub(super) async fn settings_save(
         json: wants_json,
     };
     let snapshot = runtime.snapshot.lock().unwrap().clone();
-    let mut stored = match parse_stored_form(&state, &form, &snapshot, &failure).await {
-        Ok(stored) => stored,
+    let (mut stored, new_roots) = match parse_stored_form(&state, &form, &snapshot, &failure).await
+    {
+        Ok(parsed) => parsed,
         Err(response) => return response,
     };
     let save_location = runtime.instance.location();
-    let new_root = PathBuf::from(stored.root.as_deref().unwrap_or_default());
     let uploads = TlsUploads {
         form: &form,
         cert: cert_upload.as_deref(),
         key: key_upload.as_deref(),
     };
-    if let Err(response) = commit_saved_settings(
+    let uploaded = match commit_saved_settings(
         &save_location,
         &mut stored,
         &form,
@@ -486,10 +495,18 @@ pub(super) async fn settings_save(
     )
     .await
     {
-        return response;
-    }
+        Ok(uploaded) => uploaded,
+        Err(response) => return response,
+    };
     if form.get("action").map(String::as_str) == Some("save") {
-        return finish_save_only(&runtime, &stored, new_root, &session_token, wants_json);
+        return finish_save_only(
+            &runtime,
+            &stored,
+            new_roots,
+            &session_token,
+            wants_json,
+            &uploaded,
+        );
     }
     finish_restart(&runtime, &original_link_path, wants_json, &failure).await
 }

@@ -144,10 +144,18 @@ export const set09 = {
         t.eq('removed search help triggers and panels are absent', inventory.removedSearchHelp, []);
         t.eq('unconfigured TLS has no tls_clear help or checkbox', [inventory.hasTlsClearHelp, inventory.tlsClearCheckbox], [false, false]);
         t.eq('formatter dependencies are satisfied by core capabilities with no off/missing chips', inventory.pluginDepProblems, 0);
-        t.includes('host help carries the exposure consequence', inventory.hostNote, '局域网设备可读取整个根目录（含隐藏文件与 .git）');
+        t.includes('host help carries the exposure consequence', inventory.hostNote, '局域网设备可读取所有根目录（含隐藏文件与 .git）');
+        const rootHelp = await page.evaluate("document.getElementById('settings-help-root')?.textContent || ''");
+        t.includes('root help states multi-root meaning', rootHelp, '仅这些目录内的文件可被浏览与导出；有多个根时，先选择目录再进入。');
+        t.includes('root help keeps the default name hint', rootHelp, '启动时所在目录（名称 default）');
+        t.includes('root help advises one read-only directory per root', rootHelp, '每个根使用单独的只读资料目录');
+        t.includes('root help note mentions the selector page and restart', rootHelp, '重启后按新的根目录列表生效；根数大于 1 时，首页先进入目录选择页。');
+        t.includes('root help note lists reserved names and the 24-character limit', rootHelp, '不能使用 _assets、_format、_nav、_archive 这些保留名称，也不能重名；长度不超过 24 个字符。');
         t.includes('port help states its default', inventory.portCopy, '8000');
         t.includes('archive help keeps the 2 GB advice', inventory.archiveCopy, '可提高到 2 GB');
-        t.includes('TLS help keeps pairing guidance', inventory.tlsCopy, '只填证书或私钥任一项会校验失败');
+        t.includes('TLS help explains the single-slot rule', inventory.tlsCopy, '填服务器上的路径，或上传本机文件，只留一种');
+        t.includes('TLS help explains replace/remove and pairing', inventory.tlsCopy, '选了文件会替换路径；移除文件后可改填路径。证书和私钥要一起配。');
+        t.excludes('TLS help drops the upload precedence copy', inventory.tlsCopy, '上传优先');
         t.eq('field titles do not duplicate long help copy', inventory.noDuplicateHelpInFieldTitles, true);
 
         // ---------- desktop hover: placement, move-into, 170ms grace --------

@@ -153,7 +153,7 @@ async fn tls_keeps_html_original_bytes_and_same_origin_source_page() {
 }
 
 #[tokio::test]
-async fn settings_session_cookie_is_secure_only_over_tls() {
+async fn settings_session_cookie_is_never_secure_even_with_tls_main_origin() {
     let dir = tls_fixture();
     let root = root_of(&dir);
 
@@ -178,7 +178,7 @@ async fn settings_session_cookie_is_secure_only_over_tls() {
     assert!(set_cookie.contains("Path=/settings"), "{set_cookie}");
     assert!(set_cookie.contains("HttpOnly"), "{set_cookie}");
     assert!(set_cookie.contains("SameSite=Strict"), "{set_cookie}");
-    assert!(set_cookie.contains("; Secure"), "{set_cookie}");
+    assert!(!set_cookie.contains("; Secure"), "{set_cookie}");
     assert!(!set_cookie.contains("tls"), "{set_cookie}");
     let cookie = set_cookie.split(';').next().unwrap().to_string();
 
@@ -209,7 +209,8 @@ async fn settings_session_cookie_is_secure_only_over_tls() {
     assert!(text.contains("settings-standalone-card"), "{text}");
     assert!(text.contains("<h1>设置</h1>"), "{text}");
 
-    // Without TLS the same exchange omits Secure.
+    // Without TLS the same exchange also omits Secure (settings links are
+    // loopback HTTP regardless of the main origin's scheme).
     let plain_config = tempfile::tempdir().unwrap();
     let (plain_settings, plain_token) = settings_test_app(&root, plain_config.path(), false);
     let (status, headers, _) = get(

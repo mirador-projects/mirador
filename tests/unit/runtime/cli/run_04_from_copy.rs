@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use mirador::instance::location_for_run_unit;
+use mirador::roots::RootMap;
 use mirador::server::load_tls;
 use mirador::settings::{
     EffectiveSettings, StoredSettings, apply_stored, explicit_flags, load_stored_from,
@@ -24,7 +25,10 @@ fn from_copy_inherits_source_settings_and_explicit_flags_override() {
     let source_settings = StoredSettings {
         host: Some("127.0.0.1".to_string()),
         port: Some(9000),
-        root: Some(root_a.to_string_lossy().to_string()),
+        roots: Some(RootMap::single(
+            "default",
+            root_a.to_string_lossy().to_string(),
+        )),
         max_preview: Some("7K".to_string()),
         export_max_pages: Some(12),
         format_max_concurrency: Some(3),
@@ -61,7 +65,7 @@ fn from_copy_inherits_source_settings_and_explicit_flags_override() {
     let mut effective = EffectiveSettings::from_cli(&cli, &root_b);
     effective.plugins = stored.plugins.clone();
     assert_eq!(effective.port, 9200);
-    assert_eq!(effective.root, root_b);
+    assert_eq!(effective.roots.primary_path(), Some(root_b.as_path()));
     assert_eq!(effective.max_preview, "9K");
     assert_eq!(effective.export_max_pages, 12);
     assert_eq!(effective.format_max_concurrency, 3);
@@ -73,8 +77,12 @@ fn from_copy_inherits_source_settings_and_explicit_flags_override() {
     let reloaded = load_stored_from(&target.settings_path());
     assert_eq!(reloaded.port, Some(9200));
     assert_eq!(
-        reloaded.root.as_deref(),
-        Some(root_b.to_string_lossy().as_ref())
+        reloaded
+            .roots
+            .as_ref()
+            .and_then(|roots| roots.entries().first())
+            .map(|(name, path)| (name.as_str(), path.as_str())),
+        Some(("default", root_b.to_string_lossy().as_ref()))
     );
     assert_eq!(reloaded.max_preview.as_deref(), Some("9K"));
     assert_eq!(reloaded.export_max_pages, Some(12));

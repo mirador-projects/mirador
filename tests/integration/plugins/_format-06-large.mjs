@@ -11,7 +11,7 @@ import { delimiter, join } from 'node:path';
 import { withServer } from '../../support/harness.mjs';
 import {
   clickFormat,
-  fetchLog,
+  formatFetchLog,
   installFetchLog,
   installOverlayRecorder,
   makeDir,
@@ -278,7 +278,7 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
         );
         t.eq('toggle switches to original with the large result', [largeInfo.label, largeInfo.pressed, largeInfo.tip, largeInfo.ariaDisabled], ['原文', 'true', '原文', '']);
         t.eq('large format change event dispatches once', largeInfo.events, 1);
-        const largeFetch = await fetchLog(page);
+        const largeFetch = await formatFetchLog(page);
         t.eq('large format issues exactly one server request', largeFetch.length, 1);
         t.includes('large format request uses the internal format marker', largeFetch[0]?.url || '', '/_format?__mirador=format');
         t.eq('large format request is a POST', largeFetch[0]?.method, 'POST');
@@ -328,7 +328,7 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
           ],
           [entry.originalChunks, true, true, true],
         );
-        t.eq('toggling off issues no new format request', (await fetchLog(page)).length, 1);
+        t.eq('toggling off issues no new format request', (await formatFetchLog(page)).length, 1);
       }, { width: 1440, height: 900 });
     },
   );

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use axum::http::StatusCode;
 
 use super::harness::{
-    CLEAN, Harness, Options, decode_entities, generate_cert, input_value, read_dir_names,
+    CLEAN, Harness, Options, decode_entities, generate_cert, id_value, input_value, read_dir_names,
 };
 
 fn tls_dir(h: &Harness) -> PathBuf {
@@ -178,6 +178,13 @@ async fn tls_upload_managed_mixed_manual_and_clear_lifecycle() {
     form.file("tls_key_file", "key.pem", key_a_pem.clone());
     let reply = h.post(&cookie, &form, true, &[]).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json()["uploaded"],
+        serde_json::json!({
+            "tls_cert_path": tls.join("cert.pem").to_string_lossy().as_ref(),
+            "tls_key_path": tls.join("key.pem").to_string_lossy().as_ref(),
+        })
+    );
     let stored = h.stored();
     assert_eq!(
         stored.tls_cert.as_deref(),
@@ -230,6 +237,7 @@ async fn tls_upload_managed_mixed_manual_and_clear_lifecycle() {
     manual.set("tls_key_path", key_b.to_string_lossy());
     let reply = h.post(&cookie, &manual, true, &[]).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["uploaded"], serde_json::json!({}));
     let stored = h.stored();
     assert_eq!(
         stored.tls_cert.as_deref(),
@@ -252,6 +260,12 @@ async fn tls_upload_managed_mixed_manual_and_clear_lifecycle() {
     mixed.file("tls_cert_file", "cert.pem", cert_b_pem.clone());
     let reply = h.post(&cookie, &mixed, true, &[]).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json()["uploaded"],
+        serde_json::json!({
+            "tls_cert_path": tls.join("cert.pem").to_string_lossy().as_ref(),
+        })
+    );
     let stored = h.stored();
     assert_eq!(
         stored.tls_cert.as_deref(),
@@ -273,6 +287,7 @@ async fn tls_upload_managed_mixed_manual_and_clear_lifecycle() {
     clear.set("tls_clear", "on");
     let reply = h.post(&cookie, &clear, true, &[]).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["uploaded"], serde_json::json!({}));
     let stored = h.stored();
     assert_eq!(stored.tls_cert, None);
     assert_eq!(stored.tls_key, None);
@@ -285,4 +300,207 @@ async fn tls_upload_managed_mixed_manual_and_clear_lifecycle() {
     assert!(html.contains("当前监听：HTTP。未配置 TLS。"));
     assert!(!html.contains("name=\"tls_clear\""));
     let _ = CLEAN;
+}
+
+#[tokio::test]
+async fn tls_managed_echo_status_lines_and_dual_value_rules() {
+    let h = Harness::new();
+    let cookie = h.login().await;
+    let tls = tls_dir(&h);
+    let certs = h.base_dir.join("certs");
+    let (cert_a, key_a) = generate_cert(&certs, "a");
+    let (cert_b, key_b) = generate_cert(&certs, "b");
+    let cert_a_pem = std::fs::read(&cert_a).unwrap();
+    let key_a_pem = std::fs::read(&key_a).unwrap();
+    let cert_b_pem = std::fs::read(&cert_b).unwrap();
+    let key_b_pem = std::fs::read(&key_b).unwrap();
+    let managed_cert = tls.join("cert.pem").to_string_lossy().to_string();
+    let managed_key = tls.join("key.pem").to_string_lossy().to_string();
+
+    // Managed pair upload: JSON reports only the fields uploaded this save.
+    let mut upload = h.valid_form();
+    upload.file("tls_cert_file", "cert.pem", cert_a_pem.clone());
+    upload.file("tls_key_file", "key.pem", key_a_pem.clone());
+    let reply = h.post(&cookie, &upload, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json()["uploaded"],
+        serde_json::json!({
+            "tls_cert_path": managed_cert.as_str(),
+            "tls_key_path": managed_key.as_str(),
+        })
+    );
+
+    // Live HTTPS with both files managed: uploaded echo, status line, markers.
+    h.runtime.snapshot.lock().unwrap().listening_tls = true;
+    let html = h.page_html(&cookie).await;
+    assert!(
+        html.contains("当前监听：HTTPS。证书和私钥已上传。"),
+        "{html}"
+    );
+    assert_eq!(input_value(&html, "tls_cert_path"), managed_cert);
+    assert_eq!(input_value(&html, "tls_key_path"), managed_key);
+    assert_eq!(
+        html.matches("class=\"path-picker is-upload is-uploaded\"")
+            .count(),
+        2
+    );
+    assert_eq!(html.matches("data-uploaded=\"1\"").count(), 2);
+    assert_eq!(
+        html.matches("<span class=\"path-picker-chip-label\">已上传</span>")
+            .count(),
+        2
+    );
+    assert!(html.contains("aria-label=\"移除 TLS 证书\""));
+    assert!(html.contains("aria-label=\"移除 TLS 私钥\""));
+    assert!(html.contains("title=\"选择本机证书上传（会替换路径）\""));
+    assert!(html.contains("title=\"选择本机私钥上传（会替换路径）\""));
+    assert!(html.contains(">更换文件</span>"));
+    assert!(html.contains("title=\"重新选择文件（会替换当前文件）\""));
+    assert!(html.contains("data-path-title=\"选择本机证书上传（会替换路径）\""));
+    assert!(!html.contains("TLS 证书服务器路径"));
+    assert!(!html.contains("TLS 私钥服务器路径"));
+    assert!(!html.contains("同时提供时上传优先"));
+    let baseline: serde_json::Value =
+        serde_json::from_str(&id_value(&html, "settings-unit-baseline")).unwrap();
+    assert_eq!(baseline["tls_cert_path"], managed_cert.as_str());
+    assert_eq!(baseline["tls_key_path"], managed_key.as_str());
+    assert_eq!(baseline["tls_cert_path__uploaded"], "1");
+    assert_eq!(baseline["tls_key_path__uploaded"], "1");
+
+    // New paths + files conflict: 400, mapped field, no files/config written.
+    let before = h.read_settings();
+    let before_files = read_dir_names(&tls);
+    let other_cert = h
+        .base_dir
+        .join("unit-other-cert.pem")
+        .to_string_lossy()
+        .to_string();
+    let other_key = h
+        .base_dir
+        .join("unit-other-key.pem")
+        .to_string_lossy()
+        .to_string();
+    let mut cert_conflict = h.valid_form();
+    cert_conflict.set("tls_cert_path", other_cert);
+    cert_conflict.set("tls_key_path", managed_key.clone());
+    cert_conflict.file("tls_cert_file", "cert.pem", cert_b_pem.clone());
+    let reply = h.post(&cookie, &cert_conflict, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let payload = reply.json();
+    assert_eq!(
+        payload["error"],
+        "TLS 证书不能既填路径又上传文件，请刷新页面后重试。"
+    );
+    assert_eq!(payload["field"], "tls_cert_path");
+    assert_eq!(h.read_settings(), before);
+    assert_eq!(read_dir_names(&tls), before_files);
+
+    let mut key_conflict = h.valid_form();
+    key_conflict.set("tls_cert_path", managed_cert.clone());
+    key_conflict.set("tls_key_path", other_key);
+    key_conflict.file("tls_key_file", "key.pem", key_b_pem.clone());
+    let reply = h.post(&cookie, &key_conflict, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let payload = reply.json();
+    assert_eq!(
+        payload["error"],
+        "TLS 私钥不能既填路径又上传文件，请刷新页面后重试。"
+    );
+    assert_eq!(payload["field"], "tls_key_path");
+    assert_eq!(h.read_settings(), before);
+    assert_eq!(read_dir_names(&tls), before_files);
+
+    // Echoing the current managed paths while uploading a new valid pair is
+    // the old-page/no-JS path: the uploads replace the stored pair.
+    let mut echo = h.valid_form();
+    echo.set("tls_cert_path", managed_cert.clone());
+    echo.set("tls_key_path", managed_key.clone());
+    echo.file("tls_cert_file", "cert.pem", cert_b_pem.clone());
+    echo.file("tls_key_file", "key.pem", key_b_pem.clone());
+    let reply = h.post(&cookie, &echo, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json()["uploaded"],
+        serde_json::json!({
+            "tls_cert_path": managed_cert.as_str(),
+            "tls_key_path": managed_key.as_str(),
+        })
+    );
+    assert_eq!(std::fs::read(tls.join("cert.pem")).unwrap(), cert_b_pem);
+    assert_eq!(std::fs::read(tls.join("key.pem")).unwrap(), key_b_pem);
+    assert_eq!(h.stored().tls_cert.as_deref(), Some(managed_cert.as_str()));
+    assert_eq!(h.stored().tls_key.as_deref(), Some(managed_key.as_str()));
+
+    // Mixed: uploaded certificate + external key.
+    let mut mixed_cert = h.valid_form();
+    mixed_cert.set("tls_cert_path", "");
+    mixed_cert.set("tls_key_path", key_a.to_string_lossy());
+    mixed_cert.file("tls_cert_file", "cert.pem", cert_a_pem.clone());
+    let reply = h.post(&cookie, &mixed_cert, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json()["uploaded"],
+        serde_json::json!({ "tls_cert_path": managed_cert.as_str() })
+    );
+    let html = h.page_html(&cookie).await;
+    assert!(
+        html.contains(&format!(
+            "当前监听：HTTPS。证书已上传，私钥 {}。",
+            key_a.display()
+        )),
+        "{html}"
+    );
+    assert_eq!(html.matches("data-uploaded=\"1\"").count(), 1);
+    assert_eq!(input_value(&html, "tls_cert_path"), managed_cert);
+    assert_eq!(input_value(&html, "tls_key_path"), key_a.to_string_lossy());
+    let baseline: serde_json::Value =
+        serde_json::from_str(&id_value(&html, "settings-unit-baseline")).unwrap();
+    assert_eq!(baseline["tls_cert_path__uploaded"], "1");
+    assert!(baseline.get("tls_key_path__uploaded").is_none());
+
+    // Mixed: external certificate + uploaded key.
+    let mut mixed_key = h.valid_form();
+    mixed_key.set("tls_cert_path", cert_a.to_string_lossy());
+    mixed_key.set("tls_key_path", "");
+    mixed_key.file("tls_key_file", "key.pem", key_a_pem.clone());
+    let reply = h.post(&cookie, &mixed_key, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        reply.json()["uploaded"],
+        serde_json::json!({ "tls_key_path": managed_key.as_str() })
+    );
+    let html = h.page_html(&cookie).await;
+    assert!(
+        html.contains(&format!(
+            "当前监听：HTTPS。证书 {}，私钥已上传。",
+            cert_a.display()
+        )),
+        "{html}"
+    );
+    assert_eq!(html.matches("data-uploaded=\"1\"").count(), 1);
+    assert_eq!(
+        input_value(&html, "tls_cert_path"),
+        cert_a.to_string_lossy()
+    );
+    assert_eq!(input_value(&html, "tls_key_path"), managed_key);
+
+    // Empty paths remove the upload: managed files go, the page returns to
+    // the unconfigured state.
+    let mut remove = h.valid_form();
+    remove.set("tls_cert_path", "");
+    remove.set("tls_key_path", "");
+    let reply = h.post(&cookie, &remove, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["uploaded"], serde_json::json!({}));
+    assert_eq!(h.stored().tls_cert, None);
+    assert_eq!(h.stored().tls_key, None);
+    assert!(!tls.exists());
+    let html = h.page_html(&cookie).await;
+    assert!(
+        html.contains("当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。"),
+        "{html}"
+    );
+    assert!(!html.contains("data-uploaded=\"1\""));
+    assert_eq!(input_value(&html, "tls_cert_path"), "");
 }

@@ -237,19 +237,6 @@ pub(super) fn content_disposition(name: &str) -> String {
     format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
 }
 
-pub(super) fn join_href(rel_dir: &str, name: &str, is_dir: bool) -> String {
-    let encoded_name = encode_segment(name);
-    let mut href = if rel_dir.is_empty() {
-        format!("/{encoded_name}")
-    } else {
-        format!("/{}/{}", encode_path(rel_dir), encoded_name)
-    };
-    if is_dir {
-        href.push('/');
-    }
-    href
-}
-
 pub(super) fn encode_segment(value: &str) -> String {
     utf8_percent_encode(value, PATH_SEGMENT_SET).to_string()
 }

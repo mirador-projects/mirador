@@ -396,9 +396,9 @@ export async function runBrw02(t, ctx) {
       t.eq('BRW-02 row action column keeps a fixed two-slot width', await page.evaluate(`getComputedStyle(document.querySelector('.dir-row[data-file="a.md"] .row-actions')).width`), '96px');
       await realClick(page, '.dir-row[data-file="a.md"] .row-more .more-btn');
       t.eq('BRW-02 row more menu opens without navigating', await page.waitFor(`document.querySelector('.dir-row[data-file="a.md"] .more-panel')?.hidden === false && location.pathname === '/'`, 1500), true);
-      // Actual current behaviour: dirrows.ts stores `.page-actions` as its panel and
-      // sets hidden on it, while more.ts only toggles `.more-panel`. The popup opens
-      // but its items remain display:none (zero width), so mouse users cannot click them.
+      // Regression: the row menu must open with real, clickable items. more.ts clears
+      // the inner `.page-actions` slot on open, so a row with >2 actions no longer
+      // shows an empty popup even though dirrows.ts stores that slot as its state.
       const rowPanel = await page.evaluate(`(() => {
         const row = document.querySelector('.dir-row[data-file="a.md"]');
         const panel = row.querySelector('.more-panel');
@@ -412,14 +412,14 @@ export async function runBrw02(t, ctx) {
           expanded: row.querySelector('.row-more .more-btn').getAttribute('aria-expanded'),
         };
       })()`);
-      t.eq('BRW-02 row more panel opens but its page-actions stay hidden (current defect)', {
+      t.eq('BRW-02 row more panel opens with visible clickable items', {
         panelHidden: rowPanel.panelHidden,
         actionsHidden: rowPanel.actionsHidden,
         actionsDisplay: rowPanel.actionsDisplay,
-        itemWidths: rowPanel.itemWidths,
+        itemsVisible: rowPanel.itemWidths.length === 2 && rowPanel.itemWidths.every((width) => width > 0),
         expanded: rowPanel.expanded,
         compactPanel: rowPanel.panelHeight <= 20,
-      }, { panelHidden: false, actionsHidden: true, actionsDisplay: 'none', itemWidths: [0, 0], expanded: 'true', compactPanel: true });
+      }, { panelHidden: false, actionsHidden: false, actionsDisplay: 'flex', itemsVisible: true, expanded: 'true', compactPanel: false });
       // The delegated more/menu handlers still work when an item is activated
       // programmatically: export-png keeps the panel open.
       await page.evaluate(`(() => {

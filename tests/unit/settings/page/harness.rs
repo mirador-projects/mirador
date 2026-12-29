@@ -14,6 +14,7 @@ use axum::http::{HeaderMap, Method, Request, StatusCode};
 use clap::Parser;
 use mirador::cli::Cli;
 use mirador::instance::{InstanceLocation, RuntimeContext};
+use mirador::roots::{RootEntry, RootName, RootSet};
 use mirador::server::{
     AppState, RunningState, RuntimeSettings, RuntimeSnapshot, app, global_settings_app,
     settings_app,
@@ -36,6 +37,9 @@ pub struct Options {
     pub listening_tls: bool,
     pub tls_cert: Option<PathBuf>,
     pub tls_key: Option<PathBuf>,
+    /// Extra run roots (`name`, directory) in declaration order; empty keeps
+    /// the default single `default` root.
+    pub roots: Vec<(String, PathBuf)>,
 }
 
 impl Default for Options {
@@ -48,6 +52,7 @@ impl Default for Options {
             listening_tls: false,
             tls_cert: None,
             tls_key: None,
+            roots: Vec::new(),
         }
     }
 }
@@ -109,8 +114,23 @@ impl Harness {
         ];
         let cli = Cli::try_parse_from(args).expect("built-in CLI defaults must parse");
         let mut effective = EffectiveSettings::from_cli(&cli, &root);
+        let mut roots = RootSet::single_default(root.clone());
+        if !opts.roots.is_empty() {
+            let entries: Vec<RootEntry> = opts
+                .roots
+                .iter()
+                .map(|(name, path)| {
+                    let name = RootName::parse(name).expect("test root name must be valid");
+                    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+                    RootEntry::new(name, path)
+                })
+                .collect();
+            roots = RootSet::from_entries(entries).expect("test roots must be valid");
+        }
+        effective.roots = roots.clone();
         if opts.global {
-            effective.root = base_dir.clone();
+            effective.roots = RootSet::single_default(base_dir.clone());
+            roots = RootSet::single_default(base_dir.clone());
         }
         effective.tls_cert = opts.tls_cert.clone();
         effective.tls_key = opts.tls_key.clone();
@@ -121,7 +141,7 @@ impl Harness {
                 .expect("write initial settings.toml");
         }
         let running = RunningState {
-            root: root.clone(),
+            roots: roots.clone(),
             main_port: if opts.global { 0 } else { opts.port },
         };
         let snapshot = RuntimeSnapshot {
@@ -147,7 +167,7 @@ impl Harness {
             .join(format!("{code}.lock"));
         let instance = Arc::new(RuntimeContext::new(
             base_dir.clone(),
-            root.clone(),
+            roots,
             code,
             lock_path,
             location,
@@ -160,19 +180,22 @@ impl Harness {
             instance,
             save_lock: Arc::new(AsyncMutex::new(())),
         });
-        let mut state = AppState::new(root.clone(), 0)
-            .with_runtime(runtime.clone())
-            .with_tls(opts.listening_tls);
+        // The settings process only binds loopback and is always plain HTTP;
+        // `listening_tls` describes the main instance, which keeps its own TLS
+        // state (used by the main app and the editor's status text).
+        let mut settings_state = AppState::new(root.clone(), 0).with_runtime(runtime.clone());
+        let mut main_state = settings_state.clone().with_tls(opts.listening_tls);
         if !opts.global {
-            state = state.with_listen_ports(opts.port);
+            settings_state = settings_state.with_listen_ports(opts.port);
+            main_state = main_state.with_listen_ports(opts.port);
         }
         let (app, main_app) = if opts.global {
             (
-                global_settings_app(state.clone()),
-                global_settings_app(state),
+                global_settings_app(settings_state.clone()),
+                global_settings_app(main_state),
             )
         } else {
-            (settings_app(state.clone()), app(state))
+            (settings_app(settings_state), app(main_state))
         };
         Self {
             _dir: dir,
@@ -282,7 +305,8 @@ impl Harness {
         form.text("settings_revision", self.revision());
         form.text("host", "127.0.0.1");
         form.text("port", "0");
-        form.text("root", self.root.to_string_lossy());
+        form.text("root_name_0", "default");
+        form.text("root_path_0", self.root.to_string_lossy());
         form.text("max_preview_value", "20");
         form.text("max_preview_unit", "M");
         form.text("export_max_bytes_value", "50");
@@ -333,6 +357,26 @@ impl FormData {
 
     pub fn remove(&mut self, name: &str) {
         self.fields.retain(|(key, _)| key != name);
+    }
+
+    /// Replace every root row with a single row (`root_name_0`/`root_path_0`).
+    pub fn set_root(&mut self, name: &str, path: impl AsRef<Path>) {
+        self.remove_roots();
+        self.set("root_name_0", name);
+        self.set("root_path_0", path.as_ref().to_string_lossy());
+    }
+
+    /// Drop paired row fields and the legacy `root` field.
+    pub fn remove_roots(&mut self) {
+        self.fields.retain(|(key, _)| {
+            key != "root" && !key.starts_with("root_name_") && !key.starts_with("root_path_")
+        });
+    }
+
+    /// Add (or replace) one row by numeric id, keeping other rows.
+    pub fn set_root_row(&mut self, id: u64, name: &str, path: impl AsRef<Path>) {
+        self.set(&format!("root_name_{id}"), name);
+        self.set(&format!("root_path_{id}"), path.as_ref().to_string_lossy());
     }
 
     pub fn file(&mut self, name: &str, filename: &str, bytes: Vec<u8>) {

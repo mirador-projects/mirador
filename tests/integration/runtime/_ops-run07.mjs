@@ -21,7 +21,6 @@ import {
 } from './_ops-helpers.mjs';
 import {
   freePort,
-  httpsRequest,
   readRecords,
   startRun,
   stat,
@@ -294,20 +293,18 @@ export const feature = {
       const tlsLinkRun = runCli(binary, ['settings-link', tlsUnit], { MIRADOR_CONFIG_DIR: tlsConfig });
       t.eq('settings-link works for a TLS unit', tlsLinkRun.status, 0);
       const tlsLink = parseLinkOutput(tlsLinkRun.stdout).link;
-      t.eq('TLS settings link uses https', tlsLink.startsWith('https://127.0.0.1:'), true, tlsLink);
+      t.eq('TLS unit settings link stays loopback HTTP', tlsLink.startsWith('http://127.0.0.1:'), true, tlsLink);
       const tlsOrigin = new URL(tlsLink).origin;
-      const tlsOpened = await httpsRequest(tlsLink, { headers: { accept: 'text/html' } });
-      t.eq('TLS settings link redirects with 303', tlsOpened.status, 303);
-      const tlsSetCookie = String(tlsOpened.headers['set-cookie'] || '');
-      t.includes('TLS settings cookie is HttpOnly', tlsSetCookie, 'HttpOnly');
-      t.includes('TLS settings cookie is SameSite=Strict', tlsSetCookie, 'SameSite=Strict');
-      t.includes('TLS settings cookie is Secure', tlsSetCookie, 'Secure');
-      const tlsCookie = tlsSetCookie.split(';')[0];
-      const tlsPage = await httpsRequest(cleanUrl(tlsOrigin), {
-        headers: { cookie: tlsCookie, accept: 'text/html' },
-      });
-      t.eq('TLS settings page loads', tlsPage.status, 200);
-      t.includes('TLS settings page shows the unit name', tlsPage.body, 'id="settings-unit-name"');
+      const tlsOpened = await openLink(tlsLink);
+      t.eq('TLS unit settings link redirects with 303', tlsOpened.status, 303);
+      for (const part of ['Path=/settings', 'HttpOnly', 'SameSite=Strict']) {
+        t.includes(`TLS unit settings cookie contains ${part}`, tlsOpened.setCookie, part);
+      }
+      t.eq('TLS unit settings cookie is not Secure on the HTTP loopback origin', tlsOpened.setCookie.includes('Secure'), false);
+      const tlsPage = await settingsPage(tlsOrigin, tlsOpened.cookie);
+      t.eq('TLS unit settings page loads over HTTP', tlsPage.status, 200);
+      t.includes('TLS unit settings page shows the unit name', tlsPage.text, 'id="settings-unit-name"');
+      t.includes('TLS unit settings page still reports the main origin as HTTPS', tlsPage.text, '当前监听：HTTPS');
       await stopChild(tlsServer.child);
       await waitFor(async () => (await readRecords(tlsConfig)).length === 0, { timeout: 5000 });
     } finally {

@@ -1,10 +1,13 @@
 // UI-02: responsive breakpoints, mobile collapse and touch behaviour.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { withServer } from '../../support/harness.mjs';
 import {
   near, pointOf, pressEscape, realClick, setTouch, shellGeometry, tapSelector, waitIsland,
   waitTocSettled, waitUntil,
 } from './_shell-helpers.mjs';
 
+const STRESS_NAME = 'src_04_copy_download_minimap_scroll_and_line_target_with_extra_context_for_mobile_title_wrapping_stress_test.rs';
 const DOC_WIDTHS = [320, 360, 390, 420, 720, 900, 901, 1099, 1100, 1279, 1280, 1440];
 const DIR_WIDTHS = [320, 360, 390, 420, 720, 900, 901, 1440];
 
@@ -14,6 +17,7 @@ function allRows(rows, predicate) {
 
 export async function runUi02(t, ctx) {
   const root = ctx.fixtureRoot;
+  await writeFile(join(root, STRESS_NAME), 'fn main() {}\n');
 
   await withServer({ root, noSettings: true }, async (server) => {
     await ctx.withPage(async (page) => {
@@ -142,6 +146,8 @@ export async function runUi02(t, ctx) {
         await page.setViewport(width, 800);
         await page.goto(`${server.url}/`);
         await page.waitFor(`document.querySelector('.dir-row') && document.querySelector('.dir-head')`, 4000);
+        await waitIsland(page, 'dirrows');
+        await page.waitFor(`!document.querySelector('.dir-sort-open')?.disabled`, 2000);
         const state = await page.evaluate(`(() => {
           const rows = Array.from(document.querySelectorAll('.dir-row'));
           const longRow = rows.find((row) => row.querySelector('.nm')?.textContent.includes('这是一个非常非常长'));
@@ -153,10 +159,31 @@ export async function runUi02(t, ctx) {
           const dlRect = visibleDl?.getBoundingClientRect();
           const dlCs = visibleDl ? getComputedStyle(visibleDl) : null;
           const head = document.querySelector('.dir-head');
+          const headCs = getComputedStyle(head);
+          const toolbar = document.querySelector('.dir-toolbar');
+          const toolbarCs = toolbar ? getComputedStyle(toolbar) : null;
+          const sortButton = document.querySelector('.dir-sort-open');
+          const sortRect = sortButton?.getBoundingClientRect();
+          const sortCs = sortButton ? getComputedStyle(sortButton) : null;
+          const cardRect = document.querySelector('.content-card').getBoundingClientRect();
+          const toolbarRect = toolbar?.getBoundingClientRect();
           return {
             w: innerWidth,
             rowColumns: longRow ? getComputedStyle(longRow).gridTemplateColumns.split(' ').filter(Boolean).length : 0,
-            headColumns: getComputedStyle(head).gridTemplateColumns.split(' ').filter(Boolean).length,
+            headDisplay: headCs.display,
+            headColumns: headCs.display === 'none' ? 0 : headCs.gridTemplateColumns.split(' ').filter(Boolean).length,
+            toolbarDisplay: toolbarCs?.display || 'absent',
+            toolbarHeight: toolbarRect?.height || 0,
+            toolbarTop: toolbarRect?.top ?? null,
+            cardTop: cardRect.top,
+            toolbarFits: Boolean(toolbar && toolbar.scrollWidth <= toolbar.clientWidth + 1 && toolbarRect.right <= innerWidth + 0.5),
+            summary: document.querySelector('[data-dir-sort-value]')?.textContent || '',
+            sortButtonDisplay: sortCs?.display || 'absent',
+            sortButtonHeight: sortRect?.height || 0,
+            sortButtonWidth: sortRect?.width || 0,
+            sortButtonText: sortButton?.textContent.trim() || '',
+            sortButtonIcon: sortButton?.querySelector('.icon')?.dataset.icon || '',
+            sortButtonDisabled: sortButton?.disabled ?? null,
             nameHeight: nmRect?.height || 0,
             nameLineHeight: Number.parseFloat(cs?.lineHeight || '') || 0,
             nameWhiteSpace: cs?.whiteSpace || '',
@@ -178,11 +205,18 @@ export async function runUi02(t, ctx) {
       const mobileDir = dirRows.filter((row) => row.w <= 720);
       const desktopDir = dirRows.filter((row) => row.w > 720);
       t.eq('UI-02 ≤720 directory switches to 3 columns and shows the 下载 label on row actions',
-        allRows(mobileDir, (row) => row.rowColumns === 3 && row.headColumns === 4 && row.dlLabelDisplay === 'block' && row.dlLabelText === '下载'), true,
-        JSON.stringify(mobileDir.map((row) => [row.w, row.rowColumns, row.headColumns, row.dlLabelDisplay, row.dlLabelText])));
-      t.eq('UI-02 >720 directory keeps 5 columns and hides row action labels',
-        allRows(desktopDir, (row) => row.rowColumns === 5 && row.headColumns === 5 && row.dlLabelDisplay === 'none'), true,
-        JSON.stringify(desktopDir.map((row) => [row.w, row.rowColumns, row.headColumns, row.dlLabelDisplay])));
+        allRows(mobileDir, (row) => row.rowColumns === 3 && row.headDisplay === 'none' && row.dlLabelDisplay === 'block' && row.dlLabelText === '下载'
+          && row.toolbarDisplay === 'flex' && row.toolbarHeight >= 56 && row.toolbarFits
+          && row.summary === '名称 · 升序' && row.sortButtonDisplay === 'flex'
+          && row.sortButtonHeight >= 44 && row.sortButtonWidth >= 44
+          && row.sortButtonText === '排序' && row.sortButtonIcon === 'swap_vert'
+          && row.sortButtonDisabled === false
+          && Math.abs(row.toolbarTop - row.cardTop) <= 1), true,
+        JSON.stringify(mobileDir.map((row) => [row.w, row.rowColumns, row.headDisplay, row.dlLabelDisplay, row.toolbarDisplay, row.toolbarHeight, row.summary, row.sortButtonHeight, row.sortButtonText, row.sortButtonIcon, row.sortButtonDisabled])));
+      t.eq('UI-02 >720 directory keeps the 5-column header and hides the mobile toolbar and row action labels',
+        allRows(desktopDir, (row) => row.rowColumns === 5 && row.headDisplay === 'grid' && row.headColumns === 5
+          && row.toolbarDisplay === 'none' && row.dlLabelDisplay === 'none'), true,
+        JSON.stringify(desktopDir.map((row) => [row.w, row.rowColumns, row.headDisplay, row.headColumns, row.toolbarDisplay, row.dlLabelDisplay])));
       const narrowWraps = allRows(dirRows.filter((row) => row.w <= 360), (row) => row.nameHeight > row.nameLineHeight && row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere');
       const narrowAllowsWrap = allRows(dirRows.filter((row) => row.w > 360 && row.w <= 420), (row) => row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere');
       const tabletAllowsWrap = allRows(dirRows.filter((row) => row.w === 720), (row) => row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere');
@@ -199,22 +233,133 @@ export async function runUi02(t, ctx) {
         await page.goto(longUrl);
         await waitTocSettled(page);
         const crumb = await page.evaluate(`(() => {
+          const bar = document.querySelector('.topbar').getBoundingClientRect();
           const gap = document.querySelector('.gap-crumb').getBoundingClientRect();
           const crumbs = document.querySelector('.crumbs').getBoundingClientRect();
-          const current = document.querySelector('.crumbs .current').getBoundingClientRect();
+          const currentEl = document.querySelector('.crumbs .current');
+          const current = currentEl.getBoundingClientRect();
+          const cs = getComputedStyle(currentEl);
           const card = document.querySelector('.content-card').getBoundingClientRect();
+          const titleEl = document.querySelector('.topbar-title');
           return {
+            barHeight: bar.height,
+            barBottom: bar.bottom,
             gapHeight: gap.height,
+            gapTop: gap.top,
+            titleDisplay: titleEl ? getComputedStyle(titleEl).display : 'absent',
             fullName: document.querySelector('.crumbs .current')?.textContent.includes('very-long-document-name-for-breadcrumb.md'),
             inside: current.top >= gap.top - 0.5 && current.bottom <= gap.bottom + 0.5 && crumbs.bottom <= gap.bottom + 0.5,
             overlap: gap.bottom <= card.top + 0.5,
+            belowBar: gap.top >= bar.bottom - 0.5,
+            currentNoClip: currentEl.scrollWidth <= currentEl.clientWidth + 1 && currentEl.scrollHeight <= currentEl.clientHeight + 1,
+            currentLines: Math.round(current.height / Number.parseFloat(cs.lineHeight) * 10) / 10,
+            whiteSpace: cs.whiteSpace,
+            overflowWrap: cs.overflowWrap,
+            lineClamp: cs.webkitLineClamp || cs.getPropertyValue('-webkit-line-clamp'),
             overflow: document.documentElement.scrollWidth <= innerWidth + 1,
             cardTop: card.top,
           };
         })()`);
-        t.eq(`UI-02 ${width}px long breadcrumb grows instead of clipping or overlapping the island`,
-          crumb.gapHeight > 38 && crumb.fullName && crumb.inside && crumb.overlap && crumb.overflow, true, JSON.stringify(crumb));
+        t.eq(`UI-02 ${width}px long breadcrumb grows under the 56px bar instead of clipping or overlapping the island`,
+          near(crumb.barHeight, 56, 0.5) && crumb.titleDisplay === 'none' && crumb.belowBar
+          && crumb.gapHeight > 38 && crumb.fullName && crumb.inside && crumb.overlap && crumb.overflow, true, JSON.stringify(crumb));
+        t.eq(`UI-02 ${width}px breadcrumb current keeps the whole file name with no line clamp and anywhere wrapping`,
+          crumb.currentNoClip && crumb.currentLines >= (width === 320 ? 2 : 1) && crumb.whiteSpace === 'normal'
+          && crumb.overflowWrap === 'anywhere' && crumb.lineClamp === 'none', true, JSON.stringify(crumb));
       }
+
+      // ---------- mobile page title: full file name under the topbar ----------
+      const stressUrl = `${server.url}/${encodeURIComponent(STRESS_NAME)}`;
+      const readMobileTitle = () => page.evaluate(`(() => {
+        const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+        const bar = document.querySelector('.topbar');
+        const titleEl = document.querySelector('.topbar-title');
+        const currentEl = document.querySelector('.crumbs .current');
+        const crumb = document.querySelector('.gap-crumb');
+        const shell = document.querySelector('.shell');
+        const current = currentEl?.getBoundingClientRect();
+        const cs = currentEl ? getComputedStyle(currentEl) : null;
+        const barRect = bar.getBoundingClientRect();
+        const buttons = Array.from(bar.querySelectorAll('.icon-btn, .brand')).map((el) => box(el));
+        return {
+          viewport: { width: innerWidth, height: innerHeight },
+          docScrollWidth: document.documentElement.scrollWidth,
+          bodyScrollWidth: document.body.scrollWidth,
+          bar: box(bar),
+          titleDisplay: titleEl ? getComputedStyle(titleEl).display : 'absent',
+          titleText: titleEl?.querySelector('h1')?.textContent || '',
+          currentText: currentEl?.textContent || '',
+          current: current ? { left: current.left, right: current.right, top: current.top, bottom: current.bottom, width: current.width, height: current.height } : null,
+          crumb: box(crumb),
+          shellTop: shell?.getBoundingClientRect().top ?? null,
+          currentNoClip: Boolean(currentEl && currentEl.scrollWidth <= currentEl.clientWidth + 1 && currentEl.scrollHeight <= currentEl.clientHeight + 1),
+          currentLines: current ? Math.round(current.height / Number.parseFloat(cs.lineHeight) * 10) / 10 : 0,
+          whiteSpace: cs?.whiteSpace || '', overflowWrap: cs?.overflowWrap || '', lineClamp: cs?.webkitLineClamp || '',
+          buttonsInsideBar: buttons.length > 0 && buttons.every((b) => b.left >= barRect.left - 0.5 && b.right <= barRect.right + 0.5 && b.top >= barRect.top - 0.5 && b.bottom <= barRect.bottom + 0.5),
+          buttonsOrdered: buttons.every((b, index) => index === 0 || buttons[index - 1].right <= b.left + 0.5),
+          buttons: buttons.map((b) => ({ left: b.left, right: b.right, top: b.top, bottom: b.bottom })),
+        };
+      })()`);
+      for (const [width, height] of [[390, 844], [320, 700]]) {
+        await page.setViewport(width, height);
+        await page.goto(stressUrl);
+        await waitIsland(page, 'scrollbar');
+        const state = await readMobileTitle();
+        t.eq(`UI-02 ${width}px hides the topbar title, keeps the bar 56px and puts the complete file name in the breadcrumb current item`,
+          state.titleDisplay === 'none' && near(state.bar.height, 56, 0.5) && state.currentText === STRESS_NAME
+          && state.currentNoClip && state.whiteSpace === 'normal' && state.overflowWrap === 'anywhere'
+          && state.lineClamp === 'none' && state.docScrollWidth <= width + 1 && state.bodyScrollWidth <= width + 1
+          && state.crumb.top >= state.bar.bottom - 0.5, true, JSON.stringify(state));
+        t.eq(`UI-02 ${width}px stress file name wraps through multiple lines without overlap or horizontal scroll`,
+          state.currentLines >= 2 && state.current.right >= state.current.left && state.current.right <= state.crumb.right - 7.5
+          && state.shellTop >= state.current.bottom - 0.5 && state.buttonsInsideBar && state.buttonsOrdered
+          && state.buttons.every((b) => b.bottom <= state.bar.bottom + 0.5), true, JSON.stringify(state));
+      }
+      // Short name stays on one title row, and the directory page without a
+      // current crumb item simply has neither title nor current item.
+      await page.setViewport(390, 844);
+      await page.goto(`${server.url}/doc.md`);
+      await waitTocSettled(page);
+      const shortMobile = await readMobileTitle();
+      t.eq('UI-02 390px short file name shows in the breadcrumb current item on one row',
+        shortMobile.titleDisplay === 'none' && shortMobile.currentText === 'doc.md' && shortMobile.currentLines < 1.5
+        && shortMobile.currentNoClip && shortMobile.docScrollWidth <= 391, true, JSON.stringify(shortMobile));
+      await page.goto(`${server.url}/`);
+      await waitIsland(page, 'dirrows');
+      const rootMobile = await readMobileTitle();
+      t.eq('UI-02 390px directory root has no breadcrumb current item and no topbar title',
+        rootMobile.titleDisplay === 'absent' && rootMobile.current === null && near(rootMobile.bar.height, 56, 0.5)
+        && rootMobile.docScrollWidth <= 391, true, JSON.stringify(rootMobile));
+
+      // SPA navigation keeps the title/crumb contract across file, directory
+      // and error pages (including creating the fallback title host again).
+      await page.goto(`${server.url}/doc.md`);
+      await waitTocSettled(page);
+      const spaInitial = await readMobileTitle();
+      await page.evaluate(`window.__miradorShell.navigate('/sub/child.md')`);
+      await waitUntil(page, `location.pathname === '/sub/child.md' && document.querySelector('.crumbs .current')?.textContent === 'child.md' && document.body.dataset.currentPath === 'sub/child.md'`, { timeout: 5000 });
+      const spaChild = await readMobileTitle();
+      await page.evaluate(`window.__miradorShell.navigate('/')`);
+      await waitUntil(page, `location.pathname === '/' && document.body.dataset.page === 'dir' && document.querySelectorAll('.dir-row').length > 0`, { timeout: 5000 });
+      const spaDir = await readMobileTitle();
+      await page.evaluate(`window.__miradorShell.navigate('/missing')`);
+      await waitUntil(page, `document.querySelector('.empty-state[data-error-page="1"]') !== null`, { timeout: 5000 });
+      const spaError = await readMobileTitle();
+      await page.evaluate(`window.__miradorShell.navigate('/${encodeURIComponent(STRESS_NAME)}')`);
+      await waitUntil(page, `document.querySelector('.crumbs .current')?.textContent === ${JSON.stringify(STRESS_NAME)}`, { timeout: 5000 });
+      const spaStress = await readMobileTitle();
+      t.eq('UI-02 SPA navigation updates the mobile title and hides the topbar title on every target page',
+        spaInitial.titleDisplay === 'none' && spaInitial.currentText === 'doc.md'
+        && spaChild.titleDisplay === 'none' && spaChild.currentText === 'child.md' && spaChild.titleText === 'child.md'
+        && spaDir.titleDisplay === 'absent' && spaDir.current === null
+        && spaError.titleDisplay === 'absent' && spaError.current === null
+        && spaStress.titleDisplay === 'none' && spaStress.currentText === STRESS_NAME
+        && spaStress.titleText === STRESS_NAME, true, JSON.stringify({ spaInitial, spaChild, spaDir, spaError, spaStress }));
+      t.eq('UI-02 SPA stress file title wraps completely without horizontal overflow or overlap',
+        spaStress.currentLines >= 2 && spaStress.currentNoClip && spaStress.current.right <= spaStress.crumb.right - 7.5
+        && spaStress.shellTop >= spaStress.current.bottom - 0.5 && spaStress.docScrollWidth <= 391
+        && near(spaStress.bar.height, 56, 0.5), true, JSON.stringify(spaStress));
+
       // ---------- nav overlay at mobile/desktop ----------
       await page.setViewport(390, 844);
       await page.goto(`${server.url}/doc.md`);
@@ -314,19 +459,44 @@ export async function runUi02(t, ctx) {
         afterTotopTap.card === 0 && afterTotopTap.shadow === totopBefore, true, JSON.stringify({ totopBefore, afterTotopTap }));
       await page.goto(`${server.url}/`);
       await page.waitFor(`document.querySelector('.dir-row') && document.querySelector('.dir-head')`, 3000);
+      await waitIsland(page, 'dirrows');
+      await page.waitFor(`!document.querySelector('.dir-sort-open')?.disabled`, 2000);
       const touchDir = await page.evaluate(`(() => {
         const row = Array.from(document.querySelectorAll('.dir-row')).find((el) => el.querySelector('.nm')?.textContent.includes('这是一个非常非常长'));
         const dl = row?.querySelector('.row-actions .dl:not([hidden])');
         const label = dl?.querySelector('.dl-label');
+        const sortButton = document.querySelector('.dir-sort-open');
+        const sortRect = sortButton?.getBoundingClientRect();
         return {
           visible: Boolean(dl && dl.getBoundingClientRect().width >= 36 && getComputedStyle(dl).opacity === '1'),
           label: label ? getComputedStyle(label).display : null,
           text: label?.textContent.trim() || '',
+          toolbarDisplay: getComputedStyle(document.querySelector('.dir-toolbar')).display,
+          sortVisible: Boolean(sortRect && sortRect.width >= 44 && sortRect.height >= 44 && getComputedStyle(sortButton).display === 'flex'),
+          sortDisabled: sortButton?.disabled,
+          sortText: sortButton?.textContent.trim() || '',
           overflow: document.documentElement.scrollWidth <= innerWidth + 1,
         };
       })()`);
-      t.eq('UI-02 touch directory keeps row download actions and 下载 label visible without hover',
-        touchDir.visible && touchDir.label === 'block' && touchDir.text === '下载' && touchDir.overflow, true, JSON.stringify(touchDir));
+      t.eq('UI-02 touch directory keeps row download actions, 下载 label and the 44px 排序 button visible without hover',
+        touchDir.visible && touchDir.label === 'block' && touchDir.text === '下载' && touchDir.overflow
+        && touchDir.toolbarDisplay === 'flex' && touchDir.sortVisible && touchDir.sortDisabled === false
+        && touchDir.sortText === '排序', true, JSON.stringify(touchDir));
+      await tapSelector(page, '.dir-sort-open');
+      const touchSheetOpen = await page.waitFor(`!document.getElementById('dir-sort-sheet').hidden
+        && document.getElementById('dir-sort-sheet').classList.contains('is-open')`, 2500);
+      const touchSheet = await page.evaluate(`(() => {
+        const sheet = document.getElementById('dir-sort-sheet');
+        const title = document.getElementById('dir-sort-title')?.textContent || '';
+        const rows = Array.from(sheet.querySelectorAll('.dir-radio-row')).map((el) => el.getBoundingClientRect().height);
+        return { title, rows, done: sheet.querySelector('.dir-sheet-done')?.getBoundingClientRect().height || 0, overflow: document.documentElement.scrollWidth <= innerWidth + 1 };
+      })()`);
+      t.eq('UI-02 touch tap on 排序 opens the bottom sheet with 48px rows and 完成 button',
+        touchSheetOpen && touchSheet.title === '排序' && touchSheet.rows.length === 3
+        && touchSheet.rows.every((height) => height >= 48) && touchSheet.done >= 48 && touchSheet.overflow,
+        true, JSON.stringify(touchSheet));
+      await pressEscape(page);
+      t.eq('UI-02 touch-opened sheet closes on Escape', await page.waitFor(`document.getElementById('dir-sort-sheet').hidden === true`, 2000), true);
       await setTouch(page, false);
 
       // ---------- resize rebinds state ----------
@@ -358,6 +528,36 @@ export async function runUi02(t, ctx) {
         !beforeResize.collapsed && beforeResize.island === 'flex' && beforeResize.inline === 'none'
         && narrowed.collapsed && narrowed.metaCollapsed && narrowed.island === 'none' && narrowed.inline === 'block'
         && narrowed.railInside && narrowed.overflow, true, JSON.stringify({ beforeResize, narrowed }));
+      // A second narrow resize rebinds the already-collapsed head: opening 更多
+      // afterwards must still show its actions (the inner `.page-actions` slot
+      // must not stay hidden).
+      await page.setViewport(360, 844);
+      await waitUntil(page, `document.querySelector('.island-head').classList.contains('is-collapsed')`, 2500);
+      await realClick(page, '.island-more .more-btn');
+      await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 2000);
+      const moreAfterRebind = await page.evaluate(`(() => {
+        const panel = document.querySelector('.island-more .more-panel');
+        const actions = Array.from(panel?.querySelectorAll('.action') ?? []);
+        const visible = actions.filter((el) => {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+        });
+        return {
+          count: actions.length,
+          visible: visible.length,
+          labels: visible.map((el) => el.textContent.trim()),
+          slotHidden: panel?.querySelector('.page-actions')?.hidden === true,
+          panelHeight: Math.round(panel?.getBoundingClientRect().height ?? 0),
+          expanded: document.querySelector('.island-more .more-btn')?.getAttribute('aria-expanded'),
+        };
+      })()`);
+      t.eq('UI-02 reopening 更多 after a second mobile resize keeps all seven actions visible',
+        moreAfterRebind.count === 7 && moreAfterRebind.visible === 7
+        && moreAfterRebind.labels.join('|') === '搜索|复制|下载|源码|导出图片|导出 PDF|导出 HTML'
+        && moreAfterRebind.slotHidden === false && moreAfterRebind.panelHeight > 100
+        && moreAfterRebind.expanded === 'true', true, JSON.stringify(moreAfterRebind));
+      await pressEscape(page);
+      await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true`, 2000);
       await page.setViewport(1200, 800);
       await waitUntil(page, `!document.querySelector('.island-head').classList.contains('is-collapsed')`, 2500);
       await page.waitFor(`getComputedStyle(document.querySelector('.toc-rail')).display === 'block'`, 2500);

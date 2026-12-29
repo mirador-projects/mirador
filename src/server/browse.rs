@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 
 pub(super) async fn load_archive(
     state: &AppState,
+    root: &RequestRoot,
     request: &ArchiveRequest,
     is_head: bool,
     access: &mut ArchiveAccess,
@@ -31,7 +32,7 @@ pub(super) async fn load_archive(
             Err(ExtractFailure::Error(error)) => {
                 access.last_error = Some(error.clone());
                 return Err(Box::new(
-                    archive_error_response(state, &error, is_head).await,
+                    archive_error_response(state, root, &error, is_head).await,
                 ));
             }
         }
@@ -42,7 +43,7 @@ pub(super) async fn load_archive(
         Err(ExtractFailure::Error(error)) => {
             access.last_error = Some(error.clone());
             return Err(Box::new(
-                archive_error_response(state, &error, is_head).await,
+                archive_error_response(state, root, &error, is_head).await,
             ));
         }
         Err(ExtractFailure::PasswordRequired) => {}
@@ -64,7 +65,7 @@ pub(super) async fn load_archive(
                     access.bad_password = Some(error.clone());
                 }
                 return Err(Box::new(
-                    archive_error_response(state, &error, is_head).await,
+                    archive_error_response(state, root, &error, is_head).await,
                 ));
             }
         }
@@ -111,6 +112,7 @@ async fn extract_archive_once(
 
 async fn archive_error_response(
     state: &AppState,
+    root: &RequestRoot,
     error: &archive::ArchiveError,
     is_head: bool,
 ) -> Response {
@@ -122,6 +124,7 @@ async fn archive_error_response(
     let copy = error.copy();
     error_page_titled(
         state,
+        Some(root),
         status,
         copy.title,
         &copy.message,
@@ -168,14 +171,19 @@ struct ArchiveView {
     depth: usize,
 }
 
-fn archive_view_for(archive_rel: &str, layers: &[Arc<Extracted>], size: u64) -> ArchiveView {
+fn archive_view_for(
+    root: &RequestRoot,
+    archive_rel: &str,
+    layers: &[Arc<Extracted>],
+    size: u64,
+) -> ArchiveView {
     let skipped = layers
         .iter()
         .fold(archive::SkippedEntries::default(), |acc, layer| {
             acc.merged(layer.skipped)
         });
     ArchiveView {
-        download_href: format!("/{}?download=1", encode_path(archive_rel)),
+        download_href: root.urls.page_query(archive_rel, "download=1"),
         size,
         entries: layers.last().map_or(0, |layer| layer.entries),
         skipped,
@@ -186,18 +194,21 @@ fn archive_view_for(archive_rel: &str, layers: &[Arc<Extracted>], size: u64) -> 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn handle_archive(
     state: &AppState,
+    root: &RequestRoot,
     request: &ArchiveRequest,
+    rel: &str,
     raw_path: &str,
     uri: &Uri,
     query: &HashMap<String, String>,
     headers: &HeaderMap,
     is_head: bool,
 ) -> Response {
-    let mut access = ArchiveAccess::from_request(state, headers, raw_path, uri.query());
+    let mut access = ArchiveAccess::from_request(state, root, headers, rel, uri.query());
     access.set_outer_archive(&request.archive_rel);
     archive_unlock::apply_entry_gate(&mut access, headers);
     let mut response = handle_archive_with_access(
         state,
+        root,
         request,
         raw_path,
         uri,
@@ -214,6 +225,7 @@ pub(super) async fn handle_archive(
 #[allow(clippy::too_many_arguments)]
 async fn handle_archive_with_access(
     state: &AppState,
+    root: &RequestRoot,
     request: &ArchiveRequest,
     raw_path: &str,
     uri: &Uri,
@@ -225,14 +237,19 @@ async fn handle_archive_with_access(
     let explicit_download = query.get("download").is_some_and(|value| value == "1");
     let entry = request.entry_rel.trim_matches('/');
     if entry.is_empty() {
-        return handle_archive_root(state, request, raw_path, uri, query, is_head, access).await;
+        return handle_archive_root(state, root, request, raw_path, uri, query, is_head, access)
+            .await;
     }
 
-    let outer = match load_archive(state, request, is_head, access).await {
+    let outer = match load_archive(state, root, request, is_head, access).await {
         Ok(extracted) => extracted,
         Err(response) => return *response,
     };
-    let walk = match walk_archive(state, request, outer, raw_path, query, is_head, access).await {
+    let walk = match walk_archive(
+        state, root, request, outer, raw_path, query, is_head, access,
+    )
+    .await
+    {
         Ok(walk) => walk,
         Err(response) => return response,
     };
@@ -240,12 +257,14 @@ async fn handle_archive_with_access(
         WalkKind::Container { size } => {
             if explicit_download {
                 let info = classify(&walk.path).await;
-                return serve_file(state, &walk.path, &info, size, true, is_head).await;
+                return serve_file(state, root, &walk.path, &info, size, true, is_head).await;
             }
-            let location = directory_redirect_location(&walk.rel, uri.query());
+            let location = root.urls.dir_query(&walk.rel, uri.query().unwrap_or(""));
             redirect(&location)
         }
-        WalkKind::Dir => serve_archive_directory(state, &walk, raw_path, uri, query, is_head).await,
+        WalkKind::Dir => {
+            serve_archive_directory(state, root, &walk, raw_path, uri, query, is_head).await
+        }
         WalkKind::File => {
             let (size, mtime) = match tokio::fs::metadata(&walk.path).await {
                 Ok(metadata) => (
@@ -255,6 +274,7 @@ async fn handle_archive_with_access(
                 Err(_) => {
                     return error_page(
                         state,
+                        Some(root),
                         StatusCode::NOT_FOUND,
                         "压缩包中没有这个条目",
                         is_head,
@@ -263,12 +283,13 @@ async fn handle_archive_with_access(
                 }
             };
             if let Some(response) =
-                archive_offline::handle_offline(state, &walk, query, is_head).await
+                archive_offline::handle_offline(state, root, &walk, query, is_head).await
             {
                 return response;
             }
             handle_file(
                 state,
+                root,
                 &walk.path,
                 &walk.rel,
                 size,
@@ -288,6 +309,7 @@ async fn handle_archive_with_access(
 #[allow(clippy::too_many_arguments)]
 async fn handle_archive_root(
     state: &AppState,
+    root: &RequestRoot,
     request: &ArchiveRequest,
     raw_path: &str,
     uri: &Uri,
@@ -297,23 +319,43 @@ async fn handle_archive_root(
 ) -> Response {
     if query.get("download").is_some_and(|value| value == "1") {
         let info = classify(&request.path).await;
-        return serve_file(state, &request.path, &info, request.size, true, is_head).await;
+        return serve_file(
+            state,
+            root,
+            &request.path,
+            &info,
+            request.size,
+            true,
+            is_head,
+        )
+        .await;
     }
     if !raw_path.ends_with('/') {
-        let location = directory_redirect_location(&request.archive_rel, uri.query());
+        let location = root
+            .urls
+            .dir_query(&request.archive_rel, uri.query().unwrap_or(""));
         return redirect(&location);
     }
-    let extracted = match load_archive(state, request, is_head, access).await {
+    let extracted = match load_archive(state, root, request, is_head, access).await {
         Ok(extracted) => extracted,
         Err(response) => return *response,
     };
     if query.get("download").is_some_and(|value| value == "zip") {
-        return directory_zip(state, &extracted.root, &request.archive_rel, query, is_head).await;
+        return directory_zip(
+            state,
+            root,
+            &extracted.root,
+            &request.archive_rel,
+            query,
+            is_head,
+        )
+        .await;
     }
     let layers = [extracted.clone()];
-    let view = archive_view_for(&request.archive_rel, &layers, request.size);
+    let view = archive_view_for(root, &request.archive_rel, &layers, request.size);
     list_dir_with(
         state,
+        root,
         &extracted.root,
         &request.archive_rel,
         is_head,
@@ -348,8 +390,13 @@ impl WalkFault {
     }
 }
 
-async fn walk_fault(state: &AppState, fault: WalkFault, is_head: bool) -> Response {
-    error_page(state, fault.status(), fault.message(), is_head).await
+async fn walk_fault(
+    state: &AppState,
+    root: &RequestRoot,
+    fault: WalkFault,
+    is_head: bool,
+) -> Response {
+    error_page(state, Some(root), fault.status(), fault.message(), is_head).await
 }
 
 /// Walk the segments after the outermost archive one layer at a time. An
@@ -360,6 +407,7 @@ async fn walk_fault(state: &AppState, fault: WalkFault, is_head: bool) -> Respon
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn walk_archive(
     state: &AppState,
+    root: &RequestRoot,
     request: &ArchiveRequest,
     outer: Arc<Extracted>,
     raw_path: &str,
@@ -371,7 +419,7 @@ pub(super) async fn walk_archive(
     let entry_path = match archive::safe_entry_path(entry) {
         Ok(path) => path,
         Err(_) => {
-            return Err(walk_fault(state, WalkFault::BadPath, is_head).await);
+            return Err(walk_fault(state, root, WalkFault::BadPath, is_head).await);
         }
     };
     let components: Vec<String> = entry_path
@@ -405,7 +453,7 @@ pub(super) async fn walk_archive(
         let canonical = match tokio::fs::canonicalize(&target).await {
             Ok(path) => path,
             Err(_) => {
-                return Err(walk_fault(state, WalkFault::NotFound, is_head).await);
+                return Err(walk_fault(state, root, WalkFault::NotFound, is_head).await);
             }
         };
         // Every walk target, including materialized in-archive links, must
@@ -414,12 +462,12 @@ pub(super) async fn walk_archive(
             .await
             .unwrap_or_else(|_| current_root.clone());
         if !canonical.starts_with(&current_root_canon) {
-            return Err(walk_fault(state, WalkFault::Forbidden, is_head).await);
+            return Err(walk_fault(state, root, WalkFault::Forbidden, is_head).await);
         }
         let metadata = match tokio::fs::metadata(&canonical).await {
             Ok(metadata) => metadata,
             Err(_) => {
-                return Err(walk_fault(state, WalkFault::NotFound, is_head).await);
+                return Err(walk_fault(state, root, WalkFault::NotFound, is_head).await);
             }
         };
         let inner_rel = format!(
@@ -443,7 +491,7 @@ pub(super) async fn walk_archive(
             continue;
         }
         if !metadata.is_file() {
-            return Err(walk_fault(state, WalkFault::NotFound, is_head).await);
+            return Err(walk_fault(state, root, WalkFault::NotFound, is_head).await);
         }
         let size = metadata.len();
         let mtime = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
@@ -468,7 +516,7 @@ pub(super) async fn walk_archive(
                 size,
                 mtime,
             };
-            let extracted = match load_archive(state, &next, is_head, access).await {
+            let extracted = match load_archive(state, root, &next, is_head, access).await {
                 Ok(extracted) => extracted,
                 Err(response) => return Err(*response),
             };
@@ -483,7 +531,7 @@ pub(super) async fn walk_archive(
         // An archive past the depth limit, or an ordinary file. Nothing can
         // live below a file, and a file URL must not carry a trailing slash.
         if !last || trailing_slash {
-            return Err(walk_fault(state, WalkFault::NotFound, is_head).await);
+            return Err(walk_fault(state, root, WalkFault::NotFound, is_head).await);
         }
         return Ok(ArchiveWalk {
             layers,
@@ -498,6 +546,7 @@ pub(super) async fn walk_archive(
 
 async fn serve_archive_directory(
     state: &AppState,
+    root: &RequestRoot,
     walk: &ArchiveWalk,
     raw_path: &str,
     uri: &Uri,
@@ -505,44 +554,51 @@ async fn serve_archive_directory(
     is_head: bool,
 ) -> Response {
     if !raw_path.ends_with('/') {
-        let location = directory_redirect_location(&walk.rel, uri.query());
+        let location = root.urls.dir_query(&walk.rel, uri.query().unwrap_or(""));
         return redirect(&location);
     }
     if query.get("download").is_some_and(|value| value == "zip") {
-        return directory_zip(state, &walk.path, &walk.rel, query, is_head).await;
+        return directory_zip(state, root, &walk.path, &walk.rel, query, is_head).await;
     }
-    let view = archive_view_for(&walk.archive_rel, &walk.layers, walk.archive_size);
-    list_dir_with(state, &walk.path, &walk.rel, is_head, Some(&view)).await
+    let view = archive_view_for(root, &walk.archive_rel, &walk.layers, walk.archive_size);
+    list_dir_with(state, root, &walk.path, &walk.rel, is_head, Some(&view)).await
 }
 
 /// Parent directory URL for an empty-state action. `None` at the site root so
 /// the root page never renders a link to itself.
-fn directory_parent_href(rel: &str) -> Option<String> {
+fn directory_parent_href(root: &RequestRoot, rel: &str) -> Option<(String, bool)> {
     let rel = rel.trim_matches('/');
     if rel.is_empty() {
         return None;
     }
     let parent = rel.rsplit_once('/').map(|(parent, _)| parent).unwrap_or("");
-    Some(if parent.is_empty() {
-        "/".to_string()
+    let href = if parent.is_empty() {
+        root.urls.root_home().to_string()
     } else {
-        format!("/{}/", encode_path(parent))
-    })
+        root.urls.dir(parent)
+    };
+    Some((href, parent.is_empty()))
 }
 
-fn empty_state_html(rel: &str, filtered: usize, inside_archive: bool) -> String {
+fn empty_state_html(
+    root: &RequestRoot,
+    rel: &str,
+    filtered: usize,
+    inside_archive: bool,
+) -> String {
     let filtered_out = filtered > 0;
     let kind = if filtered_out { "filtered" } else { "empty" };
-    let root = rel.trim_matches('/').is_empty();
-    let parent_href = directory_parent_href(rel);
+    let at_root_page = rel.trim_matches('/').is_empty();
+    let parent_href = directory_parent_href(root, rel);
+    let root_home = root.urls.root_home();
     // Four mutually exclusive presentations: true-empty root / shallow / deep,
     // and filtered. Root is an extra attribute so a filtered root keeps its
     // "no parent link" guarantee without a fifth state.
     let state = if filtered_out {
         "filtered"
-    } else if root {
+    } else if at_root_page {
         "root"
-    } else if parent_href.as_deref() == Some("/") {
+    } else if parent_href.as_ref().is_some_and(|(_, at_root)| *at_root) {
         "shallow"
     } else {
         "deep"
@@ -564,8 +620,8 @@ fn empty_state_html(rel: &str, filtered: usize, inside_archive: bool) -> String 
         String::new()
     };
     let mut actions = String::new();
-    if let Some(href) = parent_href.as_deref() {
-        let parent_scene = if inside_archive && href != "/" {
+    if let Some((href, at_root)) = parent_href.as_ref() {
+        let parent_scene = if inside_archive && href != root_home {
             "extract"
         } else {
             "generic"
@@ -576,10 +632,13 @@ fn empty_state_html(rel: &str, filtered: usize, inside_archive: bool) -> String 
             href = escape_html(href),
             icon = icon("arrow-left")
         ));
-        if href != "/" {
+        // Same rule as single-root: root home has no actions; shallow empty
+        // states only go up; deep ones also offer 返回首页 (both root-scoped).
+        if !*at_root {
             actions.push_str(&format!(
-                "<a class=\"action\" href=\"/\" data-empty-action=\"home\" data-loading-scene=\"generic\">\
+                "<a class=\"action\" href=\"{home_href}\" data-empty-action=\"home\" data-loading-scene=\"generic\">\
                  {icon}<span>返回首页</span></a>",
+                home_href = escape_html(root_home),
                 icon = icon("home")
             ));
         }
@@ -589,7 +648,11 @@ fn empty_state_html(rel: &str, filtered: usize, inside_archive: bool) -> String 
     } else {
         format!("<div class=\"page-actions\">{actions}</div>")
     };
-    let root_attr = if root { " data-empty-root=\"1\"" } else { "" };
+    let root_attr = if at_root_page {
+        " data-empty-root=\"1\""
+    } else {
+        ""
+    };
     format!(
         "<section class=\"empty-state empty-a\" data-empty-kind=\"{kind}\" \
          data-empty-filtered=\"{filtered}\" data-empty-state=\"{state}\"{root_attr} \
@@ -604,6 +667,7 @@ fn empty_state_html(rel: &str, filtered: usize, inside_archive: bool) -> String 
 /// state. The empty state top-aligns under any archive island head, matching
 /// the other main-island notice layouts.
 fn dir_content_html(
+    root: &RequestRoot,
     island_head: Option<&str>,
     rows: &str,
     rel: &str,
@@ -612,9 +676,11 @@ fn dir_content_html(
 ) -> String {
     let empty = rows.is_empty();
     let sections = if empty {
-        empty_state_html(rel, filtered, inside_archive)
+        empty_state_html(root, rel, filtered, inside_archive)
     } else {
-        format!("<div class=\"dir-list\">{DIR_HEAD_HTML}{rows}</div>")
+        format!(
+            "{DIR_TOOLBAR_HTML}<div class=\"dir-list\">{DIR_HEAD_HTML}{rows}</div>{DIR_SHEET_HTML}"
+        )
     };
     format!(
         "<div class=\"content-card\">{island_head}{sections}</div>",
@@ -622,9 +688,45 @@ fn dir_content_html(
     )
 }
 
+/// Mobile ≤720 sorting toolbar: current sort on the left, disabled 排序 button
+/// on the right until the `dirrows` island enables it. The default summary
+/// matches the server order and the desktop header's initial `aria-sort`.
+const DIR_TOOLBAR_HTML: &str = "<div class=\"dir-toolbar\" data-dir-toolbar role=\"region\" aria-label=\"目录排序\">\
+     <span class=\"dir-sort-summary\"><span class=\"dir-sort-caption\">当前排序：</span>\
+     <span class=\"dir-sort-value\" data-dir-sort-value>名称 · 升序</span></span>\
+     <button class=\"dir-sort-open\" type=\"button\" aria-haspopup=\"dialog\" aria-controls=\"dir-sort-sheet\" \
+     aria-expanded=\"false\" disabled><span class=\"icon material-symbols-rounded\" data-icon=\"swap_vert\" \
+     aria-hidden=\"true\"></span><span>排序</span></button></div>";
+
+/// Bottom sorting sheet skeleton (hidden until the `dirrows` island opens it).
+/// Radios reflect the default 名称 · 升序 state; the island keeps the same
+/// `{key, dir}` state as the desktop header and updates these attributes live.
+const DIR_SHEET_HTML: &str = "<div class=\"dir-sheet-scrim\" data-dir-scrim hidden></div>\
+     <section class=\"dir-sheet\" id=\"dir-sort-sheet\" role=\"dialog\" aria-modal=\"true\" \
+     aria-labelledby=\"dir-sort-title\" hidden>\
+     <div class=\"dir-sheet-handle\" aria-hidden=\"true\"></div>\
+     <div class=\"dir-sheet-head\"><h2 id=\"dir-sort-title\" tabindex=\"-1\">排序</h2>\
+     <button class=\"dir-sheet-close\" type=\"button\" aria-label=\"关闭排序\">\
+     <span class=\"icon material-symbols-rounded\" data-icon=\"close\" aria-hidden=\"true\"></span></button></div>\
+     <div class=\"dir-sheet-body\">\
+     <div class=\"dir-section-label\" id=\"dir-field-label\">排序依据</div>\
+     <div class=\"dir-field-options\" role=\"radiogroup\" aria-labelledby=\"dir-field-label\">\
+     <button class=\"dir-radio-row\" type=\"button\" role=\"radio\" aria-checked=\"true\" data-sort-field=\"name\">\
+     <span class=\"dir-radio-dot\" aria-hidden=\"true\"></span><span>名称</span></button>\
+     <button class=\"dir-radio-row\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-sort-field=\"size\">\
+     <span class=\"dir-radio-dot\" aria-hidden=\"true\"></span><span>大小</span></button>\
+     <button class=\"dir-radio-row\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-sort-field=\"time\">\
+     <span class=\"dir-radio-dot\" aria-hidden=\"true\"></span><span>修改时间</span></button></div>\
+     <div class=\"dir-section-label\" id=\"dir-dir-label\">排列顺序</div>\
+     <div class=\"dir-dir-options\" role=\"radiogroup\" aria-labelledby=\"dir-dir-label\">\
+     <button class=\"dir-segment\" type=\"button\" role=\"radio\" aria-checked=\"true\" data-sort-dir=\"asc\">升序</button>\
+     <button class=\"dir-segment\" type=\"button\" role=\"radio\" aria-checked=\"false\" data-sort-dir=\"desc\">降序</button></div>\
+     <p class=\"dir-sort-hint\" id=\"dir-sort-hint\">名称：A → Z</p></div>\
+     <div class=\"dir-sheet-foot\"><button class=\"dir-sheet-done\" type=\"button\">完成</button></div></section>";
+
 const DIR_HEAD_HTML: &str = "<div class=\"dir-head\" role=\"row\">\
      <span class=\"head-icon\" aria-hidden=\"true\"></span>\
-     <span class=\"head-col head-name\" role=\"columnheader\" aria-sort=\"none\">\
+     <span class=\"head-col head-name\" role=\"columnheader\" aria-sort=\"ascending\">\
      <button class=\"dir-sort\" type=\"button\" data-sort=\"name\" title=\"按名称排序\" disabled>\
      名称<span class=\"sort-mark\" aria-hidden=\"true\"></span></button></span>\
      <span class=\"head-col head-size\" role=\"columnheader\" aria-sort=\"none\">\
@@ -640,12 +742,19 @@ mod archive_notices;
 mod archive_offline;
 mod rows;
 
-pub(super) async fn list_dir(state: &AppState, path: &Path, rel: &str, is_head: bool) -> Response {
-    list_dir_with(state, path, rel, is_head, None).await
+pub(super) async fn list_dir(
+    state: &AppState,
+    root: &RequestRoot,
+    path: &Path,
+    rel: &str,
+    is_head: bool,
+) -> Response {
+    list_dir_with(state, root, path, rel, is_head, None).await
 }
 
 async fn list_dir_with(
     state: &AppState,
+    root: &RequestRoot,
     path: &Path,
     rel: &str,
     is_head: bool,
@@ -660,6 +769,7 @@ async fn list_dir_with(
             eprintln!("list_dir: 无法读取目录 {}: {error}", path.display());
             return error_page(
                 state,
+                Some(root),
                 StatusCode::FORBIDDEN,
                 "目录加载失败，请稍后重试",
                 is_head,
@@ -711,13 +821,14 @@ async fn list_dir_with(
             !*is_dir && archive::ArchiveKind::detect(Path::new(name)).is_some()
         });
     let inside_archive = archive.is_some();
-    let rows = rows::dir_rows_html(path, rel, &entries, archive_at_limit, inside_archive).await;
+    let rows =
+        rows::dir_rows_html(root, path, rel, &entries, archive_at_limit, inside_archive).await;
     let dir_name = if rel.is_empty() {
-        root_name(state)
+        root.display_name.clone()
     } else {
         rel.rsplit('/').next().unwrap_or(rel).to_string()
     };
-    let crumbs = page_crumbs(state, rel, PageKind::Dir);
+    let crumbs = page_crumbs(root, rel, PageKind::Dir);
     let gap_crumb = gap_crumb_html(&crumbs);
     let notice =
         archive_notices::archive_notices_html(archive, archive_at_limit, state.archive_max_depth);
@@ -740,9 +851,17 @@ async fn list_dir_with(
             &notice,
         )
     });
-    let body = dir_content_html(island_head.as_deref(), &rows, rel, filtered, inside_archive);
+    let body = dir_content_html(
+        root,
+        island_head.as_deref(),
+        &rows,
+        rel,
+        filtered,
+        inside_archive,
+    );
     html_page(
         state,
+        Some(root),
         StatusCode::OK,
         Page {
             title: dir_name,

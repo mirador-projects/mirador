@@ -475,7 +475,8 @@ export async function runMed03(t, ctx) {
       const webView = await viewerState(page);
       const webFit = expectedFit(webView.image, webView.stage);
       await waitInlineTransform(page, { scale: webFit, x: 0, y: 0, rotation: 0 }, { scale: 0.006 });
-      t.eq('MED-03 web fullscreen refits the image', Math.abs(parseInlineTransform(webView.image.inline).scale - webFit) < 0.006, true);
+      const webSettled = await viewerState(page);
+      t.eq('MED-03 web fullscreen refits the image', Math.abs(parseInlineTransform(webSettled.image.inline).scale - expectedFit(webSettled.image, webSettled.stage)) < 0.006, true);
       await focusedDialog(page);
       await pressKey(page, 'w', 'KeyW', 87);
       await page.waitFor(`document.querySelector('dialog.media-viewer')?.classList.contains('is-web-full') === false`, 3000);

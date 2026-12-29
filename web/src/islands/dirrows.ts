@@ -1,4 +1,5 @@
 import { isFreshTarget, saveReturnTarget, takeReturnTarget, type ReturnTarget } from '../return-position';
+import { openModal, type ModalHandle } from '../ui/modal';
 import type { IslandCleanup } from '../types';
 
 /**
@@ -186,10 +187,276 @@ function rowItems(state: RowState): HTMLElement[] {
 type SortKey = 'name' | 'size' | 'time';
 type SortDir = 'asc' | 'desc';
 
+const FIELD_LABELS: Record<SortKey, string> = { name: '名称', size: '大小', time: '修改时间' };
+const DIR_LABELS: Record<SortDir, string> = { asc: '升序', desc: '降序' };
+const SORT_HINTS: Record<`${SortKey}-${SortDir}`, string> = {
+  'name-asc': '名称：A → Z',
+  'name-desc': '名称：Z → A',
+  'size-asc': '大小：小 → 大',
+  'size-desc': '大小：大 → 小',
+  'time-asc': '修改时间：最早在前',
+  'time-desc': '修改时间：最新在前',
+};
+/// 移动端排序工具栏/底部面板只在 ≤720 出现；与表头隐藏断点一致。
+const MOBILE_SORT_MAX_WIDTH = 720;
+/// 与 `.dir-sheet` 的 transform 过渡时长一致；用于收起后同步 `hidden`。
+const SHEET_CLOSE_FALLBACK_MS = 260;
+
 function compareText(a: string, b: string): number {
   const left = a.toLowerCase();
   const right = b.toLowerCase();
   return left < right ? -1 : left > right ? 1 : 0;
+}
+
+interface DirSortState {
+  key: SortKey;
+  dir: SortDir;
+}
+
+function sortKeyOf(value: string | undefined): SortKey | null {
+  return value === 'name' || value === 'size' || value === 'time' ? value : null;
+}
+
+function sortDirOf(value: string | undefined): SortDir | null {
+  return value === 'asc' || value === 'desc' ? value : null;
+}
+
+function dirRowName(row: HTMLElement): string {
+  return row.querySelector('.nm')?.textContent ?? '';
+}
+
+/// Shared comparison: folders first, then the active key, ties by name
+/// ascending. Size/time folders keep the name-ascending fallback in both
+/// directions; time folders compare their own mtime.
+function compareDirRows(a: HTMLElement, b: HTMLElement, state: DirSortState): number {
+  const aDir = a.dataset.kind === 'dir';
+  const bDir = b.dataset.kind === 'dir';
+  if (aDir !== bDir) return aDir ? -1 : 1;
+  let primary = 0;
+  if (state.key === 'name') {
+    primary = compareText(dirRowName(a), dirRowName(b));
+  } else if (state.key === 'time' || !aDir) {
+    const attr = state.key === 'size' ? 'size' : 'mtime';
+    const left = Number(a.dataset[attr] ?? '0');
+    const right = Number(b.dataset[attr] ?? '0');
+    primary = left === right ? 0 : left < right ? -1 : 1;
+  }
+  if (primary === 0) return compareText(dirRowName(a), dirRowName(b));
+  return state.dir === 'desc' ? -primary : primary;
+}
+
+/// Mirror the shared state into the desktop header's `aria-sort`.
+function updateSortHead(headEl: HTMLElement, state: DirSortState): void {
+  for (const col of headEl.querySelectorAll<HTMLElement>('.head-col')) {
+    const button = col.querySelector<HTMLButtonElement>('.dir-sort');
+    const key = button?.dataset.sort;
+    if (!key) continue;
+    if (key === state.key) {
+      col.setAttribute('aria-sort', state.dir === 'asc' ? 'ascending' : 'descending');
+    } else {
+      col.setAttribute('aria-sort', 'none');
+    }
+  }
+}
+
+function scrollDirListTop(): void {
+  const card = document.querySelector<HTMLElement>('.content-card');
+  if (card) card.scrollTop = 0;
+}
+
+/// Mobile ≤720 sort toolbar + bottom sheet. It reads and writes the same
+/// `{key, dir}` state object as the desktop header. Choices inside the sheet
+/// are staged in `pending`; only 完成 commits them. Dismissing the sheet
+/// (scrim, close button, Escape, widening past 720) discards the staged choice,
+/// so the list, toolbar summary and desktop `aria-sort` keep the applied sort.
+class MobileSortSheet {
+  private readonly state: DirSortState;
+  private readonly pending: DirSortState;
+  private readonly applySort: () => void;
+  private readonly summary: HTMLElement | null;
+  private readonly openButton: HTMLButtonElement | null;
+  private readonly sheet: HTMLElement | null;
+  private readonly scrim: HTMLElement | null;
+  private readonly hint: HTMLElement | null;
+  private readonly fieldButtons: HTMLButtonElement[];
+  private readonly dirButtons: HTMLButtonElement[];
+  private readonly controller = new AbortController();
+  private modal: ModalHandle | null = null;
+  private closeTimer = 0;
+
+  constructor(state: DirSortState, applySort: () => void) {
+    this.state = state;
+    this.pending = { ...state };
+    this.applySort = applySort;
+    const toolbar = document.querySelector<HTMLElement>('[data-dir-toolbar]');
+    this.summary = toolbar?.querySelector<HTMLElement>('[data-dir-sort-value]') ?? null;
+    this.openButton = toolbar?.querySelector<HTMLButtonElement>('.dir-sort-open') ?? null;
+    this.sheet = document.getElementById('dir-sort-sheet');
+    this.scrim = document.querySelector<HTMLElement>('[data-dir-scrim]');
+    this.hint = document.getElementById('dir-sort-hint');
+    this.fieldButtons = Array.from(
+      this.sheet?.querySelectorAll<HTMLButtonElement>('[data-sort-field]') ?? [],
+    );
+    this.dirButtons = Array.from(
+      this.sheet?.querySelectorAll<HTMLButtonElement>('[data-sort-dir]') ?? [],
+    );
+    this.bind();
+  }
+
+  private bind(): void {
+    const { signal } = this.controller;
+    if (this.openButton) {
+      this.openButton.disabled = false;
+      this.openButton.addEventListener('click', () => this.open(), { signal });
+    }
+    for (const button of this.fieldButtons) {
+      button.addEventListener(
+        'click',
+        () => {
+          const key = sortKeyOf(button.dataset.sortField);
+          if (!key) return;
+          this.pending.key = key;
+          this.renderSelection(this.pending);
+        },
+        { signal },
+      );
+    }
+    for (const button of this.dirButtons) {
+      button.addEventListener(
+        'click',
+        () => {
+          const dir = sortDirOf(button.dataset.sortDir);
+          if (!dir) return;
+          this.pending.dir = dir;
+          this.renderSelection(this.pending);
+        },
+        { signal },
+      );
+    }
+    this.sheet
+      ?.querySelector<HTMLButtonElement>('.dir-sheet-close')
+      ?.addEventListener('click', () => this.close(), { signal });
+    this.sheet
+      ?.querySelector<HTMLButtonElement>('.dir-sheet-done')
+      ?.addEventListener(
+        'click',
+        () => {
+          this.state.key = this.pending.key;
+          this.state.dir = this.pending.dir;
+          this.applySort();
+          this.close();
+          scrollDirListTop();
+        },
+        { signal },
+      );
+    window.addEventListener(
+      'resize',
+      () => {
+        if (window.innerWidth > MOBILE_SORT_MAX_WIDTH && this.modal) this.close();
+      },
+      { signal },
+    );
+  }
+
+  /** Reflect the applied state in the toolbar summary; when the sheet is
+   * closed the radios and hint also echo the applied selection. */
+  sync(): void {
+    const { key, dir } = this.state;
+    if (this.summary) this.summary.textContent = `${FIELD_LABELS[key]} · ${DIR_LABELS[dir]}`;
+    if (!this.modal) this.renderSelection(this.state);
+  }
+
+  /** Render the sheet radios and the direction hint for one selection. */
+  private renderSelection(selection: DirSortState): void {
+    const { key, dir } = selection;
+    if (this.hint) this.hint.textContent = SORT_HINTS[`${key}-${dir}`];
+    for (const button of this.fieldButtons) {
+      button.setAttribute('aria-checked', String(button.dataset.sortField === key));
+    }
+    for (const button of this.dirButtons) {
+      button.setAttribute('aria-checked', String(button.dataset.sortDir === dir));
+    }
+  }
+
+  private open(): void {
+    if (!this.sheet || !this.scrim || !this.openButton || this.modal) return;
+    window.clearTimeout(this.closeTimer);
+    this.closeTimer = 0;
+    this.sync();
+    this.pending.key = this.state.key;
+    this.pending.dir = this.state.dir;
+    this.renderSelection(this.pending);
+    this.scrim.hidden = false;
+    this.sheet.hidden = false;
+    this.sheet.classList.remove('is-open');
+    this.scrim.classList.remove('is-open');
+    this.openButton.setAttribute('aria-expanded', 'true');
+    requestAnimationFrame(() => {
+      if (!this.sheet || this.sheet.hidden) return;
+      this.sheet.classList.add('is-open');
+      this.scrim?.classList.add('is-open');
+    });
+    const title = this.sheet.querySelector<HTMLElement>('#dir-sort-title');
+    this.modal = openModal({
+      id: 'dir-sort-sheet',
+      overlay: this.scrim,
+      dialog: this.sheet,
+      initialFocus: title ?? null,
+      returnFocus: this.openButton,
+      onDismiss: () => this.close(),
+    });
+  }
+
+  private close(): void {
+    const { sheet, scrim, openButton } = this;
+    if (!sheet || !scrim) return;
+    sheet.classList.remove('is-open');
+    scrim.classList.remove('is-open');
+    openButton?.setAttribute('aria-expanded', 'false');
+    if (this.modal) {
+      const handle = this.modal;
+      this.modal = null;
+      handle.close();
+    }
+    // 完成 commits before calling close; any other dismissal discards the
+    // staged choice and restores the radios/hint to the applied sort.
+    this.sync();
+    // Pointer/touch close, Escape and 完成 all return focus to the 排序 button.
+    openButton?.focus({ preventScroll: true });
+    window.clearTimeout(this.closeTimer);
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const duration = getComputedStyle(sheet).transitionDuration;
+    const instant = reduced || duration.split(',').every((part) => Number.parseFloat(part) === 0);
+    if (instant) this.finishClose();
+    else this.closeTimer = window.setTimeout(() => this.finishClose(), SHEET_CLOSE_FALLBACK_MS);
+  }
+
+  private finishClose(): void {
+    this.closeTimer = 0;
+    if (this.modal || !this.sheet || !this.scrim) return;
+    if (this.sheet.classList.contains('is-open')) return;
+    this.sheet.hidden = true;
+    this.scrim.hidden = true;
+    this.sync();
+  }
+
+  dispose(): void {
+    this.controller.abort();
+    window.clearTimeout(this.closeTimer);
+    if (this.modal) {
+      const handle = this.modal;
+      this.modal = null;
+      handle.close();
+    }
+    if (this.sheet) {
+      this.sheet.classList.remove('is-open');
+      this.sheet.hidden = true;
+    }
+    if (this.scrim) {
+      this.scrim.classList.remove('is-open');
+      this.scrim.hidden = true;
+    }
+  }
 }
 
 function mountDirSort(): IslandCleanup {
@@ -200,70 +467,40 @@ function mountDirSort(): IslandCleanup {
   const headEl = head;
   const rows = Array.from(listEl.querySelectorAll<HTMLElement>(':scope > .dir-row'));
   if (rows.length === 0) return () => {};
-  const buttons = Array.from(headEl.querySelectorAll<HTMLButtonElement>('.dir-sort'));
-  let state: { key: SortKey | null; dir: SortDir } = { key: null, dir: 'asc' };
-
-  function nameOf(row: HTMLElement): string {
-    return row.querySelector('.nm')?.textContent ?? '';
-  }
-
-  function compareRows(a: HTMLElement, b: HTMLElement): number {
-    const aDir = a.dataset.kind === 'dir';
-    const bDir = b.dataset.kind === 'dir';
-    if (aDir !== bDir) return aDir ? -1 : 1;
-    let primary = 0;
-    if (state.key === 'name' || state.key === null) {
-      primary = compareText(nameOf(a), nameOf(b));
-    } else if (state.key === 'time' || !aDir) {
-      const attr = state.key === 'size' ? 'size' : 'mtime';
-      const left = Number(a.dataset[attr] ?? '0');
-      const right = Number(b.dataset[attr] ?? '0');
-      primary = left === right ? 0 : left < right ? -1 : 1;
-    }
-    if (primary === 0) return compareText(nameOf(a), nameOf(b));
-    return state.dir === 'desc' ? -primary : primary;
-  }
-
-  function updateHead(): void {
-    for (const col of headEl.querySelectorAll<HTMLElement>('.head-col')) {
-      const button = col.querySelector<HTMLButtonElement>('.dir-sort');
-      const key = button?.dataset.sort;
-      if (!key) continue;
-      if (key === state.key) {
-        col.setAttribute('aria-sort', state.dir === 'asc' ? 'ascending' : 'descending');
-      } else {
-        col.setAttribute('aria-sort', 'none');
-      }
-    }
-  }
-
-  function applySort(): void {
-    const sorted = rows.slice().sort(compareRows);
+  // One `{key, dir}` state for both the desktop header and the mobile sheet;
+  // `name · asc` is the server order and the initial `aria-sort="ascending"`.
+  const state: DirSortState = { key: 'name', dir: 'asc' };
+  let syncMobile: (() => void) | null = null;
+  const applySort = (): void => {
+    const sorted = rows.slice().sort((a, b) => compareDirRows(a, b, state));
     for (const row of sorted) listEl.appendChild(row);
-    updateHead();
-  }
-
+    updateSortHead(headEl, state);
+    syncMobile?.();
+  };
+  const mobile = new MobileSortSheet(state, applySort);
+  syncMobile = () => mobile.sync();
   const cleanups: IslandCleanup[] = [];
-  for (const button of buttons) {
+  for (const button of headEl.querySelectorAll<HTMLButtonElement>('.dir-sort')) {
     button.disabled = false;
     const onClick = (): void => {
-      const key = button.dataset.sort;
-      if (key !== 'name' && key !== 'size' && key !== 'time') return;
+      const key = sortKeyOf(button.dataset.sort);
+      if (!key) return;
       if (state.key === key) {
-        state = { key, dir: state.dir === 'asc' ? 'desc' : 'asc' };
-      } else if (state.key === null && key === 'name') {
-        state = { key, dir: 'desc' };
+        state.dir = state.dir === 'asc' ? 'desc' : 'asc';
       } else {
-        state = { key, dir: 'asc' };
+        state.key = key;
+        state.dir = 'asc';
       }
       applySort();
     };
     button.addEventListener('click', onClick);
     cleanups.push(() => button.removeEventListener('click', onClick));
   }
-  updateHead();
+  updateSortHead(headEl, state);
+  mobile.sync();
   return () => {
     for (const cleanup of cleanups) cleanup();
+    mobile.dispose();
   };
 }
 

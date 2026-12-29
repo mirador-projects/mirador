@@ -7,11 +7,14 @@
  * outside should dismiss. Callers stay responsible for visibility,
  * `aria-expanded`, focus movement, positioning and native `<dialog>` cancel.
  */
-export type DismissReason = 'escape' | 'outside';
+export type DismissReason = 'escape' | 'outside' | 'parent';
 
 export interface DismissLayer {
   /** Stable id; pushing an id that is already registered replaces it. */
   id: string;
+  /** Layer that opened this one. A child never dismisses its parent on its own,
+   *  and dismissing the parent dismisses its children first. */
+  parentId?: string;
   /** True when the target belongs to this layer (trigger + panel). */
   contains?: (target: Node) => boolean;
   /** Called after the layer has been removed from the stack. */
@@ -33,8 +36,19 @@ function removeLayer(layer: DismissLayer): void {
   if (layers.length === 0) detach();
 }
 
+function dismissChildren(parentId: string, reason: DismissReason): void {
+  // Snapshot: callbacks may close or replace other layers.
+  for (const layer of layers.slice().reverse()) {
+    if (layer.parentId === parentId && layers.includes(layer)) {
+      dismissLayer(layer, reason);
+    }
+  }
+}
+
 function dismissLayer(layer: DismissLayer, reason: DismissReason): void {
+  if (!layers.includes(layer)) return;
   removeLayer(layer);
+  dismissChildren(layer.id, 'parent');
   layer.onDismiss(reason);
 }
 
@@ -82,7 +96,13 @@ export function pushLayer(layer: DismissLayer): () => void {
   }
   layers.push(layer);
   attach();
-  return () => removeLayer(layer);
+  return () => {
+    if (!layers.includes(layer)) return;
+    // Closing a parent (menu toggle, command, resize, ...) closes its submenus
+    // first; dismissing a child through the stack does not touch the parent.
+    dismissChildren(layer.id, 'parent');
+    removeLayer(layer);
+  };
 }
 
 /** Dismiss the top layer programmatically, e.g. from a keyboard shortcut. */
@@ -92,4 +112,29 @@ export function closeTopLayer(reason: DismissReason = 'escape'): boolean {
   if (reason === 'escape' && top.dismissOnEscape === false) return false;
   dismissLayer(top, reason);
   return true;
+}
+
+/** Id of the topmost open layer whose trigger/panel contains `target`. */
+export function layerIdContaining(target: Node): string | undefined {
+  for (let index = layers.length - 1; index >= 0; index -= 1) {
+    const layer = layers[index];
+    if (layer.contains?.(target)) return layer.id;
+  }
+  return undefined;
+}
+
+/** Dismiss the topmost open layer that contains `target` (e.g. the parent
+ *  menu of a command that was just chosen from its submenu). */
+export function dismissLayerContaining(
+  target: Node,
+  reason: DismissReason = 'outside',
+): boolean {
+  for (let index = layers.length - 1; index >= 0; index -= 1) {
+    const layer = layers[index];
+    if (layer.contains?.(target)) {
+      dismissLayer(layer, reason);
+      return true;
+    }
+  }
+  return false;
 }

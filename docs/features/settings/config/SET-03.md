@@ -54,13 +54,13 @@ biome = "/opt/homebrew/bin/biome"
 4. 序列化为 `PluginConfigFile { plugins, formatter_paths, format_max_upload_bytes: Some(...) }` 的 pretty TOML 并保存在内存中，**不写盘**；`plugins.toml` 保持原样，revision 不变。
 5. `write()` 调用 `write_atomic(path, text, WriteMode::Private, AtomicFallback::ReadTempOrEmpty)` 写入但**不释放锁**；`commit()` 是写后释放锁的快捷封装，`PreparedPluginConfigUpdate` 在 commit 前丢弃只释放锁。`update_plugin_config` 是 prepare+commit 的快捷封装。
 
-写入形状固定为：先 `format_max_upload_bytes = "<值>"` 标量，再 `[plugins]` 表（即使为空也会写出），最后 `[formatter_paths]`（为空时省略该表）。全局保存时 `formatter_paths` 由表单的 `formatter_path_*` 字段整体重建；未知工具参数返回 400 `不支持的格式化工具：<command>`，非绝对路径返回 400 `<command> 的路径必须是服务器上的绝对路径`，路径过长或含 NUL/换行返回 400 格式错误；空字符串表示清除该工具路径。因此保存会丢弃 `plugins.toml` 里已有的未知工具项与空路径项，保留 `[plugins]` 中的条目；`format_max_upload_bytes` 在表单未提供 `format_max_upload_bytes`/`_value` 字段时保留当前文件值，否则按表单值校验（0 报错 `格式化器上传上限必须大于 0`）并写入。`plugins.lock` 在成功后保留；成功提交后不留下 `plugins.toml.tmp`；失败时按 SET-02 的回滚流程清理临时文件并恢复旧配置。
+写入形状固定为：先 `format_max_upload_bytes = "<值>"` 标量，再 `[plugins]` 表（即使为空也会写出），最后 `[formatter_paths]`（为空时省略该表）。全局保存时 `formatter_paths` 由表单的 `formatter_path_*` 字段整体重建；未知工具参数返回 400 `不支持的格式化工具：<command>`，非绝对路径返回 400 `<command> 的路径必须是服务器上的绝对路径`，路径过长或含 NUL/换行返回 400 格式错误；空字符串表示清除该工具路径。因此保存会丢弃 `plugins.toml` 里已有的未知工具项与空路径项，保留 `[plugins]` 中的条目；`format_max_upload_bytes` 在表单未提供 `format_max_upload_bytes`/`_value` 字段时保留当前文件值，否则按表单值校验（0 报错 `格式化器上传上限必须大于 0`）并写入。**双值与回显**：同一格同时提交非空路径与上传文件时，从 `plugins.toml` 读到的当前 `formatter_paths` 值等于提交路径则视为旧页面/无 JS 的回显，由上传替换；不同新路径返回 400 `格式化器 <command> 不能既填路径又上传文件，请刷新页面后重试。`，不写工具或配置。校验顺序为路径校验 → 上传上限 413 → 双值 400 → 格式化器身份校验 400 → 插件 revision 409 → 写工具/提交；身份校验对全部非空 formatter 格执行（上传必验、已存在路径探测、缺失路径跳过），失败不写工具/配置并清理临时探测文件，详见 SET-06；配置结构与整体替换语义不变（空值仍表示清除）。`plugins.lock` 在成功后保留；成功提交后不留下 `plugins.toml.tmp`；失败时按 SET-02 的回滚流程清理临时文件并恢复旧配置。
 
 **共享与生效时机。**
 
 - `formatter_paths`：宿主在进程启动时由 `PluginHost::load(&effective.plugins)` 读取一次（主服务与按需设置页进程各自加载）。工具解析顺序为配置的绝对可执行路径 → `PATH` 探测 → 内置回退；配了不存在/不可执行的路径会回退 PATH，并可能让 `format-system-<command>` 记录为不可用（找不到可执行文件）。运行中的进程不会感知 `plugins.toml` 的后续修改；保存并重启或新启动的运行单元才会使用新路径。改配置后旧单元继续用旧提供者、新单元使用新配置（集成实测：`.json` 从 `system-biome-json` 切回 `prettier-json`）。
 - 上传上限：只在全局保存上传工具文件时生效。`format_max_upload_limit()` 每次调用重新读文件；全局表单省略限制字段时使用当前文件的有效上限；同一次保存里提高上限并上传大文件会按新上限校验并写入新值，否则超限返回 413 `可执行文件超过上传上限（<大小> 字节）`，且不写任何配置文件或工具文件。该上限不限制 `/_format` 的格式化输入/输出（那由运行单元 `settings.toml` 的 `format_max_output_bytes`/`format_max_concurrency` 控制）。
-- 工具文件：全局保存把上传的可执行文件写入 `<配置目录>/tools/<command>-<sha256(bytes) 前 6 字节的 12 位十六进制>`（Windows 加 `.exe`），目录与文件权限为 0755；先写 `.command.tmp` 再 rename，失败时删目标重试/直接写。内容寻址：相同字节重复上传复用同一路径并覆盖，不同字节生成新文件；旧工具文件不会清理；路径写入 `plugins.toml` 的 `formatter_paths` 使用 canonical 配置目录的绝对路径。上传大小校验在写工具文件与提交配置之前执行；revision 冲突或上传校验失败时不会写工具文件；配置提交失败时本次新建的工具文件会被回滚删除（见 SET-02 提交与回滚）。
+- 工具文件：全局保存把上传的可执行文件写入 `<配置目录>/tools/<command>-<sha256(bytes) 前 6 字节的 12 位十六进制>`（Windows 加 `.exe`），目录与文件权限为 0755；先写 `.command.tmp` 再 rename，失败时删目标重试/直接写。内容寻址：相同字节重复上传复用同一路径并覆盖，不同字节生成新文件；旧工具文件不会清理；路径写入 `plugins.toml` 的 `formatter_paths` 使用 canonical 配置目录的绝对路径。上传大小校验与双值校验都在写工具文件与提交配置之前执行；revision 冲突、双值 400 或上传校验失败时不会写工具文件或配置；配置提交失败时本次新建的工具文件会被回滚删除（见 SET-02 提交与回滚）。
 
 ## 分支矩阵
 
@@ -83,19 +83,22 @@ biome = "/opt/homebrew/bin/biome"
 | 整体重写形状 | 已有 `[plugins]`、未知/空路径、上传上限 32M，更新一个路径 | `[plugins]` 与上限保留；未知/空路径被清除；保留路径与新路径并存；旧 revision 被拒绝；新 revision 匹配文件 | 单元 |
 | 清空路径 | 闭包清空 `formatter_paths` | `[formatter_paths]` 表省略；`[plugins]` 与上传上限仍写出 | 单元 |
 | 全局保存形状 | 表单只提交部分路径，无上传/无上限字段 | 保留当前 `format_max_upload_bytes`；`[plugins]` 原样保留；`formatter_paths` 按表单整体替换并丢弃未知/空项 | 集成 |
+| 双值冲突 | 当前路径 16B 上限下提交新路径 + 小文件 | 400 `格式化器 biome 不能既填路径又上传文件，请刷新页面后重试。`；`plugins.toml` 与 `tools/` 不变 | 集成 |
+| 身份校验顺序 | 有效上传但 revision 过期；错文件 + 旧 revision | 前者身份校验通过后 409；后者身份校验先失败返回 400（统一按 SET-06 顺序） | 集成 |
+| 当前值回显 | 提交当前已保存路径 + 新文件 | 视为旧页面回显，上传替换该格；`plugins.toml` 指向新工具，旧工具保留 | 集成 |
 | `[plugins]` 不被消费 | `plugins.toml` 写 `format-prettier = false`，运行单元未覆盖 | 宿主仍启用 Prettier（设置页勾选、`.json` 提供者为 `prettier-json`）；文件被运行/设置页读取但不重写 | 单元 + 集成 |
 | 宿主读取覆盖 | `PluginHost::load(&BTreeMap::new())` 与传入 `format-prettier=false` | 前者 Prettier active；后者 Disabled 且 `reason=插件配置中已关闭` | 单元 |
 | 路径生效时机 | 配置 `biome` 指向可执行文件启动单元 A，运行中改写 plugins.toml，再启动 B | A 持续使用 `system-biome-json`；B 回退 `prettier-json` | 集成 |
 | 内容寻址工具 | 同一字节重复上传 / 新字节上传 / 不同命令同字节 | 文件名 `<command>-<12hex>`；同字节复用同路径；新字节新增文件且旧文件保留 | 集成 |
 | 工具权限 | 上传后可执行文件与 tools 目录 | 文件 0755、字节一致、绝对路径写入 `formatter_paths` | 集成 |
-| 上传上限执行 | 当前文件上限 16B，上传 32B；同一保存把上限改为 1024B 再上传 32B | 前者 413 `可执行文件超过上传上限（16 字节）` 且不写配置/工具；后者 303，写入新上限与工具文件 | 集成 |
+| 上传上限执行 | 当前文件上限 128B，上传 200B 探针脚本；同一保存把上限改为 1024B 再上传 | 前者 413 `可执行文件超过上传上限（128 字节）` 且不写配置/工具；后者 303，写入新上限与工具文件 | 集成 |
 | 诊断可见性 | 非法上限 + 未知工具路径 | 运行单元设置页 `plugin-diagnostics` 列出两条诊断；全局页不展示诊断列表 | 单元（宿主诊断）+ 集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/settings/config/SET-03/README.md`](../../../../tests/fixtures/settings/config/SET-03/README.md)。`root/` 含 `doc.md`、`script.js`、`data.json`；`plugins.toml`、`plugins.lock`、`tools/`、可执行假工具、运行单元与全局设置进程均在临时配置目录生成。
 - 单元测试：`tests/unit_settings.rs::config::set_03_plugins_shared_diagnostics_and_revision`，位于 [`tests/unit/settings/config/set_03_plugins_shared_diagnostics_and_revision.rs`](../../../../tests/unit/settings/config/set_03_plugins_shared_diagnostics_and_revision.rs)。覆盖默认值、工具白名单/命令列表、合法与未知/空/相对路径、非法与 0 上传上限、损坏/非 UTF-8 读取与原始字节 revision、prepare 暂存/阻塞锁/revision/闭包失败/整体重写/清空路径、宿主忽略 `[plugins]` 并消费传入 overrides、路径在宿主启动时生效、诊断并入宿主。测试直接向显式临时目录调用 `load_plugin_config_in`/`format_max_upload_limit_in`/`plugin_config_revision_in`/`prepare_plugin_config_update_in`/`update_plugin_config_in`，宿主消费用例用 `PluginHostEnv::default().with_config_dir(...).with_path_dirs(...)` + `PluginHost::load_with_env` 注入，不改进程环境、不启动 helper 子进程。
-- 集成测试：`tests/integration/settings/config.mjs` 的 `SET-03`（`browser: false`），使用真实二进制、受控 `PATH`、临时配置目录与工具文件，覆盖全局页默认上限/revision、运行单元设置页诊断、`[plugins]` 不生效、原始字节 revision 与 409、缺 revision 400、全局保存形状与 `[plugins]` 保留、内容寻址上传与 0755、上传上限拒绝/同保存提升、路径跨进程生效时机。
+- 集成测试：`tests/integration/settings/config.mjs` 的 `SET-03`（`browser: false`），使用真实二进制、受控 `PATH`、临时配置目录与工具文件（假工具脚本会响应 `--version` 工具名探测；上传上限场景使用 128B 基础上限），覆盖全局页默认上限/revision、运行单元设置页诊断、`[plugins]` 不生效、原始字节 revision 与 409、缺 revision 400、全局保存形状与 `[plugins]` 保留、内容寻址上传与 0755、上传上限拒绝/同保存提升、双值 400 与当前值回显替换、路径跨进程生效时机。
 - 提交失败回滚、0600 权限与临时文件清理在 SET-02 集成场景与 config 单元测试中断言；工具上传 UI/字段校验属于 SET-06/SET-07，本功能只覆盖配置持久化与共享边界。
 
 ## 实现入口
@@ -112,7 +115,7 @@ biome = "/opt/homebrew/bin/biome"
 - **`[plugins]` 映射不被宿主消费**：`plugins.toml` 的 `[plugins]` 会被解析、在全局保存时原样保留，但 `PluginHost::load` 只消费调用方传入的 overrides（来自运行单元 `settings.toml`）。把插件开关写在 `plugins.toml` 不会生效，容易误以为配置已应用；这是当前实现事实，未修改生产代码。
 - **全局页不展示插件配置诊断**：`load_plugin_config` 返回的诊断只在运行单元设置页的插件页脚出现；全局页丢弃诊断。上传上限非法、未知工具路径在全局页表现为“静默回退默认值”，直到保存后未知/空路径项被永久移除，诊断随之消失。疑似 UX/可观测性缺口，已记录未修复。
 - 在 `plugins.toml` 可解析时，全局保存保留 `[plugins]` 条目（也不消费它）；若原文件解析失败，加载得到默认空 map，保存会把损坏内容按规范形状重写并丢失原 `[plugins]`。`[formatter_paths]` 每次全局保存按表单整体替换，因此手写的未知工具/空路径/未在表单出现的受支持工具路径都会在保存时丢失。
-- 相对路径在加载层不校验且无诊断；宿主只在 `is_absolute()` 时使用配置路径，否则回退 PATH；全局表单提交会以 400 拒绝相对路径，但该服务端错误没有 `data-confirm-field` 映射（`settings_error_field` 未覆盖 formatter 路径消息），只在确认弹窗内显示。
+- 相对路径在加载层不校验且无诊断；宿主只在 `is_absolute()` 时使用配置路径，否则回退 PATH；全局表单提交会以 400 拒绝相对路径，但该服务端错误没有 `data-confirm-field` 映射（`settings_error_field` 未覆盖 formatter 路径消息），只在确认弹窗内显示；格式化器双值 400 同样无字段映射。
 - `plugins.toml` 以 `WriteMode::Private`（Unix 0600）原子落盘；`plugins.lock` 保留不删除；正常提交清理 `plugins.toml.tmp`。提交失败由 SET-02 回滚流程清理临时文件并恢复旧配置；若回滚写入本身失败，只记录 stderr warning。
 - 全局保存只写 `plugins.toml` 与 `tools/`（见 SET-02）；`plugins.lock` 从 prepare 持有到 commit/回滚结束，提交失败时在锁内回滚，但不是文件系统级原子事务。
 - revision 基于原始字节：注释、空白变化同样算修改；文件缺失/不可读与空文件无法区分（都为空 hash）；非 UTF-8 文件可被哈希但加载只能是默认配置 + 诊断，随后若成功保存会被规范内容覆盖。

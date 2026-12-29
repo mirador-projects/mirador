@@ -66,16 +66,12 @@ async function tapNav(page, name) {
 }
 
 async function openDirs(page) {
-  return page.evaluate(`Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row span:last-child')).map((el) => el.textContent)`);
+  return page.evaluate(`Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row > span:not(.icon):not(.md-ripple)')).map((el) => el.textContent)`);
 }
 
 async function closeNav(page) {
   await pressEscape(page);
   return page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true'`, 1500);
-}
-
-async function resetExpanded(page) {
-  await page.evaluate(`localStorage.removeItem('mirador-nav-expanded')`);
 }
 
 async function outsidePoint(page) {
@@ -146,15 +142,20 @@ export async function runBrw08(t, ctx) {
         t.eq('BRW-08 outside click closes the nav panel', await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true' && document.documentElement.dataset.navOpen === '0'`, 2000), true);
         t.eq('BRW-08 outside click leaves focus off the toggle (recorded boundary)', await page.evaluate(`document.activeElement?.id === 'nav-toggle'`), false);
 
-        // ---------- Idle prefetch root + spine, expand current ancestors ----------
+        // ---------- Idle prefetch root + spine; directories stay collapsed ----------
         await page.goto(`${base}/l1/other.md`);
         await waitForMounted(page, 'nav');
         const idleLog = await waitForLog(page, (log) => log.some((url) => url.includes('active=l1%2Fother.md')));
         t.eq('BRW-08 nav requests the active spine at idle before the panel is opened', Boolean(idleLog && idleLog.some((url) => url.includes('active=l1%2Fother.md'))), true);
         t.eq('BRW-08 panel is still closed when the idle request is observed', await page.evaluate(`document.getElementById('nav-panel').getAttribute('aria-hidden')`), 'true');
         await openNav(page);
-        t.eq('BRW-08 opening on a file expands its ancestors and marks the active file', await page.waitFor(`(() => {
-          const open = Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row span:last-child')).map((el) => el.textContent);
+        t.eq('BRW-08 opening on a file keeps every directory collapsed', await page.waitFor(`(() => {
+          const open = Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row > span:not(.icon):not(.md-ripple)')).map((el) => el.textContent);
+          return Boolean(document.querySelector('#nav-panel .nav-tree')) && open.length === 0 && !document.querySelector('#nav-panel .nav-file.is-active');
+        })()`, 3000), true);
+        await clickNav(page, 'l1');
+        t.eq('BRW-08 expanding the current directory reveals and marks the active file', await page.waitFor(`(() => {
+          const open = Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row > span:not(.icon):not(.md-ripple)')).map((el) => el.textContent);
           const active = document.querySelector('#nav-panel .nav-file.is-active');
           return open.includes('l1') && active?.textContent.includes('other.md') && active?.getAttribute('aria-current') === 'page';
         })()`, 3000), true);
@@ -204,7 +205,6 @@ export async function runBrw08(t, ctx) {
         await page.send('Page.bringToFront');
 
         // ---------- Lazy single-level request + empty placeholder ----------
-        await resetExpanded(page);
         await page.goto(`${base}/root.md`);
         await waitForMounted(page, 'nav');
         await clearNavLog(page);
@@ -226,7 +226,6 @@ export async function runBrw08(t, ctx) {
         t.eq('BRW-08 empty lazy directory shows the 空目录 state', await page.waitFor(`document.querySelector('#nav-panel .nav-empty')?.textContent.includes('空目录')`, 3000), true);
 
         // ---------- In-flight request merging ----------
-        await resetExpanded(page);
         await page.goto(`${base}/root.md`);
         await waitForMounted(page, 'nav');
         await clearNavLog(page);
@@ -246,7 +245,6 @@ export async function runBrw08(t, ctx) {
         await setNavControl(page, {});
 
         // ---------- Desktop hover preheat (150ms, hover:hover only) ----------
-        await resetExpanded(page);
         await page.goto(`${base}/root.md`);
         await waitForMounted(page, 'nav');
         t.eq('BRW-08 desktop reports hover:hover', await page.evaluate(`matchMedia('(hover: hover)').matches`), true);
@@ -270,7 +268,6 @@ export async function runBrw08(t, ctx) {
         await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
 
         // ---------- Touch: no hover preheat, tap expands normally ----------
-        await resetExpanded(page);
         await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
         await page.setViewport(390, 844);
         await page.goto(`${base}/root.md`);
@@ -290,65 +287,60 @@ export async function runBrw08(t, ctx) {
         await page.send('Emulation.setTouchEmulationEnabled', { enabled: false });
         await page.setViewport(1440, 900);
 
-        // ---------- localStorage expansion persistence, reload refetch, corrupt/failure fallback ----------
-        await resetExpanded(page);
+        // ---------- Document-scoped expansion: fixed until refresh, then all collapsed ----------
+        await page.evaluate(`localStorage.clear()`);
         await page.goto(`${base}/root.md`);
         await waitForMounted(page, 'nav');
         await clearNavLog(page);
         await openNav(page);
+        t.eq('BRW-08 a freshly loaded page opens with every directory collapsed', await page.waitFor(`Boolean(document.querySelector('#nav-panel .nav-tree .nav-row')) && document.querySelectorAll('#nav-panel .nav-dir.is-open').length === 0`, 4000), true);
         await clickNav(page, 'other1');
         await clickNav(page, 'other2');
         await clickNav(page, 'other3');
         await waitForLog(page, (log) => log.some((url) => url.includes('dir=other1%2Fother2%2Fother3')));
         await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other4')`, 3000);
-        const stored = await page.evaluate(`localStorage.getItem('mirador-nav-expanded')`);
-        const storedList = JSON.parse(stored || '[]');
-        t.eq('BRW-08 expanded directories persist in localStorage', ['other1', 'other1/other2', 'other1/other2/other3'].every((dir) => storedList.includes(dir)), true, stored);
-        const beforeReloadLog = await readNavLog(page);
+        t.eq('BRW-08 manual expansion stays in memory without writing localStorage', await page.evaluate(`({
+          legacy: localStorage.getItem('mirador-nav-expanded'),
+          keys: Object.keys(localStorage).filter((key) => key.startsWith('mirador-nav-expanded')),
+        })`), { legacy: null, keys: [] });
+
+        // Client-side page swap remounts the nav island: same-document expansion stays fixed.
         await clearNavLog(page);
+        await page.evaluate(`window.__miradorShell.navigate('/l1/other.md')`);
+        t.eq('BRW-08 SPA swap for the expansion test lands on another document', await page.waitFor(`location.pathname === '/l1/other.md' && document.body.dataset.page === 'doc'`, 8000), true);
+        await waitForMounted(page, 'nav');
+        await openNav(page);
+        const spaRefetch = await waitForLog(page, (log) => log.some((url) => url.includes('dir=other1%2Fother2%2Fother3')), 4000);
+        t.eq('BRW-08 SPA swap keeps manually expanded directories and refetches their children', {
+          refetched: Boolean(spaRefetch && spaRefetch.some((url) => url.includes('dir=other1%2Fother2%2Fother3'))),
+          open: await page.evaluate(`(() => { const rows = Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row > span:not(.icon):not(.md-ripple)')).map((el) => el.textContent); return rows.includes('other1') && rows.includes('other2') && rows.includes('other3'); })()`),
+        }, { refetched: true, open: true });
+        t.eq('BRW-08 SPA-refetched children render after reopening the nav', await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other4')`, 3000), true);
+
+        // A full refresh starts from an empty expansion set and ignores legacy storage.
+        await page.evaluate(`localStorage.setItem('mirador-nav-expanded', '["other1","other1/other2"]')`);
         await page.reload();
         await waitForMounted(page, 'nav');
         await openNav(page);
-        const refetchLog = await waitForLog(page, (log) => log.some((url) => url.includes('dir=other1%2Fother2%2Fother3')), 4000);
-        t.eq('BRW-08 reload restores expanded dirs and refetches children instead of caching them across pages', {
-          beforeReloadFetched: beforeReloadLog.some((url) => url.includes('dir=other1%2Fother2%2Fother3')),
-          refetched: Boolean(refetchLog && refetchLog.some((url) => url.includes('dir=other1%2Fother2%2Fother3'))),
-          open: await page.evaluate(`(() => { const rows = Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row span:last-child')).map((el) => el.textContent); return rows.includes('other1') && rows.includes('other2') && rows.includes('other3'); })()`),
-        }, { beforeReloadFetched: true, refetched: true, open: true });
-        t.eq('BRW-08 reloaded children render after the refetch', await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other4')`, 3000), true);
+        await sleep(120);
+        t.eq('BRW-08 full refresh collapses every directory and ignores legacy expanded storage', await page.evaluate(`({
+          open: Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row > span:not(.icon):not(.md-ripple)')).map((el) => el.textContent),
+          legacy: localStorage.getItem('mirador-nav-expanded'),
+          errors: window.__miradorIslands.errors,
+        })`), { open: [], legacy: '["other1","other1/other2"]', errors: [] });
 
-        // Corrupt localStorage is ignored without errors.
+        // Corrupt legacy storage is ignored without errors too.
         await page.evaluate(`localStorage.setItem('mirador-nav-expanded', '{broken')`);
         await page.reload();
         await waitForMounted(page, 'nav');
         await openNav(page);
         await sleep(120);
-        t.eq('BRW-08 corrupt expanded storage is ignored, leaving only path ancestors open', await page.evaluate(`({
-          open: Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row span:last-child')).map((el) => el.textContent),
+        t.eq('BRW-08 corrupt legacy storage is ignored, leaving every directory collapsed', await page.evaluate(`({
+          open: Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row > span:not(.icon):not(.md-ripple)')).map((el) => el.textContent),
           errors: window.__miradorIslands.errors,
         })`), { open: [], errors: [] });
 
-        // Storage failures (private mode) fall back to in-memory expansion.
-        await page.evaluate(`localStorage.removeItem('mirador-nav-expanded')`);
-        await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-          const get = Storage.prototype.getItem;
-          const set = Storage.prototype.setItem;
-          Storage.prototype.getItem = function (key) { if (key === 'mirador-nav-expanded') throw new Error('denied'); return get.call(this, key); };
-          Storage.prototype.setItem = function (key, value) { if (key === 'mirador-nav-expanded') throw new Error('denied'); return set.call(this, key, value); };
-        })();` });
-        await page.reload();
-        await waitForMounted(page, 'nav');
-        await openNav(page);
-        await clickNav(page, 'other1');
-        await clickNav(page, 'other2');
-        t.eq('BRW-08 storage failures still allow in-memory expansion without island errors', await page.evaluate(`({
-          l2: Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other2'),
-          l3: Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other3'),
-          errors: window.__miradorIslands.errors,
-        })`), { l2: true, l3: true, errors: [] });
-
         // ---------- Loading, dir failure retry, root failure retry ----------
-        await resetExpanded(page);
         await setNavControl(page, { slow: 400 });
         await page.reload();
         await waitForMounted(page, 'nav');
@@ -358,7 +350,6 @@ export async function runBrw08(t, ctx) {
         await setNavControl(page, {});
 
         await clearNavLog(page);
-        await resetExpanded(page);
         await setNavControl(page, { failOnce: ['dir=other1%2Fother2%2Fother3'] });
         await page.reload();
         await waitForMounted(page, 'nav');
@@ -374,7 +365,6 @@ export async function runBrw08(t, ctx) {
         t.eq('BRW-08 dir retry refetches and renders the children', await page.waitFor(`Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'other4')`, 3000), true);
         t.eq('BRW-08 dir failure then retry issues two dir requests in total', (await readNavLog(page)).filter((url) => url.includes('dir=other1%2Fother2%2Fother3')).length, 2);
 
-        await resetExpanded(page);
         await setNavControl(page, { fail: ['__mirador=nav'] });
         await page.reload();
         await waitForMounted(page, 'nav');
@@ -389,11 +379,15 @@ export async function runBrw08(t, ctx) {
         t.eq('BRW-08 root retry leaves no island errors', await page.evaluate(`window.__miradorIslands.errors`), []);
 
         // ---------- Active file scrolls into view ----------
-        await resetExpanded(page);
         await page.goto(`${base}/many/file-39.md`);
         await waitForMounted(page, 'nav');
         await openNav(page);
-        t.eq('BRW-08 current file is marked active in the nav tree', await page.waitFor(`document.querySelector('#nav-panel .nav-file.is-active')?.textContent.includes('file-39.md')`, 3000), true);
+        t.eq('BRW-08 deep current file starts hidden while every directory is collapsed', await page.evaluate(`({
+          open: Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row > span:not(.icon):not(.md-ripple)')).map((el) => el.textContent),
+          active: Boolean(document.querySelector('#nav-panel .nav-file.is-active')),
+        })`), { open: [], active: false });
+        await clickNav(page, 'many');
+        t.eq('BRW-08 current file is marked active once its directory is expanded', await page.waitFor(`document.querySelector('#nav-panel .nav-file.is-active')?.textContent.includes('file-39.md')`, 3000), true);
         t.eq('BRW-08 active file scrolls into the visible panel area', await page.waitFor(`(() => {
           const panel = document.getElementById('nav-panel');
           const active = panel.querySelector('.nav-file.is-active');
@@ -402,10 +396,9 @@ export async function runBrw08(t, ctx) {
           const ar = active.getBoundingClientRect();
           return panel.scrollTop > 0 && ar.top >= pr.top && ar.bottom <= pr.bottom && ar.height > 0;
         })()`, 3000), true);
-        t.eq('BRW-08 current directory ancestor is expanded', (await openDirs(page)).includes('many'), true);
+        t.eq('BRW-08 current directory ancestor is expanded after the click', (await openDirs(page)).includes('many'), true);
 
         // ---------- Mobile drawer + scrim ----------
-        await resetExpanded(page);
         await page.setViewport(390, 844);
         await page.goto(`${base}/root.md`);
         await waitForMounted(page, 'nav');
@@ -427,12 +420,18 @@ export async function runBrw08(t, ctx) {
         t.eq('BRW-08 clicking the scrim closes the mobile drawer', await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true' && document.documentElement.dataset.navOpen === '0' && getComputedStyle(document.getElementById('nav-scrim')).display === 'none'`, 2000), true);
         await page.setViewport(1440, 900);
 
-        // ---------- Root current directory expands itself ----------
+        // ---------- Opening on a directory keeps every directory collapsed ----------
         await page.goto(`${base}/l1/l2/`);
         await waitForMounted(page, 'nav');
         await openNav(page);
-        t.eq('BRW-08 opening on a directory expands the directory path itself', await page.waitFor(`(() => {
-          const open = Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row span:last-child')).map((el) => el.textContent);
+        t.eq('BRW-08 opening on a directory keeps every directory collapsed', await page.waitFor(`(() => {
+          const open = Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row > span:not(.icon):not(.md-ripple)')).map((el) => el.textContent);
+          return Boolean(document.querySelector('#nav-panel .nav-tree')) && open.length === 0 && !Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'l3');
+        })()`, 3000), true);
+        await clickNav(page, 'l1');
+        await clickNav(page, 'l2');
+        t.eq('BRW-08 manually expanding the directory path reveals its children', await page.waitFor(`(() => {
+          const open = Array.from(document.querySelectorAll('#nav-panel .nav-dir.is-open > .nav-row > span:not(.icon):not(.md-ripple)')).map((el) => el.textContent);
           return open.includes('l1') && open.includes('l2') && Array.from(document.querySelectorAll('#nav-panel .nav-row')).some((row) => row.textContent.trim() === 'l3');
         })()`, 3000), true);
         await closeNav(page);
@@ -441,7 +440,6 @@ export async function runBrw08(t, ctx) {
         await chmod(join(root, 'alpha'), 0o000);
         const alphaRestricted = await readdir(join(root, 'alpha')).then(() => false, () => true);
         if (alphaRestricted) {
-          await resetExpanded(page);
           await page.goto(`${base}/root.md`);
           await waitForMounted(page, 'nav');
           await openNav(page);

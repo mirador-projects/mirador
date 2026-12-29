@@ -19,6 +19,8 @@ integration: tests/integration/settings/page.mjs
 每个插件卡片一个 `plugin-<id>` 键；`tls_clear` 仅在配置 TLS 时出现；全局页只有
 `format_max_upload_bytes` 1 个键，没有插件卡片、Trust/安全级别帮助或 TLS 帮助。帮助文案是单源：
 长说明只在面板内，字段标题只保留短标签；插件卡片按 `plugin-<id>` 键各自输出触发器与面板。
+压缩包解压缓存帮助说明真实生命周期：打开压缩包会先解压到系统临时目录，超过上限自动清理最久未用的缓存，
+正常退出 mirador 后缓存自动删除；修改上限需保存并重启才生效，重启时也会清空当前缓存（不再写“缓存可随时清理”）。
 
 交互（`settings-help.ts`）：桌面悬停或键盘聚焦打开浮层（`position: fixed`，贴在当前字段
 控件下方，放不下时翻到上方，始终限制在视口内）；指针可移入面板，离开触发/面板 170ms 后
@@ -48,6 +50,7 @@ integration: tests/integration/settings/page.mjs
 | 翻转 | 视口底部附近 | 空间不足时 `is-above` 且仍在视口内 | 集成 |
 | 窄屏 | ≤720px | 悬停不开；点击内联、非 fixed、不横向溢出；单开 | 集成 |
 | 全局差异 | 全局设置页 | 只有 `format_max_upload_bytes` 1 个帮助键；无 Trust/安全级别/插件依赖/插件卡片/TLS | 单元 + 集成 |
+| 压缩包缓存帮助 | `archive_cache_bytes` 面板 | 说明先解压到系统临时目录、自动清理最久未用、正常退出自动删除、改上限需保存并重启且重启清空缓存；不含“缓存可随时清理” | 单元 |
 
 ## 验证映射
 

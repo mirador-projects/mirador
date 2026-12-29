@@ -169,7 +169,7 @@ group('UI-07 — loading overlay timing, copy, a11y and CSS fallbacks');
 includes('UI-07', 'web/src/ui/loading.ts', [
   ['navigation anti-flash delay is 180ms', 'const NAVIGATION_DELAY = 180;'],
   ['navigation fallback timeout is 15000ms', 'const NAVIGATION_TIMEOUT = 15000;'],
-  ['loading copy for extract scene', '正在解压…'],
+  ['loading copy for extract scene', '正在打开压缩包…'],
   ['loading copy for format scene', '正在格式化…'],
   ['loading copy for export scene', '正在导出…'],
   ['loading copy for navigation scenes', '正在加载…'],
@@ -655,7 +655,7 @@ includes('MED-02', 'web/src/islands/media.tsx', [
   ['media viewer host class is stable', 'host.className = "media-viewer-host";'],
 ]);
 includes('MED-02', 'src/server/page.rs', [
-  ['page islands are manifest-driven', 'fn page_islands(page: &Page, is_doc: bool, source_lite: bool) -> String {'],
+  ['page islands are manifest-driven', 'fn page_islands(page: &Page, is_doc: bool, source_lite: bool, show_nav: bool) -> String {'],
   ['source lite pages omit source and minimap islands', 'if page.kind == PageKind::Source && !source_lite {\n        islands.extend(["source", "minimap"]);'],
 ]);
 excludes('MED-02', 'src/server/page.rs', [
@@ -760,7 +760,7 @@ includes('PLG-04', 'src/server/settings_help.rs', [
   ['core shell has a help entry', 'id: "core-shell"'],
   ['prettier plugin has a help entry', 'id: "format-prettier"'],
   ['java prettier plugin has a help entry', 'id: "format-prettier-java"'],
-  ['system formatter help explains missing executable', '未找到可执行文件时不生效'],
+  ['system formatter help explains missing executable', '找不到可执行文件时不生效'],
 ]);
 excludes('PLG-04', 'src/server/settings_help.rs', [
   ['removed ext feature plugin help entries are absent', 'id: "ext-'],

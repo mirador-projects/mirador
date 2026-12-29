@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 anyhow = "1"
 axum = { version = "0.8", features = ["multipart"] }
+futures-core = "0.3"
 bzip2 = "0.6"
 chardetng = "1.0"
 clap = { version = "4", features = ["derive"] }
@@ -33,7 +34,7 @@ tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio-util = { version = "0.7", features = ["io"] }
 tower-http = { version = "0.7", features = ["compression-gzip", "compression-br"] }
-toml = "1"
+toml = { version = "1", features = ["preserve_order"] }
 walkdir = "3"
 zip = { version = "9", default-features = false, features = ["aes-crypto", "deflate-flate2", "bzip2", "zstd", "lzma", "deflate64", "time"] }
 zeroize = "1"

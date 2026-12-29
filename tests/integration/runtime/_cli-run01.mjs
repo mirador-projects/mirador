@@ -4,6 +4,7 @@ import {
   existsSync,
   freePort,
   occupyPort,
+  firstRoot,
   readSettings,
   realpath,
   runCli,
@@ -86,7 +87,10 @@ export const feature = {
         '[default: 4G]',
         '[default: 256M]',
         '[default: 32M]',
-        '无认证，整个 root 可读',
+        '无认证，所有根目录可读',
+        '单根可用路径（保存为根名 default）或 name:path',
+        '多根每项用 name:path',
+        '相对路径含冒号时写成 ./foo:bar',
         '必须与 --tls-key 同时提供',
       ]) {
         t.includes(`run help documents ${needle}`, result.stdout, needle);
@@ -164,7 +168,7 @@ export const feature = {
       let settings = await readSettings(cfgDefaults, 'defaults');
       t.eq('default run stores host 127.0.0.1', settings.fields.host, '127.0.0.1');
       t.eq('default run stores the requested port', settings.fields.port, port1);
-      t.eq('default run stores canonical root', settings.fields.root, canonicalRoot);
+      t.eq('default run stores canonical root', firstRoot(settings), canonicalRoot);
       t.eq('default run stores no html_port', 'html_port' in settings.fields, false);
       t.eq('default run stores no safe flag', 'safe' in settings.fields, false);
       t.eq('default run stores max_preview 20M', settings.fields.max_preview, '20M');

@@ -263,7 +263,7 @@ async fn lock_endpoint_boundaries_and_no_cookie() {
 }
 
 #[tokio::test]
-async fn tls_cookie_is_secure_and_settings_csp_keeps_frame_guards() {
+async fn tls_main_keeps_settings_link_http_and_settings_csp_keeps_frame_guards() {
     let tls = Harness::with(Options {
         listening_tls: true,
         ..Options::default()
@@ -271,9 +271,9 @@ async fn tls_cookie_is_secure_and_settings_csp_keeps_frame_guards() {
     let link = tls.generate_link();
     let reply = tls.exchange(&link.token).await;
     assert_eq!(reply.status, StatusCode::SEE_OTHER);
-    assert!(reply.header("set-cookie").unwrap().contains("; Secure"));
-    let secure_cookie = reply.cookie().unwrap();
-    let page = tls.page(&secure_cookie).await;
+    assert!(!reply.header("set-cookie").unwrap().contains("; Secure"));
+    let cookie = reply.cookie().unwrap();
+    let page = tls.page(&cookie).await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(
         page.header("content-security-policy")

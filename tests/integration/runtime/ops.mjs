@@ -144,6 +144,8 @@ export const features = [
               t.eq('JSON beta settings origin is empty', jsonBeta?.settings_origin, '');
               t.eq('JSON beta exposes settings-link command', jsonBeta?.settings_link_command, 'mirador settings-link beta');
               t.includes('JSON keeps full root path', jsonBeta?.root || '', 'RUN-10');
+              t.eq('JSON beta roots list has one named default root', jsonBeta?.roots, [{ name: 'default', path: jsonBeta?.root }]);
+              t.eq('JSON team roots list is present', Array.isArray(jsonTeam?.roots) && jsonTeam.roots.length === 1, true);
               t.includes('JSON keeps full config dir', jsonBeta?.config_dir || '', join('instances', 'beta'));
 
               const emptyDir = await mkdtemp(join(tmpdir(), 'mirador-run10-empty-'));

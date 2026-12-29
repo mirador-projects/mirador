@@ -82,12 +82,12 @@ async fn main() -> anyhow::Result<()> {
             fsutil::AtomicFallback::Memory,
         )?;
     }
-    let stored = settings::load_stored_from(&location.settings_path());
+    let stored = settings::load_stored_checked(&location.settings_path())?;
     settings::apply_stored(&mut cli, &stored, &explicit);
     if report_running_run_unit(&base_dir, &location, &run_name) {
         return Ok(());
     }
-    let root = cli.resolve_root()?;
+    let roots = settings::resolve_run_roots(&cli, &stored, &explicit)?;
     let max_preview = cli.max_preview_bytes()?;
     let export_max_bytes = cli.export_max_bytes_value()?;
     let limits = cli.limits()?;
@@ -95,7 +95,7 @@ async fn main() -> anyhow::Result<()> {
         None => None,
         Some((cert, key)) => Some(server::load_tls(cert, key)?),
     };
-    let mut effective = settings::EffectiveSettings::from_cli(&cli, &root);
+    let mut effective = settings::EffectiveSettings::from_cli_roots(&cli, roots.clone());
     effective.plugins = stored.plugins.clone();
     settings::save_stored_to(&location.settings_path(), &effective.to_stored())?;
 
@@ -104,7 +104,7 @@ async fn main() -> anyhow::Result<()> {
     let instance_lock = instance::InstanceLock::acquire_code(&base_dir, &code)?;
     let runtime_context = Arc::new(instance::RuntimeContext::new(
         base_dir.clone(),
-        root.clone(),
+        roots.clone(),
         code,
         instance_lock.path().to_path_buf(),
         location,
@@ -112,7 +112,7 @@ async fn main() -> anyhow::Result<()> {
 
     let outcome = server::run(
         cli.clone(),
-        root.clone(),
+        roots,
         max_preview,
         export_max_bytes,
         limits,

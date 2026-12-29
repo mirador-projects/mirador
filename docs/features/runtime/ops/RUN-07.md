@@ -11,9 +11,9 @@ integration: tests/integration/runtime/ops.mjs
 
 `mirador settings-link <名字>` 在在线运行记录中按 canonical `config_dir` 查找该运行单元（`find_live_run_unit`）。单元不存在、没有在线实例、或名字非法时退出 1，报「找不到运行单元 <名字> 的运行中实例；可用 mirador instances 查看」。命中后先停止该运行码已有的设置进程（写入 `run/<code>.settings.stop`，轮询等待 `run/locks/settings-<code>.lock` 释放，最长 3 秒；超时报「旧设置页进程未能及时退出」），再删除旧 ready 文件并启动隐藏子命令 `__settings-serve <code> --ready-file <...>`，继承 `MIRADOR_CONFIG_DIR`，最多等待 5 秒读取 ready 文件；设置进程提前退出、写入 `ERROR:` 或超时都会使命令失败。
 
-设置进程持有进程锁 `run/locks/settings-<code>.lock`，从运行记录还原生效配置（root、TLS、limits、监听端口等；不再有 trusted/security_level/html_port 字段），在 `127.0.0.1:0` 上取系统临时端口；若生效配置启用 TLS，则设置 origin 使用 `https`，否则 `http`（host 为 `0.0.0.0`/`::` 时链接主机使用 `127.0.0.1`/`::1`）。随后向 `instances/<名字>/settings-link.toml` 写入新的随机链接：token 为 64 位十六进制随机串（32 字节），文件只保存 SHA-256 哈希与 `expires_unix`（当前时间 + 600 秒），Unix 权限 0600。运行记录的 `settings_origin` 与 `settings_port` 更新为该设置 origin，ready 文件写入两行输出；ready 文件用私有临时文件原子替换（0600），启动失败的 `ERROR:` 文本也走同一路径，因此轮询的 `settings-link` 不会读到空文件或半截内容。
+设置进程持有进程锁 `run/locks/settings-<code>.lock`，从运行记录还原生效配置（根集合 `roots`、TLS、limits、监听端口等；不再有 trusted/security_level/html_port 字段；旧单根记录不兼容并被清理，见 RUN-11），在 `127.0.0.1:0` 上取系统临时端口；设置 origin 始终使用 `http://127.0.0.1:<临时端口>`（不随主实例 TLS 切 HTTPS，链接主机固定回环 `127.0.0.1`）。运行单元启用 TLS 时，设置页仍从运行记录继承主 origin 的 HTTPS 状态用于编辑器「当前监听」文案。随后向 `instances/<名字>/settings-link.toml` 写入新的随机链接：token 为 64 位十六进制随机串（32 字节），文件只保存 SHA-256 哈希与 `expires_unix`（当前时间 + 600 秒），Unix 权限 0600。运行记录的 `settings_origin` 与 `settings_port` 更新为该设置 origin，ready 文件写入两行输出；ready 文件用私有临时文件原子替换（0600），启动失败的 `ERROR:` 文本也走同一路径，因此轮询的 `settings-link` 不会读到空文件或半截内容。
 
-命令 stdout 输出固定两行：`设置页链接：<origin>/settings?__mirador=settings&access=<token>` 与 `有效期至：<本地时间>（10 分钟内有效，可重复打开；保存并重启后失效）`。链接在 10 分钟内可重复打开：每次 `GET /settings?__mirador=settings&access=<token>` 校验链接文件中的哈希与过期时间，成功则创建新会话、返回 303 到干净的 `/settings?__mirador=settings`（带 `Referrer-Policy: no-referrer` 与 `Set-Cookie`），Cookie 名为 `mirador_settings_session_<short_hash>`、`Path=/settings; HttpOnly; SameSite=Strict`，TLS 下追加 `Secure`，不设 `Max-Age`。错误/过期 token 返回 404 会话结束页，不消费或删除其他有效链接；过期链接文件在验证时被移除。重新打开链接不影响已签发会话。
+命令 stdout 输出固定两行：`设置页链接：<origin>/settings?__mirador=settings&access=<token>` 与 `有效期至：<本地时间>（10 分钟内有效，可重复打开；保存并重启后失效）`。链接在 10 分钟内可重复打开：每次 `GET /settings?__mirador=settings&access=<token>` 校验链接文件中的哈希与过期时间，成功则创建新会话、返回 303 到干净的 `/settings?__mirador=settings`（带 `Referrer-Policy: no-referrer` 与 `Set-Cookie`），Cookie 名为 `mirador_settings_session_<short_hash>`、`Path=/settings; HttpOnly; SameSite=Strict`，不设 `Max-Age`（设置 origin 始终是回环 HTTP，不追加 `Secure`，即使主实例启用 TLS）。错误/过期 token 返回 404 会话结束页，不消费或删除其他有效链接；过期链接文件在验证时被移除。重新打开链接不影响已签发会话。
 
 设置页只在设置 origin 暴露 `/settings`、`/settings/lock` 与设置资产；主 origin 没有设置路由（404），设置 origin 也不提供 root 文件。页面读取磁盘 `settings.toml` 构造表单，显示运行单元名与配置目录，挂载设置岛；Cookie 会话绑定链接哈希与过期时间。`POST /settings/lock?__mirador=settings` 在会话距上次活动 ≥150ms 时安排 300ms 后移除会话；`?ping=1` 在有效会话下返回 200 `ok`，无会话返回 404。
 
@@ -32,7 +32,7 @@ integration: tests/integration/runtime/ops.mjs
 | 生成新链接替换 | 连续两次 `settings-link` | 旧进程停止、新 origin 不同；旧链接/旧 origin/旧会话失效；新链接可用；链接文件更新为新哈希 | 单元 + 集成 |
 | 会话结束（lock） | 加载后 ≥150ms 调 `/settings/lock`，等待 300ms | 204；旧 Cookie 访问干净 URL 得 404 会话结束页；链接仍存在且可重新打开获得新会话 | 单元 + 集成 |
 | 过期链接 | 链接文件 `expires_unix` 已在过去 | 打开链接得 404 并提示 `settings-link <name>`；过期记录被移除；旧会话访问也 404 | 单元 + 集成 |
-| TLS 设置 origin | 运行单元启用 TLS | 链接为 `https://`；Cookie 含 `Secure`；页面可经 TLS 打开 | 集成 |
+| TLS 主实例的设置 origin | 运行单元启用 TLS | 链接仍为 `http://127.0.0.1:<port>`；Cookie 不含 `Secure`；页面经 HTTP 打开并显示主 origin HTTPS 状态 | 集成 |
 | 配置隔离 | 两个运行单元分别生成链接 | 链接文件、origin、会话互不共用；交叉 token 404；未生成链接的单元 `instances` 仍显示未启动 | 集成 |
 
 ## 验证映射

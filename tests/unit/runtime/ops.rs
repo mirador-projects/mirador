@@ -2,6 +2,7 @@
 
 use mirador::instance::RuntimeRecord;
 use mirador::instances_cli::{OutputOptions, render_instances};
+use mirador::roots::RootSet;
 
 const TTY_HEADERS: [&str; 5] = ["运行单元", "主地址", "设置页地址", "根目录", "配置目录"];
 const TSV_HEADER: &str = "运行单元\t根目录\t主地址\t设置页地址\t配置目录";
@@ -13,7 +14,7 @@ fn record(unit: &str, root: &str, config_dir: &str, settings_origin: &str) -> Ru
         pid: 4242,
         started_unix: 1,
         version: "test".to_string(),
-        root: root.to_string(),
+        roots: RootSet::single_default(root.into()),
         default_root: None,
         config_id: Some(unit.to_string()),
         config_dir: Some(config_dir.to_string()),

@@ -106,6 +106,44 @@ export async function waitFor(probe, { timeout = 8000, interval = 50 } = {}) {
   return null;
 }
 
+/** Parse ordered roots from either `[roots]` (settings) or `[[roots]]` (runtime records). */
+export function parseRootBlocks(text) {
+  const roots = [];
+  let mode = null;
+  let current = null;
+  for (const rawLine of String(text).split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    if (/^\[\[roots\]\]$/.test(line)) {
+      mode = 'array';
+      current = {};
+      roots.push(current);
+      continue;
+    }
+    const table = /^\[([^\[\]]+)\]$/.exec(line);
+    if (table) {
+      mode = table[1] === 'roots' ? 'map' : null;
+      current = null;
+      continue;
+    }
+    if (mode === 'array' && current) {
+      const match = /^([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(line);
+      if (match) current[match[1]] = parseTomlValue(match[2].trim());
+    } else if (mode === 'map') {
+      const match = /^(.*?)\s*=\s*(.*)$/.exec(line);
+      if (!match) continue;
+      let name = match[1].trim();
+      if (name.startsWith('"') && name.endsWith('"')) {
+        try { name = JSON.parse(name); } catch { name = name.slice(1, -1); }
+      } else if (name.startsWith("'") && name.endsWith("'")) {
+        name = name.slice(1, -1);
+      }
+      roots.push({ name, path: parseTomlValue(match[2].trim()) });
+    }
+  }
+  return roots;
+}
+
 export async function readRecords(configDir) {
   let names = [];
   try {
@@ -121,6 +159,9 @@ export async function readRecords(configDir) {
       const text = await readFile(join(configDir, 'run', name), 'utf8');
       const record = parseTomlFlat(text);
       if (record.code) {
+        const roots = parseRootBlocks(text);
+        record.roots = roots;
+        record.root = roots.length === 1 ? roots[0].path : null;
         record.__file = name;
         record.__text = text;
         records.push(record);
@@ -134,6 +175,9 @@ export async function readRecord(configDir, code) {
   try {
     const text = await readFile(join(configDir, 'run', `${code}.toml`), 'utf8');
     const record = parseTomlFlat(text);
+    const roots = parseRootBlocks(text);
+    record.roots = roots;
+    record.root = roots.length === 1 ? roots[0].path : null;
     record.__text = text;
     return record;
   } catch {
@@ -144,7 +188,12 @@ export async function readRecord(configDir, code) {
 export async function readSettings(configDir, unit) {
   const path = join(configDir, 'instances', unit, 'settings.toml');
   const text = await readFile(path, 'utf8');
-  return { path, text, fields: parseTomlFlat(text) };
+  return { path, text, fields: parseTomlFlat(text), roots: parseRootBlocks(text) };
+}
+
+/** First stored root path (the single root of `--root` profiles, or row one). */
+export function firstRoot(settings) {
+  return settings?.roots?.[0]?.path;
 }
 
 export async function waitForRecord(configDir, pid, timeout = 10000) {

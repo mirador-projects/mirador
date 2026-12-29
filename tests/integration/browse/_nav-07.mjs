@@ -1,4 +1,5 @@
 // BRW-07: /_nav payload, preload depth, active spine and path safety.
+import { spawnSync } from 'node:child_process';
 import { chmod, mkdir, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withServer, fetchText } from '../../support/harness.mjs';
@@ -283,10 +284,26 @@ export async function runBrw07(t, ctx) {
       await chmod(join(root, 'alpha'), 0o755);
 
       if (rootRestricted) {
-        await withServer({ root: lockedRoot, noSettings: true }, async (lockedServer) => {
-          const reply = await rawNav(lockedServer.url, '');
-          t.eq('BRW-07 unreadable root returns 500', [reply.status, reply.headers.get('content-type'), reply.text.includes('导航加载失败')], [500, 'text/plain; charset=utf-8', true]);
-        });
+        // The CLI now rejects an unreadable root before serving, so the old
+        // "nav returns 500 for an unreadable root" state is unreachable via
+        // startup. Child directories can still become unreadable (covered
+        // above) and keep their 500/partial behaviour.
+        const lockedCfg = join(ctx.fixtureTempDir, 'cfg-nav-locked');
+        const locked = spawnSync(
+          ctx.binary,
+          ['run', 'nav-locked-root', '--root', lockedRoot, '--port', '0'],
+          {
+            env: { ...process.env, MIRADOR_CONFIG_DIR: lockedCfg },
+            encoding: 'utf8',
+            timeout: 15000,
+          },
+        );
+        t.eq('BRW-07 unreadable root fails CLI startup', locked.status !== 0, true);
+        t.includes(
+          'BRW-07 unreadable root reports the permission error',
+          `${locked.stderr || ''}`,
+          '根目录无法读取（权限不足）',
+        );
       } else {
         t('BRW-07 unreadable-root state skipped (process can read mode-000 root as root)', true);
       }

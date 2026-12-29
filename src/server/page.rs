@@ -54,21 +54,19 @@ pub(super) struct PagePayload {
     pub(super) current_path: String,
     pub(super) current_is_dir: bool,
     pub(super) needs_highlight: bool,
+    /// Display name of the current root; empty on site-level pages.
+    pub(super) root_name: String,
+    /// URL prefix for root-relative links (`/` single-root, `/<name>/` multi).
+    pub(super) root_prefix: String,
+    /// Current root's home URL (`/` single-root, `/<name>/` multi).
+    pub(super) root_home: String,
+    /// True when the current page belongs to a mounted multi-root profile.
+    pub(super) multi_root: bool,
+    /// Root-scoped navigation API URL (`/_nav` or `/<name>/_nav`).
+    pub(super) nav_api: String,
 }
 
-pub(super) fn root_display_name(root: &Path) -> String {
-    root.file_name()
-        .and_then(OsStr::to_str)
-        .filter(|name| !name.is_empty())
-        .unwrap_or("docs")
-        .to_string()
-}
-
-pub(super) fn root_name(state: &AppState) -> String {
-    root_display_name(&state.root)
-}
-
-fn crumbs_html(rel: &str, kind: PageKind) -> String {
+fn crumbs_html(rel: &str, kind: PageKind, urls: &UrlSpace) -> String {
     if kind == PageKind::Other {
         return String::new();
     }
@@ -90,8 +88,8 @@ fn crumbs_html(rel: &str, kind: PageKind) -> String {
             html.push_str("</span>");
         } else {
             html.push_str("<a href=\"");
-            html.push_str(&escape_html(&encode_path(&accumulated)));
-            html.push_str("/\" data-loading-scene=\"generic\">");
+            html.push_str(&escape_html(&urls.dir(&accumulated)));
+            html.push_str("\" data-loading-scene=\"generic\">");
             html.push_str(&escape_html(part));
             html.push_str("</a>");
         }
@@ -99,16 +97,17 @@ fn crumbs_html(rel: &str, kind: PageKind) -> String {
     html
 }
 
-pub(super) fn page_crumbs(state: &AppState, rel: &str, kind: PageKind) -> String {
-    let root = format!(
-        "<a href=\"/\" data-loading-scene=\"generic\">{}</a>",
-        escape_html(&root_name(state))
+pub(super) fn page_crumbs(root: &RequestRoot, rel: &str, kind: PageKind) -> String {
+    let root_link = format!(
+        "<a href=\"{}\" data-loading-scene=\"generic\">{}</a>",
+        root.urls.root_home(),
+        escape_html(&root.display_name)
     );
-    let tail = crumbs_html(rel, kind);
+    let tail = crumbs_html(rel, kind, &root.urls);
     if tail.is_empty() {
-        format!("{}{root}", icon("folder"))
+        format!("{}{root_link}", icon("folder"))
     } else {
-        format!("{}{root}{}{tail}", icon("folder"), icon("chevron"))
+        format!("{}{root_link}{}{tail}", icon("folder"), icon("chevron"))
     }
 }
 
@@ -471,9 +470,12 @@ fn page_class(kind: PageKind) -> &'static str {
 ///
 /// Built-in features are always enabled. The media viewer is initialized once
 /// as a document-level service, so it is not part of any page manifest.
-fn page_islands(page: &Page, is_doc: bool, source_lite: bool) -> String {
+fn page_islands(page: &Page, is_doc: bool, source_lite: bool, show_nav: bool) -> String {
     let has_island_head = page.island_head.is_some();
-    let mut islands = vec!["appearance", "nav"];
+    let mut islands = vec!["appearance"];
+    if show_nav {
+        islands.push("nav");
+    }
     if has_island_head {
         islands.extend(["islandhead", "more"]);
     }
@@ -505,26 +507,36 @@ fn page_islands(page: &Page, is_doc: bool, source_lite: bool) -> String {
     islands.join(" ")
 }
 
-pub(super) fn instance_info_html(state: &AppState) -> String {
+pub(super) fn instance_info_html(state: &AppState, root: Option<&RequestRoot>) -> String {
     state
         .runtime
         .as_ref()
         .map(|runtime| {
             let unit = escape_html(&runtime.instance.unit_name());
             let info_icon = icon("info");
+            let root_row = root
+                .map(|root| {
+                    format!(
+                        "<div class=\"instance-row\"><span class=\"instance-key\">目录</span>\
+                         <span class=\"instance-value instance-root\">{name}</span></div>",
+                        name = escape_html(&root.display_name),
+                    )
+                })
+                .unwrap_or_default();
             format!(
                 "<div class=\"instance-wrap\">\
                  <button class=\"icon-btn instance-toggle\" id=\"instance-toggle\" type=\"button\" \
-                 aria-label=\"实例信息\" aria-expanded=\"false\" aria-controls=\"instance-pop\" data-tip=\"实例信息\">{info_icon}</button>\
-                 <div class=\"instance-pop\" id=\"instance-pop\" hidden role=\"dialog\" aria-label=\"实例信息\">\
+                 aria-label=\"运行信息\" aria-expanded=\"false\" aria-controls=\"instance-pop\" data-tip=\"运行信息\">{info_icon}</button>\
+                 <div class=\"instance-pop\" id=\"instance-pop\" hidden role=\"dialog\" aria-label=\"运行信息\">\
                  <div class=\"instance-head\"><span class=\"instance-head-icon\">{info_icon}</span>\
-                 <div class=\"instance-heading\"><span class=\"instance-title\">实例信息</span></div></div>\
+                 <div class=\"instance-heading\"><span class=\"instance-title\">运行信息</span></div></div>\
                  <div class=\"instance-rows\">\
                  <div class=\"instance-row\"><span class=\"instance-key\">运行单元</span>\
-                 <span class=\"instance-value instance-profile\">{unit}</span></div></div>\
+                 <span class=\"instance-value instance-profile\">{unit}</span></div>{root_row}</div>\
                  </div></div>",
                 info_icon = info_icon,
                 unit = unit,
+                root_row = root_row,
             )
         })
         .unwrap_or_default()
@@ -585,21 +597,45 @@ pub(super) fn topbar_html(
     topbar_title: &str,
     instance_info: &str,
     palette_options: &str,
+    root: Option<&RequestRoot>,
 ) -> String {
-    let nav = format!(
-        "<button class=\"icon-btn nav-toggle\" id=\"nav-toggle\" type=\"button\" aria-label=\"打开全站导航\" \
-         data-tip=\"全站导航\" aria-expanded=\"false\">{}</button>",
-        icon("panel")
-    );
+    let show_nav = root.is_some();
+    let nav = if show_nav {
+        format!(
+            "<button class=\"icon-btn nav-toggle\" id=\"nav-toggle\" type=\"button\" aria-label=\"打开全站导航\" \
+             data-tip=\"全站导航\" aria-expanded=\"false\">{}</button>",
+            icon("panel")
+        )
+    } else {
+        String::new()
+    };
+    // Multi-root in-root pages get an explicit way back to the root selection
+    // page (`/`); `/` is no longer the in-root home. Single-root and rootless
+    // site-level pages keep `/` as before and render no back button.
+    let roots_back = match root {
+        Some(root) if root.urls.is_multi() => format!(
+            "<a class=\"icon-btn roots-back\" id=\"roots-back\" href=\"{}\" aria-label=\"返回目录页\" \
+             data-tip=\"返回目录页\" data-loading-scene=\"generic\">{}</a>",
+            root.urls.roots_page(),
+            icon("arrow-left"),
+        ),
+        _ => String::new(),
+    };
+    let home_href = root
+        .map(|root| root.urls.root_home())
+        .unwrap_or_else(|| "/");
     let appearance = appearance_pop_html(palette_options);
     format!(
         "<header class=\"topbar\">\
-         <a class=\"icon-btn brand\" href=\"/\" aria-label=\"返回首页\" data-loading-scene=\"generic\">{home}</a>\
+         {roots_back}\
+         <a class=\"icon-btn brand\" href=\"{home_href}\" aria-label=\"返回首页\" data-tip=\"返回首页\" data-loading-scene=\"generic\">{home}</a>\
          {nav}\
          {topbar_title}\
          <div class=\"topbar-actions\">{appearance}{instance_info}</div>\
          </header>",
-        home = icon("home"),
+        roots_back = roots_back,
+        home_href = escape_html(home_href),
+        home = icon("house"),
         nav = nav,
         appearance = appearance,
     )
@@ -607,6 +643,7 @@ pub(super) fn topbar_html(
 
 pub(super) async fn html_page(
     state: &AppState,
+    root: Option<&RequestRoot>,
     status: StatusCode,
     page: Page,
     is_head: bool,
@@ -628,13 +665,38 @@ pub(super) async fn html_page(
     } else {
         "app"
     };
-    let islands = page_islands(&page, is_doc, source_lite);
-    let instance_info = instance_info_html(state);
-    let root = escape_html(&root_name(state));
-    let nav_chrome = format!(
-        "<aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
-         <div class=\"nav-scrim\" id=\"nav-scrim\"></div>"
-    );
+    let show_nav = root.is_some();
+    let islands = page_islands(&page, is_doc, source_lite, show_nav);
+    let instance_info = instance_info_html(state, root);
+    let (
+        root_name_attr,
+        root_prefix_attr,
+        root_home_attr,
+        multi_root_attr,
+        nav_api_attr,
+        nav_chrome,
+    ) = match root {
+        Some(root) => (
+            root.display_name.clone(),
+            root.urls.mount_prefix().to_string(),
+            root.urls.root_home().to_string(),
+            if root.urls.is_multi() { "1" } else { "0" },
+            root.urls.nav_api(),
+            format!(
+                "<aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
+                     <div class=\"nav-scrim\" id=\"nav-scrim\"></div>",
+                root = escape_html(&root.display_name)
+            ),
+        ),
+        None => (
+            String::new(),
+            "/".to_string(),
+            "/".to_string(),
+            "0",
+            String::new(),
+            String::new(),
+        ),
+    };
     let current_path = match page.kind {
         PageKind::Dir | PageKind::Doc | PageKind::Source => page.rel.as_str(),
         _ => "",
@@ -666,6 +728,7 @@ pub(super) async fn html_page(
             .unwrap_or_default(),
         &instance_info,
         &crate::theme::palette_options_html(),
+        root,
     );
     let gap_crumb = page
         .gap_crumb
@@ -679,12 +742,19 @@ pub(super) async fn html_page(
     };
     let html = format!(
         "{head}<body data-totop=\"1\" data-page=\"{page_class}\" data-islands=\"{islands}\"{source_lite_attr} \
-         data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\">\
+         data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\" \
+         data-root-name=\"{root_name_attr}\" data-root-prefix=\"{root_prefix_attr}\" \
+         data-root-home=\"{root_home_attr}\" data-multi-root=\"{multi_root_attr}\" \
+         data-nav-api=\"{nav_api_attr}\">\
          <div class=\"{app_class}\">{topbar}\
         {gap_crumb}\
         {nav_chrome}\
          <div class=\"{shell_class}\" id=\"shell\"><main class=\"main\">{body}</main>{toc_rail}</div></div></body></html>",
         current_path = escape_html(current_path),
+        root_name_attr = escape_html(&root_name_attr),
+        root_prefix_attr = escape_html(&root_prefix_attr),
+        root_home_attr = escape_html(&root_home_attr),
+        nav_api_attr = escape_html(&nav_api_attr),
         body = page.body,
         nav_chrome = nav_chrome,
     );
@@ -702,6 +772,11 @@ pub(super) async fn html_page(
         current_path: current_path.to_string(),
         current_is_dir: page.kind == PageKind::Dir,
         needs_highlight: !highlight_css.is_empty(),
+        root_name: root_name_attr,
+        root_prefix: root_prefix_attr,
+        root_home: root_home_attr,
+        multi_root: multi_root_attr == "1",
+        nav_api: nav_api_attr,
     };
     let extra_headers = vec![("Content-Security-Policy", csp_header(&nonce))];
     let mut response = html_response(status, html, is_head, &extra_headers);
@@ -711,6 +786,7 @@ pub(super) async fn html_page(
 
 pub(super) async fn error_page(
     state: &AppState,
+    root: Option<&RequestRoot>,
     status: StatusCode,
     message: &str,
     is_head: bool,
@@ -723,19 +799,23 @@ pub(super) async fn error_page(
         status if status.is_server_error() => "服务异常",
         _ => "请求无法处理",
     };
-    error_page_titled(state, status, title, message, "", is_head).await
+    error_page_titled(state, root, status, title, message, "", is_head).await
 }
 
 /// Error page variant with a caller-provided heading and an optional next-step
 /// paragraph (used by classified archive errors, #233).
 pub(super) async fn error_page_titled(
     state: &AppState,
+    root: Option<&RequestRoot>,
     status: StatusCode,
     title: &str,
     message: &str,
     advice: &str,
     is_head: bool,
 ) -> Response {
+    let home_href = root
+        .map(|root| root.urls.root_home())
+        .unwrap_or_else(|| "/");
     let advice_html = if advice.is_empty() {
         String::new()
     } else {
@@ -745,17 +825,19 @@ pub(super) async fn error_page_titled(
         "<div class=\"content-card\"><div class=\"empty-state\" data-error-page=\"1\">\
          <div class=\"error-icon\">{error_icon}</div><h1>{title}</h1>\
          <p>{message}</p>{advice_html}<div class=\"page-actions\">\
-         <a class=\"action primary\" href=\"/\" data-history-back data-history-fallback=\"/\" data-loading-scene=\"generic\">{back_icon}<span>返回上一页</span></a>\
-         <a class=\"action\" href=\"/\" data-loading-scene=\"generic\">{home_icon}<span>返回首页</span></a></div></div></div>",
+         <a class=\"action primary\" href=\"{home_href}\" data-history-back data-history-fallback=\"{home_href}\" data-loading-scene=\"generic\">{back_icon}<span>返回上一页</span></a>\
+         <a class=\"action\" href=\"{home_href}\" data-loading-scene=\"generic\">{home_icon}<span>返回首页</span></a></div></div></div>",
         error_icon = icon("error"),
         back_icon = icon("arrow-left"),
         home_icon = icon("home"),
+        home_href = escape_html(home_href),
         title = escape_html(title),
         message = escape_html(message),
         advice_html = advice_html
     );
     html_page(
         state,
+        root,
         status,
         Page {
             title: title.to_string(),

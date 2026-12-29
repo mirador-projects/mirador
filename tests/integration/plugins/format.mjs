@@ -12,7 +12,7 @@ import {
 } from '../../support/harness.mjs';
 import {
   clickFormat,
-  fetchLog,
+  formatFetchLog,
   formattedText,
   installFetchLog,
   installOverlayRecorder,
@@ -312,7 +312,7 @@ esac`,
           t.eq('hash line target moves to formatted view', [firstInfo.viewTarget, firstInfo.viewOverlay], [true, true]);
           t.eq('format change event dispatches once', firstInfo.events, 1);
           t.eq('busy attribute is cleared after formatting', firstInfo.ariaDisabled, '');
-          const firstFetch = await fetchLog(page);
+          const firstFetch = await formatFetchLog(page);
           t.eq('one server format request is issued', firstFetch.length, 1);
           t.includes('format request uses internal marker', firstFetch[0].url, '/_format?__mirador=format');
           t.eq('format request uses POST', firstFetch[0].method, 'POST');
@@ -339,12 +339,12 @@ esac`,
           })()`);
           t.eq('toggling off restores original view', [toggledOff.formatted, toggledOff.l2, toggledOff.label, toggledOff.pressed], ['', true, '格式化', 'false']);
           t.eq('find re-marks the original source', await page.waitFor("document.querySelectorAll('.source-wrap:not(.source-format-view) mark.find-hit').length > 0", 3000), true);
-          t.eq('toggling off issues no new format request', (await fetchLog(page)).length, 1);
+          t.eq('toggling off issues no new format request', (await formatFetchLog(page)).length, 1);
 
           await clickFormat(page);
           t.eq('second open uses cached formatted result', await waitFormatted(page), true);
           t.eq('cached formatted view reuses the first result', (await formattedText(page)).startsWith('\nfn main()'), true);
-          t.eq('cached toggle issues no new request', (await fetchLog(page)).length, 1);
+          t.eq('cached toggle issues no new request', (await formatFetchLog(page)).length, 1);
           await clickFormat(page);
           await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
           await page.evaluate("document.getElementById('find-open').click()");
@@ -377,7 +377,7 @@ esac`,
           await page.waitFor("document.querySelector('.loading-overlay') === null", 3000);
           const slowEvents = await overlayEvents(page);
           t.eq('slow overlay shows then hides', [slowEvents.filter((event) => event.type === 'show').length, slowEvents.filter((event) => event.type === 'hide').length], [1, 1]);
-          t.eq('slow format issues exactly one request', (await fetchLog(page)).length, 1);
+          t.eq('slow format issues exactly one request', (await formatFetchLog(page)).length, 1);
           t.eq('slow formatted view restores button label', await page.evaluate("document.getElementById('format-toggle').querySelector('span:not(.icon)')?.textContent || ''"), '原文');
 
           // Failure dialog keeps original bytes and allows retry.
@@ -408,7 +408,7 @@ esac`,
           t.excludes('failure dialog has no settings command or long hint', failure.text, '设置页');
           t.eq('failure dialog offers keep and optional conservative actions', failure.buttons.map(([kind]) => kind).sort(), ['conservative', 'keep']);
           t.eq('failure dialog focuses a dialog action', ['keep', 'conservative'].includes(failure.active), true);
-          t.eq('failed attempt issues one request', (await fetchLog(page)).length, 1);
+          t.eq('failed attempt issues one request', (await formatFetchLog(page)).length, 1);
 
           await page.evaluate("document.querySelector('[data-format-failure=\"keep\"]').click()");
           await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
@@ -416,7 +416,7 @@ esac`,
           t.eq('keeping original leaves source untouched', await page.evaluate("!!document.querySelector('.source-format-view') === false && document.querySelector('.source-wrap')?.hidden === false"), true);
           await clickFormat(page);
           t.eq('retry after failure opens the dialog again', await page.waitFor("document.getElementById('format-failure-dialog')?.open === true", 6000), true);
-          t.eq('retry issues a fresh request', (await fetchLog(page)).length, 2);
+          t.eq('retry issues a fresh request', (await formatFetchLog(page)).length, 2);
           await page.evaluate("document.querySelector('[data-format-failure=\"keep\"]').click()");
           await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
         }, { width: 1440, height: 900 });
@@ -690,7 +690,7 @@ printf 'FALLBACK:'
           t.eq('core worker is loaded as a module worker from versioned asset URL', jsonWorkers.length, 1);
           t.includes('core worker URL keeps internal marker', jsonWorkers[0].url, '/_assets/formatworker-core.js?__mirador=asset&v=');
           t.eq('worker is instantiated as module', jsonWorkers[0].type, 'module');
-          t.eq('browser formatting does not hit /_format', (await fetchLog(page)).length, 0);
+          t.eq('browser formatting does not hit /_format', (await formatFetchLog(page)).length, 0);
 
           // Java worker: separate bundle + WASM.
           await page.goto(`${server.url}/format/Sample.java`);
@@ -711,7 +711,7 @@ printf 'FALLBACK:'
           t.includes('java worker URL uses the java bundle', javaWorkers[0].url, '/_assets/formatworker-java.js?__mirador=asset&v=');
           t.eq('java worker is a module worker', javaWorkers[0].type, 'module');
           t.eq('java formatting does not load the core worker', javaWorkers.some((worker) => worker.url.includes('formatworker-core.js')), false);
-          t.eq('java formatting does not hit /_format', (await fetchLog(page)).length, 0);
+          t.eq('java formatting does not hit /_format', (await formatFetchLog(page)).length, 0);
 
           // Language coverage: real browser Prettier output and content gate.
           const languages = [
@@ -788,7 +788,7 @@ printf 'FALLBACK:'
           await page.send('Fetch.disable').catch(() => {});
           await clickFormat(page);
           t.eq('retry after unblocking the worker succeeds', await waitFormatted(page, 9000), true);
-          t.eq('retry never calls the server endpoint', (await fetchLog(page)).length, 0);
+          t.eq('retry never calls the server endpoint', (await formatFetchLog(page)).length, 0);
 
           // A stalled worker response times out with the worker-timeout dialog.
           await page.goto(`${server.url}/format/data.json`);
@@ -1024,14 +1024,16 @@ esac`,
                 t.eq(`${file} rejected mutation is not delivered`, stripSpace(text), stripSpace(original));
               }
               t.eq(`${file} opens no failure dialog`, await page.evaluate("document.getElementById('format-failure-dialog') === null"), true);
-              t.eq(`${file} issues one format request`, (await fetchLog(page)).length, 1);
+              const formatRequests = await formatFetchLog(page);
+              if (formatRequests.length !== 1) console.error(`[PLG-09] ${file} unexpected format requests`, JSON.stringify(formatRequests));
+              t.eq(`${file} issues one format request`, formatRequests.length, 1);
               // Toggle off/on is cached and idempotent.
               await clickFormat(page);
               await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
               await clickFormat(page);
               await waitFormatted(page, 4000);
               t.eq(`${file} cached result is stable`, stripSpace(await formattedText(page)), stripSpace(expected));
-              t.eq(`${file} cached toggle issues no new request`, (await fetchLog(page)).length, 1);
+              t.eq(`${file} cached toggle issues no new request`, (await formatFetchLog(page)).length, 1);
               await clickFormat(page);
               await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
             }
@@ -1070,7 +1072,7 @@ esac`,
             t.includes('prettier fallback output is shown', text, 'console.log(items);');
             t.eq('fallback success shows no failure toast', await page.evaluate("document.getElementById('mirador-toast') === null"), true);
             t.eq('fallback success shows no failure dialog', await page.evaluate("document.getElementById('format-failure-dialog') === null"), true);
-            t.eq('fallback candidate issues only the system request once', (await fetchLog(page)).length, 1);
+            t.eq('fallback candidate issues only the system request once', (await formatFetchLog(page)).length, 1);
           });
         },
       );
@@ -1144,7 +1146,7 @@ fi`,
             t.eq('retry succeeds after one-off failure', await waitFormatted(page, 6000), true);
             const recovered = await formattedText(page);
             t.eq('retry output is whitespace-only formatted source', stripSpace(recovered), stripSpace('fn main() {\n    println!("recover");\n}\n'));
-            t.eq('retry issued a second request', (await fetchLog(page)).length, 2);
+            t.eq('retry issued a second request', (await formatFetchLog(page)).length, 2);
 
             // Conservative action applies even when the formatter always fails.
             await page.goto(`${server.url}/fail.css`);
@@ -1406,7 +1408,21 @@ esac`,
           t.eq('global page exposes upload cap unit', html.includes('name="format_max_upload_bytes_unit"'), true);
           t.eq('global page exposes csrf and plugins revision', csrf.length > 0 && pluginsRevision.length > 0, true);
           t.eq('global page has no trust fields', html.includes('trust_revision') || html.includes('Trust 与安全级别'), false);
-          const uploadBytes = `#!/bin/sh\n${'#'.repeat(64)}\n`;
+          const uploadBytes = `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "biome 1.0.0"; exit 0; fi\n${'#'.repeat(64)}\n`;
+          // One slot, one value: a new path submitted with a file is rejected
+          // before anything is written.
+          const conflictForm = new FormData();
+          conflictForm.append('csrf', csrf);
+          conflictForm.append('plugins_revision', pluginsRevision);
+          conflictForm.append('formatter_path_biome', '/opt/conflict-biome');
+          conflictForm.append('formatter_file_biome', new Blob([uploadBytes], { type: 'application/octet-stream' }), 'biome');
+          const conflict = await fetch(clean, { method: 'POST', headers: { cookie: opened.cookie, accept: 'application/json' }, body: conflictForm, redirect: 'manual' });
+          const conflictBody = await conflict.json();
+          t.eq('new formatter path + file is rejected without writing config or tools', [
+            conflict.status, conflictBody.error, conflictBody.field,
+            await stat(join(uploadConfigDir, 'tools')).then(() => true).catch(() => false),
+            await stat(join(uploadConfigDir, 'plugins.toml')).then(() => true).catch(() => false),
+          ], [400, '格式化器 biome 不能既填路径又上传文件，请刷新页面后重试。', null, false, false]);
           const postGlobal = async (limitValue, withFile) => {
             const form = new FormData();
             form.append('csrf', csrf);

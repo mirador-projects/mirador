@@ -42,6 +42,9 @@ fn ui_icon(name: &str) -> Option<&'static str> {
         "copy" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"content_copy\" aria-hidden=\"true\"></span>"
         }
+        "delete" => {
+            "<span class=\"icon material-symbols-rounded\" data-icon=\"delete\" aria-hidden=\"true\"></span>"
+        }
         "check" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"check\" aria-hidden=\"true\"></span>"
         }
@@ -56,6 +59,9 @@ fn ui_icon(name: &str) -> Option<&'static str> {
         }
         "home" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"home\" aria-hidden=\"true\"></span>"
+        }
+        "house" => {
+            "<span class=\"icon material-symbols-rounded\" data-icon=\"house\" aria-hidden=\"true\"></span>"
         }
         "panel" => {
             "<span class=\"icon material-symbols-rounded\" data-icon=\"menu\" aria-hidden=\"true\"></span>"

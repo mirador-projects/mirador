@@ -369,62 +369,42 @@ export async function runSec09(t, ctx) {
       await page.close();
     }
 
-    // ---------------- settings link over HTTPS + Secure cookie ----------------
+    // ---------------- settings link stays loopback HTTP even with TLS main origin ----------------
     const linkInfo = cliSettingsLink(ctx.binary, tlsConfig, unitName);
-    t.eq('SEC-09 settings link uses https', linkInfo.link.startsWith('https://'), true);
-    t.eq('SEC-09 settings link points at a separate TLS port', linkInfo.port !== tlsServer.port, true);
+    t.eq('SEC-09 TLS main settings link stays loopback http', linkInfo.link.startsWith('http://127.0.0.1:'), true);
+    t.eq('SEC-09 settings link points at a separate settings port', linkInfo.port !== tlsServer.port, true);
     const exchange = await get(linkInfo.port, linkInfo.path, {
       headers: { Host: linkInfo.host, Accept: 'text/html' },
-      useTls: true,
     });
-    t.eq('SEC-09 TLS settings exchange 303', exchange.status, 303);
-    t.eq('SEC-09 TLS settings exchange location', header(exchange.headers, 'location'), '/settings?__mirador=settings');
+    t.eq('SEC-09 HTTP settings exchange 303', exchange.status, 303);
+    t.eq('SEC-09 HTTP settings exchange location', header(exchange.headers, 'location'), '/settings?__mirador=settings');
     const setCookie = header(exchange.headers, 'set-cookie') || '';
-    t.includes('SEC-09 TLS settings cookie Secure', setCookie, '; Secure');
-    t.includes('SEC-09 TLS settings cookie HttpOnly', setCookie, 'HttpOnly');
-    t.includes('SEC-09 TLS settings cookie SameSite', setCookie, 'SameSite=Strict');
-    t.includes('SEC-09 TLS settings cookie path', setCookie, 'Path=/settings');
-    t.eq('SEC-09 TLS settings exchange no-store', header(exchange.headers, 'cache-control'), 'no-store');
-    t.eq('SEC-09 TLS settings exchange referrer policy', header(exchange.headers, 'referrer-policy'), 'no-referrer');
-    t.eq('SEC-09 TLS settings exchange no nosniff', hasHeader(exchange.headers, 'x-content-type-options'), false);
-    t.eq('SEC-09 TLS settings exchange zero length', header(exchange.headers, 'content-length'), '0');
-    t.eq('SEC-09 TLS settings exchange empty body', exchange.body.length, 0);
+    t.includes('SEC-09 HTTP settings cookie has no Secure', setCookie.includes('; Secure'), false);
+    t.includes('SEC-09 HTTP settings cookie HttpOnly', setCookie, 'HttpOnly');
+    t.includes('SEC-09 HTTP settings cookie SameSite', setCookie, 'SameSite=Strict');
+    t.includes('SEC-09 HTTP settings cookie path', setCookie, 'Path=/settings');
+    t.eq('SEC-09 HTTP settings exchange no-store', header(exchange.headers, 'cache-control'), 'no-store');
+    t.eq('SEC-09 HTTP settings exchange referrer policy', header(exchange.headers, 'referrer-policy'), 'no-referrer');
+    t.eq('SEC-09 HTTP settings exchange no nosniff', hasHeader(exchange.headers, 'x-content-type-options'), false);
+    t.eq('SEC-09 HTTP settings exchange zero length', header(exchange.headers, 'content-length'), '0');
+    t.eq('SEC-09 HTTP settings exchange empty body', exchange.body.length, 0);
     const cookie = setCookie.split(';')[0];
 
     const settingsPage = await get(linkInfo.port, '/settings?__mirador=settings', {
       headers: { Host: linkInfo.host, Cookie: cookie, Accept: 'text/html' },
-      useTls: true,
     });
-    t.eq('SEC-09 TLS settings page status', settingsPage.status, 200);
-    t.eq('SEC-09 TLS settings page XFO', header(settingsPage.headers, 'x-frame-options'), 'DENY');
-    t.includes('SEC-09 TLS settings page frame-ancestors', header(settingsPage.headers, 'content-security-policy') || '', "frame-ancestors 'none'");
-    t.eq('SEC-09 TLS settings page referrer policy', header(settingsPage.headers, 'referrer-policy'), 'same-origin');
-    t.eq('SEC-09 TLS settings page no-store', header(settingsPage.headers, 'cache-control'), 'no-store');
-    t.eq('SEC-09 TLS settings page nosniff', header(settingsPage.headers, 'x-content-type-options'), 'nosniff');
-    t.includes('SEC-09 TLS settings page body', settingsPage.text, 'settings-standalone-card');
-    t.includes('SEC-09 TLS settings page heading', settingsPage.text, '<h1>设置</h1>');
-
-    const plainSettings = await plainRequest(linkInfo.port, 'GET', '/settings?__mirador=settings', {
-      host: linkInfo.host,
-    });
-    assert308(
-      t,
-      'plaintext to settings TLS port',
-      plainSettings,
-      `https://${linkInfo.host}/settings?__mirador=settings`,
-    );
-    const plainSettingsHead = await plainRequest(linkInfo.port, 'HEAD', '/settings?__mirador=settings', {
-      host: linkInfo.host,
-    });
-    assert308(
-      t,
-      'HEAD plaintext to settings TLS port',
-      plainSettingsHead,
-      `https://${linkInfo.host}/settings?__mirador=settings`,
-    );
+    t.eq('SEC-09 HTTP settings page status', settingsPage.status, 200);
+    t.eq('SEC-09 HTTP settings page XFO', header(settingsPage.headers, 'x-frame-options'), 'DENY');
+    t.includes('SEC-09 HTTP settings page frame-ancestors', header(settingsPage.headers, 'content-security-policy') || '', "frame-ancestors 'none'");
+    t.eq('SEC-09 HTTP settings page referrer policy', header(settingsPage.headers, 'referrer-policy'), 'same-origin');
+    t.eq('SEC-09 HTTP settings page no-store', header(settingsPage.headers, 'cache-control'), 'no-store');
+    t.eq('SEC-09 HTTP settings page nosniff', header(settingsPage.headers, 'x-content-type-options'), 'nosniff');
+    t.includes('SEC-09 HTTP settings page body', settingsPage.text, 'settings-standalone-card');
+    t.includes('SEC-09 HTTP settings page heading', settingsPage.text, '<h1>设置</h1>');
+    t.includes('SEC-09 HTTP settings page reports the HTTPS main origin', settingsPage.text, '当前监听：HTTPS');
 
     await stopSettingsProcess(tlsConfig, tlsServer.record.code, linkInfo.port);
-    t.eq('SEC-09 settings TLS process stopped', await portClosed(linkInfo.port, 3000), true);
+    t.eq('SEC-09 settings process stopped', await portClosed(linkInfo.port, 3000), true);
   } finally {
     await stopSettingsProcess(tlsConfig, tlsServer.record.code, null);
     await tlsServer.stop();

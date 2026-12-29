@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use clap::Parser;
 use mirador::cli::Cli;
 use mirador::instance::{InstanceLocation, RuntimeContext, RuntimeRecord};
+use mirador::roots::RootSet;
 use mirador::server::{RunningState, RuntimeSettings, RuntimeSnapshot};
 use mirador::settings::EffectiveSettings;
 
@@ -31,7 +32,7 @@ pub fn record(code: &str, config_dir: &Path, lock_path: &Path, started: u64) -> 
         pid: 4242,
         started_unix: started,
         version: "test".to_string(),
-        root: "/tmp/root".to_string(),
+        roots: RootSet::single_default("/tmp/root".into()),
         default_root: None,
         config_id: Some("unit".to_string()),
         config_dir: Some(config_dir.to_string_lossy().to_string()),
@@ -63,7 +64,7 @@ pub fn runtime_settings(
         startup: effective.clone(),
         effective,
         running: RunningState {
-            root: root.to_path_buf(),
+            roots: RootSet::single_default(root.to_path_buf()),
             main_port: 0,
         },
         listening_tls: false,
@@ -76,7 +77,7 @@ pub fn runtime_settings(
         restart: Arc::new(tokio::sync::Notify::new()),
         instance: Arc::new(RuntimeContext::new(
             base.to_path_buf(),
-            root.to_path_buf(),
+            RootSet::single_default(root.to_path_buf()),
             code.to_string(),
             lock_path,
             location,

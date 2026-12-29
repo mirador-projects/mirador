@@ -1,0 +1,105 @@
+{
+  "capturedAt": "2026-12-29T12:28:21.263Z",
+  "binary": "target/release/mirador",
+  "steps": [],
+  "server": "http://127.0.0.1:65209",
+  "progressScreenshotText": "正在校验格式化器…（4/9）",
+  "progress": {
+    "rowHidden": false,
+    "text": "正在校验格式化器…（4/9）",
+    "barHidden": false,
+    "now": "4",
+    "max": "9",
+    "valueText": "正在校验格式化器…（4/9）",
+    "fillWidth": "44%",
+    "confirmDisabled": true,
+    "cancelDisabled": true,
+    "dialogBusy": "true",
+    "confirmOpacity": "0.55",
+    "spinnerAnimation": "settings-spin",
+    "activeId": "settings-confirm-dialog",
+    "dialogOutline": "none",
+    "listOutline": "none",
+    "listFocusVisible": false
+  },
+  "saved": true,
+  "afterSuccess": {
+    "dialogOpen": false,
+    "busyHidden": true,
+    "confirmDisabled": false,
+    "toast": "保存成功"
+  },
+  "savedPaths": [
+    "biome",
+    "rustfmt",
+    "gofmt",
+    "ruff",
+    "clang-format",
+    "shfmt",
+    "fish_indent",
+    "stylua",
+    "tombi"
+  ],
+  "probeLeftovers": [],
+  "multiError": {
+    "dialogOpen": true,
+    "summary": "有 3 个格式化器未通过校验。",
+    "rows": [
+      {
+        "message": "上传的文件不是 Biome 格式化器，请选择对应的可执行文件。",
+        "button": "定位",
+        "aria": "定位到「Web/JSON/文档/配置 · Biome」",
+        "cls": "action settings-dialog-goto",
+        "outlineOffset": "-2px"
+      },
+      {
+        "message": "上传的文件不是 rustfmt 格式化器，请选择对应的可执行文件。",
+        "button": "定位",
+        "aria": "定位到「Rust · rustfmt」",
+        "cls": "action settings-dialog-goto",
+        "outlineOffset": "0px"
+      },
+      {
+        "message": "这个路径不是 gofmt 格式化器，请查看后重填。",
+        "button": "定位",
+        "aria": "定位到「Go · gofmt」",
+        "cls": "action settings-dialog-goto",
+        "outlineOffset": "0px"
+      }
+    ],
+    "active": "定位",
+    "busyHidden": true,
+    "inlineErrors": [
+      "上传的文件不是 Biome 格式化器，请选择对应的可执行文件。",
+      "上传的文件不是 rustfmt 格式化器，请选择对应的可执行文件。",
+      "这个路径不是 gofmt 格式化器，请查看后重填。"
+    ],
+    "invalidPickers": 3,
+    "errorIconCount": 3,
+    "selectedChips": [
+      "已选：fake-biome",
+      "已选：fake-rustfmt"
+    ]
+  },
+  "located": {
+    "active": "formatter_file_rustfmt",
+    "inlineErrors": 3,
+    "invalidPickers": 3
+  },
+  "multiErrorNoWrites": {
+    "pluginsUnchanged": true,
+    "toolsUnchanged": true,
+    "probeLeftovers": []
+  },
+  "mobileError": {
+    "docWidth": 390,
+    "innerWidth": 390,
+    "dialogHeight": 743,
+    "rows": 3,
+    "buttons": [
+      "定位",
+      "定位",
+      "定位"
+    ]
+  }
+}
