@@ -526,7 +526,7 @@ static TYPES: &[FileType] = &[
         text: true,
         file_names: &[],
         file_prefixes: &[],
-        extensions: &["ini", "cfg", "conf"],
+        extensions: &["ini", "cfg", "conf", "repo"],
     },
     FileType {
         label: Some("Properties"),

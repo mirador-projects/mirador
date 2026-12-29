@@ -424,7 +424,8 @@ fn overlay_scene_and_toast_copy_are_stable() {
     assert!(EXPORT_CONFIRM_TS.contains("继续导出"));
     assert!(EXPORT_CONFIRM_TS.contains("取消"));
     assert!(FILETOOLS_TS.contains("复制失败：请允许剪贴板权限，或使用下载"));
-    for needle in ["正在加载…", "正在导出…", "正在格式化…", "正在解压…"] {
+    for needle in ["正在加载…", "正在导出…", "正在格式化…", "正在打开压缩包…"]
+    {
         assert!(
             include_str!("../../../../web/src/ui/loading.ts").contains(needle),
             "missing loading copy {needle}"

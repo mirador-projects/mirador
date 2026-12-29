@@ -120,12 +120,13 @@ fn generic_plan(rel: &str) -> ShellPlan {
 
 async fn classify_shell(
     state: &AppState,
+    root: &RequestRoot,
     raw_path: &str,
     rel: &str,
     query: &HashMap<String, String>,
 ) -> Option<ShellPlan> {
     let raw = query.get("raw").is_some_and(|value| value == "1");
-    if let Some(request) = archive::detect(&state.root, rel).await {
+    if let Some(request) = archive::detect(root.path(), rel).await {
         if request.entry_rel.trim_matches('/').is_empty() && !raw_path.ends_with('/') {
             return None;
         }
@@ -147,7 +148,7 @@ async fn classify_shell(
             title,
         });
     }
-    let target = match resolve_path(&state.root, rel).await {
+    let target = match resolve_path(root.path(), rel).await {
         Ok(path) => path,
         Err(_) => return Some(generic_plan(rel)),
     };
@@ -267,11 +268,11 @@ fn skeleton_markup(kind: SkeletonKind) -> String {
     }
 }
 
-fn shell_response(state: &AppState, plan: ShellPlan) -> Response {
+fn shell_response(state: &AppState, root: &RequestRoot, plan: ShellPlan) -> Response {
     let nonce = random_nonce();
     let version = crate::assets::asset_version();
-    let root = escape_html(&root_name(state));
-    let crumbs = page_crumbs(state, &plan.rel, plan.skeleton.crumbs_kind());
+    let root_display = escape_html(&root.display_name);
+    let crumbs = page_crumbs(root, &plan.rel, plan.skeleton.crumbs_kind());
     let gap_crumb = gap_crumb_html(&crumbs)
         .map(|crumbs| format!("<div class=\"gap-crumb\">{crumbs}</div>"))
         .unwrap_or_default();
@@ -287,7 +288,10 @@ fn shell_response(state: &AppState, plan: ShellPlan) -> Response {
     } else {
         "0"
     };
-    let base_title = plan.title.clone().unwrap_or_else(|| root_name(state));
+    let base_title = plan
+        .title
+        .clone()
+        .unwrap_or_else(|| root.display_name.clone());
     let head = document_head(
         version,
         &nonce,
@@ -310,14 +314,15 @@ fn shell_response(state: &AppState, plan: ShellPlan) -> Response {
             )
         })
         .unwrap_or_default();
-    let instance_info = instance_info_html(state);
+    let instance_info = instance_info_html(state, Some(root));
     let topbar = topbar_html(
         &topbar_title,
         &instance_info,
         &crate::theme::palette_options_html(),
+        Some(root),
     );
     let nav_chrome = format!(
-        "<aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
+        "<aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root_display}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
          <div class=\"nav-scrim\" id=\"nav-scrim\"></div>"
     );
     let skeleton = skeleton_markup(plan.skeleton);
@@ -325,7 +330,10 @@ fn shell_response(state: &AppState, plan: ShellPlan) -> Response {
         "{head}<body data-totop=\"1\" data-page=\"{page_class}\" data-islands=\"\" data-app-shell=\"1\" \
          data-skeleton=\"{skeleton_key}\" data-route-scene=\"{scene}\" \
          data-asset-version=\"{version}\" \
-         data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\">\
+         data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\" \
+         data-root-name=\"{root_display}\" data-root-prefix=\"{root_prefix}\" \
+         data-root-home=\"{root_home}\" data-multi-root=\"{multi}\" \
+         data-nav-api=\"{nav_api}\">\
          <div class=\"{app_class}\">{topbar}{gap_crumb}{nav_chrome}\
          <div class=\"shell\" id=\"shell\"><main class=\"main\" aria-busy=\"true\">\
          <div class=\"content-card skeleton-card\" aria-busy=\"true\">{skeleton}</div>\
@@ -333,6 +341,10 @@ fn shell_response(state: &AppState, plan: ShellPlan) -> Response {
         skeleton_key = plan.skeleton.key(),
         scene = plan.scene,
         current_path = escape_html(current_path),
+        root_prefix = escape_html(root.urls.mount_prefix()),
+        root_home = escape_html(root.urls.root_home()),
+        multi = if root.urls.is_multi() { "1" } else { "0" },
+        nav_api = escape_html(&root.urls.nav_api()),
     );
     let extra_headers = vec![("Content-Security-Policy", csp_header(&nonce))];
     html_response(StatusCode::OK, html, false, &extra_headers)
@@ -343,6 +355,7 @@ fn shell_response(state: &AppState, plan: ShellPlan) -> Response {
 /// documents, downloads, redirects, internal endpoints).
 pub(super) async fn maybe_shell_response(
     state: &AppState,
+    route: &ResolvedRoute,
     method: &Method,
     uri: &Uri,
     headers: &HeaderMap,
@@ -352,8 +365,17 @@ pub(super) async fn maybe_shell_response(
         return None;
     }
     let raw_path = uri.path();
-    let decoded = percent_decode_str(raw_path).decode_utf8().ok()?;
-    let rel = decoded.trim_start_matches('/');
+    let RouteTarget::Root {
+        root,
+        rel,
+        redirect_root,
+    } = &route.target
+    else {
+        return None;
+    };
+    if *redirect_root {
+        return None;
+    }
     if query.contains_key("__mirador")
         || query.contains_key("download")
         || query.contains_key("prepare")
@@ -364,7 +386,7 @@ pub(super) async fn maybe_shell_response(
     let plan = if rel.contains('\0') || rel.contains('\\') {
         generic_plan(rel)
     } else {
-        classify_shell(state, raw_path, rel, query).await?
+        classify_shell(state, root, raw_path, rel, query).await?
     };
-    Some(shell_response(state, plan))
+    Some(shell_response(state, root, plan))
 }

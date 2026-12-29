@@ -141,6 +141,13 @@ async function cleanLightExport(t, ctx, server) {
     await page.goto(fileUrl);
     const booted = await page.waitFor(`document.documentElement.classList.contains('no-export-js') === false && document.body.textContent.includes('单文件导出')`, 5000);
     t.eq('exported file opens offline, runs its runtime and drops no-export-js', booted, true);
+    // The exported document is a normal scrolling page at every width: the
+    // fixed-shell root lock belongs to app pages only.
+    await page.setViewport(390, 420);
+    const narrowScroll = await page.evaluate(`(() => { const se = document.scrollingElement; const overflowY = getComputedStyle(document.documentElement).overflowY; se.scrollTop = se.scrollHeight; return { overflowY, canScroll: se.scrollHeight > se.clientHeight + 1, scrolledTo: se.scrollTop }; })()`);
+    t.eq('single-file export keeps native page scrolling at 390px', [narrowScroll.overflowY !== 'hidden', narrowScroll.canScroll, narrowScroll.scrolledTo > 0], [true, true, true]);
+    await page.evaluate(`document.scrollingElement.scrollTop = 0`);
+    await page.setViewport(1440, 900);
     const links = await exportLinks(page);
     t.eq('internal docs become in-file hash routes; anchors keep #p1-; raw/download/view/root/text/external stay absolute', [
       links['Guide']?.startsWith('#p'),
@@ -201,7 +208,19 @@ async function cleanLightExport(t, ctx, server) {
         pageOverflow: document.documentElement.scrollWidth > innerWidth + 1,
       };
     })()`);
-    await page.waitFor(`document.querySelectorAll('.markdown-body table[data-table-layout]').length >= 2`, 3000);
+    // The runtime lays out once on DOM ready and again after the embedded fonts
+    // finish loading; wait for the settled layout (filled width + wrapped long
+    // column) instead of just the first `data-table-layout` marker.
+    await page.waitFor(`(() => {
+      const table = Array.from(document.querySelectorAll('.markdown-body table')).find((node) => node.textContent.includes('jdbc:postgresql'));
+      const wrap = table?.closest('.table-scroll');
+      const cell = table?.querySelector('tbody tr td:nth-child(2)');
+      const cols = table ? Array.from(table.querySelectorAll(':scope > colgroup[data-table-cols] > col')).map((col) => Math.round(parseFloat(col.style.width))) : [];
+      return document.querySelectorAll('.markdown-body table[data-table-layout]').length >= 2
+        && Boolean(table && wrap && cols.length >= 2)
+        && Math.abs(table.getBoundingClientRect().width - wrap.getBoundingClientRect().width) <= 2
+        && Boolean(cell && cell.getBoundingClientRect().height > 40);
+    })()`, 5000);
     const initialTables = await tableMeasure();
     t.eq('offline export applies the shared table layout to raw and Markdown tables', [
       initialTables.layouts,
@@ -222,7 +241,16 @@ async function cleanLightExport(t, ctx, server) {
     t.eq('offline copy button returns to idle after its feedback timer', await page.waitFor(`document.querySelector('.copy-btn')?.dataset.copyState === 'idle' && document.querySelector('.copy-label')?.textContent === '复制' && document.querySelector('.copy-btn')?.getAttribute('aria-label') === '复制代码' && document.querySelector('.copy-btn svg rect') !== null`, 5000), true);
 
     await page.setViewport(1000, 900);
-    await page.waitFor(`(() => { const node = Array.from(document.querySelectorAll('.markdown-body table')).find((table) => table.textContent.includes('jdbc:postgresql')); return Boolean(node && node.getBoundingClientRect().width <= 910); })()`, 3000);
+    await page.waitFor(`(() => {
+      const node = Array.from(document.querySelectorAll('.markdown-body table')).find((table) => table.textContent.includes('jdbc:postgresql'));
+      const wrap = node?.closest('.table-scroll');
+      const cell = node?.querySelector('tbody tr td:nth-child(2)');
+      const cols = node ? Array.from(node.querySelectorAll(':scope > colgroup[data-table-cols] > col')).map((col) => Math.round(parseFloat(col.style.width))) : [];
+      return Boolean(node && wrap && node.getBoundingClientRect().width <= 910)
+        && cols.length >= 2 && cols[0] === 96 && cols[1] < ${initialTables.cols[1]}
+        && Math.abs(node.getBoundingClientRect().width - wrap.getBoundingClientRect().width) <= 2
+        && Boolean(cell && cell.getBoundingClientRect().height > 40);
+    })()`, 4000);
     const resizedTables = await tableMeasure();
     t.eq('offline export reflows tables on resize with the embedded shared runtime', [
       resizedTables.cols[0] === 96,

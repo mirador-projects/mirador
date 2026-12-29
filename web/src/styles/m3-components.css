@@ -52,6 +52,11 @@ a { color: var(--md-sys-color-link); }
 .topbar-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .topbar .appearance-wrap { display: flex; align-items: center; }
 .topbar-title { max-width: min(40vw, 420px); }
+/* The left-group buttons (roots-back, brand) anchor their tooltips to the left
+   so a right-aligned bubble cannot be clipped by the viewport edge or drift
+   under the back button. */
+.topbar .icon-btn.roots-back[data-tip]::after,
+.topbar .icon-btn.brand[data-tip]::after { left: 0; right: auto; transform: none; }
 .topbar-title h1 {
   color: var(--md-sys-color-on-surface);
   font: var(--md-sys-typescale-title-medium);
@@ -86,6 +91,27 @@ a { color: var(--md-sys-color-link); }
 }
 .crumbs .current { padding: 3px 6px; color: var(--md-sys-color-on-surface); font-weight: 500; }
 .crumbs .icon.material-symbols-rounded { width: 18px; height: 18px; font-size: 18px; opacity: 1; color: var(--md-sys-color-on-surface-variant); }
+@media (max-width: 900px) {
+  /* ≤900px: the full file name is the page title below the topbar. It reuses
+     the breadcrumb's current item on its own full-width row, 16px/1.4, with no
+     line clamp and character-level wrapping so even a 100+ character name
+     stays complete without horizontal scroll. The topbar itself stays 56px. */
+  .gap-crumb { align-items: flex-start; padding: 4px 8px 6px; }
+  .gap-crumb .crumbs { width: 100%; row-gap: 2px; }
+  .gap-crumb .crumbs .current {
+    flex: 1 0 100%;
+    box-sizing: border-box;
+    margin-top: 0;
+    padding: 2px 6px 4px;
+    color: var(--md-sys-color-on-surface);
+    font: var(--md-sys-typescale-title-medium);
+    font-weight: 600;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+}
 
 /* ---- Topbar popovers ---- */
 .appearance-pop, .instance-pop {
@@ -158,15 +184,17 @@ a { color: var(--md-sys-color-link); }
 .theme-status { padding: 8px 12px 4px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); }
 
 /* ---- Shell / islands ---- */
+/* 所有主表面（主岛、顶栏、TOC 岛、根选择卡）在静止时使用同一 elevation-1；
+   只有悬浮层（appearance/export/nav 等）升到 elevation-3/4。 */
 .content-card {
   border: 0;
   border-radius: var(--md-sys-layout-content-radius);
   background: var(--md-sys-color-surface-container-lowest);
   box-shadow: var(--md-sys-elevation-1);
 }
-body[data-page="source"] .content-card { background: var(--md-sys-color-surface-container-lowest); box-shadow: none; }
+body[data-page="source"] .content-card { background: var(--md-sys-color-surface-container-lowest); }
 body[data-page="dir"] .content-card,
-body[data-page="other"] .content-card { background: var(--md-sys-color-surface-container-low); box-shadow: none; }
+body[data-page="other"] .content-card { background: var(--md-sys-color-surface-container-low); }
 @media (max-width: 900px) { .content-card { border-radius: var(--md-sys-shape-corner-extra-large); } }
 
 /* ---- Island head, action buttons, meta chips ---- */
@@ -328,7 +356,10 @@ body[data-page="dir"] .dir-head {
   z-index: 3;
   background: var(--md-sys-color-surface-container-low);
 }
-body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
+body[data-page="dir"] .content-card > .island-head ~ .dir-list .dir-head {
+  top: calc(var(--dir-head-top) + 60px);
+}
+body[data-page="dir"] .content-card > .island-head + .dir-toolbar {
   top: calc(var(--dir-head-top) + 60px);
 }
 .dir-head .head-col { min-width: 0; display: flex; align-items: center; }
@@ -352,6 +383,7 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
 .dir-head .head-name .dir-sort::after { right: 14px; }
 .dir-head .head-size .dir-sort::after, .dir-head .head-time .dir-sort::after { left: 14px; }
 .dir-head [aria-sort="ascending"] .dir-sort::after, .dir-head [aria-sort="descending"] .dir-sort::after { left: 0; right: 0; }
+
 .dir-row {
   min-height: 60px;
   padding-top: 0;
@@ -709,9 +741,10 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
 
 /* ---- Responsive refinements ---- */
 @media screen and (max-width: 900px) {
-  /* 窄屏与 PC 使用同一套固定外壳：主岛内部滚动、无页面弹性回弹，自定义滚动条在岛内。 */
-  html:not(.settings-standalone-html),
-  body:not(.settings-standalone-body) { height: 100%; overflow-x: auto; overflow-y: hidden; }
+  /* 窄屏与 PC 使用同一套固定外壳：主岛内部滚动、无页面弹性回弹，自定义滚动条在岛内。
+     只锁持有 `.app` 的应用页面；设置页、根选择页和导出的 standalone 文档保持原生页面滚动。 */
+  html:has(.app),
+  body:has(.app) { height: 100%; overflow-x: auto; overflow-y: hidden; }
   .app {
     height: 100vh; height: 100dvh; min-height: 0;
     display: flex; flex-direction: column;
@@ -734,7 +767,6 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
   html.js .island-head > .island-meta { display: none; }
   html.js .island-head[data-has-meta="1"] > .island-meta-menu { display: flex; }
   .topbar { border-radius: var(--md-sys-shape-corner-extra-large); }
-  .topbar-title { max-width: 44vw; }
   .topbar-title h1 { font-size: 16px; }
   .topbar .icon-btn, .topbar .brand { width: 40px; height: 40px; }
   .island-head { padding: 8px 10px; gap: 6px; }
@@ -751,13 +783,6 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
   body[data-page="dir"] .island-head { top: 0px; }
 }
 @media screen and (max-width: 720px) {
-  .dir-head {
-    grid-template-columns: 40px minmax(0, 1fr) auto auto;
-    column-gap: 8px;
-  }
-  .dir-head .head-size, .dir-head .head-time { display: flex; }
-  .dir-head .head-actions { display: none; }
-  .dir-head .dir-sort { min-height: 32px; padding: 4px 4px; margin: 0 -4px; }
   .dir-row {
     grid-template-columns: 40px minmax(0, 1fr) auto;
     grid-template-rows: auto auto auto;
@@ -816,6 +841,7 @@ body[data-page="dir"] .content-card > .island-head + .dir-list .dir-head {
   html, body { background: #ffffff !important; color: var(--fg) !important; padding: 0 !important; }
   .topbar, .gap-crumb, .nav-panel, .nav-scrim, .island-head, .toc-rail, .toc-island, .toc-inline, .media-viewer, .totop, .code-bar, .card-scrollbar { display: none !important; }
   .content-card { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: #ffffff !important; }
+  .dir-toolbar, .dir-sheet, .dir-sheet-scrim { display: none !important; }
   .doc-prose .markdown-body, .markdown-body { max-width: none !important; padding: 0 !important; margin: 0 !important; }
 }
 .markdown-body mark.find-hit { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }

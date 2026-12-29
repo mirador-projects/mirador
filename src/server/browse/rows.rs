@@ -11,12 +11,13 @@ fn mtime_parts(metadata: &std::fs::Metadata) -> (u64, String) {
 }
 
 fn dir_row_html(
+    root: &RequestRoot,
     rel: &str,
     name: &str,
     metadata: &std::fs::Metadata,
     inside_archive: bool,
 ) -> String {
-    let href_raw = join_href(rel, name, true);
+    let href_raw = root.urls.child(rel, name, true);
     let href = escape_html(&href_raw);
     let (mtime_secs, time_label) = mtime_parts(metadata);
     let loading_scene = if inside_archive { "extract" } else { "generic" };
@@ -43,12 +44,13 @@ fn dir_row_html(
 }
 
 fn file_row_html(
+    root: &RequestRoot,
     rel: &str,
     name: &str,
     metadata: &std::fs::Metadata,
     link_scene: Option<&str>,
 ) -> String {
-    let href_raw = join_href(rel, name, false);
+    let href_raw = root.urls.child(rel, name, false);
     let href = escape_html(&href_raw);
     let (mtime_secs, time_label) = mtime_parts(metadata);
     let size_bytes = metadata.len();
@@ -113,6 +115,7 @@ fn file_row_html(
 }
 
 async fn file_row_for_entry(
+    root: &RequestRoot,
     dir_path: &Path,
     rel: &str,
     name: &str,
@@ -123,7 +126,7 @@ async fn file_row_for_entry(
     // FIFOs and other non-regular entries must not be opened just to classify
     // their preview type; their row still renders, without a loading scene.
     if !metadata.is_file() {
-        return file_row_html(rel, name, metadata, None);
+        return file_row_html(root, rel, name, metadata, None);
     }
     let scene = file_link_scene(&dir_path.join(name), !archive_at_limit).await;
     let scene = if inside_archive {
@@ -131,10 +134,11 @@ async fn file_row_for_entry(
     } else {
         scene
     };
-    file_row_html(rel, name, metadata, scene)
+    file_row_html(root, rel, name, metadata, scene)
 }
 
 pub(super) async fn dir_rows_html(
+    root: &RequestRoot,
     path: &Path,
     rel: &str,
     entries: &[(bool, String, std::fs::Metadata)],
@@ -144,11 +148,18 @@ pub(super) async fn dir_rows_html(
     let mut rows = String::new();
     for (is_dir, name, metadata) in entries {
         if *is_dir {
-            rows.push_str(&dir_row_html(rel, name, metadata, inside_archive));
+            rows.push_str(&dir_row_html(root, rel, name, metadata, inside_archive));
         } else {
-            let row =
-                file_row_for_entry(path, rel, name, metadata, archive_at_limit, inside_archive)
-                    .await;
+            let row = file_row_for_entry(
+                root,
+                path,
+                rel,
+                name,
+                metadata,
+                archive_at_limit,
+                inside_archive,
+            )
+            .await;
             rows.push_str(&row);
         }
     }

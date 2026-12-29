@@ -20,6 +20,10 @@ function mountMenu(wrap: HTMLElement, id: string): IslandCleanup {
     closeMenu(button!, panel!);
   }
   function open(): void {
+    // The action slot inside the popup must never stay hidden from a stale
+    // collapsed/expanded rebind; opening the menu always reveals it.
+    const slot = panel!.querySelector<HTMLElement>('.page-actions');
+    if (slot) slot.hidden = false;
     panel!.hidden = false;
     button!.setAttribute('aria-expanded', 'true');
     offLayer = pushLayer({
@@ -39,6 +43,10 @@ function mountMenu(wrap: HTMLElement, id: string): IslandCleanup {
     const action = (event.target as Element | null)?.closest<HTMLElement>('.action, .dl');
     if (!action) return;
     if (action.id === 'export-png') return; // keep open for the completion check
+    // A menu trigger owns its own child layer; the parent stays open until the
+    // child closes or a command runs. This is the same contract `aria-haspopup`
+    // exposes to assistive tech, so no element-id list is needed here.
+    if (action.getAttribute('aria-haspopup')) return;
     if ((action.getAttribute('href') || '').includes('?download=1')) {
       window.clearTimeout(closeTimer);
       closeTimer = window.setTimeout(close, 650);

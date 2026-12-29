@@ -153,7 +153,7 @@ export const set07 = {
           fieldError: 'TLS 证书路径必须是服务器上的绝对路径',
           invalid: 'true',
           gotoHidden: false,
-          gotoText: '定位到「TLS 证书服务器路径」',
+          gotoText: '定位到「TLS 证书」',
           groupOpen: true,
         });
         await page.evaluate("document.getElementById('settings-confirm-goto').click()");
@@ -188,8 +188,8 @@ export const set07 = {
       const readSettings = () => readFile(settingsPath, 'utf8').catch(() => '');
       const before = await readSettings();
       const invalidCases = [
-        [{ root: join(ctx.fixtureTempDir, 'missing-root') }, /root$/, '根目录不存在或无法访问'],
-        [{ root: '' }, /root$/, '根目录不能为空'],
+        [{ root_path_0: join(ctx.fixtureTempDir, 'missing-root') }, /root_path_0$/, '根目录不存在或无法访问'],
+        [{ root_path_0: '' }, /root_path_0$/, '根目录不能为空'],
         [{ host: '' }, /host$/, '监听地址不能为空，也不能包含空白字符'],
         [{ host: '127.0.0.1 bad' }, /host$/, '监听地址不能为空，也不能包含空白字符'],
         [{ host: 'no-such-host.invalid' }, /host$/, '监听地址无法解析：no-such-host.invalid'],
@@ -216,8 +216,8 @@ export const set07 = {
       }
       const filePath = join(ctx.fixtureTempDir, 'set-07-not-a-dir.txt');
       await writeFile(filePath, 'not a dir\n');
-      const fileRoot = await post({ root: filePath });
-      t.eq('root pointing at a file is rejected', [fileRoot.status, fileRoot.body.field, fileRoot.body.error.includes('根目录不是目录')], [400, 'root', true]);
+      const fileRoot = await post({ root_path_0: filePath });
+      t.eq('root pointing at a file is rejected', [fileRoot.status, fileRoot.body.field, fileRoot.body.error.includes('根目录不是目录')], [400, 'root_path_0', true]);
       t.eq('invalid posts leave settings.toml untouched', await readSettings(), before);
 
       // valid structured size fields, then old flat fields, then _value precedence

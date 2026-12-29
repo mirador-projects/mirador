@@ -6,6 +6,7 @@ use mirador::instance::{
     location_for_run_unit, lock_path_for_code, read_runtime_record, read_runtime_record_unchecked,
     run_dir, runtime_lock_held, write_runtime,
 };
+use mirador::roots::{RootMap, RootSet};
 use mirador::settings::{
     EffectiveSettings, StoredSettings, apply_stored, explicit_flags, load_stored_from,
     save_stored_to,
@@ -32,7 +33,7 @@ fn record(
         pid: 4242,
         started_unix: started,
         version: "test".to_string(),
-        root: "/tmp/root".to_string(),
+        roots: RootSet::single_default("/tmp/root".into()),
         default_root: Some("/tmp".to_string()),
         config_id: Some("unit".to_string()),
         config_dir: Some(config_dir.to_string_lossy().to_string()),
@@ -136,7 +137,7 @@ fn runtime_record_write_read_and_guard_cover_every_field() {
         &root,
     );
     let mut rec = record(base, "wxyz6789", &canonical_dir, lock.path(), 123);
-    rec.root = root.to_string_lossy().to_string();
+    rec.roots = RootSet::single_default(root.clone());
     rec.profile = Some("unit".to_string());
     rec.config_id = Some("unit".to_string());
     rec.effective = Some(effective);
@@ -170,7 +171,7 @@ fn runtime_record_write_read_and_guard_cover_every_field() {
     assert_eq!(read.pid, 4242);
     assert_eq!(read.started_unix, 123);
     assert_eq!(read.profile.as_deref(), Some("unit"));
-    assert_eq!(read.root, root.to_string_lossy());
+    assert_eq!(read.roots.primary_path(), Some(root.as_path()));
     assert_eq!(read.default_root.as_deref(), Some("/tmp"));
     assert_eq!(read.config_id.as_deref(), Some("unit"));
     let canonical_text = canonical_dir.to_string_lossy().to_string();
@@ -205,7 +206,7 @@ fn legacy_runtime_record_fields_are_ignored() {
         .replace('\\', "\\\\")
         .replace('"', "\\\"");
     let text = format!(
-        "code = \"legacy23\"\npid = 1\nstarted_unix = 5\nversion = \"test\"\nroot = \"/tmp/root\"\nlock_path = \"{}\"\nmain_origin = \"http://127.0.0.1:9000\"\nmain_port = 9000\nhtml_port = 9001\nsettings_origin = \"\"\ntrusted = true\nsecurity_level = 0\n",
+        "code = \"legacy23\"\npid = 1\nstarted_unix = 5\nversion = \"test\"\nroots = [{{ name = \"default\", path = \"/tmp/root\" }}]\nlock_path = \"{}\"\nmain_origin = \"http://127.0.0.1:9000\"\nmain_port = 9000\nhtml_port = 9001\nsettings_origin = \"\"\ntrusted = true\nsecurity_level = 0\n",
         lock_path
     );
     std::fs::write(&path, text).unwrap();
@@ -226,7 +227,10 @@ fn rerun_writeback_overwrites_explicit_values_and_keeps_plugins() {
     let stored = StoredSettings {
         host: Some("127.0.0.1".to_string()),
         port: Some(9000),
-        root: Some(root.to_string_lossy().to_string()),
+        roots: Some(RootMap::single(
+            "default",
+            root.to_string_lossy().to_string(),
+        )),
         max_preview: Some("7K".to_string()),
         format_max_concurrency: Some(3),
         archive_max_depth: Some(3),
@@ -250,7 +254,14 @@ fn rerun_writeback_overwrites_explicit_values_and_keeps_plugins() {
     assert_eq!(reloaded.format_max_concurrency, Some(3));
     assert_eq!(reloaded.archive_max_depth, Some(3));
     let root_text = root.to_string_lossy().to_string();
-    assert_eq!(reloaded.root.as_deref(), Some(root_text.as_str()));
+    assert_eq!(
+        reloaded
+            .roots
+            .as_ref()
+            .and_then(|roots| roots.entries().first())
+            .map(|(name, path)| (name.as_str(), path.as_str())),
+        Some(("default", root_text.as_str()))
+    );
     assert_eq!(reloaded.plugins.get("format-prettier"), Some(&false));
     let limits = reloaded.limits().unwrap();
     assert_eq!(limits.format.max_concurrency, 3);

@@ -1,0 +1,55 @@
+{
+  "capturedAt": "2026-12-29T11:15:39.981Z",
+  "instance": "http://127.0.0.1:8001",
+  "more": {
+    "expanded": "true",
+    "slotHidden": false,
+    "panelHeight": 332,
+    "visibleActions": 7,
+    "labels": [
+      "搜索",
+      "复制",
+      "下载",
+      "源码",
+      "导出图片",
+      "导出 PDF",
+      "导出 HTML"
+    ]
+  },
+  "sort": {
+    "before": {
+      "summary": "名称 · 升序",
+      "firstFiles": [
+        "baseline-probe.mjs",
+        "check-code-standards.mjs",
+        "check-css-baseline.mjs",
+        "check-doc-links.mjs"
+      ]
+    },
+    "pending": {
+      "summary": "名称 · 升序",
+      "firstFiles": [
+        "baseline-probe.mjs",
+        "check-code-standards.mjs",
+        "check-css-baseline.mjs",
+        "check-doc-links.mjs"
+      ],
+      "hint": "大小：大 → 小",
+      "selected": [
+        "大小",
+        "降序"
+      ]
+    },
+    "done": {
+      "summary": "大小 · 降序",
+      "firstFiles": [
+        "check-source-contracts.mjs",
+        "check-code-standards.mjs",
+        "feature-taxonomy.json",
+        "check-feature-map.mjs"
+      ],
+      "focus": "dir-sort-open",
+      "scrollTop": 0
+    }
+  }
+}

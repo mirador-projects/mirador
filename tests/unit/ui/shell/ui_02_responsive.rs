@@ -10,10 +10,10 @@ fn fixed_internal_scroll_applies_on_both_sides_of_900() {
     let css = normalized_css();
     // Desktop (≥901) and mobile (≤900) both keep the page body fixed and let
     // the main island scroll internally.
-    assert!(css.contains("@media (min-width: 901px) { html, body { height: 100%; overflow-x: auto; overflow-y: hidden; }"));
+    assert!(css.contains("@media (min-width: 901px) { html:has(.app), body:has(.app) { height: 100%; overflow-x: auto; overflow-y: hidden; }"));
     assert!(css.contains(".content-card { height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior-x: auto; overscroll-behavior-y: none;"));
     assert!(css.contains(
-        "@media screen and (max-width: 900px) { html:not(.settings-standalone-html), body:not(.settings-standalone-body) { height: 100%; overflow-x: auto; overflow-y: hidden; }"
+        "@media screen and (max-width: 900px) { html:has(.app), body:has(.app) { height: 100%; overflow-x: auto; overflow-y: hidden; }"
     ));
     assert!(css.contains(
         ".app .content-card { flex: 1 1 auto; width: 100%; height: auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior-x: auto; overscroll-behavior-y: none; scrollbar-width: none; }"
@@ -51,7 +51,14 @@ fn directory_rows_switch_columns_and_action_labels_at_720() {
     assert!(css.contains(
         ".dir-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) 88px 150px 80px;"
     ));
-    assert!(css.contains("@media screen and (max-width: 720px) { .dir-head { grid-template-columns: 40px minmax(0, 1fr) auto auto;"));
+    // ≤720 hides the table header and shows the sticky sort toolbar instead.
+    assert!(css.contains("@media screen and (max-width: 720px) { .dir-head { display: none; }"));
+    assert!(css.contains(
+        ".dir-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 6px 24px; position: sticky; top: var(--dir-head-top); z-index: 5;"
+    ));
+    assert!(css.contains(
+        "body[data-page=\"dir\"] .content-card > .island-head + .dir-toolbar { top: calc(var(--dir-head-top) + 60px); }"
+    ));
     assert!(css.contains(".dir-row { grid-template-columns: 40px minmax(0, 1fr) auto;"));
     assert!(css.contains(".dir-row > .nm { grid-column: 2; grid-row: 1; display: block; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; white-space: normal;"));
     assert!(
@@ -62,6 +69,23 @@ fn directory_rows_switch_columns_and_action_labels_at_720() {
     assert!(css.contains(".dir-row > .meta-size { display: block; grid-column: 2; grid-row: 2;"));
     assert!(css.contains(".dir-row > .meta-time { display: block; grid-column: 2; grid-row: 3;"));
     assert!(css.contains(".dir-row > .row-actions { grid-column: 3; grid-row: 1 / span 3;"));
+
+    // Mobile sort toolbar, bottom sheet and touch targets.
+    for needle in [
+        ".dir-toolbar { display: none; }",
+        ".dir-sort-open { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 16px; border: 0; border-radius: var(--md-sys-shape-corner-full);",
+        ".dir-sort-open:disabled { opacity: .62; cursor: default; }",
+        ".dir-sheet-scrim { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1000; background: rgba(0, 0, 0, .32);",
+        ".dir-sheet { position: fixed; left: 50%; bottom: 0; z-index: 1001; box-sizing: border-box; width: 100%; max-width: 520px; max-height: 88vh; max-height: 88dvh;",
+        "border-radius: 28px 28px 0 0;",
+        ".dir-sheet.is-open { transform: translate(-50%, 0); }",
+        ".dir-radio-row { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 48px;",
+        ".dir-segment { height: 48px; padding: 0 16px; border: 1px solid var(--md-sys-color-outline);",
+        ".dir-sheet-done { width: 100%; height: 48px; border: 0; border-radius: 9999px;",
+        ".dir-toolbar, .dir-sheet, .dir-sheet-scrim { display: none !important; }",
+    ] {
+        assert!(css.contains(needle), "mobile sort CSS missing {needle}");
+    }
 }
 
 #[test]
@@ -117,7 +141,29 @@ fn long_breadcrumb_and_topbar_title_have_mobile_bounds() {
         ".crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0;"
     ));
     assert!(css.contains(".gap-crumb .crumbs { width: max-content; max-width: 100%; margin: 0; flex-wrap: wrap; row-gap: 4px; overflow-wrap: anywhere; }"));
-    assert!(css.contains("@media (max-width: 900px) { .topbar-title { max-width: 44vw; } .topbar-title h1 { font-size: 16px; } }"));
+    // ≤900: the full name moves under the bar into the breadcrumb current item
+    // (one full-width row, 16px/1.4, no line clamp, anywhere wrapping).
+    assert!(css.contains("body:has(.gap-crumb .crumbs .current) .topbar-title { display: none; }"));
+    assert!(css.contains(".topbar { flex-wrap: nowrap; }"));
+    assert!(css.contains(
+        ".topbar-title { position: static; left: auto; top: auto; transform: none; flex: 1 1 auto; min-width: 0; max-width: none; text-align: center; }"
+    ));
+    assert!(css.contains(".gap-crumb { align-items: flex-start; padding: 4px 8px 6px; }"));
+    assert!(css.contains(".gap-crumb .crumbs { width: 100%; row-gap: 2px; }"));
+    assert!(css.contains(
+        ".gap-crumb .crumbs .current { flex: 1 0 100%; box-sizing: border-box; margin-top: 0; padding: 2px 6px 4px;"
+    ));
+    assert!(css.contains(
+        "font: var(--md-sys-typescale-title-medium); font-weight: 600; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; word-break: break-word;"
+    ));
+    assert!(
+        !css.contains("max-width: 44vw"),
+        "mobile title no longer uses the 44vw clamp"
+    );
+    assert!(
+        !css.contains(":has(.roots-back)"),
+        "roots-back no longer needs a title special case"
+    );
     assert!(css.contains(".topbar-title h1 { margin: 0; padding: 0; border: 0; font-size: 20px; line-height: 1.15; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }"));
     assert!(css.contains(".island-head { align-items: center; }"));
 }
@@ -153,10 +199,34 @@ async fn page_markup_is_viewport_ready_and_js_agnostic() {
     let dir = get(&state, "/").await.body;
     assert!(dir.contains("class=\"dir-row\""));
     assert!(dir.contains("class=\"dir-head\""));
+    // Mobile sorting skeleton is server-rendered; initial aria-sort matches
+    // the default 名称 · 升序 summary.
+    assert!(
+        dir.contains("data-dir-toolbar")
+            && dir.contains("data-dir-sort-value>名称 · 升序")
+            && dir.contains("data-icon=\"swap_vert\"")
+            && dir.contains("aria-controls=\"dir-sort-sheet\" aria-expanded=\"false\" disabled")
+            && dir.contains("id=\"dir-sort-sheet\"")
+            && dir.contains("aria-sort=\"ascending\""),
+        "{dir}"
+    );
     let long = get(&state, "/%E9%9D%9E%E5%B8%B8%E9%95%BF%E7%9A%84%E7%9B%AE%E5%BD%95%E5%90%8D%E7%A7%B0%E7%94%A8%E6%9D%A5%E9%AA%8C%E8%AF%81%E7%A7%BB%E5%8A%A8%E7%AB%AF%E9%9D%A2%E5%8C%85%E5%B1%91%E8%87%AA%E5%8A%A8%E6%8D%A2%E8%A1%8C/another-very-long-directory-name/very-long-document-name-for-breadcrumb.md").await;
     assert_eq!(long.status, 200);
     assert!(
         long.body
             .contains("<span class=\"current\">very-long-document-name-for-breadcrumb.md</span>")
+    );
+    // The mobile title is the breadcrumb current item, so pages that hide the
+    // topbar title still carry both hooks in the server markup.
+    assert!(
+        long.body.contains(
+            "<div class=\"topbar-title\"><h1>very-long-document-name-for-breadcrumb.md</h1></div>"
+        ),
+        "{body}"
+    );
+    assert!(
+        body.contains("<div class=\"topbar-title\"><h1>doc.md</h1></div>")
+            && body.contains("<span class=\"current\">doc.md</span>"),
+        "{body}"
     );
 }

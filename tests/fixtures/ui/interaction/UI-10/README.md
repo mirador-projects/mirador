@@ -8,7 +8,7 @@
 - 资产：`/_assets/<name>?__mirador=asset&v=<hash>` marker + 版本；无 marker 走普通文件路径 404；MIME/`nosniff`/`Cache-Control: immutable`；gzip/br 与 `Vary: accept-encoding`。
 - 界面图标：`.icon.material-symbols-rounded[data-icon]` + `::before` 文本、按钮 `textContent` 干净；文件图标 40 个内嵌 SVG 映射、未知回退 `draft`、文件夹 `folder`、统一底块。
 - 岛屿清单：doc/source/dir/archive/加密密码页/轻量源码的 `body[data-islands]`；settings 仅设置页；archive 仅密码弹窗；source/minimap 仅普通源码。完整页面清单矩阵保留在 UI-10/UI-01 契约；源码、媒体、设置与错误页的专用页型契约保留各自精确断言，其余功能测试只检查各自相关岛。
-- 岛运行时：`islands.ts` 是唯一客户端注册表；`island-runtime.ts` 供 app.ts 与 app-shell.ts 共用；idle（code/linetarget）与 visible（source）岛延迟挂载，`export` 作为首屏主操作保持 immediate，路由切换取消旧任务并清除 ready 标志；未知岛名写入 `errors`、不挂载；同一页重复清单名只挂一次；代表页面清单并集与注册表一一对应（17 个）。
+- 岛运行时：`islands.ts` 是唯一客户端注册表；`island-runtime.ts` 供 app.ts 与 app-shell.ts 共用；idle（code/linetarget）与 visible（source）岛延迟挂载，`export` 作为首屏主操作保持 immediate，路由切换取消旧任务并清除 ready 标志；未知岛名写入 `errors`、不挂载；同一页重复清单名只挂一次；代表页面清单并集加多根选择页（`roots`）与注册表一一对应（18 个）。
 - highlight：源码页与含 `<pre>` 文档加载，无代码文档/目录/轻量源码不加载。
 - Worker 按需：普通源码页不请求 `hlworker.js`/格式化 worker；超大单块源码请求 `hlworker.js`；点击格式化请求 `formatworker-core.js`。
 - 零外链：页面 head 无外部 `<link>`/`<script src>`；真实浏览器加载文档页的全部请求均为同源或 data:。

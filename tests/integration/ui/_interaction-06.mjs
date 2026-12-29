@@ -199,8 +199,27 @@ export async function run(t, ctx) {
 
       await click(page, '.island-more .more-btn');
       await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
-      const moreOpen = await page.evaluate(`(() => { const panel = document.querySelector('.island-more .more-panel'); const rect = panel.getBoundingClientRect(); return { expanded: document.querySelector('.island-more .more-btn').getAttribute('aria-expanded'), labels: Array.from(panel.querySelectorAll('.action')).map((node) => node.textContent.trim()), inside: rect.left >= -0.5 && rect.right <= innerWidth + 0.5, width: Math.round(rect.width) }; })()`);
-      t.eq('more menu opens with aria-expanded and stays inside the viewport', [moreOpen.expanded, moreOpen.labels.length, moreOpen.inside, moreOpen.width > 0], ['true', 7, true, true]);
+      const moreOpen = await page.evaluate(`(() => {
+        const panel = document.querySelector('.island-more .more-panel');
+        const rect = panel.getBoundingClientRect();
+        const actions = Array.from(panel.querySelectorAll('.action'));
+        const visible = actions.filter((node) => {
+          const box = node.getBoundingClientRect();
+          return box.width > 0 && box.height > 0 && getComputedStyle(node).visibility !== 'hidden';
+        });
+        return {
+          expanded: document.querySelector('.island-more .more-btn').getAttribute('aria-expanded'),
+          labels: actions.map((node) => node.textContent.trim()),
+          inside: rect.left >= -0.5 && rect.right <= innerWidth + 0.5,
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+          slotHidden: panel.querySelector('.page-actions')?.hidden === true,
+          visible: visible.length,
+        };
+      })()`);
+      t.eq('more menu opens with aria-expanded and stays inside the viewport',
+        [moreOpen.expanded, moreOpen.labels.length, moreOpen.inside, moreOpen.width > 0, moreOpen.height > 0, moreOpen.slotHidden, moreOpen.visible],
+        ['true', 7, true, true, true, false, 7]);
 
       await click(page, '.island-meta-menu .more-btn');
       const exclusive = await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true && document.querySelector('.island-meta-menu .meta-panel')?.hidden === false`, 1500);
@@ -243,9 +262,15 @@ export async function run(t, ctx) {
       await click(page, '.island-more .more-btn');
       await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
       await click(page, '.island-more .more-panel #export-png');
-      const pngOpen = await page.waitFor(`document.querySelector('.loading-overlay')?.dataset.dock === 'bottom'`, 8000);
-      const pngState = await page.evaluate(`({ hidden: document.querySelector('.island-more .more-panel')?.hidden, message: document.querySelector('.loading-message')?.textContent || '', dock: document.querySelector('.loading-overlay')?.dataset.dock || '' })`);
-      t.eq('export-png starts the docked export card without closing the more menu', [pngOpen, pngState.hidden, pngState.dock, pngState.message.includes('正在导出')], [true, false, 'bottom', true]);
+      // Snapshot the dock position, panel state and progress text together: under
+      // load the overlay can exist for a frame before its message renders.
+      let pngState = null;
+      for (let attempt = 0; attempt < 100 && pngState === null; attempt += 1) {
+        const current = await page.evaluate(`({ hidden: document.querySelector('.island-more .more-panel')?.hidden, message: document.querySelector('.loading-message')?.textContent || '', dock: document.querySelector('.loading-overlay')?.dataset.dock || '' })`);
+        if (current.dock === 'bottom' && current.message.includes('正在导出')) pngState = current;
+        else await sleep(20);
+      }
+      t.eq('export-png starts the docked export card without closing the more menu', [Boolean(pngState), pngState?.hidden, pngState?.dock, Boolean(pngState?.message.includes('正在导出'))], [true, false, 'bottom', true]);
       await page.waitFor(`document.querySelector('.loading-overlay') === null`, 8000);
       await press(page, 'Escape');
       t.eq('Escape closes the more menu left open by export-png', await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true`, 2000), true);
@@ -277,10 +302,29 @@ export async function run(t, ctx) {
       const narrow = await page.waitFor(`document.querySelector('.island-head')?.classList.contains('is-collapsed') && document.querySelector('.island-head')?.classList.contains('is-meta-collapsed')`, 2000);
       const narrowState = await page.evaluate(`(() => { const head = document.querySelector('.island-head'); const more = head.querySelector('.island-more'); const actions = more.querySelector('.page-actions'); return { inline: head.querySelectorAll('.island-actions .action').length, panel: more.querySelectorAll('.more-panel .action').length, metaPanel: head.querySelectorAll('.island-meta-menu .meta-panel-body .island-meta-item').length, actionsHidden: actions.hidden, panelHeight: Math.round(more.querySelector('.more-panel').getBoundingClientRect().height), expanded: more.querySelector('.more-btn').getAttribute('aria-expanded') }; })()`);
       t.eq('resizing narrow moves actions and metadata back into the collapsed menus', [narrow, narrowState.inline, narrowState.panel, narrowState.metaPanel], [true, 0, 7, 5]);
-      // Recorded defect: expand() on the wide pass leaves .page-actions[hidden]
-      // and collapse() never clears it, so the menu body is empty after the
-      // round trip even though all 7 actions were moved back.
-      t.eq('recorded: narrow→wide→narrow leaves the more menu action body hidden until a fresh collapse', [narrowState.actionsHidden, narrowState.panelHeight < 20, narrowState.expanded], [true, true, 'false']);
+      // Regression: narrow → wide → narrow used to leave `.page-actions[hidden]`
+      // so reopening 更多 showed an empty body. Opening it after the round trip
+      // must reveal all seven actions again.
+      await click(page, '.island-more .more-btn');
+      await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
+      const roundTripOpen = await page.evaluate(`(() => {
+        const panel = document.querySelector('.island-more .more-panel');
+        const slot = panel.querySelector('.page-actions');
+        const actions = Array.from(panel.querySelectorAll('.action'));
+        const visible = actions.filter((node) => {
+          const box = node.getBoundingClientRect();
+          return box.width > 0 && box.height > 0 && getComputedStyle(node).visibility !== 'hidden';
+        });
+        return {
+          slotHidden: slot?.hidden === true,
+          panelHeight: Math.round(panel.getBoundingClientRect().height),
+          visible: visible.length,
+          expanded: document.querySelector('.island-more .more-btn')?.getAttribute('aria-expanded'),
+        };
+      })()`);
+      t.eq('narrow→wide→narrow keeps the more menu action body visible when reopened',
+        [narrowState.actionsHidden, roundTripOpen.slotHidden, roundTripOpen.panelHeight > 100, roundTripOpen.visible, roundTripOpen.expanded],
+        [false, false, true, 7, 'true']);
 
       // ---- overlay stack through real overlays ---------------------------------------
       await page.setViewport(1200, 900);

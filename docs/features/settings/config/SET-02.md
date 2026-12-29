@@ -39,10 +39,13 @@ integration: tests/integration/settings/config.mjs
 6. 上传的 `formatter_file_<command>`：仅受支持命令（否则 400 `不支持的格式化工具上传`）；
    非空且带文件名的字节按本次保存的有效上限校验，超限 413
    `可执行文件超过上传上限（<大小> 字节）`，此时不写配置、不写工具；空文件忽略。
-7. `prepare_global_plugins`：在 `plugins.lock`（`LockMode::Blocking`）内比对 `plugins_revision`；
+7. 双值规则：从 `plugins.toml` 读一次当前 `formatter_paths`；同一格同时提交非空路径与新文件
+   时，路径等于当前已保存值（旧页面/无 JS 回显）视为回显并由上传替换；不同新路径则 400
+   `格式化器 <command> 不能既填路径又上传文件，请刷新页面后重试。`，不写工具与配置。
+8. `prepare_global_plugins`：在 `plugins.lock`（`LockMode::Blocking`）内比对 `plugins_revision`；
    不匹配返回 409 `保存全局设置失败：插件配置已被其他实例修改，请刷新设置页后重试`，不写任何
    文件；随后把上传工具的目标路径覆盖进对应 `formatter_paths` 并把新文本暂存在内存，**不写盘**。
-8. `write_global_settings`：快照 `plugins.toml`，写本次工具文件，再在仍持有 `plugins.lock` 的
+9. `write_global_settings`：快照 `plugins.toml`，写本次工具文件，再在仍持有 `plugins.lock` 的
    情况下写入暂存的 `plugins.toml`。
 
 **工具文件。** 上传字节写入 `<配置目录>/tools/<command>-<sha256(bytes) 前 6 字节的 12 位十六进制>`
@@ -61,8 +64,9 @@ integration: tests/integration/settings/config.mjs
 恢复后，同一设置会话可再次保存成功。
 
 **成功响应。** JSON（`Accept: application/json`）返回
-`{ok:true, action:"save", redirect:"/settings?__mirador=settings", plugins_revision}`；
-不返回 `settings_revision`，也不再返回 `trust_revision`。JSON 保存不写页面 flash。普通表单
+`{ok:true, action:"save", redirect:"/settings?__mirador=settings", plugins_revision, uploaded}`，
+`uploaded` 只列本次真正上传的字段（如 `{"formatter_path_biome":"…/tools/biome-<hash>"}`），无上传
+时为 `{}`；不返回 `settings_revision`，也不再返回 `trust_revision`。JSON 保存不写页面 flash。普通表单
 返回 303 到干净 URL，并设置一次性 flash「全局设置已保存。」（下次页面 GET 消耗）。保存只写
 共享配置，不改变正在运行实例的行为，重启或新启动的单元生效；全局页始终 HTTP，Cookie 不带
 `Secure`（见 SET-10）。
@@ -78,7 +82,8 @@ integration: tests/integration/settings/config.mjs
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | 全局页结构 | 全新配置目录 | 只有插件路径/工具目录、9 个 formatter 路径与上传上限、1 个帮助；无 Trust 行/组/列表/模板/帮助，无 `trust_revision` | 单元 + 集成 |
-| 成功保存与上传 | 表单改路径并上传工具 | 303 + 一次性 flash；`plugins.toml` 0600 指向内容寻址工具；工具 0755、字节一致；不创建 `trust.toml` | 集成 |
+| 成功保存与上传 | 表单写其他命令路径并上传工具 | 303 + 一次性 flash；`plugins.toml` 0600 指向内容寻址工具；工具 0755、字节一致；不创建 `trust.toml` | 集成 |
+| 双值规则 | 新路径+文件；当前值+文件 | 前者 400 精确文案、不写配置/工具；后者按上传替换并返回 `uploaded` | 集成 |
 | 成功 JSON | Accept JSON | `{ok,action,redirect,plugins_revision}`；无 `settings_revision`/`trust_revision`；无页面 flash | 单元 + 集成 |
 | 暂存不落盘 | `prepare_plugin_config_update` 后未提交 | 文件不存在/字节与 revision 不变；drop 释放锁 | 单元 |
 | 锁内 revision | 第二 prepare 在首个提交前到达 | 阻塞至 commit 后得到 `插件配置已被其他实例修改` | 单元 |

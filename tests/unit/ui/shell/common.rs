@@ -1,9 +1,17 @@
 //! Shared helpers for the UI shell unit modules.
 #![allow(dead_code)]
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
-use mirador::server::{AppState, app};
+use clap::Parser as _;
+use mirador::cli::Cli;
+use mirador::instance::{InstanceLocation, RuntimeContext};
+use mirador::roots::RootSet;
+use mirador::server::{AppState, RunningState, RuntimeSettings, RuntimeSnapshot, app};
+use mirador::settings::EffectiveSettings;
 use std::path::{Path, PathBuf};
 use tower::ServiceExt;
 
@@ -28,6 +36,45 @@ pub fn state(id: &str) -> AppState {
 
 pub fn state_with(root: &Path, max_preview: u64) -> AppState {
     AppState::new(std::fs::canonicalize(root).unwrap(), max_preview)
+}
+
+/// A real runtime context (run-unit name + root set) for topbar instance info.
+///
+/// Mirrors `mirador run`: the runtime carries the unit display name, while
+/// request handling reads the request-scoped root from `AppState.roots`.
+pub fn state_with_runtime(roots: RootSet, unit: &str) -> AppState {
+    let cli = Cli::try_parse_from(["mirador"]).expect("minimal cli");
+    let effective = EffectiveSettings::from_cli_roots(&cli, roots.clone());
+    let base = PathBuf::from("/tmp/mirador-ui-unit");
+    let location = InstanceLocation {
+        config_id: unit.to_string(),
+        config_dir: base.join("instances").join(unit),
+        name: unit.to_string(),
+    };
+    let runtime = Arc::new(RuntimeSettings {
+        snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
+            startup: effective.clone(),
+            effective,
+            running: RunningState {
+                roots: roots.clone(),
+                main_port: 8000,
+            },
+            listening_tls: false,
+            default_root: None,
+        })),
+        csrf: "ui-test-csrf".to_string(),
+        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
+        restart: Arc::new(tokio::sync::Notify::new()),
+        instance: Arc::new(RuntimeContext::new(
+            base.clone(),
+            roots.clone(),
+            "uiunit".to_string(),
+            base.join("run").join("locks").join("uiunit.lock"),
+            location,
+        )),
+        save_lock: Arc::new(tokio::sync::Mutex::new(())),
+    });
+    AppState::with_roots(roots, 1024 * 1024).with_runtime(runtime)
 }
 
 pub struct Fetched {

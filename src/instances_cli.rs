@@ -65,12 +65,34 @@ impl OutputOptions {
 #[derive(Debug, Serialize)]
 struct InstanceRow {
     unit: String,
-    root: String,
+    /// Single root path; `null` when the instance serves multiple roots.
+    root: Option<String>,
+    /// Ordered root list in all cases (one entry for single-root instances).
+    roots: Vec<InstanceRoot>,
+    #[serde(skip)]
+    root_column: String,
     main_origin: String,
     settings_origin: String,
     settings_started: bool,
     settings_link_command: String,
     config_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+struct InstanceRoot {
+    name: String,
+    path: String,
+}
+
+fn root_column(roots: &[InstanceRoot]) -> String {
+    match roots {
+        [] => "—".to_string(),
+        [single] => single.path.clone(),
+        many => {
+            let names: Vec<&str> = many.iter().map(|root| root.name.as_str()).collect();
+            format!("{} 个根：{}", many.len(), names.join("、"))
+        }
+    }
 }
 
 fn row_from_record(record: &RuntimeRecord) -> InstanceRow {
@@ -85,11 +107,25 @@ fn row_from_record(record: &RuntimeRecord) -> InstanceRow {
             .map(str::to_string)
             .unwrap_or_else(|| record.code.clone())
     });
+    let roots: Vec<InstanceRoot> = record
+        .roots
+        .iter()
+        .map(|entry| InstanceRoot {
+            name: entry.name.as_str().to_string(),
+            path: entry.path.to_string_lossy().to_string(),
+        })
+        .collect();
+    let root = match roots.as_slice() {
+        [single] => Some(single.path.clone()),
+        _ => None,
+    };
     InstanceRow {
         settings_started: !settings_origin.is_empty(),
         settings_link_command: format!("mirador settings-link {link_name}"),
         unit: link_name,
-        root: record.root.clone(),
+        root,
+        root_column: root_column(&roots),
+        roots,
         main_origin: record.main_origin.clone(),
         settings_origin,
         config_dir,
@@ -168,7 +204,7 @@ fn render_tsv(rows: &[InstanceRow]) -> String {
         let settings = settings_cell(row);
         let cells = [
             row.unit.as_str(),
-            row.root.as_str(),
+            row.root_column.as_str(),
             row.main_origin.as_str(),
             settings.as_str(),
             row.config_dir.as_str(),
@@ -200,7 +236,7 @@ fn table_cells(row: &InstanceRow) -> [&str; 5] {
         row.unit.as_str(),
         row.main_origin.as_str(),
         tty_settings(row),
-        row.root.as_str(),
+        row.root_column.as_str(),
         row.config_dir.as_str(),
     ]
 }

@@ -1,0 +1,5 @@
+[mirador-tools]
+name=Mirador Tools
+baseurl=https://example.invalid/repo
+enabled=1
+gpgcheck=1

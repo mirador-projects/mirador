@@ -4,6 +4,119 @@
 > 更早版本记录保留当时的旧名与示例。旧 `docs/releases/`、`docs/archive/`、ADR 与
 > 旧验收报告已随 2026-12-26 功能维度重建移除，可在 Git 历史中追溯。
 
+## 未发布
+
+> 各批次条目保留当时的验收总数；当前总数以最新批次为准。
+
+### 多根模式（P1：根模型、CLI、持久化、迁移脚本与运行记录）
+
+> 注：本批次引入的迁移脚本 `scripts/migrate-roots.mjs` 已在后续「移除配置迁移脚本」批次删除；旧 `root` 配置改为启动失败并提示手动改为 `[roots]` 表。
+
+- **多根 `--root`**：`--root` 改为可重复、也可一次多值的 `Vec<String>`（`num_args = 1..` + `Append`，`explicit_flags` 仍识别 `root`）；单根裸路径保存为根名 `default`、`name:path` 使用自定义根名；多根每项必须是 `name:path`（裸路径/裸绝对路径报错）。取值先判路径前缀（`/`、`./`、`../`、`~/`、`\`、Windows 盘符 `X:\`/`X:/`），否则首个冒号在首个 `/` 或 `\` 前时按 `name:path` 拆分（相对路径第一段含冒号写 `./foo:bar`，路径可继续含冒号）；声明顺序即根集合与展示顺序。根名白名单（中文/字母/数字/空格/`-_.`，≤24 字符，保留名 `_assets`/`_format`/`_nav`/`_archive`，重名拒绝）与路径校验（目录、可读性）在 CLI、设置页与持久化间共用。
+- **`[roots]` 持久化**：`settings.toml` 只写 `[roots]` 名称→规范路径表（启用 `toml` `preserve_order` 保留声明顺序），不再写顶层 `root`；显式 `--root` 整体替换已存根集合，无显式参数沿用已存 `[roots]`，首次无根参数以当前目录为 `default`；`--from` 复制 `[roots]` 与顺序；启动写回、`--from` 与 TLS 路径改写均保持顺序。
+- **旧配置不兼容与迁移脚本**：二进制不再读取或自动迁移旧顶层 `root`，遇到即启动失败并指向迁移脚本 `scripts/migrate-roots.mjs`；整份 TOML 损坏、非 UTF-8、顶层非表启动失败且不改原文件、不写运行记录；`[roots]` 结构错误、空表与已选中的非法已存根启动失败（显式 `--root` 可整体覆盖恢复）；非根字段（类型非法、未知键与旧 `safe`/`html_port`/`no_search`/`search_*`）保持容错。新增 `scripts/migrate-roots.mjs`：默认预览、`--write` 原子写入并在首次改动前备份 `.bak`、幂等、保留其它键/注释/插件表、`root` 与 `[roots]` 共存时保留 `[roots]`（空表则把 `root` 值移入 `default`）、支持 `--config-dir`/`--json`/`--verbose`；不迁移运行记录。
+- **运行记录、banner 与 `instances`**：运行记录改为有序 `[[roots]] name/path`（`RuntimeRecord.roots` / `RuntimeContext.roots`，无 `root` 字段）；旧单根运行记录不兼容，被当作无效记录清理（升级前应停止旧实例，重启重建）。banner 单根 `root:` 不变，多根为 `roots: N 个` 加逐行 `  根名: 路径`；`--host 0.0.0.0`/`::` 警告改为 `exposes the configured roots to the network`。`instances` 新增有序 `roots`（单根 `root` 仍为路径、多根 `root: null`），TTY/TSV 多根根目录列显示 `N 个根：名称1、名称2…`，五列结构与列序不变。
+- **规范与文档**：新增 RUN-11 规范与夹具并在 `tests/feature-taxonomy.json` 注册；更新 RUN-01/02/03/04/05/06/10 与 SET-01；同步 README（单/多根 `--root`、`[roots]` 与升级迁移说明）、多根方案/文案清单/原型 README 的最终决定（二进制不兼容旧配置、脚本迁移、旧运行记录不兼容）；`docs/features/README.md` 由 `node tests/check-feature-map.mjs --write` 重建。
+- **升级步骤**：先停止旧实例；运行 `node scripts/migrate-roots.mjs` 预览，再加 `--write` 迁移 `settings.toml`；启动新版本重建运行记录。旧运行记录不保留，迁移脚本不处理运行记录。
+- **验证（RUN-11 与文档侧，P1 入树时）**：`cargo test --locked --test unit_runtime run_11` 24 passed；`node tests/run-feature.mjs RUN-11 --jobs 1` PASS=337 FAIL=0；`node tests/check-doc-links.mjs` 通过（1721 链接）；`node tests/check-feature-map.mjs` 通过（13 大类 / 21 小类 / 89 功能点、1441 分支行、89 集成场景）；`docs/features/README.md` 已由 `--write` 重建。后续功能点与全量验收数字以最终全量运行记录为准。
+
+### 多根模式（P2：前缀路由、URL 空间、根作用域端点与跨根隔离）
+
+- **URL 空间与入口路由**：新增 `src/server/url.rs`（`UrlSpace`、`RequestRoot`、`resolve_route`）；多根 `/` 输出选择页、`/<根名>` 301 到 `/<根名>/` 并保留查询串、`/<根名>/...` 进入根内页面、未知根 404；单根不解析根名、URL 与历史完全不变。`routing.rs` 入口只解析一次路由并把根上下文传给页面/文件/归档/导航等分派；`PagePayload` 与 body 增加 `rootName`/`rootPrefix`/`rootHome`/`homeHref`/`multiRoot`/`navApi`，客户端应用壳按当前根前缀去前缀、恢复面包屑与首页链接。
+- **全站链接走统一前缀**：服务端页面/目录行/空态/父级/面包屑/导航/归档/下载/媒体/源码/导出与压缩包路由全部经 `UrlSpace` 生成；多根目录与 Markdown 在线根相对链接（含 `/`）映射到当前根，离线包保持根相对；`render.rs` 新增 `link_prefix` 与 `render_markdown_mounted`，单根输出不变。站点级错误页/未知根不显示根导航；根页面/面包屑根名/错误页「返回首页」回到 `/` 选择页。
+- **根作用域端点与跨根隔离**：多根下 `/_nav`、`/_archive` 改为 `/<根名>/_nav`、`/<根名>/_archive`（origin 级多根请求 404）；Markdown 渲染缓存键改为（根名, 物理路径），同一物理目录挂多个根互不串缓存；zip token、离线导出 token 绑定根名与相对路径，跨根使用返回 410；归档解锁授权按根隔离（同一 Cookie 会话在 A 根解锁同一归档，B 根仍要求密码）。修复编码根名（中文/空格）归档内点击的 Referer 校验：解码 path 与 `root_prefix` 后再剥前缀，续读不再弹密码框。
+- **规范与测试**：新增 SEC-10（多根前缀路由、根名解析与跨根隔离）与 BRW-09（多根 URL 前缀、面包屑与导航）规范/夹具/单元/集成；更新 BRW-07（不可读根启动失败）与现有 browse/security/archives/export/UI 场景；`docs/architecture.md` 补充 `UrlSpace`、根作用域端点、缓存/token/授权隔离与 Markdown 双模式。
+
+### 多根模式（P3：目录选择页 UI-13）
+
+- **独立选择页**：新增 `src/server/root_page.rs`；多根 `/` 是独立服务端渲染文档（`data-page="roots"`、`data-islands="appearance roots"`），不进入应用壳，无顶栏/全站导航/面包屑/页脚/可见标题（`.sr-only` H1 供可访问名称）；`X-Mirador-Page` 返回 `{kind:"document"}` 与一次性 bypass Cookie，点击根卡片整页导航到 `/<根名>/`。
+- **根卡片视觉与派生**：按声明顺序输出 `data-root-card` 根岛网格；底色为 M3 tonal 纯色（无渐变，`color-mix()` 在 `@supports` 内并保留纯色回退），色相/倾斜/出血位置/文件夹缩放由根名经 FNV-1a 64 + SplitMix64 稳定派生；背景为超大、倾斜、被卡片裁切的实心 Material Symbols `folder`；六套色板与明暗/跟随系统、`prefers-reduced-motion` 均适用；右上 44px 外观按钮复用 `appearance` 岛与浮层。
+- **响应式、名称与 tooltip**：新增 `web/src/styles/roots.css` 与 `web/src/islands/roots.ts`（`roots` 岛，共 18 岛）。桌面（可悬停且 ≥641px）根名两行截断；悬停或键盘聚焦整张根卡片时总是用 body 级 portal 显示完整根名的反色 Material tooltip（短名也显示、避开卡片裁切、视口夹取/翻转，Esc/滚动/resize/离开/blur 关闭）；≤640px 与触屏不显示 tooltip，根名完整换行、卡片随内容增高、整页纵向滚动、无卡内滚动与横向溢出；320/390/640/641/759/760/768/1024/1440/1920 与横屏、深色移动端均有覆盖。
+- **规范与测试**：新增 UI-13 规范/夹具/单元（7 tests）与真实浏览器集成（61 断言，含响应式断点、派生稳定性、tooltip、外观、进入根与返回选择页）；`UI-10`/`architecture.md` 岛数更新为 18（`roots`）；修复 Escape 默认 blur→focus 导致 tooltip 复显（tooltip 可见且无上层弹层时 `preventDefault`），并拆分 `RootTooltip` 以满足生产函数 ≤150 行。
+
+### 多根模式（P4：设置页根列表编辑器与多根运行状态 SET-11）
+
+- **根列表编辑器**：新增 `src/server/settings_ui/roots.rs`、`web/src/islands/settings-roots.ts`；设置页「服务 → 根目录」改为根列表（列头/占位符「名称」「目录路径」、删除图标、末尾「添加根目录」带 `add` 图标、仅剩 1 行时删除禁用）。新增/删除只改表单，保存/保存并重启后写入；行顺序即 `[roots]` 保存顺序与选择页顺序。
+- **表单契约与校验**：配对字段 `root_name_{id}`/`root_path_{id}`（服务端按数值 id 排序，新增 id 单调递增）；空行报 `根名不能为空。`、路径空报 `根目录不能为空`、无根字段组级报 `至少保留一个根目录。`（`root_rows`）；名称/路径/重名/保留名与 CLI、已存 `[roots]` 共用校验；错误行内显示并 `aria-invalid`、首错定位（空行聚焦名称，`root_rows` 聚焦添加按钮）；JSON 保存失败返回 `field` 为根字段/`root_rows` 与 `dialog:"confirm"`；旧 `root` 字段兼容为单根 `default`，与配对字段并存时配对字段胜出。
+- **基线、确认与运行状态**：`#settings-unit-baseline` 不再含 `root`，新增有序 JSON `#settings-roots-baseline`；确认弹窗「服务」下新增 `根目录` 项（`名称：路径`，多项 `；` 连接）；单根运行状态保持原路径行；多根逐行显示根名 chip + 路径 + 复制（首行显示「根目录」标签，后续行对齐），待重启按名称/路径/顺序比较并在「已保存待重启」按保存顺序显示；仅改名/改路径/改顺序都触发待重启，`save-only` 不改运行中路由；1↔2 根保存并重启后首页在直达目录页与选择页间切换。
+- **图标与测试**：Material Symbols UI 子集新增 `delete`（61→62 个，53,596 字节），同步 `page_icon`、`m3.css` 与 UI-10 文档；新增 SET-11 规范/夹具/单元（7 tests）与集成（58 断言），更新 SET-05/07/08/09 相关单元/集成/规范/夹具；`docs/architecture.md` 与 README 补充根列表编辑器说明。
+
+### 多根模式（P1–P4 合计验收）
+
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **577 passed / 1 ignored**；**93 features / 9525 assertions**；**1547** 分支行；**1822** 文档链接；源码契约 **465** 项；代码规模 生产 **150** 文件 / 测试 **267** 文件 / 生产函数 **2119**，超限 0。新增 5 个功能点（RUN-11、SEC-10、BRW-09、UI-13、SET-11）及其规范/夹具/单元/集成；定向 RUN-11 **337**、SEC-10 **236**、BRW-09 **161**、UI-13 **61**、SET-11 **58** 断言全过；UI-13 场景连续复跑两次一致。首次全量暴露 `DLV-04`/`DLV-05` 两处「88 features」旧计数断言失败（功能点已增至 93），修正断言与 DLV-05/`docs/README.md` 后复跑全绿；非产品行为或偶发失败。报告见 `docs/testing/reports/2026-12-28-multi-root.md`，证据见 `docs/testing/evidence/2026-12-28/multi-root/`。
+
+### 顶栏实例信息增加「目录」行（2026-12-28 后续）
+
+- **行为**：主站顶栏右侧「实例信息」按钮浮层（`#instance-toggle` → `#instance-pop`）在「运行单元」行之后新增「目录」行（用户确认文案为「目录」，不叫「当前根」），值为当前页面所在根的名称，与面包屑/导航根名一致：多根与命名单根显示根名，单根 `default` 显示目录 basename，不显示路径；24 字符长名称自动换行；无当前根的站点级错误页（未知根 404）只保留「运行单元」；选择页无实例信息。`instance_info_html(state, root)` 接收当前根，直出页面与应用壳首屏传入当前根；应用壳内客户端路由不跨根，目录行随页面根固定。设置页「实例信息」卡、`mirador instances` CLI、根命名/显示名规则均不变。
+- **测试与文档**：UI-01 新增单元测试 `instance_info_names_the_current_directory`（单根 `default`、命名单根、多根含空格、未知根错误页、选择页）与 4 条真实浏览器断言（UI-01 44→48）；同步 UI-01 规范/分支矩阵（1547→1548）/夹具 README 与架构说明；`docs/features/README.md` 由 `--write` 重建；新增文案清单（确认「目录」）、6 张开发前原型与 6 张实现后真实截图。首次全量暴露 UI-11 旧断言把实例信息 `目录` 行误判为目录分组文案，已将该断言限定到 `<main>` 主岛并在 UI-11 规范说明后复跑全绿。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **578 passed / 0 failed / 1 ignored**；**93 features / 9529 assertions**；**1548** 分支行；源码契约 **465** 项；文档链接 **1866**；代码规模 生产 **150** 文件 / 测试 **267** 文件 / 生产函数 **2119**，超限 0。报告见 `docs/testing/reports/2026-12-28-instance-info-directory.md`，证据见 `docs/testing/evidence/2026-12-28/instance-root-name/`。
+
+### 导航岛目录默认收起（2026-12-28 后续）
+
+- **行为**：导航岛打开时所有目录默认收起，不再自动展开当前路径祖先或当前目录自身；展开集为当前文档级会话状态（导航岛在应用壳 SPA 换页时重挂载仍保持；整页刷新后全部收起）；不读取、不写入 `localStorage`，旧 `mirador-nav-expanded`（含多根命名空间键与损坏内容）被忽略。手动展开/收起、children 懒加载合并、hover 预热、触摸、空目录、失败重试、`partial`、媒体点击、Esc/外点关闭、焦点归还均不变；当前文件仅在其所在目录被手动展开后显示 `.is-active` 并滚入面板可视区；服务端 `active` 预取与 payload 不变。无文案/布局/样式变化。
+- **测试与文档**：BRW-08 集成 58→63（默认全收起、手动展开当前目录、SPA 换页保持并重新懒加载、整页刷新收起、旧 localStorage 有效/损坏均忽略且不写入、active 展开后滚入）；BRW-09 集成 161→162（多根默认全收起、深层 active 页手动展开、无 localStorage 写入）；UI-06 规范补充可见 active 条件；BRW-08/BRW-09 规范、夹具 README 与 `docs/architecture.md` 同步；修复 BRW-08 `openDirs` 选择器被点击 ripple span 干扰；`docs/features/README.md` 由 `--write` 重建；新增 3 张开发前原型与 5 张实现后截图。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **578 passed / 0 failed / 1 ignored**；**93 features / 9535 assertions**；**1548** 分支行；源码契约 **465** 项；文档链接 **1907**；代码规模 生产 **150** 文件 / 测试 **267** 文件 / 生产函数 **2118**，超限 0。报告见 `docs/testing/reports/2026-12-28-nav-default-collapsed.md`，证据见 `docs/testing/evidence/2026-12-28/nav-default-collapsed/`。
+
+### 移除配置迁移脚本（2026-12-28 后续）
+
+- **移除**：删除 `scripts/migrate-roots.mjs`，不再提供独立迁移工具/选项；旧顶层 `root` 配置仍不兼容，启动失败文案改为「运行单元配置仍是旧格式（root 字段），请把 settings.toml 的 root 改为 [roots] 表后重试：{路径}」，不改原文件、不写运行记录；`root` 与 `[roots]` 共存同样按旧格式失败（需手动删除顶层 `root`）；损坏 TOML、非 UTF-8、`[roots]` 结构错误/空表、非法已存根与旧运行记录等严格加载行为不变。
+- **本地 `--from` 多根覆盖验证**：以 `run multi --from demo --root 项目:<repo> --root 文档:<repo>/docs --root 测试:<repo>/tests --host 127.0.0.1 --port 8001` 启动本地多根实例 `multi`（配置目录 `.logs/mirador-demo-config`，不入 Git）；实测 `[roots]` 为新三根顺序、`port = 8001`、`max_preview`/`[plugins]` 等由 `demo` 复制、源 `demo` 配置字节不变，`instances` 同时列出 `demo`（单根）与 `multi`（3 个根），选择页 `http://127.0.0.1:8001/` 三张根卡顺序 `项目`/`文档`/`测试`、各自根页 200。另在临时配置目录实测多根源 `src`（`文档`、`测试`）经 `--from src --root 项目:… --root 文档:… --root 示例:…` 覆盖为新三根 `dst`（`src` 字节不变、选择页 3 根均 200），测试后已清理。
+- **测试与文档**：RUN-11 删除迁移脚本场景（集成 337→250 断言），标题改为「多根 `--root`、`[roots]` 持久化与严格加载」，单元 24 项与旧 `root` 精确文案更新；RUN-11 规范/夹具、RUN-02/04、SET-01、README、architecture 同步；taxonomy RUN-11 标题更新、`docs/features/README.md` 由 `--write` 重建（分支行 1548→1540）；新增 2 张本地多根实例截图与证据说明。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **578 passed / 0 failed / 1 ignored**；**93 features / 9448 assertions**；**1540** 分支行；源码契约 **465** 项；文档链接 **1934**；代码规模 生产 **150** 文件 / 测试 **267** 文件 / 生产函数 **2118**，超限 0。报告见 `docs/testing/reports/2026-12-28-remove-migration-script.md`，证据见 `docs/testing/evidence/2026-12-28/remove-migration-script/`。
+
+### 根内首页回根目录 + 顶栏「返回目录页」按钮（2026-12-28 后续）
+
+- **根内首页统一回当前根**：进入某个根后整套体验按单根——根首页为 `root_home()`（单根 `/`，多根 `/<根名>/`）；顶栏主页、面包屑根名（多根根目录页也自链根首页）、错误页「返回首页」/「返回上一页」fallback、空态（恢复单根规则：根首页无动作、浅层仅上一级、深层上一级+返回首页；归档虚拟空目录同规则）与客户端兜底错误页全部回当前根首页。`/` 只作多根选择页入口。
+- **顶栏「返回目录页」按钮**：多根根内页面（含根内错误页）在顶栏最左新增图标按钮 `#roots-back`（`href="/"`、`aria-label`/`data-tip=返回目录页`、`arrow_back`，在主页 brand 之前）；单根与无当前根的站点级错误页不渲染，仍以 `/` 为首页；根内首页走 SPA，`/` 沿用 document bypass 整页进入选择页。tooltip 以按钮左缘为锚向右展开，不被视口裁切。
+- **移除重复首页字段**：删除 `PagePayload.homeHref` 与 `data-home-href`，统一 `rootHome`/`data-root-home`；`UrlSpace::site_home()` 改名 `roots_page()`（仅选择页入口），`root_home()` 为根内首页单一来源。空态 `data-empty-action="home"`、错误页两动作/`data-history-fallback`、客户端 `fallbackPayload` 均改用根首页。
+- **移动端多根顶栏**：≤900px 且存在 `#roots-back` 时顶栏 `flex-wrap: nowrap`，标题为静态弹性列在按钮组之间收缩并省略（320px 不再把操作区挤到第二行溢出顶栏/压住面包屑；390px 标题完整）；单根保持原居中限宽布局。
+- **测试与文档**：BRW-09 单元 6 / 集成、SEC-10 单元 6 / 集成、UI-01 集成 49→**52**（新增多根顶栏顺序与 `#roots-back` 属性、tooltip 左锚、390/320 移动布局）、UI-13 rootState/brand 停留根首页 + `#roots-back` 回选择页、MD-05 去 `data-home-href`；同步 BRW-09/SEC-10/UI-01/UI-02/UI-13 规范、四个夹具 README、README、architecture；`docs/features/README.md` 由 `--write` 重建（分支行 1540→**1543**）；新增文案清单、5 张开发前原型与 8 张实现后真实截图。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **578 passed / 0 failed / 1 ignored**；**93 features / 9460 assertions**；**1543** 分支行；源码契约 **465** 项；文档链接 **1992**；代码规模 生产 **150** 文件 / 测试 **267** 文件 / 生产函数 **2118**，超限 0。报告见 `docs/testing/reports/2026-12-28-root-home-and-roots-entry.md`，证据见 `docs/testing/evidence/2026-12-28/root-home-and-roots-entry/`。
+
+### 顶栏主页按钮 hover 提示 + `house` 图标（2026-12-28 后续）
+
+- **行为**：用户反馈顶栏回到主页的按钮没有 hover 提示、`home` 图标观感不佳。顶栏主页按钮（`a.icon-btn.brand`）图标由 `home` 换为 `house`（线框，Material Symbols Rounded），新增 `data-tip="返回首页"`（与 `aria-label` 同文），复用既有顶栏反色 tooltip；左侧组（「返回目录页」、主页）tooltip 均左对齐（`left:0; right:auto`）从按钮左缘向右展开，悬停/键盘聚焦显示、移出/失焦隐藏，触屏沿用不显示；错误页/空态上的「返回首页」文字按钮仍用 `home`（按用户确认只改顶栏）；链接目标 `root_home`、`aria-label`、顶栏顺序与其它按钮提示不变。
+- **图标子集**：`page_icon` 新增 `"house"` 映射（保留 `"home"`）；`web/src/styles/m3.css` UI 子集选择器加入 `[data-icon="house"]`；重建 `material-symbols-rounded-ui.woff2`（**62→63 个图标，53,596→55,568 字节**，+1,972 字节），普通页面仍只请求 UI 子集、不回退 5.4 MB 全量字体。
+- **测试与文档**：UI-01 单元断言 brand `data-icon="house"`/`data-tip="返回首页"`/`aria-label`；UI-01 集成 52→**53**（单根顶栏 `brandIcon`/`brandTip`、多根 `brandTip`、悬停主页 tooltip 文案与左对齐/移出隐藏）；UI-07 单元 brand 加载断言补 `data-tip`；同步 UI-01/UI-10 规范、UI-01 夹具 README 与 `docs/features/README.md`（`--write`，分支行 1543→**1544**）；新增文案清单、图标候选原型（`home`/`house`/`cottage`/`home` 实心等）与 6 张实现后真实截图。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **578 passed / 0 failed / 1 ignored**；**93 features / 9461 assertions**；**1544** 分支行；源码契约 **465** 项；文档链接 **2045**；代码规模 生产 **150** 文件 / 测试 **267** 文件 / 生产函数 **2118**，超限 0。报告见 `docs/testing/reports/2026-12-28-home-button-tooltip-icon.md`，证据见 `docs/testing/evidence/2026-12-28/home-button-tooltip-icon/`。
+
+### 用户测试反馈 · 第一批修复（2026-12-28 后续）
+
+- **移动端导出菜单改父子层**：折叠态从「更多」点「导出 HTML」时父面板保持打开、导出子菜单按可见按钮定位；Esc 逐层关闭并回焦，外点/选完导出命令后父子一起关闭并回焦可见触发器。`layers.ts` 新增 `parentId`/`parent` 关闭原因、父层关闭级联子层、`layerIdContaining`/`dismissLayerContaining`；`more.ts` 按 `aria-haspopup` 识别子菜单触发器，不再把导出 HTML 当普通动作关闭；移除 EXP-01 的“面板先关闭/定位不稳”已知边界。
+- **导出 HTML 原生页面滚动**：固定外壳根规则改为只匹配含 `.app` 的应用页面（`html:has(.app), body:has(.app)`），设置页/根选择页/导出的单文件与离线包都保持原生页面滚动；修复 ≤900px 时导出文档被锁成 `height:100%; overflow-y:hidden`、无法滚到底的问题。打印块补同特异性重置。
+- **实例设置链接固定本机 HTTP**：设置进程只监听 `127.0.0.1` 且不再加载 TLS，`settings-link`/运行记录/`instances` 的设置页地址始终为 `http://127.0.0.1:<设置端口>`（LAN/IPv6 host 也固定回环），设置会话 Cookie 不设 `Secure`；主实例启用 TLS 时主地址仍为 `https://`，设置页仍正确显示「当前监听：HTTPS」。
+- **`.repo` 登记高亮**：按 DNF/YUM INI 格式把 `repo` 加入 `file_types.rs` 的 INI 登记项（label `INI`、highlight `ini`、icon `settings`），未引入语言包/插件；新增 `.repo` 夹具与单元/集成断言。
+- **主表面阴影统一**：删除按页类型对主岛 `box-shadow:none` 的三处重复旧规则，顶栏/主岛/TOC 岛/根卡统一 `elevation-1`，保留各页底色差异；打印仍无阴影。
+- **测试与文档**：EXP-01 41→46（父子层、逐层 Esc、选完两层关闭+下载）、EXP-03 44→45、EXP-05 93→94（390 原生滚动）、UI-01 53→54（阴影跨页一致）、SRC-01 183→186（`.repo` 映射）、RUN-07 109→111、SEC-09 232→217（设置页改回环 HTTP 后移除旧的 settings TLS/Secure 断言）；SET-10 89、UI-06 53、UI-02 24、UI-03 25 保持全过；单元 harness/`SEC-09`/`SET-04` 同步设置页 HTTP 语义；规范 EXP-01/03/05、UI-01/02/03/06、SRC-01、RUN-06/07、SET-04/10、SEC-09 与夹具 README 同步；`docs/features/README.md` 重建（分支行 1544→1550）；新增 7 张实现截图、实测 JSON 与设置链接证据。
+- **未纳入本批（待确认后继续）**：顶栏文件名 hover/移动端标题、移动端目录排序、上传组件互斥、压缩包“正在解压…”提示与缓存说明；已完成实测/成熟方案原型（`.logs/triage/patterns/`、`.logs/triage/archive-ui/`）。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **578 passed / 0 failed / 1 ignored**；**93 features / 9459 assertions**；**1550** 分支行；源码契约 **465** 项；文档链接 **2103**；代码规模 生产 **150** 文件 / 测试 **267** 文件 / 生产函数 **2122**，超限 0。报告见 `docs/testing/reports/2026-12-28-tester-feedback-batch1.md`，证据见 `docs/testing/evidence/2026-12-28/tester-feedback-batch1/`。
+
+### 用户测试反馈 · 第二批修复（2026-12-28 后续）
+
+- **顶栏文件名**：PC 仅当 `h1` 实际截断时悬停显示完整文件名（body 级气泡在顶栏正下方、`max-width:400px`、长名换行；未截断不显示；触屏/≤900 不显示）；从 roots 抽出共享 `FloatingTooltip`（`web/src/ui/tooltip.ts`），roots 行为不变。手机 ≤900 有面包屑当前项时隐藏顶栏标题，完整名放 `.crumbs .current`（独占整行、16px/1.4、600、`overflow-wrap:anywhere`、无 clamp、不限行），顶栏保持 56px；SPA 文件/目录/错误页切换同步；`/` 根与错误页本来无标题保持原样。
+- **手机目录排序**：≤720 隐藏表头；服务端输出吸顶工具栏（「当前排序：名称 · 升序」+ 44px `swap_vert`「排序」按钮，初始 `disabled`）与隐藏的底部面板骨架；`dirrows.ts` 单一 `{key, dir}` 状态机同时驱动桌面表头与手机面板/工具栏；底部面板含遮罩、横条、标题「排序」、关闭、排序依据（名称/大小/修改时间）、排列顺序（升序/降序）、方向说明与「完成」；实时重排（后续 2026-12-29 修正为面板内暂存、点「完成」才生效，见下条）、重开回显、遮罩/关闭/Esc 收起并把焦点还给「排序」、完成回顶、>720 自动收起、不持久化；桌面表头/排序不变；无 JS 保持默认顺序与禁用按钮。图标子集新增 `swap_vert`（63→64 图标、55,568→56,532 字节）。
+- **上传组件一格一值互斥**：TLS 证书/私钥 + 9 个格式化器共 11 个 `.path-picker` 统一三态（路径 / 已选 / 已上传）；选文件清空并收起路径、显示「已选：文件名」+「更换文件」+「移除」，移除回空路径并聚焦，保存后显示「已上传」（隐藏输入保留托管路径 + `data-uploaded="1"`）；0 字节提示「这个文件是空的，请重新选择。」；确认清单/脏计数按一格一项（`上传 文件名` / `已移除` / `（空）`），`tls_clear` 联动禁用芯片按钮且只算 1 项；9 行外层 `label`→`div`，≤560px 文件条换行。服务端保留配置/字段名/存储/校验/事务，新增双值规则：路径==当前已保存值→按上传替换；不同新路径+文件→400 精确文案且不写任何文件/配置（TLS 两条映射 `settings_error_field`）；`action=save` JSON 增加 `uploaded`（只列本次上传字段）；TLS 状态行区分双托管/混合；标题去「路径」、按钮改「上传文件」、帮助删「上传优先」等 32 项文案全部落实。
+- **压缩包加载提示与缓存帮助**：`loading.ts`/`app-shell.ts` 的 `extract` 场景文案「正在解压…」→「正在打开压缩包…」（冷/热均准确，场景名不变）；`settings_help.rs` 的「压缩包解压缓存上限」帮助改为：先解压到系统临时目录、超上限自动清理最久未用、正常退出自动删除、改上限需保存并重启且重启清空缓存（删除「缓存可随时清理」）。缓存/解压/清理行为不变，不新增占用/清理界面。
+- **测试与文档**：UI-01 54→61、UI-02 24→36、UI-10 92→93、BRW-01 82→107、SET-03 49→54、SET-06 78→110、SET-09 45→47、SET-10 89→105、PLG-10 48→49；UI-13 62、SET-01/02/04/05/07/08/11、PLG-04 等回归全过；`unit_ui` 73→76、`unit_settings` 57→60（1 ignored）、`unit_browse` 56、`unit_plugins` 64；修改/同步规范 UI-01/02/10/13、BRW-01、SET-01..10、PLG-04/10、UI-07/11、README 与相关夹具 README；新增/更新标题、排序、上传、压缩包证据（截图 39 张 + 3 份实测 JSON/MD），`docs/features/README.md` 重建（分支行 1550→1580）。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **584 passed / 0 failed / 1 ignored**；**93 features / 9560 assertions**；**1580** 分支行；源码契约 **465** 项；文档链接 **2277**；代码规模 生产 **152** 文件 / 测试 **267** 文件 / 生产函数 **2171**，超限 0；UI 图标子集 **64** 图标 / **56,532** 字节。报告见 `docs/testing/reports/2026-12-28-tester-feedback-batch2.md`，证据见 `docs/testing/evidence/2026-12-28/tester-feedback-batch2/`。**（后续用户实测修正见下一条：手机排序改为点「完成」才生效、更多菜单重绑后可见；最终数字见下条。）**
+
+### 用户测试反馈 · 第二批修正（2026-12-29）
+
+- **手机「更多」菜单重绑后为空**：窄→宽→窄或手机端再次改变宽度后打开「更多」看不到动作。根因是 `islandhead.ts` 的 `expand()` 把内层动作槽 `.page-actions` 设成 `hidden`（`collapse()` 不清除），`more.ts` 只开关外层 `.more-panel`。修复：`expand()` 只隐藏外层 `.more-panel` 并重置 `aria-expanded`；`more.ts` 打开时显式清除槽位 `hidden`。顺带修复行内 >2 动作的 `.row-more` 菜单为空。UI-06 缺陷断言翻转为正常行为断言；UI-02 新增 1440→390→360 后重开「更多」7 个可见动作断言；BRW-02 缺陷断言翻转为「条目可见可点」。
+- **手机目录排序改为点「完成」才生效**：`MobileSortSheet` 增加 `pending` 暂存，面板内点选只更新选中态与方向说明；点「完成」才提交：列表重排、工具栏摘要与桌面表头 `aria-sort` 同步、面板收起、列表回顶、焦点回「排序」；点遮罩/关闭按钮/按 Esc/>720 自动收起时放弃未确认选择，列表、工具栏、`aria-sort` 与重开回显保持上次已生效排序。BRW-01 集成新增暂存、完成提交、Esc/遮罩/关闭丢弃与重开回显断言；320px 用例同步。
+- **测试与证据**：BRW-01 107→**126**、UI-02 36→**37**、BRW-02 73、UI-06 53；新增更多菜单重绑证据（`more-menu-after-rebind-390.png`、`more-menu-rebind.json`、本地实例 `live-*`）与排序暂存/取消实测（`title-dirsort-measurements.json` 新键）；title/dirsort、upload、archive 证据在修正后重新采集；`docs/features/README.md` 重建（分支行 1580→**1582**）；同步 BRW-01/BRW-02、UI-02/UI-06 规范与证据/报告说明。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **584 passed / 0 failed / 1 ignored**；**93 features / 9580 assertions**；**1582** 分支行；源码契约 **465** 项；文档链接 **2290**；代码规模 生产 **152** 文件 / 测试 **267** 文件 / 生产函数 **2172**，超限 0；UI 图标子集 **64** 图标 / **56,532** 字节。报告见 `docs/testing/reports/2026-12-28-tester-feedback-batch2.md`（§10），证据见 `docs/testing/evidence/2026-12-28/tester-feedback-batch2/`。
+
+### 顶栏「运行信息」+ 全局设置保存时格式化器身份校验（2026-12-29）
+
+- **顶栏「运行信息」**：仅改顶部岛：`#instance-toggle` 的 `aria-label`/`data-tip`、`#instance-pop` 的 `role=dialog` `aria-label` 与 `.instance-title` 由「实例信息」改为「运行信息」；设置页「实例信息」卡片、`mirador instances` CLI、运行记录均不变。同步 UI-01/04/09/11 规范、UI-01 夹具 README、architecture 与单元/集成断言。
+- **保存时格式化器身份校验**：全局设置保存时校验**所有非空**格式化器格（9 个工具，不只是改动项）：上传文件写到配置目录临时可执行文件 `.mirador-probe-<command>-*` 后探测并立即清理；手填路径中已存在文件也探测；空值与不存在路径跳过并仍允许保存。探测按 `--version` → `--help` → `-h`，单格 2 秒预算、最多并发 4，stdout 与 stderr 各最多 64 KiB、忽略大小写包含工具名才通过；环境仅保留 `PATH`/`HOME`/Windows `SystemRoot` 与固定 `NO_COLOR`/`TERM`/`CLICOLOR`，tombi 加 `TOMBI_OFFLINE=true`。收集全部失败（不因首个错误中止），任一失败都不写工具/配置；校验顺序为路径 → 上传上限 413 → 双值 400 → 身份校验 400 → 插件 revision 409 → 写工具/提交。新文件 `src/plugin/identity.rs`、`src/server/settings_ui/formatter_validate.rs`，`Cargo.toml` 增 `futures-core`（lock 已有传递依赖）。错误文案：上传 `上传的文件不是 {工具} 格式化器，请选择对应的可执行文件。`；路径 `这个路径不是 {工具} 格式化器，请查看后重填。`；汇总 `有 N 个格式化器未通过校验。`；JSON 400 附 `errors:[{field,message}]`。
+- **真实流式进度与多错误弹窗**：全局表单保存发送 `Accept: application/x-ndjson`；服务端在前置校验后返回 HTTP 200 NDJSON，起始与每格完成发 `{progress:{done,total}}`，末尾发成功/错误载荷；非流式 JSON/HTML 保持兼容。弹窗保存中 `aria-busy`、按钮禁用变淡、不提供取消；约 150ms 后显示等待行 `正在保存设置…`，收到进度改 `正在校验格式化器…`（`total>1` 带 `（done/total）` 与进度条）；失败显示可滚动多错误列表（汇总 + 每行 error 图标/文案 + `定位` 按钮，`定位` 复用 `.action settings-dialog-goto` 内嵌 2px 焦点环），一次性把所有失败字段标红并加行内错误；点「定位」关闭弹窗并聚焦对应字段（已选/已上传聚焦文件选择控件）；旧单错误协议保留。新文件 `web/src/islands/settings-errors.ts`、`settings-transport.ts`；`settings-controller.ts`/`settings-session.ts`/`settings.css` 同步。
+- **保存中焦点**：点击确认后按钮禁用，浏览器不会再把焦点交给可滚动的变更清单（原来会出现蓝色焦点框）；保存开始时焦点移到弹窗宿主（运行时 `tabindex=-1`，弹窗自身不画焦点环），清单正常键盘焦点环保留。
+- **测试与文档**：`unit_settings` 60→63（新增探测标记/识别与 9 格错误收集不落盘测试），Rust 总 584→587；SET-06 110→127（新增 9 格真实流式进度、焦点/无焦点环、3 错多列表/定位/行内错误/重试与取消、390 窄屏），SET-08 72→75（慢保存等待行、按钮变淡、焦点），合计断言 9580→9600；SET-03、PLG-10 假工具改为 probe-aware（断言数不变）；同步 SET-06/08/03/07、PLG-10、UI-11 规范与夹具 README；`docs/features/README.md` 重建（分支行 1582→1591）；新增报告与 7 张实现后截图 + 2 份实测 JSON。用户确认“软链接先不做”，本轮未改符号链接越界逻辑与 SEC-04/SEC-10 测试。
+- **PR CI 修复**：首轮 Windows clippy 暴露 3 处仅 Unix 使用的测试导入/字段（`sec_10_multi_root_boundary.rs`、`_sec_10_support.rs`、`run_02_run_unit_config.rs`），以 `#[cfg(unix)]`/`#[cfg_attr(not(unix), allow(dead_code))]` 限定；第二轮 Windows `unit_settings` 暴露 `set06`/`set07`/`set10` 使用 Unix 绝对路径，改为测试临时目录派生的平台无关绝对路径，`set06` 依赖 shell 脚本的上传成功块以 `#[cfg(unix)]` 限定；Linux feature 集成 8 条字体/耗时敏感断言改为验证锚定/截断/换行 CSS、焦点归属、refit 后快照与 done-lock 时长，不再依赖 CJK 字体实际宽度或 PNG 检查耗时；PLG-08/09 的 `/_format` 计数误把导航岛 `/_nav` 预取算入，改用仅统计 `/_format` 的 `formatFetchLog`。断言总数不变（9600）。
+- **验收**：`bash tests/run-all.sh` 全绿（`ALL LOCAL CHECKS PASSED`）：Rust **587 passed / 0 failed / 1 ignored**；**93 features / 9600 assertions**；**1591** 分支行；源码契约 **465** 项；文档链接 2298；代码规模 生产 **156** 文件 / 测试 **268** 文件 / 生产函数 2209，超限 0；UI 图标子集 **64** 图标 / **56,532** 字节。报告见 `docs/testing/reports/2026-12-29-format-validation-and-running-info.md`，证据见 `docs/testing/evidence/2026-12-29/format-validation-and-running-info/`。
+
 ## 4.2.0（2026-12-28）
 
 > 发布：2026-12-28。包含 v4.2.0 初始批次与之后至本次发布的全部变更。

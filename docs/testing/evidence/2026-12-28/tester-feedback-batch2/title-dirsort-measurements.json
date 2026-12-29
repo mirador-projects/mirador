@@ -1,0 +1,1049 @@
+{
+  "capturedAt": "2026-12-29T11:09:02.946Z",
+  "binary": "target/release/mirador",
+  "title": {
+    "base": "http://127.0.0.1:61799",
+    "pcTruncatedHover": {
+      "file": "src_04_copy_download_minimap_scroll_and_line_target_with_extra_context_for_mobile_title_wrapping_stress_test.rs",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "truncated": true,
+      "h1": {
+        "left": 510,
+        "right": 930,
+        "top": 28,
+        "bottom": 52,
+        "width": 420,
+        "height": 24
+      },
+      "bar": {
+        "left": 16,
+        "right": 1424,
+        "top": 12,
+        "bottom": 68,
+        "width": 1408,
+        "height": 56
+      },
+      "tooltip": {
+        "exists": true,
+        "hidden": false,
+        "text": "src_04_copy_download_minimap_scroll_and_line_target_with_extra_context_for_mobile_title_wrapping_stress_test.rs",
+        "left": 520,
+        "right": 920,
+        "top": 76,
+        "bottom": 124,
+        "width": 400,
+        "height": 48,
+        "parentIsBody": true,
+        "role": "tooltip",
+        "ariaHidden": "true",
+        "placement": "bottom",
+        "pointerEvents": "none",
+        "maxWidth": "400px",
+        "whiteSpace": "normal",
+        "overflowWrap": "anywhere",
+        "lineHeight": 18,
+        "lines": 2.67,
+        "belowBar": true,
+        "withinViewport": true
+      }
+    },
+    "pcUntruncatedHover": {
+      "file": "doc.md",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "truncated": false,
+      "h1": {
+        "left": 693.1,
+        "right": 746.9,
+        "top": 28,
+        "bottom": 52,
+        "width": 53.9,
+        "height": 24
+      },
+      "bar": {
+        "left": 16,
+        "right": 1424,
+        "top": 12,
+        "bottom": 68,
+        "width": 1408,
+        "height": 56
+      },
+      "tooltip": {
+        "exists": true,
+        "hidden": true,
+        "text": "",
+        "left": 0,
+        "right": 0,
+        "top": 0,
+        "bottom": 0,
+        "width": 0,
+        "height": 0,
+        "parentIsBody": true,
+        "role": "tooltip",
+        "ariaHidden": "true",
+        "placement": "",
+        "pointerEvents": "none",
+        "maxWidth": "400px",
+        "whiteSpace": "normal",
+        "overflowWrap": "anywhere",
+        "lineHeight": 18,
+        "lines": 0,
+        "belowBar": false,
+        "withinViewport": true
+      }
+    },
+    "mobile390": {
+      "file": "src_04_copy_download_minimap_scroll_and_line_target_with_extra_context_for_mobile_title_wrapping_stress_test.rs",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "topbarHeight": 56,
+      "topbarTitleDisplay": "none",
+      "currentText": "src_04_copy_download_minimap_scroll_and_line_target_with_extra_context_for_mobile_title_wrapping_stress_test.rs",
+      "currentBox": {
+        "left": 18,
+        "right": 372,
+        "top": 98,
+        "bottom": 171.2,
+        "width": 354,
+        "height": 73.2
+      },
+      "currentLines": 3.27,
+      "whiteSpace": "normal",
+      "overflowWrap": "anywhere",
+      "lineClamp": "none",
+      "currentNoClip": true,
+      "crumbBox": {
+        "left": 10,
+        "right": 380,
+        "top": 66,
+        "bottom": 177.2,
+        "width": 370,
+        "height": 111.2
+      },
+      "shellTop": 177.2,
+      "gapUnderCrumb": 6,
+      "docScrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "innerWidth": 390,
+      "buttonsInsideBar": true,
+      "buttonsOrdered": true,
+      "belowBar": true
+    },
+    "mobile320": {
+      "file": "src_04_copy_download_minimap_scroll_and_line_target_with_extra_context_for_mobile_title_wrapping_stress_test.rs",
+      "viewport": {
+        "width": 320,
+        "height": 700
+      },
+      "topbarHeight": 56,
+      "topbarTitleDisplay": "none",
+      "currentText": "src_04_copy_download_minimap_scroll_and_line_target_with_extra_context_for_mobile_title_wrapping_stress_test.rs",
+      "currentBox": {
+        "left": 18,
+        "right": 302,
+        "top": 98,
+        "bottom": 193.6,
+        "width": 284,
+        "height": 95.6
+      },
+      "currentLines": 4.27,
+      "whiteSpace": "normal",
+      "overflowWrap": "anywhere",
+      "lineClamp": "none",
+      "currentNoClip": true,
+      "crumbBox": {
+        "left": 10,
+        "right": 310,
+        "top": 66,
+        "bottom": 199.6,
+        "width": 300,
+        "height": 133.6
+      },
+      "shellTop": 199.6,
+      "gapUnderCrumb": 6,
+      "docScrollWidth": 320,
+      "bodyScrollWidth": 320,
+      "innerWidth": 320,
+      "buttonsInsideBar": true,
+      "buttonsOrdered": true,
+      "belowBar": true
+    },
+    "mobile390LongPath": {
+      "path": "/非常长的目录名称用来验证移动端面包屑自动换行/another-very-long-directory-name/very-long-document-name-for-breadcrumb.md",
+      "topbarHeight": 56,
+      "topbarTitleDisplay": "none",
+      "currentText": "very-long-document-name-for-breadcrumb.md",
+      "currentBox": {
+        "left": 18,
+        "right": 372,
+        "top": 154,
+        "bottom": 182.4,
+        "width": 354,
+        "height": 28.4
+      },
+      "currentLines": 1.27,
+      "whiteSpace": "normal",
+      "overflowWrap": "anywhere",
+      "lineClamp": "none",
+      "currentNoClip": true,
+      "crumbBox": {
+        "left": 10,
+        "right": 380,
+        "top": 66,
+        "bottom": 188.4,
+        "width": 370,
+        "height": 122.4
+      },
+      "shellTop": 188.4,
+      "gapUnderCrumb": 6,
+      "docScrollWidth": 390,
+      "bodyScrollWidth": 390,
+      "innerWidth": 390,
+      "buttonsInsideBar": true,
+      "buttonsOrdered": true,
+      "belowBar": true
+    },
+    "spa": [
+      {
+        "label": "initial",
+        "path": "/doc.md",
+        "topbarHeight": 56,
+        "topbarTitleDisplay": "none",
+        "currentText": "doc.md",
+        "currentLines": 1.27,
+        "currentNoClip": true,
+        "docScrollWidth": 390,
+        "belowBar": true
+      },
+      {
+        "label": "nested-doc",
+        "path": "/sub/child.md",
+        "topbarHeight": 56,
+        "topbarTitleDisplay": "none",
+        "currentText": "child.md",
+        "currentLines": 1.27,
+        "currentNoClip": true,
+        "docScrollWidth": 390,
+        "belowBar": true
+      },
+      {
+        "label": "directory-root",
+        "path": "/",
+        "topbarHeight": 56,
+        "topbarTitleDisplay": "absent",
+        "currentText": "",
+        "currentLines": 0,
+        "currentNoClip": false,
+        "docScrollWidth": 390,
+        "belowBar": true
+      },
+      {
+        "label": "error-page",
+        "path": "/missing",
+        "topbarHeight": 56,
+        "topbarTitleDisplay": "absent",
+        "currentText": "",
+        "currentLines": 0,
+        "currentNoClip": false,
+        "docScrollWidth": 390,
+        "belowBar": false
+      },
+      {
+        "label": "long-file-after-spa",
+        "path": "/src_04_copy_download_minimap_scroll_and_line_target_with_extra_context_for_mobile_title_wrapping_stress_test.rs",
+        "topbarHeight": 56,
+        "topbarTitleDisplay": "none",
+        "currentText": "src_04_copy_download_minimap_scroll_and_line_target_with_extra_context_for_mobile_title_wrapping_stress_test.rs",
+        "currentLines": 3.27,
+        "currentNoClip": true,
+        "docScrollWidth": 390,
+        "belowBar": true
+      }
+    ]
+  },
+  "dirsort": {
+    "base": "http://127.0.0.1:61829",
+    "mobile390Default": {
+      "headDisplay": "none",
+      "toolbarDisplay": "flex",
+      "toolbarBox": {
+        "left": 10,
+        "right": 380,
+        "top": 104,
+        "bottom": 161,
+        "width": 370,
+        "height": 57
+      },
+      "cardTop": 104,
+      "summaryCaption": "当前排序：",
+      "summaryValue": "名称 · 升序",
+      "sortButton": {
+        "left": 270,
+        "right": 356,
+        "top": 110,
+        "bottom": 154,
+        "width": 86,
+        "height": 44,
+        "disabled": false,
+        "text": "排序",
+        "icon": "swap_vert",
+        "expanded": "false"
+      },
+      "sheetHidden": true,
+      "scrimHidden": true,
+      "headSorts": [
+        "ascending",
+        "none",
+        "none"
+      ],
+      "overflow": true
+    },
+    "sheetOpened390": {
+      "viewport": {
+        "width": 390,
+        "height": 760
+      },
+      "sheetHidden": false,
+      "scrimHidden": false,
+      "expanded": "true",
+      "title": "排序",
+      "closeLabel": "关闭排序",
+      "closeBox": {
+        "left": 334,
+        "right": 378,
+        "top": 350,
+        "bottom": 394,
+        "width": 44,
+        "height": 44
+      },
+      "doneBox": {
+        "left": 20,
+        "right": 370,
+        "top": 696,
+        "bottom": 744,
+        "width": 350,
+        "height": 48
+      },
+      "sheetBox": {
+        "left": 0,
+        "right": 390,
+        "top": 330,
+        "bottom": 760,
+        "width": 390,
+        "height": 430
+      },
+      "scrimBox": {
+        "left": 0,
+        "right": 390,
+        "top": 0,
+        "bottom": 760,
+        "width": 390,
+        "height": 760
+      },
+      "fieldLabels": [
+        "名称",
+        "大小",
+        "修改时间"
+      ],
+      "fieldHeights": [
+        48,
+        48,
+        48
+      ],
+      "dirLabels": [
+        "升序",
+        "降序"
+      ],
+      "dirHeights": [
+        48,
+        48
+      ],
+      "selectedField": "名称",
+      "selectedDir": "升序",
+      "hint": "名称：A → Z",
+      "focus": "dir-sort-title",
+      "rows": {
+        "dirs": [
+          ".hidden",
+          "alpha",
+          "beta",
+          "img dir",
+          "node_modules",
+          "中文目录"
+        ],
+        "files": [
+          ".env",
+          "a#b.md",
+          "a&b.txt",
+          "a.md",
+          "b.md",
+          "image.png",
+          "notes.txt",
+          "tie-a.txt",
+          "tie-b.txt",
+          "z.rs",
+          "中文 名称.md",
+          "带 空格.png",
+          "这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md"
+        ]
+      }
+    },
+    "pendingSizeDesc390": {
+      "sheetHidden": false,
+      "scrimHidden": false,
+      "expanded": "true",
+      "title": "排序",
+      "closeLabel": "关闭排序",
+      "closeBox": {
+        "left": 334,
+        "right": 378,
+        "top": 350,
+        "bottom": 394,
+        "width": 44,
+        "height": 44
+      },
+      "doneBox": {
+        "left": 20,
+        "right": 370,
+        "top": 696,
+        "bottom": 744,
+        "width": 350,
+        "height": 48
+      },
+      "sheetBox": {
+        "left": 0,
+        "right": 390,
+        "top": 330,
+        "bottom": 760,
+        "width": 390,
+        "height": 430
+      },
+      "scrimBox": {
+        "left": 0,
+        "right": 390,
+        "top": 0,
+        "bottom": 760,
+        "width": 390,
+        "height": 760
+      },
+      "viewport": {
+        "width": 390,
+        "height": 760
+      },
+      "fieldLabels": [
+        "名称",
+        "大小",
+        "修改时间"
+      ],
+      "fieldHeights": [
+        48,
+        48,
+        48
+      ],
+      "dirLabels": [
+        "升序",
+        "降序"
+      ],
+      "dirHeights": [
+        48,
+        48
+      ],
+      "selectedField": "大小",
+      "selectedDir": "降序",
+      "hint": "大小：大 → 小",
+      "focus": "dir-sort-title",
+      "rows": {
+        "dirs": [
+          ".hidden",
+          "alpha",
+          "beta",
+          "img dir",
+          "node_modules",
+          "中文目录"
+        ],
+        "files": [
+          ".env",
+          "a#b.md",
+          "a&b.txt",
+          "a.md",
+          "b.md",
+          "image.png",
+          "notes.txt",
+          "tie-a.txt",
+          "tie-b.txt",
+          "z.rs",
+          "中文 名称.md",
+          "带 空格.png",
+          "这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md"
+        ]
+      },
+      "headSorts": [
+        "ascending",
+        "none",
+        "none"
+      ],
+      "toolbarText": "名称 · 升序",
+      "firstFiles": [
+        ".env",
+        "a#b.md",
+        "a&b.txt",
+        "a.md"
+      ]
+    },
+    "done390": {
+      "sheetHidden": true,
+      "scrimHidden": true,
+      "expanded": "false",
+      "focus": "dir-sort-open",
+      "scrollTop": 0,
+      "summary": "大小 · 降序",
+      "headSorts": [
+        "none",
+        "descending",
+        "none"
+      ],
+      "toolbarText": "大小 · 降序",
+      "firstFiles": [
+        "image.png",
+        "带 空格.png",
+        "b.md",
+        "z.rs"
+      ]
+    },
+    "reopen390": {
+      "sheetHidden": false,
+      "scrimHidden": false,
+      "expanded": "true",
+      "title": "排序",
+      "closeLabel": "关闭排序",
+      "closeBox": {
+        "left": 334,
+        "right": 378,
+        "top": 350,
+        "bottom": 394,
+        "width": 44,
+        "height": 44
+      },
+      "doneBox": {
+        "left": 20,
+        "right": 370,
+        "top": 696,
+        "bottom": 744,
+        "width": 350,
+        "height": 48
+      },
+      "sheetBox": {
+        "left": 0,
+        "right": 390,
+        "top": 330,
+        "bottom": 760,
+        "width": 390,
+        "height": 430
+      },
+      "scrimBox": {
+        "left": 0,
+        "right": 390,
+        "top": 0,
+        "bottom": 760,
+        "width": 390,
+        "height": 760
+      },
+      "viewport": {
+        "width": 390,
+        "height": 760
+      },
+      "fieldLabels": [
+        "名称",
+        "大小",
+        "修改时间"
+      ],
+      "fieldHeights": [
+        48,
+        48,
+        48
+      ],
+      "dirLabels": [
+        "升序",
+        "降序"
+      ],
+      "dirHeights": [
+        48,
+        48
+      ],
+      "selectedField": "大小",
+      "selectedDir": "降序",
+      "hint": "大小：大 → 小",
+      "focus": "dir-sort-title",
+      "rows": {
+        "dirs": [
+          ".hidden",
+          "alpha",
+          "beta",
+          "img dir",
+          "node_modules",
+          "中文目录"
+        ],
+        "files": [
+          "image.png",
+          "带 空格.png",
+          "b.md",
+          "z.rs",
+          "tie-a.txt",
+          "tie-b.txt",
+          ".env",
+          "中文 名称.md",
+          "a#b.md",
+          "这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md",
+          "notes.txt",
+          "a&b.txt",
+          "a.md"
+        ]
+      }
+    },
+    "pendingBeforeEsc390": {
+      "headSorts": [
+        "none",
+        "descending",
+        "none"
+      ],
+      "toolbarText": "大小 · 降序",
+      "firstFiles": [
+        "image.png",
+        "带 空格.png",
+        "b.md",
+        "z.rs"
+      ]
+    },
+    "esc390": {
+      "sheetHidden": true,
+      "scrimHidden": true,
+      "expanded": "false",
+      "focus": "dir-sort-open",
+      "scrollTop": 0,
+      "summary": "大小 · 降序",
+      "headSorts": [
+        "none",
+        "descending",
+        "none"
+      ],
+      "toolbarText": "大小 · 降序",
+      "firstFiles": [
+        "image.png",
+        "带 空格.png",
+        "b.md",
+        "z.rs"
+      ]
+    },
+    "reopenAfterEsc390": {
+      "sheetHidden": false,
+      "scrimHidden": false,
+      "expanded": "true",
+      "title": "排序",
+      "closeLabel": "关闭排序",
+      "closeBox": {
+        "left": 334,
+        "right": 378,
+        "top": 350,
+        "bottom": 394,
+        "width": 44,
+        "height": 44
+      },
+      "doneBox": {
+        "left": 20,
+        "right": 370,
+        "top": 696,
+        "bottom": 744,
+        "width": 350,
+        "height": 48
+      },
+      "sheetBox": {
+        "left": 0,
+        "right": 390,
+        "top": 330,
+        "bottom": 760,
+        "width": 390,
+        "height": 430
+      },
+      "scrimBox": {
+        "left": 0,
+        "right": 390,
+        "top": 0,
+        "bottom": 760,
+        "width": 390,
+        "height": 760
+      },
+      "viewport": {
+        "width": 390,
+        "height": 760
+      },
+      "fieldLabels": [
+        "名称",
+        "大小",
+        "修改时间"
+      ],
+      "fieldHeights": [
+        48,
+        48,
+        48
+      ],
+      "dirLabels": [
+        "升序",
+        "降序"
+      ],
+      "dirHeights": [
+        48,
+        48
+      ],
+      "selectedField": "大小",
+      "selectedDir": "降序",
+      "hint": "大小：大 → 小",
+      "focus": "dir-sort-title",
+      "rows": {
+        "dirs": [
+          ".hidden",
+          "alpha",
+          "beta",
+          "img dir",
+          "node_modules",
+          "中文目录"
+        ],
+        "files": [
+          "image.png",
+          "带 空格.png",
+          "b.md",
+          "z.rs",
+          "tie-a.txt",
+          "tie-b.txt",
+          ".env",
+          "中文 名称.md",
+          "a#b.md",
+          "这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md",
+          "notes.txt",
+          "a&b.txt",
+          "a.md"
+        ]
+      }
+    },
+    "scrim390": {
+      "sheetHidden": true,
+      "scrimHidden": true,
+      "expanded": "false",
+      "focus": "dir-sort-open",
+      "scrollTop": 0,
+      "summary": "大小 · 降序",
+      "headSorts": [
+        "none",
+        "descending",
+        "none"
+      ],
+      "toolbarText": "大小 · 降序",
+      "firstFiles": [
+        "image.png",
+        "带 空格.png",
+        "b.md",
+        "z.rs"
+      ]
+    },
+    "closeButton390": {
+      "sheetHidden": true,
+      "scrimHidden": true,
+      "expanded": "false",
+      "focus": "dir-sort-open",
+      "scrollTop": 0,
+      "summary": "大小 · 降序",
+      "headSorts": [
+        "none",
+        "descending",
+        "none"
+      ],
+      "toolbarText": "大小 · 降序",
+      "firstFiles": [
+        "image.png",
+        "带 空格.png",
+        "b.md",
+        "z.rs"
+      ]
+    },
+    "sheetOpened320": {
+      "viewport": {
+        "width": 320,
+        "height": 760
+      },
+      "sheetHidden": false,
+      "scrimHidden": false,
+      "expanded": "true",
+      "title": "排序",
+      "closeLabel": "关闭排序",
+      "closeBox": {
+        "left": 264,
+        "right": 308,
+        "top": 350,
+        "bottom": 394,
+        "width": 44,
+        "height": 44
+      },
+      "doneBox": {
+        "left": 20,
+        "right": 300,
+        "top": 696,
+        "bottom": 744,
+        "width": 280,
+        "height": 48
+      },
+      "sheetBox": {
+        "left": 0,
+        "right": 320,
+        "top": 330,
+        "bottom": 760,
+        "width": 320,
+        "height": 430
+      },
+      "scrimBox": {
+        "left": 0,
+        "right": 320,
+        "top": 0,
+        "bottom": 760,
+        "width": 320,
+        "height": 760
+      },
+      "fieldLabels": [
+        "名称",
+        "大小",
+        "修改时间"
+      ],
+      "fieldHeights": [
+        48,
+        48,
+        48
+      ],
+      "dirLabels": [
+        "升序",
+        "降序"
+      ],
+      "dirHeights": [
+        48,
+        48
+      ],
+      "selectedField": "名称",
+      "selectedDir": "升序",
+      "hint": "名称：A → Z",
+      "focus": "dir-sort-title",
+      "rows": {
+        "dirs": [
+          ".hidden",
+          "alpha",
+          "beta",
+          "img dir",
+          "node_modules",
+          "中文目录"
+        ],
+        "files": [
+          ".env",
+          "a#b.md",
+          "a&b.txt",
+          "a.md",
+          "b.md",
+          "image.png",
+          "notes.txt",
+          "tie-a.txt",
+          "tie-b.txt",
+          "z.rs",
+          "中文 名称.md",
+          "带 空格.png",
+          "这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md"
+        ]
+      }
+    },
+    "pendingTimeDesc320": {
+      "headSorts": [
+        "ascending",
+        "none",
+        "none"
+      ],
+      "toolbarText": "名称 · 升序",
+      "firstFiles": [
+        ".env",
+        "a#b.md",
+        "a&b.txt",
+        "a.md"
+      ],
+      "selectedField": "修改时间",
+      "selectedDir": "降序"
+    },
+    "mobile320TimeDesc": {
+      "summary": "修改时间 · 降序",
+      "summaryBox": {
+        "left": 34,
+        "right": 184.1,
+        "top": 122,
+        "bottom": 142,
+        "width": 150.1,
+        "height": 20
+      },
+      "buttonBox": {
+        "left": 200,
+        "right": 286,
+        "top": 110,
+        "bottom": 154,
+        "width": 86,
+        "height": 44
+      },
+      "fits": true,
+      "toolbarScrollWidth": 300,
+      "toolbarClientWidth": 300,
+      "overflow": true,
+      "bodyScrollWidth": 320,
+      "innerWidth": 320,
+      "rows": {
+        "dirs": [
+          "中文目录",
+          "node_modules",
+          "img dir",
+          "beta",
+          "alpha",
+          ".hidden"
+        ],
+        "files": [
+          "这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md",
+          "带 空格.png",
+          "中文 名称.md",
+          "z.rs",
+          "tie-b.txt",
+          "tie-a.txt",
+          "notes.txt",
+          "image.png",
+          "b.md",
+          "a.md",
+          "a&b.txt",
+          "a#b.md",
+          ".env"
+        ]
+      },
+      "cardTop": 104,
+      "toolbarTop": 104,
+      "sticky": {
+        "toolbarTop": 104,
+        "cardTop": 104,
+        "scrollTop": 220
+      }
+    },
+    "desktop1440": {
+      "headDisplay": "grid",
+      "headBox": {
+        "left": 182,
+        "right": 1258,
+        "top": 108,
+        "bottom": 152,
+        "width": 1076,
+        "height": 44
+      },
+      "headColumns": 5,
+      "headSorts": [
+        "ascending",
+        "none",
+        "none"
+      ],
+      "headLabels": [
+        "名称",
+        "大小",
+        "修改时间",
+        "操作"
+      ],
+      "toolbarDisplay": "none",
+      "toolbarBox": {
+        "left": 0,
+        "right": 0,
+        "top": 0,
+        "bottom": 0,
+        "width": 0,
+        "height": 0
+      },
+      "sheetHidden": true,
+      "scrimHidden": true,
+      "rows": {
+        "dirs": [
+          ".hidden",
+          "alpha",
+          "beta",
+          "img dir",
+          "node_modules",
+          "中文目录"
+        ],
+        "files": [
+          ".env",
+          "a#b.md",
+          "a&b.txt",
+          "a.md",
+          "b.md",
+          "image.png",
+          "notes.txt",
+          "tie-a.txt",
+          "tie-b.txt",
+          "z.rs",
+          "中文 名称.md",
+          "带 空格.png",
+          "这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md"
+        ]
+      }
+    },
+    "noJs": {
+      "islandsReady": "",
+      "toolbarDisplay": "flex",
+      "toolbarBox": {
+        "left": 10,
+        "right": 380,
+        "top": 104,
+        "bottom": 161,
+        "width": 370,
+        "height": 57
+      },
+      "headDisplay": "none",
+      "summary": "名称 · 升序",
+      "sortButton": {
+        "left": 270,
+        "right": 356,
+        "top": 110,
+        "bottom": 154,
+        "width": 86,
+        "height": 44,
+        "disabled": true,
+        "text": "排序"
+      },
+      "sheetHidden": true,
+      "scrimHidden": true,
+      "rows": {
+        "dirs": [
+          ".hidden",
+          "alpha",
+          "beta",
+          "img dir",
+          "node_modules",
+          "中文目录"
+        ],
+        "files": [
+          ".env",
+          "a#b.md",
+          "a&b.txt",
+          "a.md",
+          "b.md",
+          "image.png",
+          "notes.txt",
+          "tie-a.txt",
+          "tie-b.txt",
+          "z.rs",
+          "中文 名称.md",
+          "带 空格.png",
+          "这是一个非常非常长的文件名用来测试移动端目录名称不会被截断.md"
+        ]
+      },
+      "overflow": true
+    }
+  }
+}

@@ -4,7 +4,7 @@
 
 ## 覆盖分支
 
-- 导航 loading：目录行 preview 慢导航（180ms 防闪、preview 场景与“正在加载…”）、快速导航不出现遮罩、archive 条目 extract 场景（“正在解压…”）、目录/通用 generic 场景、`data-loading` 文案覆盖与 `data-loading-scene` 覆盖、15s 兜底超时（测试缩短计时器）、pagehide 清理与 history back 无残留、bfcache 恢复。
+- 导航 loading：目录行 preview 慢导航（180ms 防闪、preview 场景与“正在加载…”）、快速导航不出现遮罩、archive 条目 extract 场景（“正在打开压缩包…”）、目录/通用 generic 场景、`data-loading` 文案覆盖与 `data-loading-scene` 覆盖、15s 兜底超时（测试缩短计时器）、pagehide 清理与 history back 无残留、bfcache 恢复。
 - 排除规则：download 属性/查询、`data-zip`、`target=_blank`、修饰键点击、外部 origin、同页/hash 链接；表单 GET/POST、`formtarget`。
 - 各操作接入：源码页格式化（format 场景、不可取消、防闪）、PNG 导出（docked bottom、确定性进度条、`role=progressbar`）、离线包导出（不确定进度 `aria-valuetext`）、文件夹 zip（可取消、取消按钮/焦点、Escape 取消、错误 tone=error 保持并可关闭）、文件夹 zip 120s 超时（把计时器缩短到 300ms 并挂起 `prepare`：同一卡片 error tone、`压缩超时，请重试`、`关闭` 聚焦、无场景动画、保持到 Esc）。
 - 场景清单与错误图标：直接导入 `web/src/ui/loading-scenes.ts` 校验 5 个场景与内联 SVG 无外部资源。

@@ -1,0 +1,25 @@
+{
+  "settingsLink": {
+    "status": 0,
+    "link": "http://127.0.0.1:64601/settings?__mirador=settings&access=2c6da921e8816888fe1ba5ab060c10478bed657cb03b4704ace9ae97b2c00e52"
+  },
+  "exchange": {
+    "status": 303,
+    "location": "/settings?__mirador=settings",
+    "setCookie": "mirador_settings_session_c00ce93e4c9c=21ece4d60d38a3c62ad6f2b72231f364eb2511168644b305a7f9f0337750d88d; Path=/settings; HttpOnly; SameSite=Strict",
+    "hasSecure": false
+  },
+  "page": {
+    "status": 200,
+    "currentHttps": true,
+    "currentHttp": true
+  },
+  "instances": [
+    "运行单元\t根目录\t主地址\t设置页地址\t配置目录",
+    "tls-evidence\t/Users/hpy/dev/PROJECTS/vibes/md-preview/tests/fixtures/ui/shell/UI-01/root\thttps://127.0.0.1:64279\thttp://127.0.0.1:64601\t/private/var/folders/yy/sm1ft6td7r1_1vb4k9phljq80000gn/T/tls-evidence-UCxXa2/config/instances/tls-evidence",
+    ""
+  ],
+  "main": {
+    "url": "http://127.0.0.1:64279"
+  }
+}

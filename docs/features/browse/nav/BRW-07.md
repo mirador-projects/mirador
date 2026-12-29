@@ -19,7 +19,7 @@ integration: tests/integration/browse/nav.mjs
 
 懒加载：`GET /_nav?__mirador=nav&dir=<相对目录>` 返回 `{root, dir, partial, nodes}`，`dir` 为规范化后的相对路径（每段不解码两次，query 已解码）。隐藏目录与 `node_modules` 等真实目录可正常懒加载；只返回该目录的直接子项：目录子项一律为占位（无 `children`），不递归；`dir` 本身不可读返回 500「导航加载失败」；不可读子目录只让父级 `partial=true` 且该目录节点无 `children`。响应同样 `no-store`。
 
-安全校验（逐段）：`dir` 先经 `nav_path_parts(raw)`：空或长度 >4096、含 NUL/反斜杠、以 `/` 开头、任一段为 `..` → 拒绝（最终 404「目录不存在」）；隐藏段与 `SKIP_DIRS` 名称不再被名称规则拒绝（可懒加载）。随后逐段 `symlink_metadata`：符号链接或非目录 → 404；全部通过后 `canonicalize` 必须仍在 root 内，否则 403「目录不可访问」；`read_dir` 失败 → 500。`../`、绝对路径、编码反斜杠、编码 NUL、普通文件、symlink 目录/文件、root 外 symlink 均 404；真实二进制启动时 root 已规范化，且逐段 symlink 检查先于 canonicalize，因此 403 分支只在 unit 以非规范 root 路径构造时可达（见已知边界）。根请求 `read_dir` 失败 → 500「导航加载失败」。链接/特殊文件作为 `file` 节点出现在树中，但懒加载只展开真实目录。
+安全校验（逐段）：`dir` 先经 `nav_path_parts(raw)`：空或长度 >4096、含 NUL/反斜杠、以 `/` 开头、任一段为 `..` → 拒绝（最终 404「目录不存在」）；隐藏段与 `SKIP_DIRS` 名称不再被名称规则拒绝（可懒加载）。随后逐段 `symlink_metadata`：符号链接或非目录 → 404；全部通过后 `canonicalize` 必须仍在 root 内，否则 403「目录不可访问」；`read_dir` 失败 → 500。`../`、绝对路径、编码反斜杠、编码 NUL、普通文件、symlink 目录/文件、root 外 symlink 均 404；真实二进制启动时 root 已规范化且必须可读（CLI/旧配置统一校验，见 RUN-02），不可读根在启动阶段即失败，因此「根请求 read_dir 失败 → 500」在实际运行中不可达，仅 unit 仍覆盖该分支；逐段 symlink 检查先于 canonicalize，因此 403 分支只在 unit 以非规范 root 路径构造时可达（见已知边界）。链接/特殊文件作为 `file` 节点出现在树中，但懒加载只展开真实目录。
 
 真实文件/目录优先：`/_nav` 无 marker 或错误 marker 时回退普通处理；真实 `_nav` 文件按源码页返回，真实 `_nav` 目录 301 到 `/_nav/` 并列出内容，`/_nav/` 忽略 marker；带正确 `nav` marker 的 `/_nav` 才返回导航 JSON。真实 `_nav` 文件带尾斜杠 → 404。
 
@@ -41,7 +41,7 @@ integration: tests/integration/browse/nav.mjs
 | canonicalize 出根 | 非规范 root 路径（unit 构造） | 403「目录不可访问」 | 单元 |
 | 不可读子目录 | root 下目录 000 | 根树 `partial=true`，该节点无 `children`，其它节点仍返回 | 单元 + HTTP |
 | 不可读目标 | `dir=locked` | 500「导航加载失败」 | 单元 + HTTP |
-| 不可读根 | root 000 | 500「导航加载失败」 | 单元 + HTTP |
+| 不可读根 | root 000 | 真实二进制启动失败（`根目录无法读取（权限不足）`，不进入 `/_nav`）；unit 仍覆盖 500「导航加载失败」分支 | 单元 + 集成（启动失败） |
 | 隐藏目录不可读 | 隐藏目录 000 | 读取失败：节点保留且无 `children`，根树 `partial=true`；`dir=` 500 | 单元 + HTTP |
 | 文件 kind/scene | md/html/xhtml/image/pdf/text/media/archive/bin/.env | 见行为映射 | 单元 + HTTP |
 | 媒体节点 | `image.png` / `clip.mp4` / `sample.pdf` | 图片 `media=image`、视频 `media=video`，非媒体与目录省略 `media`；节点与场景仍在 | 单元 + HTTP |

@@ -48,7 +48,10 @@ async function pageCopy(t, server, metadataRestricted) {
   const src = (await fetchText(`${server.url}/src.rs`)).text;
   t.eq('source page keeps its title suffix, actions and detection label', [titleOf(src), src.includes('aria-label="在文件中搜索"'), src.includes('aria-label="复制全文"'), src.includes('id="find-open"'), src.includes('检测编码：UTF-8'), src.includes('无内置格式化器')], ['src.rs · 源码 · mirador', true, true, true, true, false]);
   const dir = (await fetchText(`${server.url}/`)).text;
-  t.eq('directory page has no redundant 项目数/目录/文件 group copy', [dir.includes('项目数'), dir.includes('class="group-title"'), dir.includes('>目录<'), dir.includes('>文件<')], [false, false, false, false]);
+  // The topbar instance-info popover legitimately labels its current-directory
+  // row 目录; group-copy checks only apply to the main directory content.
+  const dirMain = /<main[^>]*>[\s\S]*<\/main>/.exec(dir)?.[0] || '';
+  t.eq('directory page has no redundant 项目数/目录/文件 group copy', [dir.includes('项目数'), dir.includes('class="group-title"'), dirMain.includes('>目录<'), dirMain.includes('>文件<')], [false, false, false, false]);
 
   // Removed search route: plain 404 copy, never the old search result page.
   const removedSearch = await fetchText(`${server.url}/search?__mirador=search&q=关键词`);

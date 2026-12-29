@@ -6,7 +6,15 @@ import {
 } from "./settings-session";
 import { copyWithFeedback } from "../copy-feedback";
 import { showToast } from "../utils";
+import { focusFieldTarget } from "./settings-errors";
 import { SettingsSession } from "./settings-session";
+import { postSettingsSave, type SettingsProgress } from "./settings-transport";
+
+const PICKER_UPLOAD_LABEL = "上传文件";
+const PICKER_REPLACE_LABEL = "更换文件";
+const PICKER_REPLACE_TITLE = "重新选择文件（会替换当前文件）";
+const PICKER_UPLOADED_TITLE = "已保存到配置目录，保存修改后生效";
+const PICKER_EMPTY_FILE_ERROR = "这个文件是空的，请重新选择。";
 
 /** The command that recreates the settings link for this instance. */
 function settingsLinkCommand(): string {
@@ -21,6 +29,51 @@ function settingsLinkCommand(): string {
 
 /** Wiring, submit and dialog flows for the standalone settings page. */
 export class SettingsController extends SettingsSession {
+  private busyTimer = 0;
+
+  private hideBusyRow(): void {
+    window.clearTimeout(this.busyTimer);
+    this.busyTimer = 0;
+    const row = document.getElementById("settings-confirm-busy");
+    if (row) row.hidden = true;
+  }
+
+  /** Show the inline busy row; a numeric progress is a formatter-probe count. */
+  private showBusyRow(progress: SettingsProgress | null): void {
+    window.clearTimeout(this.busyTimer);
+    this.busyTimer = 0;
+    const row = document.getElementById("settings-confirm-busy");
+    const text = document.getElementById("settings-confirm-busy-text");
+    const bar = document.getElementById("settings-confirm-progress");
+    const fill = document.getElementById("settings-confirm-progress-fill");
+    if (!row) return;
+    let label = "正在保存设置…";
+    let showBar = false;
+    if (progress) {
+      if (progress.total > 1) {
+        label = `正在校验格式化器…（${progress.done}/${progress.total}）`;
+        showBar = true;
+      } else {
+        label = "正在校验格式化器…";
+      }
+    }
+    if (text) text.textContent = label;
+    if (bar) {
+      bar.hidden = !showBar;
+      if (showBar && progress) {
+        bar.setAttribute("aria-valuemax", String(progress.total));
+        bar.setAttribute("aria-valuenow", String(progress.done));
+        bar.setAttribute("aria-valuetext", label);
+      }
+    }
+    if (fill && progress && progress.total > 0) {
+      fill.style.width = `${Math.round((progress.done / progress.total) * 100)}%`;
+    } else if (fill) {
+      fill.style.width = "0%";
+    }
+    row.hidden = false;
+  }
+
   async submitSettings(): Promise<void> {
     if (!this.form || this.saving) return;
     const action =
@@ -34,65 +87,36 @@ export class SettingsController extends SettingsSession {
     const button = this.confirmConfirm;
     const cancelButton = this.confirmCancel;
     const gotoButton = this.confirmGoto;
+    if (dialog?.open) {
+      // Disabling the focused confirm button would otherwise let the
+      // scrollable change list inherit focus and show its focus ring while
+      // the save runs. Keep focus on the dialog itself instead.
+      dialog.tabIndex = -1;
+      dialog.focus({ preventScroll: true });
+    }
     dialog?.setAttribute("aria-busy", "true");
     if (button) button.disabled = true;
     if (cancelButton instanceof HTMLButtonElement) cancelButton.disabled = true;
     if (gotoButton) gotoButton.disabled = true;
+    this.hideBusyRow();
+    // Wait briefly before showing the busy row so a fast local save does not flash it.
+    this.busyTimer = window.setTimeout(() => {
+      this.busyTimer = 0;
+      if (this.saving) this.showBusyRow(null);
+    }, 150);
+    const stream = this.form.id === "global-settings-form";
     let outcome: SaveOutcome | null = null;
     try {
-      const response = await fetch("/settings?__mirador=settings", {
-        method: "POST",
-        body: data,
-        headers: { accept: "application/json" },
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-      let payload: SaveErrorPayload | null = null;
-      try {
-        payload = (await response.json()) as SaveErrorPayload;
-      } catch {
-        payload = null;
-      }
-      if (response.ok && payload?.ok === true) {
-        const redirect =
-          typeof payload.redirect === "string" &&
-          payload.redirect.startsWith("/")
-            ? payload.redirect
-            : "/settings?__mirador=settings";
-        outcome = {
-          ok: true,
-          redirect,
-          action: payload.action === "restart" ? "restart" : "save",
-          settings_revision: payload.settings_revision,
-          plugins_revision: payload.plugins_revision,
-        };
-      } else if (
-        payload &&
-        typeof payload.error === "string" &&
-        payload.error
-      ) {
-        outcome = { ok: false, payload };
-      } else {
-        const fallback =
-          response.status === 404
-            ? `设置链接已失效，请重新运行 ${settingsLinkCommand()} 生成新链接。`
-            : `保存设置失败（HTTP ${response.status}），请重试。`;
-        outcome = {
-          ok: false,
-          payload: { ok: false, error: fallback, dialog: "confirm" },
-        };
-      }
-    } catch {
-      outcome = {
-        ok: false,
-        payload: {
-          ok: false,
-          error: "无法连接设置服务，请检查服务是否仍在运行后重试。",
-          dialog: "confirm",
+      outcome = await postSettingsSave(data, {
+        stream,
+        settingsLinkCommand: () => settingsLinkCommand(),
+        onProgress: (progress) => {
+          if (this.saving) this.showBusyRow(progress);
         },
-      };
+      });
     } finally {
       this.saving = false;
+      this.hideBusyRow();
       dialog?.removeAttribute("aria-busy");
       if (button) button.disabled = false;
       if (cancelButton instanceof HTMLButtonElement)
@@ -118,6 +142,7 @@ export class SettingsController extends SettingsSession {
       this.initialFields.set(element.name, this.fieldState(element));
     }
     if (this.baselineInput) this.baselineInput.value = "{}";
+    this.rootsEditor?.refreshBaseline();
   }
 
   private applyServerRevisions(outcome: SaveSuccessOutcome): void {
@@ -138,9 +163,36 @@ export class SettingsController extends SettingsSession {
     this.keepUnlocked = false;
     if (this.confirmDialog?.open) this.confirmDialog.close();
     this.applyServerRevisions(outcome);
+    this.applyServerUploads(outcome.uploaded);
     this.refreshBaseline();
     this.updateSummaryFlags();
     showToast("保存成功", 1000);
+  }
+
+  /**
+   * In-place save keeps the page: switch every field uploaded in this save to
+   * the 「已上传」 state, store its managed path in the hidden input and clear
+   * the file input, then refresh the baseline from this DOM state.
+   */
+  private applyServerUploads(uploaded: Record<string, string> | undefined): void {
+    if (!uploaded) return;
+    for (const [name, managedPath] of Object.entries(uploaded)) {
+      if (typeof managedPath !== "string" || !managedPath) continue;
+      const input = this.form?.querySelector<HTMLInputElement>(
+        `input[name="${name}"]`,
+      );
+      if (!input || !this.isPickerInput(input)) continue;
+      const picker = input.closest<HTMLElement>(".path-picker");
+      if (!picker) continue;
+      const fileInput = picker.querySelector<HTMLInputElement>(
+        ".path-picker-file",
+      );
+      if (fileInput) fileInput.value = "";
+      input.value = managedPath;
+      input.removeAttribute("aria-invalid");
+      this.setFieldError(input, "");
+      this.applyPickerMode(picker, "uploaded");
+    }
   }
 
   mount(): void {
@@ -158,6 +210,7 @@ export class SettingsController extends SettingsSession {
     for (const element of this.editableFields()) {
       this.initialFields.set(element.name, this.fieldState(element));
     }
+    this.mountRootsEditor();
     this.bindFormEvents();
     this.bindSubmit();
     this.bindConfirmDialog();
@@ -291,7 +344,7 @@ export class SettingsController extends SettingsSession {
       this.showConfirmError("");
       if (this.confirmDialog?.open) this.confirmDialog.close();
       this.revealField(target);
-      target.focus();
+      focusFieldTarget(target);
     });
   }
 
@@ -355,25 +408,7 @@ export class SettingsController extends SettingsSession {
           });
         });
       });
-    document
-      .querySelectorAll<HTMLInputElement>(".path-picker-file")
-      .forEach((input) => {
-        const button = input.closest<HTMLElement>(".path-picker-button");
-        const label = button?.querySelector<HTMLElement>(".path-picker-label");
-        input.addEventListener("change", () => {
-          const file = input.files?.[0];
-          const name = file?.name || "";
-          if (label) label.textContent = name || "选择文件";
-          button?.classList.toggle("has-file", Boolean(name));
-          if (button) {
-            if (name) button.title = `将上传：${name}`;
-            else
-              button.title = input.name.includes("tls_")
-                ? "选择文件上传"
-                : "选择本机可执行文件上传";
-          }
-        });
-      });
+    this.bindPathPickers();
     document
       .querySelectorAll<HTMLInputElement>(
         'form.settings-form input[inputmode="numeric"]',
@@ -389,5 +424,132 @@ export class SettingsController extends SettingsSession {
           });
         });
       });
+  }
+
+  /** Wire the three-state path picker: path / selected (pending) / uploaded. */
+  private bindPathPickers(): void {
+    document
+      .querySelectorAll<HTMLInputElement>(".path-picker-file")
+      .forEach((fileInput) => {
+        const picker = fileInput.closest<HTMLElement>(".path-picker");
+        if (!picker) return;
+        fileInput.addEventListener("change", () => {
+          this.onPickerFileChange(picker, fileInput);
+        });
+        picker
+          .querySelector<HTMLButtonElement>(".path-picker-remove")
+          ?.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.removePickerValue(picker);
+          });
+      });
+  }
+
+  private pickerParts(picker: HTMLElement) {
+    const input = picker.querySelector<HTMLInputElement>(
+      ".path-picker-input",
+    );
+    const fileInput = picker.querySelector<HTMLInputElement>(
+      ".path-picker-file",
+    );
+    const button = picker.querySelector<HTMLElement>(".path-picker-button");
+    const actionLabel = button?.querySelector<HTMLElement>(
+      ".path-picker-label",
+    );
+    const chip = picker.querySelector<HTMLElement>(".path-picker-chip");
+    const chipIcon = chip?.querySelector<HTMLElement>(".icon");
+    const chipLabel = chip?.querySelector<HTMLElement>(
+      ".path-picker-chip-label",
+    );
+    const remove = picker.querySelector<HTMLButtonElement>(
+      ".path-picker-remove",
+    );
+    return { input, fileInput, button, actionLabel, chip, chipIcon, chipLabel, remove };
+  }
+
+  private applyPickerMode(
+    picker: HTMLElement,
+    mode: "path" | "selected" | "uploaded",
+    fileName = "",
+  ): void {
+    const { input, button, actionLabel, chip, chipIcon, chipLabel } =
+      this.pickerParts(picker);
+    const uploaded = mode === "uploaded";
+    const selected = mode === "selected";
+    const inUpload = uploaded || selected;
+    picker.classList.toggle("is-upload", inUpload);
+    picker.classList.toggle("is-uploaded", uploaded);
+    picker.dataset.state = mode;
+    if (input) {
+      if (uploaded) input.dataset.uploaded = "1";
+      else delete input.dataset.uploaded;
+    }
+    if (chipIcon) chipIcon.dataset.icon = uploaded ? "check" : "description";
+    if (chipLabel) {
+      chipLabel.textContent = uploaded
+        ? "已上传"
+        : selected
+          ? `已选：${fileName}`
+          : "";
+    }
+    if (chip) {
+      if (uploaded) chip.title = PICKER_UPLOADED_TITLE;
+      else chip.removeAttribute("title");
+    }
+    if (actionLabel) {
+      actionLabel.textContent = inUpload
+        ? PICKER_REPLACE_LABEL
+        : PICKER_UPLOAD_LABEL;
+    }
+    if (button) {
+      button.title = inUpload
+        ? PICKER_REPLACE_TITLE
+        : picker.dataset.pathTitle || PICKER_UPLOAD_LABEL;
+    }
+  }
+
+  private onPickerFileChange(
+    picker: HTMLElement,
+    fileInput: HTMLInputElement,
+  ): void {
+    const { input } = this.pickerParts(picker);
+    if (!input) return;
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    if (file.size === 0) {
+      fileInput.value = "";
+      // Keep the current state: a path-mode field keeps its path, an uploaded
+      // field keeps its managed value; only a pending selection (whose path
+      // was already cleared) falls back to an empty path input.
+      if (
+        picker.classList.contains("is-upload") &&
+        !picker.classList.contains("is-uploaded")
+      ) {
+        input.value = "";
+        this.applyPickerMode(picker, "path");
+      }
+      this.setFieldError(input, PICKER_EMPTY_FILE_ERROR);
+      this.updateSummaryFlags();
+      return;
+    }
+    // Selecting a file clears the path: only the upload is submitted.
+    input.value = "";
+    input.removeAttribute("aria-invalid");
+    this.setFieldError(input, "");
+    this.applyPickerMode(picker, "selected", file.name);
+    this.updateSummaryFlags();
+  }
+
+  private removePickerValue(picker: HTMLElement): void {
+    const { input, fileInput } = this.pickerParts(picker);
+    if (!input) return;
+    if (fileInput) fileInput.value = "";
+    input.value = "";
+    input.removeAttribute("aria-invalid");
+    this.setFieldError(input, "");
+    this.applyPickerMode(picker, "path");
+    this.updateSummaryFlags();
+    input.focus();
   }
 }

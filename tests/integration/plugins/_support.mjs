@@ -208,6 +208,15 @@ export async function fetchLog(page) {
   return page.evaluate('window.__fetchLog || []');
 }
 
+/**
+ * Fetch log entries for the format endpoint only. The navigation island
+ * prefetches `/_nav` through the same `window.fetch`, so raw fetch counts are
+ * not a stable measure of format requests.
+ */
+export async function formatFetchLog(page) {
+  return (await fetchLog(page)).filter((entry) => String(entry.url).includes('/_format'));
+}
+
 /** Record loading overlay show/hide events without fixed sleeps. */
 export async function installOverlayRecorder(page) {
   await page.evaluate(`(() => {

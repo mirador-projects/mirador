@@ -908,6 +908,13 @@ fn file_type_registry_maps_labels_highlights_icons_and_text() {
             true,
         ),
         (
+            "config.repo",
+            Some("INI"),
+            Some("ini"),
+            Some("settings"),
+            true,
+        ),
+        (
             "app.properties",
             Some("Properties"),
             Some("properties"),

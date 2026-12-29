@@ -87,9 +87,19 @@ async fn doc_page_shell_head_and_toc_placeholders() {
         "{html}"
     );
     assert!(
-        html.contains(" data-current-path=\"doc.md\" data-current-dir=\"0\">"),
+        html.contains(" data-current-path=\"doc.md\" data-current-dir=\"0\" "),
         "{html}"
     );
+    // Single-root pages expose the root context to the client shell with the
+    // historic unprefixed URLs.
+    for attr in [
+        " data-root-prefix=\"/\" ",
+        " data-root-home=\"/\" ",
+        " data-multi-root=\"0\" ",
+        " data-nav-api=\"/_nav\"",
+    ] {
+        assert!(html.contains(attr), "missing {attr}: {html}");
+    }
     // A rendered document mounts its TOC/code/line-target/export islands and
     // never the source/minimap or media islands.
     assert_document_islands(&html);

@@ -34,7 +34,6 @@ pub(super) struct SettingsRun {
     runtime: Arc<RuntimeSettings>,
     runtime_ctx: Arc<RuntimeContext>,
     listener: tokio::net::TcpListener,
-    tls_acceptor: Option<tokio_rustls::TlsAcceptor>,
     settings_origin: String,
     settings_port: u16,
 }
@@ -49,7 +48,7 @@ pub(super) async fn prepare_settings_run(
         .effective
         .clone()
         .ok_or_else(|| anyhow::anyhow!("运行记录缺少当前生效配置"))?;
-    let root = PathBuf::from(&record.root);
+    let roots = record.roots.clone();
     let config_dir = record
         .config_dir
         .as_ref()
@@ -69,30 +68,21 @@ pub(super) async fn prepare_settings_run(
     };
     let runtime_ctx = Arc::new(RuntimeContext::new(
         base_dir.to_path_buf(),
-        root.clone(),
+        roots.clone(),
         record.code.clone(),
         PathBuf::from(&record.lock_path),
         location,
     ));
-    let host = effective.host.clone();
     let (listener, settings_port) = bind_settings()
         .await
         .ok_or_else(|| anyhow::anyhow!("无法绑定设置页端口"))?;
-    let tls_acceptor = match (&effective.tls_cert, &effective.tls_key) {
-        (Some(cert), Some(key)) => Some(load_tls(cert, key)?),
-        _ => None,
-    };
-    let scheme = if tls_acceptor.is_some() {
-        "https"
-    } else {
-        "http"
-    };
-    let link_host = match host.as_str() {
-        "0.0.0.0" => "127.0.0.1",
-        "::" => "::1",
-        other => other,
-    };
-    let settings_origin = format!("{scheme}://{}", format_addr(link_host, settings_port));
+    // The settings process only listens on loopback, so its link is always
+    // plain HTTP: a self-signed certificate would make the browser warn on
+    // 127.0.0.1 without protecting any network traffic. The main instance keeps
+    // its own TLS origin; `listening_tls` below reports the main listener's
+    // scheme so the settings page still shows the real running state.
+    let main_tls = record.main_origin.starts_with("https://");
+    let settings_origin = format!("http://127.0.0.1:{settings_port}");
     let max_preview_bytes =
         crate::cli::parse_size_for(&effective.max_preview, "--max-preview").unwrap_or(0);
     let export_max_bytes =
@@ -110,10 +100,10 @@ pub(super) async fn prepare_settings_run(
             startup: effective.clone(),
             effective: effective.clone(),
             running: RunningState {
-                root: root.clone(),
+                roots: roots.clone(),
                 main_port: record.main_port,
             },
-            listening_tls: tls_acceptor.is_some(),
+            listening_tls: main_tls,
             default_root: record.default_root.clone(),
         })),
         csrf: random_nonce(),
@@ -122,9 +112,8 @@ pub(super) async fn prepare_settings_run(
         instance: runtime_ctx.clone(),
         save_lock: Arc::new(tokio::sync::Mutex::new(())),
     });
-    let state = AppState::new(root, max_preview_bytes)
+    let state = AppState::with_roots(roots, max_preview_bytes)
         .with_verbose(effective.verbose)
-        .with_tls(tls_acceptor.is_some())
         .with_export_limits(
             export_max_bytes,
             effective.export_max_pages,
@@ -140,7 +129,6 @@ pub(super) async fn prepare_settings_run(
         runtime,
         runtime_ctx,
         listener,
-        tls_acceptor,
         settings_origin,
         settings_port,
     })
@@ -232,15 +220,9 @@ pub async fn run_settings_process(
         PathBuf::from(&record.lock_path),
         generated.expires_unix,
     );
-    let result = if let Some(acceptor) = prepared.tls_acceptor {
-        axum::serve(TlsListener::new(prepared.listener, acceptor), app)
-            .with_graceful_shutdown(shutdown)
-            .await
-    } else {
-        axum::serve(prepared.listener, app)
-            .with_graceful_shutdown(shutdown)
-            .await
-    };
+    let result = axum::serve(prepared.listener, app)
+        .with_graceful_shutdown(shutdown)
+        .await;
     let _ = std::fs::remove_file(&ready_file);
     let _ = std::fs::remove_file(instance::settings_stop_path(&base_dir, &record.code));
     if let Some(expected_hash) = generated_hash.as_deref() {

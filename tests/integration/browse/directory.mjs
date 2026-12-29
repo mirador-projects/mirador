@@ -5,6 +5,7 @@ import { runBrw03 } from './_directory-03.mjs';
 import { runBrw04 } from './_directory-04.mjs';
 import { runBrw05 } from './_directory-05.mjs';
 import { runBrw06 } from './_directory-06.mjs';
+import { runBrw09 } from './_directory-09.mjs';
 
 export const features = [
   {
@@ -49,6 +50,13 @@ export const features = [
     browser: false,
     async run(t, ctx) {
       await runBrw06(t, ctx);
+    },
+  },
+  {
+    id: 'BRW-09',
+    title: '多根 URL 前缀、面包屑与导航',
+    async run(t, ctx) {
+      await runBrw09(t, ctx);
     },
   },
 ];

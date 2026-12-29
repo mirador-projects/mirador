@@ -1,4 +1,5 @@
 use super::*;
+use crate::roots::{DEFAULT_ROOT_NAME, RootMap};
 
 pub(super) fn size_values_equal(left: &str, right: &str) -> bool {
     match (
@@ -9,12 +10,133 @@ pub(super) fn size_values_equal(left: &str, right: &str) -> bool {
         _ => left == right,
     }
 }
+
+/// True when `value` is the instance's managed TLS file written by upload
+/// (`<instance dir>/tls/cert.pem` or `key.pem`). External paths never match.
+pub(super) fn is_uploaded_tls_path(tls_dir: &Path, value: &str, file_name: &str) -> bool {
+    !value.is_empty() && Path::new(value) == tls_dir.join(file_name)
+}
+
+/// True when `value` is a tool uploaded by the global settings page:
+/// `<config dir>/tools/<command>-<hash>` (Windows adds `.exe`).
+pub(super) fn is_uploaded_tool_path(base_dir: &Path, command: &str, value: &str) -> bool {
+    if value.is_empty() {
+        return false;
+    }
+    let tools_dir = base_dir.join("tools");
+    let path = Path::new(value);
+    if path.parent() != Some(tools_dir.as_path()) {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let Some(rest) = name.strip_prefix(&format!("{command}-")) else {
+        return false;
+    };
+    if rest.is_empty() {
+        return false;
+    }
+    if cfg!(windows) {
+        rest.strip_suffix(".exe")
+            .is_some_and(|stem| !stem.is_empty())
+    } else {
+        true
+    }
+}
+
+/// Inputs for the shared "one slot, one value" path/upload picker used by the
+/// TLS fields and the nine formatter rows.
+pub(super) struct PathPickerInput<'a> {
+    pub(super) field_name: &'a str,
+    pub(super) file_name: &'a str,
+    pub(super) value: &'a str,
+    pub(super) placeholder: &'a str,
+    pub(super) path_title: &'a str,
+    pub(super) accept: Option<&'a str>,
+    pub(super) file_aria_label: &'a str,
+    pub(super) remove_aria_label: &'a str,
+    pub(super) input_aria_label: Option<&'a str>,
+    pub(super) uploaded: bool,
+}
+
+/// Server-rendered picker markup. Path mode shows the text input + 「上传文件」;
+/// the uploaded state hides the input (keeping its managed value submitted and
+/// in the DOM for the client baseline) and shows the 「已上传」 chip plus
+/// 「更换文件」「移除」. The client toggles the same nodes for the selected
+/// (pending save) state.
+pub(super) fn path_picker_html(input: &PathPickerInput<'_>) -> String {
+    let uploaded = input.uploaded;
+    let state = if uploaded { "uploaded" } else { "path" };
+    let picker_class = if uploaded {
+        "path-picker is-upload is-uploaded"
+    } else {
+        "path-picker"
+    };
+    let chip_icon = if uploaded {
+        icon("check")
+    } else {
+        icon("description")
+    };
+    let chip_label = if uploaded { "已上传" } else { "" };
+    let chip_title = if uploaded {
+        " title=\"已保存到配置目录，保存修改后生效\""
+    } else {
+        ""
+    };
+    let button_label = if uploaded {
+        "更换文件"
+    } else {
+        "上传文件"
+    };
+    let button_title = if uploaded {
+        "重新选择文件（会替换当前文件）"
+    } else {
+        input.path_title
+    };
+    let uploaded_attr = if uploaded { " data-uploaded=\"1\"" } else { "" };
+    let accepted = input
+        .accept
+        .map(|value| format!(" accept=\"{}\"", escape_html(value)))
+        .unwrap_or_default();
+    let input_aria = input
+        .input_aria_label
+        .map(|label| format!(" aria-label=\"{}\"", escape_html(label)))
+        .unwrap_or_default();
+    format!(
+        "<div class=\"{picker_class}\" data-state=\"{state}\" data-path-title=\"{path_title}\">\
+         <input class=\"path-picker-input\" name=\"{field_name}\" value=\"{value}\" placeholder=\"{placeholder}\" autocomplete=\"off\" spellcheck=\"false\"{uploaded_attr}{input_aria}>\
+         <span class=\"path-picker-chip\"{chip_title}>{chip_icon}<span class=\"path-picker-chip-label\">{chip_label}</span></span>\
+         <label class=\"path-picker-button\" title=\"{button_title}\"><span class=\"path-picker-label\">{button_label}</span>\
+         <input class=\"path-picker-file\" type=\"file\" name=\"{file_name}\"{accepted} aria-label=\"{file_aria_label}\"></label>\
+         <button class=\"path-picker-remove\" type=\"button\" title=\"移除后可改填服务器路径\" aria-label=\"{remove_aria_label}\">移除</button>\
+         </div>",
+        picker_class = picker_class,
+        state = state,
+        path_title = escape_html(input.path_title),
+        field_name = escape_html(input.field_name),
+        value = escape_html(input.value),
+        placeholder = escape_html(input.placeholder),
+        uploaded_attr = uploaded_attr,
+        input_aria = input_aria,
+        chip_title = chip_title,
+        chip_icon = chip_icon,
+        chip_label = chip_label,
+        button_title = escape_html(button_title),
+        button_label = button_label,
+        file_name = escape_html(input.file_name),
+        accepted = accepted,
+        file_aria_label = escape_html(input.file_aria_label),
+        remove_aria_label = escape_html(input.remove_aria_label),
+    )
+}
 /// The value each setting would have without this run's explicit CLI flags:
 /// the profile's saved value, otherwise the built-in default.
 pub(super) fn settings_baseline(
     stored: &crate::settings::StoredSettings,
     default_root: Option<&str>,
     effective_root: &str,
+    running_roots: &RootSet,
 ) -> crate::settings::StoredSettings {
     let defaults = Cli::try_parse_from(["mirador"]).expect("built-in CLI defaults must parse");
     crate::settings::StoredSettings {
@@ -23,11 +145,18 @@ pub(super) fn settings_baseline(
         plugins: stored.plugins.clone(),
         // Older runtime records predate `default_root`; fall back to the
         // effective root so we never invent an override.
-        root: stored
-            .root
-            .clone()
-            .or_else(|| default_root.map(str::to_string))
-            .or_else(|| Some(effective_root.to_string())),
+        roots: Some(match stored.roots.as_ref() {
+            Some(map) if !map.is_empty() => map.clone(),
+            // A missing profile cannot lose the names/order of a multi-root
+            // run: echo what the process is actually serving.
+            _ if !running_roots.is_empty() => running_roots.to_map(),
+            _ => {
+                let path = default_root
+                    .map(str::to_string)
+                    .unwrap_or_else(|| effective_root.to_string());
+                RootMap::single(DEFAULT_ROOT_NAME, path)
+            }
+        }),
         max_preview: stored.max_preview.clone().or(Some(defaults.max_preview)),
         export_max_bytes: stored
             .export_max_bytes

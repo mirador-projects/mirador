@@ -4,7 +4,7 @@
 
 | 入口 | 内容 |
 |---|---|
-| [`features/README.md`](features/README.md) | 唯一功能台账：13 个功能大类、21 个功能小类、88 个功能点；每个功能点链接到规范、夹具、单元测试与集成场景 |
+| [`features/README.md`](features/README.md) | 唯一功能台账：13 个功能大类、21 个功能小类、93 个功能点；每个功能点链接到规范、夹具、单元测试与集成场景 |
 | [`architecture.md`](architecture.md) | 当前代码结构、运行单元/配置、服务器与安全边界、内容管线、插件与格式化、测试体系 |
 | [`testing/README.md`](testing/README.md) | 测试分层、运行命令、全量验收、截图/GIF 证据与报告 |
 | [`../tests/README.md`](../tests/README.md) | 功能测试目录约定、集成脚本/夹具/单元测试规则、工程门禁 |

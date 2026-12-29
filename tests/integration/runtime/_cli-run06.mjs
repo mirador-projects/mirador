@@ -10,6 +10,7 @@ import {
   httpsRequest,
   occupyPort,
   readRecords,
+  firstRoot,
   readSettings,
   realpath,
   runCli,
@@ -96,7 +97,7 @@ export const feature = {
       settings = await readSettings(cfgConflict, 'conflict');
       t.eq('occupied main port still writes settings', settings.fields.port, occupiedPort);
       t.eq('occupied main port persists explicit options', settings.fields.max_preview, '6K');
-      t.eq('occupied main port persists root', settings.fields.root, canonicalRoot);
+      t.eq('occupied main port persists root', firstRoot(settings), canonicalRoot);
       t.eq('occupied main port writes no trust config', existsSync(join(cfgConflict, 'trust.toml')), false);
       t.eq('occupied main port writes no runtime record', (await readRecords(cfgConflict)).length, 0);
       const freeAfterConflict = await freePort();
@@ -165,7 +166,7 @@ export const feature = {
       t.includes(
         '0.0.0.0 prints the network exposure warning',
         warn.err(),
-        'warning: listening on 0.0.0.0 exposes the root to the network; use --host 127.0.0.1 for local-only access',
+        'warning: listening on 0.0.0.0 exposes the configured roots to the network; use --host 127.0.0.1 for local-only access',
       );
       t.eq('0.0.0.0 main_origin keeps the bind address', warn.record.main_origin, `http://0.0.0.0:${warnPort}`);
       t.includes('0.0.0.0 banner reports the bind address', warn.out(), `listen:      http://0.0.0.0:${warnPort}`);

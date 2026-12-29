@@ -1,0 +1,109 @@
+{
+  "mobileSubmenu": {
+    "moreHidden": false,
+    "moreExpanded": "true",
+    "exportHidden": false,
+    "exportExpanded": "true",
+    "active": "export-single",
+    "buttonRect": [
+      26,
+      444,
+      138,
+      44
+    ],
+    "menuPos": [
+      26,
+      496
+    ]
+  },
+  "afterEsc1": {
+    "moreHidden": false,
+    "moreExpanded": "true",
+    "exportHidden": true,
+    "exportExpanded": "false",
+    "active": "export-html",
+    "buttonRect": [
+      26,
+      444,
+      138,
+      44
+    ],
+    "menuPos": [
+      26,
+      496
+    ]
+  },
+  "afterEsc2": {
+    "moreHidden": true,
+    "moreExpanded": "false",
+    "exportHidden": true,
+    "exportExpanded": "false",
+    "active": "BODY",
+    "buttonRect": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "menuPos": [
+      26,
+      496
+    ]
+  },
+  "afterOutside": {
+    "moreHidden": true,
+    "moreExpanded": "false",
+    "exportHidden": true,
+    "exportExpanded": "false",
+    "active": "BODY",
+    "buttonRect": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "menuPos": [
+      26,
+      496
+    ]
+  },
+  "singleExport": {
+    "name": "doc.html",
+    "bytes": 239555,
+    "scroll": {
+      "before": {
+        "overflowY": "visible",
+        "clientHeight": 420,
+        "scrollHeight": 1474
+      },
+      "after": {
+        "scrollTop": 1054,
+        "max": 1054
+      }
+    }
+  },
+  "shadows": {
+    "doc": {
+      "topbar": "rgba(0, 0, 0, 0.18) 0px 1px 2px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 1px",
+      "card": "rgba(0, 0, 0, 0.18) 0px 1px 2px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 1px"
+    },
+    "dir": {
+      "topbar": "rgba(0, 0, 0, 0.18) 0px 1px 2px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 1px",
+      "card": "rgba(0, 0, 0, 0.18) 0px 1px 2px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 1px"
+    },
+    "source": {
+      "topbar": "rgba(0, 0, 0, 0.18) 0px 1px 2px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 1px",
+      "card": "rgba(0, 0, 0, 0.18) 0px 1px 2px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 1px"
+    },
+    "error": {
+      "topbar": "rgba(0, 0, 0, 0.18) 0px 1px 2px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 1px",
+      "card": "rgba(0, 0, 0, 0.18) 0px 1px 2px 0px, rgba(0, 0, 0, 0.1) 0px 1px 3px 1px"
+    }
+  },
+  "repo": {
+    "label": "INI",
+    "codeClass": "language-ini hljs",
+    "highlighted": 5,
+    "fileIcon": ""
+  }
+}

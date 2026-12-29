@@ -133,11 +133,53 @@ async fn help_copy_is_single_source_and_dependency_tooltip_is_markup() {
     let host = panel_slice(&html, "host");
     assert!(host.contains("无登录认证"), "{host}");
     assert!(
-        host.contains("局域网设备可读取整个根目录（含隐藏文件与 .git）"),
+        host.contains("局域网设备可读取所有根目录（含隐藏文件与 .git）"),
         "{host}"
+    );
+    let root = panel_slice(&html, "root");
+    assert!(
+        root.contains("仅这些目录内的文件可被浏览与导出；有多个根时，先选择目录再进入。"),
+        "{root}"
+    );
+    assert!(root.contains("启动时所在目录（名称 default）"), "{root}");
+    assert!(root.contains("每个根使用单独的只读资料目录"), "{root}");
+    assert!(
+        root.contains("重启后按新的根目录列表生效；根数大于 1 时，首页先进入目录选择页"),
+        "{root}"
+    );
+    assert!(
+        root.contains(
+            "根名支持中文、字母、数字、空格与 - _ .，不能是 . 或 ..，不能包含 /、\\、: 或控制字符，不能使用 _assets、_format、_nav、_archive 这些保留名称，也不能重名；长度不超过 24 个字符。"
+        ),
+        "{root}"
     );
     assert!(panel_slice(&html, "port").contains("8000"));
     assert!(panel_slice(&html, "archive_max_bytes").contains("可提高到 2 GB"));
+    let cache_help = panel_slice(&html, "archive_cache_bytes");
+    assert!(
+        cache_help.contains("打开压缩包时会先解压到系统临时目录"),
+        "{cache_help}"
+    );
+    assert!(
+        cache_help.contains("自动清理最久未用的缓存"),
+        "{cache_help}"
+    );
+    assert!(
+        cache_help.contains("正常退出 mirador 后缓存会自动删除"),
+        "{cache_help}"
+    );
+    assert!(
+        cache_help.contains("修改上限后需保存并重启才生效"),
+        "{cache_help}"
+    );
+    assert!(
+        cache_help.contains("重启时也会清空当前缓存"),
+        "{cache_help}"
+    );
+    assert!(
+        !cache_help.contains("缓存可随时清理"),
+        "cache help must not claim the cache can be cleared at any time: {cache_help}"
+    );
     for removed in [
         "no_search",
         "search_scan_files",
@@ -155,7 +197,25 @@ async fn help_copy_is_single_source_and_dependency_tooltip_is_markup() {
             "removed search help panel {removed} must not render"
         );
     }
-    assert!(panel_slice(&html, "tls_cert_path").contains("只填证书或私钥任一项会校验失败"));
+    let tls_cert_panel = panel_slice(&html, "tls_cert_path");
+    assert!(
+        tls_cert_panel.contains("HTTPS 证书链文件。填服务器上的路径，或上传本机文件，只留一种。"),
+        "{tls_cert_panel}"
+    );
+    assert!(
+        tls_cert_panel.contains("选了文件会替换路径；移除文件后可改填路径。证书和私钥要一起配。"),
+        "{tls_cert_panel}"
+    );
+    assert!(
+        !tls_cert_panel.contains("同时提供时上传优先"),
+        "upload precedence copy is removed: {tls_cert_panel}"
+    );
+    let tls_key_panel = panel_slice(&html, "tls_key_path");
+    assert!(
+        tls_key_panel
+            .contains("与证书配对的私钥文件。填服务器上的路径，或上传本机文件，只留一种。"),
+        "{tls_key_panel}"
+    );
     assert!(panel_slice(&html, "plugin-format-prettier").contains("JSON"));
     assert!(panel_slice(&html, "plugin-format-prettier").contains("Markdown"));
     assert!(panel_slice(&html, "plugin-format-prettier-java").contains("Java"));
@@ -171,8 +231,8 @@ async fn help_copy_is_single_source_and_dependency_tooltip_is_markup() {
         "removed built-in feature help panels must not render"
     );
     for long in [
-        "局域网设备可读取整个根目录（含隐藏文件与 .git）",
-        "只填证书或私钥任一项会校验失败",
+        "局域网设备可读取所有根目录（含隐藏文件与 .git）",
+        "选了文件会替换路径；移除文件后可改填路径。证书和私钥要一起配。",
         "可提高到 2 GB",
     ] {
         // Long explanations exist once in help copy, not duplicated in field titles.

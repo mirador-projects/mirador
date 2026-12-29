@@ -42,6 +42,7 @@ async function dialogState(page) {
     gotoText: document.getElementById('settings-confirm-goto')?.textContent || '',
     confirmText: document.getElementById('settings-confirm-confirm')?.textContent || '',
     busy: document.getElementById('settings-confirm-dialog')?.getAttribute('aria-busy'),
+    activeId: document.activeElement?.id || document.activeElement?.tagName,
     cancelDisabled: Boolean(document.getElementById('settings-confirm-cancel')?.disabled),
     confirmDisabled: Boolean(document.getElementById('settings-confirm-confirm')?.disabled),
   }))()`);
@@ -92,7 +93,7 @@ export const set08 = {
         // ---------- confirmation content, grouping, path wrapping ----------
         await page.evaluate("window.scrollTo(0, 240);");
         const scrollBefore = await page.evaluate('window.scrollY');
-        await setValue(page, 'input[name="root"]', altRoot);
+        await setValue(page, 'input[name="root_path_0"]', altRoot);
         await setValue(page, 'input[name="max_preview_value"]', '21');
         await submit(page, 'save');
         t.eq('edits open the confirmation dialog', await openDialog(page), true);
@@ -118,12 +119,12 @@ export const set08 = {
         t.eq('confirmation groups edits by settings section', confirm.groups.map((group) => [group.title, group.count]), [['服务', '1 项'], ['内容与预览', '1 项']]);
         const contentItems = confirm.groups[1].items;
         t.eq('confirmation formats the size value', contentItems.map((item) => [item[0], item[1]]).sort(), [['预览上限（max-preview）', '21 MB']]);
-        t.eq('long path values wrap with wbr and keep their full text', [confirm.rootText, confirm.rootClass.includes('is-path'), confirm.rootWbr > 1], [altRoot, true, true]);
+        t.eq('root list shows as one item ordered as name：path and wraps long paths', [confirm.rootText, confirm.rootClass.includes('is-path'), confirm.rootWbr > 1], [`default：${altRoot}`, true, true]);
 
         // restart button copy and cancel
         await page.evaluate("document.getElementById('settings-confirm-cancel').click()");
         t.eq('cancel closes the dialog without saving', await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === false", 2000), true);
-        t.eq('cancel keeps form edits and leaves settings.toml unchanged', [await page.evaluate("document.querySelector('input[name=root]').value"), (await readSettings()).includes(altRoot)], [altRoot, false]);
+        t.eq('cancel keeps form edits and leaves settings.toml unchanged', [await page.evaluate("document.querySelector('input[name=root_path_0]').value"), (await readSettings()).includes(altRoot)], [altRoot, false]);
         await submit(page, 'restart');
         t.eq('restart opens the same dialog with restart copy', await openDialog(page), true);
         t.eq('restart confirm button asks to save and restart', await page.evaluate("document.getElementById('settings-confirm-confirm').textContent"), '确认保存并重启');
@@ -148,6 +149,12 @@ export const set08 = {
         t.eq('in-flight save marks the dialog busy', await waitFor(page, "document.getElementById('settings-confirm-dialog')?.getAttribute('aria-busy') === 'true'", 2000), true);
         const busyState = await dialogState(page);
         t.eq('in-flight save disables confirm and cancel', [busyState.confirmDisabled, busyState.cancelDisabled], [true, true]);
+        t.eq('in-flight save keeps focus on the dialog', busyState.activeId, 'settings-confirm-dialog');
+        t.eq('long in-flight save reveals the busy row after the anti-flash delay',
+          await waitFor(page, "document.getElementById('settings-confirm-busy')?.hidden === false && document.getElementById('settings-confirm-busy-text')?.textContent === '正在保存设置…' && document.getElementById('settings-confirm-progress')?.hidden === true", 2000), true);
+        t.eq('busy row dims both dialog buttons while saving',
+          await page.evaluate(`['settings-confirm-confirm','settings-confirm-cancel'].map((id) => getComputedStyle(document.getElementById(id)).opacity)`),
+          ['0.55', '0.55']);
         await pressEscape(page);
         await page.evaluate("document.getElementById('settings-confirm-cancel').click()");
         t.eq('in-flight save cannot be dismissed by Escape or cancel', await page.evaluate("document.getElementById('settings-confirm-dialog')?.open === true"), true);
@@ -155,19 +162,21 @@ export const set08 = {
         await setNetworkLatency(page, 0);
         const afterInline = await page.evaluate(`(() => ({
           busy: document.getElementById('settings-confirm-dialog')?.getAttribute('aria-busy'),
+          busyRowHidden: document.getElementById('settings-confirm-busy')?.hidden,
           open: document.getElementById('settings-confirm-dialog')?.open,
           sameNode: window.__preInlineSave.node === document.getElementById('settings-page'),
           scrollY: window.scrollY,
           notice: document.getElementById('settings-saved-status') !== null,
           errorBanner: document.getElementById('settings-inline-error') !== null,
         }))()`);
-        t.eq('inline save closes the dialog and clears busy', [afterInline.open, afterInline.busy], [false, null]);
+        t.eq('inline save closes the dialog and clears busy', [afterInline.open, afterInline.busy, afterInline.busyRowHidden], [false, null, true]);
         t.eq('inline save keeps the DOM node and scroll position', [afterInline.sameNode, afterInline.scrollY === scrollBefore], [true, true]);
         t.eq('inline save shows no page-top notice or error banner', [afterInline.notice, afterInline.errorBanner], [false, false]);
         await waitFor(page, 'window.__toastLog && window.__toastLog.removedAt', 3000);
         const duration = await page.evaluate('window.__toastLog.removedAt - window.__toastLog.shownAt');
         t.eq('success toast disappears after about one second', duration >= 850 && duration <= 1350, true, `${Math.round(duration)}ms`);
-        t.eq('saved edits reached settings.toml', [(await readSettings()).includes(`root = ${JSON.stringify(altRoot)}`), (await readSettings()).includes('max_preview = "21M"')], [true, true]);
+        const savedSettingsText = await readSettings();
+        t.eq('saved edits reached settings.toml', [savedSettingsText.includes('[roots]') && savedSettingsText.includes(`default = ${JSON.stringify(altRoot)}`), savedSettingsText.includes('max_preview = "21M"')], [true, true]);
         // baseline refreshed: a second save with no edits is direct.
         await waitToastGone(page);
         await page.evaluate("window.__dialogEverOpened = false");
@@ -328,7 +337,8 @@ export const set08 = {
           add('settings_revision', document.querySelector('[name=settings_revision]').value);
           add('host', '127.0.0.1');
           add('port', '0');
-          add('root', '/definitely/missing-dir');
+          add('root_name_0', 'default');
+          add('root_path_0', '/definitely/missing-dir');
           add('action', 'restart');
           document.body.appendChild(form);
           form.submit();
@@ -340,10 +350,10 @@ export const set08 = {
           gotoHidden: document.getElementById('settings-confirm-goto')?.hidden,
           gotoText: document.getElementById('settings-confirm-goto')?.textContent,
           confirmText: document.getElementById('settings-confirm-confirm')?.textContent,
-          fieldError: document.getElementById('settings-error-root')?.textContent,
-          invalid: document.querySelector('[name=root]').getAttribute('aria-invalid'),
-          groupOpen: document.querySelector('[name=root]').closest('details').open,
-          rootValue: document.querySelector('[name=root]').value,
+          fieldError: document.getElementById('settings-error-root_path_0')?.textContent,
+          invalid: document.querySelector('[name=root_path_0]').getAttribute('aria-invalid'),
+          groupOpen: document.querySelector('[name=root_path_0]').closest('details').open,
+          rootValue: document.querySelector('[name=root_path_0]').value,
           url: location.pathname + location.search,
         }))()`);
         t.eq('data-open-confirm reopens the dialog with server error and field', {
@@ -364,7 +374,7 @@ export const set08 = {
         await page.evaluate("document.getElementById('settings-confirm-goto').click()");
         t.eq('restored dialog goto focuses the invalid field', await page.evaluate(`({
           open: document.getElementById('settings-confirm-dialog')?.open,
-          focused: document.activeElement === document.querySelector('[name=root]'),
+          focused: document.activeElement === document.querySelector('[name=root_path_0]'),
         })`), { open: false, focused: true });
         await page.close();
         pages.splice(pages.indexOf(page), 1);

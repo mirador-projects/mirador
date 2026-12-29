@@ -19,22 +19,24 @@ pub(super) fn normalize_dir_rel(rel: &str) -> String {
 
 pub(super) async fn directory_zip(
     state: &AppState,
+    root: &RequestRoot,
     path: &Path,
     rel: &str,
     query: &HashMap<String, String>,
     is_head: bool,
 ) -> Response {
     let zip_rel = normalize_dir_rel(rel.trim_end_matches('/'));
-    let folder = folder_zip_name(state, &zip_rel);
+    let root_key = root.entry.name.as_str().to_string();
+    let folder = folder_zip_name(root, &zip_rel);
     if query.contains_key("prepare") {
-        return prepare_dir_zip(state, path, &zip_rel, &folder, is_head).await;
+        return prepare_dir_zip(state, root, path, &zip_rel, &folder, is_head).await;
     }
     if let Some(token) = query.get("token") {
-        return serve_dir_zip_token(state, &zip_rel, token, is_head).await;
+        return serve_dir_zip_token(state, &root_key, &zip_rel, token, is_head).await;
     }
-    let root = path.to_path_buf();
+    let source_root = path.to_path_buf();
     let prefix = folder.clone();
-    match tokio::task::spawn_blocking(move || build_dir_zip(&root, &prefix)).await {
+    match tokio::task::spawn_blocking(move || build_dir_zip(&source_root, &prefix)).await {
         Ok(Ok(temp)) => {
             let temp_path: &Path = temp.as_ref();
             let size = std::fs::metadata(temp_path)
@@ -43,6 +45,7 @@ pub(super) async fn directory_zip(
             if size > state.limits.folder_zip.max_bytes {
                 return error_page(
                     state,
+                    Some(root),
                     StatusCode::PAYLOAD_TOO_LARGE,
                     "文件夹过大，无法打包下载",
                     is_head,
@@ -55,6 +58,7 @@ pub(super) async fn directory_zip(
             eprintln!("directory_zip: 打包失败: {error}");
             error_page(
                 state,
+                Some(root),
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "无法压缩这个文件夹，请稍后重试",
                 is_head,
@@ -64,6 +68,7 @@ pub(super) async fn directory_zip(
         Err(_) => {
             error_page(
                 state,
+                Some(root),
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "无法压缩这个文件夹，请稍后重试",
                 is_head,
@@ -73,13 +78,13 @@ pub(super) async fn directory_zip(
     }
 }
 
-pub(super) fn folder_zip_name(state: &AppState, rel: &str) -> String {
+pub(super) fn folder_zip_name(root: &RequestRoot, rel: &str) -> String {
     if rel.is_empty() {
-        return root_name(state);
+        return root.display_name.clone();
     }
     let name = rel.rsplit('/').next().unwrap_or("");
     if name.is_empty() || name == "." || name == ".." {
-        root_name(state)
+        root.display_name.clone()
     } else {
         name.to_string()
     }
@@ -87,6 +92,7 @@ pub(super) fn folder_zip_name(state: &AppState, rel: &str) -> String {
 
 pub(super) async fn prepare_dir_zip(
     state: &AppState,
+    root: &RequestRoot,
     path: &Path,
     rel: &str,
     folder: &str,
@@ -95,9 +101,10 @@ pub(super) async fn prepare_dir_zip(
     if is_head {
         return plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", true);
     }
-    let root = path.to_path_buf();
+    let source_root = path.to_path_buf();
     let prefix = folder.to_string();
-    let temp = match tokio::task::spawn_blocking(move || build_dir_zip(&root, &prefix)).await {
+    let temp = match tokio::task::spawn_blocking(move || build_dir_zip(&source_root, &prefix)).await
+    {
         Ok(Ok(temp)) => temp,
         Ok(Err(error)) => {
             eprintln!("prepare_dir_zip: 打包失败: {error}");
@@ -118,7 +125,8 @@ pub(super) async fn prepare_dir_zip(
     let size = std::fs::metadata(temp_path)
         .map(|meta| meta.len())
         .unwrap_or(0);
-    let Some(token) = state.store_zip_token(rel, name.clone(), temp, size) else {
+    let root_key = root.entry.name.as_str();
+    let Some(token) = state.store_zip_token(root_key, rel, name.clone(), temp, size) else {
         return json_response(
             StatusCode::PAYLOAD_TOO_LARGE,
             serde_json::json!({ "error": "文件夹过大，无法打包下载" }),
@@ -132,6 +140,7 @@ pub(super) async fn prepare_dir_zip(
 
 pub(super) async fn serve_dir_zip_token(
     state: &AppState,
+    root_key: &str,
     rel: &str,
     token: &str,
     is_head: bool,
@@ -142,7 +151,10 @@ pub(super) async fn serve_dir_zip_token(
         tokens.retain(|_, entry| entry.expires > now);
         // Do not burn the one-time token on a URL that does not match its
         // folder; only the matching spelling consumes it.
-        if tokens.get(token).is_some_and(|entry| entry.rel == rel) {
+        if tokens
+            .get(token)
+            .is_some_and(|entry| entry.root == root_key && entry.rel == rel)
+        {
             tokens.remove(token)
         } else {
             None

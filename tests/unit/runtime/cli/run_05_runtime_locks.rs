@@ -7,6 +7,7 @@ use mirador::instance::{
     restart_request_pending, run_dir, runtime_lock_held, settings_process_lock_path,
     settings_ready_path, settings_stop_path, take_restart_request, write_runtime,
 };
+use mirador::roots::RootSet;
 
 use super::support::{minimal_root, touch};
 
@@ -17,7 +18,7 @@ fn record(code: &str, config_dir: &Path, lock_path: &Path, started: u64) -> Runt
         pid: 4242,
         started_unix: started,
         version: "test".to_string(),
-        root: "/tmp/root".to_string(),
+        roots: RootSet::single_default("/tmp/root".into()),
         default_root: None,
         config_id: Some("unit".to_string()),
         config_dir: Some(config_dir.to_string_lossy().to_string()),

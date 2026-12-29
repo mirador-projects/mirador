@@ -66,7 +66,6 @@ interface NavProps {
   toggle: HTMLElement;
   rootName: string;
   currentPath: string;
-  currentIsDir: boolean;
 }
 
 interface DirStatus {
@@ -74,7 +73,13 @@ interface DirStatus {
   error: string;
 }
 
-const EXPANDED_KEY = "mirador-nav-expanded";
+/// Root-scoped navigation endpoint: `/_nav` for single-root pages and
+/// `/<encoded-root>/_nav` for multi-root pages (written by the server).
+function navApiBase(): string {
+  if (typeof document === "undefined") return "/_nav";
+  return document.body?.dataset.navApi || "/_nav";
+}
+
 const HOVER_DELAY = 150;
 const HOVER_PREFETCH =
   typeof window !== "undefined" &&
@@ -90,23 +95,24 @@ type IdleWindow = Window & {
   cancelIdleCallback?: (id: number) => void;
 };
 
-function readExpanded(currentPath: string, currentIsDir: boolean): Set<string> {
-  const expanded = new Set<string>();
-  try {
-    const stored = JSON.parse(localStorage.getItem(EXPANDED_KEY) || "[]");
-    if (Array.isArray(stored)) {
-      stored.forEach((value) => {
-        if (typeof value === "string") expanded.add(value);
-      });
-    }
-  } catch {
-    // ignore malformed local state
+/// Expanded directories are scoped to the current document, not to storage.
+/// The nav island remounts on client-side page swaps, so the set lives at
+/// module scope: it stays fixed while the page is not refreshed, and a full
+/// refresh starts with every directory collapsed. Nothing is read from or
+/// written to localStorage; legacy expanded keys are ignored.
+let sessionExpanded: { rootKey: string; dirs: Set<string> } | null = null;
+
+function sessionRootKey(): string {
+  if (typeof document === "undefined") return "/";
+  return document.body?.dataset.rootPrefix || "/";
+}
+
+function readExpanded(): Set<string> {
+  const rootKey = sessionRootKey();
+  if (!sessionExpanded || sessionExpanded.rootKey !== rootKey) {
+    sessionExpanded = { rootKey, dirs: new Set() };
   }
-  const parts = currentPath.split("/").filter(Boolean);
-  const dirCount = currentIsDir ? parts.length : parts.length - 1;
-  for (let i = 1; i <= dirCount; i += 1)
-    expanded.add(parts.slice(0, i).join("/"));
-  return expanded;
+  return new Set(sessionExpanded.dirs);
 }
 
 function supportsMediaModal(): boolean {
@@ -138,11 +144,7 @@ function handleFileClick(
 }
 
 function saveExpanded(expanded: Set<string>): void {
-  try {
-    localStorage.setItem(EXPANDED_KEY, JSON.stringify(Array.from(expanded)));
-  } catch {
-    // private mode
-  }
+  sessionExpanded = { rootKey: sessionRootKey(), dirs: new Set(expanded) };
 }
 
 function FileIcon({ kind }: { kind?: NavNode["file_kind"] }) {
@@ -306,14 +308,9 @@ interface NavExpansion {
   ) => void;
 }
 
-/** Expanded directory set, persisted across visits. */
-function useNavExpansion(
-  currentPath: string,
-  currentIsDir: boolean,
-): NavExpansion {
-  const [expanded, setExpanded] = useState<Set<string>>(() =>
-    readExpanded(currentPath, currentIsDir),
-  );
+/** Expanded directory set for the current document (not persisted). */
+function useNavExpansion(): NavExpansion {
+  const [expanded, setExpanded] = useState<Set<string>>(() => readExpanded());
   const expandedRef = useRef(expanded);
   function applyExpanded(next: Set<string>): void {
     expandedRef.current = next;
@@ -376,7 +373,6 @@ function useNavPrefetch(load: () => Promise<void>): void {
 /** Lazily loaded navigation tree, merged per directory. */
 function useNavData(
   currentPath: string,
-  currentIsDir: boolean,
   applyExpanded: (next: Set<string>) => void,
 ): NavData {
   const [payload, setPayload] = useState<NavPayload | null>(null);
@@ -421,7 +417,7 @@ function useNavData(
         try {
           const params = new URLSearchParams({ __mirador: "nav", dir: path });
           const data = await fetchNav<NavDirPayload>(
-            `/_nav?${params.toString()}`,
+            `${navApiBase()}?${params.toString()}`,
             abortSignal(),
           );
           storeChildren(path, Array.isArray(data.nodes) ? data.nodes : []);
@@ -466,10 +462,13 @@ function useNavData(
     try {
       const params = new URLSearchParams({ __mirador: "nav" });
       if (currentPath) params.set("active", currentPath);
-      const data = await fetchNav<NavPayload>(`/_nav?${params.toString()}`, abortSignal());
+      const data = await fetchNav<NavPayload>(
+        `${navApiBase()}?${params.toString()}`,
+        abortSignal(),
+      );
       setPayload(data);
       setPartial(Boolean(data.partial));
-      applyExpanded(readExpanded(currentPath, currentIsDir));
+      applyExpanded(readExpanded());
       loadedRef.current = true;
     } catch {
       setError("导航加载失败");
@@ -511,13 +510,12 @@ function NavApp({
   toggle,
   rootName,
   currentPath,
-  currentIsDir,
   onMediaOpen,
 }: NavProps & { onMediaOpen: (node: NavNode) => void }) {
   const [open, setOpen] = useState(false);
   const openRef = useRef(false);
   const closeRef = useRef<HTMLButtonElement>(null);
-  const expansion = useNavExpansion(currentPath, currentIsDir);
+  const expansion = useNavExpansion();
   const {
     payload,
     partial,
@@ -529,7 +527,7 @@ function NavApp({
     retryDir,
     load,
     retry,
-  } = useNavData(currentPath, currentIsDir, expansion.applyExpanded);
+  } = useNavData(currentPath, expansion.applyExpanded);
   const toggleDir = (node: NavNode): void =>
     expansion.toggleDir(node, ensureChildren);
 
@@ -577,7 +575,7 @@ function NavApp({
       }
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [open, payload, loadedChildren]);
+  }, [open, payload, loadedChildren, expansion.expanded]);
 
   function close(): void {
     applyOpen(false);
@@ -661,7 +659,6 @@ export function mountNav(): IslandCleanup {
       toggle={toggle}
       rootName={panel.dataset.root || "导航"}
       currentPath={document.body.dataset.currentPath || ""}
-      currentIsDir={document.body.dataset.currentDir === "1"}
       onMediaOpen={openMedia}
     />,
     panel,

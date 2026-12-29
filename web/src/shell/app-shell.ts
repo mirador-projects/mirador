@@ -28,6 +28,11 @@ interface PagePayload {
   currentPath: string;
   currentIsDir: boolean;
   needsHighlight: boolean;
+  rootName: string;
+  rootPrefix: string;
+  rootHome: string;
+  multiRoot: boolean;
+  navApi: string;
 }
 
 type PageApiResponse =
@@ -84,7 +89,7 @@ function parseScene(value: string | null | undefined): LoadingScene {
 function sceneMessage(scene: LoadingScene): string {
   switch (scene) {
     case 'extract':
-      return '正在解压…';
+      return '正在打开压缩包…';
     case 'format':
       return '正在格式化…';
     case 'export':
@@ -255,6 +260,12 @@ async function applyPage(
   body.dataset.islands = payload.islands.join(' ');
   body.dataset.currentPath = payload.currentPath;
   body.dataset.currentDir = payload.currentIsDir ? '1' : '0';
+  body.dataset.rootName = payload.rootName;
+  body.dataset.rootPrefix = payload.rootPrefix;
+  body.dataset.rootHome = payload.rootHome;
+  body.dataset.multiRoot = payload.multiRoot ? '1' : '0';
+  if (payload.navApi) body.dataset.navApi = payload.navApi;
+  else delete body.dataset.navApi;
   if (payload.sourceLite) body.dataset.sourceLite = '1';
   else delete body.dataset.sourceLite;
   body.removeAttribute('data-skeleton');
@@ -297,31 +308,54 @@ function fallbackPayload(status: number, message: string, url: string): PagePayl
               ? '服务异常'
               : '请求无法处理';
   const target = new URL(url, location.href);
+  const rootPrefix = document.body.dataset.rootPrefix || '/';
+  const rootHome = document.body.dataset.rootHome || '/';
+  const rootName = document.body.dataset.rootName || '';
+  const multiRoot = document.body.dataset.multiRoot === '1';
+  const navApi = document.body.dataset.navApi || (rootName ? `${rootPrefix}_nav` : '');
+  const relativePath = pathWithoutRoot(target.pathname, rootPrefix);
+  const homeHref = escapeHtml(rootHome);
   const body =
     `<div class="content-card"><div class="empty-state" data-error-page="1">` +
     `<div class="error-icon"><span class="icon material-symbols-rounded" data-icon="error" aria-hidden="true"></span></div>` +
     `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>` +
     `<div class="page-actions">` +
-    `<a class="action primary" href="/" data-history-back data-history-fallback="/" data-loading-scene="generic">` +
+    `<a class="action primary" href="${homeHref}" data-history-back data-history-fallback="${homeHref}" data-loading-scene="generic">` +
     `<span class="icon material-symbols-rounded" data-icon="arrow_back" aria-hidden="true"></span><span>返回上一页</span></a>` +
-    `<a class="action" href="/" data-loading-scene="generic">` +
+    `<a class="action" href="${homeHref}" data-loading-scene="generic">` +
     `<span class="icon material-symbols-rounded" data-icon="home" aria-hidden="true"></span><span>返回首页</span></a>` +
     `</div></div></div>`;
   return {
     status,
     pageKind: 'other',
     title,
-    rel: target.pathname.replace(/^\/+|\/+$/g, ''),
+    rel: relativePath,
     topbarTitle: null,
     gapCrumb: null,
     body,
     islands: ERROR_PAGE_ISLANDS,
     hasToc: false,
     sourceLite: false,
-    currentPath: target.pathname.replace(/^\/+|\/+$/g, ''),
+    currentPath: relativePath,
     currentIsDir: false,
     needsHighlight: false,
+    rootName,
+    rootPrefix,
+    rootHome,
+    multiRoot,
+    navApi,
   };
+}
+
+/** Strip the current root's URL prefix from a pathname. */
+function pathWithoutRoot(pathname: string, rootPrefix: string): string {
+  let rest = pathname;
+  if (rootPrefix && rootPrefix !== '/') {
+    const bare = rootPrefix.endsWith('/') ? rootPrefix.slice(0, -1) : rootPrefix;
+    if (rest === bare || rest === rootPrefix) rest = '';
+    else if (rest.startsWith(rootPrefix)) rest = rest.slice(rootPrefix.length);
+  }
+  return rest.replace(/^\/+|\/+$/g, '');
 }
 
 async function renderFallbackError(

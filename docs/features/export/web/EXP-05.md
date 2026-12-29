@@ -23,7 +23,7 @@ integration: tests/integration/export/web.mjs
 
 `build_zip(root, entry_rel, style, theme, palette)` 没有模式/跟随参数，始终递归跟随 root（归档为解压树根）内同源 Markdown/HTML/目录及 CSS `url()`/`@import` 与 HTML 引用的资源；root 内软链接解析到 root 内文件时按目标打包，指向 root 外的链接不读取、不打包（`safe_file`/`safe_dir` 做 canonicalize + `starts_with(root)` 校验），链接保持服务端渲染出的根相对地址（如 `/guide.md`；归档包相对解压树，如 `/docs/guide.md`）。目录/HTML 的链接与 `src/srcset/href/poster` 重写为相对包内路径；CSS 资产 `url()` 重写为相对路径。HTML 页先按编码检测解码为 UTF-8，`normalize_html_charset` 把 `<meta charset>`/`http-equiv` 改为 `utf-8` 或在 `<head>`/`<html>`/doctype 后插入 `<meta charset="utf-8">`（不误改 description 中的 charset 文本）；GBK Markdown/HTML/CSS 均转为 UTF-8 且不出现替换符。路径穿越（`..`）与非法入口被拒绝，不读取 root 外文件。`write_package_zip` 跳过已写入 `page_entries` 的改写 CSS 资产，按实际写入条目数返回 `files`，不重复写入或重复计数。
 
-离线页外壳固定 `<!doctype html><html lang="zh-CN" class="no-export-js" data-theme="<light|dark>" data-palette="<palette>">`，含 `<title>`（文件名）、`_mirador/offline.css`、`_mirador/highlight.min.js` 与内联复制脚本、共享表格列宽运行时；`theme/palette` 经 `normalize_export_theme`/`normalize_palette` 归一化（非法值→light/tide）。`_mirador/offline.css` 保留完整 app.css（除重写字体面）与全部色板，不按当前色板裁剪；html 上的 `data-theme/data-palette` 决定离线页实际颜色。主题/色板/标记决定页面 `data-*`，脚本运行后移除 `no-export-js`，为代码块补 `.code-bar`/复制按钮并调用 `window.hljs.highlightElement`（≤256K），复制反馈 3 秒回 idle。打开离线页后，共享列宽运行时按 96px 保底/320px 阈值计算表格列宽：短列不换行，长列拿剩余宽度并在列内换行，表格实际总宽超过正文时才在表格区域横向滚动。
+离线页是 standalone 文档：不继承应用的固定外壳视口锁（固定外壳规则只匹配含 `.app` 的应用页面），任何宽度都用原生页面滚动，≤900px 也能滚到文档底部。外壳固定 `<!doctype html><html lang="zh-CN" class="no-export-js" data-theme="<light|dark>" data-palette="<palette>">`，含 `<title>`（文件名）、`_mirador/offline.css`、`_mirador/highlight.min.js` 与内联复制脚本、共享表格列宽运行时；`theme/palette` 经 `normalize_export_theme`/`normalize_palette` 归一化（非法值→light/tide）。`_mirador/offline.css` 保留完整 app.css（除重写字体面）与全部色板，不按当前色板裁剪；html 上的 `data-theme/data-palette` 决定离线页实际颜色。主题/色板/标记决定页面 `data-*`，脚本运行后移除 `no-export-js`，为代码块补 `.code-bar`/复制按钮并调用 `window.hljs.highlightElement`（≤256K），复制反馈 3 秒回 idle。打开离线页后，共享列宽运行时按 96px 保底/320px 阈值计算表格列宽：短列不换行，长列拿剩余宽度并在列内换行，表格实际总宽超过正文时才在表格区域横向滚动。
 
 ### 客户端
 
@@ -34,6 +34,7 @@ integration: tests/integration/export/web.mjs
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | prepare/下载 | `doc.md?prepare=1&theme=dark&palette=rose` | 200 JSON `{token,name:"doc.zip",size,files}`；下载 `application/zip`、PK 魔数、附件名；token 单次；带失效 `open` 查询无影响 | 单元 + 集成 |
+| 原生页面滚动 | 390×420 打开离线包 `index.html` | `html/body` overflow-y 非 hidden；`scrollHeight > clientHeight`；设置 `scrollTop` 后可滚动到文档底部 | 浏览器 |
 | 全量包内容 | `doc.md` 递归 | `index.html`、`guide.md.html`、`sub/index.html`、`page.html`、`pages/index.1.html`、GBK 转储、CSS/图片/`_mirador/*`；无 `_mirador/app.js`、无隐藏/`node_modules`/`target` | 单元 + 集成 |
 | 路径冲突 | `collision.md`、`dir-conflict.md`、`_mirador/offline.css` 资源 | `index.1.html`、`pages/index.1.html`、`_mirador/offline.1.css`；引用随改名重写 | 单元 + 集成 |
 | 字体按需 | 纯文本 / 仅斜体 / 仅代码 / 斜体+代码 | 1 / 2（正+斜）/ 2（正+Mono）/ 3 个 `@font-face`；无 Material Symbols 数据、无外部字体 URL | 单元 + 集成 |

@@ -11,5 +11,9 @@ mod run_04_from_copy;
 mod run_05_runtime_locks;
 #[path = "cli/run_06_listen_ports.rs"]
 mod run_06_listen_ports;
+#[path = "cli/_run11_instances_tty.rs"]
+mod run_11_instances_tty;
+#[path = "cli/run_11_multi_root_cli.rs"]
+mod run_11_multi_root_cli;
 #[path = "cli/support.rs"]
 mod support;

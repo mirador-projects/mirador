@@ -13,7 +13,9 @@ integration: tests/integration/runtime/cli.mjs
 
 服务选项（host/port/root/预览与导出/8 项资源限制/打包/格式化/TLS/verbose）只属于 `run`；`instances` 只接受 `--json`，`settings-link` 只接受可选名字与 `--global`，`--from` 只属于 `run`。写在根命令上的服务选项（如 `mirador --port 9000 run x`）被拒绝；`settings-link --global <名字>` 能通过解析，但由 main 以「settings-link --global 不接受运行单元名」拒绝，`settings-link` 缺少名字时提示「请提供运行单元名，或使用 --global」。Trust、安全模式、安全级别与 HTML 第二 origin 已移除：`--trust`、`--untrusted`、`--safe`、`--html-port`、`--security-level` 不再是选项，作为未知参数被 clap 拒绝；搜索功能已移除，`--no-search` 与 `--search-*` 同样作为未知参数被拒绝。
 
-`run` 的默认值：host `127.0.0.1`、port `8000`、root 未设置（当前目录）、verbose 为 false、TLS 未设置；`max-preview=20M`、`export-max-bytes=50M`、`export-max-pages=200`、`export-max-depth=16`、`archive-max-depth=2`。8 项资源限制默认值与 `Limits::default()` 一致：压缩包 200M/1G/20000/100M/4G、文件夹打包 256M、格式化输出 32M/并发 2。`run --help` 同时说明 `--host 0.0.0.0` 无认证且暴露整个 root、TLS 两个参数必须成对提供；帮助中不出现已移除的 Trust/安全模式/安全级别/HTML 端口与搜索选项。
+`--root` 从单值 `Option<PathBuf>` 改为多值 `Vec<String>`（`num_args = 1..` 加 `Append`）：可重复（`--root a --root b`）或一次多值（`--root a b`），默认空列表；`explicit_flags` 仍识别 `root`。取值语法（默认单根裸路径保存为 `default`、`name:path` 命名、多根每项必须 `name:path`、冒号与路径前缀规则）和持久化/迁移见 RUN-11。
+
+`run` 的默认值：host `127.0.0.1`、port `8000`、`--root` 未显式给出（空列表；有已存 `[roots]` 时沿用已存，首次无已存根时使用当前目录）、verbose 为 false、TLS 未设置；`max-preview=20M`、`export-max-bytes=50M`、`export-max-pages=200`、`export-max-depth=16`、`archive-max-depth=2`。8 项资源限制默认值与 `Limits::default()` 一致：压缩包 200M/1G/20000/100M/4G、文件夹打包 256M、格式化输出 32M/并发 2。`run --help` 同时说明 `--host 0.0.0.0` 无认证且暴露所有根目录、`--root` 可写多个及单/多根 `name:path` 语法（含「单根可用路径（保存为根名 default）或 name:path」「多根每项用 name:path」「相对路径含冒号时写成 ./foo:bar」）、TLS 两个参数必须成对提供；帮助中不出现已移除的 Trust/安全模式/安全级别/HTML 端口与搜索选项。
 
 大小解析（`--max-preview`、`--export-max-bytes` 及 6 个资源限制大小字段）：输入先 trim；`0` 直接表示 0；最后一位大小写不敏感的 `K`/`M`/`G` 分别乘 1024/1024²/1024³，其余按裸字节解析；数值用 `u64` 解析并做 `checked_mul`。空串、负数、小数、未知后缀、非法数字与非溢出错误报「无效的 <flag>: <raw>」，乘法溢出报「<flag> 溢出: <raw>」。对 `--max-preview` 与 `--export-max-*`，0 表示不限制；对 8 项资源限制，0 被拒绝。
 
@@ -29,6 +31,8 @@ integration: tests/integration/runtime/cli.mjs
 | 子命令隔离 | `instances --port`、`instances --root`、`settings-link u --port`、`settings-link --global --json` | 解析失败退出 2；`instances --json` 可解析 | 单元 + 集成 |
 | `--from` 归属 | `instances --from x`、`settings-link u --from y`、`run u --from base` | 前两者解析失败；`run` 接受并记录 from | 单元 + 集成 |
 | 默认值集合 | 默认 `Cli` 与一次最小 `run` 落盘的 `settings.toml` | host/port/预览/导出/8 项限制/深度/开关与文档一致 | 单元 + 集成 |
+| `--root` 多值形态 | `--root a --root b`、`--root a b`、单值 `--root /tmp/docs` | 解析为保序 `Vec<String>`（重复与多值等价）；默认空列表；取值语义见 RUN-11 | 单元 + 集成 |
+| 帮助与后果说明 | `run --help` | 含 `无认证，所有根目录可读`、`--root` 单/多根语法与 `./foo:bar` 提示、TLS 成对说明；不含已移除选项 | 单元 + 集成 |
 | 大小解析 | `0`、`123`、`512K`、`20m`、`2G`、` 20m ` | 分别解析为 0、123、512KiB、20MiB、2GiB、20MiB | 单元 + 集成 |
 | 非法/溢出大小 | 空串、`abc`、`-1`、`1.5M`、`20X`、`18446744073709551615K` | 报「无效的 …」或「… 溢出」；启动在写配置前失败 | 单元 + 集成 |
 | 8 项限制为 0 | 任一限制传 `0` | 报对应中文「…必须大于 0」；不绑定端口、不写 settings | 单元 + 集成 |
@@ -40,7 +44,7 @@ integration: tests/integration/runtime/cli.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/runtime/cli/RUN-01/README.md`](../../../../tests/fixtures/runtime/cli/RUN-01/README.md)。
-- 单元测试：`tests/unit_runtime.rs::cli::run_01_cli_topology`（`tests/unit/runtime/cli/run_01_cli_topology.rs`），覆盖根命令拓扑、隐藏命令、帮助文本（含已移除选项不出现）、全部默认值、大小解析边界、8 项限制与范围校验、已移除选项拒绝、TLS 成对、`explicit_flags`。
+- 单元测试：`tests/unit_runtime.rs::cli::run_01_cli_topology`（`tests/unit/runtime/cli/run_01_cli_topology.rs`），覆盖根命令拓扑、隐藏命令、帮助文本（含 `--host`/`--root` 新文案与已移除选项不出现）、全部默认值（含 `--root` 空列表）、`--root` 多值解析、大小解析边界、8 项限制与范围校验、已移除选项拒绝、TLS 成对、`explicit_flags`（仍识别 `root`）。
 - 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-01`，经真实二进制验证退出码、stderr/stdout、配置副作用、默认值与限制落盘。
 - 实现入口：[`src/cli.rs`](../../../../src/cli.rs)（`RootCli`、`Commands`、`Cli`、`parse_size_for`、`tls_files`）、[`src/limits.rs`](../../../../src/limits.rs)（`Limits::validate`）、[`src/main.rs`](../../../../src/main.rs)（参数分发与错误边界）。
 
@@ -50,3 +54,4 @@ integration: tests/integration/runtime/cli.mjs
 - 大小解析只识别最后一个字符为 K/M/G；`20MB`、`1.5M` 等均视为无效。数值部分在解析前会 trim，因此 `1 M` 会被当作 1M；该宽松行为未额外收紧。
 - `--export-max-pages`、`--export-max-depth` 不设业务上限，只受 `u32` 解析限制；`--archive-max-depth` 只在 clap 层检查 1–5，设置页/配置文件中的值由另一层回落规则处理（见 RUN-02）。
 - 帮助文本中的后果说明属于 CLI 文案契约；`--version` 输出 `mirador <版本>`。
+- `--root` 的值如何拆分、校验、持久化与迁移由 RUN-11 规定；RUN-01 只固定选项拓扑、默认空列表、帮助文案与 `--root` 作为显式 flag 的身份。

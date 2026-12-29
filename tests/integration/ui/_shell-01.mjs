@@ -1,8 +1,12 @@
 // UI-01: page shell, top bar, breadcrumbs, main island and PageHead.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fetchText, withServer } from '../../support/harness.mjs';
 import {
-  islandHeadState, near, pressEscape, realClick, shellGeometry, waitIsland, waitTocSettled, waitUntil,
+  islandHeadState, moveMouse, near, pointOf, pressEscape, realClick, setTouch, shellGeometry, waitIsland, waitTocSettled, waitUntil,
 } from './_shell-helpers.mjs';
+
+const STRESS_NAME = 'src_04_copy_download_minimap_scroll_and_line_target_with_extra_context_for_mobile_title_wrapping_stress_test.rs';
 
 function actionLabels(state) {
   return state ? state.actions.map((action) => action.label) : [];
@@ -12,6 +16,8 @@ export async function runUi01(t, ctx) {
   const root = ctx.fixtureRoot;
 
   await withServer({ root, unitName: 'ui-shell' }, async (server) => {
+    // Real long source name for the desktop title tooltip (truncated at 420px).
+    await writeFile(join(root, STRESS_NAME), 'fn main() {}\n');
     // ---------- HTTP head/CSP/asset contract ----------
     const doc = await fetchText(`${server.url}/plain.md`);
     t.eq('UI-01 doc page answers 200 HTML', doc.status === 200 && (doc.headers.get('content-type') || '').startsWith('text/html'), true);
@@ -99,6 +105,7 @@ export async function runUi01(t, ctx) {
           left: r.left, right: r.right, top: r.top, position: getComputedStyle(bar).position,
           brandText: brand.textContent.trim(), brandLabel: brand.getAttribute('aria-label'),
           brandIcon: brand.querySelector('.icon')?.dataset.icon || '',
+          brandTip: brand.getAttribute('data-tip') || '',
           titleText: title.querySelector('h1')?.textContent || '',
           titleCenter: (titleRect.left + titleRect.right) / 2,
           children,
@@ -117,7 +124,8 @@ export async function runUi01(t, ctx) {
       })()`);
       t.eq('UI-01 topbar order is home/nav/title/actions with no brand text or image',
         topbar.children.join('|') === 'icon-btn brand|icon-btn nav-toggle|topbar-title|topbar-actions'
-        && topbar.brandText === '' && topbar.brandLabel === '返回首页' && topbar.brandIcon === 'home' && !topbar.brandHasImage
+        && topbar.brandText === '' && topbar.brandLabel === '返回首页' && topbar.brandIcon === 'house'
+        && topbar.brandTip === '返回首页' && !topbar.brandHasImage
         && topbar.appearancePaletteOpts === 6 && topbar.appearanceThemeOpts === 3, true);
       t.eq('UI-01 topbar title is the centered filename and favicon is empty data URL',
         topbar.titleText === 'plain.md' && near(topbar.titleCenter, 800, 2)
@@ -129,14 +137,111 @@ export async function runUi01(t, ctx) {
         && topbar.appearanceControls === 'appearance-pop'
         && topbar.appearanceExpanded === 'false', true);
       t.eq('UI-01 instance info renders runtime unit when available', topbar.instancePresent, true);
+
+      // ---------- PC topbar title tooltip: only while actually truncated ----------
+      const titleHoverState = () => page.evaluate(`(() => {
+        const host = document.querySelector('.topbar-title');
+        const tip = document.querySelector('[data-title-tooltip]');
+        const bar = document.querySelector('.topbar');
+        if (!host) return null;
+        const r = host.getBoundingClientRect();
+        const h1 = host.querySelector('h1');
+        const tr = tip?.getBoundingClientRect();
+        const cs = tip ? getComputedStyle(tip) : null;
+        return {
+          x: r.left + r.width / 2, y: r.top + r.height / 2, barBottom: bar.getBoundingClientRect().bottom,
+          truncated: h1.scrollWidth > h1.clientWidth, titleText: h1.textContent,
+          exists: Boolean(tip), hidden: tip?.hidden ?? null, text: tip?.textContent || '',
+          parentIsBody: tip?.parentElement === document.body, role: tip?.getAttribute('role'),
+          ariaHidden: tip?.getAttribute('aria-hidden'), placement: tip?.dataset.placement || '',
+          pointerEvents: cs?.pointerEvents, whiteSpace: cs?.whiteSpace, overflowWrap: cs?.overflowWrap,
+          lineHeight: cs ? Number.parseFloat(cs.lineHeight) : 0, maxWidth: cs?.maxWidth || '',
+          width: tr?.width || 0, height: tr?.height || 0, left: tr?.left || 0, right: tr?.right || 0,
+          top: tr?.top || 0, viewportWidth: innerWidth,
+        };
+      })()`);
+      await page.goto(`${server.url}/plain.md`);
+      await waitIsland(page, 'scrollbar');
+      const shortTitle = await titleHoverState();
+      await moveMouse(page, shortTitle.x, shortTitle.y);
+      await page.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+      const shortHover = await titleHoverState();
+      t.eq('UI-01 hovering an untruncated topbar title shows no tooltip',
+        shortTitle.truncated === false && shortHover.exists === true && shortHover.hidden === true, true, JSON.stringify({ shortTitle, shortHover }));
+
+      await page.goto(`${server.url}/${encodeURIComponent(STRESS_NAME)}`);
+      await waitIsland(page, 'scrollbar');
+      const longTitle = await titleHoverState();
+      await moveMouse(page, longTitle.x, longTitle.y);
+      await waitUntil(page, `document.querySelector('[data-title-tooltip]')?.hidden === false`, { timeout: 2000 });
+      const longHover = await titleHoverState();
+      const maxWidthPx = Number.parseFloat(longHover.maxWidth);
+      const titleLines = longHover.height > 0 ? longHover.height / longHover.lineHeight : 0;
+      t.eq('UI-01 truncated topbar title hover shows the full file name in a body-level tooltip below the bar',
+        longTitle.truncated === true && longHover.hidden === false && longHover.text === STRESS_NAME
+        && longHover.parentIsBody && longHover.role === 'tooltip' && longHover.ariaHidden === 'true'
+        && longHover.pointerEvents === 'none' && longHover.placement === 'bottom'
+        && longHover.top >= longHover.barBottom - 0.5 && longHover.top > longTitle.y, true, JSON.stringify({ longTitle, longHover }));
+      t.eq('UI-01 title tooltip keeps a 360–420px max width, wraps the long name and clamps inside the viewport',
+        maxWidthPx >= 360 && maxWidthPx <= 420 && longHover.width <= maxWidthPx + 1
+        && longHover.whiteSpace === 'normal' && longHover.overflowWrap === 'anywhere'
+        && titleLines >= 2 && longHover.left >= 0 && longHover.right <= longHover.viewportWidth + 0.5, true,
+        JSON.stringify({ maxWidthPx, titleLines, left: longHover.left, right: longHover.right }));
+      await pressEscape(page);
+      t.eq('UI-01 Escape hides the title tooltip', await waitUntil(page, `document.querySelector('[data-title-tooltip]')?.hidden === true`, { timeout: 2000 }), true);
+      await moveMouse(page, 3, 3);
+      await moveMouse(page, longTitle.x, longTitle.y);
+      await waitUntil(page, `document.querySelector('[data-title-tooltip]')?.hidden === false`, { timeout: 2000 });
+      await moveMouse(page, 3, 3);
+      t.eq('UI-01 pointer leave hides the title tooltip', await waitUntil(page, `document.querySelector('[data-title-tooltip]')?.hidden === true`, { timeout: 2000 }), true);
+      // Narrow viewports move the full name under the bar; no hover tooltip exists there.
+      await page.setViewport(390, 844);
+      await page.goto(`${server.url}/${encodeURIComponent(STRESS_NAME)}`);
+      await waitIsland(page, 'scrollbar');
+      const narrowTitle = await page.evaluate(`(() => {
+        const host = document.querySelector('.topbar-title');
+        const current = document.querySelector('.gap-crumb .crumbs .current');
+        return { display: host ? getComputedStyle(host).display : 'absent', current: current?.textContent || '' };
+      })()`);
+      await moveMouse(page, 195, 38);
+      await page.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+      const narrowTip = await page.evaluate(`document.querySelector('[data-title-tooltip]')?.hidden`);
+      t.eq('UI-01 ≤900px hides the topbar title and never shows the title tooltip',
+        narrowTitle.display === 'none' && narrowTitle.current === STRESS_NAME && narrowTip === true, true, JSON.stringify({ narrowTitle, narrowTip }));
+      // Touch-capable desktops are not "hover" devices, so the tooltip stays away.
+      await page.setViewport(1440, 900);
+      await setTouch(page, true);
+      await page.goto(`${server.url}/${encodeURIComponent(STRESS_NAME)}`);
+      await waitIsland(page, 'scrollbar');
+      const touchTitle = await titleHoverState();
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: touchTitle.x, y: touchTitle.y, button: 'none' });
+      await page.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+      const touchTip = await page.evaluate(`({ hidden: document.querySelector('[data-title-tooltip]')?.hidden, hover: matchMedia('(hover: hover)').matches })`);
+      t.eq('UI-01 touch-capable 1440px still suppresses the title tooltip',
+        touchTip.hover === false && touchTip.hidden === true, true, JSON.stringify(touchTip));
+      await setTouch(page, false);
+      await page.setViewport(1600, 900);
+      await page.goto(`${server.url}/plain.md`);
+      await waitIsland(page, 'scrollbar');
+      await waitTocSettled(page);
       await realClick(page, '#instance-toggle');
       t.eq('UI-01 instance popover opens as a dialog with the running unit',
         await page.waitFor(`document.getElementById('instance-pop')?.hidden === false`, 2000)
         && await page.evaluate(`document.getElementById('instance-pop').getAttribute('role') === 'dialog'
-          && document.getElementById('instance-pop').getAttribute('aria-label') === '实例信息'
+          && document.getElementById('instance-pop').getAttribute('aria-label') === '运行信息'
+          && document.getElementById('instance-toggle').getAttribute('aria-label') === '运行信息'
+          && document.getElementById('instance-toggle').getAttribute('data-tip') === '运行信息'
+          && document.querySelector('.instance-title')?.textContent === '运行信息'
           && document.getElementById('instance-toggle').getAttribute('aria-expanded') === 'true'
           && document.querySelector('.instance-profile')?.textContent === 'ui-shell'
           && document.querySelector('.instance-key')?.textContent === '运行单元'`), true);
+      const instanceRows = await page.evaluate(`Array.from(document.querySelectorAll('#instance-pop .instance-row')).map((row) => ({
+        key: row.querySelector('.instance-key')?.textContent || '',
+        value: row.querySelector('.instance-value')?.textContent || '',
+      }))`);
+      t.eq('UI-01 instance popover shows the running unit and the current directory',
+        instanceRows,
+        [{ key: '运行单元', value: 'ui-shell' }, { key: '目录', value: 'root' }]);
       await pressEscape(page);
       t.eq('UI-01 Escape closes the instance popover and restores focus',
         await page.waitFor(`document.getElementById('instance-pop')?.hidden === true && document.activeElement?.id === 'instance-toggle'`, 1500), true);
@@ -352,6 +457,16 @@ export async function runUi01(t, ctx) {
         && error.actions[0].back && error.actions[0].href === '/' && error.actions[0].fallback === '/'
         && error.actions[1].label === '返回首页' && error.actions[1].href === '/', true);
 
+      // ---------- resting surfaces share the same elevation-1 shadow ----------
+      const elevations = [];
+      for (const [kind, path] of [['doc', '/plain.md'], ['dir', '/'], ['source', '/notes.txt'], ['error', '/missing-page']]) {
+        await page.goto(`${server.url}${path}`);
+        await page.waitFor(`document.querySelector('.topbar') && document.querySelector('.content-card')`, 5000);
+        elevations.push({ kind, ...await page.evaluate(`(() => ({ topbar: getComputedStyle(document.querySelector('.topbar')).boxShadow, card: getComputedStyle(document.querySelector('.content-card')).boxShadow }))()`) });
+      }
+      t.eq('UI-01 main islands share the topbar elevation-1 shadow on every page kind',
+        elevations.every((entry) => entry.topbar !== 'none' && entry.card === entry.topbar), true);
+
       // ---------- app.js blocked: the inline boot script still runs ----------
       const blocked = await ctx.browser.openPage();
       try {
@@ -368,5 +483,154 @@ export async function runUi01(t, ctx) {
         await blocked.close();
       }
     }, { width: 1600, height: 900 });
+  });
+
+  // ---------- Multi-root: the instance popover follows the current directory ----------
+  await withServer({
+    roots: [
+      { name: '文档', path: root },
+      { name: 'Design 2026', path: root },
+    ],
+    unitName: 'ui-shell',
+    noSettings: true,
+  }, async (server) => {
+    await ctx.withPage(async (page) => {
+      await page.setViewport(1440, 900);
+      const enc = (name) => encodeURIComponent(name);
+      const rows = () => page.evaluate(`Array.from(document.querySelectorAll('#instance-pop .instance-row')).map((row) => ({
+        key: row.querySelector('.instance-key')?.textContent || '',
+        value: row.querySelector('.instance-value')?.textContent || '',
+      }))`);
+      const openInfo = async () => {
+        await page.waitFor(`document.getElementById('instance-toggle') && window.__miradorIslands?.mounted.includes('appearance')`, 6000);
+        await realClick(page, '#instance-toggle');
+        await page.waitFor(`document.getElementById('instance-pop')?.hidden === false`, 2000);
+        return rows();
+      };
+      const closeInfo = async () => {
+        await realClick(page, '#instance-toggle');
+        await page.waitFor(`document.getElementById('instance-pop')?.hidden === true`, 2000);
+      };
+
+      await page.goto(`${server.url}/${enc('文档')}/plain.md`);
+      const multiTopbar = await page.evaluate(`(() => {
+        const bar = document.querySelector('.topbar');
+        return {
+          children: Array.from(bar.children).slice(0, 3).map((el) => el.className),
+          brandHref: bar.querySelector('.brand')?.getAttribute('href') || '',
+          brandTip: bar.querySelector('.brand')?.getAttribute('data-tip') || '',
+          backHref: document.getElementById('roots-back')?.getAttribute('href') || '',
+          backLabel: document.getElementById('roots-back')?.getAttribute('aria-label') || '',
+          backTip: document.getElementById('roots-back')?.getAttribute('data-tip') || '',
+          backIcon: document.querySelector('#roots-back .icon')?.dataset.icon || '',
+        };
+      })()`);
+      t.eq('UI-01 multi-root topbar adds 返回目录页 before the brand and homes at the root',
+        multiTopbar,
+        { children: ['icon-btn roots-back', 'icon-btn brand', 'icon-btn nav-toggle'], brandHref: `/${enc('文档')}/`, brandTip: '返回首页', backHref: '/', backLabel: '返回目录页', backTip: '返回目录页', backIcon: 'arrow_back' });
+      // The leftmost button's tooltip opens from its left edge so it cannot be
+      // clipped by the viewport edge.
+      const backPoint = await pointOf(page, '#roots-back');
+      await moveMouse(page, backPoint.x, backPoint.y);
+      await waitUntil(page, `getComputedStyle(document.getElementById('roots-back'), '::after').opacity === '1'`, { timeout: 2000 });
+      const backTip = await page.evaluate(`(() => {
+        const el = document.getElementById('roots-back');
+        const cs = getComputedStyle(el, '::after');
+        return { text: cs.content, left: cs.left, transform: cs.transform };
+      })()`);
+      // Anchored to the button's left edge. The bubble's used width depends on
+      // the installed CJK font, so do not infer direction from its right edge.
+      t.eq('UI-01 roots-back tooltip is 返回目录页 and opens rightward from the button edge',
+        backTip,
+        { text: '"返回目录页"', left: '0px', transform: 'none' });
+      await moveMouse(page, 3, 3);
+      await waitUntil(page, `getComputedStyle(document.getElementById('roots-back'), '::after').opacity === '0'`, { timeout: 2000 });
+      // The brand tooltip uses the same left-anchored placement.
+      const brandPoint = await pointOf(page, '.topbar a.brand');
+      await moveMouse(page, brandPoint.x, brandPoint.y);
+      await waitUntil(page, `getComputedStyle(document.querySelector('.topbar a.brand'), '::after').opacity === '1'`, { timeout: 2000 });
+      const brandTip = await page.evaluate(`(() => {
+        const el = document.querySelector('.topbar a.brand');
+        const cs = getComputedStyle(el, '::after');
+        return { text: cs.content, left: cs.left, transform: cs.transform };
+      })()`);
+      t.eq('UI-01 brand tooltip is 返回首页 and opens rightward from the button edge',
+        brandTip,
+        { text: '"返回首页"', left: '0px', transform: 'none' });
+      await moveMouse(page, 3, 3);
+      await waitUntil(page, `getComputedStyle(document.querySelector('.topbar a.brand'), '::after').opacity === '0'`, { timeout: 2000 });
+
+      // Mobile: the full name is the breadcrumb current item under the bar.
+      // The topbar title is hidden, so the four buttons stay in order on one
+      // 56px row without overlap or horizontal overflow.
+      const measureTopbar = () => page.evaluate(`(() => {
+        const rect = (sel) => document.querySelector(sel)?.getBoundingClientRect();
+        const bar = rect('.topbar'), back = rect('#roots-back'), brand = rect('.topbar a.brand'), nav = rect('#nav-toggle'), title = rect('.topbar-title'), actions = rect('.topbar-actions');
+        const titleEl = document.querySelector('.topbar-title');
+        const currentEl = document.querySelector('.gap-crumb .crumbs .current');
+        const crumb = rect('.gap-crumb');
+        const current = currentEl?.getBoundingClientRect();
+        const cs = currentEl ? getComputedStyle(currentEl) : null;
+        return {
+          order: [back, brand, nav, actions].every((r, i, a) => r && (i === 0 || a[i - 1].right <= r.left + 0.5)),
+          insideBar: back.left >= bar.left - 0.5 && actions.right <= bar.right + 0.5
+            && actions.top >= bar.top - 0.5 && actions.bottom <= bar.bottom + 0.5,
+          titleDisplay: titleEl ? getComputedStyle(titleEl).display : 'absent',
+          titleBoxWidth: title?.width || 0,
+          barHeight: bar.height,
+          barBottom: bar.bottom,
+          wrap: getComputedStyle(document.querySelector('.topbar')).flexWrap,
+          currentText: currentEl?.textContent || '',
+          currentBox: current ? { left: current.left, right: current.right, top: current.top, bottom: current.bottom, width: current.width, height: current.height } : null,
+          crumbBox: crumb ? { left: crumb.left, right: crumb.right, top: crumb.top, bottom: crumb.bottom } : null,
+          currentInside: Boolean(current && crumb && current.left >= crumb.left - 0.5 && current.right <= crumb.right + 0.5
+            && current.top >= crumb.top - 0.5 && current.bottom <= crumb.bottom + 0.5),
+          currentNoClip: Boolean(currentEl && currentEl.scrollWidth <= currentEl.clientWidth + 1 && currentEl.scrollHeight <= currentEl.clientHeight + 1),
+          currentWhiteSpace: cs?.whiteSpace, currentOverflowWrap: cs?.overflowWrap, currentClamp: cs?.webkitLineClamp,
+          currentLines: current ? Math.round(current.height / Number.parseFloat(cs.lineHeight) * 10) / 10 : 0,
+          overflow: document.documentElement.scrollWidth > innerWidth + 1,
+        };
+      })()`);
+      await page.setViewport(390, 844);
+      await page.goto(`${server.url}/${enc('文档')}/sub/child.md`);
+      await page.waitFor(`document.querySelector('.topbar-title h1')?.textContent === 'child.md' && window.__miradorIslands?.mounted.includes('nav')`, 8000);
+      const childMobile = await measureTopbar();
+      t.eq('UI-01 multi-root mobile moves the full name under the bar and keeps roots-back, brand, nav and actions in order',
+        childMobile.order && childMobile.insideBar && near(childMobile.barHeight, 56, 0.5) && childMobile.titleDisplay === 'none'
+        && childMobile.titleBoxWidth === 0 && childMobile.wrap === 'nowrap'
+        && childMobile.currentText === 'child.md' && childMobile.currentInside && childMobile.currentNoClip
+        && childMobile.currentWhiteSpace === 'normal' && childMobile.currentOverflowWrap === 'anywhere'
+        && childMobile.currentClamp === 'none' && childMobile.crumbBox.top >= childMobile.barBottom - 0.5
+        && !childMobile.overflow, true, JSON.stringify(childMobile));
+      await page.setViewport(320, 700);
+      await page.goto(`${server.url}/${enc('文档')}/${enc('中文 目录')}/${enc('带 空格.md')}`);
+      await page.waitFor(`document.querySelector('.topbar-title h1')?.textContent === '带 空格.md' && window.__miradorIslands?.mounted.includes('nav')`, 8000);
+      const spacedMobile = await measureTopbar();
+      t.eq('UI-01 multi-root 320px shows the full name in the breadcrumb current row without topbar title, overlap or overflow',
+        spacedMobile.order && spacedMobile.insideBar && near(spacedMobile.barHeight, 56, 0.5) && spacedMobile.titleDisplay === 'none'
+        && spacedMobile.wrap === 'nowrap' && spacedMobile.currentText === '带 空格.md'
+        && spacedMobile.currentInside && spacedMobile.currentNoClip
+        && spacedMobile.currentWhiteSpace === 'normal' && spacedMobile.currentOverflowWrap === 'anywhere'
+        && spacedMobile.currentClamp === 'none' && spacedMobile.crumbBox.top >= spacedMobile.barBottom - 0.5
+        && !spacedMobile.overflow, true, JSON.stringify(spacedMobile));
+      await page.setViewport(1440, 900);
+
+      t.eq('UI-01 multi-root instance info names the current root',
+        await openInfo(),
+        [{ key: '运行单元', value: 'ui-shell' }, { key: '目录', value: '文档' }]);
+      await closeInfo();
+
+      await page.goto(`${server.url}/${enc('Design 2026')}/plain.md`);
+      t.eq('UI-01 instance info follows a root with spaces',
+        await openInfo(),
+        [{ key: '运行单元', value: 'ui-shell' }, { key: '目录', value: 'Design 2026' }]);
+      await closeInfo();
+
+      await page.goto(`${server.url}/nope/`);
+      t.eq('UI-01 site-level error keeps only the unit row',
+        await openInfo(),
+        [{ key: '运行单元', value: 'ui-shell' }]);
+      await closeInfo();
+    });
   });
 }

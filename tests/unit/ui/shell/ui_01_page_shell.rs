@@ -1,6 +1,22 @@
 //! UI-01: page shell, top bar, breadcrumbs, main island and PageHead contracts.
 
 use super::common::*;
+use mirador::roots::{RootEntry, RootName, RootSet};
+
+fn named_roots(entries: &[(&str, &std::path::Path)]) -> RootSet {
+    RootSet::from_entries(
+        entries
+            .iter()
+            .map(|(name, path)| {
+                RootEntry::new(
+                    RootName::parse(name).expect("valid root name"),
+                    path.to_path_buf(),
+                )
+            })
+            .collect(),
+    )
+    .expect("valid root set")
+}
 
 fn actions(fragment: &str) -> Vec<String> {
     let start = fragment
@@ -290,7 +306,9 @@ async fn topbar_appearance_and_favicon_contract() {
     let body = get(&state, "/plain.md").await.body;
     let topbar = between(&body, "<header class=\"topbar\">", "</header>");
     let brand = between(topbar, "<a class=\"icon-btn brand\"", "</a>");
-    assert!(brand.contains("data-icon=\"home\""));
+    assert!(brand.contains("data-icon=\"house\""), "{brand}");
+    assert!(brand.contains("data-tip=\"返回首页\""), "{brand}");
+    assert!(brand.contains("aria-label=\"返回首页\""), "{brand}");
     assert!(!brand.contains("<span>") || !brand.contains("mirador"));
     assert!(!brand.contains(">mirador<"));
     assert!(topbar.contains("id=\"nav-toggle\""));
@@ -338,6 +356,90 @@ async fn topbar_appearance_and_favicon_contract() {
         body.matches("<link rel=\"icon\" href=\"data:,\">").count(),
         1
     );
+}
+
+#[tokio::test]
+async fn instance_info_names_the_current_directory() {
+    let root = std::fs::canonicalize(fixture_root("UI-01")).expect("fixture root");
+
+    // Single `default` root: the directory row matches the breadcrumb basename.
+    let single = state_with_runtime(RootSet::single_default(root.clone()), "ui-shell");
+    let page = get(&single, "/plain.md").await.body;
+    assert!(
+        page.contains("<span class=\"instance-value instance-profile\">ui-shell</span>"),
+        "runtime unit missing from instance info"
+    );
+    assert!(
+        page.contains("aria-label=\"运行信息\" aria-expanded=\"false\" aria-controls=\"instance-pop\" data-tip=\"运行信息\""),
+        "topbar button should use the confirmed 运行信息 copy for label and tip"
+    );
+    assert!(
+        page.contains("role=\"dialog\" aria-label=\"运行信息\""),
+        "topbar dialog should use the confirmed 运行信息 copy"
+    );
+    let pop = &page[page.find("id=\"instance-pop\"").expect("instance popover")..];
+    assert!(
+        pop.contains("<span class=\"instance-title\">运行信息</span>"),
+        "popover title should use the confirmed 运行信息 copy"
+    );
+    assert!(
+        pop.find("运行单元").expect("unit row") < pop.find("目录").expect("directory row"),
+        "目录 must follow 运行单元"
+    );
+    assert!(
+        pop.contains("<span class=\"instance-value instance-root\">root</span>"),
+        "single default root should show the directory basename"
+    );
+    assert!(
+        pop.contains("<span class=\"instance-key\">目录</span>"),
+        "the directory row uses the confirmed 目录 label"
+    );
+
+    // Named single root: the row shows the root name instead of the basename.
+    let named = state_with_runtime(named_roots(&[("文档", root.as_path())]), "ui-shell");
+    let named_page = get(&named, "/plain.md").await.body;
+    assert!(
+        named_page.contains("<span class=\"instance-value instance-root\">文档</span>"),
+        "named single root should show its root name"
+    );
+
+    // Multi-root: each root page names its own root, including spaces.
+    let multi = state_with_runtime(
+        named_roots(&[("文档", root.as_path()), ("Design 2026", root.as_path())]),
+        "ui-shell",
+    );
+    let docs = get(&multi, "/%E6%96%87%E6%A1%A3/plain.md").await.body;
+    assert!(
+        docs.contains("<span class=\"instance-value instance-root\">文档</span>"),
+        "文档 page should name 文档"
+    );
+    let design = get(&multi, "/Design%202026/plain.md").await.body;
+    assert!(
+        design.contains("<span class=\"instance-value instance-root\">Design 2026</span>"),
+        "Design 2026 page should name Design 2026"
+    );
+
+    // No root context: site-level errors keep the unit row but omit 目录.
+    let unknown = get(&multi, "/nope/").await;
+    assert_eq!(unknown.status, 404);
+    assert!(
+        unknown
+            .body
+            .contains("<span class=\"instance-value instance-profile\">ui-shell</span>"),
+        "unit row should still render on site-level errors"
+    );
+    assert!(
+        !unknown.body.contains("instance-root")
+            && !unknown
+                .body
+                .contains("<span class=\"instance-key\">目录</span>"),
+        "site-level errors have no current directory"
+    );
+
+    // The selection page has no topbar, hence no instance info at all.
+    let selection = get(&multi, "/").await.body;
+    assert!(selection.contains("data-page=\"roots\""));
+    assert!(!selection.contains("instance-wrap"));
 }
 
 #[tokio::test]
@@ -502,8 +604,10 @@ fn css_layout_contracts_for_shell() {
         "--read-width: min(1200px, calc(100vw - var(--toc-island-width) - 108px));",
         "body[data-page=\"dir\"] .dir-list, body[data-page=\"dir\"] .empty-state:not([data-empty-kind]) { width: min(1100px, 100%); margin-left: auto; margin-right: auto;",
         ".doc-prose .markdown-body { width: 100%; max-width: min(1200px, 100%); margin: 0 auto;",
-        ".topbar-title { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);",
+        ".topbar-title { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: min(40vw, 420px); pointer-events: auto; }",
         ".topbar-title h1 { margin: 0; padding: 0; border: 0; font-size: 20px;",
+        ".ui-tooltip { position: fixed; top: 0; left: 0; z-index: 80; box-sizing: border-box; width: max-content; max-width: min(400px, calc(100vw - 16px));",
+        ".ui-tooltip[hidden] { display: none !important; }",
     ] {
         assert!(css.contains(needle), "CSS missing {needle}");
     }
@@ -532,4 +636,33 @@ fn css_layout_contracts_for_shell() {
     ] {
         assert!(!css.contains(gone), "search style must be removed: {gone}");
     }
+}
+
+#[test]
+fn topbar_title_tooltip_reuses_the_shared_floating_tooltip() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let tooltip = std::fs::read_to_string(repo.join("web/src/ui/tooltip.ts"))
+        .expect("shared floating tooltip module");
+    assert!(tooltip.contains("export class FloatingTooltip"));
+    assert!(tooltip.contains("document.body.appendChild(tooltip)"));
+    assert!(tooltip.contains("tooltip.setAttribute('role', 'tooltip')"));
+    assert!(tooltip.contains("tooltip.setAttribute('aria-hidden', 'true')"));
+    assert!(tooltip.contains("event.key !== 'Escape'"));
+    assert!(tooltip.contains("this.hoverMedia.matches"));
+    assert!(tooltip.contains("this.reducedMotion.matches"));
+
+    let title_tooltip = std::fs::read_to_string(repo.join("web/src/shell/title-tooltip.ts"))
+        .expect("title tooltip module");
+    assert!(title_tooltip.contains("new FloatingTooltip("));
+    assert!(title_tooltip.contains("(hover: hover) and (min-width: 901px)"));
+    assert!(title_tooltip.contains("heading.scrollWidth > heading.clientWidth"));
+    assert!(title_tooltip.contains("belowContainer: '.topbar'"));
+    assert!(title_tooltip.contains("mirador:route-change"));
+
+    let app = std::fs::read_to_string(repo.join("web/src/app.ts")).expect("app entry");
+    assert!(app.contains("mountTitleTooltip();"));
+    let roots =
+        std::fs::read_to_string(repo.join("web/src/islands/roots.ts")).expect("roots island");
+    assert!(roots.contains("from '../ui/tooltip'"));
+    assert!(!roots.contains("class RootTooltip"));
 }

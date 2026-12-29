@@ -124,6 +124,53 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - 报告：[`reports/2026-12-28-plg07-startup-retry.md`](reports/2026-12-28-plg07-startup-retry.md)
 - 证据：[`evidence/2026-12-28/plg07-startup-retry/`](evidence/2026-12-28/plg07-startup-retry/)
 
+2026-12-28 多根模式（`--root` 可重复/多值、保序 `[roots]`、旧 `root` 不兼容与迁移脚本；多根 `/` 选择页与 `/<根名>/` 前缀、根作用域 `_nav`/`_archive`、缓存/token/归档授权按根隔离；选择页 UI-13；设置页根列表 SET-11；新增 RUN-11/SEC-10/BRW-09/UI-13/SET-11 五个功能点；`ALL LOCAL CHECKS PASSED`）：
+
+- 报告：[`reports/2026-12-28-multi-root.md`](reports/2026-12-28-multi-root.md)
+- 证据：[`evidence/2026-12-28/multi-root/`](evidence/2026-12-28/multi-root/)
+- 原型与文案：[`evidence/2026-12-28/multi-root/prototype/`](evidence/2026-12-28/multi-root/prototype/)、[`copy-checklist.md`](evidence/2026-12-28/multi-root/copy-checklist.md)
+- 实现后截图：[`ui-13/`](evidence/2026-12-28/multi-root/implementation/ui-13/) 与 [`set-11/`](evidence/2026-12-28/multi-root/implementation/set-11/)
+
+2026-12-28 顶栏「实例信息」增加「目录」行（用户确认文案 `目录`；值为当前页面所在根名称，与面包屑/导航一致；单根 `default` 显示目录 basename；无当前根的站点级错误页不显示该行；同步 UI-01 规范/夹具/单元/集成与证据）：
+
+- 报告：[`reports/2026-12-28-instance-info-directory.md`](reports/2026-12-28-instance-info-directory.md)
+- 证据：[`evidence/2026-12-28/instance-root-name/`](evidence/2026-12-28/instance-root-name/)（文案清单、开发前原型、实现后截图）
+
+2026-12-28 导航岛目录默认收起（打开导航所有目录默认收起，不自动展开当前路径祖先或当前目录自身；展开状态为当前文档级会话状态——SPA 换页保持、整页刷新后全部收起；不读写 `localStorage`，旧展开键忽略；手动展开当前目录后 active 文件高亮并滚入；同步 BRW-08/BRW-09/UI-06 规范、夹具与集成断言）：
+
+- 报告：[`reports/2026-12-28-nav-default-collapsed.md`](reports/2026-12-28-nav-default-collapsed.md)
+- 证据：[`evidence/2026-12-28/nav-default-collapsed/`](evidence/2026-12-28/nav-default-collapsed/)（开发前原型、实现后截图）
+
+2026-12-28 移除配置迁移脚本 + `--from` 多根覆盖本地实例验证（删除 `scripts/migrate-roots.mjs`；旧顶层 `root` 仍启动失败，文案改为提示手动把 `settings.toml` 的 `root` 改为 `[roots]` 表；RUN-11 删除迁移脚本场景并同步 RUN-02/04、SET-01、README、architecture、功能目录；本地以 `--from demo --root 项目/文档/测试` 启动 `multi`，并临时验证多根源→`--from`→新三根覆盖）：
+
+- 报告：[`reports/2026-12-28-remove-migration-script.md`](reports/2026-12-28-remove-migration-script.md)
+- 证据：[`evidence/2026-12-28/remove-migration-script/`](evidence/2026-12-28/remove-migration-script/)（本地多根实例截图与真实验证输出）
+
+2026-12-28 根内首页回根目录 + 顶栏「返回目录页」按钮（多根进入根后按单根体验：顶栏主页、面包屑根名、错误页首页/fallback、空态与客户端兜底错误页都回当前根首页 `/<根名>/`；`/` 仅由顶栏最左新增的 `#roots-back`（返回目录页）进入，单根与无当前根页面不显示；移除 `homeHref`/`data-home-href`，`site_home()` 改名 `roots_page()`；移动端多根顶栏不换行、320 标题省略；同步 BRW-09/SEC-10/UI-01/UI-02/UI-13 规范/夹具/单元/集成与文档）：
+
+- 报告：[`reports/2026-12-28-root-home-and-roots-entry.md`](reports/2026-12-28-root-home-and-roots-entry.md)
+- 证据：[`evidence/2026-12-28/root-home-and-roots-entry/`](evidence/2026-12-28/root-home-and-roots-entry/)（文案清单、开发前原型、实现后真实截图）
+
+2026-12-28 顶栏主页按钮 hover 提示 + `house` 图标（主页按钮新增 `data-tip="返回首页"` 并与「返回目录页」统一左对齐 tooltip；图标 `home`→`house`，错误页/空态「返回首页」文字按钮保持 `home`；UI 图标子集重建 62→63 个图标、55,568 字节；同步 UI-01/UI-10 规范、UI-01 夹具、单元/集成与证据）：
+
+- 报告：[`reports/2026-12-28-home-button-tooltip-icon.md`](reports/2026-12-28-home-button-tooltip-icon.md)
+- 证据：[`evidence/2026-12-28/home-button-tooltip-icon/`](evidence/2026-12-28/home-button-tooltip-icon/)（文案清单、图标候选原型、实现后真实截图）
+
+2026-12-28 用户测试反馈第一批修复（移动端导出菜单改父子层、导出 HTML 原生页面滚动、实例设置链接固定回环 HTTP、`.repo` 登记为 INI 高亮、主岛与顶栏阴影统一；同步 EXP-01/03/05、UI-01/02/03/06、SRC-01、RUN-06/07、SET-04/10、SEC-09 与夹具/测试；另 5 条反馈已出实测与原型待确认）：
+
+- 报告：[`reports/2026-12-28-tester-feedback-batch1.md`](reports/2026-12-28-tester-feedback-batch1.md)
+- 证据：[`evidence/2026-12-28/tester-feedback-batch1/`](evidence/2026-12-28/tester-feedback-batch1/)（实现截图、实测 JSON、设置链接 HTTP、导出 HTML）
+
+2026-12-28 用户测试反馈第二批修复（顶栏文件名：PC 截断悬停 + 手机完整名放面包屑当前项、不限行；手机目录排序：去表头 + 吸顶工具栏 + 底部排序面板，与桌面共享排序状态；上传组件一格一值互斥：TLS 2 + 9 格式化器三态/已上传/确认清单/双值 400/旧页兼容；压缩包「正在打开压缩包…」提示与缓存帮助说明；同步 UI-01/02/10/13、BRW-01、SET-01..10、PLG-04/10、UI-07/11 与夹具/测试；缓存行为不变。**2026-12-29 用户实测后追加修正**：窄→宽→窄/再次缩窄后「更多」菜单动作不再被隐藏（含行内 >2 动作菜单）；手机目录排序改为面板内暂存、点「完成」才生效，Esc/遮罩/关闭放弃暂存；同步 UI-02/06、BRW-01/02 与证据）：
+
+- 报告：[`reports/2026-12-28-tester-feedback-batch2.md`](reports/2026-12-28-tester-feedback-batch2.md)
+- 证据：[`evidence/2026-12-28/tester-feedback-batch2/`](evidence/2026-12-28/tester-feedback-batch2/)（实现截图 43 张、实测 JSON、上传与标题/排序说明、更多菜单重绑修正、本地实例截图）
+
+2026-12-29 顶栏「运行信息」+ 全局设置保存时格式化器身份校验（顶栏四处文案由「实例信息」改为「运行信息」，设置页卡片/CLI 不动；全局保存校验所有非空格式化器：上传临时探测、已存在路径探测、不存在路径跳过；9 格并发 4、单格 2 秒；真实 NDJSON 流式进度 `正在校验格式化器…（done/total）`；失败汇总 + 多错误列表 + `定位` 复用 `.action settings-dialog-goto` + 一次性行内标红；失败不写工具/配置；保存中焦点留在弹窗，避免可滚动变更清单蓝框；按用户决定未改符号链接逻辑）：
+
+- 报告：[`reports/2026-12-29-format-validation-and-running-info.md`](reports/2026-12-29-format-validation-and-running-info.md)
+- 证据：[`evidence/2026-12-29/format-validation-and-running-info/`](evidence/2026-12-29/format-validation-and-running-info/)（9 格流式进度、3 错多列表、行内错误、运行信息 1440/390、实测 JSON 与复现要点）
+
 ## 旧文档与旧测试
 
 本轮的旧文档（历史 ADR、研究、发布说明、旧手册/参考/报告/证据）与旧测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）已在新规范、新夹具、新单元测试与新集成测试全部通过后删除；Git 历史保留追溯。当前仓库只保留新功能台账与工程门禁所需的文档；不再维护旧编号和旧测试命令。

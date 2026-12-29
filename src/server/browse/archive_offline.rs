@@ -18,6 +18,7 @@ use super::*;
 /// and behaviour.
 pub(super) async fn handle_offline(
     state: &AppState,
+    root: &RequestRoot,
     walk: &ArchiveWalk,
     query: &HashMap<String, String>,
     is_head: bool,
@@ -41,6 +42,7 @@ pub(super) async fn handle_offline(
     Some(
         crate::server::content::offline_package_with_source(
             state,
+            root,
             &walk.rel,
             Some((win_root, entry_rel)),
             query,

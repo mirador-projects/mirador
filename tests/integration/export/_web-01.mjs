@@ -158,16 +158,39 @@ async function morePanelExportButtons(t, page, server) {
   })()`);
   t.eq('download link in the more panel stays open briefly, flashes done, then closes after about 650ms', [delayed.immediate, delayed.immediateDone, delayed.elapsed >= 480 && delayed.elapsed <= 2500], [false, true, true]);
 
-  // Known boundary: export-html lives in the hidden more panel when the panel
-  // closes, so the export menu is anchored to the zero-sized button (8, 8).
+  // Export HTML inside the more panel is a child menu: the parent stays open and
+  // its trigger remains visible while the submenu is open.
   await click(page, '.island-more .more-btn');
   await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 2000);
   await click(page, '#export-html');
-  t.eq('export menu opens from the more panel', await page.waitFor(`document.getElementById('export-menu')?.hidden === false`, 2000), true);
-  const menuPos = await page.evaluate(`(() => { const menu = document.getElementById('export-menu'); return { left: parseFloat(menu.style.left), top: parseFloat(menu.style.top), panelHidden: document.querySelector('.island-more .more-panel').hidden, buttonLeft: Math.round(document.getElementById('export-html').getBoundingClientRect().left), active: document.activeElement?.id }; })()`);
-  t.eq('opening the export menu from the more panel computes the position while the panel closes (known boundary)', [menuPos.panelHidden, menuPos.buttonLeft, menuPos.active, menuPos.left >= 8 && menuPos.left <= 1440 && menuPos.top >= 8 && menuPos.top <= 900], [true, 0, 'export-single', true]);
+  t.eq('export menu opens from the more panel while the panel stays open', await page.waitFor(`document.getElementById('export-menu')?.hidden === false`, 2000), true);
+  const menuPos = await page.evaluate(`(() => { const menu = document.getElementById('export-menu'); const button = document.getElementById('export-html'); const r = button.getBoundingClientRect(); return { left: parseFloat(menu.style.left), top: parseFloat(menu.style.top), panelHidden: document.querySelector('.island-more .more-panel').hidden, buttonWidth: Math.round(r.width), active: document.activeElement?.id, expanded: document.getElementById('export-html').getAttribute('aria-expanded') }; })()`);
+  t.eq('export submenu stays inside the visible more panel and focuses its first item', [menuPos.panelHidden, menuPos.buttonWidth > 0, menuPos.active, menuPos.expanded, menuPos.left >= 8 && menuPos.left <= 1440, menuPos.top >= 8 && menuPos.top <= 900], [false, true, 'export-single', 'true', true, true]);
   await press(page, 'Escape');
-  await page.waitFor(`document.getElementById('export-menu')?.hidden === true`, 1500);
+  t.eq('Esc closes only the export submenu and returns focus to the visible export trigger', await page.waitFor(`document.getElementById('export-menu')?.hidden === true && document.querySelector('.island-more .more-panel').hidden === false && document.activeElement?.id === 'export-html'`, 1500), true);
+  await press(page, 'Escape');
+  t.eq('a second Esc closes the more panel', await page.waitFor(`document.querySelector('.island-more .more-panel').hidden === true`, 1500), true);
+
+  // Choosing an export command closes the child submenu and its parent panel.
+  await click(page, '.island-more .more-btn');
+  await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 2000);
+  await click(page, '#export-html');
+  await page.waitFor(`document.getElementById('export-menu')?.hidden === false`, 2000);
+  await click(page, '#export-single');
+  t.eq('choosing single-file export closes the export submenu and the more panel together', await page.evaluate(`document.getElementById('export-menu').hidden && document.querySelector('.island-more .more-panel').hidden`), true);
+  const confirm = await page.waitFor(`document.getElementById('export-confirm-continue') !== null`, 1500);
+  if (confirm) await click(page, '#export-confirm-continue');
+  await waitForDownload(page, 2, 15000);
+  t.eq('single-file export from the more panel completes with doc.html', (await downloadMeta(page, 1)).name, 'doc.html');
+  await page.waitFor(`document.querySelector('.loading-overlay') === null`, 4000);
+
+  // Outside click dismisses the submenu and its parent together.
+  await click(page, '.island-more .more-btn');
+  await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 2000);
+  await click(page, '#export-html');
+  await page.waitFor(`document.getElementById('export-menu')?.hidden === false`, 2000);
+  await mouseClick(page, 400, 700);
+  t.eq('outside click closes the export submenu and its parent more panel', await page.waitFor(`document.getElementById('export-menu')?.hidden === true && document.querySelector('.island-more .more-panel').hidden === true`, 1500), true);
   await page.setViewport(1440, 900);
 }
 

@@ -1,4 +1,4 @@
-import { pushLayer } from '../../ui/layers';
+import { layerIdContaining, pushLayer } from '../../ui/layers';
 
 interface ExportMenu {
   root: HTMLElement;
@@ -64,6 +64,9 @@ export function createExportMenu(button: HTMLButtonElement): ExportMenu {
     button.setAttribute('aria-expanded', 'true');
     offLayer = pushLayer({
       id: 'export-menu',
+      // When the export button lives inside the collapsed "more" panel, keep that
+      // panel open while this submenu is open. On desktop there is no parent.
+      parentId: layerIdContaining(button),
       contains: (target) => root.contains(target) || button.contains(target),
       onDismiss: (reason) => close(reason === 'escape'),
     });

@@ -80,16 +80,18 @@ struct RenderedDoc {
 /// page-level response for a missing file or a binary download.
 async fn load_rendered_doc(
     state: &AppState,
+    root: &RequestRoot,
     path: &Path,
     rel: &str,
     size: u64,
     mtime: SystemTime,
     is_head: bool,
 ) -> Result<RenderedDoc, Response> {
+    let cache_key = (root.entry.name.as_str().to_string(), path.to_path_buf());
     let cached = {
         let cache = state.cache.lock().unwrap();
         cache
-            .get(path)
+            .get(&cache_key)
             .filter(|entry| entry.mtime == mtime && entry.size == size && entry.rel == rel)
             .map(|entry| RenderedDoc {
                 html: entry.html.clone(),
@@ -106,6 +108,7 @@ async fn load_rendered_doc(
         Err(_) => {
             return Err(error_page(
                 state,
+                Some(root),
                 StatusCode::NOT_FOUND,
                 "这个文件不存在，或已被移动",
                 is_head,
@@ -118,19 +121,19 @@ async fn load_rendered_doc(
             kind: Kind::Binary,
             mime: "application/octet-stream".to_string(),
         };
-        return Err(serve_file(state, path, &info, size, true, is_head).await);
+        return Err(serve_file(state, root, path, &info, size, true, is_head).await);
     };
     let encoding_label = decoded.label();
     let charset = decoded.detected.charset().to_string();
     // Same counting rule as the source page so both views agree.
     let line_count = decoded.text.split('\n').count();
-    let html = render_markdown_with_sourcepos(&decoded.text, rel);
+    let html = render_markdown_mounted(&decoded.text, rel, root.urls.mount_prefix());
     let mut cache = state.cache.lock().unwrap();
     if cache.len() > 128 {
         cache.clear();
     }
     cache.insert(
-        path.to_path_buf(),
+        cache_key,
         CacheEntry {
             mtime,
             size,
@@ -153,14 +156,15 @@ async fn load_rendered_doc(
 /// copy/download/source/export actions.
 fn doc_page_head(
     state: &AppState,
+    root: &RequestRoot,
     rel: &str,
     name: &str,
     size: u64,
     mtime: SystemTime,
     doc: &RenderedDoc,
 ) -> PageHead {
-    let encoded = encode_path(rel);
-    let crumbs = page_crumbs(state, rel, PageKind::Doc);
+    let page_url = root.urls.page(rel);
+    let crumbs = page_crumbs(root, rel, PageKind::Doc);
     let lower_name = name.to_ascii_lowercase();
     let export_stem = if lower_name.ends_with(".markdown") {
         &name[..name.len() - ".markdown".len()]
@@ -178,7 +182,7 @@ fn doc_page_head(
         .data("export-follow-links", "1")
         .data(
             "export-offline-url",
-            format!("/{encoded}?__mirador=offline"),
+            format!("{page_url}?__mirador=offline"),
         );
     let mut head = PageHead::new(&crumbs)
         .meta(PageMeta::with_icon("description", "Markdown").class("doc-kind"))
@@ -201,11 +205,11 @@ fn doc_page_head(
         );
     head = head
         .action(PageAction::link(
-            format!("/{encoded}?download=1"),
+            format!("{page_url}?download=1"),
             "下载",
             "download",
         ))
-        .action(PageAction::link(format!("/{encoded}?raw=1"), "源码", "code").loading("preview"))
+        .action(PageAction::link(format!("{page_url}?raw=1"), "源码", "code").loading("preview"))
         .action(
             PageAction::button("export-png", "导出图片", "image")
                 .class("export-action")
@@ -225,6 +229,7 @@ fn doc_page_head(
 
 pub(super) async fn render_page(
     state: &AppState,
+    root: &RequestRoot,
     path: &Path,
     rel: &str,
     is_head: bool,
@@ -234,6 +239,7 @@ pub(super) async fn render_page(
         Err(_) => {
             return error_page(
                 state,
+                Some(root),
                 StatusCode::NOT_FOUND,
                 "这个文件不存在，或已被移动",
                 is_head,
@@ -243,7 +249,7 @@ pub(super) async fn render_page(
     };
     let mtime = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
     let size = metadata.len();
-    let doc = match load_rendered_doc(state, path, rel, size, mtime, is_head).await {
+    let doc = match load_rendered_doc(state, root, path, rel, size, mtime, is_head).await {
         Ok(doc) => doc,
         Err(response) => return response,
     };
@@ -251,7 +257,7 @@ pub(super) async fn render_page(
         .file_name()
         .and_then(OsStr::to_str)
         .unwrap_or("Markdown");
-    let head = doc_page_head(state, rel, name, size, mtime, &doc);
+    let head = doc_page_head(state, root, rel, name, size, mtime, &doc);
     let island_head = head.render_island_head();
     let gap_crumb = head.render_gap_crumb();
     let toc_inline = "<div class=\"toc-inline\" id=\"toc-slot\"><details class=\"toc\"><summary>本页目录</summary><nav class=\"toc-list\" aria-label=\"本页目录\"></nav></details></div>";
@@ -265,6 +271,7 @@ pub(super) async fn render_page(
     );
     html_page(
         state,
+        Some(root),
         StatusCode::OK,
         Page {
             title: name.to_string(),
@@ -283,6 +290,7 @@ pub(super) async fn render_page(
 
 pub(super) async fn serve_file(
     state: &AppState,
+    root: &RequestRoot,
     path: &Path,
     info: &FileInfo,
     size: u64,
@@ -296,11 +304,22 @@ pub(super) async fn serve_file(
     };
     let charset = streaming_charset(path, info, size).await;
     let content_type = content_type_with_charset(info, charset);
-    stream_file(state, path, &content_type, size, attachment, extra, is_head).await
+    stream_file(
+        state,
+        root,
+        path,
+        &content_type,
+        size,
+        attachment,
+        extra,
+        is_head,
+    )
+    .await
 }
 
 pub(super) async fn serve_raw(
     state: &AppState,
+    root: &RequestRoot,
     path: &Path,
     info: &FileInfo,
     size: u64,
@@ -309,7 +328,7 @@ pub(super) async fn serve_raw(
     let mime = raw_mime(path, info);
     let charset = streaming_charset(path, info, size).await;
     let content_type = apply_charset(&mime, charset);
-    stream_file(state, path, &content_type, size, false, &[], is_head).await
+    stream_file(state, root, path, &content_type, size, false, &[], is_head).await
 }
 
 /// Inert `text/plain` fallback for text files (and `?raw=1` HTML) when the
@@ -329,12 +348,14 @@ pub(super) async fn streaming_charset(
 
 pub(super) async fn html_document(
     state: &AppState,
+    root: &RequestRoot,
     path: &Path,
     size: u64,
     is_head: bool,
 ) -> Response {
     stream_file(
         state,
+        root,
         path,
         html_plugin::html_mime(path),
         size,
@@ -345,8 +366,10 @@ pub(super) async fn html_document(
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn stream_file(
     state: &AppState,
+    root: &RequestRoot,
     path: &Path,
     content_type: &str,
     size: u64,
@@ -359,6 +382,7 @@ pub(super) async fn stream_file(
         Err(_) => {
             return error_page(
                 state,
+                Some(root),
                 StatusCode::NOT_FOUND,
                 "这个文件不存在，或已被移动",
                 is_head,
@@ -381,11 +405,12 @@ pub(super) async fn stream_file(
 
 pub(super) async fn offline_package(
     state: &AppState,
+    root: &RequestRoot,
     rel: &str,
     query: &HashMap<String, String>,
     is_head: bool,
 ) -> Response {
-    offline_package_with_source(state, rel, None, query, is_head).await
+    offline_package_with_source(state, root, rel, None, query, is_head).await
 }
 
 /// Build the offline package for one Markdown entry. `source` optionally
@@ -394,13 +419,15 @@ pub(super) async fn offline_package(
 /// still binds to the virtual `rel`, and the download name derives from it.
 pub(super) async fn offline_package_with_source(
     state: &AppState,
+    root: &RequestRoot,
     rel: &str,
     source: Option<(PathBuf, String)>,
     query: &HashMap<String, String>,
     is_head: bool,
 ) -> Response {
+    let root_key = root.entry.name.as_str().to_string();
     if let Some(token) = query.get("token") {
-        return serve_dir_zip_token(state, rel, token, is_head).await;
+        return serve_dir_zip_token(state, &root_key, rel, token, is_head).await;
     }
     if query.get("prepare").map(|value| value == "1") != Some(true) {
         return json_response(
@@ -413,7 +440,7 @@ pub(super) async fn offline_package_with_source(
     }
     let (root, entry_rel) = match source {
         Some((root, entry_rel)) => (root, entry_rel),
-        None => (state.root.clone(), rel.to_string()),
+        None => (root.path().to_path_buf(), rel.to_string()),
     };
     let style = query
         .get("style")
@@ -456,7 +483,7 @@ pub(super) async fn offline_package_with_source(
     let name = format!("{stem}.zip");
     let size = built.size;
     let files = built.files;
-    let Some(token) = state.store_zip_token(rel, name.clone(), built.temp, size) else {
+    let Some(token) = state.store_zip_token(&root_key, rel, name.clone(), built.temp, size) else {
         return json_response(
             StatusCode::PAYLOAD_TOO_LARGE,
             serde_json::json!({ "error": "离线包过大，无法导出" }),

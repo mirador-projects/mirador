@@ -2,6 +2,10 @@
 // diagnostics, and deferred when scheduling on the app-shell path.
 import { newSettingsLink, withPage } from '../../support/harness.mjs';
 
+// `roots` only mounts on the standalone multi-root selection page (UI-13);
+// the single-root pages visited here cover every other registered island.
+const ROOTS_ISLAND = 'roots';
+
 const IDLE_PROBE_SOURCE = `(() => {
   window.__idleCallbacks = [];
   window.requestIdleCallback = (callback, options) => {
@@ -91,7 +95,7 @@ export async function islandRegistryContract(t, ctx, server) {
     const settingsLink = newSettingsLink(server);
     await page.goto(settingsLink);
     await page.waitFor(
-      `window.__miradorIslands?.mounted.includes('settings') && window.__miradorIslands?.registry?.length === 17`,
+      `window.__miradorIslands?.mounted.includes('settings') && window.__miradorIslands?.registry?.length === 18`,
       8000,
     );
     const settingsManifest = await manifestOf(page);
@@ -103,10 +107,15 @@ export async function islandRegistryContract(t, ctx, server) {
     t.eq('settings page mounts only the settings island', settingsManifest, ['settings']);
     t.eq('settings page reports no island errors', settingsState.errors, []);
 
-    t.eq('client registry declares all 17 islands', registry.length, 17);
+    t.eq('client registry declares all 18 islands', registry.length, 18);
     t.eq(
-      'representative page manifests cover every registered island',
-      [...union].sort(),
+      'client registry includes the selection-page roots island',
+      registry.includes(ROOTS_ISLAND),
+      true,
+    );
+    t.eq(
+      'representative page manifests plus the multi-root selection page cover every registered island',
+      [...new Set([...union, ROOTS_ISLAND])].sort(),
       [...registry].sort(),
     );
     t.eq(

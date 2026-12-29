@@ -1,7 +1,7 @@
 use axum::http::StatusCode;
 use mirador::limits::Limits;
 
-use super::harness::{FormData, Harness, Options};
+use super::harness::{FormData, Harness, Options, generate_cert};
 
 fn assert_invalid(reply: &super::harness::Reply, field: Option<&str>, message: &str) {
     assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
@@ -68,23 +68,25 @@ async fn parses_service_sizes_legacy_flat_fields_and_rejects_bad_input() {
     let cases: Vec<Case> = vec![
         (
             "missing root",
-            Box::new(|f: &mut FormData| f.set("root", "/definitely/missing-root".to_string())),
-            Some("root"),
+            Box::new(|f: &mut FormData| {
+                f.set("root_path_0", "/definitely/missing-root".to_string())
+            }),
+            Some("root_path_0"),
             "根目录不存在或无法访问",
         ),
         (
             "empty root",
-            Box::new(|f: &mut FormData| f.set("root", String::new())),
-            Some("root"),
+            Box::new(|f: &mut FormData| f.set("root_path_0", String::new())),
+            Some("root_path_0"),
             "根目录不能为空",
         ),
         (
             "file root",
             {
                 let p = file.to_string_lossy().to_string();
-                Box::new(move |f: &mut FormData| f.set("root", p.clone()))
+                Box::new(move |f: &mut FormData| f.set("root_path_0", p.clone()))
             },
-            Some("root"),
+            Some("root_path_0"),
             "根目录不是目录",
         ),
         (
@@ -482,5 +484,113 @@ async fn tls_absolute_paths_pairing_and_invalid_material() {
         h.read_settings(),
         before,
         "failed TLS saves must not write settings.toml"
+    );
+}
+
+#[tokio::test]
+async fn tls_picker_copy_help_dual_mapping_and_external_echo_replacement() {
+    let h = Harness::new();
+    let cookie = h.login().await;
+    let html = h.page_html(&cookie).await;
+    assert!(html.contains("<span>TLS 证书"));
+    assert!(html.contains("<span>TLS 私钥"));
+    assert!(!html.contains("TLS 证书服务器路径"));
+    assert!(!html.contains("TLS 私钥服务器路径"));
+    assert!(html.contains("title=\"选择本机证书上传（会替换路径）\""));
+    assert!(html.contains("title=\"选择本机私钥上传（会替换路径）\""));
+    assert_eq!(
+        html.matches("<span class=\"path-picker-label\">上传文件</span>")
+            .count(),
+        2
+    );
+    assert!(html.contains("aria-label=\"移除 TLS 证书\""));
+    assert!(html.contains("aria-label=\"移除 TLS 私钥\""));
+    assert!(html.contains("data-path-title=\"选择本机证书上传（会替换路径）\""));
+    assert!(html.contains("data-path-title=\"选择本机私钥上传（会替换路径）\""));
+    let help = html
+        .split("id=\"settings-help-tls_cert_path\"")
+        .nth(1)
+        .expect("tls cert help panel");
+    assert!(help.contains("HTTPS 证书链文件。填服务器上的路径，或上传本机文件，只留一种。"));
+    assert!(help.contains("选了文件会替换路径；移除文件后可改填路径。证书和私钥要一起配。"));
+    assert!(!html.contains("同时提供时上传优先"));
+
+    let before = h.read_settings();
+    let tls = h.instance_dir.join("tls");
+    let dual_cert = h
+        .base_dir
+        .join("unit-dual-cert.pem")
+        .to_string_lossy()
+        .to_string();
+    let dual_key = h
+        .base_dir
+        .join("unit-dual-key.pem")
+        .to_string_lossy()
+        .to_string();
+    let mut cert_dual = h.valid_form();
+    cert_dual.set("tls_cert_path", dual_cert);
+    cert_dual.file("tls_cert_file", "cert.pem", b"cert".to_vec());
+    let reply = h.post(&cookie, &cert_dual, true, &[]).await;
+    assert_invalid(
+        &reply,
+        Some("tls_cert_path"),
+        "TLS 证书不能既填路径又上传文件，请刷新页面后重试。",
+    );
+    assert_eq!(
+        reply.json()["error"],
+        "TLS 证书不能既填路径又上传文件，请刷新页面后重试。"
+    );
+
+    let mut key_dual = h.valid_form();
+    key_dual.set("tls_key_path", dual_key);
+    key_dual.file("tls_key_file", "key.pem", b"key".to_vec());
+    let reply = h.post(&cookie, &key_dual, true, &[]).await;
+    assert_invalid(
+        &reply,
+        Some("tls_key_path"),
+        "TLS 私钥不能既填路径又上传文件，请刷新页面后重试。",
+    );
+    assert_eq!(
+        reply.json()["error"],
+        "TLS 私钥不能既填路径又上传文件，请刷新页面后重试。"
+    );
+    assert_eq!(h.read_settings(), before);
+    assert!(!tls.exists(), "dual-value conflict writes no TLS files");
+
+    // The current external pair echoed in the form + uploads = old-page
+    // compatibility: the upload replaces both paths.
+    let certs = h.base_dir.join("certs");
+    let (cert_a, key_a) = generate_cert(&certs, "echo-a");
+    let (cert_b, key_b) = generate_cert(&certs, "echo-b");
+    let mut manual = h.valid_form();
+    manual.set("tls_cert_path", cert_a.to_string_lossy());
+    manual.set("tls_key_path", key_a.to_string_lossy());
+    let reply = h.post(&cookie, &manual, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["uploaded"], serde_json::json!({}));
+
+    let mut echo = h.valid_form();
+    echo.set("tls_cert_path", cert_a.to_string_lossy());
+    echo.set("tls_key_path", key_a.to_string_lossy());
+    echo.file("tls_cert_file", "cert.pem", std::fs::read(&cert_b).unwrap());
+    echo.file("tls_key_file", "key.pem", std::fs::read(&key_b).unwrap());
+    let reply = h.post(&cookie, &echo, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    let payload = reply.json();
+    assert_eq!(
+        payload["uploaded"]["tls_cert_path"],
+        tls.join("cert.pem").to_string_lossy().as_ref()
+    );
+    assert_eq!(
+        payload["uploaded"]["tls_key_path"],
+        tls.join("key.pem").to_string_lossy().as_ref()
+    );
+    assert_eq!(
+        h.stored().tls_cert.as_deref(),
+        Some(tls.join("cert.pem").to_string_lossy().as_ref())
+    );
+    assert_eq!(
+        std::fs::read(tls.join("cert.pem")).unwrap(),
+        std::fs::read(&cert_b).unwrap()
     );
 }

@@ -575,6 +575,7 @@ impl PluginHost {
 mod config;
 mod discovery;
 mod format;
+mod identity;
 pub use config::{
     PreparedPluginConfigUpdate, format_max_upload_limit, format_max_upload_limit_in,
     load_plugin_config, load_plugin_config_in, plugin_config_revision, plugin_config_revision_in,
@@ -585,3 +586,4 @@ use discovery::*;
 pub use discovery::{PluginHostEnv, is_supported_system_tool};
 use format::FormatterProcessEnv;
 pub use format::{FormatFailure, execute_format_provider};
+pub use identity::{formatter_probe_marker, verify_formatter_identity};

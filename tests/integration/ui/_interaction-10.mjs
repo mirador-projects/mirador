@@ -124,6 +124,25 @@ async function highlightAndIcons(t, ctx, server) {
     t.eq('folders use the folder Material Symbols glyph inside the same 40px block', [byFile.folder?.glyph, byFile.folder?.size, byFile.folder?.bg, byFile['a.md']?.bg, byFile.folder?.bg === byFile['a.md']?.bg], ['folder', [40, 40], byFile['a.md']?.bg, byFile['a.md']?.bg, true]);
     t.eq('every file icon block is 40px on the shared neutral background', icons.every((icon) => icon.size?.[0] === 40 && icon.size?.[1] === 40 && icon.bg === icons[0].bg), true);
     t.eq('embedded file icons never contain scripts or external references', icons.every((icon) => icon.script === false), true);
+    // Directory sorting icon: swap_vert is part of the UI subset, so the page
+    // never falls back to the 5MB full Material Symbols font.
+    await page.evaluate(`document.fonts.ready.then(() => true)`);
+    const dirRequests = assetsRequested(reqs, server);
+    const sortIcon = await page.evaluate(`(() => {
+      const el = document.querySelector('.dir-sort-open .icon');
+      const button = document.querySelector('.dir-sort-open');
+      return {
+        icon: el?.dataset.icon || '',
+        glyph: el ? getComputedStyle(el, '::before').content : '',
+        family: el ? getComputedStyle(el).fontFamily : '',
+        text: button?.textContent.trim() || '',
+      };
+    })()`);
+    t.eq('directory sort 排序 uses swap_vert from the embedded UI subset and never requests the 5MB fallback',
+      [sortIcon.icon, sortIcon.glyph, sortIcon.text, /Material Symbols Rounded UI/.test(sortIcon.family),
+        dirRequests.some((url) => url.startsWith('/_assets/material-symbols-rounded-ui.woff2')),
+        dirRequests.some((url) => url.startsWith('/_assets/material-symbols-rounded.woff2'))],
+      ['swap_vert', '"swap_vert"', '排序', true, true, false]);
 
     // Source page: highlight assets + on-demand workers.
     reqs.length = 0;

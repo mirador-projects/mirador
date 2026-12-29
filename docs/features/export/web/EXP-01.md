@@ -15,7 +15,9 @@ Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复�
 
 有 JS 时点击 `#export-html` 打开 `#export-menu`（`role="menu"`、`aria-label="导出 HTML"`），按钮设置 `aria-haspopup="menu"`、`aria-controls="export-menu"` 与 `aria-expanded`。菜单包含 `#export-single`（单文件 HTML）与 `#export-offline`（离线包），均为 `role="menuitem"`。打开时聚焦首项；上下键在可用项间循环；Esc 关闭并把焦点还给导出按钮；外部点击、窗口 resize、页面滚动关闭菜单。服务端始终输出 `data-export-offline-url`，离线项始终可用，不再有「当前模式下不可用」的禁用分支。导出运行期间三个按钮全部禁用、菜单保持关闭，禁用按钮的程序化点击不能重新打开菜单；完成后 loading dock 移除，按钮恢复（HTML 按钮先进入 500ms 的 `is-done` 锁）。
 
-窄视口或动作放不下时，`islandhead` 岛把动作折叠进「更多」面板（`.island-head.is-collapsed`）。更多面板里：PNG 点击后保持面板打开以便完成态检查；PDF 关闭面板并调用 `window.print()`；`?download=1` 下载链接先闪 `is-done`，650ms 后关闭面板；其他动作立即关闭面板。从更多面板直接点导出 HTML 时，面板先关闭、导出菜单仍打开并聚焦首项；菜单位置在面板关闭前按按钮当时的位置计算（实测随布局变化，见已知边界）。
+窄视口或动作放不下时，`islandhead` 岛把动作折叠进「更多」面板（`.island-head.is-collapsed`）。更多面板里：PNG 点击后保持面板打开以便完成态检查；PDF 关闭面板并调用 `window.print()`；`?download=1` 下载链接先闪 `is-done`，650ms 后关闭面板；其他动作立即关闭面板。
+
+**导出子菜单与更多面板是父子层**：折叠态点 `#export-html` 时导出菜单打开并聚焦首项，更多面板保持打开（导出按钮仍可见，菜单按可见按钮定位）；Esc 第一次只关导出菜单并把焦点还给可见的导出按钮，第二次才关更多面板；外部点击同时关闭子菜单和父面板；选择「单文件 HTML」或「离线包」后子菜单与父面板一起关闭，焦点回到可见的导出按钮（折叠态回焦「更多」按钮），随后正常进入导出流程。桌面内联的导出菜单没有父层，行为不变。
 
 目录、HTML 原页、源码页和文本页不渲染导出动作。无 JS 降级已移除：不再通过 `html.no-js` 隐藏导出动作，禁用脚本时导出入口不在保证范围。
 
@@ -30,20 +32,20 @@ Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复�
 | 格式化器全关 | 全部可选格式化器被禁用 | Markdown 仍渲染并挂导出岛；`?__mirador=export` 200、`?__mirador=offline&prepare=1` 返回 token | 单元 |
 | 菜单交互 | 打开、上下键、Esc、外点、resize、scroll | 首项聚焦、循环、Esc 回焦、其余关闭；`aria-expanded` 同步 | 浏览器 |
 | busy | 单文件导出挂起期间 | 三按钮禁用、菜单关闭、加载 dock 显示、禁用按钮不能重新打开 | 浏览器 |
-| 更多面板 | 760px 折叠后 | PNG 保持打开；PDF 关闭并打印；下载 650ms 后关闭；导出 HTML 菜单打开但定位随面板关闭时机变化 | 浏览器 |
-| 更多面板已知边界 | 760px 从更多面板点导出 HTML | 面板先关闭、菜单仍打开并聚焦首项；实测位置 27px/487px（另一探测为 8px/8px） | 浏览器 |
+| 更多面板 | 760px 折叠后 | PNG 保持打开；PDF 关闭并打印；下载 650ms 后关闭；普通动作关闭 | 浏览器 |
+| 导出子菜单（折叠态） | 760px 从更多面板点导出 HTML | 子菜单打开聚焦首项，更多面板保持打开、按钮可见、菜单定位在视口内；Esc 逐层关闭并回焦；外点两层一起关 | 浏览器 |
+| 导出命令完成（折叠态） | 从更多面板选择单文件导出 | 子菜单与更多面板一起关闭；导出完成下载 `doc.html`；折叠态回焦「更多」按钮 | 浏览器 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/export/web/EXP-01/README.md`](../../../../tests/fixtures/export/web/EXP-01/README.md)，`doc.md`、`guide.md`、`notes.markdown`、`page.html`、`plain.txt`、`sub/` 与复制的 `pic.png` 等小样例。
 - 单元：`tests/unit_export.rs::web::exp_01_entry_menu_and_permissions`，覆盖动作顺序、data 属性（始终 follow-links=1，无 offline-open/disabled）、非 Markdown、格式化器全关仍可导出与 `?__mirador=export`；菜单角色/焦点/键盘/关闭行为由浏览器场景覆盖，不再逐字断言 `export/menu.ts`/`run.ts` 内部实现。
 - 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定已删除的 trust 分支（`export/menu.ts` 无 `exportOfflineDisabled`/「当前模式下不可用」，`run.ts` 无 `exportOfflineOpen`/`followLinks`/`followExportLinks`）。
-- 集成：`tests/integration/export/web.mjs` 的 `EXP-01`（`_web-01.mjs`），真实二进制与 Chrome 中的菜单键盘/焦点、更多面板与 busy 阻止重开。
+- 集成：`tests/integration/export/web.mjs` 的 `EXP-01`（`_web-01.mjs`），真实二进制与 Chrome 中的菜单键盘/焦点、更多面板父子层（保留父面板、Esc 逐层关闭与回焦、外点两层关闭、选完导出后两层一起关闭并完成下载）、更多面板与 busy 阻止重开。
 - 实现入口：[`src/server/content.rs`](../../../../src/server/content.rs)（`doc_page_head`、`offline_package`）、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_islands`、`island_head_html`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_special_queries`）、[`web/src/islands/export/menu.ts`](../../../../web/src/islands/export/menu.ts)（`createExportMenu`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`mountExport`）、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)。
 
 ## 已知边界
 
-- 从更多面板直接点导出 HTML 时，导出菜单在面板关闭前按按钮当时的位置计算，随后面板关闭且按钮变为不可见；本次实测 760×900 下菜单位置为 `left=27px, top=487px`，更早一次独立探测为 `8px/8px`。菜单可用且聚焦首项，但位置不稳定；记录为待改进的定位边界。
 - 外点关闭导出菜单只关闭不强制回焦；Esc 才把焦点还给 `#export-html`。菜单隐藏后焦点不留在菜单内。
 - 目录路径上的 `?__mirador=export` / `?__mirador=offline` 标记被忽略并渲染目录页（沿用 SEC-05 的「真实文件/目录优先」路由语义），并非 404；只有文件的导出入口按 Markdown 条件返回 404。
 - 更多面板中的 PNG 导出完成后面板保持打开；本次真实浏览器测试中未复现「程序化下载点击导致菜单关闭」，仅验证下载链接的 650ms 延迟关闭。

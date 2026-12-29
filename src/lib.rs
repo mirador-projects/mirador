@@ -18,6 +18,7 @@ pub mod offline;
 pub mod plugin;
 mod plugins;
 pub mod render;
+pub mod roots;
 pub mod server;
 pub mod settings;
 pub mod settings_link;

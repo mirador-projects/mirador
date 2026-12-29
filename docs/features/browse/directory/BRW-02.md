@@ -13,7 +13,7 @@ integration: tests/integration/browse/directory.mjs
 
 触屏：`pointerdown` 落在非 `.row-actions` 的行区域时加 `.is-pressed`（整行高亮），移动超过 8px 取消，`pointerup` 后约 450ms 清除；动作区按下不标记行。操作图标始终可见（不靠 hover 才显示）；工具提示只在 `@media (hover:hover)` 的 hover 或 `:focus-visible` 时显示，因此触摸点按后 `::after` 透明度保持 0，不留下粘性提示。
 
-行操作：服务端为 HTML/XHTML 系文件始终输出来源入口（`?raw=1`）与 `?download=1` 下载，再附一个 `hidden` 的 `.row-more` 容器；目录行只有始终可用的 `?download=zip`。`dirrows` 按“两槽位”整理：内联项 + 隐藏面板项总数不超过 2 时全部内联（`row-actions` 固定约 96px），超过 2 时只保留 1 个内联动作，其余移入 `.page-actions` 并显示“更多”按钮。当前默认模板最多只有来源 + 下载两项，所以内置行不会出现“更多”。
+行操作：服务端为 HTML/XHTML 系文件始终输出来源入口（`?raw=1`）与 `?download=1` 下载，再附一个 `hidden` 的 `.row-more` 容器；目录行只有始终可用的 `?download=zip`。`dirrows` 按“两槽位”整理：内联项 + 隐藏面板项总数不超过 2 时全部内联（`row-actions` 固定约 96px），超过 2 时只保留 1 个内联动作，其余移入 `.page-actions` 并显示“更多”按钮。`more.ts` 打开菜单时清除内层 `.page-actions` 的 `hidden` 并切换外层 `.more-panel`，因此行内动作超过 2 个时菜单条目正常可见可点（`dirrows` 仍把该槽位作为展开状态记录）。当前默认模板最多只有来源 + 下载两项，所以内置行不会出现“更多”。
 
 `more.ts` 统一挂载页头 `.island-more`、文件信息 `.island-meta-menu` 与行内 `.row-more`：
 - 点击触发按钮切换面板 `hidden` 与 `aria-expanded`；Esc 由共享层栈关闭并把焦点留在/还给触发按钮；点击外部关闭（不主动回焦）；点击面板内动作默认立即关闭。
@@ -37,7 +37,7 @@ integration: tests/integration/browse/directory.mjs
 | 目录 zip 入口 | 所有目录行（含归档虚拟目录） | 始终出现 `?download=zip`/`data-zip` | 单元 + HTTP |
 | 媒体行入口 | 图片/音频/视频 | 有 `data-media`/`data-media-src`/`data-media-name`，无 `?raw=1` | 单元 + HTTP |
 | 槽位整理 | 行只有 1/2 项；注入第 3 项 | 1/2 项全部内联且“更多”隐藏；>2 时 1 内联 + 其余入面板 | 浏览器 |
-| 行内菜单可见性 | 注入第 3 项后打开菜单 | 当前实现面板打开但 `.page-actions` 仍 `hidden`，条目宽 0（见已知边界） | 浏览器 |
+| 行内菜单可见性 | 注入第 3 项后打开菜单 | 面板打开、`.page-actions` 可见（`display:flex`）、两个条目宽度 >0 可点；面板高度 >20px | 浏览器 |
 | 页头菜单 | Esc / 外点 / 下载 / 复制 / fake export-png | Esc 回焦；外点关闭不回焦；下载约 650ms 后关闭；复制立即关闭；export-png 保持打开 | 浏览器 |
 | 行内菜单行为 | Esc / 外点 / 程序化下载 / fake export-png | 关闭与延迟规则同页头；下载后仍在原目录 | 浏览器 |
 | 信息菜单 | 390px 打开元数据菜单 | 至少 5 个芯片均可见；Esc 关闭 | 浏览器 |
@@ -56,7 +56,6 @@ integration: tests/integration/browse/directory.mjs
 
 ## 已知边界
 
-- **行内“更多”菜单当前打开为空**：`dirrows.ts` 把 `.row-actions` 里的 `.page-actions` 当作 `state.panel` 并在挂载时设置 `hidden`；`more.ts` 打开时只切换外层 `.more-panel` 的 `hidden`。因此当行内动作超过 2 个时，菜单外壳与 `aria-expanded` 会打开，但 `.page-actions[hidden]` 仍为 `display:none`，条目宽度为 0，鼠标用户看不到也点不到。默认模板最多 2 个动作，所以内置目录行不会触发该问题。更多/延迟/回焦等委托逻辑本身可用（程序化点击条目可验证）。
 - 真实 `#export-png` 开始导出后，菜单保持打开；导出完成时脚本创建并点击的下载锚点被共享层栈视为“外部点击”，菜单随之关闭。`more.ts` 本身不会在完成时主动关闭。
 - 点击外部关闭页头/行内菜单时焦点不会回到触发按钮（只有 Esc 保持/回焦）；这是当前 `layers.ts` + `more.ts` 的实测行为。
 - `more.ts` 没有把焦点移入菜单面板；键盘用户依赖触发按钮自身的焦点位置。

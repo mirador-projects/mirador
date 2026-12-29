@@ -9,11 +9,15 @@ import {
   openPage,
   postForm,
   postJson,
+  setFileBytes,
   toolDigest,
   waitFor,
   waitMounted,
   waitToast,
 } from './_page-helpers.mjs';
+import { runFormatterValidation } from './_page-set06-validate.mjs';
+
+const formatterScript = (command, body = '') => `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "${command} 1.0.0"; exit 0; fi\n${body}\n`;
 
 export const set06 = {
   id: 'SET-06',
@@ -41,7 +45,27 @@ export const set06 = {
             const input = picker.querySelector('.path-picker-input');
             const button = picker.querySelector('.path-picker-button');
             const file = picker.querySelector('input[type="file"]');
-            return { inputName: input?.name, fileInput: file?.name, fileAccept: file?.accept || '', label: picker.querySelector('.path-picker-label')?.textContent || '' };
+            const chip = picker.querySelector('.path-picker-chip');
+            const remove = picker.querySelector('.path-picker-remove');
+            return {
+              inputName: input?.name,
+              fileInput: file?.name,
+              fileAccept: file?.accept || '',
+              label: picker.querySelector('.path-picker-label')?.textContent || '',
+              placeholder: input?.placeholder || '',
+              ariaLabel: input?.getAttribute('aria-label') || '',
+              chip: picker.querySelector('.path-picker-chip-label')?.textContent || '',
+              chipVisible: Boolean(chip && getComputedStyle(chip).display !== 'none'),
+              remove: remove?.textContent || '',
+              removeAria: remove?.getAttribute('aria-label') || '',
+              removeVisible: Boolean(remove && getComputedStyle(remove).display !== 'none'),
+              removeTitle: remove?.title || '',
+              fieldTag: picker.closest('.settings-field')?.tagName || '',
+              fieldTitle: picker.closest('.settings-field')?.querySelector('span')?.textContent || '',
+              state: picker.dataset.state,
+              pathTitle: picker.dataset.pathTitle || '',
+              inputVisible: Boolean(input && input.getBoundingClientRect().width > 0),
+            };
           });
           const formatterNames = pickers.filter((item) => item.inputName?.startsWith('formatter_path_')).map((item) => item.inputName);
           const copyButtons = [...document.querySelectorAll('[data-copy-config]')].map((button) => ({ target: button.dataset.copyConfig, label: button.getAttribute('aria-label'), exists: Boolean(document.querySelector(button.dataset.copyConfig)) }));
@@ -53,6 +77,7 @@ export const set06 = {
             formatterNames,
             uploadValue: document.querySelector('[name="format_max_upload_bytes_value"]')?.value,
             uploadUnit: document.querySelector('[name="format_max_upload_bytes_unit"]')?.value,
+            summaryDesc: document.querySelector('#global-settings-form .settings-summary-desc')?.textContent || '',
             copyButtons,
             hasPathCard: Boolean(document.querySelector('#settings-config-banner')),
             pathIds: ['settings-plugins-path', 'settings-tools-path'].map((id) => document.getElementById(id)?.textContent || ''),
@@ -84,6 +109,28 @@ export const set06 = {
           'formatter_path_stylua', 'formatter_path_tombi',
         ]);
         t.eq('every formatter picker pairs a file input', structure.pickers.every((picker) => picker.fileInput === picker.inputName.replace('formatter_path_', 'formatter_file_')), true);
+        t.eq('formatter pickers start in path mode with 上传文件 and 不填则自动查找', [
+          structure.pickers.every((picker) => picker.state === 'path'),
+          structure.pickers.every((picker) => picker.label === '上传文件'),
+          structure.pickers.every((picker) => picker.placeholder === '不填则自动查找'),
+          structure.pickers.every((picker) => picker.chip === '' && !picker.chipVisible),
+          structure.pickers.every((picker) => !picker.removeVisible),
+          structure.pickers.every((picker) => picker.inputVisible),
+        ], [true, true, true, true, true, true]);
+        t.eq('formatter rows are divs with the label without the 路径 suffix and a preserved aria-label', [
+          structure.pickers.every((picker) => picker.fieldTag === 'DIV'),
+          structure.pickers.every((picker) => picker.fieldTitle.length > 0 && !picker.fieldTitle.endsWith(' 路径')),
+          structure.pickers.every((picker) => picker.ariaLabel === picker.fieldTitle),
+          structure.pickers[0].fieldTitle,
+        ], [true, true, true, 'Web/JSON/文档/配置 · Biome']);
+        t.eq('formatter upload buttons and remove actions carry the approved titles', [
+          structure.pickers.every((picker) => picker.pathTitle === '选择本机可执行文件上传（会替换路径）'),
+          structure.pickers.every((picker) => picker.remove === '移除'),
+          structure.pickers.every((picker) => picker.removeTitle === '移除后可改填服务器路径'),
+          structure.pickers.every((picker) => picker.removeAria.startsWith('移除 ') && picker.removeAria.endsWith(' 上传文件')),
+          structure.pickers[0].removeAria,
+        ], [true, true, true, true, '移除 Biome 上传文件']);
+        t.eq('formatter group summary uses the new empty-state copy', structure.summaryDesc, '没填路径也没上传时，自动查找 PATH 或使用内置格式化器');
         t.eq('formatter picker inputs stay one line', await page.evaluate(`(() => {
           const fields = [...document.querySelectorAll('#global-settings-form .settings-field')].filter((field) => field.querySelector('.path-picker'));
           return fields.length === 9 && fields.every((field) => {
@@ -161,31 +208,147 @@ export const set06 = {
         t.eq('global save does not change the running instance', liveMain.status, 200);
         t.includes('running instance keeps its strict CSP after global save', liveMain.headers.get('content-security-policy') || '', "default-src 'none'");
 
-        // second save still opens confirmation (baseline refreshed)
+        const pickerState = (name) => page.evaluate(`(() => {
+          const input = document.querySelector('input[name="${name}"]');
+          const picker = input.closest('.path-picker');
+          const error = document.getElementById('settings-error-${name}');
+          return {
+            state: picker.dataset.state,
+            chip: picker.querySelector('.path-picker-chip-label')?.textContent || '',
+            action: picker.querySelector('.path-picker-label')?.textContent || '',
+            inputValue: input.value,
+            inputVisible: input.getBoundingClientRect().width > 0,
+            inputFocused: document.activeElement === input,
+            fileCount: picker.querySelector('.path-picker-file').files.length,
+            dataUploaded: input.dataset.uploaded || '',
+            error: error?.textContent || '',
+            errorHidden: error ? error.hidden : true,
+            flags: [...document.querySelectorAll('.settings-summary-flag')].map((el) => el.textContent),
+          };
+        })()`);
+
+        // 0-byte file: error, stays in path mode, nothing selected.
+        await setFileBytes(page, 'input[name="formatter_file_gofmt"]', 'empty.bin', 0);
+        t.eq('a 0-byte formatter file shows the empty-file error and stays in path mode', await pickerState('formatter_path_gofmt'), {
+          state: 'path', chip: '', action: '上传文件', inputValue: '', inputVisible: true, inputFocused: false,
+          fileCount: 0, dataUploaded: '', error: '这个文件是空的，请重新选择。', errorHidden: false, flags: [],
+        });
+
+        // Selected (pending) -> remove: back to an empty, focused path input
+        // with no pending change; selecting again clears the error.
+        await setFileBytes(page, 'input[name="formatter_file_gofmt"]', 'fake-gofmt', 0, { text: formatterScript('gofmt', '# fake-gofmt') });
+        t.eq('choosing a formatter file shows 已选 and 更换文件 and clears the path input', await pickerState('formatter_path_gofmt'), {
+          state: 'selected', chip: '已选：fake-gofmt', action: '更换文件', inputValue: '', inputVisible: false,
+          inputFocused: false, fileCount: 1, dataUploaded: '', error: '', errorHidden: true,
+          flags: ['已修改 1 项'],
+        });
+        await page.evaluate("document.querySelector('input[name=\"formatter_path_gofmt\"]').closest('.path-picker').querySelector('.path-picker-remove').click()");
+        t.eq('removing a selected formatter file restores the empty focused path input', await pickerState('formatter_path_gofmt'), {
+          state: 'path', chip: '', action: '上传文件', inputValue: '', inputVisible: true, inputFocused: true,
+          fileCount: 0, dataUploaded: '', error: '', errorHidden: true, flags: [],
+        });
+
+        // Pending upload: one confirmation item, remove, re-select.
+        const fakeBiome = formatterScript('biome', '# fake-biome');
+        await setFileBytes(page, 'input[name="formatter_file_biome"]', 'fake-biome', 0, { text: fakeBiome });
+        t.eq('selecting a formatter file counts as one change in the section summary', (await pickerState('formatter_path_biome')).flags, ['已修改 1 项']);
+        await page.evaluate("document.querySelector('#global-settings-form button[type=\"submit\"]').click()");
+        t.eq('a pending formatter upload opens the confirmation dialog', await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === true", 2500), true);
+        const uploadConfirm = await page.evaluate(`(() => ({
+          desc: document.getElementById('settings-confirm-desc')?.textContent || '',
+          groups: [...document.querySelectorAll('.settings-confirm-group')].map((group) => ({
+            title: group.querySelector('.settings-confirm-group-title')?.textContent,
+            count: group.querySelector('.settings-confirm-group-count')?.textContent,
+            items: [...group.querySelectorAll('.settings-confirm-item')].map((item) => [item.querySelector('.settings-confirm-field')?.textContent, item.querySelector('.settings-confirm-value')?.textContent]),
+          })),
+        }))()`);
+        t.eq('the confirmation lists the pending upload as one item with the label without 路径', uploadConfirm, {
+          desc: '共 1 项修改，确认后保存到全局配置。',
+          groups: [{ title: '格式化器与工具', count: '1 项', items: [['Web/JSON/文档/配置 · Biome', '上传 fake-biome']] }],
+        });
+        await page.evaluate("document.getElementById('settings-confirm-cancel').click()");
+        await page.evaluate("document.querySelector('input[name=\"formatter_path_biome\"]').closest('.path-picker').querySelector('.path-picker-remove').click()");
+        const biomeAfterRemove = await pickerState('formatter_path_biome');
+        t.eq('removing a pending upload restores the empty focused path input', [
+          biomeAfterRemove.state, biomeAfterRemove.chip, biomeAfterRemove.action, biomeAfterRemove.inputValue,
+          biomeAfterRemove.inputVisible, biomeAfterRemove.inputFocused, biomeAfterRemove.fileCount,
+        ], ['path', '', '上传文件', '', true, true, 0]);
+
+        // Save the upload in place: 已选 becomes 已上传, the hidden input takes
+        // the managed path and the file input is cleared.
+        await setFileBytes(page, 'input[name="formatter_file_biome"]', 'fake-biome', 0, { text: fakeBiome });
+        await page.evaluate("document.querySelector('#global-settings-form button[type=\"submit\"]').click()");
+        t.eq('the second pending upload opens the confirmation', await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === true", 2500), true);
+        await page.evaluate("document.getElementById('settings-confirm-confirm').click()");
+        t.eq('the formatter upload saves with a toast', await waitToast(page), true);
+        const managedTool = join(configDir, 'tools', `biome-${toolDigest(fakeBiome)}`);
+        t.eq('in-place save switches the formatter picker to 已上传 with the managed path hidden in the input', await pickerState('formatter_path_biome'), {
+          state: 'uploaded', chip: '已上传', action: '更换文件', inputValue: managedTool, inputVisible: false,
+          inputFocused: false, fileCount: 0, dataUploaded: '1', error: '', errorHidden: true, flags: [],
+        });
+        t.eq('the uploaded tool file is written and referenced', [await readFile(managedTool, 'utf8'), (await readFile(join(configDir, 'plugins.toml'), 'utf8')).includes(`biome = ${JSON.stringify(managedTool)}`)], [fakeBiome, true]);
+        await waitFor(page, "document.getElementById('mirador-toast') === null", 3000);
+
+        // Saving again with no edits submits directly and keeps the managed path.
+        const pluginsAfterUpload = await readFile(join(configDir, 'plugins.toml'), 'utf8');
+        await page.evaluate("window.__noEditDialogOpened = false; const dialog = document.getElementById('settings-confirm-dialog'); if (dialog) new MutationObserver(() => { if (dialog.open) window.__noEditDialogOpened = true; }).observe(dialog, { attributes: true, attributeFilter: ['open'] });");
+        await page.evaluate("document.querySelector('#global-settings-form button[type=\"submit\"]').click()");
+        t.eq('re-saving an uploaded formatter shows the success toast', await waitToast(page), true);
+        t.eq('re-saving an uploaded formatter does not open the confirmation', await page.evaluate('window.__noEditDialogOpened'), false);
+        t.eq('re-saving an uploaded formatter keeps the managed path in plugins.toml', await readFile(join(configDir, 'plugins.toml'), 'utf8') === pluginsAfterUpload, true);
+        t.eq('re-saving an uploaded formatter keeps the picker in uploaded state', (await pickerState('formatter_path_biome')).state, 'uploaded');
+        await waitFor(page, "document.getElementById('mirador-toast') === null", 3000);
+
+        // A 0-byte replacement in the uploaded state keeps the managed upload.
+        await setFileBytes(page, 'input[name="formatter_file_biome"]', 'empty-biome', 0);
+        t.eq('a 0-byte replacement keeps the uploaded state and managed path', await pickerState('formatter_path_biome'), {
+          state: 'uploaded', chip: '已上传', action: '更换文件', inputValue: managedTool, inputVisible: false,
+          inputFocused: false, fileCount: 0, dataUploaded: '1', error: '这个文件是空的，请重新选择。',
+          errorHidden: false, flags: [],
+        });
+
+        // A second edit on a path-mode field still opens the confirmation.
         await page.evaluate(`(() => {
-          const input = document.querySelector('input[name="formatter_path_biome"]');
-          input.value = '/tmp/set-06-biome-2';
+          const input = document.querySelector('input[name="formatter_path_rustfmt"]');
+          input.value = '/tmp/set-06-rustfmt-2';
           input.dispatchEvent(new Event('input', { bubbles: true }));
           document.querySelector('#global-settings-form button[type="submit"]').click();
         })()`);
         t.eq('a second global edit still opens the confirmation', await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === true", 2500), true);
+        t.eq('the second edit confirmation lists the edited field', await page.evaluate(`[...document.querySelectorAll('.settings-confirm-item')].map((item) => [item.querySelector('.settings-confirm-field')?.textContent, item.querySelector('.settings-confirm-value')?.textContent])`), [['Rust · rustfmt', '/tmp/set-06-rustfmt-2']]);
         await page.evaluate("document.getElementById('settings-confirm-cancel').click()");
 
         for (const [width, height] of [[768, 1024], [390, 844], [320, 720]]) {
           await page.setViewport(width, height);
           await waitFor(page, 'document.documentElement.scrollWidth <= innerWidth', 1200);
           const responsive = await page.evaluate(`(() => {
-            const field = document.querySelector('#global-settings-form .settings-field');
-            const input = field.querySelector('.path-picker-input').getBoundingClientRect();
-            const button = field.querySelector('.path-picker-button').getBoundingClientRect();
+            const pathInput = document.querySelector('input[name="formatter_path_gofmt"]');
+            const pathField = pathInput.closest('.settings-field');
+            const input = pathInput.getBoundingClientRect();
+            const button = pathField.querySelector('.path-picker-button').getBoundingClientRect();
+            const uploadedField = document.querySelector('input[name="formatter_path_biome"]').closest('.settings-field');
+            const chip = uploadedField.querySelector('.path-picker-chip').getBoundingClientRect();
+            const replace = uploadedField.querySelector('.path-picker-button').getBoundingClientRect();
+            const remove = uploadedField.querySelector('.path-picker-remove').getBoundingClientRect();
+            const pickerRect = uploadedField.querySelector('.path-picker').getBoundingClientRect();
+            const sameRow = Math.abs((chip.top + chip.bottom) / 2 - (replace.top + replace.bottom) / 2) <= 2;
             return {
               docWidth: document.documentElement.scrollWidth,
               inputVisible: input.width > 0,
               buttonVisible: button.width > 0,
+              chipText: uploadedField.querySelector('.path-picker-chip-label')?.textContent || '',
+              chipVisible: chip.width > 0 && chip.height > 0,
+              replaceVisible: replace.width > 0,
+              removeVisible: remove.width > 0,
+              sameRow,
+              wrapped: !sameRow && chip.bottom <= replace.top + 1,
+              inside: [chip, replace, remove].every((rect) => rect.left >= pickerRect.left - 1 && rect.right <= pickerRect.right + 1),
             };
           })()`);
           t.eq(`global settings has no horizontal overflow at ${width}px`, responsive.docWidth <= width, true);
           t.eq(`formatter path controls stay visible at ${width}px`, [responsive.inputVisible, responsive.buttonVisible], [true, true]);
+          t.eq(`uploaded formatter row keeps chip and actions visible at ${width}px`, [responsive.chipText, responsive.chipVisible, responsive.replaceVisible, responsive.removeVisible, responsive.inside], ['已上传', true, true, true, true]);
+          t.eq(`uploaded formatter row wraps below 560px at ${width}px`, [responsive.sameRow, responsive.wrapped], width <= 560 ? [false, true] : [true, false]);
         }
         await page.setViewport(1440, 900);
       } finally {
@@ -238,7 +401,7 @@ export const set06 = {
       t.eq('oversized tool upload answers 413', [uploadTooBig.status, uploadTooBig.body.error], [413, '可执行文件超过上传上限（16 字节）']);
       t.eq('rejected upload writes no tool file', JSON.stringify(await readdir(join(configDir, 'tools')).catch(() => [])) === JSON.stringify(toolsBefore), true);
 
-      const toolScript = `#!/bin/sh\nprintf '{"ok":true}'\n# ${Date.now()}\n`;
+      const toolScript = formatterScript('biome', `printf '{"ok":true}'\n# ${Date.now()}`);
       const uploadOk = await postJson(current.clean, current.cookie, {
         ...current.values, action: 'save', format_max_upload_bytes_value: '1024', format_max_upload_bytes_unit: 'B',
       }, { files: [{ name: 'formatter_file_biome', filename: 'biome', bytes: toolScript }] });
@@ -252,11 +415,39 @@ export const set06 = {
       t.includes('uploaded tool path persists to plugins.toml', await readFile(join(configDir, 'plugins.toml'), 'utf8'), `biome = ${JSON.stringify(toolPath)}`);
       t.includes('same-save upload limit persists', await readFile(join(configDir, 'plugins.toml'), 'utf8'), 'format_max_upload_bytes = "1024"');
 
+      // Dual-value rule: a new path + file is a 400 and writes nothing; the
+      // current saved path + a file is an old-page echo and replaces it.
+      current = await fresh();
+      const toolsBeforeDual = (await readdir(join(configDir, 'tools')).catch(() => [])).sort();
+      const pluginsBeforeDual = await readFile(join(configDir, 'plugins.toml'), 'utf8');
+      const dualConflict = await save({ formatter_path_biome: '/tmp/set-06-conflict' }, {
+        files: [{ name: 'formatter_file_biome', filename: 'biome', bytes: '#!/bin/sh\n# conflict\n' }],
+      });
+      t.eq('new formatter path + file is rejected with the approved message', [
+        dualConflict.status, dualConflict.body.error, dualConflict.body.field,
+      ], [400, '格式化器 biome 不能既填路径又上传文件，请刷新页面后重试。', null]);
+      t.eq('the dual-value conflict writes no tool file and leaves plugins.toml unchanged', [
+        await readFile(join(configDir, 'plugins.toml'), 'utf8') === pluginsBeforeDual,
+        JSON.stringify((await readdir(join(configDir, 'tools')).catch(() => [])).sort()) === JSON.stringify(toolsBeforeDual),
+      ], [true, true]);
+
+      const echoBytes = formatterScript('biome', '# echo upload');
+      const echoTool = join(configDir, 'tools', `biome-${toolDigest(echoBytes)}`);
+      const echoSave = await save({ formatter_path_biome: toolPath }, {
+        files: [{ name: 'formatter_file_biome', filename: 'biome', bytes: echoBytes }],
+      });
+      t.eq('current saved path + file treats the path as echo and uploads', [echoSave.status, echoSave.body.uploaded], [200, { formatter_path_biome: echoTool }]);
+      t.eq('echo replacement writes the new tool and keeps the previous one', [
+        await readFile(echoTool, 'utf8'),
+        (await readFile(join(configDir, 'plugins.toml'), 'utf8')).includes(`biome = ${JSON.stringify(echoTool)}`),
+        toolsBeforeDual.includes(`biome-${toolDigest(toolScript)}`),
+      ], [echoBytes, true, true]);
+
       current = await fresh();
       const toolsBeforeStaleUpload = await readdir(join(configDir, 'tools')).catch(() => []);
       const stalePluginUpload = await postJson(current.clean, current.cookie, {
         ...current.values, action: 'save', plugins_revision: oldValues.plugins_revision,
-      }, { files: [{ name: 'formatter_file_biome', filename: 'biome', bytes: '#!/bin/sh\n# stale upload\n' }] });
+      }, { files: [{ name: 'formatter_file_biome', filename: 'biome', bytes: formatterScript('biome', '# stale upload') }] });
       t.eq('stale plugins revision blocks a same-save upload with 409', stalePluginUpload.status, 409);
       t.eq('stale plugins transaction writes no tool file', JSON.stringify(await readdir(join(configDir, 'tools')).catch(() => [])) === JSON.stringify(toolsBeforeStaleUpload), true);
 
@@ -296,6 +487,7 @@ export const set06 = {
         jsonOk.status, jsonOk.body.ok, jsonOk.body.action, jsonOk.body.redirect,
         typeof jsonOk.body.plugins_revision,
       ], [200, true, 'save', '/settings?__mirador=settings', 'string']);
+      t.eq('global JSON path-only save reports an empty uploaded map', jsonOk.body.uploaded, {});
       t.eq('global JSON save has no settings_revision or trust_revision field', ['settings_revision' in jsonOk.body, 'trust_revision' in jsonOk.body], [false, false]);
       current = await fresh();
       const plain = await postForm(current.clean, current.cookie, { ...current.values, action: 'save', formatter_path_biome: '/tmp/set-06-plain' }, { accept: 'text/html' });
@@ -304,6 +496,8 @@ export const set06 = {
       t.includes('plain global save renders the saved notice', flashPage.text, 'id="settings-saved-status" role="status">全局设置已保存。');
       const afterFlash = await fetchText(current.clean, { headers: { cookie: current.cookie } });
       t.eq('global flash is one-shot', afterFlash.text.includes('全局设置已保存。'), false);
+
+      await runFormatterValidation(t, ctx, server, configDir);
     });
   },
 };

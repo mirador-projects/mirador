@@ -88,8 +88,13 @@ async fn listing_uses_fixed_five_columns_and_folder_first_name_order() {
         );
         assert!(html.contains(label), "{html}");
     }
-    assert_eq!(html.matches("aria-sort=\"none\"").count(), 3, "{html}");
-    assert!(!html.contains("aria-sort=\"ascending\""));
+    // The default name · ascending order is aligned between the desktop header
+    // and the mobile toolbar summary.
+    assert!(
+        html.contains("role=\"columnheader\" aria-sort=\"ascending\""),
+        "{html}"
+    );
+    assert_eq!(html.matches("aria-sort=\"none\"").count(), 2, "{html}");
     assert!(!html.contains("aria-sort=\"descending\""));
     for key in ["name", "size", "time"] {
         assert!(
@@ -103,6 +108,55 @@ async fn listing_uses_fixed_five_columns_and_folder_first_name_order() {
         3
     );
     assert!(html.matches("disabled>").count() >= 3);
+
+    // Mobile sorting skeleton: a sticky toolbar with the default summary and a
+    // server-disabled 排序 button, plus the hidden bottom sheet. No-JS users
+    // still see the default order with a readable summary.
+    for needle in [
+        "<div class=\"dir-toolbar\" data-dir-toolbar role=\"region\" aria-label=\"目录排序\">",
+        "<span class=\"dir-sort-caption\">当前排序：</span>",
+        "<span class=\"dir-sort-value\" data-dir-sort-value>名称 · 升序</span>",
+        "<button class=\"dir-sort-open\" type=\"button\" aria-haspopup=\"dialog\" aria-controls=\"dir-sort-sheet\" aria-expanded=\"false\" disabled>",
+        "data-icon=\"swap_vert\" aria-hidden=\"true\"></span><span>排序</span>",
+        "<div class=\"dir-sheet-scrim\" data-dir-scrim hidden></div>",
+        "<section class=\"dir-sheet\" id=\"dir-sort-sheet\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"dir-sort-title\" hidden>",
+        "<h2 id=\"dir-sort-title\" tabindex=\"-1\">排序</h2>",
+        "class=\"dir-sheet-close\" type=\"button\" aria-label=\"关闭排序\"",
+        "id=\"dir-field-label\">排序依据</div>",
+        "role=\"radio\" aria-checked=\"true\" data-sort-field=\"name\"",
+        "data-sort-field=\"size\"",
+        "data-sort-field=\"time\"",
+        "id=\"dir-dir-label\">排列顺序</div>",
+        "role=\"radio\" aria-checked=\"true\" data-sort-dir=\"asc\">升序</button>",
+        "role=\"radio\" aria-checked=\"false\" data-sort-dir=\"desc\">降序</button>",
+        "class=\"dir-sort-hint\" id=\"dir-sort-hint\">名称：A → Z</p>",
+        "class=\"dir-sheet-done\" type=\"button\">完成</button>",
+    ] {
+        assert!(
+            html.contains(needle),
+            "missing mobile sort skeleton {needle}: {html}"
+        );
+    }
+    assert_eq!(
+        html.matches("data-sort-field=\"").count(),
+        3,
+        "three field radios: {html}"
+    );
+    assert_eq!(
+        html.matches("data-sort-dir=\"").count(),
+        2,
+        "two direction segments: {html}"
+    );
+    // The toolbar sits above the list and the sheet outside the card; the
+    // desktop table header is still rendered in the HTML for >720 layouts.
+    let toolbar_at = html.find("data-dir-toolbar").expect("toolbar");
+    let head_at = html.find("class=\"dir-head\"").expect("dir head");
+    let list_at = html.find("class=\"dir-list\"").expect("dir list");
+    let sheet_at = html.find("id=\"dir-sort-sheet\"").expect("sort sheet");
+    assert!(
+        toolbar_at < list_at && list_at < head_at && head_at < sheet_at,
+        "toolbar/list/head/sheet order: {html}"
+    );
 
     let rows = row_tags(&html);
     // Directories first, then files, each group lowercased-name ascending.

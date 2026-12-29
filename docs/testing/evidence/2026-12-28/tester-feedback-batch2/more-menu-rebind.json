@@ -1,0 +1,49 @@
+{
+  "capturedAt": "2026-12-29T11:14:28.672Z",
+  "binary": "target/release/mirador",
+  "steps": [
+    {
+      "step": "load-wide",
+      "collapsed": false
+    },
+    {
+      "step": "first-narrow",
+      "collapsed": true
+    },
+    {
+      "step": "second-narrow-rebind",
+      "collapsed": true
+    }
+  ],
+  "base": "http://127.0.0.1:52673",
+  "more": {
+    "expanded": "true",
+    "panelHidden": false,
+    "panelBox": {
+      "left": 20,
+      "top": 188.4,
+      "width": 150,
+      "height": 332
+    },
+    "slotHidden": false,
+    "actionCount": 7,
+    "visibleCount": 7,
+    "labels": [
+      "搜索",
+      "复制",
+      "下载",
+      "源码",
+      "导出图片",
+      "导出 PDF",
+      "导出 HTML"
+    ],
+    "firstActionBox": {
+      "width": 138,
+      "height": 44
+    },
+    "withinViewport": true
+  },
+  "afterEscape": {
+    "panelHidden": true
+  }
+}

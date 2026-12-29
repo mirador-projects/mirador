@@ -62,6 +62,18 @@ async function pngPaletteProbe(t, page, server) {
   })()`);
   await page.waitFor(`(() => { const img = document.getElementById('red-probe'); return Boolean(img && img.complete && img.naturalWidth > 0); })()`, 3000);
   const articleWidth = await page.evaluate(`document.querySelector('.markdown-body').getBoundingClientRect().width`);
+  // Record the done lock from the moment it starts; measuring "remaining" time
+  // after PNG pixel inspection is sensitive to how long that inspection takes.
+  await page.evaluate(`(() => {
+    const el = document.getElementById('export-png');
+    window.__pngDone = { start: 0, end: 0 };
+    const observer = new MutationObserver(() => {
+      const now = performance.now();
+      if (el.classList.contains('is-done') && !window.__pngDone.start) window.__pngDone.start = now;
+      if (window.__pngDone.start && !el.classList.contains('is-done') && !el.disabled && !window.__pngDone.end) window.__pngDone.end = now;
+    });
+    observer.observe(el, { attributes: true, attributeFilter: ['class', 'disabled'] });
+  })()`);
   await click(page, '#export-png');
   await waitForDownload(page, 1, 12000);
   const meta = await downloadMeta(page, 0);
@@ -76,8 +88,16 @@ async function pngPaletteProbe(t, page, server) {
   t.eq('PNG output has rendered content beyond the background', png.coloredPixels > 500, true);
   await page.evaluate(`document.getElementById('export-png').click()`);
   t.eq('the done lock blocks a second PNG run', await page.evaluate(`window.__downloads.length`), 1);
-  const recovered = await waitRecovery(page, '#export-png');
-  t.eq('PNG button recovers after the done lock', [recovered >= 400 && recovered <= 2500, await page.evaluate(`({ disabled: document.getElementById('export-png').disabled, icon: document.querySelector('#export-png .icon')?.dataset.icon })`)], [true, { disabled: false, icon: 'image' }]);
+  const lock = await page.evaluate(`(async () => {
+    const started = performance.now();
+    while (performance.now() - started < 3000) {
+      if (window.__pngDone && window.__pngDone.end) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return window.__pngDone;
+  })()`);
+  const lockMs = lock && lock.start > 0 && lock.end > 0 ? lock.end - lock.start : -1;
+  t.eq('PNG button recovers after the done lock', [lockMs >= 400 && lockMs <= 2500, await page.evaluate(`({ disabled: document.getElementById('export-png').disabled, icon: document.querySelector('#export-png .icon')?.dataset.icon })`)], [true, { disabled: false, icon: 'image' }]);
 }
 
 async function pngFilename(t, page, server) {

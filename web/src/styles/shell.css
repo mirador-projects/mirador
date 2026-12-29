@@ -604,7 +604,7 @@ button.action:disabled { cursor: default; }
 /* Centered file title in the global topbar. */
 .topbar-title {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  max-width: min(40vw, 420px); pointer-events: none;
+  max-width: min(40vw, 420px); pointer-events: auto;
 }
 .topbar-title h1 {
   margin: 0; padding: 0; border: 0;
@@ -612,7 +612,16 @@ button.action:disabled { cursor: default; }
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 @media (max-width: 900px) {
-  .topbar-title { max-width: 44vw; }
+  /* The full name moves under the topbar as the breadcrumb's current item, so
+     a page with a breadcrumb current item never shows a topbar title. Pages
+     without one keep the title in the row between the button groups; it
+     shrinks and ellipsizes instead of overlapping or wrapping out of the bar. */
+  body:has(.gap-crumb .crumbs .current) .topbar-title { display: none; }
+  .topbar { flex-wrap: nowrap; }
+  .topbar-title {
+    position: static; left: auto; top: auto; transform: none;
+    flex: 1 1 auto; min-width: 0; max-width: none; text-align: center;
+  }
   .topbar-title h1 { font-size: 16px; }
 }
 
@@ -817,7 +826,9 @@ mark.find-hit.is-active { background: var(--md-sys-color-primary); color: var(--
    scrolls. Mobile keeps normal document scrolling.
    ------------------------------------------------------------------------- */
 @media (min-width: 901px) {
-  html, body { height: 100%; overflow-x: auto; overflow-y: hidden; }
+  /* 固定外壳只作用于应用页面（.app）；导出的 standalone 文档、设置页和根选择页
+     不锁视口，保持原生页面滚动。 */
+  html:has(.app), body:has(.app) { height: 100%; overflow-x: auto; overflow-y: hidden; }
   .app {
     height: 100vh;
     height: 100dvh;
@@ -844,6 +855,9 @@ mark.find-hit.is-active { background: var(--md-sys-color-primary); color: var(--
 
 @media print {
   html, body { height: auto; overflow: visible; }
+  /* The screen viewport lock is scoped by :has(.app), which is more specific
+     than the generic reset above; reset that surface explicitly for print. */
+  html:has(.app), body:has(.app) { height: auto; overflow: visible; }
   .app { height: auto; display: block; }
   .content-card { height: auto; overflow: visible; }
 }

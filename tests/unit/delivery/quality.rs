@@ -169,7 +169,7 @@ mod dlv_05_test_infrastructure {
         }
         assert_eq!(categories.len(), 13);
         assert_eq!(subcategory_count, 21);
-        assert_eq!(ids.len(), 88);
+        assert_eq!(ids.len(), 93);
         assert!(
             !categories
                 .iter()
@@ -181,6 +181,7 @@ mod dlv_05_test_infrastructure {
             "search feature points must stay removed"
         );
         assert!(ids.contains("RUN-10"));
+        assert!(ids.contains("RUN-11"));
         assert!(ids.contains("DLV-05"));
     }
 

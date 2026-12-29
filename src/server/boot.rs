@@ -35,7 +35,7 @@ fn build_runtime(
             startup: effective.clone(),
             effective,
             running: RunningState {
-                root: state.root.clone(),
+                roots: state.roots.clone(),
                 main_port: port,
             },
             listening_tls: tls,
@@ -67,7 +67,7 @@ fn runtime_record(
         pid: std::process::id(),
         started_unix: instance::now_unix(),
         version: env!("CARGO_PKG_VERSION").to_string(),
-        root: instance_ctx.root.to_string_lossy().to_string(),
+        roots: instance_ctx.roots.clone(),
         config_id: Some(instance_ctx.config_id()),
         config_dir: Some(instance_ctx.config_dir().to_string_lossy().to_string()),
         settings_path: Some(instance_ctx.settings_path().to_string_lossy().to_string()),
@@ -159,7 +159,7 @@ async fn serve_until_stop(
 #[allow(clippy::too_many_arguments)]
 pub async fn run(
     cli: Cli,
-    root: PathBuf,
+    roots: RootSet,
     max_preview: u64,
     export_max_bytes: u64,
     limits: Limits,
@@ -181,7 +181,7 @@ pub async fn run(
         .ok()
         .and_then(|dir| std::fs::canonicalize(dir).ok())
         .map(|dir| dir.to_string_lossy().to_string());
-    let mut state = AppState::new(root, max_preview)
+    let mut state = AppState::with_roots(roots, max_preview)
         .with_verbose(cli.verbose)
         .with_tls(tls.is_some())
         .with_export_limits(export_max_bytes, cli.export_max_pages, cli.export_max_depth)
@@ -216,7 +216,7 @@ pub async fn run(
     };
     print_banner(
         &cli,
-        &state.root,
+        &state.roots,
         max_preview,
         port,
         tls.is_some(),
@@ -246,7 +246,7 @@ pub(super) fn format_addr(host: &str, port: u16) -> String {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn print_banner(
     cli: &Cli,
-    root: &Path,
+    roots: &RootSet,
     max_preview: u64,
     port: u16,
     tls: bool,
@@ -274,7 +274,16 @@ pub(super) fn print_banner(
         "mirador {}  单文件离线只读目录与工作区浏览",
         env!("CARGO_PKG_VERSION")
     );
-    println!("  root:        {}", root.display());
+    if roots.is_single() {
+        if let Some(root) = roots.primary_path() {
+            println!("  root:        {}", root.display());
+        }
+    } else {
+        println!("  roots:       {} 个", roots.len());
+        for entry in roots.iter() {
+            println!("  {}: {}", entry.name, entry.path.display());
+        }
+    }
     println!("  listen:      {scheme}://{}", format_addr(&cli.host, port));
     println!("  unit:        {}", instance_ctx.unit_name());
     println!("  config:      {}", instance_ctx.config_dir().display());
@@ -288,7 +297,7 @@ pub(super) fn print_banner(
     );
     if cli.host == "0.0.0.0" || cli.host == "::" {
         eprintln!(
-            "warning: listening on {} exposes the root to the network; use --host 127.0.0.1 for local-only access",
+            "warning: listening on {} exposes the configured roots to the network; use --host 127.0.0.1 for local-only access",
             cli.host
         );
     }

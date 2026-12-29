@@ -2,6 +2,7 @@ import { buildStandaloneHtml } from './standalone';
 import { exportIssuesMessage, confirmPartialExport, dismissExportConfirm } from './confirm';
 import { safeName, flashDone, download, renderPng, type Progress } from './render';
 import { createExportMenu } from './menu';
+import { dismissLayerContaining } from '../../ui/layers';
 import { readExportMaxBytes, readExportMaxPages, readExportMaxDepth } from './embed';
 import { showToast } from '../../utils';
 import { resolvedPalette, resolvedTheme } from '../../theme';
@@ -256,12 +257,23 @@ export function mountExport(): IslandCleanup {
   cleanups.push(() => pdfButton?.removeEventListener('click', onPdfClick));
 
   if (htmlButton && exportMenu) {
+    const closeMenuForCommand = (): void => {
+      exportMenu.close();
+      // The export button may sit inside the collapsed "more" panel; choosing a
+      // command also closes that parent menu and returns focus to whichever
+      // trigger remains visible.
+      dismissLayerContaining(htmlButton, 'parent');
+      const focusTarget = htmlButton.offsetParent !== null
+        ? htmlButton
+        : htmlButton.closest('.island-more')?.querySelector<HTMLElement>('.more-btn') ?? null;
+      focusTarget?.focus({ preventScroll: true });
+    };
     const onHtmlClick = (): void => {
       if (exportMenu.isOpen()) exportMenu.close();
       else exportMenu.open();
     };
     const onSingle = (): void => {
-      exportMenu.close(true);
+      closeMenuForCommand();
       void runSingleHtmlExport(
         name,
         {
@@ -274,7 +286,7 @@ export function mountExport(): IslandCleanup {
       );
     };
     const onOffline = (): void => {
-      exportMenu.close(true);
+      closeMenuForCommand();
       void runOfflineExport(htmlButton, progress);
     };
     const onWindowResize = (): void => exportMenu.close();

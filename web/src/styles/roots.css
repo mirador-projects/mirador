@@ -1,0 +1,466 @@
+/* =========================================================================
+   UI-13 多根选择页（独立 SSR 文档，不属于固定外壳）
+
+   - 页面整页纵向滚动：选择页是固定外壳滚动规则的明确例外，不改动单根页
+     的固定壳规则，只在这里用更高特异性覆盖 html/body。
+   - 所有规则以 .roots-standalone-body 限定作用域；根卡派生变量由
+     src/server/root_page.rs 按根名稳定写入内联自定义属性。
+   - 颜色只取当前色板 token；color-mix() 放在 @supports 中并保留纯色回退。
+   - hover 位移/阴影/文件夹变化只在 @media (hover: hover) 生效；
+     名称截断与 tooltip 的桌面条件统一为 (hover: hover) and (min-width: 641px)。
+   ========================================================================= */
+
+/* 选择页脱离固定外壳：html 作为滚动容器，body 保持 overflow: visible，
+   内容超出视口时整页滚动，不出现卡内滚动条。 */
+html.roots-standalone-html,
+html.roots-standalone-html.js {
+  height: auto;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+body.roots-standalone-body {
+  height: auto;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: visible;
+  background: var(--md-sys-color-background);
+  color: var(--md-sys-color-on-surface);
+}
+
+/* ---- Main canvas ---- */
+.roots-standalone-body .roots-main {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: calc(100% - 48px);
+  max-width: 1200px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding-top: calc(80px + env(safe-area-inset-top, 0px));
+  padding-right: env(safe-area-inset-right, 0px);
+  padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+/* ---- Grid ---- */
+.roots-standalone-body .roots-grid {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.roots-standalone-body .roots-item {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---- Root card: the whole island is one link ---- */
+.roots-standalone-body .root-card {
+  --root-container: var(--md-sys-color-primary-container);
+  --root-hue: 0deg;
+  --root-tilt: -12deg;
+  --root-bleed-x: 10%;
+  --root-bleed-y: 25%;
+  --root-folder-scale: 1;
+  --root-bg: var(--md-sys-color-surface-container-low);
+  --root-folder-color: var(--md-sys-color-primary-container);
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: calc(((100vw - 32px) * 9) / 16);
+  margin: 0;
+  padding: 16px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--md-sys-layout-content-radius);
+  background: var(--md-sys-color-surface-container-low);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-1);
+  font-family: var(--md-ref-typeface-plain);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform var(--md-sys-motion-duration-short-4) var(--md-sys-motion-easing-standard),
+    box-shadow var(--md-sys-motion-duration-short-4) var(--md-sys-motion-easing-standard);
+}
+.roots-standalone-body .root-card:focus {
+  outline: none;
+}
+.roots-standalone-body .root-card:focus-visible {
+  outline: 3px solid var(--md-sys-color-focus-ring);
+  outline-offset: 3px;
+}
+
+/* 纯色 tonal 底 + 实心 folder：无渐变；颜色/色相只在背景层与文件夹上。 */
+.roots-standalone-body .root-card-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--root-bg);
+  filter: hue-rotate(var(--root-hue, 0deg));
+  pointer-events: none;
+}
+.roots-standalone-body .root-card-folder.icon.material-symbols-rounded {
+  position: absolute;
+  right: calc(var(--root-bleed-x, 10%) * -1);
+  bottom: calc(var(--root-bleed-y, 25%) * -1);
+  display: block;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  /* The UI subset's variable opsz axis picks a seam at the huge display size;
+     keep the default optical size so the filled folder stays one solid shape. */
+  font-optical-sizing: none;
+  font-size: calc(clamp(216px, 68vw, 445px) * var(--root-folder-scale, 1));
+  line-height: 1;
+  color: var(--root-folder-color);
+  transform: rotate(var(--root-tilt, -12deg));
+  transform-origin: 50% 50%;
+  pointer-events: none;
+  user-select: none;
+  transition: transform var(--md-sys-motion-duration-short-4) var(--md-sys-motion-easing-standard);
+}
+
+/* 根名：触屏/窄屏完整换行，不截断；桌面 2 行截断在下方 hover 媒体中启用。 */
+.roots-standalone-body .root-card-name {
+  position: relative;
+  z-index: 1;
+  display: block;
+  max-width: 100%;
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--md-ref-typeface-plain);
+  font-size: 23px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}
+
+/* 右下角「进入目录」胶囊：装饰（aria-hidden），不进入链接可访问名称。 */
+.roots-standalone-body .root-card-enter {
+  position: relative;
+  z-index: 1;
+  align-self: flex-end;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  max-width: 100%;
+  padding: 4px 10px 4px 12px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-1);
+  font-family: var(--md-ref-typeface-plain);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.roots-standalone-body .root-card-chevron.icon.material-symbols-rounded {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  transition: transform var(--md-sys-motion-duration-short-4) var(--md-sys-motion-easing-standard);
+}
+
+/* color-mix() 只在支持时启用；回退为纯色 surface-container-low / primary-container。 */
+@supports (color: color-mix(in srgb, red, blue)) {
+  .roots-standalone-body .root-card {
+    --root-bg: color-mix(in srgb, var(--root-container) 18%, var(--md-sys-color-surface));
+    --root-folder-color: color-mix(in srgb, var(--root-container) 74%, var(--md-sys-color-primary));
+  }
+}
+
+/* ---- Responsive: ≥641px (tablet / desktop) ---- */
+@media (min-width: 641px) {
+  .roots-standalone-body .roots-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+  .roots-standalone-body .root-card {
+    padding: 20px;
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="two"] .root-card {
+    min-height: calc((100vw - 72px) * 9 / 32);
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="three"] .root-card {
+    min-height: calc((100vw - 72px) * 3 / 8);
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="two"] .root-card-name {
+    font-size: 26px;
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="three"] .root-card-name {
+    font-size: 20px;
+  }
+  .roots-standalone-body .roots-grid[data-root-count="4"] .root-card-name {
+    font-size: 24px;
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="two"] .root-card-folder {
+    font-size: calc(clamp(210px, 30vw, 430px) * var(--root-folder-scale, 1));
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="three"] .root-card-folder {
+    font-size: calc(clamp(200px, 42vw, 390px) * var(--root-folder-scale, 1));
+  }
+}
+
+/* ---- Responsive: ≥760px (3-column layouts; below this stays at 2) ---- */
+@media (min-width: 760px) {
+  .roots-standalone-body .roots-grid[data-root-columns="two"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="three"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="two"] .root-card {
+    min-height: calc((min(100vw, 1248px) - 72px) * 9 / 32);
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="three"] .root-card {
+    min-height: calc((min(100vw, 1248px) - 96px) / 4);
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="three"] .root-card-name {
+    font-size: clamp(20px, 2vw, 26px);
+  }
+  .roots-standalone-body .roots-grid[data-root-count="2"] .root-card-name {
+    font-size: clamp(26px, 2.4vw, 32px);
+  }
+  .roots-standalone-body .roots-grid[data-root-count="4"] .root-card-name {
+    font-size: clamp(24px, 2vw, 28px);
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="three"] .root-card-folder {
+    font-size: calc(clamp(200px, 29vw, 390px) * var(--root-folder-scale, 1));
+  }
+}
+
+@media (min-width: 1024px) {
+  .roots-standalone-body .root-card {
+    padding: 24px;
+  }
+}
+
+/* ---- Responsive: ≤640px (single column, full names, growing cards) ---- */
+@media (max-width: 640px) {
+  .roots-standalone-body .roots-main {
+    width: calc(100% - 32px);
+    padding-top: calc(88px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+  }
+  .roots-standalone-body .roots-grid {
+    gap: 16px;
+  }
+  .roots-standalone-body .root-card {
+    padding: 16px;
+  }
+  .roots-standalone-body .root-card-name {
+    font-size: 23px;
+  }
+  .roots-standalone-body .root-card-folder.icon.material-symbols-rounded {
+    font-size: calc(clamp(216px, 68vw, 445px) * var(--root-folder-scale, 1));
+  }
+}
+
+@media (max-width: 380px) {
+  .roots-standalone-body .roots-main {
+    width: calc(100% - 24px);
+  }
+  .roots-standalone-body .roots-grid {
+    gap: 12px;
+  }
+  .roots-standalone-body .root-card {
+    min-height: calc(((100vw - 24px) * 9) / 16);
+  }
+  .roots-standalone-body .root-card-name {
+    font-size: 20px;
+  }
+  .roots-standalone-body .root-card-enter {
+    font-size: 12px;
+  }
+}
+
+/* ---- Desktop (hover-capable, >640px): 2-line clamp + aspect-ratio cards ---- */
+@media (hover: hover) and (min-width: 641px) {
+  .roots-standalone-body .roots-grid[data-root-columns="two"] .root-card {
+    min-height: 0;
+    aspect-ratio: 16 / 9;
+  }
+  .roots-standalone-body .roots-grid[data-root-columns="three"] .root-card {
+    min-height: 0;
+    aspect-ratio: 4 / 3;
+  }
+  .roots-standalone-body .root-card-name {
+    display: -webkit-box;
+    max-width: 78%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}
+
+/* ---- Hover / press feedback (hover only moves or lifts the card) ---- */
+@media (hover: hover) {
+  .roots-standalone-body .root-card:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--md-sys-elevation-3);
+  }
+  .roots-standalone-body .root-card:hover .root-card-folder {
+    transform: translateY(-4px) rotate(calc(var(--root-tilt, -12deg) - 2deg));
+  }
+  .roots-standalone-body .root-card:hover .root-card-chevron {
+    transform: translateX(2px);
+  }
+}
+.roots-standalone-body .root-card:active {
+  transform: translateY(1px);
+  box-shadow: var(--md-sys-elevation-2);
+}
+
+/* ---- Short viewports (landscape phones): smaller top/bottom spacing ---- */
+@media (max-height: 520px) {
+  .roots-standalone-body .roots-main {
+    padding-top: calc(68px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* ---- Appearance button (fixed top-right, 44px, safe-area aware) ---- */
+.roots-standalone-body .appearance-wrap {
+  position: fixed;
+  top: calc(24px + env(safe-area-inset-top, 0px));
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  z-index: 70;
+  display: inline-flex;
+  align-items: center;
+}
+.roots-standalone-body .appearance-toggle.icon-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container);
+  color: var(--md-sys-color-on-surface-variant);
+  box-shadow: var(--md-sys-elevation-1);
+  transition:
+    background-color var(--md-sys-motion-duration-short-4) linear,
+    color var(--md-sys-motion-duration-short-4) linear,
+    box-shadow var(--md-sys-motion-duration-short-4) var(--md-sys-motion-easing-standard);
+}
+.roots-standalone-body .appearance-toggle .icon.material-symbols-rounded {
+  width: 22px;
+  height: 22px;
+  font-size: 22px;
+}
+.roots-standalone-body .appearance-toggle[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-extra-small);
+  background: var(--md-sys-color-inverse-surface);
+  color: var(--md-sys-color-inverse-on-surface);
+  font: var(--md-sys-typescale-label-small);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+@media (hover: hover) {
+  .roots-standalone-body .appearance-toggle.icon-btn:hover {
+    background: var(--md-sys-color-surface-container-high);
+    color: var(--md-sys-color-on-surface);
+    box-shadow: var(--md-sys-elevation-2);
+  }
+  .roots-standalone-body .appearance-toggle[data-tip]:hover::after {
+    opacity: 1;
+  }
+}
+.roots-standalone-body .appearance-toggle[data-tip]:focus-visible::after {
+  opacity: 1;
+}
+.roots-standalone-body .appearance-pop {
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 80;
+  max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+}
+@media (max-width: 640px) {
+  .roots-standalone-body .appearance-wrap {
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    right: calc(12px + env(safe-area-inset-right, 0px));
+  }
+}
+
+/* ---- Body-level tooltip portal (mounted once by the roots island) ----
+   视觉与基础尺寸来自 base.css 的共享 `.ui-tooltip`；这里只保留选择页差异：
+   浮层压在页内元素之上但不越过外观浮层，并跟根卡同宽（上限 360px）。 */
+.roots-standalone-body .roots-tooltip {
+  z-index: 60;
+  max-width: min(360px, var(--roots-tip-card-width, 360px));
+}
+.roots-standalone-body .roots-tooltip[hidden] {
+  display: none !important;
+}
+
+/* ---- Reduced motion: no card/folder/arrow movement or popover transition ---- */
+@media (prefers-reduced-motion: reduce) {
+  .roots-standalone-body .root-card,
+  .roots-standalone-body .root-card-folder.icon.material-symbols-rounded,
+  .roots-standalone-body .root-card-chevron.icon.material-symbols-rounded,
+  .roots-standalone-body .appearance-toggle.icon-btn,
+  .roots-standalone-body .appearance-toggle::after {
+    transition: none;
+  }
+  .roots-standalone-body .root-card:hover,
+  .roots-standalone-body .root-card:active {
+    transform: none;
+  }
+  .roots-standalone-body .root-card:hover .root-card-folder {
+    transform: rotate(var(--root-tilt, -12deg));
+  }
+  .roots-standalone-body .root-card:hover .root-card-chevron {
+    transform: none;
+  }
+}
+
+@media print {
+  .roots-standalone-body .appearance-wrap,
+  .roots-standalone-body .roots-tooltip {
+    display: none !important;
+  }
+}

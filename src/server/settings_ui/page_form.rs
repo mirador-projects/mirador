@@ -7,7 +7,7 @@ pub(super) enum SaveErrorDialog {
 }
 
 impl SaveErrorDialog {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             SaveErrorDialog::Confirm => "confirm",
         }
@@ -32,8 +32,23 @@ impl SaveFailure<'_> {
         dialog: SaveErrorDialog,
         status: StatusCode,
     ) -> Response {
+        self.respond_field(message, None, dialog, status).await
+    }
+
+    /// Respond with an explicit form field (used by the structured root-list
+    /// errors); `None` falls back to the message-based mapping for other fields.
+    pub(super) async fn respond_field(
+        &self,
+        message: &str,
+        field: Option<&str>,
+        dialog: SaveErrorDialog,
+        status: StatusCode,
+    ) -> Response {
+        let resolved = field
+            .map(str::to_string)
+            .or_else(|| settings_error_field(message).map(str::to_string));
         if self.json {
-            return save_json_error(message, dialog, status);
+            return save_json_error_field(message, resolved.as_deref(), dialog, status);
         }
         let _ = dialog;
         render_settings_page(
@@ -43,7 +58,7 @@ impl SaveFailure<'_> {
             None,
             Some(self.form),
             None,
-            Some(message),
+            Some((message, resolved.as_deref())),
             status,
         )
         .await
@@ -53,6 +68,16 @@ impl SaveFailure<'_> {
 /// True when the settings form is submitting in place and expects a JSON
 /// outcome instead of a new HTML document.
 pub(super) fn wants_json_response(headers: &HeaderMap) -> bool {
+    accepts_media(headers, "application/json")
+}
+
+/// True when the in-place global settings save asks for streamed progress
+/// events (NDJSON) so the confirmation dialog can show `（3/9）`.
+pub(super) fn wants_ndjson_response(headers: &HeaderMap) -> bool {
+    accepts_media(headers, "application/x-ndjson")
+}
+
+fn accepts_media(headers: &HeaderMap, expected: &str) -> bool {
     headers
         .get(header::ACCEPT)
         .and_then(|value| value.to_str().ok())
@@ -60,13 +85,32 @@ pub(super) fn wants_json_response(headers: &HeaderMap) -> bool {
             value.split(',').any(|part| {
                 part.split(';')
                     .next()
-                    .is_some_and(|media| media.trim().eq_ignore_ascii_case("application/json"))
+                    .is_some_and(|media| media.trim().eq_ignore_ascii_case(expected))
             })
         })
 }
 
+/// Shared busy row for both confirmation dialogs. It is revealed only when a
+/// save takes long enough to be noticed; the global formatter save streams
+/// progress counts into it.
+pub(super) const CONFIRM_BUSY_ROW: &str = "<div class=\"settings-confirm-busy\" id=\"settings-confirm-busy\" hidden>\
+<div class=\"settings-confirm-busy-line\"><span class=\"settings-confirm-spinner\" aria-hidden=\"true\"></span>\
+<span class=\"settings-confirm-busy-text\" id=\"settings-confirm-busy-text\" role=\"status\" aria-live=\"polite\">正在保存设置…</span></div>\
+<div class=\"settings-confirm-progress\" id=\"settings-confirm-progress\" role=\"progressbar\" aria-label=\"格式化器校验进度\" aria-valuemin=\"0\" aria-valuemax=\"0\" aria-valuenow=\"0\" hidden><span class=\"settings-confirm-progress-fill\" id=\"settings-confirm-progress-fill\"></span></div></div>";
+
 pub(super) fn save_json_error(
     message: &str,
+    dialog: SaveErrorDialog,
+    status: StatusCode,
+) -> Response {
+    save_json_error_field(message, settings_error_field(message), dialog, status)
+}
+
+/// JSON save failure with an explicit field (structured root-list errors keep
+/// their dynamic `root_name_{id}` / `root_path_{id}` / `root_rows` field).
+pub(super) fn save_json_error_field(
+    message: &str,
+    field: Option<&str>,
     dialog: SaveErrorDialog,
     status: StatusCode,
 ) -> Response {
@@ -75,7 +119,7 @@ pub(super) fn save_json_error(
         serde_json::json!({
             "ok": false,
             "error": message,
-            "field": settings_error_field(message),
+            "field": field,
             "dialog": dialog.name(),
         }),
     )
@@ -92,16 +136,19 @@ pub(super) async fn settings_save_early_error(
     if wants_json {
         return save_json_error(message, SaveErrorDialog::Confirm, status);
     }
-    error_page(state, status, message, false).await
+    error_page(state, None, status, message, false).await
 }
 
 /// Map a server-side settings error back to the form field that caused it, so
 /// the page can mark, reveal and focus that field from inside the open dialog.
 /// The form owns validation for most values; these mappings cover the checks
-/// that only the server can perform (ports, root, TLS, plugin
-/// revision) and the server-side echoes of client checks.
+/// that only the server can perform (ports, TLS, plugin revision) and the
+/// server-side echoes of client checks. Root-list errors carry their own
+/// dynamic `root_name_{id}` / `root_path_{id}` / `root_rows` field instead.
 pub(super) fn settings_error_field(message: &str) -> Option<&'static str> {
     const FIELDS: &[(&str, &str)] = &[
+        ("TLS 证书不能既填", "tls_cert_path"),
+        ("TLS 私钥不能既填", "tls_key_path"),
         ("TLS 证书路径", "tls_cert_path"),
         ("TLS 私钥路径", "tls_key_path"),
         ("不要同时选择 TLS", "tls_cert_path"),
@@ -113,7 +160,6 @@ pub(super) fn settings_error_field(message: &str) -> Option<&'static str> {
         ("监听地址", "host"),
         ("端口必须", "port"),
         ("无法监听", "port"),
-        ("根目录", "root"),
         ("--max-preview", "max_preview_value"),
         ("--export-max-bytes", "export_max_bytes_value"),
         ("--archive-max-bytes", "archive_max_bytes_value"),
@@ -187,14 +233,18 @@ pub(super) fn settings_config_banner(
 /// Confirmation dialog shown before a settings save.
 pub(super) fn settings_dialogs_html(
     form: Option<&HashMap<String, String>>,
-    confirm_error: Option<&str>,
+    confirm_error: Option<(&str, Option<&str>)>,
 ) -> String {
     let confirm_action = match form.and_then(|form| form.get("action")).map(String::as_str) {
         Some("restart") => "restart",
         _ => "save",
     };
     let confirm_field_attr = confirm_error
-        .and_then(settings_error_field)
+        .and_then(|(message, field)| {
+            field
+                .map(str::to_string)
+                .or_else(|| settings_error_field(message).map(str::to_string))
+        })
         .map(|field| format!(" data-confirm-field=\"{field}\""))
         .unwrap_or_default();
     let confirm_open_attr = if confirm_error.is_some() {
@@ -209,7 +259,7 @@ pub(super) fn settings_dialogs_html(
     } else {
         " hidden"
     };
-    let confirm_error_text = escape_html(confirm_error.unwrap_or(""));
+    let confirm_error_text = escape_html(confirm_error.map(|(message, _)| message).unwrap_or(""));
     format!(
         "<dialog class=\"settings-profile-dialog settings-confirm-dialog\" id=\"settings-confirm-dialog\" aria-modal=\"true\" aria-labelledby=\"settings-confirm-title\"{confirm_open_attr}>\
          <form class=\"settings-profile-form\" id=\"settings-confirm-form\" method=\"dialog\">\
@@ -220,6 +270,7 @@ pub(super) fn settings_dialogs_html(
          <div class=\"settings-dialog-error-area\" id=\"settings-confirm-error-area\"{confirm_error_hidden}>\
          <p class=\"settings-profile-error\" id=\"settings-confirm-error\" role=\"alert\"{confirm_error_hidden}>{confirm_error_text}</p>\
          <button class=\"action settings-dialog-goto\" type=\"button\" id=\"settings-confirm-goto\" hidden>定位到问题字段</button></div>\
+         {busy}\
          <div class=\"settings-profile-actions\"><button class=\"action\" type=\"button\" id=\"settings-confirm-cancel\">取消</button>\
          <button class=\"action primary\" type=\"button\" id=\"settings-confirm-confirm\">确认保存</button></div>\
          </form></dialog>",
@@ -227,6 +278,7 @@ pub(super) fn settings_dialogs_html(
         icon = icon("description"),
         confirm_error_hidden = confirm_error_hidden,
         confirm_error_text = confirm_error_text,
+        busy = CONFIRM_BUSY_ROW,
     )
 }
 
@@ -234,6 +286,8 @@ pub(super) fn settings_dialogs_html(
 pub(super) struct TlsEditor {
     pub(super) cert_path: String,
     pub(super) key_path: String,
+    pub(super) cert_uploaded: bool,
+    pub(super) key_uploaded: bool,
     pub(super) current: String,
     pub(super) clear_label: String,
 }
@@ -242,6 +296,7 @@ pub(super) fn tls_editor_state(
     form: Option<&HashMap<String, String>>,
     effective: &crate::settings::EffectiveSettings,
     listening_tls: bool,
+    tls_dir: &Path,
 ) -> TlsEditor {
     let value = |name: &str, fallback: String| settings_field_value(form, name, fallback);
     let tls_clear = settings_checked(form, "tls_clear", false);
@@ -261,13 +316,28 @@ pub(super) fn tls_editor_state(
             .map(|path| path.to_string_lossy().to_string())
             .unwrap_or_default(),
     );
+    let cert_uploaded = is_uploaded_tls_path(tls_dir, &tls_cert_path, "cert.pem");
+    let key_uploaded = is_uploaded_tls_path(tls_dir, &tls_key_path, "key.pem");
     let tls_configured = effective.tls_cert.is_some() && effective.tls_key.is_some();
     let current_tls = match (&effective.tls_cert, &effective.tls_key, listening_tls) {
-        (Some(cert), Some(key), true) => format!(
-            "当前监听：HTTPS。已配置证书 {}，私钥 {}。",
-            cert.display(),
-            key.display()
-        ),
+        (Some(cert), Some(key), true) => {
+            let cert_managed = is_uploaded_tls_path(tls_dir, &cert.to_string_lossy(), "cert.pem");
+            let key_managed = is_uploaded_tls_path(tls_dir, &key.to_string_lossy(), "key.pem");
+            match (cert_managed, key_managed) {
+                (true, true) => "当前监听：HTTPS。证书和私钥已上传。".to_string(),
+                (true, false) => {
+                    format!("当前监听：HTTPS。证书已上传，私钥 {}。", key.display())
+                }
+                (false, true) => {
+                    format!("当前监听：HTTPS。证书 {}，私钥已上传。", cert.display())
+                }
+                (false, false) => format!(
+                    "当前监听：HTTPS。已配置证书 {}，私钥 {}。",
+                    cert.display(),
+                    key.display()
+                ),
+            }
+        }
         (Some(_), Some(_), false) => {
             "当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。".to_string()
         }
@@ -287,6 +357,8 @@ pub(super) fn tls_editor_state(
     TlsEditor {
         cert_path: tls_cert_path,
         key_path: tls_key_path,
+        cert_uploaded,
+        key_uploaded,
         current: current_tls,
         clear_label: tls_clear_label,
     }
@@ -303,6 +375,7 @@ pub(super) struct SettingsFormInput<'a> {
     pub(super) values: EditorValues,
     pub(super) tls: &'a TlsEditor,
     pub(super) plugin_overrides: &'a std::collections::BTreeMap<String, bool>,
+    pub(super) confirm_error: Option<(&'a str, Option<&'a str>)>,
 }
 
 pub(super) fn checked(flag: bool) -> &'static str {
@@ -325,6 +398,12 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
     let (mark_host, panel_host) = help_html("host");
     let (mark_port, panel_port) = help_html("port");
     let (mark_root, panel_root) = help_html("root");
+    let roots_error = input.confirm_error.and_then(|(message, field)| {
+        field
+            .filter(|field| is_root_error_field(field))
+            .map(|field| (message, field))
+    });
+    let roots_editor = roots_editor_html(&input.values.roots, roots_error);
     let host_local = selected(input.values.host == "127.0.0.1");
     let host_all = selected(input.values.host == "0.0.0.0");
     let host_custom_option = if input.values.host != "127.0.0.1" && input.values.host != "0.0.0.0" {
@@ -348,7 +427,7 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
          <option value=\"0.0.0.0\"{host_all}>对外开放（0.0.0.0，局域网可访问）</option>\
          {host_custom_option}</select></label>{panel_host}
          <label class=\"settings-field\"><span>监听端口{mark_port}</span><input name=\"port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port}\" required></label>{panel_port}\
-         <label class=\"settings-field\"><span>根目录{mark_root}</span><input name=\"root\" type=\"text\" autocomplete=\"off\" spellcheck=\"false\" value=\"{root}\" required></label>{panel_root}\
+         <div class=\"settings-field settings-roots-field\"><span>根目录{mark_root}</span>{roots_editor}</div>{panel_root}\
          </div></details>",
         open_attr = input.open_attr,
         chevron = input.chevron,
@@ -356,7 +435,7 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
         host_all = host_all,
         host_custom_option = host_custom_option,
         port = escape_html(&input.values.port),
-        root = escape_html(&input.values.root),
+        roots_editor = roots_editor,
     )
 }
 
@@ -423,6 +502,30 @@ pub(super) fn settings_tls_section(input: &SettingsFormInput<'_>) -> String {
     let (mark_tls_cert, panel_tls_cert) = help_html("tls_cert_path");
     let (mark_tls_key, panel_tls_key) = help_html("tls_key_path");
     let (mark_verbose, panel_verbose) = help_html("verbose");
+    let cert_picker = path_picker_html(&PathPickerInput {
+        field_name: "tls_cert_path",
+        file_name: "tls_cert_file",
+        value: &input.tls.cert_path,
+        placeholder: "/path/to/cert.crt",
+        path_title: "选择本机证书上传（会替换路径）",
+        accept: Some(".crt,.pem,.cer,application/x-pem-file"),
+        file_aria_label: "上传 TLS 证书",
+        remove_aria_label: "移除 TLS 证书",
+        input_aria_label: None,
+        uploaded: input.tls.cert_uploaded,
+    });
+    let key_picker = path_picker_html(&PathPickerInput {
+        field_name: "tls_key_path",
+        file_name: "tls_key_file",
+        value: &input.tls.key_path,
+        placeholder: "/path/to/key.key",
+        path_title: "选择本机私钥上传（会替换路径）",
+        accept: Some(".key,.pem,application/x-pem-file"),
+        file_aria_label: "上传 TLS 私钥",
+        remove_aria_label: "移除 TLS 私钥",
+        input_aria_label: None,
+        uploaded: input.tls.key_uploaded,
+    });
     format!(
         "<details class=\"settings-group settings-disclosure\"{open_attr}>\
          <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">TLS 与诊断</span>\
@@ -430,24 +533,16 @@ pub(super) fn settings_tls_section(input: &SettingsFormInput<'_>) -> String {
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
          <p class=\"settings-path\">{current_tls}</p>\
-         <div class=\"settings-field\"><span>TLS 证书服务器路径{mark_tls_cert}</span><div class=\"path-picker\">\
-         <input class=\"path-picker-input\" name=\"tls_cert_path\" value=\"{tls_cert_path}\" placeholder=\"/path/to/cert.crt\" autocomplete=\"off\" spellcheck=\"false\">\
-         <label class=\"path-picker-button\" title=\"选择本机证书文件上传\"><span class=\"path-picker-label\">选择文件</span>\
-         <input class=\"path-picker-file\" type=\"file\" name=\"tls_cert_file\" accept=\".crt,.pem,.cer,application/x-pem-file\" aria-label=\"上传 TLS 证书\"></label>\
-         </div></div>{panel_tls_cert}\
-         <div class=\"settings-field\"><span>TLS 私钥服务器路径{mark_tls_key}</span><div class=\"path-picker\">\
-         <input class=\"path-picker-input\" name=\"tls_key_path\" value=\"{tls_key_path}\" placeholder=\"/path/to/key.key\" autocomplete=\"off\" spellcheck=\"false\">\
-         <label class=\"path-picker-button\" title=\"选择本机私钥文件上传\"><span class=\"path-picker-label\">选择文件</span>\
-         <input class=\"path-picker-file\" type=\"file\" name=\"tls_key_file\" accept=\".key,.pem,application/x-pem-file\" aria-label=\"上传 TLS 私钥\"></label>\
-         </div></div>{panel_tls_key}\
+         <div class=\"settings-field\"><span>TLS 证书{mark_tls_cert}</span>{cert_picker}</div>{panel_tls_cert}\
+         <div class=\"settings-field\"><span>TLS 私钥{mark_tls_key}</span>{key_picker}</div>{panel_tls_key}\
          {tls_clear_label}\
          <label class=\"settings-check\"><input type=\"checkbox\" name=\"verbose\"{verbose}><span>输出请求日志{mark_verbose}</span></label>{panel_verbose}\
          </div></details>",
         open_attr = input.open_attr,
         chevron = input.chevron,
         current_tls = escape_html(&input.tls.current),
-        tls_cert_path = escape_html(&input.tls.cert_path),
-        tls_key_path = escape_html(&input.tls.key_path),
+        cert_picker = cert_picker,
+        key_picker = key_picker,
         tls_clear_label = input.tls.clear_label,
         verbose = checked(input.values.verbose),
     )

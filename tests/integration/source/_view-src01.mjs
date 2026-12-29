@@ -104,6 +104,7 @@ export async function runSrc01(t, ctx) {
       ['/data.jsonc', 'JSONC', 'language-json'],
       ['/events.jsonl', 'JSON Lines', 'language-json'],
       ['/config.toml', 'TOML', 'language-toml'],
+      ['/config.repo', 'INI', 'language-ini'],
       ['/app.properties', 'Properties', 'language-properties'],
       ['/notes.rst', 'reStructuredText', ''],
       ['/page.dtd', 'DTD', 'language-xml'],

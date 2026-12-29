@@ -24,10 +24,13 @@ integration: tests/integration/settings/page.mjs
 
 表单 `POST /settings?__mirador=settings`（`multipart/form-data`）包含 6 个默认收起的
 `details.settings-group`：服务、内容与预览、导出、资源限制、TLS 与诊断、插件与能力。
-字段全集：`host`/`port`/`root`；`max_preview`（隐藏基值 + `max_preview_value`/`_unit`）、
+字段全集：`host`/`port`/根列表配对行 `root_name_{id}`/`root_path_{id}`（根列表编辑器与
+字段/错误契约见 SET-11）；`max_preview`（隐藏基值 + `max_preview_value`/`_unit`）、
 `archive_max_depth`；导出 `export_max_bytes`（隐藏 + 值/单位）、
 `export_max_pages`、`export_max_depth`；8 项资源限制（大小项同样拆值/单位）；TLS 证书/私钥
-路径与文件上传、`verbose`；每个非核心（格式化器）插件开关、`plugins_form`、`csrf`、`settings_revision`；
+的 `.path-picker`（标题 `TLS 证书`/`TLS 私钥`，路径输入占位 `/path/to/cert.crt`/`/path/to/key.key`，
+`上传文件` 按钮与 `移除 TLS 证书`/`移除 TLS 私钥` 动作）、`verbose`；每个非核心（格式化器）
+插件开关、`plugins_form`、`csrf`、`settings_revision`；
 操作按钮「保存」（`action=save`）与「保存并重启」（`action=restart`）。运行单元页**不渲染**
 `html_port`、`safe`、`trusted`、`security_level`、Trust 路径/编辑器、`formatter_path_*`、
 `format_max_upload_bytes`、`port_tries`、`settings_port`、`profile_name`、
@@ -38,8 +41,9 @@ integration: tests/integration/settings/page.mjs
 页面输出「实例信息」卡（运行单元、配置目录、共享配置的插件与格式化器路径及复制按钮，无
 Trust 行）、「运行状态」卡（实际监听端口与根目录，无 HTML 第二 origin 行）与条件性的「已保存
 待重启」卡（根目录、监听端口；无 HTML 端口）。表单初值按“当前运行值 + 已保存 profile”回显。
-`#settings-unit-baseline` 输出硬编码 HTML 转义的 JSON 基线（不含 `html_port`/`safe` 与已移除的搜索键），用于
-确认清单判断是否真的改动。普通表单保存走 303 + 一次性 flash「设置已保存。」；JSON 保存不写
+`#settings-unit-baseline` 输出硬编码 HTML 转义的 JSON 基线（不含 `html_port`/`safe`、已移除的搜索键
+与根列表）；根列表单独输出有序的 `#settings-roots-baseline`（`[{name,path}]`，见 SET-11），
+用于确认清单判断是否真的改动。普通表单保存走 303 + 一次性 flash「设置已保存。」；JSON 保存不写
 页面 flash，由前端原地 Toast。会话失效时返回 404 结束页。
 
 服务端保存失败以 400 重渲染：保留表单值、错误转义、确认弹窗携带 `data-open-confirm`、
@@ -53,11 +57,12 @@ Trust 行）、「运行状态」卡（实际监听端口与根目录，无 HTML
 | 页面外壳与安全头 | 任意运行单元 | title、`js` 外壳、settings 岛、无顶栏；严格 CSP + `frame-ancestors 'none'`、XFO/Referrer/no-store/nosniff | 单元 + 集成 |
 | 折叠组 | 初始 HTML | 6 组顺序固定、全部收起；插件区 2 个嵌套组（核心能力 6 张只读卡片、格式化器）收起；摘要副标题「核心能力与可选格式化器」 | 单元 + 集成 |
 | 字段全集/排除 | 渲染字段名集合 | 运行单元字段齐全；插件开关只有格式化器（`format-prettier`/`format-prettier-java` 等），无 `plugin:ext-*`；无 `no_search` 与 5 个搜索限制、无 `html_port`/`safe`/Trust/全局/端口回退/旧字段 | 单元 + 集成 |
+| TLS 路径选择器 | 渲染 | 2 个 `.path-picker`（`TLS 证书`/`TLS 私钥`，无「服务器路径」后缀）；路径态渲染输入框 +「上传文件」+ 移除动作；基线 JSON 记录 `tls_*_path` 与已上传标记 | 单元 |
 | 实例/运行状态卡 | 运行单元、配置目录、端口、根目录 | 卡片与复制目标存在（无 Trust 行）；运行卡只有监听端口与根目录 | 单元 + 集成 |
 | 分组摘要 | 服务 / 内容与预览 | 「监听地址、端口与根目录」/「预览上限与压缩包嵌套深度」，无 HTML 第二 origin/安全模式 | 集成（渲染文本） |
 | 待重启卡 | 保存新根目录但不重启 | 运行卡保留旧值；待重启卡列保存根目录（不改监听端口）；表单回显保存值；无 HTML 端口行 | 单元 + 集成 |
 | flash | 普通 POST 保存 / JSON 保存 | 303 后一次性显示「设置已保存。」；JSON 不写 flash | 单元 + 集成 |
-| 错误回填与转义 | root 含 `<script>`；自定义 host 含 `<script>`+空白 | 400；值/错误/dialog 全部转义；其它编辑保留 | 单元 + 集成 |
+| 错误回填与转义 | `root_path_0` 含 `<script>`；自定义 host 含 `<script>`+空白 | 400；值/错误/dialog 全部转义；首错行 `aria-invalid`/`settings-error-{field}`；`data-confirm-field="root_path_0"`；其它编辑保留 | 单元 + 集成 |
 | 保存并重启按钮 | 表单底部 | 两个 submit 按钮 value/text 精确 | 单元 + 集成 |
 
 ## 验证映射

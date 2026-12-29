@@ -198,7 +198,7 @@ pub(super) fn settings_test_app(root: &Path, config_dir: &Path, tls: bool) -> (R
     let generated = settings_link::generate_in_dir(&instance_dir).unwrap();
     let context = Arc::new(RuntimeContext::new(
         config_dir.to_path_buf(),
-        root.to_path_buf(),
+        mirador::roots::RootSet::single_default(root.to_path_buf()),
         "unitcode".to_string(),
         config_dir.join("run").join("locks").join("unit.lock"),
         location,
@@ -208,7 +208,7 @@ pub(super) fn settings_test_app(root: &Path, config_dir: &Path, tls: bool) -> (R
             startup: effective.clone(),
             effective,
             running: RunningState {
-                root: root.to_path_buf(),
+                roots: mirador::roots::RootSet::single_default(root.to_path_buf()),
                 main_port: 8000,
             },
             listening_tls: tls,
@@ -220,8 +220,8 @@ pub(super) fn settings_test_app(root: &Path, config_dir: &Path, tls: bool) -> (R
         instance: context,
         save_lock: Arc::new(tokio::sync::Mutex::new(())),
     });
-    let state = AppState::new(root.to_path_buf(), 0)
-        .with_tls(tls)
-        .with_runtime(runtime);
+    // The settings process only binds loopback and always serves plain HTTP;
+    // `tls` describes the main listener reported in the editor status.
+    let state = AppState::new(root.to_path_buf(), 0).with_runtime(runtime);
     (settings_app(state), generated.token)
 }

@@ -19,3 +19,5 @@ mod set_08_save_confirm_feedback;
 mod set_09_help_disclosure;
 #[path = "page/set10.rs"]
 mod set_10_tls_editor_https;
+#[path = "page/set11.rs"]
+mod set_11_root_list_editor;

@@ -10,7 +10,7 @@ pub(super) struct EditorContext<'a> {
 pub(super) struct EditorValues {
     pub(super) host: String,
     pub(super) port: String,
-    pub(super) root: String,
+    pub(super) roots: Vec<RootRowValue>,
     pub(super) max_preview: String,
     pub(super) max_preview_value: String,
     pub(super) max_preview_unit: String,
@@ -26,7 +26,7 @@ pub(super) struct EditorValues {
 pub(super) fn editor_values(
     form: Option<&HashMap<String, String>>,
     ctx: &EditorContext<'_>,
-    root_default: String,
+    error_field: Option<&str>,
 ) -> EditorValues {
     let snapshot = ctx.snapshot;
     let baseline = ctx.baseline;
@@ -34,7 +34,8 @@ pub(super) fn editor_values(
     let value = |name: &str, fallback: String| settings_field_value(form, name, fallback);
     let host = value("host", effective.host.clone());
     let port = value("port", displayed_port_string(snapshot, baseline, true));
-    let root = value("root", root_default);
+    let baseline_roots = baseline.roots.clone().unwrap_or_default();
+    let roots = root_editor_values(form, &baseline_roots, error_field);
     let max_preview = value("max_preview", effective.max_preview.clone());
     let (max_preview_default_value, max_preview_default_unit) = split_size_display(&max_preview);
     let max_preview_value = value("max_preview_value", max_preview_default_value);
@@ -50,7 +51,7 @@ pub(super) fn editor_values(
     EditorValues {
         host,
         port,
-        root,
+        roots,
         max_preview,
         max_preview_value,
         max_preview_unit,
@@ -69,6 +70,7 @@ pub(super) struct BaselineMapInput<'a> {
     baseline: &'a crate::settings::StoredSettings,
     snapshot: &'a RuntimeSnapshot,
     effective: &'a crate::settings::EffectiveSettings,
+    tls_dir: &'a Path,
 }
 
 /// Port baselines use the same displayed value as the form.
@@ -111,10 +113,6 @@ pub(super) fn settings_baseline_map(
             }
         };
         baseline_map.insert(
-            "root".to_string(),
-            baseline.root.clone().unwrap_or_default(),
-        );
-        baseline_map.insert(
             "max_preview".to_string(),
             aligned_size(
                 baseline.max_preview.as_deref().unwrap_or(""),
@@ -150,6 +148,17 @@ pub(super) fn settings_baseline_map(
             "tls_key_path".to_string(),
             baseline.tls_key.clone().unwrap_or_default(),
         );
+        // A managed TLS file baseline is the uploaded state, not a plain path;
+        // without the marker the freshly rendered uploaded picker would look
+        // dirty (and showing 「已移除」 after removal needs to know this).
+        for (field, value, file_name) in [
+            ("tls_cert_path", baseline.tls_cert.as_deref(), "cert.pem"),
+            ("tls_key_path", baseline.tls_key.as_deref(), "key.pem"),
+        ] {
+            if value.is_some_and(|path| is_uploaded_tls_path(input.tls_dir, path, file_name)) {
+                baseline_map.insert(format!("{field}__uploaded"), "1".to_string());
+            }
+        }
         baseline_map.insert(
             "verbose".to_string(),
             bool_text(baseline.verbose.unwrap_or(false)),
@@ -159,12 +168,11 @@ pub(super) fn settings_baseline_map(
     baseline_map
 }
 
-/// Startup snapshot, profile baseline and root defaults.
+/// Startup snapshot and profile baseline.
 pub(super) struct EditorSetup {
     snapshot: RuntimeSnapshot,
     profile_location: instance::InstanceLocation,
     baseline: crate::settings::StoredSettings,
-    root_default: String,
 }
 
 pub(super) fn editor_setup(runtime: &RuntimeSettings) -> EditorSetup {
@@ -175,22 +183,23 @@ pub(super) fn editor_setup(runtime: &RuntimeSettings) -> EditorSetup {
     snapshot.effective =
         crate::settings::effective_from_stored(&stored_profile, &snapshot.effective);
     runtime.snapshot.lock().unwrap().effective = snapshot.effective.clone();
-    let effective = &snapshot.effective;
-    // The form starts from the run unit's saved root.
+    // The form starts from the run unit's saved roots.
+    let running_root = snapshot
+        .running
+        .roots
+        .primary_path()
+        .map(|path| path.to_string_lossy().to_string())
+        .unwrap_or_default();
     let baseline = settings_baseline(
         &stored_profile,
         snapshot.default_root.as_deref(),
-        &snapshot.running.root.to_string_lossy(),
+        &running_root,
+        &snapshot.running.roots,
     );
-    let root_default = baseline
-        .root
-        .clone()
-        .unwrap_or_else(|| effective.root.to_string_lossy().to_string());
     EditorSetup {
         snapshot,
         profile_location,
         baseline,
-        root_default,
     }
 }
 
@@ -202,22 +211,23 @@ pub(super) async fn render_settings_page(
     flash: Option<SettingsFlash>,
     form: Option<&HashMap<String, String>>,
     error: Option<&str>,
-    confirm_error: Option<&str>,
+    confirm_error: Option<(&str, Option<&str>)>,
     status: StatusCode,
 ) -> Response {
     let EditorSetup {
         snapshot,
         profile_location,
         baseline,
-        root_default,
     } = editor_setup(runtime);
     let effective = &snapshot.effective;
     let ctx = EditorContext {
         snapshot: &snapshot,
         baseline: &baseline,
     };
-    let values = editor_values(form, &ctx, root_default);
-    let tls = tls_editor_state(form, &snapshot.effective, snapshot.listening_tls);
+    let error_field = confirm_error.and_then(|(_, field)| field);
+    let values = editor_values(form, &ctx, error_field);
+    let tls_dir = profile_location.tls_dir();
+    let tls = tls_editor_state(form, &snapshot.effective, snapshot.listening_tls, &tls_dir);
     let settings_revision = crate::settings::settings_revision(&profile_location.settings_path());
     let csrf = format!(
         "<input type=\"hidden\" name=\"csrf\" value=\"{}\">\
@@ -245,11 +255,24 @@ pub(super) async fn render_settings_page(
         baseline: &baseline,
         snapshot: &snapshot,
         effective,
+        tls_dir: &tls_dir,
     });
     let has_saved = profile_location.settings_path().exists();
     let runtime_banner = runtime_status_html(&snapshot, has_saved, &baseline);
     let baseline_json =
         escape_html(&serde_json::to_string(&baseline_map).unwrap_or_else(|_| "{}".to_string()));
+    let roots_baseline: Vec<serde_json::Value> = baseline
+        .roots
+        .as_ref()
+        .map(|map| {
+            map.entries()
+                .iter()
+                .map(|(name, path)| serde_json::json!({ "name": name, "path": path }))
+                .collect()
+        })
+        .unwrap_or_default();
+    let roots_baseline_json =
+        escape_html(&serde_json::to_string(&roots_baseline).unwrap_or_else(|_| "[]".to_string()));
     let confirm_dialog = settings_dialogs_html(form, confirm_error);
     let form_html = settings_form_html(&SettingsFormInput {
         state,
@@ -261,6 +284,7 @@ pub(super) async fn render_settings_page(
         values,
         tls: &tls,
         plugin_overrides: &snapshot.effective.plugins,
+        confirm_error,
     });
     // The settings process always renders with a run-unit runtime that records
     // the shared config directory; never re-read the process environment here.
@@ -270,8 +294,10 @@ pub(super) async fn render_settings_page(
         "<div class=\"content-card settings-standalone-card\" id=\"settings-page\" data-session-ms=\"{session_ms}\">\
          <header class=\"settings-standalone-head\"><h1>设置</h1></header>\
          {notice}{config_banner}{runtime_banner}{form_html}\
-         <input type=\"hidden\" id=\"settings-unit-baseline\" value=\"{baseline_json}\">{confirm_dialog}</div>",
+         <input type=\"hidden\" id=\"settings-unit-baseline\" value=\"{baseline_json}\">\
+         <input type=\"hidden\" id=\"settings-roots-baseline\" value=\"{roots_baseline_json}\">{confirm_dialog}</div>",
         runtime_banner = runtime_banner,
+        roots_baseline_json = roots_baseline_json,
     );
     settings_document(state, status, body, false).await
 }

@@ -59,10 +59,7 @@ fn root_cli_requires_a_subcommand_and_parses_every_command() {
     assert_eq!(name, "docs");
     assert_eq!(from.as_deref(), Some("base"));
     assert_eq!(options.port, 9123);
-    assert_eq!(
-        options.root.as_deref(),
-        Some(std::path::Path::new("/tmp/docs"))
-    );
+    assert_eq!(options.root, vec!["/tmp/docs".to_string()]);
 
     assert_eq!(
         root_cli(&["settings-link", "abcd2345"]).command,
@@ -216,7 +213,10 @@ fn help_and_version_expose_public_surface_and_consequence_notes() {
         assert!(run.contains(default), "run help missing {default}");
     }
     for note in [
-        "无认证，整个 root 可读",
+        "无认证，所有根目录可读",
+        "单根可用路径（保存为根名 default）或 name:path",
+        "多根每项用 name:path",
+        "相对路径含冒号时写成 ./foo:bar",
         "必须与 --tls-key 同时提供",
         "必须与 --tls-cert 同时提供",
         "0 = 不限制",
@@ -241,7 +241,7 @@ fn defaults_are_stable_for_every_server_option() {
     let cli = parse_cli(&[]);
     assert_eq!(cli.host, "127.0.0.1");
     assert_eq!(cli.port, 8000);
-    assert_eq!(cli.root, None);
+    assert!(cli.root.is_empty());
     assert!(!cli.verbose);
     assert_eq!(cli.tls_cert, None);
     assert_eq!(cli.tls_key, None);

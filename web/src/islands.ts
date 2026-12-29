@@ -1,5 +1,6 @@
 import type { IslandDefinition } from './types';
 import { mountAppearance } from './islands/appearance';
+import { mountRoots } from './islands/roots';
 import { mountNav } from './islands/nav';
 import { mountMore } from './islands/more';
 import { mountDirRows } from './islands/dirrows';
@@ -24,6 +25,14 @@ export const islands: Record<string, IslandDefinition> = {
     singleton: true,
     root: () => document.getElementById('appearance-toggle'),
     mount: mountAppearance,
+  },
+  roots: {
+    name: 'roots',
+    when: 'immediate',
+    // The selection page is a standalone document: one portal for the page.
+    singleton: true,
+    root: () => document.querySelector('[data-roots-grid]'),
+    mount: mountRoots,
   },
   nav: {
     name: 'nav',

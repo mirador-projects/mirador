@@ -3,7 +3,9 @@ import { join } from 'node:path';
 import {
   existsSync,
   findFileRecursive,
+  firstRoot,
   freePort,
+  parseRootBlocks,
   parseTomlFlat,
   readRecords,
   readSettings,
@@ -87,7 +89,7 @@ export const feature = {
           cfgNames,
         );
         const settings = await readSettings(cfgNames, expectedName);
-        t.includes(`valid name ${JSON.stringify(rawName)} stores its root`, settings.fields.root, canonicalRoot);
+        t.includes(`valid name ${JSON.stringify(rawName)} stores its root`, firstRoot(settings), canonicalRoot);
         t.eq(
           `valid name ${JSON.stringify(rawName)} uses instances/<trimmed>`,
           existsSync(join(cfgNames, 'instances', expectedName, 'settings.toml')),
@@ -115,7 +117,7 @@ export const feature = {
       t.eq('first run stores format concurrency 3', settings.fields.format_max_concurrency, 3);
       t.eq('first run stores archive depth 3', settings.fields.archive_max_depth, 3);
       t.eq('first run stores folder zip 5M', settings.fields.folder_zip_max_bytes, '5M');
-      t.eq('first run stores its root', settings.fields.root, canonicalRoot);
+      t.eq('first run stores its root', firstRoot(settings), canonicalRoot);
       t.eq('unit directory contains run.lock', existsSync(join(cfg, 'instances', 'unit-first', 'run.lock')), true);
       t.eq('unit directory contains settings.toml.lock', existsSync(join(cfg, 'instances', 'unit-first', 'settings.toml.lock')), true);
       t.eq(
@@ -141,7 +143,7 @@ export const feature = {
         { cwd: temp },
       );
       settings = await readSettings(cfg, 'unit-first');
-      t.eq('stored root wins over a different cwd', settings.fields.root, canonicalRoot);
+      t.eq('stored root wins over a different cwd', firstRoot(settings), canonicalRoot);
       t.eq('stored max_preview survives rerun', settings.fields.max_preview, '7K');
       t.eq('stored export pages survive rerun', settings.fields.export_max_pages, 12);
       t.eq('stored format concurrency survives rerun', settings.fields.format_max_concurrency, 3);
@@ -152,7 +154,7 @@ export const feature = {
       t.eq('unknown top-level field is ignored', settings.text.includes('future_field'), false);
       t.eq('legacy safe key is ignored and dropped', settings.text.includes('safe ='), false);
       t.eq('legacy html_port key is ignored and dropped', settings.text.includes('html_port'), false);
-      t.eq('legacy keys do not change the served root', settings.fields.root, canonicalRoot);
+      t.eq('legacy keys do not change the served root', firstRoot(settings), canonicalRoot);
       t.includes('plugin overrides are retained', settings.text, '[plugins]');
       t.includes('plugin override value is retained', settings.text, 'format-prettier = false');
       t.eq('record default_root is the startup cwd', second.record.default_root, await realpath(temp));
@@ -170,7 +172,7 @@ export const feature = {
         { cwd: root },
       );
       settings = await readSettings(cfg, 'unit-first');
-      t.eq('explicit relative root is canonicalized', settings.fields.root, await realpath(join(root, 'sub')));
+      t.eq('explicit relative root is canonicalized', firstRoot(settings), await realpath(join(root, 'sub')));
       t.eq('explicit max_preview overrides stored', settings.fields.max_preview, '9K');
       t.eq('explicit archive depth overrides stored', settings.fields.archive_max_depth, 5);
       t.eq('explicit folder zip overrides stored', settings.fields.folder_zip_max_bytes, '6M');
@@ -188,17 +190,21 @@ export const feature = {
       await stopChild(third.child);
 
       // --- corrupt / invalid stored settings ---
+      // Malformed TOML now fails startup and leaves both the file and runtime
+      // records untouched; it must never silently fall back to defaults.
+      const validText = await readFile(settingsPath, 'utf8');
       await writeFile(settingsPath, 'not = [valid\n');
-      const corrupt = await start(
-        ['run', 'unit-first', '--root', root, '--host', '127.0.0.1', '--port', String(await freePort())],
-        cfg,
+      const corrupt = runCli(
+        ctx.binary,
+        ['run', 'unit-first', '--root', root, '--host', '127.0.0.1', '--port', '0'],
+        { MIRADOR_CONFIG_DIR: cfg },
       );
-      t.includes('corrupt settings warn on stderr', corrupt.err(), 'warning: could not parse settings');
-      settings = await readSettings(cfg, 'unit-first');
-      t.eq('corrupt settings fall back to defaults', settings.fields.max_preview, '20M');
-      t.eq('corrupt settings lose plugin overrides', settings.text.includes('[plugins]'), false);
-      t.eq('corrupt settings are rewritten as valid TOML', settings.fields.archive_max_depth, 2);
-      await stopChild(corrupt.child);
+      t.eq('corrupt settings fail startup', corrupt.status, 1);
+      t.includes('corrupt settings report a parse error', corrupt.stderr, '运行单元配置无法解析：');
+      t.includes('corrupt settings ask for repair', corrupt.stderr, '请修复该文件后重试');
+      t.eq('corrupt settings are not rewritten', await readFile(settingsPath, 'utf8'), 'not = [valid\n');
+      t.eq('corrupt settings leave no live record', (await readRecords(cfg)).length, 0);
+      await writeFile(settingsPath, validText);
 
       await writeFile(
         settingsPath,
@@ -221,7 +227,7 @@ export const feature = {
         settingsPath,
         (await readFile(settingsPath, 'utf8'))
           .replace('archive_max_bytes = "0"', 'archive_max_bytes = "200M"')
-          .replace('archive_max_depth = 2', 'archive_max_depth = 9'),
+          .replace(/archive_max_depth = \d+/, 'archive_max_depth = 9'),
       );
       const normalized = await start(
         ['run', 'unit-first', '--root', root, '--host', '127.0.0.1', '--port', String(await freePort())],
@@ -268,8 +274,9 @@ export const feature = {
       t.includes('platform config dir is under the temporary HOME', fallbackSettings || '', home);
       t.includes('platform config dir is named mirador', fallbackSettings || '', 'mirador');
       if (fallbackSettings) {
-        const parsed = parseTomlFlat(await readFile(fallbackSettings, 'utf8'));
-        t.eq('fallback config stores the root', parsed.root, canonicalRoot);
+        const parsedRoots = parseRootBlocks(await readFile(fallbackSettings, 'utf8'));
+        t.eq('fallback config stores the root under default', parsedRoots[0]?.name, 'default');
+        t.eq('fallback config stores the root', parsedRoots[0]?.path, canonicalRoot);
       }
       await stopChild(fallback.child);
 
@@ -281,7 +288,7 @@ export const feature = {
       );
       const subCanonical = await realpath(join(root, 'sub'));
       settings = await readSettings(join(temp, 'cfg-cwd'), 'cwdunit');
-      t.eq('default root is the canonical cwd', settings.fields.root, subCanonical);
+      t.eq('default root is the canonical cwd', firstRoot(settings), subCanonical);
       t.eq('record default_root is the canonical cwd', cwdUnit.record.default_root, subCanonical);
       await stopChild(cwdUnit.child);
 
@@ -292,7 +299,7 @@ export const feature = {
         join(temp, 'cfg-link-root'),
       );
       settings = await readSettings(join(temp, 'cfg-link-root'), 'linkroot');
-      t.eq('symlinked root resolves to its canonical target', settings.fields.root, canonicalRoot);
+      t.eq('symlinked root resolves to its canonical target', firstRoot(settings), canonicalRoot);
       t.eq('record root matches the canonical root', linkRooted.record.root, canonicalRoot);
       await stopChild(linkRooted.child);
 

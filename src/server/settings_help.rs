@@ -35,7 +35,7 @@ const FIELD_HELP: &[HelpEntry] = &[
         meaning: "mirador 接受连接的网络地址。「仅本机」只允许本机访问；「对外开放」允许同一局域网的其他设备访问。",
         default: "仅本机（127.0.0.1）",
         advice: "保持仅本机；确需局域网访问时再对外开放",
-        note: "无登录认证；对外开放（0.0.0.0）时，局域网设备可读取整个根目录（含隐藏文件与 .git）。",
+        note: "无登录认证；对外开放（0.0.0.0）时，局域网设备可读取所有根目录（含隐藏文件与 .git）。",
     },
     HelpEntry {
         key: "port",
@@ -48,10 +48,10 @@ const FIELD_HELP: &[HelpEntry] = &[
     HelpEntry {
         key: "root",
         title: "根目录",
-        meaning: "mirador 对外提供的根目录。仅此目录内的文件可被浏览与导出。",
-        default: "启动时所在目录",
-        advice: "单独的只读资料目录",
-        note: "保存后写入运行单元配置；当前运行不改根目录。重启后按新根目录生效。",
+        meaning: "mirador 对外提供的根目录。仅这些目录内的文件可被浏览与导出；有多个根时，先选择目录再进入。",
+        default: "启动时所在目录（名称 default）",
+        advice: "每个根使用单独的只读资料目录",
+        note: "保存后写入运行单元配置；当前运行不改根目录。重启后按新的根目录列表生效；根数大于 1 时，首页先进入目录选择页。根名支持中文、字母、数字、空格与 - _ .，不能是 . 或 ..，不能包含 /、\\、: 或控制字符，不能使用 _assets、_format、_nav、_archive 这些保留名称，也不能重名；长度不超过 24 个字符。",
     },
     HelpEntry {
         key: "max_preview",
@@ -128,10 +128,10 @@ const FIELD_HELP: &[HelpEntry] = &[
     HelpEntry {
         key: "archive_cache_bytes",
         title: "压缩包解压缓存上限",
-        meaning: "解压缓存占用的磁盘空间上限。超过上限时自动清理较早的缓存，再次查看时重新解压。",
+        meaning: "打开压缩包时会先解压到系统临时目录；占用超过此上限时自动清理最久未用的缓存，再次查看时重新解压；正常退出 mirador 后缓存会自动删除。",
         default: "4 GB",
         advice: "可提高到 16 GB",
-        note: "缓存可随时清理，不影响原压缩包；仍受临时目录磁盘空间限制。",
+        note: "修改上限后需保存并重启才生效，重启时也会清空当前缓存；缓存仍受临时目录磁盘空间限制。",
     },
     HelpEntry {
         key: "folder_zip_max_bytes",
@@ -167,16 +167,16 @@ const FIELD_HELP: &[HelpEntry] = &[
     },
     HelpEntry {
         key: "tls_cert_path",
-        title: "TLS 证书服务器路径",
-        meaning: "HTTPS 证书链文件的服务器路径。需与「TLS 私钥服务器路径」同时填写。",
+        title: "TLS 证书",
+        meaning: "HTTPS 证书链文件。填服务器上的路径，或上传本机文件，只留一种。",
         default: "留空（不启用 HTTPS）",
         advice: "仅在需要 HTTPS 时配置",
-        note: "只填证书或私钥任一项会校验失败。可填服务器绝对路径，或上传本机文件到当前实例的 tls/；同时提供时上传优先。",
+        note: "选了文件会替换路径；移除文件后可改填路径。证书和私钥要一起配。",
     },
     HelpEntry {
         key: "tls_key_path",
-        title: "TLS 私钥服务器路径",
-        meaning: "与证书配对的私钥文件的服务器路径。",
+        title: "TLS 私钥",
+        meaning: "与证书配对的私钥文件。填服务器上的路径，或上传本机文件，只留一种。",
         default: "留空（不启用 HTTPS）",
         advice: "私钥文件权限设为 600，且不要放在站点根目录内",
         note: "证书与私钥不匹配时启动失败。",
@@ -363,9 +363,9 @@ fn plugin_copy(record: &crate::plugin::PluginRecord) -> HelpCopy {
         copy.note = entry.note.to_string();
     } else if let Some(command) = descriptor.id.strip_prefix("format-system-") {
         copy.meaning = format!("调用本机安装的 {command} 格式化源码。mirador 不附带该工具。");
-        copy.default = "启用；路径留空时从 PATH 自动探测".to_string();
+        copy.default = "启用；不填路径也不上传时从 PATH 自动查找".to_string();
         copy.advice = format!("已安装 {command} 时保持启用");
-        copy.note = "未找到可执行文件时不生效；可在卡片下方配置路径或上传文件。".to_string();
+        copy.note = "下方可填路径或上传文件，只留一种；找不到可执行文件时不生效。".to_string();
     } else {
         copy.meaning = if descriptor.description.trim().is_empty() {
             "外部格式化插件，提供额外的源码格式化能力。".to_string()

@@ -89,8 +89,9 @@ export function mountIslandHead(): IslandCleanup {
   const more = head.querySelector<HTMLElement>('.island-more');
   const meta = head.querySelector<HTMLElement>('.island-meta');
   const panel = more?.querySelector<HTMLElement>('.page-actions');
+  const morePanel = more?.querySelector<HTMLElement>('.more-panel');
   const button = more?.querySelector<HTMLElement>('.more-btn');
-  if (!actions || !more || !meta || !panel) return archiveCleanup;
+  if (!actions || !more || !meta || !panel || !morePanel) return archiveCleanup;
   const metaMenu = head.querySelector<HTMLElement>('.island-meta-menu');
   const metaPanel = metaMenu?.querySelector<HTMLElement>('.meta-panel');
   const metaPanelBody = metaMenu?.querySelector<HTMLElement>('.meta-panel-body');
@@ -106,7 +107,11 @@ export function mountIslandHead(): IslandCleanup {
   function expand(): void {
     if (!collapsed) return;
     for (const node of inlineNodes) actions!.appendChild(node);
-    panel!.hidden = true;
+    // `panel` is only the action slot inside the popup; the outer
+    // `.more-panel` is what more.ts opens and closes. Hiding the slot here
+    // used to leave an opened menu empty after any resize that rebinds the
+    // collapsed/expanded state.
+    morePanel!.hidden = true;
     button?.setAttribute('aria-expanded', 'false');
     head!.classList.remove('is-collapsed');
     collapsed = false;
@@ -180,7 +185,7 @@ export function mountIslandHead(): IslandCleanup {
     expand();
     expandMeta();
     head.classList.remove('is-collapsed', 'is-meta-collapsed');
-    panel.hidden = true;
+    morePanel.hidden = true;
     button?.setAttribute('aria-expanded', 'false');
     metaPanel.hidden = true;
     metaButton.setAttribute('aria-expanded', 'false');

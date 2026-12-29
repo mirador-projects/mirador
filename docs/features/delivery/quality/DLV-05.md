@@ -13,7 +13,7 @@ integration: tests/integration/delivery/quality.mjs
 
 功能测试基础设施：
 
-- `tests/feature-taxonomy.json` 是唯一功能树（13 大类、21 小类、88 个功能点）。
+- `tests/feature-taxonomy.json` 是唯一功能树（13 大类、21 小类、93 个功能点）。
 - `tests/run-feature.mjs` 自动发现 `tests/integration/<category>/<subcategory>.mjs` 的 `features` 场景；按功能 ID/大类/小类过滤；按小类拆子进程并行（`--jobs`，默认最多 4）；每个场景把夹具复制到临时目录，结束后清理；输出逐场景 PASS/FAIL 与汇总，零断言/崩溃/缺少结果均判失败。
 - `tests/support/harness.mjs` 提供真实二进制启动（临时配置目录、端口、运行单元、设置页链接、可选 TLS/extra args）、HTTP 请求、CDP 浏览器控制、PTY（Expect）、临时夹具复制、自签证书生成、网络限速与 loading 事件记录。浏览器默认使用当前 Chrome/Chromium（可用 `CHROME` 覆盖），并声明可悬停细指针以匹配桌面交互。浏览器触发的下载统一由 CDP `Browser.setDownloadBehavior` 定向到系统临时目录（`mirador-chrome-downloads-*`），浏览器关闭时删除；设置 `MIRADOR_KEEP_DOWNLOADS=1` 可保留并打印路径用于调试。测试不会向用户真实 `~/Downloads` 写入文件。
 - 单元测试按大类分 Cargo 目标 `tests/unit_<category>.rs`，小类模块在 `tests/unit/<category>/<subcategory>.rs`，每个功能点一个 `mod`，与规范 frontmatter 对应。

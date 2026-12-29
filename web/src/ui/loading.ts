@@ -315,7 +315,7 @@ export function showLoading(options: LoadingOptions): LoadingHandle {
 function navigationMessage(scene: LoadingScene): string {
   switch (scene) {
     case 'extract':
-      return '正在解压…';
+      return '正在打开压缩包…';
     case 'format':
       return '正在格式化…';
     case 'export':

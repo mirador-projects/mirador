@@ -7,6 +7,7 @@ pub(super) async fn handle(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
+    let route = url::resolve_route(&state.roots, uri.path());
     if headers.get(PAGE_API_HEADER).is_some() {
         // A page-data request asks for the same route classification and
         // rendering as a browser document navigation, but wants the structured
@@ -29,7 +30,7 @@ pub(super) async fn handle(
             axum::http::HeaderValue::from_static("document"),
         );
         let secure = state.tls;
-        let response = handle_inner(state, method, uri.clone(), api_headers, query).await;
+        let response = handle_inner(state, route, method, uri.clone(), api_headers, query).await;
         let mut response = page_api_response(response).await;
         if response.headers().get(PAGE_API_BYPASS_HEADER).is_some() {
             response.headers_mut().remove(PAGE_API_BYPASS_HEADER);
@@ -46,7 +47,7 @@ pub(super) async fn handle(
     }
     if is_browser_navigation(&headers) && bypass_cookie_matches(&headers, &uri) {
         let secure = state.tls;
-        let mut response = handle_inner(state, method, uri, headers, query).await;
+        let mut response = handle_inner(state, route, method, uri, headers, query).await;
         append_cookie(
             &mut response,
             &format!(
@@ -57,11 +58,11 @@ pub(super) async fn handle(
         return response;
     }
     if let Some(response) =
-        app_shell::maybe_shell_response(&state, &method, &uri, &headers, &query).await
+        app_shell::maybe_shell_response(&state, &route, &method, &uri, &headers, &query).await
     {
         return response;
     }
-    handle_inner(state, method, uri, headers, query).await
+    handle_inner(state, route, method, uri, headers, query).await
 }
 
 const PAGE_API_HEADER: &str = "x-mirador-page";
@@ -122,7 +123,7 @@ fn append_cookie(response: &mut Response, value: &str) {
 enum PageApiResponse {
     Page {
         #[serde(flatten)]
-        payload: PagePayload,
+        payload: Box<PagePayload>,
     },
     Redirect {
         status: u16,
@@ -154,7 +155,9 @@ async fn page_api_response(response: Response) -> Response {
     let status = response.status();
     if let Some(payload) = response.extensions().get::<PagePayload>().cloned() {
         let payload_status = payload.status;
-        return match serde_json::to_value(PageApiResponse::Page { payload }) {
+        return match serde_json::to_value(PageApiResponse::Page {
+            payload: Box::new(payload),
+        }) {
             Ok(value) => json_response(status, value),
             Err(_) => json_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -235,14 +238,17 @@ async fn page_api_response(response: Response) -> Response {
 
 pub(super) async fn handle_inner(
     state: AppState,
+    route: ResolvedRoute,
     method: Method,
     uri: Uri,
     headers: HeaderMap,
     query: HashMap<String, String>,
 ) -> Response {
+    let root = route.target.root().cloned();
     if method != Method::GET && method != Method::HEAD {
         return error_page(
             &state,
+            root.as_ref(),
             StatusCode::METHOD_NOT_ALLOWED,
             "这个操作暂时不支持",
             false,
@@ -252,22 +258,102 @@ pub(super) async fn handle_inner(
     let is_head = method == Method::HEAD;
 
     let raw_path = uri.path();
-    let decoded = match percent_decode_str(raw_path).decode_utf8() {
-        Ok(value) => value,
-        Err(_) => {
-            return error_page(&state, StatusCode::BAD_REQUEST, "地址格式不正确", is_head).await;
-        }
+    let (root_entry, rel) = match resolve_scoped_target(&state, route, &uri, is_head).await {
+        Ok(target) => target,
+        Err(response) => return response,
     };
-    let rel = decoded.trim_start_matches('/');
-    if let Some(refused) = preflight_path(&state, rel, is_head).await {
+    let root = Some(&root_entry);
+    let root_path = root_entry.entry.path.as_path();
+
+    if let Some(refused) = preflight_path(&state, root, rel.as_str(), is_head).await {
         return refused;
     }
 
-    if let Some(request) = archive::detect(&state.root, rel).await {
-        return handle_archive(&state, &request, raw_path, &uri, &query, &headers, is_head).await;
+    if let Some(request) = archive::detect(root_path, &rel).await {
+        return handle_archive(
+            &state,
+            &root_entry,
+            &request,
+            &rel,
+            raw_path,
+            &uri,
+            &query,
+            &headers,
+            is_head,
+        )
+        .await;
     }
 
-    let target = match resolve_path(&state.root, rel).await {
+    serve_root_target(
+        &state,
+        &root_entry,
+        raw_path,
+        &rel,
+        &uri,
+        &headers,
+        &query,
+        is_head,
+    )
+    .await
+}
+
+/// Resolve non-content targets (selection page, error pages, root redirect)
+/// and return the root + root-relative path for content requests.
+async fn resolve_scoped_target(
+    state: &AppState,
+    route: ResolvedRoute,
+    uri: &Uri,
+    is_head: bool,
+) -> Result<(RequestRoot, String), Response> {
+    match route.target {
+        RouteTarget::BadPath => Err(error_page(
+            state,
+            None,
+            StatusCode::BAD_REQUEST,
+            "地址格式不正确",
+            is_head,
+        )
+        .await),
+        RouteTarget::Selection => Err(root_page::selection_page(state, is_head).await),
+        RouteTarget::UnknownRoot => Err(error_page(
+            state,
+            None,
+            StatusCode::NOT_FOUND,
+            "这个文件不存在，或已被移动",
+            is_head,
+        )
+        .await),
+        RouteTarget::Root {
+            root,
+            rel,
+            redirect_root,
+        } => {
+            if redirect_root {
+                let location = match uri.query() {
+                    Some(query) => format!("{}?{query}", root.urls.root_home()),
+                    None => root.urls.root_home().to_string(),
+                };
+                return Err(redirect(&location));
+            }
+            Ok((root, rel))
+        }
+    }
+}
+
+/// Serve the resolved file/directory/archive path inside one root.
+#[allow(clippy::too_many_arguments)]
+async fn serve_root_target(
+    state: &AppState,
+    root_entry: &RequestRoot,
+    raw_path: &str,
+    rel: &str,
+    uri: &Uri,
+    headers: &HeaderMap,
+    query: &HashMap<String, String>,
+    is_head: bool,
+) -> Response {
+    let root = Some(root_entry);
+    let target = match resolve_path(root_entry.path(), rel).await {
         Ok(path) => path,
         Err(status) => {
             let message = if status == StatusCode::FORBIDDEN {
@@ -275,15 +361,15 @@ pub(super) async fn handle_inner(
             } else {
                 "这个文件不存在，或已被移动"
             };
-            return error_page(&state, status, message, is_head).await;
+            return error_page(state, root, status, message, is_head).await;
         }
     };
-
     let metadata = match tokio::fs::metadata(&target).await {
         Ok(meta) => meta,
         Err(_) => {
             return error_page(
-                &state,
+                state,
+                root,
                 StatusCode::NOT_FOUND,
                 "这个文件不存在，或已被移动",
                 is_head,
@@ -291,43 +377,48 @@ pub(super) async fn handle_inner(
             .await;
         }
     };
-
     if metadata.is_dir() {
         if !raw_path.ends_with('/') {
-            let location = directory_redirect_location(rel, uri.query());
+            let location = root_entry.urls.dir_query(rel, uri.query().unwrap_or(""));
             return redirect(&location);
         }
         if query.get("download").is_some_and(|value| value == "zip") {
-            return directory_zip(&state, &target, rel, &query, is_head).await;
+            return directory_zip(state, root_entry, &target, rel, query, is_head).await;
         }
-        return list_dir(&state, &target, rel, is_head).await;
+        return list_dir(state, root_entry, &target, rel, is_head).await;
     }
-
     if !metadata.is_file() {
-        return error_page(&state, StatusCode::NOT_FOUND, "这个文件无法预览", is_head).await;
+        return error_page(
+            state,
+            root,
+            StatusCode::NOT_FOUND,
+            "这个文件无法预览",
+            is_head,
+        )
+        .await;
     }
-
     // A file path ending in `/` (literal or encoded `%2f`) names a collection,
     // not the file. Python's static server and our archive entries both 404 it.
-    if decoded.ends_with('/') {
+    if decoded_path_ends_with_slash(raw_path) {
         return error_page(
-            &state,
+            state,
+            root,
             StatusCode::NOT_FOUND,
             "这个文件不存在，或已被移动",
             is_head,
         )
         .await;
     }
-
     handle_file(
-        &state,
+        state,
+        root_entry,
         &target,
         rel,
         metadata.len(),
         metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-        &headers,
-        &uri,
-        &query,
+        headers,
+        uri,
+        query,
         is_head,
         None,
     )
@@ -335,9 +426,23 @@ pub(super) async fn handle_inner(
 }
 
 /// Rejects malformed paths with 400 before file or archive handling sees them.
-async fn preflight_path(state: &AppState, rel: &str, is_head: bool) -> Option<Response> {
+async fn preflight_path(
+    state: &AppState,
+    root: Option<&RequestRoot>,
+    rel: &str,
+    is_head: bool,
+) -> Option<Response> {
     if rel.contains('\0') || rel.contains('\\') {
-        return Some(error_page(state, StatusCode::BAD_REQUEST, "地址格式不正确", is_head).await);
+        return Some(
+            error_page(
+                state,
+                root,
+                StatusCode::BAD_REQUEST,
+                "地址格式不正确",
+                is_head,
+            )
+            .await,
+        );
     }
     None
 }
@@ -346,6 +451,7 @@ async fn preflight_path(state: &AppState, rel: &str, is_head: bool) -> Option<Re
 /// small.
 struct FileRequest<'a> {
     state: &'a AppState,
+    root: &'a RequestRoot,
     path: &'a Path,
     rel: &'a str,
     info: FileInfo,
@@ -359,6 +465,7 @@ impl FileRequest<'_> {
     async fn not_found(&self) -> Response {
         error_page(
             self.state,
+            Some(self.root),
             StatusCode::NOT_FOUND,
             "这个文件不存在，或已被移动",
             self.is_head,
@@ -373,14 +480,14 @@ async fn handle_special_queries(req: &FileRequest<'_>) -> Option<Response> {
     let marker = req.query.get("__mirador")?;
     match marker.as_str() {
         "export" => Some(if req.info.kind == Kind::Markdown {
-            render_page(req.state, req.path, req.rel, req.is_head).await
+            render_page(req.state, req.root, req.path, req.rel, req.is_head).await
         } else {
             req.not_found().await
         }),
         "offline" => Some(if req.info.kind != Kind::Markdown {
             req.not_found().await
         } else {
-            offline_package(req.state, req.rel, req.query, req.is_head).await
+            offline_package(req.state, req.root, req.rel, req.query, req.is_head).await
         }),
         _ => None,
     }
@@ -388,26 +495,27 @@ async fn handle_special_queries(req: &FileRequest<'_>) -> Option<Response> {
 
 async fn serve_by_kind(req: &FileRequest<'_>) -> Response {
     let state = req.state;
+    let root = req.root;
     let (path, rel, info, size, is_head) = (req.path, req.rel, &req.info, req.size, req.is_head);
     let raw = req.query.get("raw").is_some_and(|value| value == "1");
     match info.kind {
         Kind::Markdown => {
             let oversized = state.max_preview > 0 && size > state.max_preview;
             if raw || oversized {
-                return source_page(state, path, rel, info, req.mtime, is_head).await;
+                return source_page(state, root, path, rel, info, req.mtime, is_head).await;
             }
-            render_page(state, path, rel, is_head).await
+            render_page(state, root, path, rel, is_head).await
         }
         Kind::Html => {
             if raw {
-                return source_page(state, path, rel, info, req.mtime, is_head).await;
+                return source_page(state, root, path, rel, info, req.mtime, is_head).await;
             }
             // HTML/XHTML is served as the original bytes on the main origin:
             // no mirador shell, no forced charset, no CSP on the document.
-            html_document(state, path, size, is_head).await
+            html_document(state, root, path, size, is_head).await
         }
-        Kind::Text => source_page(state, path, rel, info, req.mtime, is_head).await,
-        Kind::Binary => serve_file(state, path, info, size, false, is_head).await,
+        Kind::Text => source_page(state, root, path, rel, info, req.mtime, is_head).await,
+        Kind::Binary => serve_file(state, root, path, info, size, false, is_head).await,
     }
 }
 
@@ -437,6 +545,7 @@ fn browser_displays_mime(mime: &str) -> bool {
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn handle_file(
     state: &AppState,
+    root: &RequestRoot,
     path: &Path,
     rel: &str,
     size: u64,
@@ -450,6 +559,7 @@ pub(super) async fn handle_file(
     let info = classify(path).await;
     let req = FileRequest {
         state,
+        root,
         path,
         rel,
         info,
@@ -470,8 +580,8 @@ pub(super) async fn handle_file(
     // stylesheet must arrive as CSS even if it is large.
     if !explicit_download && fetch == FetchKind::Subresource && req.info.kind != Kind::Html {
         return match req.info.kind {
-            Kind::Binary => serve_file(state, path, &req.info, size, false, is_head).await,
-            _ => serve_raw(state, path, &req.info, size, is_head).await,
+            Kind::Binary => serve_file(state, root, path, &req.info, size, false, is_head).await,
+            _ => serve_raw(state, root, path, &req.info, size, is_head).await,
         };
     }
 
@@ -481,7 +591,7 @@ pub(super) async fn handle_file(
     // 超过 --max-preview 不再强制下载：Markdown 直接显示轻量源码，文本/源码页
     // 切换轻量模式；只有显式 ?download=1 才返回附件。
     if explicit_download {
-        return serve_file(state, path, &req.info, size, true, is_head).await;
+        return serve_file(state, root, path, &req.info, size, true, is_head).await;
     }
 
     serve_by_kind(&req).await

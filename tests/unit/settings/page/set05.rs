@@ -12,7 +12,8 @@ const EXPECTED_FIELDS: &[&str] = &[
     "settings_revision",
     "host",
     "port",
-    "root",
+    "root_name_0",
+    "root_path_0",
     "max_preview",
     "max_preview_value",
     "max_preview_unit",
@@ -160,6 +161,21 @@ async fn shell_headers_groups_and_field_exclusions() {
     ));
     assert!(html.contains("<button class=\"action primary\" type=\"submit\" name=\"action\" value=\"restart\">保存并重启</button>"));
     assert!(html.contains("当前监听：HTTP。未配置 TLS。"));
+    assert!(html.contains("<span>TLS 证书"));
+    assert!(html.contains("<span>TLS 私钥"));
+    assert!(!html.contains("TLS 证书服务器路径"));
+    assert!(!html.contains("TLS 私钥服务器路径"));
+    assert_eq!(html.matches("class=\"path-picker\"").count(), 2);
+    assert_eq!(
+        html.matches("<span class=\"path-picker-label\">上传文件</span>")
+            .count(),
+        2
+    );
+    assert!(html.contains("placeholder=\"/path/to/cert.crt\""));
+    assert!(html.contains("placeholder=\"/path/to/key.key\""));
+    assert!(html.contains("aria-label=\"移除 TLS 证书\""));
+    assert!(html.contains("aria-label=\"移除 TLS 私钥\""));
+    assert!(!html.contains("data-uploaded=\"1\""));
     assert!(html.contains("id=\"settings-config-banner\""));
     assert!(html.contains("id=\"settings-unit-name\">unit-a<"));
     assert!(html.contains("id=\"settings-runtime-banner\""));
@@ -197,7 +213,8 @@ async fn runtime_cards_baseline_and_pending_state() {
     assert!(html.contains(&format!("title=\"{}\"", h.root.display())));
     assert_eq!(selected_option(&html, "host"), "127.0.0.1");
     assert_eq!(input_value(&html, "port"), "9001");
-    assert_eq!(input_value(&html, "root"), h.root.to_string_lossy());
+    assert_eq!(input_value(&html, "root_name_0"), "default");
+    assert_eq!(input_value(&html, "root_path_0"), h.root.to_string_lossy());
     assert_eq!(input_value(&html, "max_preview_value"), "20");
     assert_eq!(selected_option(&html, "max_preview_unit"), "M");
     assert_eq!(input_value(&html, "export_max_bytes_value"), "50");
@@ -214,7 +231,16 @@ async fn runtime_cards_baseline_and_pending_state() {
     assert_eq!(baseline["port"], "9001");
     assert!(baseline.get("html_port").is_none());
     assert!(baseline.get("safe").is_none());
-    assert_eq!(baseline["root"], h.root.to_string_lossy().as_ref());
+    assert!(
+        baseline.get("root").is_none(),
+        "root list lives in its own baseline, not the flat map"
+    );
+    let roots_baseline: serde_json::Value =
+        serde_json::from_str(&id_value(&html, "settings-roots-baseline")).unwrap();
+    assert_eq!(
+        roots_baseline,
+        serde_json::json!([{ "name": "default", "path": h.root.to_string_lossy() }])
+    );
     assert_eq!(baseline["max_preview"], "20M");
     assert_eq!(baseline["archive_max_bytes"], "200M");
     for removed in [
@@ -240,7 +266,7 @@ async fn runtime_cards_baseline_and_pending_state() {
     std::fs::create_dir_all(&alt).unwrap();
     let mut pending_form = h.valid_form();
     pending_form.set("port", "9001");
-    pending_form.set("root", alt.to_string_lossy());
+    pending_form.set_root("default", &alt);
     let pending = h.post(&cookie, &pending_form, true, &[]).await;
     assert_eq!(pending.status, StatusCode::OK, "{}", pending.body);
     let pending_html = h.page_html(&cookie).await;
@@ -250,10 +276,18 @@ async fn runtime_cards_baseline_and_pending_state() {
     assert!(!pending_html.contains("HTML 第二 origin"));
     assert!(!pending_html.contains("id=\"settings-saved-main-port\""));
     assert!(pending_html.contains(&format!("title=\"{}\"", h.root.display())));
-    assert_eq!(input_value(&pending_html, "root"), alt.to_string_lossy());
+    assert_eq!(input_value(&pending_html, "root_name_0"), "default");
     assert_eq!(
-        h.stored().root.as_deref(),
-        Some(alt.to_string_lossy().as_ref())
+        input_value(&pending_html, "root_path_0"),
+        alt.to_string_lossy()
+    );
+    assert_eq!(
+        h.stored()
+            .roots
+            .as_ref()
+            .and_then(|roots| roots.entries().first())
+            .map(|(name, path)| (name.as_str(), path.as_str())),
+        Some(("default", alt.to_string_lossy().as_ref()))
     );
 }
 
@@ -293,6 +327,7 @@ async fn tls_clear_condition_plain_flash_and_json_no_flash() {
     assert_eq!(payload["action"], "save");
     assert_eq!(payload["redirect"], CLEAN);
     assert_eq!(payload["settings_revision"], h.revision());
+    assert_eq!(payload["uploaded"], serde_json::json!({}));
     let after_json = h.page_html(&cookie).await;
     assert!(
         !after_json.contains("设置已保存。"),
@@ -326,7 +361,7 @@ async fn error_rerender_escapes_and_preserves_form() {
     let before = h.read_settings();
     let mut form = h.valid_form();
     let injected = "<script>alert(\"root\")</script>";
-    form.set("root", injected.to_string());
+    form.set("root_path_0", injected.to_string());
     form.set("max_preview_value", "33".to_string());
     let reply = h.post(&cookie, &form, false, &[]).await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST);
@@ -337,14 +372,28 @@ async fn error_rerender_escapes_and_preserves_form() {
             .contains("&lt;script&gt;alert(&quot;root&quot;)&lt;/script&gt;")
     );
     assert!(reply.body.contains(
-        "data-open-confirm=\"1\" data-confirm-action=\"save\" data-confirm-field=\"root\""
+        "data-open-confirm=\"1\" data-confirm-action=\"save\" data-confirm-field=\"root_path_0\""
     ));
     assert!(
         reply.body.contains(
             "根目录不存在或无法访问：&lt;script&gt;alert(&quot;root&quot;)&lt;/script&gt;"
         )
     );
-    assert_eq!(input_value(&reply.body, "root"), injected);
+    assert_eq!(input_value(&reply.body, "root_path_0"), injected);
+    assert!(
+        reply
+            .body
+            .contains("class=\"settings-root-input settings-root-path\" type=\"text\" name=\"root_path_0\" value=\"&lt;script&gt;alert(&quot;root&quot;)&lt;/script&gt;\" placeholder=\"目录路径\" aria-label=\"根目录路径\" data-label=\"根目录\" autocomplete=\"off\" spellcheck=\"false\" aria-invalid=\"true\">"),
+        "first root error marks the row input: {}",
+        reply.body
+    );
+    assert!(
+        reply.body.contains(
+            "id=\"settings-error-root_path_0\" role=\"alert\">根目录不存在或无法访问：&lt;script&gt;alert(&quot;root&quot;)&lt;/script&gt;</p>"
+        ),
+        "first root error is rendered below its row: {}",
+        reply.body
+    );
     assert_eq!(input_value(&reply.body, "max_preview_value"), "33");
     assert_eq!(
         h.read_settings(),

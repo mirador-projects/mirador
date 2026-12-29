@@ -112,7 +112,7 @@ fn startup_validation_helpers_cover_root_sizes_limits_and_tls() {
     let root = minimal_root(dir.path());
     let root = std::fs::canonicalize(root).unwrap();
     let valid = parse_cli(&["--root", root.to_str().unwrap()]);
-    assert_eq!(valid.resolve_root().unwrap(), root);
+    assert_eq!(valid.resolve_roots().unwrap().primary_path().unwrap(), root);
     assert_eq!(valid.max_preview_bytes().unwrap(), 20 * 1024 * 1024);
     assert_eq!(valid.export_max_bytes_value().unwrap(), 50 * 1024 * 1024);
     assert_eq!(valid.limits().unwrap(), mirador::limits::Limits::default());
@@ -121,7 +121,7 @@ fn startup_validation_helpers_cover_root_sizes_limits_and_tls() {
     let missing = parse_cli(&["--root", dir.path().join("missing").to_str().unwrap()]);
     assert!(
         missing
-            .resolve_root()
+            .resolve_roots()
             .unwrap_err()
             .to_string()
             .contains("无法解析根目录")
@@ -131,7 +131,7 @@ fn startup_validation_helpers_cover_root_sizes_limits_and_tls() {
     let file_root = parse_cli(&["--root", file.to_str().unwrap()]);
     assert!(
         file_root
-            .resolve_root()
+            .resolve_roots()
             .unwrap_err()
             .to_string()
             .contains("根目录不是目录")
