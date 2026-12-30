@@ -260,6 +260,14 @@ export async function workerLog(page) {
 }
 
 export async function clickFormat(page) {
+  // `source` is a when:'visible' island: the server-rendered format toggle
+  // exists before the island binds its click handler. Wait for the mount so a
+  // slow CI runner cannot lose the click before the handler is attached.
+  const mounted = await page.waitFor(
+    "window.__miradorIslands?.mounted.includes('source')",
+    5000,
+  );
+  if (!mounted) throw new Error('source island did not mount before format click');
   await page.evaluate("document.getElementById('format-toggle')?.click()");
 }
 
