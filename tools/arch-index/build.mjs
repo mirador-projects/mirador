@@ -308,6 +308,7 @@ idx.push('node tools/arch-index/query.mjs deps src/server/routing.rs # 出向依
 idx.push('node tools/arch-index/query.mjs sql "SELECT ..."      # 任意 SQL');
 idx.push('scip-cli refs UrlSpace --paths-only                      # Rust 直接查 SCIP（TS 视角见 query.mjs）');
 idx.push('scip-cli analyze --limit 40 --per-check-limit 5          # Rust 架构健康/冗余检查');
+idx.push('node tools/arch-index/health.mjs                   # Rust+TS 健康快照 → .cocoindex_code/architecture/ARCHITECTURE_HEALTH.md');
 idx.push('```');
 idx.push('');
 idx.push('## 刷新顺序');

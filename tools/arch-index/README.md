@@ -98,9 +98,12 @@ node tools/arch-index/query.mjs impact src/server/url.rs --json
 架构健康/冗余扫描（SCIP 静态线索，需按输出提醒逐条人工核对；Rust 在仓库根运行，TS 在 `web/` 运行）：
 
 ```bash
+node tools/arch-index/health.mjs            # 写入 .cocoindex_code/architecture/ARCHITECTURE_HEALTH.md
 scip-cli analyze --limit 40 --per-check-limit 5
 (cd web && scip-cli analyze --limit 20 --per-check-limit 3)
 ```
+
+`health.mjs` 不会自动重建 scip-cli 查询索引；Rust 在仓库根先跑 `scip-cli reindex`（热缓存约 16–40s），TS 在 `web/` 下运行（首次约 3 分钟）。静态线索只用于发现候选，不是架构结论。
 
 ## 覆盖与已知边界
 
