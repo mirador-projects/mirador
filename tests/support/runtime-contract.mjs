@@ -15,6 +15,7 @@
 // a layout or copy change surfaces as a contract failure instead of a generic
 // startup timeout.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -57,6 +58,22 @@ export function instanceLockPath(configDir, code) {
 /** On-demand settings process lock `run/locks/settings-<code>.lock`. */
 export function settingsProcessLockPath(configDir, code) {
   return join(runtimeLockDir(configDir), `settings-${code}.lock`);
+}
+
+/** Stable per-unit settings-process key (mirrors Rust `instance::settings_unit_key`). */
+export function settingsUnitKey(unit) {
+  const hex = createHash('sha256').update(`unit-settings:${unit}`).digest('hex');
+  return `unit-settings-${hex.slice(0, 24)}`;
+}
+
+/** Settings process lock for a run unit, independent of its live runtime code. */
+export function unitSettingsLockPath(configDir, unit) {
+  return settingsProcessLockPath(configDir, settingsUnitKey(unit));
+}
+
+/** Stop protocol file for a run unit's settings process. */
+export function unitSettingsStopPath(configDir, unit) {
+  return settingsStopPath(configDir, settingsUnitKey(unit));
 }
 
 export function globalSettingsProcessLockPath(configDir) {
@@ -421,4 +438,3 @@ export function parseArrayTableSection(text, section) {
   }
   return entries;
 }
-

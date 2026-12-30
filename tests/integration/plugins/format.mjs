@@ -3,6 +3,7 @@ import http from 'node:http';
 import { join } from 'node:path';
 import {
   fetchText,
+  freePort,
   newGlobalSettingsLink,
   newSettingsLink,
   openSettingsLink,
@@ -1252,7 +1253,7 @@ fi`,
         [['--format-max-concurrency', '17'], '格式化并发数不能超过 16'],
         [['--format-max-output-bytes', 'abc'], '--format-max-output-bytes'],
       ]) {
-        const result = runCli(binary, ['run', 'invalid', '--root', root, '--port', '0', ...args], { env: baseEnv });
+        const result = runCli(binary, ['run', 'invalid', '--root', root, '--port', String(await freePort()), ...args], { env: baseEnv });
         t.eq(`CLI rejects ${args.join(' ')}`, result.status !== 0 && `${result.stderr || ''}${result.stdout || ''}`.includes(expected), true);
       }
       t.eq('rejected CLI limits start no run unit or service', await readRuntimeRecords(baseEnv.MIRADOR_CONFIG_DIR), []);

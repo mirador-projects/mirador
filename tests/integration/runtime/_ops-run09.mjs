@@ -6,6 +6,7 @@ import {
   restartRequestPath,
   runtimeRecordPath,
   settingsProcessLockPath,
+  settingsUnitKey,
 } from '../../support/runtime-contract.mjs';
 import {
   cleanUrl,
@@ -241,7 +242,7 @@ export const feature = {
       );
       t.eq('server still answers after stale request cleanup', (await fetch(`${server.url}/`)).status, 200);
 
-      // --- main process exit: settings process exits and cleans link/locks/record ---
+      // --- main process exit: settings page stays alive (no main-lock watch) ---
       const finalLink = newSettingsLink(server);
       const finalOrigin = new URL(finalLink).origin;
       const finalOpened = await openLink(finalLink);
@@ -249,25 +250,29 @@ export const feature = {
       const finalRecord = await waitForUnitRecord(configDir, unit);
       const finalCode = finalRecord.code;
       const finalLinkFile = linkFileForUnit(configDir, unit);
+      const finalUnitKey = settingsUnitKey(unit);
       t.eq('final link file exists before main exit', existsSync(finalLinkFile), true);
-      await server.stop();
+      const finalServer = server;
+      await finalServer.stop({ keepSettings: true });
       server = null;
-      const settingsGone = await waitFor(async () => String(await statusOnly(cleanUrl(finalOrigin))).startsWith('ERR'), { timeout: 8000 });
-      t.eq('settings process exits after the main process stops', settingsGone !== null, true);
-      const finalLinkRemoved = await waitFor(async () => !existsSync(finalLinkFile), { timeout: 5000 });
-      t.eq('main exit removes the settings link file', finalLinkRemoved !== null, true);
       const recordsGone = await waitFor(async () => (await readRecords(configDir)).length === 0, { timeout: 5000 });
       t.eq('main exit removes the runtime record', recordsGone !== null, true);
       t.eq('main exit removes the runtime record file', existsSync(runtimeRecordPath(configDir, finalCode)), false);
       t.eq('main exit removes the instance lock', existsSync(instanceLockPath(configDir, finalCode)), false);
-      const settingsLockGone = await waitFor(async () => !existsSync(settingsProcessLockPath(configDir, finalCode)), { timeout: 4000 });
-      t.eq('settings process lock is removed after main exit', settingsLockGone !== null, true);
+      const stoppedPageAfterExit = await settingsPage(finalOrigin, finalOpened.cookie);
+      t.eq('settings page stays reachable after main exit', stoppedPageAfterExit.status, 200);
+      t.includes('settings page reports 未运行 after main exit', stoppedPageAfterExit.text, '>未运行<');
+      t.excludes('stopped page omits the restart button', stoppedPageAfterExit.text, 'value="restart">保存并重启<');
+      t.eq('main exit keeps the settings link file while the settings page runs', existsSync(finalLinkFile), true);
+      t.eq('main exit keeps the settings process lock', existsSync(settingsProcessLockPath(configDir, finalUnitKey)), true);
       t.eq('instances is empty after main exit', JSON.parse(runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: configDir }).stdout), []);
+      await finalServer.stopSettings();
+      const finalLinkRemoved = await waitFor(async () => !existsSync(finalLinkFile), { timeout: 5000 });
+      t.eq('stop file / cleanup removes the settings link file', finalLinkRemoved !== null, true);
+      const settingsLockGone = await waitFor(async () => !existsSync(settingsProcessLockPath(configDir, finalUnitKey)), { timeout: 4000 });
+      t.eq('stop file / cleanup removes the settings process lock', settingsLockGone !== null, true);
 
-      // --- main instance lock loss WITHOUT a stop file: settings process self-exits ---
-      // `server.stop({ writeStopFile: false })` sends SIGTERM without writing
-      // run/<code>.settings.stop, so the settings process can only notice the
-      // main instance lock being released and exit on its own 3-tick window.
+      // --- main instance lock loss WITHOUT a stop file: settings page stays alive ---
       const lockMissConfig = join(ctx.fixtureTempDir, 'config-lock-miss');
       const lockMissServer = await startServer({
         root: ctx.fixtureRoot,
@@ -276,27 +281,31 @@ export const feature = {
       });
       const lockMissRecord = await waitForUnitRecord(lockMissConfig, 'lock-miss');
       const lockMissCode = lockMissRecord.code;
-      const lockMissOrigin = lockMissServer.settingsUrl;
+      const lockMissLink = newSettingsLink(lockMissServer);
+      const lockMissOrigin = new URL(lockMissLink).origin;
       const lockMissLinkFile = linkFileForUnit(lockMissConfig, 'lock-miss');
+      const lockMissKey = settingsUnitKey('lock-miss');
       t.eq('lock-miss setup writes the settings link', existsSync(lockMissLinkFile), true);
-      await lockMissServer.stop({ writeStopFile: false, waitForSettingsExit: false });
+      const lockMissOpened = await openLink(lockMissLink);
+      await lockMissServer.stop({ keepSettings: true });
       t.eq('lock-miss leaves the runtime record removed by graceful main exit', existsSync(runtimeRecordPath(lockMissConfig, lockMissCode)), false);
       t.eq('lock-miss keeps run.lock as an unlocked file', existsSync(join(lockMissConfig, 'instances', 'lock-miss', 'run.lock')), true);
       t.eq('lock-miss removes the instance lock file', existsSync(instanceLockPath(lockMissConfig, lockMissCode)), false);
-      const lockMissSettingsGone = await waitFor(
-        async () => String(await statusOnly(cleanUrl(lockMissOrigin))).startsWith('ERR'),
-        { timeout: 6000 },
-      );
-      t.eq('settings process exits when the main instance lock is lost without a stop file', lockMissSettingsGone !== null, true);
+      const lockMissPage = await settingsPage(lockMissOrigin, lockMissOpened.cookie);
+      t.eq('settings page stays reachable after main lock loss', lockMissPage.status, 200);
+      t.includes('settings page reports 未运行 after main lock loss', lockMissPage.text, '>未运行<');
+      t.eq('main lock loss keeps the settings link file', existsSync(lockMissLinkFile), true);
+      t.eq('main lock loss keeps the settings process lock', existsSync(settingsProcessLockPath(lockMissConfig, lockMissKey)), true);
+      await lockMissServer.stopSettings();
       const lockMissLinkGone = await waitFor(async () => !existsSync(lockMissLinkFile), { timeout: 5000 });
-      t.eq('main lock loss revokes the settings link, not only the stop file path', lockMissLinkGone !== null, true);
+      t.eq('stopping the settings page revokes the link', lockMissLinkGone !== null, true);
       const lockMissSettingsLockGone = await waitFor(
-        async () => !existsSync(settingsProcessLockPath(lockMissConfig, lockMissCode)),
+        async () => !existsSync(settingsProcessLockPath(lockMissConfig, lockMissKey)),
         { timeout: 4000 },
       );
-      t.eq('settings process lock is removed when the main lock is lost', lockMissSettingsLockGone !== null, true);
+      t.eq('settings process lock is removed on stop file', lockMissSettingsLockGone !== null, true);
 
-      // --- SIGKILL: stale runtime files stay, settings process still exits via the lock check ---
+      // --- SIGKILL: stale runtime files stay; settings page stays reachable until stopped ---
       const killConfig = join(ctx.fixtureTempDir, 'config-sigkill');
       const killServer = await startServer({
         root: ctx.fixtureRoot,
@@ -305,8 +314,11 @@ export const feature = {
       });
       const killRecord = await waitForUnitRecord(killConfig, 'kill-unit');
       const killCode = killRecord.code;
-      const killOrigin = killServer.settingsUrl;
+      const killLink = newSettingsLink(killServer);
+      const killOrigin = new URL(killLink).origin;
       const killLinkFile = linkFileForUnit(killConfig, 'kill-unit');
+      const killKey = settingsUnitKey('kill-unit');
+      const killOpened = await openLink(killLink);
       t.eq('SIGKILL setup writes the settings link', existsSync(killLinkFile), true);
       process.kill(killRecord.pid, 'SIGKILL');
       const killMainGone = await waitFor(
@@ -316,22 +328,23 @@ export const feature = {
       t.eq('SIGKILL takes the main listener down', killMainGone !== null, true);
       t.eq('SIGKILL leaves the runtime record behind', existsSync(runtimeRecordPath(killConfig, killCode)), true);
       t.eq('SIGKILL leaves the instance lock file behind', existsSync(instanceLockPath(killConfig, killCode)), true);
-      const killSettingsGone = await waitFor(
-        async () => String(await statusOnly(cleanUrl(killOrigin))).startsWith('ERR'),
-        { timeout: 6000 },
-      );
-      t.eq('settings process exits after the main instance lock is lost by SIGKILL', killSettingsGone !== null, true);
-      const killLinkGone = await waitFor(async () => !existsSync(killLinkFile), { timeout: 5000 });
-      t.eq('SIGKILL main lock loss revokes the settings link', killLinkGone !== null, true);
-      const killSettingsLockGone = await waitFor(
-        async () => !existsSync(settingsProcessLockPath(killConfig, killCode)),
-        { timeout: 4000 },
-      );
-      t.eq('SIGKILL settings process lock is removed', killSettingsLockGone !== null, true);
+      const killPage = await settingsPage(killOrigin, killOpened.cookie);
+      t.eq('settings page stays reachable after SIGKILL', killPage.status, 200);
+      t.includes('settings page reports 未运行 after SIGKILL', killPage.text, '>未运行<');
+      t.eq('SIGKILL keeps the settings link file while the page runs', existsSync(killLinkFile), true);
+      t.eq('SIGKILL keeps the settings process lock while the page runs', existsSync(settingsProcessLockPath(killConfig, killKey)), true);
       const afterKill = runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: killConfig });
       t.eq('instances after SIGKILL cleans the stale runtime', JSON.parse(afterKill.stdout), []);
       t.eq('instances after SIGKILL removes the stale record', existsSync(runtimeRecordPath(killConfig, killCode)), false);
       t.eq('instances after SIGKILL removes the stale instance lock', existsSync(instanceLockPath(killConfig, killCode)), false);
+      await killServer.stopSettings();
+      const killLinkGone = await waitFor(async () => !existsSync(killLinkFile), { timeout: 5000 });
+      t.eq('stopping the settings page after SIGKILL revokes the link', killLinkGone !== null, true);
+      const killSettingsLockGone = await waitFor(
+        async () => !existsSync(settingsProcessLockPath(killConfig, killKey)),
+        { timeout: 4000 },
+      );
+      t.eq('SIGKILL settings process lock is removed on stop file', killSettingsLockGone !== null, true);
     } finally {
       if (server) await server.stop().catch(() => {});
     }

@@ -231,7 +231,7 @@ export const feature = {
         const badCfg = join(temp, `cfg-${unitName}`);
         const failed = runCli(
           ctx.binary,
-          ['run', unitName, ...extraArgs, '--port', '0'],
+          ['run', unitName, ...extraArgs, '--port', String(await freePort())],
           { MIRADOR_CONFIG_DIR: badCfg },
         );
         t.eq(`${unitName} startup fails`, failed.status !== 0, true);

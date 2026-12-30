@@ -14,6 +14,7 @@ use crate::settings_link;
 use super::super::http::{empty_response, json_response, see_other};
 use super::super::url::SETTINGS_CLEAN_URL;
 use super::super::{AppState, RuntimeSettings, RuntimeSnapshot, SettingsFlash, internal_marker};
+use super::editor::refresh_snapshot_from_file;
 use super::editor::settings_session_ended_page;
 use super::form::{
     form_checkbox, prune_managed_tls_files, resolve_tls_settings, settings_from_form,
@@ -163,13 +164,19 @@ pub(super) async fn finish_restart(
     original_link_path: &Path,
     wants_json: bool,
     failure: &SaveFailure<'_>,
+    target_code: Option<&str>,
 ) -> Response {
     let unit_name = runtime.instance.unit_name();
-    if let Err(error) = instance::request_restart(
-        &runtime.instance.base_dir,
-        &runtime.instance.code,
-        Some(unit_name.as_str()),
-    ) {
+    // Only the exact instance this page observed can receive the restart
+    // request. If that instance is gone (or a later instance now runs under
+    // the same unit name), the request is intentionally not written: a stale
+    // `保存并重启` must never restart a newly started instance. This is not an
+    // error: the save already succeeded and the page follows the normal
+    // end-of-restart flow.
+    if let Some(code) = target_code
+        && let Err(error) =
+            instance::request_restart(&runtime.instance.base_dir, code, Some(unit_name.as_str()))
+    {
         let message = format!("请求重启服务失败：{error}");
         return failure
             .respond(
@@ -238,6 +245,7 @@ pub(super) async fn parse_stored_form(
     form: &HashMap<String, String>,
     snapshot: &RuntimeSnapshot,
     failure: &SaveFailure<'_>,
+    running_main_port: Option<u16>,
 ) -> Result<(crate::settings::StoredSettings, RootSet), Response> {
     let (mut stored, roots) = match settings_from_form(form) {
         Ok(parsed) => (parsed.stored, parsed.roots),
@@ -266,7 +274,7 @@ pub(super) async fn parse_stored_form(
             }
         }
     }
-    if let Err(error) = validate_listen_preflight(state, &stored).await {
+    if let Err(error) = validate_listen_preflight(state, running_main_port, &stored).await {
         return Err(failure
             .respond_field(
                 &error.message,
@@ -471,12 +479,16 @@ pub(super) async fn settings_save(
         form: &form,
         json: wants_json,
     };
+    // Re-read `settings.toml` before parsing the submit and remember which
+    // instance is live right now; `restart_code` must match that instance.
+    let live = refresh_snapshot_from_file(&runtime);
+    let running_main_port = live.as_ref().map(|record| record.main_port);
     let snapshot = runtime.snapshot.lock().unwrap().clone();
-    let (mut stored, new_roots) = match parse_stored_form(&state, &form, &snapshot, &failure).await
-    {
-        Ok(parsed) => parsed,
-        Err(response) => return response,
-    };
+    let (mut stored, new_roots) =
+        match parse_stored_form(&state, &form, &snapshot, &failure, running_main_port).await {
+            Ok(parsed) => parsed,
+            Err(response) => return response,
+        };
     let save_location = runtime.instance.location();
     let uploads = TlsUploads {
         form: &form,
@@ -506,5 +518,17 @@ pub(super) async fn settings_save(
             &uploaded,
         );
     }
-    finish_restart(&runtime, &original_link_path, wants_json, &failure).await
+    let submitted_code = form.get("restart_code").map(String::as_str).unwrap_or("");
+    let target_code = live
+        .as_ref()
+        .filter(|record| record.code == submitted_code)
+        .map(|record| record.code.as_str());
+    finish_restart(
+        &runtime,
+        &original_link_path,
+        wants_json,
+        &failure,
+        target_code,
+    )
+    .await
 }

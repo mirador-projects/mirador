@@ -9,7 +9,7 @@ integration: tests/integration/settings/page.mjs
 
 ## 行为
 
-`mirador settings-link --global` 启动独立全局设置进程（HTTP，`127.0.0.1:0` 临时端口），
+`mirador settings-link --global` 启动独立全局设置进程（HTTP，默认 `127.0.0.1:0` 临时端口；`--host` 可改为 LAN 地址），
 与运行单元无关；页面同样使用设置外壳（`<title>全局设置 · mirador</title>`、`<h1>全局设置</h1>`、
 `data-islands="settings"`、无全站顶栏、严格 CSP + `frame-ancestors 'none'`/XFO/Referrer/no-store/nosniff）。
 

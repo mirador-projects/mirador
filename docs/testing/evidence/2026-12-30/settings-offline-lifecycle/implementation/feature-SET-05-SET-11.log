@@ -1,0 +1,203 @@
+(node:57303) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 1 module(s) with 1 job(s)
+
+== feature: SET-05 运行单元设置页字段与页面外壳 ==
+  [32mok[0m   main origin /settings with marker is 404
+  [32mok[0m   settings origin unmarked /settings is 404
+  [32mok[0m   settings origin rejects PUT on /settings
+  [32mok[0m   settings page GET is 200
+  [32mok[0m   page CSP wraps frame-ancestors none
+  [32mok[0m   page CSP restricts frame ancestors
+  [32mok[0m   page CSP uses a nonce script-src
+  [32mok[0m   page CSP has no script self
+  [32mok[0m   page CSP script-src has no unsafe-inline
+  [32mok[0m   page X-Frame-Options is DENY
+  [32mok[0m   page Referrer-Policy is same-origin
+  [32mok[0m   page keeps no-store and nosniff
+  [32mok[0m   HEAD page is 200 with an empty body
+  [32mok[0m   HEAD content-length matches the GET body bytes
+  [32mok[0m   title is 设置 · mirador
+  [32mok[0m   page is noindex
+  [32mok[0m   html starts in js standalone shell
+  [32mok[0m   body declares page=settings
+  [32mok[0m   body islands list is only settings
+  [32mok[0m   heading is 设置
+  [32mok[0m   standalone page has no site topbar
+  [32mok[0m   standalone page has no site shell
+  [32mok[0m   standalone page has no external stylesheet
+  [32mok[0m   standalone page has no external script
+  [32mok[0m   settings island script is embedded and marked
+  [32mok[0m   six collapsible settings groups in order
+  [32mok[0m   settings groups start collapsed
+  [32mok[0m   no help tooltip trigger sits in a group summary
+  [32mok[0m   plugins panel has only the core and formatter plugin groups in order
+  [32mok[0m   plugins panel has no removed content/ui plugin groups
+  [32mok[0m   core plugin group lists six locked cards
+  [32mok[0m   plugins panel has no removed ext feature cards
+  [32mok[0m   nested plugin groups start collapsed
+  [32mok[0m   plugins summary carries the core/formatter subtitle
+  [32mok[0m   resource limits explains positive-only values
+  [32mok[0m   export subgroup
+  [32mok[0m   resource limits has no search subgroup heading
+  [32mok[0m   resource limits has no search scan fields
+  [32mok[0m   resource limits has no search help panel
+  [32mok[0m   service summary describes listening address, port and root
+  [32mok[0m   service summary has no HTML second origin
+  [32mok[0m   content summary describes preview and archive depth
+  [32mok[0m   content summary has no safe mode or search
+  [32mok[0m   content group has no search toggle
+  [32mok[0m   all run-unit fields are rendered
+  [32mok[0m   run-unit page omits global/trust/unsupported fields
+  [32mok[0m   run-unit page has no global upload limit
+  [32mok[0m   run-unit page has no Trust editor
+  [32mok[0m   run-unit page has no plugin provider block
+  [32mok[0m   run-unit page has no formatter path controls
+  [32mok[0m   run-unit page keeps one switch per formatter card
+  [32mok[0m   run-unit formatter switches include both built-in Prettier cards
+  [32mok[0m   core plugins are listed without switches
+  [32mok[0m   form posts multipart to the clean route
+  [32mok[0m   save and save-and-restart buttons are present
+  [32mok[0m   csrf and settings revision hidden inputs are present
+  [32mok[0m   TLS helper does not offer clear when TLS is unconfigured
+  [32mok[0m   TLS section omits the listener status line
+  [32mok[0m   TLS section keeps path pickers
+  [32mok[0m   instance card is present
+  [32mok[0m   instance card names the unit
+  [32mok[0m   instance card shows the config dir
+  [32mok[0m   instance card shares config paths
+  [32mok[0m   instance card has a plugins path copy button
+  [32mok[0m   instance card has no trust path copy button
+  [32mok[0m   instance card has no Trust row
+  [32mok[0m   runtime card has no HTML second origin row
+  [32mok[0m   runtime card is present
+  [32mok[0m   runtime card shows the live status
+  [32mok[0m   runtime card has no listening port row
+  [32mok[0m   runtime card shows the root
+  [32mok[0m   running page echoes the live code for restart targeting
+  [32mok[0m   runtime card has no pending section before a save
+  [32mok[0m   initial form values echo the running instance
+  [32mok[0m   baseline JSON covers defaults without the root list
+  [32mok[0m   flat baseline has no legacy single root key
+  [32mok[0m   root-list baseline keeps name, path and order
+  [32mok[0m   baseline JSON omits removed safe/html_port keys
+  [32mok[0m   baseline JSON omits removed search keys
+  [32mok[0m   plain form save redirects with 303
+  [32mok[0m   one-shot flash shows the saved notice
+  [32mok[0m   saved settings.toml has no removed keys
+  [32mok[0m   flash is consumed by the next page load
+  [32mok[0m   JSON save returns ok/save/redirect and a revision
+  [32mok[0m   JSON save does not write a page flash
+  [32mok[0m   JSON save updates the revision hidden value
+  [32mok[0m   invalid root re-render answers 400
+  [32mok[0m   escape: raw script never reappears
+  [32mok[0m   escape: root value is entity encoded
+  [32mok[0m   escape: dialog error is entity encoded
+  [32mok[0m   error re-render preserves other edited fields
+  [32mok[0m   error re-render marks the dialog to reopen
+  [32mok[0m   error re-render keeps the dialog message
+  [32mok[0m   error re-render renders the row error below the row
+  [32mok[0m   error re-render marks the row input invalid
+  [32mok[0m   failed save leaves settings.toml unchanged
+  [32mok[0m   form revision is still the same after failed save
+  [32mok[0m   invalid host re-render answers 400
+  [32mok[0m   custom host raw script is escaped
+  [32mok[0m   custom host input is escaped
+  [32mok[0m   custom host error is shown in the dialog
+  [32mok[0m   custom host stays selected in the radio
+  [32mok[0m   session-ended page is 404
+  [32mok[0m   session-ended page keeps the standalone shell
+  [32mok[0m   session-ended page names the unit
+  [32mok[0m   session-ended page omits the form
+  [32mok[0m   page has no HTML second origin port input
+  [32mok[0m   save-only root save succeeds
+  [32mok[0m   save-only root change renders no saved-pending card
+  [32mok[0m   save-only root change renders no saved root row
+  [32mok[0m   save-only page has no saved main port row
+  [32mok[0m   save-only page has no HTML second origin text
+  [32mok[0m   runtime card follows the saved root from settings.toml
+  [32mok[0m   runtime card no longer shows the old root
+  [32mok[0m   form fields echo the saved root
+  [32mok[0m   save-only does not switch the running main service
+  [32mok[0m   save-only root is not served before restart
+  [32mok[0m   runtime card escapes path characters
+  [32mok[0m   raw rpc path markup never appears
+
+[SET-05] PASS=119 FAIL=0
+
+== feature: SET-11 设置页根列表编辑器与多根运行状态 ==
+  [32mok[0m   settings island mounts for SET-11
+  [32mok[0m   root help explains multi-root selection
+  [32mok[0m   root help keeps the default root name
+  [32mok[0m   root help recommends a per-root read-only directory
+  [32mok[0m   root help lists name rules and the 24 character limit
+  [32mok[0m   listening-scope help covers all roots
+  [32mok[0m   single-root editor renders one row, headers, placeholders, disabled delete and add button
+  [32mok[0m   adding a root appends an empty row focused on its name input
+  [32mok[0m   duplicate root name shows under the later row with shared wording
+  [32mok[0m   duplicate row is marked invalid, its delete label follows the trimmed name, row 0 stays clean
+  [32mok[0m   live name validation: "a/b"
+  [32mok[0m   live name validation: "_assets"
+  [32mok[0m   live name validation: "aaaaaaaa"
+  [32mok[0m   fixing the name clears the row error and updates the delete label
+  [32mok[0m   empty path shows 根目录不能为空 under the row
+  [32mok[0m   filling the path clears the row error
+  [32mok[0m   collapsed-group submit expands 服务 and focuses the duplicate row name
+  [32mok[0m   duplicate validation blocks the confirmation dialog
+  [32mok[0m   restoring the earlier name clears the duplicate error
+  [32mok[0m   an empty new row blocks submit and focuses its name with row errors
+  [32mok[0m   empty-row validation keeps the dialog closed and the 服务 group open
+  [32mok[0m   blocked submit does not write settings.toml
+  [32mok[0m   multi-row edits open confirmation with ordered 名称：路径 joined by ；
+  [32mok[0m   confirmation lists 根目录 as one 服务 item with every row in order
+  [32mok[0m   server root path error stays in the dialog
+  [32mok[0m   server root path error marks row 2 and offers goto 根目录
+  [32mok[0m   failed server save leaves settings.toml untouched
+  [32mok[0m   goto closes the dialog, opens 服务 and focuses the row path
+  [32mok[0m   deleting a row leaves the remaining rows deletable
+  [32mok[0m   the last row keeps delete disabled
+  [32mok[0m   clicking a disabled delete keeps the only row
+  [32mok[0m   new rows keep monotonically increasing ids after deletions
+  [32mok[0m   zero root rows are rejected with the group-level root_rows error
+  [32mok[0m   legacy root path error maps to root_path_0
+  [32mok[0m   legacy single root form saves as the default root
+  [32mok[0m   single-root rename is a 根目录 item with name：path
+  [32mok[0m   cancelling keeps the rename unsaved
+  [32mok[0m   confirming the rename saves in place with a toast
+  [32mok[0m   settings.toml writes the ordered [roots] table without a legacy root key
+  [32mok[0m   save-only leaves the running single-root service untouched
+  [32mok[0m   single-root rename has no pending card while the running path row stays
+  [32mok[0m   renaming back opens confirmation with default：path
+  [32mok[0m   saving the running name back renders no pending card
+  [32mok[0m   multi-root page renders ordered rows and baseline
+  [32mok[0m   multi-root runtime card uses one 根目录 label and per-root chips/copy labels
+  [32mok[0m   multi-root row paths keep full titles
+  [32mok[0m   multi-root editor rows follow stored order with deletes enabled
+  [32mok[0m   multi-row rename confirmation lists name：path in row order
+  [32mok[0m   multi-root save writes [roots] in row order
+  [32mok[0m   rename-only save updates the form and runtime card to the saved names
+  [32mok[0m   deleting a root row is counted as a 根目录 change
+  [32mok[0m   delete + append reorders the rows and keeps ids monotonic
+  [32mok[0m   reordered rows appear in 根目录 value in display order
+  [32mok[0m   reordered save updates the runtime card to the saved order
+  [32mok[0m   save-and-restart confirmation lists the new root list and restart button copy
+  [32mok[0m   1→2 restart invalidates the old link
+  [32mok[0m   restarted server answers again
+  [32mok[0m   1→2 restart serves both prefixed roots and retires the old unprefixed URL
+  [32mok[0m   restart persisted two ordered roots under [roots] only
+  [32mok[0m   restarted multi-root page shows both running roots and no pending restart
+  [32mok[0m   2-root start renders two rows
+  [32mok[0m   deleting the second root leaves one row with delete disabled
+  [32mok[0m   2→1 restarted server answers again
+  [32mok[0m   2→1 restart restores direct single-root URLs
+  [32mok[0m   2→1 restart leaves only the default root in [roots]
+  [32mok[0m   restarted single-root page keeps the path row and no chip or pending card
+
+[SET-11] PASS=66 FAIL=0
+
+(node:57304) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [settings/page.mjs] 10.3s
+
+Features: 2  assertions: 185 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 10.3s

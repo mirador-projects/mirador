@@ -1,5 +1,5 @@
 // SET-11: root-list editor, row validation/first-error, confirmation baseline,
-// multi-root runtime card, pending restart and 1↔2 root save-and-restart.
+// multi-root runtime card, save-only root changes without a pending card and 1↔2 root save-and-restart.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { waitHttp, withServer } from '../../support/harness.mjs';
@@ -135,14 +135,7 @@ function chipsBetween(html, startMarker, endMarker) {
 }
 
 function runningChipsOf(html) {
-  const end = html.includes('已保存待重启')
-    ? '已保存待重启'
-    : 'settings-confirm-dialog';
-  return chipsBetween(html, 'id="settings-runtime-banner"', end);
-}
-
-function savedChipsOf(html) {
-  return chipsBetween(html, '已保存待重启', 'settings-confirm-dialog');
+  return chipsBetween(html, 'id="settings-runtime-banner"', 'settings-confirm-dialog');
 }
 
 async function closePage(page) {
@@ -495,21 +488,21 @@ export const set11 = {
           await closePage(page);
         }
 
-        // Reopen: pending card shows the saved single root and the form echoes it.
+        // Reopen: the form echoes the saved single root; no pending card exists.
         const second = await openRunSession(server);
         page = await openPage(ctx.browser, second.link);
         try {
           await waitMounted(page);
           const html = await fetchText(second.clean, { headers: { cookie: second.cookie } });
-          t.eq('pending single-root rename appears in 已保存待重启', {
+          t.eq('single-root rename has no pending card while the running path row stays', {
             pending: html.text.includes('已保存待重启'),
-            savedPath: html.text.includes(`id="settings-saved-root" title="${root}"`),
+            savedPath: html.text.includes('settings-saved-root'),
             runningPath: html.text.includes(`id="settings-running-root" title="${root}"`),
             chip: html.text.includes('settings-root-chip'),
             formName: formValues(html.text).root_name_0,
           }, {
-            pending: true,
-            savedPath: true,
+            pending: false,
+            savedPath: false,
             runningPath: true,
             chip: false,
             formName: '文档',
@@ -528,7 +521,7 @@ export const set11 = {
         }
         const third = await openRunSession(server);
         const finalHtml = (await fetchText(third.clean, { headers: { cookie: third.cookie } })).text;
-        t.eq('saving the running name back clears 已保存待重启', finalHtml.includes('已保存待重启'), false);
+        t.eq('saving the running name back renders no pending card', finalHtml.includes('已保存待重启'), false);
       },
     );
 
@@ -625,27 +618,21 @@ export const set11 = {
           await closePage(page);
         }
 
-        // New session: running card keeps 默认/文档; pending lists 默认/资料.
+        // New session: both the form and the runtime card read saved 默认/资料.
         const second = await openRunSession(server);
         const page2 = await openPage(ctx.browser, second.link);
         try {
           await waitMounted(page2);
           const html = (await fetchText(second.clean, { headers: { cookie: second.cookie } })).text;
-          const pendingAt = html.indexOf('已保存待重启');
-          t.eq('rename-only pending appears for multi-root with saved names', {
-            pending: pendingAt !== -1,
+          t.eq('rename-only save updates the form and runtime card to the saved names', {
+            pending: html.includes('已保存待重启'),
+            savedCard: html.includes('settings-saved-root'),
             runningChips: runningChipsOf(html),
-            savedChips: savedChipsOf(html),
-            savedIds: [
-              html.includes('id="settings-saved-root"'),
-              html.includes('id="settings-saved-root-1"'),
-            ],
             formNames: [formValues(html).root_name_0, formValues(html).root_name_1],
           }, {
-            pending: true,
-            runningChips: ['默认', '文档'],
-            savedChips: ['默认', '资料'],
-            savedIds: [true, true],
+            pending: false,
+            savedCard: false,
+            runningChips: ['默认', '资料'],
             formNames: ['默认', '资料'],
           });
 
@@ -685,15 +672,15 @@ export const set11 = {
 
         const third = await openRunSession(server);
         const afterReorder = (await fetchText(third.clean, { headers: { cookie: third.cookie } })).text;
-        t.eq('reordered save is pending while the running card keeps its original order', {
+        t.eq('reordered save updates the runtime card to the saved order', {
           pending: afterReorder.includes('已保存待重启'),
+          savedCard: afterReorder.includes('settings-saved-root'),
           runningChips: runningChipsOf(afterReorder),
-          savedChips: savedChipsOf(afterReorder),
           formNames: [formValues(afterReorder).root_name_0, formValues(afterReorder).root_name_1],
         }, {
-          pending: true,
-          runningChips: ['默认', '文档'],
-          savedChips: ['资料', '默认'],
+          pending: false,
+          savedCard: false,
+          runningChips: ['资料', '默认'],
           formNames: ['资料', '默认'],
         });
       },

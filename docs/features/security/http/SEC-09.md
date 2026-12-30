@@ -21,7 +21,7 @@ integration: tests/integration/security/http.mjs
 - 非法 Host（含 `/`、`\`、`@`、`?`、`#`、空白或控制字符）或畸形请求行/缺少目标时静默关闭连接，不返回任何字节。
 - 明文/TLS/空闲连接互不阻塞：每个连接独立任务，peek 超时 5 秒、TLS 握手超时 10 秒，并发握手上限 128；空闲连接存在时明文 308 与 TLS 请求仍及时返回。
 
-**设置页与 Secure Cookie**：设置进程只监听本机回环，始终以 HTTP 提供设置页；即使主实例启用 TLS，`mirador settings-link <name>` 仍输出 `http://127.0.0.1:<设置端口>/…` 链接，Cookie 不追加 `Secure`。打开链接的 `GET /settings?__mirador=settings&access=…` 返回 303（`Location: /settings?__mirador=settings`、`Cache-Control: no-store`、`Referrer-Policy: no-referrer`、`Content-Length: 0`、无 `nosniff`、无 CSP），`Set-Cookie` 为 `…; Path=/settings; HttpOnly; SameSite=Strict`。设置页响应带 `X-Frame-Options: DENY`、CSP `frame-ancestors 'none'` 与 `frame-src 'none'`、`Referrer-Policy: same-origin`、`no-store`、`nosniff`。主 origin 的 TLS 监听仍对明文 HTTP 返回 308 跳 `https://`；设置页不加载证书、不提供 HTTPS。
+**设置页与 Secure Cookie**：设置进程默认只监听本机回环，始终以 HTTP 提供设置页；即使主实例启用 TLS，`mirador settings-link <name>` 默认仍输出 `http://127.0.0.1:<设置端口>/…` 链接；`--host 0.0.0.0` 或指定本机地址时绑定/输出该地址，但仍不启用 TLS，Cookie 仍不追加 `Secure`（RUN-07/08）。打开链接的 `GET /settings?__mirador=settings&access=…` 返回 303（`Location: /settings?__mirador=settings`、`Cache-Control: no-store`、`Referrer-Policy: no-referrer`、`Content-Length: 0`、无 `nosniff`、无 CSP），`Set-Cookie` 为 `…; Path=/settings; HttpOnly; SameSite=Strict`。设置页响应带 `X-Frame-Options: DENY`、CSP `frame-ancestors 'none'` 与 `frame-src 'none'`、`Referrer-Policy: same-origin`、`no-store`、`nosniff`。主 origin 的 TLS 监听仍对明文 HTTP 返回 308 跳 `https://`；设置页不加载证书、不提供 HTTPS。
 
 ## 分支矩阵
 
@@ -42,7 +42,7 @@ integration: tests/integration/security/http.mjs
 | 308 头集合 | 明文请求带 `Accept-Encoding: gzip` | 仅 `Location`/`Content-Length: 0`/`Connection: close`；无缓存/安全/压缩/Vary 头、空 body | 集成 |
 | 308 不进入日志/压缩 | `--verbose` 下发送唯一明文路径，再发 TLS 请求 | 日志只出现 TLS 请求，不出现明文路径与 `-> 308`；明文响应不压缩 | 集成 |
 | 空闲/交错连接 | 打开空闲 TCP，再发明文 308/TLS 请求；并发混合请求 | 均及时返回；关闭空闲后仍正常 | 集成 |
-| TLS 主实例的设置链接 | TLS 单元执行 `settings-link` | 输出 `http://127.0.0.1:<settings port>/settings?__mirador=settings&access=…`；端口与主端口不同；设置页仍显示主实例 HTTPS 状态 | 集成 |
+| TLS 主实例的设置链接 | TLS 单元执行 `settings-link`（默认回环；`--host 0.0.0.0` 时为 IPv4 HTTP） | 默认输出 `http://127.0.0.1:<settings port>/settings?__mirador=settings&access=…`；端口与主端口不同；设置页仍显示主实例 HTTPS 状态 | 集成 |
 | 设置交换 303 | 打开 access 链接（含 TLS 主实例） | 303 + `no-store` + `no-referrer` + 无 `nosniff` + Cookie；Cookie 为 `HttpOnly`/`SameSite=Strict`/`Path=/settings`，不带 `Secure` | 单元 + 集成 |
 | 非 TLS 对照 | HTTP 单元 `settings-link` | 链接为 `http://`；Cookie 无 `Secure`，其余属性相同 | 单元 + 集成 |
 | 设置页安全头 | 携带会话 Cookie 访问设置页（含 TLS 主实例） | 200；XFO DENY、CSP `frame-ancestors 'none'`、`same-origin` referrer、`no-store`+`nosniff` | 单元 + 集成 |
@@ -53,7 +53,7 @@ integration: tests/integration/security/http.mjs
 - 夹具：[`tests/fixtures/security/http/SEC-09/README.md`](../../../../tests/fixtures/security/http/SEC-09/README.md)。root 是 TLS 最小站点；自签证书、第二对不匹配证书、配置目录、settings 链接、空闲/明文/TLS 原始 socket 都由集成场景动态生成，不写入仓库。
 - 单元：`tests/unit/security/http/sec_09_tls_secure_cookie_and_redirect.rs`（`tests/unit_security.rs::http::sec_09_tls_secure_cookie_and_redirect`）只保留无需外部工具的跨平台断言：`Cli::tls_files` 配对、`load_tls` 的缺失证书/空证书/非 PEM 证书/坏 base64 PEM 分支、TLS 下 HTML/XHTML 原字节与同源源码页、设置页始终回环 HTTP（Cookie 不带 `Secure`）与设置页头。需要有效证书的正例（有效证书/私钥加载成功、有效证书 + 缺失私钥、有效证书 + 坏私钥、证书与私钥不匹配）不在单元里用 openssl 生成，也不因 openssl 缺失而静默返回，统一迁到真实二进制集成。308 字节级格式化与真实 TLS 监听器是 `src/server/tls.rs` 私有实现，通过真实二进制集成覆盖。
 - 集成：`tests/integration/security/http.mjs` 的 `SEC-09`（实现于 `_http-09.mjs`，`ignoreCertificateErrors: true`）通过真实二进制、真实 TLS/明文原始 socket 与 headless Chrome 覆盖启动失败矩阵（含 `openssl` 生成两对证书后的有效证书加载、有效证书 + 缺失/坏私钥、错配私钥，工具缺失时 `createSelfSignedCert` 直接抛错）、308 全矩阵、空闲/交错连接、TLS 主 origin HTML/源码/下载、设置页始终回环 HTTP（TLS 主实例下 Cookie 也不带 `Secure`）与非 TLS 对照。
-- 实现入口：[`src/server/tls.rs`](../../../../src/server/tls.rs)（`load_tls`、`host_has_port`、`https_redirect_response`、`handle_plain_http`、`TlsListener`）、[`src/server/boot.rs`](../../../../src/server/boot.rs)（TLS 监听器，不再绑定第二 origin）、[`src/server/content.rs`](../../../../src/server/content.rs)（`html_document`、`serve_file`）与 [`src/server/source.rs`](../../../../src/server/source.rs)（同源源码预览链接）、[`src/cli.rs`](../../../../src/cli.rs)（`tls_files`）、[`src/server/settings_ui/process.rs`](../../../../src/server/settings_ui/process.rs) 与 [`src/server/settings_ui/editor.rs`](../../../../src/server/settings_ui/editor.rs)（设置进程只监听回环 HTTP，设置页从运行记录读取主 origin 的 HTTPS 状态）、[`src/server/archive_unlock.rs`](../../../../src/server/archive_unlock.rs)（归档解锁 Cookie `Secure`）。
+- 实现入口：[`src/server/tls.rs`](../../../../src/server/tls.rs)（`load_tls`、`host_has_port`、`https_redirect_response`、`handle_plain_http`、`TlsListener`）、[`src/server/boot.rs`](../../../../src/server/boot.rs)（TLS 监听器，不再绑定第二 origin）、[`src/server/content.rs`](../../../../src/server/content.rs)（`html_document`、`serve_file`）与 [`src/server/source.rs`](../../../../src/server/source.rs)（同源源码预览链接）、[`src/cli.rs`](../../../../src/cli.rs)（`tls_files`）、[`src/server/settings_ui/process.rs`](../../../../src/server/settings_ui/process.rs) 与 [`src/server/settings_ui/editor.rs`](../../../../src/server/settings_ui/editor.rs)（设置进程默认回环 HTTP，可经 `settings-link --host` 绑定 LAN；设置页从运行记录读取主 origin 的 HTTPS 状态）、[`src/server/archive_unlock.rs`](../../../../src/server/archive_unlock.rs)（归档解锁 Cookie `Secure`）。
 
 ## 已知边界
 
@@ -61,7 +61,7 @@ integration: tests/integration/security/http.mjs
 - **308 不经过 axum**：固定响应只有 `Location`、`Content-Length: 0`、`Connection: close`，没有 `Cache-Control`、`nosniff`、CSP、`Content-Encoding` 或 `Vary`；`--verbose` 访问日志看不到明文 308 请求。308 的 `Location` 使用 `https://`，即使 Host 原本来自明文请求。
 - **peek 超时与并发**：非 TLS 首字节的明文连接在 peek 到后进入 `handle_plain_http`，最长读取 8 KiB 或直到 `\r\n\r\n`；空闲连接在 5 秒 peek 超时后关闭，不会阻塞其它连接；TLS 握手超时 10 秒、并发握手上限 128。测试通过并发原始 socket 验证不阻塞，但超时本身依赖固定配置值，不写成墙钟断言。
 - **设置页只报告/回显 TLS 状态，不加载证书**：设置进程始终监听回环 HTTP，启动时不加载 `tls_cert`/`tls_key`、不提供 HTTPS；`settings-link` 输出 `http://` 链接，设置页仅从运行记录判断主 origin 是否为 `https://` 并回显生效配置中的证书/私钥路径。证书配置校验（如保存时）由设置页表单负责。
-- **设置页 Cookie 不设 `Secure`**：设置进程只监听本机回环 HTTP，即使主实例启用 TLS 也不追加；本机自签证书的“不安全”提示因此不会出现在设置链接上。
+- **设置页 Cookie 不设 `Secure`**：设置页始终 HTTP（默认回环，可经 `--host` 暴露 LAN），即使主实例启用 TLS 也不追加；默认回环访问不出现自签证书的“不安全”提示，LAN 暴露时链接以明文 HTTP 传输（仅凭链接令牌与会话保护）。
 - **openssl 依赖只在集成**：`SEC-09` 单元测试不调用 `openssl`，Windows CI 不会因缺少该工具失败（Windows 不跑集成）；需要有效证书的正例与错配私钥只在真实二进制集成中运行（Linux CI 与本地 macOS），集成的 `createSelfSignedCert` 在 `openssl` 缺失、超时或生成失败时显式抛错，正例不会静默消失。
 - **归档 Cookie**：加密归档解锁 Cookie 在 TLS 下同样带 `Secure`（`ArchiveAccess` 的 `secure: state.tls`），详细会话/同源解锁 pass 规则归 ARC-05/ARC-06。
-- **无第二 origin**：TLS 只服务主 origin；设置页是只监听本机回环的独立 HTTP origin；不再有 `html_port` 运行记录字段、派生端口监听或 `https://…:html_port` 的 302 交接。
+- **无第二 origin**：TLS 只服务主 origin；设置页是独立的 HTTP origin（默认回环，可经 `--host` 暴露 LAN）；不再有 `html_port` 运行记录字段、派生端口监听或 `https://…:html_port` 的 302 交接。

@@ -66,6 +66,7 @@ fn root_cli_requires_a_subcommand_and_parses_every_command() {
         Some(Commands::SettingsLink {
             name: Some("abcd2345".to_string()),
             global: false,
+            host: "127.0.0.1".to_string(),
         })
     );
     assert_eq!(
@@ -73,6 +74,7 @@ fn root_cli_requires_a_subcommand_and_parses_every_command() {
         Some(Commands::SettingsLink {
             name: None,
             global: true,
+            host: "127.0.0.1".to_string(),
         })
     );
     // The parser accepts a missing name; main turns it into a user error.
@@ -81,6 +83,23 @@ fn root_cli_requires_a_subcommand_and_parses_every_command() {
         Some(Commands::SettingsLink {
             name: None,
             global: false,
+            host: "127.0.0.1".to_string(),
+        })
+    );
+    assert_eq!(
+        root_cli(&["settings-link", "docs", "--host", "0.0.0.0"]).command,
+        Some(Commands::SettingsLink {
+            name: Some("docs".to_string()),
+            global: false,
+            host: "0.0.0.0".to_string(),
+        })
+    );
+    assert_eq!(
+        root_cli(&["settings-link", "--global", "--host", "192.168.1.20"]).command,
+        Some(Commands::SettingsLink {
+            name: None,
+            global: true,
+            host: "192.168.1.20".to_string(),
         })
     );
     assert_eq!(
@@ -94,16 +113,18 @@ fn root_cli_requires_a_subcommand_and_parses_every_command() {
 
     // Hidden internal commands remain parseable for the settings processes.
     assert_eq!(
-        root_cli(&["__settings-serve", "abcd2345", "--ready-file", "/tmp/ready"]).command,
+        root_cli(&["__settings-serve", "docs", "--ready-file", "/tmp/ready"]).command,
         Some(Commands::SettingsServe {
-            code: "abcd2345".to_string(),
+            unit: "docs".to_string(),
             ready_file: std::path::PathBuf::from("/tmp/ready"),
+            host: "127.0.0.1".to_string(),
         })
     );
     assert_eq!(
         root_cli(&["__settings-serve-global", "--ready-file", "/tmp/ready"]).command,
         Some(Commands::SettingsServeGlobal {
             ready_file: std::path::PathBuf::from("/tmp/ready"),
+            host: "127.0.0.1".to_string(),
         })
     );
 
@@ -214,6 +235,7 @@ fn help_and_version_expose_public_surface_and_consequence_notes() {
     }
     for note in [
         "无认证，所有根目录可读",
+        "输出使用本机 IPv4 地址",
         "单根可用路径（保存为根名 default）或 name:path",
         "多根每项用 name:path",
         "相对路径含冒号时写成 ./foo:bar",
@@ -222,6 +244,7 @@ fn help_and_version_expose_public_surface_and_consequence_notes() {
         "0 = 不限制",
         "必须大于 0",
         "1–5",
+        "监听端口（1–65535）",
     ] {
         assert!(run.contains(note), "run help missing note {note}");
     }
@@ -232,6 +255,15 @@ fn help_and_version_expose_public_surface_and_consequence_notes() {
     assert!(!instances.contains("--from"));
     let settings_link = subcommand_help("settings-link");
     assert!(settings_link.contains("--global"));
+    assert!(settings_link.contains("--host <HOST>"), "{settings_link}");
+    assert!(
+        settings_link.contains("[default: 127.0.0.1]"),
+        "{settings_link}"
+    );
+    assert!(
+        settings_link.contains("输出使用本机 IPv4 地址"),
+        "{settings_link}"
+    );
     assert!(!settings_link.contains("--port"));
     assert!(!settings_link.contains("--from"));
 }
@@ -491,12 +523,18 @@ fn range_checked_options_and_conflicts_are_enforced() {
             "{removed}: {error}"
         );
     }
-    for port in ["0", "1", "65535"] {
+    for port in ["1", "65535"] {
         assert_eq!(
             parse_cli(&["--port", port]).port,
             port.parse::<u16>().unwrap()
         );
     }
+    let zero = try_cli(&["--port", "0"]).expect_err("--port 0 must be rejected");
+    assert_eq!(zero.kind(), ErrorKind::ValueValidation);
+    assert!(
+        zero.to_string().contains("监听端口必须是 1–65535 的整数"),
+        "{zero}"
+    );
     for bad in ["65536", "-1", "abc"] {
         assert!(try_cli(&[&format!("--port={bad}")]).is_err(), "{bad}");
     }

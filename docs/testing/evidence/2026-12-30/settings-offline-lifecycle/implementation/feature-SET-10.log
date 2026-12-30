@@ -1,0 +1,126 @@
+(node:39720) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 1 feature(s) across 1 module(s) with 1 job(s)
+
+== feature: SET-10 TLS 配置编辑、证书上传与生效 ==
+  [32mok[0m   TLS upload over 1 MB answers 413
+  [32mok[0m   oversized TLS upload writes no tls file
+  [32mok[0m   clear and upload together is rejected
+  [32mok[0m   uploading only a certificate fails pairing
+  [32mok[0m   uploading only a key fails pairing
+  [32mok[0m   mismatched cert/key pair is rejected with a TLS error
+  [32mok[0m   failed TLS uploads clean temp/final files and keep settings unchanged
+  [32mok[0m   manual non-absolute TLS paths are rejected by the server
+  [32mok[0m   a new certificate path + file is rejected without writing anything
+  [32mok[0m   a new key path + file is rejected without writing anything
+  [32mok[0m   uploading with an empty certificate path is still the plain upload path
+  [32mok[0m   unconfigured TLS editor omits the listener line and shows empty inputs
+  [32mok[0m   choosing files shows 已选 chips, 更换文件 actions and clears the path inputs
+  [32mok[0m   the TLS summary counts each selected file as one change
+  [32mok[0m   TLS upload save opens the confirmation dialog
+  [32mok[0m   confirmation lists the text edit
+  [32mok[0m   confirmation lists each uploaded TLS file as one item with the new field labels
+  [32mok[0m   TLS upload save shows the success toast
+  [32mok[0m   managed TLS files land in the instance tls directory
+  [32mok[0m   in-place save switches the TLS pickers to 已上传 and stores the managed paths
+  [32mok[0m   managed TLS files are private (0600, dir 0700)
+  [32mok[0m   settings.toml points at the managed cert
+  [32mok[0m   settings.toml points at the managed key
+  [32mok[0m   managed upload does not switch the running main service to TLS
+  [32mok[0m   HTML is served raw from the main origin on HTTP before restart
+  [32mok[0m   save-only TLS shows the clear option and saved managed paths
+  [32mok[0m   reloaded TLS editor renders the managed files as 已上传 with hidden managed paths
+  [32mok[0m   TLS section help trigger appears with the clear checkbox
+  [32mok[0m   re-saving uploaded TLS shows the success toast
+  [32mok[0m   re-saving uploaded TLS submits directly without a confirmation
+  [32mok[0m   re-saving uploaded TLS keeps the managed paths in settings.toml
+  [32mok[0m   manual absolute cert/key pair saves
+  [32mok[0m   manual pair persists external paths
+  [32mok[0m   switching to manual paths removes the previously managed files
+  [32mok[0m   switching to manual paths removes the empty managed tls directory
+  [32mok[0m   current external path + file treats the path as echo and uploads the cert
+  [32mok[0m   echo replacement stores the managed cert and keeps the external key
+  [32mok[0m   mixed uploaded cert + manual key saves
+  [32mok[0m   mixed save reports only the uploaded cert in uploaded
+  [32mok[0m   mixed save stores the managed cert path
+  [32mok[0m   mixed save keeps the external key path
+  [32mok[0m   mixed save writes the uploaded cert content
+  [32mok[0m   mixed save leaves only the referenced managed cert
+  [32mok[0m   mixed save leaves no temp files
+  [32mok[0m   mixed TLS omits the listener line
+  [32mok[0m   mixed TLS renders the uploaded cert and the external key path side by side
+  [32mok[0m   checking tls_clear disables all TLS path/file controls
+  [32mok[0m   checking tls_clear also disables the picker remove buttons
+  [32mok[0m   unchecking tls_clear re-enables TLS controls and remove buttons
+  [32mok[0m   selecting a replacement cert marks the TLS section dirty
+  [32mok[0m   tls_clear collapses the TLS summary to the single clear change
+  [32mok[0m   clear confirmation lists only the tls_clear checkbox, not the disabled upload
+  [32mok[0m   clear save shows the success toast
+  [32mok[0m   clear save removes managed cert/key files and the tls directory
+  [32mok[0m   clear save clears tls fields from settings.toml
+  [32mok[0m   clear keeps external TLS files untouched
+  [32mok[0m   after clearing, the editor returns to the unconfigured state
+  [32mok[0m   manual pairA saves before restart
+  [32mok[0m   editor omits the listener line after manual pairA save
+  [32mok[0m   restart ends the old session
+  [32mok[0m   restart switches the main origin to HTTPS
+  [32mok[0m   plain HTTP on the TLS port redirects to HTTPS
+  [32mok[0m   settings link stays loopback HTTP while the main origin is HTTPS
+  [32mok[0m   HTTP settings link exchange answers 303
+  [32mok[0m   HTTP settings cookie has no Secure even with a TLS main origin
+  [32mok[0m   HTTP settings cookie name prefix
+  [32mok[0m   HTTP settings page loads
+  [32mok[0m   HTTP settings page is the standalone shell
+  [32mok[0m   HTTPS editor shows the configured paths without a listener line
+  [32mok[0m   HTTPS settings session context still serves pages
+  [32mok[0m   HTTPS main origin serves HTML raw with no second origin
+  [32mok[0m   global settings link stays HTTP with TLS run units
+  [32mok[0m   global HTTP session opens without Secure
+  [32mok[0m   global settings page loads over HTTP
+  [32mok[0m   --from copy keeps the loopback HTTP settings link
+  [32mok[0m   --from copy settings page loads over HTTP
+  [32mok[0m   --from copy keeps the external certificate path
+  [32mok[0m   --from copy keeps the external key path
+  [32mok[0m   --from copy does not duplicate external cert files into its own tls dir
+  [32mok[0m   --from copy page omits the listener line
+  [32mok[0m   clearing live TLS opens confirmation
+  [32mok[0m   clearing live TLS shows the success toast
+  [32mok[0m   clearing live TLS removes tls fields from settings.toml
+  [32mok[0m   live HTTPS page omits the listener line after clearing
+  [32mok[0m   HTTPS keeps serving until restart
+  [32mok[0m   new settings link stays loopback HTTP before restart
+  [32mok[0m   settings link opens a non-Secure HTTP session before restart
+  [32mok[0m   a new settings process keeps the saved TLS removal pending
+  [32mok[0m   the pending-removal baseline carries no TLS values or uploaded markers
+  [32mok[0m   restart from the pending-removal page ends its session without a confirmation
+  [32mok[0m   restart from the pending-removal page registers a new runtime
+  [32mok[0m   restart from the pending-removal page switches the main origin back to HTTP
+  [32mok[0m   restart from the pending-removal page writes no TLS fields back
+  [32mok[0m   settings link returns to HTTP after clearing TLS
+  [32mok[0m   HTTP session after clearing omits Secure and opens
+  [32mok[0m   settings page shows the unconfigured state after restart
+  [32mok[0m   settings page no longer offers tls_clear
+  [32mok[0m   external TLS files remain after clearing configuration
+  [32mok[0m   manual pairA saves again for the same-process clear path
+  [32mok[0m   editor omits the listener line again after manual pairA save
+  [32mok[0m   reconfiguration restart ends the old session
+  [32mok[0m   restart switches the main origin to HTTPS again
+  [32mok[0m   second HTTP settings session opens before clearing
+  [32mok[0m   second HTTPS editor shows the configured paths and no listener line
+  [32mok[0m   second clear opens confirmation
+  [32mok[0m   second clear shows the success toast
+  [32mok[0m   second clear removes tls fields
+  [32mok[0m   listener line stays absent before restarting from the same process
+  [32mok[0m   restart back to HTTP ends the old session
+  [32mok[0m   HTTP restart registers a new runtime
+  [32mok[0m   restart applies the TLS removal and main origin is HTTP again
+  [32mok[0m   external TLS files remain after the same-process clear
+
+[SET-10] PASS=112 FAIL=0
+
+(node:39721) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [settings/page.mjs] 20.3s
+
+Features: 1  assertions: 112 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 20.3s

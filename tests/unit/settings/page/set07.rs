@@ -150,19 +150,25 @@ async fn parses_service_sizes_legacy_flat_fields_and_rejects_bad_input() {
             "port text",
             Box::new(|f: &mut FormData| f.set("port", "abc".to_string())),
             Some("port"),
-            "端口必须是 0–65535 的整数",
+            "监听端口必须是 1–65535 的整数",
         ),
         (
             "port high",
             Box::new(|f: &mut FormData| f.set("port", "70000".to_string())),
             Some("port"),
-            "端口必须是 0–65535 的整数",
+            "监听端口必须是 1–65535 的整数",
+        ),
+        (
+            "port zero",
+            Box::new(|f: &mut FormData| f.set("port", "0".to_string())),
+            Some("port"),
+            "监听端口必须是 1–65535 的整数",
         ),
         (
             "port negative",
             Box::new(|f: &mut FormData| f.set("port", "-1".to_string())),
             Some("port"),
-            "端口必须是 0–65535 的整数",
+            "监听端口必须是 1–65535 的整数",
         ),
         (
             "size malformed",

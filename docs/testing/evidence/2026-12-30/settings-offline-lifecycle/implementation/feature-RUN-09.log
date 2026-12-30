@@ -1,0 +1,117 @@
+(node:41060) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 1 feature(s) across 1 module(s) with 1 job(s)
+
+== feature: RUN-09 设置进程生命周期、会话退出与保存并重启 ==
+  [32mok[0m   fresh link opens a session
+  [32mok[0m   settings page loads with a session
+  [32mok[0m   settings ping is ok with a session
+  [32mok[0m   settings ping without a session is 404
+  [32mok[0m   settings/lock returns 204
+  [32mok[0m   locked session sees the session-ended page
+  [32mok[0m   session-ended page explains the invalid link
+  [32mok[0m   session-ended page names the run-unit command
+  [32mok[0m   session-ended page uses the ended card
+  [32mok[0m   session-ended page hides the settings form
+  [32mok[0m   session lock keeps the link file
+  [32mok[0m   link still opens after a session exit
+  [32mok[0m   new session after lock loads the page
+  [32mok[0m   browser loads the run-unit settings page
+  [32mok[0m   settings island mounts
+  [32mok[0m   browser pagehide lock returns 204
+  [32mok[0m   browser reload shows the session-ended page
+  [32mok[0m   browser ended page explains the invalid link
+  [32mok[0m   browser ended page names the run-unit command
+  [32mok[0m   browser ended page hides the settings form
+  [32mok[0m   browser can reopen the still-active link
+  [32mok[0m   link for save test opens
+  [32mok[0m   settings page loads before save
+  [32mok[0m   runtime record code matches server state
+  [32mok[0m   max-preview not applied before restart
+  [32mok[0m   plain save redirects with 303
+  [32mok[0m   plain save returns to the clean URL
+  [32mok[0m   plain save persists max_preview
+  [32mok[0m   plain save keeps the link file
+  [32mok[0m   plain save keeps the session
+  [32mok[0m   plain save shows the saved notice
+  [32mok[0m   plain save shows the new preview value
+  [32mok[0m   plain save shows the new preview unit
+  [32mok[0m   plain save does not apply the new max-preview yet
+  [32mok[0m   plain save keeps the same runtime code
+  [32mok[0m   settings page reloads after plain save
+  [32mok[0m   save-and-restart redirects with 303
+  [32mok[0m   save-and-restart returns to the clean URL
+  [32mok[0m   save-and-restart hands over to a new runtime code
+  [32mok[0m   new runtime code differs from the old one
+  [32mok[0m   new record keeps the run-unit profile
+  [32mok[0m   new record keeps the config directory
+  [32mok[0m   new record serves the same main port
+  [32mok[0m   old runtime record is gone
+  [32mok[0m   restart brings the server back
+  [32mok[0m   save-and-restart applies the saved max-preview
+  [32mok[0m   save-and-restart removes the old link file
+  [32mok[0m   old link is unusable after restart
+  [32mok[0m   old session is unusable after restart
+  [32mok[0m   new link after restart opens a session
+  [32mok[0m   new link after restart loads the page
+  [32mok[0m   new page shows the saved preview value
+  [32mok[0m   new page shows the saved preview unit
+  [32mok[0m   new page shows the run-unit name
+  [32mok[0m   new link file is active after restart
+  [32mok[0m   instances runs while a live restart request is pending
+  [32mok[0m   instances cleanup preserves a pending restart request for the live code
+  [32mok[0m   instances still lists the live unit while its restart request is pending
+  [32mok[0m   external restart request starts a new process
+  [32mok[0m   external restart rotates the runtime code
+  [32mok[0m   external restart request file is consumed
+  [32mok[0m   server answers after external restart
+  [32mok[0m   old-code restart request does not restart the new process
+  [32mok[0m   instances runs while the stale request exists
+  [32mok[0m   instances cleanup removes the stale restart request
+  [32mok[0m   removing the stale request leaves the running code unchanged
+  [32mok[0m   server still answers after stale request cleanup
+  [32mok[0m   final link opens before main exit
+  [32mok[0m   final link file exists before main exit
+  [32mok[0m   main exit removes the runtime record
+  [32mok[0m   main exit removes the runtime record file
+  [32mok[0m   main exit removes the instance lock
+  [32mok[0m   settings page stays reachable after main exit
+  [32mok[0m   settings page reports 未运行 after main exit
+  [32mok[0m   stopped page omits the restart button
+  [32mok[0m   main exit keeps the settings link file while the settings page runs
+  [32mok[0m   main exit keeps the settings process lock
+  [32mok[0m   instances is empty after main exit
+  [32mok[0m   stop file / cleanup removes the settings link file
+  [32mok[0m   stop file / cleanup removes the settings process lock
+  [32mok[0m   lock-miss setup writes the settings link
+  [32mok[0m   lock-miss leaves the runtime record removed by graceful main exit
+  [32mok[0m   lock-miss keeps run.lock as an unlocked file
+  [32mok[0m   lock-miss removes the instance lock file
+  [32mok[0m   settings page stays reachable after main lock loss
+  [32mok[0m   settings page reports 未运行 after main lock loss
+  [32mok[0m   main lock loss keeps the settings link file
+  [32mok[0m   main lock loss keeps the settings process lock
+  [32mok[0m   stopping the settings page revokes the link
+  [32mok[0m   settings process lock is removed on stop file
+  [32mok[0m   SIGKILL setup writes the settings link
+  [32mok[0m   SIGKILL takes the main listener down
+  [32mok[0m   SIGKILL leaves the runtime record behind
+  [32mok[0m   SIGKILL leaves the instance lock file behind
+  [32mok[0m   settings page stays reachable after SIGKILL
+  [32mok[0m   settings page reports 未运行 after SIGKILL
+  [32mok[0m   SIGKILL keeps the settings link file while the page runs
+  [32mok[0m   SIGKILL keeps the settings process lock while the page runs
+  [32mok[0m   instances after SIGKILL cleans the stale runtime
+  [32mok[0m   instances after SIGKILL removes the stale record
+  [32mok[0m   instances after SIGKILL removes the stale instance lock
+  [32mok[0m   stopping the settings page after SIGKILL revokes the link
+  [32mok[0m   SIGKILL settings process lock is removed on stop file
+
+[RUN-09] PASS=103 FAIL=0
+
+(node:41061) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [runtime/ops.mjs] 5.9s
+
+Features: 1  assertions: 103 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 5.9s

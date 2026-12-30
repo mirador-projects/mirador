@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use mirador::settings::{self, StoredSettings};
 
 use super::harness::{
-    CLEAN, Harness, Options, decode_entities, generate_cert, id_value, input_value, read_dir_names,
+    CLEAN, Harness, Options, generate_cert, id_value, input_value, read_dir_names,
 };
 
 fn tls_dir(h: &Harness) -> PathBuf {
@@ -19,7 +19,7 @@ async fn tls_editor_renders_all_four_states_and_clear_condition() {
     let unconfigured = Harness::new();
     let cookie = unconfigured.login().await;
     let html = unconfigured.page_html(&cookie).await;
-    assert!(html.contains("当前监听：HTTP。未配置 TLS。"));
+    assert!(!html.contains("当前监听"));
     assert!(!html.contains("name=\"tls_clear\""));
     assert!(!html.contains("data-help-trigger=\"tls_clear\""));
     assert_eq!(input_value(&html, "tls_cert_path"), "");
@@ -36,12 +36,7 @@ async fn tls_editor_renders_all_four_states_and_clear_condition() {
     });
     let cookie = listening.login().await;
     let html = listening.page_html(&cookie).await;
-    let decoded = decode_entities(&html);
-    assert!(decoded.contains(&format!(
-        "当前监听：HTTPS。已配置证书 {}，私钥 {}。",
-        cert.display(),
-        key.display()
-    )));
+    assert!(!html.contains("当前监听"));
     assert_eq!(input_value(&html, "tls_cert_path"), cert.to_string_lossy());
     assert_eq!(input_value(&html, "tls_key_path"), key.to_string_lossy());
     assert!(html.contains("name=\"tls_clear\""));
@@ -61,7 +56,7 @@ async fn tls_editor_renders_all_four_states_and_clear_condition() {
     });
     let cookie = pending_switch.login().await;
     let html = pending_switch.page_html(&cookie).await;
-    assert!(html.contains("当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。"));
+    assert!(!html.contains("当前监听"));
     assert!(html.contains("name=\"tls_clear\""));
     assert!(html.contains("data-help-trigger=\"tls_clear\""));
     assert_eq!(input_value(&html, "tls_cert_path"), cert.to_string_lossy());
@@ -74,7 +69,7 @@ async fn tls_editor_renders_all_four_states_and_clear_condition() {
     });
     let cookie = pending_clear.login().await;
     let html = pending_clear.page_html(&cookie).await;
-    assert!(html.contains("当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。"));
+    assert!(!html.contains("当前监听"));
     assert!(!html.contains("name=\"tls_clear\""));
     assert!(!html.contains("data-help-trigger=\"tls_clear\""));
     assert_eq!(input_value(&html, "tls_cert_path"), "");
@@ -108,10 +103,7 @@ async fn tls_pending_removal_survives_a_new_settings_page() {
 
     let cookie = h.login().await;
     let html = h.page_html(&cookie).await;
-    assert!(
-        html.contains("当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。"),
-        "{html}"
-    );
+    assert!(!html.contains("当前监听"));
     assert!(!html.contains("name=\"tls_clear\""));
     assert!(!html.contains("data-help-trigger=\"tls_clear\""));
     assert_eq!(input_value(&html, "tls_cert_path"), "");
@@ -382,7 +374,7 @@ async fn tls_upload_managed_mixed_manual_and_clear_lifecycle() {
     );
     assert!(cert_a.exists() && key_a.exists() && cert_b.exists() && key_b.exists());
     let html = h.page_html(&cookie).await;
-    assert!(html.contains("当前监听：HTTP。未配置 TLS。"));
+    assert!(!html.contains("当前监听"));
     assert!(!html.contains("name=\"tls_clear\""));
     let _ = CLEAN;
 }
@@ -490,10 +482,7 @@ async fn tls_managed_echo_status_lines_and_dual_value_rules() {
     // Live HTTPS with both files managed: uploaded echo, status line, markers.
     h.runtime.snapshot.lock().unwrap().listening_tls = true;
     let html = h.page_html(&cookie).await;
-    assert!(
-        html.contains("当前监听：HTTPS。证书和私钥已上传。"),
-        "{html}"
-    );
+    assert!(!html.contains("当前监听"));
     assert_eq!(input_value(&html, "tls_cert_path"), managed_cert);
     assert_eq!(input_value(&html, "tls_key_path"), managed_key);
     assert_eq!(
@@ -600,13 +589,7 @@ async fn tls_managed_echo_status_lines_and_dual_value_rules() {
         serde_json::json!({ "tls_cert_path": managed_cert.as_str() })
     );
     let html = h.page_html(&cookie).await;
-    assert!(
-        html.contains(&format!(
-            "当前监听：HTTPS。证书已上传，私钥 {}。",
-            key_a.display()
-        )),
-        "{html}"
-    );
+    assert!(!html.contains("当前监听"));
     assert_eq!(html.matches("data-uploaded=\"1\"").count(), 1);
     assert_eq!(input_value(&html, "tls_cert_path"), managed_cert);
     assert_eq!(input_value(&html, "tls_key_path"), key_a.to_string_lossy());
@@ -633,13 +616,7 @@ async fn tls_managed_echo_status_lines_and_dual_value_rules() {
         serde_json::json!({ "tls_key_path": managed_key.as_str() })
     );
     let html = h.page_html(&cookie).await;
-    assert!(
-        html.contains(&format!(
-            "当前监听：HTTPS。证书 {}，私钥已上传。",
-            cert_a.display()
-        )),
-        "{html}"
-    );
+    assert!(!html.contains("当前监听"));
     assert_eq!(html.matches("data-uploaded=\"1\"").count(), 1);
     assert_eq!(
         input_value(&html, "tls_cert_path"),
@@ -665,10 +642,7 @@ async fn tls_managed_echo_status_lines_and_dual_value_rules() {
     assert_eq!(h.stored().tls_key, None);
     assert!(!tls.exists());
     let html = h.page_html(&cookie).await;
-    assert!(
-        html.contains("当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。"),
-        "{html}"
-    );
+    assert!(!html.contains("当前监听"));
     assert!(!html.contains("data-uploaded=\"1\""));
     assert_eq!(input_value(&html, "tls_cert_path"), "");
 }

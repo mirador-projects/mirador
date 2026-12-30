@@ -283,7 +283,7 @@ export const feature = {
       // --- target exists / source missing / self source / invalid source / failed TLS copy ---
       const existsConflict = runCli(
         ctx.binary,
-        ['run', 'src1', '--from', 'dst1', '--root', rootA, '--port', '0'],
+        ['run', 'src1', '--from', 'dst1', '--root', rootA, '--port', String(await freePort())],
         { MIRADOR_CONFIG_DIR: cfg1 },
       );
       t.eq('--from to an existing target fails', existsConflict.status, 1);
@@ -297,7 +297,7 @@ export const feature = {
       const cfgErr = join(temp, 'cfg-errors');
       let missing = runCli(
         ctx.binary,
-        ['run', 'missing-dst', '--from', 'nosuch', '--root', rootA, '--port', '0'],
+        ['run', 'missing-dst', '--from', 'nosuch', '--root', rootA, '--port', String(await freePort())],
         { MIRADOR_CONFIG_DIR: cfgErr },
       );
       t.eq('--from a missing source fails', missing.status, 1);
@@ -313,7 +313,7 @@ export const feature = {
 
       const selfCopy = runCli(
         ctx.binary,
-        ['run', 'selfcopy', '--from', 'selfcopy', '--root', rootA, '--port', '0'],
+        ['run', 'selfcopy', '--from', 'selfcopy', '--root', rootA, '--port', String(await freePort())],
         { MIRADOR_CONFIG_DIR: cfgErr },
       );
       t.eq('--from source equal to a fresh target fails', selfCopy.status, 1);
@@ -326,7 +326,7 @@ export const feature = {
 
       const leftoverTarget = runCli(
         ctx.binary,
-        ['run', 'missing-dst', '--from', 'src1', '--root', rootA, '--port', '0'],
+        ['run', 'missing-dst', '--from', 'src1', '--root', rootA, '--port', String(await freePort())],
         { MIRADOR_CONFIG_DIR: cfgErr },
       );
       t.eq('--from to a directory with only run.lock is rejected as existing', leftoverTarget.status, 1);
@@ -334,7 +334,7 @@ export const feature = {
 
       const invalidSource = runCli(
         ctx.binary,
-        ['run', 'invsrc', '--from', 'bad name', '--root', rootA, '--port', '0'],
+        ['run', 'invsrc', '--from', 'bad name', '--root', rootA, '--port', String(await freePort())],
         { MIRADOR_CONFIG_DIR: cfgErr },
       );
       t.eq('--from an invalid source name fails', invalidSource.status, 1);
@@ -362,7 +362,7 @@ export const feature = {
       );
       const brokenCopy = runCli(
         ctx.binary,
-        ['run', 'broken-dst', '--from', 'broken-src', '--root', rootA, '--port', '0'],
+        ['run', 'broken-dst', '--from', 'broken-src', '--root', rootA, '--port', String(await freePort())],
         { MIRADOR_CONFIG_DIR: cfgErr },
       );
       t.eq('failed managed TLS copy fails the start', brokenCopy.status, 1);
@@ -410,7 +410,7 @@ export const feature = {
         await writeFile(join(sourceDir, 'settings.toml'), sourceText);
         const failed = runCli(
           ctx.binary,
-          ['run', targetName, '--from', sourceName, ...extraArgs, '--host', '127.0.0.1', '--port', '0'],
+          ['run', targetName, '--from', sourceName, ...extraArgs, '--host', '127.0.0.1', '--port', String(await freePort())],
           { MIRADOR_CONFIG_DIR: cfgCopyFail },
         );
         t.eq(`${targetName} fails after copying an invalid source`, failed.status, 1);
@@ -431,7 +431,7 @@ export const feature = {
         );
         const retry = runCli(
           ctx.binary,
-          ['run', targetName, '--from', sourceName, ...extraArgs, '--host', '127.0.0.1', '--port', '0'],
+          ['run', targetName, '--from', sourceName, ...extraArgs, '--host', '127.0.0.1', '--port', String(await freePort())],
           { MIRADOR_CONFIG_DIR: cfgCopyFail },
         );
         t.eq(`${targetName} cannot retry --from on the residual target`, retry.status, 1);

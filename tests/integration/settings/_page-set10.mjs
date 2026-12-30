@@ -32,7 +32,7 @@ async function openTls(page) {
 
 async function tlsPageState(page) {
   return page.evaluate(`(() => {
-    const current = [...document.querySelectorAll('.settings-path')].map((el) => el.textContent).find((text) => text.includes('当前监听')) || '';
+    const listenerCopy = document.body.innerText.includes('当前监听');
     const value = (name) => document.querySelector('[name="' + name + '"]')?.value ?? null;
     const disabled = (name) => Boolean(document.querySelector('[name="' + name + '"]')?.disabled);
     const pickerDisabled = (name) => Boolean(document.querySelector('[name="' + name + '"]')?.closest('.path-picker')?.classList.contains('is-disabled'));
@@ -50,7 +50,7 @@ async function tlsPageState(page) {
     };
     const clear = document.querySelector('[name="tls_clear"]');
     return {
-      current,
+      listenerCopy,
       certPath: value('tls_cert_path'),
       keyPath: value('tls_key_path'),
       certPicker: pickerState('tls_cert_path'),
@@ -156,7 +156,7 @@ export const set10 = {
         await waitMounted(page);
         await openTls(page);
         const state1 = await tlsPageState(page);
-        t.eq('unconfigured TLS editor shows HTTP state and empty inputs', [state1.current, state1.certPath, state1.keyPath, state1.hasClear, state1.clearHelp], ['当前监听：HTTP。未配置 TLS。', '', '', false, false]);
+        t.eq('unconfigured TLS editor omits the listener line and shows empty inputs', [state1.listenerCopy, state1.certPath, state1.keyPath, state1.hasClear, state1.clearHelp], [false, '', '', false, false]);
         await page.evaluate(`[...document.querySelectorAll('details.settings-group')].find((d) => d.querySelector('.settings-summary-title')?.textContent === '内容与预览').open = true`);
         await setValue(page, 'input[name="max_preview_value"]', '21');
         await setFileBytes(page, 'input[name="tls_cert_file"]', 'cert.pem', 0, { text: certPemA, type: 'application/x-pem-file' });
@@ -228,8 +228,8 @@ export const set10 = {
         await waitMounted(page);
         await openTls(page);
         const state3 = await tlsPageState(page);
-        t.eq('save-only TLS shows the pending HTTPS state and clear option', [state3.current, state3.hasClear, state3.clearHelp, state3.certPath, state3.keyPath], [
-          '当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。', true, true, managedCert, managedKey,
+        t.eq('save-only TLS shows the clear option and saved managed paths', [state3.listenerCopy, state3.hasClear, state3.clearHelp, state3.certPath, state3.keyPath], [
+          false, true, true, managedCert, managedKey,
         ]);
         t.eq('reloaded TLS editor renders the managed files as 已上传 with hidden managed paths', [
           state3.certPicker.uploaded, state3.keyPicker.uploaded, state3.certPicker.chip, state3.keyPicker.chip,
@@ -276,7 +276,7 @@ export const set10 = {
         await waitMounted(page);
         await openTls(page);
         const mixedState = await tlsPageState(page);
-        t.eq('mixed TLS still shows the pending HTTPS state', mixedState.current, '当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。');
+        t.eq('mixed TLS omits the listener line', mixedState.listenerCopy, false);
         t.eq('mixed TLS renders the uploaded cert and the external key path side by side', [
           mixedState.certPicker.uploaded, mixedState.keyPicker.uploaded, mixedState.certPath, mixedState.keyPath,
           mixedState.certPicker.chip, mixedState.keyPicker.chip, mixedState.keyPicker.inputVisible,
@@ -327,7 +327,7 @@ export const set10 = {
         await waitMounted(page);
         await openTls(page);
         const cleared = await tlsPageState(page);
-        t.eq('after clearing, the editor returns to the unconfigured state', [cleared.current, cleared.hasClear, cleared.certPath, cleared.keyPath], ['当前监听：HTTP。未配置 TLS。', false, '', '']);
+        t.eq('after clearing, the editor returns to the unconfigured state', [cleared.listenerCopy, cleared.hasClear, cleared.certPath, cleared.keyPath], [false, false, '', '']);
 
         // ---------- configure manual pairA and restart into HTTPS -------------
         await refresh();
@@ -336,7 +336,7 @@ export const set10 = {
         await page.reload();
         await waitMounted(page);
         await openTls(page);
-        t.eq('editor shows the pending manual HTTPS switch', (await tlsPageState(page)).current, '当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。');
+        t.eq('editor omits the listener line after manual pairA save', (await tlsPageState(page)).listenerCopy, false);
         await page.evaluate("document.querySelector('button[value=\"restart\"]').click()");
         t.eq('restart ends the old session', await waitEnded(page), true);
         const httpsUp = await waitUntil(async () => {
@@ -360,8 +360,8 @@ export const set10 = {
         await waitMounted(tlsPage);
         await openTls(tlsPage);
         const state2 = await tlsPageState(tlsPage);
-        t.eq('HTTPS editor shows the live configured state', [state2.current, state2.certPath, state2.keyPath, state2.hasClear, state2.clearHelp], [
-          `当前监听：HTTPS。已配置证书 ${pairA.cert}，私钥 ${pairA.key}。`, pairA.cert, pairA.key, true, true,
+        t.eq('HTTPS editor shows the configured paths without a listener line', [state2.listenerCopy, state2.certPath, state2.keyPath, state2.hasClear, state2.clearHelp], [
+          false, pairA.cert, pairA.key, true, true,
         ]);
         const docHttps = await httpsRequest(`https://127.0.0.1:${server.port}/doc.md`, { headers: { accept: 'text/html' } });
         t.eq('HTTPS settings session context still serves pages', docHttps.status, 200);
@@ -396,7 +396,7 @@ export const set10 = {
           t.includes('--from copy keeps the external certificate path', copyHtml, `value="${pairA.cert.replaceAll('&', '&amp;')}"`);
           t.includes('--from copy keeps the external key path', copyHtml, `value="${pairA.key.replaceAll('&', '&amp;')}"`);
           t.eq('--from copy does not duplicate external cert files into its own tls dir', await readdir(join(configDir, 'instances', 'set-10-copy', 'tls')).catch(() => []), []);
-          t.includes('--from copy page shows the live HTTPS state', copyHtml, '当前监听：HTTPS。已配置证书');
+          t.excludes('--from copy page omits the listener line', copyHtml, '当前监听');
         });
 
         // ---------- clear TLS while HTTPS is live, then restart back to HTTP --
@@ -413,7 +413,7 @@ export const set10 = {
         await waitMounted(tlsPage);
         await openTls(tlsPage);
         const pendingHttp = await tlsPageState(tlsPage);
-        t.eq('live HTTPS page shows the pending removal state', [pendingHttp.current, pendingHttp.hasClear], ['当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。', false]);
+        t.eq('live HTTPS page omits the listener line after clearing', [pendingHttp.listenerCopy, pendingHttp.hasClear], [false, false]);
         t.eq('HTTPS keeps serving until restart', (await httpsRequest(`https://127.0.0.1:${server.port}/doc.md`, { headers: { accept: 'text/html' } })).status, 200);
         const stillTlsLink = newSettingsLink(server);
         t.eq('new settings link stays loopback HTTP before restart', stillTlsLink.startsWith('http://127.0.0.1:'), true);
@@ -429,8 +429,8 @@ export const set10 = {
         await openTls(reseedPage);
         const reseeded = await tlsPageState(reseedPage);
         t.eq('a new settings process keeps the saved TLS removal pending', [
-          reseeded.current, reseeded.certPath, reseeded.keyPath, reseeded.hasClear, reseeded.clearHelp,
-        ], ['当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。', '', '', false, false]);
+          reseeded.listenerCopy, reseeded.certPath, reseeded.keyPath, reseeded.hasClear, reseeded.clearHelp,
+        ], [false, '', '', false, false]);
         const reseedBaseline = await reseedPage.evaluate("JSON.parse(document.getElementById('settings-unit-baseline').value)");
         t.eq('the pending-removal baseline carries no TLS values or uploaded markers', [
           reseedBaseline.tls_cert_path, reseedBaseline.tls_key_path,
@@ -461,7 +461,7 @@ export const set10 = {
         t.eq('HTTP session after clearing omits Secure and opens', [httpOpened.status, httpOpened.setCookie.includes('Secure')], [303, false]);
         const httpClean = `${new URL(httpLink).origin}/settings?__mirador=settings`;
         const httpPage = await fetchText(httpClean, { headers: { cookie: httpOpened.cookie } });
-        t.eq('settings page shows the unconfigured HTTP state after restart', [httpPage.status, httpPage.text.includes('当前监听：HTTP。未配置 TLS。')], [200, true]);
+        t.eq('settings page shows the unconfigured state after restart', [httpPage.status, httpPage.text.includes('当前监听')], [200, false]);
         t.eq('settings page no longer offers tls_clear', httpPage.text.includes('name="tls_clear"'), false);
         t.eq('external TLS files remain after clearing configuration', [await stat(pairA.cert).then(() => true).catch(() => false), await stat(pairA.key).then(() => true).catch(() => false)], [true, true]);
 
@@ -480,7 +480,7 @@ export const set10 = {
         await reconfigurePage.reload();
         await waitMounted(reconfigurePage);
         await openTls(reconfigurePage);
-        t.eq('editor shows the pending manual HTTPS switch again', (await tlsPageState(reconfigurePage)).current, '当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。');
+        t.eq('editor omits the listener line again after manual pairA save', (await tlsPageState(reconfigurePage)).listenerCopy, false);
         await reconfigurePage.evaluate("document.querySelector('button[value=\"restart\"]').click()");
         t.eq('reconfiguration restart ends the old session', await waitEnded(reconfigurePage), true);
         const httpsAgain = await waitUntil(async () => {
@@ -496,7 +496,7 @@ export const set10 = {
         const backPage = await openPage(ctx.browser, backLink);
         await waitMounted(backPage);
         await openTls(backPage);
-        t.eq('second HTTPS editor shows the configured state', (await tlsPageState(backPage)).current, `当前监听：HTTPS。已配置证书 ${pairA.cert}，私钥 ${pairA.key}。`);
+        t.eq('second HTTPS editor shows the configured paths and no listener line', (await tlsPageState(backPage)).listenerCopy, false);
         await checkBox(backPage, 'input[name="tls_clear"]', true);
         await backPage.evaluate("document.querySelector('button[value=\"save\"]').click()");
         t.eq('second clear opens confirmation', await waitFor(backPage, "document.getElementById('settings-confirm-dialog')?.open === true", 3000), true);
@@ -507,7 +507,7 @@ export const set10 = {
         await backPage.reload();
         await waitMounted(backPage);
         await openTls(backPage);
-        t.eq('pending removal is shown before restarting from the same process', (await tlsPageState(backPage)).current, '当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。');
+        t.eq('listener line stays absent before restarting from the same process', (await tlsPageState(backPage)).listenerCopy, false);
         const codeBeforeHttpRestart = (await readRuntimeRecords(configDir)).find((record) => record.profile === 'set-10')?.code;
         await backPage.evaluate("document.querySelector('button[value=\"restart\"]').click()");
         t.eq('restart back to HTTP ends the old session', await waitEnded(backPage), true);

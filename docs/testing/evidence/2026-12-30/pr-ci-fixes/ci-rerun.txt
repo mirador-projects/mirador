@@ -1,0 +1,18 @@
+PR #288 CI rerun run 52776656417 — results
+
+changes: completed/success
+baseline (chromium 111/109/105): completed/success
+dependency audit: completed/success
+test (windows-latest): completed/success
+test (ubuntu-24.04): completed/success
+msrv (rust 1.93): completed/success
+docs: completed/skipped
+ci: completed/success
+
+--- PLG-09 (ubuntu run 52776656417) ---
+2026-12-30T15:11:40.7047204Z   ^[[32mok^[[0m   failing rs formatter opens dialog
+2026-12-30T15:11:40.7057756Z [PLG-09] PASS=319 FAIL=0
+
+--- feature suite summary ---
+2026-12-30T15:13:26.6677188Z Features: 93  assertions: 10520 passed, 0 failed, 0 with zero assertions, 0 failed
+2026-12-30T15:13:26.6677477Z Elapsed: 231.7s

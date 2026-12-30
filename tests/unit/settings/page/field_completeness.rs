@@ -21,7 +21,7 @@ use mirador::cli::Cli;
 use mirador::roots::{RootEntry, RootMap, RootName, RootSet};
 use mirador::settings::{self, EffectiveSettings, StoredSettings};
 
-use super::harness::{Harness, id_value, input_value, is_checked, selected_option};
+use super::harness::{Harness, id_value, input_value, is_checked, selected_option, selected_radio};
 
 /// One persisted field and where the editor/baseline exposes it.
 ///
@@ -294,7 +294,8 @@ async fn every_persisted_field_is_rendered_and_baselined() {
     }
 
     // Guard 4: non-default values are actually rendered (not just the controls).
-    assert_eq!(selected_option(&html, "host"), "0.0.0.0");
+    assert_eq!(selected_radio(&html, "host_choice"), "0.0.0.0");
+    assert_eq!(input_value(&html, "host"), "0.0.0.0");
     assert_eq!(input_value(&html, "port"), "9100");
     assert!(!is_checked(&html, "plugin:format-prettier"));
     assert_eq!(input_value(&html, "root_name_0"), "docs");

@@ -7,6 +7,7 @@ import {
   fetchText,
   formValues,
   newSettingsLink,
+  openPage,
   openRunSession,
   postForm,
   postJson,
@@ -28,7 +29,7 @@ const ALLOWED_FIELDS = [
   'format_max_output_bytes', 'format_max_output_bytes_value', 'format_max_output_bytes_unit',
   'format_max_concurrency',
   'tls_cert_path', 'tls_cert_file', 'tls_key_path', 'tls_key_file',
-  'plugins_form', 'csrf', 'settings_revision',
+  'plugins_form', 'csrf', 'settings_revision', 'restart_code',
 ];
 const FORBIDDEN_FIELDS = [
   'html_port', 'safe', 'trusted', 'security_level', 'formatter_path_biome', 'format_max_upload_bytes',
@@ -133,7 +134,7 @@ export const set05 = {
       t.eq('save and save-and-restart buttons are present', [...html.matchAll(/<button class="action[^"]*" type="submit" name="action" value="(save|restart)">([^<]+)<\/button>/g)].map((m) => [m[1], m[2]]), [['save', '保存'], ['restart', '保存并重启']]);
       t.eq('csrf and settings revision hidden inputs are present', Boolean(formValues(html).csrf) && Boolean(formValues(html).settings_revision), true);
       t.eq('TLS helper does not offer clear when TLS is unconfigured', html.includes('name="tls_clear"'), false);
-      t.includes('TLS section shows the HTTP state', html, '当前监听：HTTP。未配置 TLS。');
+      t.excludes('TLS section omits the listener status line', html, '当前监听');
       t.includes('TLS section keeps path pickers', html, 'name="tls_cert_file"');
 
       // --- instance card, runtime card and baseline echo ----------------------
@@ -147,8 +148,10 @@ export const set05 = {
       t.excludes('instance card has no Trust row', html, 'Trust 与安全级别');
       t.excludes('runtime card has no HTML second origin row', html, 'settings-running-html-port');
       t.includes('runtime card is present', html, 'id="settings-runtime-banner"');
-      t.includes('runtime card shows the listening port', html, `id="settings-running-main-port">${server.port}<`);
-      t.includes('runtime card shows the root', html, 'id="settings-running-root"');
+      t.includes('runtime card shows the live status', html, 'id="settings-running-status">运行中<');
+      t.excludes('runtime card has no listening port row', html, 'settings-running-main-port');
+      t.includes('runtime card shows the root', html, `id="settings-running-root"`);
+      t.eq('running page echoes the live code for restart targeting', Boolean(formValues(html).restart_code), true);
       t.eq('runtime card has no pending section before a save', html.includes('已保存待重启'), false);
       t.eq('initial form values echo the running instance', {
         host: values.host, port: values.port,
@@ -219,9 +222,9 @@ export const set05 = {
       const badHostHtml = await badHostSave.text();
       t.eq('invalid host re-render answers 400', badHostSave.status, 400);
       t.excludes('custom host raw script is escaped', badHostHtml, 'bad<script> host');
-      t.includes('custom host option is escaped', badHostHtml, 'bad&lt;script&gt; host');
+      t.includes('custom host input is escaped', badHostHtml, 'value="bad&lt;script&gt; host"');
       t.includes('custom host error is shown in the dialog', badHostHtml, '监听地址不能为空，也不能包含空白字符');
-      t.includes('custom host stays selected in the option', badHostHtml, '<option value="bad&lt;script&gt; host" selected>');
+      t.includes('custom host stays selected in the radio', badHostHtml, 'name="host_choice" value="custom" checked');
 
       // --- session ended page --------------------------------------------------
       const ended = await fetchText(clean);
@@ -231,7 +234,7 @@ export const set05 = {
       t.excludes('session-ended page omits the form', ended.text, 'class="settings-form"');
     });
 
-    // --- pending restart card after a save-only root change ------------------
+    // --- save-only root change: form echoes the saved root, no pending card ---
     await withServer({ root: ctx.fixtureRoot, unitName: 'set-05-pending', noSettings: true }, async (server) => {
       const session = await openRunSession(server);
       const clean = session.clean;
@@ -247,16 +250,15 @@ export const set05 = {
       const changed = await postJson(clean, cookie, {
         ...values, action: 'save', root_path_0: altRoot,
       });
-      t.eq('pending root save succeeds', changed.status, 200);
+      t.eq('save-only root save succeeds', changed.status, 200);
       const pending = await fetchText(clean, { headers: { cookie } });
-      t.includes('pending card appears after a save-only change', pending.text, '已保存待重启');
-      t.includes('pending card lists the saved root', pending.text, `id="settings-saved-root"`);
-      t.excludes('pending card has no HTML second origin row', pending.text, 'settings-saved-html-port');
-      t.excludes('pending page has no HTML second origin text', pending.text, 'HTML 第二 origin');
-      t.excludes('pending card omits unchanged main port', pending.text, 'id="settings-saved-main-port"');
-      t.includes('running card still shows the old root', pending.text, `id="settings-running-root" title="${root}"`);
-      t.includes('saved pending card shows the alt root', pending.text, `id="settings-saved-root" title="${altRoot}"`);
-      t.eq('form fields echo the saved pending root', [formValues(pending.text).root_name_0, formValues(pending.text).root_path_0], ['default', altRoot]);
+      t.excludes('save-only root change renders no saved-pending card', pending.text, '已保存待重启');
+      t.excludes('save-only root change renders no saved root row', pending.text, 'settings-saved-root');
+      t.excludes('save-only page has no saved main port row', pending.text, 'settings-saved-main-port');
+      t.excludes('save-only page has no HTML second origin text', pending.text, 'HTML 第二 origin');
+      t.includes('runtime card follows the saved root from settings.toml', pending.text, `id="settings-running-root" title="${altRoot}"`);
+      t.excludes('runtime card no longer shows the old root', pending.text, `id="settings-running-root" title="${root}"`);
+      t.eq('form fields echo the saved root', [formValues(pending.text).root_name_0, formValues(pending.text).root_path_0], ['default', altRoot]);
       t.eq('save-only does not switch the running main service', (await fetchText(`${server.url}/doc.md`)).status, 200);
       t.eq('save-only root is not served before restart', (await fetch(`${server.url}/only-alt.txt`)).status, 404);
     });
@@ -272,6 +274,69 @@ export const set05 = {
       const runningRoot = /id="settings-running-root"[^>]*>([^<]*)</.exec(page.text)?.[1] || '';
       t.eq('runtime card escapes path characters', runningRoot, weirdRoot.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'));
       t.excludes('raw rpc path markup never appears', page.text, 'weird & <root>');
+    });
+
+    // --- typography hierarchy (18px titles / 14px content / 13px code / 12px helper) ---
+    await withServer({ root: ctx.fixtureRoot, unitName: 'set-05-type', noSettings: true }, async (server) => {
+      const link = (await openRunSession(server)).link;
+      const page = await openPage(ctx.browser, link);
+      try {
+        await waitMounted(page);
+        await page.evaluate("document.querySelectorAll('details.settings-group').forEach((d) => { d.open = true; })");
+        const sizes = await page.evaluate(`(() => {
+          const px = (sel) => { const el = document.querySelector(sel); return el ? getComputedStyle(el).fontSize : null; };
+          const all = {};
+          for (const el of document.querySelectorAll('body *')) {
+            const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).filter(Boolean).join(' ');
+            if (!text) continue;
+            const size = getComputedStyle(el).fontSize;
+            all[size] = (all[size] || 0) + 1;
+          }
+          return {
+            all: Object.keys(all).sort((a, b) => parseFloat(b) - parseFloat(a)),
+            pageTitle: px('h1'),
+            dialogTitle: px('#settings-confirm-title'),
+            cardTitle: px('#settings-config-banner .settings-config-title'),
+            runtimeTitle: px('#settings-runtime-banner .settings-config-title'),
+            rowLabel: px('#settings-runtime-banner .settings-config-row dt'),
+            unitName: px('#settings-unit-name'),
+            rowPath: px('#settings-running-root'),
+            summaryTitle: px('.settings-summary-title'),
+            summaryDesc: px('.settings-summary-desc'),
+            fieldLabel: px('.settings-field'),
+            input: px('.settings-field input'),
+            helpTrigger: px('.field-help-trigger'),
+            helpBody: px('.field-help__meaning'),
+            helpFactLabel: px('.field-help__facts dt'),
+            helpFactValue: px('.field-help__facts dd'),
+            pluginChip: px('.plugin-chip'),
+            pluginId: px('.plugin-id'),
+          };
+        })()`);
+        t.eq('settings typography computes only the 24/22/18/14/13/12 scale', sizes.all, ['24px', '22px', '18px', '14px', '13px', '12px']);
+        t.eq('settings typography titles and card rows', {
+          pageTitle: sizes.pageTitle, dialogTitle: sizes.dialogTitle,
+          cardTitle: sizes.cardTitle, runtimeTitle: sizes.runtimeTitle, summaryTitle: sizes.summaryTitle,
+          rowLabel: sizes.rowLabel, unitName: sizes.unitName, rowPath: sizes.rowPath,
+        }, {
+          pageTitle: '24px', dialogTitle: '22px',
+          cardTitle: '18px', runtimeTitle: '18px', summaryTitle: '18px',
+          rowLabel: '14px', unitName: '14px', rowPath: '13px',
+        });
+        t.eq('settings typography form, help and plugin sizes', {
+          summaryDesc: sizes.summaryDesc, fieldLabel: sizes.fieldLabel, input: sizes.input,
+          helpTrigger: sizes.helpTrigger, helpBody: sizes.helpBody,
+          helpFactLabel: sizes.helpFactLabel, helpFactValue: sizes.helpFactValue,
+          pluginChip: sizes.pluginChip, pluginId: sizes.pluginId,
+        }, {
+          summaryDesc: '12px', fieldLabel: '14px', input: '14px',
+          helpTrigger: '12px', helpBody: '14px',
+          helpFactLabel: '12px', helpFactValue: '14px',
+          pluginChip: '12px', pluginId: '13px',
+        });
+      } finally {
+        await page.close().catch(() => {});
+      }
     });
 
   },

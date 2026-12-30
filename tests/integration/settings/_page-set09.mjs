@@ -307,6 +307,8 @@ export const set09 = {
           narrow.classes.includes('is-inline'), !narrow.classes.includes('is-floating'), narrow.position !== 'fixed',
           narrow.left >= 0 && narrow.right <= narrow.vw + 1, narrow.width > 0, narrow.docWidth <= narrow.vw,
         ], [true, true, true, true, true, true]);
+        await page.evaluate("document.querySelector('[data-help-trigger=\"port\"]').scrollIntoView({ block: 'center' })");
+        await settleScroll(page);
         const narrowPort = await triggerRect(page, 'port');
         await mouseClick(page, narrowPort.x + narrowPort.width / 2, narrowPort.y + narrowPort.height / 2);
         t.eq('narrow screens keep only one inline panel open', await waitFor(page, "document.querySelectorAll('.field-help.is-open').length === 1 && document.getElementById('settings-help-port').classList.contains('is-open')", 2000), true);

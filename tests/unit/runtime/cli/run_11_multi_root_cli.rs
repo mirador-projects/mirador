@@ -873,7 +873,7 @@ fn stored_settings_serialize_roots_table_in_order_without_legacy_root() {
         entry("设计", design.clone()),
     ])
     .unwrap();
-    let mut effective = EffectiveSettings::from_cli_roots(&parse_cli(&["--port", "0"]), roots);
+    let mut effective = EffectiveSettings::from_cli_roots(&parse_cli(&["--port", "9000"]), roots);
     effective
         .plugins
         .insert("format-prettier".to_string(), false);
@@ -927,7 +927,7 @@ fn stored_settings_serialize_roots_table_in_order_without_legacy_root() {
         loaded.roots.as_ref().unwrap().entries(),
         expected.as_slice()
     );
-    assert_eq!(loaded.port, Some(0));
+    assert_eq!(loaded.port, Some(9000));
     assert_eq!(loaded.plugins.get("format-prettier"), Some(&false));
 
     // `--from` copies settings.toml through a `toml::Table` roundtrip (the
@@ -1312,7 +1312,7 @@ fn runtime_record_roundtrips_ordered_roots_and_rejects_legacy_records() {
     .unwrap();
     let mut record = instance_record("team", roots.clone(), "");
     record.effective = Some(EffectiveSettings::from_cli_roots(
-        &parse_cli(&["--port", "0"]),
+        &parse_cli(&["--port", "9000"]),
         roots.clone(),
     ));
     let text = toml::to_string_pretty(&record).unwrap();

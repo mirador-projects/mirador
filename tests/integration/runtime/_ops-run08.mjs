@@ -22,7 +22,7 @@ import {
   statusOnly,
   waitFor,
 } from './_ops-helpers.mjs';
-import { readRecords, stat } from './_runtime-helpers.mjs';
+import { nonLoopbackIPv4s, readRecords, stat } from './_runtime-helpers.mjs';
 
 const GLOBAL_LINK_PATTERN = /^http:\/\/127\.0\.0\.1:\d+\/settings\?__mirador=settings&access=[0-9a-f]{64}$/;
 
@@ -269,6 +269,41 @@ export const feature = {
       t.eq('expiry-check stop file is removed on stop', expiryStopCleared !== null, true);
       const expiryLockCleared = await waitFor(async () => !existsSync(processLock), { timeout: 3000 });
       t.eq('expiry-check global process lock is removed on stop', expiryLockCleared !== null, true);
+
+      // --- LAN global settings page: --host 0.0.0.0 resolves to a local IPv4 ---
+      const lanIPv4s = nonLoopbackIPv4s();
+      t.eq('test host has a non-loopback IPv4 for the global LAN scenario', lanIPv4s.length > 0, true, JSON.stringify(lanIPv4s));
+      const lanRun = runCli(binary, ['settings-link', '--global', '--host', '0.0.0.0'], env);
+      t.eq('global settings-link --host 0.0.0.0 exits 0', lanRun.status, 0, lanRun.stderr);
+      const lanLink = parseLinkOutput(lanRun.stdout).link;
+      const lanUrl = new URL(lanLink);
+      t.eq(
+        'LAN global settings link uses a local non-loopback IPv4 over HTTP',
+        [lanIPv4s.includes(lanUrl.hostname), Number(lanUrl.port) > 0, lanUrl.protocol],
+        [true, true, 'http:'],
+        lanLink,
+      );
+      t.excludes('LAN global settings link does not expose the wildcard', lanLink, '0.0.0.0');
+      t.includes(
+        'LAN global settings link prints the network warning',
+        lanRun.stderr,
+        'warning: settings page is reachable from the network over plain HTTP; anyone with the link can change settings; use --host 127.0.0.1 for local-only access',
+      );
+      const lanOpened = await openLink(lanLink);
+      t.eq('LAN global settings link exchanges a session over IPv4', lanOpened.status, 303);
+      const lanPage = await settingsPage(lanUrl.origin, lanOpened.cookie);
+      t.eq('LAN global settings page loads over IPv4', lanPage.status, 200);
+      t.includes('LAN global settings page shows the global title', lanPage.text, '全局设置');
+      t.eq('LAN global settings page does not serve root files', await statusOnly(`${lanUrl.origin}/hello.md`), 404);
+      await writeFile(stopFile, '');
+      const lanStopped = await waitFor(
+        async () => String(await statusOnly(cleanUrl(lanUrl.origin))).startsWith('ERR'),
+        { timeout: 6000 },
+      );
+      t.eq('LAN global settings process exits after the stop file', lanStopped !== null, true);
+      t.eq('LAN global link is removed on stop', (await waitFor(async () => !existsSync(linkFile), { timeout: 3000 })) !== null, true);
+      t.eq('LAN global stop file is removed on stop', (await waitFor(async () => !existsSync(stopFile), { timeout: 3000 })) !== null, true);
+      t.eq('LAN global process lock is removed on stop', (await waitFor(async () => !existsSync(processLock), { timeout: 3000 })) !== null, true);
 
       // --- failure: a blocked ready path leaves no link, temp or lock behind ---
       const failedReady = settingsReadyPath(configDir, GLOBAL_SETTINGS_CODE);

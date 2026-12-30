@@ -1,0 +1,37 @@
+/* Proposed settings-page typography prototype overrides (not shipped). */
+/* Page title h1 stays 24/500; confirm dialog title 22 stays. */
+.settings-config-title { font: 600 16px/24px var(--md-ref-typeface-plain); }
+.settings-config-caption { font-size: 12px; line-height: 1.5; }
+.settings-config-badge { font: 500 12px/16px var(--md-ref-typeface-plain); }
+.settings-config-row { grid-template-columns: 120px minmax(0, 1fr); min-height: 38px; }
+.settings-config-row dt { font: 500 14px/20px var(--md-ref-typeface-plain); }
+.settings-config-inline { font-size: 14px; }
+.settings-config-file code, .settings-config-code code { font-size: 13px; }
+.settings-config-note, .settings-config-state, .settings-config-footnote, .settings-config-code { font: 400 12px/1.5 var(--md-ref-typeface-plain); }
+.settings-config-path { font-size: 13px; line-height: 1.6; }
+.settings-instance-subhead { font: 600 14px/20px var(--md-ref-typeface-plain); }
+.settings-summary-title { font-weight: 600; }
+.settings-summary-desc { font-size: 12px; }
+.settings-summary-flag, .settings-root-chip { font: 500 12px/16px var(--md-ref-typeface-plain); }
+.settings-field { font-size: 14px; }
+.settings-field input, .settings-field select, .settings-host-option { font-size: 14px; }
+.settings-field-error { font-size: 12px; }
+.settings-subgroup { font-size: 14px; }
+.field-help-trigger, .plugin-config-body .settings-field > span > .field-help-trigger { font-size: 12px; }
+.field-help__title { font-size: 14px; }
+.field-help__meaning { font-size: 14px; line-height: 20px; }
+.field-help__scope, .field-help__scope-label, .field-help__facts dt { font-size: 12px; }
+.field-help__facts dd { font-size: 14px; line-height: 20px; }
+.field-help__note { font-size: 12px; line-height: 18px; }
+.plugin-group-count, .plugin-chip, .plugin-chip.plugin-kind, .plugin-locked, .fmt-card-alert-detail, .plugin-reason, .plugin-tool { font-size: 12px; }
+.plugin-id { font-size: 13px; }
+.settings-dialog-goto { font-size: 14px; }
+/* theme/badge small labels */
+.field-help__badge { font-size: 12px; }
+.settings-config-badge, .plugin-status { font-size: 12px; }
+
+.settings-root-columns { font-size: 12px; }
+.plugin-card.fmt-card .plugin-id { font-size: 13px; }
+
+.settings-config-title { font-size: 18px; line-height: 26px; }
+.settings-summary-title { font-size: 18px; line-height: 26px; font-weight: 600; }

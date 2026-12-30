@@ -54,7 +54,7 @@ export const feature = {
       for (const [name, expected] of invalidNames) {
         const result = runCli(
           ctx.binary,
-          ['run', name, '--root', root, '--port', '0'],
+          ['run', name, '--root', root, '--port', String(await freePort())],
           { MIRADOR_CONFIG_DIR: cfgInvalid },
         );
         t.eq(`invalid run-unit name ${JSON.stringify(name)} fails`, result.status !== 0, true);
@@ -85,7 +85,7 @@ export const feature = {
       ]) {
         const expectedName = rawName.trim();
         const started = await start(
-          ['run', rawName, '--root', root, '--host', '127.0.0.1', '--port', '0'],
+          ['run', rawName, '--root', root, '--host', '127.0.0.1', '--port', String(await freePort())],
           cfgNames,
         );
         const settings = await readSettings(cfgNames, expectedName);
@@ -196,7 +196,7 @@ export const feature = {
       await writeFile(settingsPath, 'not = [valid\n');
       const corrupt = runCli(
         ctx.binary,
-        ['run', 'unit-first', '--root', root, '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'unit-first', '--root', root, '--host', '127.0.0.1', '--port', String(await freePort())],
         { MIRADOR_CONFIG_DIR: cfg },
       );
       t.eq('corrupt settings fail startup', corrupt.status, 1);
@@ -212,7 +212,7 @@ export const feature = {
       );
       const invalidLimit = runCli(
         ctx.binary,
-        ['run', 'unit-first', '--root', root, '--port', '0'],
+        ['run', 'unit-first', '--root', root, '--port', String(await freePort())],
         { MIRADOR_CONFIG_DIR: cfg },
       );
       t.eq('stored invalid limit blocks startup', invalidLimit.status, 1);
@@ -243,7 +243,7 @@ export const feature = {
       const linkCfg = join(temp, 'linkcfg');
       await symlink(realCfg, linkCfg);
       const symlinked = await start(
-        ['run', 'symunit', '--root', root, '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'symunit', '--root', root, '--host', '127.0.0.1', '--port', String(await freePort())],
         linkCfg,
       );
       const canonicalCfg = await realpath(realCfg);
@@ -310,7 +310,7 @@ export const feature = {
         const badCfg = join(temp, `cfg-${unitName}`);
         const badRoot = runCli(
           ctx.binary,
-          ['run', unitName, '--root', rootArg, '--port', '0'],
+          ['run', unitName, '--root', rootArg, '--port', String(await freePort())],
           { MIRADOR_CONFIG_DIR: badCfg },
         );
         t.eq(`${label} fails`, badRoot.status, 1);

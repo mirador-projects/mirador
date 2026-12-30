@@ -292,7 +292,7 @@ body.settings-standalone-body { min-height: 100vh; background: var(--md-sys-colo
 .fmt-card-alert-icon .icon { font-size: 18px; }
 .fmt-card-alert-copy { display: grid; gap: 1px; min-width: 0; }
 .fmt-card-alert-title { color: var(--md-sys-color-error); font: 500 14px/20px "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Roboto", sans-serif; }
-.fmt-card-alert-detail { margin: 0; color: var(--md-sys-color-on-error-container); font: var(--md-sys-typescale-label-small); line-height: 1.5; }
+.fmt-card-alert-detail { margin: 0; color: var(--md-sys-color-on-error-container); font: var(--md-sys-typescale-body-small); line-height: 1.5; }
 .plugin-card.fmt-card .plugin-config { margin: 10px 16px 0; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 10px; padding: 0; background: var(--md-sys-color-surface-container-lowest); }
 .plugin-card.fmt-card .plugin-config > summary { align-items: center; gap: 8px; padding: 8px 10px; min-height: 0; }
 .fmt-path-icon { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex: 0 0 auto; color: var(--md-sys-color-on-surface-variant); }
@@ -307,7 +307,7 @@ body.settings-standalone-body { min-height: 100vh; background: var(--md-sys-colo
 .plugin-card.fmt-card .plugin-config-body .settings-field input,
 .plugin-card.fmt-card .plugin-config-body .path-picker-button { min-height: 32px; padding: 6px 10px; font: var(--md-sys-typescale-body-small); }
 .plugin-card.fmt-card .plugin-config-body .settings-path { font: var(--md-sys-typescale-label-small); line-height: 1.5; }
-.plugin-card.fmt-card .plugin-id { margin: 8px 16px 12px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); font-family: var(--md-ref-typeface-code); }
+.plugin-card.fmt-card .plugin-id { margin: 8px 16px 12px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); font-family: var(--md-ref-typeface-code); font-size: 13px; }
 @media (max-width: 640px) {
   .fmt-card-head { flex-wrap: wrap; }
   .fmt-card-side { width: 100%; justify-content: flex-start; }

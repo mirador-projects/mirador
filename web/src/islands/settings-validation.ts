@@ -58,10 +58,11 @@ export function validateFieldElement(
     const label = labels[name];
     const required = name === "port" || name === "port_tries";
     if (!value) return required ? `${label}不能为空` : "";
-    if (!/^[0-9]+$/.test(value)) return `${label}必须是 0–65535 的整数`;
+    const minimum = name === "port" ? 1 : 0;
+    if (!/^[0-9]+$/.test(value)) return `${label}必须是 ${minimum}–65535 的整数`;
     const number = Number(value);
-    if (!Number.isSafeInteger(number) || number < 0 || number > 65535) {
-      return `${label}必须是 0–65535 的整数`;
+    if (!Number.isSafeInteger(number) || number < minimum || number > 65535) {
+      return `${label}必须是 ${minimum}–65535 的整数`;
     }
     return "";
   }

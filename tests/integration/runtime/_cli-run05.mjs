@@ -41,11 +41,11 @@ export const feature = {
       // --- two different units, distinct valid codes, instances listing ---
       const cfg = join(temp, 'cfg-locks');
       const alpha = await start(
-        ['run', 'alpha', '--root', root, '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'alpha', '--root', root, '--host', '127.0.0.1', '--port', String(await freePort())],
         cfg,
       );
       const beta = await start(
-        ['run', 'beta', '--root', root, '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'beta', '--root', root, '--host', '127.0.0.1', '--port', String(await freePort())],
         cfg,
       );
       const canonicalCfg = await realpath(cfg);
@@ -70,7 +70,7 @@ export const feature = {
       // Same name while live coexists with the two-unit listing.
       const same = runCli(
         ctx.binary,
-        ['run', 'alpha', '--max-preview', '9K', '--root', root, '--port', '0'],
+        ['run', 'alpha', '--max-preview', '9K', '--root', root, '--port', String(await freePort())],
         { MIRADOR_CONFIG_DIR: cfg },
       );
       t.eq('same-name start against a live unit exits 0', same.status, 0);
@@ -87,7 +87,7 @@ export const feature = {
 
       // --- stale cleanup while one live unit stays running ---
       const live = await start(
-        ['run', 'live', '--root', root, '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'live', '--root', root, '--host', '127.0.0.1', '--port', String(await freePort())],
         cfg,
       );
       const liveCode = live.record.code;
@@ -174,7 +174,7 @@ export const feature = {
       t.eq('SIGKILL leaves run.lock unlocked', existsSync(join(canonicalCfg, 'instances', 'crash', 'run.lock')), true);
 
       const rerun = await start(
-        ['run', 'crash', '--root', root, '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'crash', '--root', root, '--host', '127.0.0.1', '--port', String(await freePort())],
         cfg,
       );
       t.eq('rerun after crash starts with a new code', rerun.record.code !== oldCrashCode, true);
@@ -193,7 +193,7 @@ export const feature = {
       try {
         const blocked = runCli(
           ctx.binary,
-          ['run', 'locked', '--root', root, '--port', '0'],
+          ['run', 'locked', '--root', root, '--port', String(await freePort())],
           { MIRADOR_CONFIG_DIR: cfg },
         );
         t.eq('externally held run.lock fails the start', blocked.status, 1);

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import net from 'node:net';
 import https from 'node:https';
 import { sleep } from '../../support/harness.mjs';
+import { nonLoopbackIPv4s } from '../../support/harness/http.mjs';
 import {
   parseArrayTableSection,
   parseRootBlocks,
@@ -18,6 +19,7 @@ import {
 } from '../../support/runtime-contract.mjs';
 
 export { sleep };
+export { nonLoopbackIPv4s };
 export { parseTomlFlat, parseTomlValue };
 
 export function runCli(binary, args, env = {}) {

@@ -1,0 +1,21 @@
+全局设置页字体审计（真实发布二进制 + 真实 Chrome，所有 details 展开）
+
+h1: H1 全局设置 24px | H4 格式化器上传上限 14px | H2 确认保存设置 22px
+groupTitles: ["格式化器与工具"]
+hasConfigBanner: true
+hasRuntimeBanner: false
+
+sizes: 24px, 22px, 18px, 14px, 13px, 12px
+
+--- 24px count=1 weights={"400":1}
+h1: 全局设置
+--- 22px count=1 weights={"500":1}
+h2.settings-profile-title: 确认保存设置
+--- 18px count=2 weights={"600":2}
+span.settings-config-title: 配置文件位置 | span.settings-summary-title: 格式化器与工具
+--- 14px count=42 weights={"400":7,"500":34,"600":1}
+dt: 插件与格式化器 | dt: 工具目录 | span: Web/JSON/文档/配置 · Biome | span.path-picker-label: 上传文件 | button.path-picker-remove: 移除 | span: Rust · rustfmt | span.path-picker-label: 上传文件 | button.path-picker-remove: 移除 | span: Go · gofmt | span.path-picker-label: 上传文件
+--- 13px count=2 weights={"400":2}
+code.settings-config-path: /Users/hpy/Library/Application Suppo | code.settings-config-path: /Users/hpy/Library/Application Suppo
+--- 12px count=8 weights={"400":7,"600":1}
+span.settings-summary-desc: 没填路径也没上传时，自动查找 PATH 或使用内置格式化器 | button.field-help-trigger: ? | dt: 默认 | dt: 建议 | span: 仅影响格式化器上传。 | p.settings-profile-desc: 确认后保存到全局配置。 | p: 保存不影响正在运行的实例，重启后生效。 | span.settings-confirm-busy-text: 正在保存设置…

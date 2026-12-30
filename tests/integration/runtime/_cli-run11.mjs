@@ -6,6 +6,8 @@ import { chmod, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   existsSync,
+  freePort,
+  nonLoopbackIPv4s,
   readRecords,
   readSettings,
   realpath,
@@ -70,7 +72,7 @@ export const feature = {
       // --- single root: relative bare path keeps `default` and current behavior ---
       const cfgSingleRel = join(temp, 'cfg-single-rel');
       const rel = await start(
-        ['run', 'relunit', '--root', './docs', '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'relunit', '--root', './docs', '--host', '127.0.0.1', '--port', String(await freePort())],
         cfgSingleRel,
         { cwd: temp },
       );
@@ -113,7 +115,7 @@ export const feature = {
       // --- single root: absolute bare path ---
       const cfgSingleAbs = join(temp, 'cfg-single-abs');
       const abs = await start(
-        ['run', 'absunit', '--root', docs, '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'absunit', '--root', docs, '--host', '127.0.0.1', '--port', String(await freePort())],
         cfgSingleAbs,
       );
       settings = await readSettings(cfgSingleAbs, 'absunit');
@@ -132,7 +134,7 @@ export const feature = {
       // --- no --root at all: current directory as default ---
       const cfgCwd = join(temp, 'cfg-cwd');
       const cwdRun = await start(
-        ['run', 'cwdunit', '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'cwdunit', '--host', '127.0.0.1', '--port', String(await freePort())],
         cfgCwd,
         { cwd: elsewhere },
       );
@@ -154,7 +156,7 @@ export const feature = {
       // --- single root: named root still single-root mode ---
       const cfgSingleNamed = join(temp, 'cfg-single-named');
       const named = await start(
-        ['run', 'namedunit', '--root', '文档:./docs', '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'namedunit', '--root', '文档:./docs', '--host', '127.0.0.1', '--port', String(await freePort())],
         cfgSingleNamed,
         { cwd: temp },
       );
@@ -181,7 +183,7 @@ export const feature = {
       const cfgBoundary = join(temp, 'cfg-boundary');
       const name24 = '根'.repeat(24);
       const boundary = await start(
-        ['run', 'name24', '--root', `${name24}:${docs}`, '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'name24', '--root', `${name24}:${docs}`, '--host', '127.0.0.1', '--port', String(await freePort())],
         cfgBoundary,
       );
       settings = await readSettings(cfgBoundary, 'name24');
@@ -197,7 +199,7 @@ export const feature = {
         const colonDir = join(temp, 'foo:bar');
         await cp(ctx.fixtureRoot, colonDir, { recursive: true });
         const colonBare = await start(
-          ['run', 'colonbare', '--root', './foo:bar', '--host', '127.0.0.1', '--port', '0'],
+          ['run', 'colonbare', '--root', './foo:bar', '--host', '127.0.0.1', '--port', String(await freePort())],
           cfgColon,
           { cwd: temp },
         );
@@ -211,7 +213,7 @@ export const feature = {
         const nestedColon = join(temp, 'dir', 'file:part');
         await cp(ctx.fixtureRoot, nestedColon, { recursive: true });
         const nested = await start(
-          ['run', 'nestedcolon', '--root', 'dir/file:part', '--host', '127.0.0.1', '--port', '0'],
+          ['run', 'nestedcolon', '--root', 'dir/file:part', '--host', '127.0.0.1', '--port', String(await freePort())],
           cfgColon,
           { cwd: temp },
         );
@@ -224,7 +226,7 @@ export const feature = {
         const barDir = join(temp, 'bar');
         await cp(ctx.fixtureRoot, barDir, { recursive: true });
         const namedBare = await start(
-          ['run', 'namedbare', '--root', 'foo:bar', '--host', '127.0.0.1', '--port', '0'],
+          ['run', 'namedbare', '--root', 'foo:bar', '--host', '127.0.0.1', '--port', String(await freePort())],
           cfgColon,
           { cwd: temp },
         );
@@ -238,7 +240,7 @@ export const feature = {
         const absColon = join(temp, 'a:b');
         await cp(ctx.fixtureRoot, absColon, { recursive: true });
         const absColonRun = await start(
-          ['run', 'abscolon', '--root', `文档:${absColon}`, '--host', '127.0.0.1', '--port', '0'],
+          ['run', 'abscolon', '--root', `文档:${absColon}`, '--host', '127.0.0.1', '--port', String(await freePort())],
           cfgColon,
         );
         settings = await readSettings(cfgColon, 'abscolon');
@@ -253,7 +255,7 @@ export const feature = {
       const multi = await start(
         [
           'run', 'multiunit', '--root', '文档:./docs', '设计:./design',
-          '--host', '127.0.0.1', '--port', '0',
+          '--host', '127.0.0.1', '--port', String(await freePort()),
         ],
         cfgMulti,
         { cwd: temp },
@@ -365,7 +367,7 @@ export const feature = {
       // --- repeated --root: single -> multi replacement and declaration order ---
       const cfgRepeated = join(temp, 'cfg-repeated');
       const initial = await start(
-        ['run', 'swapunit', '--root', '文档:./docs', '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'swapunit', '--root', '文档:./docs', '--host', '127.0.0.1', '--port', String(await freePort())],
         cfgRepeated,
         { cwd: temp },
       );
@@ -377,7 +379,7 @@ export const feature = {
       const swapped = await start(
         [
           'run', 'swapunit', '--root', '设计:./design', '--root', '文档:./docs',
-          '--host', '127.0.0.1', '--port', '0',
+          '--host', '127.0.0.1', '--port', String(await freePort()),
         ],
         cfgRepeated,
         { cwd: temp },
@@ -423,7 +425,7 @@ export const feature = {
       const source = await start(
         [
           'run', 'src', '--root', '设计:./design', '--root', '文档:./docs',
-          '--host', '127.0.0.1', '--port', '0',
+          '--host', '127.0.0.1', '--port', String(await freePort()),
         ],
         cfgFrom,
         { cwd: temp },
@@ -471,23 +473,33 @@ export const feature = {
       const warn = await start(
         [
           'run', 'warnmulti', '--root', '文档:./docs', '设计:./design',
-          '--host', '0.0.0.0', '--port', '0',
+          '--host', '0.0.0.0', '--port', String(await freePort()),
         ],
         cfgWarn,
         { cwd: temp },
       );
       const warned = await waitFor(
-        () => (warn.err().includes('warning: listening on 0.0.0.0') ? true : null),
+        () => (warn.err().includes('warning: listening on all interfaces') ? true : null),
         { timeout: 8000 },
       );
       t.eq('0.0.0.0 warning is emitted for multi roots', warned, true);
       t.includes(
         '0.0.0.0 warning uses the configured-roots wording',
         warn.err(),
-        'warning: listening on 0.0.0.0 exposes the configured roots to the network; use --host 127.0.0.1 for local-only access',
+        'warning: listening on all interfaces exposes the configured roots to the network; use --host 127.0.0.1 for local-only access',
       );
+      t.excludes('0.0.0.0 warning no longer prints the wildcard address', warn.err(), 'listening on 0.0.0.0');
       t.excludes('0.0.0.0 warning no longer talks about a single root', warn.err(), 'exposes the root to the network');
       t.includes('0.0.0.0 multi banner still reports roots', warn.out(), '  roots:       2 个');
+      const warnOrigin = new URL(warn.record.main_origin);
+      t.eq(
+        '0.0.0.0 multi main_origin uses a local non-loopback IPv4',
+        nonLoopbackIPv4s().includes(warnOrigin.hostname),
+        true,
+        warn.record.main_origin,
+      );
+      t.excludes('0.0.0.0 multi main_origin does not expose the wildcard', warn.record.main_origin, '0.0.0.0');
+      t.includes('0.0.0.0 multi banner reports the resolved IPv4', warn.out(), `listen:      ${warn.record.main_origin}`);
       t.eq(
         '0.0.0.0 listener is reachable via loopback',
         (await fetch(`http://127.0.0.1:${warn.record.main_port}/`)).status,
@@ -500,7 +512,7 @@ export const feature = {
       const cfgIpv6 = join(temp, 'cfg-ipv6');
       const ipv6 = spawnCli(
         ctx.binary,
-        ['run', 'ipv6unit', '--root', docs, '--host', '::', '--port', '0'],
+        ['run', 'ipv6unit', '--root', docs, '--host', '::', '--port', String(await freePort())],
         { configDir: cfgIpv6 },
       );
       children.push(ipv6.child);
@@ -515,14 +527,14 @@ export const feature = {
       t.eq(':: host settles as started or exited', ipv6State === 'started' || ipv6State === 'stopped', true);
       if (ipv6State === 'started') {
         const ipv6Warned = await waitFor(
-          () => (ipv6.err().includes('warning: listening on ::') ? true : null),
+          () => (ipv6.err().includes('warning: listening on all interfaces') ? true : null),
           { timeout: 5000 },
         );
         t.eq(':: warning is emitted', ipv6Warned, true);
         t.includes(
           ':: warning uses the configured-roots wording',
           ipv6.err(),
-          'warning: listening on :: exposes the configured roots to the network; use --host 127.0.0.1 for local-only access',
+          'warning: listening on all interfaces exposes the configured roots to the network; use --host 127.0.0.1 for local-only access',
         );
         t.includes(':: banner reports the bracketed bind address', ipv6.out(), 'listen:      http://[::]:');
         await stopChild(ipv6.child);
@@ -559,7 +571,7 @@ export const feature = {
         const unit = `err-${index}`;
         const result = runCli(
           ctx.binary,
-          ['run', unit, ...args, '--host', '127.0.0.1', '--port', '0'],
+          ['run', unit, ...args, '--host', '127.0.0.1', '--port', String(await freePort())],
           { MIRADOR_CONFIG_DIR: cfgErrors },
         );
         t.eq(`${label} exits 1`, result.status, 1);
@@ -574,7 +586,7 @@ export const feature = {
       // single-letter duplicate-name case; run it from the temp directory.
       const dupA = spawnSync(
         ctx.binary,
-        ['run', 'err-dupa', '--root', 'a:./docs', 'a:./design', '--host', '127.0.0.1', '--port', '0'],
+        ['run', 'err-dupa', '--root', 'a:./docs', 'a:./design', '--host', '127.0.0.1', '--port', String(await freePort())],
         {
           cwd: temp,
           env: { ...process.env, MIRADOR_CONFIG_DIR: cfgErrors },
@@ -602,7 +614,7 @@ export const feature = {
           const unit = 'err-locked';
           const result = runCli(
             ctx.binary,
-            ['run', unit, '--root', `锁定:${locked}`, '--host', '127.0.0.1', '--port', '0'],
+            ['run', unit, '--root', `锁定:${locked}`, '--host', '127.0.0.1', '--port', String(await freePort())],
             { MIRADOR_CONFIG_DIR: cfgErrors },
           );
           t.eq('unreadable root exits 1', result.status, 1);
@@ -626,17 +638,18 @@ export const feature = {
         await writeFile(path, text);
         return path;
       };
+      const storedPort = await freePort();
       const runStored = (unit, extra = []) =>
         runCli(
           ctx.binary,
-          ['run', unit, ...extra, '--host', '127.0.0.1', '--port', '0'],
+          ['run', unit, ...extra, '--host', '127.0.0.1', '--port', String(storedPort)],
           { MIRADOR_CONFIG_DIR: cfgStored },
         );
 
       const legacyText = [
         '# 旧格式配置',
         'host = "127.0.0.1"',
-        'port = 0',
+        `port = ${storedPort}`,
         `root = ${JSON.stringify(docs)}`,
         'max_preview = "7K"',
         '',
@@ -679,9 +692,9 @@ export const feature = {
       t.eq('corrupt TOML writes no runtime record', (await readRecords(cfgStored)).filter((r) => r.profile === 'corrupt').length, 0);
 
       for (const [unit, label, text] of [
-        ['roots-scalar', 'scalar [roots]', 'host = "127.0.0.1"\nport = 0\nroots = "/srv/docs"\n'],
-        ['roots-array', 'array [roots]', 'host = "127.0.0.1"\nport = 0\nroots = ["/srv/docs"]\n'],
-        ['roots-number', 'numeric [roots] value', 'host = "127.0.0.1"\nport = 0\n\n[roots]\ndefault = 123\n'],
+        ['roots-scalar', 'scalar [roots]', `host = "127.0.0.1"\nport = ${storedPort}\nroots = "/srv/docs"\n`],
+        ['roots-array', 'array [roots]', `host = "127.0.0.1"\nport = ${storedPort}\nroots = ["/srv/docs"]\n`],
+        ['roots-number', 'numeric [roots] value', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\ndefault = 123\n`],
       ]) {
         const path = await seedSettings(unit, text);
         const result = runStored(unit);
@@ -690,7 +703,7 @@ export const feature = {
         t.eq(`${label} leaves settings untouched`, await readFile(path, 'utf8'), text);
       }
 
-      const emptyText = 'host = "127.0.0.1"\nport = 0\n\n[roots]\n';
+      const emptyText = `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n`;
       const emptyPath = await seedSettings('empty-roots', emptyText);
       const empty = runStored('empty-roots');
       t.eq('empty [roots] exits 1', empty.status, 1);
@@ -698,19 +711,19 @@ export const feature = {
       t.eq('empty [roots] leaves settings untouched', await readFile(emptyPath, 'utf8'), emptyText);
 
       const storedCases = [
-        ['stored-missing', 'stale path', `host = "127.0.0.1"\nport = 0\n\n[roots]\ndefault = ${JSON.stringify(missingRoot)}\n`, `无法解析根目录: ${missingRoot}`],
-        ['stored-file', 'file path', `host = "127.0.0.1"\nport = 0\n\n[roots]\ndefault = ${JSON.stringify(fileRoot)}\n`, `根目录不是目录: ${fileRoot}`],
-        ['stored-reserved', 'reserved name', `host = "127.0.0.1"\nport = 0\n\n[roots]\n_nav = ${JSON.stringify(docs)}\n`, '根名「_nav」是保留名称，请换一个名称。'],
-        ['stored-slash', 'slash name', `host = "127.0.0.1"\nport = 0\n\n[roots]\n"a/b" = ${JSON.stringify(docs)}\n`, '根名不能包含 /、\\、: 或控制字符。'],
-        ['stored-colon', 'colon name', `host = "127.0.0.1"\nport = 0\n\n[roots]\n"a:b" = ${JSON.stringify(docs)}\n`, '根名不能包含 /、\\、: 或控制字符。'],
-        ['stored-backslash', 'backslash name', `host = "127.0.0.1"\nport = 0\n\n[roots]\n'a\\b' = ${JSON.stringify(docs)}\n`, '根名不能包含 /、\\、: 或控制字符。'],
-        ['stored-control', 'control-character name', `host = "127.0.0.1"\nport = 0\n\n[roots]\n"a\\u0007b" = ${JSON.stringify(docs)}\n`, '根名不能包含 /、\\、: 或控制字符。'],
-        ['stored-dot', 'dot name', `host = "127.0.0.1"\nport = 0\n\n[roots]\n"." = ${JSON.stringify(docs)}\n`, '根名不能是 . 或 ..。'],
-        ['stored-dotdot', 'dotdot name', `host = "127.0.0.1"\nport = 0\n\n[roots]\n".." = ${JSON.stringify(docs)}\n`, '根名不能是 . 或 ..。'],
-        ['stored-empty-name', 'empty name', `host = "127.0.0.1"\nport = 0\n\n[roots]\n"" = ${JSON.stringify(docs)}\n`, '根名不能为空。'],
-        ['stored-long-name', 'overlong name', `host = "127.0.0.1"\nport = 0\n\n[roots]\n"${'a'.repeat(25)}" = ${JSON.stringify(docs)}\n`, '根名不能超过 24 个字符。'],
-        ['stored-emoji-name', 'emoji name', `host = "127.0.0.1"\nport = 0\n\n[roots]\n"📁" = ${JSON.stringify(docs)}\n`, '根名只能包含中文、字母、数字、空格与 - _ .。'],
-        ['stored-duplicate', 'trimmed duplicate names', `host = "127.0.0.1"\nport = 0\n\n[roots]\n"文档" = ${JSON.stringify(docs)}\n" 文档 " = ${JSON.stringify(design)}\n`, '根名「文档」重复，请换一个名称。'],
+        ['stored-missing', 'stale path', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\ndefault = ${JSON.stringify(missingRoot)}\n`, `无法解析根目录: ${missingRoot}`],
+        ['stored-file', 'file path', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\ndefault = ${JSON.stringify(fileRoot)}\n`, `根目录不是目录: ${fileRoot}`],
+        ['stored-reserved', 'reserved name', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n_nav = ${JSON.stringify(docs)}\n`, '根名「_nav」是保留名称，请换一个名称。'],
+        ['stored-slash', 'slash name', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n"a/b" = ${JSON.stringify(docs)}\n`, '根名不能包含 /、\\、: 或控制字符。'],
+        ['stored-colon', 'colon name', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n"a:b" = ${JSON.stringify(docs)}\n`, '根名不能包含 /、\\、: 或控制字符。'],
+        ['stored-backslash', 'backslash name', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n'a\\b' = ${JSON.stringify(docs)}\n`, '根名不能包含 /、\\、: 或控制字符。'],
+        ['stored-control', 'control-character name', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n"a\\u0007b" = ${JSON.stringify(docs)}\n`, '根名不能包含 /、\\、: 或控制字符。'],
+        ['stored-dot', 'dot name', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n"." = ${JSON.stringify(docs)}\n`, '根名不能是 . 或 ..。'],
+        ['stored-dotdot', 'dotdot name', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n".." = ${JSON.stringify(docs)}\n`, '根名不能是 . 或 ..。'],
+        ['stored-empty-name', 'empty name', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n"" = ${JSON.stringify(docs)}\n`, '根名不能为空。'],
+        ['stored-long-name', 'overlong name', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n"${'a'.repeat(25)}" = ${JSON.stringify(docs)}\n`, '根名不能超过 24 个字符。'],
+        ['stored-emoji-name', 'emoji name', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n"📁" = ${JSON.stringify(docs)}\n`, '根名只能包含中文、字母、数字、空格与 - _ .。'],
+        ['stored-duplicate', 'trimmed duplicate names', `host = "127.0.0.1"\nport = ${storedPort}\n\n[roots]\n"文档" = ${JSON.stringify(docs)}\n" 文档 " = ${JSON.stringify(design)}\n`, '根名「文档」重复，请换一个名称。'],
       ];
       for (const [unit, label, text, expected] of storedCases) {
         const path = await seedSettings(unit, text);
@@ -720,6 +733,17 @@ export const feature = {
         t.eq(`stored ${label} leaves settings untouched`, await readFile(path, 'utf8'), text);
       }
       t.eq('stored root failures write no runtime records', (await readRecords(cfgStored)).length, 0);
+
+      // --- a stored port 0 is rejected instead of auto-allocating -----------
+      const storedZeroText = `host = "127.0.0.1"\nport = 0\n\n[roots]\ndefault = ${JSON.stringify(docs)}\n`;
+      const storedZeroPath = await seedSettings('stored-port-zero', storedZeroText);
+      const storedZero = runCli(ctx.binary, ['run', 'stored-port-zero'], {
+        MIRADOR_CONFIG_DIR: cfgStored,
+      });
+      t.eq('stored port 0 exits 1', storedZero.status, 1);
+      t.includes('stored port 0 error text', storedZero.stderr, '监听端口必须是 1–65535 的整数');
+      t.eq('stored port 0 leaves settings untouched', await readFile(storedZeroPath, 'utf8'), storedZeroText);
+      t.eq('stored port 0 writes no runtime record', (await readRecords(cfgStored)).filter((r) => r.profile === 'stored-port-zero').length, 0);
 
       // --- explicit --root recovers empty/invalid stored root sets ---
       const recoveredEmpty = await start(['run', 'empty-roots', '--root', docs], cfgStored);
@@ -767,7 +791,7 @@ export const feature = {
         '',
       ].join('\n');
       const tolerantPath = await seedSettings('tolerant', tolerantText);
-      const tolerant = await start(['run', 'tolerant', '--port', '0', '--host', '127.0.0.1'], cfgStored);
+      const tolerant = await start(['run', 'tolerant', '--port', String(await freePort()), '--host', '127.0.0.1'], cfgStored);
       const warningsReady = await waitFor(
         () => (tolerant.err().includes('ignored invalid field `port`') ? true : null),
         { timeout: 8000 },

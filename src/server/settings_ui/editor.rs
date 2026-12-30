@@ -5,9 +5,11 @@ use axum::body::Body;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
+use clap::Parser as _;
 
 use crate::html_escape::escape_html;
 use crate::instance;
+use crate::roots::RootSet;
 use crate::settings;
 use crate::settings_link;
 
@@ -40,6 +42,7 @@ pub(super) struct EditorContext<'a> {
 /// Values shown in the settings form controls.
 pub(super) struct EditorValues {
     pub(super) host: String,
+    pub(super) host_is_custom: bool,
     pub(super) port: String,
     pub(super) roots: Vec<RootRowValue>,
     pub(super) max_preview: String,
@@ -64,6 +67,7 @@ pub(super) fn editor_values(
     let effective = &snapshot.effective;
     let value = |name: &str, fallback: String| settings_field_value(form, name, fallback);
     let host = value("host", effective.host.clone());
+    let host_is_custom = host != "127.0.0.1" && host != "0.0.0.0";
     let port = value("port", displayed_port_string(snapshot, baseline, true));
     let baseline_roots = baseline.roots.clone().unwrap_or_default();
     let roots = root_editor_values(form, &baseline_roots, error_field);
@@ -81,6 +85,7 @@ pub(super) fn editor_values(
     let verbose = settings_checked(form, "verbose", effective.verbose);
     EditorValues {
         host,
+        host_is_custom,
         port,
         roots,
         max_preview,
@@ -211,6 +216,63 @@ pub(super) struct EditorSetup {
     snapshot: RuntimeSnapshot,
     profile_location: instance::InstanceLocation,
     baseline: crate::settings::StoredSettings,
+    running: bool,
+    live_code: Option<String>,
+}
+
+/// Roots to fall back to when `settings.toml` has no usable `[roots]`: the
+/// current live instance's roots if one exists, otherwise the current
+/// directory (matching `run`'s default-root rule).
+fn fallback_roots(runtime: &RuntimeSettings, live: Option<&instance::RuntimeRecord>) -> RootSet {
+    live.map(|record| record.roots.clone()).unwrap_or_else(|| {
+        crate::roots::default_root_set()
+            .unwrap_or_else(|_| RootSet::single_default(runtime.instance.base_dir.clone()))
+    })
+}
+
+/// Build the edit snapshot from `settings.toml` alone, using built-in CLI
+/// defaults for any field the file omits. The file is the single source of
+/// truth for the settings page; runtime values are only consulted for the
+/// live/stopped status and for restart targeting.
+fn file_effective(
+    runtime: &RuntimeSettings,
+    stored: &crate::settings::StoredSettings,
+    live: Option<&instance::RuntimeRecord>,
+) -> crate::settings::EffectiveSettings {
+    let fallback = fallback_roots(runtime, live);
+    let fallback_root = fallback
+        .primary_path()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| runtime.instance.base_dir.clone());
+    let default_cli =
+        crate::cli::Cli::try_parse_from(["mirador"]).expect("built-in CLI defaults must parse");
+    let defaults = crate::settings::EffectiveSettings::from_cli(&default_cli, &fallback_root);
+    let mut effective = crate::settings::effective_from_stored(stored, &defaults);
+    if stored
+        .roots
+        .as_ref()
+        .and_then(crate::settings::root_set_from_map)
+        .is_none()
+    {
+        effective.roots = fallback;
+    }
+    effective.tls_cert = stored.tls_cert.as_ref().map(PathBuf::from);
+    effective.tls_key = stored.tls_key.as_ref().map(PathBuf::from);
+    effective
+}
+
+/// Re-read `settings.toml` into the runtime snapshot and report the currently
+/// live run instance, if any. Used by both page rendering and saves so every
+/// request starts from the file on disk.
+pub(super) fn refresh_snapshot_from_file(
+    runtime: &RuntimeSettings,
+) -> Option<instance::RuntimeRecord> {
+    let instance_ctx = &runtime.instance;
+    let stored = crate::settings::load_stored_from(&instance_ctx.settings_path());
+    let live = instance::find_live_run_unit(&instance_ctx.base_dir, &instance_ctx.unit_name());
+    let effective = file_effective(runtime, &stored, live.as_ref());
+    runtime.snapshot.lock().unwrap().effective = effective;
+    live
 }
 
 pub(super) fn editor_setup(runtime: &RuntimeSettings) -> EditorSetup {
@@ -218,34 +280,29 @@ pub(super) fn editor_setup(runtime: &RuntimeSettings) -> EditorSetup {
     let instance_ctx = &runtime.instance;
     let profile_location = instance_ctx.location();
     let stored_profile = settings::load_stored_from(&profile_location.settings_path());
-    snapshot.effective =
-        crate::settings::effective_from_stored(&stored_profile, &snapshot.effective);
-    // The saved profile is authoritative for TLS, including an explicit
-    // removal: `effective_from_stored` only overlays set fields, so without
-    // this a settings process started while a TLS removal is pending would
-    // replay the running HTTPS certificates, show them as configured and
-    // re-enable HTTPS on the next restart. The live listener is still
-    // reported through `listening_tls`, which drives the pending-removal copy.
-    snapshot.effective.tls_cert = stored_profile.tls_cert.as_ref().map(PathBuf::from);
-    snapshot.effective.tls_key = stored_profile.tls_key.as_ref().map(PathBuf::from);
-    runtime.snapshot.lock().unwrap().effective = snapshot.effective.clone();
+    let live = instance::find_live_run_unit(&instance_ctx.base_dir, &instance_ctx.unit_name());
+    let effective = file_effective(runtime, &stored_profile, live.as_ref());
+    snapshot.effective = effective.clone();
+    runtime.snapshot.lock().unwrap().effective = effective;
     // The form starts from the run unit's saved roots.
-    let running_root = snapshot
-        .running
-        .roots
+    let fallback = fallback_roots(runtime, live.as_ref());
+    let fallback_root = fallback
         .primary_path()
         .map(|path| path.to_string_lossy().to_string())
-        .unwrap_or_default();
+        .unwrap_or_else(|| instance_ctx.base_dir.to_string_lossy().to_string());
     let baseline = settings_baseline(
         &stored_profile,
-        snapshot.default_root.as_deref(),
-        &running_root,
-        &snapshot.running.roots,
+        live.as_ref()
+            .and_then(|record| record.default_root.as_deref()),
+        &fallback_root,
+        &fallback,
     );
     EditorSetup {
         snapshot,
         profile_location,
         baseline,
+        running: live.is_some(),
+        live_code: live.map(|record| record.code),
     }
 }
 
@@ -264,6 +321,8 @@ pub(super) async fn render_settings_page(
         snapshot,
         profile_location,
         baseline,
+        running,
+        live_code,
     } = editor_setup(runtime);
     let effective = &snapshot.effective;
     let ctx = EditorContext {
@@ -273,7 +332,7 @@ pub(super) async fn render_settings_page(
     let error_field = confirm_error.and_then(|(_, field)| field);
     let values = editor_values(form, &ctx, error_field);
     let tls_dir = profile_location.tls_dir();
-    let tls = tls_editor_state(form, &snapshot.effective, snapshot.listening_tls, &tls_dir);
+    let tls = tls_editor_state(form, &snapshot.effective, &tls_dir);
     let settings_revision = crate::settings::settings_revision(&profile_location.settings_path());
     let csrf = format!(
         "<input type=\"hidden\" name=\"csrf\" value=\"{}\">\
@@ -303,8 +362,8 @@ pub(super) async fn render_settings_page(
         effective,
         tls_dir: &tls_dir,
     });
-    let has_saved = profile_location.settings_path().exists();
-    let runtime_banner = runtime_status_html(&snapshot, has_saved, &baseline);
+    let roots_map = baseline.roots.clone().unwrap_or_default();
+    let runtime_banner = runtime_status_html(running, &roots_map);
     let baseline_json =
         escape_html(&serde_json::to_string(&baseline_map).unwrap_or_else(|_| "{}".to_string()));
     let roots_baseline: Vec<serde_json::Value> = baseline
@@ -331,6 +390,7 @@ pub(super) async fn render_settings_page(
         tls: &tls,
         plugin_overrides: &snapshot.effective.plugins,
         confirm_error,
+        live_code: live_code.as_deref(),
     });
     // The settings process always renders with a run-unit runtime that records
     // the shared config directory; never re-read the process environment here.

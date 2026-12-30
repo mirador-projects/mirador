@@ -27,21 +27,13 @@ integration: tests/integration/settings/page.mjs
 - 移除后回到空路径输入并聚焦；从已上传移除后保存提交空路径（配置清除/回退）。选中 0 字节
   文件提示 `这个文件是空的，请重新选择。`，不进入已选（路径态保留原路径）。
 
-状态文案由已保存 TLS 配置与当前监听协议共同决定：
-
-1. 未配置且 HTTP：`当前监听：HTTP。未配置 TLS。`，无 `tls_clear`。
-2. 已配置且 HTTPS：双托管 `当前监听：HTTPS。证书和私钥已上传。`；混合
-   `当前监听：HTTPS。证书已上传，私钥 {key}。` 或
-   `当前监听：HTTPS。证书 {cert}，私钥已上传。`；两端都是外部路径时维持原文
-   `当前监听：HTTPS。已配置证书 {cert}，私钥 {key}。`，出现 `tls_clear` 及帮助触发器。
-3. 已配置但 HTTP（保存待切换）：`当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。`
-4. 未配置但 HTTPS（保存待移除）：`当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。`
-
-状态文案由**已保存的 TLS 配置**与当前监听协议共同决定：TLS 证书/私钥的表单值与基线以
-`settings.toml` 的已保存（或模板默认）值为准（`editor_setup` 用 stored 的 TLS 字段覆盖
-运行记录，包括清除为 `None`），运行记录只用于「当前监听」协议与主端口展示。因此清除 TLS
-待重启期间重新运行 `settings-link` 启动新设置进程，页面仍显示第 4 种待移除状态、证书/
-私钥为空且没有 `tls_clear`，不会从运行记录重播旧证书；直接保存并重启后切回 HTTP。
+TLS 分组**不渲染**「当前监听：…」状态行（运行态、停止态都不显示）；`tls_clear` 仅在
+`settings.toml` 已保存 TLS 证书与私钥时出现，并带帮助触发器。TLS 证书/私钥的表单值与基线以
+**已保存的 `settings.toml`** 为准（`editor_setup` 使用 stored 的 TLS 字段，包括清除为 `None`），
+不读取运行记录里的 TLS 值。因此清除 TLS 待重启期间重新运行 `settings-link` 启动设置页，
+证书/私钥仍为空且没有 `tls_clear`，不会从运行记录重播旧证书；直接保存并重启后切回 HTTP。
+保存新的 TLS 配置但未重启时，页面只回显已保存的证书/私钥字段（不再有「待切换/待移除」状态
+文案）；保存并重启后主服务按新配置切换协议。
 
 客户端勾选 `tls_clear` 会禁用证书/私钥路径与文件输入、芯片的「更换文件」「移除」及
 `.path-picker`（`is-disabled`）；取消勾选恢复。勾选期间确认清单与分组摘要只把
@@ -67,55 +59,53 @@ integration: tests/integration/settings/page.mjs
 设为托管路径、清空 file input 并刷新基线。非 JS/303 刷新由服务端直接渲染「已上传」；再次
 保存提交隐藏托管路径（等于当前值），不会丢配置。
 
-TLS 只写入配置，不切换当前监听：保存后主 origin 保持原协议，设置页与其链接始终为本机回环 HTTP，页面显示待切换状态；「保存并重启」后主进程重新读取配置：
+TLS 只写入配置，不切换当前监听：保存后主 origin 保持原协议，设置页与其链接始终是 HTTP（默认仅本机回环，可用 `settings-link --host` 暴露 LAN），页面仅回显已保存字段；「保存并重启」后主进程重新读取配置：
 
 - 启用 TLS：主 origin 切到 HTTPS；TLS 端口上的明文 HTTP 请求返回 308 到 `https://`；
-  HTML/XHTML 仍直接从主 origin 以原字节返回（无第二 origin/302）。设置进程只监听本机回环，
-  设置页与设置链接始终是 `http://127.0.0.1:<设置端口>`（不随主 origin 切 HTTPS，Cookie 不追加
-  `Secure`，避免自签证书在 127.0.0.1 触发浏览器“不安全”提示）；页面状态仍正确显示主 origin 为
-  「当前监听：HTTPS」。
-- 移除 TLS：重启后主 origin 切回 HTTP，设置链接仍是 `http://127.0.0.1:<设置端口>`，页面回到
-  未配置状态。
+  HTML/XHTML 仍直接从主 origin 以原字节返回（无第二 origin/302）。设置进程默认只监听本机回环，
+  设置页与设置链接默认是 `http://127.0.0.1:<设置端口>`（不随主 origin 切 HTTPS，Cookie 不追加
+  `Secure`，避免自签证书在回环地址触发浏览器“不安全”提示；`settings-link --host 0.0.0.0` 时输出本机 IPv4，仍 HTTP 且不追加 `Secure`）；页面不显示「当前监听」状态行。
+- 移除 TLS：重启后主 origin 切回 HTTP，设置链接仍是 HTTP（默认 `http://127.0.0.1:<设置端口>`），页面证书/私钥为空且无 `tls_clear`。
 - 全局设置进程独立于运行单元，始终 HTTP 且 Cookie 不带 `Secure`。
 - 外部 TLS 路径（不在实例 `tls/` 下）不随配置复制；`--from` 复制后页面继续显示共享的外部
-  证书/私钥绝对路径及其 HTTPS 运行状态。
+  证书/私钥绝对路径（不显示监听状态行）。
 
 ## 分支矩阵
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
-| 四种编辑器状态 | HTTP/HTTPS × 已配置/未配置 | 四段固定文案；`tls_clear` 仅在已配置时出现 | 单元 + 集成 |
+| 编辑器状态与清除条件 | HTTP/HTTPS × 已配置/未配置 | 不渲染「当前监听：…」状态行；`tls_clear` 仅在已配置时出现 | 单元 + 集成 |
 | 托管上传 | 有效配对上传 | `tls/cert.pem`/`key.pem` 0600、目录 0700、无 tmp；TOML 指向托管路径 | 单元 + 集成 |
 | 已选/更换/移除 | 选文件、再选、移除、0 字节 | `已选：x` 芯片、路径清空、移除恢复空输入并聚焦；0 字节提示不进入已选 | 集成 |
 | 已上传回显与再保存 | 上传保存后刷新/再次保存 | 隐藏输入带托管路径 + `data-uploaded="1"` + 已上传芯片；原地保存切已上传并清 file；再保存不丢配置 | 单元 + 集成 |
 | 双值规则 | 新路径+文件；当前值+文件 | 前者 400 精确文案且不写文件/配置（字段映射）；后者按上传替换 | 单元 + 集成 |
-| 混合状态行 | HTTPS 生效，双托管/两种混合 | 三种状态行按 COPY #21；外部路径维持原文 | 单元（含集成 HTTPS 外部路径） |
+| 混合 TLS 回显 | 上传证书 + 外部私钥 / 外部证书 + 上传私钥 | 字段与已上传标记正确；不渲染状态行 | 单元 + 集成 |
 | 确认清单含上传 | 选证书/私钥后确认 | 各一格一项：`TLS 证书 → 上传 cert.pem`、`TLS 私钥 → 上传 key.pem`；移除已上传显示 `已移除` | 集成 |
-| 保存不切换 | 仅保存 TLS | 主/设置仍 HTTP；状态文案提示重启；HTML 仍由主 origin 原字节返回 | 单元 + 集成 |
+| 保存不切换 | 仅保存 TLS | 主/设置仍 HTTP；页面无状态文案、仍回显已保存字段；HTML 仍由主 origin 原字节返回 | 单元 + 集成 |
 | 手动配对 | 两个外部绝对路径 | 保存外部路径；不复制文件；删除旧托管 `cert.pem`/`key.pem` 与空 `tls/` 目录 | 单元 + 集成 |
 | 混合 | 上传证书 + 手动私钥 | 证书托管、私钥外部；内容校验通过；不再被引用的旧托管文件被删除 | 单元 + 集成 |
 | 成对/1MB/清除冲突 | 仅证书/仅私钥；>1MB；clear+上传 | 400 成对文案；413；400 冲突；无临时残留 | 单元 + 集成 |
 | 不匹配/损坏 | 证书与私钥不匹配/坏 PEM | 400 `TLS 配置无效：…`，清理 tmp，不写配置 | 单元 + 集成 |
 | tls_clear 联动 | 勾选/取消（含已选文件/已上传） | 路径/文件输入、芯片按钮与 path-picker 禁用/恢复；确认只算 1 项 | 集成 |
 | 清除托管 | 勾选 tls_clear 保存 | 删除托管 cert/key 与空 tls 目录；外部文件保留 | 单元 + 集成 |
-| 重启启用 HTTPS | 保存并重启 | 主 origin 切 HTTPS；308 明文跳转；设置链接/设置页仍为回环 HTTP；设置 Cookie 无 Secure；HTML 主 origin 原字节 | 集成 |
-| 重启移除 HTTPS | HTTPS 下清除并重启 | 主 origin 回 HTTP；设置链接仍为回环 HTTP；无 Secure | 集成 |
-| TLS 主实例的设置链接 | 运行单元启用 TLS 时执行 `settings-link` / `instances` | 链接为 `http://127.0.0.1:<设置端口>`；设置页经 HTTP 打开；Cookie 无 Secure；编辑器仍显示主实例 HTTPS 状态 | 集成 |
+| 重启启用 HTTPS | 保存并重启 | 主 origin 切 HTTPS；308 明文跳转；设置链接/设置页默认仍为回环 HTTP；设置 Cookie 无 Secure；HTML 主 origin 原字节 | 集成 |
+| 重启移除 HTTPS | HTTPS 下清除并重启 | 主 origin 回 HTTP；设置链接默认仍为回环 HTTP；无 Secure | 集成 |
+| TLS 主实例的设置链接 | 运行单元启用 TLS 时执行 `settings-link` / `instances` | 默认链接为 `http://127.0.0.1:<设置端口>`（`--host 0.0.0.0` 时为 `http://<本机 IPv4>:<端口>`）；设置页经 HTTP 打开；Cookie 无 Secure；不渲染「当前监听」状态行 | 集成 |
 | 全局页 HTTP | 运行单元已启用 TLS | 全局链接仍 http，会话 Cookie 无 Secure | 集成 |
-| `--from` 边界 | 手动外部 TLS 路径复制 | 新单元页面显示相同外部路径与 HTTPS 状态；不复制外部文件 | 集成 |
-| 新设置进程待移除 | 清除待重启期间重新生成链接 | 新进程仍显示「当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。」，证书/私钥为空且无 `tls_clear`；直接重启后主 origin 回 HTTP，`settings.toml` 不写回 `tls_cert`/`tls_key` | 集成 |
+| `--from` 边界 | 手动外部 TLS 路径复制 | 新单元页面显示相同外部路径（无状态行）；不复制外部文件 | 集成 |
+| 新设置进程待移除 | 清除待重启期间重新生成链接 | 新进程证书/私钥为空且无 `tls_clear`，不渲染状态行；直接重启后主 origin 回 HTTP，`settings.toml` 不写回 `tls_cert`/`tls_key` | 集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/settings/page/SET-10/README.md`](../../../../tests/fixtures/settings/page/SET-10/README.md)。
-- 单元测试：`tests/unit_settings.rs::page::set_10_tls_editor_https`（四种状态/转义/
+- 单元测试：`tests/unit_settings.rs::page::set_10_tls_editor_https`（配置状态/转义/
   `tls_clear` 条件、上传校验与临时文件清理、托管上传/手动/混合/清除生命周期与权限、
-  `uploaded` JSON 映射、已上传回显/基线标记、三种 HTTPS 状态行与双值规则）。
+  `uploaded` JSON 映射、已上传回显/基线标记、不渲染状态行与双值规则）。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-10`（自签证书真实 TLS、浏览器
   `ignoreCertificateErrors`、已选/移除/上传/原地已上传/再保存、确认清单含上传、
   `tls_clear` 联动芯片与单选一项、双值 400 与当前值回显替换、上传与清除、重启后主 origin/
   设置/全局协议切换（含主 origin HTML 直出，无第二 origin）、
-  `--from` 外部路径边界、切换外部/混合路径后的托管文件清理与新设置进程待移除重启）。
+  `--from` 外部路径边界、切换外部/混合路径后的托管文件清理与新设置进程待移除重启；不渲染「当前监听」状态行）。
 - 实现入口：[`src/server/settings_ui/form.rs`](../../../../src/server/settings_ui/form.rs) 的
   `resolve_tls_settings`/`prune_managed_tls_files`、
   [`save_form.rs`](../../../../src/server/settings_ui/save_form.rs)、
@@ -128,12 +118,12 @@ TLS 只写入配置，不切换当前监听：保存后主 origin 保持原协�
 
 ## 已知边界
 
-- **设置页 TLS 基线与运行状态**：TLS 证书/私钥的表单值与基线从 `settings.toml` 的已保存
-  （或模板默认）值构造，运行记录只用于「当前监听」协议与主端口展示。HTTPS 运行中保存清除 TLS 后，无论在
-  同一设置进程还是重新运行 `settings-link` 启动新进程，页面都显示
-  「当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。」、证书/私钥为空且无
-  `tls_clear`；直接「保存并重启」切回 HTTP 且不回写 `tls_cert`/`tls_key`（集成覆盖同进程
-  与新进程两条路径）。运行中保存新的 TLS 配置但未重启时，状态仍按实际监听协议显示待切换。
+- **设置页 TLS 基线与状态文案**：TLS 证书/私钥的表单值与基线只从 `settings.toml` 的已保存
+  （或模板默认）值构造，不读取运行记录的 TLS 值；TLS 分组不再显示「当前监听」状态行。
+  HTTPS 运行中保存清除 TLS 后，无论在同一设置进程还是重新运行 `settings-link` 启动新进程，
+  页面证书/私钥为空且无 `tls_clear`；直接「保存并重启」切回 HTTP 且不回写 `tls_cert`/`tls_key`
+  （集成覆盖同进程与新进程两条路径）。保存新的 TLS 配置但未重启时，页面只回显已保存字段，
+  主服务协议在保存并重启后切换。
 - **托管文件清理**：切换到手动外部路径时删除旧托管 `cert.pem`/`key.pem` 与空 `tls/` 目录；
   混合保存（上传证书 + 手动私钥）只保留被引用的托管文件，不再被引用的托管文件立即删除；
   外部路径文件始终保留。目录仅在为空时删除。
@@ -151,6 +141,6 @@ TLS 只写入配置，不切换当前监听：保存后主 origin 保持原协�
   `TLS 文件` 映射），弹窗只显示文案；成对/路径/不匹配错误映射到 `tls_cert_path`/`tls_key_path`。
 - 任何保存都只删除实例 `tls/` 下不再被引用的托管文件，外部路径证书/私钥始终保留；目录仅在为空时删除。
 - 启用 TLS 后明文 HTTP 访问 TLS 端口返回 308（保留 Host/路径/查询串）；没有第二 origin。
-- 设置页与设置链接始终绑定 `127.0.0.1` 的 HTTP（即使 `--host` 为 `0.0.0.0`、LAN IP 或 `::`）；只有主 origin 按 TLS 使用 HTTPS。本机不再出现自签证书警告，设置会话 Cookie 也不带 `Secure`。
+- 设置页与设置链接始终是 HTTP（默认绑定 `127.0.0.1`；`settings-link --host 0.0.0.0` 或指定本机地址时可 LAN 访问，但不使用 TLS）；只有主 origin 按 TLS 使用 HTTPS。默认回环访问不出现自签证书警告，设置会话 Cookie 始终不带 `Secure`。
 - 证书/私钥路径不做 canonicalize，按用户输入的绝对路径字符串保存与回显；`--from` 只复制
   位于源实例 `tls/` 下的文件，外部路径保持共享。

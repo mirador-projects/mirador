@@ -1,0 +1,41 @@
+(node:52633) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 1 feature(s) across 1 module(s) with 1 job(s)
+
+== feature: DLV-04 工程门禁与依赖审计 ==
+  [32mok[0m   web typecheck gate exits 0
+  [32mok[0m   cargo fmt --check exits 0
+  [32mok[0m   feature map gate exits 0
+  [32mok[0m   feature map gate validates all features
+  [32mok[0m   feature map gate counts 93 features
+  [32mok[0m   doc link gate exits 0
+  [32mok[0m   doc link gate reports checked links
+  [32mok[0m   source contracts gate exits 0
+  [32mok[0m   source contracts gate reports every cross-layer check
+  [32mok[0m   code standards gate exits 0
+  [32mok[0m   run-all runs clippy
+  [32mok[0m   run-all runs audit
+  [32mok[0m   run-all runs deny
+  [32mok[0m   run-all runs feature suites
+  [32mok[0m   run-all runs source contracts
+  [32mok[0m   run-all writes a fixed local log
+  [32mok[0m   run-all log path is overridable
+  [32mok[0m   .gitignore excludes local logs
+  [32mok[0m   .gitignore does not exclude table-width evidence
+  [32mok[0m   CI runs clippy
+  [32mok[0m   CI runs audit
+  [32mok[0m   CI runs deny
+  [32mok[0m   CI runs feature map
+  [32mok[0m   CI runs source contracts
+  [32mok[0m   deny policy covers advisories
+  [32mok[0m   deny policy covers licenses
+  [32mok[0m   deny policy covers sources
+
+[DLV-04] PASS=27 FAIL=0
+
+(node:52634) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [delivery/quality.mjs] 3.0s
+
+Features: 1  assertions: 27 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 3.0s
