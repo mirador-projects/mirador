@@ -62,6 +62,7 @@ export async function runUi05(t, ctx) {
           slotSummary: document.querySelector('#toc-slot summary')?.textContent,
           inlineLinks: document.querySelectorAll('.toc-inline .toc-link').length,
           active: document.querySelector('#toc-island .toc-link.active')?.dataset.target || null,
+          railOwner: document.documentElement.dataset.railOwner,
         };
       })()`);
       t.eq('UI-05 ≥1280 persistent island aligns right with topbar and matches card height',
@@ -71,6 +72,7 @@ export async function runUi05(t, ctx) {
       t.eq('UI-05 persistent island fades in over 240ms and owns back-to-top instead of the global button',
         geometry.animationName === 'toc-island-in' && geometry.animationDuration === '0.24s'
         && geometry.totop === 'none' && geometry.tocTop === 'flex' && geometry.inline === 'none', true, JSON.stringify(geometry));
+      t.eq('UI-05 document pages are owned by the generic scroll rail', geometry.railOwner, 'scrollbar');
       t.eq('UI-05 inline TOC receives the same link portal and updates its summary count',
         geometry.inlineLinks === 7 && geometry.slotSummary === '本页目录（7）', true, JSON.stringify({ inlineLinks: geometry.inlineLinks, summary: geometry.slotSummary }));
 
@@ -129,9 +131,44 @@ export async function runUi05(t, ctx) {
       t.eq('UI-05 scroll-spy follows the card and keeps the active long-TOC item auto-visible',
         spy.active === 'long-section-30' && spy.visible && spy.listScrollTop > 0, true, JSON.stringify(spy));
 
+      // visibilitychange must re-run the spy from the current layout, not wait
+      // for a scroll event (e.g. returning from a hidden tab after layout moved).
+      const visibilityBefore = await page.evaluate(`document.querySelector('#toc-island .toc-link.active')?.dataset.target || ''`);
+      const visibilitySetup = await page.evaluate(`(() => {
+        const card = document.querySelector('.content-card');
+        card.style.overflowAnchor = 'none';
+        const body = document.querySelector('.markdown-body');
+        const spacer = document.createElement('div');
+        spacer.id = 'toc-visibility-spacer';
+        spacer.style.height = '12000px';
+        body.insertBefore(spacer, body.firstChild);
+        document.dispatchEvent(new Event('visibilitychange'));
+        return { hidden: document.hidden, active: document.querySelector('#toc-island .toc-link.active')?.dataset.target || '', scrollTop: card.scrollTop };
+      })()`);
+      const visibilityHiddenActive = await waitUntil(page, `document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'long-section-01'`, { timeout: 3000 });
+      const visibilityHidden = await page.evaluate(`document.querySelector('#toc-island .toc-link.active')?.dataset.target || ''`);
+      await page.evaluate(`(() => { document.getElementById('toc-visibility-spacer')?.remove(); const card = document.querySelector('.content-card'); card.style.overflowAnchor = ''; document.dispatchEvent(new Event('visibilitychange')); })()`);
+      const visibilityVisibleActive = await waitUntil(page, `document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'long-section-30'`, { timeout: 3000 });
+      const visibilityVisible = await page.evaluate(`document.querySelector('#toc-island .toc-link.active')?.dataset.target || ''`);
+      t.eq('UI-05 visibilitychange recomputes the active heading from the current layout',
+        [visibilitySetup.hidden, visibilityBefore, visibilityHiddenActive, visibilityHidden, visibilityVisibleActive, visibilityVisible],
+        [false, 'long-section-30', true, 'long-section-01', true, 'long-section-30'],
+        JSON.stringify({ visibilitySetup, visibilityHidden, visibilityVisible }));
+
       await page.evaluate(`(() => { const card = document.querySelector('.content-card'); card.scrollTop = card.scrollHeight - card.clientHeight; })()`);
-      await waitUntil(page, `document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'long-section-60'`, { timeout: 3000 });
-      t.eq('UI-05 reaching the page bottom activates the last heading', await page.evaluate(`location.hash === ''`), true);
+      const bottomReached = await waitUntil(page, `document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'long-section-60'`, { timeout: 3000 });
+      const bottomState = await page.evaluate(`(() => {
+        const card = document.querySelector('.content-card');
+        return {
+          active: document.querySelector('#toc-island .toc-link.active')?.dataset.target || '',
+          scrollTop: card.scrollTop,
+          max: card.scrollHeight - card.clientHeight,
+          hash: location.hash,
+        };
+      })()`);
+      t.eq('UI-05 reaching the page bottom activates the last heading',
+        [bottomReached, bottomState.active, Math.abs(bottomState.scrollTop - bottomState.max) <= 1, bottomState.hash],
+        [true, 'long-section-60', true, ''], JSON.stringify(bottomState));
 
       // The spy's keep-active-visible effect scrolls the TOC list after React
       // commits the new active item. Wait for that effect to settle before
@@ -175,11 +212,19 @@ export async function runUi05(t, ctx) {
       await page.goto(`${server.url}/special.md`);
       await waitTocSettled(page);
       const special = await tocTargets(page);
-      t.eq('UI-05 TOC keeps existing ids, generates toc-N for id-less raw headings and suffixes duplicates',
-        special.map((link) => link.target).join('|') === 'special|custom-id|toc-3|duplicate|duplicate-1|level-2|level-4|level-5|level-6'
+      t.eq('UI-05 TOC keeps existing ids, generates toc-N for id-less raw headings, suffixes duplicates and avoids id conflicts',
+        special.map((link) => link.target).join('|') === 'special|custom-id|toc-3-3|duplicate|duplicate-1|level-2|level-4|level-5|level-6'
         && special[2].text === 'Raw heading without id'
         && special[1].text === 'Existing ID'
         && special[3].text === 'Duplicate' && special[4].text === 'Duplicate', true, JSON.stringify(special));
+      const conflictState = await page.evaluate(`({
+        headingId: document.querySelector('.markdown-body h3')?.id || '',
+        occupied: Boolean(document.getElementById('toc-3')) && Boolean(document.getElementById('toc-3-2')),
+        conflicts: Array.from(document.querySelectorAll('[id="toc-3"], [id="toc-3-2"], [id="toc-3-3"]')).map((el) => [el.tagName, el.id]),
+      })`);
+      t.eq('UI-05 generated id skips every occupied toc-N candidate',
+        [conflictState.headingId, conflictState.occupied, conflictState.conflicts],
+        ['toc-3-3', true, [['SPAN', 'toc-3'], ['SPAN', 'toc-3-2'], ['H3', 'toc-3-3']]], JSON.stringify(conflictState));
       t.eq('UI-05 special document summary counts every collected heading',
         await page.evaluate(`document.querySelector('#toc-slot summary')?.textContent === '本页目录（9）'`), true);
 
@@ -210,6 +255,32 @@ export async function runUi05(t, ctx) {
       t.eq('UI-05 inline TOC click scrolls the card, reuses the active state and leaves hash empty',
         inlineClick.scrollTop > 0 && near(inlineTop, inlineClick.headHeight + 20, 4)
         && await page.evaluate(`location.hash === ''`), true, JSON.stringify({ inlineClick, inlineTop }));
+
+      // Crossing the 900px breakpoint re-runs onLayout/bindScroller; the spy
+      // must keep following the content card after the breakpoint change.
+      await page.setViewport(800, 850);
+      await waitTocSettled(page);
+      const afterBreakpoint = await page.evaluate(`({
+        inline: getComputedStyle(document.querySelector('.toc-inline')).display,
+        rail: getComputedStyle(document.querySelector('.toc-rail')).display,
+      })`);
+      await page.evaluate(`(() => {
+        const card = document.querySelector('.content-card');
+        const target = document.getElementById('section-b');
+        card.scrollTop = Math.max(0, card.scrollTop + target.getBoundingClientRect().top - card.getBoundingClientRect().top - 80);
+      })()`);
+      const breakpointSpy = await waitUntil(page, `document.querySelector('.toc-inline .toc-link.active')?.dataset.target === 'section-b'`, { timeout: 3000 });
+      const breakpointState = await page.evaluate(`(() => {
+        const card = document.querySelector('.content-card');
+        return {
+          active: document.querySelector('.toc-inline .toc-link.active')?.dataset.target || '',
+          scrollTop: card.scrollTop,
+          inlineLinks: document.querySelectorAll('.toc-inline .toc-link').length,
+        };
+      })()`);
+      t.eq('UI-05 crossing the 900px breakpoint keeps the TOC spy bound to the content card',
+        [afterBreakpoint.inline, afterBreakpoint.rail, breakpointSpy, breakpointState.active, breakpointState.scrollTop > 0, breakpointState.inlineLinks],
+        ['block', 'none', true, 'section-b', true, 7], JSON.stringify({ afterBreakpoint, breakpointState }));
 
       // ---------- thin rail 1100–1279 ----------
       await page.setViewport(1200, 800);

@@ -29,7 +29,9 @@ integration: tests/integration/settings/page.mjs
 reload 误杀），空闲后接受并以约 300ms 延迟删除会话。前端在 `pagehide` 用
 `navigator.sendBeacon`（退化 `fetch keepalive`）调用 lock；reload 保留会话并跳过锁定；
 `pageshow.persisted` 触发 reload；会话计时到 `data-session-ms` 时把页面替换为结束卡片；
-提交保存期间禁止锁定，普通保存成功后恢复锁定，保存并重启由服务端撤销链接并清空会话。
+仅在通过客户端校验与确认、真正发出保存请求期间禁止锁定；取消确认框、客户端校验失败或
+服务端返回保存错误后都恢复可锁定（离开页面仍发送 lock），普通保存成功后恢复锁定，保存并
+重启由服务端撤销链接并清空会话。打开确认框本身不抑制 lock。
 
 ## 分支矩阵
 
@@ -46,7 +48,8 @@ reload 误杀），空闲后接受并以约 300ms 延迟删除会话。前端在
 | lock 边界 | 无 Cookie、非 POST、无标记、带会话 POST | 无 Cookie 204 不影响其它会话 / 405 / 404 / 带会话 204 + nosniff + no-store | 单元 + 集成 |
 | TLS 主实例的会话 Cookie | 主实例 HTTPS 监听 | 设置链接/设置页仍为本机回环 HTTP；`Set-Cookie` 不含 `Secure` | 单元 + 集成 |
 | 浏览器生命周期 | reload、离开、bfcache、计时到期 | reload 保留；离开锁定；persisted pageshow reload；到期显示结束卡片 | 集成 |
-| keepUnlocked | 确认框打开后取消再离开 | 实测会话保持（见已知边界） | 集成 |
+| keepUnlocked（保存成功） | 保存成功后离开 | 恢复锁定；离开发送 lock，重新打开显示会话结束页 | 集成 |
+| keepUnlocked（取消/校验失败/服务端错误） | 取消确认框、客户端校验失败、服务端保存错误后分别离开 | 不抑制 pagehide lock；离开发送 lock，重新打开显示会话结束页 | 集成 |
 
 ## 验证映射
 
@@ -56,7 +59,8 @@ reload 误杀），空闲后接受并以约 300ms 延迟删除会话。前端在
   固定严格 CSP + frame 防线）。单元不等待实时窗口：`150ms` 节流与约 `300ms` 延迟删除不在
   单元中用 sleep 验证。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-04`（真实二进制链接、真实浏览器
-  `pagehide`/beacon、reload、bfcache 模拟、计时 UI 与取消确认框边界），并覆盖真实设置进程的
+  `pagehide`/beacon、reload、bfcache 模拟、计时 UI，以及保存成功、取消确认框、客户端校验
+  失败与服务端保存错误后的离开锁定），并覆盖真实设置进程的
   `150ms` lock 节流（立即 POST 后等待超过延迟窗口仍保持会话）与约 `300ms` 延迟删除（空闲后
   POST 并轮询到会话 404）。
 - 实现入口：[`src/settings_link.rs`](../../../../src/settings_link.rs)、
@@ -66,19 +70,20 @@ reload 误杀），空闲后接受并以约 300ms 延迟删除会话。前端在
   [`web/src/islands/settings-session.ts`](../../../../web/src/islands/settings-session.ts)、
   [`web/src/islands/settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)。
 
+- 设置页前端模块（A6a 拆分）：[`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)（挂载/help/选择控制器）、[`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)/[`global-settings-controller.ts`](../../../../web/src/islands/global-settings-controller.ts)（表单 wiring、保存、生命周期）、[`settings-session.ts`](../../../../web/src/islands/settings-session.ts)（会话状态/确认弹窗/服务端错误/保存编排）、[`settings-dom.ts`](../../../../web/src/islands/settings-dom.ts)（一次解析注入）、[`settings-fields.ts`](../../../../web/src/islands/settings-fields.ts)、[`settings-size.ts`](../../../../web/src/islands/settings-size.ts)、[`settings-validation.ts`](../../../../web/src/islands/settings-validation.ts)、[`settings-confirm.ts`](../../../../web/src/islands/settings-confirm.ts)、[`settings-session-lock.ts`](../../../../web/src/islands/settings-session-lock.ts)、[`settings-transport.ts`](../../../../web/src/islands/settings-transport.ts)、[`settings-errors.ts`](../../../../web/src/islands/settings-errors.ts)、[`settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、[`settings-help.ts`](../../../../web/src/islands/settings-help.ts)。
+
 ## 已知边界
 
-- **疑似缺陷**：打开保存确认弹窗即把 `keepUnlocked` 置真（提交入口在确认/校验之前设置），
-  取消弹窗或直接离开都不会恢复；实测此时离开页面 `pagehide` 不再发送 lock，会话保留到
-  链接过期或进程退出。普通保存成功与保存并重启不受此影响（实测保存后再离开会锁定）。
 - 设置链接校验/锁定发生在独立设置进程；CLI 重新生成链接时会先停掉旧设置进程，因此“新链接
   使旧会话失效”同时包含内存会话消失与链接哈希不匹配两层原因。单元测试在单进程内直接
   替换 `settings-link.toml` 覆盖了哈希失配路径。
-- `?ping=1` 在有效会话下不刷新 `last_seen`，因此不会阻止 lock；页面 GET 会刷新 `last_seen`。
+- `?ping=1` 在有效会话下不刷新 `last_seen`，因此不会阻止 lock；页面 GET 会刷新 `last_seen`。集成通过“节流 lock 后 ping 仍 200、随后不额外等待即接受 idle lock”间接固定该语义。
 - **lock 时间窗口只在真实二进制集成验证**：`150ms` 节流与约 `300ms` 延迟删除依赖墙钟，
   单元测试不等待时间窗口，只保留确定性的路由边界、204 响应头与无 Cookie 锁会话隔离；
-  若调整这两个常量，需同步集成场景的等待/断言与本节说明。集成场景在极端卡顿机器上仍依赖
-  请求往返远小于 `150ms` 才能证明节流分支，属于真实时间窗口的固有限制。
+  若调整这两个常量，需同步集成场景的等待/断言与本节说明。集成把首次 lock 直接紧跟链接交换
+  发送（不在 150ms 窗口内插入额外 ping），并在离开页面后轮询结束页验证 300ms 延迟删除；
+  为越过 150ms lock 节流窗口仍使用带注释的短 sleep（200/420ms），但不以 sleep 代替状态
+  轮询；极端卡顿机器上“交换→首次 lock”仍依赖往返小于 `150ms`，属于真实时间窗口的固有限制。
 - lock 的延迟删除是服务端内存行为：进程退出、链接到期或会话过期同样会使 Cookie 失效。
 - 会话到期 UI 由前端 `data-session-ms` 计时触发，不额外请求服务端；到期时页面替换为前端
   生成的结束卡片（`.settings-ended-message`，不带服务端 `settings-session-ended` 类）。

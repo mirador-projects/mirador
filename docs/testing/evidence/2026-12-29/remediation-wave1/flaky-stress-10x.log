@@ -1,0 +1,1140 @@
+=== run 1 ===
+(node:70857) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 2 module(s) with 1 job(s)
+
+== feature: BRW-08 导航交互、缓存、懒加载与容错 ==
+  [32mok[0m   BRW-08 nav island is in the shell manifest and reports no errors
+  [32mok[0m   BRW-08 nav starts closed without data-nav-open
+  [32mok[0m   BRW-08 opening focuses the close button
+  [32mok[0m   BRW-08 opening updates aria/html state
+  [32mok[0m   BRW-08 desktop nav is a fixed overlay that does not squeeze content
+  [32mok[0m   BRW-08 Escape closes and returns focus to the toggle
+  [32mok[0m   BRW-08 clicking the toggle while open closes it and focuses the toggle
+  [32mok[0m   BRW-08 outside click closes the nav panel
+  [32mok[0m   BRW-08 outside click leaves focus off the toggle (recorded boundary)
+  [32mok[0m   BRW-08 nav requests the active spine at idle before the panel is opened
+  [32mok[0m   BRW-08 panel is still closed when the idle request is observed
+  [32mok[0m   BRW-08 opening on a file keeps every directory collapsed
+  [32mok[0m   BRW-08 expanding the current directory reveals and marks the active file
+  [32mok[0m   BRW-08 clicking a directory expands it without navigating
+  [32mok[0m   BRW-08 expanding a preloaded directory issues no new nav request
+  [32mok[0m   BRW-08 no extra request was made for preloaded children
+  [32mok[0m   BRW-08 clicking an open directory collapses it without navigating
+  [32mok[0m   BRW-08 collapsing a directory keeps the current page
+  [32mok[0m   BRW-08 clicking a file navigates to it
+  [32mok[0m   BRW-08 navigation leaves the new page nav closed
+  [32mok[0m   BRW-08 clicking a media file in nav opens the media viewer
+  [32mok[0m   BRW-08 nav media preview stays on the source page with a single item and closed nav
+  [32mok[0m   BRW-08 Esc after a nav media preview returns focus to the nav toggle
+  [32mok[0m   BRW-08 placeholder children are not requested before expansion
+  [32mok[0m   BRW-08 expanding a placeholder requests exactly one dir level
+  [32mok[0m   BRW-08 lazy response loads only direct children (other4 placeholder, no leaf.md)
+  [32mok[0m   BRW-08 expanding the next level loads leaf.md
+  [32mok[0m   BRW-08 empty lazy directory shows the 空目录 state
+  [32mok[0m   BRW-08 loading state is shown while a dir request is in flight
+  [32mok[0m   BRW-08 rapid open/close/open merges into one in-flight dir request
+  [32mok[0m   BRW-08 desktop reports hover:hover
+  [32mok[0m   BRW-08 leaving before the hover threshold cancels the preheat
+  [32mok[0m   BRW-08 hovering past 150ms preheats the placeholder children
+  [32mok[0m   BRW-08 hover preheat is not dispatched before the 150ms threshold
+  [32mok[0m   BRW-08 touch emulation reports hover:none and touch support
+  [32mok[0m   BRW-08 touch hold does not hover-preheat
+  [32mok[0m   BRW-08 touch tap expands the placeholder through a normal click request
+  [32mok[0m   BRW-08 a freshly loaded page opens with every directory collapsed
+  [32mok[0m   BRW-08 manual expansion stays in memory without writing localStorage
+  [32mok[0m   BRW-08 SPA swap for the expansion test lands on another document
+  [32mok[0m   BRW-08 SPA swap keeps manually expanded directories and refetches their children
+  [32mok[0m   BRW-08 SPA-refetched children render after reopening the nav
+  [32mok[0m   BRW-08 full refresh collapses every directory and ignores legacy expanded storage
+  [32mok[0m   BRW-08 corrupt legacy storage is ignored, leaving every directory collapsed
+  [32mok[0m   BRW-08 root loading shows 加载中…
+  [32mok[0m   BRW-08 root tree appears after slow response
+  [32mok[0m   BRW-08 dir failure shows 加载失败 with a retry button
+  [32mok[0m   BRW-08 dir retry refetches and renders the children
+  [32mok[0m   BRW-08 dir failure then retry issues two dir requests in total
+  [32mok[0m   BRW-08 root failure shows 导航加载失败 with a retry button
+  [32mok[0m   BRW-08 root retry clears the error and loads the tree
+  [32mok[0m   BRW-08 root retry leaves no island errors
+  [32mok[0m   BRW-08 deep current file starts hidden while every directory is collapsed
+  [32mok[0m   BRW-08 current file is marked active once its directory is expanded
+  [32mok[0m   BRW-08 active file scrolls into the visible panel area
+  [32mok[0m   BRW-08 current directory ancestor is expanded after the click
+  [32mok[0m   BRW-08 mobile opens a left drawer over a scrim without resizing content
+  [32mok[0m   BRW-08 clicking the scrim closes the mobile drawer
+  [32mok[0m   BRW-08 opening on a directory keeps every directory collapsed
+  [32mok[0m   BRW-08 manually expanding the directory path reveals its children
+  [32mok[0m   BRW-08 unreadable child dir surfaces the partial notice
+  [32mok[0m   BRW-08 partial tree keeps the unreadable directory node without children
+
+[BRW-08] PASS=62 FAIL=0
+
+(node:70869) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [browse/nav.mjs] 9.0s
+
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+  [32mok[0m   UI-03 page body is fixed; .content-card is the unique scroll container with overscroll split
+  [32mok[0m   UI-03 scrolling shows an inset custom rail inside the card; the window never scrolls
+  [32mok[0m   UI-03 body marks has-card-scrollbar to suppress the native scrollbar
+  [32mok[0m   UI-03 thumb position follows scroll ratio inside the rail
+  [32mok[0m   UI-03 scrollbar fades out after the idle window without hover
+  [32mok[0m   UI-03 hovering the rail shows it again (hover-capable pointer)
+  [32mok[0m   UI-03 wheel over the rail scrolls the content card
+  [32mok[0m   UI-03 clicking the track jumps the card to the matching scroll ratio
+  [32mok[0m   UI-03 dragging the thumb scrolls the card and releases the dragging state
+  [32mok[0m   UI-03 find panel sits left of the custom rail and stays inside the island
+  [32mok[0m   UI-03 1440 with TOC hides the global back-to-top in favour of the island top button
+  [32mok[0m   UI-03 1100–1279 global back-to-top moves left of the card rail and thin TOC rail
+  [32mok[0m   UI-03 1200 global back-to-top scrolls the card (window stays at 0)
+  [32mok[0m   UI-03 no-TOC page keeps the global back-to-top visible and working
+  [32mok[0m   UI-03 source minimap reaches its settled layout before assertions
+  [32mok[0m   UI-03 source page mounts the source and minimap islands
+  [32mok[0m   UI-03 desktop source page uses one minimap-managed rail inside the content card
+  [32mok[0m   UI-03 minimap is proportional with 300 lines and reserves the 156px minimap column
+  [32mok[0m   UI-03 source find panel and back-to-top stay left of the minimap column
+  [32mok[0m   UI-03 wheel over minimap scrolls the card and lights up the minimap slider
+  [32mok[0m   UI-03 narrow source hides minimap and hands the rail to the scrollbar island
+  [32mok[0m   UI-03 resizing back to desktop restores minimap and a single visible rail
+  [32mok[0m   UI-03 short source page hides the thumb, disables rail pointer events and the minimap slider
+  [32mok[0m   UI-03 short document hides the custom thumb as well
+  [32mok[0m   UI-03 error page keeps the fixed shell, content card, scrollbar island and hidden thumb
+  [32mok[0m   UI-03 empty directory page keeps the scroll shell islands without TOC
+  [32mok[0m   UI-03 print hides chrome/TOC/totop/scrollbar and returns overflow to the normal document flow
+  [32mok[0m   UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail
+
+[UI-03] PASS=28 FAIL=0
+
+(node:70949) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [ui/shell.mjs] 5.7s
+
+Features: 2  assertions: 90 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 14.7s
+EXIT:0
+=== run 2 ===
+(node:71014) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 2 module(s) with 1 job(s)
+
+== feature: BRW-08 导航交互、缓存、懒加载与容错 ==
+  [32mok[0m   BRW-08 nav island is in the shell manifest and reports no errors
+  [32mok[0m   BRW-08 nav starts closed without data-nav-open
+  [32mok[0m   BRW-08 opening focuses the close button
+  [32mok[0m   BRW-08 opening updates aria/html state
+  [32mok[0m   BRW-08 desktop nav is a fixed overlay that does not squeeze content
+  [32mok[0m   BRW-08 Escape closes and returns focus to the toggle
+  [32mok[0m   BRW-08 clicking the toggle while open closes it and focuses the toggle
+  [32mok[0m   BRW-08 outside click closes the nav panel
+  [32mok[0m   BRW-08 outside click leaves focus off the toggle (recorded boundary)
+  [32mok[0m   BRW-08 nav requests the active spine at idle before the panel is opened
+  [32mok[0m   BRW-08 panel is still closed when the idle request is observed
+  [32mok[0m   BRW-08 opening on a file keeps every directory collapsed
+  [32mok[0m   BRW-08 expanding the current directory reveals and marks the active file
+  [32mok[0m   BRW-08 clicking a directory expands it without navigating
+  [32mok[0m   BRW-08 expanding a preloaded directory issues no new nav request
+  [32mok[0m   BRW-08 no extra request was made for preloaded children
+  [32mok[0m   BRW-08 clicking an open directory collapses it without navigating
+  [32mok[0m   BRW-08 collapsing a directory keeps the current page
+  [32mok[0m   BRW-08 clicking a file navigates to it
+  [32mok[0m   BRW-08 navigation leaves the new page nav closed
+  [32mok[0m   BRW-08 clicking a media file in nav opens the media viewer
+  [32mok[0m   BRW-08 nav media preview stays on the source page with a single item and closed nav
+  [32mok[0m   BRW-08 Esc after a nav media preview returns focus to the nav toggle
+  [32mok[0m   BRW-08 placeholder children are not requested before expansion
+  [32mok[0m   BRW-08 expanding a placeholder requests exactly one dir level
+  [32mok[0m   BRW-08 lazy response loads only direct children (other4 placeholder, no leaf.md)
+  [32mok[0m   BRW-08 expanding the next level loads leaf.md
+  [32mok[0m   BRW-08 empty lazy directory shows the 空目录 state
+  [32mok[0m   BRW-08 loading state is shown while a dir request is in flight
+  [32mok[0m   BRW-08 rapid open/close/open merges into one in-flight dir request
+  [32mok[0m   BRW-08 desktop reports hover:hover
+  [32mok[0m   BRW-08 leaving before the hover threshold cancels the preheat
+  [32mok[0m   BRW-08 hovering past 150ms preheats the placeholder children
+  [32mok[0m   BRW-08 hover preheat is not dispatched before the 150ms threshold
+  [32mok[0m   BRW-08 touch emulation reports hover:none and touch support
+  [32mok[0m   BRW-08 touch hold does not hover-preheat
+  [32mok[0m   BRW-08 touch tap expands the placeholder through a normal click request
+  [32mok[0m   BRW-08 a freshly loaded page opens with every directory collapsed
+  [32mok[0m   BRW-08 manual expansion stays in memory without writing localStorage
+  [32mok[0m   BRW-08 SPA swap for the expansion test lands on another document
+  [32mok[0m   BRW-08 SPA swap keeps manually expanded directories and refetches their children
+  [32mok[0m   BRW-08 SPA-refetched children render after reopening the nav
+  [32mok[0m   BRW-08 full refresh collapses every directory and ignores legacy expanded storage
+  [32mok[0m   BRW-08 corrupt legacy storage is ignored, leaving every directory collapsed
+  [32mok[0m   BRW-08 root loading shows 加载中…
+  [32mok[0m   BRW-08 root tree appears after slow response
+  [32mok[0m   BRW-08 dir failure shows 加载失败 with a retry button
+  [32mok[0m   BRW-08 dir retry refetches and renders the children
+  [32mok[0m   BRW-08 dir failure then retry issues two dir requests in total
+  [32mok[0m   BRW-08 root failure shows 导航加载失败 with a retry button
+  [32mok[0m   BRW-08 root retry clears the error and loads the tree
+  [32mok[0m   BRW-08 root retry leaves no island errors
+  [32mok[0m   BRW-08 deep current file starts hidden while every directory is collapsed
+  [32mok[0m   BRW-08 current file is marked active once its directory is expanded
+  [32mok[0m   BRW-08 active file scrolls into the visible panel area
+  [32mok[0m   BRW-08 current directory ancestor is expanded after the click
+  [32mok[0m   BRW-08 mobile opens a left drawer over a scrim without resizing content
+  [32mok[0m   BRW-08 clicking the scrim closes the mobile drawer
+  [32mok[0m   BRW-08 opening on a directory keeps every directory collapsed
+  [32mok[0m   BRW-08 manually expanding the directory path reveals its children
+  [32mok[0m   BRW-08 unreadable child dir surfaces the partial notice
+  [32mok[0m   BRW-08 partial tree keeps the unreadable directory node without children
+
+[BRW-08] PASS=62 FAIL=0
+
+(node:71015) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [browse/nav.mjs] 9.3s
+
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+  [32mok[0m   UI-03 page body is fixed; .content-card is the unique scroll container with overscroll split
+  [32mok[0m   UI-03 scrolling shows an inset custom rail inside the card; the window never scrolls
+  [32mok[0m   UI-03 body marks has-card-scrollbar to suppress the native scrollbar
+  [32mok[0m   UI-03 thumb position follows scroll ratio inside the rail
+  [32mok[0m   UI-03 scrollbar fades out after the idle window without hover
+  [32mok[0m   UI-03 hovering the rail shows it again (hover-capable pointer)
+  [32mok[0m   UI-03 wheel over the rail scrolls the content card
+  [32mok[0m   UI-03 clicking the track jumps the card to the matching scroll ratio
+  [32mok[0m   UI-03 dragging the thumb scrolls the card and releases the dragging state
+  [32mok[0m   UI-03 find panel sits left of the custom rail and stays inside the island
+  [32mok[0m   UI-03 1440 with TOC hides the global back-to-top in favour of the island top button
+  [32mok[0m   UI-03 1100–1279 global back-to-top moves left of the card rail and thin TOC rail
+  [32mok[0m   UI-03 1200 global back-to-top scrolls the card (window stays at 0)
+  [32mok[0m   UI-03 no-TOC page keeps the global back-to-top visible and working
+  [32mok[0m   UI-03 source minimap reaches its settled layout before assertions
+  [32mok[0m   UI-03 source page mounts the source and minimap islands
+  [32mok[0m   UI-03 desktop source page uses one minimap-managed rail inside the content card
+  [32mok[0m   UI-03 minimap is proportional with 300 lines and reserves the 156px minimap column
+  [32mok[0m   UI-03 source find panel and back-to-top stay left of the minimap column
+  [32mok[0m   UI-03 wheel over minimap scrolls the card and lights up the minimap slider
+  [32mok[0m   UI-03 narrow source hides minimap and hands the rail to the scrollbar island
+  [32mok[0m   UI-03 resizing back to desktop restores minimap and a single visible rail
+  [32mok[0m   UI-03 short source page hides the thumb, disables rail pointer events and the minimap slider
+  [32mok[0m   UI-03 short document hides the custom thumb as well
+  [32mok[0m   UI-03 error page keeps the fixed shell, content card, scrollbar island and hidden thumb
+  [32mok[0m   UI-03 empty directory page keeps the scroll shell islands without TOC
+  [32mok[0m   UI-03 print hides chrome/TOC/totop/scrollbar and returns overflow to the normal document flow
+  [32mok[0m   UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail
+
+[UI-03] PASS=28 FAIL=0
+
+(node:71107) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [ui/shell.mjs] 5.8s
+
+Features: 2  assertions: 90 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 15.1s
+EXIT:0
+=== run 3 ===
+(node:71199) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 2 module(s) with 1 job(s)
+
+== feature: BRW-08 导航交互、缓存、懒加载与容错 ==
+  [32mok[0m   BRW-08 nav island is in the shell manifest and reports no errors
+  [32mok[0m   BRW-08 nav starts closed without data-nav-open
+  [32mok[0m   BRW-08 opening focuses the close button
+  [32mok[0m   BRW-08 opening updates aria/html state
+  [32mok[0m   BRW-08 desktop nav is a fixed overlay that does not squeeze content
+  [32mok[0m   BRW-08 Escape closes and returns focus to the toggle
+  [32mok[0m   BRW-08 clicking the toggle while open closes it and focuses the toggle
+  [32mok[0m   BRW-08 outside click closes the nav panel
+  [32mok[0m   BRW-08 outside click leaves focus off the toggle (recorded boundary)
+  [32mok[0m   BRW-08 nav requests the active spine at idle before the panel is opened
+  [32mok[0m   BRW-08 panel is still closed when the idle request is observed
+  [32mok[0m   BRW-08 opening on a file keeps every directory collapsed
+  [32mok[0m   BRW-08 expanding the current directory reveals and marks the active file
+  [32mok[0m   BRW-08 clicking a directory expands it without navigating
+  [32mok[0m   BRW-08 expanding a preloaded directory issues no new nav request
+  [32mok[0m   BRW-08 no extra request was made for preloaded children
+  [32mok[0m   BRW-08 clicking an open directory collapses it without navigating
+  [32mok[0m   BRW-08 collapsing a directory keeps the current page
+  [32mok[0m   BRW-08 clicking a file navigates to it
+  [32mok[0m   BRW-08 navigation leaves the new page nav closed
+  [32mok[0m   BRW-08 clicking a media file in nav opens the media viewer
+  [32mok[0m   BRW-08 nav media preview stays on the source page with a single item and closed nav
+  [32mok[0m   BRW-08 Esc after a nav media preview returns focus to the nav toggle
+  [32mok[0m   BRW-08 placeholder children are not requested before expansion
+  [32mok[0m   BRW-08 expanding a placeholder requests exactly one dir level
+  [32mok[0m   BRW-08 lazy response loads only direct children (other4 placeholder, no leaf.md)
+  [32mok[0m   BRW-08 expanding the next level loads leaf.md
+  [32mok[0m   BRW-08 empty lazy directory shows the 空目录 state
+  [32mok[0m   BRW-08 loading state is shown while a dir request is in flight
+  [32mok[0m   BRW-08 rapid open/close/open merges into one in-flight dir request
+  [32mok[0m   BRW-08 desktop reports hover:hover
+  [32mok[0m   BRW-08 leaving before the hover threshold cancels the preheat
+  [32mok[0m   BRW-08 hovering past 150ms preheats the placeholder children
+  [32mok[0m   BRW-08 hover preheat is not dispatched before the 150ms threshold
+  [32mok[0m   BRW-08 touch emulation reports hover:none and touch support
+  [32mok[0m   BRW-08 touch hold does not hover-preheat
+  [32mok[0m   BRW-08 touch tap expands the placeholder through a normal click request
+  [32mok[0m   BRW-08 a freshly loaded page opens with every directory collapsed
+  [32mok[0m   BRW-08 manual expansion stays in memory without writing localStorage
+  [32mok[0m   BRW-08 SPA swap for the expansion test lands on another document
+  [32mok[0m   BRW-08 SPA swap keeps manually expanded directories and refetches their children
+  [32mok[0m   BRW-08 SPA-refetched children render after reopening the nav
+  [32mok[0m   BRW-08 full refresh collapses every directory and ignores legacy expanded storage
+  [32mok[0m   BRW-08 corrupt legacy storage is ignored, leaving every directory collapsed
+  [32mok[0m   BRW-08 root loading shows 加载中…
+  [32mok[0m   BRW-08 root tree appears after slow response
+  [32mok[0m   BRW-08 dir failure shows 加载失败 with a retry button
+  [32mok[0m   BRW-08 dir retry refetches and renders the children
+  [32mok[0m   BRW-08 dir failure then retry issues two dir requests in total
+  [32mok[0m   BRW-08 root failure shows 导航加载失败 with a retry button
+  [32mok[0m   BRW-08 root retry clears the error and loads the tree
+  [32mok[0m   BRW-08 root retry leaves no island errors
+  [32mok[0m   BRW-08 deep current file starts hidden while every directory is collapsed
+  [32mok[0m   BRW-08 current file is marked active once its directory is expanded
+  [32mok[0m   BRW-08 active file scrolls into the visible panel area
+  [32mok[0m   BRW-08 current directory ancestor is expanded after the click
+  [32mok[0m   BRW-08 mobile opens a left drawer over a scrim without resizing content
+  [32mok[0m   BRW-08 clicking the scrim closes the mobile drawer
+  [32mok[0m   BRW-08 opening on a directory keeps every directory collapsed
+  [32mok[0m   BRW-08 manually expanding the directory path reveals its children
+  [32mok[0m   BRW-08 unreadable child dir surfaces the partial notice
+  [32mok[0m   BRW-08 partial tree keeps the unreadable directory node without children
+
+[BRW-08] PASS=62 FAIL=0
+
+(node:71200) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [browse/nav.mjs] 9.1s
+
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+  [32mok[0m   UI-03 page body is fixed; .content-card is the unique scroll container with overscroll split
+  [32mok[0m   UI-03 scrolling shows an inset custom rail inside the card; the window never scrolls
+  [32mok[0m   UI-03 body marks has-card-scrollbar to suppress the native scrollbar
+  [32mok[0m   UI-03 thumb position follows scroll ratio inside the rail
+  [32mok[0m   UI-03 scrollbar fades out after the idle window without hover
+  [32mok[0m   UI-03 hovering the rail shows it again (hover-capable pointer)
+  [32mok[0m   UI-03 wheel over the rail scrolls the content card
+  [32mok[0m   UI-03 clicking the track jumps the card to the matching scroll ratio
+  [32mok[0m   UI-03 dragging the thumb scrolls the card and releases the dragging state
+  [32mok[0m   UI-03 find panel sits left of the custom rail and stays inside the island
+  [32mok[0m   UI-03 1440 with TOC hides the global back-to-top in favour of the island top button
+  [32mok[0m   UI-03 1100–1279 global back-to-top moves left of the card rail and thin TOC rail
+  [32mok[0m   UI-03 1200 global back-to-top scrolls the card (window stays at 0)
+  [32mok[0m   UI-03 no-TOC page keeps the global back-to-top visible and working
+  [32mok[0m   UI-03 source minimap reaches its settled layout before assertions
+  [32mok[0m   UI-03 source page mounts the source and minimap islands
+  [32mok[0m   UI-03 desktop source page uses one minimap-managed rail inside the content card
+  [32mok[0m   UI-03 minimap is proportional with 300 lines and reserves the 156px minimap column
+  [32mok[0m   UI-03 source find panel and back-to-top stay left of the minimap column
+  [32mok[0m   UI-03 wheel over minimap scrolls the card and lights up the minimap slider
+  [32mok[0m   UI-03 narrow source hides minimap and hands the rail to the scrollbar island
+  [32mok[0m   UI-03 resizing back to desktop restores minimap and a single visible rail
+  [32mok[0m   UI-03 short source page hides the thumb, disables rail pointer events and the minimap slider
+  [32mok[0m   UI-03 short document hides the custom thumb as well
+  [32mok[0m   UI-03 error page keeps the fixed shell, content card, scrollbar island and hidden thumb
+  [32mok[0m   UI-03 empty directory page keeps the scroll shell islands without TOC
+  [32mok[0m   UI-03 print hides chrome/TOC/totop/scrollbar and returns overflow to the normal document flow
+  [32mok[0m   UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail
+
+[UI-03] PASS=28 FAIL=0
+
+(node:71271) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [ui/shell.mjs] 5.7s
+
+Features: 2  assertions: 90 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 14.8s
+EXIT:0
+=== run 4 ===
+(node:71304) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 2 module(s) with 1 job(s)
+
+== feature: BRW-08 导航交互、缓存、懒加载与容错 ==
+  [32mok[0m   BRW-08 nav island is in the shell manifest and reports no errors
+  [32mok[0m   BRW-08 nav starts closed without data-nav-open
+  [32mok[0m   BRW-08 opening focuses the close button
+  [32mok[0m   BRW-08 opening updates aria/html state
+  [32mok[0m   BRW-08 desktop nav is a fixed overlay that does not squeeze content
+  [32mok[0m   BRW-08 Escape closes and returns focus to the toggle
+  [32mok[0m   BRW-08 clicking the toggle while open closes it and focuses the toggle
+  [32mok[0m   BRW-08 outside click closes the nav panel
+  [32mok[0m   BRW-08 outside click leaves focus off the toggle (recorded boundary)
+  [32mok[0m   BRW-08 nav requests the active spine at idle before the panel is opened
+  [32mok[0m   BRW-08 panel is still closed when the idle request is observed
+  [32mok[0m   BRW-08 opening on a file keeps every directory collapsed
+  [32mok[0m   BRW-08 expanding the current directory reveals and marks the active file
+  [32mok[0m   BRW-08 clicking a directory expands it without navigating
+  [32mok[0m   BRW-08 expanding a preloaded directory issues no new nav request
+  [32mok[0m   BRW-08 no extra request was made for preloaded children
+  [32mok[0m   BRW-08 clicking an open directory collapses it without navigating
+  [32mok[0m   BRW-08 collapsing a directory keeps the current page
+  [32mok[0m   BRW-08 clicking a file navigates to it
+  [32mok[0m   BRW-08 navigation leaves the new page nav closed
+  [32mok[0m   BRW-08 clicking a media file in nav opens the media viewer
+  [32mok[0m   BRW-08 nav media preview stays on the source page with a single item and closed nav
+  [32mok[0m   BRW-08 Esc after a nav media preview returns focus to the nav toggle
+  [32mok[0m   BRW-08 placeholder children are not requested before expansion
+  [32mok[0m   BRW-08 expanding a placeholder requests exactly one dir level
+  [32mok[0m   BRW-08 lazy response loads only direct children (other4 placeholder, no leaf.md)
+  [32mok[0m   BRW-08 expanding the next level loads leaf.md
+  [32mok[0m   BRW-08 empty lazy directory shows the 空目录 state
+  [32mok[0m   BRW-08 loading state is shown while a dir request is in flight
+  [32mok[0m   BRW-08 rapid open/close/open merges into one in-flight dir request
+  [32mok[0m   BRW-08 desktop reports hover:hover
+  [32mok[0m   BRW-08 leaving before the hover threshold cancels the preheat
+  [32mok[0m   BRW-08 hovering past 150ms preheats the placeholder children
+  [32mok[0m   BRW-08 hover preheat is not dispatched before the 150ms threshold
+  [32mok[0m   BRW-08 touch emulation reports hover:none and touch support
+  [32mok[0m   BRW-08 touch hold does not hover-preheat
+  [32mok[0m   BRW-08 touch tap expands the placeholder through a normal click request
+  [32mok[0m   BRW-08 a freshly loaded page opens with every directory collapsed
+  [32mok[0m   BRW-08 manual expansion stays in memory without writing localStorage
+  [32mok[0m   BRW-08 SPA swap for the expansion test lands on another document
+  [32mok[0m   BRW-08 SPA swap keeps manually expanded directories and refetches their children
+  [32mok[0m   BRW-08 SPA-refetched children render after reopening the nav
+  [32mok[0m   BRW-08 full refresh collapses every directory and ignores legacy expanded storage
+  [32mok[0m   BRW-08 corrupt legacy storage is ignored, leaving every directory collapsed
+  [32mok[0m   BRW-08 root loading shows 加载中…
+  [32mok[0m   BRW-08 root tree appears after slow response
+  [32mok[0m   BRW-08 dir failure shows 加载失败 with a retry button
+  [32mok[0m   BRW-08 dir retry refetches and renders the children
+  [32mok[0m   BRW-08 dir failure then retry issues two dir requests in total
+  [32mok[0m   BRW-08 root failure shows 导航加载失败 with a retry button
+  [32mok[0m   BRW-08 root retry clears the error and loads the tree
+  [32mok[0m   BRW-08 root retry leaves no island errors
+  [32mok[0m   BRW-08 deep current file starts hidden while every directory is collapsed
+  [32mok[0m   BRW-08 current file is marked active once its directory is expanded
+  [32mok[0m   BRW-08 active file scrolls into the visible panel area
+  [32mok[0m   BRW-08 current directory ancestor is expanded after the click
+  [32mok[0m   BRW-08 mobile opens a left drawer over a scrim without resizing content
+  [32mok[0m   BRW-08 clicking the scrim closes the mobile drawer
+  [32mok[0m   BRW-08 opening on a directory keeps every directory collapsed
+  [32mok[0m   BRW-08 manually expanding the directory path reveals its children
+  [32mok[0m   BRW-08 unreadable child dir surfaces the partial notice
+  [32mok[0m   BRW-08 partial tree keeps the unreadable directory node without children
+
+[BRW-08] PASS=62 FAIL=0
+
+(node:71305) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [browse/nav.mjs] 9.3s
+
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+  [32mok[0m   UI-03 page body is fixed; .content-card is the unique scroll container with overscroll split
+  [32mok[0m   UI-03 scrolling shows an inset custom rail inside the card; the window never scrolls
+  [32mok[0m   UI-03 body marks has-card-scrollbar to suppress the native scrollbar
+  [32mok[0m   UI-03 thumb position follows scroll ratio inside the rail
+  [32mok[0m   UI-03 scrollbar fades out after the idle window without hover
+  [32mok[0m   UI-03 hovering the rail shows it again (hover-capable pointer)
+  [32mok[0m   UI-03 wheel over the rail scrolls the content card
+  [32mok[0m   UI-03 clicking the track jumps the card to the matching scroll ratio
+  [32mok[0m   UI-03 dragging the thumb scrolls the card and releases the dragging state
+  [32mok[0m   UI-03 find panel sits left of the custom rail and stays inside the island
+  [32mok[0m   UI-03 1440 with TOC hides the global back-to-top in favour of the island top button
+  [32mok[0m   UI-03 1100–1279 global back-to-top moves left of the card rail and thin TOC rail
+  [32mok[0m   UI-03 1200 global back-to-top scrolls the card (window stays at 0)
+  [32mok[0m   UI-03 no-TOC page keeps the global back-to-top visible and working
+  [32mok[0m   UI-03 source minimap reaches its settled layout before assertions
+  [32mok[0m   UI-03 source page mounts the source and minimap islands
+  [32mok[0m   UI-03 desktop source page uses one minimap-managed rail inside the content card
+  [32mok[0m   UI-03 minimap is proportional with 300 lines and reserves the 156px minimap column
+  [32mok[0m   UI-03 source find panel and back-to-top stay left of the minimap column
+  [32mok[0m   UI-03 wheel over minimap scrolls the card and lights up the minimap slider
+  [32mok[0m   UI-03 narrow source hides minimap and hands the rail to the scrollbar island
+  [32mok[0m   UI-03 resizing back to desktop restores minimap and a single visible rail
+  [32mok[0m   UI-03 short source page hides the thumb, disables rail pointer events and the minimap slider
+  [32mok[0m   UI-03 short document hides the custom thumb as well
+  [32mok[0m   UI-03 error page keeps the fixed shell, content card, scrollbar island and hidden thumb
+  [32mok[0m   UI-03 empty directory page keeps the scroll shell islands without TOC
+  [32mok[0m   UI-03 print hides chrome/TOC/totop/scrollbar and returns overflow to the normal document flow
+  [32mok[0m   UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail
+
+[UI-03] PASS=28 FAIL=0
+
+(node:71336) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [ui/shell.mjs] 5.7s
+
+Features: 2  assertions: 90 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 15.0s
+EXIT:0
+=== run 5 ===
+(node:71365) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 2 module(s) with 1 job(s)
+
+== feature: BRW-08 导航交互、缓存、懒加载与容错 ==
+  [32mok[0m   BRW-08 nav island is in the shell manifest and reports no errors
+  [32mok[0m   BRW-08 nav starts closed without data-nav-open
+  [32mok[0m   BRW-08 opening focuses the close button
+  [32mok[0m   BRW-08 opening updates aria/html state
+  [32mok[0m   BRW-08 desktop nav is a fixed overlay that does not squeeze content
+  [32mok[0m   BRW-08 Escape closes and returns focus to the toggle
+  [32mok[0m   BRW-08 clicking the toggle while open closes it and focuses the toggle
+  [32mok[0m   BRW-08 outside click closes the nav panel
+  [32mok[0m   BRW-08 outside click leaves focus off the toggle (recorded boundary)
+  [32mok[0m   BRW-08 nav requests the active spine at idle before the panel is opened
+  [32mok[0m   BRW-08 panel is still closed when the idle request is observed
+  [32mok[0m   BRW-08 opening on a file keeps every directory collapsed
+  [32mok[0m   BRW-08 expanding the current directory reveals and marks the active file
+  [32mok[0m   BRW-08 clicking a directory expands it without navigating
+  [32mok[0m   BRW-08 expanding a preloaded directory issues no new nav request
+  [32mok[0m   BRW-08 no extra request was made for preloaded children
+  [32mok[0m   BRW-08 clicking an open directory collapses it without navigating
+  [32mok[0m   BRW-08 collapsing a directory keeps the current page
+  [32mok[0m   BRW-08 clicking a file navigates to it
+  [32mok[0m   BRW-08 navigation leaves the new page nav closed
+  [32mok[0m   BRW-08 clicking a media file in nav opens the media viewer
+  [32mok[0m   BRW-08 nav media preview stays on the source page with a single item and closed nav
+  [32mok[0m   BRW-08 Esc after a nav media preview returns focus to the nav toggle
+  [32mok[0m   BRW-08 placeholder children are not requested before expansion
+  [32mok[0m   BRW-08 expanding a placeholder requests exactly one dir level
+  [32mok[0m   BRW-08 lazy response loads only direct children (other4 placeholder, no leaf.md)
+  [32mok[0m   BRW-08 expanding the next level loads leaf.md
+  [32mok[0m   BRW-08 empty lazy directory shows the 空目录 state
+  [32mok[0m   BRW-08 loading state is shown while a dir request is in flight
+  [32mok[0m   BRW-08 rapid open/close/open merges into one in-flight dir request
+  [32mok[0m   BRW-08 desktop reports hover:hover
+  [32mok[0m   BRW-08 leaving before the hover threshold cancels the preheat
+  [32mok[0m   BRW-08 hovering past 150ms preheats the placeholder children
+  [32mok[0m   BRW-08 hover preheat is not dispatched before the 150ms threshold
+  [32mok[0m   BRW-08 touch emulation reports hover:none and touch support
+  [32mok[0m   BRW-08 touch hold does not hover-preheat
+  [32mok[0m   BRW-08 touch tap expands the placeholder through a normal click request
+  [32mok[0m   BRW-08 a freshly loaded page opens with every directory collapsed
+  [32mok[0m   BRW-08 manual expansion stays in memory without writing localStorage
+  [32mok[0m   BRW-08 SPA swap for the expansion test lands on another document
+  [32mok[0m   BRW-08 SPA swap keeps manually expanded directories and refetches their children
+  [32mok[0m   BRW-08 SPA-refetched children render after reopening the nav
+  [32mok[0m   BRW-08 full refresh collapses every directory and ignores legacy expanded storage
+  [32mok[0m   BRW-08 corrupt legacy storage is ignored, leaving every directory collapsed
+  [32mok[0m   BRW-08 root loading shows 加载中…
+  [32mok[0m   BRW-08 root tree appears after slow response
+  [32mok[0m   BRW-08 dir failure shows 加载失败 with a retry button
+  [32mok[0m   BRW-08 dir retry refetches and renders the children
+  [32mok[0m   BRW-08 dir failure then retry issues two dir requests in total
+  [32mok[0m   BRW-08 root failure shows 导航加载失败 with a retry button
+  [32mok[0m   BRW-08 root retry clears the error and loads the tree
+  [32mok[0m   BRW-08 root retry leaves no island errors
+  [32mok[0m   BRW-08 deep current file starts hidden while every directory is collapsed
+  [32mok[0m   BRW-08 current file is marked active once its directory is expanded
+  [32mok[0m   BRW-08 active file scrolls into the visible panel area
+  [32mok[0m   BRW-08 current directory ancestor is expanded after the click
+  [32mok[0m   BRW-08 mobile opens a left drawer over a scrim without resizing content
+  [32mok[0m   BRW-08 clicking the scrim closes the mobile drawer
+  [32mok[0m   BRW-08 opening on a directory keeps every directory collapsed
+  [32mok[0m   BRW-08 manually expanding the directory path reveals its children
+  [32mok[0m   BRW-08 unreadable child dir surfaces the partial notice
+  [32mok[0m   BRW-08 partial tree keeps the unreadable directory node without children
+
+[BRW-08] PASS=62 FAIL=0
+
+(node:71366) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [browse/nav.mjs] 9.2s
+
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+  [32mok[0m   UI-03 page body is fixed; .content-card is the unique scroll container with overscroll split
+  [32mok[0m   UI-03 scrolling shows an inset custom rail inside the card; the window never scrolls
+  [32mok[0m   UI-03 body marks has-card-scrollbar to suppress the native scrollbar
+  [32mok[0m   UI-03 thumb position follows scroll ratio inside the rail
+  [32mok[0m   UI-03 scrollbar fades out after the idle window without hover
+  [32mok[0m   UI-03 hovering the rail shows it again (hover-capable pointer)
+  [32mok[0m   UI-03 wheel over the rail scrolls the content card
+  [32mok[0m   UI-03 clicking the track jumps the card to the matching scroll ratio
+  [32mok[0m   UI-03 dragging the thumb scrolls the card and releases the dragging state
+  [32mok[0m   UI-03 find panel sits left of the custom rail and stays inside the island
+  [32mok[0m   UI-03 1440 with TOC hides the global back-to-top in favour of the island top button
+  [32mok[0m   UI-03 1100–1279 global back-to-top moves left of the card rail and thin TOC rail
+  [32mok[0m   UI-03 1200 global back-to-top scrolls the card (window stays at 0)
+  [32mok[0m   UI-03 no-TOC page keeps the global back-to-top visible and working
+  [32mok[0m   UI-03 source minimap reaches its settled layout before assertions
+  [32mok[0m   UI-03 source page mounts the source and minimap islands
+  [32mok[0m   UI-03 desktop source page uses one minimap-managed rail inside the content card
+  [32mok[0m   UI-03 minimap is proportional with 300 lines and reserves the 156px minimap column
+  [32mok[0m   UI-03 source find panel and back-to-top stay left of the minimap column
+  [32mok[0m   UI-03 wheel over minimap scrolls the card and lights up the minimap slider
+  [32mok[0m   UI-03 narrow source hides minimap and hands the rail to the scrollbar island
+  [32mok[0m   UI-03 resizing back to desktop restores minimap and a single visible rail
+  [32mok[0m   UI-03 short source page hides the thumb, disables rail pointer events and the minimap slider
+  [32mok[0m   UI-03 short document hides the custom thumb as well
+  [32mok[0m   UI-03 error page keeps the fixed shell, content card, scrollbar island and hidden thumb
+  [32mok[0m   UI-03 empty directory page keeps the scroll shell islands without TOC
+  [32mok[0m   UI-03 print hides chrome/TOC/totop/scrollbar and returns overflow to the normal document flow
+  [32mok[0m   UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail
+
+[UI-03] PASS=28 FAIL=0
+
+(node:71393) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [ui/shell.mjs] 5.8s
+
+Features: 2  assertions: 90 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 14.9s
+EXIT:0
+=== run 6 ===
+(node:71424) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 2 module(s) with 1 job(s)
+
+== feature: BRW-08 导航交互、缓存、懒加载与容错 ==
+  [32mok[0m   BRW-08 nav island is in the shell manifest and reports no errors
+  [32mok[0m   BRW-08 nav starts closed without data-nav-open
+  [32mok[0m   BRW-08 opening focuses the close button
+  [32mok[0m   BRW-08 opening updates aria/html state
+  [32mok[0m   BRW-08 desktop nav is a fixed overlay that does not squeeze content
+  [32mok[0m   BRW-08 Escape closes and returns focus to the toggle
+  [32mok[0m   BRW-08 clicking the toggle while open closes it and focuses the toggle
+  [32mok[0m   BRW-08 outside click closes the nav panel
+  [32mok[0m   BRW-08 outside click leaves focus off the toggle (recorded boundary)
+  [32mok[0m   BRW-08 nav requests the active spine at idle before the panel is opened
+  [32mok[0m   BRW-08 panel is still closed when the idle request is observed
+  [32mok[0m   BRW-08 opening on a file keeps every directory collapsed
+  [32mok[0m   BRW-08 expanding the current directory reveals and marks the active file
+  [32mok[0m   BRW-08 clicking a directory expands it without navigating
+  [32mok[0m   BRW-08 expanding a preloaded directory issues no new nav request
+  [32mok[0m   BRW-08 no extra request was made for preloaded children
+  [32mok[0m   BRW-08 clicking an open directory collapses it without navigating
+  [32mok[0m   BRW-08 collapsing a directory keeps the current page
+  [32mok[0m   BRW-08 clicking a file navigates to it
+  [32mok[0m   BRW-08 navigation leaves the new page nav closed
+  [32mok[0m   BRW-08 clicking a media file in nav opens the media viewer
+  [32mok[0m   BRW-08 nav media preview stays on the source page with a single item and closed nav
+  [32mok[0m   BRW-08 Esc after a nav media preview returns focus to the nav toggle
+  [32mok[0m   BRW-08 placeholder children are not requested before expansion
+  [32mok[0m   BRW-08 expanding a placeholder requests exactly one dir level
+  [32mok[0m   BRW-08 lazy response loads only direct children (other4 placeholder, no leaf.md)
+  [32mok[0m   BRW-08 expanding the next level loads leaf.md
+  [32mok[0m   BRW-08 empty lazy directory shows the 空目录 state
+  [32mok[0m   BRW-08 loading state is shown while a dir request is in flight
+  [32mok[0m   BRW-08 rapid open/close/open merges into one in-flight dir request
+  [32mok[0m   BRW-08 desktop reports hover:hover
+  [32mok[0m   BRW-08 leaving before the hover threshold cancels the preheat
+  [32mok[0m   BRW-08 hovering past 150ms preheats the placeholder children
+  [32mok[0m   BRW-08 hover preheat is not dispatched before the 150ms threshold
+  [32mok[0m   BRW-08 touch emulation reports hover:none and touch support
+  [32mok[0m   BRW-08 touch hold does not hover-preheat
+  [32mok[0m   BRW-08 touch tap expands the placeholder through a normal click request
+  [32mok[0m   BRW-08 a freshly loaded page opens with every directory collapsed
+  [32mok[0m   BRW-08 manual expansion stays in memory without writing localStorage
+  [32mok[0m   BRW-08 SPA swap for the expansion test lands on another document
+  [32mok[0m   BRW-08 SPA swap keeps manually expanded directories and refetches their children
+  [32mok[0m   BRW-08 SPA-refetched children render after reopening the nav
+  [32mok[0m   BRW-08 full refresh collapses every directory and ignores legacy expanded storage
+  [32mok[0m   BRW-08 corrupt legacy storage is ignored, leaving every directory collapsed
+  [32mok[0m   BRW-08 root loading shows 加载中…
+  [32mok[0m   BRW-08 root tree appears after slow response
+  [32mok[0m   BRW-08 dir failure shows 加载失败 with a retry button
+  [32mok[0m   BRW-08 dir retry refetches and renders the children
+  [32mok[0m   BRW-08 dir failure then retry issues two dir requests in total
+  [32mok[0m   BRW-08 root failure shows 导航加载失败 with a retry button
+  [32mok[0m   BRW-08 root retry clears the error and loads the tree
+  [32mok[0m   BRW-08 root retry leaves no island errors
+  [32mok[0m   BRW-08 deep current file starts hidden while every directory is collapsed
+  [32mok[0m   BRW-08 current file is marked active once its directory is expanded
+  [32mok[0m   BRW-08 active file scrolls into the visible panel area
+  [32mok[0m   BRW-08 current directory ancestor is expanded after the click
+  [32mok[0m   BRW-08 mobile opens a left drawer over a scrim without resizing content
+  [32mok[0m   BRW-08 clicking the scrim closes the mobile drawer
+  [32mok[0m   BRW-08 opening on a directory keeps every directory collapsed
+  [32mok[0m   BRW-08 manually expanding the directory path reveals its children
+  [32mok[0m   BRW-08 unreadable child dir surfaces the partial notice
+  [32mok[0m   BRW-08 partial tree keeps the unreadable directory node without children
+
+[BRW-08] PASS=62 FAIL=0
+
+(node:71425) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [browse/nav.mjs] 9.2s
+
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+  [32mok[0m   UI-03 page body is fixed; .content-card is the unique scroll container with overscroll split
+  [32mok[0m   UI-03 scrolling shows an inset custom rail inside the card; the window never scrolls
+  [32mok[0m   UI-03 body marks has-card-scrollbar to suppress the native scrollbar
+  [32mok[0m   UI-03 thumb position follows scroll ratio inside the rail
+  [32mok[0m   UI-03 scrollbar fades out after the idle window without hover
+  [32mok[0m   UI-03 hovering the rail shows it again (hover-capable pointer)
+  [32mok[0m   UI-03 wheel over the rail scrolls the content card
+  [32mok[0m   UI-03 clicking the track jumps the card to the matching scroll ratio
+  [32mok[0m   UI-03 dragging the thumb scrolls the card and releases the dragging state
+  [32mok[0m   UI-03 find panel sits left of the custom rail and stays inside the island
+  [32mok[0m   UI-03 1440 with TOC hides the global back-to-top in favour of the island top button
+  [32mok[0m   UI-03 1100–1279 global back-to-top moves left of the card rail and thin TOC rail
+  [32mok[0m   UI-03 1200 global back-to-top scrolls the card (window stays at 0)
+  [32mok[0m   UI-03 no-TOC page keeps the global back-to-top visible and working
+  [32mok[0m   UI-03 source minimap reaches its settled layout before assertions
+  [32mok[0m   UI-03 source page mounts the source and minimap islands
+  [32mok[0m   UI-03 desktop source page uses one minimap-managed rail inside the content card
+  [32mok[0m   UI-03 minimap is proportional with 300 lines and reserves the 156px minimap column
+  [32mok[0m   UI-03 source find panel and back-to-top stay left of the minimap column
+  [32mok[0m   UI-03 wheel over minimap scrolls the card and lights up the minimap slider
+  [32mok[0m   UI-03 narrow source hides minimap and hands the rail to the scrollbar island
+  [32mok[0m   UI-03 resizing back to desktop restores minimap and a single visible rail
+  [32mok[0m   UI-03 short source page hides the thumb, disables rail pointer events and the minimap slider
+  [32mok[0m   UI-03 short document hides the custom thumb as well
+  [32mok[0m   UI-03 error page keeps the fixed shell, content card, scrollbar island and hidden thumb
+  [32mok[0m   UI-03 empty directory page keeps the scroll shell islands without TOC
+  [32mok[0m   UI-03 print hides chrome/TOC/totop/scrollbar and returns overflow to the normal document flow
+  [32mok[0m   UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail
+
+[UI-03] PASS=28 FAIL=0
+
+(node:71461) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [ui/shell.mjs] 5.7s
+
+Features: 2  assertions: 90 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 14.9s
+EXIT:0
+=== run 7 ===
+(node:71497) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 2 module(s) with 1 job(s)
+
+== feature: BRW-08 导航交互、缓存、懒加载与容错 ==
+  [32mok[0m   BRW-08 nav island is in the shell manifest and reports no errors
+  [32mok[0m   BRW-08 nav starts closed without data-nav-open
+  [32mok[0m   BRW-08 opening focuses the close button
+  [32mok[0m   BRW-08 opening updates aria/html state
+  [32mok[0m   BRW-08 desktop nav is a fixed overlay that does not squeeze content
+  [32mok[0m   BRW-08 Escape closes and returns focus to the toggle
+  [32mok[0m   BRW-08 clicking the toggle while open closes it and focuses the toggle
+  [32mok[0m   BRW-08 outside click closes the nav panel
+  [32mok[0m   BRW-08 outside click leaves focus off the toggle (recorded boundary)
+  [32mok[0m   BRW-08 nav requests the active spine at idle before the panel is opened
+  [32mok[0m   BRW-08 panel is still closed when the idle request is observed
+  [32mok[0m   BRW-08 opening on a file keeps every directory collapsed
+  [32mok[0m   BRW-08 expanding the current directory reveals and marks the active file
+  [32mok[0m   BRW-08 clicking a directory expands it without navigating
+  [32mok[0m   BRW-08 expanding a preloaded directory issues no new nav request
+  [32mok[0m   BRW-08 no extra request was made for preloaded children
+  [32mok[0m   BRW-08 clicking an open directory collapses it without navigating
+  [32mok[0m   BRW-08 collapsing a directory keeps the current page
+  [32mok[0m   BRW-08 clicking a file navigates to it
+  [32mok[0m   BRW-08 navigation leaves the new page nav closed
+  [32mok[0m   BRW-08 clicking a media file in nav opens the media viewer
+  [32mok[0m   BRW-08 nav media preview stays on the source page with a single item and closed nav
+  [32mok[0m   BRW-08 Esc after a nav media preview returns focus to the nav toggle
+  [32mok[0m   BRW-08 placeholder children are not requested before expansion
+  [32mok[0m   BRW-08 expanding a placeholder requests exactly one dir level
+  [32mok[0m   BRW-08 lazy response loads only direct children (other4 placeholder, no leaf.md)
+  [32mok[0m   BRW-08 expanding the next level loads leaf.md
+  [32mok[0m   BRW-08 empty lazy directory shows the 空目录 state
+  [32mok[0m   BRW-08 loading state is shown while a dir request is in flight
+  [32mok[0m   BRW-08 rapid open/close/open merges into one in-flight dir request
+  [32mok[0m   BRW-08 desktop reports hover:hover
+  [32mok[0m   BRW-08 leaving before the hover threshold cancels the preheat
+  [32mok[0m   BRW-08 hovering past 150ms preheats the placeholder children
+  [32mok[0m   BRW-08 hover preheat is not dispatched before the 150ms threshold
+  [32mok[0m   BRW-08 touch emulation reports hover:none and touch support
+  [32mok[0m   BRW-08 touch hold does not hover-preheat
+  [32mok[0m   BRW-08 touch tap expands the placeholder through a normal click request
+  [32mok[0m   BRW-08 a freshly loaded page opens with every directory collapsed
+  [32mok[0m   BRW-08 manual expansion stays in memory without writing localStorage
+  [32mok[0m   BRW-08 SPA swap for the expansion test lands on another document
+  [32mok[0m   BRW-08 SPA swap keeps manually expanded directories and refetches their children
+  [32mok[0m   BRW-08 SPA-refetched children render after reopening the nav
+  [32mok[0m   BRW-08 full refresh collapses every directory and ignores legacy expanded storage
+  [32mok[0m   BRW-08 corrupt legacy storage is ignored, leaving every directory collapsed
+  [32mok[0m   BRW-08 root loading shows 加载中…
+  [32mok[0m   BRW-08 root tree appears after slow response
+  [32mok[0m   BRW-08 dir failure shows 加载失败 with a retry button
+  [32mok[0m   BRW-08 dir retry refetches and renders the children
+  [32mok[0m   BRW-08 dir failure then retry issues two dir requests in total
+  [32mok[0m   BRW-08 root failure shows 导航加载失败 with a retry button
+  [32mok[0m   BRW-08 root retry clears the error and loads the tree
+  [32mok[0m   BRW-08 root retry leaves no island errors
+  [32mok[0m   BRW-08 deep current file starts hidden while every directory is collapsed
+  [32mok[0m   BRW-08 current file is marked active once its directory is expanded
+  [32mok[0m   BRW-08 active file scrolls into the visible panel area
+  [32mok[0m   BRW-08 current directory ancestor is expanded after the click
+  [32mok[0m   BRW-08 mobile opens a left drawer over a scrim without resizing content
+  [32mok[0m   BRW-08 clicking the scrim closes the mobile drawer
+  [32mok[0m   BRW-08 opening on a directory keeps every directory collapsed
+  [32mok[0m   BRW-08 manually expanding the directory path reveals its children
+  [32mok[0m   BRW-08 unreadable child dir surfaces the partial notice
+  [32mok[0m   BRW-08 partial tree keeps the unreadable directory node without children
+
+[BRW-08] PASS=62 FAIL=0
+
+(node:71498) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [browse/nav.mjs] 9.2s
+
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+  [32mok[0m   UI-03 page body is fixed; .content-card is the unique scroll container with overscroll split
+  [32mok[0m   UI-03 scrolling shows an inset custom rail inside the card; the window never scrolls
+  [32mok[0m   UI-03 body marks has-card-scrollbar to suppress the native scrollbar
+  [32mok[0m   UI-03 thumb position follows scroll ratio inside the rail
+  [32mok[0m   UI-03 scrollbar fades out after the idle window without hover
+  [32mok[0m   UI-03 hovering the rail shows it again (hover-capable pointer)
+  [32mok[0m   UI-03 wheel over the rail scrolls the content card
+  [32mok[0m   UI-03 clicking the track jumps the card to the matching scroll ratio
+  [32mok[0m   UI-03 dragging the thumb scrolls the card and releases the dragging state
+  [32mok[0m   UI-03 find panel sits left of the custom rail and stays inside the island
+  [32mok[0m   UI-03 1440 with TOC hides the global back-to-top in favour of the island top button
+  [32mok[0m   UI-03 1100–1279 global back-to-top moves left of the card rail and thin TOC rail
+  [32mok[0m   UI-03 1200 global back-to-top scrolls the card (window stays at 0)
+  [32mok[0m   UI-03 no-TOC page keeps the global back-to-top visible and working
+  [32mok[0m   UI-03 source minimap reaches its settled layout before assertions
+  [32mok[0m   UI-03 source page mounts the source and minimap islands
+  [32mok[0m   UI-03 desktop source page uses one minimap-managed rail inside the content card
+  [32mok[0m   UI-03 minimap is proportional with 300 lines and reserves the 156px minimap column
+  [32mok[0m   UI-03 source find panel and back-to-top stay left of the minimap column
+  [32mok[0m   UI-03 wheel over minimap scrolls the card and lights up the minimap slider
+  [32mok[0m   UI-03 narrow source hides minimap and hands the rail to the scrollbar island
+  [32mok[0m   UI-03 resizing back to desktop restores minimap and a single visible rail
+  [32mok[0m   UI-03 short source page hides the thumb, disables rail pointer events and the minimap slider
+  [32mok[0m   UI-03 short document hides the custom thumb as well
+  [32mok[0m   UI-03 error page keeps the fixed shell, content card, scrollbar island and hidden thumb
+  [32mok[0m   UI-03 empty directory page keeps the scroll shell islands without TOC
+  [32mok[0m   UI-03 print hides chrome/TOC/totop/scrollbar and returns overflow to the normal document flow
+  [32mok[0m   UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail
+
+[UI-03] PASS=28 FAIL=0
+
+(node:71525) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [ui/shell.mjs] 5.7s
+
+Features: 2  assertions: 90 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 14.9s
+EXIT:0
+=== run 8 ===
+(node:71559) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 2 module(s) with 1 job(s)
+
+== feature: BRW-08 导航交互、缓存、懒加载与容错 ==
+  [32mok[0m   BRW-08 nav island is in the shell manifest and reports no errors
+  [32mok[0m   BRW-08 nav starts closed without data-nav-open
+  [32mok[0m   BRW-08 opening focuses the close button
+  [32mok[0m   BRW-08 opening updates aria/html state
+  [32mok[0m   BRW-08 desktop nav is a fixed overlay that does not squeeze content
+  [32mok[0m   BRW-08 Escape closes and returns focus to the toggle
+  [32mok[0m   BRW-08 clicking the toggle while open closes it and focuses the toggle
+  [32mok[0m   BRW-08 outside click closes the nav panel
+  [32mok[0m   BRW-08 outside click leaves focus off the toggle (recorded boundary)
+  [32mok[0m   BRW-08 nav requests the active spine at idle before the panel is opened
+  [32mok[0m   BRW-08 panel is still closed when the idle request is observed
+  [32mok[0m   BRW-08 opening on a file keeps every directory collapsed
+  [32mok[0m   BRW-08 expanding the current directory reveals and marks the active file
+  [32mok[0m   BRW-08 clicking a directory expands it without navigating
+  [32mok[0m   BRW-08 expanding a preloaded directory issues no new nav request
+  [32mok[0m   BRW-08 no extra request was made for preloaded children
+  [32mok[0m   BRW-08 clicking an open directory collapses it without navigating
+  [32mok[0m   BRW-08 collapsing a directory keeps the current page
+  [32mok[0m   BRW-08 clicking a file navigates to it
+  [32mok[0m   BRW-08 navigation leaves the new page nav closed
+  [32mok[0m   BRW-08 clicking a media file in nav opens the media viewer
+  [32mok[0m   BRW-08 nav media preview stays on the source page with a single item and closed nav
+  [32mok[0m   BRW-08 Esc after a nav media preview returns focus to the nav toggle
+  [32mok[0m   BRW-08 placeholder children are not requested before expansion
+  [32mok[0m   BRW-08 expanding a placeholder requests exactly one dir level
+  [32mok[0m   BRW-08 lazy response loads only direct children (other4 placeholder, no leaf.md)
+  [32mok[0m   BRW-08 expanding the next level loads leaf.md
+  [32mok[0m   BRW-08 empty lazy directory shows the 空目录 state
+  [32mok[0m   BRW-08 loading state is shown while a dir request is in flight
+  [32mok[0m   BRW-08 rapid open/close/open merges into one in-flight dir request
+  [32mok[0m   BRW-08 desktop reports hover:hover
+  [32mok[0m   BRW-08 leaving before the hover threshold cancels the preheat
+  [32mok[0m   BRW-08 hovering past 150ms preheats the placeholder children
+  [32mok[0m   BRW-08 hover preheat is not dispatched before the 150ms threshold
+  [32mok[0m   BRW-08 touch emulation reports hover:none and touch support
+  [32mok[0m   BRW-08 touch hold does not hover-preheat
+  [32mok[0m   BRW-08 touch tap expands the placeholder through a normal click request
+  [32mok[0m   BRW-08 a freshly loaded page opens with every directory collapsed
+  [32mok[0m   BRW-08 manual expansion stays in memory without writing localStorage
+  [32mok[0m   BRW-08 SPA swap for the expansion test lands on another document
+  [32mok[0m   BRW-08 SPA swap keeps manually expanded directories and refetches their children
+  [32mok[0m   BRW-08 SPA-refetched children render after reopening the nav
+  [32mok[0m   BRW-08 full refresh collapses every directory and ignores legacy expanded storage
+  [32mok[0m   BRW-08 corrupt legacy storage is ignored, leaving every directory collapsed
+  [32mok[0m   BRW-08 root loading shows 加载中…
+  [32mok[0m   BRW-08 root tree appears after slow response
+  [32mok[0m   BRW-08 dir failure shows 加载失败 with a retry button
+  [32mok[0m   BRW-08 dir retry refetches and renders the children
+  [32mok[0m   BRW-08 dir failure then retry issues two dir requests in total
+  [32mok[0m   BRW-08 root failure shows 导航加载失败 with a retry button
+  [32mok[0m   BRW-08 root retry clears the error and loads the tree
+  [32mok[0m   BRW-08 root retry leaves no island errors
+  [32mok[0m   BRW-08 deep current file starts hidden while every directory is collapsed
+  [32mok[0m   BRW-08 current file is marked active once its directory is expanded
+  [32mok[0m   BRW-08 active file scrolls into the visible panel area
+  [32mok[0m   BRW-08 current directory ancestor is expanded after the click
+  [32mok[0m   BRW-08 mobile opens a left drawer over a scrim without resizing content
+  [32mok[0m   BRW-08 clicking the scrim closes the mobile drawer
+  [32mok[0m   BRW-08 opening on a directory keeps every directory collapsed
+  [32mok[0m   BRW-08 manually expanding the directory path reveals its children
+  [32mok[0m   BRW-08 unreadable child dir surfaces the partial notice
+  [32mok[0m   BRW-08 partial tree keeps the unreadable directory node without children
+
+[BRW-08] PASS=62 FAIL=0
+
+(node:71560) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [browse/nav.mjs] 9.2s
+
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+  [32mok[0m   UI-03 page body is fixed; .content-card is the unique scroll container with overscroll split
+  [32mok[0m   UI-03 scrolling shows an inset custom rail inside the card; the window never scrolls
+  [32mok[0m   UI-03 body marks has-card-scrollbar to suppress the native scrollbar
+  [32mok[0m   UI-03 thumb position follows scroll ratio inside the rail
+  [32mok[0m   UI-03 scrollbar fades out after the idle window without hover
+  [32mok[0m   UI-03 hovering the rail shows it again (hover-capable pointer)
+  [32mok[0m   UI-03 wheel over the rail scrolls the content card
+  [32mok[0m   UI-03 clicking the track jumps the card to the matching scroll ratio
+  [32mok[0m   UI-03 dragging the thumb scrolls the card and releases the dragging state
+  [32mok[0m   UI-03 find panel sits left of the custom rail and stays inside the island
+  [32mok[0m   UI-03 1440 with TOC hides the global back-to-top in favour of the island top button
+  [32mok[0m   UI-03 1100–1279 global back-to-top moves left of the card rail and thin TOC rail
+  [32mok[0m   UI-03 1200 global back-to-top scrolls the card (window stays at 0)
+  [32mok[0m   UI-03 no-TOC page keeps the global back-to-top visible and working
+  [32mok[0m   UI-03 source minimap reaches its settled layout before assertions
+  [32mok[0m   UI-03 source page mounts the source and minimap islands
+  [32mok[0m   UI-03 desktop source page uses one minimap-managed rail inside the content card
+  [32mok[0m   UI-03 minimap is proportional with 300 lines and reserves the 156px minimap column
+  [32mok[0m   UI-03 source find panel and back-to-top stay left of the minimap column
+  [32mok[0m   UI-03 wheel over minimap scrolls the card and lights up the minimap slider
+  [32mok[0m   UI-03 narrow source hides minimap and hands the rail to the scrollbar island
+  [32mok[0m   UI-03 resizing back to desktop restores minimap and a single visible rail
+  [32mok[0m   UI-03 short source page hides the thumb, disables rail pointer events and the minimap slider
+  [32mok[0m   UI-03 short document hides the custom thumb as well
+  [32mok[0m   UI-03 error page keeps the fixed shell, content card, scrollbar island and hidden thumb
+  [32mok[0m   UI-03 empty directory page keeps the scroll shell islands without TOC
+  [32mok[0m   UI-03 print hides chrome/TOC/totop/scrollbar and returns overflow to the normal document flow
+  [32mok[0m   UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail
+
+[UI-03] PASS=28 FAIL=0
+
+(node:71582) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [ui/shell.mjs] 5.7s
+
+Features: 2  assertions: 90 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 15.0s
+EXIT:0
+=== run 9 ===
+(node:71618) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 2 module(s) with 1 job(s)
+
+== feature: BRW-08 导航交互、缓存、懒加载与容错 ==
+  [32mok[0m   BRW-08 nav island is in the shell manifest and reports no errors
+  [32mok[0m   BRW-08 nav starts closed without data-nav-open
+  [32mok[0m   BRW-08 opening focuses the close button
+  [32mok[0m   BRW-08 opening updates aria/html state
+  [32mok[0m   BRW-08 desktop nav is a fixed overlay that does not squeeze content
+  [32mok[0m   BRW-08 Escape closes and returns focus to the toggle
+  [32mok[0m   BRW-08 clicking the toggle while open closes it and focuses the toggle
+  [32mok[0m   BRW-08 outside click closes the nav panel
+  [32mok[0m   BRW-08 outside click leaves focus off the toggle (recorded boundary)
+  [32mok[0m   BRW-08 nav requests the active spine at idle before the panel is opened
+  [32mok[0m   BRW-08 panel is still closed when the idle request is observed
+  [32mok[0m   BRW-08 opening on a file keeps every directory collapsed
+  [32mok[0m   BRW-08 expanding the current directory reveals and marks the active file
+  [32mok[0m   BRW-08 clicking a directory expands it without navigating
+  [32mok[0m   BRW-08 expanding a preloaded directory issues no new nav request
+  [32mok[0m   BRW-08 no extra request was made for preloaded children
+  [32mok[0m   BRW-08 clicking an open directory collapses it without navigating
+  [32mok[0m   BRW-08 collapsing a directory keeps the current page
+  [32mok[0m   BRW-08 clicking a file navigates to it
+  [32mok[0m   BRW-08 navigation leaves the new page nav closed
+  [32mok[0m   BRW-08 clicking a media file in nav opens the media viewer
+  [32mok[0m   BRW-08 nav media preview stays on the source page with a single item and closed nav
+  [32mok[0m   BRW-08 Esc after a nav media preview returns focus to the nav toggle
+  [32mok[0m   BRW-08 placeholder children are not requested before expansion
+  [32mok[0m   BRW-08 expanding a placeholder requests exactly one dir level
+  [32mok[0m   BRW-08 lazy response loads only direct children (other4 placeholder, no leaf.md)
+  [32mok[0m   BRW-08 expanding the next level loads leaf.md
+  [32mok[0m   BRW-08 empty lazy directory shows the 空目录 state
+  [32mok[0m   BRW-08 loading state is shown while a dir request is in flight
+  [32mok[0m   BRW-08 rapid open/close/open merges into one in-flight dir request
+  [32mok[0m   BRW-08 desktop reports hover:hover
+  [32mok[0m   BRW-08 leaving before the hover threshold cancels the preheat
+  [32mok[0m   BRW-08 hovering past 150ms preheats the placeholder children
+  [32mok[0m   BRW-08 hover preheat is not dispatched before the 150ms threshold
+  [32mok[0m   BRW-08 touch emulation reports hover:none and touch support
+  [32mok[0m   BRW-08 touch hold does not hover-preheat
+  [32mok[0m   BRW-08 touch tap expands the placeholder through a normal click request
+  [32mok[0m   BRW-08 a freshly loaded page opens with every directory collapsed
+  [32mok[0m   BRW-08 manual expansion stays in memory without writing localStorage
+  [32mok[0m   BRW-08 SPA swap for the expansion test lands on another document
+  [32mok[0m   BRW-08 SPA swap keeps manually expanded directories and refetches their children
+  [32mok[0m   BRW-08 SPA-refetched children render after reopening the nav
+  [32mok[0m   BRW-08 full refresh collapses every directory and ignores legacy expanded storage
+  [32mok[0m   BRW-08 corrupt legacy storage is ignored, leaving every directory collapsed
+  [32mok[0m   BRW-08 root loading shows 加载中…
+  [32mok[0m   BRW-08 root tree appears after slow response
+  [32mok[0m   BRW-08 dir failure shows 加载失败 with a retry button
+  [32mok[0m   BRW-08 dir retry refetches and renders the children
+  [32mok[0m   BRW-08 dir failure then retry issues two dir requests in total
+  [32mok[0m   BRW-08 root failure shows 导航加载失败 with a retry button
+  [32mok[0m   BRW-08 root retry clears the error and loads the tree
+  [32mok[0m   BRW-08 root retry leaves no island errors
+  [32mok[0m   BRW-08 deep current file starts hidden while every directory is collapsed
+  [32mok[0m   BRW-08 current file is marked active once its directory is expanded
+  [32mok[0m   BRW-08 active file scrolls into the visible panel area
+  [32mok[0m   BRW-08 current directory ancestor is expanded after the click
+  [32mok[0m   BRW-08 mobile opens a left drawer over a scrim without resizing content
+  [32mok[0m   BRW-08 clicking the scrim closes the mobile drawer
+  [32mok[0m   BRW-08 opening on a directory keeps every directory collapsed
+  [32mok[0m   BRW-08 manually expanding the directory path reveals its children
+  [32mok[0m   BRW-08 unreadable child dir surfaces the partial notice
+  [32mok[0m   BRW-08 partial tree keeps the unreadable directory node without children
+
+[BRW-08] PASS=62 FAIL=0
+
+(node:71619) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [browse/nav.mjs] 9.0s
+
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+  [32mok[0m   UI-03 page body is fixed; .content-card is the unique scroll container with overscroll split
+  [32mok[0m   UI-03 scrolling shows an inset custom rail inside the card; the window never scrolls
+  [32mok[0m   UI-03 body marks has-card-scrollbar to suppress the native scrollbar
+  [32mok[0m   UI-03 thumb position follows scroll ratio inside the rail
+  [32mok[0m   UI-03 scrollbar fades out after the idle window without hover
+  [32mok[0m   UI-03 hovering the rail shows it again (hover-capable pointer)
+  [32mok[0m   UI-03 wheel over the rail scrolls the content card
+  [32mok[0m   UI-03 clicking the track jumps the card to the matching scroll ratio
+  [32mok[0m   UI-03 dragging the thumb scrolls the card and releases the dragging state
+  [32mok[0m   UI-03 find panel sits left of the custom rail and stays inside the island
+  [32mok[0m   UI-03 1440 with TOC hides the global back-to-top in favour of the island top button
+  [32mok[0m   UI-03 1100–1279 global back-to-top moves left of the card rail and thin TOC rail
+  [32mok[0m   UI-03 1200 global back-to-top scrolls the card (window stays at 0)
+  [32mok[0m   UI-03 no-TOC page keeps the global back-to-top visible and working
+  [32mok[0m   UI-03 source minimap reaches its settled layout before assertions
+  [32mok[0m   UI-03 source page mounts the source and minimap islands
+  [32mok[0m   UI-03 desktop source page uses one minimap-managed rail inside the content card
+  [32mok[0m   UI-03 minimap is proportional with 300 lines and reserves the 156px minimap column
+  [32mok[0m   UI-03 source find panel and back-to-top stay left of the minimap column
+  [32mok[0m   UI-03 wheel over minimap scrolls the card and lights up the minimap slider
+  [32mok[0m   UI-03 narrow source hides minimap and hands the rail to the scrollbar island
+  [32mok[0m   UI-03 resizing back to desktop restores minimap and a single visible rail
+  [32mok[0m   UI-03 short source page hides the thumb, disables rail pointer events and the minimap slider
+  [32mok[0m   UI-03 short document hides the custom thumb as well
+  [32mok[0m   UI-03 error page keeps the fixed shell, content card, scrollbar island and hidden thumb
+  [32mok[0m   UI-03 empty directory page keeps the scroll shell islands without TOC
+  [32mok[0m   UI-03 print hides chrome/TOC/totop/scrollbar and returns overflow to the normal document flow
+  [32mok[0m   UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail
+
+[UI-03] PASS=28 FAIL=0
+
+(node:71683) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [ui/shell.mjs] 5.7s
+
+Features: 2  assertions: 90 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 14.8s
+EXIT:0
+=== run 10 ===
+(node:71721) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 2 module(s) with 1 job(s)
+
+== feature: BRW-08 导航交互、缓存、懒加载与容错 ==
+  [32mok[0m   BRW-08 nav island is in the shell manifest and reports no errors
+  [32mok[0m   BRW-08 nav starts closed without data-nav-open
+  [32mok[0m   BRW-08 opening focuses the close button
+  [32mok[0m   BRW-08 opening updates aria/html state
+  [32mok[0m   BRW-08 desktop nav is a fixed overlay that does not squeeze content
+  [32mok[0m   BRW-08 Escape closes and returns focus to the toggle
+  [32mok[0m   BRW-08 clicking the toggle while open closes it and focuses the toggle
+  [32mok[0m   BRW-08 outside click closes the nav panel
+  [32mok[0m   BRW-08 outside click leaves focus off the toggle (recorded boundary)
+  [32mok[0m   BRW-08 nav requests the active spine at idle before the panel is opened
+  [32mok[0m   BRW-08 panel is still closed when the idle request is observed
+  [32mok[0m   BRW-08 opening on a file keeps every directory collapsed
+  [32mok[0m   BRW-08 expanding the current directory reveals and marks the active file
+  [32mok[0m   BRW-08 clicking a directory expands it without navigating
+  [32mok[0m   BRW-08 expanding a preloaded directory issues no new nav request
+  [32mok[0m   BRW-08 no extra request was made for preloaded children
+  [32mok[0m   BRW-08 clicking an open directory collapses it without navigating
+  [32mok[0m   BRW-08 collapsing a directory keeps the current page
+  [32mok[0m   BRW-08 clicking a file navigates to it
+  [32mok[0m   BRW-08 navigation leaves the new page nav closed
+  [32mok[0m   BRW-08 clicking a media file in nav opens the media viewer
+  [32mok[0m   BRW-08 nav media preview stays on the source page with a single item and closed nav
+  [32mok[0m   BRW-08 Esc after a nav media preview returns focus to the nav toggle
+  [32mok[0m   BRW-08 placeholder children are not requested before expansion
+  [32mok[0m   BRW-08 expanding a placeholder requests exactly one dir level
+  [32mok[0m   BRW-08 lazy response loads only direct children (other4 placeholder, no leaf.md)
+  [32mok[0m   BRW-08 expanding the next level loads leaf.md
+  [32mok[0m   BRW-08 empty lazy directory shows the 空目录 state
+  [32mok[0m   BRW-08 loading state is shown while a dir request is in flight
+  [32mok[0m   BRW-08 rapid open/close/open merges into one in-flight dir request
+  [32mok[0m   BRW-08 desktop reports hover:hover
+  [32mok[0m   BRW-08 leaving before the hover threshold cancels the preheat
+  [32mok[0m   BRW-08 hovering past 150ms preheats the placeholder children
+  [32mok[0m   BRW-08 hover preheat is not dispatched before the 150ms threshold
+  [32mok[0m   BRW-08 touch emulation reports hover:none and touch support
+  [32mok[0m   BRW-08 touch hold does not hover-preheat
+  [32mok[0m   BRW-08 touch tap expands the placeholder through a normal click request
+  [32mok[0m   BRW-08 a freshly loaded page opens with every directory collapsed
+  [32mok[0m   BRW-08 manual expansion stays in memory without writing localStorage
+  [32mok[0m   BRW-08 SPA swap for the expansion test lands on another document
+  [32mok[0m   BRW-08 SPA swap keeps manually expanded directories and refetches their children
+  [32mok[0m   BRW-08 SPA-refetched children render after reopening the nav
+  [32mok[0m   BRW-08 full refresh collapses every directory and ignores legacy expanded storage
+  [32mok[0m   BRW-08 corrupt legacy storage is ignored, leaving every directory collapsed
+  [32mok[0m   BRW-08 root loading shows 加载中…
+  [32mok[0m   BRW-08 root tree appears after slow response
+  [32mok[0m   BRW-08 dir failure shows 加载失败 with a retry button
+  [32mok[0m   BRW-08 dir retry refetches and renders the children
+  [32mok[0m   BRW-08 dir failure then retry issues two dir requests in total
+  [32mok[0m   BRW-08 root failure shows 导航加载失败 with a retry button
+  [32mok[0m   BRW-08 root retry clears the error and loads the tree
+  [32mok[0m   BRW-08 root retry leaves no island errors
+  [32mok[0m   BRW-08 deep current file starts hidden while every directory is collapsed
+  [32mok[0m   BRW-08 current file is marked active once its directory is expanded
+  [32mok[0m   BRW-08 active file scrolls into the visible panel area
+  [32mok[0m   BRW-08 current directory ancestor is expanded after the click
+  [32mok[0m   BRW-08 mobile opens a left drawer over a scrim without resizing content
+  [32mok[0m   BRW-08 clicking the scrim closes the mobile drawer
+  [32mok[0m   BRW-08 opening on a directory keeps every directory collapsed
+  [32mok[0m   BRW-08 manually expanding the directory path reveals its children
+  [32mok[0m   BRW-08 unreadable child dir surfaces the partial notice
+  [32mok[0m   BRW-08 partial tree keeps the unreadable directory node without children
+
+[BRW-08] PASS=62 FAIL=0
+
+(node:71722) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [browse/nav.mjs] 9.4s
+
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+  [32mok[0m   UI-03 page body is fixed; .content-card is the unique scroll container with overscroll split
+  [32mok[0m   UI-03 scrolling shows an inset custom rail inside the card; the window never scrolls
+  [32mok[0m   UI-03 body marks has-card-scrollbar to suppress the native scrollbar
+  [32mok[0m   UI-03 thumb position follows scroll ratio inside the rail
+  [32mok[0m   UI-03 scrollbar fades out after the idle window without hover
+  [32mok[0m   UI-03 hovering the rail shows it again (hover-capable pointer)
+  [32mok[0m   UI-03 wheel over the rail scrolls the content card
+  [32mok[0m   UI-03 clicking the track jumps the card to the matching scroll ratio
+  [32mok[0m   UI-03 dragging the thumb scrolls the card and releases the dragging state
+  [32mok[0m   UI-03 find panel sits left of the custom rail and stays inside the island
+  [32mok[0m   UI-03 1440 with TOC hides the global back-to-top in favour of the island top button
+  [32mok[0m   UI-03 1100–1279 global back-to-top moves left of the card rail and thin TOC rail
+  [32mok[0m   UI-03 1200 global back-to-top scrolls the card (window stays at 0)
+  [32mok[0m   UI-03 no-TOC page keeps the global back-to-top visible and working
+  [32mok[0m   UI-03 source minimap reaches its settled layout before assertions
+  [32mok[0m   UI-03 source page mounts the source and minimap islands
+  [32mok[0m   UI-03 desktop source page uses one minimap-managed rail inside the content card
+  [32mok[0m   UI-03 minimap is proportional with 300 lines and reserves the 156px minimap column
+  [32mok[0m   UI-03 source find panel and back-to-top stay left of the minimap column
+  [32mok[0m   UI-03 wheel over minimap scrolls the card and lights up the minimap slider
+  [32mok[0m   UI-03 narrow source hides minimap and hands the rail to the scrollbar island
+  [32mok[0m   UI-03 resizing back to desktop restores minimap and a single visible rail
+  [32mok[0m   UI-03 short source page hides the thumb, disables rail pointer events and the minimap slider
+  [32mok[0m   UI-03 short document hides the custom thumb as well
+  [32mok[0m   UI-03 error page keeps the fixed shell, content card, scrollbar island and hidden thumb
+  [32mok[0m   UI-03 empty directory page keeps the scroll shell islands without TOC
+  [32mok[0m   UI-03 print hides chrome/TOC/totop/scrollbar and returns overflow to the normal document flow
+  [32mok[0m   UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail
+
+[UI-03] PASS=28 FAIL=0
+
+(node:71760) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [ui/shell.mjs] 5.8s
+
+Features: 2  assertions: 90 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 15.2s
+EXIT:0

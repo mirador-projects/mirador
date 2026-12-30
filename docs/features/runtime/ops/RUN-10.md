@@ -29,19 +29,21 @@ integration: tests/integration/runtime/ops.mjs
 | TSV | 非 TTY 输出 | 固定五列旧顺序；完整长值；未启动保留命令 | 单元 + 集成 |
 | JSON | `--json` | 数组与字段完整、可解析、路径不截断 | 单元 + 集成 |
 | CJK/宽字符 | 含中文的运行单元名与路径 | 按显示宽度对齐与换行；UTF-8 不截断 | 单元 |
-| 宽度来源 | `COLUMNS` 无效或缺失 | 回退 ioctl/100；下限 40 | 集成/单元 |
+| 宽度来源 | `COLUMNS` 无效或缺失 | 回退 ioctl/100；下限 40 | 集成（真实 PTY，含无效/缺失 `COLUMNS` 与 30 列输出与 40 列完全一致） |
 | 单根回归 | 单根实例（`default` 或命名根） | TTY/TSV 根目录列为路径；JSON `root` 为路径且 `roots` 为一项 `{name, path}`；其余列/字段不变 | 单元 + 集成 |
-| 多根根目录列 | 两/三个根，含中文根名与非字母序 | TTY/TSV 根目录列 `N 个根：名称1、名称2…`（声明顺序）；窄终端按普通单元格换行、不截断；五列结构不变 | 单元 + 集成 |
-| 多根 JSON | `--json` 多根实例 | `root: null`；`roots` 按序给出全部 `{name, path}`；其它 JSON 字段不变、可解析 | 单元 + 集成 |
+| 多根根目录列 | 两/三个根，含中文根名与非字母序 | TTY/TSV 根目录列 `N 个根：名称1、名称2…`（声明顺序）；窄终端按普通单元格换行、不截断；五列结构不变 | 单元 + 集成（宽终端 TTY 见 RUN-10；窄终端换行由 RUN-11 单元覆盖；多根 TSV 见 RUN-11） |
+| 多根 JSON | `--json` 多根实例 | `root: null`；`roots` 按序给出全部 `{name, path}`；其它 JSON 字段不变、可解析 | 单元（RUN-11）+ 集成（RUN-11） |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/runtime/ops/RUN-10/README.md`](../../../../tests/fixtures/runtime/ops/RUN-10/README.md)（运行期临时配置与真实进程由集成场景生成，夹具只提供最小 root）。
-- 单元测试：`tests/unit_runtime.rs::ops::run_10_instances_output`，覆盖渲染顺序、宽度分配、换行还原、TSV/JSON 兼容（含 `roots` 与多根 `root: null`）、多根根目录列与中文宽度。
-- 集成测试：`tests/integration/runtime/ops.mjs` 的 `RUN-10`，通过真实二进制、真实 PTY 与非 TTY 管道验证在线实例（单根与多根）、未启动设置页与 `--json`。
+- 单元测试：`tests/unit_runtime.rs::ops::run_10_instances_output`，覆盖渲染顺序、宽度分配、换行还原、40–45 列堆叠与 46 列表格边界、TSV/JSON 单根兼容、中文宽度；多根根目录列/`roots` JSON/`root: null` 由 RUN-11 单元（`run_11_multi_root_cli`、`_run11_instances_tty`）覆盖。
+- 集成测试：`tests/integration/runtime/ops.mjs` 的 `RUN-10`，通过真实二进制、真实 PTY 与非 TTY 管道验证 160/120/80/60/46/45/40 列布局、无效/缺失 `COLUMNS` 与 30 列钳制回退、单根与多根宽终端 TTY 根目录列、未启动设置页、TSV 与 `--json`；多根 TSV/JSON 字段见 RUN-11。
 - 实现入口：[`src/instances_cli.rs`](../../../../src/instances_cli.rs)（`render_instances`、`row_from_record`、`root_column`、`fit_widths`、`wrap_text`、`render_table`、`render_stacked`）、[`src/roots.rs`](../../../../src/roots.rs)（`RootSet` 顺序）。
 
 ## 已知边界
+
+- `COLUMNS` 无效或缺失时回退 ioctl/100 的“来源”只校验可用表格（<=100、单表头），不严格区分 ioctl 80 与固定 100；30 列钳制已由“输出与 40 列完全一致 + 存在 >30 列行”强断言固定。这是当前接受边界。
 
 - TTY 表格不转义路径中的控制字符；这沿用实例记录来自本机可信配置的假设，非 TTY 的 TSV 也保持原始值。
 - 表格不排序：输出顺序沿用 `list_live_instances` 的启动时间与 code 排序。

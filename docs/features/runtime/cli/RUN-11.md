@@ -58,7 +58,7 @@ integration: tests/integration/runtime/cli.mjs
 | 多根裸路径 | `--root ./docs ./design`、`--root /a /b`、`--root ./foo:bar ./design` | 报「--root 多根时每项都需要 name:path 格式：{原始值}」；不写 settings | 单元 + 集成 |
 | 空名/空路径 | `--root :path`、`--root docs:` | 报「--root 需要 name:path 格式：{原始值}」 | 单元 + 集成 |
 | 冒号与路径前缀边界 | `--root /tmp/a:b`、`--root 文档:/tmp/a:b`、`--root ./foo:bar`、`--root dir/file:part`、`--root foo:bar` | `/tmp/a:b` 按路径（单根 `default`）；`文档:/tmp/a:b` 按 `name:path`（根名「文档」、路径含冒号）；`./foo:bar` 与 `dir/file:part` 按路径；`foo:bar` 按 `name:path` 拆为根名 `foo`、路径 `bar`（路径 `foo:bar` 须写 `./foo:bar`） | 单元 + 集成 |
-| Windows 盘符路径 | `--root C:\docs`、`--root docs:C:\docs design:D:\design` | 单根裸盘符按路径保存为 `default`；多根只拆第一个冒号、路径保留盘符冒号 | 单元 |
+| Windows 盘符路径 | `--root C:\docs`、`--root docs:C:\docs design:D:\design` | 单根裸盘符按路径保存为 `default`；多根只拆第一个冒号、路径保留盘符冒号 | 单元（`parse_root_value` 值解析层；POSIX 下不校验 Windows 路径存在性） |
 | 根名长度 | 24 字符中文/英文通过；25 字符 | 24 通过；25 报「根名不能超过 24 个字符。」 | 单元 + 集成 |
 | 根名字符集与保留名 | 含空格/中文/`-_.`；emoji、`/`、`\`、`:`、控制字符、`.`、`..`、`_assets`/`_format`/`_nav`/`_archive` | 合法通过；非法按统一文案拒绝；保留名点名根名 | 单元 + 集成 |
 | 重名 | `--root a:./docs a:./design`、`--root " a :./docs" a:./design` | 报「根名「a」重复，请换一个名称。」 | 单元 + 集成 |
@@ -70,7 +70,7 @@ integration: tests/integration/runtime/cli.mjs
 | 首次默认根 | 无 `--root` 且无已存 `[roots]`（不同 cwd） | 当前目录 canonical 作为单根 `default` | 单元 + 集成 |
 | 多根中单根切换 | 已存多根，带单个裸路径 `--root ./docs` | 变成单根 `default` | 单元 + 集成 |
 | 旧 `root` 失败 | `settings.toml` 含顶层 `root = "..."`（含显式 `--root` 时） | 退出非 0；stderr 含旧格式文案（提示把 `root` 改为 `[roots]` 表）；原文件字节不变；不写运行记录；显式 `--root` 不能绕过 | 单元 + 集成 |
-| 损坏 TOML 失败 | `not = [valid`、非 UTF-8、顶层非表 | 退出非 0；报「运行单元配置无法解析：…请修复该文件后重试」；不改原文件、不写 `.bak` 与运行记录 | 单元 + 集成 |
+| 损坏 TOML 失败 | `not = [valid`、非 UTF-8、顶层非表 | 退出非 0；报「运行单元配置无法解析：…请修复该文件后重试」；不改原文件、不写 `.bak` 与运行记录 | 单元（含非 UTF-8；顶层非表不可达）+ 集成（语法损坏） |
 | `[roots]` 结构错误 | `roots = "x"`、`[roots]` 下值为整数/数组/表 | 报「根目录配置无效：[roots] 必须是名称到路径的映射。」；不写回 | 单元 + 集成 |
 | 空 `[roots]` | `[roots]` 空表，无显式 `--root` | 报「至少保留一个根目录。」；显式 `--root` 时不使用空表 | 单元 + 集成 |
 | 已存根非法被选中 | `[roots]` 根名超长/保留名/重名/路径不存在；无显式 `--root` | 启动失败并报对应名称/路径错误；不改写文件 | 单元 + 集成 |
@@ -78,20 +78,20 @@ integration: tests/integration/runtime/cli.mjs
 | 非根字段容错 | `port = "not-a-port"`、`archive_max_depth = "abc"`、`[plugins]` 个别非布尔，同时根合法 | 逐项告警（`port`、`archive_max_depth`、`plugins.broken-plugin`）并只丢弃非法项；合法字段、插件与 `[roots]` 保留；写回前把原文件字节备份为 `.bak`（内容为原字节）；`archive_max_depth` 回退 2 | 单元 + 集成 |
 | 未知/旧键丢弃 | 顶层未知键、旧 `safe`/`html_port`/`no_search`/`search_*` | 忽略不报损坏；写回后全部消失；根保留 | 单元 + 集成 |
 | `--from` 复制与覆盖 | 源多根，目标 `--from` 不带/带显式 `--root`；`--from` 源单根 + 多根 `--root` | 目标继承源 `[roots]` 顺序；显式单根或多根 `--root` 整体替换复制来的根集合（多根按新声明顺序）；源配置不变 | 集成（另见 RUN-04） |
-| 运行记录格式 | 多根启动后读 `run/<code>.toml` | 含按序 `[[roots]] name/path`，无 `root` 字段；`effective.roots` 同序；`default_root` 为启动 cwd | 单元 + 集成 |
-| 旧运行记录清理 | `run/<code>.toml` 只有旧 `root` 字段；启动新实例或 `instances` | 旧记录解析失败被清理删除，不列出、不参与在线判定；新实例写入新记录 | 单元 + 集成 |
+| 运行记录格式 | 多根启动后读 `run/<code>.toml` | 含按序 `[[roots]] name/path`，无 `root` 字段；`effective.roots` 同序；`default_root` 为启动 cwd | 单元 + 集成（含 `effective.roots` 与 `default_root`） |
+| 旧运行记录清理 | `run/<code>.toml` 只有旧 `root` 字段；启动新实例或 `instances` | 旧记录解析失败被清理删除，不列出、不参与在线判定；新实例写入新记录 | 单元 + 集成（旧记录清理由 RUN-03/RUN-05 集成覆盖） |
 | banner 多根 | 多根启动 | `roots: N 个` + 每行 `  根名: 路径`（声明顺序）；单根仍是 `root: 路径` | 集成 |
-| 0.0.0.0 警告 | `--host 0.0.0.0` 与 `--host ::`（单/多根） | stderr 新文案 `exposes the configured roots to the network`；`0.0.0.0` 必有断言；`::` 在本机可绑定时断言文案与 `[::]` banner，IPv6 不可用时仅断言进程落定 | 集成 |
-| `instances` 单根 | 单根实例（`default` 或命名） | TTY/TSV 根目录列为路径；JSON `root` 为路径且 `roots` 为一项；表头/列序不变（TTY 由单元覆盖，集成验证非 TTY TSV/JSON） | 单元 + 集成 |
-| `instances` 多根 | 两个及以上根 | TTY/TSV 根目录列 `N 个根：名称1、名称2…`；JSON `root: null` 与完整有序 `roots`；五列结构不变（TTY 由单元覆盖，集成验证非 TTY TSV/JSON） | 单元 + 集成 |
+| 0.0.0.0 警告 | `--host 0.0.0.0` 与 `--host ::`（单/多根） | stderr 新文案 `exposes the configured roots to the network`；`0.0.0.0` 必有断言；`::` 在本机可绑定时断言文案与 `[::]` banner，IPv6 不可用时仅断言进程落定 | 集成（多根 `0.0.0.0` 与单根 `::` 在本场景；单根 `0.0.0.0` 见 RUN-06） |
+| `instances` 单根 | 单根实例（`default` 或命名） | TTY/TSV 根目录列为路径；JSON `root` 为路径且 `roots` 为一项；表头/列序不变（本场景集成验证非 TTY TSV/JSON；TTY 由 RUN-10 集成与 RUN-10 单元覆盖） | 单元 + 集成 |
+| `instances` 多根 | 两个及以上根 | TTY/TSV 根目录列 `N 个根：名称1、名称2…`；JSON `root: null` 与完整有序 `roots`；五列结构不变（本场景集成验证非 TTY TSV/JSON；TTY 由 RUN-11 单元与 RUN-10 宽终端集成覆盖） | 单元 + 集成 |
 | 显示名规则 | 单根 `default`、单根命名、多根 | 单根 `default` → 目录 basename；其它 → 根名；`root_name` / 设置运行状态使用同一规则 | 单元 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/runtime/cli/RUN-11/README.md`](../../../../tests/fixtures/runtime/cli/RUN-11/README.md)（最小 `hello.md`/`notes.txt`，多根与旧配置在临时目录复制生成）。
-- 单元测试：`tests/unit_runtime.rs::cli::run_11_multi_root_cli`（`tests/unit/runtime/cli/run_11_multi_root_cli.rs`，24 项），覆盖 `parse_root_value`/`roots_from_cli_values`/`RootName`/`RootSet`/`RootMap`/`resolve_root_path`/`resolve_run_roots` 全矩阵、CLI 多值解析+帮助+`explicit_flags`、`StoredSettings` 的 `[roots]` 序列化（`[roots]` 在标量后、非空 `[plugins]` 前，中文 key 引号与声明顺序）与 `--from` 式 `toml::Table` roundtrip 保序、严格加载（损坏 TOML/非 UTF-8/旧 `root`/共存/`[roots]` 结构/空表保留/非根容错丢弃）、`RuntimeRecord` 的 `[[roots]]` 往返与旧记录拒绝、`instances` 的 JSON/TSV/TTY 多根列与换行、`display_name` 规则。**单元不覆盖 banner 与 0.0.0.0 警告**（`print_banner` 为 `pub(super)`，外部单元测试不可见）。
-- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-11`（[`_cli-run11.mjs`](../../../../tests/integration/runtime/_cli-run11.mjs)），经真实二进制与真实进程验证单/多根真实启动、settings 写回与顺序、`--from` 复制与显式单/多根覆盖、CLI 与已存配置错误矩阵（退出码/文案/文件不变/无运行记录）、旧 `root` 与 `[roots]` 共存失败、显式 `--root` 恢复、非根容错告警与 `.bak` 原字节、banner（单/多根）、`0.0.0.0` 与 `::` 新警告、运行记录与旧记录清理、非 TTY `instances` TSV 与 JSON。**集成不覆盖 TTY**（由单元与 RUN-10 覆盖）。
-- 实现入口：[`src/roots.rs`](../../../../src/roots.rs)（`RootName`、`RootSet`、`RootMap`、`parse_root_value`、`roots_from_cli_values`、`resolve_root_path`、`display_name`）、[`src/cli.rs`](../../../../src/cli.rs)（`--root`/`--host` 定义与帮助）、[`src/settings.rs`](../../../../src/settings.rs)（`StoredSettings.roots`、`load_stored_checked`、`analyze_stored_text`、`resolve_run_roots`、写回）、[`src/main.rs`](../../../../src/main.rs)（根集合解析与启动顺序、`--from` 复制）、[`src/instance.rs`](../../../../src/instance.rs)（`RuntimeRecord.roots`、`RuntimeContext.roots`、陈旧记录清理）、[`src/instances_cli.rs`](../../../../src/instances_cli.rs)（根目录列与 `roots` JSON）、[`src/server/boot.rs`](../../../../src/server/boot.rs)（多根 banner 与 0.0.0.0 警告）、[`tests/support/harness.mjs`](../../../../tests/support/harness.mjs)（`roots`/`[[roots]]` TOML 解析辅助）。
+- 单元测试：`tests/unit_runtime.rs::cli::run_11_multi_root_cli`（`tests/unit/runtime/cli/run_11_multi_root_cli.rs`，23 项；另有 `_run11_instances_tty.rs` 的 TTY 渲染 1 项），覆盖 `parse_root_value`/`roots_from_cli_values`/`RootName`/`RootSet`/`RootMap`/`resolve_root_path`/`resolve_run_roots` 全矩阵、CLI 多值解析+帮助+`explicit_flags`、`StoredSettings` 的 `[roots]` 序列化（`[roots]` 在标量后、非空 `[plugins]` 前，中文 key 引号与声明顺序）与 `--from` 式 `toml::Table` roundtrip 保序、严格加载（损坏 TOML/非 UTF-8/旧 `root`/共存/`[roots]` 结构/空表保留/非根容错丢弃）、`RuntimeRecord` 的 `[[roots]]` 与 `[effective]` roots 往返及旧记录拒绝、`instances` 的 JSON/TSV/TTY 多根列与换行、`display_name` 规则。**单元不覆盖 banner 与 0.0.0.0 警告**（`print_banner` 为 `pub(super)`，外部单元测试不可见）。
+- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-11`（[`_cli-run11.mjs`](../../../../tests/integration/runtime/_cli-run11.mjs)），经真实二进制与真实进程验证单/多根真实启动、settings 写回与顺序、`--from` 复制与显式单/多根覆盖、CLI 与已存配置错误矩阵（退出码/文案/文件不变/无运行记录）、旧 `root` 与 `[roots]` 共存失败、显式 `--root` 恢复、非根容错告警与 `.bak` 原字节、banner（单/多根）、`0.0.0.0` 与 `::` 新警告、运行记录（含 `effective.roots` 顺序与 `default_root`）、非 TTY `instances` TSV 与 JSON；旧单根运行记录清理见 RUN-03/RUN-05 集成。**集成不覆盖窄终端多根 TTY**（由 RUN-11 单元与 RUN-10 宽终端集成覆盖）。
+- 实现入口：[`src/roots.rs`](../../../../src/roots.rs)（`RootName`、`RootSet`、`RootMap`、`parse_root_value`、`roots_from_cli_values`、`resolve_root_path`、`display_name`）、[`src/cli.rs`](../../../../src/cli.rs)（`--root`/`--host` 定义与帮助）、[`src/settings.rs`](../../../../src/settings.rs)（`StoredSettings.roots`、`load_stored_checked`、`analyze_stored_text`、`resolve_run_roots`、写回）、[`src/main.rs`](../../../../src/main.rs)（根集合解析与启动顺序、`--from` 复制）、[`src/instance.rs`](../../../../src/instance.rs)（`RuntimeRecord.roots`、`RuntimeContext.roots`、陈旧记录清理）、[`src/instances_cli.rs`](../../../../src/instances_cli.rs)（根目录列与 `roots` JSON）、[`src/server/boot.rs`](../../../../src/server/boot.rs)（多根 banner 与 0.0.0.0 警告）、[`tests/support/runtime-contract.mjs`](../../../../tests/support/runtime-contract.mjs)（`instances --json`/私有 `[[roots]]` 运行记录解析辅助，经 [`harness.mjs`](../../../../tests/support/harness.mjs) 门面导出）。
 
 ## 已知边界
 

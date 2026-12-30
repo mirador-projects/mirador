@@ -9,8 +9,8 @@ export function mountSettings(): void {
   enableHelpTips(page);
   mountSettingsHelp(page);
   if (document.getElementById("global-settings-form")) {
-    new GlobalSettingsController().mount();
+    new GlobalSettingsController(document).mount();
   } else {
-    new SettingsController().mount();
+    new SettingsController(document).mount();
   }
 }

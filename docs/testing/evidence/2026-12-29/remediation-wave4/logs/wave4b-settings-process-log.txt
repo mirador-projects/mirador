@@ -1,0 +1,203 @@
+# Wave 4b 设置/进程收尾执行日志（task-33 / arch-settings）
+
+- 任务：`task-33` — F-09 `main.rs` settings-link 启动分支合并；F-08/A-05 `settings_ui/global.rs` 按职责拆分；runtime F-11/F-08 会话/保存/重启收尾共享评估；F-08 其他（`content.rs` 离线导出 HTTP 迁出、`archive_unlock.rs`/`browse.rs` 边界登记）。
+- 工作树：`/Users/hpy/dev/PROJECTS/vibes/md-preview`（Wave 1–4b 未提交改动共存；本任务未 commit/push）。
+- 约束：行为/文案/路由/DOM/协议不变；不跑 `cargo build --release`、`tests/run-all.sh`、浏览器集成；未改 `tests/check-source-contracts.mjs`、`tests/check-feature-map.mjs`、`tests/support/**`、`tests/README.md`、`docs/testing/README.md`。
+- 协调：task-35（settings-plugins）只改 `form.rs`/`page_form.rs`/`form_helpers.rs`/`save.rs` 与 `tests/unit/settings`、`docs/features/settings`、`docs/architecture.md`；本任务**未改** `form.rs`/`page_form.rs`/`form_helpers.rs`/`save.rs`/`global_tx.rs` 的任何一行，`editor.rs` 仅替换为共享 session/shell 调用并保持 `settings_session_ended_page` 签名供 `save.rs` 调用。task-34（test-harness）改 `tests/support/**`、`run-feature.mjs`、`check-feature-map.mjs`、`tests/README.md`、`docs/testing/README.md`、`src/lib.rs`、`tests/unit/settings/page/harness.rs`，本任务未触碰。
+- `src/server.rs` 仅新增一行 `mod export_route;`（离线导出迁移必需；未改其它内容）。
+
+## 0. 结论摘要
+
+| 项 | 关闭情况 |
+|---|---|
+| A) F-09 `main.rs` settings-link 重复启动分支 | **关闭**：`settings_link_command`/`settings_link_global_command` 合并为 `SettingsLinkScope::{RunUnit, Global}` + 单一 `settings_link_command(scope)`；`write_ready_error`/`stop_existing_settings_process` 继续复用；子命令参数、五类错误/退出文案、5 秒超时、ready/`ERROR:` 协议、kill/清理逐字保持 |
+| B) F-08/A-05 `global.rs` 职责混杂 | **关闭**：`global.rs` 由 928 行缩为 31 行窄 facade；拆出 `global/{app,commit,page,process,save,stream}.rs`（28/96/302/96/208/157 行）；公开导出 `GLOBAL_SETTINGS_CODE`/`global_settings_app`/`run_global_settings_process` 不变；路由/DOM/文案逐字保持 |
+| C) runtime F-11/F-08 重复会话/保存/重启收尾 | **部分关闭（安全范围内）**：抽共享 `session.rs`（会话签发/Cookie/303、`PageSession` 解析、过期文案）、`shell.rs`（独立文档外壳/CSP/session-ended 页）、`process.rs::settings_shutdown_loop`（run-unit 与 global 停机的公共循环）；保存成功响应/重启收尾/错误响应因语义差异保留各自实现并登记接受边界（§3） |
+| D) F-08 `content.rs` 离线导出混入 | **关闭（迁移）**：`offline_package`/`offline_package_with_source` 原样迁入 `src/server/export_route.rs`（109 行），`file_service.rs` 与 `browse/archive_offline.rs` 显式导入；`content.rs` 442→348 行，只留 Markdown 渲染/文件流式/HTML 文档；`archive_unlock.rs`/`browse.rs` 大拆分登记边界 |
+| 文档 | `docs/architecture.md` 局部 3 处 hunk（settings-link Scope、export_route、设置页模块树/共享 helper/边界），未动计数；`docs/features/**` 未改，待 lead 同步项见 §9 |
+
+## 1. A) F-09：`src/main.rs` settings-link 启动分支合并
+
+### 1.1 改动
+
+新增作用域枚举与单一入口（`src/main.rs:190-281`）：
+
+```rust
+#[derive(Clone, Copy)]
+enum SettingsLinkScope<'a> { RunUnit(&'a str), Global }
+impl SettingsLinkScope<'_> {
+    fn label(self) -> &'static str;                                  // "设置页" / "全局设置页"
+    fn resolve(self, base: &Path) -> anyhow::Result<String>;         // 运行单元查找在线记录 / 全局固定 GLOBAL_SETTINGS_CODE
+    fn configure(self, command: &mut Command, code: &str);           // "__settings-serve" <code> / "__settings-serve-global"
+}
+fn settings_link_command(scope: SettingsLinkScope<'_>) -> anyhow::Result<()>;
+```
+
+- `settings_link_cli` 只做参数规则判断（`--global` 带名字报错、缺名字报错），再构造 `SettingsLinkScope` 调 `settings_link_command`。
+- 合并后的共享流程：`prepare_config_dir` → `scope.resolve`（运行单元用 `find_live_run_unit`；全局用 `server::GLOBAL_SETTINGS_CODE`）→ `stop_existing_settings_process(&base, &code)` → `settings_ready_path` + 删旧 ready → `current_exe` → 构造 `Command`（`scope.configure`、`--ready-file`、`MIRADOR_CONFIG_DIR`、stdio null）→ spawn → 5 秒轮询 ready / `ERROR:` / 子进程提前退出 / 超时 kill + 删 ready。
+- 运行单元子命令参数保持 `__settings-serve <code> --ready-file <path>`；全局保持 `__settings-serve-global --ready-file <path>`（**不传 code**）。
+
+### 1.2 文案逐字保持（Scope.label 插值）
+
+| 场景 | RunUnit（label="设置页"） | Global（label="全局设置页"） |
+|---|---|---|
+| spawn 失败 | `无法启动设置页进程: {error}` | `无法启动全局设置页进程: {error}` |
+| ready `ERROR:` | `无法启动设置页：{message}` | `无法启动全局设置页：{message}` |
+| 子进程提前退出 | `设置页进程已退出（{status}）` | `全局设置页进程已退出（{status}）` |
+| 等待超时 | `等待设置页进程启动超时` | `等待全局设置页进程启动超时` |
+| 运行单元不存在 | `找不到运行单元 {target} 的运行中实例；可用 mirador instances 查看` | — |
+| 参数规则 | `请提供运行单元名，或使用 --global` | `settings-link --global 不接受运行单元名` |
+
+`write_ready_error`、`stop_existing_settings_process` 未改；`__settings-serve`/`__settings-serve-global` 入口与 Clap 定义未改；`restart_process` 未改。
+
+### 1.3 行为保持证据（debug 二进制手工冒烟，`target/debug/mirador`）
+
+- `settings-link --global unit` → `Error: settings-link --global 不接受运行单元名`（exit 1）
+- `settings-link` → `Error: 请提供运行单元名，或使用 --global`（exit 1）
+- `settings-link missing-unit` → `Error: 找不到运行单元 missing-unit 的运行中实例；可用 mirador instances 查看`（exit 1）
+- 全局 ready 路径被目录占用：`settings-link --global` → `Error: 全局设置页进程已退出（exit status: 1）`（exit 1）；无 `global-settings/settings-link.toml`、无 `run/global-settings.settings.ready` 临时文件、无 stop/进程锁；阻塞目录保留（与 RUN-08 期望一致）。
+- 正常全局链接：输出两行「设置页链接：http://127.0.0.1:<port>/settings?__mirador=settings&access=…」「有效期至：…（10 分钟内有效，可重复打开；保存并重启后失效）」；交换链接返回 303 + `Location: /settings?__mirador=settings` + `Set-Cookie: mirador_settings_session_<hash>=…; Path=/settings; HttpOnly; SameSite=Strict`（全局无 `Secure`）+ `Referrer-Policy: no-referrer`；页面 200 且含 `<h1>全局设置</h1>`、`id="settings-page"`、`name="formatter_path_biome"`、`id="settings-confirm-dialog"`、`global-settings-form`；`ping=1` 返回 `ok`；无会话返回 404 页含「设置链接已失效，请重新运行 mirador settings-link --global 生成新链接。」；写 stop 文件后进程退出并清理 stop 文件。
+- 正常运行单元链接：启动 `run demo --root … --port <free>` 后 `settings-link demo` 正常输出链接；303/Cookie（无 Secure，HTTP）、页面含 `<h1>设置</h1>`/`id="settings-page"`/`name="settings_revision"`；`instances --json` 显示 `settings_origin` 与 `settings_started: true`；写 `run/<code>.settings.stop` 后设置进程退出并清理 stop 文件。
+
+## 2. B/C：`settings_ui/global.rs` 拆分与共享 helper
+
+### 2.1 拆分图（行数）
+
+```
+src/server/settings_ui/
+├── global.rs                 31  facade：模块声明、GLOBAL_SETTINGS_CODE/GLOBAL_DIR、pub use
+├── global/
+│   ├── app.rs                28  路由装配：GET/POST /settings + /settings/lock + assets + 压缩
+│   ├── process.rs            96  合成 runtime/state、run_global_settings_process 生命周期
+│   ├── page.rs              302  路径 banner、格式化器表单、确认弹窗、页面渲染、GlobalSaveFailure、GET 处理器
+│   ├── save.rs              208  POST 保存编排（guard/session/form/validation/错误/成功响应）
+│   ├── stream.rs            157  NDJSON 流式保存/进度、payload builders、StreamingGlobalSave
+│   └── commit.rs             96  上传上限校验、prepare_global_plugins、write_global_settings 事务编排
+├── shell.rs                  66  共享独立文档外壳/CSP/session-ended 页
+├── session.rs               140  共享会话签发/Cookie/303、PageSession 解析、过期文案
+├── editor.rs                406  （原 515）run-unit 页面，改用 session/shell
+└── process.rs               428  （原 400）run-unit 进程；新增共享 settings_shutdown_loop + global_settings_shutdown
+```
+
+- 原 `global.rs` 928 行 → facade 31 行；单文件最大 `global/page.rs` 302 行；所有函数 ≤150 行（`global_settings_save` 原样未增长）。
+- 公开导出保持：`settings_ui.rs` 仍 `pub use global::{GLOBAL_SETTINGS_CODE, global_settings_app, run_global_settings_process}`；`server.rs` 公开面不变。
+- 路由/DOM/文案保持：`global_settings_app` 路由、表单 action、`data-*`、CSP/XFO/Referrer 头、所有中文文案、确认弹窗、路径 banner、格式化器字段与错误 payload 均从原实现逐字复制；`global_error_response` 仅去掉原本未使用的 `state` 参数。
+- 依赖：所有子模块显式 `use`；`src/server/**` 无 `use super::*`；ARCH 门禁 4 项全绿；新增 `export_route` 顶层模块无环、未触碰禁止反向边。`settings_ui` 内部依赖方向：`app → {page, save, process(settings_ui), asset_routes, url}`、`page → {session, shell, page_form, process, form_helpers}`、`save → {page, commit, stream, save(settings_ui), save_form, page_form, formatter_validate, plugins, form, process}`、`stream → {commit, formatter_validate, page_form}`、`commit → {form, global_tx, plugin, limits}`、`process(global) → {app, process(settings_ui)}`；无子模块环。
+- 原 `global_tx.rs` 未拆（已是内聚事务/回滚 helper，1 文件 117 行）。
+
+### 2.2 共享 helper（本轮新增）
+
+| helper | 位置 | 先前的重复 | 行为 |
+|---|---|---|---|
+| `settings_csp_header`/`settings_document`/`session_ended_page` | `shell.rs` | `editor.rs::settings_document`/`global.rs::global_settings_document` 两份逐字相同的 head/body/CSP/XFO/Referrer 外壳；两份 session-ended 模板仅 `<h1>` 不同 | 外壳/头逐字保持；仅标题参数（"设置"/"全局设置"） |
+| `issue_session`/`session_cookie_header`/`complete_link_access` | `session.rs` | `editor.rs::settings_page` access 分支与 `global.rs::issue_global_session`/`session_cookie_header` 逐行重复 | 会话绑定 link hash、过期随链接、替换旧链接清理、Cookie `Path=/settings; HttpOnly; SameSite=Strict` + 可选 `Secure`、303 + `referrer-policy: no-referrer` 全部保持 |
+| `PageSession`/`resolve_page_session` | `session.rs` | 两页 GET 的 `settings_session_state` 查询、`ping=1` 处理、`last_seen` 刷新、`SettingsFlash::Saved` 消费重复 | 语义保持（ping 先于 flash/last_seen；无会话 ping → 404；flash 消费一次） |
+| `expired_link_message` | `session.rs` | run-unit `format!("...settings-link {}", unit_name)` 与 global 固定 `--global` 文案 | global 合成 runtime 的 `unit_name()` 即 `--global`，同一格式产出逐字相同文案 |
+| `settings_shutdown_loop`/`global_settings_shutdown` | `process.rs` | run-unit `settings_shutdown` 与 global `global_shutdown` 两份 150ms tick/stop/过期循环 | run-unit 仍监听 `shutdown_signal`/`restart.notified()`/stop/过期/主实例锁 3 次丢失；global 传 `None` 仅监听 `shutdown_signal`/stop/过期，行为等价 |
+
+### 2.3 C 的重复评估与接受边界
+
+**已由既有共享模块承载（无需新抽）**：`save_route_guard`/`validate_save_request`/`require_settings_session`/`settings_lock`（`save.rs`）、`read_save_form`（`save_form.rs`）、`wants_json_response`/`wants_ndjson_response`/`settings_error_field`/`save_json_error*`（`page_form.rs`）、`SettingsProcessLock`/`SettingsStartupCleanup`/`bind_settings`/`write_ready_file`/`settings_cookie_name`/`settings_session_state`/`settings_not_found*`（`process.rs`）、`write_ready_error`/`stop_existing_settings_process`（`main.rs`）。global save 已经复用 run-unit 的 `require_settings_session`（global runtime 的 `unit_name()` 为 `--global`，因此过期文案自然为 `…settings-link --global…`）。
+
+**接受边界（保留各自实现，理由如下）**：
+
+| 未统一项 | 保留位置 | 差异（强行统一的风险） |
+|---|---|---|
+| 保存成功响应 | `save.rs::finish_save_only`（run-unit） vs `global/save.rs::global_save_success` | run-unit 返回 `settings_revision` 且要 `apply_saved_snapshot`/覆盖运行快照/组合 flash；global 返回 `plugins_revision` 且不改 runtime snapshot、仅有 flash/303；JSON 形状与字段名是跨层契约 |
+| 保存并重启/重启收尾 | `save.rs::finish_restart`/`revoke_and_notify_restart` | 仅 run-unit 有 `action=restart`（写 `restart.toml`、撤销链接、清会话、延迟 `notify_one`）；global 页只有「保存」且文案明确“保存不影响正在运行的实例，重启后生效”，无重启语义 |
+| 保存失败响应 | `SaveFailure`（run-unit，渲染运行单元页 + 结构化字段） vs `GlobalSaveFailure`（global，渲染全局页） | 页面模板/标题/字段集合不同；且 task-35 正在改 `SaveFailure`/`settings_error_field` 字段映射，强行合并会扩大冲突面 |
+| 保存校验/回滚范围 | run-unit：`parse_stored_form`/roots/TLS 上传与 `prune_managed_tls_files`/`SettingsWriteLock` revision；global：`plugins_revision`、格式化器双值冲突、上传上限、`global_tx` 的 plugins+tools 事务 | 配置域与回滚对象不同，强统会改变事务边界与错误顺序 |
+| 进程 runtime 构造 | `process.rs::prepare_settings_run`（真实运行记录、TLS 状态、限制） vs `global/process.rs::global_runtime`（合成 `--global`、无 TLS、固定根） | 数据来源与语义不同；共享底层 `SettingsProcessLock`/`SettingsStartupCleanup`/`bind_settings`/`write_ready_file`/shutdown |
+| 设置页路由注册 | `settings_app`（带 `log_request` 中间件） vs `global_settings_app`（无请求日志中间件，保持原差异） | 现有行为差异，不合并 |
+| `global_tx.rs` | 保持独立事务 helper | 已高内聚；拆分收益低 |
+
+## 3. D) `content.rs` 离线导出迁移
+
+- 新增 `src/server/export_route.rs`（109 行）：原样迁入 `offline_package`（转调）与 `offline_package_with_source`（打包/prepare/HEAD 405/token 下载/名称/大小/错误文案全部逐字保持）；模块文档说明与 `content.rs` 的分工。
+- 调用点更新：
+  - `src/server/file_service.rs`：`use super::content::{html_document, render_page, serve_file, serve_raw}; use super::export_route::offline_package;`
+  - `src/server/browse/archive_offline.rs`：`use super::super::export_route::offline_package_with_source;`（模块注释同步）。
+  - `src/server.rs`：新增 `mod export_route;`（唯一一行）。
+- `src/server/content.rs`（442→348 行）：删除离线函数与不再使用的 `HashMap`/`PathBuf`/`json_response`/`plain_error`/`serve_dir_zip_token` 导入；保留 `render_page`/`doc_page_head`/`load_rendered_doc`、`serve_file`/`serve_raw`/`streaming_charset`/`html_document`/`stream_file`。
+- 依赖：`export_route → {dirzip, http, url, state(AppState), offline, theme}`；`file_service → export_route`、`browse → export_route`；`export_route` 不反向依赖 `content`/`browse`/`routing`/`file_service`，无环、无新增禁止边（ARCH 全绿）。
+- 接受边界：`content.rs` 仍同时含 Markdown 渲染页与文件流式交付（两者共享 `serve_file`/`error_page` 等），进一步拆分收益小、且会触碰 `file_service`/`browse`，本轮不做；`archive_unlock.rs`、`browse.rs` 的大模块拆分不在任务范围，保持原状。
+
+## 4. 测试与验证（本任务执行时）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo check --all-targets --locked` | pass |
+| `cargo clippy --all-targets --locked -- -D warnings` | pass（0 warning） |
+| `cargo test --locked --test unit_settings --test unit_runtime --test unit_export --test unit_archives` | **unit_settings 78 passed / 0 failed / 1 ignored；unit_runtime 85 passed；unit_export 17 passed；unit_archives 53 passed** |
+| `node tests/check-source-contracts.mjs` | **source contracts OK (64 checks)**；ARCH 4 项全 PASS（无 `use super::*`、顶层无环、禁止反向边、AppState 封装） |
+| `node tests/check-doc-links.mjs` | **doc links: ok (2492 checked)** |
+| `node tests/check-feature-map.mjs` | feature map OK：13 categories / 21 subcategories / 93 features / 1604 branch rows / 93 integration scenarios（未改 docs/features） |
+| `node tests/check-css-baseline.mjs` / `check-js-baseline.mjs` | css baseline ok（17 stylesheets，跨层覆盖 594/594）；js baseline ok（target chrome111） |
+| `node tests/check-code-standards.mjs` | 本任务改动文件全在阈值内；收尾时并行 task-35 的 `form.rs::resolve_tls_settings` 仍临时超 150 行（从 197 降至 152 行，非本任务改动，已两次告知 settings-plugins/lead，需其完成前拆到 ≤150） |
+| `cargo fmt --all --check` | 收尾复跑全仓通过（`fmt ok`）；本任务改动的文件此前已用 `rustfmt --check` 逐文件确认；并行 task-35 的 `form.rs` 中间态曾报 Diff，现已格式化 |
+| 手工 HTTP/CLI 冒烟（`target/debug/mirador`） | 见 §1.3 与 §5 |
+
+> 说明：未运行 `cargo build --release`、`tests/run-all.sh`、浏览器/功能集成（按任务约束由 lead 统一）；`target/debug/mirador` 由 `cargo test --test unit_runtime` 构建。并行的 task-35/task-34 在工作树中持续改动，以上为本任务验证时的快照值；合流后需由 lead 复跑。
+
+## 5. 行为保持证据（补充）
+
+- **全局保存 NDJSON（HTTP 冒烟）**：`Accept: application/x-ndjson` POST 后返回 `200`、`content-type: application/x-ndjson; charset=utf-8`、`cache-control: no-store`、`x-content-type-options: nosniff`，body：
+  `{"action":"save","ok":true,"plugins_revision":"…","redirect":"/settings?__mirador=settings","uploaded":{}}` + 换行（serde_json 键序与旧实现一致；走 `global/stream.rs::start_streaming_global_save` → `commit.rs` 事务）。
+- **全局普通保存 + flash（HTTP 冒烟）**：普通 multipart POST 返回 `303` + `Location: /settings?__mirador=settings` + `Cache-Control: no-store`；随后 GET 页面出现 `id="settings-saved-status" role="status">全局设置已保存。`，再 GET 已消费不出现（共享 `resolve_page_session` 的 flash 消费语义保持）。
+- **会话过期页与标题**：无会话 GET 返回 `404`，全局页 `<h1>全局设置</h1>` + 「设置链接已失效，请重新运行 mirador settings-link --global 生成新链接。」；run-unit 返回 `<h1>设置</h1>` + 运行单元名文案（现有 unit_settings 用例覆盖）。
+- **既有单测覆盖**：`set_06`（全局页 DOM/表单/上传上限/格式化器探测）、`set_08`（JSON/普通保存、CSRF/origin/session、restart、flash）、`set_05/10/11`（运行单元页面/会话/根列表/TLS）、`run_08_global_settings`（全局路由/会话/Cookie/替换链接/过期移除/无 runtime 记录）、`process_ready_cleanup`（真实子进程 ready 失败清理，含 global 与 run-unit）全部通过。
+- **未改用户可见文案/布局**：所有模板/错误文案从旧代码逐字复制；无新增用户文本；未改 `web/**`。
+
+## 6. 待复跑功能点（lead 重建 release 后）
+
+- 设置/进程：**RUN-07、RUN-08、RUN-09**（settings-link 两种作用域启动/失败协议、全局设置页浏览器流程、设置进程生命周期与保存并重启；含浏览器场景）。
+- 设置页：**SET-05、SET-06、SET-07、SET-08、SET-09、SET-10、SET-11**（run-unit/global 页面、会话、保存/流式、flash、TLS、根列表等；浏览器/HTTP）。
+- 导出与离线：**EXP-01、EXP-02、EXP-03、EXP-04、EXP-05**（`offline_package*` 迁到 `export_route.rs`；token/prepare/HEAD/归档离线入口）。
+- 归档/浏览/安全关联：**ARC-06**、**BRW-05**、**BRW-09**、**SEC-03**、**SEC-05**、**SEC-10**（离线包 token、`/_assets`、标记回退、CSP 等与设置页/离线导出相邻）。
+- 插件：**PLG-10**（全局上传上限经 `global/commit.rs` 解析；仅将 `crate::cli::parse_size_for` 改为同实现的 `crate::limits::parse_size_for`）。
+- 全量：`bash tests/run-all.sh` 与 release 产物冒烟由 lead 统一执行；合流后建议复跑 `cargo fmt --all --check`、`node tests/check-code-standards.mjs`（待 task-35 完成格式化并拆分 `resolve_tls_settings`）。
+
+## 7. 接受边界与未完成项
+
+- `content.rs` 仍保留 Markdown 渲染与文件流式交付（`serve_file`/`stream_file` 等共享同一文件打开/错误路径），未继续拆 `render_route`；收益小、风险在 `file_service`/`browse` 调用面。
+- `archive_unlock.rs`、`browse.rs` 的大模块拆分不在 task-33 范围，未动。
+- 设置页 run-unit 与 global 的保存成功/重启/失败响应、保存校验与回滚范围、runtime 构造未强统（§2.3）；`global_tx.rs` 保留。
+- `global_save_success` 不更新 runtime snapshot（global 无运行单元快照更新需求），维持旧行为。
+- 未改 `docs/features/**` 的规范/实现入口；未改 `AGENTS.md`/`CHANGELOG.md` 计数（由 lead 汇总）。
+- 未新增单测文件（避免与 task-35 编辑 `tests/unit/settings/**` 和 task-34 编辑 `harness.rs` 冲突）；现有单元覆盖 + debug 二进制手工冒烟 + 待复跑集成覆盖；若 lead 需要，可在合流后补一条 `global` 路由/NDJSON 的单元回归（当前 `unit_settings` 的 `set_06` 已覆盖全局保存 JSON/普通与探测流程）。
+
+## 8. 需 lead 同步的文档/规范项（未改，避免与并行代理冲突）
+
+- `docs/features/runtime/ops/RUN-08.md:45`：实现入口仍写 `settings_link_global_command`（已合并删除）→ 应为 `settings_link_cli`、`settings_link_command`（`SettingsLinkScope::{RunUnit, Global}`）、`stop_existing_settings_process`；`global.rs` 可补 `global/{app,process,page,save,stream,commit}.rs` 与 `session.rs`/`shell.rs`。
+- `docs/features/runtime/ops/RUN-07.md:44`：`settings_link_command` 仍存在但签名改为 `SettingsLinkScope`；`settings_shutdown` 现委托共享循环；可选补 `session.rs`/`shell.rs`。
+- `docs/features/runtime/ops/RUN-09.md`（未逐行核对）：若列出 `settings_shutdown`/会话流程，可补共享 `process.rs::settings_shutdown_loop` 与 `session.rs`。
+- 离线包实现入口由 `content.rs` 迁到 `export_route.rs`：`docs/features/security/boundary/SEC-03.md:47`、`SEC-10.md:77`、`SEC-05.md:67`（会话仍指向 editor/global，可补 session/shell）、`docs/features/browse/directory/BRW-05.md:57`、`BRW-09.md:76`、`docs/features/archives/browse/ARC-06.md:64`、`docs/features/export/web/EXP-05.md` 相关行；`content.rs` 仍负责渲染/流式。
+- 设置页实现入口可补 global 子模块：`SET-02.md:110`、`SET-03.md:107`、`SET-06.md:157`、`PLG-04.md:42,49`、`PLG-10.md:52,59`（`global.rs` 路径仍有效，但 `write_global_settings`/`prepare_global_plugins`/`global_save_success` 现位于 `global/commit.rs`/`global/save.rs`，页面渲染在 `global/page.rs`，流式在 `global/stream.rs`）。
+- `docs/architecture.md` 已局部更新（§0）；若 lead 合并其他代理对同段的改动，请保留 r43 的模块树/共享 helper/边界描述。
+
+## 9. 改动文件清单
+
+**修改**
+- `src/main.rs`：F-09 `SettingsLinkScope` + 单一 `settings_link_command`；`settings_link_cli` 改构造 scope；删除 `settings_link_global_command`。
+- `src/server/settings_ui.rs`：模块树新增 `mod session; mod shell;`。
+- `src/server/settings_ui/editor.rs`：改用 `shell::settings_document`/`shell::session_ended_page`、`session::{complete_link_access, expired_link_message, resolve_page_session}`；删除重复外壳/会话签发/flash 逻辑（515→406 行）。
+- `src/server/settings_ui/process.rs`：`settings_shutdown` 拆出共享 `settings_shutdown_loop` + `wait_for_restart`，新增 `global_settings_shutdown`（400→428 行）。
+- `src/server/settings_ui/global.rs`：928→31 行窄 facade（模块声明、常量、re-export）。
+- `src/server/content.rs`：移除 offline 函数与关联导入（442→348 行）。
+- `src/server/file_service.rs`、`src/server/browse/archive_offline.rs`：离线导入改到 `export_route`。
+- `src/server.rs`：新增 `mod export_route;`（仅 1 行）。
+- `docs/architecture.md`：3 处局部 hunk（settings-link Scope、export_route、设置页模块树/共享 helper/边界）。
+
+**新增**
+- `src/server/export_route.rs`
+- `src/server/settings_ui/shell.rs`
+- `src/server/settings_ui/session.rs`
+- `src/server/settings_ui/global/app.rs`
+- `src/server/settings_ui/global/commit.rs`
+- `src/server/settings_ui/global/page.rs`
+- `src/server/settings_ui/global/process.rs`
+- `src/server/settings_ui/global/save.rs`
+- `src/server/settings_ui/global/stream.rs`
+- `.logs/audit/wave4b-settings-process-log.md`（本文件）
+
+**未改**：`form.rs`/`page_form.rs`/`form_helpers.rs`/`save.rs`/`global_tx.rs`/`tests/**`/`docs/features/**`/`tests/README.md`/`docs/testing/README.md`/`CHANGELOG.md`/`AGENTS.md`。

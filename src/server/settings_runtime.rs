@@ -2,8 +2,11 @@
 //! editable root). Split out of `settings_ui.rs` to keep the page handler
 //! readable and the file-size baseline in check.
 
-use super::*;
-use crate::roots::RootMap;
+use crate::html_escape::escape_html;
+use crate::roots::{RootMap, RootSet};
+
+use super::page::icon;
+use super::{RuntimeSnapshot, StoredSettings};
 
 fn startup_port(snapshot: &RuntimeSnapshot) -> Option<u16> {
     Some(snapshot.startup.port)

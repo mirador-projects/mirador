@@ -1,10 +1,15 @@
 import type { IslandCleanup } from '../types';
+import {
+  applyScrollbarRail,
+  claimRail,
+  measureRail,
+  RAIL_MOBILE_QUERY,
+  railOwner,
+  readRailParts,
+  releaseRail,
+  type RailParts,
+} from './scroll-rail';
 
-const RAIL_WIDTH = 10;
-const RAIL_INSET = 10;
-const BOTTOM_GAP = 8;
-const EDGE_GAP = 14;
-const TOTOP_GAP = 12;
 const SCROLL_MIN = 24;
 const SCROLL_FADE_MS = 900;
 
@@ -14,12 +19,10 @@ function clamp(value: number, min: number, max: number): number {
 
 /** Custom scrollbar for the content card, laid out inside the island edge. */
 class CardScrollbar {
+  private readonly parts: RailParts;
   private readonly card: HTMLElement;
   private readonly main: HTMLElement;
-  private readonly sourceNormal: boolean;
-  private readonly mobileQuery = window.matchMedia('(max-width: 900px)');
-  private readonly findPanel: HTMLElement | null;
-  private readonly totop: HTMLElement | null;
+  private readonly mobileQuery = window.matchMedia(RAIL_MOBILE_QUERY);
   private rail: HTMLDivElement | null = null;
   private thumb: HTMLDivElement | null = null;
   private active = false;
@@ -31,7 +34,6 @@ class CardScrollbar {
   private scrollFrame = 0;
   private fadeTimer = 0;
   private disposed = false;
-  private ownsBodyClass = false;
   private mutationObserver: MutationObserver | null = null;
   private readonly resizeObserver =
     typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.scheduleLayout()) : null;
@@ -49,19 +51,10 @@ class CardScrollbar {
   private readonly onMobileChange = (): void => this.scheduleLayout();
   private readonly onLoad = (): void => this.scheduleLayout();
 
-  constructor(card: HTMLElement, main: HTMLElement) {
-    this.card = card;
-    this.main = main;
-    // 普通源码页在桌面端由 minimap 岛统一管理滚动条；窄屏下 minimap 隐藏，
-    // 改由通用滚动条岛接管同一个主岛滚动容器。
-    this.sourceNormal =
-      document.body.dataset.page === 'source' && document.body.dataset.sourceLite !== '1';
-    this.findPanel = document.querySelector<HTMLElement>('.find-panel');
-    this.totop = document.querySelector<HTMLElement>('.totop');
-  }
-
-  private shouldOwnScroller(): boolean {
-    return !(this.sourceNormal && !this.mobileQuery.matches);
+  constructor(parts: RailParts) {
+    this.parts = parts;
+    this.card = parts.card;
+    this.main = parts.main;
   }
 
   private ensureRail(): void {
@@ -75,8 +68,7 @@ class CardScrollbar {
     this.main.appendChild(rail);
     this.rail = rail;
     this.thumb = thumb;
-    document.body.classList.add('has-card-scrollbar');
-    this.ownsBodyClass = true;
+    claimRail('scrollbar');
     this.bindRail(rail);
   }
 
@@ -151,7 +143,9 @@ class CardScrollbar {
 
   private layout(): void {
     if (this.disposed) return;
-    const nextActive = this.shouldOwnScroller();
+    // The generic card scrollbar owns the rail on every page except desktop
+    // source pages (the minimap island owns both the rail and the column there).
+    const nextActive = railOwner() === 'scrollbar';
     if (nextActive !== this.active) {
       this.active = nextActive;
       if (!this.active) {
@@ -159,8 +153,7 @@ class CardScrollbar {
           this.rail.style.display = 'none';
           this.rail.classList.remove('is-scrolling', 'is-dragging');
         }
-        if (this.findPanel) this.findPanel.style.right = '';
-        if (this.totop) this.totop.style.right = '';
+        releaseRail('scrollbar', { parts: this.parts });
         this.railHeight = 0;
         return;
       }
@@ -168,31 +161,15 @@ class CardScrollbar {
     if (!this.active) return;
     this.ensureRail();
     const rail = this.rail!;
-    const card = this.card;
     rail.style.display = '';
 
-    const mainRect = this.main.getBoundingClientRect();
-    const cardRect = card.getBoundingClientRect();
-    const cardLeft = card.offsetParent === this.main ? card.offsetLeft : cardRect.left - mainRect.left;
-    const cardTop = card.offsetParent === this.main ? card.offsetTop : cardRect.top - mainRect.top;
-    const head = card.querySelector<HTMLElement>('.island-head');
-    const headHeight = head ? head.offsetHeight : 0;
-    const contentRight = cardLeft + card.clientLeft + card.clientWidth;
-    // Keep the thumb inside the island's rounded corners and clearly off the edge.
-    const railLeft = Math.round(contentRight - RAIL_WIDTH - RAIL_INSET);
-    // Pages without a sticky header start just below the island's rounded top edge.
-    const topGap = headHeight > 0 ? 0 : BOTTOM_GAP;
-    const railTop = Math.round(cardTop + card.clientTop + headHeight + topGap);
-    this.railHeight = Math.round(
-      Math.max(0, card.clientHeight - headHeight - topGap - BOTTOM_GAP),
-    );
-    rail.style.left = `${railLeft}px`;
-    rail.style.top = `${railTop}px`;
-    rail.style.height = `${this.railHeight}px`;
-    if (this.findPanel) this.findPanel.style.right = `${RAIL_WIDTH + RAIL_INSET + EDGE_GAP}px`;
-    if (this.totop) {
-      this.totop.style.right = `${Math.round(window.innerWidth - mainRect.left - railLeft + TOTOP_GAP)}px`;
-    }
+    const geometry = measureRail(this.parts);
+    this.railHeight = geometry.railHeight;
+    rail.style.left = `${geometry.railLeft}px`;
+    rail.style.top = `${geometry.railTop}px`;
+    rail.style.height = `${geometry.railHeight}px`;
+    // Find-panel and back-to-top offsets share one measurement with the minimap.
+    applyScrollbarRail(this.parts, geometry);
     this.render();
   }
 
@@ -271,17 +248,14 @@ class CardScrollbar {
     this.rail?.remove();
     this.rail = null;
     this.thumb = null;
-    if (this.ownsBodyClass) document.body.classList.remove('has-card-scrollbar');
-    this.findPanel?.style.removeProperty('right');
-    this.totop?.style.removeProperty('right');
+    releaseRail('scrollbar', { parts: this.parts });
   }
 }
 
 export function mountCardScrollbar(): IslandCleanup {
-  const card = document.querySelector<HTMLElement>('.content-card');
-  const main = card?.parentElement;
-  if (!card || !main) return () => {};
-  const scrollbar = new CardScrollbar(card, main);
+  const parts = readRailParts();
+  if (!parts) return () => {};
+  const scrollbar = new CardScrollbar(parts);
   scrollbar.mount();
   return () => scrollbar.destroy();
 }

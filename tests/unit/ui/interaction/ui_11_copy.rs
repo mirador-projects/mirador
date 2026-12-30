@@ -7,14 +7,6 @@ use axum::http::{HeaderMap, Method, Request, StatusCode};
 use mirador::server::{AppState, app};
 use tower::ServiceExt;
 
-const PAGE_FORM_RS: &str = include_str!("../../../../src/server/settings_ui/page_form.rs");
-const GLOBAL_RS: &str = include_str!("../../../../src/server/settings_ui/global.rs");
-const DIRZIP_TS: &str = include_str!("../../../../web/src/islands/dirzip.ts");
-const EXPORT_CONFIRM_TS: &str = include_str!("../../../../web/src/islands/export/confirm.ts");
-const EXPORT_RUN_TS: &str = include_str!("../../../../web/src/islands/export/run.ts");
-const FILETOOLS_TS: &str = include_str!("../../../../web/src/islands/filetools.ts");
-const SETTINGS_HELP_RS: &str = include_str!("../../../../src/server/settings_help.rs");
-
 fn fixture_root(id: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/ui/interaction")
@@ -357,78 +349,4 @@ async fn archive_notices_unlock_prompt_and_skip_copy_are_fixed() {
         !wrong.contains("class=\"dir-row\""),
         "wrong password exposes no entries"
     );
-}
-
-#[tokio::test]
-async fn settings_copy_contract() {
-    // Settings copy lives in the settings page templates; keep the fixed labels.
-    for needle in [
-        "确认保存设置",
-        "确认后立即写入运行单元配置。",
-        "settings-confirm-cancel",
-        "确认保存",
-        "保存并重启",
-        "value=\\\"save\\\"",
-        "value=\\\"restart\\\"",
-    ] {
-        assert!(
-            PAGE_FORM_RS.contains(needle),
-            "missing settings page copy: {needle}"
-        );
-    }
-    for needle in [
-        "全局设置已保存。",
-        "确认保存设置",
-        "确认后保存到全局配置。",
-        "确认保存",
-    ] {
-        assert!(
-            GLOBAL_RS.contains(needle),
-            "missing global settings copy: {needle}"
-        );
-    }
-    // Help triggers/panels are exercised through the rendered settings page and
-    // browser scenario; the private helper signatures are not a public contract.
-    // Trust, safe and html_port are gone from the settings templates and help.
-    for (label, source) in [
-        ("page_form", PAGE_FORM_RS),
-        ("global", GLOBAL_RS),
-        ("settings help", SETTINGS_HELP_RS),
-    ] {
-        for gone in [
-            "Trust",
-            "trust",
-            "html_port",
-            "html-port",
-            "安全模式",
-            "安全级别",
-            "第二 origin",
-        ] {
-            assert!(!source.contains(gone), "{label} must not contain {gone:?}");
-        }
-    }
-}
-
-#[test]
-fn overlay_scene_and_toast_copy_are_stable() {
-    for needle in ["正在压缩文件夹…", "cancelLabel: '取消'"] {
-        assert!(
-            DIRZIP_TS.contains(needle),
-            "missing folder-zip copy {needle}"
-        );
-    }
-    assert!(DIRZIP_TS.contains("压缩失败，请稍后重试"));
-    assert!(DIRZIP_TS.contains("压缩超时，请重试"));
-    assert!(EXPORT_RUN_TS.contains("正在导出…"));
-    assert!(EXPORT_CONFIRM_TS.contains("部分内容未内嵌"));
-    assert!(EXPORT_CONFIRM_TS.contains("继续导出"));
-    assert!(EXPORT_CONFIRM_TS.contains("取消"));
-    assert!(FILETOOLS_TS.contains("复制失败：请允许剪贴板权限，或使用下载"));
-    for needle in ["正在加载…", "正在导出…", "正在格式化…", "正在打开压缩包…"]
-    {
-        assert!(
-            include_str!("../../../../web/src/ui/loading.ts").contains(needle),
-            "missing loading copy {needle}"
-        );
-    }
 }

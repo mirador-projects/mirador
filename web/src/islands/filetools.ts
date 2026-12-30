@@ -2,6 +2,7 @@ import { copyWithFeedback } from '../copy-feedback';
 import { showToast } from '../utils';
 import { saveReturnTarget } from '../return-position';
 import type { IslandCleanup } from '../types';
+import { HIGHLIGHTED_EVENT, SOURCE_FORMAT_CHANGE_EVENT } from './island-events';
 
 /**
  * File tools in the island head: copy the whole file to the clipboard and
@@ -274,8 +275,9 @@ function mountFind(): IslandCleanup {
   input.addEventListener('input', onInput);
   input.addEventListener('keydown', onInputKeydown);
   panel.addEventListener('keydown', onPanelKeydown);
-  document.addEventListener('mirador:highlighted', onHighlighted);
-  document.addEventListener('mirador:source-format-change', onFormatChange);
+  // Re-run an open query after `mirador:highlighted` / `mirador:source-format-change`.
+  document.addEventListener(HIGHLIGHTED_EVENT, onHighlighted);
+  document.addEventListener(SOURCE_FORMAT_CHANGE_EVENT, onFormatChange);
 
   paintCount();
 
@@ -290,8 +292,8 @@ function mountFind(): IslandCleanup {
     input.removeEventListener('input', onInput);
     input.removeEventListener('keydown', onInputKeydown);
     panel.removeEventListener('keydown', onPanelKeydown);
-    document.removeEventListener('mirador:highlighted', onHighlighted);
-    document.removeEventListener('mirador:source-format-change', onFormatChange);
+    document.removeEventListener(HIGHLIGHTED_EVENT, onHighlighted);
+    document.removeEventListener(SOURCE_FORMAT_CHANGE_EVENT, onFormatChange);
     close();
     clearMarks(initialRoot);
   };

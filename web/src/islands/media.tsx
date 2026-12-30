@@ -1,4 +1,5 @@
 import { render } from "preact";
+import type { IslandCleanup } from "../types";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../icons";
 import {
@@ -428,15 +429,28 @@ function MediaViewer() {
   );
 }
 
+/** Selector/state hook for the single document-level media viewer host. */
+export const MEDIA_VIEWER_HOST_SELECTOR = ".media-viewer-host";
+
 /**
  * Mount the document-level media viewer once per main page. All openers
  * (directory rows, Markdown images and the site navigation) share this single
  * instance, and it stays mounted across client-side route changes.
+ *
+ * Document-level services own an explicit lifecycle: mounting is idempotent
+ * (a second call leaves the existing viewer alone) and the returned cleanup
+ * unmounts the Preact tree and removes the host, so tests or embedded hosts
+ * can release the document listeners instead of leaking them.
  */
-export function mountMediaViewer(): void {
-  if (document.querySelector(".media-viewer-host")) return;
+export function mountMediaViewer(): IslandCleanup {
+  if (document.querySelector(MEDIA_VIEWER_HOST_SELECTOR)) return () => {};
   const host = document.createElement("div");
   host.className = "media-viewer-host";
+  host.dataset.mediaViewerHost = "1";
   document.body.appendChild(host);
   render(<MediaViewer />, host);
+  return () => {
+    render(null, host);
+    host.remove();
+  };
 }

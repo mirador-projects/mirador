@@ -1,0 +1,272 @@
+# mirador 独立复审报告：security + browse 域
+
+- 复审员：audit2-security（独立身份，不沿用原审查/修复代理结论）
+- 仓库：`/Users/hpy/dev/PROJECTS/vibes/md-preview`，以当前工作树（Wave 1–4 全部未提交改动）为准
+- 范围：`SEC-03..SEC-10`（8）、`BRW-01..BRW-09`（9），共 17 个功能点；原审计 `SB-01..SB-10`
+- 方式：只读复审（除本文件外未修改任何仓库文件；未 commit/push；未跑全量 `tests/run-all.sh`）。逐条读码 + 对照规范/夹具/单测/集成 + 局部运行 + 临时目录真实二进制/Chrome 探针
+- 日期：2026-12-30
+
+## 0. 结论速览
+
+**总体结论（首轮）：PASS-with-minor。**
+
+> **第二轮复核（2026-12-30 01:33，§8）**：N-01 已修复并验证、N-04 已修、N-02/N-03 为接受边界（最终验收报告待落盘）；**最终结论：PASS，无 P0/P1/P2，建议清零**。详见 §8。
+
+- 原审计 10 条（SB-01..SB-10）：**10/10 通过（fixed+verified）**，0 条仍 open。其中 SB-08、SB-09 为“主项已修、保留已记录 P3 残留”；SB-10 为“规则真源已收敛、保留 `archive_entry_skeleton` 等已登记边界”。
+- 新增发现：**N-01 P2（1 条，真实回归）**，**N-02..N-04 P3（3 条，弱断言/覆盖缺口/注释陈旧）**。无 P0/P1，无安全边界绕过证据。
+- 清零建议：**原 SB-01..SB-10 可以清零**。但 N-01 是当前工作树（Wave 3 D8 + Wave 4 岛运行时缺根诊断）组合产生的新回归，建议在最终签收前修掉（`src/server/page.rs::page_islands` 一行条件 + 单测/浏览器断言），或由 lead 明确登记为 accepted/backlog；不阻断“原 10 条已解决”的结论。
+
+| 编号 | 级别 | 原状态 | 复审判定 | 独立证据（摘要） |
+|---|---|---|---|---|
+| SB-01 | 高 | 修时序竞态 | **fixed+verified** | 浏览器侧 `performance.now()` 记录 + 子用例 `clearNavLog` + 契约固定 `HOVER_DELAY=150`；BRW-08 连跑 3 次 62/0；全量日志 62/0 |
+| SB-02 | 高 | 修不可读根分支/规范 | **fixed+verified** | `_directory-03.mjs:97,290-314`；日志 `BRW-03 unreadable root fails CLI startup` 实际执行；规范/README 已统一启动失败 |
+| SB-03 | 中 | 修无 JS 首屏口径 | **fixed+verified** | `_directory-01.mjs:705-750` 双入口；日志两条 D10 断言实际命中；BRW-01 规范/README 同步 |
+| SB-04 | 中 | D8 空目录不挂载/不消费 | **fixed+verified** | `page.rs:48-50,505-511`、`browse.rs:550`、`island-runtime.ts:118-122`；BRW-03 100/0（含 `mounted:false, kept:true`）；UI-03 单测 9/9；空目录/归档空目录探针无 `dirrows` |
+| SB-05 | 中 | SEC-09 清理过期声明+补测 | **fixed+verified** | `SEC-09.md:39-41,45-47,63-67`；README/注释同步；`_http-09.mjs:254-265,302-303` 空 Host/相对目标/`\`/控制字符；SEC-09 239/0 |
+| SB-06 | 中 | 矩阵自动化列校正 | **fixed+verified** | SEC-03/06/07、BRW-09 规范按实际层级校正；`sec_06_...rs:54-67` 补 `?open=`；BRW-06 README `_nav` 归属改正 |
+| SB-07 | 中低 | 夹具 README/未用夹具 | **fixed+verified** | BRW-02/05/06/07/09、SEC-03/SEC-09 README 与规范一致；2 个未用夹具已删；旧注释已删 |
+| SB-08 | 低 | 弱/条件/恒真断言与时序 | **fixed+verified（残留 P3：计时常量未固定）** | `//sub` 无条件、Cookie 结构断言、devnull/SVG 可证伪、`settle` 替换；残留见 R-01 |
+| SB-09 | 低 | 跨类别夹具/helper/契约串 | **fixed+verified（残留 P3：Rust 单测 helper 仍重复）** | 集成侧 ARC-05 硬编码已清、ZipCrypto 本域生成、nav/HTML helper 收敛、SVG 常量单源；残留见 R-02 |
+| SB-10 | 低 | app_shell/routing 重复分类 | **fixed+verified（接受边界 P3）** | app_shell 改用 `archive::detect`/`paths::resolve_path`/`mime::classify`/`file_types`；残留见 R-03 |
+
+## 1. 逐条判定
+
+### SB-01（高）BRW-08 悬停预热时序竞态 —— fixed+verified
+
+- 断言改为浏览器侧时间戳：`tests/integration/browse/_nav-08.mjs:275-289`（进入/离开立即取消；`hoverEnteredAt = performance.now()`，`preheat.t - hoverEnteredAt` 断言 `120..1500ms`）；探针时间记录在 `tests/integration/browse/_helpers.mjs:174-218`（`logTime` 写 `performance.now()`，`readNavTimeLog` 读取）。
+- 子用例隔离：`:270-272` 移出后 `sleep(250)` 再 `clearNavLog`；离开取消与 150ms 阈值两个子用例之间 `:282` 再次清空，失败不再级联。
+- 真实常量固定：`tests/check-source-contracts.mjs:277-280` 固定 `web/src/islands/nav.tsx:83` 的 `const HOVER_DELAY = 150;`。
+- 独立验证：`BRW-08`（`--jobs 1`）连续 3 次均 `PASS=62 FAIL=0`；全量日志 `.logs/audit/wave4-integration-direct.log:1847` 为 62/0；本次 11+6 功能运行 BRW-08 62/0。
+- 残留：`:271,277,305,347,359` 仍有 `sleep(250/350/120)`；`[275-276]` 连续两次鼠标事件之间无同步，极端负载下若 CDP 间隔 >150ms 理论上仍可能错过取消窗口。属低概率观察窗，子用例已隔离，不构成原 finding 复发。见 R-01。
+
+### SB-02（高）BRW-03 不可读根 —— fixed+verified
+
+- 真正 `chmod(lockedRoot, 0o000)`：`tests/integration/browse/_directory-03.mjs:94-97`，并在 `finally` 恢复（`:472-476`）。
+- 删除 `withServer({root: lockedRoot})` 死分支；改为真实二进制 `spawnSync(['run', ..., '--root', lockedRoot, '--port', '0'])` 断言非零退出 + `根目录无法读取（权限不足）`（`:290-311`）。非 root 用户执行、root 用户按准确原因 skip（`:312-314`）。
+- 规范/夹具同步：`docs/features/browse/directory/BRW-03.md:22,38-39,50,55`；`tests/fixtures/browse/directory/BRW-03/README.md:9`。
+- 独立验证：本次 BRW-03 100/0；全量日志 `:1279-1280` 两条新断言实际执行（非 skip）；`:1281` D8 空目录断言执行。
+
+### SB-03（中）BRW-01 双入口首屏 —— fixed+verified
+
+- 测试：`tests/integration/browse/_directory-01.mjs:705-750`。阻断 `app.js` 后先真实导航 `/`，断言 `data-app-shell="1"`、`data-islands=""`、`skeleton=dir`、0 行/无工具栏（`:716-726`）；再导航 `/?download=1` 断言完整直出（工具栏 `flex`、默认摘要、按钮 disabled、面板隐藏、服务端顺序，`:730-747`）。
+- 规范/README：`BRW-01.md:22,48-49,62,76`（明确真实导航=应用壳、`?download=1`/非导航 HTTP=直出、不把绕过当无 JS 首屏）；`tests/fixtures/browse/directory/BRW-01/README.md:9,11`。
+- 独立验证：本次 BRW-01 128/0；全量日志 `:1106,1108-1109` 三条 D10 断言实际命中；与 `src/server/app_shell.rs:371-405`（`maybe_shell_response` 排除 `download/prepare/token/__mirador`）一致。
+- 未用导入 `sleep`/`sleepMs`、`waitBack` 已删（`_directory-01.mjs:1-13`、`_directory-04.mjs:1-14`）。
+
+### SB-04（中）D8 空目录 `dirrows` 不挂载/不消费记录 —— fixed+verified
+
+- 生产：`Page.dir_empty`（`src/server/page.rs:48-50`）；`list_dir_with` 以 `rows.is_empty()` 赋值（`src/server/browse.rs:550`）；`page_islands` 对空目录不加入 `dirrows/dirzip`，且 `more` 也不加入（`src/server/page.rs:505-511`）。
+- 运行时兜底：缺根不再回退 `document.body`，而是跳过并写诊断（`web/src/shell/island-runtime.ts:113-122`）；`dirrows` 声明根仍为 `.dir-row`（`web/src/islands.ts:65-70`）。这使“空目录即使清单残留也不会消费记录”成为双保险。
+- 规范：`BRW-03.md:22,59`、`BRW-04.md:56` 已改为与实现一致。
+- 测试：`_directory-03.mjs:321-328` 预置 `mirador:dir-return` 后整页访问空目录，断言 `mounted:false`、`kept:true`、`islands:'appearance nav totop scrollbar'`；`tests/unit/ui/shell/ui_03_scroll.rs:203-218` 断言空目录清单无 `dirrows/dirzip`；单测 `cargo test --test unit_ui ui_03` → 9 passed。
+- 独立探针（临时根，release 二进制 + Chrome）：空目录 `/alpha/onlysub/` 清单为 `appearance nav totop scrollbar`，`errors:[]`；归档空目录 `/void.zip/` 也不含 `dirrows/dirzip`（保留岛头与归档下载动作，无空态岛错误）。D8 行为真实生效。
+- 副作用新问题：**N-01**（非空但仅含子目录的目录页清单仍含 `more`，触发缺根诊断）。这是 D8 修复与 Wave 4 运行时缺根诊断叠加产生的新回归，原 SB-04 结论本身成立。
+
+### SB-05（中）SEC-09 过期声明与补测 —— fixed+verified
+
+- 规范：删除“设置端口明文 308”行；矩阵非法输入补 `\`、控制字符（`docs/features/security/http/SEC-09.md:39-41`）；已知边界改为设置页只报告 TLS、不加载证书、Cookie 不设 `Secure`（`:24,63-67`）。
+- 夹具 README/注释：`tests/fixtures/security/http/SEC-09/README.md:11,13`；`_http-09.mjs:1-3`、`sec_09_...rs:1-2` 均为 loopback HTTP / never-Secure。
+- 补测：`_http-09.mjs:254-265` 空 Host（发送 `Host: \r\n`，`plainRequest` 定义在 `:30-32`）与相对目标；`:296-306` 非法 Host 增 `\` 与控制字符；设置链接/Cookie/设置页断言在 `:360-430` 附近。
+- 独立验证：SEC-09 239/0；`unit_security` 32/0；`_http-09.mjs` 空 Host/相对目标/`\`/控制字符断言实际执行（最新全量日志 `wave4-integration-direct.log:8667-8676,8738-8743`，本次实跑亦通过）。
+- 其余“设置 HTTPS / Secure Cookie / 设置端口 308”陈旧措辞已全仓检索清零（仅保留“归档解锁 Cookie 带 Secure”“设置页 Cookie 不带 Secure”的正确语义）；taxonomy 标题“Secure Cookie”仍成立（归档 Cookie）。
+
+### SB-06（中）分支矩阵自动化列 —— fixed+verified
+
+- SEC-03：`无 safe 拦截`/`无 safe 门禁` 改为「集成」；`HTML 原字节直出` 改为「集成（单元见 SEC-06）」（`docs/features/security/boundary/SEC-03.md:37-40,45-46`）。
+- SEC-06：`无第二 origin` 改为「集成（运行记录/无 302；旧 CLI 参数跨功能点见 RUN-01/SET-01）」；`无 open 门禁` 保留单元+集成并补 `tests/unit/security/http/sec_06_html_documents_source_download.rs:54-67` 的 `?open=deadbeef` HTML/Markdown 断言；旧 CLI 参数删除在 `tests/unit/runtime/cli/run_01_cli_topology.rs:177-181,466-470` 等确证（`docs/features/security/http/SEC-06.md:38,45`）。
+- SEC-07：SVG 行改为直开/图片/下载（归档内 SVG 见 SEC-06），验证映射与 `sec_07_...rs:484-486` 注释同步（`docs/features/security/http/SEC-07.md:50,59`）；`_http-06.mjs:146-147` 与 `sec_06_...rs:249-282` 确覆盖归档内 SVG。
+- BRW-09：`nav 展开状态` 改为多根默认收起/内存展开/刷新收起，并注明 SPA 保持与旧 key 忽略由 BRW-08 覆盖（`docs/features/browse/directory/BRW-09.md:52,75`）；BRW-08 对应断言 `_nav-08.mjs:328-363` 确实存在且执行（本次 BRW-08 62/0）。
+- BRW-06 夹具 README `_nav` 目录归属改为 BRW-07 单元（`tests/fixtures/browse/directory/BRW-06/README.md:10`）；`brw_07_nav_payload_security.rs:640-666` 确覆盖真实 `_nav` 目录。
+
+### SB-07（中低）夹具 README/未用夹具 —— fixed+verified
+
+- BRW-02：`.page-actions` 段按 `web/src/islands/more.ts:25-26` 现行行为改写；删除不存在的 `tests/fixtures/media/root` 引用（`tests/fixtures/browse/directory/BRW-02/README.md:11,18`）。
+- BRW-07：区分真实二进制启动失败与进程内单元 500（`tests/fixtures/browse/nav/BRW-07/README.md:10`）。
+- BRW-05：补 `root-link`、`q"x;y`、`nested.zip`（`tests/fixtures/browse/directory/BRW-05/README.md:8-9`）。
+- BRW-09：旧 “namespaced per root” 注释已删（`_directory-09.mjs` 全文无 “per root”）；README 说明加密归档本域生成与 BRW-08 交叉引用（`tests/fixtures/browse/directory/BRW-09/README.md:3,13`）。
+- 未用夹具 `SEC-03/root/note.markdown`、`SEC-04/root/data.bin` 已删除，SEC-03 README 同步；`grep` 无残留引用（仅 `support.rs` 临时树自建 data.bin，属预期）。
+
+### SB-08（低）弱/条件/恒真断言与固定时序 —— fixed+verified（残留 P3）
+
+- `//sub` 条件断言改无条件 301 + `/sub/`：`tests/unit/browse/directory/brw_06_routes_mime_downloads.rs:65-68`。
+- SEC-09 恒真 `!contains("tls")` 删除，改为 Cookie 名/64 位十六进制 token/不泄漏 `unit-csrf` 的结构断言：`sec_09_...rs:178-197`。
+- devnull/设备链接可证伪：`sec_04_...rs:156-163`、`tests/integration/security/boundary.mjs:219-221`；SVG 负向断言改为 `contentType/readyState/scriptPresent/indicator`：`_http-07.mjs:274-285`。
+- 负向等待改 `settle`（双 rAF，`_helpers.mjs:322-324`）：`_directory-04.mjs:115-119,224-240`、`_directory-02.mjs` 多处；残留定时语义等待见 R-01。
+- 独立验证：`unit_browse` 56/0、`unit_security` 32/0；`_http-07` 所在 SEC-07 294/0。
+
+### SB-09（低）跨类别夹具耦合、契约串/helper 重复 —— fixed+verified（残留 P3）
+
+- 跨类别夹具：`_directory-09.mjs:18-19,49-52` 与 `_boundary-10.mjs:6,30-33` 改由 `tests/integration/browse/_helpers.mjs:370-501` 的 ZipCrypto 现场生成；`grep` 确认 security/browse 集成/单元不再引用 `ARC-05` 或 `tests/fixtures/`（`encrypted.zip` 名称仅为本域生成物）。
+- helper 收敛：`_helpers.mjs:327-365` 提供 `parseJson/navNode/navNodePath/navHrefs/emptySection`；`_boundary-10.mjs:6` 仅一处 security→browse 同域依赖并在注释说明。
+- SVG CSP 常量：集成 `_http-helpers.mjs:24`、`_helpers.mjs:8`；单元 `unit/security/http/common.rs:23`、`unit/browse/common.rs:93`（另 `unit/security/boundary/support.rs:11` 为第二份，见 R-02）。严格 CSP 精确串仅余跨语言各一份（集成 `boundary.mjs:24-25`、单元 `sec_03_...rs:8-17`），属必要边界。
+- 独立验证：SEC-10 239/0、BRW-09 166/0、SEC-07 294/0、SEC-08 461/0。
+
+### SB-10（低）app_shell 与 routing/content 重复分类 —— fixed+verified（接受边界 P3）
+
+- 规则来源已收敛：
+  - `src/server/app_shell.rs:20-34` 引入 `archive`、`mime::{classify,is_text_ext,is_text_name}`、`html_files`、`paths::resolve_path`；`classify_shell`（`:141-226`）直接调用 `archive::detect`（`:149`）、`resolve_path`（`:171`）、`classify`（`:193`）、`state.max_preview`（`:200`），HTML 判定经 `html_plugin::is_html_path`（委托 `file_types`）。
+  - `routing.rs:291,375` 同样使用 `archive::detect`/`resolve_path`；`mime.rs:23` 使用 `file_types::class_for_name`；`html_files.rs:22-27`、`media_files.rs`、`nav.rs` 均委托 `file_types`；`src/server.rs` 的 `IMAGE_EXT` 已删除。
+  - 壳/直出入口差异由 `ui_12_app_shell.rs`（外壳/直出、HTML 原生文件 bypass、归档条目先壳后提取，`:91-232,232-280` 等）与 SEC-06/07 锁定。
+- 残留：`archive_entry_skeleton`（`app_shell.rs:106-124`）仍手写 `.md/.markdown` 后缀与文本前缀归档优先级；对归档内隐藏名 `.md` 会给出 Doc 骨架，而 `mime::classify` 判 Binary（`file_types.rs:110-124` 的 `extension_of` 要求 stem 非空），两者不一致；`arch-a3b-log.md` 残留 5/7 已登记。另有 BRW-08 单元对压缩 CSS 的子串契约（`brw_08_nav_shell_contract.rs:156-201`）未变，属原审计“可接受但脆弱”。见 R-03。
+
+## 2. 重点核查项结论
+
+1. **D8 空目录不挂载 `dirrows` / 不消费返回记录**：成立。生产、运行时、规范、BRW-03 浏览器断言、UI-03 单测齐全且本次实跑通过；`dirzip`/`more` 对空目录也不下发。SPA 换页路径未直接断言（N-03）。
+2. **SB-10 单一真源**：规则（路径/归档/类型）已收敛到 `paths/archive/mime/file_types`；壳与直出的“决策树”仍并存但只做入口选择，属架构接受边界；`archive_entry_skeleton` 仍有一处手写 md 规则（R-03）。
+3. **BRW-08 悬停预热时间戳断言**：已从 Node 墙钟改为浏览器侧 `performance.now()`，子用例清日志，`HOVER_DELAY=150` 入源码契约；3 次复跑 + 全量均通过；仅余固定观察窗（R-01）。
+4. **BRW-01 双入口**：真实导航（含阻断 app.js）断言应用壳，`?download=1` 断言直出；规范/README 与 UI-12 口径一致；两条 D10 断言在全量日志中实际执行。
+5. **BRW-03 不可读根**：`chmod 000` 真实执行，断言启动失败文案并删除死 403 分支；规范与 BRW-07/RUN-02 一致；单元仍覆盖进程内 403。
+6. **SEC-09 清理**：规范/矩阵/README/测试注释一致；空 Host、相对目标、`\`、控制字符补测实际执行；`Secure` 语义仅保留正确项。
+7. **A3b `path_policy` 迁移**：`resolve_doc_link`/`LinkRules` 由 render 与 offline/rewrite 共用，`normalize_rel_with`/`archive_entry_path`/`resolve_under`/`is_contained`/`symlink_target_within_root` 为归档/导航/解锁/路由共用；本次 `unit_markdown md_03` 16/0、`unit_export exp_05` 10/0、SEC-04 96/0，行为未见回归；边界（offline `doc_kind`、输出编码、nav/file_link_scene 差异）均在 `arch-a3b-log.md` 登记，未发现新的绕过。
+8. **路径安全/符号链接/多根隔离/HTML 同源边界**：
+   - `unit_security` 32/0：SEC-03 CSP/nonce、SEC-04 路径归一化/符号链接/FIFO/socket/权限、SEC-05 内部标记、SEC-06 HTML、SEC-07 子资源/SVG、SEC-08 方法/错误/缓存、SEC-09 TLS/Cookie、SEC-10 多根（6 测试）全部通过；SEC-04 96/0、SEC-10 239/0、BRW-09 166/0。
+   - 读码确认归档解压防穿越：`archive/extract.rs` 的 `ensure_real_parent`/`existing_symlink`/`write_symlink`/`write_hardlink`（canonicalize + `is_contained`）；`archive_walk.rs:264-278` 每个遍历目标 canonicalize 后必须位于当前层根内。
+   - 多根路由（`url.rs:276-333`）根名严格匹配、单次解码、`rel` 分离；根名校验有保留名/字符/长度/重复（`roots.rs:56-90`）。
+   - HTML 同源边界与文档一致：HTML/XHTML 主 origin 原字节、无 CSP/外壳（SEC-06 148/0、SEC-03 边界断言）；页面外壳 strict CSP + per-response nonce + `nosniff`/`no-store`（SEC-03 unit/integration）；错误页同 CSP；308 明文响应无安全头、不进入 app/日志（SEC-09 239/0，属已记录边界）；设置 origin 独立、Cookie 永不 Secure（SEC-09/SET-10）。未发现新的安全边界绕过或 CSP/nonce/nosniff 回归。
+
+## 3. 独立验证（实际命令与结果）
+
+环境：当前工作树；release 二进制为 lead 最新构建；所有集成使用临时配置目录/随机端口；未改仓库。
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --test unit_security --test unit_browse` | `unit_browse` **56 passed / 0 failed**；`unit_security` **32 passed / 0 failed**（较审计基线 30 多 2 条，为 Wave 4 的 `url_encoding` 测试） |
+| `node tests/run-feature.mjs SEC-03 SEC-05 SEC-06 SEC-07 SEC-09 SEC-10 BRW-01 BRW-03 BRW-04 BRW-08 BRW-09 --jobs 1` | **11 features / 1632 assertions passed / 0 failed**（50.6s）。分项：BRW-01 128、BRW-03 100、BRW-04 52、BRW-08 62、BRW-09 166、SEC-03 63、SEC-05 141、SEC-06 148、SEC-07 294、SEC-09 239、SEC-10 239 |
+| `node tests/run-feature.mjs SEC-04 SEC-08 BRW-02 BRW-05 BRW-06 BRW-07 --jobs 1` | **6 features / 877 assertions passed / 0 failed**。分项：BRW-02 74、BRW-05 66、BRW-06 112、BRW-07 68、SEC-04 96、SEC-08 461 |
+| 合计本域 17 功能点 | **17 features / 2509 assertions / 0 failed / 0 zero-assertion**（与最新全量日志 `wave4-integration-direct.log` 一致） |
+| `for i in 1 2 3; do node tests/run-feature.mjs BRW-08 --jobs 1; done` | 3/3：`[BRW-08] PASS=62 FAIL=0` |
+| `node tests/check-source-contracts.mjs` | `source contracts OK (64 checks)` |
+| `node tests/check-feature-map.mjs` | `feature map OK: 13 categories, 21 subcategories, 93 features, 1604 branch rows, 93 integration scenarios` |
+| `node tests/check-doc-links.mjs` | `doc links: ok (2510 checked)` |
+| `node tests/check-code-standards.mjs` | `ok（生产文件194个、测试文件289个、生产函数2373个；超限文件0项、超限函数0项，与基线一致）` |
+| `cargo test --test unit_ui ui_03` | **9 passed / 0 failed**（含 `every_page_kind_mounts_totop_and_scrollbar_islands` 空目录清单断言） |
+| `cargo test --test unit_markdown md_03` | **16 passed / 0 failed**（A3b 共享链接规则） |
+| `cargo test --test unit_export exp_05` | **10 passed / 0 failed**（A3b 离线链接规则） |
+| 最新全量存档复核（未自行跑全量） | `.logs/run-all.log:770,879,885,11727`：1604 分支行、源码契约 64、文档链接 2510、`ALL LOCAL CHECKS PASSED`；`.logs/audit/wave4-integration-direct.log`：93/10370/0，本域各功能点计数与本次一致 |
+
+关键新增断言实际命中（全量日志）：`BRW-01 real browser navigation with app.js blocked receives the app-shell`、`BRW-01 direct SSR first paint (?download=1) …`（`:1106,1108-1109`）；`BRW-03 unreadable root fails CLI startup` / `… reports the permission error`（`:1279-1280`）；`BRW-03 empty directory does not mount dirrows or consume its return record`（`:1281`）。
+
+**N-01 复现探针（临时目录，不写仓库）**：用 `tests/support/harness.mjs` 的 `withServer` + `launchBrowser` 启动 release 二进制，对只含子目录的根 `with-file` 对照：
+
+```
+/          {"islands":"appearance nav dirrows dirzip more totop scrollbar","errors":["more: island root is missing"],"mounted":["appearance","nav","dirrows","dirzip","totop","scrollbar"]}
+/only-dir/ {"islands":"appearance nav dirrows dirzip more totop scrollbar","errors":["more: island root is missing"],"mounted":[...无 more...]}
+/with-file/{"islands":"appearance nav dirrows dirzip more totop scrollbar","errors":[],"mounted":[...含 more...]}
+```
+
+多根同样复现：`/设计/`（仅含子目录）`errors:["more: island root is missing"]`；空目录 `/设计/sub/` 与归档目录 `/onlydirs.zip/`、`/void.zip/` 无错误；`/`（含文件）无错误。
+
+## 4. 新发现
+
+### N-01（P2，回归）仅含子目录的目录页清单包含 `more`，运行时报告 `more: island root is missing`
+
+- **类型**：browse/UI 岛清单与 root 契约不一致（新回归，非安全）；无数据风险、UI 功能不受影响，但每次加载都在 console 报错并污染 `window.__miradorIslands.errors`。
+- **根因**：`src/server/page.rs:505-511` 对所有非空 `PageKind::Dir` 都追加 `more`（除非有岛头）；而 `.more-menu` 只由文件行（`src/server/browse/rows.rs:108`）或岛头（`src/server/page.rs:393,398`）输出，普通目录仅含子目录时页面没有 `.more-menu`。Wave 4 的 `web/src/shell/island-runtime.ts:113-122` 把“清单列出但 root() 为 null”从回退 body 改为记录 `island root is missing` 并跳过；`more` 的 root 正是 `.more-menu`（`web/src/islands.ts:74`）。Wave 3 D8 只排除了空目录的 `more`，未处理“非空但无文件行”的目录。
+- **影响**：仅含子目录的目录（含根仅含目录、多根根目录）普遍触发；违反 `docs/features/ui/interaction/UI-10.md:28` 与 `_island-runtime.mjs` “页面清单的岛 root 必须存在 / 全页 errors=[]”的不变量；其全页巡检（`tests/integration/ui/_island-runtime.mjs:92-105`）的 6 个路径均含文件行，故未拦住。若后续任何场景对这类目录断言 `errors: []` 会失败。
+- **证据**：上述探针输出；代码行见上。该行为在 HEAD 不存在（旧运行时 `island.root?.() ?? document.body` 会回退挂载），为当前工作树的新回归。
+- **建议修复**：`page_islands` 仅在 `!has_island_head` 且页面存在文件行时加入 `more`（例如 `Page` 增加 `dir_has_file_rows` 或检查渲染 body 中 `row-more more-menu`）；补 UI-03/BRW-09 单测：仅含子目录的目录清单不含 `more`；并在 BRW-03 或 UI-10 浏览器场景断言该目录 `errors == []`。若判定不改，应至少在 UI-10 文档登记该边界并加入 backlog。
+
+### N-02（P3）security “无 safe 拦截”等部分断言只验 200、不验内容/头
+
+- `tests/integration/security/boundary.mjs:105-115`：`/secret.txt`、`/notes.log`、`/blocked/secret.txt`、`/blocked/data.bin`、`/clip.mp4` 只断言 `status == 200`；`/report.pdf`、`/report.docx` 仅 200 + 无 page CSP。若这些路径回归为“200 但空/错误内容/错误 MIME”不会被本断言发现。同文件 `:120-121` 的目录 zip 也只验 200。
+- `tests/integration/security/_http-06.mjs:92-95`：隐藏路径 `/.hidden/inside.txt`、`/.git/config`、`node_modules/pkg.js`、`__pycache__/cached.pyc`、`visible/nested.txt` 只断言 200，未验内容标记/`content-type`。
+- 建议：至少对每个文件加一个磁盘内容标记/正确 MIME 断言（夹具已有标记文本），对 zip 验 `application/zip` 或 ZIP 魔数。属 P3 强化项，不构成现有安全缺口。
+
+### N-03（P3）D8 空目录行为只覆盖整页导航，未覆盖 SPA 换页；BRW-04 场景自身未断言
+
+- `tests/integration/browse/_directory-03.mjs:321-328` 用两次 `page.goto`（整页）验证空目录不挂载/不消费；真实使用中目录间跳转多为 `window.__miradorShell.navigate` 的 SPA 换页。读码确认 `web/src/shell/app-shell.ts:144-193,330-360` 先 `cleanupPage()` 再替换 body/清单并挂载，逻辑上不会消费记录，但无自动化断言。`BRW-04` 自身场景（`_directory-04.mjs`）也没有空目录记录保留断言（由 BRW-03 代测，且 `BRW-04.md:56` 声称该边界）。
+- 建议：在 BRW-03 或 BRW-04 增加一次 SPA 从有文件目录导航到空目录并断言 `mounted` 无 `dirrows`、`mirador:dir-return` 新记录仍保留；同时为根仅含子目录加 `errors==[]` 断言（可与 N-01 一并做）。
+
+### N-04（P3，注释陈旧）`tests/check-source-contracts.mjs:418` 仍写“21 个岛”
+
+- 客户端注册表实际 18 个岛（`web/src/islands.ts` 18 项；`docs/features/ui/interaction/UI-10.md:26` 与 `_island-runtime.mjs` 均断言 18）；该注释不影响断言，但会误导维护者。改为“18 个岛”即可。
+
+## 5. 残留 / 接受边界（不计为新问题）
+
+- **R-01（SB-08 残留）**：`RETURN_FLASH_MS = 2200`（`web/src/islands/dirrows.ts:20`）、`web/src/islands/more.ts:50` 的 650ms 下载关闭、`web/src/islands/dirrows.ts:129` 的 450ms 按压清除仍未加入 `tests/check-source-contracts.mjs`（当前只固定 `HOVER_DELAY=150`）。BRW-04 高亮时长仍用 Node 墙钟窗口 `1900..3400ms`（`_directory-04.mjs:107-110`）；BRW-02 按压/hover 提示用 `sleep(80/120/60/120)`（`_directory-02.mjs:252,258,264,267`）观察真实 450ms/提示定时器；BRW-08 仍有 `sleep(250/350/120)` 观察窗（`_nav-08.mjs:271,277,305,347,359`）。这些在最新全量 2 次 + 本次多次运行中稳定；建议后续补常量契约并逐步把观察窗改为浏览器侧状态/时间戳。
+- **R-02（SB-09 残留）**：Rust 单测 helper 仍跨 Cargo target 重复：`tests/unit/security/boundary/_sec_10_support.rs:35,123,175` 与 `tests/unit/browse/directory/brw_09_multi_root_links.rs:13,35,60,88` 各有一份 `multi_router`/`write_encrypted_zip`/`find_nav`/`nav_hrefs`；`unit_security` 内部 `SVG_SANDBOX_CSP` 也有 `boundary/support.rs:11` 与 `http/common.rs:23` 两份。集成侧重复已收敛；单测侧因分属不同 test target，作为接受边界记录。
+- **R-03（SB-10 残留）**：`app_shell.rs:106-124` 的 `archive_entry_skeleton` 仍手写 `.md/.markdown` 与文本前缀归档优先级，隐藏名 `.md` 的归档条目骨架（Doc）与 `mime::classify`（Binary）不一致；`brw_08_nav_shell_contract.rs:156-201` 仍对压缩 CSS 精确子串做契约（可由浏览器计算样式覆盖）。两者均为已登记/接受边界，不影响正常文件。
+- **其他已确认的既有边界**：HTML/XHTML 同源可执行脚本并访问只读同源接口（SEC-06）；308 明文响应不经 axum、无安全/缓存头、不进日志（SEC-09）；`--max-preview` 不限制子资源（SEC-07）；归档/离线包 `doc_kind` 与 HTTP 分类的差异（arch-a3b 残留 1）；`file_link_scene` 与 `nav_link_scene` 对 `.tif` 等边缘扩展的差异（arch-a3b 残留 4）。均与规范/文档一致，不构成本域 finding。
+
+## 6. 总体结论与清零建议
+
+1. **原 SB-01..SB-10 全部通过**：10/10 fixed+verified（SB-08/SB-09/SB-10 附已记录 P3 残留/边界），无遗留 open。建议在台账中将本域 10 条标记为已关闭；SB-08/SB-09/SB-10 的残留可作为后续可选 P3 小项（不重新打开原 finding）。
+2. **新增 N-01（P2）是当前工作树可观测的真实回归**，虽不影响页面功能与安全边界，但会在大类目录形状上产生 console error 并破坏“清单岛 root 必须存在”的契约。建议清零前修复（改动极小，仅 `page_islands` 条件 + 2 条断言）；若 lead 决定不在本轮修，应明确记为 accepted-boundary/backlog 并在 UI-10 说明，避免后续“全页 errors=[]”断言误伤。
+3. N-02..N-04 为 P3 强化项，不阻断签收。
+4. 安全结论：本次复审未发现安全边界绕过、CSP/nonce/nosniff 回归、路径/符号链接/多根隔离缺陷；SEC-03..10 与 BRW-01..09 的本地验证与最新全量基线一致（17 features / 2509 assertions / 0 failed；unit_security 32 / unit_browse 56；源码契约 64；分支行 1604；文档链接 2510）。
+
+## 7. 限制
+
+- 按要求未跑全量 `tests/run-all.sh`，仅做本域定向运行 + 静态检查 + 最新全量存档交叉核对。
+- 未逐一重跑全部 93 个功能点的集成；本域 17 个功能点全部实跑通过。
+- 浏览器探针（N-01）是一次性临时脚本，未写入仓库（只读约束）；探针逻辑与结果已在 §3 列出，可用同样临时根复现。
+- 未修改任何仓库文件；未执行 commit/push。
+
+---
+
+## 8. 第二轮复核（2026-12-30 01:33，N-01..N-04 处置复核）
+
+- 复核员：audit2-security（同一独立身份）；只读复核，仅追加本文件；未跑全量（使用 lead 最新全量日志 `.logs/audit/final-run-all-1.log` 交叉核对 + 本域定向实跑）。
+- 复核对象：N-01 修复、N-02 强化/登记、N-03 登记、N-04 注释；并检查修复是否引入新问题。
+
+### 8.1 结论
+
+**最终结论：PASS（无可清零项遗漏；无 P0/P1/P2 遗留）→ 建议 security+browse 域清零。**
+
+- N-01：**fixed+verified**（代码、单测、浏览器断言、独立探针均通过；侧作用检查无新问题）。
+- N-04：**fixed+verified**（`tests/check-source-contracts.mjs:432` 已改为“18 个岛”）。
+- N-02：**部分修复 + 接受边界**。`_http-06.mjs` 隐藏路径已加强并验证；其余 200-only 保留为接受边界。**登记状态：截至复核时仅 `.logs/audit/BACKLOG.md:208` 有 P3 汇总行并指向 `docs/testing/reports/2026-12-30-remediation-final.md`；该最终报告尚未落盘，最终报告 §3 的逐项登记是待完成交付检查项**（非产品/安全 P0/P1/P2）。
+- N-03：**接受边界**（D8 仅整页导航自动化）。独立 SPA 探针证实行为正确（见 8.3），仅自动化覆盖缺口。**登记状态同 N-02：待最终报告落盘**。
+- 原 SB-01..SB-10 结论不变（10/10 fixed+verified）。
+
+### 8.2 N-01 复核（fixed+verified）
+
+**代码（单源条件，非特判）**
+- `Page.dir_has_files` 字段与注释：`src/server/page.rs:51-55`；`page_islands` 仅在 `!has_island_head && page.dir_has_files` 时追加 `more`（`src/server/page.rs:510-516`）。
+- 计算：`src/server/browse.rs:504` 按 `entries.iter().any(|(is_dir, _, _)| !*is_dir)`，`:552` 写入 `Page`。目录条目用不跟随符号链接的 `entry.metadata()`（`browse.rs:458-483`），符号链接/FIFO/socket 均按文件行渲染并带 `.more-menu`，因此与 `dir_has_files` 语义一致；metadata 读取失败条目被过滤（无行、无 `.more-menu`），也不会计入 `dir_has_files`；空目录仍由 `dir_empty` 排除 `dirrows/dirzip/more`；归档虚拟目录 `has_island_head=true`，仍随岛头挂 `more`（不受本条件影响）。
+- 所有 `Page` 构造器均显式赋值：`browse.rs:552`、`src/server/page/error.rs:119,172`、`src/server/source.rs:406`、`src/server/archive_access.rs:473`、`src/server/content.rs:226`（非目录页恒 `false`）。
+
+**新增断言**
+- 单测：`tests/unit/ui/shell/ui_03_scroll.rs:220-235` 构造仅含 `nested/` 的根，断言清单含 `dirrows/dirzip/totop/scrollbar`、不含 `more/toc/filetools/media`。
+- 浏览器：`tests/integration/browse/_directory-03.mjs:67` 生成 `only-dirs/nested/deeper`，`:331-343` 访问 `/only-dirs/` 断言 `mounted:false, errors:[], islands:'appearance nav dirrows dirzip totop scrollbar'`。
+- 执行确认：`cargo test --test unit_ui` **80 passed / 0 failed**（含 ui_03）；`node tests/run-feature.mjs BRW-01 BRW-02 BRW-03 SEC-06 --jobs 1` → BRW-01 128、BRW-02 74、**BRW-03 101**、SEC-06 148，合计 **451 passed / 0 failed**；新标签 `BRW-03 directory with only subdirectories omits the more island without errors` 实际命中（本次运行及 `.logs/audit/final-run-all-1.log:2643`，`:2655` 为 `[BRW-03] PASS=101 FAIL=0`）。BRW-02 74/0 同时说明文件行 `more` 菜单交互未回归。
+
+**独立探针（release 二进制 01:29 晚于源码 01:08；临时根 + Chrome；不写仓库）**
+
+| 页面 | islands | errors | mounted |
+|---|---|---|---|
+| `/`（仅含子目录的根） | `appearance nav dirrows dirzip totop scrollbar` | `[]` | 无 `more` |
+| `/only-dir/`（仅子目录） | 同上 | `[]` | 无 `more` |
+| `/only-files/`（仅文件） | 含 `more` | `[]` | 含 `more` |
+| `/mixed/`（目录+文件） | 含 `more` | `[]` | 含 `more` |
+| `/empty/`（空目录） | `appearance nav totop scrollbar` | `[]` | 无 `dirrows/dirzip/more` |
+| `/onlydirs.zip/`、`/void.zip/` | 含 `islandhead more`（无错误） | `[]` | 归档岛头/more 正常 |
+| 多根 `/文档/`（含文件） | 含 `more` | `[]` | 含 `more` |
+| 多根 `/文档/sub/`、`/设计/`（仅子目录） | 无 `more` | `[]` | 无 `more` |
+
+对照首轮报告：仅含子目录页的 `errors:["more: island root is missing"]` 已消失；含文件页、归档页、文档/错误页、空目录行为均保持。**N-01 关闭，无新回归。**
+
+### 8.3 N-02 / N-03 / N-04 复核
+
+- **N-04（P3 注释）fixed+verified**：`tests/check-source-contracts.mjs:432` 现为“18 个岛 root 语义由 ui_12_shell_contract 与 UI-10/island-runtime 浏览器场景覆盖”；与 `web/src/islands.ts` 18 项、`UI-10.md:26` 一致。
+- **N-02（P3，部分修复 + 接受边界）**：
+  - 已修：`tests/integration/security/_http-06.mjs:92-95` 隐藏路径断言改为 `[status, text.length > 0, text.includes('data-error-page="1"')] == [200, true, false]`，覆盖 6 个隐藏/工具目录文件；本次 SEC-06 **148/0**，6 条断言均命中。这比原“仅 200”可证伪（空响应或 200 错误页会失败）。
+  - 保留：`tests/integration/security/boundary.mjs:107-115,120-121` 的 SEC-03 “无 safe 拦截”与目录 zip 仍为 status-only（文件 mtime 仍为 12-29 22:33，未改）；`_boundary-10.mjs` 的 status-only 行（如 `:92,:130,:155,:221`）均紧跟同一响应的内容断言（`:93-100,:131-152,:156-158,:222-223`），按接受边界处理是合理的。
+  - 登记状态：`docs/testing/reports/2026-12-30-remediation-final.md` 在本次复核时（01:33）**尚不存在**；`docs/testing/reports/README.md` 与 `docs/testing/README.md` 暂无 2026-12-30 条目；当前仅 `.logs/audit/BACKLOG.md:208` 的“各域 P3”汇总行写“security N-02/N-03 … fixed/accepted”，证据列指向该最终报告。建议最终报告 §3 明确写入：`boundary.mjs:107-115,120-121`（no-safe 200-only，配合 `_http-06.mjs:92-95` 已加强的隐藏路径断言）与 `_boundary-10.mjs:92,130,155,221`（status-only 但随后有内容断言）为 accepted-boundary；并同步索引/计数。
+- **N-03（P3，接受边界）**：
+  - 行为独立复核：临时根（`a.md` + 空目录 `empty/`）启动 release 二进制，`/` 挂载 `dirrows` 后预置 `mirador:dir-return` 记录，再 `window.__miradorShell.navigate('/empty/')` SPA 换页，等 `appReady` 后结果：
+    `{"path":"/empty/","islands":"appearance nav totop scrollbar","mounted":["appearance","nav","totop","scrollbar"],"errors":[],"kept":true,"highlights":0}`
+    → SPA 换页同样不挂 `dirrows`、不消费记录、无岛错误；D8 行为在 SPA 路径上正确，N-03 仅为自动化覆盖缺口（按 lead 决定登记接受边界）。
+  - 登记状态：同 N-02，目前仅 BACKLOG:208 汇总，最终报告待落盘；建议 §3 写明“D8 仅整页导航验证，SPA 空目录为接受边界（读码 + 人工探针确认行为正确）”。`BRW-04` 自身未断言空目录记录保留也一并登记。
+
+### 8.4 回归与计数复核
+
+- 最新全量存档 `.logs/audit/final-run-all-1.log`：Rust **621 passed**（`grep "test result: ok"` 合计 621；`unit_settings` 1 ignored）；功能 **93 features / 10401 assertions / 0 failed**（`:12207`）；源码契约 **67**（`:893`）；分支行 **1605**（`:777`）；文档链接 **2512**（`:981`）；`ALL LOCAL CHECKS PASSED`（`:12251`）。
+- 本次独立实跑：`cargo test --test unit_ui --test unit_security --test unit_browse` → **80 / 32 / 56 passed，0 failed**；`node tests/run-feature.mjs BRW-01 BRW-02 BRW-03 SEC-06 --jobs 1` → **451 passed，0 failed**；`check-source-contracts.mjs` → **67 checks OK**；`check-feature-map.mjs` → **1605 branch rows**；`check-doc-links.mjs` → **2512 ok**；`check-code-standards.mjs` → `ok（生产文件194个、测试文件289个、生产函数2375个；超限0）`。
+- 与首轮相比：`unit_ui` 保持 **80**（N-01 新断言并入既有 `ui_03_scroll` 测试，未新增测试函数；全量 Rust 620→621 的 +1 来自其他域复审）；`unit_security` 32、`unit_browse` 56 不变；本域断言 BRW-03 100→101（N-01 新增 1 条），SEC-06 保持 148。
+
+### 8.5 待完成交付检查项（非 P0/P1/P2）
+
+1. `docs/testing/reports/2026-12-30-remediation-final.md` 落盘时须包含 N-02/N-03 的 accepted-boundary 逐项条目（建议文字见 8.3），并在 `docs/testing/reports/README.md` / `docs/testing/README.md` 登记索引；否则本域“接受边界已登记”只在 `.logs/audit/BACKLOG.md` 可见。
+2. 最终报告/CHANGELOG 的计数与本轮一致：Rust 621、断言 10401、契约 67、分支行 1605、文档链接 2512。
+3. 这是 global 交付项，不影响 security+browse 域判定：**无 P0/P1/P2，建议清零**。

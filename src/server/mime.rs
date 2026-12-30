@@ -1,4 +1,14 @@
-use super::*;
+use std::ffi::OsStr;
+use std::path::Path;
+
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use tokio::io::AsyncReadExt;
+
+use crate::archive;
+use crate::encoding;
+use crate::file_types::{self, FileClass};
+
+use super::{FileInfo, Kind};
 
 pub(super) async fn classify(path: &Path) -> FileInfo {
     let ext = path
@@ -7,14 +17,12 @@ pub(super) async fn classify(path: &Path) -> FileInfo {
         .unwrap_or("")
         .to_ascii_lowercase();
     let name = path.file_name().and_then(OsStr::to_str).unwrap_or("");
+    // The extension facts (Markdown, HTML family, media kind, PDF, text) come
+    // from the single `file_types` registry; sniffing and `mime_guess`
+    // fallbacks below stay here.
+    let class = file_types::class_for_name(name);
 
-    let text_candidate = ext == "md"
-        || ext == "markdown"
-        || ext == "html"
-        || ext == "htm"
-        || is_text_ext(&ext)
-        || is_text_name(name);
-    if text_candidate
+    if (is_text_ext(&ext) || is_text_name(name))
         && let Some(prefix) = read_prefix(path, 512).await
         && encoding::is_unsupported_utf32(&prefix)
     {
@@ -24,45 +32,65 @@ pub(super) async fn classify(path: &Path) -> FileInfo {
         };
     }
 
-    if ext == "md" || ext == "markdown" {
-        return FileInfo {
-            kind: Kind::Markdown,
-            mime: "text/markdown; charset=utf-8".to_string(),
-        };
-    }
-    if html_plugin::is_html_path(path) {
-        return FileInfo {
-            kind: Kind::Html,
-            mime: html_plugin::html_mime(path).to_string(),
-        };
-    }
-    if IMAGE_EXT.contains(&ext.as_str()) {
-        return FileInfo {
-            kind: Kind::Binary,
-            mime: image_mime(&ext).to_string(),
-        };
-    }
-    if ext == "pdf" {
-        return FileInfo {
-            kind: Kind::Binary,
-            mime: "application/pdf".to_string(),
-        };
+    match class {
+        FileClass::Markdown => {
+            return FileInfo {
+                kind: Kind::Markdown,
+                mime: "text/markdown; charset=utf-8".to_string(),
+            };
+        }
+        FileClass::Html => {
+            return FileInfo {
+                kind: Kind::Html,
+                mime: "text/html".to_string(),
+            };
+        }
+        FileClass::Xhtml => {
+            return FileInfo {
+                kind: Kind::Html,
+                mime: "application/xhtml+xml".to_string(),
+            };
+        }
+        // Images and audio/video are always raw media, even when their bytes
+        // look like text to the sniffer (D3); media rows and direct requests
+        // must agree on the raw bytes/MIME.
+        FileClass::Image | FileClass::Video | FileClass::Audio => {
+            return FileInfo {
+                kind: Kind::Binary,
+                mime: guess_binary_mime(&ext),
+            };
+        }
+        FileClass::Pdf => {
+            return FileInfo {
+                kind: Kind::Binary,
+                mime: "application/pdf".to_string(),
+            };
+        }
+        FileClass::Text => {
+            // Archive detection historically ran before the text branch, so
+            // text-prefixed names such as `dockerfile.zip` stay archives.
+            if archive::ArchiveKind::detect(path).is_some() {
+                return FileInfo {
+                    kind: Kind::Binary,
+                    mime: guess_binary_mime(&ext),
+                };
+            }
+            let mime = match ext.as_str() {
+                "json" => "application/json",
+                "xml" => "application/xml",
+                _ => "text/plain",
+            };
+            return FileInfo {
+                kind: Kind::Text,
+                mime: format!("{mime}; charset=utf-8"),
+            };
+        }
+        FileClass::Binary => {}
     }
     if archive::ArchiveKind::detect(path).is_some() {
         return FileInfo {
             kind: Kind::Binary,
             mime: guess_binary_mime(&ext),
-        };
-    }
-    if is_text_ext(&ext) || is_text_name(name) {
-        let mime = match ext.as_str() {
-            "json" => "application/json",
-            "xml" => "application/xml",
-            _ => "text/plain",
-        };
-        return FileInfo {
-            kind: Kind::Text,
-            mime: format!("{mime}; charset=utf-8"),
         };
     }
 
@@ -108,20 +136,6 @@ pub(super) fn is_text_ext(ext: &str) -> bool {
 
 pub(super) fn is_text_name(name: &str) -> bool {
     crate::file_types::is_text_name(name)
-}
-
-pub(super) fn image_mime(ext: &str) -> &'static str {
-    match ext {
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "gif" => "image/gif",
-        "svg" => "image/svg+xml",
-        "webp" => "image/webp",
-        "bmp" => "image/bmp",
-        "ico" => "image/x-icon",
-        "avif" => "image/avif",
-        _ => "application/octet-stream",
-    }
 }
 
 pub(super) fn guess_binary_mime(ext: &str) -> String {
@@ -190,13 +204,15 @@ pub(super) fn raw_mime(path: &Path, info: &FileInfo) -> String {
         .and_then(OsStr::to_str)
         .unwrap_or("")
         .to_ascii_lowercase();
+    if let Some(mime) = file_types::html_mime_for_ext(&ext) {
+        return mime.to_string();
+    }
     let mime = match ext.as_str() {
         "css" => "text/css; charset=utf-8",
         "js" | "mjs" | "cjs" => "text/javascript; charset=utf-8",
         "json" | "map" => "application/json; charset=utf-8",
         "webmanifest" => "application/manifest+json; charset=utf-8",
         "xml" => "application/xml; charset=utf-8",
-        "html" | "htm" | "xhtml" | "xht" => html_plugin::html_mime(path),
         "md" => "text/markdown; charset=utf-8",
         "txt" => "text/plain; charset=utf-8",
         "wasm" => "application/wasm",
@@ -235,16 +251,4 @@ pub(super) fn content_disposition(name: &str) -> String {
     };
     let encoded = utf8_percent_encode(name, NON_ALPHANUMERIC);
     format!("attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}")
-}
-
-pub(super) fn encode_segment(value: &str) -> String {
-    utf8_percent_encode(value, PATH_SEGMENT_SET).to_string()
-}
-
-pub(super) fn encode_path(value: &str) -> String {
-    value
-        .split('/')
-        .map(encode_segment)
-        .collect::<Vec<_>>()
-        .join("/")
 }

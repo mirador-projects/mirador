@@ -1,6 +1,14 @@
 import { isFreshTarget, saveReturnTarget, takeReturnTarget, type ReturnTarget } from '../return-position';
 import { openModal, type ModalHandle } from '../ui/modal';
 import type { IslandCleanup } from '../types';
+import { markMediaEntry, readMediaEntry } from './media-contract';
+import {
+  readActionMenu,
+  revealActionMenuBody,
+  setActionMenuAvailable,
+  setActionMenuOpen,
+  type ActionMenu,
+} from './action-menu';
 
 /**
  * Directory rows keep their action icons visible. The action column is fixed
@@ -140,7 +148,7 @@ function mountRowNavigation(): IslandCleanup {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = event.target as Element | null;
     const row = target?.closest<HTMLElement>('.dir-row');
-    if (!row || row.dataset.media) return;
+    if (!row || readMediaEntry(row)) return;
     if (target?.closest('a, button, summary, input, select, textarea, label, [role="button"], .row-actions, .more-panel')) return;
     const link = row.querySelector<HTMLAnchorElement>('a.nm[href]');
     if (!link) return;
@@ -169,9 +177,7 @@ function mountRowNavigation(): IslandCleanup {
 
 interface RowState {
   actions: HTMLElement;
-  more: HTMLElement;
-  panel: HTMLElement;
-  button: HTMLElement;
+  menu: ActionMenu;
 }
 
 function rowItems(state: RowState): HTMLElement[] {
@@ -179,7 +185,7 @@ function rowItems(state: RowState): HTMLElement[] {
     state.actions.querySelectorAll<HTMLElement>(':scope > .dl:not(.more-btn)'),
   );
   const hidden = Array.from(
-    state.panel.querySelectorAll<HTMLElement>(':scope > .dl'),
+    state.menu.body!.querySelectorAll<HTMLElement>(':scope > .dl'),
   );
   return inline.concat(hidden);
 }
@@ -508,6 +514,17 @@ export function mountDirRows(): IslandCleanup {
   const cleanups: IslandCleanup[] = [];
   cleanups.push(mountDirSort());
   cleanups.push(mountRowNavigation());
+  // Declare the explicit media opener protocol for every media row: the
+  // filename link is the trigger/focus target and the action cell is the
+  // region that never opens the viewer. The media viewer reads only these
+  // attributes instead of guessing row/action classes.
+  for (const row of document.querySelectorAll<HTMLElement>('[data-media][data-media-src]')) {
+    markMediaEntry(
+      row,
+      row.querySelector<HTMLElement>('a.nm'),
+      row.querySelector<HTMLElement>('.row-actions'),
+    );
+  }
   let returnCleanup = applyReturnTarget(takeReturnTarget(window.location.pathname));
   const onRemember = (event: MouseEvent): void => rememberRowPosition(event);
   document.addEventListener('click', onRemember);
@@ -526,11 +543,10 @@ export function mountDirRows(): IslandCleanup {
   for (const row of document.querySelectorAll<HTMLElement>('.dir-row')) {
     const actions = row.querySelector<HTMLElement>('.row-actions');
     const more = actions?.querySelector<HTMLElement>('.row-more');
-    const panel = more?.querySelector<HTMLElement>('.page-actions');
-    const button = more?.querySelector<HTMLElement>('.more-btn');
-    if (!actions || !more || !panel || !button) continue;
+    const menu = more ? readActionMenu(more) : null;
+    if (!actions || !more || !menu || !menu.body) continue;
     if (!actions.querySelector('.dl')) continue;
-    states.push({ actions, more, panel, button });
+    states.push({ actions, menu });
   }
   if (states.length > 0) {
     function apply(): void {
@@ -538,20 +554,22 @@ export function mountDirRows(): IslandCleanup {
       for (const state of states) {
         const items = rowItems(state);
         const total = items.length;
-        const hidden = total > slots;
-        const visible = hidden ? 1 : total;
-        const wasOpen = !state.panel.hidden;
-        state.panel.hidden = !hidden || !wasOpen;
-        state.button.setAttribute('aria-expanded', String(!state.panel.hidden));
-        state.more.hidden = !hidden;
+        const overflow = total > slots;
+        const visible = overflow ? 1 : total;
+        // Row overflow only decides whether the trigger is available and
+        // whether the menu must close; open/closed state itself lives in the
+        // shared action-menu protocol (more.ts owns the click/layer side).
+        setActionMenuAvailable(state.menu, overflow);
+        if (!overflow) setActionMenuOpen(state.menu, false);
+        revealActionMenuBody(state.menu);
         items.forEach((item, index) => {
-          const host = index < visible ? state.actions : state.panel;
+          const host = index < visible ? state.actions : state.menu.body!;
           if (item.parentElement !== host) host.appendChild(item);
         });
         // Keep the "more" trigger as the last item so the popup stays anchored
         // to the right edge of the action column.
-        if (state.more.parentElement !== state.actions) {
-          state.actions.appendChild(state.more);
+        if (state.menu.wrap.parentElement !== state.actions) {
+          state.actions.appendChild(state.menu.wrap);
         }
       }
     }

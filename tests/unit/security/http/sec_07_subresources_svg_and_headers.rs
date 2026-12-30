@@ -5,8 +5,6 @@ use mirador::server::app;
 
 use super::common::*;
 
-const SVG_CSP: &str = "sandbox allow-top-navigation-by-user-activation";
-
 fn sec07_fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     write_files(
@@ -463,7 +461,10 @@ async fn subresource_mime_matrix_and_lightweight_navigation() {
     let (status, headers, body) = get(&limited, "/evil.svg").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, "content-type"), Some("image/svg+xml"));
-    assert_eq!(header(&headers, "content-security-policy"), Some(SVG_CSP));
+    assert_eq!(
+        header(&headers, "content-security-policy"),
+        Some(SVG_SANDBOX_CSP)
+    );
     assert!(body_text(&body).contains("<script>"));
     let (status, headers, body) = get(&limited, "/big.css?download=1").await;
     assert_eq!(status, StatusCode::OK);
@@ -481,8 +482,8 @@ async fn svg_sandbox_and_security_headers() {
     let root = root_of(&dir);
     let main = app(state(&root));
 
-    // SVG always carries the sandbox CSP: direct open, image fetch, download
-    // and archive entries alike.
+    // SVG carries the sandbox CSP for direct open, image fetch and download
+    // here; archive entries are covered by SEC-06.
     for (uri, download) in [("/evil.svg", false), ("/evil.svg?download=1", true)] {
         let (status, headers, body) = get(&main, uri).await;
         assert_eq!(status, StatusCode::OK, "{uri}");
@@ -493,7 +494,7 @@ async fn svg_sandbox_and_security_headers() {
         );
         assert_eq!(
             header(&headers, "content-security-policy"),
-            Some(SVG_CSP),
+            Some(SVG_SANDBOX_CSP),
             "{uri}"
         );
         assert_eq!(header(&headers, "cache-control"), Some("no-store"), "{uri}");
@@ -515,7 +516,10 @@ async fn svg_sandbox_and_security_headers() {
     }
     let (status, headers, _) = get_with(&main, "/evil.svg", &[("Sec-Fetch-Dest", "image")]).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(header(&headers, "content-security-policy"), Some(SVG_CSP));
+    assert_eq!(
+        header(&headers, "content-security-policy"),
+        Some(SVG_SANDBOX_CSP)
+    );
 
     // Main page: nonce-only CSP, no framing header, exact length.
     let (status, headers, body) = get(&main, "/").await;

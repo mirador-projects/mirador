@@ -6,10 +6,10 @@
 //! errors whose `field` points at the offending row input (`root_name_2`,
 //! `root_path_2`) or at the whole list (`root_rows`).
 
-use super::*;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use std::collections::{BTreeMap, HashSet};
-
+use super::super::page::icon;
+use crate::html_escape::escape_html;
 use crate::roots::{DEFAULT_ROOT_NAME, RootEntry, RootMap, RootName, RootSet, resolve_root_path};
 
 /// A settings save failure with an optional form field to reveal and focus.

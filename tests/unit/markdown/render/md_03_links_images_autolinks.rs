@@ -203,6 +203,140 @@ fn link_and_image_share_one_rewrite_rule() {
 }
 
 #[test]
+fn link_resolution_keeps_shared_path_policy_edge_rules() {
+    // Trailing slashes fold away; the query/fragment suffix stays verbatim.
+    assert_eq!(href(&r_at("[a](x/)", "docs/sub/a.md")), Some("/docs/sub/x"));
+    assert_eq!(href(&r_at("[a](/dir/)", "docs/sub/a.md")), Some("/dir"));
+    assert_eq!(
+        href(&r_at("[a](x/?raw=1#h)", "docs/sub/a.md")),
+        Some("/docs/sub/x?raw=1#h")
+    );
+    // `/`, `.` and `..` resolve against the root/document directory; an
+    // escaping `..` leaves the original target untouched.
+    assert_eq!(href(&r_at("[a](/)", "docs/sub/a.md")), Some("/"));
+    assert_eq!(
+        href(&r_at("[a](/?raw=1)", "docs/sub/a.md")),
+        Some("/?raw=1")
+    );
+    assert_eq!(href(&r_at("[a](.)", "docs/sub/a.md")), Some("/docs/sub"));
+    assert_eq!(href(&r_at("[a](..)", "docs/sub/a.md")), Some("/docs"));
+    assert_eq!(href(&r_at("[a](..)", "a.md")), Some(".."));
+    assert_eq!(href(&r_at("[a](.)", "a.md")), Some("/"));
+    // A backslash is a literal Markdown path character, never a separator.
+    assert_eq!(
+        href(&r_at("[a](a\\b.md)", "docs/a.md")),
+        Some("/docs/a%5Cb.md")
+    );
+    // Encoded separators become real segments; an encoded leading slash stays
+    // root-relative instead of turning into a protocol-relative URL.
+    assert_eq!(
+        href(&r_at("[a](sub%2Fb.md)", "docs/a.md")),
+        Some("/docs/sub/b.md")
+    );
+    assert_eq!(href(&r_at("[a](%2Fabs.md)", "docs/a.md")), Some("/abs.md"));
+    assert_eq!(
+        href(&r_at("[a](%2F%2Fcdn.example/x)", "docs/a.md")),
+        Some("/cdn.example/x")
+    );
+    // Double-decoded `..` is validated after decoding.
+    assert_eq!(
+        href(&r_at("[a](%252e%252e/x.md)", "docs/a.md")),
+        Some("/x.md")
+    );
+    assert_eq!(
+        href(&r_at("[a](..%2F..%2F..%2Fout.md)", "docs/sub/a.md")),
+        Some("..%2F..%2F..%2Fout.md")
+    );
+}
+
+#[test]
+fn shared_document_link_policy_parameterizes_markdown_and_offline_rules() {
+    use mirador::path_policy::{
+        LinkResolution, LinkRules, encode_doc_path, encode_link_segments, has_scheme,
+        resolve_doc_link, split_link_suffix,
+    };
+
+    let md = |raw: &str, doc: &str| resolve_doc_link(raw, doc, LinkRules::MARKDOWN);
+    let off = |raw: &str, doc: &str| resolve_doc_link(raw, doc, LinkRules::OFFLINE);
+    let in_root = |segments: &[&str], suffix: &str| LinkResolution::InRoot {
+        segments: segments.iter().map(|s| s.to_string()).collect(),
+        suffix: suffix.to_string(),
+    };
+    let current_doc = |suffix: &str| LinkResolution::CurrentDoc {
+        suffix: suffix.to_string(),
+    };
+
+    // Shared target classification and suffix splitting.
+    assert_eq!(split_link_suffix("a.md?x#y"), ("a.md", "?x#y"));
+    assert_eq!(split_link_suffix("a#y?x"), ("a", "#y?x"));
+    assert_eq!(split_link_suffix("a.md"), ("a.md", ""));
+    assert!(has_scheme("mailto:a@b.com") && has_scheme("custom+scheme:x"));
+    assert!(!has_scheme("a/b:c") && !has_scheme("?a:b") && !has_scheme(":x"));
+
+    // Markdown rules: double strict decode, literal backslashes, whole-target
+    // trim only, NUL left to the segment encoder.
+    assert_eq!(
+        md("sub/b.md?x=1#y", "docs/a.md"),
+        in_root(&["docs", "sub", "b.md"], "?x=1#y")
+    );
+    assert_eq!(md("?raw=1", "docs/a.md"), current_doc("?raw=1"));
+    for verbatim in ["", "#x", "//cdn/x", "https://e/x", "a:b", "%FF.md"] {
+        assert_eq!(
+            md(verbatim, "docs/a.md"),
+            LinkResolution::Verbatim,
+            "{verbatim}"
+        );
+    }
+    assert_eq!(md("..", "a.md"), LinkResolution::Verbatim);
+    assert_eq!(
+        md("a\\b.md", "docs/a.md"),
+        in_root(&["docs", "a\\b.md"], "")
+    );
+    assert_eq!(md("%252e%252e/x", "docs/a.md"), in_root(&["x"], ""));
+    assert_eq!(md("%2F%2Fcdn/x", "docs/a.md"), in_root(&["cdn", "x"], ""));
+    assert_eq!(md("a%00b", "docs/a.md"), in_root(&["docs", "a\0b"], ""));
+    assert_eq!(
+        encode_link_segments(&["docs".to_string(), "a b#c".to_string()]),
+        "docs/a%20b%23c"
+    );
+    assert_eq!(encode_doc_path("docs//a b.md"), "docs/a%20b.md");
+
+    // Offline rules: single lossy decode, backslashes as separators, trimmed
+    // path part, NUL and decoded-absolute paths rejected.
+    assert_eq!(
+        off("sub\\b.md", "docs/a.md"),
+        in_root(&["docs", "sub", "b.md"], "")
+    );
+    assert_eq!(
+        off("a.md ?x", "docs/a.md"),
+        in_root(&["docs", "a.md"], "?x")
+    );
+    assert_eq!(
+        md("a.md ?x", "docs/a.md"),
+        in_root(&["docs", "a.md "], "?x")
+    );
+    assert_eq!(
+        off("%252e%252e/x", "docs/a.md"),
+        in_root(&["docs", "%2e%2e", "x"], "")
+    );
+    assert_eq!(
+        off("%FF.md", "docs/a.md"),
+        in_root(&["docs", "\u{FFFD}.md"], "")
+    );
+    for verbatim in ["a%00b", "%2F%2Fx", "/%2Fx", "file:///etc/passwd"] {
+        assert_eq!(
+            off(verbatim, "docs/a.md"),
+            LinkResolution::Verbatim,
+            "{verbatim}"
+        );
+    }
+    assert_eq!(off("/", "docs/a.md"), in_root(&[], ""));
+    assert_eq!(off(".", "a.md"), in_root(&[], ""));
+    assert_eq!(off("]", "a.md"), in_root(&["]"], ""));
+    assert_eq!(off("?raw=1", "docs/a.md"), current_doc("?raw=1"));
+}
+
+#[test]
 fn reference_links_and_images_share_the_pipeline() {
     let out = r("[文字][r1]\n\n[r1]: https://example.com \"标题\"\n");
     assert!(

@@ -3,6 +3,7 @@ import { formatInWorker, formatOnServer, type FormatFailureInfo } from "../forma
 import { conservativeFormat } from "../format/conservative";
 import { preservesContent } from "../format/content";
 import { showLoading, type LoadingHandle } from "../ui/loading";
+import { SOURCE_FORMAT_CHANGE_EVENT } from "./island-events";
 import { initSoftWrap } from "./source-softwrap";
 import {
   highlightFormatted,
@@ -12,9 +13,10 @@ import {
   mountSmallLineTarget,
 } from "./source-highlight";
 import type { IslandCleanup } from "../types";
+import { HIGHLIGHT_SKIP_CHARS } from "../ui/limits";
 
 const CHUNK_MARGIN = 1500;
-const MAX_HIGHLIGHT_CHARS = 256 * 1024;
+const MAX_HIGHLIGHT_CHARS = HIGHLIGHT_SKIP_CHARS;
 
 function sourceText(source: HTMLElement): string {
   const chunks = source.querySelectorAll<HTMLElement>(
@@ -226,7 +228,7 @@ class FormatController {
   }
 
   private notifyFormatChange(): void {
-    document.dispatchEvent(new CustomEvent("mirador:source-format-change"));
+    document.dispatchEvent(new CustomEvent(SOURCE_FORMAT_CHANGE_EVENT));
   }
 
   private paint(active: boolean): void {

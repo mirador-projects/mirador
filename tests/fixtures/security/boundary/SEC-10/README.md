@@ -12,7 +12,7 @@
 
 ## 动态生成与临时目录
 
-- 第二根、共享物理目录双挂载、越界兄弟目录、根外 symlink、`_nav`/`_archive` 真实文件与真实目录在临时目录生成；加密 ZIP（密码 `secret`，条目 `secret.txt`）在单元测试用 `zip` 写加密条目、集成测试从 ARC-05 夹具复制到临时根，结束后清理。
+- 第二根、共享物理目录双挂载、越界兄弟目录、根外 symlink、`_nav`/`_archive` 真实文件与真实目录在临时目录生成；加密 ZIP（密码 `secret`，条目 `secret.txt`）在单元测试用 `zip` 写加密条目，集成测试用本域 helper 现场写出真实 ZipCrypto 归档到临时根（不引用其他功能点夹具），结束后清理。
 - 单元测试的夹具与请求 helper 拆在同目录 `tests/unit/security/boundary/_sec_10_support.rs`（`_` 前缀 helper），使 `sec_10_multi_root_boundary.rs` 保持 ≤1500 行；集成场景的动态目录/链接/归档 helper 位于 `tests/integration/security/_boundary-10.mjs`。
 - 根级与嵌套加密归档（`encrypted.zip`、`sub/encrypted.zip`）用于校验根作用域取消/重定向/Referer；`zipdir/` 与 `sub/` 用于 folder zip token 跨根绑定。
 

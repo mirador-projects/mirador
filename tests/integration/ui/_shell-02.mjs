@@ -217,12 +217,11 @@ export async function runUi02(t, ctx) {
         allRows(desktopDir, (row) => row.rowColumns === 5 && row.headDisplay === 'grid' && row.headColumns === 5
           && row.toolbarDisplay === 'none' && row.dlLabelDisplay === 'none'), true,
         JSON.stringify(desktopDir.map((row) => [row.w, row.rowColumns, row.headDisplay, row.headColumns, row.toolbarDisplay, row.dlLabelDisplay])));
-      const narrowWraps = allRows(dirRows.filter((row) => row.w <= 360), (row) => row.nameHeight > row.nameLineHeight && row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere');
-      const narrowAllowsWrap = allRows(dirRows.filter((row) => row.w > 360 && row.w <= 420), (row) => row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere');
+      const narrowWraps = allRows(dirRows.filter((row) => row.w <= 420), (row) => row.nameHeight > row.nameLineHeight && row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere');
       const tabletAllowsWrap = allRows(dirRows.filter((row) => row.w === 720), (row) => row.nameWhiteSpace === 'normal' && row.nameOverflowWrap === 'anywhere');
       const wideNowrap = allRows(dirRows.filter((row) => row.w > 720), (row) => row.nameWhiteSpace === 'nowrap');
-      t('UI-02 long file names wrap on narrow widths and never push the page wider',
-        narrowWraps && narrowAllowsWrap && tabletAllowsWrap && wideNowrap,
+      t('UI-02 long file names wrap to multiple lines at 320–420 and never push the page wider',
+        narrowWraps && tabletAllowsWrap && wideNowrap,
         JSON.stringify(dirRows.map((row) => [row.w, row.nameHeight, row.nameLineHeight, row.nameWhiteSpace, row.nameOverflowWrap])));
 
       // ---------- long breadcrumb bounds ----------
@@ -431,6 +430,23 @@ export async function runUi02(t, ctx) {
         pressed && await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false`, 1500), true);
       await pressEscape(page);
       await page.waitFor(`document.getElementById('appearance-pop')?.hidden === true`, 1500);
+      // F15: a component opts into the shared ripple with `data-ripple` even
+      // when its class is not in the central target list.
+      await page.evaluate(`(() => {
+        const b = document.createElement('button');
+        b.id = 'ripple-probe';
+        b.type = 'button';
+        b.dataset.ripple = '';
+        b.textContent = 'ripple';
+        b.style.cssText = 'position:fixed;left:24px;top:120px;width:88px;height:32px;z-index:9999';
+        document.body.appendChild(b);
+      })()`);
+      const probePoint = await pointOf(page, '#ripple-probe');
+      await page.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: probePoint.x, y: probePoint.y, id: 2, force: 1 }] });
+      const optInRipple = await waitUntil(page, `document.querySelector('#ripple-probe')?.classList.contains('is-rippling') === true && document.querySelectorAll('#ripple-probe .md-ripple').length === 1`, { timeout: 1500 });
+      await page.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.evaluate(`document.getElementById('ripple-probe')?.remove()`);
+      t.eq('UI-02 an element with data-ripple opts into the shared ripple without a listed class', optInRipple, true);
       await tapSelector(page, '.island-more .more-btn');
       const afterTap = await page.evaluate(`(() => {
         const btn = document.querySelector('.island-more .more-btn');
@@ -528,6 +544,30 @@ export async function runUi02(t, ctx) {
         !beforeResize.collapsed && beforeResize.island === 'flex' && beforeResize.inline === 'none'
         && narrowed.collapsed && narrowed.metaCollapsed && narrowed.island === 'none' && narrowed.inline === 'block'
         && narrowed.railInside && narrowed.overflow, true, JSON.stringify({ beforeResize, narrowed }));
+      // The same resize must also recompute find/totop avoidance against the
+      // custom rail; open find from the collapsed menu and verify the geometry.
+      await realClick(page, '.island-more .more-btn');
+      await page.mustWaitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 2000, 'mobile more panel');
+      await realClick(page, '.island-more .more-panel #find-open');
+      await page.mustWaitFor(`document.getElementById('find-panel')?.hidden === false`, 2000, 'mobile find panel');
+      const resizedAvoid = await page.evaluate(`(() => {
+        const card = document.querySelector('.content-card').getBoundingClientRect();
+        const railEl = Array.from(document.querySelectorAll('.card-scrollbar')).find((el) => getComputedStyle(el).display !== 'none');
+        const rail = railEl?.getBoundingClientRect();
+        const find = document.querySelector('.find-panel')?.getBoundingClientRect();
+        const totop = document.querySelector('.totop')?.getBoundingClientRect();
+        return {
+          findOpen: document.getElementById('find-panel')?.hidden === false,
+          findInside: Boolean(find && rail && find.left >= card.left && find.right <= rail.left),
+          totopLeft: Boolean(totop && rail && totop.right + 8 <= rail.left),
+          windowY: window.scrollY,
+        };
+      })()`);
+      t.eq('UI-02 resizing to mobile recomputes find/totop avoidance against the custom rail',
+        [resizedAvoid.findOpen, resizedAvoid.findInside, resizedAvoid.totopLeft, resizedAvoid.windowY],
+        [true, true, true, 0], JSON.stringify(resizedAvoid));
+      await realClick(page, '#find-panel .find-close');
+      await page.mustWaitFor(`document.getElementById('find-panel')?.hidden === true`, 2000, 'find panel closed');
       // A second narrow resize rebinds the already-collapsed head: opening 更多
       // afterwards must still show its actions (the inner `.page-actions` slot
       // must not stay hidden).

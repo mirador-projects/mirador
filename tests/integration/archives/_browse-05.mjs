@@ -101,6 +101,8 @@ export async function arc05(t, ctx) {
     const nativeWrong = await nativeUnlock(server.url, 'encrypted.zip/', 'wrong');
     t.eq('native form wrong password stays on the prompt', [nativeWrong.status, nativeWrong.text.includes('archive-unlock-dialog'), nativeWrong.text.includes('密码不正确')], [200, true, true]);
     t.excludes('native form wrong password leaks no content', nativeWrong.text, 'secret payload');
+    const nativeEmpty = await nativeUnlock(server.url, 'encrypted.zip/', '');
+    t.eq('native form empty password stays on the prompt with an inline error', [nativeEmpty.status, nativeEmpty.text.includes('archive-unlock-dialog'), nativeEmpty.text.includes('请输入密码'), nativeEmpty.setCookie], [200, true, true, '']);
     const nativeOk = await nativeUnlock(server.url, 'encrypted.zip/', 'secret');
     t.eq('native form right password redirects', [nativeOk.status, nativeOk.location], [303, '/encrypted.zip/']);
     t.includes('native form success sets the session cookie', nativeOk.setCookie, 'mirador_archive_unlock=');
@@ -201,7 +203,8 @@ export async function arc05(t, ctx) {
     const innerPrompt = await rawFetch(`${server.url}/plain-outer-encrypted.zip/inner.zip/`);
     t.includes('encrypted inner names its layer', innerPrompt.text, 'id="archive-unlock-layer">inner.zip<');
     t.includes('encrypted inner cancels to the outer root', innerPrompt.text, 'data-archive-cancel="/plain-outer-encrypted.zip/"');
-    t.excludes('encrypted inner prompt leaks entries', innerPrompt.text, 'inner.md');
+    t.excludes('encrypted inner prompt leaks entries', innerPrompt.text, 'secret.md');
+    t.excludes('encrypted inner prompt leaks content', innerPrompt.text, 'AES ZIP 秘密');
     const innerOk = await unlockArchive(server.url, 'plain-outer-encrypted.zip/inner.zip/', 'aes-pass');
     const innerLanding = await rawFetch(`${server.url}/plain-outer-encrypted.zip/inner.zip/`, { headers: { cookie: innerOk.cookie } });
     t.includes('encrypted inner lists entries after unlock', innerLanding.text, 'secret.md');
@@ -246,6 +249,9 @@ export async function arc05(t, ctx) {
 
     // Browser: modal dialog, inline errors, unlock, in-archive links, reload,
     // nested layers, plain-outer cancel and nested cancel.
+    const routePattern = /POST \/_archive\?__mirador=archive/g;
+    const routeCount = (text) => (text.match(routePattern) || []).length;
+    let probeBase = 0;
     await ctx.withPage(async (page) => {
       await page.goto(`${server.url}/encrypted-aes.zip/`);
       t.eq('browser prompt becomes a modal dialog', await page.waitFor(`(() => { const d = document.getElementById('archive-unlock-dialog'); return !!d && d.open && d.matches(':modal'); })()`, 4000), true);
@@ -327,13 +333,22 @@ export async function arc05(t, ctx) {
       t.eq('browser cancel leaves the encrypted archive', await page.waitFor(`location.pathname === '/' && document.readyState === 'complete'`, 5000), true);
 
       // Log redaction probe (wrong password, then a second request).
+      probeBase = routeCount(server.log());
       await unlockArchive(server.url, 'encrypted.zip/', 'log-probe-9f3c-secret');
     });
 
     // Verbose log records the unlock route without body/password; config files
     // (profile, run records) never contain any password either.
-    await sleep(300);
-    const log = server.log();
+    // Poll the observable log tail until the probe's unlock route has been
+    // flushed by the child's stderr pipe (no fixed sleep).
+    let log = server.log();
+    const logDeadline = Date.now() + 3000;
+    while (Date.now() < logDeadline) {
+      log = server.log();
+      if (routeCount(log) > probeBase) break;
+      await sleep(25);
+    }
+    t.eq('verbose log flushed the probe unlock route', routeCount(log) > probeBase, true);
     t.excludes('verbose log never contains the probe password', log, 'log-probe-9f3c-secret');
     t.excludes('verbose log never contains archive passwords', `${log}`, 'aes-pass');
     t.includes('verbose log records the unlock route without a body', log, 'POST /_archive?__mirador=archive');

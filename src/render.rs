@@ -7,26 +7,15 @@
 
 use std::fmt::Write as _;
 
-use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
+use percent_encoding::percent_decode_str;
 
 use comrak::html::ChildRendering;
 use comrak::nodes::{AstNode, NodeValue, TableAlignment};
 use comrak::{Arena, Options, create_formatter, parse_document};
 
-const URL_SEGMENT_SET: &AsciiSet = &CONTROLS
-    .add(b' ')
-    .add(b'"')
-    .add(b'#')
-    .add(b'<')
-    .add(b'>')
-    .add(b'?')
-    .add(b'`')
-    .add(b'{')
-    .add(b'}')
-    .add(b'%')
-    .add(b'/')
-    .add(b'\\')
-    .add(b':');
+use crate::path_policy::{
+    LinkResolution, LinkRules, encode_doc_path, encode_link_segments, resolve_doc_link,
+};
 
 #[derive(Debug, Default)]
 struct RenderCtx {
@@ -420,106 +409,20 @@ fn is_safe_link(url: &str) -> bool {
 }
 
 fn rewrite_target(target: &str, doc_rel: &str, link_prefix: &str) -> String {
-    let target = target.trim();
-    if target.is_empty()
-        || target.starts_with('#')
-        || has_scheme(target)
-        || target.starts_with("//")
-    {
-        return target.to_string();
-    }
-    let (path, suffix) = split_suffix(target);
-    if path.is_empty() {
-        let encoded_doc = doc_rel
-            .split('/')
-            .filter(|segment| !segment.is_empty())
-            .map(|segment| utf8_percent_encode(segment, URL_SEGMENT_SET).to_string())
-            .collect::<Vec<_>>()
-            .join("/");
-        if !encoded_doc.is_empty() {
-            return format!("{link_prefix}{encoded_doc}{suffix}");
-        }
-        return target.to_string();
-    }
-    let Some(decoded) = decode_twice(path) else {
-        return target.to_string();
-    };
-
-    let mut segments: Vec<String> = if decoded.starts_with('/') {
-        Vec::new()
-    } else {
-        parent_segments(doc_rel)
-    };
-    let root_relative = decoded.starts_with('/');
-    let mut depth = segments.len();
-
-    for segment in decoded.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                if depth == 0 {
-                    return target.to_string();
-                }
-                segments.pop();
-                depth -= 1;
-            }
-            _ => {
-                segments.push(segment.to_string());
-                depth += 1;
+    // Target classification, decoding, `.`/`..` folding, root-relative
+    // handling and the raw suffix live in `path_policy::resolve_doc_link`.
+    match resolve_doc_link(target, doc_rel, LinkRules::MARKDOWN) {
+        LinkResolution::Verbatim => target.trim().to_string(),
+        LinkResolution::CurrentDoc { suffix } => {
+            let encoded_doc = encode_doc_path(doc_rel);
+            if encoded_doc.is_empty() {
+                target.trim().to_string()
+            } else {
+                format!("{link_prefix}{encoded_doc}{suffix}")
             }
         }
-    }
-
-    let encoded = segments
-        .iter()
-        .map(|segment| utf8_percent_encode(segment, URL_SEGMENT_SET).to_string())
-        .collect::<Vec<_>>()
-        .join("/");
-    if root_relative || !encoded.is_empty() {
-        format!("{link_prefix}{encoded}{suffix}")
-    } else {
-        format!("{link_prefix}{suffix}")
-    }
-}
-
-fn split_suffix(target: &str) -> (&str, &str) {
-    match target.find(['?', '#']) {
-        Some(index) => (&target[..index], &target[index..]),
-        None => (target, ""),
-    }
-}
-
-fn decode_twice(value: &str) -> Option<String> {
-    let once = percent_decode_str(value).decode_utf8().ok()?.to_string();
-    let twice = percent_decode_str(&once).decode_utf8().ok()?.to_string();
-    Some(twice)
-}
-
-fn parent_segments(doc_rel: &str) -> Vec<String> {
-    let mut segments: Vec<String> = doc_rel
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .map(|part| part.to_string())
-        .collect();
-    segments.pop();
-    segments
-}
-
-fn has_scheme(value: &str) -> bool {
-    let mut chars = value.chars();
-    let Some(first) = chars.next() else {
-        return false;
-    };
-    if !first.is_ascii_alphabetic() {
-        return false;
-    }
-    for ch in chars {
-        if ch == ':' {
-            return true;
-        }
-        if !(ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.')) {
-            return false;
+        LinkResolution::InRoot { segments, suffix } => {
+            format!("{link_prefix}{}{suffix}", encode_link_segments(&segments))
         }
     }
-    false
 }

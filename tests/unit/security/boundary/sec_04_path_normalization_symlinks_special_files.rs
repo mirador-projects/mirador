@@ -155,7 +155,12 @@ async fn symlinks_inside_root_work_and_out_of_root_links_are_forbidden() {
         symlink("/dev/null", root.join("devnull")).unwrap();
         let (status, _, body) = get_text(&router, "/devnull").await;
         assert_eq!(status, StatusCode::FORBIDDEN);
-        assert!(!body.contains("devnull"));
+        assert!(body.contains("<h1>无法访问</h1>"), "{body}");
+        assert!(body.contains("无法打开这个地址"), "{body}");
+        assert!(
+            !body.contains("/dev/null"),
+            "device target path must not leak into the error page: {body}"
+        );
     }
 }
 

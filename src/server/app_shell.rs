@@ -10,8 +10,28 @@
 //! Metadata) are served the shell so CLI/HTTP contracts and tests stay on the
 //! server-rendered pages.
 
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::path::Path;
+
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::response::Response;
+
+use crate::archive;
+use crate::html_escape::escape_html;
+
 use super::document::{DocumentHead, document_head};
-use super::*;
+use super::html_files as html_plugin;
+use super::http::html_response;
+use super::mime::{classify, is_text_ext, is_text_name};
+use super::page::{
+    ERROR_NETWORK_MESSAGE, PageKind, app_class, error_page_islands, error_page_template,
+    error_page_titles_json, gap_crumb_html, gap_crumb_wrap, instance_info_html, nav_chrome_html,
+    page_class, page_crumbs, root_attrs, shell_chrome_json, topbar_html, topbar_title_html,
+};
+use super::paths::resolve_path;
+use super::url::{RequestRoot, ResolvedRoute, RouteTarget};
+use super::{AppState, Kind, csp_header, random_nonce};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SkeletonKind {
@@ -31,12 +51,12 @@ impl SkeletonKind {
         }
     }
 
-    fn page_class(self) -> &'static str {
+    fn page_kind(self) -> PageKind {
         match self {
-            Self::Dir => "dir",
-            Self::Doc => "doc",
-            Self::Source => "source",
-            Self::Generic => "other",
+            Self::Dir => PageKind::Dir,
+            Self::Doc => PageKind::Doc,
+            Self::Source => PageKind::Source,
+            Self::Generic => PageKind::Other,
         }
     }
 
@@ -271,17 +291,12 @@ fn skeleton_markup(kind: SkeletonKind) -> String {
 fn shell_response(state: &AppState, root: &RequestRoot, plan: ShellPlan) -> Response {
     let nonce = random_nonce();
     let version = crate::assets::asset_version();
-    let root_display = escape_html(&root.display_name);
+    let attrs = root_attrs(Some(root));
+    let root_display = escape_html(&attrs.name);
     let crumbs = page_crumbs(root, &plan.rel, plan.skeleton.crumbs_kind());
-    let gap_crumb = gap_crumb_html(&crumbs)
-        .map(|crumbs| format!("<div class=\"gap-crumb\">{crumbs}</div>"))
-        .unwrap_or_default();
-    let app_class = if gap_crumb.is_empty() {
-        "app"
-    } else {
-        "app has-gap-crumb"
-    };
-    let page_class = plan.skeleton.page_class();
+    let gap_crumb = gap_crumb_wrap(gap_crumb_html(&crumbs).as_deref());
+    let app_class = app_class(!gap_crumb.is_empty());
+    let page_class = page_class(plan.skeleton.page_kind());
     let current_path = plan.rel.as_str();
     let current_is_dir = if plan.skeleton == SkeletonKind::Dir {
         "1"
@@ -304,16 +319,7 @@ fn shell_response(state: &AppState, root: &RequestRoot, plan: ShellPlan) -> Resp
             scripts: "",
         },
     );
-    let topbar_title = plan
-        .title
-        .as_deref()
-        .map(|title| {
-            format!(
-                "<div class=\"topbar-title\"><h1>{}</h1></div>",
-                escape_html(title)
-            )
-        })
-        .unwrap_or_default();
+    let topbar_title = topbar_title_html(plan.title.as_deref());
     let instance_info = instance_info_html(state, Some(root));
     let topbar = topbar_html(
         &topbar_title,
@@ -321,15 +327,23 @@ fn shell_response(state: &AppState, root: &RequestRoot, plan: ShellPlan) -> Resp
         &crate::theme::palette_options_html(),
         Some(root),
     );
-    let nav_chrome = format!(
-        "<aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root_display}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
-         <div class=\"nav-scrim\" id=\"nav-scrim\"></div>"
-    );
+    let nav_chrome = nav_chrome_html(Some(root));
+    // Error-page contract: the server owns the title table, error card markup,
+    // network failure copy and island manifest; the client clones the inert
+    // template and fills in the heading/message on a failed page API request.
+    let error_islands = escape_html(&error_page_islands(true));
+    let error_titles = escape_html(&error_page_titles_json());
+    let error_message = escape_html(ERROR_NETWORK_MESSAGE);
+    let error_template = error_page_template(&attrs.home);
+    let shell_chrome = escape_html(&shell_chrome_json());
     let skeleton = skeleton_markup(plan.skeleton);
     let html = format!(
         "{head}<body data-totop=\"1\" data-page=\"{page_class}\" data-islands=\"\" data-app-shell=\"1\" \
          data-skeleton=\"{skeleton_key}\" data-route-scene=\"{scene}\" \
          data-asset-version=\"{version}\" \
+         data-shell-chrome=\"{shell_chrome}\" \
+         data-error-islands=\"{error_islands}\" data-error-titles=\"{error_titles}\" \
+         data-error-network-message=\"{error_message}\" \
          data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\" \
          data-root-name=\"{root_display}\" data-root-prefix=\"{root_prefix}\" \
          data-root-home=\"{root_home}\" data-multi-root=\"{multi}\" \
@@ -337,14 +351,15 @@ fn shell_response(state: &AppState, root: &RequestRoot, plan: ShellPlan) -> Resp
          <div class=\"{app_class}\">{topbar}{gap_crumb}{nav_chrome}\
          <div class=\"shell\" id=\"shell\"><main class=\"main\" aria-busy=\"true\">\
          <div class=\"content-card skeleton-card\" aria-busy=\"true\">{skeleton}</div>\
-         </main></div></div></body></html>",
+         </main></div></div>{error_template}</body></html>",
         skeleton_key = plan.skeleton.key(),
         scene = plan.scene,
         current_path = escape_html(current_path),
-        root_prefix = escape_html(root.urls.mount_prefix()),
-        root_home = escape_html(root.urls.root_home()),
-        multi = if root.urls.is_multi() { "1" } else { "0" },
-        nav_api = escape_html(&root.urls.nav_api()),
+        root_prefix = escape_html(&attrs.prefix),
+        root_home = escape_html(&attrs.home),
+        multi = attrs.multi,
+        nav_api = escape_html(&attrs.nav_api),
+        error_template = error_template,
     );
     let extra_headers = vec![("Content-Security-Policy", csp_header(&nonce))];
     html_response(StatusCode::OK, html, false, &extra_headers)

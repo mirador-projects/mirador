@@ -1,0 +1,160 @@
+(node:55494) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 2 feature(s) across 2 module(s) with 1 job(s)
+
+== feature: PLG-04 核心能力与格式化器开关、作用域、设置页卡片与诊断 ==
+  [32mok[0m   unit A disables prettier only in A
+  [32mok[0m   unit A has no source provider left for json
+  [32mok[0m   unit A keeps highlight assets
+  [32mok[0m   unit A keeps built-in markdown rendered
+  [32mok[0m   unit A keeps built-in export actions
+  [32mok[0m   unit A keeps built-in media rows
+  [32mok[0m   unit A keeps browsable directory with core-fs ignored
+  [32mok[0m   unit B keeps prettier enabled
+  [32mok[0m   unit B keeps highlight enabled
+  [32mok[0m   unit B renders markdown
+  [32mok[0m   unit B keeps media despite global [plugins]
+  [32mok[0m   unit B switch for prettier is checked
+  [32mok[0m   unit B page does not list a legacy shared [plugins] diagnostic
+  [32mok[0m   unit B renders no removed ext feature cards
+  [32mok[0m   run unit does not rewrite the legacy global [plugins] file
+  [32mok[0m   run-unit settings page opens via one-time link
+  [32mok[0m   plugin groups render in order
+  [32mok[0m   removed ext feature cards are absent
+  [32mok[0m   plugin section lists the six core cards plus formatter cards
+  [32mok[0m   core plugin cards have no switches
+  [32mok[0m   core cards show the always-on lock
+  [32mok[0m   core-fs card is locked with no switch
+  [32mok[0m   formatter cards render no dependency chips while core provides their dependencies
+  [32mok[0m   core plugin override diagnostic is shown
+  [32mok[0m   shared [plugins] ignore diagnostic is absent from the plugin footer
+  [32mok[0m   core plugin override diagnostic mentions config
+  [32mok[0m   plugin directory path is listed
+  [32mok[0m   every plugin card exposes a help trigger
+  [32mok[0m   every help panel is an initially hidden dialog with copy
+  [32mok[0m   run-unit plugin section omits formatter path inputs
+  [32mok[0m   formatter cards omit stale config-state badges
+  [32mok[0m   prettier switch is unchecked in unit A
+  [32mok[0m   java prettier switch stays checked in unit A
+  [32mok[0m   prettier card help explains handled formats
+  [32mok[0m   disabled formatter card has no status chip
+  [32mok[0m   disabled formatter card shows no stale reason
+  [32mok[0m   disabled formatter card has no failure alert
+  [32mok[0m   present system tool card has no failure alert
+  [32mok[0m   missing system tool card shows an alert
+  [32mok[0m   missing system tool alert names command
+  [32mok[0m   manifest card is listed as active
+  [32mok[0m   broken manifest diagnostic is listed
+  [32mok[0m   healthy manifest card has no alert
+  [32mok[0m   active core and formatter cards contribute no status chips
+  [32mok[0m   toggle prettier off
+  [32mok[0m   toggle java prettier off
+  [32mok[0m   in-place save reports success
+  [32mok[0m   in-place save persists prettier switch
+  [32mok[0m   in-place save persists java prettier switch
+  [32mok[0m   main host still has prettier after in-place save
+  [32mok[0m   main host keeps built-in highlight after in-place save
+  [32mok[0m   in-place save refreshes the switch state
+  [32mok[0m   in-place save does not add a disabled status chip
+  [32mok[0m   in-place save keeps previous status count
+  [32mok[0m   in-place save shows no disabled reason yet
+  [32mok[0m   reloaded settings page keeps the saved switch off
+  [32mok[0m   reloaded settings page still shows stale active status
+  [32mok[0m   save-and-restart invalidates the settings link
+  [32mok[0m   restart applies disabled plugins in the new process
+  [32mok[0m   server answers after plugin restart
+  [32mok[0m   restart lands on the expired-link page
+  [32mok[0m   restart applies disabled prettier to source attrs
+  [32mok[0m   restart keeps built-in highlight assets
+  [32mok[0m   restart keeps source readable
+  [32mok[0m   restarted settings page shows prettier switch off
+  [32mok[0m   restarted settings page shows java prettier switch off
+  [32mok[0m   formatter cards omit a disabled status chip
+  [32mok[0m   formatter cards omit a disabled reason
+  [32mok[0m   disabled formatter card has no failure alert
+  [32mok[0m   restarted settings page keeps the startup status count
+  [32mok[0m   main process sees PATH rustfmt
+  [32mok[0m   main process shows format button
+  [32mok[0m   same PATH settings process sees rustfmt active
+  [32mok[0m   settings page with different PATH loads
+  [32mok[0m   settings process reports rustfmt missing
+  [32mok[0m   settings process reports biome missing
+  [32mok[0m   rustfmt card alert appears only under differing PATH
+  [32mok[0m   rustfmt card alert text is product copy
+
+[PLG-04] PASS=78 FAIL=0
+
+(node:55495) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [plugins/host.mjs] 5.0s
+
+== feature: SET-03 plugins.toml 共享、诊断与 revision ==
+  [32mok[0m   global page loads on a fresh config dir
+  [32mok[0m   missing plugins.toml revision is the empty hash
+  [32mok[0m   default formatter upload limit is 256 MB
+  [32mok[0m   global page renders formatter path rows
+  [32mok[0m   missing plugins.toml disables no diagnostic on the global page
+  [32mok[0m   global page does not surface plugins.toml diagnostics
+  [32mok[0m   run-unit settings page loads with plugins.toml diagnostics
+  [32mok[0m   settings page lists unknown formatter tool diagnostic
+  [32mok[0m   settings page lists zero upload limit diagnostic
+  [32mok[0m   legacy shared [plugins] table is ignored without a diagnostic
+  [32mok[0m   empty formatter path is ignored without diagnostic
+  [32mok[0m   plugins.toml [plugins] override does not reach the host
+  [32mok[0m   host still uses built-in prettier when plugins.toml disables it
+  [32mok[0m   running a unit does not rewrite plugins.toml
+  [32mok[0m   plugins revision hashes the raw plugins.toml bytes
+  [32mok[0m   appending a comment changes the raw byte revision
+  [32mok[0m   stale plugins_revision returns 409
+  [32mok[0m   stale plugins revision explains the conflict
+  [32mok[0m   stale plugins save leaves plugins.toml untouched
+  [32mok[0m   stale plugins save writes no tool file
+  [32mok[0m   global save without plugins_revision is rejected
+  [32mok[0m   missing plugins_revision explains the failure
+  [32mok[0m   missing plugins_revision writes nothing
+  [32mok[0m   stale revision + wrong formatter file fails identity before revision
+  [32mok[0m   missing revision + wrong formatter file reports the missing revision first
+  [32mok[0m   global page reads the seeded upload limit and path
+  [32mok[0m   global save writes formatter paths
+  [32mok[0m   global save keeps the upload limit when the field is omitted
+  [32mok[0m   global save drops the legacy shared [plugins] table
+  [32mok[0m   global save writes the canonical plugins.toml shape
+  [32mok[0m   global save replaces formatter_paths and drops unknown/empty/cleared tools
+  [32mok[0m   global save refreshes the plugins revision to the new raw bytes
+  [32mok[0m   small upload fits the seeded limit
+  [32mok[0m   global save accepts a tool upload under the current limit
+  [32mok[0m   tool file is content-addressed and executable
+  [32mok[0m   tools directory uses 0755 permissions
+  [32mok[0m   plugins.lock is kept after a successful global save
+  [32mok[0m   plugins.toml points at the uploaded tool path
+  [32mok[0m   other formatter paths survive an upload
+  [32mok[0m   uploading the same bytes reuses the content-addressed file
+  [32mok[0m   uploads store the canonical tool path in plugins.toml
+  [32mok[0m   second upload fits the seeded limit
+  [32mok[0m   new bytes create a second content-addressed file
+  [32mok[0m   plugins.toml points at the newest upload path
+  [32mok[0m   upload over the current plugins.toml limit returns 413
+  [32mok[0m   upload limit error names the current limit
+  [32mok[0m   rejected upload writes no config or tool file
+  [32mok[0m   raising the upload limit in the same save accepts the upload
+  [32mok[0m   same-save limit is persisted
+  [32mok[0m   same-save upload is written and referenced
+  [32mok[0m   older tool files are kept alongside the new upload
+  [32mok[0m   global page reflects the new upload limit and revision
+  [32mok[0m   new formatter path + file returns 400
+  [32mok[0m   dual-value error names the formatter
+  [32mok[0m   dual-value conflict writes no config or tool file
+  [32mok[0m   current managed path + file treats the path as echo and replaces it
+  [32mok[0m   echo replacement points plugins.toml at the new tool and keeps the old one
+  [32mok[0m   configured formatter path is used by a newly started unit
+  [32mok[0m   running unit keeps the formatter path loaded at startup
+  [32mok[0m   a later unit picks up the shared plugins.toml change
+
+[SET-03] PASS=60 FAIL=0
+
+(node:55584) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [settings/config.mjs] 1.5s
+
+Features: 2  assertions: 138 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 6.4s

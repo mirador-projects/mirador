@@ -9,11 +9,12 @@ use std::collections::HashMap;
 
 use axum::Router;
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, Method, Uri};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
 use axum::routing::get;
 
-use super::http::asset_response;
+use super::http::{asset_response, plain_error};
+use super::url::asset_route_path;
 use super::{AppState, handle, internal_marker};
 
 use crate::assets::{
@@ -180,8 +181,9 @@ fn asset_payload(spec: &'static AssetSpec) -> Response {
 /// the root keep winning (see `internal_routes_require_marker_and_real_files_win`).
 pub(super) fn with_main_assets(mut router: Router<AppState>) -> Router<AppState> {
     for spec in ASSETS.iter().filter(|spec| spec.main) {
+        let path = asset_route_path(spec.name);
         router = router.route(
-            &format!("/_assets/{}", spec.name),
+            &path,
             get(
                 move |State(state): State<AppState>,
                       method: Method,
@@ -203,14 +205,18 @@ pub(super) fn with_main_assets(mut router: Router<AppState>) -> Router<AppState>
 /// 404s rather than file fallbacks: the settings origin has no file surface.
 pub(super) fn with_settings_assets(mut router: Router<AppState>) -> Router<AppState> {
     for spec in ASSETS.iter().filter(|spec| spec.settings) {
+        let path = asset_route_path(spec.name);
         router = router.route(
-            &format!("/_assets/{}", spec.name),
+            &path,
             get(
                 move |Query(query): Query<HashMap<String, String>>| async move {
                     if internal_marker(&query) == Some("asset") {
                         return asset_payload(spec);
                     }
-                    super::settings_ui::settings_not_found_response(false)
+                    // Same body as the settings-origin 404 (`settings_not_found_response(false)`),
+                    // called through the lower-level http layer so asset routes do not
+                    // depend on settings_ui (breaks the asset_routes ↔ settings_ui cycle).
+                    plain_error(StatusCode::NOT_FOUND, "页面不存在", false)
                 },
             ),
         );

@@ -204,7 +204,17 @@ mod dlv_05_test_infrastructure {
         ] {
             assert!(runner.contains(marker), "runner missing {marker}");
         }
-        let harness = text("tests/support/harness.mjs");
+        // The harness is split by responsibility under tests/support/harness/
+        // behind a compatibility facade; aggregate the support sources so the
+        // infrastructure contract follows the implementation modules.
+        let mut harness = text("tests/support/harness.mjs");
+        harness.push_str(&text("tests/support/runtime-contract.mjs"));
+        harness.push_str(&text("tests/support/layout.mjs"));
+        for module in [
+            "common", "checker", "http", "proc", "runtime", "settings", "browser", "pty", "tls",
+        ] {
+            harness.push_str(&text(&format!("tests/support/harness/{module}.mjs")));
+        }
         for marker in [
             "export async function copyFixture",
             "export async function withServer",

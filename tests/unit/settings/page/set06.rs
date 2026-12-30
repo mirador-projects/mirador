@@ -265,20 +265,35 @@ async fn global_picker_selected_uploaded_echo_and_dual_value_rules() {
         payload["error"],
         "格式化器 biome 不能既填路径又上传文件，请刷新页面后重试。"
     );
-    assert_eq!(payload["field"], serde_json::Value::Null);
+    assert_eq!(payload["field"], "formatter_path_biome");
     assert_eq!(std::fs::read(&plugins_path).unwrap(), before_conflict);
     assert!(!tools_dir.exists(), "conflict must not create tools/");
 
     // Path validation (400) runs before the dual-value check.
+    let mut unknown = global_form(&h);
+    unknown.set("formatter_path_nope", "/tmp/nope");
+    let reply = h.post(&cookie, &unknown, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let payload = reply.json();
+    assert_eq!(payload["error"], "不支持的格式化工具：nope");
+    assert_eq!(payload["field"], "formatter_path_nope");
+
+    let mut newline = global_form(&h);
+    newline.set("formatter_path_biome", "/tmp/a\nb");
+    let reply = h.post(&cookie, &newline, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let payload = reply.json();
+    assert_eq!(payload["error"], "biome 的路径格式不正确");
+    assert_eq!(payload["field"], "formatter_path_biome");
+
     let mut relative = global_form(&h);
     relative.set("formatter_path_biome", "bin/biome");
     relative.file("formatter_file_biome", "biome", b"#!/bin/sh\n".to_vec());
     let reply = h.post(&cookie, &relative, true, &[]).await;
     assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
-    assert_eq!(
-        reply.json()["error"],
-        "biome 的路径必须是服务器上的绝对路径"
-    );
+    let payload = reply.json();
+    assert_eq!(payload["error"], "biome 的路径必须是服务器上的绝对路径");
+    assert_eq!(payload["field"], "formatter_path_biome");
 
     // The upload limit (413) runs before the dual-value check.
     let mut too_big = global_form(&h);
@@ -299,6 +314,7 @@ async fn global_picker_selected_uploaded_echo_and_dual_value_rules() {
             .unwrap()
             .contains("可执行文件超过上传上限（1 字节）")
     );
+    assert_eq!(reply.json()["field"], "format_max_upload_bytes_value");
 
     // The current saved path is the old-page echo: the upload replaces it.
     // Successful upload probes need a runnable script, so they are Unix-only;
@@ -642,4 +658,76 @@ async fn global_save_collects_every_formatter_identity_error_and_writes_nothing(
         loaded.formatter_paths.get("ruff").map(String::as_str),
         Some(ruff_tool.to_string_lossy().as_ref())
     );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn global_save_checks_formatter_identity_before_plugins_revision() {
+    let h = Harness::global();
+    let cookie = h.login().await;
+    let plugins_path = h.base_dir.join("plugins.toml");
+    let tools_dir = h.base_dir.join("tools");
+    let wrong_bytes = b"#!/bin/sh\necho 'not a formatter'\nexit 0\n".to_vec();
+    let before_plugins = std::fs::read(&plugins_path).ok();
+    let stale_revision = "0".repeat(64);
+
+    // Old revision + wrong upload: identity validation returns 400 before revision 409.
+    let mut stale = global_form(&h);
+    stale.set("plugins_revision", &stale_revision);
+    stale.file("formatter_file_biome", "wrong-biome", wrong_bytes.clone());
+    let reply = h.post(&cookie, &stale, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let payload = reply.json();
+    assert_eq!(payload["ok"], false);
+    assert_eq!(payload["error"], "有 1 个格式化器未通过校验。");
+    assert_eq!(payload["field"], "formatter_path_biome");
+    assert_eq!(
+        payload["errors"],
+        serde_json::json!([{
+            "field": "formatter_path_biome",
+            "message": "上传的文件不是 Biome 格式化器，请选择对应的可执行文件。",
+        }])
+    );
+    assert_eq!(std::fs::read(&plugins_path).ok(), before_plugins);
+    assert!(
+        !tools_dir.exists(),
+        "identity failure must not create tools/"
+    );
+
+    // Missing revision + wrong upload: missing revision is rejected before identity.
+    let mut missing = global_form(&h);
+    missing.remove("plugins_revision");
+    missing.file("formatter_file_biome", "wrong-biome", wrong_bytes);
+    let reply = h.post(&cookie, &missing, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{}", reply.body);
+    let payload = reply.json();
+    assert_eq!(payload["ok"], false);
+    assert_eq!(
+        payload["error"],
+        "全局设置页缺少配置版本，请刷新设置页后重试"
+    );
+    assert_eq!(std::fs::read(&plugins_path).ok(), before_plugins);
+    assert!(!tools_dir.exists());
+
+    // Old revision with a valid path (a nonexistent server path is not probed)
+    // reaches the revision check and returns 409 without writing anything.
+    let mut stale_path = global_form(&h);
+    stale_path.set("plugins_revision", &stale_revision);
+    stale_path.set(
+        "formatter_path_biome",
+        h.base_dir.join("no-such-biome").to_string_lossy(),
+    );
+    let reply = h.post(&cookie, &stale_path, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::CONFLICT, "{}", reply.body);
+    let payload = reply.json();
+    assert!(
+        payload["error"]
+            .as_str()
+            .unwrap_or("")
+            .contains("插件配置已被其他实例修改"),
+        "{}",
+        reply.body
+    );
+    assert_eq!(std::fs::read(&plugins_path).ok(), before_plugins);
+    assert!(!tools_dir.exists());
 }

@@ -3,40 +3,29 @@
  * or closing the page invalidates the server-side session. Reloading the page
  * keeps the session, and session expiry/restart replaces the form with a
  * clear locked message instead of silently dropping edits into a 404.
+ *
+ * This module keeps the session state and save/confirm orchestration. The
+ * field reads, size-field math, validation, confirmation rendering and lock
+ * transport live in focused sibling modules; DOM lookups are resolved once in
+ * the constructor against an injectable root (default `document`).
  */
-import { copyWithFeedback } from "../copy-feedback";
-import { showToast } from "../utils";
-import { enableHelpTips } from "../help-tip";
-import { mountSettingsHelp } from "./settings-help";
-import { RootsEditor, isRootRowFieldName } from "./settings-roots";
-import {
-  clearConfirmErrors,
-  focusFieldTarget,
-  renderConfirmErrors,
-  setInlineFieldError,
-} from "./settings-errors";
+import { focusFieldTarget, renderConfirmErrors, setInlineFieldError } from "./settings-errors";
+import { RootsEditor } from "./settings-roots";
+import { resolveSettingsDom, type SettingsDom } from "./settings-dom";
+import { lockSettingsSession } from "./settings-session-lock";
+import * as confirm from "./settings-confirm";
+import * as fields from "./settings-fields";
+import * as size from "./settings-size";
+import * as validation from "./settings-validation";
+import type {
+  FieldEdit,
+  FieldState,
+  FinalChange,
+  SettingsFieldElement,
+} from "./settings-fields";
 
-const SIZE_FIELD_LABELS: Record<string, string> = {
-  max_preview: "预览上限",
-  export_max_bytes: "导出资源上限",
-  archive_max_bytes: "压缩包最大体积",
-  archive_max_extracted_bytes: "压缩包解压后总量上限",
-  archive_max_entry_bytes: "压缩包单条目大小上限",
-  archive_cache_bytes: "压缩包解压缓存上限",
-  folder_zip_max_bytes: "文件夹打包临时 zip 上限",
-  format_max_upload_bytes: "格式化器上传上限",
-  format_max_output_bytes: "格式化输出上限",
-};
-const SIZE_FIELD_NAMES = Object.keys(SIZE_FIELD_LABELS);
-const ZERO_ALLOWED_SIZE_FIELDS = new Set(["max_preview", "export_max_bytes"]);
-const POSITIVE_INTEGER_FIELDS: Record<string, { label: string; max?: number }> =
-  {
-    archive_max_entries: { label: "压缩包最多条目数" },
-    format_max_concurrency: { label: "格式化并发数", max: 16 },
-  };
+export type { FinalChange, SettingsFieldElement } from "./settings-fields";
 
-export type SettingsFieldElement =
-  HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 export type SaveErrorPayload = {
   ok?: boolean;
   error?: string;
@@ -57,8 +46,11 @@ type NavigationLike = {
   ) => void;
 };
 
-export function showSessionEnded(message: string): void {
-  const main = document.querySelector(".settings-standalone-main");
+export function showSessionEnded(
+  message: string,
+  root: ParentNode = document,
+): void {
+  const main = root.querySelector(".settings-standalone-main");
   if (!main) return;
   const card = document.createElement("div");
   card.className = "content-card settings-standalone-card";
@@ -75,24 +67,6 @@ export function showSessionEnded(message: string): void {
   main.replaceChildren(card);
 }
 
-type FieldState = {
-  value: string;
-  checked?: boolean;
-  /** Path picker only: the saved managed file is shown as 「已上传」. */
-  uploaded?: boolean;
-  /** Path picker only: a local file pending upload in this save. */
-  file?: string;
-};
-
-type FieldEdit = {
-  element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-  label: string;
-  before: string;
-  after: string;
-};
-
-export type FinalChange = { label: string; value: string; section: string };
-
 export type SaveOutcome =
   | {
       ok: true;
@@ -106,310 +80,116 @@ export type SaveOutcome =
 
 export type SaveSuccessOutcome = Extract<SaveOutcome, { ok: true }>;
 
-/** Interaction layer for the standalone settings page. */
-
-/** Shared state and helpers for the standalone settings page controller. */
+/** Shared state and orchestration for the standalone settings page controller. */
 export abstract class SettingsSession {
   abstract submitSettings(): Promise<void>;
 
-  private page = document.getElementById("settings-page") as HTMLElement;
-  private lockUrl = "/settings/lock?__mirador=settings";
+  protected readonly dom: SettingsDom;
   protected keepUnlocked = false;
   protected skipLockOnUnload = false;
   protected lock = (): void => {
-    if (this.keepUnlocked || this.skipLockOnUnload) return;
-    this.keepUnlocked = true;
-    try {
-      if (!navigator.sendBeacon || !navigator.sendBeacon(this.lockUrl)) {
-        void fetch(this.lockUrl, {
-          method: "POST",
-          credentials: "same-origin",
-          keepalive: true,
-        });
-      }
-    } catch {
-      void fetch(this.lockUrl, {
-        method: "POST",
-        credentials: "same-origin",
-        keepalive: true,
-      });
-    }
+    lockSettingsSession({
+      isSuppressed: () => this.keepUnlocked || this.skipLockOnUnload,
+      markLocked: () => {
+        this.keepUnlocked = true;
+      },
+    });
   };
   protected navigation = (window as Window & { navigation?: NavigationLike })
     .navigation;
-  protected form =
-    this.page.querySelector<HTMLFormElement>("form.settings-form");
-  protected confirmDialog = document.getElementById(
-    "settings-confirm-dialog",
-  ) as HTMLDialogElement | null;
-  protected confirmDialogForm = document.getElementById(
-    "settings-confirm-form",
-  );
-  private confirmChangesList = document.getElementById(
-    "settings-confirm-changes-list",
-  );
-  private confirmDesc = document.getElementById("settings-confirm-desc");
-  protected baselineInput = document.getElementById(
-    "settings-unit-baseline",
-  ) as HTMLInputElement | null;
+  protected form: HTMLFormElement | null;
+  protected confirmDialog: HTMLDialogElement | null;
+  protected confirmDialogForm: HTMLFormElement | null;
+  protected baselineInput: HTMLInputElement | null;
   protected baselineValues: Record<string, string> = {};
-  protected confirmCancel = document.getElementById("settings-confirm-cancel");
-  protected confirmConfirm = document.getElementById(
-    "settings-confirm-confirm",
-  ) as HTMLButtonElement | null;
-  protected confirmError = document.getElementById("settings-confirm-error");
-  private confirmErrorArea = document.getElementById(
-    "settings-confirm-error-area",
-  );
-  protected confirmGoto = document.getElementById(
-    "settings-confirm-goto",
-  ) as HTMLButtonElement | null;
+  protected confirmCancel: HTMLElement | null;
+  protected confirmConfirm: HTMLButtonElement | null;
+  protected confirmError: HTMLElement | null;
+  protected confirmGoto: HTMLButtonElement | null;
   protected pendingSubmitter: HTMLButtonElement | null = null;
   protected saving = false;
   protected confirmFieldTarget: HTMLElement | null = null;
   protected rootsEditor: RootsEditor | null = null;
-  private lastInvalidTarget: HTMLElement | null = null;
-  private ignoredFieldNames = new Set([
-    "csrf",
-    "action",
-    "plugins_revision",
-    "plugins_form",
-    ...SIZE_FIELD_NAMES.map((name) => `${name}_value`),
-    ...SIZE_FIELD_NAMES.map((name) => `${name}_unit`),
-  ]);
   protected initialFields = new Map<string, FieldState>();
-  private summarySections = Array.from(
-    document.querySelectorAll<HTMLDetailsElement>("details.settings-group"),
-  );
-  protected sessionMs = Number(this.page.dataset.sessionMs || "0");
+  protected sessionMs: number;
+  private lastInvalidTarget: HTMLElement | null = null;
+  private readonly summarySections: HTMLDetailsElement[];
 
-  editableFields(): Array<
-    HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
-  > {
-    if (!this.form) return [];
-    const elements = Array.from(this.form.elements);
-    const fields: Array<
-      HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
-    > = [];
-    for (const element of elements) {
-      if (!(
-        element instanceof HTMLInputElement ||
-        element instanceof HTMLSelectElement ||
-        element instanceof HTMLTextAreaElement
-      )) {
-        continue;
-      }
-      if (!element.name || this.ignoredFieldNames.has(element.name)) continue;
-      if (isRootRowFieldName(element.name)) continue;
-      // A `.path-picker` is one field: the path input represents the slot
-      // (its picker-aware state below carries the selected/uploaded state), so
-      // the paired file input must not add a second entry.
-      if (element instanceof HTMLInputElement && element.type === "file")
-        continue;
-      fields.push(element);
-    }
-    return fields;
+  constructor(root: ParentNode = document) {
+    this.dom = resolveSettingsDom(root);
+    this.form = this.dom.form;
+    this.confirmDialog = this.dom.confirmDialog;
+    this.confirmDialogForm = this.dom.confirmDialogForm;
+    this.baselineInput = this.dom.baselineInput;
+    this.confirmCancel = this.dom.confirmCancel;
+    this.confirmConfirm = this.dom.confirmConfirm;
+    this.confirmError = this.dom.confirmError;
+    this.confirmGoto = this.dom.confirmGoto;
+    this.sessionMs = this.dom.sessionMs;
+    this.summarySections = this.dom.summarySections;
   }
 
-  fieldState(
-    element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
-  ): FieldState {
-    if (element instanceof HTMLInputElement && element.type === "checkbox") {
-      return { value: "", checked: element.checked };
-    }
-    if (this.isPickerInput(element)) {
-      const picker = element.closest<HTMLElement>(".path-picker");
-      const fileInput = picker?.querySelector<HTMLInputElement>(
-        ".path-picker-file",
-      );
-      return {
-        value: element.value,
-        uploaded: Boolean(picker?.classList.contains("is-uploaded")),
-        file: fileInput?.files?.[0]?.name || "",
-      };
-    }
-    return { value: element.value };
+  editableFields(): SettingsFieldElement[] {
+    return fields.editableFields(this.form);
+  }
+
+  fieldState(element: SettingsFieldElement): FieldState {
+    return fields.fieldState(element);
   }
 
   isPickerInput(element: Element): element is HTMLInputElement {
-    return (
-      element instanceof HTMLInputElement &&
-      element.classList.contains("path-picker-input")
-    );
+    return fields.isPickerInput(element);
   }
 
   statesEqual(left: FieldState, right: FieldState): boolean {
-    return (
-      left.value === right.value &&
-      left.checked === right.checked &&
-      Boolean(left.uploaded) === Boolean(right.uploaded) &&
-      (left.file || "") === (right.file || "")
-    );
+    return fields.statesEqual(left, right);
   }
 
   /** TLS pickers are disabled and ignored while 「移除 TLS 配置」 is checked. */
   isTlsPickerIgnored(element: Element): boolean {
-    const name = (element as { name?: string }).name || "";
-    if (name !== "tls_cert_path" && name !== "tls_key_path") return false;
-    const clear = this.form?.querySelector<HTMLInputElement>(
-      'input[name="tls_clear"]',
-    );
-    return Boolean(clear?.checked);
+    return fields.isTlsPickerIgnored(this.form, element);
   }
 
   formatSizeDisplay(raw: string): string {
-    const text = raw.trim();
-    if (text === "0") return "0（不限制）";
-    const match = /^(\d+)([KkMmGg])?$/.exec(text);
-    if (!match) return text;
-    const number = match[1];
-    const unit = match[2]?.toUpperCase();
-    if (!unit) return `${number} 字节`;
-    const labels: Record<string, string> = { K: "KB", M: "MB", G: "GB" };
-    return `${number} ${labels[unit] ?? unit}`;
+    return size.formatSizeDisplay(raw);
   }
 
   fieldDisplay(
-    element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+    element: SettingsFieldElement,
     state: FieldState,
     baseline?: FieldState,
   ): string {
-    if (this.isPickerInput(element)) {
-      if (state.file) return `上传 ${state.file}`;
-      if (state.uploaded) return "已上传";
-      if (baseline?.uploaded && state.value === "") return "已移除";
-      return state.value === "" ? "（空）" : state.value;
-    }
-    if (element instanceof HTMLInputElement && element.type === "checkbox") {
-      return state.checked ? "开启" : "关闭";
-    }
-    if (element instanceof HTMLSelectElement) {
-      const option = Array.from(element.options).find(
-        (candidate) => candidate.value === state.value,
-      );
-      const text = option?.textContent?.trim();
-      if (text) return text;
-    }
-    if (SIZE_FIELD_NAMES.includes(element.name)) {
-      return this.formatSizeDisplay(state.value);
-    }
-    return state.value === "" ? "（空）" : state.value;
+    return fields.fieldDisplay(element, state, baseline);
   }
 
   fieldLabel(element: HTMLElement): string {
-    const explicit = element.dataset.label?.trim();
-    if (explicit) return explicit;
-    const card = element.closest<HTMLElement>(".plugin-card");
-    if (card) {
-      const name = card
-        .querySelector<HTMLElement>(".plugin-name")
-        ?.textContent?.trim();
-      if (name) return name;
-    }
-    const label = element.closest<HTMLElement>("label, .settings-field");
-    const span = label?.querySelector<HTMLElement>("span");
-    if (span) {
-      const clone = span.cloneNode(true) as HTMLElement;
-      clone
-        .querySelectorAll(".field-help-trigger")
-        .forEach((node) => node.remove());
-      const text = clone.textContent?.trim();
-      if (text) return text;
-    }
-    return (element as { name?: string }).name || "";
+    return fields.fieldLabel(element);
   }
 
   collectFieldEdits(): FieldEdit[] {
-    const edits: FieldEdit[] = [];
-    for (const element of this.editableFields()) {
-      if (this.isTlsPickerIgnored(element)) continue;
-      const initial = this.initialFields.get(element.name);
-      if (!initial) continue;
-      const now = this.fieldState(element);
-      if (this.statesEqual(initial, now)) continue;
-      edits.push({
-        element,
-        label: this.fieldLabel(element),
-        before: this.fieldDisplay(element, initial),
-        after: this.fieldDisplay(element, now, initial),
-      });
-    }
-    return edits;
+    return fields.collectFieldEdits(this.form, this.initialFields);
   }
 
-  fieldSection(
-    element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
-  ): string {
-    const group = element.closest<HTMLDetailsElement>("details.settings-group");
-    const title = group
-      ?.querySelector<HTMLElement>(".settings-summary-title")
-      ?.textContent?.trim();
-    return title || "其他";
+  fieldSection(element: SettingsFieldElement): string {
+    return fields.fieldSection(element);
   }
 
   collectFinalChanges(): FinalChange[] {
-    const changes: FinalChange[] = [];
-    for (const element of this.editableFields()) {
-      if (this.isTlsPickerIgnored(element)) continue;
-      const initial = this.initialFields.get(element.name);
-      if (!initial) continue;
-      let baseline = initial;
-      if (
-        Object.prototype.hasOwnProperty.call(this.baselineValues, element.name)
-      ) {
-        const raw = String(this.baselineValues[element.name] ?? "");
-        if (this.isPickerInput(element)) {
-          baseline = {
-            value: raw,
-            uploaded: this.baselineValues[`${element.name}__uploaded`] === "1",
-          };
-        } else {
-          baseline =
-            element instanceof HTMLInputElement && element.type === "checkbox"
-              ? { value: "", checked: raw === "true" }
-              : { value: raw };
-        }
-      }
-      const now = this.fieldState(element);
-      if (this.statesEqual(baseline, now)) continue;
-      changes.push({
-        label: this.fieldLabel(element),
-        value: this.fieldDisplay(element, now, baseline),
-        section: this.fieldSection(element),
-      });
-    }
-    const rootChange = this.rootsEditor?.collectChange() ?? null;
-    if (rootChange) {
-      // Rows live inside 服务 after host/port; keep that group order in the
-      // confirmation list even when only the roots and a later group changed.
-      let index = changes.findIndex(
-        (change) => change.section !== rootChange.section,
-      );
-      if (index === -1) index = changes.length;
-      changes.splice(index, 0, rootChange);
-    }
-    return changes;
+    return fields.collectFinalChanges(
+      this.form,
+      this.initialFields,
+      this.baselineValues,
+      this.rootsEditor,
+    );
   }
 
   updateSummaryFlags(): void {
-    const edits = this.collectFieldEdits();
-    for (const section of this.summarySections) {
-      const slot = section.querySelector<HTMLElement>("[data-summary-flags]");
-      if (!slot) continue;
-      slot.replaceChildren();
-      const editCount =
-        edits.filter(
-          (edit) =>
-            edit.element.closest<HTMLElement>("details.settings-group") ===
-            section,
-        ).length + this.extraSummaryEdits(section);
-      if (editCount > 0) {
-        const flag = document.createElement("span");
-        flag.className = "settings-summary-flag is-dirty";
-        flag.textContent = `已修改 ${editCount} 项`;
-        slot.appendChild(flag);
-      }
-    }
+    fields.updateSummaryFlags({
+      form: this.form,
+      initialFields: this.initialFields,
+      sections: this.summarySections,
+      extraEdits: (section) => this.extraSummaryEdits(section),
+    });
   }
 
   protected extraSummaryEdits(section: HTMLElement): number {
@@ -417,208 +197,47 @@ export abstract class SettingsSession {
   }
 
   sizeFieldElements(name: string) {
-    const valueInput =
-      this.form?.querySelector<HTMLInputElement>(
-        `input[name="${name}_value"]`,
-      ) ?? null;
-    const unitSelect =
-      this.form?.querySelector<HTMLSelectElement>(
-        `select[name="${name}_unit"]`,
-      ) ?? null;
-    const hiddenInput =
-      this.form?.querySelector<HTMLInputElement>(`input[name="${name}"]`) ??
-      null;
-    return { valueInput, unitSelect, hiddenInput };
+    return size.sizeFieldElements(this.form, name);
   }
 
   combineSizeValue(name: string): string {
-    const { valueInput, unitSelect } = this.sizeFieldElements(name);
-    const number = valueInput?.value.trim() ?? "";
-    const unit = unitSelect?.value || "B";
-    if (number === "0") return "0";
-    return unit === "B" ? number : `${number}${unit}`;
+    return size.combineSizeValue(this.form, name);
   }
 
   syncSizeInputs(): void {
-    for (const name of SIZE_FIELD_NAMES) {
-      const { hiddenInput } = this.sizeFieldElements(name);
-      if (hiddenInput) hiddenInput.value = this.combineSizeValue(name);
-    }
+    size.syncSizeInputs(this.form);
   }
 
-  setFieldError(
-    element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
-    message: string,
-  ): void {
+  setFieldError(element: SettingsFieldElement, message: string): void {
     if (this.rootsEditor?.setRootFieldError(element, message)) return;
     setInlineFieldError(element, message);
   }
 
   validateSizeField(name: string): string {
-    const { valueInput, unitSelect } = this.sizeFieldElements(name);
-    if (!valueInput) return "";
-    const label = SIZE_FIELD_LABELS[name] || name;
-    const number = valueInput.value.trim();
-    if (!number) return `${label}不能为空`;
-    if (!/^[0-9]+$/.test(number)) {
-      return `${label}${ZERO_ALLOWED_SIZE_FIELDS.has(name) ? "必须是 0 或正整数" : "必须是正整数"}`;
-    }
-    const unit = unitSelect?.value || "B";
-    if (!["B", "K", "M", "G"].includes(unit)) return `${label}单位无效`;
-    if (number === "0") {
-      return ZERO_ALLOWED_SIZE_FIELDS.has(name)
-        ? ""
-        : `${label}必须大于 0`;
-    }
-    const multiplier =
-      unit === "B"
-        ? 1n
-        : unit === "K"
-          ? 1024n
-          : unit === "M"
-            ? 1048576n
-            : 1073741824n;
-    try {
-      if (BigInt(number) * multiplier > 18446744073709551615n)
-        return `${label}数值过大`;
-    } catch {
-      return `${label}必须是 0 或正整数`;
-    }
-    return "";
+    return size.validateSizeField(this.form, name);
   }
 
-  validateFieldElement(
-    element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
-  ): string {
-    const name = element.name;
-    const value = element.value.trim();
-    if (isRootRowFieldName(name)) {
-      return this.rootsEditor?.fieldMessage(name) ?? "";
-    }
-    const isAbsPath = (raw: string): boolean =>
-      /^(\/|[A-Za-z]:[\\/])/.test(raw);
-    if (name === "host") {
-      if (!value) return "监听地址不能为空";
-      if (/\s/.test(value)) return "监听地址不能包含空白字符";
-      return "";
-    }
-    if (
-      name === "port" ||
-      name === "port_tries" ||
-      name === "settings_port"
-    ) {
-      const labels: Record<string, string> = {
-        port: "监听端口",
-        port_tries: "端口回退次数",
-        settings_port: "设置页端口",
-      };
-      const label = labels[name];
-      const required = name === "port" || name === "port_tries";
-      if (!value) return required ? `${label}不能为空` : "";
-      if (!/^[0-9]+$/.test(value)) return `${label}必须是 0–65535 的整数`;
-      const number = Number(value);
-      if (!Number.isSafeInteger(number) || number < 0 || number > 65535) {
-        return `${label}必须是 0–65535 的整数`;
-      }
-      return "";
-    }
-    const sizeBase = name.endsWith("_value")
-      ? name.slice(0, -"_value".length)
-      : "";
-    if (sizeBase && SIZE_FIELD_NAMES.includes(sizeBase))
-      return this.validateSizeField(sizeBase);
-    const integerSpec = POSITIVE_INTEGER_FIELDS[name];
-    if (integerSpec) {
-      if (!value) return `${integerSpec.label}不能为空`;
-      if (!/^[0-9]+$/.test(value)) return `${integerSpec.label}必须是正整数`;
-      const number = Number(value);
-      if (!Number.isSafeInteger(number)) return `${integerSpec.label}数值过大`;
-      if (
-        number < 1 ||
-        (integerSpec.max !== undefined && number > integerSpec.max)
-      ) {
-        return integerSpec.max !== undefined
-          ? `${integerSpec.label}必须在 1–${integerSpec.max} 之间`
-          : `${integerSpec.label}必须大于 0`;
-      }
-      return "";
-    }
-    if (name === "export_max_pages" || name === "export_max_depth") {
-      const label =
-        name === "export_max_pages" ? "导出最大页数" : "导出最大深度";
-      if (!value) return `${label}不能为空`;
-      if (!/^[0-9]+$/.test(value) || Number(value) > 4294967295) {
-        return `${label}必须是非负整数`;
-      }
-      return "";
-    }
-    if (name === "archive_max_depth") {
-      if (!value) return "压缩包最大嵌套深度不能为空";
-      if (!/^[0-9]+$/.test(value) || Number(value) < 1 || Number(value) > 5) {
-        return "压缩包最大嵌套深度必须是 1–5 的整数";
-      }
-      return "";
-    }
-    if (name === "tls_cert_path" || name === "tls_key_path") {
-      if (value && !isAbsPath(value)) return "TLS 路径必须是服务器上的绝对路径";
-      return "";
-    }
-    if (name.startsWith("formatter_path_") && value && !isAbsPath(value)) {
-      return "格式化器路径必须是服务器上的绝对路径";
-    }
-    return "";
+  validateFieldElement(element: SettingsFieldElement): string {
+    return validation.validateFieldElement(element, {
+      form: this.form,
+      rootsEditor: this.rootsEditor,
+    });
   }
 
   sizeBaseName(element: Element): string {
-    const name = (element as HTMLInputElement | HTMLSelectElement).name || "";
-    for (const suffix of ["_value", "_unit"]) {
-      if (name.endsWith(suffix)) {
-        const base = name.slice(0, -suffix.length);
-        if (SIZE_FIELD_NAMES.includes(base)) return base;
-      }
-    }
-    return "";
+    return size.sizeBaseName(element);
   }
 
   sizeInputFor(element: Element): HTMLInputElement | null {
-    const base = this.sizeBaseName(element);
-    return base ? this.sizeFieldElements(base).valueInput : null;
+    return size.sizeInputFor(this.form, element);
   }
 
-  validationElements(): Array<
-    HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
-  > {
-    const fields = this.editableFields().filter(
-      (element) =>
-        !(element instanceof HTMLInputElement && element.type === "hidden"),
-    );
-    // Root row inputs are skipped by the generic diff but validated in place,
-    // so the first error follows the visible order (host, port, roots, ...).
-    for (const rootInput of this.rootsEditor?.inputs() ?? []) {
-      const index = fields.findIndex(
-        (field) =>
-          (rootInput.compareDocumentPosition(field) &
-            Node.DOCUMENT_POSITION_FOLLOWING) !==
-          0,
-      );
-      if (index === -1) fields.push(rootInput);
-      else fields.splice(index, 0, rootInput);
-    }
-    for (const name of SIZE_FIELD_NAMES) {
-      const { valueInput } = this.sizeFieldElements(name);
-      if (valueInput) fields.push(valueInput);
-    }
-    return fields;
+  validationElements(): SettingsFieldElement[] {
+    return validation.validationElements(this.form, this.rootsEditor);
   }
 
   revealField(element: HTMLElement): void {
-    let details = element.closest<HTMLDetailsElement>("details");
-    while (details) {
-      details.open = true;
-      details =
-        details.parentElement?.closest<HTMLDetailsElement>("details") ?? null;
-    }
-    element.scrollIntoView({ block: "center" });
+    validation.revealField(element);
   }
 
   /** Attach the root-list editor when the page renders one (run-unit page). */
@@ -630,137 +249,37 @@ export abstract class SettingsSession {
   }
 
   validateAll(showErrors = true): string {
-    let firstInvalid: HTMLElement | null = null;
-    let firstMessage = "";
-    const rootsGroup = this.rootsEditor?.validateGroup(showErrors) ?? null;
-    for (const element of this.validationElements()) {
-      const message = this.validateFieldElement(element);
-      if (showErrors) this.setFieldError(element, message);
-      if (message && !firstInvalid) {
-        firstInvalid = element;
-        firstMessage = message;
-      }
-    }
-    const rootsElement = this.rootsEditor?.element() ?? null;
-    if (
-      rootsGroup &&
-      (!firstInvalid ||
-        (rootsElement &&
-          (rootsElement.compareDocumentPosition(firstInvalid) &
-            Node.DOCUMENT_POSITION_FOLLOWING) !==
-            0))
-    ) {
-      firstInvalid = rootsGroup.target;
-      firstMessage = rootsGroup.message;
-    }
-    const portInput =
-      this.form?.querySelector<HTMLInputElement>('input[name="port"]') ?? null;
-    const settingsPortInput =
-      this.form?.querySelector<HTMLInputElement>(
-        'input[name="settings_port"]',
-      ) ?? null;
-    const numeric = (input: HTMLInputElement | null): number | null => {
-      if (!input) return null;
-      const raw = input.value.trim();
-      if (!/^[0-9]+$/.test(raw)) return null;
-      const parsed = Number(raw);
-      return parsed >= 0 && parsed <= 65535 ? parsed : null;
-    };
-    const port = numeric(portInput);
-    const settingsPort = numeric(settingsPortInput);
-    if (
-      port !== null &&
-      settingsPort !== null &&
-      settingsPort === port &&
-      settingsPortInput
-    ) {
-      const message = "设置页端口不能与监听端口相同";
-      if (showErrors) this.setFieldError(settingsPortInput, message);
-      if (!firstInvalid) {
-        firstInvalid = settingsPortInput;
-        firstMessage = message;
-      }
-    }
-    if (firstInvalid) {
-      this.lastInvalidTarget = firstInvalid;
-      if (showErrors) {
-        this.revealField(firstInvalid);
-        firstInvalid.focus();
-      }
-      return firstMessage || "请检查表单填写";
-    }
-    this.lastInvalidTarget = null;
-    return "";
+    const result = validation.runSettingsValidation({
+      form: this.form,
+      rootsEditor: this.rootsEditor,
+      showErrors,
+      setFieldError: (element, message) => this.setFieldError(element, message),
+    });
+    this.lastInvalidTarget = result.target;
+    return result.message;
   }
 
   syncTlsClearState(): void {
-    const clear =
-      this.form?.querySelector<HTMLInputElement>('input[name="tls_clear"]') ??
-      null;
-    if (!clear) return;
-    for (const name of [
-      "tls_cert_path",
-      "tls_key_path",
-      "tls_cert_file",
-      "tls_key_file",
-    ]) {
-      const input = this.form?.querySelector<HTMLInputElement>(
-        `input[name="${name}"]`,
-      );
-      if (!input) continue;
-      input.disabled = clear.checked;
-      const picker = input.closest<HTMLElement>(".path-picker");
-      picker?.classList.toggle("is-disabled", clear.checked);
-      picker
-        ?.querySelectorAll<HTMLButtonElement>(".path-picker-remove")
-        .forEach((button) => {
-          button.disabled = clear.checked;
-        });
-    }
+    validation.syncTlsClearState(this.form);
   }
 
   fieldElementForName(name: string): SettingsFieldElement | null {
-    if (!name) return null;
-    if (!this.form) return null;
-    const base = name.endsWith("_value") ? name.slice(0, -"_value".length) : "";
-    let fallback: SettingsFieldElement | null = null;
-    for (const element of Array.from(this.form.elements)) {
-      if (!(
-        element instanceof HTMLInputElement ||
-        element instanceof HTMLSelectElement ||
-        element instanceof HTMLTextAreaElement
-      )) {
-        continue;
-      }
-      if (element.name === name) return element;
-      if (base && element.name === base) fallback = element;
-    }
-    return fallback;
+    return validation.fieldElementForName(this.form, name);
   }
 
   revealFieldGroup(field: HTMLElement): void {
-    let details = field.closest<HTMLDetailsElement>("details");
-    while (details) {
-      details.open = true;
-      details =
-        details.parentElement?.closest<HTMLDetailsElement>("details") ?? null;
-    }
+    validation.revealFieldGroup(field);
   }
 
   applyServerFieldError(
     fieldName: string,
     message: string,
   ): HTMLElement | null {
-    if (fieldName === "root_rows") {
-      const target = this.rootsEditor?.showGroupError(message) ?? null;
-      if (target) this.revealFieldGroup(target);
-      return target;
-    }
-    const field = this.fieldElementForName(fieldName);
-    if (!field) return null;
-    this.setFieldError(field, message);
-    this.revealFieldGroup(field);
-    return field;
+    return validation.applyServerFieldError(fieldName, message, {
+      form: this.form,
+      rootsEditor: this.rootsEditor,
+      setFieldError: (element, text) => this.setFieldError(element, text),
+    });
   }
 
   setGotoButton(
@@ -768,49 +287,33 @@ export abstract class SettingsSession {
     target: HTMLElement | null,
     message: string,
   ): void {
-    if (!button) return;
-    const usable = Boolean(message && target);
-    button.hidden = !usable;
-    if (!usable || !target) {
-      button.textContent = "";
-      return;
-    }
-    button.textContent = `定位到「${this.fieldLabel(target)}」`;
+    confirm.setGotoButton(button, target, message);
   }
 
   showConfirmError(
     message: string,
     field: HTMLElement | null = null,
   ): void {
-    clearConfirmErrors();
-    if (!this.confirmError) return;
-    this.confirmError.textContent = message;
-    this.confirmError.hidden = !message;
-    this.confirmFieldTarget = message ? field : null;
-    if (this.confirmErrorArea) this.confirmErrorArea.hidden = !message;
-    this.setGotoButton(this.confirmGoto, this.confirmFieldTarget, message);
+    confirm.showConfirmError(
+      {
+        confirmError: this.confirmError,
+        confirmErrorArea: this.dom.confirmErrorArea,
+        confirmGoto: this.confirmGoto,
+        setTarget: (target) => {
+          this.confirmFieldTarget = target;
+        },
+      },
+      message,
+      field,
+    );
   }
 
   showPageError(message: string): void {
-    if (!this.form || !message) return;
-    let banner = document.getElementById("settings-inline-error");
-    if (!banner) {
-      banner = document.createElement("p");
-      banner.id = "settings-inline-error";
-      banner.className = "source-note source-notice settings-error";
-      banner.setAttribute("role", "alert");
-      this.form.prepend(banner);
-    }
-    banner.textContent = message;
-    banner.hidden = false;
-    banner.scrollIntoView({ block: "center" });
+    confirm.showPageError(this.form, this.dom.root, message);
   }
 
   clearPageError(): void {
-    const banner = document.getElementById("settings-inline-error");
-    if (!banner) return;
-    banner.textContent = "";
-    banner.hidden = true;
+    confirm.clearPageError(this.dom.root);
   }
 
   handleServerError(payload: SaveErrorPayload): void {
@@ -859,67 +362,15 @@ export abstract class SettingsSession {
   }
 
   appendDisplayValue(container: HTMLElement, value: string): void {
-    if (!/[\\/]/.test(value) || value.length < 24) {
-      container.textContent = value;
-      return;
-    }
-    let start = 0;
-    for (let index = 0; index < value.length; index += 1) {
-      const char = value[index];
-      if (char !== "/" && char !== "\\") continue;
-      container.appendChild(
-        document.createTextNode(value.slice(start, index + 1)),
-      );
-      container.appendChild(document.createElement("wbr"));
-      start = index + 1;
-    }
-    if (start < value.length)
-      container.appendChild(document.createTextNode(value.slice(start)));
+    confirm.appendDisplayValue(container, value);
   }
 
   renderConfirmChanges(changes: FinalChange[]): void {
-    if (!this.confirmChangesList) return;
-    this.confirmChangesList.replaceChildren();
-    if (this.confirmDesc) {
-      this.confirmDesc.textContent = this.confirmDescription(changes);
-    }
-    const groups = new Map<string, FinalChange[]>();
-    for (const change of changes) {
-      const group = groups.get(change.section);
-      if (group) group.push(change);
-      else groups.set(change.section, [change]);
-    }
-    for (const [section, groupChanges] of groups) {
-      const group = document.createElement("section");
-      group.className = "settings-confirm-group";
-      const head = document.createElement("div");
-      head.className = "settings-confirm-group-head";
-      const title = document.createElement("h3");
-      title.className = "settings-confirm-group-title";
-      title.textContent = section;
-      const count = document.createElement("span");
-      count.className = "settings-confirm-group-count";
-      count.textContent = `${groupChanges.length} 项`;
-      head.append(title, count);
-      const list = document.createElement("ul");
-      list.className = "settings-confirm-items";
-      for (const change of groupChanges) {
-        const item = document.createElement("li");
-        item.className = "settings-confirm-item";
-        const label = document.createElement("span");
-        label.className = "settings-confirm-field";
-        label.textContent = change.label;
-        const value = document.createElement("span");
-        value.className = "settings-confirm-value";
-        if (/[\\/]/.test(change.value) && change.value.length >= 24)
-          value.classList.add("is-path");
-        this.appendDisplayValue(value, change.value);
-        item.append(label, value);
-        list.appendChild(item);
-      }
-      group.append(head, list);
-      this.confirmChangesList.appendChild(group);
-    }
+    confirm.renderConfirmChanges(
+      { list: this.dom.confirmChangesList, desc: this.dom.confirmDesc },
+      changes,
+      this.confirmDescription(changes),
+    );
   }
 
   protected confirmDescription(changes: FinalChange[]): string {

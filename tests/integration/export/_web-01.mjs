@@ -42,7 +42,7 @@ async function menuAndFocus(t, page, server) {
     return {
       role: root?.getAttribute('role'),
       label: root?.getAttribute('aria-label'),
-      items: Array.from(root?.querySelectorAll('[role="menuitem"]') || []).map((item) => ({ id: item.id, text: item.textContent.trim() })),
+      items: Array.from(root?.querySelectorAll('[role="menuitem"]') || []).map((item) => ({ id: item.id, text: item.textContent.trim(), disabled: item.disabled, ariaDisabled: item.getAttribute('aria-disabled') })),
       haspopup: button?.getAttribute('aria-haspopup'),
       controls: button?.getAttribute('aria-controls'),
       expanded: button?.getAttribute('aria-expanded'),
@@ -58,6 +58,7 @@ async function menuAndFocus(t, page, server) {
     'true',
   ]);
   t.eq('menu items describe single-file HTML and the offline package', [menu.items[0].text.includes('单文件 HTML'), menu.items[1].text.includes('离线包')], [true, true]);
+  t.eq('menu keeps the offline item enabled with no disabled branch or copy', [menu.items[1].disabled, menu.items[1].ariaDisabled, menu.items[1].text.includes('不可用')], [false, null, false]);
 
   await press(page, 'ArrowDown');
   t.eq('ArrowDown moves to the offline item', await page.waitFor(`document.activeElement?.id === 'export-offline'`, 1000), true);
@@ -164,8 +165,8 @@ async function morePanelExportButtons(t, page, server) {
   await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 2000);
   await click(page, '#export-html');
   t.eq('export menu opens from the more panel while the panel stays open', await page.waitFor(`document.getElementById('export-menu')?.hidden === false`, 2000), true);
-  const menuPos = await page.evaluate(`(() => { const menu = document.getElementById('export-menu'); const button = document.getElementById('export-html'); const r = button.getBoundingClientRect(); return { left: parseFloat(menu.style.left), top: parseFloat(menu.style.top), panelHidden: document.querySelector('.island-more .more-panel').hidden, buttonWidth: Math.round(r.width), active: document.activeElement?.id, expanded: document.getElementById('export-html').getAttribute('aria-expanded') }; })()`);
-  t.eq('export submenu stays inside the visible more panel and focuses its first item', [menuPos.panelHidden, menuPos.buttonWidth > 0, menuPos.active, menuPos.expanded, menuPos.left >= 8 && menuPos.left <= 1440, menuPos.top >= 8 && menuPos.top <= 900], [false, true, 'export-single', 'true', true, true]);
+  const menuPos = await page.evaluate(`(() => { const menu = document.getElementById('export-menu'); const button = document.getElementById('export-html'); const r = button.getBoundingClientRect(); const m = menu.getBoundingClientRect(); return { left: m.left, top: m.top, right: m.right, bottom: m.bottom, vw: innerWidth, vh: innerHeight, panelHidden: document.querySelector('.island-more .more-panel').hidden, buttonWidth: Math.round(r.width), active: document.activeElement?.id, expanded: document.getElementById('export-html').getAttribute('aria-expanded') }; })()`);
+  t.eq('export submenu stays inside the visible more panel and focuses its first item', [menuPos.panelHidden, menuPos.buttonWidth > 0, menuPos.active, menuPos.expanded, menuPos.left >= 7 && menuPos.top >= 7 && menuPos.right <= menuPos.vw - 7 && menuPos.bottom <= menuPos.vh - 7, menuPos.right > menuPos.left && menuPos.bottom > menuPos.top], [false, true, 'export-single', 'true', true, true]);
   await press(page, 'Escape');
   t.eq('Esc closes only the export submenu and returns focus to the visible export trigger', await page.waitFor(`document.getElementById('export-menu')?.hidden === true && document.querySelector('.island-more .more-panel').hidden === false && document.activeElement?.id === 'export-html'`, 1500), true);
   await press(page, 'Escape');
@@ -199,7 +200,7 @@ async function nonMarkdownPages(t, ctx, server) {
     for (const uri of ['/', '/sub/', '/page.html', '/plain.txt', '/doc.md?raw=1']) {
       await page.goto(`${server.url}${uri}`);
       const state = await page.evaluate(`({ actions: document.querySelectorAll('.export-action').length, menu: Boolean(document.getElementById('export-menu')), text: document.body.textContent.trim().length })`);
-      t.eq(`non-Markdown or source page ${uri} exposes no export controls`, state, { actions: 0, menu: false, text: state.text });
+      t.eq(`non-Markdown or source page ${uri} exposes no export controls`, [state.actions, state.menu], [0, false]);
       t.eq(`non-Markdown or source page ${uri} still has content`, state.text > 0, true);
     }
   });

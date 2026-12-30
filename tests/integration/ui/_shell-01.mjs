@@ -17,7 +17,7 @@ export async function runUi01(t, ctx) {
 
   await withServer({ root, unitName: 'ui-shell' }, async (server) => {
     // Real long source name for the desktop title tooltip (truncated at 420px).
-    await writeFile(join(root, STRESS_NAME), 'fn main() {}\n');
+    await writeFile(join(root, STRESS_NAME), `${Array.from({ length: 220 }, (_, index) => `// filler line ${index + 1}`).join('\n')}\nfn main() {}\n`);
     // ---------- HTTP head/CSP/asset contract ----------
     const doc = await fetchText(`${server.url}/plain.md`);
     t.eq('UI-01 doc page answers 200 HTML', doc.status === 200 && (doc.headers.get('content-type') || '').startsWith('text/html'), true);
@@ -194,6 +194,39 @@ export async function runUi01(t, ctx) {
       await waitUntil(page, `document.querySelector('[data-title-tooltip]')?.hidden === false`, { timeout: 2000 });
       await moveMouse(page, 3, 3);
       t.eq('UI-01 pointer leave hides the title tooltip', await waitUntil(page, `document.querySelector('[data-title-tooltip]')?.hidden === true`, { timeout: 2000 }), true);
+      const showTitleTip = async () => {
+        const state = await titleHoverState();
+        await moveMouse(page, 3, 3);
+        await moveMouse(page, state.x, state.y);
+        const shown = await waitUntil(page, `document.querySelector('[data-title-tooltip]')?.hidden === false`, { timeout: 2000 });
+        return { shown, state };
+      };
+      // Scrolling the scroll container closes the bubble.
+      const scrollShown = await showTitleTip();
+      await page.evaluate(`document.querySelector('.content-card').scrollTop = 160`);
+      const scrollHidden = await waitUntil(page, `document.querySelector('[data-title-tooltip]')?.hidden === true`, { timeout: 2000 });
+      t.eq('UI-01 scrolling the content card hides the title tooltip',
+        [scrollShown.shown, scrollHidden, await page.evaluate(`document.querySelector('.content-card').scrollTop > 0`)], [true, true, true]);
+      await page.evaluate(`document.querySelector('.content-card').scrollTop = 0`);
+      // Resizing the window closes the bubble.
+      const resizeShown = await showTitleTip();
+      await page.setViewport(1500, 900);
+      const resizeHidden = await waitUntil(page, `document.querySelector('[data-title-tooltip]')?.hidden === true`, { timeout: 2000 });
+      t.eq('UI-01 window resize hides the title tooltip', [resizeShown.shown, resizeHidden], [true, true]);
+      await page.setViewport(1600, 900);
+      // Window blur closes the bubble.
+      const blurShown = await showTitleTip();
+      await page.evaluate(`window.dispatchEvent(new Event('blur'))`);
+      const blurHidden = await waitUntil(page, `document.querySelector('[data-title-tooltip]')?.hidden === true`, { timeout: 2000 });
+      t.eq('UI-01 window blur hides the title tooltip', [blurShown.shown, blurHidden], [true, true]);
+      // SPA route changes replace the topbar title and close the old bubble.
+      const routeShown = await showTitleTip();
+      await page.evaluate(`window.__miradorShell.navigate('/plain.md')`);
+      const routeHidden = await waitUntil(page, `document.querySelector('.topbar-title h1')?.textContent === 'plain.md' && document.querySelector('[data-title-tooltip]')?.hidden === true`, { timeout: 5000 });
+      t.eq('UI-01 SPA route change closes the title tooltip', [routeShown.shown, routeHidden], [true, true]);
+      await moveMouse(page, 3, 3);
+      await page.goto(`${server.url}/${encodeURIComponent(STRESS_NAME)}`);
+      await waitIsland(page, 'scrollbar');
       // Narrow viewports move the full name under the bar; no hover tooltip exists there.
       await page.setViewport(390, 844);
       await page.goto(`${server.url}/${encodeURIComponent(STRESS_NAME)}`);
@@ -208,6 +241,33 @@ export async function runUi01(t, ctx) {
       const narrowTip = await page.evaluate(`document.querySelector('[data-title-tooltip]')?.hidden`);
       t.eq('UI-01 ≤900px hides the topbar title and never shows the title tooltip',
         narrowTitle.display === 'none' && narrowTitle.current === STRESS_NAME && narrowTip === true, true, JSON.stringify({ narrowTitle, narrowTip }));
+      // 901/900 hover boundary: the title tooltip is available at 901 and gone at 900.
+      await page.setViewport(901, 900);
+      await page.goto(`${server.url}/${encodeURIComponent(STRESS_NAME)}`);
+      await waitIsland(page, 'scrollbar');
+      const at901 = await titleHoverState();
+      await moveMouse(page, 3, 3);
+      await moveMouse(page, at901.x, at901.y);
+      const shown901 = await waitUntil(page, `document.querySelector('[data-title-tooltip]')?.hidden === false`, { timeout: 2000 });
+      const tip901 = await titleHoverState();
+      await moveMouse(page, 3, 3);
+      await page.setViewport(900, 900);
+      await page.goto(`${server.url}/${encodeURIComponent(STRESS_NAME)}`);
+      await waitIsland(page, 'scrollbar');
+      const at900 = await page.evaluate(`(() => {
+        const host = document.querySelector('.topbar-title');
+        return {
+          titleDisplay: host ? getComputedStyle(host).display : 'absent',
+          current: document.querySelector('.gap-crumb .crumbs .current')?.textContent || '',
+        };
+      })()`);
+      await moveMouse(page, 195, 38);
+      await page.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+      const tip900 = await page.evaluate(`document.querySelector('[data-title-tooltip]')?.hidden`);
+      t.eq('UI-01 title tooltip follows the 901/900 hover boundary',
+        [at901.truncated, shown901, tip901.hidden, tip901.placement, at900.titleDisplay, at900.current, tip900],
+        [true, true, false, 'bottom', 'none', STRESS_NAME, true],
+        JSON.stringify({ at901, shown901, tip901: { hidden: tip901.hidden, placement: tip901.placement }, at900, tip900 }));
       // Touch-capable desktops are not "hover" devices, so the tooltip stays away.
       await page.setViewport(1440, 900);
       await setTouch(page, true);
@@ -462,10 +522,20 @@ export async function runUi01(t, ctx) {
       for (const [kind, path] of [['doc', '/plain.md'], ['dir', '/'], ['source', '/notes.txt'], ['error', '/missing-page']]) {
         await page.goto(`${server.url}${path}`);
         await page.waitFor(`document.querySelector('.topbar') && document.querySelector('.content-card')`, 5000);
-        elevations.push({ kind, ...await page.evaluate(`(() => ({ topbar: getComputedStyle(document.querySelector('.topbar')).boxShadow, card: getComputedStyle(document.querySelector('.content-card')).boxShadow }))()`) });
+        elevations.push({ kind, ...await page.evaluate(`(() => {
+          const toc = document.getElementById('toc-island');
+          return {
+            topbar: getComputedStyle(document.querySelector('.topbar')).boxShadow,
+            card: getComputedStyle(document.querySelector('.content-card')).boxShadow,
+            toc: toc ? getComputedStyle(toc).boxShadow : null,
+          };
+        })()`) });
       }
       t.eq('UI-01 main islands share the topbar elevation-1 shadow on every page kind',
         elevations.every((entry) => entry.topbar !== 'none' && entry.card === entry.topbar), true);
+      const docElevation = elevations.find((entry) => entry.kind === 'doc');
+      t.eq('UI-01 TOC island uses the same elevation-1 shadow as the main surface',
+        [Boolean(docElevation.toc), docElevation.toc === docElevation.topbar], [true, true], JSON.stringify(elevations));
 
       // ---------- app.js blocked: the inline boot script still runs ----------
       const blocked = await ctx.browser.openPage();
@@ -536,13 +606,16 @@ export async function runUi01(t, ctx) {
       const backTip = await page.evaluate(`(() => {
         const el = document.getElementById('roots-back');
         const cs = getComputedStyle(el, '::after');
-        return { text: cs.content, left: cs.left, transform: cs.transform };
+        return { text: cs.content, left: cs.left, right: cs.right, transform: cs.transform };
       })()`);
-      // Anchored to the button's left edge. The bubble's used width depends on
-      // the installed CJK font, so do not infer direction from its right edge.
+      // Anchored to the button's left edge. The used width depends on the
+      // installed CJK font, so `right` is either auto or a negative used offset
+      // and is asserted as such instead of a fixed pixel value.
       t.eq('UI-01 roots-back tooltip is 返回目录页 and opens rightward from the button edge',
-        backTip,
+        { text: backTip.text, left: backTip.left, transform: backTip.transform },
         { text: '"返回目录页"', left: '0px', transform: 'none' });
+      t.eq('UI-01 roots-back tooltip does not right-align its bubble',
+        [backTip.right === 'auto' || Number.parseFloat(backTip.right) <= 0, backTip.right !== '0px'], [true, true], JSON.stringify(backTip));
       await moveMouse(page, 3, 3);
       await waitUntil(page, `getComputedStyle(document.getElementById('roots-back'), '::after').opacity === '0'`, { timeout: 2000 });
       // The brand tooltip uses the same left-anchored placement.
@@ -552,11 +625,13 @@ export async function runUi01(t, ctx) {
       const brandTip = await page.evaluate(`(() => {
         const el = document.querySelector('.topbar a.brand');
         const cs = getComputedStyle(el, '::after');
-        return { text: cs.content, left: cs.left, transform: cs.transform };
+        return { text: cs.content, left: cs.left, right: cs.right, transform: cs.transform };
       })()`);
       t.eq('UI-01 brand tooltip is 返回首页 and opens rightward from the button edge',
-        brandTip,
+        { text: brandTip.text, left: brandTip.left, transform: brandTip.transform },
         { text: '"返回首页"', left: '0px', transform: 'none' });
+      t.eq('UI-01 brand tooltip does not right-align its bubble',
+        [brandTip.right === 'auto' || Number.parseFloat(brandTip.right) <= 0, brandTip.right !== '0px'], [true, true], JSON.stringify(brandTip));
       await moveMouse(page, 3, 3);
       await waitUntil(page, `getComputedStyle(document.querySelector('.topbar a.brand'), '::after').opacity === '0'`, { timeout: 2000 });
 
@@ -631,6 +706,16 @@ export async function runUi01(t, ctx) {
         await openInfo(),
         [{ key: '运行单元', value: 'ui-shell' }]);
       await closeInfo();
+      const rootless = await page.evaluate(`({
+        navToggle: Boolean(document.getElementById('nav-toggle')),
+        navPanel: Boolean(document.getElementById('nav-panel')),
+        rootsBack: Boolean(document.getElementById('roots-back')),
+        islands: document.body.dataset.islands || '',
+        brandHref: document.querySelector('.topbar a.brand')?.getAttribute('href') || '',
+      })`);
+      t.eq('UI-01 rootless site-level error omits navigation and roots-back while homing at /',
+        [rootless.navToggle, rootless.navPanel, rootless.rootsBack, rootless.islands, rootless.brandHref],
+        [false, false, false, 'appearance totop scrollbar', '/'], JSON.stringify(rootless));
     });
   });
 }

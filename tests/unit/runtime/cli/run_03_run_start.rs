@@ -13,6 +13,7 @@ use mirador::settings::{
 };
 
 use super::support::{minimal_root, parse_cli, raw_args};
+use crate::shared::RecordSpec;
 
 fn record(
     _base: &Path,
@@ -21,35 +22,13 @@ fn record(
     lock_path: &Path,
     started: u64,
 ) -> RuntimeRecord {
-    RuntimeRecord {
-        code: code.to_string(),
-        profile: Some(
-            config_dir
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("unit")
-                .to_string(),
-        ),
-        pid: 4242,
-        started_unix: started,
-        version: "test".to_string(),
-        roots: RootSet::single_default("/tmp/root".into()),
-        default_root: Some("/tmp".to_string()),
-        config_id: Some("unit".to_string()),
-        config_dir: Some(config_dir.to_string_lossy().to_string()),
-        settings_path: Some(
-            config_dir
-                .join("settings.toml")
-                .to_string_lossy()
-                .to_string(),
-        ),
-        lock_path: lock_path.to_string_lossy().to_string(),
-        main_origin: "http://127.0.0.1:9000".to_string(),
-        main_port: 9000,
-        settings_origin: String::new(),
-        settings_port: None,
-        effective: None,
-    }
+    let profile = config_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("unit");
+    RecordSpec::new(code, profile, config_dir, lock_path, started)
+        .default_root("/tmp")
+        .build()
 }
 
 #[test]

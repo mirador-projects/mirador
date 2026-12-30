@@ -5,7 +5,7 @@
 
 ## 夹具内容
 
-`root/` 提供 `data.json`、`tiny.json`（≤8 字节，用于 `--max-preview 8` 下的源码入口）、`demo.rs` 与 `plain.txt`。假格式化器（输出超限、慢速占满并发）、临时运行单元配置、
+`root/` 提供 `data.json`、`tiny.json`（≤8 字节，用于 `--max-preview 8` 下的源码入口）与 `demo.rs`。假格式化器（输出超限、慢速占满并发）、临时运行单元配置、
 全局 `plugins.toml` 与上传可执行文件均在测试临时目录生成。
 
 ## 覆盖分支

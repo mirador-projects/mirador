@@ -20,8 +20,16 @@ async function railAndCard(page) {
       thumb: box(el.querySelector('.card-scrollbar-thumb')),
       thumbHidden: el.querySelector('.card-scrollbar-thumb')?.hidden ?? null,
     }));
+    const head = card?.querySelector('.island-head');
     return {
-      card: box(card),
+      card: {
+        ...box(card),
+        clientLeft: card?.clientLeft ?? 0,
+        clientTop: card?.clientTop ?? 0,
+        clientWidth: card?.clientWidth ?? 0,
+        clientHeight: card?.clientHeight ?? 0,
+        headHeight: head ? head.offsetHeight : 0,
+      },
       cardScrollTop: card?.scrollTop ?? 0,
       cardScrollHeight: card?.scrollHeight ?? 0,
       cardClientHeight: card?.clientHeight ?? 0,
@@ -56,14 +64,24 @@ export async function runUi03(t, ctx) {
       await page.waitFor(`getComputedStyle(document.querySelector('.card-scrollbar')).opacity === '1'`, 1500);
       const scrollState = await railAndCard(page);
       const rail = scrollState.visibleRails[0];
+      const cardBox = scrollState.card;
+      const expectedRailRight = cardBox.left + cardBox.clientLeft + cardBox.clientWidth - 10;
+      const expectedRailTop = cardBox.top + cardBox.clientTop + cardBox.headHeight;
+      const expectedRailBottom = cardBox.top + cardBox.clientTop + cardBox.clientHeight - 8;
       t.eq('UI-03 scrolling shows an inset custom rail inside the card; the window never scrolls',
         scrollState.windowScrollY === 0 && scrollState.cardScrollTop === 420
         && scrollState.visibleRails.length === 1 && rail.opacity === 1
-        && rail.left >= scrollState.card.left + 8 && rail.right <= scrollState.card.right - 8
-        && rail.top >= scrollState.card.top + 4 && rail.bottom <= scrollState.card.bottom - 4
+        && near(rail.width, 10, 0.5)
+        && near(rail.right, expectedRailRight, 1)
+        && near(rail.top, expectedRailTop, 1)
+        && near(rail.bottom, expectedRailBottom, 1)
+        && rail.thumb && near(rail.thumb.width, 6, 0.5)
+        && near(rail.thumb.left - rail.left, 2, 0.5)
         && rail.thumb && !rail.thumbHidden && rail.thumb.height >= 24 && rail.thumb.height <= rail.height, true);
       t.eq('UI-03 body marks has-card-scrollbar to suppress the native scrollbar',
         await page.evaluate(`document.body.classList.contains('has-card-scrollbar')`), true);
+      t.eq('UI-03 the generic scrollbar declares itself the rail owner on document pages',
+        await page.evaluate(`document.documentElement.dataset.railOwner`), 'scrollbar');
 
       await page.evaluate(`document.querySelector('.content-card').scrollTop = 1600`);
       await waitUntil(page, `document.querySelector('.card-scrollbar-thumb').style.top !== '0px'`, { timeout: 2500 });
@@ -188,7 +206,16 @@ export async function runUi03(t, ctx) {
       await page.goto(`${server.url}/code.js`);
       await waitIsland(page, 'minimap');
       await waitIsland(page, 'scrollbar');
-      await page.waitFor(`document.querySelector('.minimap')?.dataset.lines`, 4000);
+      // Wait for the real model and reserve, not the placeholder "0" written by
+      // the first synchronous layout before the two-rAF model build finishes.
+      const minimapReady = await page.waitFor(`(() => {
+        const mm = document.querySelector('.minimap');
+        const wrap = document.querySelector('.source-wrap');
+        if (!mm || !wrap) return false;
+        const rails = Array.from(document.querySelectorAll('.card-scrollbar')).filter((el) => getComputedStyle(el).display !== 'none');
+        return Number(mm.dataset.lines) >= 300 && mm.dataset.fit === 'proportional'
+          && rails.length === 1 && Math.abs(parseFloat(getComputedStyle(wrap).marginRight) - 156) <= 1;
+      })()`, 8000);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0, button: 'none' });
       const sourceWide = await page.evaluate(`(() => {
         const box = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
@@ -206,23 +233,26 @@ export async function runUi03(t, ctx) {
           sourceMargin: getComputedStyle(document.querySelector('.source-wrap')).marginRight,
           reserve: getComputedStyle(document.documentElement).getPropertyValue('--minimap-reserve').trim(),
           totopInline: document.querySelector('.totop').style.right,
+          railOwner: document.documentElement.dataset.railOwner,
         };
       })()`);
-      t.eq('UI-03 desktop source page uses minimap-managed rail and reserves the minimap column',
-        sourceWide.page === 'source' && sourceWide.islands.split(' ').includes('minimap') && sourceWide.islands.split(' ').includes('source')
-        && sourceWide.minimap && sourceWide.minimap.left > sourceWide.card.left && sourceWide.minimap.right <= sourceWide.card.right - 20
-        && sourceWide.visibleRails === 1 && sourceWide.minimapFit === 'proportional'
-        && Number(sourceWide.minimapLines) >= 300 && near(parseFloat(sourceWide.sourceMargin), 156, 1) && sourceWide.reserve === '156px', true, JSON.stringify(sourceWide));
+      t.eq('UI-03 source minimap reaches its settled layout before assertions', minimapReady, true, JSON.stringify(sourceWide));
+      t.eq('UI-03 source page mounts the source and minimap islands',
+        sourceWide.page === 'source' && sourceWide.islands.split(' ').includes('minimap') && sourceWide.islands.split(' ').includes('source'), true, JSON.stringify(sourceWide));
+      t.eq('UI-03 desktop source page uses one minimap-managed rail inside the content card',
+        Boolean(sourceWide.minimap) && sourceWide.minimap.left > sourceWide.card.left && sourceWide.minimap.right <= sourceWide.card.right - 20 && sourceWide.visibleRails === 1 && sourceWide.railOwner === 'minimap', true, JSON.stringify(sourceWide));
+      t.eq('UI-03 minimap is proportional with 300 lines and reserves the 156px minimap column',
+        sourceWide.minimapFit === 'proportional' && Number(sourceWide.minimapLines) >= 300 && near(parseFloat(sourceWide.sourceMargin), 156, 1) && sourceWide.reserve === '156px', true, JSON.stringify(sourceWide));
       await realClick(page, '#find-open');
       await page.waitFor(`document.getElementById('find-panel')?.hidden === false`, 2000);
       const sourceAvoid = await page.evaluate(`(() => {
         const find = document.querySelector('.find-panel').getBoundingClientRect();
         const mm = document.querySelector('.minimap').getBoundingClientRect();
         const totop = document.querySelector('.totop').getBoundingClientRect();
-        return { findRight: find.right, mmLeft: mm.left, totopRight: totop.right, totopDisplay: getComputedStyle(document.querySelector('.totop')).display };
+        return { findRight: find.right, mmLeft: mm.left, totopRight: totop.right, totopDisplay: getComputedStyle(document.querySelector('.totop')).display, railOwner: document.documentElement.dataset.railOwner, findInline: document.querySelector('.find-panel').style.right, totopInline: document.querySelector('.totop').style.right };
       })()`);
       t.eq('UI-03 source find panel and back-to-top stay left of the minimap column',
-        sourceAvoid.findRight + 10 <= sourceAvoid.mmLeft && sourceAvoid.totopDisplay !== 'none' && sourceAvoid.totopRight + 10 <= sourceAvoid.mmLeft, true, JSON.stringify(sourceAvoid));
+        sourceAvoid.findRight + 10 <= sourceAvoid.mmLeft && sourceAvoid.totopDisplay !== 'none' && sourceAvoid.totopRight + 10 <= sourceAvoid.mmLeft && sourceAvoid.railOwner === 'minimap' && sourceAvoid.findInline !== '' && sourceAvoid.totopInline !== '', true, JSON.stringify(sourceAvoid));
       // Wheel over the minimap scrolls the card and reveals the viewport slider.
       const mmPoint = await pointOf(page, '.minimap');
       await wheel(page, mmPoint.x, mmPoint.y, 400);
@@ -237,10 +267,19 @@ export async function runUi03(t, ctx) {
       t.eq('UI-03 wheel over minimap scrolls the card and lights up the minimap slider',
         minimapScroll.card >= 350 && minimapScroll.cls.includes('is-scrolling') && minimapScroll.viewOpacity === '1' && !minimapScroll.viewHidden, true, JSON.stringify(minimapScroll));
 
+      // Same-page resize 1440 → 390: minimap hides, reserve clears and the
+      // scrollbar island takes over the rail without reloading the page.
       await page.setViewport(390, 844);
-      await page.goto(`${server.url}/code.js`);
-      await waitIsland(page, 'scrollbar');
-      await waitUntil(page, `document.querySelectorAll('.card-scrollbar').length >= 1`, { timeout: 2000 });
+      const narrowReady = await waitUntil(page, `(() => {
+        const mm = document.querySelector('.minimap');
+        const wrap = document.querySelector('.source-wrap');
+        const rails = Array.from(document.querySelectorAll('.card-scrollbar')).filter((el) => getComputedStyle(el).display !== 'none');
+        const reserve = getComputedStyle(document.documentElement).getPropertyValue('--minimap-reserve').trim();
+        return mm && getComputedStyle(mm).display === 'none' && rails.length === 1
+          && Math.abs(parseFloat(getComputedStyle(wrap).marginRight)) <= 1 && (reserve === '' || reserve === '0px');
+      })()`, { timeout: 4000 });
+      await page.evaluate(`document.querySelector('.content-card').scrollTop = 0`);
+      await waitUntil(page, `document.querySelector('.content-card').scrollTop === 0`, { timeout: 1500 });
       await page.evaluate(`document.querySelector('.content-card').scrollTop = 400`);
       await waitUntil(page, `document.querySelector('.content-card').scrollTop > 0`, { timeout: 1500 });
       await page.waitFor(`Array.from(document.querySelectorAll('.card-scrollbar')).some((el) => getComputedStyle(el).display !== 'none' && getComputedStyle(el).opacity === '1' && el.classList.contains('is-scrolling'))`, 1500);
@@ -257,29 +296,50 @@ export async function runUi03(t, ctx) {
           card: { left: card.left, right: card.right },
           sourceMargin: getComputedStyle(document.querySelector('.source-wrap')).marginRight,
           reserve: getComputedStyle(document.documentElement).getPropertyValue('--minimap-reserve').trim(),
+          railOwner: document.documentElement.dataset.railOwner,
         };
       })()`);
       t.eq('UI-03 narrow source hides minimap and hands the rail to the scrollbar island',
-        sourceNarrow.minimap === 'none' && sourceNarrow.visible.length === 1
+        narrowReady && sourceNarrow.railOwner === 'scrollbar' && sourceNarrow.minimap === 'none' && sourceNarrow.visible.length === 1
         && sourceNarrow.visible[0].opacity === 1 && sourceNarrow.visible[0].cls.includes('is-scrolling')
         && sourceNarrow.visible[0].left >= sourceNarrow.card.left + 8 && sourceNarrow.visible[0].right <= sourceNarrow.card.right - 8
         && sourceNarrow.sourceMargin === '0px' && (sourceNarrow.reserve === '' || sourceNarrow.reserve === '0px'), true, JSON.stringify(sourceNarrow));
 
+      // Same-page resize 390 → 1440: the minimap and its reserve return.
       await page.setViewport(1440, 900);
-      await page.goto(`${server.url}/code.js`);
-      await waitIsland(page, 'minimap');
-      await waitIsland(page, 'scrollbar');
-      await page.waitFor(`document.querySelector('.minimap')?.dataset.lines`, 4000);
+      const sourceBackReady = await page.waitFor(`(() => {
+        const mm = document.querySelector('.minimap');
+        const wrap = document.querySelector('.source-wrap');
+        const rails = Array.from(document.querySelectorAll('.card-scrollbar')).filter((el) => getComputedStyle(el).display !== 'none');
+        return mm && getComputedStyle(mm).display !== 'none' && mm.dataset.fit === 'proportional'
+          && Number(mm.dataset.lines) >= 300 && rails.length === 1
+          && Math.abs(parseFloat(getComputedStyle(wrap).marginRight) - 156) <= 1;
+      })()`, 8000);
       const sourceBack = await page.evaluate(`(() => {
         const rails = Array.from(document.querySelectorAll('.card-scrollbar')).map((el) => getComputedStyle(el).display);
         return {
           minimap: getComputedStyle(document.querySelector('.minimap')).display,
           visibleRails: rails.filter((display) => display !== 'none').length,
           sourceMargin: getComputedStyle(document.querySelector('.source-wrap')).marginRight,
+          railOwner: document.documentElement.dataset.railOwner,
         };
       })()`);
-      t.eq('UI-03 resizing back to desktop restores minimap and a single visible rail',
-        sourceBack.minimap !== 'none' && sourceBack.visibleRails === 1 && near(parseFloat(sourceBack.sourceMargin), 156, 1), true, JSON.stringify(sourceBack));
+      t.eq('UI-03 resizing from 390 back to 1440 restores minimap, 300 lines, reserve and a single visible rail',
+        sourceBackReady && sourceBack.railOwner === 'minimap' && sourceBack.minimap !== 'none' && sourceBack.visibleRails === 1 && near(parseFloat(sourceBack.sourceMargin), 156, 1), true, JSON.stringify(sourceBack));
+      // The shared rail contract restores the minimap-aware find/totop offsets
+      // on the way back up; the find panel stayed open across both resizes.
+      const sourceBackAvoid = await page.evaluate(`(() => {
+        const find = document.querySelector('.find-panel');
+        const mm = document.querySelector('.minimap').getBoundingClientRect();
+        const findOpen = Boolean(find) && find.hidden === false;
+        return {
+          findOpen, mmLeft: mm.left, findRight: find ? find.getBoundingClientRect().right : null,
+          findInline: find ? find.style.right : '', totopInline: document.querySelector('.totop').style.right,
+          totopDisplay: getComputedStyle(document.querySelector('.totop')).display,
+        };
+      })()`);
+      t.eq('UI-03 resizing back restores the shared find/totop avoidance left of the minimap column',
+        sourceBackAvoid.findOpen && sourceBackAvoid.findRight + 10 <= sourceBackAvoid.mmLeft && sourceBackAvoid.totopDisplay !== 'none' && parseFloat(sourceBackAvoid.findInline) > 100 && parseFloat(sourceBackAvoid.totopInline) > 0, true, JSON.stringify(sourceBackAvoid));
 
       await page.goto(`${server.url}/short.js`);
       await waitIsland(page, 'minimap');
@@ -363,7 +423,7 @@ export async function runUi03(t, ctx) {
           tocRail: disp('.toc-rail'), tocIsland: disp('.toc-island'), totop: disp('.totop'), scrollbar: disp('.card-scrollbar'),
           htmlOverflowY: html.overflowY, htmlHeight: html.height,
           bodyOverflowY: body.overflowY, bodyBackground: body.backgroundColor,
-          cardOverflowY: card.overflowY, cardHeight: card.height,
+          cardOverflowY: card.overflowY, cardHeight: card.height, cardShadow: card.boxShadow,
           appDisplay: getComputedStyle(document.querySelector('.app')).display,
           scheme: html.colorScheme,
         };
@@ -372,7 +432,7 @@ export async function runUi03(t, ctx) {
         print.topbar === 'none' && print.gap === 'none' && print.islandHead === 'none'
         && print.tocRail === 'none' && print.tocIsland === 'none' && print.totop === 'none' && print.scrollbar === 'none'
         && print.htmlOverflowY === 'visible' && print.bodyOverflowY === 'visible'
-        && print.cardOverflowY === 'visible' && print.appDisplay === 'block'
+        && print.cardOverflowY === 'visible' && print.cardShadow === 'none' && print.appDisplay === 'block'
         && print.bodyBackground === 'rgb(255, 255, 255)' && print.scheme === 'light', true, JSON.stringify(print));
       await page.send('Emulation.setEmulatedMedia', { media: 'screen' });
 
@@ -399,6 +459,9 @@ export async function runUi03(t, ctx) {
             islands: document.body.dataset.islands,
             minimap: Boolean(document.querySelector('.minimap')),
             findPanel: Boolean(document.querySelector('.find-panel')),
+            findOpen: Boolean(document.getElementById('find-open')),
+            formatToggle: Boolean(document.getElementById('format-toggle')),
+            actions: Array.from(document.querySelectorAll('.island-actions .action, .island-head .action')).map((el) => el.textContent.trim()),
             rails,
             visibleRails: rails.filter((rail) => rail.display !== 'none').length,
             card: { left: card.left, right: card.right },
@@ -410,7 +473,8 @@ export async function runUi03(t, ctx) {
         t.eq('UI-03 lightweight source drops minimap/find and lets the scrollbar island own the rail',
           lite.lite === '1' && !lite.islands.split(' ').includes('minimap') && !lite.islands.split(' ').includes('source')
           && !lite.islands.split(' ').includes('search')
-          && !lite.minimap && !lite.findPanel && lite.visibleRails === 1
+          && !lite.minimap && !lite.findPanel && !lite.findOpen && !lite.formatToggle
+          && lite.actions.join('|') === '复制|下载' && lite.visibleRails === 1
           && lite.rails[0].opacity === 1 && lite.rails[0].cls.includes('is-scrolling')
           && lite.rails[0].left >= lite.card.left + 8 && lite.rails[0].right <= lite.card.right - 8
           && lite.sourceMargin === '0px' && lite.totopInline === '48px' && lite.scrollTop > 0, true, JSON.stringify(lite));

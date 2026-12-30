@@ -5,7 +5,7 @@
 
 ## 夹具内容
 
-`root/` 提供 `demo.rs`、`data.json`、`deploy.sh`、`demo.fake` 与 `plain.txt` 作为探测结果的目标文件。
+`root/` 提供 `demo.rs`、`data.json`、`demo.fake` 与 `demo.rel` 作为探测结果的目标文件。
 可执行假工具（`rustfmt`、`biome`、`shfmt`、`fakefmt`、`relfmt` 等）、`plugins/` 目录下的 manifest
 与 `plugins.toml` 都在测试临时目录生成，测试设置受控 PATH，不依赖本机安装的可选工具。
 

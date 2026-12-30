@@ -1,6 +1,6 @@
 // ENC-01 integration scenario: detection order/decoding/labels plus preview,
 // source, copy, cache and offline consumption.
-import { readFile, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fetchText, withServer } from '../../support/harness.mjs';
 import { parseZip } from './_detect-helpers.mjs';
@@ -183,6 +183,17 @@ export async function runEnc01(t, ctx) {
         '<meta charset="gbk">',
       );
 
+      await page.goto(`${server.url}/gbk.xhtml?raw=1`);
+      const xhtmlSource = await encodingMeta(page, '.source-encoding');
+      t.eq('ENC-01 gbk.xhtml source chip says GBK', xhtmlSource.text, 'GBK');
+      t.eq('ENC-01 gbk.xhtml source charset is UTF-8 page', await page.evaluate(`document.characterSet`), 'UTF-8');
+      t.includes(
+        'ENC-01 gbk.xhtml source decodes content',
+        await page.evaluate(`document.querySelector('.source-wrap')?.textContent || ''`),
+        '中文内容',
+      );
+      t.eq('ENC-01 gbk.xhtml source has no markdown body', await page.evaluate(`Boolean(document.querySelector('.markdown-body'))`), false);
+
       // XHTML top-level uses the XML media type and remains raw.
       await page.goto(`${server.url}/gbk.xhtml`);
       const xhtml = await page.evaluate(`(() => ({
@@ -221,6 +232,73 @@ export async function runEnc01(t, ctx) {
         '中文清单文件',
       );
     });
+
+    // Remaining encoding samples: tiny/BOM-only/empty files, no-BOM UTF-16
+    // heuristics, Shift_JIS/ISO-2022-JP and GBK JS/JSON/XML source pages.
+    for (const [name, label, lines] of [
+      ['bom_utf8_only.txt', 'UTF-8 BOM', 1],
+      ['bom_utf16_only.txt', 'UTF-16LE BOM', 1],
+      ['nobom_le.txt', 'UTF-16LE', 1],
+      ['nobom_be.txt', 'UTF-16BE', 1],
+      ['nobom_cn.txt', 'windows-1252', 1],
+      ['iso2022jp.txt', 'UTF-8', 2],
+      ['sjis.txt', 'Shift_JIS', 2],
+      ['sjis.css', 'Shift_JIS', 2],
+      ['bom_invalid.txt', 'UTF-8 BOM（有替换）', 2],
+      ['utf16le.txt', 'UTF-16LE BOM', 2],
+      ['utf16be.txt', 'UTF-16BE BOM', 2],
+      ['utf16le_invalid.txt', 'UTF-16LE BOM（有替换）', 2],
+      ['gbk.js', 'GBK', 2],
+      ['gbk.json', 'GBK', 2],
+      ['gbk.xml', 'GBK', 3],
+      ['empty.txt', 'UTF-8', 1],
+    ]) {
+      const page = await fetchText(`${server.url}/${name}`);
+      t.eq(`ENC-01 ${name} responds 200`, page.status, 200);
+      t.includes(`ENC-01 ${name} labels ${label}`, page.text, `title="检测编码：${label}"`);
+      t.includes(`ENC-01 ${name} reports its line count`, page.text, `>${lines} 行</span>`);
+    }
+    for (const name of ['utf32le.txt', 'utf32be.txt', 'utf32le.css']) {
+      const response = await fetchBytes(`${server.url}/${name}`, { Accept: 'text/html' });
+      t.eq(`ENC-01 ${name} status`, response.status, 200);
+      t.eq(`ENC-01 ${name} content type is octet-stream`, response.headers.get('content-type'), 'application/octet-stream');
+      t.eq(`ENC-01 ${name} inline response has no attachment`, response.headers.get('content-disposition'), null);
+      t.eq(`ENC-01 ${name} preserves raw bytes`, response.bytes.equals(await readFile(join(root, name))), true);
+    }
+
+    // Archive samples: GBK markdown/text decode, HTML keeps raw top-level
+    // semantics, and explicit downloads keep the detected charset.
+    const archiveMd = await fetchText(`${server.url}/bundle.zip/gbk.md`);
+    t.includes('ENC-01 archive GBK markdown renders', archiveMd.text, 'class="markdown-body"');
+    t.includes('ENC-01 archive GBK markdown label', archiveMd.text, '检测编码：GBK');
+    t.includes('ENC-01 archive GBK markdown marker', archiveMd.text, '压缩包唯一正文标记');
+    const archiveTxt = await fetchText(`${server.url}/bundle.zip/gbk.txt`);
+    t.includes('ENC-01 archive GBK text label', archiveTxt.text, '检测编码：GBK');
+    t.includes('ENC-01 archive GBK text content', archiveTxt.text, '压缩包中文文本内容');
+    const archiveHtml = await fetchBytes(`${server.url}/bundle.zip/gbk.html`, { Accept: 'text/html' });
+    t.eq('ENC-01 archive GBK html keeps raw top-level type', archiveHtml.headers.get('content-type'), 'text/html');
+    t.eq('ENC-01 archive GBK html has no mirador shell', archiveHtml.bytes.includes(Buffer.from('data-page=')), false);
+    const archiveHtmlSource = await fetchText(`${server.url}/bundle.zip/gbk.html?raw=1`);
+    t.includes('ENC-01 archive GBK html source decodes Chinese', archiveHtmlSource.text, '压缩包 HTML');
+    t.includes('ENC-01 archive GBK html source label', archiveHtmlSource.text, '检测编码：GBK');
+    const archiveDownload = await fetchBytes(`${server.url}/bundle.zip/gbk.md?download=1`, { Accept: '*/*' });
+    t.eq('ENC-01 archive GBK markdown download charset', archiveDownload.headers.get('content-type'), 'text/markdown; charset=gbk');
+    t.eq('ENC-01 archive GBK markdown download is attachment', archiveDownload.headers.get('content-disposition')?.startsWith('attachment;'), true);
+
+    // Canonical cache aliases: same file via a symlink must rewrite relative
+    // image links with the alias's own rel.
+    if (process.platform !== 'win32') {
+      await mkdir(join(root, 'sub-alias'), { recursive: true });
+      await writeFile(join(root, 'sub-alias', 'pic.md'), '# pic\n\n![p](pic.png)\n');
+      await writeFile(join(root, 'sub-alias', 'pic.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      await symlink(join(root, 'sub-alias', 'pic.md'), join(root, 'alias.md'));
+      const direct = await fetchText(`${server.url}/sub-alias/pic.md`);
+      t.includes('ENC-01 symlink target uses its own rel', direct.text, 'src="/sub-alias/pic.png"');
+      const alias = await fetchText(`${server.url}/alias.md`);
+      t.includes('ENC-01 symlink alias rewrites from alias rel', alias.text, 'src="/pic.png"');
+      t.excludes('ENC-01 symlink alias does not reuse target rel', alias.text, 'src="/sub-alias/pic.png"');
+      t.includes('ENC-01 symlink alias labels UTF-8', alias.text, '检测编码：UTF-8');
+    }
 
     // ---------------- HTTP: UTF-32 binary fallback ----------------
     const utf32 = await fetchBytes(`${server.url}/utf32le.md`, { Accept: 'text/html' });

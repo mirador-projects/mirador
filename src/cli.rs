@@ -2,9 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 
+pub use crate::limits::parse_size_for;
 use crate::limits::{
     ArchiveLimits, FolderZipLimits, FormatLimits, Limits, TEXT_ARCHIVE_CACHE_BYTES,
     TEXT_ARCHIVE_MAX_BYTES, TEXT_ARCHIVE_MAX_ENTRY_BYTES, TEXT_ARCHIVE_MAX_EXTRACTED_BYTES,
@@ -222,27 +223,4 @@ impl Cli {
             ),
         }
     }
-}
-
-pub fn parse_size_for(raw: &str, flag: &str) -> Result<u64> {
-    let text = raw.trim();
-    if text.is_empty() {
-        bail!("{flag} 不能为空");
-    }
-    if text == "0" {
-        return Ok(0);
-    }
-    let (number, multiplier) = match text.chars().last().map(|c| c.to_ascii_uppercase()) {
-        Some('K') => (&text[..text.len() - 1], 1024u64),
-        Some('M') => (&text[..text.len() - 1], 1024u64 * 1024),
-        Some('G') => (&text[..text.len() - 1], 1024u64 * 1024 * 1024),
-        _ => (text, 1),
-    };
-    let value: u64 = number
-        .trim()
-        .parse()
-        .with_context(|| format!("无效的 {flag}: {raw}"))?;
-    value
-        .checked_mul(multiplier)
-        .with_context(|| format!("{flag} 溢出: {raw}"))
 }

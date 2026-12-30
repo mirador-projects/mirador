@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import {
   closeServer,
   existsSync,
@@ -80,6 +81,26 @@ export const feature = {
       t.eq('same-name run leaves one live record', (await readRecords(cfg)).length, 1);
       t.eq('same-name run leaves the original process alive', first.child.exitCode, null);
 
+      // RUN-03 known boundary: the same-name rerun reports the running unit
+      // right after the lock and never validates/parses its own options.
+      const sameInvalid = runCli(
+        ctx.binary,
+        [
+          'run', 'unit-a', '--max-preview', 'abc', '--archive-max-bytes', '0',
+          '--root', root, '--port', String(await freePort()),
+        ],
+        { MIRADOR_CONFIG_DIR: cfg },
+      );
+      t.eq('same-name run ignores invalid options while live', sameInvalid.status, 0);
+      t.includes(
+        'same-name run with invalid options still reports the running unit',
+        sameInvalid.stdout,
+        '运行单元 unit-a 已在运行：主地址',
+      );
+      settings = await readSettings(cfg, 'unit-a');
+      t.eq('same-name run with invalid options leaves stored settings untouched', settings.fields.max_preview, '7K');
+      t.eq('same-name run with invalid options leaves one live record', (await readRecords(cfg)).length, 1);
+
       const duplicateFrom = runCli(
         ctx.binary,
         ['run', 'unit-a', '--from', 'unit-a', '--root', root, '--port', String(await freePort())],
@@ -118,6 +139,28 @@ export const feature = {
         await releaseFlock(holder);
       }
 
+      // A legacy single-root record has no `roots` and cannot be treated as a
+      // live record by the same-name or cleanup paths.
+      const legacyRecordPath = join(cfg, 'run', 'legacy01.toml');
+      await writeFile(
+        legacyRecordPath,
+        [
+          'code = "legacy01"',
+          'profile = "unit-a"',
+          'pid = 999999',
+          'started_unix = 1',
+          'version = "test"',
+          `root = ${JSON.stringify(canonicalRoot)}`,
+          `lock_path = ${JSON.stringify(join(cfg, 'run', 'locks', 'legacy01.lock'))}`,
+          'main_origin = "http://127.0.0.1:1"',
+          'main_port = 1',
+          'settings_origin = ""',
+          '',
+        ].join('\n'),
+      );
+      await writeFile(join(cfg, 'run', 'locks', 'legacy01.lock'), '');
+      t.eq('legacy single-root record is present before the rerun', existsSync(legacyRecordPath), true);
+
       // --- rerun after stop writes back new options and rotates the code ---
       const port3 = await freePort();
       const again = await start(
@@ -126,6 +169,9 @@ export const feature = {
       );
       t.eq('rerun after stop obtains a new runtime code', again.record.code !== initialCode, true);
       t.eq('old runtime record is gone', (await readRecord(cfg, initialCode)) === null, true);
+      t.eq('rerun cleans the legacy single-root record', existsSync(legacyRecordPath), false);
+      t.eq('legacy single-root record is not readable after cleanup', await readRecord(cfg, 'legacy01'), null);
+      t.eq('rerun writes the new record with [[roots]]', (again.record.__text.match(/\[\[roots\]\]/g) || []).length, 1);
       settings = await readSettings(cfg, 'unit-a');
       t.eq('rerun writes back new max_preview', settings.fields.max_preview, '9K');
       t.eq('rerun writes back new port', settings.fields.port, port3);

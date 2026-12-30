@@ -1,4 +1,6 @@
 import { resolvedPalette, resolvedTheme } from '../../theme';
+import { escapeHtml } from '../../utils';
+import { assetUrl, assetVersion } from '../../ui/asset-url';
 import {
   ExportBudget,
   ExportIssues,
@@ -125,6 +127,18 @@ async function embedPageResources(
       const markdown = page.markdown!;
       await highlightMarkdownCode(markdown);
       await embedImages(markdown, page.base, budget, issues);
+      absolutizeAttributes(markdown, page.base, [
+        'audio[src]',
+        'video[src]',
+        'audio source[src]',
+        'video source[src]',
+        'track[src]',
+        'iframe[src]',
+        'frame[src]',
+        'embed[src]',
+        'object[data]',
+        'video[poster]',
+      ]);
       rewriteDocLinks(markdown, page.base, page.id, pageIdsFor(pages));
       prepareCodeBlocks(markdown);
       issues.media += countMediaElements(markdown);
@@ -182,10 +196,7 @@ function inlineScript(source: string): string {
 
 /** 导出页内嵌与预览同一份列宽运行时，保证离线打开后缩放/切换文档仍一致。 */
 async function loadTableLayoutRuntime(): Promise<string> {
-  const appScript = document.querySelector<HTMLScriptElement>('script[src*="/_assets/app.js"]');
-  const src = appScript?.getAttribute('src') || '';
-  const version = /[?&]v=([^&#]+)/.exec(src)?.[1] || '';
-  const url = `/_assets/tablelayout.js?__mirador=asset${version ? `&v=${version}` : ''}`;
+  const url = assetUrl('tablelayout.js', assetVersion());
   try {
     const response = await fetch(url, { credentials: 'same-origin' });
     if (!response.ok) return '';
@@ -262,8 +273,3 @@ export async function buildStandaloneHtml(
   return { html, issues };
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (ch) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  }[ch] as string));
-}

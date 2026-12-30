@@ -1,7 +1,7 @@
 // MD-01: CommonMark core semantics, code/list/quote blocks, front matter and
 // the real-binary render cache (mtime/size/rel invalidation, 128-entry clear).
 
-import { symlink, utimes, writeFile } from 'node:fs/promises';
+import { readFile, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fetchText, withServer } from '../../support/harness.mjs';
 import { articleOf, fixtureText, lineNumber } from './_markdown-helpers.mjs';
@@ -17,6 +17,21 @@ export async function runMd01(t, ctx) {
   const indentedLine = lineNumber(indexSource, '    indented code');
   const quoteOneLine = lineNumber(indexSource, '> 一层');
   const quoteTwoLine = lineNumber(indexSource, '> > 二层');
+  t.eq(
+    'MD-01 crlf.md fixture really contains CRLF bytes',
+    (await readFile(join(root, 'crlf.md'))).includes(Buffer.from('\r\n')),
+    true,
+  );
+  t.eq(
+    'MD-01 frontmatter-crlf.md fixture really contains CRLF bytes',
+    (await readFile(join(root, 'frontmatter-crlf.md'))).includes(Buffer.from('\r\n')),
+    true,
+  );
+  t.eq(
+    'MD-01 frontmatter-bom.md fixture really starts with a UTF-8 BOM',
+    (await readFile(join(root, 'frontmatter-bom.md'))).subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])),
+    true,
+  );
 
   await withServer({ root }, async (server) => {
     // --- core semantics -----------------------------------------------------
@@ -115,6 +130,7 @@ export async function runMd01(t, ctx) {
       ['/frontmatter-empty.md', '---', 'empty front matter'],
       ['/frontmatter-unclosed.md', 'title: Unclosed', 'unclosed front matter'],
       ['/frontmatter-crlf.md', 'title: CRLF Front Matter', 'CRLF front matter'],
+      ['/frontmatter-bom.md', 'title: BOM Front Matter', 'BOM front matter'],
     ]) {
       const page = await fetchText(`${server.url}${path}`);
       t.eq(`MD-01 ${label} page responds 200`, page.status, 200);
@@ -143,6 +159,17 @@ export async function runMd01(t, ctx) {
     const fmCrlf = await fetchText(`${server.url}/frontmatter-crlf.md`);
     t.includes('MD-01 CRLF front matter is consumed', fmCrlf.text, 'id="crlf-front-matter-heading"');
     t.excludes('MD-01 CRLF front matter title is gone', fmCrlf.text, 'title: CRLF Front Matter');
+    t.excludes('MD-01 CRLF front matter leaves no carriage returns', fmCrlf.text, '\r');
+
+    const bomFm = await fetchText(`${server.url}/frontmatter-bom.md`);
+    t.includes('MD-01 BOM front matter heading renders', bomFm.text, 'id="bom-front-matter-heading"');
+    t.includes('MD-01 BOM front matter keeps raw line anchor', articleOf(bomFm.text), 'id="L5"');
+    t.excludes('MD-01 BOM front matter is consumed', bomFm.text, 'title: BOM Front Matter');
+    t.excludes('MD-01 BOM front matter leaves no BOM in output', bomFm.text, '\uFEFF');
+
+    const triple = await fetchText(`${server.url}/triple-dash.md`);
+    t.includes('MD-01 triple dash consumes only the first two blocks', articleOf(triple.text), '<hr data-sourcepos="3:1-3:3" />');
+    t.excludes('MD-01 triple dash leaves no literal fences in body', articleOf(triple.text), '---');
 
     const boundary = await fetchText(`${server.url}/boundary.md`);
     t.includes('MD-01 setext wins before front matter logic', articleOf(boundary.text), '<h2 id="文字"');
@@ -196,9 +223,13 @@ export async function runMd01(t, ctx) {
       t.excludes('MD-01 symlink alias does not reuse target rel', alias.text, 'src="/sub/pic.png"');
     }
 
-    // 128-entry clear: after warming the target, 129 newly rendered documents
-    // force a cache clear; even with size+mtime restored the next request
-    // re-reads the file and shows the edit.
+  });
+
+  // 128-entry clear runs in a fresh server so the cache starts empty: after
+  // warming one target, 128 new documents still fit (target remains cached);
+  // the 129th new document observes len > 128 and clears the whole map.
+  await withServer({ root }, async (server) => {
+    // Warming the target and restoring size+mtime hides the edit while cached.
     const target = join(root, 'cache-target.md');
     const targetFixed = new Date(Date.now() - 60_000);
     await writeFile(target, '# Cache Target Old\n\nbody\n');
@@ -209,11 +240,20 @@ export async function runMd01(t, ctx) {
     await utimes(target, targetFixed, targetFixed);
     const targetHit = await fetchText(`${server.url}/cache-target.md`);
     t.includes('MD-01 clear test starts with cache hit', targetHit.text, 'id="cache-target-old"');
-    for (let i = 0; i < 129; i += 1) {
+    for (let i = 0; i < 128; i += 1) {
       await writeFile(join(root, `cache-other-${String(i).padStart(3, '0')}.md`), `# Other ${i}\n`);
       const page = await fetchText(`${server.url}/cache-other-${String(i).padStart(3, '0')}.md`);
       if (page.status !== 200) t('MD-01 cache filler doc responds', false, `${i}: ${page.status}`);
     }
+    const stillCached = await fetchText(`${server.url}/cache-target.md`);
+    t.includes('MD-01 cache target is still cached after 128 fillers', stillCached.text, 'id="cache-target-old"');
+    t.excludes('MD-01 cache target edit is not visible before the clear', stillCached.text, 'id="cache-target-new"');
+
+    const lastFiller = 'cache-other-128.md';
+    await writeFile(join(root, lastFiller), '# Other 128\n');
+    const lastPage = await fetchText(`${server.url}/${lastFiller}`);
+    t.eq('MD-01 129th filler doc responds', lastPage.status, 200);
+
     const targetAfter = await fetchText(`${server.url}/cache-target.md`);
     t.includes('MD-01 cache clear forces re-read after 128 entries', targetAfter.text, 'id="cache-target-new"');
     t.excludes('MD-01 cleared cache does not serve stale html', targetAfter.text, 'id="cache-target-old"');

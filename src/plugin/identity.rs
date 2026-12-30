@@ -5,6 +5,11 @@
 //! executable briefly (`--version`, then `--help`, then `-h`) and check that its
 //! output names the expected tool. This catches uploading the wrong binary (or
 //! pointing a slot at an unrelated program) without relying on file names.
+//!
+//! The supported commands, their expected markers and their tool-specific
+//! environment overrides are derived from `SYSTEM_TOOLS` (`discovery.rs`), and
+//! probe children use the same sandboxed environment as formatter execution
+//! (`format::apply_formatter_env`), so the two paths cannot drift apart.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -13,45 +18,48 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 
+use super::discovery::{PluginHostEnv, probe_marker, tool_env_for_command};
+use super::format::{FormatterProcessEnv, apply_formatter_env};
+
 /// Total wall-clock budget for all probes of one formatter field.
-const PROBE_BUDGET: Duration = Duration::from_secs(2);
+///
+/// Five seconds keeps a slow first invocation under heavy CPU load (for
+/// example a full parallel test run) from being misread as an invalid
+/// formatter, while a hanging executable is still bounded. One save probes at
+/// most nine fields with four probes running at once, so the worst case is
+/// three rounds (15 seconds); normal probes finish in milliseconds.
+const PROBE_BUDGET: Duration = Duration::from_secs(5);
 /// Upper bound for captured stdout+stderr per probe (a help page is much smaller).
 const PROBE_OUTPUT_LIMIT: usize = 64 * 1024;
 
 /// Case-insensitive marker that identifies the expected formatter in the
 /// output of its version/help command. `None` means the command is not one of
-/// the supported system tools.
+/// the supported system tools. Derived from the single `SYSTEM_TOOLS` table.
 pub fn formatter_probe_marker(command: &str) -> Option<&'static str> {
-    match command {
-        "biome" => Some("biome"),
-        "rustfmt" => Some("rustfmt"),
-        "gofmt" => Some("gofmt"),
-        "ruff" => Some("ruff"),
-        "clang-format" => Some("clang-format"),
-        "shfmt" => Some("shfmt"),
-        "fish_indent" => Some("fish_indent"),
-        "stylua" => Some("stylua"),
-        "tombi" => Some("tombi"),
-        _ => None,
-    }
+    probe_marker(command)
 }
 
-const PROBE_ARGS: &[&str] = &["--version", "--help", "-h"];
-
-/// True when `program` identifies itself as `command` within the probe budget.
-/// Missing/invalid executables, non-zero exits without a matching marker, and
+/// True when `program` identifies itself as `command` within the probe budget,
+/// using an already-snapshotted [`PluginHostEnv`] for the probe child. Missing
+/// or invalid executables, non-zero exits without a matching marker, and
 /// timeouts all return `false`.
-pub async fn verify_formatter_identity(command: &str, program: &Path) -> bool {
+pub async fn verify_formatter_identity_with_env(
+    command: &str,
+    program: &Path,
+    env: &PluginHostEnv,
+) -> bool {
     let Some(marker) = formatter_probe_marker(command) else {
         return false;
     };
+    let formatter_env = FormatterProcessEnv::from_plugin_env(env);
     let deadline = Instant::now() + PROBE_BUDGET;
     for args in PROBE_ARGS {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             break;
         }
-        if let Some(output) = probe_output(command, program, args, remaining).await {
+        if let Some(output) = probe_output(command, program, args, remaining, &formatter_env).await
+        {
             let lower = String::from_utf8_lossy(&output).to_ascii_lowercase();
             if lower.contains(marker) {
                 return true;
@@ -61,14 +69,25 @@ pub async fn verify_formatter_identity(command: &str, program: &Path) -> bool {
     false
 }
 
-/// Run one probe attempt with a clean environment similar to the formatter
-/// sandbox: PATH/HOME (and SystemRoot on Windows) plus fixed color/locale
-/// overrides; no inherited credentials. The child is killed on timeout/drop.
+const PROBE_ARGS: &[&str] = &["--version", "--help", "-h"];
+
+/// Compatibility wrapper for callers and tests that pass no environment: it
+/// snapshots the current process environment once and probes with that
+/// explicit snapshot. New callers that already hold a [`PluginHostEnv`] should
+/// use [`verify_formatter_identity_with_env`] instead.
+pub async fn verify_formatter_identity(command: &str, program: &Path) -> bool {
+    verify_formatter_identity_with_env(command, program, &PluginHostEnv::from_process()).await
+}
+
+/// Run one probe attempt with the shared sandboxed formatter child environment
+/// (PATH/HOME/SystemRoot snapshot, color/locale overrides and per-tool env).
+/// The child is killed on timeout/drop.
 async fn probe_output(
     command: &str,
     program: &Path,
     arg: &str,
     budget: Duration,
+    formatter_env: &FormatterProcessEnv,
 ) -> Option<Vec<u8>> {
     let mut cmd = Command::new(program);
     cmd.arg(arg)
@@ -76,24 +95,12 @@ async fn probe_output(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .env_clear()
         .kill_on_drop(true);
-    if let Some(path) = std::env::var_os("PATH") {
-        cmd.env("PATH", path);
-    }
-    if let Some(home) = std::env::var_os("HOME") {
-        cmd.env("HOME", home);
-    }
-    #[cfg(windows)]
-    if let Some(root) = std::env::var_os("SystemRoot") {
-        cmd.env("SystemRoot", root);
-    }
-    cmd.env("NO_COLOR", "1")
-        .env("TERM", "dumb")
-        .env("CLICOLOR", "0");
-    if command == "tombi" {
-        cmd.env("TOMBI_OFFLINE", "true");
-    }
+    apply_formatter_env(
+        &mut cmd,
+        formatter_env,
+        tool_env_for_command(command).iter().copied(),
+    );
     let mut child = cmd.spawn().ok()?;
     let stdout = child.stdout.take()?;
     let stderr = child.stderr.take()?;

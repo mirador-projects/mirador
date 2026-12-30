@@ -1,9 +1,12 @@
 // ARC-01: format detection, virtual paths, archive directories and downloads.
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fetchText, withServer } from '../../support/harness.mjs';
 import {
   browserDownload,
   docRequest,
   rawFetch,
+  zipEntries,
   zipNames,
 } from './_browse-helpers.mjs';
 
@@ -15,6 +18,9 @@ const FORMATS = [
 
 export async function arc01(t, ctx) {
   const root = ctx.fixtureRoot;
+  const sampleArchive = await readFile(join(root, 'sample.zip'));
+  const typesArchive = await readFile(join(root, 'types.zip'));
+  const typesEntries = zipEntries(typesArchive);
 
   await withServer({ root, noSettings: true }, async (server) => {
     // Every whitelisted format (and tar alias/case variant) is a virtual root.
@@ -58,10 +64,11 @@ export async function arc01(t, ctx) {
     const container = await rawFetch(`${server.url}/sample.zip?download=1`);
     t.eq('container download status', container.status, 200);
     t.includes('container download is an attachment', container.headers.get('content-disposition') || '', 'filename="sample.zip"');
-    t.eq('container download keeps ZIP bytes', container.buffer.subarray(0, 2).toString('latin1'), 'PK');
+    t.eq('container download is byte-identical to the fixture archive', container.buffer.equals(sampleArchive), true);
     const innerDownload = await rawFetch(`${server.url}/sample.zip/inner.zip?download=1`);
     t.includes('nested container download names the inner archive', innerDownload.headers.get('content-disposition') || '', 'filename="inner.zip"');
-    t.eq('nested container download bytes', innerDownload.buffer.subarray(0, 2).toString('latin1'), 'PK');
+    const innerEntry = zipEntries(sampleArchive).find((entry) => entry.name === 'inner.zip');
+    t.eq('nested container download is byte-identical to inner.zip', Boolean(innerEntry) && innerDownload.buffer.equals(innerEntry.data), true);
     const containerRawRedirect = await rawFetch(`${server.url}/sample.zip?raw=1`, { redirect: 'manual' });
     t.eq('container ?raw=1 redirects into the virtual root with the query', [containerRawRedirect.status, containerRawRedirect.headers.get('location')], [301, '/sample.zip/?raw=1']);
     const containerRaw = await rawFetch(`${server.url}/sample.zip/?raw=1`);
@@ -122,12 +129,16 @@ export async function arc01(t, ctx) {
       ['clip.mp3', 'audio/mpeg', 'ID3'],
       ['clip.mp4', 'video/mp4', 'ftyp'],
     ]) {
+      const entry = typesEntries.find((candidate) => candidate.name === rel);
       const res = await rawFetch(`${server.url}/types.zip/${rel}`);
       t.eq(`types ${rel} inline status`, res.status, 200);
       t.eq(`types ${rel} inline mime`, res.headers.get('content-type'), mime);
       t.eq(`types ${rel} inline is not an attachment`, res.headers.get('content-disposition'), null);
       t.includes(`types ${rel} bytes`, res.buffer.toString('latin1'), magic);
-      t.includes(`types ${rel} download is an attachment`, (await rawFetch(`${server.url}/types.zip/${rel}?download=1`)).headers.get('content-disposition') || '', 'attachment');
+      t.eq(`types ${rel} inline bytes match the ZIP entry`, Boolean(entry) && res.buffer.equals(entry.data), true);
+      const download = await rawFetch(`${server.url}/types.zip/${rel}?download=1`);
+      t.includes(`types ${rel} download is an attachment`, download.headers.get('content-disposition') || '', 'attachment');
+      t.eq(`types ${rel} download bytes match the ZIP entry`, Boolean(entry) && download.buffer.equals(entry.data), true);
     }
     const blob = await rawFetch(`${server.url}/types.zip/blob.bin`);
     t.eq('unknown binary inside archive stays octet-stream inline', [blob.headers.get('content-type'), blob.headers.get('content-disposition')], ['application/octet-stream', null]);

@@ -27,17 +27,17 @@ integration: tests/integration/delivery/quality.mjs
 |---|---|---|---|
 | 性能预算 | 100KB/1MB/10MB/1MB Rust 源码页 | 在宽松上界内；临时文件用完清理 | 集成（真实 Chrome + perf-source） |
 | 测试清单 | `node tests/run-feature.mjs --list` | 条目数与功能树一致，包含所有 ID | 集成 |
-| 夹具隔离 | 运行任一场景 | 源夹具不改；副本在临时目录；结束清理 | 运行器实现 + 集成 |
-| 并发/过滤 | `--jobs`/ID/类别/小类过滤 | 选择正确、并发出结果、汇总准确 | 集成/单元静态 |
-| 失败处理 | 场景崩溃/零断言/缺 summary | 总退出码非 0，报告失败 | 运行器实现 + 单元 |
+| 夹具隔离 | 运行任一场景 | 源夹具不改；副本在临时目录；结束清理 | 集成（复制运行器 + 合成场景） |
+| 并发/过滤 | `--jobs`/ID/类别/小类过滤 | 选择正确、并发出结果、汇总准确 | 单元 + 静态 + 集成（复制运行器 `--jobs 2` + ID/类别/小类 `--list` 过滤） |
+| 失败处理 | 场景崩溃/零断言/缺 summary | 总退出码非 0，报告失败 | 单元 + 集成（合成零断言/崩溃/缺 summary 场景） |
 | 功能映射 | 缺少任一产物或索引过期 | check-feature-map 失败并指出路径 | 集成（真实运行） |
-| 浏览器/PTY | 无 Chrome/Expect | 明确报错，不静默跳过 | 运行器实现 |
+| 浏览器/PTY | 无 Chrome/Expect | 明确报错，不静默跳过 | 集成（缺 Chrome、剥离 `PATH` 的真实 RUN-10 探针） |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/delivery/quality/DLV-05/README.md`](../../../../tests/fixtures/delivery/quality/DLV-05/README.md)。
 - 单元测试：`tests/unit_delivery.rs::quality::dlv_05_test_infrastructure`（运行器约定、夹具隔离、功能树数量、性能脚本预算与临时文件策略、新索引生成）。
-- 集成测试：`tests/integration/delivery/quality.mjs` 的 `DLV-05`（`run-feature --list` 与功能树一致性、真实运行 `perf-source.mjs`）。
+- 集成测试：`tests/integration/delivery/quality.mjs` 的 `DLV-05`（`run-feature --list` 与功能树一致性、真实运行 `perf-source.mjs`；另把 `run-feature.mjs` 与整棵 `tests/support/` 复制到临时目录配合成模块真实验证 `--list`、ID/类别/小类过滤、跨模块 `--jobs 2`、夹具隔离/清理、零断言/崩溃/缺 summary 失败、缺 Chrome 与缺 Expect 显式失败）。
 - 实现入口：[`tests/run-feature.mjs`](../../../../tests/run-feature.mjs)、[`tests/support/harness.mjs`](../../../../tests/support/harness.mjs)、[`tests/check-feature-map.mjs`](../../../../tests/check-feature-map.mjs)、[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs)、[`tests/perf-source.mjs`](../../../../tests/perf-source.mjs)、[`tests/feature-taxonomy.json`](../../../../tests/feature-taxonomy.json)。
 
 ## 已知边界
@@ -45,4 +45,5 @@ integration: tests/integration/delivery/quality.mjs
 - 性能断言是宽松上界而非精确基准，受 CI runner 性能影响；仅用于防止数量级退化。
 - 浏览器集成在 Windows 跳过（PTY/Expect 与部分 Chrome 行为仅 Linux/macOS 验证）；Windows 仍跑 Rust 测试、类型检查与构建。
 - 跨层源码契约脚本只依赖 Node `fs`/`path`、跨平台（Windows 也运行），不依赖 Chrome/PTY/构建产物；它不进入功能集成场景计数，但由 DLV-04 的本地/CI 接线断言与真实运行覆盖。
+- 运行器行为测试通过临时复制 `run-feature.mjs`/整棵 `tests/support/` 与合成模块/夹具执行，不写入仓库集成目录；缺 Chrome 通过不存在的 `CHROME` 路径触发（harness 明确报 `Chrome failed to start: spawn … ENOENT`，运行器非 0 失败、不静默跳过），缺 Expect 通过剥离 `PATH` 运行真实 RUN-10 触发；等待超时分支不在自动化内。
 - 本地 `run-feature --list` 的计数依赖功能树文件；新增功能点必须先更新功能树，再补规范/夹具/单元/集成。

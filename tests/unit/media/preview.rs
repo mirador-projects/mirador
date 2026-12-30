@@ -1,6 +1,6 @@
 //! Media preview unit/contract tests: identity/bytes/MIME/security (MED-01),
-//! island/playlist/opener contract (MED-02) and keyboard/fullscreen/motion
-//! static contracts (MED-03).
+//! island/playlist/opener contract (MED-02) and the media control protocol
+//! contract (MED-03).
 //!
 //! Each feature point lives in its own file under `unit/media/preview/` so the
 //! 1500-line test-file limit stays satisfied. Shared helpers live in `common.rs`.

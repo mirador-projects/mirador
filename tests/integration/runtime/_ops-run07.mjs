@@ -2,6 +2,13 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createSelfSignedCert, startServer } from '../../support/harness.mjs';
 import {
+  instanceLockPath,
+  runtimeLockDir,
+  runtimeRecordPath,
+  settingsProcessLockPath,
+  settingsReadyPath,
+} from '../../support/runtime-contract.mjs';
+import {
   cleanUrl,
   existsSync,
   linkFileForUnit,
@@ -10,6 +17,7 @@ import {
   readFile,
   readLinkFile,
   readUnitRecord,
+  realpath,
   runCli,
   settingsPage,
   settingsPing,
@@ -21,6 +29,8 @@ import {
 } from './_ops-helpers.mjs';
 import {
   freePort,
+  holdFlock,
+  releaseFlock,
   readRecords,
   startRun,
   stat,
@@ -100,7 +110,7 @@ export const feature = {
       const opened = await openLink(link);
       t.eq('opening the link redirects with 303', opened.status, 303);
       t.eq('link redirects to the clean settings URL', opened.location, '/settings?__mirador=settings');
-      t.eq('link exchange sets no referrer policy header', opened.headers.get('referrer-policy'), 'no-referrer');
+      t.eq('link exchange sets Referrer-Policy to no-referrer', opened.headers.get('referrer-policy'), 'no-referrer');
       t.eq('session cookie is named for settings sessions', opened.setCookie.startsWith('mirador_settings_session_'), true);
       for (const part of ['Path=/settings', 'HttpOnly', 'SameSite=Strict']) {
         t.includes(`session cookie contains ${part}`, opened.setCookie, part);
@@ -265,7 +275,9 @@ export const feature = {
       t.eq('expired link invalidates the existing session', expiredSession.status, 404);
 
       // Stop the main process; the unit is no longer linkable and settings cleanup runs.
-      await server.stop();
+      // Write the unit stop file explicitly here: stop() defaults to not writing
+      // stop files (RUN-09 covers the main-lock-loss path without one).
+      await server.stop({ writeStopFile: true });
       server = null;
       const cleaned = await waitFor(async () => !existsSync(linkFile), { timeout: 5000 });
       t.eq('stopping the main process removes the unit link file', cleaned !== null, true);
@@ -307,6 +319,153 @@ export const feature = {
       t.includes('TLS unit settings page still reports the main origin as HTTPS', tlsPage.text, '当前监听：HTTPS');
       await stopChild(tlsServer.child);
       await waitFor(async () => (await readRecords(tlsConfig)).length === 0, { timeout: 5000 });
+
+      // --- failure: an existing settings process that will not exit ---
+      const blockedConfig = join(temp, 'config-blocked');
+      const blockedServer = await startServer({
+        root: ctx.fixtureRoot,
+        unitName: 'blocked',
+        configDir: blockedConfig,
+        noSettings: true,
+      });
+      try {
+        const blockedRecord = await waitForUnitRecord(blockedConfig, 'blocked');
+        const fakeSettingsLock = settingsProcessLockPath(blockedConfig, blockedRecord.code);
+        await mkdir(runtimeLockDir(blockedConfig), { recursive: true });
+        await writeFile(fakeSettingsLock, '');
+        const holder = await holdFlock(fakeSettingsLock);
+        try {
+          const blockedLink = runCli(binary, ['settings-link', 'blocked'], { MIRADOR_CONFIG_DIR: blockedConfig });
+          t.eq('settings-link fails when the old settings process does not exit', blockedLink.status, 1);
+          t.includes(
+            'settings-link reports the old settings process timeout',
+            blockedLink.stderr,
+            '旧设置页进程未能及时退出',
+          );
+          t.eq(
+            'timed-out linked unit stays without a settings link',
+            existsSync(linkFileForUnit(blockedConfig, 'blocked')),
+            false,
+          );
+        } finally {
+          await releaseFlock(holder);
+        }
+      } finally {
+        await blockedServer.stop();
+      }
+
+      // --- failure: the settings process reports a startup error through the ready file ---
+      // A live record without the required `effective` snapshot makes the
+      // settings process fail inside prepare_settings_run, which publishes
+      // `ERROR:<message>` through the atomic ready file.
+      const errorConfig = join(temp, 'config-ready-error');
+      const errorUnit = 'broken-unit';
+      const errorCode = 'errunit1';
+      await mkdir(join(errorConfig, 'instances', errorUnit), { recursive: true });
+      const errorUnitDir = await realpath(join(errorConfig, 'instances', errorUnit));
+      await mkdir(runtimeLockDir(errorConfig), { recursive: true });
+      const errorLock = instanceLockPath(errorConfig, errorCode);
+      await writeFile(errorLock, '');
+      await writeFile(
+        runtimeRecordPath(errorConfig, errorCode),
+        [
+          `code = "${errorCode}"`,
+          `profile = "${errorUnit}"`,
+          'pid = 4242',
+          'started_unix = 1',
+          'version = "test"',
+          `roots = [{ name = "default", path = ${JSON.stringify(ctx.fixtureRoot)} }]`,
+          `config_dir = ${JSON.stringify(errorUnitDir)}`,
+          `lock_path = ${JSON.stringify(errorLock)}`,
+          'main_origin = "http://127.0.0.1:1"',
+          'main_port = 1',
+          'settings_origin = ""',
+          '',
+        ].join('\n'),
+      );
+      const errorHolder = await holdFlock(errorLock);
+      try {
+        const errorLink = runCli(binary, ['settings-link', errorUnit], { MIRADOR_CONFIG_DIR: errorConfig });
+        t.eq('settings-link fails when the settings process reports a ready error', errorLink.status, 1);
+        t.includes(
+          'ready ERROR text is surfaced by settings-link',
+          errorLink.stderr,
+          '无法启动设置页：运行记录缺少当前生效配置',
+        );
+        t.eq('ready ERROR leaves no link file', existsSync(linkFileForUnit(errorConfig, errorUnit)), false);
+        t.eq('ready ERROR cleans the ready file', existsSync(settingsReadyPath(errorConfig, errorCode)), false);
+        t.eq(
+          'ready ERROR removes the settings process lock',
+          existsSync(settingsProcessLockPath(errorConfig, errorCode)),
+          false,
+        );
+        const errorRecordAfter = await readUnitRecord(errorConfig, errorUnit);
+        t.eq('ready ERROR keeps the settings origin empty', errorRecordAfter?.settings_origin, '');
+        const errorInstances = JSON.parse(
+          runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: errorConfig }).stdout,
+        );
+        t.eq(
+          'instances reports settings not started after a ready error',
+          errorInstances.find((row) => row.unit === errorUnit)?.settings_started,
+          false,
+        );
+      } finally {
+        await releaseFlock(errorHolder);
+      }
+
+      // --- failure: the settings process exits before publishing a ready file ---
+      // Blocking the ready path with a directory makes the child fail after
+      // link generation and before serving; the launcher must surface the
+      // child exit instead of hanging or printing a link.
+      const earlyConfig = join(temp, 'config-early-exit');
+      const earlyServer = await startServer({
+        root: ctx.fixtureRoot,
+        unitName: 'early',
+        configDir: earlyConfig,
+        noSettings: true,
+      });
+      try {
+        const earlyRecord = await waitForUnitRecord(earlyConfig, 'early');
+        await mkdir(settingsReadyPath(earlyConfig, earlyRecord.code));
+        const earlyLink = runCli(binary, ['settings-link', 'early'], { MIRADOR_CONFIG_DIR: earlyConfig });
+        t.eq('settings-link fails when the settings process exits early', earlyLink.status, 1);
+        t.includes(
+          'early settings-process exit is reported instead of hanging',
+          earlyLink.stderr,
+          '设置页进程已退出（exit status: 1）',
+        );
+        t.eq(
+          'early settings-process exit removes its process lock',
+          existsSync(settingsProcessLockPath(earlyConfig, earlyRecord.code)),
+          false,
+        );
+        const earlyRecordAfter = await readUnitRecord(earlyConfig, 'early');
+        t.eq(
+          'early settings-process exit leaves no link file',
+          existsSync(linkFileForUnit(earlyConfig, 'early')),
+          false,
+        );
+        t.eq(
+          'early settings-process exit leaves no ready temp file',
+          existsSync(join(earlyConfig, 'run', `${earlyRecord.code}.settings.toml.tmp`)),
+          false,
+        );
+        t.eq(
+          'early settings-process exit clears the recorded settings origin',
+          [earlyRecordAfter?.settings_origin, earlyRecordAfter?.settings_port ?? null],
+          ['', null],
+        );
+        const earlyInstances = JSON.parse(
+          runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: earlyConfig }).stdout,
+        );
+        t.eq(
+          'instances reports settings not started after an early exit',
+          earlyInstances.find((row) => row.unit === 'early')?.settings_started,
+          false,
+        );
+      } finally {
+        await earlyServer.stop();
+      }
     } finally {
       if (otherServer) await otherServer.stop().catch(() => {});
       if (server) await server.stop().catch(() => {});

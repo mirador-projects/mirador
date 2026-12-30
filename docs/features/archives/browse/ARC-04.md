@@ -40,10 +40,10 @@ integration: tests/integration/archives/browse.mjs
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | 统一链接规则 | 任意根（无 Trust/safe 开关） | 根内相对/目录软链接物化；绝对/越界/非法与特殊条目跳过计数；无 link notice | 单元 + 集成 |
-| 夹具计数（links.*） | `links.tar.gz/.tar.xz/.zip`、`links.7z` | tar/zip：条目 8，跳过 5（链接 2、特殊 3）；7z：条目 5，跳过 3（链接 2、特殊 1）；`link-hard` 可读 | 单元 + 集成 |
+| 夹具计数（links.*） | `links.tar.gz/.tar.xz/.zip`、`links.7z` | tar/zip：条目 8，跳过 5（链接 2、特殊 3）；7z：条目 5，跳过 3（链接 2、特殊 1）；tar/zip 的 `link-hard` 可读（7z 无硬链接条目） | 单元 + 集成 |
 | 夹具计数（trusted-links.*） | `trusted-links.tar.gz/.tar.xz/.zip/.7z` | tar.gz/xz：条目 15/13，跳过 6（链接 3、特殊 3）；zip：条目 12，跳过 6（链接 2、特殊 4）；7z：条目 10，跳过 3（链接 2、特殊 1） | 单元 + 集成 |
-| 根内软链接可读 | `trusted-links.*` 的 `alias.md`、`docs/rel.md`、`docs/sub-link`、`docs/sub-link/x.md` | `read_link` 等于存储目标；Markdown 渲染；目录软链接列出并读取目标；无尾斜杠 301 | 单元 + 集成 |
-| 硬链接限制 | `trusted-links.*` 的 `hard-copy.md`、`links.*` 的 `link-hard`；动态 tar 的缺失/后置/绝对/经链接越界目标 | 仅已解压根内普通文件成功；其余计硬链接跳过；物化后是普通文件 | 单元 + 集成 |
+| 根内软链接可读 | `trusted-links.tar.gz/.tar.xz` 的 `alias.md`、`docs/rel.md`、`docs/sub-link`、`docs/sub-link/x.md`；ZIP/7z 的 `alias.md`、`docs/sub-link`、`docs/sub-link/x.md`（无 `docs/rel.md`） | `read_link` 等于存储目标；Markdown 渲染；目录软链接列出并读取目标；无尾斜杠 301 | 单元 + 集成 |
+| 硬链接限制 | `trusted-links.tar.gz/.tar.xz` 的 `hard-copy.md`、`links.tar.gz/.tar.xz` 的 `link-hard`；动态 tar 的缺失/后置/绝对/经链接越界目标 | 仅已解压根内普通文件成功；其余计硬链接跳过；物化后是普通文件；ZIP/7z 无硬链接条目 | 单元 + 集成 |
 | 绝对/越界目标 | `host-link -> /etc/passwd`、`link-sym`、`leak`、`escape-link -> ../outside-secret` | 不物化、不可读（404）；页面无 `/etc/passwd`；根外无文件生成 | 单元 + 集成 |
 | tar 目标归一化 | 动态 tar：`docs/rel.md -> ok.md`、`docs/up.md -> ../alias.md`、`nested/up -> ..`、`dot-link -> .`；`host-link`、`escape-root -> ../outside-secret`、`sub/escape -> ../../outside-secret`、`backslash -> ..\\outside-secret` | 根内按父目录归一化通过并原样存储目标；绝对/越界/反斜杠拒绝并计软链接跳过 | 单元 |
 | ZIP 目标校验 | 动态 zip：`alias.md`、`dotdot-ok -> ./docs/../docs/ok.md`、`/etc/passwd`、`../`、`../../`、`sub/../../`、反斜杠、空目标、NUL、4097 字节、socket | 根内 2 个物化；8 个软链接跳过；socket 计特殊；`hardlinks=0` | 单元 |
@@ -52,7 +52,7 @@ integration: tests/integration/archives/browse.mjs
 | 非 Unix 平台 | Windows 无 Unix symlink | 软链接全部计跳过（`skipped.symlinks`），硬链接仍物化普通文件；整包不失败 | 单元 + 集成 |
 | 父路径穿软链接（文件/目录） | tar `out -> docs` 后 `out/evil.txt` 或 `out/evil-dir/` | 400“压缩包包含经过软链接的路径”，根内无写入 | 单元 |
 | 父路径穿软链接（硬/软链接条目） | `out -> docs` 后 `out/evil-hard`、`out/evil-link` | 对应条目计跳过；整包成功；`out` 本身仍物化 | 单元 |
-| 最终目标既有软链接/同名 | 同名后续条目；大小写别名 | 同名先被重复路径拒绝；大小写不敏感 FS 上“经过软链接”；Windows 重复路径；Linux 独立文件 | 单元 |
+| 最终目标既有软链接/同名 | 同名后续条目；大小写别名 | 同名先被重复路径拒绝；大小写不敏感 FS 上“经过软链接”；Linux 独立文件；Windows 大小写重复由 ARC-03 重复路径单元用例覆盖，软链接别名分支仅在非 Windows 执行 | 单元 |
 | walk canonical 包含检查 | 动态 tar：`sub/up -> ..`、`peek -> sub/up/..` + 解压根父目录宿主文件 | `/peek/`、`/peek/<宿主文件>` 均为 403 且无宿主内容；`/sub/up/` 与根内文档 200 | 单元 |
 | 列表非跟随 metadata | 归档目录中的目录软链接行 | 行 href 无尾斜杠；无尾斜杠 URL 301 到带斜杠目录页 | 单元 + 集成 |
 | 文件夹打包跳过链接 | `trusted-links.tar.gz/?download=zip`、`links.tar.gz/?download=zip` | 软链接/目录软链接/越界链接不进 ZIP；物化硬链接作为普通文件包含 | 单元 + 集成 |
@@ -61,9 +61,9 @@ integration: tests/integration/archives/browse.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/archives/browse/ARC-04/README.md`](../../../../tests/fixtures/archives/browse/ARC-04/README.md)（links.*、trusted-links.*、nested-links.zip、all-notices.zip；`links.*`/`trusted-links.*` 均含 `escape-link -> ../outside-secret` 越界相对链接）。
-- 单元测试：`tests/unit_archives.rs::browse::arc_04_links_containment`，覆盖统一计数与提示、tar 父目录基准归一化、硬链接顺序/越界、ZIP 目标校验、写入穿软链接/最终目标/大小写别名、walk canonical 拒绝间接越界、非跟随列表、文件夹打包链接跳过、非 Unix 平台分支。
+- 单元测试：`tests/unit_archives.rs::browse::arc_04_links_containment`，覆盖统一计数与提示、tar 父目录基准归一化、硬链接顺序/越界、ZIP 目标校验、写入穿软链接/最终目标/大小写别名、walk canonical 拒绝间接越界、非跟随列表、文件夹打包链接跳过、非 Unix 平台分支（`trusted-links.tar.gz` 与 ZIP/7z 的跳过计数均由非 Unix 单元直接断言）。
 - 集成测试：[`tests/integration/archives/browse.mjs`](../../../../tests/integration/archives/browse.mjs) 的 `ARC-04`，真实二进制验证统一页面/计数/提示、根内软/硬链接读取、绝对与越界链接 404、文件打包、嵌套与合并提示、Chrome 根内软链接导航（Windows 仅验证跳过计数与硬链接）。
-- 实现入口：[`src/archive.rs`](../../../../src/archive.rs)（`SkippedEntries`、缓存键、`ArchiveStore::get`）；[`src/archive/extract.rs`](../../../../src/archive/extract.rs)（`write_symlink`、`symlink_target_in_root`、`write_hardlink`、`ensure_real_parent`、`existing_symlink`、`read_link_target`、`unix_special_kind`、`seven_z_special_kind`、`follow_tar_link`）；[`src/server/browse.rs`](../../../../src/server/browse.rs)（`archive_view_for` 合并计数、`walk_archive` canonical 包含检查、非跟随目录列表）；[`src/server/browse/archive_notices.rs`](../../../../src/server/browse/archive_notices.rs)（跳过/深度提示合并）；[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（`build_dir_zip` 跳过链接）。
+- 实现入口：[`src/archive.rs`](../../../../src/archive.rs)（`SkippedEntries`、缓存键、`ArchiveStore::get`）；[`src/archive/extract.rs`](../../../../src/archive/extract.rs)（`write_symlink`、`symlink_target_in_root`、`write_hardlink`、`ensure_real_parent`、`existing_symlink`、`read_link_target`、`unix_special_kind`、`seven_z_special_kind`、`follow_tar_link`）；[`src/server/archive_walk.rs`](../../../../src/server/archive_walk.rs)（`walk_archive` canonical 包含检查）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`archive_view_for` 合并计数、非跟随目录列表）；[`src/server/browse/archive_notices.rs`](../../../../src/server/browse/archive_notices.rs)（跳过/深度提示合并）；[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（`build_dir_zip` 跳过链接）。
 
 ## 已知边界
 
@@ -72,7 +72,7 @@ integration: tests/integration/archives/browse.mjs
 - 软链接的创建期校验是**词法**校验（以条目父目录为基准）。它不尝试解析目标当时是否存在；读路径的硬边界是 `walk_archive` 的 canonical 包含检查——即使词法在根内但经嵌套软链接在解析时落到解压根外，虚拟路径访问仍返回 403。`peek -> sub/up/..` 这一场景由单元动态生成验证；夹具不包含此类间接越界。
 - 夹具中的越界链接只有 `escape-link -> ../outside-secret` 这一种相对越界形态（加绝对 `/etc/passwd` 与缺失硬链接目标）；多级 `../../`、反斜杠、空/NUL/超长目标与间接越界由单元动态生成覆盖。
 - `links.tar.xz`/`trusted-links.tar.xz` 由 tar.xz 生成时没有显式目录条目；`trusted-links.tar.gz` 原始夹具含 `docs/`、`docs/sub/` 两条目录条目，因此 tar.gz `entries=15`、tar.xz `entries=13`（新增 `escape-link` 后各 +1）。这是夹具结构差异，不是计数规则差异（目录条目计入条目数）。
-- ZIP 不保存硬链接类型，`skipped.hardlinks` 对 ZIP 恒为 0；7z 夹具也无标准硬链接条目。
-- Windows 上无法创建 Unix 符号链接：软链接条目失败并计为跳过，因此 `trusted-links.*` 的跳过计数与 Unix 不同（tar.gz/xz 为 9、zip 为 8、7z 为 5），集成按平台断言；`links.*` 只含绝对/越界软链接与硬链接，跳过计数与 Unix 相同。
+- ZIP 不保存硬链接类型，`skipped.hardlinks` 对 ZIP 恒为 0；7z 夹具也无标准硬链接条目。`docs/rel.md` 仅存在于 `trusted-links.tar.gz/.tar.xz`（ZIP/7z 无此成员），`hard-copy.md`/`missing-hard` 仅存在于 tar 容器；`links.7z` 无 `link-hard`。
+- Windows 上无法创建 Unix 符号链接：软链接条目失败并计为跳过，因此 `trusted-links.*` 的跳过计数与 Unix 不同（tar.gz/xz 为 9、zip 为 8、7z 为 5），集成按平台断言；但 Windows job 不跑功能集成，Windows 的 tar.gz 与 ZIP/7z 跳过计数由单元 `non_unix_skips_symlinks_but_keeps_in_root_hardlinks` / `non_unix_skip_counts_cover_zip_and_7z` 直接断言；`links.*` 只含绝对/越界软链接与硬链接，跳过计数与 Unix 相同。
 - 浏览器提示气泡的展开交互在集成中只验证点击展开与条目数量/文案；悬停/键盘焦点/动画细节属 UI 相关功能点。
 - 混合链接/特殊条目的归档不因链接条目拒绝整包；只有路径穿越（父路径穿过已物化软链接）与重复路径等路径安全错误会 400。

@@ -64,10 +64,19 @@ async function keyboardAndAria(t, page, server) {
 
   // Copy feedback updates label/aria and announces via the shared live region.
   await page.evaluate(`Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copied = text; } } });`);
+  const copyAt = Date.now();
   await click(page, '#copy-file');
   t.eq('copy feedback announces 已复制 in a polite status region', await page.waitFor(`document.getElementById('mirador-copy-status')?.textContent === '已复制' && document.getElementById('mirador-copy-status')?.getAttribute('role') === 'status' && document.getElementById('mirador-copy-status')?.getAttribute('aria-live') === 'polite'`, 3000), true);
-  const copied = await page.evaluate(`({ state: document.getElementById('copy-file')?.dataset.copyState, label: document.getElementById('copy-file')?.getAttribute('aria-label'), text: document.getElementById('copy-file')?.textContent.trim(), icon: document.querySelector('#copy-file .icon')?.dataset.icon })`);
-  t.eq('copy button flips to copied state with an accessible label and check glyph', [copied.state, copied.label, copied.text, copied.icon], ['copied', '已复制', '已复制', 'check']);
+  const copied = await page.evaluate(`({ state: document.getElementById('copy-file')?.dataset.copyState, label: document.getElementById('copy-file')?.getAttribute('aria-label'), text: document.getElementById('copy-file')?.textContent.trim(), icon: document.querySelector('#copy-file .icon')?.dataset.icon, tip: document.getElementById('copy-file')?.dataset.tip })`);
+  t.eq('copy button flips to copied state with an accessible label, tip and check glyph', [copied.state, copied.label, copied.text, copied.icon, copied.tip], ['copied', '已复制', '已复制', 'check', '已复制']);
+  const copyRestored = await page.waitFor(`(() => {
+    const b = document.getElementById('copy-file');
+    return b?.dataset.copyState === 'idle' && b?.getAttribute('aria-label') === '复制全文' && b?.dataset.tip === '复制'
+      && b?.textContent.trim() === '复制' && b?.querySelector('.icon')?.dataset.icon === 'content_copy';
+  })()`, 6000);
+  const copyElapsed = Date.now() - copyAt;
+  t.eq('copy feedback restores label, tip and glyph after the feedback window',
+    [copyRestored, copyElapsed >= 2500], [true, true], `elapsed=${copyElapsed}`);
 
   // Find counter live region.
   await click(page, '#find-open');
@@ -80,6 +89,12 @@ async function keyboardAndAria(t, page, server) {
   await click(page, '.markdown-body img');
   t.eq('media dialog opens as an aria-modal labelled dialog', await page.waitFor(`(() => { const d = document.querySelector('dialog.media-viewer'); return d?.open === true && d?.getAttribute('aria-modal') === 'true' && d?.getAttribute('aria-label')?.startsWith('预览 '); })()`, 3000), true);
   t.eq('media toolbar exposes polite live regions for scale and position', await page.evaluate(`document.querySelectorAll('dialog.media-viewer [aria-live="polite"]').length >= 1 && document.querySelector('dialog.media-viewer button[aria-label="关闭"]') !== null`), true);
+  const mediaIcons = await page.evaluate(`(() => {
+    const icon = document.querySelector('dialog.media-viewer [data-media="webfull"] .icon');
+    return { glyph: icon?.dataset.icon || '', oldKey: Boolean(document.querySelector('dialog.media-viewer [data-icon="open-in-full"]')) };
+  })()`);
+  t.eq('media toolbar maps the old open-in-full icon key to the embedded open_in_full Symbols glyph',
+    [mediaIcons.glyph, mediaIcons.oldKey], ['open_in_full', false], JSON.stringify(mediaIcons));
   await press(page, 'Escape');
   const mediaClosed = await page.waitFor(`document.querySelector('dialog.media-viewer')?.open !== true`, 2000);
   const mediaFocus = await page.evaluate(`Boolean(document.activeElement?.closest('.markdown-body'))`);
@@ -147,10 +162,14 @@ async function reducedMotion(t, page, server) {
 async function printMedia(t, page, server) {
   await page.setViewport(688, 1000);
   await page.evaluate(`localStorage.setItem('mirador-theme', 'dark')`).catch(() => {});
-  await page.send('Emulation.setEmulatedMedia', { media: 'print' });
   await page.goto(`${server.url}/jdbc-table.md`);
-  await page.waitFor(`window.__miradorIslands?.mounted.includes('toc')`, 3000);
-  await sleep(250);
+  // Wait for the real code island/code-bar before switching to print, then
+  // open the find panel so both dynamic surfaces are present when printing.
+  await page.mustWaitFor(`['toc', 'code'].every((name) => window.__miradorIslands?.mounted.includes(name)) && Boolean(document.querySelector('.code-bar'))`, 6000, 'print fixture code bar');
+  await click(page, '#find-open');
+  await page.mustWaitFor(`document.getElementById('find-panel')?.hidden === false`, 2000, 'find panel open before print');
+  await page.send('Emulation.setEmulatedMedia', { media: 'print' });
+  await page.mustWaitFor(`getComputedStyle(document.getElementById('find-panel')).display === 'none'`, 2000, 'print media applied');
   const print = await page.evaluate(`(() => {
     const hidden = (selector) => { const el = document.querySelector(selector); return !el || getComputedStyle(el).display === 'none'; };
     const table = document.querySelector('.markdown-body table');
@@ -162,9 +181,10 @@ async function printMedia(t, page, server) {
     const ths = Array.from(table.querySelectorAll('thead th'));
     const firstRow = Array.from(table.querySelectorAll('tbody tr:first-child td'));
     return {
-      hidden: { topbar: hidden('.topbar'), crumbs: hidden('.gap-crumb'), nav: hidden('.nav-panel'), toc: hidden('.toc-island') && hidden('.toc-rail') && hidden('.toc-inline'), islandHead: hidden('.island-head'), totop: hidden('.totop'), scrollbar: hidden('.card-scrollbar'), media: hidden('.media-viewer') },
+      hidden: { topbar: hidden('.topbar'), crumbs: hidden('.gap-crumb'), nav: hidden('.nav-panel'), toc: hidden('.toc-island') && hidden('.toc-rail') && hidden('.toc-inline'), islandHead: hidden('.island-head'), totop: hidden('.totop'), scrollbar: hidden('.card-scrollbar'), media: hidden('.media-viewer'), find: hidden('#find-panel'), codeBar: hidden('.code-bar') },
       theme: document.documentElement.dataset.theme, colorScheme: getComputedStyle(document.documentElement).colorScheme,
       bodyBg: getComputedStyle(document.body).backgroundColor, cardBg: getComputedStyle(document.querySelector('.content-card')).backgroundColor,
+      cardShadow: getComputedStyle(document.querySelector('.content-card')).boxShadow,
       tableLayout: getComputedStyle(table).tableLayout, overflowX: getComputedStyle(scroll).overflowX,
       thWrap: getComputedStyle(ths[0]).whiteSpace, tdWrap: getComputedStyle(cells[0]).overflowWrap, tdBreak: getComputedStyle(cells[0]).wordBreak, tdMinWidth: getComputedStyle(cells[0]).minWidth,
       fits: tr.left >= wr.left - 1 && tr.right <= wr.right + 1 && cells.every((cell) => cell.scrollWidth <= cell.clientWidth + 1 && cell.getBoundingClientRect().right <= wr.right + 1),
@@ -173,8 +193,9 @@ async function printMedia(t, page, server) {
       bodyOverflow: getComputedStyle(document.body).overflowY,
     };
   })()`);
-  t.eq('print hides topbar, breadcrumbs, navigation, TOC, island head, totop, scrollbar and media', Object.values(print.hidden), [true, true, true, true, true, true, true, true]);
+  t.eq('print hides topbar, breadcrumbs, navigation, TOC, island head, totop, scrollbar, media, open find panel and code bar', Object.values(print.hidden), [true, true, true, true, true, true, true, true, true, true]);
   t.eq('print forces light colors even when the screen theme is dark', [print.theme, print.colorScheme, print.bodyBg, print.cardBg], ['dark', 'light', 'rgb(255, 255, 255)', 'rgb(255, 255, 255)']);
+  t.eq('print removes the content-card elevation shadow', print.cardShadow, 'none');
   t.eq('print keeps a wide table fixed-layout without clipping cells', [print.tableLayout, print.overflowX, print.fits, print.docOverflow, print.urlWrapped], ['fixed', 'visible', true, true, true]);
   t.eq('print lets headers and cells wrap long URLs anywhere', [print.thWrap, print.tdWrap, print.tdBreak], ['normal', 'anywhere', 'break-word']);
   const pdf = await page.send('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
@@ -184,7 +205,7 @@ async function printMedia(t, page, server) {
   // Non-document page print hides the shell chrome but keeps the listing.
   await page.goto(`${server.url}/`);
   await page.waitFor(`window.__miradorIslands?.mounted.includes('dirrows')`, 3000);
-  await sleep(200);
+  await page.mustWaitFor(`Array.from(document.querySelectorAll('.dir-row')).some((row) => row.getBoundingClientRect().height > 0)`, 3000, 'directory rows visible');
   const dirPrint = await page.evaluate(`(() => { const hidden = (selector) => { const el = document.querySelector(selector); return !el || getComputedStyle(el).display === 'none'; }; return { topbar: hidden('.topbar'), nav: hidden('.nav-panel'), islandHead: hidden('.island-head'), totop: hidden('.totop'), scrollbar: hidden('.card-scrollbar'), rows: document.querySelectorAll('.dir-row:not([hidden])').length, visibleRows: Array.from(document.querySelectorAll('.dir-row')).filter((row) => row.getBoundingClientRect().height > 0).length, bg: getComputedStyle(document.body).backgroundColor }; })()`);
   t.eq('directory print hides shell chrome and keeps visible rows on white', [dirPrint.topbar, dirPrint.nav, dirPrint.islandHead, dirPrint.totop, dirPrint.scrollbar, dirPrint.visibleRows >= 1, dirPrint.bg], [true, true, true, true, true, true, 'rgb(255, 255, 255)']);
   const dirPdf = await page.send('Page.printToPDF', { printBackground: true, preferCSSPageSize: true });
@@ -233,13 +254,13 @@ async function exportConfirmModal(t, page, server) {
   t.eq('export help tip is an accessible tooltip wired via aria-describedby', [tip.role, tip.open, tip.described, tip.text.includes('原因：') && tip.text.includes('建议：')], ['tooltip', true, true, true]);
   const point = await page.evaluate(`(() => { const r = document.querySelector('.export-confirm-title').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
   await mouseClick(page, point.x, point.y);
-  await sleep(120);
-  t.eq('click inside the modal closes the tip layer but keeps the modal open', await page.evaluate(`document.querySelector('.export-confirm-info')?.classList.contains('is-open') !== true && document.querySelector('.export-confirm') !== null`), true);
+  const tipClosedByClick = await page.waitFor(`document.querySelector('.export-confirm-info')?.classList.contains('is-open') !== true`, 1500);
+  t.eq('click inside the modal closes the tip layer but keeps the modal open', [tipClosedByClick, await page.evaluate(`document.querySelector('.export-confirm') !== null`)], [true, true]);
   await page.evaluate(`document.querySelector('.export-confirm-info').focus()`);
   await page.waitFor(`document.querySelector('.export-confirm-info')?.classList.contains('is-open') === true`, 1500);
   await press(page, 'Escape');
-  await sleep(150);
-  t.eq('first Escape closes only the help tip above the modal', await page.evaluate(`document.querySelector('.export-confirm-info')?.classList.contains('is-open') !== true && document.querySelector('.export-confirm') !== null`), true);
+  const tipClosedByEscape = await page.waitFor(`document.querySelector('.export-confirm-info')?.classList.contains('is-open') !== true && document.querySelector('.export-confirm') !== null`, 1500);
+  t.eq('first Escape closes only the help tip above the modal', tipClosedByEscape, true);
   await press(page, 'Escape');
   const closed = await page.waitFor(`document.querySelector('.export-confirm') === null`, 2000);
   const focusBack = await page.waitFor(`document.activeElement?.id === 'export-html'`, 1500);

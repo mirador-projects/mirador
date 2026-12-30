@@ -41,6 +41,9 @@ fn from_copy_inherits_source_settings_and_explicit_flags_override() {
     let source_text = std::fs::read_to_string(source.settings_path()).unwrap();
 
     // `--from` copies the raw settings file before any option is overlaid.
+    // The actual `--from` file copy, managed-TLS rewrite and `[roots]` order
+    // preservation are covered end-to-end by RUN-04 integration; this unit
+    // test pins the overlay/serialization helpers the copy path relies on.
     std::fs::create_dir_all(&target.config_dir).unwrap();
     std::fs::write(target.settings_path(), &source_text).unwrap();
 
@@ -159,65 +162,57 @@ fn write_fake_cert(path: &std::path::Path) {
 }
 
 #[test]
-fn managed_tls_paths_use_lexical_prefix_under_the_source_tls_dir() {
+fn run_unit_locations_separate_source_and_target_tls_dirs() {
+    // `--from` decides managed vs external TLS by comparing against the
+    // source unit's tls dir. Locating an existing source canonicalizes its
+    // config dir, while a fresh target keeps the caller's spelling until it is
+    // created; the copy/rewrite itself is covered by RUN-04 integration
+    // (managed, external, alias, non-canonical spelling and multi-root order).
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path();
-    let source = location_for_run_unit(base, "src").unwrap();
-    let target = location_for_run_unit(base, "dst").unwrap();
-    std::fs::create_dir_all(source.tls_dir()).unwrap();
-    write_fake_cert(&source.tls_dir().join("cert.pem"));
-    // Locating an existing unit canonicalizes its config_dir, so the managed
-    // prefix is canonical even when `base` was spelled with an alias.
-    let source = location_for_run_unit(base, "src").unwrap();
-    let managed = source.tls_dir().join("cert.pem");
-    assert!(managed.starts_with(source.tls_dir()));
-    assert!(
-        !target
-            .tls_dir()
-            .join("cert.pem")
-            .starts_with(source.tls_dir())
+    let real_base = base.join("real-base");
+    let fresh = location_for_run_unit(&real_base, "src").unwrap();
+    assert_eq!(fresh.config_dir, real_base.join("instances").join("src"));
+    std::fs::create_dir_all(fresh.tls_dir()).unwrap();
+    write_fake_cert(&fresh.tls_dir().join("cert.pem"));
+
+    let source = location_for_run_unit(&real_base, "src").unwrap();
+    assert_eq!(
+        source.config_dir,
+        std::fs::canonicalize(real_base.join("instances").join("src")).unwrap()
     );
-    assert!(
-        target
-            .tls_dir()
-            .join("cert.pem")
-            .starts_with(target.tls_dir())
+    assert_eq!(source.tls_dir(), source.config_dir.join("tls"));
+    assert_eq!(
+        source.settings_path(),
+        source.config_dir.join("settings.toml")
     );
     assert_eq!(
-        managed.extension().and_then(|ext| ext.to_str()),
-        Some("pem")
+        source.link_path(),
+        source.config_dir.join("settings-link.toml")
     );
-    assert_eq!(
-        target.tls_dir().join("cert.pem").file_name(),
-        managed.file_name()
-    );
+
+    let target = location_for_run_unit(&real_base, "dst").unwrap();
+    assert!(!target.config_dir.exists());
+    assert_eq!(target.tls_dir(), target.config_dir.join("tls"));
+    assert_ne!(target.tls_dir(), source.tls_dir());
+    assert_ne!(target.config_dir, source.config_dir);
 
     #[cfg(unix)]
     {
-        let alias = dir.path().join("tls-alias");
-        std::os::unix::fs::symlink(source.tls_dir(), &alias).unwrap();
-        let aliased = alias.join("cert.pem");
-        assert!(
-            !aliased.starts_with(source.tls_dir()),
-            "an alias spelling is not lexically under the canonical tls dir"
+        let alias = base.join("alias-base");
+        std::os::unix::fs::symlink(&real_base, &alias).unwrap();
+        let aliased_source = location_for_run_unit(&alias, "src").unwrap();
+        assert_eq!(
+            aliased_source.config_dir, source.config_dir,
+            "an existing source unit is canonicalized through an alias spelling"
         );
-        let canonical_alias = std::fs::canonicalize(&aliased).unwrap();
-        assert!(
-            canonical_alias.starts_with(source.tls_dir()),
-            "canonicalizing the alias resolves to the managed tls dir"
+        let aliased_target = location_for_run_unit(&alias, "dst").unwrap();
+        assert_eq!(
+            aliased_target.tls_dir(),
+            alias.join("instances").join("dst").join("tls"),
+            "a fresh target keeps the alias spelling, so lexical TLS matching differs"
         );
-    }
-
-    // When the temp directory spelling differs from its canonical form (for
-    // example /var vs /private/var on macOS), the same lexical rule applies.
-    let fake_base = dir.path().join("not-canonical-tmp");
-    let fake_source = location_for_run_unit(&fake_base, "src").unwrap();
-    std::fs::create_dir_all(fake_source.tls_dir()).unwrap();
-    let raw_managed = fake_base.join("instances/src/tls/cert.pem");
-    let canonical = std::fs::canonicalize(fake_base.join("instances/src")).unwrap();
-    let canonical_tls = canonical.join("tls");
-    if raw_managed != canonical_tls.join("cert.pem") {
-        assert!(!raw_managed.starts_with(&canonical_tls));
+        assert_ne!(aliased_target.tls_dir(), aliased_source.tls_dir());
     }
 }
 

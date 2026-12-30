@@ -11,13 +11,67 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use mirador::plugin::{
-    Context, Effect, FormatEngine, PluginHost, PluginHostEnv, PluginKind, PluginStatus,
-    is_supported_system_tool,
+    Context, Effect, FormatEngine, Plugin, PluginDescriptor, PluginHost, PluginHostEnv, PluginKind,
+    PluginStatus, is_supported_system_tool,
 };
 #[cfg(unix)]
 use mirador::plugin::{FormatProvider, execute_format_provider};
 
 use crate::common::*;
+
+/// Descriptor for a small custom [`Plugin`] used with
+/// [`PluginHost::compose_for_test`] to exercise the composition state machine
+/// (dependency gating, blocked/failed branches and rollback).
+pub(crate) fn test_descriptor(
+    id: &str,
+    kind: PluginKind,
+    requires: &[&str],
+    provides: &[&str],
+) -> PluginDescriptor {
+    PluginDescriptor {
+        id: id.to_string(),
+        name: id.to_string(),
+        kind,
+        requires: requires.iter().map(|value| value.to_string()).collect(),
+        provides: provides.iter().map(|value| value.to_string()).collect(),
+        description: format!("{id} test plugin"),
+    }
+}
+
+/// Minimal custom plugin for the composition seam tests. Only `descriptor` and
+/// `activate` are exercised; `check` uses the trait default.
+type TestActivate = Box<dyn Fn(&mut Context) -> Result<Effect, String> + Send + Sync>;
+
+pub(crate) struct TestPlugin {
+    descriptor: PluginDescriptor,
+    activate: TestActivate,
+}
+
+impl TestPlugin {
+    pub(crate) fn new(
+        descriptor: PluginDescriptor,
+        activate: impl Fn(&mut Context) -> Result<Effect, String> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            descriptor,
+            activate: Box::new(activate),
+        }
+    }
+
+    pub(crate) fn noop(descriptor: PluginDescriptor) -> Self {
+        Self::new(descriptor, |_| Ok(Effect::empty()))
+    }
+}
+
+impl Plugin for TestPlugin {
+    fn descriptor(&self) -> PluginDescriptor {
+        self.descriptor.clone()
+    }
+
+    fn activate(&self, ctx: &mut Context) -> Result<Effect, String> {
+        (self.activate)(ctx)
+    }
+}
 
 #[path = "host/plg_01_host_composition_effects_state.rs"]
 mod plg_01_host_composition_effects_state;

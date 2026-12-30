@@ -9,10 +9,28 @@
  * browser lifecycle by the API envelope.
  */
 import { installTableLayout } from '../table-layout';
-import { NAVIGATION_TIMEOUT, showLoading } from '../ui/loading';
-import { isLoadingScene, type LoadingScene } from '../ui/loading-scenes';
+import {
+  NAVIGATION_DELAY,
+  NAVIGATION_TIMEOUT,
+  loadingSceneMessage,
+  showLoading,
+} from '../ui/loading';
+import { resolveLoadingScene, type LoadingScene } from '../ui/loading-scenes';
+import { resolveAnchorIntent, resolveFormIntent } from '../ui/navigation-intent';
+import { assetUrl, assetVersion } from '../ui/asset-url';
+import { shellChrome, setCrumbs, setTocRail, setTopbarTitle } from './chrome';
+import {
+  errorPageContract,
+  errorPageTitle,
+  renderErrorPageBody,
+  type ErrorPageContract,
+} from './error-page';
 import type { IslandRuntime } from './island-runtime';
 import { initHistoryBack, initRipple } from './page-ui';
+import {
+  ROUTE_CHANGE_EVENT,
+  type RouteChangeDetail,
+} from '../islands/island-events';
 
 interface PagePayload {
   status: number;
@@ -65,8 +83,6 @@ declare global {
   }
 }
 
-const ERROR_PAGE_ISLANDS = ['appearance', 'nav', 'totop', 'scrollbar'];
-
 let currentNav = 0;
 let activeController: AbortController | null = null;
 let islandRuntime: IslandRuntime | null = null;
@@ -82,66 +98,31 @@ function markError(name: string, error: unknown): void {
   console.error(`[mirador] island ${name} failed`, error);
 }
 
-function parseScene(value: string | null | undefined): LoadingScene {
-  return isLoadingScene(value) ? value : 'generic';
-}
-
-function sceneMessage(scene: LoadingScene): string {
-  switch (scene) {
-    case 'extract':
-      return '正在打开压缩包…';
-    case 'format':
-      return '正在格式化…';
-    case 'export':
-      return '正在导出…';
-    default:
-      return '正在加载…';
-  }
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function assetVersion(): string {
-  const fromBody = document.body.dataset.assetVersion || '';
-  if (fromBody) return fromBody;
-  const link = document.querySelector<HTMLLinkElement>('link[href*="__mirador=asset"]');
-  if (!link) return '';
-  try {
-    return new URL(link.href, location.href).searchParams.get('v') || '';
-  } catch {
-    return '';
-  }
-}
-
 function nonceValue(): string {
   const script = document.querySelector<HTMLScriptElement>('script[nonce]');
   if (!script) return '';
   return script.getAttribute('nonce') || script.nonce || '';
 }
 
-function assetHref(name: string): string {
-  return `/_assets/${name}?__mirador=asset&v=${assetVersion()}`;
-}
-
 function ensureHighlight(): Promise<void> {
   if (window.hljs) return Promise.resolve();
   if (highlightPromise) return highlightPromise;
   highlightPromise = new Promise((resolve) => {
+    // The server puts highlight.css between markdown.css and app.css; insert
+    // before the last stylesheet so dynamic loads keep that cascade order
+    // without matching the asset file name.
+    const stylesheets = Array.from(
+      document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]'),
+    );
+    const appCss = stylesheets[stylesheets.length - 1] ?? null;
+    const version = assetVersion();
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = assetHref('highlight.css');
-    const appCss = document.querySelector<HTMLLinkElement>('link[href*="app.css"]');
+    link.href = assetUrl('highlight.css', version);
     if (appCss?.parentNode) appCss.parentNode.insertBefore(link, appCss);
     else document.head.appendChild(link);
     const script = document.createElement('script');
-    script.src = assetHref('highlight.js');
+    script.src = assetUrl('highlight.js', version);
     const nonce = nonceValue();
     if (nonce) {
       script.setAttribute('nonce', nonce);
@@ -158,67 +139,6 @@ function ensureHighlight(): Promise<void> {
 function requireIslandRuntime(): IslandRuntime {
   if (!islandRuntime) throw new Error('island runtime is not initialized');
   return islandRuntime;
-}
-
-function setTopbarTitle(title: string | null): void {
-  const header = document.querySelector<HTMLElement>('.topbar');
-  if (!header) return;
-  let host = header.querySelector<HTMLElement>('.topbar-title');
-  if (!title) {
-    host?.remove();
-    return;
-  }
-  if (!host) {
-    host = document.createElement('div');
-    host.className = 'topbar-title';
-    host.appendChild(document.createElement('h1'));
-    const actions = header.querySelector('.topbar-actions');
-    header.insertBefore(host, actions);
-  }
-  let heading = host.querySelector<HTMLElement>('h1');
-  if (!heading) {
-    heading = document.createElement('h1');
-    host.appendChild(heading);
-  }
-  heading.textContent = title;
-}
-
-function setCrumbs(html: string | null): void {
-  const app = document.querySelector<HTMLElement>('.app');
-  if (!app) return;
-  let crumb = app.querySelector<HTMLElement>('.gap-crumb');
-  if (!html) {
-    crumb?.remove();
-    app.classList.remove('has-gap-crumb');
-    return;
-  }
-  if (!crumb) {
-    crumb = document.createElement('div');
-    crumb.className = 'gap-crumb';
-    const nav = app.querySelector('.nav-panel');
-    app.insertBefore(crumb, nav);
-  }
-  crumb.innerHTML = html;
-  app.classList.add('has-gap-crumb');
-}
-
-function setTocRail(hasToc: boolean): void {
-  const shell = document.getElementById('shell');
-  if (!shell) return;
-  let rail = document.getElementById('toc-rail');
-  if (hasToc) {
-    if (!rail) {
-      rail = document.createElement('aside');
-      rail.className = 'toc-rail';
-      rail.id = 'toc-rail';
-      rail.setAttribute('aria-label', '本页目录');
-      shell.appendChild(rail);
-    }
-    shell.classList.add('has-toc');
-  } else {
-    rail?.remove();
-    shell.classList.remove('has-toc');
-  }
 }
 
 async function applyPage(
@@ -245,12 +165,13 @@ async function applyPage(
     history.replaceState({}, '', target.href);
   }
 
+  const chrome = shellChrome();
   document.title = `${payload.title} · mirador`;
-  setTopbarTitle(payload.topbarTitle);
-  setCrumbs(payload.gapCrumb);
-  setTocRail(payload.hasToc);
+  setTopbarTitle(chrome, payload.topbarTitle);
+  setCrumbs(chrome, payload.gapCrumb);
+  setTocRail(chrome, payload.hasToc);
 
-  const main = document.querySelector<HTMLElement>('.main');
+  const main = document.querySelector<HTMLElement>(chrome.selectors.main);
   if (main) {
     main.innerHTML = payload.body;
     main.removeAttribute('aria-busy');
@@ -271,7 +192,7 @@ async function applyPage(
   body.removeAttribute('data-skeleton');
   body.removeAttribute('data-route-scene');
 
-  const card = document.querySelector<HTMLElement>('.content-card');
+  const card = document.querySelector<HTMLElement>(chrome.selectors.card);
   if (card) card.scrollTop = 0;
   window.scrollTo(0, 0);
   // The table layout runtime is installed once; re-run it for the new content
@@ -287,26 +208,29 @@ async function applyPage(
   lastRenderedUrl = target;
   document.documentElement.dataset.appReady = '1';
   document.documentElement.dataset.islandsReady = 'ready';
+  const routeDetail: RouteChangeDetail = {
+    url: target.href,
+    pathname: target.pathname,
+    search: target.search,
+    hash: target.hash,
+  };
   document.dispatchEvent(
-    new CustomEvent('mirador:route-change', {
-      detail: { url: target.href, pathname: target.pathname, search: target.search, hash: target.hash },
+    new CustomEvent<RouteChangeDetail>(ROUTE_CHANGE_EVENT, {
+      detail: routeDetail,
     }),
   );
 }
 
-function fallbackPayload(status: number, message: string, url: string): PagePayload {
-  const title =
-    status === 404
-      ? '页面不存在'
-      : status === 405 || status === 400
-        ? '请求无法处理'
-        : status === 403
-          ? '无法访问'
-          : status === 413
-            ? '无法预览'
-            : status >= 500
-              ? '服务异常'
-              : '请求无法处理';
+function fallbackPayload(
+  contract: ErrorPageContract,
+  status: number,
+  message: string,
+  url: string,
+): PagePayload {
+  // Heading, error-card markup, copy and the island manifest all come from the
+  // server shell contract (`src/server/page/error.rs`); this function only adds
+  // the root-relative context and the page-API status/message.
+  const title = errorPageTitle(status, contract.titles);
   const target = new URL(url, location.href);
   const rootPrefix = document.body.dataset.rootPrefix || '/';
   const rootHome = document.body.dataset.rootHome || '/';
@@ -314,17 +238,6 @@ function fallbackPayload(status: number, message: string, url: string): PagePayl
   const multiRoot = document.body.dataset.multiRoot === '1';
   const navApi = document.body.dataset.navApi || (rootName ? `${rootPrefix}_nav` : '');
   const relativePath = pathWithoutRoot(target.pathname, rootPrefix);
-  const homeHref = escapeHtml(rootHome);
-  const body =
-    `<div class="content-card"><div class="empty-state" data-error-page="1">` +
-    `<div class="error-icon"><span class="icon material-symbols-rounded" data-icon="error" aria-hidden="true"></span></div>` +
-    `<h1>${escapeHtml(title)}</h1><p>${escapeHtml(message)}</p>` +
-    `<div class="page-actions">` +
-    `<a class="action primary" href="${homeHref}" data-history-back data-history-fallback="${homeHref}" data-loading-scene="generic">` +
-    `<span class="icon material-symbols-rounded" data-icon="arrow_back" aria-hidden="true"></span><span>返回上一页</span></a>` +
-    `<a class="action" href="${homeHref}" data-loading-scene="generic">` +
-    `<span class="icon material-symbols-rounded" data-icon="home" aria-hidden="true"></span><span>返回首页</span></a>` +
-    `</div></div></div>`;
   return {
     status,
     pageKind: 'other',
@@ -332,8 +245,8 @@ function fallbackPayload(status: number, message: string, url: string): PagePayl
     rel: relativePath,
     topbarTitle: null,
     gapCrumb: null,
-    body,
-    islands: ERROR_PAGE_ISLANDS,
+    body: renderErrorPageBody(contract, title, message),
+    islands: contract.islands,
     hasToc: false,
     sourceLite: false,
     currentPath: relativePath,
@@ -360,14 +273,26 @@ function pathWithoutRoot(pathname: string, rootPrefix: string): string {
 
 async function renderFallbackError(
   status: number,
-  message: string,
   url: string,
   options: NavigateOptions,
   navId: number,
+  message?: string,
 ): Promise<void> {
   if (navId !== currentNav) return;
-  const payload = fallbackPayload(status, message, url);
-  await applyPage(payload, url, options, navId);
+  try {
+    const contract = errorPageContract();
+    const payload = fallbackPayload(
+      contract,
+      status,
+      message ?? contract.networkMessage,
+      url,
+    );
+    await applyPage(payload, url, options, navId);
+  } catch (error) {
+    // The error-page contract is server-owned; without it there is no second
+    // local copy to fall back to, so record the failure in diagnostics.
+    markError('shell', error);
+  }
 }
 
 async function fetchPage(
@@ -418,8 +343,8 @@ async function loadRoute(url: string, options: NavigateOptions): Promise<void> {
   const scene = options.scene ?? 'generic';
   const loading = showLoading({
     scene,
-    message: options.message || sceneMessage(scene),
-    delay: 180,
+    message: options.message || loadingSceneMessage(scene),
+    delay: NAVIGATION_DELAY,
     timeout: NAVIGATION_TIMEOUT,
   });
   let response: PageApiResponse;
@@ -434,7 +359,7 @@ async function loadRoute(url: string, options: NavigateOptions): Promise<void> {
   } catch (error) {
     if (navId !== currentNav || controller.signal.aborted) return;
     loading.close();
-    await renderFallbackError(0, '页面加载失败，请稍后重试', url, options, navId);
+    await renderFallbackError(0, url, options, navId);
     return;
   }
   if (navId !== currentNav) return;
@@ -443,7 +368,7 @@ async function loadRoute(url: string, options: NavigateOptions): Promise<void> {
       await applyPage(response, url, options, navId);
     } catch (error) {
       markError('shell', error);
-      await renderFallbackError(0, '页面加载失败，请稍后重试', url, options, navId);
+      await renderFallbackError(0, url, options, navId);
     } finally {
       loading.close();
     }
@@ -470,39 +395,8 @@ async function loadRoute(url: string, options: NavigateOptions): Promise<void> {
   } else if (response.kind === 'document' || response.kind === 'file') {
     window.location.assign(url);
   } else {
-    await renderFallbackError(response.status, response.message, url, options, navId);
+    await renderFallbackError(response.status, url, options, navId, response.message);
   }
-}
-
-function shouldHandleLink(anchor: HTMLAnchorElement, event: MouseEvent): URL | null {
-  if (event.defaultPrevented || event.button !== 0) return null;
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
-  if (anchor.hasAttribute('download') || anchor.hasAttribute('data-no-loading')) return null;
-  if (anchor.hasAttribute('data-zip')) return null;
-  const targetAttr = anchor.getAttribute('target');
-  if (targetAttr && targetAttr !== '_self' && targetAttr !== '_top' && targetAttr !== '_parent') {
-    return null;
-  }
-  let url: URL;
-  try {
-    url = new URL(anchor.href, location.href);
-  } catch {
-    return null;
-  }
-  if (url.origin !== location.origin) return null;
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-  if (url.pathname.startsWith('/_assets/')) return null;
-  if (
-    url.searchParams.has('__mirador') ||
-    url.searchParams.has('download') ||
-    url.searchParams.has('prepare') ||
-    url.searchParams.has('token')
-  ) {
-    return null;
-  }
-  if (url.href === location.href) return null;
-  if (url.pathname === location.pathname && url.search === location.search) return null;
-  return url;
 }
 
 function installRouter(): void {
@@ -513,62 +407,33 @@ function installRouter(): void {
     if (!(target instanceof Element)) return;
     const anchor = target.closest<HTMLAnchorElement>('a[href]');
     if (!anchor) return;
-    const url = shouldHandleLink(anchor, event);
-    if (!url) return;
+    const intent = resolveAnchorIntent(anchor, event, 'router');
+    if (!intent) return;
     event.preventDefault();
-    const scene = parseScene(anchor.dataset.loadingScene || anchor.getAttribute('data-loading-scene'));
-    const raw = (anchor.getAttribute('data-loading') || '').trim();
-    const message = raw && raw !== 'off' && raw !== 'none' ? raw : undefined;
-    void loadRoute(url.href, { push: true, scene, message, inApp: true });
+    void loadRoute(intent.url.href, {
+      push: true,
+      scene: intent.scene,
+      message: intent.message,
+      inApp: true,
+    });
   });
   window.addEventListener('submit', (event) => {
     if (event.defaultPrevented) return;
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
     const submitter = event.submitter instanceof HTMLElement ? event.submitter : null;
-    if (
-      form.hasAttribute('data-no-loading') ||
-      submitter?.hasAttribute('data-no-loading')
-    ) {
-      return;
-    }
-    const raw =
-      submitter?.getAttribute('data-loading') ?? form.getAttribute('data-loading') ?? '';
-    if (raw === 'off' || raw === 'none') return;
-    const sceneRaw =
-      submitter?.getAttribute('data-loading-scene') ?? form.getAttribute('data-loading-scene');
-    const scene = parseScene(sceneRaw);
-    const message = raw.trim() ? raw.trim() : undefined;
-    if (!isLoadingScene(sceneRaw) && !message) return;
-    const targetAttr = submitter?.getAttribute('formtarget') || form.getAttribute('target') || '';
-    if (targetAttr && targetAttr !== '_self' && targetAttr !== '_top' && targetAttr !== '_parent') {
-      return;
-    }
-    const method = (
-      submitter?.getAttribute('formmethod') ||
-      form.getAttribute('method') ||
-      'get'
-    ).toLowerCase();
-    if (method !== 'get' && method !== 'post') return;
-    const action =
-      submitter?.getAttribute('formaction') || form.getAttribute('action') || location.href;
-    let url: URL;
-    try {
-      url = new URL(action, location.href);
-    } catch {
-      return;
-    }
-    if (url.origin !== location.origin) return;
+    const intent = resolveFormIntent(form, submitter);
+    if (!intent) return;
     event.preventDefault();
-    if (method === 'post') {
+    if (intent.method === 'post') {
       const params = new URLSearchParams();
       for (const [key, value] of new FormData(form)) {
         if (typeof value === 'string') params.append(key, value);
       }
-      void loadRoute(url.href, {
+      void loadRoute(intent.url.href, {
         push: true,
-        scene,
-        message,
+        scene: intent.scene,
+        message: intent.message,
         method: 'POST',
         body: params.toString(),
         inApp: true,
@@ -579,8 +444,13 @@ function installRouter(): void {
     for (const [key, value] of new FormData(form)) {
       if (typeof value === 'string') params.append(key, value);
     }
-    url.search = params.toString();
-    void loadRoute(url.href, { push: true, scene, message, inApp: true });
+    intent.url.search = params.toString();
+    void loadRoute(intent.url.href, {
+      push: true,
+      scene: intent.scene,
+      message: intent.message,
+      inApp: true,
+    });
   });
   window.addEventListener('popstate', () => {
     const url = new URL(location.href);
@@ -607,13 +477,13 @@ export function bootShell(runtime: IslandRuntime): void {
         window.location.assign(target.href);
         return;
       }
-      void loadRoute(target.href, { push: true, scene: parseScene(scene), inApp: true });
+      void loadRoute(target.href, { push: true, scene: resolveLoadingScene(scene), inApp: true });
     },
   };
   initRipple();
   initHistoryBack();
   installTableLayout();
   installRouter();
-  const scene = parseScene(document.body.dataset.routeScene);
+  const scene = resolveLoadingScene(document.body.dataset.routeScene);
   void loadRoute(location.href, { push: false, scene, initial: true });
 }

@@ -1,5 +1,23 @@
-use super::*;
-use crate::plugin::PluginHostEnv;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::Router;
+
+use crate::assets::{APP_CSS, APP_JS, HIGHLIGHT_CSS, MARKDOWN_CSS};
+use crate::cli::Cli;
+use crate::instance::{self, RuntimeContext};
+use crate::limits::Limits;
+use crate::plugin::{PluginHost, PluginHostEnv};
+use crate::roots::RootSet;
+use crate::settings::EffectiveSettings;
+
+use super::addr::format_addr;
+use super::tls::TlsListener;
+use super::{
+    AppState, RunOutcome, RunningState, RuntimeSettings, RuntimeSnapshot, app, format_size,
+    random_nonce,
+};
 
 /// Bind the main listener. A conflicting port is a startup error; there is no
 /// automatic port shifting.
@@ -233,14 +251,6 @@ pub async fn run(
     } else {
         RunOutcome::Stopped
     })
-}
-
-pub(super) fn format_addr(host: &str, port: u16) -> String {
-    if host.contains(':') && !host.starts_with('[') {
-        format!("[{host}]:{port}")
-    } else {
-        format!("{host}:{port}")
-    }
 }
 
 #[allow(clippy::too_many_arguments)]

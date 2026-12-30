@@ -299,7 +299,7 @@ fn css_contract_for_nav_drawer_menus_and_collapse() {
         "html[data-nav-open=\"1\"] .nav-scrim{display:block}",
         "width:300px",
         "width:292px",
-        ".island-head .island-more{display:none}",
+        ".island-meta-sep,.island-head .island-more,.island-head.is-collapsed .island-actions{display:none}",
         ".island-head.is-collapsed .island-actions{display:none}",
         ".island-head.is-collapsed .island-more{display:flex}",
         ".island-head.is-meta-collapsed .island-meta-menu{display:flex}",

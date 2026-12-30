@@ -30,7 +30,8 @@ export const islands: Record<string, IslandDefinition> = {
     name: 'roots',
     when: 'immediate',
     // The selection page is a standalone document: one portal for the page.
-    singleton: true,
+    // It is not a document-lifetime singleton because its tooltip returns a
+    // cleanup; mountRoots still guards against mounting a second portal.
     root: () => document.querySelector('[data-roots-grid]'),
     mount: mountRoots,
   },

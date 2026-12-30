@@ -14,7 +14,7 @@
   访问的 404 结束页与运行单元/全局文案；`?ping=1` 的 200/404 与 `text/plain`。
 - `/settings/lock`：无 Cookie 204、非 POST 405、150ms 内忽略、空闲后 300ms 延迟删除会话。
 - 前端 `pagehide`/`sendBeacon` 离开锁定、reload 保留会话、`pageshow persisted` 触发 reload、
-  会话到期计时 UI、保存成功后的 `keepUnlocked` 边界。
+  会话到期计时 UI、保存成功/失败与取消、校验失败后离开的会话锁定：`keepUnlocked` 只在真正提交保存请求期间为真；取消确认、客户端校验失败或服务端保存错误后离开页面会锁定会话。
 
 ## 动态内容
 

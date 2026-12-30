@@ -7,6 +7,7 @@ import { readExportMaxBytes, readExportMaxPages, readExportMaxDepth } from './em
 import { showToast } from '../../utils';
 import { resolvedPalette, resolvedTheme } from '../../theme';
 import { showLoading, type LoadingHandle } from '../../ui/loading';
+import { INTERNAL_MARKERS, withInternalMarker } from '../../ui/asset-url';
 import type { IslandCleanup } from '../../types';
 
 interface ExportProgress {
@@ -146,7 +147,7 @@ async function runOfflineExport(
     const baseUrl = htmlButton?.dataset.exportOfflineUrl;
     if (!baseUrl) throw new Error('导出离线包失败，请重试');
     const prepare = new URL(baseUrl, location.href);
-    prepare.searchParams.set('__mirador', 'offline');
+    withInternalMarker(prepare, INTERNAL_MARKERS.offline);
     prepare.searchParams.set('prepare', '1');
     prepare.searchParams.set('theme', resolvedTheme());
     prepare.searchParams.set('palette', resolvedPalette());
@@ -170,7 +171,7 @@ async function runOfflineExport(
     if (progress.cancelled()) return;
     progress.update(0.9, '下载离线包');
     const target = new URL(baseUrl, location.href);
-    target.searchParams.set('__mirador', 'offline');
+    withInternalMarker(target, INTERNAL_MARKERS.offline);
     target.searchParams.set('token', data.token);
     const link = document.createElement('a');
     link.href = target.toString();

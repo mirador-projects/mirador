@@ -31,6 +31,11 @@
 //! `tests/unit_settings.rs::config::set_01...` / `set_02...` / `set_03...`;
 //! the remaining helper is listed as
 //! `config::isolated_env::helper_project_dirs_fallback`.
+//!
+//! `config/overlay_roundtrip.rs` is an A2 configuration-contract module (not a
+//! feature module): it locks all 20 persisted fields across stored / TOML /
+//! effective / overlay / baseline round trips and the current TLS/plugins/
+//! roots special-field rules.
 
 use std::path::{Path, PathBuf};
 
@@ -85,6 +90,8 @@ mod isolated_env;
 #[path = "config/_probe.rs"]
 mod probe;
 
+#[path = "config/overlay_roundtrip.rs"]
+mod overlay_roundtrip;
 #[path = "config/set_01_settings_priority_tolerance_and_atomic_save.rs"]
 mod set_01_settings_priority_tolerance_and_atomic_save;
 #[path = "config/set_02_global_save_transaction.rs"]

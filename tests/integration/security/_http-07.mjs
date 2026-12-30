@@ -1,9 +1,7 @@
 // SEC-07 integration scenario: fetch_kind priority, subresource MIME,
 // SVG sandbox CSP and the security response-header matrix.
 import { newSettingsLink, openSettingsLink, startServer } from '../../support/harness.mjs';
-import { get, hasHeader, header } from './_http-helpers.mjs';
-
-const SVG_CSP = 'sandbox allow-top-navigation-by-user-activation';
+import { get, hasHeader, header, SVG_SANDBOX_CSP } from './_http-helpers.mjs';
 
 export async function runSec07(t, ctx) {
   const root = ctx.fixtureRoot;
@@ -174,7 +172,7 @@ export async function runSec07(t, ctx) {
       const response = await get(port, path, opts);
       t.eq(`SEC-07 svg ${label} status`, response.status, 200);
       t.eq(`SEC-07 svg ${label} MIME`, header(response.headers, 'content-type'), 'image/svg+xml');
-      t.eq(`SEC-07 svg ${label} CSP`, header(response.headers, 'content-security-policy'), SVG_CSP);
+      t.eq(`SEC-07 svg ${label} CSP`, header(response.headers, 'content-security-policy'), SVG_SANDBOX_CSP);
       t.eq(`SEC-07 svg ${label} no-store`, header(response.headers, 'cache-control'), 'no-store');
       t.eq(`SEC-07 svg ${label} nosniff`, header(response.headers, 'x-content-type-options'), 'nosniff');
       t.includes(`SEC-07 svg ${label} raw body`, response.text, '<script>');
@@ -274,8 +272,17 @@ export async function runSec07(t, ctx) {
     const page = await ctx.browser.openPage();
     try {
       await page.goto(`${main.url}/evil.svg`);
-      t.eq('SEC-07 browser direct svg script blocked', await page.waitFor(`document.documentElement.dataset.x === undefined`, 1200), true);
-      t.eq('SEC-07 browser direct svg content type', await page.evaluate(`document.contentType`), 'image/svg+xml');
+      // Negative assertion anchored to observable document state: the inline
+      // probe script must be present in the DOM yet have produced no marker.
+      const svgDoc = await page.evaluate(`({
+        contentType: document.contentType,
+        readyState: document.readyState,
+        scriptPresent: Array.from(document.querySelectorAll('script')).some((script) => script.textContent.includes('dataset.x=1')),
+        indicator: document.documentElement.dataset.x ?? null,
+      })`);
+      t.eq('SEC-07 browser direct svg is a loaded image/svg+xml document', [svgDoc.contentType, svgDoc.readyState], ['image/svg+xml', 'complete']);
+      t.eq('SEC-07 browser direct svg retains the inline probe script in the DOM', svgDoc.scriptPresent, true);
+      t.eq('SEC-07 browser direct svg script did not execute under sandbox CSP', svgDoc.indicator, null);
 
       await page.goto(`${main.url}/svg-host.html`);
       t.eq(

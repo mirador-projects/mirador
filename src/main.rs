@@ -187,22 +187,68 @@ fn copy_tls_for_run_unit(
     }
 }
 
-fn settings_link_command(target: &str) -> anyhow::Result<()> {
+/// Which settings process `settings-link` launches: the run unit's own page
+/// (addressed by its live runtime code) or the shared global page.
+#[derive(Clone, Copy)]
+enum SettingsLinkScope<'a> {
+    RunUnit(&'a str),
+    Global,
+}
+
+impl SettingsLinkScope<'_> {
+    /// User-facing product name embedded in launcher messages.
+    fn label(self) -> &'static str {
+        match self {
+            Self::RunUnit(_) => "设置页",
+            Self::Global => "全局设置页",
+        }
+    }
+
+    /// Runtime code the settings process locks/registers under.
+    fn resolve(self, base: &std::path::Path) -> anyhow::Result<String> {
+        match self {
+            Self::RunUnit(target) => {
+                let record = instance::find_live_run_unit(base, target).ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "找不到运行单元 {target} 的运行中实例；可用 mirador instances 查看"
+                    )
+                })?;
+                Ok(record.code.clone())
+            }
+            Self::Global => Ok(server::GLOBAL_SETTINGS_CODE.to_string()),
+        }
+    }
+
+    /// Hidden internal subcommand and its arguments for this scope. Run-unit
+    /// serving takes the runtime code; the global process takes only the ready
+    /// file (appended by the launcher).
+    fn configure(self, command: &mut std::process::Command, code: &str) {
+        match self {
+            Self::RunUnit(_) => {
+                command.arg("__settings-serve").arg(code);
+            }
+            Self::Global => {
+                command.arg("__settings-serve-global");
+            }
+        }
+    }
+}
+
+/// Launch the selected settings process and print its ready link. Both scopes
+/// share the config-dir lookup, stale-process stop, ready-file polling,
+/// `ERROR:` protocol, five-second deadline and cleanup; only the internal
+/// subcommand and the ``{}`` product label in messages differ.
+fn settings_link_command(scope: SettingsLinkScope<'_>) -> anyhow::Result<()> {
     let base = settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-    let record = instance::find_live_run_unit(&base, target).ok_or_else(|| {
-        anyhow::anyhow!("找不到运行单元 {target} 的运行中实例；可用 mirador instances 查看")
-    })?;
-    let code = record.code.clone();
-    drop(record);
+    let code = scope.resolve(&base)?;
     stop_existing_settings_process(&base, &code)?;
     let ready_file = instance::settings_ready_path(&base, &code);
     let _ = std::fs::remove_file(&ready_file);
     let exe = std::env::current_exe()
         .map_err(|error| anyhow::anyhow!("无法找到当前可执行文件: {error}"))?;
     let mut command = std::process::Command::new(exe);
+    scope.configure(&mut command, &code);
     command
-        .arg("__settings-serve")
-        .arg(code)
         .arg("--ready-file")
         .arg(&ready_file)
         .env("MIRADOR_CONFIG_DIR", &base)
@@ -211,24 +257,24 @@ fn settings_link_command(target: &str) -> anyhow::Result<()> {
         .stderr(std::process::Stdio::null());
     let mut child = command
         .spawn()
-        .map_err(|error| anyhow::anyhow!("无法启动设置页进程: {error}"))?;
+        .map_err(|error| anyhow::anyhow!("无法启动{}进程: {error}", scope.label()))?;
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if let Ok(text) = std::fs::read_to_string(&ready_file) {
             let _ = std::fs::remove_file(&ready_file);
             if let Some(message) = text.strip_prefix("ERROR:") {
-                anyhow::bail!("无法启动设置页：{message}");
+                anyhow::bail!("无法启动{}：{message}", scope.label());
             }
             print!("{text}");
             return Ok(());
         }
         if let Ok(Some(status)) = child.try_wait() {
-            anyhow::bail!("设置页进程已退出（{status}）");
+            anyhow::bail!("{}进程已退出（{status}）", scope.label());
         }
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = std::fs::remove_file(&ready_file);
-            anyhow::bail!("等待设置页进程启动超时");
+            anyhow::bail!("等待{}进程启动超时", scope.label());
         }
         std::thread::sleep(Duration::from_millis(25));
     }
@@ -241,17 +287,18 @@ fn print_instances_cli(json: bool) -> anyhow::Result<()> {
 }
 
 fn settings_link_cli(name: &Option<String>, global: bool) -> anyhow::Result<()> {
-    if global {
+    let scope = if global {
         if name.is_some() {
             anyhow::bail!("settings-link --global 不接受运行单元名");
         }
-        settings_link_global_command()
+        SettingsLinkScope::Global
     } else {
         let Some(name) = name.as_deref() else {
             anyhow::bail!("请提供运行单元名，或使用 --global");
         };
-        settings_link_command(name)
-    }
+        SettingsLinkScope::RunUnit(name)
+    };
+    settings_link_command(scope)
 }
 
 async fn settings_serve_global_cli(ready_file: std::path::PathBuf) -> anyhow::Result<()> {
@@ -273,45 +320,12 @@ fn write_ready_error(ready_file: &std::path::Path, error: &anyhow::Error) {
         fsutil::WriteMode::Private,
         fsutil::AtomicFallback::Memory,
     );
-}
-
-fn settings_link_global_command() -> anyhow::Result<()> {
-    let base = settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-    stop_existing_settings_process(&base, server::GLOBAL_SETTINGS_CODE)?;
-    let ready_file = instance::settings_ready_path(&base, server::GLOBAL_SETTINGS_CODE);
-    let _ = std::fs::remove_file(&ready_file);
-    let exe = std::env::current_exe()
-        .map_err(|error| anyhow::anyhow!("无法找到当前可执行文件: {error}"))?;
-    let mut child = std::process::Command::new(exe)
-        .arg("__settings-serve-global")
-        .arg("--ready-file")
-        .arg(&ready_file)
-        .env("MIRADOR_CONFIG_DIR", &base)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|error| anyhow::anyhow!("无法启动全局设置页进程: {error}"))?;
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Ok(text) = std::fs::read_to_string(&ready_file) {
-            let _ = std::fs::remove_file(&ready_file);
-            if let Some(message) = text.strip_prefix("ERROR:") {
-                anyhow::bail!("无法启动全局设置页：{message}");
-            }
-            print!("{text}");
-            return Ok(());
-        }
-        if let Ok(Some(status)) = child.try_wait() {
-            anyhow::bail!("全局设置页进程已退出（{status}）");
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = std::fs::remove_file(&ready_file);
-            anyhow::bail!("等待全局设置页进程启动超时");
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
+    // A failed publish must not leave its atomic temp file behind. This
+    // happens when the ready path is occupied by a directory: both the rename
+    // and the fallback write fail while `write_atomic` keeps the temp for
+    // retry. The settings-process runner already cleans up after a failed
+    // ready write; the error path published from here must be just as clean.
+    let _ = std::fs::remove_file(fsutil::atomic_temp_path(ready_file));
 }
 
 fn stop_existing_settings_process(base: &std::path::Path, code: &str) -> anyhow::Result<()> {

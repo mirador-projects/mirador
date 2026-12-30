@@ -58,6 +58,28 @@ const UNKNOWN_ISLAND_FETCH_SOURCE = `(() => {
   };
 })();`;
 
+const MISSING_ROOT_FETCH_SOURCE = `(() => {
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const response = await originalFetch(input, init);
+    const headers = new Headers(init && init.headers);
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if (headers.get('X-Mirador-Page') === '1' && url.includes('/doc-plain.md') && !window.__injectedMissingRoot) {
+      window.__injectedMissingRoot = true;
+      const payload = await response.clone().json();
+      // dirrows is registered but only mounts where a directory row exists;
+      // listing it on a document page must skip loudly instead of attaching
+      // the island to an unrelated body/container.
+      payload.islands = [...payload.islands, 'dirrows'];
+      return new Response(JSON.stringify(payload), {
+        status: response.status,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return response;
+  };
+})();`;
+
 function manifestOf(page) {
   return page.evaluate(`(document.body.dataset.islands || '').split(/\\s+/).filter(Boolean)`);
 }
@@ -147,6 +169,35 @@ export async function islandRuntimeDiagnostics(t, ctx, server) {
     t.eq(
       'later islands still mount after an unknown manifest entry',
       await page.waitFor(`window.__miradorIslands.mounted.includes('export')`, 4000),
+      true,
+    );
+  });
+
+  // Missing root: a manifest entry whose mount marker is absent must be
+  // skipped with a diagnostic, not silently attached to document.body.
+  await withPage(ctx.browser, async (page) => {
+    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: MISSING_ROOT_FETCH_SOURCE });
+    await page.goto(`${server.url}/doc-plain.md`);
+    await page.waitFor(`document.documentElement.dataset.appReady === '1'`, 8000);
+    const state = await page.evaluate(`({
+      errors: window.__miradorIslands.errors,
+      mounted: window.__miradorIslands.mounted,
+      islands: (document.body.dataset.islands || '').split(/\\s+/).filter(Boolean),
+    })`);
+    t.eq(
+      'missing island root is reported instead of falling back to document.body',
+      state.errors,
+      ['dirrows: island root is missing'],
+    );
+    t.eq('an island with a missing root is not marked as mounted', state.mounted.includes('dirrows'), false);
+    t.eq(
+      'later islands still mount after a missing-root island',
+      ['toc', 'nav', 'export'].every((name) => state.mounted.includes(name)),
+      true,
+    );
+    t.eq(
+      'the manifest still lists the skipped island for diagnostics',
+      state.islands.includes('dirrows'),
       true,
     );
   });

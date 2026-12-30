@@ -3,45 +3,23 @@
 //!
 //! Moved out of `server.rs` as part of #161 (settings / instance configuration
 //! subdomain). Behaviour, routes and copy are unchanged.
-
-use super::asset_routes::with_settings_assets;
-
-use super::document::{DocumentHead, document_head};
-
-use super::settings_help;
-
-use super::settings_runtime::{displayed_port, displayed_port_string, runtime_status_html};
-
-pub use super::*;
-
-use crate::fsutil::{self, LockMode};
-
-use crate::limits::{
-    TEXT_ARCHIVE_CACHE_BYTES, TEXT_ARCHIVE_MAX_BYTES, TEXT_ARCHIVE_MAX_ENTRY_BYTES,
-    TEXT_ARCHIVE_MAX_EXTRACTED_BYTES, TEXT_FOLDER_ZIP_MAX_BYTES, TEXT_FORMAT_MAX_OUTPUT_BYTES,
-};
+//!
+//! Each submodule declares its own imports; this file only declares the module
+//! tree and the narrow public surface consumed by `server.rs`.
 
 mod process;
-pub use process::*;
+pub use process::{run_settings_process, settings_app};
 mod global;
-pub use global::*;
-mod form;
-mod global_tx;
-use form::*;
-pub(crate) use form::{remove_managed_tls_files, settings_from_form, split_size_display};
-mod plugins;
-use plugins::*;
-mod form_helpers;
-use form_helpers::*;
-mod formatter_validate;
-use formatter_validate::*;
-mod roots;
-use roots::*;
-mod page_form;
-use page_form::*;
+pub use global::{GLOBAL_SETTINGS_CODE, global_settings_app, run_global_settings_process};
 mod editor;
-use editor::*;
+mod form;
+mod form_helpers;
+mod formatter_validate;
+mod global_tx;
+mod page_form;
+mod plugins;
+mod roots;
 mod save;
 mod save_form;
-use save::*;
-use save_form::*;
+mod session;
+mod shell;

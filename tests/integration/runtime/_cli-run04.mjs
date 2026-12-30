@@ -125,7 +125,88 @@ export const feature = {
         false,
       );
       t.eq('same-root copy serves HTTPS', (await httpsRequest(`https://127.0.0.1:${portSame}/`)).status, 200);
+      const sameHtml = await httpsRequest(`https://127.0.0.1:${portSame}/page.html`, {
+        headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' },
+      });
+      t.eq('same-root copy serves the fixture page.html directly', sameHtml.status, 200);
+      t.includes('same-root copy returns the fixture raw HTML', sameHtml.body, 'RUN-04 HTML');
       await stopChild(sameRoot.child);
+
+      // --- managed TLS copy keeps multi-root declaration order and explicit overrides ---
+      const cfgMultiTls = join(temp, 'cfg-multi-tls');
+      await mkdir(cfgMultiTls, { recursive: true });
+      const cfgMultiCanon = await realpath(cfgMultiTls);
+      const multiTlsDir = join(cfgMultiCanon, 'instances', 'src-multi', 'tls');
+      await mkdir(multiTlsDir, { recursive: true });
+      await copyFile(selfSigned.cert, join(multiTlsDir, 'cert.pem'));
+      await copyFile(selfSigned.key, join(multiTlsDir, 'key.pem'));
+      const multiSrcPort = await freePort();
+      const multiSrc = await start(
+        [
+          'run', 'src-multi', '--root', `设计:${rootB}`, '--root', `文档:${rootA}`,
+          '--host', '127.0.0.1', '--port', String(multiSrcPort),
+          '--tls-cert', join(multiTlsDir, 'cert.pem'), '--tls-key', join(multiTlsDir, 'key.pem'),
+          '--max-preview', '6K',
+        ],
+        cfgMultiTls,
+      );
+      t.eq('multi-root TLS source serves HTTPS', (await httpsRequest(`https://127.0.0.1:${multiSrcPort}/`)).status, 200);
+      await stopChild(multiSrc.child);
+      const multiSourceSettings = await readSettings(cfgMultiTls, 'src-multi');
+      t.eq('multi-root TLS source stores roots in declaration order', multiSourceSettings.roots, [
+        { name: '设计', path: canonicalRootB },
+        { name: '文档', path: rootA },
+      ]);
+      const multiDstPort = await freePort();
+      const multiDst = await start(
+        ['run', 'dst-multi', '--from', 'src-multi', '--host', '127.0.0.1', '--port', String(multiDstPort)],
+        cfgMultiTls,
+      );
+      const multiDstSettings = await readSettings(cfgMultiTls, 'dst-multi');
+      t.eq(
+        '--from with managed TLS keeps the source [roots] order',
+        multiDstSettings.roots,
+        multiSourceSettings.roots,
+      );
+      t.eq('--from with managed TLS keeps the source record roots order', multiDst.record.roots, multiSourceSettings.roots);
+      t.eq(
+        '--from with managed TLS rewrites the cert into the target tls dir',
+        multiDstSettings.fields.tls_cert,
+        join(cfgMultiCanon, 'instances', 'dst-multi', 'tls', 'cert.pem'),
+      );
+      t.eq(
+        '--from with managed TLS rewrites the key into the target tls dir',
+        multiDstSettings.fields.tls_key,
+        join(cfgMultiCanon, 'instances', 'dst-multi', 'tls', 'key.pem'),
+      );
+      t.eq('multi-root copy starts over HTTPS', (await httpsRequest(`https://127.0.0.1:${multiDstPort}/`)).status, 200);
+      await stopChild(multiDst.child);
+      t.eq(
+        'multi-root --from keeps the source settings unchanged',
+        (await readSettings(cfgMultiTls, 'src-multi')).text,
+        multiSourceSettings.text,
+      );
+      const multiOverridePort = await freePort();
+      const multiOverride = await start(
+        [
+          'run', 'dst-multi-override', '--from', 'src-multi',
+          '--root', `文档:${rootA}`, '--root', `设计:${rootB}`,
+          '--host', '127.0.0.1', '--port', String(multiOverridePort),
+        ],
+        cfgMultiTls,
+      );
+      const multiOverrideSettings = await readSettings(cfgMultiTls, 'dst-multi-override');
+      t.eq('--from with explicit multi --root replaces copied roots in new order', multiOverrideSettings.roots, [
+        { name: '文档', path: rootA },
+        { name: '设计', path: canonicalRootB },
+      ]);
+      t.eq(
+        'explicit multi-root override still rewrites managed TLS paths',
+        multiOverrideSettings.fields.tls_cert,
+        join(cfgMultiCanon, 'instances', 'dst-multi-override', 'tls', 'cert.pem'),
+      );
+      t.eq('multi-root override starts over HTTPS', (await httpsRequest(`https://127.0.0.1:${multiOverridePort}/`)).status, 200);
+      await stopChild(multiOverride.child);
 
       // --- external TLS paths are kept as-is and not copied ---
       const cfgExt = join(temp, 'cfg-ext');
@@ -290,6 +371,72 @@ export const feature = {
       t.eq('failed TLS copy leaves run.lock residue', brokenEntries.includes('run.lock'), true);
       t.eq('failed TLS copy leaves no target settings', existsSync(join(cfgErr, 'instances', 'broken-dst', 'settings.toml')), false);
       t.eq('failed TLS copy leaves no runtime record', (await readRecords(cfgErr)).filter((record) => record.profile === 'broken-dst').length, 0);
+
+      // --- D14: a copied corrupt/legacy source stays on disk and cannot be retried ---
+      const cfgCopyFail = join(temp, 'cfg-copy-fail');
+      const copyFailCases = [
+        [
+          'legacy-src',
+          'copied-legacy',
+          `host = "127.0.0.1"\nport = 0\nroot = ${JSON.stringify(rootA)}\nmax_preview = "7K"\n`,
+          ['--root', rootA],
+          '运行单元配置仍是旧格式（root 字段）',
+        ],
+        [
+          'corrupt-src',
+          'copied-corrupt',
+          'not = [valid\n',
+          ['--root', rootA],
+          '运行单元配置无法解析：',
+        ],
+        [
+          'badroots-src',
+          'copied-bad-roots',
+          'host = "127.0.0.1"\nport = 0\nroots = "/srv/docs"\n',
+          ['--root', rootA],
+          '根目录配置无效：[roots] 必须是名称到路径的映射。',
+        ],
+        [
+          'missingroot-src',
+          'copied-missing-root',
+          `host = "127.0.0.1"\nport = 0\n\n[roots]\ndefault = ${JSON.stringify(join(temp, 'gone-root'))}\n`,
+          [],
+          '无法解析根目录',
+        ],
+      ];
+      for (const [sourceName, targetName, sourceText, extraArgs, expected] of copyFailCases) {
+        const sourceDir = join(cfgCopyFail, 'instances', sourceName);
+        await mkdir(sourceDir, { recursive: true });
+        await writeFile(join(sourceDir, 'settings.toml'), sourceText);
+        const failed = runCli(
+          ctx.binary,
+          ['run', targetName, '--from', sourceName, ...extraArgs, '--host', '127.0.0.1', '--port', '0'],
+          { MIRADOR_CONFIG_DIR: cfgCopyFail },
+        );
+        t.eq(`${targetName} fails after copying an invalid source`, failed.status, 1);
+        t.includes(`${targetName} reports the strict-load error`, failed.stderr, expected);
+        const targetDir = join(cfgCopyFail, 'instances', targetName);
+        t.eq(
+          `${targetName} keeps the copied settings bytes`,
+          await readFile(join(targetDir, 'settings.toml'), 'utf8'),
+          sourceText,
+        );
+        t.eq(`${targetName} leaves no backup of the copied settings`, existsSync(join(targetDir, 'settings.toml.bak')), false);
+        t.eq(`${targetName} keeps run.lock after the failed load`, existsSync(join(targetDir, 'run.lock')), true);
+        t.eq(`${targetName} writes no trust config`, existsSync(join(cfgCopyFail, 'trust.toml')), false);
+        t.eq(
+          `${targetName} writes no runtime record`,
+          (await readRecords(cfgCopyFail)).filter((record) => record.profile === targetName).length,
+          0,
+        );
+        const retry = runCli(
+          ctx.binary,
+          ['run', targetName, '--from', sourceName, ...extraArgs, '--host', '127.0.0.1', '--port', '0'],
+          { MIRADOR_CONFIG_DIR: cfgCopyFail },
+        );
+        t.eq(`${targetName} cannot retry --from on the residual target`, retry.status, 1);
+        t.includes(`${targetName} retry reports the existing target`, retry.stderr, `运行单元已存在：${targetName}`);
+      }
     } finally {
       for (const child of children) await stopChild(child);
     }

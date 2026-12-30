@@ -1,29 +1,26 @@
-//! In-process contract harness for the SET-04..SET-10 settings page specs.
+//! In-process contract harness for the SET-04..SET-11 settings page specs.
 //!
 //! It builds the real settings router around a temporary run unit so tests can
 //! exercise session exchange, rendering, form parsing, revision checks and TLS
 //! editing without spawning the binary.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use clap::Parser;
 use mirador::cli::Cli;
-use mirador::instance::{InstanceLocation, RuntimeContext};
 use mirador::roots::{RootEntry, RootName, RootSet};
-use mirador::server::{
-    AppState, RunningState, RuntimeSettings, RuntimeSnapshot, app, global_settings_app,
-    settings_app,
-};
+use mirador::server::{AppState, RuntimeSettings, app, global_settings_app, settings_app};
 use mirador::settings::{self, EffectiveSettings, StoredSettings};
 use mirador::settings_link::{self, GeneratedLink};
 use tempfile::TempDir;
-use tokio::sync::Mutex as AsyncMutex;
 use tower::ServiceExt;
+
+#[path = "../../../support/runtime_fixture.rs"]
+mod runtime_fixture;
 
 pub const CLEAN: &str = "/settings?__mirador=settings";
 pub const BOUNDARY: &str = "----mirador-unit-page-boundary";
@@ -140,46 +137,26 @@ impl Harness {
             settings::save_stored_to(&settings_path, &effective.to_stored())
                 .expect("write initial settings.toml");
         }
-        let running = RunningState {
-            roots: roots.clone(),
-            main_port: if opts.global { 0 } else { opts.port },
-        };
-        let snapshot = RuntimeSnapshot {
-            startup: effective.clone(),
-            effective,
-            running,
-            listening_tls: opts.listening_tls,
-            default_root: None,
-        };
+        let main_port = if opts.global { 0 } else { opts.port };
+        let snapshot =
+            runtime_fixture::snapshot(effective, roots.clone(), main_port, opts.listening_tls);
         let code = opts.code.clone();
-        let location = InstanceLocation {
-            config_id: if opts.global {
-                "global".to_string()
+        let location = runtime_fixture::location(
+            if opts.global {
+                "global"
             } else {
-                opts.unit.clone()
+                opts.unit.as_str()
             },
-            config_dir: instance_dir.clone(),
-            name: opts.unit.clone(),
-        };
+            instance_dir.clone(),
+            &opts.unit,
+        );
         let lock_path = base_dir
             .join("run")
             .join("locks")
             .join(format!("{code}.lock"));
-        let instance = Arc::new(RuntimeContext::new(
-            base_dir.clone(),
-            roots,
-            code,
-            lock_path,
-            location,
-        ));
-        let runtime = Arc::new(RuntimeSettings {
-            snapshot: Arc::new(Mutex::new(snapshot)),
-            csrf: "unit-test-csrf".to_string(),
-            settings_sessions: Arc::new(Mutex::new(HashMap::new())),
-            restart: Arc::new(tokio::sync::Notify::new()),
-            instance,
-            save_lock: Arc::new(AsyncMutex::new(())),
-        });
+        let instance =
+            runtime_fixture::runtime_context(base_dir.clone(), roots, &code, lock_path, location);
+        let runtime = runtime_fixture::runtime_settings(snapshot, instance, "unit-test-csrf");
         // The settings process only binds loopback and is always plain HTTP;
         // `listening_tls` describes the main instance, which keeps its own TLS
         // state (used by the main app and the editor's status text).

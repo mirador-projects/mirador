@@ -22,8 +22,8 @@ use std::time::Duration;
 
 use mirador::fsutil::atomic_temp_path;
 use mirador::plugin::{
-    load_plugin_config_in, plugin_config_revision_in, prepare_plugin_config_update_in,
-    update_plugin_config_in,
+    PluginConfigError, load_plugin_config_in, plugin_config_revision_in,
+    prepare_plugin_config_update_in, update_plugin_config_in,
 };
 
 #[test]
@@ -43,9 +43,6 @@ fn staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched(
             .formatter_paths
             .insert("biome".to_string(), "/opt/biome".to_string());
         config.format_max_upload_bytes = "64M".to_string();
-        config
-            .overrides
-            .insert("format-prettier".to_string(), false);
         Ok(())
     })
     .unwrap();
@@ -56,13 +53,19 @@ fn staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched(
     assert_eq!(plugin_config_revision_in(&config_dir), EMPTY_SHA256);
 
     prepared.commit().unwrap();
+    assert!(
+        config_dir.join("plugins.lock").exists(),
+        "plugins.lock is kept after a successful commit"
+    );
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(plugin_config_revision_in(&config_dir), sha256_text(&text));
     assert!(text.contains("biome = \"/opt/biome\""), "{text}");
     assert!(text.contains("format_max_upload_bytes = \"64M\""), "{text}");
     assert!(
-        text.contains("[plugins]") && text.contains("format-prettier = false"),
-        "{text}"
+        text.starts_with("format_max_upload_bytes = \"64M\"\n")
+            && text.contains("[formatter_paths]\nbiome = \"/opt/biome\"\n")
+            && !text.contains("[plugins]"),
+        "canonical plugins.toml shape has no legacy [plugins] table: {text}"
     );
     #[cfg(unix)]
     assert_eq!(
@@ -81,7 +84,6 @@ fn staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched(
         Some("/opt/biome")
     );
     assert_eq!(loaded.format_max_upload_bytes, "64M");
-    assert_eq!(loaded.overrides.get("format-prettier"), Some(&false));
 
     // The global form no longer has a Trust section, and saving must never
     // read or rewrite an old trust.toml left on disk.
@@ -128,13 +130,21 @@ fn prepare_holds_the_lock_and_rejects_concurrent_or_stale_writers() {
         "plugins.lock is held across prepare..commit"
     );
     first.commit().unwrap();
+    assert!(
+        lock_path.exists(),
+        "plugins.lock is kept after the staged commit finishes"
+    );
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(plugin_config_revision_in(&config_dir), sha256_text(&text));
     let stale = result_rx
         .recv_timeout(Duration::from_secs(5))
         .expect("contender finishes after commit")
         .unwrap_err();
-    assert!(stale.contains("插件配置已被其他实例修改"), "{stale}");
+    assert_eq!(stale, PluginConfigError::RevisionConflict);
+    assert_eq!(
+        stale.to_string(),
+        "插件配置已被其他实例修改，请刷新设置页后重试"
+    );
     contender.join().unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
 
@@ -170,10 +180,7 @@ fn prepare_holds_the_lock_and_rejects_concurrent_or_stale_writers() {
         Ok(())
     })
     .unwrap_err();
-    assert!(
-        stale_direct.contains("插件配置已被其他实例修改"),
-        "{stale_direct}"
-    );
+    assert_eq!(stale_direct, PluginConfigError::RevisionConflict);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     assert_eq!(plugin_config_revision_in(&config_dir), current);
     let commented = format!("{text}\n# external edit\n");
@@ -222,7 +229,7 @@ fn failed_plugins_write_leaves_the_existing_target_in_place() {
     })
     .unwrap();
     let error = prepared.write().unwrap_err();
-    assert!(error.contains("无法写入"), "{error}");
+    assert!(error.to_string().contains("无法写入"), "{error}");
     drop(prepared);
 
     // The target is still the directory; the failed atomic write left its

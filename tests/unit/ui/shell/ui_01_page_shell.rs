@@ -435,6 +435,14 @@ async fn instance_info_names_the_current_directory() {
                 .contains("<span class=\"instance-key\">目录</span>"),
         "site-level errors have no current directory"
     );
+    assert!(
+        !unknown.body.contains("id=\"nav-toggle\"")
+            && !unknown.body.contains("id=\"nav-panel\"")
+            && unknown
+                .body
+                .contains("data-islands=\"appearance totop scrollbar\""),
+        "rootless site-level errors omit the navigation button/panel and nav island"
+    );
 
     // The selection page has no topbar, hence no instance info at all.
     let selection = get(&multi, "/").await.body;
@@ -588,81 +596,4 @@ async fn source_and_error_identity() {
     let error_actions = error_action_labels(&missing);
     assert_eq!(error_actions, ["返回上一页", "返回首页"]);
     assert!(missing.contains("class=\"action primary\" href=\"/\" data-history-back"));
-}
-
-#[test]
-fn css_layout_contracts_for_shell() {
-    let css = normalized_css();
-    for needle in [
-        ".app { width: 100%; margin: 0 auto; padding: 16px 16px 56px;",
-        ".topbar { position: sticky; top: 12px;",
-        ".gap-crumb { display: flex; align-items: center; min-height: var(--island-gap);",
-        "--island-gap: 32px;",
-        "--toc-island-width: var(--toc-width);",
-        "--toc-island-gap: var(--island-gap);",
-        ".island-head { position: sticky; top: 0;",
-        "--read-width: min(1200px, calc(100vw - var(--toc-island-width) - 108px));",
-        "body[data-page=\"dir\"] .dir-list, body[data-page=\"dir\"] .empty-state:not([data-empty-kind]) { width: min(1100px, 100%); margin-left: auto; margin-right: auto;",
-        ".doc-prose .markdown-body { width: 100%; max-width: min(1200px, 100%); margin: 0 auto;",
-        ".topbar-title { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: min(40vw, 420px); pointer-events: auto; }",
-        ".topbar-title h1 { margin: 0; padding: 0; border: 0; font-size: 20px;",
-        ".ui-tooltip { position: fixed; top: 0; left: 0; z-index: 80; box-sizing: border-box; width: max-content; max-width: min(400px, calc(100vw - 16px));",
-        ".ui-tooltip[hidden] { display: none !important; }",
-    ] {
-        assert!(css.contains(needle), "CSS missing {needle}");
-    }
-    assert!(css.contains("--toc-width: clamp(160px, 13vw, 240px);"));
-    assert!(css.contains(".shell.has-toc { grid-template-columns: minmax(0, 1fr) var(--toc-island-width); column-gap: var(--toc-island-gap);"));
-    assert!(css.contains(".shell.has-toc.no-toc { grid-template-columns: minmax(0, 1fr); }"));
-    assert!(css.contains(".error-icon { display: inline-flex;"));
-    assert!(css.contains(".empty-state[data-error-page=\"1\"] .error-icon { background: var(--md-sys-color-error-container);"));
-    for gone in [
-        ".trust-panel",
-        ".trust-path",
-        ".trust-actions",
-        ".trust-icon",
-    ] {
-        assert!(!css.contains(gone), "trust style must be removed: {gone}");
-    }
-    for gone in [
-        ".search-pop",
-        ".search-form",
-        ".search-wrap",
-        ".search-page-form",
-        ".search-head",
-        ".page-body",
-        ".has-aside",
-        "body[data-page=\"search\"]",
-    ] {
-        assert!(!css.contains(gone), "search style must be removed: {gone}");
-    }
-}
-
-#[test]
-fn topbar_title_tooltip_reuses_the_shared_floating_tooltip() {
-    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let tooltip = std::fs::read_to_string(repo.join("web/src/ui/tooltip.ts"))
-        .expect("shared floating tooltip module");
-    assert!(tooltip.contains("export class FloatingTooltip"));
-    assert!(tooltip.contains("document.body.appendChild(tooltip)"));
-    assert!(tooltip.contains("tooltip.setAttribute('role', 'tooltip')"));
-    assert!(tooltip.contains("tooltip.setAttribute('aria-hidden', 'true')"));
-    assert!(tooltip.contains("event.key !== 'Escape'"));
-    assert!(tooltip.contains("this.hoverMedia.matches"));
-    assert!(tooltip.contains("this.reducedMotion.matches"));
-
-    let title_tooltip = std::fs::read_to_string(repo.join("web/src/shell/title-tooltip.ts"))
-        .expect("title tooltip module");
-    assert!(title_tooltip.contains("new FloatingTooltip("));
-    assert!(title_tooltip.contains("(hover: hover) and (min-width: 901px)"));
-    assert!(title_tooltip.contains("heading.scrollWidth > heading.clientWidth"));
-    assert!(title_tooltip.contains("belowContainer: '.topbar'"));
-    assert!(title_tooltip.contains("mirador:route-change"));
-
-    let app = std::fs::read_to_string(repo.join("web/src/app.ts")).expect("app entry");
-    assert!(app.contains("mountTitleTooltip();"));
-    let roots =
-        std::fs::read_to_string(repo.join("web/src/islands/roots.ts")).expect("roots island");
-    assert!(roots.contains("from '../ui/tooltip'"));
-    assert!(!roots.contains("class RootTooltip"));
 }

@@ -15,7 +15,7 @@ GBK/UTF-16/UTF-32 样例沿用既有编码夹具的文本语义，并按检测�
 - **UTF-32 BOM**：`utf32le.txt`、`utf32be.txt`、`utf32le.md`、`utf32le.css`（按 `application/octet-stream` 原字节返回，只有 `?download=1` 才加附件）。
 - **空/短文本**：`empty.txt`。
 - **缓存**：`cache.md`（集成场景在临时副本里改写内容并调整 mtime/size，验证 `(rel, mtime, size)` 失效）。
-- **归档**：`bundle.zip` 内含 GBK 的 `gbk.md`、`gbk.txt`、`gbk.html`，可作为归档内解码/标签/下载的手动样例（单元在临时根生成同类归档）；`utf32le.md` 含不可解码的唯一标记（按二进制原字节返回）。
+- **归档**：`bundle.zip` 内含 GBK 的 `gbk.md`、`gbk.txt`、`gbk.html`，集成直接读取它验证归档内解码/标签/源码页/下载（也可手动预览；单元在临时根生成同类归档）；`utf32le.md` 含不可解码的唯一标记（按二进制原字节返回）。
 - **离线导出**：`entry.md` 通过链接引用 `gbk.md`、`gbk.html`、`gbk.css`；集成/单元场景在运行期生成离线 zip 并检查解码后的文本。
 
 ## 动态生成 / 临时改写
@@ -24,7 +24,7 @@ GBK/UTF-16/UTF-32 样例沿用既有编码夹具的文本语义，并按检测�
 
 - 64 KiB 级别大文件：`large_late_gbk.txt`（前 64 KiB ASCII + GBK 尾）、`large_boundary_utf8.txt`（UTF-8 字符跨 64 KiB 边界）等（主要在 ENC-02；ENC-01 的来源页/下载对照也可按需生成）。
 - 渲染缓存测试对 `cache.md` 的改写与 mtime/size 调整。
-- symlink 别名仅在单元测试的临时目录中创建。
+- symlink 别名在单元与集成测试的临时目录中创建（集成仅在非 Windows 平台）。
 - 离线包 zip 与 `?__mirador=offline` token 在运行期生成；`bundle.zip` 为仓库内小样例。
 
 ## 运行

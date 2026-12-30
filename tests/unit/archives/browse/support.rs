@@ -6,7 +6,7 @@
 //! router so route/status/header contracts are asserted directly.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use axum::Router;
@@ -149,6 +149,13 @@ pub(super) fn zip_text(bytes: &[u8], name: &str) -> String {
     text
 }
 
+pub(super) fn zip_entry_bytes(bytes: &[u8], name: &str) -> Vec<u8> {
+    let mut archive = zip::ZipArchive::new(io::Cursor::new(bytes)).unwrap();
+    let mut data = Vec::new();
+    Read::read_to_end(&mut archive.by_name(name).unwrap(), &mut data).unwrap();
+    data
+}
+
 /// Extract an HTML error page's title/h1/body/advice fields for precise copy
 /// assertions without pulling in an HTML parser.
 pub(super) fn error_fields(html: &str) -> (String, String, String, String) {
@@ -214,27 +221,32 @@ pub(super) async fn post_form(
     (status, headers, String::from_utf8_lossy(&body).to_string())
 }
 
+fn form_encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| {
+            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+                (byte as char).to_string()
+            } else {
+                format!("%{byte:02X}")
+            }
+        })
+        .collect::<String>()
+}
+
 pub(super) fn form_body(path: &str, password: &str) -> String {
     format!(
         "path={}&query=&password={}",
-        path.bytes()
-            .map(|byte| {
-                if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-                    (byte as char).to_string()
-                } else {
-                    format!("%{byte:02X}")
-                }
-            })
-            .collect::<String>(),
-        password
-            .bytes()
-            .map(|byte| {
-                if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-                    (byte as char).to_string()
-                } else {
-                    format!("%{byte:02X}")
-                }
-            })
-            .collect::<String>()
+        form_encode(path),
+        form_encode(password)
+    )
+}
+
+pub(super) fn form_body_with_query(path: &str, query: &str, password: &str) -> String {
+    format!(
+        "path={}&query={}&password={}",
+        form_encode(path),
+        form_encode(query),
+        form_encode(password)
     )
 }

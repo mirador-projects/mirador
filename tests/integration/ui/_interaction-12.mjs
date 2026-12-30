@@ -1,6 +1,7 @@
 // UI-12: client application shell, client-side routing, first-load skeleton and
 // always-on built-in features.
-import { setNetworkLatency, withPage, withServer } from '../../support/harness.mjs';
+import { join } from 'node:path';
+import { installLoadingRecorder, readLoadingEvents, setNetworkLatency, withPage, withServer } from '../../support/harness.mjs';
 
 async function firstLoad(t, ctx, server) {
   await withPage(ctx.browser, async (page) => {
@@ -32,7 +33,7 @@ async function firstLoad(t, ctx, server) {
       ),
       true,
     );
-    await page.screenshot('/tmp/ui12-initial-loading.png');
+    await page.screenshot(join(ctx.fixtureTempDir, 'ui12-initial-loading.png'));
     await setNetworkLatency(page, 0);
     t.eq(
       'UI-12 archive content replaces the skeleton after the page API returns',
@@ -47,6 +48,106 @@ async function firstLoad(t, ctx, server) {
       await page.evaluate(`window.__miradorIslands?.errors.length === 0`),
       true,
     );
+  });
+}
+
+async function firstLoadDirectoryAndDocument(t, ctx, server) {
+  // Slow directory first visit: the shell shows a generic directory skeleton
+  // and the loading card before job rows arrive; the payload then fills rows.
+  await withPage(ctx.browser, async (page) => {
+    await page.setViewport(1440, 900);
+    await setNetworkLatency(page, 700);
+    await page.send('Page.enable');
+    await page.send('Page.navigate', { url: `${server.url}/` });
+    const skeleton = await page.waitFor(
+      `document.body.dataset.appShell === '1' && document.body.dataset.skeleton === 'dir'
+        && document.querySelector('.skeleton') !== null && document.querySelectorAll('.dir-row').length === 0`,
+      5000,
+    );
+    const shell = await page.evaluate(`({
+      appShell: document.body.dataset.appShell || '',
+      skeleton: document.body.dataset.skeleton || '',
+      routeScene: document.body.dataset.routeScene || '',
+      rows: document.querySelectorAll('.dir-row').length,
+    })`);
+    const loading = await page.waitFor(`document.querySelector('.loading-overlay .loading-message')?.textContent === '正在加载…'`, 5000);
+    await setNetworkLatency(page, 0);
+    const loaded = await page.waitFor(
+      `document.documentElement.dataset.appReady === '1' && document.querySelectorAll('.dir-row').length > 0
+        && document.querySelector('.skeleton') === null && document.querySelector('.loading-overlay') === null`,
+      8000,
+    );
+    t.eq('UI-12 slow directory first load shows the generic directory skeleton and loading card before rows',
+      [skeleton, shell.appShell, shell.skeleton, shell.routeScene, shell.rows, loading],
+      [true, '1', 'dir', 'generic', 0, true], JSON.stringify(shell));
+    t.eq('UI-12 directory first-load payload replaces the skeleton with directory rows', loaded, true);
+  });
+  // Slow document first visit: document skeleton with real title, no body and
+  // no highlight asset in the shell, then the rendered body.
+  await withPage(ctx.browser, async (page) => {
+    await page.setViewport(1440, 900);
+    await setNetworkLatency(page, 700);
+    await page.send('Page.enable');
+    await page.send('Page.navigate', { url: `${server.url}/home.md` });
+    const skeleton = await page.waitFor(
+      `document.body.dataset.appShell === '1' && document.body.dataset.skeleton === 'doc'
+        && document.querySelector('.skeleton') !== null && document.querySelector('.markdown-body') === null
+        && !document.querySelector('script[src*="highlight.js"]')`,
+      5000,
+    );
+    const shell = await page.evaluate(`({
+      skeleton: document.body.dataset.skeleton || '',
+      routeScene: document.body.dataset.routeScene || '',
+      body: Boolean(document.querySelector('.markdown-body')),
+      highlight: Boolean(document.querySelector('script[src*="highlight.js"]')),
+      title: document.querySelector('.topbar-title h1')?.textContent || '',
+    })`);
+    const loading = await page.waitFor(`document.querySelector('.loading-overlay .loading-message')?.textContent === '正在加载…'`, 5000);
+    await setNetworkLatency(page, 0);
+    const loaded = await page.waitFor(
+      `document.documentElement.dataset.appReady === '1' && document.querySelector('.markdown-body') !== null
+        && document.querySelector('.skeleton') === null && document.querySelector('.loading-overlay') === null`,
+      8000,
+    );
+    t.eq('UI-12 slow document first load shows the document skeleton with the real title and no body/highlight',
+      [skeleton, shell.skeleton, shell.routeScene, shell.body, shell.highlight, shell.title, loading],
+      [true, 'doc', 'preview', false, false, 'home.md', true], JSON.stringify(shell));
+    t.eq('UI-12 document first-load payload replaces the skeleton with the rendered body', loaded, true);
+  });
+}
+
+async function timeoutFallback(t, ctx, server) {
+  await withPage(ctx.browser, async (page) => {
+    await page.setViewport(1440, 900);
+    await page.goto(`${server.url}/home.md`);
+    await page.mustWaitFor(`document.documentElement.dataset.appReady === '1' && Boolean(document.querySelector('.markdown-body'))`, 8000, 'home ready');
+    await installLoadingRecorder(page);
+    await setNetworkLatency(page, 900);
+    await page.evaluate(`(() => {
+      const real = window.setTimeout.bind(window);
+      window.__navTimerRequests = [];
+      window.setTimeout = (fn, ms, ...args) => {
+        if (ms === 15000) {
+          window.__navTimerRequests.push(ms);
+          return real(fn, 450, ...args);
+        }
+        return real(fn, ms, ...args);
+      };
+      window.__miradorShell.navigate('/notes.txt', 'generic');
+    })()`);
+    await page.mustWaitFor(`location.pathname === '/notes.txt' && document.documentElement.dataset.appReady === '1' && Boolean(document.querySelector('.source-wrap'))`, 9000, 'source route landed');
+    await setNetworkLatency(page, 0);
+    const log = await readLoadingEvents(page);
+    const show = log.events.find((event) => event.type === 'show') || null;
+    const hide = log.events.find((event) => event.type === 'hide') || null;
+    const state = await page.evaluate(`({
+      overlay: document.querySelector('.loading-overlay') !== null,
+      requests: window.__navTimerRequests || [],
+      page: document.body.dataset.page,
+    })`);
+    t.eq('UI-12 navigation overlay auto-hides on the shortened 15s fallback while the page still lands',
+      [Boolean(show && hide), Boolean(hide && show && hide.t - show.t >= 200 && hide.t - show.t <= 900), state.overlay, state.requests, state.page],
+      [true, true, false, [15000], 'source'], JSON.stringify({ state, show: show && { t: show.t }, hide: hide && { t: hide.t } }));
   });
 }
 
@@ -144,6 +245,10 @@ async function nativeDocumentsAndErrors(t, ctx, server) {
       await page.evaluate(`document.body.dataset.appShell === undefined && document.querySelector('.topbar') === null`),
       true,
     );
+    const archiveCookies = await page.send('Network.getCookies', { urls: [`${server.url}/sample.zip/docs/page.html`] });
+    t.eq('UI-12 archive native HTML navigation clears the one-time bypass cookie',
+      (archiveCookies.cookies || []).some((cookie) => cookie.name === 'mirador_shell_bypass'), false,
+      JSON.stringify(archiveCookies.cookies || []));
 
     await page.goto(`${server.url}/page.html`);
     t.eq(
@@ -151,6 +256,10 @@ async function nativeDocumentsAndErrors(t, ctx, server) {
       await page.waitFor(`document.querySelector('#raw-doc')?.textContent === 'Raw document'`, 5000),
       true,
     );
+    const rawCookies = await page.send('Network.getCookies', { urls: [`${server.url}/page.html`] });
+    t.eq('UI-12 non-archive native HTML clears the one-time bypass cookie',
+      (rawCookies.cookies || []).some((cookie) => cookie.name === 'mirador_shell_bypass'), false,
+      JSON.stringify(rawCookies.cookies || []));
     await page.goto(`${server.url}/home.md`);
     await page.waitFor(
       `document.documentElement.dataset.appReady === '1' && document.querySelector('.markdown-body') !== null`,
@@ -205,6 +314,119 @@ async function nativeDocumentsAndErrors(t, ctx, server) {
       'UI-12 directory URL without trailing slash redirects and loads the directory',
       await page.waitFor(
         `location.pathname === '/sub/' && document.querySelectorAll('.dir-row').length > 0 && document.documentElement.dataset.appReady === '1'`,
+        8000,
+      ),
+      true,
+    );
+  });
+}
+
+async function errorPageFallback(t, ctx, server) {
+  await withPage(ctx.browser, async (page) => {
+    await page.setViewport(1440, 900);
+    await page.goto(`${server.url}/home.md`);
+    await page.waitFor(
+      `document.documentElement.dataset.appReady === '1' && document.querySelector('.markdown-body') !== null`,
+      8000,
+    );
+    // Simulate a page-API failure (network error and a server error envelope)
+    // for two probe URLs only; every other request stays untouched.
+    await page.evaluate(`(() => {
+      const nativeFetch = window.fetch.bind(window);
+      window.__errorProbeCalls = 0;
+      window.fetch = async (input, init) => {
+        const headers = new Headers(init && init.headers);
+        const url = typeof input === 'string' ? input : (input && input.url) || '';
+        if (headers.get('X-Mirador-Page') === '1' && url.endsWith('/home.md?__probe=offline')) {
+          window.__errorProbeCalls += 1;
+          throw new TypeError('simulated offline');
+        }
+        if (headers.get('X-Mirador-Page') === '1' && url.endsWith('/home.md?__probe=envelope')) {
+          return new Response(JSON.stringify({ kind: 'error', status: 503, message: '服务暂时不可用' }), {
+            status: 500,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return nativeFetch(input, init);
+      };
+    })()`);
+
+    await page.evaluate(`window.__spaErrorFallbackMarker = 'kept'`);
+    await page.evaluate(`window.__miradorShell.navigate('/home.md?__probe=offline', 'generic')`);
+    t.eq(
+      'UI-12 failed page API request renders the server-owned error page fallback',
+      await page.waitFor(
+        `location.search === '?__probe=offline' && document.documentElement.dataset.appReady === '1' && document.querySelector('[data-error-page]') !== null`,
+        8000,
+      ),
+      true,
+    );
+    const fallback = await page.evaluate(`(() => {
+      const card = document.querySelector('[data-error-page]');
+      const links = card
+        ? [...card.querySelectorAll('.page-actions a')].map((a) => ({
+            label: a.textContent.trim(),
+            href: a.getAttribute('href'),
+            back: a.hasAttribute('data-history-back'),
+            fallback: a.getAttribute('data-history-fallback'),
+          }))
+        : [];
+      return {
+        title: document.title,
+        heading: card?.querySelector('h1')?.textContent,
+        message: card?.querySelector('p')?.textContent,
+        advice: card?.querySelector('.error-advice') !== null,
+        icon: card?.querySelector('.error-icon [data-icon="error"]') !== null,
+        backIcon: card?.querySelector('[data-history-back] [data-icon="arrow_back"]') !== null,
+        homeIcon: card?.querySelector('.page-actions a:not([data-history-back]) [data-icon="home"]') !== null,
+        links,
+        islands: (document.body.dataset.islands || '').split(/\\s+/).filter(Boolean),
+        currentPath: document.body.dataset.currentPath,
+        probeCalls: window.__errorProbeCalls,
+        kept: window.__spaErrorFallbackMarker === 'kept',
+        errors: window.__miradorIslands.errors,
+        mounted: window.__miradorIslands.mounted,
+      };
+    })()`);
+    t.eq(
+      'UI-12 network failure fallback uses the server error title, copy, icons and actions',
+      [fallback.title, fallback.heading, fallback.message, fallback.advice, fallback.icon, fallback.backIcon, fallback.homeIcon],
+      ['请求无法处理 · mirador', '请求无法处理', '页面加载失败，请稍后重试', false, true, true, true],
+    );
+    t.eq(
+      'UI-12 network failure fallback keeps the server-owned chrome islands and home actions',
+      [fallback.islands, fallback.links, fallback.currentPath, fallback.probeCalls, fallback.kept],
+      [
+        ['appearance', 'nav', 'totop', 'scrollbar'],
+        [
+          { label: '返回上一页', href: '/', back: true, fallback: '/' },
+          { label: '返回首页', href: '/', back: false, fallback: null },
+        ],
+        'home.md',
+        1,
+        true,
+      ],
+    );
+    t.eq(
+      'UI-12 network failure fallback mounts its islands without diagnostics errors',
+      [fallback.errors, ['appearance', 'nav', 'totop', 'scrollbar'].every((name) => fallback.mounted.includes(name))],
+      [[], true],
+    );
+
+    await page.evaluate(`window.__miradorShell.navigate('/home.md?__probe=envelope', 'generic')`);
+    t.eq(
+      'UI-12 server error envelope fallback maps the status through the server title table',
+      await page.waitFor(
+        `location.search === '?__probe=envelope' && document.documentElement.dataset.appReady === '1' && document.querySelector('[data-error-page] h1')?.textContent === '服务异常' && document.querySelector('[data-error-page] p')?.textContent === '服务暂时不可用'`,
+        8000,
+      ),
+      true,
+    );
+    await page.evaluate(`window.__miradorShell.navigate('/', 'generic')`);
+    t.eq(
+      'UI-12 navigation recovers from the error-page fallback',
+      await page.waitFor(
+        `location.pathname === '/' && document.querySelectorAll('.dir-row').length > 0 && document.querySelector('[data-error-page]') === null && document.documentElement.dataset.appReady === '1'`,
         8000,
       ),
       true,
@@ -294,8 +516,11 @@ async function alwaysOnCapabilities(t, ctx, server) {
 export async function run(t, ctx) {
   await withServer({ root: ctx.fixtureRoot, noSettings: true, unitName: 'ui12-main' }, async (server) => {
     await firstLoad(t, ctx, server);
+    await firstLoadDirectoryAndDocument(t, ctx, server);
+    await timeoutFallback(t, ctx, server);
     await inAppRouting(t, ctx, server);
     await nativeDocumentsAndErrors(t, ctx, server);
+    await errorPageFallback(t, ctx, server);
     await alwaysOnCapabilities(t, ctx, server);
   });
 }

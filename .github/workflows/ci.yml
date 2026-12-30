@@ -85,23 +85,25 @@ jobs:
         run: node tests/check-feature-map.mjs
       - name: Source contracts
         run: node tests/check-source-contracts.mjs
-      - name: Install expect (Linux)
+      - name: Test harness selftest
+        run: node tests/support/harness-selftest.mjs
+      - name: Install expect and 7z (Linux)
         if: runner.os == 'Linux'
         run: |
-          if command -v expect >/dev/null 2>&1; then
-            echo "expect already installed"
+          if command -v expect >/dev/null 2>&1 && command -v 7z >/dev/null 2>&1; then
+            echo "expect and 7z already installed"
             exit 0
           fi
           for attempt in 1 2; do
             timeout 45 sudo apt-get update -o Acquire::Retries=1 || true
-            if timeout 45 sudo apt-get install -y expect; then
-              echo "expect installed"
+            if timeout 45 sudo apt-get install -y expect p7zip-full; then
+              echo "expect and 7z installed"
               exit 0
             fi
             echo "apt attempt ${attempt} failed; retrying in 10s"
             sleep 10
           done
-          echo "expect unavailable; TTY test will fail on this runner"
+          echo "expect/7z unavailable; TTY/high-dictionary tests will fail on this runner"
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check

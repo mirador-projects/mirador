@@ -40,9 +40,9 @@ Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复�
 
 - 夹具：[`tests/fixtures/export/web/EXP-01/README.md`](../../../../tests/fixtures/export/web/EXP-01/README.md)，`doc.md`、`guide.md`、`notes.markdown`、`page.html`、`plain.txt`、`sub/` 与复制的 `pic.png` 等小样例。
 - 单元：`tests/unit_export.rs::web::exp_01_entry_menu_and_permissions`，覆盖动作顺序、data 属性（始终 follow-links=1，无 offline-open/disabled）、非 Markdown、格式化器全关仍可导出与 `?__mirador=export`；菜单角色/焦点/键盘/关闭行为由浏览器场景覆盖，不再逐字断言 `export/menu.ts`/`run.ts` 内部实现。
-- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定已删除的 trust 分支（`export/menu.ts` 无 `exportOfflineDisabled`/「当前模式下不可用」，`run.ts` 无 `exportOfflineOpen`/`followLinks`/`followExportLinks`）。
+- 跨层契约：A7 收敛后本页不再使用源码契约脚本；「离线项始终可用、无 disabled/aria-disabled 与『不可用』文案」由 EXP-01 浏览器场景直接断言（`menu.items[1].disabled === false`、`aria-disabled === null`、无「不可用」文案），trust 时代文案/字段由 UI-11 浏览器可见文本与设置页移除检查覆盖。
 - 集成：`tests/integration/export/web.mjs` 的 `EXP-01`（`_web-01.mjs`），真实二进制与 Chrome 中的菜单键盘/焦点、更多面板父子层（保留父面板、Esc 逐层关闭与回焦、外点两层关闭、选完导出后两层一起关闭并完成下载）、更多面板与 busy 阻止重开。
-- 实现入口：[`src/server/content.rs`](../../../../src/server/content.rs)（`doc_page_head`、`offline_package`）、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_islands`、`island_head_html`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_special_queries`）、[`web/src/islands/export/menu.ts`](../../../../web/src/islands/export/menu.ts)（`createExportMenu`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`mountExport`）、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)。
+- 实现入口：[`src/server/content.rs`](../../../../src/server/content.rs)（`doc_page_head`）、[`src/server/export_route.rs`](../../../../src/server/export_route.rs)（`offline_package`）、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_islands`、`island_head_html`）、[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_special_queries`）、[`web/src/islands/export/menu.ts`](../../../../web/src/islands/export/menu.ts)（`createExportMenu`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`mountExport`）、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)。
 
 ## 已知边界
 

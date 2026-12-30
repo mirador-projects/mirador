@@ -3,10 +3,28 @@
 use super::support::*;
 
 use axum::http::StatusCode;
+use clap::Parser;
+use mirador::cli::Cli;
 use mirador::limits::ArchiveLimits;
 
 fn depth_state(root: &std::path::Path, depth: u32) -> mirador::server::AppState {
     state(root).with_archive_max_depth(depth)
+}
+
+#[test]
+fn cli_depth_flag_accepts_one_to_five_and_rejects_zero_six_and_text() {
+    for depth in 1..=5 {
+        let cli =
+            Cli::try_parse_from(["mirador", "--archive-max-depth", &depth.to_string()]).unwrap();
+        assert_eq!(cli.archive_max_depth, depth);
+    }
+    for bad in ["0", "6", "abc"] {
+        let error = Cli::try_parse_from(["mirador", "--archive-max-depth", bad])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("--archive-max-depth"), "{bad}: {error}");
+    }
+    assert!(Cli::try_parse_from(["mirador", "--archive-max-depth", "-1"]).is_err());
 }
 
 fn row_link<'a>(html: &'a str, href: &str) -> &'a str {
@@ -511,8 +529,8 @@ async fn per_layer_link_containment_and_password_prompts_are_separate() {
         "{html}"
     );
     assert!(
-        !html.contains("inner.md"),
-        "encrypted inner entries stay hidden: {html}"
+        !html.contains("secret.md") && !html.contains("AES ZIP 秘密"),
+        "encrypted inner entries and content stay hidden: {html}"
     );
     let (status, _, html) = get_doc(&router, "/plain-outer-encrypted.zip/").await;
     assert_eq!(status, StatusCode::OK);

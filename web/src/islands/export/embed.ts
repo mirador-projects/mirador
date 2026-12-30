@@ -1,11 +1,15 @@
 import { COPY_FEEDBACK_MS, copyWithFeedback, createCopyGlyph } from '../../copy-feedback';
 import { abortAfter, showToast } from '../../utils';
+import { assetUrl } from '../../ui/asset-url';
+import { HIGHLIGHT_SKIP_CHARS } from '../../ui/limits';
 
 export const MAX_SIDE = 16000;
 export const MAX_AREA = 120_000_000;
 export const MAX_SCALE = 2;
 export const IMAGE_WAIT_MS = 3000;
 export const DEFAULT_EXPORT_MAX_BYTES = 50 * 1024 * 1024;
+export const DEFAULT_EXPORT_MAX_PAGES = 200;
+export const DEFAULT_EXPORT_MAX_DEPTH = 16;
 export const EXPORT_FETCH_TIMEOUT_MS = 3000;
 
 export interface ExportBudget {
@@ -80,16 +84,16 @@ export function readExportMaxBytes(button: HTMLButtonElement | null): number {
 
 export function readExportMaxPages(button: HTMLButtonElement | null): number {
   const raw = button?.dataset.exportMaxPages;
-  if (raw === undefined || raw.trim() === '') return 200;
+  if (raw === undefined || raw.trim() === '') return DEFAULT_EXPORT_MAX_PAGES;
   const value = Number(raw);
-  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : 200;
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : DEFAULT_EXPORT_MAX_PAGES;
 }
 
 export function readExportMaxDepth(button: HTMLButtonElement | null): number {
   const raw = button?.dataset.exportMaxDepth;
-  if (raw === undefined || raw.trim() === '') return 16;
+  if (raw === undefined || raw.trim() === '') return DEFAULT_EXPORT_MAX_DEPTH;
   const value = Number(raw);
-  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : 16;
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : DEFAULT_EXPORT_MAX_DEPTH;
 }
 
 export const IMAGE_EXTENSION_MIME: Record<string, string> = {
@@ -429,7 +433,7 @@ export function loadExportFontData(name: string): Promise<string | null> {
   if (cached) return cached;
   const task = (async () => {
     try {
-      const response = await fetch(`/_assets/${name}?__mirador=asset`, { credentials: 'same-origin' });
+      const response = await fetch(assetUrl(name), { credentials: 'same-origin' });
       if (!response.ok) return null;
       return await blobToDataUrl(await response.blob());
     } catch {
@@ -631,7 +635,7 @@ export function prepareCodeBlocks(root: HTMLElement): void {
       block.insertBefore(bar, pre);
     }
     const skipped = code.dataset.highlightSkipped === '1'
-      || Boolean(code.textContent && code.textContent.length > 256 * 1024);
+      || Boolean(code.textContent && code.textContent.length > HIGHLIGHT_SKIP_CHARS);
     const lang = document.createElement('span');
     lang.className = 'lang';
     lang.innerHTML = CODE_LANG_ICON;

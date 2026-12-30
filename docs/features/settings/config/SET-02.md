@@ -107,7 +107,7 @@ integration: tests/integration/settings/config.mjs
 
 ## 实现入口
 
-- [`src/server/settings_ui/global.rs`](../../../../src/server/settings_ui/global.rs)：全局设置页路由、渲染、`global_settings_save`、`write_global_settings`、`prepare_global_plugins`、`global_save_success`。
+- [`src/server/settings_ui/global.rs`](../../../../src/server/settings_ui/global.rs)（facade）与 `global/{app,commit,page,process,save,stream}.rs`：全局设置页路由、渲染、`global_settings_save`、`write_global_settings`、`prepare_global_plugins`、`global_save_success`、NDJSON 流与进程生命周期。
 - [`src/server/settings_ui/global_tx.rs`](../../../../src/server/settings_ui/global_tx.rs)：`ConfigSnapshot`、`snapshot_config`、`write_formatter_uploads`、`commit_global_updates`、`rollback_global_configs`。
 - [`src/server/settings_ui/form.rs`](../../../../src/server/settings_ui/form.rs)：`uploaded_tool_path`、`save_uploaded_tool`。
 - [`src/server/settings_ui/plugins.rs`](../../../../src/server/settings_ui/plugins.rs)：`formatter_paths_from_form`。
@@ -121,6 +121,6 @@ integration: tests/integration/settings/config.mjs
 - 全局保存仍不是文件系统级原子事务：先写工具文件，再写 `plugins.toml`；回滚依赖进程内快照。正常失败路径会恢复配置、清理 `.tmp` 并删除本次新建工具；若回滚写回自身失败（磁盘/权限故障），只记录 stderr warning 并仍返回原 500 错误。
 - 工具文件内容寻址且无垃圾回收：不同内容会累积 `tools/<command>-<hash>`，旧版本不自动删除；相同字节同命令复用路径。回滚只删除本次新建（提交前不存在）的文件，因此“本次上传覆盖了一个已存在同名文件”时该文件不会被回滚删除（原子写保证内容完整）。
 - 路径/上传上限校验在 prepare 前完成；revision 冲突（409）和缺 revision（400）发生在写工具之前，因此不会留下工具文件。`plugins.toml` 写入失败发生在工具写入之后，因此需要回滚删除新工具（见上）。
-- 全局页不接受 `formatter_path_*` 之外的未知工具参数；未知工具直接 400 而不是忽略。`[plugins]` 表原样保留但不被宿主消费（见 SET-03）。
-- 全局保存的 `settings_error_field` 仍只映射已有键；上传上限错误映射 `format_max_upload_bytes_value`，formatter 路径错误没有字段映射，只在确认弹窗内显示。
+- 全局页不接受 `formatter_path_*` 之外的未知工具参数；未知工具直接 400 而不是忽略。旧 `[plugins]` 表读取时被静默忽略（不产生诊断），全局保存按新形状写回后不再包含该表（见 SET-03）。
+- 全局保存的错误字段：上传上限解析/零值/超限映射 `format_max_upload_bytes_value`，formatter 路径/双值/未知工具映射 `formatter_path_<command>`（`settings_error_field` 精确文案模式兜底，见 SET-07）；身份校验失败使用结构化 `errors` 与首个字段。
 - 全局页始终是 HTTP（不随运行单元 TLS 切换），Cookie 永不带 `Secure`（见 SET-10）；全局保存不影响正在运行实例，重启或新启动的运行单元才读取新配置。

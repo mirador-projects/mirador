@@ -1,13 +1,10 @@
 // SEC-10: multi-root prefix routing, root-name parsing and cross-root
 // isolation. Real binary + raw HTTP; no browser required.
-import { copyFile, cp, mkdir, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { fetchText, withServer } from '../../support/harness.mjs';
+import { navHrefs, navNode, navNodePath, parseJson, writeEncryptedZip } from '../browse/_helpers.mjs';
 import { IS_WINDOWS, rawRequest } from './_boundary-helpers.mjs';
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const ENCRYPTED_ZIP = join(HERE, '..', '..', 'fixtures', 'archives', 'browse', 'ARC-05', 'root', 'encrypted.zip');
 
 const enc = (name) => encodeURIComponent(name);
 const prefix = (name) => `/${enc(name)}/`;
@@ -30,8 +27,10 @@ async function seed(ctx) {
   const outside = join(temp, 'outside');
   const sibling = join(temp, 'shared-sibling');
 
-  await copyFile(ENCRYPTED_ZIP, join(shared, 'encrypted.zip'));
-  await copyFile(ENCRYPTED_ZIP, join(shared, 'sub', 'encrypted.zip'));
+  // Real ZipCrypto archives are generated in-domain (password `secret`) so the
+  // scenario does not depend on another category's fixture.
+  await writeEncryptedZip(join(shared, 'encrypted.zip'), [{ name: 'secret.txt', data: 'secret payload\n' }], 'secret');
+  await writeEncryptedZip(join(shared, 'sub', 'encrypted.zip'), [{ name: 'secret.txt', data: 'secret payload\n' }], 'secret');
   await cp(shared, design, { recursive: true });
   await cp(shared, space, { recursive: true });
   await write(shared, 'shared-only.md', 'shared_only_marker\n');
@@ -62,43 +61,9 @@ async function seed(ctx) {
   return { shared, design, space, dotted, upper, lower, outside, sibling };
 }
 
-function parseJson(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
 function cookieOf(headers) {
   const raw = headers.get ? headers.get('set-cookie') : headers['set-cookie'];
   return (raw || '').split(';')[0].trim();
-}
-
-function navNode(nodes, name) {
-  for (const node of nodes || []) {
-    if (node.name === name) return node;
-    const found = navNode(node.children, name);
-    if (found) return found;
-  }
-  return null;
-}
-
-function navNodePath(nodes, path) {
-  for (const node of nodes || []) {
-    if (node.path === path) return node;
-    const found = navNodePath(node.children, path);
-    if (found) return found;
-  }
-  return null;
-}
-
-function navHrefs(nodes, out = []) {
-  for (const node of nodes || []) {
-    if (node.href) out.push(node.href);
-    navHrefs(node.children, out);
-  }
-  return out;
 }
 
 export async function runSec10(t, ctx) {

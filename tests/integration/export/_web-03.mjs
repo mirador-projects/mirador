@@ -1,11 +1,11 @@
 // EXP-03: single-file HTML resource embedding, theme/fonts and file:// runtime.
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withServer, sleep } from '../../support/harness.mjs';
+import { withServer } from '../../support/harness.mjs';
+import { loadExportPure, assertExportEmbedPure } from './_web-pure.mjs';
 import {
   click,
   installDownloadCapture,
-  resetDownloadCapture,
   waitForDownload,
   downloadMeta,
   downloadText,
@@ -431,9 +431,9 @@ async function missingMediaExport(t, ctx, server) {
     await click(page, '#export-confirm-continue');
     await waitForDownload(page, 1, 15000);
     const html = await downloadText(page, 0);
-    t.eq('failed image keeps its absolute URL; raw Markdown media stays as authored today (known boundary)', [
+    t.eq('failed image and raw Markdown media keep absolute URLs in the export', [
       html.includes(`src="${server.url}/missing.png"`),
-      html.includes('src="anim.gif"') && !html.includes(`src="${server.url}/anim.gif"`),
+      html.includes(`src="${server.url}/anim.gif"`) && !html.includes('src="anim.gif"'),
     ], [true, true]);
   });
 }
@@ -508,6 +508,7 @@ async function budgetExport(t, ctx) {
 }
 
 export async function run(t, ctx) {
+  await assertExportEmbedPure(t, await loadExportPure(ctx.fixtureTempDir));
   await writeHugeCode(ctx);
   await withServer({ root: ctx.fixtureRoot }, async (server) => {
     await cleanLightExport(t, ctx, server);

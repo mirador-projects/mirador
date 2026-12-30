@@ -1,0 +1,78 @@
+== feature: BRW-02 目录行交互、更多菜单与文件图标 ==
+[BRW-02] PASS=74 FAIL=0
+== feature: EXP-01 导出入口、按钮、菜单与权限 ==
+[EXP-01] PASS=47 FAIL=0
+== feature: EXP-02 PNG/PDF 导出与打印样式 ==
+[EXP-02] PASS=43 FAIL=0
+== feature: EXP-03 单文件 HTML：资源内嵌、主题字体与离线运行 ==
+[EXP-03] PASS=45 FAIL=0
+== feature: EXP-04 单文件 HTML：链接文档递归、部分确认与复制反馈 ==
+[EXP-04] PASS=52 FAIL=0
+== feature: EXP-05 离线包导出、token 与安全边界 ==
+[EXP-05] PASS=94 FAIL=0
+== feature: MD-03 链接/图片 URL 重写、协议白名单与自动链接 ==
+[MD-03] PASS=148 FAIL=0
+== feature: MED-01 媒体识别、原字节、MIME 与安全边界 ==
+[MED-01] PASS=458 FAIL=0
+== feature: MED-02 媒体预览岛、目录播放列表与图片/音视频控制 ==
+[MED-02] PASS=107 FAIL=0
+== feature: MED-03 键盘、焦点、全屏、关闭动画与减动效 ==
+[MED-03] PASS=93 FAIL=0
+== feature: PLG-10 格式化输出、并发、超时与上传限制 ==
+[PLG-10] PASS=52 FAIL=0
+== feature: PLG-01 核心能力与格式化器宿主的组合、状态与诊断 ==
+[PLG-01] PASS=40 FAIL=0
+== feature: PLG-02 内置功能常开与格式化器开关隔离 ==
+[PLG-02] PASS=57 FAIL=0
+== feature: PLG-04 核心能力与格式化器开关、作用域、设置页卡片与诊断 ==
+[PLG-04] PASS=78 FAIL=0
+== feature: RUN-07 settings-link 运行单元链接 ==
+[RUN-07] PASS=128 FAIL=0
+== feature: RUN-08 settings-link --global 与全局设置进程 ==
+[RUN-08] PASS=117 FAIL=0
+== feature: SEC-04 路径归一化、符号链接与特殊文件 ==
+[SEC-04] PASS=96 FAIL=0
+== feature: SEC-06 HTML/XHTML 顶层、源码、下载与同源交付 ==
+[SEC-06] PASS=148 FAIL=0
+== feature: SEC-07 子资源 MIME、SVG sandbox 与安全响应头 ==
+[SEC-07] PASS=294 FAIL=0
+== feature: SET-03 plugins.toml 共享、诊断与 revision ==
+[SET-03] PASS=60 FAIL=0
+== feature: SET-05 运行单元设置页字段与页面外壳 ==
+[SET-05] PASS=118 FAIL=0
+== feature: SET-08 保存确认、revision 冲突、错误恢复与反馈 ==
+[SET-08] PASS=75 FAIL=0
+== feature: SET-11 设置页根列表编辑器与多根运行状态 ==
+[SET-11] PASS=66 FAIL=0
+== feature: SRC-04 查找、复制、下载、minimap 与滚动条 ==
+[SRC-04] PASS=108 FAIL=0
+== feature: UI-06 导航浮层、更多/信息菜单、层叠与焦点 ==
+[UI-06] PASS=66 FAIL=0
+== feature: UI-07 Loading 遮罩、场景、生命周期与导航 loading ==
+[UI-07] PASS=68 FAIL=0
+== feature: UI-09 可访问性、键盘、减少动态效果与打印 ==
+[UI-09] PASS=49 FAIL=0
+== feature: UI-10 字体、图标、资产按需加载、压缩与零外链 ==
+[UI-10] PASS=98 FAIL=0
+== feature: UI-11 文案与信息架构 ==
+[UI-11] PASS=38 FAIL=0
+== feature: UI-12 前端应用壳、客户端路由与首访加载 ==
+[UI-12] PASS=42 FAIL=0
+== feature: UI-01 页面外壳、顶栏、面包屑、主岛与 PageHead ==
+[UI-01] PASS=70 FAIL=0
+== feature: UI-02 响应式断点、移动折叠与触屏 ==
+[UI-02] PASS=39 FAIL=0
+== feature: UI-03 固定主岛、内部滚动、自定义滚动条与回顶 ==
+[UI-03] PASS=30 FAIL=0
+== feature: UI-04 主题、六色板与外观浮层 ==
+[UI-04] PASS=35 FAIL=0
+== feature: UI-05 TOC 三形态、scroll-spy 与细轨 ==
+[UI-05] PASS=45 FAIL=0
+== feature: UI-13 多根选择页、响应式断点与完整根名提示 ==
+[UI-13] PASS=75 FAIL=0
+Features: 36  assertions: 3253 passed, 0 failed, 0 with zero assertions, 0 failed
+== feature: DLV-05 性能预算与测试基础设施 ==
+[DLV-05] PASS=35 FAIL=0
+== feature: PLG-10 格式化输出、并发、超时与上传限制 ==
+[PLG-10] PASS=52 FAIL=0
+Features: 2  assertions: 87 passed, 0 failed, 0 with zero assertions, 0 failed

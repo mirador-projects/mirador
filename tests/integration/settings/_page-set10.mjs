@@ -252,7 +252,8 @@ export const set10 = {
         const manualB = await postTls({ tls_cert_path: pairB.cert, tls_key_path: pairB.key });
         t.eq('manual absolute cert/key pair saves', manualB.status, 200);
         t.eq('manual pair persists external paths', [(await readSettings()).includes(`tls_cert = ${JSON.stringify(pairB.cert)}`), (await readSettings()).includes(`tls_key = ${JSON.stringify(pairB.key)}`)], [true, true]);
-        t.eq('observed boundary: switching to manual paths leaves previously managed files behind', await tlsFiles(), ['cert.pem', 'key.pem']);
+        t.eq('switching to manual paths removes the previously managed files', await tlsFiles(), []);
+        t.eq('switching to manual paths removes the empty managed tls directory', await readdir(instanceDir).then((names) => names.includes('tls')), false);
         await refresh();
         // Old-page echo: the current external cert path + a new upload replaces
         // that slot while the untouched external key path stays.
@@ -268,6 +269,7 @@ export const set10 = {
         t.includes('mixed save stores the managed cert path', mixedToml, `tls_cert = ${JSON.stringify(join(tlsDir, 'cert.pem'))}`);
         t.includes('mixed save keeps the external key path', mixedToml, `tls_key = ${JSON.stringify(pairA.key)}`);
         t.eq('mixed save writes the uploaded cert content', await readFile(join(tlsDir, 'cert.pem'), 'utf8'), certPemA);
+        t.eq('mixed save leaves only the referenced managed cert', await tlsFiles(), ['cert.pem']);
         t.eq('mixed save leaves no temp files', (await tlsFiles()).filter((name) => name.endsWith('.tmp')), []);
 
         await page.reload();
@@ -419,32 +421,73 @@ export const set10 = {
         t.eq('settings link opens a non-Secure HTTP session before restart', [stillTlsOpened.status, stillTlsOpened.setCookie.includes('; Secure')], [303, false]);
         await tlsPage.close();
 
-        // observed boundary: a fresh settings process re-seeds TLS from the running
-        // main process instead of the pending removal saved in settings.toml.
+        // A fresh settings process takes the saved profile (TLS removed) as the
+        // baseline while still reporting the live listener as HTTPS. Restarting
+        // from this page therefore applies the removal instead of re-enabling TLS.
         const reseedPage = await openPage(ctx.browser, stillTlsLink);
         await waitMounted(reseedPage);
         await openTls(reseedPage);
         const reseeded = await tlsPageState(reseedPage);
-        t.eq('observed boundary: a new settings process re-seeds TLS from the running process', [
-          reseeded.current, reseeded.certPath, reseeded.keyPath, reseeded.hasClear,
-        ], [`当前监听：HTTPS。已配置证书 ${pairA.cert}，私钥 ${pairA.key}。`, pairA.cert, pairA.key, true]);
-        await reseedPage.evaluate("document.querySelector('button[value=\"restart\"]').click()");
-        t.eq('re-seeded TLS fields count as a change against the cleared baseline', await waitFor(reseedPage, "document.getElementById('settings-confirm-dialog')?.open === true", 3000), true);
-        const reseedChanges = await reseedPage.evaluate("document.getElementById('settings-confirm-changes-list').innerText");
-        t.includes('re-seeded confirmation lists the TLS certificate field', reseedChanges, 'TLS 证书');
+        t.eq('a new settings process keeps the saved TLS removal pending', [
+          reseeded.current, reseeded.certPath, reseeded.keyPath, reseeded.hasClear, reseeded.clearHelp,
+        ], ['当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。', '', '', false, false]);
+        const reseedBaseline = await reseedPage.evaluate("JSON.parse(document.getElementById('settings-unit-baseline').value)");
+        t.eq('the pending-removal baseline carries no TLS values or uploaded markers', [
+          reseedBaseline.tls_cert_path, reseedBaseline.tls_key_path,
+          'tls_cert_path__uploaded' in reseedBaseline, 'tls_key_path__uploaded' in reseedBaseline,
+        ], ['', '', false, false]);
         const codeBeforeReseedRestart = (await readRuntimeRecords(configDir)).find((record) => record.profile === 'set-10')?.code;
-        await reseedPage.evaluate("document.getElementById('settings-confirm-confirm').click()");
-        t.eq('restart from the re-seeded page ends its session', await waitEnded(reseedPage), true);
+        await reseedPage.evaluate("document.querySelector('button[value=\"restart\"]').click()");
+        t.eq('restart from the pending-removal page ends its session without a confirmation', await waitEnded(reseedPage), true);
         const reseedRestarted = await waitUntil(async () => {
           const records = await readRuntimeRecords(configDir);
           return records.some((record) => record.profile === 'set-10' && record.code && record.code !== codeBeforeReseedRestart);
         }, { timeout: 12000, interval: 150 });
-        t.eq('re-seeded restart registers a new runtime', reseedRestarted, true);
+        t.eq('restart from the pending-removal page registers a new runtime', reseedRestarted, true);
+        const httpAgain = await waitUntil(async () => {
+          try { const res = await fetch(`http://127.0.0.1:${server.port}/doc.md`, { redirect: 'manual' }); return res.status === 200; } catch { return false; }
+        }, { timeout: 12000, interval: 120 });
+        t.eq('restart from the pending-removal page switches the main origin back to HTTP', httpAgain, true);
+        t.eq('restart from the pending-removal page writes no TLS fields back', await waitForFile(async () => {
+          const text = await readSettings();
+          return !text.includes('tls_cert =') && !text.includes('tls_key =');
+        }), true);
+        await reseedPage.close();
+
+        // ---------- after the restart: settings return to plain HTTP ----------
+        const httpLink = newSettingsLink(server);
+        t.eq('settings link returns to HTTP after clearing TLS', httpLink.startsWith('http://'), true);
+        const httpOpened = await openSettingsLink(httpLink);
+        t.eq('HTTP session after clearing omits Secure and opens', [httpOpened.status, httpOpened.setCookie.includes('Secure')], [303, false]);
+        const httpClean = `${new URL(httpLink).origin}/settings?__mirador=settings`;
+        const httpPage = await fetchText(httpClean, { headers: { cookie: httpOpened.cookie } });
+        t.eq('settings page shows the unconfigured HTTP state after restart', [httpPage.status, httpPage.text.includes('当前监听：HTTP。未配置 TLS。')], [200, true]);
+        t.eq('settings page no longer offers tls_clear', httpPage.text.includes('name="tls_clear"'), false);
+        t.eq('external TLS files remain after clearing configuration', [await stat(pairA.cert).then(() => true).catch(() => false), await stat(pairA.key).then(() => true).catch(() => false)], [true, true]);
+
+        // ---------- re-establish HTTPS, then clear and restart from the same process -----
+        const reconfigurePage = await openPage(ctx.browser, httpLink);
+        await waitMounted(reconfigurePage);
+        const reconfigureHtml = await fetchText(httpClean, { headers: { cookie: httpOpened.cookie } });
+        const reconfigureValues = formValues(reconfigureHtml.text);
+        const manualAgain = await postJson(httpClean, httpOpened.cookie, {
+          ...reconfigureValues,
+          action: 'save',
+          tls_cert_path: pairA.cert,
+          tls_key_path: pairA.key,
+        });
+        t.eq('manual pairA saves again for the same-process clear path', manualAgain.status, 200);
+        await reconfigurePage.reload();
+        await waitMounted(reconfigurePage);
+        await openTls(reconfigurePage);
+        t.eq('editor shows the pending manual HTTPS switch again', (await tlsPageState(reconfigurePage)).current, '当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。');
+        await reconfigurePage.evaluate("document.querySelector('button[value=\"restart\"]').click()");
+        t.eq('reconfiguration restart ends the old session', await waitEnded(reconfigurePage), true);
         const httpsAgain = await waitUntil(async () => {
           try { const res = await httpsRequest(`https://127.0.0.1:${server.port}/doc.md`, { headers: { accept: 'text/html' } }); return res.status === 200; } catch { return false; }
         }, { timeout: 12000, interval: 120 });
-        t.eq('observed boundary: restarting from the re-seeded page re-enables TLS', [httpsAgain, await waitForFile(async () => (await readSettings()).includes('tls_cert ='))], [true, true]);
-        await reseedPage.close();
+        t.eq('restart switches the main origin to HTTPS again', httpsAgain, true);
+        await reconfigurePage.close();
 
         // ---------- normal flow: clear then restart from the same process -----
         const backLink = newSettingsLink(server);
@@ -477,15 +520,7 @@ export const set10 = {
           try { const res = await fetch(`http://127.0.0.1:${server.port}/doc.md`, { redirect: 'manual' }); return res.status === 200; } catch { return false; }
         }, { timeout: 12000, interval: 120 });
         t.eq('restart applies the TLS removal and main origin is HTTP again', httpBack, true);
-        const httpLink = newSettingsLink(server);
-        t.eq('settings link returns to HTTP after clearing TLS', httpLink.startsWith('http://'), true);
-        const httpOpened = await openSettingsLink(httpLink);
-        t.eq('HTTP session after clearing omits Secure and opens', [httpOpened.status, httpOpened.setCookie.includes('Secure')], [303, false]);
-        const httpClean = `${new URL(httpLink).origin}/settings?__mirador=settings`;
-        const httpPage = await fetchText(httpClean, { headers: { cookie: httpOpened.cookie } });
-        t.eq('settings page shows the unconfigured HTTP state after restart', [httpPage.status, httpPage.text.includes('当前监听：HTTP。未配置 TLS。')], [200, true]);
-        t.eq('settings page no longer offers tls_clear', httpPage.text.includes('name="tls_clear"'), false);
-        t.eq('external TLS files remain after clearing configuration', [await stat(pairA.cert).then(() => true).catch(() => false), await stat(pairA.key).then(() => true).catch(() => false)], [true, true]);
+        t.eq('external TLS files remain after the same-process clear', [await stat(pairA.cert).then(() => true).catch(() => false), await stat(pairA.key).then(() => true).catch(() => false)], [true, true]);
         await backPage.close();
       } finally {
         await page.close().catch(() => {});

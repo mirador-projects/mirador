@@ -553,8 +553,6 @@ body[data-page="dir"] .content-card > .island-head + .dir-toolbar {
 }
 .badge .icon.material-symbols-rounded, .page-meta .icon.material-symbols-rounded { width: 16px; height: 16px; font-size: 16px; }
 .page-meta .badge.doc-kind, .page-meta .badge.source-kind, .page-meta .badge-doc { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
-.markdown-body mark { padding: 0 3px; border-radius: 3px; background: var(--md-sys-color-warning-container); color: var(--md-sys-color-on-warning-container); }
-
 /* ---- TOC ---- */
 .toc-rail-btn { border: 0; border-radius: var(--md-sys-shape-corner-full); color: var(--md-sys-color-on-surface-variant); }
 .toc-rail-btn[aria-expanded="true"] { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); border-color: transparent; }

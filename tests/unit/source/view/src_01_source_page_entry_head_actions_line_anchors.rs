@@ -6,7 +6,9 @@ use std::path::Path;
 use axum::http::StatusCode;
 use mirador::file_icons::file_icon_svg;
 use mirador::file_types::{
-    entries, highlight_for_path, icon_name, is_text_ext, is_text_name, label_for_path, lookup,
+    FileClass, class_for_name, entries, highlight_for_path, html_mime_for_ext, icon_name,
+    is_html_extension, is_image_extension, is_text_ext, is_text_name, label_for_path, lookup,
+    media_kind,
 };
 
 use super::support::*;
@@ -81,6 +83,10 @@ fn fixture() -> tempfile::TempDir {
             ("data.jsonc", "{ // comment\n  \"name\": \"mirador\"\n}\n"),
             ("events.jsonl", "{\"event\":\"one\"}\n"),
             ("config.toml", "name = \"mirador\"\n"),
+            (
+                "config.repo",
+                "[mirador-tools]\nname=Mirador Tools\nbaseurl=https://example.invalid/repo\n",
+            ),
             ("app.properties", "app.mode=dev\n"),
             ("notes.rst", "Title\n=====\n"),
             ("page.dtd", "<!ELEMENT page (#PCDATA)>\n"),
@@ -294,6 +300,7 @@ async fn text_source_page_has_head_escaped_lines_and_language_classes() {
         ("/data.jsonc", "JSONC", Some("language-json")),
         ("/events.jsonl", "JSON Lines", Some("language-json")),
         ("/config.toml", "TOML", Some("language-toml")),
+        ("/config.repo", "INI", Some("language-ini")),
         ("/app.properties", "Properties", Some("language-properties")),
         ("/notes.rst", "reStructuredText", None),
         ("/page.dtd", "DTD", Some("language-xml")),
@@ -1252,4 +1259,171 @@ fn text_classification_is_registry_driven() {
     }
     // Unknown extensions stay on the content-sniffing path.
     assert!(!is_text_ext("xyz") && !is_text_name("unknown.xyz"));
+}
+
+#[test]
+fn file_class_queries_match_registry_entries_and_spec_tables() {
+    const IMAGE: &[&str] = &[
+        "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg",
+    ];
+    const VIDEO: &[&str] = &["mp4", "m4v", "webm", "ogv", "mov"];
+    const AUDIO: &[&str] = &["mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "opus"];
+    const HTML: &[&str] = &["html", "htm"];
+    const XHTML: &[&str] = &["xhtml", "xht"];
+    const MARKDOWN: &[&str] = &["md", "markdown"];
+    const PDF: &[&str] = &["pdf"];
+    let spec_class = |ext: &str| -> Option<FileClass> {
+        if IMAGE.contains(&ext) {
+            Some(FileClass::Image)
+        } else if VIDEO.contains(&ext) {
+            Some(FileClass::Video)
+        } else if AUDIO.contains(&ext) {
+            Some(FileClass::Audio)
+        } else if HTML.contains(&ext) {
+            Some(FileClass::Html)
+        } else if XHTML.contains(&ext) {
+            Some(FileClass::Xhtml)
+        } else if MARKDOWN.contains(&ext) {
+            Some(FileClass::Markdown)
+        } else if PDF.contains(&ext) {
+            Some(FileClass::Pdf)
+        } else {
+            None
+        }
+    };
+
+    let mut extensions = BTreeSet::new();
+    for entry in entries() {
+        for ext in entry.extensions {
+            assert!(extensions.insert(*ext), "extension registered twice: {ext}");
+            let name = format!("probe.{ext}");
+            let class = class_for_name(&name);
+            let expected = spec_class(ext).unwrap_or(if entry.text {
+                FileClass::Text
+            } else {
+                FileClass::Binary
+            });
+            assert_eq!(class, expected, "{ext}: class");
+            assert_eq!(
+                class_for_name(&name.to_ascii_uppercase()),
+                class,
+                "{ext}: uppercase class"
+            );
+            assert_eq!(is_text_ext(ext), entry.text, "{ext}: text flag");
+            assert_eq!(
+                entry.text,
+                matches!(
+                    class,
+                    FileClass::Markdown | FileClass::Html | FileClass::Xhtml | FileClass::Text
+                ),
+                "{ext}: text flag agrees with class"
+            );
+            assert_eq!(
+                is_image_extension(ext),
+                class == FileClass::Image,
+                "{ext}: image predicate"
+            );
+            assert_eq!(
+                is_html_extension(ext),
+                matches!(class, FileClass::Html | FileClass::Xhtml),
+                "{ext}: html predicate"
+            );
+            let expected_html_mime = match class {
+                FileClass::Html => Some("text/html"),
+                FileClass::Xhtml => Some("application/xhtml+xml"),
+                _ => None,
+            };
+            assert_eq!(
+                html_mime_for_ext(ext),
+                expected_html_mime,
+                "{ext}: html MIME"
+            );
+            let expected_media = match class {
+                FileClass::Image => Some("image"),
+                FileClass::Video => Some("video"),
+                FileClass::Audio => Some("audio"),
+                _ => None,
+            };
+            assert_eq!(
+                media_kind(Path::new(&name)),
+                expected_media,
+                "{ext}: media kind"
+            );
+
+            if entry.text {
+                assert!(
+                    matches!(
+                        class,
+                        FileClass::Markdown | FileClass::Html | FileClass::Xhtml | FileClass::Text
+                    ),
+                    "{ext}: text entry must not be a binary/media class"
+                );
+            } else {
+                assert!(
+                    !matches!(
+                        class,
+                        FileClass::Markdown | FileClass::Html | FileClass::Xhtml | FileClass::Text
+                    ),
+                    "{ext}: non-text entry must not be a text class"
+                );
+                match entry.icon {
+                    Some("image" | "svg") => assert!(
+                        matches!(class, FileClass::Image | FileClass::Binary),
+                        "{ext}: image icon class {class:?}"
+                    ),
+                    Some("audio") => assert!(
+                        matches!(class, FileClass::Audio | FileClass::Binary),
+                        "{ext}: audio icon class {class:?}"
+                    ),
+                    Some("video") => assert!(
+                        matches!(class, FileClass::Video | FileClass::Binary),
+                        "{ext}: video icon class {class:?}"
+                    ),
+                    Some("pdf") => assert_eq!(class, FileClass::Pdf, "{ext}: pdf icon"),
+                    _ => assert_eq!(class, FileClass::Binary, "{ext}: binary icon class"),
+                }
+            }
+        }
+        for name in entry.file_names {
+            assert_eq!(class_for_name(name), FileClass::Text, "{name}: file name");
+        }
+        for prefix in entry.file_prefixes {
+            let probe = format!("{prefix}probe");
+            assert_eq!(
+                class_for_name(&probe),
+                FileClass::Text,
+                "{probe}: file prefix"
+            );
+        }
+    }
+
+    // Icon-only image/audio/video types outside MED-01 stay binary: they keep
+    // their icon and MIME guess fallback but are never media rows.
+    for ext in [
+        "tif", "tiff", "heic", "heif", "jfif", "m4b", "wma", "avi", "mkv",
+    ] {
+        let name = format!("probe.{ext}");
+        assert_eq!(class_for_name(&name), FileClass::Binary, "{ext}");
+        assert_eq!(media_kind(Path::new(&name)), None, "{ext}");
+        assert!(!is_image_extension(ext), "{ext}");
+    }
+
+    // Spec edge cases: `.shtml` is a source type (not main-origin HTML),
+    // hidden extensionless names stay on the fallback path, and unknown
+    // extensions resolve to binary for the sniffing fallback.
+    assert_eq!(class_for_name("page.shtml"), FileClass::Text);
+    assert_eq!(class_for_name("page.HTML"), FileClass::Html);
+    assert_eq!(class_for_name("page.XHTML"), FileClass::Xhtml);
+    assert_eq!(class_for_name("doc.MD"), FileClass::Markdown);
+    assert_eq!(class_for_name(".md"), FileClass::Binary);
+    assert_eq!(class_for_name("README"), FileClass::Text);
+    assert_eq!(class_for_name("Dockerfile.dev"), FileClass::Text);
+    assert_eq!(class_for_name("unknown.xyz"), FileClass::Binary);
+    assert_eq!(class_for_name("noextension"), FileClass::Binary);
+    assert!(!is_image_extension("xyz") && !is_html_extension("xyz"));
+    assert_eq!(html_mime_for_ext("xyz"), None);
+    assert_eq!(is_image_extension(".SVG"), is_image_extension("svg"));
+    assert_eq!(is_html_extension("HTM"), is_html_extension("htm"));
+    assert_eq!(media_kind(Path::new("CLIP.MP4")), Some("video"));
+    assert_eq!(media_kind(Path::new("photo.xyz")), None);
 }

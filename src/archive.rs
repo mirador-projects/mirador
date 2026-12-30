@@ -159,12 +159,19 @@ pub enum ArchiveErrorKind {
     /// The supplied password did not decrypt the archive (or the encrypted
     /// data is damaged; the two cases are indistinguishable for AES/ZipCrypto).
     BadPassword,
+    /// Reading an entry's payload failed (for example a corrupt/underdeclared
+    /// stream). Only this kind may be reinterpreted as a bad password for an
+    /// encrypted archive; path-safety and write failures keep `Other`.
+    EntryRead,
 }
 
 #[derive(Debug, Clone)]
 pub struct ArchiveError {
     pub message: String,
     pub kind: ArchiveErrorKind,
+    /// True when `message` embeds a decoder's raw error text (which may contain
+    /// absolute temp paths or crafted entry names). `copy()` never echoes it.
+    raw_decoder: bool,
 }
 
 impl ArchiveError {
@@ -172,6 +179,7 @@ impl ArchiveError {
         Self {
             message: message.into(),
             kind: ArchiveErrorKind::Other,
+            raw_decoder: false,
         }
     }
 
@@ -179,6 +187,7 @@ impl ArchiveError {
         Self {
             message: message.into(),
             kind: ArchiveErrorKind::TooLarge,
+            raw_decoder: false,
         }
     }
 
@@ -186,6 +195,7 @@ impl ArchiveError {
         Self {
             message: "压缩包已加密，需要输入密码".to_string(),
             kind: ArchiveErrorKind::PasswordRequired,
+            raw_decoder: false,
         }
     }
 
@@ -193,6 +203,25 @@ impl ArchiveError {
         Self {
             message: "密码不正确，或加密数据已损坏，请重试".to_string(),
             kind: ArchiveErrorKind::BadPassword,
+            raw_decoder: false,
+        }
+    }
+
+    fn entry_read(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            kind: ArchiveErrorKind::EntryRead,
+            raw_decoder: false,
+        }
+    }
+
+    /// A raw decoder failure kept for diagnostics; user-facing `copy()` never
+    /// repeats its text.
+    fn decoder(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            kind: ArchiveErrorKind::Other,
+            raw_decoder: true,
         }
     }
 
@@ -222,10 +251,16 @@ impl ArchiveError {
     pub fn copy(&self) -> ArchiveErrorCopy {
         let message = self.message.as_str();
         let lower = message.to_ascii_lowercase();
-        let memory_limit = lower.contains("mem_limit") || message.contains("内存超过");
-        let is_limit = self.kind == ArchiveErrorKind::TooLarge
-            || (message.contains("超过") && message.contains("上限"))
-            || memory_limit;
+        let raw_decoder = self.raw_decoder;
+        let entry_read = self.kind == ArchiveErrorKind::EntryRead;
+        let memory_limit = !raw_decoder
+            && !entry_read
+            && (lower.contains("mem_limit") || message.contains("内存超过"));
+        // Budget errors are typed (`TooLarge`); memory-limit errors are the
+        // decoder's memory diagnostics. Never infer a budget from arbitrary
+        // decoder text: a crafted entry name could contain "超过"/"上限" and
+        // make a raw decoder error (including temp paths) look like a limit.
+        let is_limit = self.kind == ArchiveErrorKind::TooLarge || memory_limit;
         if is_limit {
             let detail = if memory_limit {
                 "压缩包解压所需的内存超过了当前限制。".to_string()
@@ -253,11 +288,13 @@ impl ArchiveError {
                 advice: "请将全部分卷合并为一个完整压缩包后再打开。",
             };
         }
-        if message.contains("越界路径")
-            || message.contains("非法路径")
-            || message.contains("空路径")
-            || message.contains("重复路径")
-            || message.contains("经过软链接的路径")
+        if !raw_decoder
+            && !entry_read
+            && (message.contains("越界路径")
+                || message.contains("非法路径")
+                || message.contains("空路径")
+                || message.contains("重复路径")
+                || message.contains("经过软链接的路径"))
         {
             return ArchiveErrorCopy {
                 title: "压缩包内路径不安全",
@@ -265,7 +302,10 @@ impl ArchiveError {
                 advice: "请确认压缩包来源，或重新打包后再试。",
             };
         }
-        if lower.contains("unsupported") || message.contains("不支持") {
+        if lower.contains("unsupported")
+            || lower.contains("not supported")
+            || message.contains("不支持")
+        {
             return ArchiveErrorCopy {
                 title: "暂不支持这种压缩格式",
                 message: "这个压缩包使用了当前不支持的格式或压缩方式。".to_string(),

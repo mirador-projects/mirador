@@ -79,14 +79,14 @@ integration: tests/integration/encoding/detect.mjs
 | 64 KiB 前 ASCII 后 GBK | 64 KiB ASCII + GBK 尾的 `.txt` | 下载/子资源/静态 charset 为 `utf-8`（只看窗口）；源码页整文件采样标签 GBK；原字节完整 | 单元 + 集成 |
 | 64 KiB 内 GBK / UTF-16 | 从文件头即 GBK、长度 >64 KiB；UTF-16 BOM 长度 >64 KiB | 子资源/下载/静态分别为 `charset=gbk` / `charset=utf-16le`；源码标签 GBK / UTF-16LE BOM | 单元 + 集成 |
 | HTML 压缩 | HTML 顶层 + `Accept-Encoding: gzip`/`br` | `Content-Encoding` 对应；`Content-Type` 仍 `text/html` 无 charset；解压字节等于原文件 | 单元 + 集成 |
-| 标签与无覆盖 | 文本/源码页 vs 二进制页 | 文本页写“检测编码：…”；二进制页无编码标签；无手动覆盖 | 单元 + 集成 + 浏览器（ENC-01） |
+| 标签与无覆盖 | 文本/源码页 vs 二进制页 | 文本页写“检测编码：…”；二进制页无编码标签；无手动覆盖 | 单元 + 集成（浏览器标签验证见 ENC-01） |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/encoding/detect/ENC-02/README.md`](../../../../tests/fixtures/encoding/detect/ENC-02/README.md)。`root/` 提供 GBK 全家族、UTF-16/UTF-32、无扩展名 512 字节边界、`.manifests`/`.mf`、PDF/PNG/SVG/ELF/Mach-O 等小样例；大子资源与 64 KiB 边界文件在集成/单元运行期动态生成。
 - 单元测试：`tests/unit_encoding.rs::detect::enc_02_charset_and_sniffing`（`cargo test --test unit_encoding`），通过真实 `app` 路由覆盖下载/子资源、`--max-preview`、64 KiB 窗口、无扩展名/未知扩展名嗅探、UTF-32、二进制与压缩。
 - 集成测试：`tests/integration/encoding/detect.mjs` 的 `ENC-02`（实现于 `_detect-02.mjs`，`browser: false`），用真实二进制、真实 HTTP（含原始 socket 请求以精确控制 Accept/Sec-Fetch/压缩头）验证全部响应头与字节。
-- 实现入口：[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`、`sniff_text`、`read_prefix`、`content_type_with_charset`、`apply_charset`、`content_type`、`raw_mime`、`is_html_mime`、`guess_binary_mime`；`is_text_ext`/`is_text_name` 委托统一文件类型表）、[`src/file_types.rs`](../../../../src/file_types.rs)（文本/二进制身份与文本候选事实的唯一来源）、[`src/server/content.rs`](../../../../src/server/content.rs)（`streaming_charset`、`serve_file`、`serve_raw`、`html_document`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_file`）、[`src/server/html_files.rs`](../../../../src/server/html_files.rs)（`html_mime`、`is_html_path`、`fetch_kind`、legacy 子资源扩展名）、[`src/server/http.rs`](../../../../src/server/http.rs)（`file_response` 的 `no-store`/`nosniff`、attachment 头）。
+- 实现入口：[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`、`sniff_text`、`read_prefix`、`content_type_with_charset`、`apply_charset`、`content_type`、`raw_mime`、`is_html_mime`、`guess_binary_mime`；`is_text_ext`/`is_text_name` 委托统一文件类型表）、[`src/file_types.rs`](../../../../src/file_types.rs)（文本/二进制身份与文本候选事实的唯一来源）、[`src/server/content.rs`](../../../../src/server/content.rs)（`streaming_charset`、`serve_file`、`serve_raw`、`html_document`）、[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_file`）、[`src/server/html_files.rs`](../../../../src/server/html_files.rs)（`html_mime`、`is_html_path`、`fetch_kind`、legacy 子资源扩展名）、[`src/server/http.rs`](../../../../src/server/http.rs)（`file_response` 的 `no-store`/`nosniff`、attachment 头）。
 - 相关规范：子资源判定优先级与响应头矩阵归 SEC-07；HTML/XHTML 顶层、下载与同源交付归 SEC-06；压缩与缓存头归 SEC-08。本规范只锁定与编码/charset/嗅探相关的部分。
 
 ## 实现入口

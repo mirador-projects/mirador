@@ -13,7 +13,7 @@ integration: tests/integration/browse/directory.mjs
 
 触屏：`pointerdown` 落在非 `.row-actions` 的行区域时加 `.is-pressed`（整行高亮），移动超过 8px 取消，`pointerup` 后约 450ms 清除；动作区按下不标记行。操作图标始终可见（不靠 hover 才显示）；工具提示只在 `@media (hover:hover)` 的 hover 或 `:focus-visible` 时显示，因此触摸点按后 `::after` 透明度保持 0，不留下粘性提示。
 
-行操作：服务端为 HTML/XHTML 系文件始终输出来源入口（`?raw=1`）与 `?download=1` 下载，再附一个 `hidden` 的 `.row-more` 容器；目录行只有始终可用的 `?download=zip`。`dirrows` 按“两槽位”整理：内联项 + 隐藏面板项总数不超过 2 时全部内联（`row-actions` 固定约 96px），超过 2 时只保留 1 个内联动作，其余移入 `.page-actions` 并显示“更多”按钮。`more.ts` 打开菜单时清除内层 `.page-actions` 的 `hidden` 并切换外层 `.more-panel`，因此行内动作超过 2 个时菜单条目正常可见可点（`dirrows` 仍把该槽位作为展开状态记录）。当前默认模板最多只有来源 + 下载两项，所以内置行不会出现“更多”。
+行操作：服务端为 HTML/XHTML 系文件始终输出来源入口（`?raw=1`）与 `?download=1` 下载，再附一个 `hidden` 的 `.row-more` 容器；目录行只有始终可用的 `?download=zip`。`dirrows` 按“两槽位”整理：内联项 + 隐藏面板项总数不超过 2 时全部内联（`row-actions` 固定约 96px），超过 2 时只保留 1 个内联动作，其余移入 `.page-actions` 并显示“更多”按钮。**显式菜单协议（UI-A3）**：`dirrows`、`islandhead`、`more` 共用 `web/src/islands/action-menu.ts`。行内动作超过 2 个时 `.page-actions` 始终可见（不承载开关状态），打开状态只在 `.more-panel[hidden]`、触发按钮 `aria-expanded` 与 `.row-more[data-menu-open]`；`more.ts` 只切换该状态并调用共享层栈，`dirrows` 在条目重新放得下时通过 API 关闭菜单，因此菜单条目始终正常可见可点。当前默认模板最多只有来源 + 下载两项，所以内置行不会出现“更多”。
 
 `more.ts` 统一挂载页头 `.island-more`、文件信息 `.island-meta-menu` 与行内 `.row-more`：
 - 点击触发按钮切换面板 `hidden` 与 `aria-expanded`；Esc 由共享层栈关闭并把焦点留在/还给触发按钮；点击外部关闭（不主动回焦）；点击面板内动作默认立即关闭。
@@ -37,7 +37,7 @@ integration: tests/integration/browse/directory.mjs
 | 目录 zip 入口 | 所有目录行（含归档虚拟目录） | 始终出现 `?download=zip`/`data-zip` | 单元 + HTTP |
 | 媒体行入口 | 图片/音频/视频 | 有 `data-media`/`data-media-src`/`data-media-name`，无 `?raw=1` | 单元 + HTTP |
 | 槽位整理 | 行只有 1/2 项；注入第 3 项 | 1/2 项全部内联且“更多”隐藏；>2 时 1 内联 + 其余入面板 | 浏览器 |
-| 行内菜单可见性 | 注入第 3 项后打开菜单 | 面板打开、`.page-actions` 可见（`display:flex`）、两个条目宽度 >0 可点；面板高度 >20px | 浏览器 |
+| 行内菜单可见性 | 注入第 3 项后打开菜单；Esc 关闭 | 面板打开、`.page-actions` 可见（`display:flex`）且不隐藏、两个条目宽度 >0 可点；面板高度 >20px；`data-menu-open` 随打开/关闭为 `true`/`false`，关闭后条目仍在、触发按钮 `aria-expanded="false"` | 浏览器 |
 | 页头菜单 | Esc / 外点 / 下载 / 复制 / fake export-png | Esc 回焦；外点关闭不回焦；下载约 650ms 后关闭；复制立即关闭；export-png 保持打开 | 浏览器 |
 | 行内菜单行为 | Esc / 外点 / 程序化下载 / fake export-png | 关闭与延迟规则同页头；下载后仍在原目录 | 浏览器 |
 | 信息菜单 | 390px 打开元数据菜单 | 至少 5 个芯片均可见；Esc 关闭 | 浏览器 |

@@ -6,12 +6,13 @@
 
 ## 覆盖分支
 
-- 缺省/缺失 `plugins.toml`、`formatter_paths` 未知工具诊断、空路径忽略且无诊断。
+- 缺省/缺失 `plugins.toml`、`formatter_paths` 未知工具诊断、空路径忽略且无诊断；旧文件里的
+  `[plugins]` 表（含非法值类型）被静默忽略、不产生诊断，也不影响其余字段。
 - 损坏 TOML、非 UTF-8、非法/0 上传上限回退默认值并产生诊断；合法路径 trim 与诊断顺序。
 - `plugin_config_revision` 原始字节 SHA-256 与缺文件空 hash；`prepare_plugin_config_update`
   锁内 revision 校验、只暂存不落盘、commit 才写、失败/丢弃释放锁。
-- 全局保存写入形状（`format_max_upload_bytes`、`[plugins]`、`[formatter_paths]`），
-  `[plugins]` 映射被保留但不被宿主消费（宿主只消费传入的 overrides）。
+- 全局保存写入新形状（`format_max_upload_bytes`、`[formatter_paths]`，不再写 `[plugins]`）；
+  旧 `[plugins]` 表被静默忽略且下次保存自然清理；宿主只消费运行单元 `settings.toml` 的 overrides。
 - `formatter_paths` 与上传上限的共享/生效时机（宿主启动时读取；上传上限每次保存读取）。
 - 内容寻址工具文件名 `tools/<command>-<sha256 前 12 位>`、0755 权限、同字节复用、旧文件保留。
 - 双值规则：新路径 + 文件 400 `格式化器 biome 不能既填路径又上传文件，请刷新页面后重试。`

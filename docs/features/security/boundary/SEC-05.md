@@ -52,7 +52,7 @@ HTML 即使带 `?raw=1` 或子资源请求头（如 `Sec-Fetch-Dest: script`）�
 | 真实 settings 文件 | 主 origin `/settings`、`/settings?__mirador=settings`（真实 `settings` 文件） | 200 真实文件页面，无设置表单 | 单元 + 集成 |
 | 设置页 origin 标记 | `GET /settings?__mirador=settings` + 会话 Cookie；无 Cookie；无/错标记 | 有会话 200 设置页；无会话 404「设置链接已失效」；无/错标记 404 | 集成 |
 | 设置页资产 | 设置页 origin `/_assets/app.css?__mirador=asset` / 无标记 | 带标记 200；无标记 404 | 集成 |
-| 普通路径标记忽略 | `/doc.md?__mirador=search|asset|unknown`、`/sub/?__mirador=nav` | 正常渲染文档/目录页 | 单元 + 集成 |
+| 普通路径标记忽略 | `/doc.md?__mirador=search\|asset\|unknown`、`/sub/?__mirador=nav` | 正常渲染文档/目录页 | 单元 + 集成 |
 | POST 内部路径 | `POST /_nav`（有/无标记）；`POST /_format`、`POST /_archive`（无标记） | 导航 405 空响应；format/archive 405 HTML 错误页 | 单元 + 集成 |
 | POST 已移除搜索路径 | `POST /search`、`POST /search?__mirador=search`（无真实文件） | 普通文件回退 405 HTML 错误页（`data-error-page="1"`），不进入内部处理 | 集成 |
 | 导出入口 | `/doc.md?__mirador=export`、`/page.html?__mirador=export` | Markdown 200 渲染；HTML 404 | 单元 + 集成 |
@@ -64,7 +64,7 @@ HTML 即使带 `?raw=1` 或子资源请求头（如 `Sec-Fetch-Dest: script`）�
 - 夹具：[`tests/fixtures/security/boundary/SEC-05/README.md`](../../../../tests/fixtures/security/boundary/SEC-05/README.md)（干净的最小根 `doc.md` / `page.html` / `sub/child.md`，不带与内部路径同名的真实文件；抢占场景在临时根生成 `search`、`_nav`、`_format`、`_archive`、`settings` 与真实 `_assets/` 目录）。
 - 单元测试：`tests/unit_security.rs::boundary::sec_05_internal_markers_and_real_files`，覆盖干净根的 `/search` 普通路径与标记路由、错误/缺失标记回退、POST 路径、真实文件/真实 `_assets` 目录抢占、未知资产名回退、设置页在主 origin 的 404 与导出/离线入口。
 - 集成测试：[`tests/integration/security/boundary.mjs`](../../../../tests/integration/security/boundary.mjs) 的 `SEC-05`，用真实二进制验证标记路由、`/search` 普通路径与 POST 回退、真实文件/目录抢占、`v=` 缓存键、设置页独立 origin 的标记+会话要求与设置页资产子集，以及无门禁的导出/离线入口。
-- 实现入口：[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_inner`、`handle_special_queries`、`serve_by_kind`）；[`src/server.rs`](../../../../src/server.rs)（路由注册与 `internal_marker`）；[`src/server/asset_routes.rs`](../../../../src/server/asset_routes.rs)（资产白名单与两 origin 注册）；[`src/server/nav.rs`](../../../../src/server/nav.rs)（标记回退）；[`src/server/content.rs`](../../../../src/server/content.rs)（`format_source`）；[`src/server/archive_unlock.rs`](../../../../src/server/archive_unlock.rs)（`archive_unlock_route`）；[`src/server/settings_ui/editor.rs`](../../../../src/server/settings_ui/editor.rs) 与 [`src/server/settings_ui/global.rs`](../../../../src/server/settings_ui/global.rs)（设置页标记与会话）。
+- 实现入口：[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_inner`）、[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_special_queries`、`serve_by_kind`）；[`src/server.rs`](../../../../src/server.rs)（路由注册与 `internal_marker`）；[`src/server/asset_routes.rs`](../../../../src/server/asset_routes.rs)（资产白名单与两 origin 注册）；[`src/server/nav.rs`](../../../../src/server/nav.rs)（标记回退）；[`src/server/format_route.rs`](../../../../src/server/format_route.rs)（`format_source`）；[`src/server/archive_unlock.rs`](../../../../src/server/archive_unlock.rs)（`archive_unlock_route`）；[`src/server/settings_ui/editor.rs`](../../../../src/server/settings_ui/editor.rs) 与 [`src/server/settings_ui/global.rs`](../../../../src/server/settings_ui/global.rs)（设置页标记与会话）。
 
 ## 已知边界
 

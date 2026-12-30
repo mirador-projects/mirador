@@ -103,7 +103,7 @@ export async function runMd05(t, ctx) {
       t.eq('MD-05 toc lists heading slugs in order', shell.tocTargets.slice(0, 3), ['文档页布局', 'section-a', 'sub-a']);
       t.eq('MD-05 inline toc summary shows count', shell.tocSummary, '本页目录（9）');
       t.eq('MD-05 toc rail visible at 1440', shell.tocRailDisplay, 'block');
-      t.eq('MD-05 reading width capped at 1200', shell.mdWidth <= 1201 && shell.mdWidth >= 700, true, `width=${shell.mdWidth}`);
+      t.eq('MD-05 reading width keeps the 1200px cap instead of the 780px fallback', shell.mdWidth <= 1201 && shell.mdWidth >= 1150, true, `width=${shell.mdWidth}`);
       t.eq('MD-05 content card is the scroll container', shell.cardOverflow, 'auto');
       t.eq('MD-05 island head is sticky', shell.headPosition, 'sticky');
       t.eq('MD-05 blockquote padding symmetric', shell.bqPaddingTop === shell.bqPaddingBottom && parseFloat(shell.bqPaddingTop) > 0, true);
@@ -135,6 +135,17 @@ export async function runMd05(t, ctx) {
         };
       })()`);
       t.eq('MD-05 TOC target lands below the sticky island head', tocOffset.relTop >= tocOffset.headHeight - 2, true, JSON.stringify(tocOffset));
+      t.eq('MD-05 TOC click does not write a location hash', await page.evaluate(`location.hash`), '');
+      await page.evaluate(`(() => {
+        const card = document.querySelector('.content-card');
+        const target = document.getElementById('section-c');
+        card.scrollTop += target.getBoundingClientRect().top - card.getBoundingClientRect().top - 120;
+      })()`);
+      t.eq(
+        'MD-05 manual scrolling updates the active TOC entry',
+        await page.waitFor(`document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'section-c'`, 2500),
+        true,
+      );
       await page.evaluate(`document.querySelector('.content-card').scrollTop = 0`);
 
       // --- code bar: labels, lazy highlight, events ------------------------
@@ -354,6 +365,18 @@ export async function runMd05(t, ctx) {
       const notocState = await page.evaluate(`({ hasToc: document.body.dataset.hasToc ?? null, railHidden: document.getElementById('toc-rail').hidden, slotHidden: document.getElementById('toc-slot').hidden, inlineDisplay: getComputedStyle(document.getElementById('toc-slot')).display })`);
       t.eq('MD-05 no-heading document clears has-toc', notocState.hasToc, null);
       t.eq('MD-05 no-heading document hides inline TOC slot', [notocState.railHidden, notocState.slotHidden, notocState.inlineDisplay], [true, true, 'none']);
+
+      // Raw headings without ids get unique toc-<n> ids; an existing toc-<n>
+      // element forces the -2 suffix.
+      await page.goto(`${server.url}/toc-auto.md`);
+      await page.waitFor(`document.querySelectorAll('#toc-island .toc-link').length === 4`, 4000);
+      const autoToc = await page.evaluate(`(() => ({
+        ids: Array.from(document.querySelectorAll('.markdown-body h1, .markdown-body h2')).map((heading) => heading.id),
+        targets: Array.from(document.querySelectorAll('#toc-island .toc-link')).map((link) => link.dataset.target),
+      }))()`);
+      t.eq('MD-05 TOC generates unique toc-N ids for raw headings without ids', autoToc.ids, ['自动目录-id', 'toc-2', 'toc-3-2', 'existing-raw']);
+      t.eq('MD-05 TOC links target generated and existing heading ids', autoToc.targets, ['自动目录-id', 'toc-2', 'toc-3-2', 'existing-raw']);
+      t.eq('MD-05 TOC generated id still addresses the raw heading', await page.evaluate(`document.getElementById('toc-2')?.tagName || ''`), 'H2');
     }, { width: 1440, height: 900 });
 
     // The lazy-highlight / big-code checks use a fresh page: after a modal
@@ -423,6 +446,10 @@ export async function runMd05(t, ctx) {
       t.eq('MD-05 skipped code block copy still works', await page.waitFor(`document.querySelector('.copy-btn').dataset.copyState === 'copied'`, 6000), true);
       const bigCopied = await page.evaluate(`(window.__copiedTexts[0] || '').length`);
       t.eq('MD-05 skipped code block copies full text', bigCopied > 256 * 1024, true, `copied=${bigCopied}`);
+      const bigCopiedText = await page.evaluate(`window.__copiedTexts[0] || ''`);
+      const bigCodeText = await page.evaluate(`document.querySelector('.markdown-body pre > code')?.innerText || ''`);
+      t.eq('MD-05 skipped code block copy equals the full code text', bigCopiedText, bigCodeText);
+      t.includes('MD-05 skipped code block copy keeps the final line', bigCopiedText, 'print("line 8999 padding padding")');
     }, { width: 1440, height: 900 });
 
   });

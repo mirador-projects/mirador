@@ -1,72 +1,26 @@
-use super::*;
+use std::ffi::OsStr;
+use std::path::Path;
+use std::time::SystemTime;
 
-#[derive(Deserialize)]
-pub(super) struct FormatRequest {
-    provider: String,
-    #[serde(default)]
-    filename: String,
-    content: String,
-}
+use axum::body::Body;
+use axum::http::StatusCode;
+use axum::response::Response;
+use tokio_util::io::ReaderStream;
 
-pub(super) async fn format_source(
-    State(state): State<AppState>,
-    Query(query): Query<HashMap<String, String>>,
-    request: Request,
-) -> Response {
-    if internal_marker(&query) != Some("format") {
-        let method = request.method().clone();
-        let uri = request.uri().clone();
-        let headers = request.headers().clone();
-        return handle(State(state), method, uri, headers, Query(query)).await;
-    }
-    if request.method() != Method::POST {
-        return text_response(StatusCode::METHOD_NOT_ALLOWED, "这个操作暂时不支持");
-    }
-    let body = match axum::body::to_bytes(request.into_body(), 33 * 1024 * 1024).await {
-        Ok(bytes) => bytes,
-        Err(_) => return text_response(StatusCode::PAYLOAD_TOO_LARGE, "请求体过大"),
-    };
-    let request: FormatRequest = match serde_json::from_slice(&body) {
-        Ok(request) => request,
-        Err(_) => return text_response(StatusCode::BAD_REQUEST, "请求格式不正确"),
-    };
-    let Some(provider) = state.plugins.provider_by_id(&request.provider).cloned() else {
-        return text_response(StatusCode::BAD_REQUEST, "找不到对应的格式化器");
-    };
-    if !matches!(provider.engine, FormatEngine::System { .. }) {
-        return text_response(StatusCode::BAD_REQUEST, "该格式化器在浏览器端运行");
-    }
-    let hard_limit = 32 * 1024 * 1024u64;
-    let limit = if state.max_preview > 0 {
-        state.max_preview.min(hard_limit)
-    } else {
-        hard_limit
-    };
-    if request.content.len() as u64 > limit {
-        return text_response(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "文件超过预览上限，无法格式化",
-        );
-    }
-    match plugin::execute_format_provider(
-        &state.plugins,
-        &provider,
-        &request.content,
-        &request.filename,
-    )
-    .await
-    {
-        Ok(formatted) => text_response(StatusCode::OK, formatted),
-        Err(error) => json_response(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            serde_json::json!({
-                "kind": error.kind,
-                "message": error.message,
-                "hint": error.hint,
-            }),
-        ),
-    }
-}
+use crate::encoding;
+use crate::render::render_markdown_mounted;
+
+use super::html_files as html_plugin;
+use super::http::file_response;
+use super::mime::{
+    apply_charset, content_disposition, content_type_with_charset, raw_mime, read_prefix,
+};
+use super::page::{
+    Page, PageAction, PageHead, PageKind, PageMeta, error_page, html_page, page_crumbs,
+};
+use super::state::CacheEntry;
+use super::url::RequestRoot;
+use super::{AppState, FileInfo, Kind, SVG_SANDBOX_CSP, format_mtime, format_size};
 
 /// Cached Markdown rendering plus the encoding metadata shown in the page head.
 struct RenderedDoc {
@@ -88,20 +42,13 @@ async fn load_rendered_doc(
     is_head: bool,
 ) -> Result<RenderedDoc, Response> {
     let cache_key = (root.entry.name.as_str().to_string(), path.to_path_buf());
-    let cached = {
-        let cache = state.cache.lock().unwrap();
-        cache
-            .get(&cache_key)
-            .filter(|entry| entry.mtime == mtime && entry.size == size && entry.rel == rel)
-            .map(|entry| RenderedDoc {
-                html: entry.html.clone(),
-                encoding: entry.encoding.clone(),
-                charset: entry.charset.clone(),
-                lines: entry.lines,
-            })
-    };
-    if let Some(cached) = cached {
-        return Ok(cached);
+    if let Some(entry) = state.cached_markdown(&cache_key, mtime, size, rel) {
+        return Ok(RenderedDoc {
+            html: entry.html,
+            encoding: entry.encoding,
+            charset: entry.charset,
+            lines: entry.lines,
+        });
     }
     let bytes = match tokio::fs::read(path).await {
         Ok(bytes) => bytes,
@@ -128,11 +75,7 @@ async fn load_rendered_doc(
     // Same counting rule as the source page so both views agree.
     let line_count = decoded.text.split('\n').count();
     let html = render_markdown_mounted(&decoded.text, rel, root.urls.mount_prefix());
-    let mut cache = state.cache.lock().unwrap();
-    if cache.len() > 128 {
-        cache.clear();
-    }
-    cache.insert(
+    state.store_markdown(
         cache_key,
         CacheEntry {
             mtime,
@@ -279,6 +222,8 @@ pub(super) async fn render_page(
             kind: PageKind::Doc,
             body,
             archive_unlock: false,
+            dir_empty: false,
+            dir_has_files: false,
             topbar_title: Some(name.to_string()),
             gap_crumb,
             island_head,
@@ -401,96 +346,4 @@ pub(super) async fn stream_file(
         Body::from_stream(ReaderStream::new(file))
     };
     file_response(content_type, size, disposition, extra, body)
-}
-
-pub(super) async fn offline_package(
-    state: &AppState,
-    root: &RequestRoot,
-    rel: &str,
-    query: &HashMap<String, String>,
-    is_head: bool,
-) -> Response {
-    offline_package_with_source(state, root, rel, None, query, is_head).await
-}
-
-/// Build the offline package for one Markdown entry. `source` optionally
-/// overrides the package root for virtual archive entries: the innermost
-/// extraction tree root and the entry path relative to that tree. The token
-/// still binds to the virtual `rel`, and the download name derives from it.
-pub(super) async fn offline_package_with_source(
-    state: &AppState,
-    root: &RequestRoot,
-    rel: &str,
-    source: Option<(PathBuf, String)>,
-    query: &HashMap<String, String>,
-    is_head: bool,
-) -> Response {
-    let root_key = root.entry.name.as_str().to_string();
-    if let Some(token) = query.get("token") {
-        return serve_dir_zip_token(state, &root_key, rel, token, is_head).await;
-    }
-    if query.get("prepare").map(|value| value == "1") != Some(true) {
-        return json_response(
-            StatusCode::BAD_REQUEST,
-            serde_json::json!({ "error": "缺少 prepare 参数" }),
-        );
-    }
-    if is_head {
-        return plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", true);
-    }
-    let (root, entry_rel) = match source {
-        Some((root, entry_rel)) => (root, entry_rel),
-        None => (root.path().to_path_buf(), rel.to_string()),
-    };
-    let style = query
-        .get("style")
-        .cloned()
-        .unwrap_or_else(|| "xcode".to_string());
-    let theme = query
-        .get("theme")
-        .cloned()
-        .unwrap_or_else(|| crate::theme::export_default_theme().to_string());
-    let palette = query
-        .get("palette")
-        .cloned()
-        .unwrap_or_else(|| crate::theme::default_palette().to_string());
-    let built = match tokio::task::spawn_blocking(move || {
-        crate::offline::build_zip(&root, &entry_rel, &style, &theme, &palette)
-    })
-    .await
-    {
-        Ok(Ok(built)) => built,
-        Ok(Err(error)) => {
-            eprintln!("offline_package: 打包失败: {error}");
-            return json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                serde_json::json!({ "error": "无法生成离线包，请稍后重试" }),
-            );
-        }
-        Err(_) => {
-            return json_response(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                serde_json::json!({ "error": "无法生成离线包，请稍后重试" }),
-            );
-        }
-    };
-    let stem = rel
-        .rsplit('/')
-        .next()
-        .unwrap_or("document")
-        .trim_end_matches(".markdown")
-        .trim_end_matches(".md");
-    let name = format!("{stem}.zip");
-    let size = built.size;
-    let files = built.files;
-    let Some(token) = state.store_zip_token(&root_key, rel, name.clone(), built.temp, size) else {
-        return json_response(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            serde_json::json!({ "error": "离线包过大，无法导出" }),
-        );
-    };
-    json_response(
-        StatusCode::OK,
-        serde_json::json!({ "token": token, "name": name, "size": size, "files": files }),
-    )
 }

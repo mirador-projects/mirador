@@ -66,7 +66,7 @@ export const feature = {
         false,
       );
       t.eq(
-        'invalid names leave no settings files',
+        'invalid names write no legacy trust config',
         existsSync(join(cfgInvalid, 'trust.toml')),
         false,
       );

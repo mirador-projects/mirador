@@ -49,7 +49,7 @@ integration: tests/integration/archives/browse.mjs
 | 连续请求 | 解锁后落点、归档内 Referer、外部 Referer、刷新、直接重入、缺失 Sec-Fetch-Dest | 落点一次通过；同源归档内 Referer 复用；外部/刷新/直接重入撤销并清 Cookie；缺失 dest 按文档处理 | 单元 + 集成 |
 | 子资源 | 加密图片有/无会话 | 有会话 `image/png`；无会话返回提示页而非图片字节 | 单元 + 集成 |
 | 嵌套逐层 | `double-encrypted.zip` → `inner.zip` → `inner.7z` | 各层独立询问；外层密码用于内层 401 并报 layer；同一 Cookie 逐层解锁；刷新回最外层；直接进内层询问最外层；取消回外层 | 单元 + 集成 |
-| 外层明文内层加密 | `plain-outer-encrypted.zip` | 外层不弹窗；内层提示并取消到外层根；解锁后列 `secret.md` | 单元 + 集成 |
+| 外层明文内层加密 | `plain-outer-encrypted.zip` | 外层不弹窗；内层提示并取消到外层根；未解锁不泄漏 `secret.md` 及正文；解锁后列 `secret.md` | 单元 + 集成 |
 | 加密 HTML 同源 | `encrypted-aes.zip` 的 `docs/page.html`、`?raw=1`、`?download=zip` | 解锁后带会话同源原字节 200（无 CSP/外壳/重定向）；源码页同源；目录打包使用会话并包含条目；直接重入重新询问且不泄漏内容 | 单元 + 集成 |
 | 浏览器弹窗 | Chrome：空/错/正确密码、刷新、嵌套、取消、混合 7z | 模态、内联错误、焦点、URL 不含密码、刷新重问、逐层询问、取消退出 | 集成 |
 | 日志/配置 | `--verbose` + 探针密码 | 日志含 `POST /_archive?__mirador=archive`、不含密码/请求体；配置目录文件不含密码 | 集成 |
@@ -57,9 +57,9 @@ integration: tests/integration/archives/browse.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/archives/browse/ARC-05/README.md`](../../../../tests/fixtures/archives/browse/ARC-05/README.md)（ZIP ZipCrypto/AES、部分加密、7z 头/数据加密、嵌套、多卷、损坏、高字典/垃圾包与明文 `sample.zip`；密码均为测试公开值）。
-- 单元测试：`tests/unit_archives.rs::browse::arc_05_encrypted_unlock`，覆盖解锁会话与 32 上限、密码/预算/部分加密/错误分类、提示页与原生表单、JSON 契约与字段/目标/query/请求体校验、unlock pass/Referer/刷新/直接重入/子资源、嵌套 `need` 与逐层解锁、TLS Cookie、路由顺序。
+- 单元测试：`tests/unit_archives.rs::browse::arc_05_encrypted_unlock`，覆盖解锁会话与 32 上限、密码/预算/部分加密/错误分类、提示页与原生表单（含空密码原地错误）、JSON 契约与字段/目标/query/请求体校验（含 path 8192/8193、query 4096/4097 与非 ASCII 边界）、unlock pass/Referer/刷新/直接重入/子资源、嵌套 `need` 与逐层解锁、TLS Cookie、路由顺序。
 - 集成测试：[`tests/integration/archives/browse.mjs`](../../../../tests/integration/archives/browse.mjs) 的 `ARC-05`，真实二进制验证全部 HTTP 契约、7z/部分/多卷/损坏/嵌套、加密 HTML 同源与目录打包、TLS Secure Cookie、`--verbose` 日志与配置扫描；Chrome 验证模态弹窗、空/错/正确密码、刷新、嵌套与取消。
-- 实现入口：[`src/server/archive_unlock.rs`](../../../../src/server/archive_unlock.rs)（`ArchiveAccess`、`unlock_page`、`read_unlock_form`、`normalize_target/query`、`unlock_response`、`unlock_attempt_error`、`apply_entry_gate`、`referer_inside_archive`、`archive_unlock_route`）；[`src/server/browse.rs`](../../../../src/server/browse.rs)（`load_archive` 候选/缓存/授予/撤销、`archive_error_response`）；[`src/archive.rs`](../../../../src/archive.rs)（`ArchiveUnlocks`、`UnlockSession`、`ArchiveError::{copy,password_required,bad_password}`）；[`src/archive/extract.rs`](../../../../src/archive/extract.rs)（ZIP/7z 加密识别与错误映射）；[`web/src/islands/archive.ts`](../../../../web/src/islands/archive.ts)（模态升级、客户端校验、JSON 状态处理、取消）；[`src/server/routing.rs`](../../../../src/server/routing.rs)（HTML/XHTML 主 origin 原字节；不再有跨 origin entry pass）。
+- 实现入口：[`src/server/archive_access.rs`](../../../../src/server/archive_access.rs)（`ArchiveAccess`、`unlock_page`、`apply_entry_gate`、`referer_inside_archive`、Cookie/Referer 会话策略）、[`src/server/archive_unlock.rs`](../../../../src/server/archive_unlock.rs)（`read_unlock_form`、`normalize_target/query`、`unlock_response`、`unlock_attempt_error`、`archive_unlock_route`）、[`src/server/archive_walk.rs`](../../../../src/server/archive_walk.rs)（`load_archive` 候选/缓存/授予/撤销、`archive_error_response`）；[`src/archive.rs`](../../../../src/archive.rs)（`ArchiveUnlocks`、`UnlockSession`、`ArchiveError::{copy,password_required,bad_password}`）；[`src/archive/extract.rs`](../../../../src/archive/extract.rs)（ZIP/7z 加密识别与错误映射）；[`web/src/islands/archive.ts`](../../../../web/src/islands/archive.ts)（模态升级、客户端校验、JSON 状态处理、取消）；[`src/server/routing.rs`](../../../../src/server/routing.rs)（HTML/XHTML 主 origin 原字节；不再有跨 origin entry pass）。
 
 ## 已知边界
 

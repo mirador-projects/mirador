@@ -1,3 +1,5 @@
+import { requestControl } from './utils';
+
 /**
  * Client-side entry points for the one-shot formatter.
  *
@@ -119,20 +121,21 @@ export async function formatOnServer(
   filename: string,
   timeout = SERVER_FORMAT_TIMEOUT,
 ): Promise<FormatAttempt> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeout);
+  const request = requestControl({ timeoutMs: timeout });
   try {
     const response = await fetch('/_format?__mirador=format', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       body: JSON.stringify({ provider, filename, content: code }),
-      signal: controller.signal,
+      signal: request.signal,
     });
     if (response.ok) return { ok: true, text: await response.text() };
     return { ok: false, failure: parseFailurePayload(await response.text()) };
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') {
+    // requestControl aborts with AbortError on timeout; keep the AbortError
+    // mapping as a safety net for any externally aborted request.
+    if (request.timedOut() || (error instanceof DOMException && error.name === 'AbortError')) {
       return { ok: false, failure: WORKER_TIMEOUT };
     }
     return {
@@ -144,6 +147,6 @@ export async function formatOnServer(
       },
     };
   } finally {
-    window.clearTimeout(timer);
+    request.cancel();
   }
 }

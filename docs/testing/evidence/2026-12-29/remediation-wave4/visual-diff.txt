@@ -1,0 +1,16 @@
+archive-lock-1440.png: identical
+dir-1440.png: identical
+dir-390.png: identical
+doc-1440.png: identical
+doc-390.png: identical
+error-404.png: identical
+media-viewer-1440.png: identical
+media-viewer-390.png: identical
+roots-1440.png: identical
+roots-390.png: identical
+settings-global-1440.png: identical
+settings-run-1440.png: identical
+source-1440.png: identical
+source-find-1440.png: identical
+source-format-active-1440.png: identical
+--- 15 images, 0 differ

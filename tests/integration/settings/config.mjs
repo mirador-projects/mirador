@@ -20,6 +20,12 @@ import {
   readRuntimeRecords,
   sleep,
 } from '../../support/harness.mjs';
+import {
+  globalSettingsStopPath,
+  parseSettingsLinkOutput,
+  settingsProcessLockPath,
+  settingsStopPath,
+} from '../../support/runtime-contract.mjs';
 
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
@@ -128,7 +134,7 @@ async function openGlobal(binary, configDir, env = {}) {
       return fetch(url, { method: 'POST', headers: { cookie: opened.cookie }, body: form, redirect: 'manual' });
     },
     async close() {
-      const stopPath = join(configDir, 'run', 'global-settings.settings.stop');
+      const stopPath = globalSettingsStopPath(configDir);
       await writeFile(stopPath, '').catch(() => {});
       const deadline = Date.now() + 6000;
       while (Date.now() < deadline && existsSync(stopPath)) await sleep(40);
@@ -146,17 +152,16 @@ async function openUnitSettings({ binary, configDir, unitName, runtimeCode, env 
     timeout: 10000,
   });
   if (run.status !== 0) throw new Error(`settings-link ${unitName} failed: ${run.stderr || run.stdout}`);
-  const link = (/设置页链接：(\S+)/.exec(run.stdout) || [])[1];
-  if (!link) throw new Error(`settings-link ${unitName} printed no link: ${run.stdout}`);
+  const link = parseSettingsLinkOutput(run.stdout, { command: `mirador settings-link ${unitName}` }).link;
   const opened = await openSettingsLink(link);
-  const stopPath = join(configDir, 'run', `${runtimeCode}.settings.stop`);
+  const stopPath = settingsStopPath(configDir, runtimeCode);
   return {
     origin: new URL(link).origin,
     cookie: opened.cookie,
     link,
     async close() {
       await writeFile(stopPath, '').catch(() => {});
-      const lock = join(configDir, 'run', 'locks', `settings-${runtimeCode}.lock`);
+      const lock = settingsProcessLockPath(configDir, runtimeCode);
       const deadline = Date.now() + 6000;
       while (Date.now() < deadline && existsSync(lock)) await sleep(40);
       await rm(stopPath, { force: true }).catch(() => {});
@@ -528,6 +533,8 @@ export const features = [
         t.includes('global save keeps other formatter paths in the same transaction', firstPluginsText, 'rustfmt = "/opt/rustfmt"');
         t.eq('global save writes plugins.toml with private permissions', await modeOf(pluginsFile), 0o600);
         t.eq('uploaded tool is content-addressed, executable and intact', [exists(toolPath), await modeOf(toolPath), Buffer.compare(await readFile(toolPath), toolBytes)], [true, 0o755, 0]);
+        t.eq('global save creates tools/ with 0755 permissions', await modeOf(toolsDir), 0o755);
+        t.eq('global save keeps plugins.lock after commit', exists(join(configDir, 'plugins.lock')), true);
         t.eq('global save never creates trust.toml', exists(trustFile), false);
         page = await global.get();
         t.includes('global save sets the one-time saved notice', page.text, '全局设置已保存。');
@@ -658,8 +665,9 @@ export const features = [
         t.includes('global page renders formatter path rows', page.text, 'name="formatter_path_biome"');
         t.eq('missing plugins.toml disables no diagnostic on the global page', page.text.includes('plugin-diagnostics'), false);
 
-        // 2) Run-unit settings page surfaces plugins.toml diagnostics; [plugins] is
-        //    not consumed by the host; the file is not rewritten by a run.
+        // 2) Run-unit settings page surfaces plugins.toml diagnostics; the legacy
+        //    [plugins] table is silently ignored and not consumed by the host;
+        //    the file is not rewritten by a run.
         const diagPlugins = [
           'format_max_upload_bytes = "0"',
           '[plugins]',
@@ -688,6 +696,7 @@ export const features = [
         const diagnosticsHtml = (/<ul class="plugin-diagnostics">([\s\S]*?)<\/ul>/.exec(settingsPage.text) || [])[1] || '';
         t.includes('settings page lists unknown formatter tool diagnostic', diagnosticsHtml, '未知的格式化器路径配置: black');
         t.includes('settings page lists zero upload limit diagnostic', diagnosticsHtml, '格式化器上传上限必须大于 0，已使用默认值');
+        t.excludes('legacy shared [plugins] table is ignored without a diagnostic', diagnosticsHtml, '已不再生效');
         t.excludes('empty formatter path is ignored without diagnostic', diagnosticsHtml, 'biome');
         t.eq('plugins.toml [plugins] override does not reach the host', /name="plugin:format-prettier"[^>]*checked/.test(settingsPage.text), true);
         const dataPage = await fetchText(`${diagUnit.origin}/data.json`);
@@ -730,7 +739,36 @@ export const features = [
         t.includes('missing plugins_revision explains the failure', await saved.text(), '全局设置页缺少配置版本');
         t.eq('missing plugins_revision writes nothing', [Buffer.compare(await readFile(pluginsFile), commentedBytes), exists(toolsDir)], [0, false]);
 
-        // 4) Global save shape: preserves [plugins], drops unknown/empty paths,
+        // 3b) Validation order: an old revision with a wrong formatter upload fails
+        //     identity validation (400) before the revision check (409); a missing
+        //     revision is rejected first with its own 400. Neither writes anything.
+        const wrongUpload = Buffer.from('#!/bin/sh\necho "not a formatter"\nexit 0\n');
+        const staleWrong = await global.post({
+          csrf: revisions.csrf,
+          plugins_revision: staleRevision,
+          formatter_file_biome: new Blob([wrongUpload]),
+        });
+        const staleWrongBody = await staleWrong.text();
+        t.eq('stale revision + wrong formatter file fails identity before revision', [
+          staleWrong.status,
+          staleWrongBody.includes('有 1 个格式化器未通过校验。'),
+          staleWrongBody.includes('上传的文件不是 Biome 格式化器'),
+          Buffer.compare(await readFile(pluginsFile), commentedBytes),
+          exists(toolsDir),
+        ], [400, true, true, 0, false]);
+        const missingWrong = await global.post({
+          csrf: revisions.csrf,
+          formatter_file_biome: new Blob([wrongUpload]),
+        });
+        const missingWrongBody = await missingWrong.text();
+        t.eq('missing revision + wrong formatter file reports the missing revision first', [
+          missingWrong.status,
+          missingWrongBody.includes('全局设置页缺少配置版本'),
+          Buffer.compare(await readFile(pluginsFile), commentedBytes),
+          exists(toolsDir),
+        ], [400, true, 0, false]);
+
+        // 4) Global save shape: drops the legacy [plugins] table, drops unknown/empty paths,
         //    keeps the upload limit when the form omits it, writes content-addressed
         //    tools with 0755, enforces the current limit, and honors a same-save raise.
         const seeded = [
@@ -758,8 +796,19 @@ export const features = [
         t.eq('global save writes formatter paths', saved.status, 303);
         let writtenPlugins = await readText(pluginsFile);
         t.eq('global save keeps the upload limit when the field is omitted', writtenPlugins.includes('format_max_upload_bytes = "128"'), true);
-        t.eq('global save preserves [plugins] entries', writtenPlugins.includes('[plugins]') && writtenPlugins.includes('format-prettier = false') && writtenPlugins.includes('format-prettier-java = true'), true);
-        t.eq('global save replaces formatter_paths and drops unknown/empty/cleared tools', writtenPlugins.includes('biome = "/opt/biome"') && !writtenPlugins.includes('black') && !writtenPlugins.includes('rustfmt') && !writtenPlugins.includes('[formatter_paths]\n\n'), true, writtenPlugins);
+        t.eq('global save drops the legacy shared [plugins] table', [
+          writtenPlugins.includes('[plugins]'),
+          writtenPlugins.includes('format-prettier'),
+        ], [false, false]);
+        t.eq('global save writes the canonical plugins.toml shape', [
+          writtenPlugins.startsWith('format_max_upload_bytes = "128"\n'),
+          writtenPlugins.includes('[formatter_paths]\n'),
+        ], [true, true], writtenPlugins);
+        t.eq('global save replaces formatter_paths and drops unknown/empty/cleared tools', [
+          writtenPlugins.includes('biome = "/opt/biome"'),
+          !writtenPlugins.includes('black'),
+          !writtenPlugins.includes('rustfmt'),
+        ], [true, true, true], writtenPlugins);
         page = await global.get();
         t.eq('global save refreshes the plugins revision to the new raw bytes', hidden(page.text, 'plugins_revision'), sha256(await readFile(pluginsFile)));
 
@@ -777,10 +826,11 @@ export const features = [
         });
         t.eq('global save accepts a tool upload under the current limit', saved.status, 303);
         const rustTool = join(realConfig, 'tools', `rustfmt-${rustDigest}`);
-        const rustPath = join(realConfig, 'tools', `rustfmt-${rustDigest}`);
         writtenPlugins = await readText(pluginsFile);
         t.eq('tool file is content-addressed and executable', [exists(rustTool), await modeOf(rustTool), Buffer.compare(await readFile(rustTool), rustBytes)], [true, 0o755, 0]);
-        t.eq('plugins.toml points at the uploaded tool path', writtenPlugins.includes(`rustfmt = ${JSON.stringify(rustPath)}`), true, writtenPlugins);
+        t.eq('tools directory uses 0755 permissions', await modeOf(toolsDir), 0o755);
+        t.eq('plugins.lock is kept after a successful global save', exists(join(configDir, 'plugins.lock')), true);
+        t.eq('plugins.toml points at the uploaded tool path', writtenPlugins.includes(`rustfmt = ${JSON.stringify(rustTool)}`), true, writtenPlugins);
         t.eq('other formatter paths survive an upload', writtenPlugins.includes('biome = "/opt/biome"'), true);
 
         page = await global.get();
@@ -793,7 +843,7 @@ export const features = [
           formatter_file_rustfmt: new Blob([rustBytes]),
         });
         t.eq('uploading the same bytes reuses the content-addressed file', [saved.status, (await readdir(toolsDir)).sort()], [303, [`rustfmt-${rustDigest}`]]);
-        t.eq('uploads store the canonical tool path in plugins.toml', (await readText(pluginsFile)).includes(`rustfmt = ${JSON.stringify(rustPath)}`), true);
+        t.eq('uploads store the canonical tool path in plugins.toml', (await readText(pluginsFile)).includes(`rustfmt = ${JSON.stringify(rustTool)}`), true);
 
         page = await global.get();
         revisions = revisionFields(page.text);

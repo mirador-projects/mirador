@@ -6,6 +6,7 @@ import {
   moveMouse,
   noHorizontalOverflow,
   pointOf,
+  pressKey,
   realClick,
   setTouch,
   waitIsland,
@@ -13,6 +14,7 @@ import {
 } from './_shell-helpers.mjs';
 
 const LONG_CN = '2026 年度归档与发布记录与项目资料汇总最终版';
+const PALETTE_IDS = ['tide', 'fog', 'moss', 'clay', 'dusk', 'rose'];
 
 /** Real Escape keydown/keyup (CDP rawKeyDown does not reach capture key handlers here). */
 async function sendEscape(page) {
@@ -55,13 +57,21 @@ async function gridState(page) {
       app: document.querySelectorAll('.app, .shell, .content-card').length,
       appShell: document.body.hasAttribute('data-app-shell'),
       heading: document.querySelectorAll('h1').length,
+      headingHidden: (() => {
+        const el = document.getElementById('roots-heading');
+        if (!el) return { exists: false };
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return { exists: true, width: r.width, height: r.height, position: cs.position, clip: cs.clip || '', clipPath: cs.clipPath || '', overflow: cs.overflow || '' };
+      })(),
       visibleHeadings: Array.from(document.querySelectorAll('h1, h2, h3, p')).filter((el) => {
-        if (el.classList.contains('sr-only')) return false;
-        return el.getBoundingClientRect().width > 1 && el.getBoundingClientRect().height > 1;
+        const r = el.getBoundingClientRect();
+        return r.width > 1 && r.height > 1;
       }).length,
       title: document.title,
       page: document.body.dataset.page,
       islands: document.body.dataset.islands || '',
+      mediaHosts: document.querySelectorAll('.media-viewer-host').length,
       gridScroll: Array.from(document.querySelectorAll('.roots-grid, .roots-main, .root-card')).some((el) => {
         const cs = getComputedStyle(el);
         return ['auto', 'scroll'].includes(cs.overflowY);
@@ -70,12 +80,20 @@ async function gridState(page) {
   })()`);
 }
 
-async function tooltipState(page) {
+async function tooltipState(page, index = 0) {
   return page.evaluate(`(() => {
     const tip = document.querySelector('[data-roots-tooltip]');
     if (!tip) return { exists: false };
     const rect = tip.getBoundingClientRect();
     const cs = getComputedStyle(tip);
+    const card = document.querySelectorAll('[data-root-card]')[${index}];
+    const cardRect = card ? card.getBoundingClientRect() : null;
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = 'var(--md-sys-color-inverse-surface)';
+    probe.style.color = 'var(--md-sys-color-inverse-on-surface)';
+    document.body.appendChild(probe);
+    const inverse = { bg: getComputedStyle(probe).backgroundColor, color: getComputedStyle(probe).color };
+    probe.remove();
     return {
       exists: true,
       hidden: tip.hidden,
@@ -91,6 +109,14 @@ async function tooltipState(page) {
       placement: tip.dataset.placement || '',
       viewportWidth: innerWidth,
       viewportHeight: innerHeight,
+      bg: cs.backgroundColor,
+      color: cs.color,
+      inverse,
+      cardWidthVar: tip.style.getPropertyValue('--roots-tip-card-width').trim(),
+      cardTop: cardRect ? cardRect.top : null,
+      cardBottom: cardRect ? cardRect.bottom : null,
+      cardWidth: cardRect ? cardRect.width : null,
+      cardTransform: card ? getComputedStyle(card).transform : null,
     };
   })()`);
 }
@@ -122,6 +148,8 @@ async function cardStyles(page, index) {
       nameWidth: card.querySelector('.root-card-name')?.getBoundingClientRect().width || 0,
       cardHeight: card.getBoundingClientRect().height,
       cardOverflow: getComputedStyle(card).overflow,
+      cardShadow: getComputedStyle(card).boxShadow,
+      folderColor: folder ? getComputedStyle(folder).color : '',
     };
   })()`);
 }
@@ -214,8 +242,12 @@ export async function runUi13(t, ctx) {
         [state.columns, state.dataColumns, state.mainWidth <= 1200.5 && state.mainWidth >= 1000],
         [3, 'three', true]);
       t.eq('UI-13 selection page has no app shell/topbar/nav/content-card and no visible heading',
-        [state.topbar, state.nav, state.app, state.appShell, state.heading, state.visibleHeadings, state.title, state.page],
-        [0, 0, 0, false, 1, 0, '选择目录 · mirador', 'roots']);
+        [state.topbar, state.nav, state.app, state.appShell, state.heading, state.visibleHeadings, state.title, state.page, state.mediaHosts],
+        [0, 0, 0, false, 1, 0, '选择目录 · mirador', 'roots', 0]);
+      t.eq('UI-13 sr-only H1 is visually hidden instead of relying on the class name',
+        [state.headingHidden.exists, state.headingHidden.width <= 1, state.headingHidden.height <= 1,
+          state.headingHidden.position === 'absolute', state.headingHidden.clip.includes('rect') || state.headingHidden.overflow === 'hidden'],
+        [true, true, true, true, true], JSON.stringify(state.headingHidden));
       t.eq('UI-13 selection page islands include appearance and roots', state.islands.split(' ').sort(), ['appearance', 'roots']);
       const registry = await page0.evaluate(`(() => ({
         length: window.__miradorIslands?.registry?.length || 0,
@@ -238,6 +270,28 @@ export async function runUi13(t, ctx) {
         [styles.cardBg, styles.bgImage, styles.cardOverflow.includes('hidden'), styles.folderClass.includes('icon--filled'), styles.folderIcon, styles.folderFill.includes('"FILL" 1'), styles.enterAria, styles.folderAria],
         ['none', 'none', true, true, 'folder', true, 'true', 'true']);
       t.eq('UI-13 folder uses the embedded Material Symbols icon font', /Material Symbols/i.test(styles.folderFont), true);
+      const shadowState = await page0.evaluate(`(() => {
+        const probe = document.createElement('div');
+        probe.style.boxShadow = 'var(--md-sys-elevation-1)';
+        probe.style.position = 'absolute';
+        document.body.appendChild(probe);
+        const expected = getComputedStyle(probe).boxShadow;
+        probe.remove();
+        return {
+          expected,
+          cards: Array.from(document.querySelectorAll('[data-root-card]')).map((card) => getComputedStyle(card).boxShadow),
+        };
+      })()`);
+      t.eq('UI-13 root cards share the elevation-1 token shadow',
+        [shadowState.expected !== 'none', shadowState.cards.length, shadowState.cards.every((value) => value === shadowState.expected)],
+        [true, 6, true], JSON.stringify(shadowState));
+      const toggleSize = await page0.evaluate(`(() => {
+        const r = document.getElementById('appearance-toggle').getBoundingClientRect();
+        return { width: r.width, height: r.height, top: r.top, right: innerWidth - r.right };
+      })()`);
+      t.eq('UI-13 selection page appearance button is a 44px control inside the viewport',
+        [toggleSize.width, toggleSize.height, toggleSize.top >= 0, toggleSize.right >= 0],
+        [44, 44, true, true], JSON.stringify(toggleSize));
       const longNameStyle = await cardStyles(page0, 2);
       await page0.reload();
       await waitIsland(page0, 'roots');
@@ -252,15 +306,20 @@ export async function runUi13(t, ctx) {
         const cs = getComputedStyle(el);
         return {
           lineClamp: cs.webkitLineClamp || cs.getPropertyValue('-webkit-line-clamp'),
+          orient: cs.webkitBoxOrient || cs.getPropertyValue('-webkit-box-orient'),
           overflow: cs.overflow,
           textOverflow: cs.textOverflow,
+          lineHeight: Number.parseFloat(cs.lineHeight),
+          clientHeight: el.clientHeight,
+          scrollHeight: el.scrollHeight,
         };
       })()`);
-      // Whether the fixture text actually overflows depends on the installed
-      // CJK font; the clamp + ellipsis declarations are the invariant.
-      t.eq('UI-13 desktop long root name is clamped to two lines with ellipsis',
-        [clamp.lineClamp, clamp.overflow.includes('hidden'), clamp.textOverflow.includes('ellipsis')],
-        ['2', true, true]);
+      // The real regression is visible truncation: the 24-character name
+      // overflows two lines and is clipped by the -webkit-box clamp.
+      t.eq('UI-13 desktop long root name is actually clamped to two lines with ellipsis',
+        [clamp.lineClamp, clamp.orient, clamp.overflow.includes('hidden'), clamp.textOverflow.includes('ellipsis'),
+          clamp.scrollHeight > clamp.clientHeight + 1, Math.round(clamp.clientHeight / clamp.lineHeight)],
+        ['2', 'vertical', true, true, true, 2], JSON.stringify(clamp));
 
       // The link's accessible name is just the root name: there is no
       // aria-label override and every decorative child is hidden from AT.
@@ -275,17 +334,45 @@ export async function runUi13(t, ctx) {
         ax,
         ROOT_NAMES.map((name) => ({ name, ariaLabel: null, enterHidden: 'true', folderHidden: 'true', chevronHidden: 'true' })));
 
+      // Keyboard focus draws the visible root-card ring; blur before the
+      // pointer-driven tooltip checks so focus does not keep it open.
+      await page0.evaluate(`document.body.focus(); if (document.activeElement !== document.body) document.activeElement.blur();`);
+      await pressKey(page0, 'Tab', 'Tab');
+      await waitUntil(page0, `document.activeElement?.matches('[data-root-card]') === true`, { timeout: 1500 });
+      const focusRing = await page0.evaluate(`(() => {
+        const el = document.activeElement;
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const width = Number.parseFloat(cs.outlineWidth) || 0;
+        const offset = Number.parseFloat(cs.outlineOffset) || 0;
+        return {
+          isCard: el.matches('[data-root-card]'),
+          focusVisible: el.matches(':focus-visible'),
+          style: cs.outlineStyle,
+          width,
+          offset,
+          outlineFits: r.left - offset - width >= 0 && r.top - offset - width >= 0,
+        };
+      })()`);
+      t.eq('UI-13 keyboard focus draws a visible root-card ring clear of the viewport edge',
+        [focusRing.isCard, focusRing.focusVisible, focusRing.style, focusRing.width >= 3, focusRing.offset >= 3, focusRing.outlineFits],
+        [true, true, 'solid', true, true, true], JSON.stringify(focusRing));
+      await page0.evaluate(`document.activeElement?.blur()`);
+
       // ---------- Desktop tooltip ----------
       let point = await pointOf(page0, '[data-root-card]', 2);
       await moveMouse(page0, point.x, point.y);
       await waitUntil(page0, `document.querySelector('[data-roots-tooltip]') && !document.querySelector('[data-roots-tooltip]').hidden`, { timeout: 2000 });
-      let tip = await tooltipState(page0);
+      // Let the hover lift transition settle before measuring the gap.
+      await waitUntil(page0, `(() => { const t = getComputedStyle(document.querySelectorAll('[data-root-card]')[2]).transform; return t !== 'none' && t.includes('-3'); })()`, { timeout: 1500 });
+      let tip = await tooltipState(page0, 2);
       t.eq('UI-13 hovering a long root shows its full name in a body-level Material tooltip',
-        [tip.hidden, tip.text, tip.parentIsBody, tip.role, tip.ariaHidden],
-        [false, LONG_CN, true, 'tooltip', 'true']);
-      t.eq('UI-13 tooltip is outside the clipped card and clamped within the viewport',
-        [tip.pointerEvents, tip.left >= 0, tip.right <= tip.viewportWidth + 0.5, tip.top >= 0, tip.bottom <= tip.viewportHeight + 0.5, tip.bottom <= point.y + 1],
-        ['none', true, true, true, true, true]);
+        [tip.hidden, tip.text, tip.parentIsBody, tip.role, tip.ariaHidden, tip.bg === tip.inverse.bg, tip.color === tip.inverse.color],
+        [false, LONG_CN, true, 'tooltip', 'true', true, true], JSON.stringify({ tip, point }));
+      t.eq('UI-13 tooltip is outside the clipped card, follows the hovered card width and stays within the viewport',
+        [tip.pointerEvents, tip.placement, tip.left >= 0, tip.right <= tip.viewportWidth + 0.5, tip.top >= 0, tip.bottom <= tip.viewportHeight + 0.5,
+          tip.bottom <= tip.cardTop + 1, Math.abs(Number.parseFloat(tip.cardWidthVar) - tip.cardWidth) <= 1, tip.cardWidthVar !== ''],
+        ['none', 'top', true, true, true, true, true, true, true], JSON.stringify(tip));
 
       // Short names also show the tooltip.
       point = await pointOf(page0, '[data-root-card]', 0);
@@ -308,12 +395,18 @@ export async function runUi13(t, ctx) {
       tip = await tooltipState(page0);
       t.eq('UI-13 Escape hides the tooltip', tip.hidden, true);
 
-      await page0.evaluate(`document.querySelectorAll('[data-root-card]')[1].focus()`);
-      await waitUntil(page0, `document.querySelector('[data-roots-tooltip]')?.hidden === false`, { timeout: 2000 });
+      // Escape leaves focus on the card, so blur first and then focus again to
+      // get a real focus-driven tooltip before asserting that blur hides it.
       await page0.evaluate(`document.activeElement?.blur()`);
       await waitUntil(page0, `document.querySelector('[data-roots-tooltip]')?.hidden === true`, { timeout: 2000 });
+      await page0.evaluate(`document.querySelectorAll('[data-root-card]')[1].focus()`);
+      const focusShown = await waitUntil(page0, `document.querySelector('[data-roots-tooltip]')?.textContent === ${JSON.stringify(LONG_EN)} && document.querySelector('[data-roots-tooltip]')?.hidden === false`, { timeout: 2000 });
+      tip = await tooltipState(page0, 1);
+      t.eq('UI-13 keyboard focus shows the full name tooltip after blur', [focusShown, tip.hidden, tip.text], [true, false, LONG_EN], JSON.stringify({ focusShown, tip }));
+      await page0.evaluate(`document.activeElement?.blur()`);
+      const blurHidden = await waitUntil(page0, `document.querySelector('[data-roots-tooltip]')?.hidden === true`, { timeout: 2000 });
       tip = await tooltipState(page0);
-      t.eq('UI-13 blur hides the focus tooltip', tip.hidden, true);
+      t.eq('UI-13 blur hides the focus tooltip', [blurHidden, tip.hidden], [true, true], JSON.stringify({ blurHidden, tip }));
 
       // Scroll and resize close an open tooltip; a shorter viewport makes the page scroll.
       await page0.setViewport(1440, 600);
@@ -332,6 +425,30 @@ export async function runUi13(t, ctx) {
       await waitUntil(page0, `document.querySelector('[data-roots-tooltip]')?.hidden === true`, { timeout: 2000 });
       tip = await tooltipState(page0);
       t.eq('UI-13 window resize hides the tooltip', tip.hidden, true);
+
+      // Short viewport: scroll a card to the top edge so the above-tooltip
+      // cannot fit and the shared placement flips below the card.
+      await page0.setViewport(1440, 420);
+      await page0.goto(`${base}/`);
+      await waitIsland(page0, 'roots');
+      await page0.evaluate(`(() => {
+        const card = document.querySelectorAll('[data-root-card]')[0];
+        const y = card.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo(0, Math.max(0, y - 4));
+      })()`);
+      await waitUntil(page0, `(() => { const r = document.querySelectorAll('[data-root-card]')[0].getBoundingClientRect(); return r.top >= 0 && r.top <= 8; })()`, { timeout: 1500 });
+      // Let the scroll event settle before hovering so it cannot hide the tip
+      // immediately after pointerenter opens it.
+      await page0.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+      point = await pointOf(page0, '[data-root-card]', 0);
+      await moveMouse(page0, point.x, point.y);
+      const flipShown = await waitUntil(page0, `document.querySelector('[data-roots-tooltip]') && !document.querySelector('[data-roots-tooltip]').hidden`, { timeout: 2000 });
+      tip = await tooltipState(page0, 0);
+      t.eq('UI-13 tooltip flips below the card when there is not enough room above',
+        [flipShown, tip.hidden, tip.placement, tip.text, tip.top >= tip.cardBottom - 0.5, tip.bottom <= tip.viewportHeight + 0.5, tip.left >= 0, tip.right <= tip.viewportWidth + 0.5],
+        [true, false, 'bottom', ROOT_NAMES[0], true, true, true, true], JSON.stringify({ tip, point }));
+      await moveMouse(page0, 3, 3);
+      await waitUntil(page0, `document.querySelector('[data-roots-tooltip]')?.hidden === true`, { timeout: 2000 });
 
       // ---------- Desktop breakpoints ----------
       await page0.setViewport(1440, 900);
@@ -352,6 +469,54 @@ export async function runUi13(t, ctx) {
         t.eq(`UI-13 at ${width}px the six-root grid has ${expectedColumns} column(s) and no horizontal overflow`,
           [current.columns, current.overflow, current.mainWidth <= 1200.5], [expectedColumns, true, true]);
       }
+
+      // Hover-capable width guard: tooltips are allowed at 641px and suppressed at 640px.
+      await page0.setViewport(641, 900);
+      await page0.goto(`${base}/`);
+      await waitIsland(page0, 'roots');
+      point = await pointOf(page0, '[data-root-card]', 0);
+      await moveMouse(page0, point.x, point.y);
+      const shown641 = await waitUntil(page0, `document.querySelector('[data-roots-tooltip]') && !document.querySelector('[data-roots-tooltip]').hidden`, { timeout: 2000 });
+      const tip641 = await tooltipState(page0, 0);
+      await moveMouse(page0, 3, 3);
+      await waitUntil(page0, `document.querySelector('[data-roots-tooltip]')?.hidden === true`, { timeout: 1500 });
+      await page0.setViewport(640, 900);
+      await page0.goto(`${base}/`);
+      await waitIsland(page0, 'roots');
+      point = await pointOf(page0, '[data-root-card]', 0);
+      await moveMouse(page0, point.x, point.y);
+      await page0.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+      const tip640 = await tooltipState(page0, 0);
+      t.eq('UI-13 hover tooltip is available at 641px and suppressed at 640px',
+        [shown641, tip641.hidden, tip641.text, tip640.hidden],
+        [true, false, ROOT_NAMES[0], true], JSON.stringify({ tip641, tip640 }));
+      await moveMouse(page0, 3, 3);
+
+      // ---------- Landscape touch: 3-column grid, full wrapping names, whole-page scroll ----------
+      await page0.setViewport(844, 390);
+      await setTouch(page0, true);
+      await page0.goto(`${base}/`);
+      await waitIsland(page0, 'roots');
+      const landscape = await page0.evaluate(`(() => {
+        const grid = document.querySelector('[data-roots-grid]');
+        const cards = Array.from(document.querySelectorAll('[data-root-card]'));
+        const name = cards[2].querySelector('.root-card-name');
+        const cs = getComputedStyle(name);
+        return {
+          columns: getComputedStyle(grid).gridTemplateColumns.split(' ').filter(Boolean).length,
+          lineClamp: cs.webkitLineClamp || cs.getPropertyValue('-webkit-line-clamp'),
+          nameClipped: name.scrollWidth > name.clientWidth + 1 || name.scrollHeight > name.clientHeight + 1,
+          nameHeight: name.getBoundingClientRect().height,
+          pageScrolls: document.scrollingElement.scrollHeight > innerHeight + 20,
+          innerScroll: Array.from(document.querySelectorAll('.roots-main, .roots-grid, .root-card')).some((el) => ['auto', 'scroll'].includes(getComputedStyle(el).overflowY)),
+          overflow: document.documentElement.scrollWidth <= innerWidth + 1,
+          tooltipHidden: document.querySelector('[data-roots-tooltip]')?.hidden ?? null,
+        };
+      })()`);
+      t.eq('UI-13 touch landscape keeps three columns, full wrapping names and whole-page scrolling',
+        [landscape.columns, landscape.lineClamp, landscape.nameClipped, landscape.nameHeight > 30, landscape.pageScrolls, landscape.innerScroll, landscape.overflow, landscape.tooltipHidden],
+        [3, 'none', false, true, true, false, true, true], JSON.stringify(landscape));
+      await setTouch(page0, false);
 
       // ---------- Mobile / touch ----------
       await page0.setViewport(390, 844);
@@ -374,6 +539,8 @@ export async function runUi13(t, ctx) {
           shortHeight: rects[0].height,
           longNameHeight: name.getBoundingClientRect().height,
           shortNameHeight: shortName.getBoundingClientRect().height,
+          nameScrollHeight: name.scrollHeight,
+          nameClientHeight: name.clientHeight,
           cardMaxHeight: getComputedStyle(cards[2]).maxHeight,
           cardContentFits: cards[2].scrollHeight <= cards[2].clientHeight + 1,
           nameClipped: name.scrollWidth > name.clientWidth + 1,
@@ -385,20 +552,31 @@ export async function runUi13(t, ctx) {
           overflowWrap: cs.overflowWrap,
           tooltipExists: Boolean(document.querySelector('[data-roots-tooltip]')),
           tooltipHidden: document.querySelector('[data-roots-tooltip]')?.hidden ?? null,
+          appearance: (() => {
+            const r = document.getElementById('appearance-toggle').getBoundingClientRect();
+            return { width: r.width, height: r.height, top: r.top, right: innerWidth - r.right };
+          })(),
         };
       })()`);
-      t.eq('UI-13 mobile uses one column, full wrapping names, growing cards and no clipping',
+      t.eq('UI-13 mobile uses one column, full wrapping names and no clipping',
         [mobile.columns, mobile.text, mobile.lineClamp, mobile.textOverflow.includes('ellipsis'), mobile.overflow.includes('hidden'), mobile.nameClipped],
         [1, LONG_CN, 'none', false, false, false]);
       // Wrapping is allowed (white-space normal + overflow-wrap anywhere) and
-      // the name is never clipped; the line count depends on the CJK font.
-      t.eq('UI-13 mobile long name wraps fully without a fixed card height and the page scrolls as a whole',
-        [mobile.cardMaxHeight, mobile.cardContentFits, mobile.longHeight >= mobile.shortHeight, mobile.pageScrolls, mobile.innerScroll, ['auto', 'visible'].includes(mobile.htmlOverflowY), mobile.horizontal, mobile.whiteSpace, mobile.overflowWrap],
-        ['none', true, true, true, false, true, true, 'normal', 'anywhere']);
+      // the name is never clipped. At 390 the 16:9 min-height dominates card
+      // height, so the meaningful growth is the name wrapping to multiple lines.
+      t.eq('UI-13 mobile long name wraps fully, grows beyond the short name and the page scrolls as a whole',
+        [mobile.cardMaxHeight, mobile.cardContentFits, mobile.longNameHeight > mobile.shortNameHeight,
+          mobile.nameScrollHeight <= mobile.nameClientHeight + 1, mobile.pageScrolls, mobile.innerScroll,
+          ['auto', 'visible'].includes(mobile.htmlOverflowY), mobile.horizontal, mobile.whiteSpace, mobile.overflowWrap],
+        ['none', true, true, true, true, false, true, true, 'normal', 'anywhere'], JSON.stringify(mobile));
+      t.eq('UI-13 mobile appearance button stays 44px and clear of the safe-area inset',
+        [mobile.appearance.width, mobile.appearance.height, mobile.appearance.top >= 12, mobile.appearance.right >= 12,
+          mobile.appearance.top + mobile.appearance.height <= 844],
+        [44, 44, true, true, true], JSON.stringify(mobile.appearance));
       // Touch never shows the tooltip, even when the card receives focus programmatically.
       await page0.evaluate(`document.querySelectorAll('[data-root-card]')[2].focus()`);
       await page0.waitFor('document.activeElement?.dataset.rootName === "2026 年度归档与发布记录与项目资料汇总最终版"', 1000);
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await page0.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
       tip = await tooltipState(page0);
       t.eq('UI-13 touch/mobile never shows the tooltip', [tip.exists, tip.hidden], [true, true]);
       // Tapping the long root navigates to that root, then home returns to selection.
@@ -420,6 +598,14 @@ export async function runUi13(t, ctx) {
         return { transition: cs.transitionDuration, animation: cs.animationName, duration: cs.transitionDuration.split(',').every((part) => part.trim() === '0s') };
       })()`);
       t.eq('UI-13 prefers-reduced-motion disables card transitions', [reduced.duration, reduced.animation], [true, 'none']);
+      const reducedPoint = await pointOf(page0, '[data-root-card]', 2);
+      await moveMouse(page0, reducedPoint.x, reducedPoint.y);
+      await page0.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+      const reducedHover = await page0.evaluate(`(() => { const cs = getComputedStyle(document.querySelectorAll('[data-root-card]')[2]); return { transform: cs.transform, transition: cs.transitionDuration }; })()`);
+      t.eq('UI-13 prefers-reduced-motion removes the hover lift and transition',
+        [reducedHover.transform, reducedHover.transition.split(',').every((part) => part.trim() === '0s')],
+        ['none', true], JSON.stringify(reducedHover));
+      await moveMouse(page0, 3, 3);
       await page0.send('Emulation.setEmulatedMedia', { features: [] });
 
       // ---------- Appearance popover and theme/palette persistence ----------
@@ -453,6 +639,64 @@ export async function runUi13(t, ctx) {
       const persistedStyle = await cardStyles(page0, 2);
       t.eq('UI-13 persisted dark theme keeps the card solid (no gradient)', persistedStyle.cardBg, 'none');
 
+      // ---------- Six palettes × system/light/dark at root-card level ----------
+      const readCardColors = () => page0.evaluate(`(() => {
+        const card = document.querySelectorAll('[data-root-card]')[2];
+        const bg = card.querySelector('.root-card-bg');
+        const folder = card.querySelector('.root-card-folder');
+        return {
+          bg: getComputedStyle(bg).backgroundColor,
+          folder: getComputedStyle(folder).color,
+          palette: document.documentElement.dataset.palette,
+          theme: document.documentElement.dataset.theme || null,
+          mode: document.documentElement.dataset.themeMode || null,
+        };
+      })()`);
+      await realClick(page0, '#appearance-toggle');
+      await page0.mustWaitFor(`document.getElementById('appearance-pop') && !document.getElementById('appearance-pop').hidden`, 2000, 'selection appearance popover');
+      const paletteMatrix = [];
+      for (const palette of PALETTE_IDS) {
+        await realClick(page0, `[data-palette-opt="${palette}"]`);
+        await page0.mustWaitFor(`document.documentElement.dataset.palette === '${palette}'`, 1500, `palette ${palette}`);
+        await realClick(page0, '[data-theme-opt="light"]');
+        await page0.mustWaitFor(`document.documentElement.dataset.theme === 'light' && document.documentElement.dataset.themeMode === 'light'`, 1500, 'light mode');
+        const light = await readCardColors();
+        await realClick(page0, '[data-theme-opt="dark"]');
+        await page0.mustWaitFor(`document.documentElement.dataset.theme === 'dark' && document.documentElement.dataset.themeMode === 'dark'`, 1500, 'dark mode');
+        const dark = await readCardColors();
+        await page0.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+        await realClick(page0, '[data-theme-opt="system"]');
+        await page0.mustWaitFor(`document.documentElement.dataset.themeMode === 'system' && !document.documentElement.dataset.theme`, 1500, 'system mode');
+        await page0.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+        const systemLight = await readCardColors();
+        await page0.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+        await page0.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
+        const systemDark = await readCardColors();
+        paletteMatrix.push({ palette, light, dark, systemLight, systemDark });
+      }
+      await page0.send('Emulation.setEmulatedMedia', { features: [] });
+      t.eq('UI-13 six palettes produce distinct root-card and folder colours in light and dark',
+        [new Set(paletteMatrix.map((entry) => `${entry.light.bg}|${entry.light.folder}`)).size,
+          new Set(paletteMatrix.map((entry) => `${entry.dark.bg}|${entry.dark.folder}`)).size,
+          paletteMatrix.every((entry) => entry.light.bg !== entry.dark.bg || entry.light.folder !== entry.dark.folder)],
+        [6, 6, true], JSON.stringify(paletteMatrix.map((entry) => [entry.palette, entry.light, entry.dark])));
+      t.eq('UI-13 system mode matches manual light/dark root-card colours for every palette',
+        paletteMatrix.map((entry) => [entry.palette, entry.systemLight.bg === entry.light.bg && entry.systemLight.folder === entry.light.folder && entry.systemLight.theme === null && entry.systemLight.mode === 'system',
+          entry.systemDark.bg === entry.dark.bg && entry.systemDark.folder === entry.dark.folder && entry.systemDark.theme === null && entry.systemDark.mode === 'system']),
+        PALETTE_IDS.map((palette) => [palette, true, true]), JSON.stringify(paletteMatrix.map((entry) => [entry.palette, entry.systemLight, entry.systemDark])));
+      await realClick(page0, '[data-palette-opt="tide"]');
+      await realClick(page0, '[data-theme-opt="system"]');
+      await sendEscape(page0);
+      await page0.mustWaitFor(`document.getElementById('appearance-pop')?.hidden === true`, 2000, 'appearance closed');
+      // Outside click on the standalone selection page closes the popover.
+      await realClick(page0, '#appearance-toggle');
+      await page0.mustWaitFor(`document.getElementById('appearance-pop')?.hidden === false`, 2000, 'appearance reopened');
+      await moveMouse(page0, 8, 8);
+      await page0.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 8, y: 8, button: 'left', buttons: 1, clickCount: 1 });
+      await page0.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 8, y: 8, button: 'left', buttons: 0, clickCount: 1 });
+      const outsideClosed = await waitUntil(page0, `document.getElementById('appearance-pop')?.hidden === true`, { timeout: 2000 });
+      t.eq('UI-13 clicking outside the selection-page appearance popover closes it', outsideClosed, true);
+
       // ---------- Enter a root and return home ----------
       await page0.setViewport(1440, 900);
       await page0.goto(`${base}/`);
@@ -475,14 +719,27 @@ export async function runUi13(t, ctx) {
       t.eq('UI-13 root page exposes the root context to the shell and lists the fixture files',
         [rootState.page, rootState.currentPath, rootState.rootPrefix, rootState.navApi, rootState.topbar, rootState.dirRows >= 2, rootState.navRoot, rootState.brandHref, rootState.backLabel],
         ['dir', '', `/${encodedName(ROOT_NAMES[0])}/`, `/${encodedName(ROOT_NAMES[0])}/_nav`, true, true, ROOT_NAMES[0], `/${encodedName(ROOT_NAMES[0])}/`, '返回目录页']);
+      // From a nested document the brand home button must land on this root's
+      // home through the client router, not the selection page.
+      const rootHome = `/${encodedName(ROOT_NAMES[0])}/`;
+      await page0.goto(`${base}/${encodedName(ROOT_NAMES[0])}/sub/inner.md`);
+      await page0.mustWaitFor(`document.body.dataset.page === 'doc' && Boolean(document.querySelector('.topbar')) && location.pathname === ${JSON.stringify(`${rootHome}sub/inner.md`)}`, 5000, 'nested root document');
+      await page0.evaluate(`window.__spaMarker = 'kept'`);
+      const nestedBrandHref = await page0.evaluate(`document.querySelector('.topbar a.brand')?.getAttribute('href') || ''`);
       await realClick(page0, '.topbar a.brand');
-      t.eq('UI-13 the root page home button stays on the root home',
-        await page0.evaluate('location.pathname'), `/${encodedName(ROOT_NAMES[0])}/`);
+      const brandReturned = await waitUntil(page0, `location.pathname === ${JSON.stringify(rootHome)} && document.body.dataset.page === 'dir' && document.querySelectorAll('.dir-row').length > 0 && document.documentElement.dataset.appReady === '1'`, { timeout: 5000 });
+      const afterBrand = await page0.evaluate(`({ path: location.pathname, page: document.body.dataset.page, marker: window.__spaMarker || null })`);
+      t.eq('UI-13 the root page home button returns a nested document to the root home through the client router',
+        [nestedBrandHref, brandReturned, afterBrand.path, afterBrand.page, afterBrand.marker],
+        [rootHome, true, rootHome, 'dir', 'kept'], JSON.stringify({ nestedBrandHref, afterBrand }));
+      await page0.evaluate(`window.__spaMarker = 'kept'`);
       await realClick(page0, '#roots-back');
       await waitUntil(page0, `location.pathname === '/' && document.body.dataset.page === 'roots' && Boolean(document.querySelector('[data-roots-grid]'))`, { timeout: 5000 });
       const home = await gridState(page0);
-      t.eq('UI-13 the roots-back button returns to the selection page via native navigation',
-        [await page0.evaluate('location.pathname'), home.page, home.count, home.appShell], ['/', 'roots', 6, false]);
+      const nativeMarkerGone = await page0.evaluate(`window.__spaMarker === undefined`);
+      t.eq('UI-13 the roots-back button returns to the selection page via native navigation without app shell or media viewer',
+        [await page0.evaluate('location.pathname'), home.page, home.count, home.appShell, home.mediaHosts, nativeMarkerGone],
+        ['/', 'roots', 6, false, 0, true], JSON.stringify({ home, nativeMarkerGone }));
     } finally {
       await page0.close();
     }

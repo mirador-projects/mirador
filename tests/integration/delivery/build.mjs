@@ -8,6 +8,7 @@ import { REPO, fetchText, withServer } from '../../support/harness.mjs';
 const BUILD_ASSETS = [
   'app.js',
   'app.css',
+  'tablelayout.js',
   'hlworker.js',
   'formatworker-core.js',
   'formatworker-java.js',
@@ -53,6 +54,22 @@ export const features = [
         for (const asset of BUILD_ASSETS) {
           t.includes(`build.rs requires ${asset}`, buildScript, asset);
         }
+        t.includes('build.rs emits rerun-if-changed directives', buildScript, 'cargo:rerun-if-changed=');
+        t.includes('build.rs emits rerun-if-env-changed directives', buildScript, 'cargo:rerun-if-env-changed={name}');
+        for (const tracked of [
+          'web/src',
+          'theme.json',
+          'web/build.mjs',
+          'web/package.json',
+          'web/package-lock.json',
+          'web/tsconfig.json',
+          'assets/highlight.min.js',
+          'assets/markdown.css',
+          'assets/highlight.css',
+        ]) {
+          t.includes(`build.rs tracks ${tracked}`, buildScript, tracked);
+        }
+        t.includes('build.rs tells the user to run npm ci', buildScript, 'npm ci');
         t.includes('build.rs supports MIRADOR_WEB_PREBUILT', buildScript, 'MIRADOR_WEB_PREBUILT');
         t.includes('build.rs uses the Cargo OUT_DIR', buildScript, 'MIRADOR_WEB_OUTDIR');
       } finally {
@@ -113,7 +130,10 @@ export const features = [
       t.includes('release checks SHA256SUMS', release, 'sha256sum -c SHA256SUMS');
       t.includes('release uses generated notes', release, 'generate_release_notes: true');
 
-      const smoke = run('bash', ['tests/smoke-artifact.sh', ctx.binary]);
+      const exe = process.platform === 'win32' ? '.exe' : '';
+      const releaseBinary = join(REPO, 'target', 'release', `mirador${exe}`);
+      t.eq('release binary exists for the artifact smoke', existsSync(releaseBinary), true, releaseBinary);
+      const smoke = run('bash', ['tests/smoke-artifact.sh', releaseBinary]);
       t.eq('release artifact smoke exits 0', smoke.status, 0, `${smoke.stderr || ''}${smoke.stdout || ''}`.slice(-800));
       t.includes('artifact smoke reports no failures', smoke.stdout, 'FAIL=0');
     },

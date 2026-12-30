@@ -7,6 +7,10 @@
  * baseline diff that feeds the save confirmation dialog, and the delete-button
  * disabled/label state. The server remains authoritative.
  */
+import {
+  validateRootName,
+  validateRootPath,
+} from "../roots-validation";
 
 export type RootChange = { label: string; value: string; section: string };
 
@@ -20,46 +24,9 @@ type RootRow = {
 
 type RootRowValue = { name: string; path: string };
 
-const MAX_ROOT_NAME_CHARS = 24;
-const RESERVED_ROOT_NAMES = new Set([
-  "_assets",
-  "_format",
-  "_nav",
-  "_archive",
-]);
-
 /** Fields managed by the roots editor (skipped by the generic field diff). */
 export function isRootRowFieldName(name: string): boolean {
   return /^root_(?:name|path)_\d+$/.test(name);
-}
-
-/**
- * Client-side root-name check with the exact shared wording. Mirrors
- * `RootName::parse`: trim, dot segments, 24 Unicode code points, forbidden
- * characters, allowed set, reserved names. Duplicates are checked per row.
- */
-export function validateRootName(raw: string): string {
-  const name = raw.trim();
-  if (!name) return "根名不能为空。";
-  if (name === "." || name === "..") return "根名不能是 . 或 ..。";
-  if (Array.from(name).length > MAX_ROOT_NAME_CHARS) {
-    return "根名不能超过 24 个字符。";
-  }
-  if (/[/\\:\u0000-\u001f\u007f-\u009f]/.test(name)) {
-    return "根名不能包含 /、\\、: 或控制字符。";
-  }
-  if (!/^[\p{Alphabetic}\p{N} _.-]+$/u.test(name)) {
-    return "根名只能包含中文、字母、数字、空格与 - _ .。";
-  }
-  if (RESERVED_ROOT_NAMES.has(name)) {
-    return `根名「${name}」是保留名称，请换一个名称。`;
-  }
-  return "";
-}
-
-/** Path checks that need no filesystem access (the server canonicalizes). */
-export function validateRootPath(raw: string): string {
-  return raw.trim() ? "" : "根目录不能为空";
 }
 
 function sameRow(left: RootRowValue, right: RootRowValue): boolean {

@@ -100,3 +100,46 @@ async fn configured_gate_uses_limits_from_with_format_limits() {
         "123456"
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn configured_gate_applies_the_configured_concurrency_limit() {
+    let env = ControlEnv::new();
+    let host = default_host(&env).with_format_limits(FormatLimits {
+        max_output_bytes: 1024,
+        max_concurrency: 1,
+    });
+    let marker = env.root().join("plg10-busy-started");
+    let program = write_script(
+        env.root(),
+        "plg10-hold",
+        &script(": > \"$MARK\"\n/bin/sleep 0.4\n/bin/cat"),
+    );
+    let held = sys_provider(
+        "plg10-hold",
+        "plg10-plugin",
+        &["txt"],
+        &program,
+        &[],
+        &[],
+        &[("MARK", marker.to_str().unwrap())],
+        5000,
+        1,
+    );
+    let (first, second) = tokio::time::timeout(Duration::from_secs(8), async {
+        tokio::join!(
+            execute_format_provider(&host, &held, "hi", "a.txt"),
+            async {
+                wait_file(&marker).await;
+                execute_format_provider(&host, &held, "hi", "a.txt").await
+            }
+        )
+    })
+    .await
+    .expect("concurrency gate scenario timed out");
+    assert_eq!(first.unwrap(), "hi");
+    let failure = second.unwrap_err();
+    assert_eq!(failure.kind, "busy");
+    assert_eq!(failure.message, "当前有格式化任务正在进行。");
+    assert_eq!(failure.hint, "请等当前任务完成后再试。");
+}

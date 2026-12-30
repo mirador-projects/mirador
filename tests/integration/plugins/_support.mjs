@@ -1,9 +1,8 @@
 // Shared helpers for the plugins integration scenarios (PLG-01..10).
 // Prefixed with `_` so the feature runner and feature-map walker skip it.
 import { spawnSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
@@ -13,10 +12,7 @@ import {
   openSettingsLink,
   sleep,
 } from '../../support/harness.mjs';
-
-export async function tempDir(prefix) {
-  return mkdtemp(join(tmpdir(), prefix));
-}
+import { parseSettingsLinkOutput } from '../../support/runtime-contract.mjs';
 
 export async function makeDir(path) {
   await mkdir(path, { recursive: true });
@@ -114,8 +110,7 @@ export async function issueSettingsLink(server, env = {}) {
   if (result.status !== 0) {
     throw new Error(`settings-link failed: ${result.stderr || result.stdout}`);
   }
-  const link = /设置页链接：(\S+)/.exec(result.stdout)?.[1];
-  if (!link) throw new Error(`settings-link output missing link: ${result.stdout}`);
+  const link = parseSettingsLinkOutput(result.stdout, { command: 'mirador settings-link' }).link;
   const opened = await openSettingsLink(link);
   return { link, ...opened };
 }

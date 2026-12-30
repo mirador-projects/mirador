@@ -35,6 +35,17 @@ fn format_candidates_include_system_manifests_and_prettier() {
         5000,
         100,
     ));
+    host.providers.push(sys_provider(
+        "system-rustfmt",
+        "format-system-rustfmt",
+        &["rs"],
+        Path::new("/bin/true"),
+        &["--emit", "stdout", "--edition", "2024"],
+        &[&["--emit", "stdout", "--edition", "2021"]],
+        &[],
+        5000,
+        300,
+    ));
     assert_eq!(
         chain(&host, "notes.md"),
         vec!["system-biome", "prettier-markdown", "plugin-markdown"]
@@ -44,6 +55,12 @@ fn format_candidates_include_system_manifests_and_prettier() {
             .map(|p| p.id.as_str()),
         Some("system-biome")
     );
+    // A Rust source page (demo.rs) gets the system rustfmt provider only.
+    assert_eq!(chain(&host, "demo.rs"), vec!["system-rustfmt"]);
+    let demo = host
+        .format_provider(Path::new("demo.rs"))
+        .expect("demo.rs provider");
+    assert_eq!((demo.id.as_str(), demo.priority), ("system-rustfmt", 300));
     // Providers without a match stay silent: plain text and shell files.
     assert!(host.format_provider(Path::new("plain.txt")).is_none());
     assert!(host.format_provider(Path::new("deploy.sh")).is_none());

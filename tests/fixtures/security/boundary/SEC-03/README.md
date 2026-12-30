@@ -2,7 +2,7 @@
 
 夹具提供一个最小站点，覆盖严格 CSP、nonce 与安全响应头，并验证旧 safe 允许列表已不存在：
 
-- Markdown：`doc.md`（含一条裸 `<script>` 注入）、`note.markdown`、`sub/child.md`。
+- Markdown：`doc.md`（含一条裸 `<script>` 注入）、`sub/child.md`。
 - HTML/XHTML 家族：`page.html`、`page.htm`、`page.xhtml`、`page.xht`（验证主 origin 原字节直出）。
 - 静态资源：`image.png`、`photo.jpg`、`pic.svg`（SVG 直开 sandbox CSP）。
 - 旧 safe 列表外类型：`secret.txt`、`notes.log`、`clip.mp4`、`report.pdf`、`report.docx`、`sample.zip` 与 `blocked/`（含 `secret.txt`、`data.bin`），现在都按普通文件/归档正常提供。

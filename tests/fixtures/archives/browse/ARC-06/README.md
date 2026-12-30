@@ -4,7 +4,7 @@
 
 - `sample.zip`：`docs/a.md`（相对图片）、`docs/page.html` + `style.css`、`docs/pic.png`、`inner.zip`。
 - `types.zip`：Markdown、文本、`.py` 源码、JSON、HTML/XHTML/XHT、`.mf`、PNG、MP3、MP4、未知二进制与子目录。
-- `xhtml.zip`、`sample.epub`（`OEBPS/chapter1.xhtml`）、`nested.zip`（深层嵌套与文档/HTML/媒体/目录）、`trusted-links.tar.gz`（根内相对/目录链接、包内硬链接、越界/绝对链接与特殊条目，用于文件夹打包链接跳过与跳过提示）。
+- `xhtml.zip`、`sample.epub`（`OEBPS/chapter1.xhtml`）、`nested.zip`（深层嵌套与文档/HTML/媒体/目录）、`trusted-links.tar.gz`（与 ARC-04 同名夹具一致，含根内相对/目录链接、包内硬链接、越界/绝对链接与特殊条目，用于文件夹打包链接跳过与跳过提示）。
 - `folders.zip`：`docs/a.md`、`docs/pic.png`、`docs/sub/b.md`、`empty/`、`root.txt`、`.hidden/secret.md`、`.hidden/inner.txt`、`.env`（虚拟目录列表默认全部显示，`.hidden` 目录与 `.env` 都是普通行；隐藏内容同样进入文件夹打包）。
 - 真实目录 `docs/`（含 `real-only.md`，与 `folders.zip/docs` 同名，用于证明离线文件夹打包使用缓存子树而非真实目录）、`notes.md`、`plain.txt`。
 

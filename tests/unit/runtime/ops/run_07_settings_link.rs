@@ -6,18 +6,7 @@ use mirador::settings_link::{
     now_unix, origin_reachable, revoke, revoke_if_hash, validate_active,
 };
 
-use super::support::touch;
-
-fn sha256_hex(text: &str) -> String {
-    use sha2::{Digest, Sha256};
-    use std::fmt::Write as _;
-    let digest = Sha256::digest(text.as_bytes());
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        let _ = write!(&mut out, "{byte:02x}");
-    }
-    out
-}
+use super::support::{sha256_hex, touch};
 
 fn is_lower_hex(text: &str) -> bool {
     text.chars()

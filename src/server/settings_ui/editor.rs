@@ -1,4 +1,35 @@
-use super::*;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use axum::body::Body;
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, Method, StatusCode};
+use axum::response::Response;
+
+use crate::html_escape::escape_html;
+use crate::instance;
+use crate::settings;
+use crate::settings_link;
+
+use super::super::http::text_response;
+use super::super::page::icon;
+use super::super::settings_runtime::{displayed_port, displayed_port_string, runtime_status_html};
+use super::super::{AppState, RuntimeSettings, RuntimeSnapshot, SettingsFlash, internal_marker};
+use super::form::{settings_checked, settings_field_value, split_size_display};
+use super::form_helpers::{
+    insert_limit_baselines, is_uploaded_tls_path, resource_limits_fields_html, settings_baseline,
+    size_values_equal,
+};
+use super::page_form::{
+    SettingsFormInput, settings_config_banner, settings_dialogs_html, settings_form_html,
+    tls_editor_state,
+};
+use super::process::{settings_method_not_allowed, settings_not_found_response};
+use super::roots::{RootRowValue, root_editor_values};
+use super::session::{
+    PageSession, complete_link_access, expired_link_message, resolve_page_session,
+};
+use super::shell;
 
 /// Shared snapshot/baseline context for the settings editor.
 pub(super) struct EditorContext<'a> {
@@ -141,6 +172,13 @@ pub(super) fn settings_baseline_map(
                 .unwrap_or_default(),
         );
         baseline_map.insert(
+            "archive_max_depth".to_string(),
+            baseline
+                .archive_max_depth
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        );
+        baseline_map.insert(
             "tls_cert_path".to_string(),
             baseline.tls_cert.clone().unwrap_or_default(),
         );
@@ -182,6 +220,14 @@ pub(super) fn editor_setup(runtime: &RuntimeSettings) -> EditorSetup {
     let stored_profile = settings::load_stored_from(&profile_location.settings_path());
     snapshot.effective =
         crate::settings::effective_from_stored(&stored_profile, &snapshot.effective);
+    // The saved profile is authoritative for TLS, including an explicit
+    // removal: `effective_from_stored` only overlays set fields, so without
+    // this a settings process started while a TLS removal is pending would
+    // replay the running HTTPS certificates, show them as configured and
+    // re-enable HTTPS on the next restart. The live listener is still
+    // reported through `listening_tls`, which drives the pending-removal copy.
+    snapshot.effective.tls_cert = stored_profile.tls_cert.as_ref().map(PathBuf::from);
+    snapshot.effective.tls_key = stored_profile.tls_key.as_ref().map(PathBuf::from);
     runtime.snapshot.lock().unwrap().effective = snapshot.effective.clone();
     // The form starts from the run unit's saved roots.
     let running_root = snapshot
@@ -299,55 +345,11 @@ pub(super) async fn render_settings_page(
         runtime_banner = runtime_banner,
         roots_baseline_json = roots_baseline_json,
     );
-    settings_document(state, status, body, false).await
+    shell::settings_document("设置", status, body, false).await
 }
 
-pub(super) async fn settings_document(
-    _state: &AppState,
-    status: StatusCode,
-    body: String,
-    is_head: bool,
-) -> Response {
-    let nonce = random_nonce();
-    let version = crate::assets::asset_version();
-    let head = document_head(
-        version,
-        &nonce,
-        &DocumentHead {
-            html_class: "settings-standalone-html js",
-            title: "设置",
-            description: None,
-            noindex: true,
-            style_links: "",
-            scripts: "",
-        },
-    );
-    let html = format!(
-        "{head}<body class=\"settings-standalone-body\" data-page=\"settings\" data-islands=\"settings\">\
-         <main class=\"settings-standalone-main\">{body}</main></body></html>",
-        body = body
-    );
-    let extra_headers = vec![
-        ("Content-Security-Policy", settings_csp_header(&nonce)),
-        ("X-Frame-Options", "DENY".to_string()),
-        ("Referrer-Policy", "same-origin".to_string()),
-    ];
-    html_response(status, html, is_head, &extra_headers)
-}
-
-/// Settings pages carry the fixed strict CSP and must never be framed.
-pub(super) fn settings_csp_header(nonce: &str) -> String {
-    format!("{}; frame-ancestors 'none'", csp_header(nonce))
-}
-
-pub(super) async fn settings_session_ended_page(state: &AppState, message: &str) -> Response {
-    let body = format!(
-        "<div class=\"content-card settings-standalone-card settings-session-ended\">\
-         <header class=\"settings-standalone-head\"><h1>设置</h1></header>\
-         <p class=\"settings-ended-message\" role=\"alert\">{}</p></div>",
-        escape_html(message)
-    );
-    settings_document(state, StatusCode::NOT_FOUND, body, false).await
+pub(super) async fn settings_session_ended_page(_state: &AppState, message: &str) -> Response {
+    shell::session_ended_page("设置", message).await
 }
 
 pub(super) async fn settings_page(
@@ -370,94 +372,35 @@ pub(super) async fn settings_page(
     {
         let link_path = runtime.instance.link_path();
         let Some(record) = settings_link::validate_active(&link_path, access) else {
-            return settings_session_ended_page(
+            return settings_session_ended_page(&state, &expired_link_message(&runtime)).await;
+        };
+        return complete_link_access(&runtime, &record, state.tls);
+    }
+    match resolve_page_session(&runtime, &headers, &query) {
+        PageSession::Ping => text_response(StatusCode::OK, "ok"),
+        PageSession::MissingPing => settings_not_found_response(method == Method::HEAD),
+        PageSession::Ended => {
+            settings_session_ended_page(&state, &expired_link_message(&runtime)).await
+        }
+        PageSession::Active {
+            session_ms,
+            saved_flash,
+        } => {
+            let mut response = render_settings_page(
                 &state,
-                &format!(
-                    "设置链接已失效，请重新运行 mirador settings-link {} 生成新链接。",
-                    runtime.instance.unit_name()
-                ),
+                &runtime,
+                session_ms,
+                saved_flash.then_some(SettingsFlash::Saved),
+                None,
+                None,
+                None,
+                StatusCode::OK,
             )
             .await;
-        };
-        let session = random_hex(32);
-        let now = Instant::now();
-        let remaining = record
-            .expires_unix
-            .saturating_sub(settings_link::now_unix())
-            .max(1);
-        {
-            let mut sessions = runtime.settings_sessions.lock().unwrap();
-            sessions
-                .retain(|_, existing| existing.expires > now && existing.link_hash == record.hash);
-            sessions.insert(
-                session.clone(),
-                SettingsSession {
-                    expires: now + Duration::from_secs(remaining),
-                    link_hash: record.hash,
-                    flash: None,
-                    last_seen: now,
-                    pending_lock: None,
-                },
-            );
-        }
-        let mut cookie = format!(
-            "{}={session}; Path=/settings; HttpOnly; SameSite=Strict",
-            settings_cookie_name(&runtime)
-        );
-        if state.tls {
-            cookie.push_str("; Secure");
-        }
-        return see_other_with_headers(
-            "/settings?__mirador=settings",
-            &[
-                ("set-cookie", cookie.as_str()),
-                ("referrer-policy", "no-referrer"),
-            ],
-        );
-    }
-    let Some((session_token, session_ms)) = settings_session_state(&runtime, &headers) else {
-        if query.get("ping").is_some_and(|value| value == "1") {
-            return settings_not_found_response(method == Method::HEAD);
-        }
-        return settings_session_ended_page(
-            &state,
-            &format!(
-                "设置链接已失效，请重新运行 mirador settings-link {} 生成新链接。",
-                runtime.instance.unit_name()
-            ),
-        )
-        .await;
-    };
-    if query.get("ping").is_some_and(|value| value == "1") {
-        return text_response(StatusCode::OK, "ok");
-    }
-    let flash = {
-        let mut sessions = runtime.settings_sessions.lock().unwrap();
-        match sessions.get_mut(&session_token) {
-            Some(session) => {
-                session.last_seen = Instant::now();
-                if session.flash == Some(SettingsFlash::Saved) {
-                    session.flash.take()
-                } else {
-                    session.flash
-                }
+            if method == Method::HEAD {
+                *response.body_mut() = Body::empty();
             }
-            None => None,
+            response
         }
-    };
-    let mut response = render_settings_page(
-        &state,
-        &runtime,
-        session_ms,
-        flash,
-        None,
-        None,
-        None,
-        StatusCode::OK,
-    )
-    .await;
-    if method == Method::HEAD {
-        *response.body_mut() = Body::empty();
     }
-    response
 }

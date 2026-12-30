@@ -13,4 +13,4 @@
 - 路由契约：`/_format?__mirador=format` 仅 POST；无 marker 是普通文件路径；请求体 33 MiB 上限；JSON 字段错误 400；未知 provider 400；非 System provider 400。
 - 内容限制：`--max-preview` 与 32 MiB 硬限取小；成功 `text/plain`；失败 422 JSON `{kind,message,hint}` 且不回显 stderr。
 - 错误分类：`busy`/`output`/`timeout`/`invalid`/`incompatible`/`offline`/`parse`/`unknown`/`unavailable` 及用户文案。
-- FormatGate：并发满 `busy` 5ms 不排队；输出上限；超时；rustfmt edition 回退；临时 cwd、环境清理、超时 kill。
+- FormatGate：并发满 `busy` 立即拒绝（无 5ms 等待/重试）不排队；输出上限；超时；rustfmt edition 回退；临时 cwd、环境清理、超时 kill。

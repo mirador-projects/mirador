@@ -251,7 +251,25 @@ export const feature = {
       t.includes('custom banner shows 2 KB preview', custom.out(), 'max preview: 2 KB');
       const customPage = await fetch(`http://127.0.0.1:${port2}/hello.md`);
       t.eq('custom run serves the fixture root', customPage.status, 200);
+      const customNotes = await fetch(`http://127.0.0.1:${port2}/notes.txt`);
+      t.eq('custom run serves fixture notes.txt', customNotes.status, 200);
+      t.includes('custom run returns fixture notes.txt content', await customNotes.text(), 'plain text note');
       await stopChild(custom.child);
+
+      // The 16-concurrency hard upper bound is accepted at the boundary.
+      const cfgBoundary = join(temp, 'cfg-concurrency-boundary');
+      const boundaryPort = await freePort();
+      const boundary = await start(
+        [
+          'run', 'boundary', '--root', root, '--host', '127.0.0.1', '--port', String(boundaryPort),
+          '--format-max-concurrency', '16',
+        ],
+        cfgBoundary,
+      );
+      const boundarySettings = await readSettings(cfgBoundary, 'boundary');
+      t.eq('format concurrency 16 is accepted at the boundary', boundarySettings.fields.format_max_concurrency, 16);
+      t.eq('format concurrency 16 run serves the fixture document', (await fetch(`http://127.0.0.1:${boundaryPort}/hello.md`)).status, 200);
+      await stopChild(boundary.child);
 
       // 0 values for preview/export are accepted and persisted.
       const cfgZero = join(temp, 'cfg-zero-size');

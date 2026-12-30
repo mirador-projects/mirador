@@ -43,6 +43,34 @@ mod dlv_01_build_and_assets {
         assert!(build.contains("run\", \"build:web\"") || build.contains("build:web"));
         assert!(build.contains("is_file()"));
         assert!(build.contains("metadata.len() == 0"));
+        assert!(
+            build.contains("cargo:rerun-if-changed="),
+            "build.rs must emit rerun-if-changed directives"
+        );
+        assert!(
+            build.contains("cargo:rerun-if-env-changed={name}"),
+            "build.rs must track the prebuilt/outdir environment variables"
+        );
+        for tracked in [
+            "web/src",
+            "theme.json",
+            "web/build.mjs",
+            "web/package.json",
+            "web/package-lock.json",
+            "web/tsconfig.json",
+            "assets/highlight.min.js",
+            "assets/markdown.css",
+            "assets/highlight.css",
+        ] {
+            assert!(
+                build.contains(tracked),
+                "build.rs must track changed inputs: {tracked}"
+            );
+        }
+        assert!(
+            build.contains("npm ci"),
+            "build.rs must tell the user to run npm ci when node_modules is missing"
+        );
         let assets = text("src/assets.rs");
         for asset in PREBUILT_ASSETS {
             let embedded = format!("\"OUT_DIR\"), \"/{asset}\"");
@@ -189,6 +217,10 @@ mod dlv_03_baseline_gates {
         let probe = text("tests/baseline-probe.mjs");
         assert!(probe.contains("tests/fixtures/delivery/build/DLV-03/root/probe.html"));
         assert!(!probe.contains("tests/fixtures/baseline"));
+        assert!(
+            !repo("tests/fixtures/baseline").exists(),
+            "the old baseline fixture path must stay removed"
+        );
         for profile in ["'111'", "'109'", "'105'"] {
             assert!(
                 probe.contains(profile),

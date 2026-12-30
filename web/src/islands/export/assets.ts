@@ -1,5 +1,6 @@
 import { abortAfter, showToast } from '../../utils';
 import { highlightInWorker } from '../../worker-highlight';
+import { HIGHLIGHT_SKIP_CHARS } from '../../ui/limits';
 import { EXPORT_FETCH_TIMEOUT_MS, ExportBudget, ExportLinkIssueReason, ExportIssues, reserveExportBytes, releaseExportBytes, IMAGE_EXTENSION_MIME, blobToDataUrl } from './embed';
 
 export interface BuildResult {
@@ -460,7 +461,7 @@ export async function highlightMarkdownCode(root: HTMLElement): Promise<void> {
       for (const lineSpan of Array.from(code.querySelectorAll('span.src-line'))) lineSpan.remove();
     }
     const text = code.textContent || '';
-    if (text.length > 256 * 1024) {
+    if (text.length > HIGHLIGHT_SKIP_CHARS) {
       code.dataset.highlightSkipped = '1';
       continue;
     }

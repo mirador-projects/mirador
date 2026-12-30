@@ -1,0 +1,127 @@
+(node:18044) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 1 feature(s) across 1 module(s) with 1 job(s)
+
+== feature: SRC-04 查找、复制、下载、minimap 与滚动条 ==
+  [32mok[0m   SRC-04 normal source actions and copy charset
+  [32mok[0m   SRC-04 normal source ?download=1 still works without a button
+  [32mok[0m   SRC-04 GBK copy charset and label
+  [32mok[0m   SRC-04 GBK download charset
+  [32mok[0m   SRC-04 UTF-16LE copy charset and label
+  [32mok[0m   SRC-04 HTML source copy charset
+  [32mok[0m   SRC-04 HTML download header has no charset
+  [32mok[0m   SRC-04 find highlights all matches
+  [32mok[0m   SRC-04 first match active
+  [32mok[0m   SRC-04 Enter moves to next match
+  [32mok[0m   SRC-04 Shift+Enter moves to previous match
+  [32mok[0m   SRC-04 previous button wraps from first to last
+  [32mok[0m   SRC-04 wrapped active mark is the last match
+  [32mok[0m   SRC-04 next button wraps from last to first
+  [32mok[0m   SRC-04 find ignores gutter line numbers
+  [32mok[0m   SRC-04 gutter-only query creates no marks
+  [32mok[0m   SRC-04 find debounces input and then matches case-insensitively
+  [32mok[0m   SRC-04 case-insensitive hello matches all three spellings
+  [32mok[0m   SRC-04 close button clears marks and count
+  [32mok[0m   SRC-04 accented case folding matches all three spellings
+  [32mok[0m   SRC-04 accented marks preserve original text
+  [32mok[0m   SRC-04 expanding lowercase (İ) keeps source offsets
+  [32mok[0m   SRC-04 İ match preserves original text
+  [32mok[0m   SRC-04 find trims surrounding whitespace from the query
+  [32mok[0m   SRC-04 trimmed query marks all three matches
+  [32mok[0m   SRC-04 Esc closes find and clears marks
+  [32mok[0m   SRC-04 find does not match across text nodes
+  [32mok[0m   SRC-04 find still matches inside a highlighted node
+  [32mok[0m   SRC-04 highlighted event re-runs find with current input
+  [32mok[0m   SRC-04 many-match source highlights before find
+  [32mok[0m   SRC-04 find caps marks at 2000
+  [32mok[0m   SRC-04 mark count matches the cap
+  [32mok[0m   SRC-04 closing clears the 2000 marks
+  [32mok[0m   SRC-04 document find matches rendered prose
+  [32mok[0m   SRC-04 document find renders both marks in prose
+  [32mok[0m   SRC-04 document find marks only inside .markdown-body
+  [32mok[0m   SRC-04 copy enters busy state while reading
+  [32mok[0m   SRC-04 copy is still busy before the repeat click
+  [32mok[0m   SRC-04 repeat click while busy keeps the busy state
+  [32mok[0m   SRC-04 GBK copy decodes to text and enters copied state
+  [32mok[0m   SRC-04 GBK copy text is decoded
+  [32mok[0m   SRC-04 repeat click while busy writes the clipboard only once
+  [32mok[0m   SRC-04 copy returns to idle after ~3s
+  [32mok[0m   SRC-04 idle state restores icon/label/aria/tip
+  [32mok[0m   SRC-04 copied state lasts about 3s
+  [32mok[0m   SRC-04 UTF-16LE copy decodes via detected charset
+  [32mok[0m   SRC-04 UTF-16LE copy text
+  [32mok[0m   SRC-04 UTF-8 copy text
+  [32mok[0m   SRC-04 UTF-8 clipboard content
+  [32mok[0m   SRC-04 copy without header or button charset falls back to UTF-8
+  [32mok[0m   SRC-04 default UTF-8 copy text
+  [32mok[0m   SRC-04 HTML header without charset falls back to button data-charset
+  [32mok[0m   SRC-04 button-charset fallback copy text
+  [32mok[0m   SRC-04 failed copy shows failed state and toast
+  [32mok[0m   SRC-04 failed state returns to idle after ~3s
+  [32mok[0m   SRC-04 failure restores button label and removes toast
+  [32mok[0m   SRC-04 source page mounts source/minimap/filetools islands
+  [32mok[0m   SRC-04 minimap is aria-hidden with a title and non-blank canvas
+  [32mok[0m   SRC-04 minimap and rail stay inside the content island
+  [32mok[0m   SRC-04 minimap owns the desktop source rail and reserves the find/totop offsets
+  [32mok[0m   SRC-04 viewport slider is hidden until scrolling
+  [32mok[0m   SRC-04 initial minimap tile cache creates host + first tile
+  [32mok[0m   SRC-04 mid scroll crosses into the second minimap tile
+  [32mok[0m   SRC-04 bottom scroll reaches the last tile
+  [32mok[0m   SRC-04 returning to top reuses the cached first tile
+  [32mok[0m   SRC-04 minimap tile cache creates one tile per visited tile
+  [32mok[0m   SRC-04 clicking the minimap jumps the card to the matching ratio
+  [32mok[0m   SRC-04 dragging the minimap viewport slider moves the card
+  [32mok[0m   SRC-04 wheel over the minimap scrolls and lights up the slider
+  [32mok[0m   SRC-04 clicking the card rail jumps proportionally
+  [32mok[0m   SRC-04 wheel over the card rail scrolls the card
+  [32mok[0m   SRC-04 dragging the card rail thumb scrolls the card proportionally
+  [32mok[0m   SRC-04 minimap fades out ~900ms after scrolling stops
+  [32mok[0m   SRC-04 fade removes scrolling class from minimap and rail
+  [32mok[0m   SRC-04 minimap fade window is ~900ms
+  [32mok[0m   SRC-04 resize keeps minimap visible but re-lays it out
+  [32mok[0m   SRC-04 below 900px the minimap hides and the generic rail takes over
+  [32mok[0m   SRC-04 returning wide restores the minimap rail and reserve
+  [32mok[0m   SRC-04 direct palette-attribute change redraws the minimap
+  [32mok[0m   SRC-04 UI palette switch redraws plain-text minimap colors
+  [32mok[0m   SRC-04 theme switch redraws the minimap canvas
+  [32mok[0m   SRC-04 UI palette switch while dark also redraws plain-text minimap colors
+  [32mok[0m   SRC-04 minimap line model survives theme/palette changes
+  [32mok[0m   SRC-04 missing canvas context removes the minimap host without errors
+  [32mok[0m   SRC-04 missing canvas context still reads the source
+  [32mok[0m   SRC-04 minimap first tile exists before the delayed highlight
+  [32mok[0m   SRC-04 delayed Worker highlight completes
+  [32mok[0m   SRC-04 minimap redraws after highlighted DOM changes
+  [32mok[0m   SRC-04 highlight redraw keeps the minimap line model
+  [32mok[0m   SRC-04 ordinary target activates
+  [32mok[0m   SRC-04 hashchange moves the target
+  [32mok[0m   SRC-04 out-of-range hash clears target/overlay
+  [32mok[0m   SRC-04 non-numeric hash clears target/overlay
+  [32mok[0m   SRC-04 non-numeric hash clears target/overlay
+  [32mok[0m   SRC-04 ordinary target re-activates after hash tests
+  [32mok[0m   SRC-04 ordinary target reaches a centered observable state
+  [32mok[0m   SRC-04 ordinary target is centered with an aligned overlay
+  [32mok[0m   SRC-04 long-file find activates a far match
+  [32mok[0m   SRC-04 active find match scrolls into view and is centered in the card
+  [32mok[0m   SRC-04 tall wrapped target settles
+  [32mok[0m   SRC-04 tall target aligns to its start, not the center
+  [32mok[0m   SRC-04 chunked target lazy-generates its gutter
+  [32mok[0m   SRC-04 chunked target scrolls into its chunk with overlay
+  [32mok[0m   SRC-04 chunked target only generates nearby gutters
+  [32mok[0m   SRC-04 format fixture target L2 active
+  [32mok[0m   SRC-04 find marks original formatted fixture
+  [32mok[0m   SRC-04 formatting switches the active view
+  [32mok[0m   SRC-04 formatted view carries target, find and minimap model
+  [32mok[0m   SRC-04 formatted view rebinds minimap, find and hides original anchors
+  [32mok[0m   SRC-04 formatted view leaves the original view hidden
+  [32mok[0m   SRC-04 toggling format off restores original view
+  [32mok[0m   SRC-04 original view gets minimap, target and find marks back
+  [32mok[0m   SRC-04 restored minimap lines match the original anchors
+
+[SRC-04] PASS=113 FAIL=0
+
+(node:18045) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [source/view.mjs] 17.6s
+
+Features: 1  assertions: 113 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 17.6s

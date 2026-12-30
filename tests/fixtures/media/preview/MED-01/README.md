@@ -8,11 +8,11 @@
 
 真实小样例（可直接作为 `--root` 启动）：
 
-- 图片：`pixel.png`（64×64）、`sample.png`（120×120）、`sample.jpg`/`sample.jpeg`、`sample.gif`、`sample.webp`、`sample.avif`、`sample.bmp`、`sample.ico`、`sample.svg`、`evil.svg`（内含脚本，用于验证 sandbox CSP 与 `<img>` 嵌入）。
+- 图片：`pixel.png`（64×64）、`sample.jpg`/`sample.jpeg`、`sample.gif`、`sample.webp`、`sample.avif`、`sample.bmp`、`sample.ico`、`sample.svg`、`evil.svg`（内含脚本，用于验证 sandbox CSP 与 `<img>` 嵌入）。
 - 视频：`clip.mp4`（320×180，真实 H.264）、`clip.m4v`、`clip.webm`（VP8）、`clip.ogv`、`clip.mov`。
 - 音频：`tone.wav`（0.4s PCM）、`tone.mp3`、`tone.ogg`、`tone.oga`、`tone.flac`、`tone.m4a`、`tone.aac`、`tone.opus`。
 - 非媒体：`sample.pdf`、`embed.xhtml`（含脚本与相对图片）、`notes.txt`、`readme.md`、`big.md`/`big.txt`（超过小 `--max-preview` 阈值的轻量源码样本）。
-- 边界样例：`fake.png`（文本字节的图片扩展）、`textlike.mp4`（文本字节的音视频扩展，记录当前嗅探边界）、`UPPER.PNG`/`Mixed.JpG`/`UPPER.MP4`/`Mixed.WaV`（大小写扩展）、`A&B 图.png`（名称转义与源路径编码）。
+- 边界样例：`fake.png`（文本字节的图片扩展）、`textlike.mp4`（文本字节的音视频扩展，验证强制按媒体二进制原字节返回、不再嗅探）、`UPPER.PNG`/`Mixed.JpG`/`UPPER.MP4`/`Mixed.WaV`（大小写扩展）、`A&B 图.png`（名称转义与源路径编码）。
 - 归档：`bundle.zip`（包含 `pixel.png`、`tone.wav`），用于归档虚拟目录媒体行与原字节。
 - `svg-embed.md`：Markdown 通过 `<img>` 嵌入 `evil.svg`，验证嵌入不受直开 sandbox CSP 影响。
 

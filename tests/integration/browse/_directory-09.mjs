@@ -1,65 +1,28 @@
 // BRW-09: multi-root URL prefixes, breadcrumbs, empty states, archive links
 // and navigation. Real binary + real Chrome.
-import { copyFile, cp, mkdir, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fetchText, withServer } from '../../support/harness.mjs';
 import {
+  emptySection,
   encodePath,
   installNavProbe,
+  navHrefs,
+  navNode,
+  navNodePath,
+  parseJson,
   readNavLog,
   realClick,
   realClickAt,
   seedEmptyDirs,
   waitForMounted,
+  writeEncryptedZip,
   writeZipFile,
 } from './_helpers.mjs';
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const ENCRYPTED_ZIP = join(HERE, '..', '..', 'fixtures', 'archives', 'browse', 'ARC-05', 'root', 'encrypted.zip');
 
 const enc = (name) => encodeURIComponent(name);
 const prefix = (name) => `/${enc(name)}/`;
 const rootUrl = (name, rel = '') => `/${enc(name)}/${rel}`;
-
-function parseJson(text) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
-
-function navNode(nodes, name) {
-  for (const node of nodes || []) {
-    if (node.name === name) return node;
-    const found = navNode(node.children, name);
-    if (found) return found;
-  }
-  return null;
-}
-
-function navNodePath(nodes, path) {
-  for (const node of nodes || []) {
-    if (node.path === path) return node;
-    const found = navNodePath(node.children, path);
-    if (found) return found;
-  }
-  return null;
-}
-
-function navHrefs(nodes, out = []) {
-  for (const node of nodes || []) {
-    if (node.href) out.push(node.href);
-    navHrefs(node.children, out);
-  }
-  return out;
-}
-
-function emptySection(html) {
-  const match = /<section class="empty-state[\s\S]*?<\/section>/.exec(html);
-  return match ? match[0] : '';
-}
 
 async function clickText(page, selector, text) {
   const point = await page.evaluate(`(() => {
@@ -83,8 +46,10 @@ async function seed(ctx) {
   await mkdir(emptyroot, { recursive: true });
   await writeFile(join(design, 'design-only.md'), '# Design\n\ndesign_only_marker\n');
   await seedEmptyDirs(shared, ['empty', 'parent/child-empty', '中文 目录/空']);
-  await copyFile(ENCRYPTED_ZIP, join(shared, 'encrypted.zip'));
-  await copyFile(ENCRYPTED_ZIP, join(shared, 'sub', 'encrypted.zip'));
+  // Real ZipCrypto archives are generated in-domain (password `secret`) so the
+  // scenario does not depend on another category's fixture.
+  await writeEncryptedZip(join(shared, 'encrypted.zip'), [{ name: 'secret.txt', data: 'secret payload\n' }], 'secret');
+  await writeEncryptedZip(join(shared, 'sub', 'encrypted.zip'), [{ name: 'secret.txt', data: 'secret payload\n' }], 'secret');
   await writeZipFile(join(shared, 'bundle.zip'), [
     { name: 'docs/', dir: true },
     { name: 'docs/sub/', dir: true },
@@ -364,7 +329,9 @@ export async function runBrw09(t, ctx) {
       t.eq('BRW-09 topbar home returns to the root home', await page.waitFor(`location.pathname === '${doc}' && document.body.dataset.page === 'dir'`, 8000), true);
 
       // Navigation panel: root display name is a non-link, endpoints and hrefs
-      // are prefixed, expansion state is namespaced per root and lazy dir loads.
+      // are prefixed; expansion state is document-scoped (in-memory) and no
+      // legacy/namespaced localStorage key is written; lazy dir loads stay
+      // root-relative. SPA swap persistence is covered by BRW-08.
       await page.evaluate(`localStorage.clear()`);
       await page.goto(`${base}${doc}`);
       await waitForMounted(page, 'nav');

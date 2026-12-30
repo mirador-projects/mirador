@@ -359,7 +359,10 @@ export async function runSrc02(t, ctx) {
         const beforeHeight = before.heights[0];
         await page.setViewport(760, 800);
         t.eq('SRC-02 resize re-wraps the tall line', await page.waitFor(`(() => { const line = document.querySelector('.source-text-line'); return line && line.getBoundingClientRect().height > ${beforeHeight}; })()`, 5000), true);
-        await page.waitFor(`(() => { const a = document.querySelectorAll('.source .gutter a')[2]; const o = document.querySelector('.source-target-line'); const t = document.getElementById('L4'); return o && a && t && Math.abs(o.getBoundingClientRect().top - t.getBoundingClientRect().top) <= 1; })()`, 5000);
+        // Resize re-layouts every gutter anchor and the target overlay; poll
+        // until both the overlay and the full gutter reach their new geometry.
+        t.eq('SRC-02 resize keeps the target overlay aligned to L3', await page.waitFor(`(() => { const a = document.querySelectorAll('.source .gutter a')[2]; const o = document.querySelector('.source-target-line'); const t = document.getElementById('L3'); return o && a && t && Math.abs(o.getBoundingClientRect().top - t.getBoundingClientRect().top) <= 1; })()`, 5000), true);
+        await page.waitFor(`(() => { const lines = Array.from(document.querySelectorAll('.source .code code > .source-text-line')); const anchors = Array.from(document.querySelectorAll('.source .gutter a')); return lines.length === anchors.length && lines.every((line, index) => Math.abs(anchors[index].getBoundingClientRect().top - line.getBoundingClientRect().top) <= 1 && Math.abs(anchors[index].getBoundingClientRect().height - line.getBoundingClientRect().height) <= 1); })()`, 3000);
         const resized = await state();
         t.eq('SRC-02 resize keeps gutter heights and overlay aligned', [resized.aligned, resized.overlay.top === resized.anchor3.top, resized.overlay.height === resized.anchor3.height], [true, true, true]);
       });

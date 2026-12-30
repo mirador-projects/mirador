@@ -3,9 +3,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readRuntimeRecords, startServer } from '../../support/harness.mjs';
-import { get, hasHeader, header } from './_http-helpers.mjs';
-
-const SVG_CSP = 'sandbox allow-top-navigation-by-user-activation';
+import { get, hasHeader, header, SVG_SANDBOX_CSP } from './_http-helpers.mjs';
 
 export async function runSec06(t, ctx) {
   const root = ctx.fixtureRoot;
@@ -93,7 +91,7 @@ export async function runSec06(t, ctx) {
     // Hidden paths and tooling dirs are ordinary files on the main origin.
     for (const path of ['/.hidden/inside.txt', '/.hidden/extra.txt', '/.git/config', '/node_modules/pkg.js', '/__pycache__/cached.pyc', '/visible/nested.txt']) {
       const response = await get(server.port, path, { headers: { Accept: 'text/html' } });
-      t.eq(`SEC-06 main origin serves hidden ${path}`, response.status, 200);
+      t.eq(`SEC-06 main origin serves hidden ${path}`, [response.status, response.text.length > 0, response.text.includes('data-error-page="1"')], [200, true, false]);
     }
 
     const listing = await get(server.port, '/', { headers: { Accept: 'text/html' } });
@@ -144,7 +142,7 @@ export async function runSec06(t, ctx) {
     const archiveMf = await get(server.port, '/bundle.zip/manifest.mf', { headers: { Accept: 'text/html' } });
     t.includes('SEC-06 archive mf stays source page', archiveMf.text, 'class="source-wrap"');
     const archiveSvg = await get(server.port, '/bundle.zip/docs/evil.svg', { headers: { Accept: 'text/html' } });
-    t.eq('SEC-06 archive svg keeps sandbox CSP', header(archiveSvg.headers, 'content-security-policy'), SVG_CSP);
+    t.eq('SEC-06 archive svg keeps sandbox CSP', header(archiveSvg.headers, 'content-security-policy'), SVG_SANDBOX_CSP);
 
     const epub = await get(server.port, '/reader.epub', { headers: { Accept: 'text/html' } });
     t.eq('SEC-06 epub container redirects to archive listing', epub.status, 301);

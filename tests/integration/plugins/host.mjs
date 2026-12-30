@@ -6,7 +6,6 @@ import {
   makeDir,
   postFormat,
   readTextFile,
-  tempDir,
   waitUntil,
   writeExecutable,
   writeManifest,
@@ -99,7 +98,7 @@ export const features = [
     title: '核心能力与格式化器宿主的组合、状态与诊断',
     browser: false,
     async run(t, ctx) {
-      const tmp = await tempDir('mirador-plg01-');
+      const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg01-work'));
       const configDir = join(tmp, 'config');
       const bin = join(tmp, 'bin');
       const plugins = join(configDir, 'plugins');
@@ -224,7 +223,7 @@ export const features = [
     title: '内置功能常开与格式化器开关隔离',
     browser: false,
     async run(t, ctx) {
-      const tmp = await tempDir('mirador-plg02-');
+      const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg02-work'));
       const bin = join(tmp, 'bin');
       await makeDir(bin);
       const env = { PATH: bin };
@@ -339,7 +338,7 @@ export const features = [
     title: '系统工具探测、外部 manifest 与插件目录',
     browser: false,
     async run(t, ctx) {
-      const tmp = await tempDir('mirador-plg03-');
+      const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg03-work'));
       const configDir = join(tmp, 'config');
       const bin = join(tmp, 'bin');
       const plugins = join(configDir, 'plugins');
@@ -498,7 +497,7 @@ export const features = [
     title: '核心能力与格式化器开关、作用域、设置页卡片与诊断',
     browser: true,
     async run(t, ctx) {
-      const tmp = await tempDir('mirador-plg04-');
+      const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg04-work'));
       const root = ctx.fixtureRoot;
       const configDir = join(tmp, 'config');
       const bin = join(tmp, 'bin');
@@ -510,8 +509,9 @@ export const features = [
         id: 'good', name: 'Good Formatter', extensions: ['good'], command: 'goodfmt',
       });
       await writeText(join(plugins, 'broken.toml'), 'not = [valid');
-      // Global [plugins] is retained in the shared file but must not affect
-      // run-unit composition (documented current behavior).
+      // A legacy shared [plugins] table is ignored silently and never affects
+      // run-unit composition; a run does not rewrite the shared file, and the
+      // next global save drops the table (SET-03).
       await writeText(join(configDir, 'plugins.toml'), '[plugins]\nformat-prettier = false\n');
       const env = { PATH: bin };
       await writeUnitSettings(configDir, 'unit-a', [
@@ -542,8 +542,9 @@ export const features = [
 
           const settingsB = await fetchSettingsHtml(b);
           t.includes('unit B switch for prettier is checked', settingsB.html, 'name="plugin:format-prettier" checked');
+          t.excludes('unit B page does not list a legacy shared [plugins] diagnostic', settingsB.html, '已不再生效');
           t.eq('unit B renders no removed ext feature cards', settingsB.html.includes('data-plugin-id="ext-'), false);
-          t.includes('global [plugins] file is retained unchanged', await readTextFile(join(configDir, 'plugins.toml')), 'format-prettier = false');
+          t.includes('run unit does not rewrite the legacy global [plugins] file', await readTextFile(join(configDir, 'plugins.toml')), 'format-prettier = false');
 
           // Settings page structure, cards, diagnostics and help for unit A.
           await ctx.withPage(async (page) => {
@@ -568,6 +569,7 @@ export const features = [
             t.eq('core-fs card is locked with no switch', [snap.ids['core-fs'].locked, snap.ids['core-fs'].checked], [true, null]);
             t.eq('formatter cards render no dependency chips while core provides their dependencies', [snap.depChips, snap.depProblems], [0, 0]);
             t.eq('core plugin override diagnostic is shown', snap.diagnostics.includes('核心插件 core-fs 不可关闭'), true);
+            t.excludes('shared [plugins] ignore diagnostic is absent from the plugin footer', snap.diagnostics, '已不再生效');
             t.includes('core plugin override diagnostic mentions config', snap.diagnostics, '已忽略配置');
             t.includes('plugin directory path is listed', snap.pluginDir, configDir);
             t.eq('every plugin card exposes a help trigger', snap.triggers, snap.cardCount);

@@ -1,6 +1,21 @@
 import { hasExplicitLanguage, languageOf, whenHljsReady } from "../utils";
 import { highlightInWorker } from "../worker-highlight";
 import type { IslandCleanup } from "../types";
+import {
+  HIGHLIGHTED_EVENT,
+  SOURCE_FORMAT_CHANGE_EVENT,
+} from "./island-events";
+
+const layoutSyncHandlers = new Set<() => void>();
+
+/**
+ * Re-run mounted `#L` target overlays after soft-wrap relayout resized the
+ * gutter anchors. Called explicitly by `source-softwrap.ts` instead of a
+ * synthetic `hashchange` event so only the line-target overlays resync.
+ */
+export function syncSourceLineTargets(): void {
+  for (const handler of Array.from(layoutSyncHandlers)) handler();
+}
 
 /** Center ordinary line anchors; a soft-wrapped line taller than the viewport
  *  must align to its start instead, or its first row would scroll offscreen. */
@@ -15,7 +30,7 @@ function scrollAnchorIntoView(anchor: HTMLElement): void {
 }
 
 function markHighlighted(code: HTMLElement): void {
-  code.dispatchEvent(new CustomEvent("mirador:highlighted", { bubbles: true }));
+  code.dispatchEvent(new CustomEvent(HIGHLIGHTED_EVENT, { bubbles: true }));
 }
 
 function highlightLarge(code: HTMLElement, cancelled?: () => boolean): void {
@@ -112,14 +127,16 @@ export function mountSmallLineTarget(source: HTMLElement): IslandCleanup {
 
   apply();
   window.addEventListener("hashchange", apply);
-  document.addEventListener("mirador:source-format-change", apply);
+  document.addEventListener(SOURCE_FORMAT_CHANGE_EVENT, apply);
+  layoutSyncHandlers.add(apply);
   let cleaned = false;
   return () => {
     if (cleaned) return;
     cleaned = true;
     disposed = true;
     window.removeEventListener("hashchange", apply);
-    document.removeEventListener("mirador:source-format-change", apply);
+    document.removeEventListener(SOURCE_FORMAT_CHANGE_EVENT, apply);
+    layoutSyncHandlers.delete(apply);
     clear();
   };
 }
@@ -546,6 +563,7 @@ export function mountChunkedSource(
     });
   }
   window.addEventListener("hashchange", goHash);
+  layoutSyncHandlers.add(goHash);
   if (window.location.hash) goHash();
 
   let cleaned = false;
@@ -560,6 +578,7 @@ export function mountChunkedSource(
     card?.removeEventListener("scroll", scheduleEnhance);
     window.removeEventListener("resize", scheduleEnhance);
     window.removeEventListener("hashchange", goHash);
+    layoutSyncHandlers.delete(goHash);
     clearTarget();
   };
 }

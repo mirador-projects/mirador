@@ -41,6 +41,9 @@ node tests/check-feature-map.mjs
 section "source contracts"
 node tests/check-source-contracts.mjs
 
+section "test harness selftest"
+node tests/support/harness-selftest.mjs
+
 section "doc links"
 node tests/check-doc-links.mjs
 

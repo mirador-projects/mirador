@@ -12,6 +12,16 @@ export async function runMd04(t, ctx) {
 
   // --- main origin: raw HTML, headings, front matter, extension scope ------
   await withServer({ root }, async (server) => {
+    t.eq(
+      'MD-04 frontmatter-crlf.md fixture really contains CRLF bytes',
+      (await readFile(join(root, 'frontmatter-crlf.md'))).includes(Buffer.from('\r\n')),
+      true,
+    );
+    t.eq(
+      'MD-04 frontmatter-bom.md fixture really starts with a UTF-8 BOM',
+      (await readFile(join(root, 'frontmatter-bom.md'))).subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])),
+      true,
+    );
     const raw = await fetchText(`${server.url}/raw.md`);
     const rh = articleOf(raw.text);
     t.eq('MD-04 raw html page responds 200', raw.status, 200);
@@ -78,9 +88,15 @@ export async function runMd04(t, ctx) {
     const fmCrlf = await fetchText(`${server.url}/frontmatter-crlf.md`);
     t.includes('MD-04 CRLF front matter is consumed', fmCrlf.text, 'id="crlf-heading"');
     t.excludes('MD-04 CRLF front matter leaks title', fmCrlf.text, 'title: CRLF');
+    t.excludes('MD-04 CRLF front matter leaves no carriage returns', fmCrlf.text, '\r');
     t.includes('MD-04 CRLF heading line anchor', articleOf(fmCrlf.text), 'id="L5"');
     const fmEmpty = await fetchText(`${server.url}/frontmatter-empty.md`);
     t.includes('MD-04 empty front matter consumed', fmEmpty.text, 'id="empty-fm-heading"');
+    const fmBom = await fetchText(`${server.url}/frontmatter-bom.md`);
+    t.includes('MD-04 BOM front matter heading renders', fmBom.text, 'id="bom-front-matter-heading"');
+    t.includes('MD-04 BOM front matter keeps raw line anchor', articleOf(fmBom.text), 'id="L5"');
+    t.excludes('MD-04 BOM front matter is consumed', fmBom.text, 'title: BOM Front Matter');
+    t.excludes('MD-04 BOM front matter leaves no BOM in output', fmBom.text, '\uFEFF');
     const fmUnclosed = await fetchText(`${server.url}/frontmatter-unclosed.md`);
     t.includes('MD-04 unclosed front matter becomes rule + text', articleOf(fmUnclosed.text), '<hr data-sourcepos="1:1-1:3" />');
     t.includes('MD-04 unclosed front matter keeps text', fmUnclosed.text, 'title: Unclosed');
@@ -88,6 +104,14 @@ export async function runMd04(t, ctx) {
     const boundary = await fetchText(`${server.url}/boundary.md`);
     t.includes('MD-04 setext heading before front matter', articleOf(boundary.text), '<h2 id="文字"');
     t.includes('MD-04 yaml later in body stays markdown', boundary.text, 'id="title-not-front-matter"');
+    const triple = await fetchText(`${server.url}/triple-dash.md`);
+    t.includes('MD-04 triple dash consumes only the first two blocks', articleOf(triple.text), '<hr data-sourcepos="3:1-3:3" />');
+    t.excludes('MD-04 triple dash leaves no literal fences in body', articleOf(triple.text), '---');
+
+    const emptyHeadings = await fetchText(`${server.url}/empty-headings.md`);
+    t.includes('MD-04 empty headings generate -1', emptyHeadings.text, '<h1 id="-1" data-sourcepos="1:1-1:1">');
+    t.includes('MD-04 empty headings generate -2', emptyHeadings.text, '<h1 id="-2" data-sourcepos="3:1-3:2">');
+    t.includes('MD-04 empty headings generate -3', emptyHeadings.text, '<h2 id="-3" data-sourcepos="5:1-5:3">');
 
     // Extension scope: only .md/.markdown render; .mdx/.mf are source pages;
     // .html/.xhtml are raw top-level documents.
@@ -130,12 +154,17 @@ export async function runMd04(t, ctx) {
     t.includes('MD-04 export route has markdown body', exportPage.text, 'class="markdown-body"');
     const exportMdx = await fetchText(`${server.url}/comp.mdx?__mirador=export`);
     t.eq('MD-04 export route rejects non-markdown files', exportMdx.status, 404);
+    const exportHtml = await fetchText(`${server.url}/page.html?__mirador=export`);
+    t.eq('MD-04 export route rejects HTML files', exportHtml.status, 404);
 
     // Markdown export follows in-root links and is never disabled.
     const docPage = await fetchText(`${server.url}/doc.md`);
     t.includes('MD-04 doc export enables link following', docPage.text, 'data-export-follow-links="1"');
     t.excludes('MD-04 doc export is never disabled', docPage.text, 'data-export-offline-disabled');
-    t.includes('MD-04 raw=1 source page has line anchors', (await fetchText(`${server.url}/doc.md?raw=1`)).text, 'id="L1"');
+    const rawMdSource = await fetchText(`${server.url}/doc.md?raw=1`);
+    t.includes('MD-04 raw=1 source page has line anchors', rawMdSource.text, 'id="L1"');
+    t.includes('MD-04 raw=1 source page offers preview', rawMdSource.text, 'aria-label="预览"');
+    t.includes('MD-04 raw=1 source page uses markdown language class', rawMdSource.text, 'class="language-markdown"');
     const rawHtmlSource = await fetchText(`${server.url}/page.html?raw=1`);
     t.includes('MD-04 HTML raw=1 is a source page', rawHtmlSource.text, 'class="source-wrap"');
     t.excludes('MD-04 HTML raw=1 does not inline the raw document', rawHtmlSource.text, '<h1>HTML Top</h1>');

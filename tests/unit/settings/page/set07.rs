@@ -56,6 +56,45 @@ async fn parses_service_sizes_legacy_flat_fields_and_rejects_bad_input() {
     assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
     assert_eq!(h.stored().max_preview.as_deref(), Some("12K"));
 
+    // Removed second-origin/search fields from an old form or script are ignored
+    // and never written back.
+    let mut removed = h.valid_form();
+    for (key, value) in [
+        ("html_port", "9101"),
+        ("safe", "true"),
+        ("trusted", "true"),
+        ("security_level", "2"),
+        ("no_search", "true"),
+        ("search_scan_files", "999"),
+        ("search_scan_time_ms", "1234"),
+        ("search_max_groups", "9"),
+        ("search_max_hits", "99"),
+        ("search_hits_per_file", "10"),
+    ] {
+        removed.set(key, value);
+    }
+    let saved = h.post(&cookie, &removed, true, &[]).await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+    assert_eq!(saved.json()["ok"], true);
+    let removed_text = h.read_settings();
+    for key in [
+        "html_port",
+        "safe",
+        "trusted",
+        "security_level",
+        "no_search",
+        "search_scan_files",
+        "search_scan_time_ms",
+        "search_max_groups",
+        "search_max_hits",
+        "search_hits_per_file",
+    ] {
+        assert!(
+            !removed_text.contains(&format!("{key} = ")),
+            "removed form key {key} must not be persisted:\n{removed_text}"
+        );
+    }
+
     let before = h.read_settings();
     let file = h.base_dir.join("not-a-dir.txt");
     std::fs::write(&file, "file").unwrap();
@@ -176,26 +215,64 @@ async fn parses_service_sizes_legacy_flat_fields_and_rejects_bad_input() {
         (
             "archive bytes zero",
             Box::new(|f: &mut FormData| f.set("archive_max_bytes_value", "0".to_string())),
-            None,
+            Some("archive_max_bytes_value"),
             "压缩包最大体积上限必须大于 0",
+        ),
+        (
+            "archive bytes malformed",
+            Box::new(|f: &mut FormData| f.set("archive_max_bytes_value", "12X".to_string())),
+            Some("archive_max_bytes_value"),
+            "--archive-max-bytes 必须是 0 或正整数",
+        ),
+        (
+            "archive extracted zero",
+            Box::new(|f: &mut FormData| {
+                f.set("archive_max_extracted_bytes_value", "0".to_string())
+            }),
+            Some("archive_max_extracted_bytes_value"),
+            "压缩包解压后总量上限必须大于 0",
+        ),
+        (
+            "archive entry zero",
+            Box::new(|f: &mut FormData| f.set("archive_max_entry_bytes_value", "0".to_string())),
+            Some("archive_max_entry_bytes_value"),
+            "压缩包单条目大小上限必须大于 0",
+        ),
+        (
+            "archive cache zero",
+            Box::new(|f: &mut FormData| f.set("archive_cache_bytes_value", "0".to_string())),
+            Some("archive_cache_bytes_value"),
+            "压缩包解压缓存上限必须大于 0",
         ),
         (
             "folder zip zero",
             Box::new(|f: &mut FormData| f.set("folder_zip_max_bytes_value", "0".to_string())),
-            None,
+            Some("folder_zip_max_bytes_value"),
             "文件夹打包临时 zip 上限必须大于 0",
         ),
         (
             "format output zero",
             Box::new(|f: &mut FormData| f.set("format_max_output_bytes_value", "0".to_string())),
-            None,
+            Some("format_max_output_bytes_value"),
             "格式化输出上限必须大于 0",
+        ),
+        (
+            "concurrency zero",
+            Box::new(|f: &mut FormData| f.set("format_max_concurrency", "0".to_string())),
+            Some("format_max_concurrency"),
+            "格式化并发数必须大于 0",
         ),
         (
             "concurrency high",
             Box::new(|f: &mut FormData| f.set("format_max_concurrency", "17".to_string())),
             Some("format_max_concurrency"),
             "格式化并发数不能超过 16",
+        ),
+        (
+            "entries zero",
+            Box::new(|f: &mut FormData| f.set("archive_max_entries", "0".to_string())),
+            Some("archive_max_entries"),
+            "压缩包最多条目数必须大于 0",
         ),
         (
             "entries empty",

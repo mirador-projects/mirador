@@ -53,7 +53,7 @@ fn custom_scrollbar_track_thumb_and_fade_css() {
         ".card-scrollbar { position: absolute; z-index: 4; width: 10px; opacity: 0; transition: opacity .12s ease; touch-action: none; }",
         ".card-scrollbar.is-scrolling, .card-scrollbar.is-dragging { opacity: 1; }",
         ".card-scrollbar-thumb { position: absolute; left: 2px; width: 6px; min-height: 24px; border-radius: 999px; background: var(--border-strong); }",
-        ".card-scrollbar.is-dragging .card-scrollbar-thumb { background: var(--muted); }",
+        ".card-scrollbar.is-dragging .card-scrollbar-thumb { background: var(--md-sys-color-outline); }",
         "body.has-card-scrollbar .content-card { scrollbar-width: none; } body.has-card-scrollbar .content-card::-webkit-scrollbar { width: 0; height: 0; }",
         ".totop { position: fixed; right: 22px; bottom: 22px; width: 38px; height: 38px;",
         "@media (hover: hover) { .card-scrollbar:hover { opacity: 1; } }",
@@ -209,10 +209,29 @@ async fn every_page_kind_mounts_totop_and_scrollbar_islands() {
         empty.contains("data-empty-state=\"shallow\""),
         "empty markup: {empty}"
     );
+    // Empty directories have no rows: `dirrows`/`dirzip` stay unmounted so
+    // no return-position record is consumed (BRW-03/BRW-04, D8).
     assert_page_islands(
         &empty,
+        &["totop", "scrollbar"],
+        &["toc", "filetools", "media", "dirrows", "dirzip"],
+    );
+
+    // A directory containing only subdirectories has rows (dirrows/dirzip mount)
+    // but no file row action or island head as a `.more-menu` root, so `more`
+    // must not be listed either.
+    let only_dirs = tempfile::tempdir().unwrap();
+    std::fs::create_dir(only_dirs.path().join("nested")).unwrap();
+    let only_dirs_state = state_for(only_dirs.path());
+    let only_dirs_html = get(&only_dirs_state, "/").await.body;
+    assert!(
+        only_dirs_html.contains("class=\"dir-row\""),
+        "subdirectory row missing: {only_dirs_html}"
+    );
+    assert_page_islands(
+        &only_dirs_html,
         &["dirrows", "dirzip", "totop", "scrollbar"],
-        &["toc", "filetools", "media"],
+        &["more", "toc", "filetools", "media"],
     );
 }
 

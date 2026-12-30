@@ -4,10 +4,30 @@
 //! Moved out of `server.rs` as part of #174 (page shell / PageHead subdomain).
 //! Behaviour, markup, copy and icon mappings are unchanged.
 
+use axum::http::StatusCode;
+use axum::response::Response;
+use serde::Serialize;
+
+use crate::html_escape::escape_html;
+
 use super::document::{DocumentHead, asset_href, document_head};
-use super::*;
+use super::http::html_response;
+use super::url::{RequestRoot, UrlSpace};
+use super::{AppState, csp_header, random_nonce};
 
 pub(super) use super::page_icon::icon;
+
+mod chrome;
+mod error;
+
+pub(super) use chrome::{
+    app_class, gap_crumb_wrap, nav_chrome_html, root_attrs, shell_chrome_json, shell_class,
+    topbar_title_html,
+};
+pub(super) use error::{
+    ERROR_NETWORK_MESSAGE, error_page, error_page_islands, error_page_template, error_page_titled,
+    error_page_titles_json,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PageKind {
@@ -25,6 +45,14 @@ pub(super) struct Page {
     /// True only for the encrypted-archive password prompt; page island
     /// selection uses this explicit flag instead of scanning rendered HTML.
     pub(super) archive_unlock: bool,
+    /// True for an empty directory page: no rows exist, so `dirrows`/`dirzip`
+    /// must not mount and must not consume return-position records.
+    pub(super) dir_empty: bool,
+    /// True when a directory page contains at least one file row. The `more`
+    /// island's root is a row action (`.more-menu`) or the island head; a
+    /// directory containing only subdirectories has no such root, so listing
+    /// `more` would report `island root is missing`.
+    pub(super) dir_has_files: bool,
     pub(super) topbar_title: Option<String>,
     pub(super) gap_crumb: Option<String>,
     pub(super) island_head: Option<String>,
@@ -457,7 +485,7 @@ impl PageHead {
     }
 }
 
-fn page_class(kind: PageKind) -> &'static str {
+pub(super) fn page_class(kind: PageKind) -> &'static str {
     match kind {
         PageKind::Dir => "dir",
         PageKind::Doc => "doc",
@@ -479,10 +507,10 @@ fn page_islands(page: &Page, is_doc: bool, source_lite: bool, show_nav: bool) ->
     if has_island_head {
         islands.extend(["islandhead", "more"]);
     }
-    if page.kind == PageKind::Dir {
+    if page.kind == PageKind::Dir && !page.dir_empty {
         islands.push("dirrows");
         islands.push("dirzip");
-        if !has_island_head {
+        if !has_island_head && page.dir_has_files {
             islands.push("more");
         }
     }
@@ -653,50 +681,20 @@ pub(super) async fn html_page(
     let is_doc = page.kind == PageKind::Doc;
     let has_toc = is_doc;
     let source_lite = page.kind == PageKind::Source && page.body.contains("data-source-lite=\"1\"");
-    let shell_class = if has_toc { "shell has-toc" } else { "shell" };
+    let shell_class = shell_class(has_toc);
     let toc_rail = if has_toc {
         "<aside class=\"toc-rail\" id=\"toc-rail\" aria-label=\"本页目录\"></aside>".to_string()
     } else {
         String::new()
     };
     let page_class = page_class(page.kind);
-    let app_class = if page.gap_crumb.is_some() {
-        "app has-gap-crumb"
-    } else {
-        "app"
-    };
+    let gap_crumb = gap_crumb_wrap(page.gap_crumb.as_deref());
+    let app_class = app_class(page.gap_crumb.is_some());
     let show_nav = root.is_some();
     let islands = page_islands(&page, is_doc, source_lite, show_nav);
     let instance_info = instance_info_html(state, root);
-    let (
-        root_name_attr,
-        root_prefix_attr,
-        root_home_attr,
-        multi_root_attr,
-        nav_api_attr,
-        nav_chrome,
-    ) = match root {
-        Some(root) => (
-            root.display_name.clone(),
-            root.urls.mount_prefix().to_string(),
-            root.urls.root_home().to_string(),
-            if root.urls.is_multi() { "1" } else { "0" },
-            root.urls.nav_api(),
-            format!(
-                "<aside class=\"nav-panel\" id=\"nav-panel\" data-root=\"{root}\" aria-label=\"全站导航\" aria-hidden=\"true\"></aside>\
-                     <div class=\"nav-scrim\" id=\"nav-scrim\"></div>",
-                root = escape_html(&root.display_name)
-            ),
-        ),
-        None => (
-            String::new(),
-            "/".to_string(),
-            "/".to_string(),
-            "0",
-            String::new(),
-            String::new(),
-        ),
-    };
+    let attrs = root_attrs(root);
+    let nav_chrome = nav_chrome_html(root);
     let current_path = match page.kind {
         PageKind::Dir | PageKind::Doc | PageKind::Source => page.rel.as_str(),
         _ => "",
@@ -716,25 +714,11 @@ pub(super) async fn html_page(
         },
     );
     let topbar = topbar_html(
-        &page
-            .topbar_title
-            .as_deref()
-            .map(|title| {
-                format!(
-                    "<div class=\"topbar-title\"><h1>{}</h1></div>",
-                    escape_html(title)
-                )
-            })
-            .unwrap_or_default(),
+        &topbar_title_html(page.topbar_title.as_deref()),
         &instance_info,
         &crate::theme::palette_options_html(),
         root,
     );
-    let gap_crumb = page
-        .gap_crumb
-        .as_deref()
-        .map(|crumbs| format!("<div class=\"gap-crumb\">{}</div>", crumbs))
-        .unwrap_or_default();
     let source_lite_attr = if source_lite {
         " data-source-lite=\"1\""
     } else {
@@ -742,7 +726,7 @@ pub(super) async fn html_page(
     };
     let html = format!(
         "{head}<body data-totop=\"1\" data-page=\"{page_class}\" data-islands=\"{islands}\"{source_lite_attr} \
-         data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\" \
+        data-current-path=\"{current_path}\" data-current-dir=\"{current_is_dir}\" \
          data-root-name=\"{root_name_attr}\" data-root-prefix=\"{root_prefix_attr}\" \
          data-root-home=\"{root_home_attr}\" data-multi-root=\"{multi_root_attr}\" \
          data-nav-api=\"{nav_api_attr}\">\
@@ -751,10 +735,11 @@ pub(super) async fn html_page(
         {nav_chrome}\
          <div class=\"{shell_class}\" id=\"shell\"><main class=\"main\">{body}</main>{toc_rail}</div></div></body></html>",
         current_path = escape_html(current_path),
-        root_name_attr = escape_html(&root_name_attr),
-        root_prefix_attr = escape_html(&root_prefix_attr),
-        root_home_attr = escape_html(&root_home_attr),
-        nav_api_attr = escape_html(&nav_api_attr),
+        root_name_attr = escape_html(&attrs.name),
+        root_prefix_attr = escape_html(&attrs.prefix),
+        root_home_attr = escape_html(&attrs.home),
+        multi_root_attr = attrs.multi,
+        nav_api_attr = escape_html(&attrs.nav_api),
         body = page.body,
         nav_chrome = nav_chrome,
     );
@@ -772,84 +757,14 @@ pub(super) async fn html_page(
         current_path: current_path.to_string(),
         current_is_dir: page.kind == PageKind::Dir,
         needs_highlight: !highlight_css.is_empty(),
-        root_name: root_name_attr,
-        root_prefix: root_prefix_attr,
-        root_home: root_home_attr,
-        multi_root: multi_root_attr == "1",
-        nav_api: nav_api_attr,
+        root_name: attrs.name,
+        root_prefix: attrs.prefix,
+        root_home: attrs.home,
+        multi_root: attrs.multi == "1",
+        nav_api: attrs.nav_api,
     };
     let extra_headers = vec![("Content-Security-Policy", csp_header(&nonce))];
     let mut response = html_response(status, html, is_head, &extra_headers);
     response.extensions_mut().insert(payload);
     response
-}
-
-pub(super) async fn error_page(
-    state: &AppState,
-    root: Option<&RequestRoot>,
-    status: StatusCode,
-    message: &str,
-    is_head: bool,
-) -> Response {
-    let title = match status {
-        StatusCode::FORBIDDEN => "无法访问",
-        StatusCode::BAD_REQUEST | StatusCode::METHOD_NOT_ALLOWED => "请求无法处理",
-        StatusCode::NOT_FOUND => "页面不存在",
-        StatusCode::PAYLOAD_TOO_LARGE => "无法预览",
-        status if status.is_server_error() => "服务异常",
-        _ => "请求无法处理",
-    };
-    error_page_titled(state, root, status, title, message, "", is_head).await
-}
-
-/// Error page variant with a caller-provided heading and an optional next-step
-/// paragraph (used by classified archive errors, #233).
-pub(super) async fn error_page_titled(
-    state: &AppState,
-    root: Option<&RequestRoot>,
-    status: StatusCode,
-    title: &str,
-    message: &str,
-    advice: &str,
-    is_head: bool,
-) -> Response {
-    let home_href = root
-        .map(|root| root.urls.root_home())
-        .unwrap_or_else(|| "/");
-    let advice_html = if advice.is_empty() {
-        String::new()
-    } else {
-        format!("<p class=\"error-advice\">{}</p>", escape_html(advice))
-    };
-    let body = format!(
-        "<div class=\"content-card\"><div class=\"empty-state\" data-error-page=\"1\">\
-         <div class=\"error-icon\">{error_icon}</div><h1>{title}</h1>\
-         <p>{message}</p>{advice_html}<div class=\"page-actions\">\
-         <a class=\"action primary\" href=\"{home_href}\" data-history-back data-history-fallback=\"{home_href}\" data-loading-scene=\"generic\">{back_icon}<span>返回上一页</span></a>\
-         <a class=\"action\" href=\"{home_href}\" data-loading-scene=\"generic\">{home_icon}<span>返回首页</span></a></div></div></div>",
-        error_icon = icon("error"),
-        back_icon = icon("arrow-left"),
-        home_icon = icon("home"),
-        home_href = escape_html(home_href),
-        title = escape_html(title),
-        message = escape_html(message),
-        advice_html = advice_html
-    );
-    html_page(
-        state,
-        root,
-        status,
-        Page {
-            title: title.to_string(),
-            rel: String::new(),
-            kind: PageKind::Other,
-            body,
-            archive_unlock: false,
-            topbar_title: None,
-            gap_crumb: None,
-            island_head: None,
-        },
-        is_head,
-    )
-    .await
 }

@@ -113,11 +113,14 @@ export async function runMed01(t, ctx) {
     // Image bytes that look like text still go out raw under the image MIME.
     const fakePng = await fetchBytes(`${server.url}/fake.png`);
     t.eq('MED-01 text-like .png stays image/png original bytes', fakePng.headers.get('content-type') === 'image/png' && sameBytes(fakePng.bytes, await fixtureBytes(root, 'fake.png')), true);
-    // Known boundary: audio/video extensions are sniffed; text-only bytes become
-    // the text source page instead of raw media bytes.
-    const textlike = await fetchHtml(`${server.url}/textlike.mp4`);
-    t.eq('MED-01 text-like .mp4 currently falls through to the text source page', textlike.headers.get('content-type'), 'text/html; charset=utf-8');
-    t.includes('MED-01 text-like .mp4 source page marker', textlike.text, 'source-wrap');
+    // Audio/video extensions are forced binary by extension: text-looking bytes
+    // are served as raw media bytes with the media MIME, never a source page.
+    const textlike = await fetchBytes(`${server.url}/textlike.mp4`);
+    t.eq('MED-01 text-like .mp4 is served as raw video bytes', [
+      textlike.status,
+      textlike.headers.get('content-type'),
+      sameBytes(textlike.bytes, await fixtureBytes(root, 'textlike.mp4')),
+    ], [200, 'video/mp4', true]);
 
     // HEAD keeps length/type but drops the body.
     const pixelBytes = await fixtureBytes(root, 'pixel.png');

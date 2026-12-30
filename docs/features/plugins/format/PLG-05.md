@@ -30,7 +30,7 @@ integration: tests/integration/plugins/format.mjs
 
 ## 验证映射
 
-- 夹具：[`tests/fixtures/plugins/format/PLG-05/README.md`](../../../../tests/fixtures/plugins/format/PLG-05/README.md)（`data.json`、`data.json5`、`clean.ts`、`Sample.java`、`page.xhtml`、`notes.md`、`config.yaml`、`plain.txt`）。
+- 夹具：[`tests/fixtures/plugins/format/PLG-05/README.md`](../../../../tests/fixtures/plugins/format/PLG-05/README.md)（`data.json`、`data.json5`、`Sample.java`、`page.xhtml`、`notes.md`、`plain.txt`）。
 - 单元测试：`tests/unit_plugins.rs::format::plg_05_providers_priority_candidates`（`tests/unit/plugins/format/plg_05_providers_priority_candidates.rs`）：内置映射矩阵、优先级/同优先级顺序、系统工具始终参与、禁用候选、manifest 多扩展、`provider_by_id`。
 - 集成测试：`tests/integration/plugins/format.mjs` 的 `PLG-05`：真实二进制 + 受控 PATH + manifest 验证各语言候选链与禁用后的候选变化。
 - 实现入口：[`src/plugin.rs`](../../../../src/plugin.rs)（`FormatProvider::matches`、`format_providers`、`format_provider`、`provider_by_id`）、[`src/plugins/format/`](../../../../src/plugins/format)、[`src/plugin/discovery.rs`](../../../../src/plugin/discovery.rs)（系统工具与 manifest provider 生成）。

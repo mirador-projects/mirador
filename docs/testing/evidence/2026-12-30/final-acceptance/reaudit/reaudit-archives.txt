@@ -1,0 +1,419 @@
+# 独立复审报告：archives + media + export（ARC-01..06 / MED-01..03 / EXP-01..05）
+
+- 复审日期：2026-12-30
+- 复审身份：独立复审员（新开会话，不沿用原审计/修复代理结论）
+- 基线：`HEAD dd358de` + 当前工作树 Wave 1–4 全部未提交修复（工作树为准）
+- 环境：macOS arm64（Darwin）、Node v22.22.3、7-Zip 26.06、`target/release/mirador`（2026-12-30 00:41 构建）
+- 只读约束：除本文件 `.logs/audit/reaudit-archives.md` 外未修改任何仓库文件；未 commit/push；对抗探针均在 `/tmp` 创建临时归档/目录并已清理。
+- 输入：`.logs/audit/archives-media-export.md`（F-01..F-19、A-01..A-04）、`BACKLOG.md`、`REMEDIATION-PLAN.md`、`DECISIONS.md`、`wave2-archives-media-export.md`、Wave 3 报告/证据、`wave4-test-contracts-log.md`、`docs/features/{archives,media,export}/**`、`tests/**`、`src/**`、`web/src/**`、`.github/workflows/ci.yml`。
+- 口径：原报告「高/中/低」；新问题按 P0/P1/P2/P3（P0/P1＝假绿/安全/回归/flaky 级别阻断，P2＝错误分类/契约违反/信息泄漏，P3＝文档/映射/局部问题）。
+
+## 0. 总结论
+
+**总体结论：FAIL（不建议此刻清零）**
+
+说明（避免误读）：
+
+1. **原审计 19 条 finding（F-01..F-19）全部关闭，0 条 open**；原报告的 4 条架构观察（A-01..A-04）也逐条核对并给出结论。原 `archives-media-export` 域不存在「修复未做/做错」的条目。
+2. **修复本身未发现回归或假绿**：本域 14 个集成场景与 92 个 Rust 单元测试由我独立复跑全部通过；`check-feature-map` / `check-source-contracts` / `check-code-standards` / `check-doc-links` / CSS/JS 基线通过。
+3. 但按 `REMEDIATION-PLAN.md §8.3` 的零遗留退出条件（「独立复审：原问题全部关闭，**未发现新的 P0/P1/P2 问题**」），本次**新发现 2 条 P2 产品缺陷（N-1、N-2）**，均可用真实二进制稳定复现；其中 N-2 会在错误页/JSON 中回显底层 decoder 原文与服务器临时解压路径，直接违反 ARC-03 规范第 27 行的既有契约。另有 7 条 P3 文档/映射/工具链记录（N-3..N-9）。
+4. 结论按口径拆分：
+   - **仅按「原 19 条 finding 是否关闭」：PASS（19/19，通过；PASS-with-minor 级别的 P3 记录见 N-3..N-9）**。
+   - **按计划 §8.3 清零口径：FAIL**——N-1/N-2 为新的 P2，需修复/决策并补对抗测试、同步 P3 后再复审。
+5. 建议清零：**暂不建议**。N-1/N-2 修复面很小（错误分类收窄 + 禁止回显非预算错误原文 + 4 组对抗用例），修完后可快速复审清零。
+
+## 1. 验证命令与结果（本次独立执行）
+
+### 1.1 Rust 单元（本域 target）
+
+```bash
+cargo test --test unit_archives --test unit_media --test unit_export --locked
+```
+
+结果：
+
+| target | 结果 |
+|---|---|
+| `unit_archives` | **53 passed / 0 failed / 0 ignored**（另跑 `cargo test --test unit_archives` 复核） |
+| `unit_media` | **22 passed / 0 failed / 0 ignored** |
+| `unit_export` | **17 passed / 0 failed / 0 ignored** |
+
+### 1.2 功能集成（真实 release 二进制 + 真实 Chrome，`--jobs 1`）
+
+```bash
+node tests/run-feature.mjs ARC-02 ARC-03 ARC-05 MED-01 MED-02 MED-03 EXP-02 EXP-03 EXP-05 --jobs 1
+node tests/run-feature.mjs ARC-01 ARC-04 ARC-06 --jobs 1
+node tests/run-feature.mjs EXP-01 EXP-04 --jobs 1
+node tests/run-feature.mjs MED-02 --jobs 1          # 复核 SKIP 行
+```
+
+结果：
+
+| 批次 | 功能点 | 断言 | 结果 |
+|---|---|---|---|
+| 批次 1 | 9（ARC-02/03/05、MED-01/02/03、EXP-02/03/05） | **1302 passed / 0 failed**，0 zero-assertion | PASS（105.4s；ARC-03 含真实 7z 200 MiB 高字典） |
+| 批次 2 | 3（ARC-01/04/06） | **508 passed / 0 failed**（ARC-06 148；ARC-01/04 与 Wave 2 计数 212/148 合计一致） | PASS（5.5s） |
+| 批次 3 | 2（EXP-01/04） | **99 passed / 0 failed**（EXP-04 52） | PASS（24.9s） |
+| MED-02 复核 | MED-02 | **107 passed / 0 failed**，日志无 `SKIP` 行（本机 Chrome 可解码，播放断言真实执行） | PASS |
+
+> 注：本域 14/14 功能点均独立复跑；MED-03 单场景 95、ARC-06 148、MED-02 107 与 Wave 2/4 后计数一致。最终全量 620/1 ignored、93 features / 10370 assertions 由 Lead 负责，本复审未重跑全量。
+
+### 1.3 静态门禁
+
+| 命令 | 结果 |
+|---|---|
+| `node tests/check-feature-map.mjs` | **OK：13 categories, 21 subcategories, 93 features, 1604 branch rows, 93 integration scenarios** |
+| `node tests/check-source-contracts.mjs` | **OK（64 checks）** |
+| `node tests/check-code-standards.mjs` | **OK**（生产 194 文件 / 测试 289 文件 / 生产函数 2373；超限 0，与基线一致） |
+| `node tests/check-doc-links.mjs` | **OK（2510 checked）** |
+| `node tests/check-css-baseline.mjs` | **OK**（17 stylesheets；594 覆盖在预算 594 内） |
+| `node tests/check-js-baseline.mjs` | **OK**（target chrome111；API baseline 111+） |
+
+### 1.4 本域运行后的临时目录
+
+- 本域集成运行后没有新增 `mirador-fx-{ARC-01..06,MED-01..03,EXP-01..05}-*` 残留（现有 3 个 `mirador-fx-MED-02-*` 为 12-29 22:36 及更早的调试残留，早于本次复审；`mirador-fx-*` 总量 1648 多为 12-26 旧批次/其他域调试残留）。未发现本域清理泄漏。
+
+## 2. 原 finding 逐条判定（以当前工作树为准）
+
+判定：`fixed+verified`＝有可复现证据的修复；`fixed+verified（边界接受）`＝行为/映射已修，剩余部分有明确理由；`open`＝未修复。
+
+| 编号 | 原级别 | 判定 | 独立核对证据 |
+|---|---|---|---|
+| F-01 | 中 | **fixed+verified** | 夹具 `plain-outer-encrypted.zip` 内层实际成员为 `docs/`、`docs/note.txt`、`docs/page.html`、`docs/style.css`、`pic.png`、`secret.md`（无 `inner.md`，`python3 zipfile` 复核）；单元 `tests/unit/archives/browse/arc_02_nested_depth.rs:515-537` 断言提示页含 `secret.md`/`AES ZIP 秘密` 均不出现；集成 `_browse-02.mjs:161-169`、`_browse-05.mjs:201-210` 同样检查 `secret.md` 与正文标记；`ARC-02.md` 已改为 `secret.md`。三处与夹具一致，不再恒真。 |
+| F-02 | 中 | **fixed+verified** | `_preview-med03.mjs:629-637` 在按空格前取 `beforeSpace = await viewerState(page)`，按键后比较 `spaceOnImage.transform === beforeSpace.image.inline`；本次 MED-03 场景 95 断言通过。 |
+| F-03 | 中 | **fixed+verified（三项均修）** | 见 §3.1：D3（文本样音视频强制二进制）、D4（ZIP 重复路径拒绝/方法 99 归“暂不支持”）、D5（导出媒体绝对化）均生产代码 + 测试 + 规范/夹具同步，独立运行通过。 |
+| F-04 | 中 | **fixed+verified** | `tests/unit/export/web/exp_05_offline_package_tokens_security.rs:260-313` 在临时 root 创建 `escape.md -> ../outside.md` 与 `escape-dir -> ../outside-dir`，断言包内无 `outside`/`escape` 成员、逐成员无 `OUTSIDE SECRET`/`OUTSIDE DIR`、`index.html` 不把两者重写为包内页；`unit_export` 17 passed。 |
+| F-05 | 中 | **fixed+verified（残余负向窗口已注释）** | `_browse-05.mjs:344-351` 日志改为轮询 `routeCount`（25ms、3s deadline）替代 `sleep(300)`；`_preview-med02.mjs` 仅剩 150ms 负向窗口与播放推进的 120/150ms（注释齐全）；`_preview-med03.mjs` 仅剩 220ms 不自动播放、450ms 关闭重开窗口（真实计时，规范已知边界）；`_preview-helpers.mjs:29-35` 新增单 macrotask `settle`。未发现仍以固定 sleep 作为正向同步的残留。 |
+| F-06 | 低 | **fixed+verified** | `sha256sum`：ARC-04/ARC-06 的 `trusted-links.tar.gz` 均为 `b65b5a78…f3cace`；`tar tzvf` 15 成员含 `escape-link -> ../outside-secret`、`hard-copy.md`、`missing-hard`；`ARC-06/README.md` 说明与 ARC-04 一致；跳过提示 5→6（`_browse-06.mjs:225`、`arc_06_preview_nav_folder_zip.rs:663-669`）；`ARC-06.md:48` 已限定 `trusted-links.tar.gz` 并注明 `links.tar.gz` 属 ARC-04。 |
+| F-07 | 低 | **fixed+verified** | 实际成员：`trusted-links.zip` 12 项无 `docs/rel.md`/硬链接；`trusted-links.7z` 10 项无 `docs/rel.md`/硬链接；`links.7z` 5 项无 `link-hard`。`ARC-04/README.md`、`ARC-04.md:76` 按 tar/zip/7z 分别限定；`arc_04_links_containment.rs:209-260` 只在 tar 断言对应成员；Unix-only 测试内已无 `cfg!(windows)` 死分支。 |
+| F-08 | 低 | **fixed+verified** | MED-01 README 已无 `sample.png`；grep 全仓 `sample.png` 仅无本域引用；`_preview-med01.mjs` 30 行媒体清单与夹具一致，场景通过。 |
+| F-09 | 低 | **fixed+verified** | ① `_web-01.mjs:203-204` 已拆成独立 `state.text > 0`，无自引用字段；② `_web-01.mjs:168-169` 用 `menu.getBoundingClientRect()` 与 `innerWidth/innerHeight` 断言菜单在视口内（`left/top >= 7`、`right/bottom <= vw/vh-7`）；③ `_browse-01.mjs:64-70,138-141` 与 `arc_01_format_paths.rs:430-452` 做容器/条目原字节 `Buffer.equals`/`Vec` 相等；④ `_browse-06.mjs:176-178` 的 `page.xht` 实际存在于 `xhtml.zip`（`python3 zipfile` 复核）。 |
+| F-10 | 低 | **fixed+verified** | `arc_05_encrypted_unlock.rs:661-736` 覆盖 `path` 8192（404）/8193（400 压缩包路径不正确）、`query` 4096（200 ready + redirect 保留）/4097 与非 ASCII（400 地址格式不正确）、原生空密码（200 原地重渲染、含“请输入密码”、无 Cookie）；集成 `_browse-05.mjs:105` 复验原生空密码。 |
+| F-11 | 低 | **fixed+verified** | `_preview-med03.mjs:131-133` 覆盖 `=`/`_`；`:175` 大写 `R`、`:470` 大写 `F`、`:506` 大写 `W`；MED-03 95 断言通过。 |
+| F-12 | 低 | **fixed+verified** | `_web-04.mjs:197-221` 记录 12 步完整 Tab 序列并断言循环回 `export-confirm-continue`，Shift+Tab 首尾回绕有独立断言；`:430-433` 失败复制后等待 `data-copy-state=idle`、文案/aria 恢复。EXP-04 52 断言通过。 |
+| F-13 | 低 | **fixed+verified（文档边界同步）** | EXP-02 `_web-02.mjs:118-172` 用 MutationObserver 记录阶段，断言 `等待图片`、`编码图片`、数值单调、含 4 与 ≥50；EXP-02 README 补 `mid.md` 与阶段文案；EXP-01 `_web-01.mjs:61` 断言离线项 `disabled=false`、`aria-disabled=null`、无“不可用”文案；MED-02 `_preview-med02.mjs:182` 真实点 `.meta-size`，`:619-649` 覆盖 Ctrl/Meta/Shift/Alt 在导航与目录行；更多面板事件级校验在 MED-02 README/规范明示边界。 |
+| F-14 | 低 | **fixed+verified** | `arc_02_nested_depth.rs:15-28` 新增 `--archive-max-depth` 1–5 接受与 0/6/abc/-1 拒绝（0/6/abc 点名参数）；`_browse-02.mjs:22-30` 集成补 `abc`；`ARC-03.md:50` 移除 `evil-nested` 并注明归 ARC-02。 |
+| F-15 | 低 | **fixed+verified（窄协议接受边界）** | `med_03_keyboard_focus_fullscreen_motion.rs` 由 234 行/6 测试收敛为 106 行/2 测试：仅保留 10 个 `data-media` 动作名与 12 个可访问标签的窄协议契约（`:45-106`），删除压缩 `app.js`/`app.css` 的键名、CSS、计时器、偏移窗口断言；行为改由 `_preview-med03.mjs` 真实 Chrome 断言（键位/别名、Tab 焦点环与无 outline、全屏、关闭动画/兜底、减动效、ARIA 动态状态）覆盖。剩余 2 个构建产物字符串匹配属 Wave 4 日志明示的接受边界，规范 `MED-03.md:63,79` 已记录。**注：分支矩阵自动化列未同步，见新发现 N-3。** |
+| F-16 | 低 | **fixed+verified** | `startImageOrigin` 与 `_web-helpers.mjs` 的 `node:http` import 已删除（grep 零命中）；`_web-02.mjs`/`_web-03.mjs` 未用 import 清理；CORS 成功/失败、data URI/绝对 URL 回退、MIME 嗅探、`credentials: 'same-origin'`、AbortSignal、`exportRuntimeScript` 转义、`safeName` 改由 `_web-pure.mjs` 在 Node 中加载真实 TS 模块行为断言（`:102-184`），比原源码契约更强。**注：EXP-03 夹具 README 未同步，见 N-7。** |
+| F-17 | 低 | **fixed+verified** | `_browse-03.mjs:254-314`：运行时写入 200 MiB 真实文本（72 字节重复行 + `HIGH-DICT-7Z-END-MARKER`），`7z a -t7z -m0=lzma2:d=256m -mx=1` 生成归档，先 `7z t` 校验完整性，再解析 `7z l -slt` 的 `Method = LZMA2:28` 并断言字典 `≥128 MiB`，随后真实服务返回 400“压缩包超出资源限制”文案；`7z` 缺失/生成失败抛错显式失败（`:257-260`），CI Linux job 安装 `p7zip-full`（`.github/workflows/ci.yml:88-104`）。本机 7-Zip 26.06 下 ARC-03 通过。单元另用真实 7z 容器（`sevenz_rust2::ArchiveWriter`，COPY，2×~1.55 MB 真实文本 + 结束标记）覆盖容器/单条/总量/条目数 413（`arc_03_budget_cache_errors.rs:1214-1376`）。**注：本地 `7z` 前置依赖未在测试 README/AGENTS 记录，见 N-8。** |
+| F-18 | 低 | **fixed+verified（Windows 分支静态核对）** | `arc_04_links_containment.rs:307-345` 的 `#[cfg(not(unix))]` 单元直接断言 `trusted-links.zip`（skip 8、entries 12）与 `trusted-links.7z`（skip 5、entries 10）；`ARC-04.md:76` 与 README 明确 Windows 集成分支不在 CI；我没有 Windows 运行环境，结论基于代码/配置静态核对。 |
+| F-19 | 低 | **fixed+verified（接受边界）** | `_preview-helpers.mjs:38-44` 的 `skipNote` 在条件分支前输出可检索 `SKIP ...` 行且保留 `t(..., true)` 计数；条件分支在 MED-02/03 调用点均配对；规范/README 已写明“不改变 runner 通过计数”。本机 Chrome 可解码，MED-02 复核无 `SKIP` 行（即播放断言真实执行）；原始 finding 的“至少输出可检索 SKIP 行”已满足，runner 级 skip 统计未做，属明确接受边界。 |
+
+### 2.1 架构观察 A-01..A-04
+
+| 编号 | 判定 | 说明 |
+|---|---|---|
+| A-01 扩展/MIME 多表 | **已收敛（fixed）** | `src/file_types.rs:99-107` 的 `CLASSIFIED` 是 image/video/audio/html/xhtml/md/pdf 唯一分类源；`src/server/mime.rs:23,54-62` 直接按 `FileClass` 强制媒体为 Binary；`src/server/media_files.rs:10-12` 为薄封装；`tests/unit/media/preview/med_01_identity_bytes_mime_security.rs:565+` 表驱动遍历 `file_types::entries()` 校验行/导航/MIME/下载一致性。 |
+| A-02 离线映射失败静默回退 | **仍为接受边界** | `src/server/browse/archive_offline.rs:39-60` 在 `strip_prefix`/空路径失败时返回 `None` 回落普通文件流水线；`EXP-05.md` 已知边界已写明“退回按真实 root 解析、包内仅 `_mirador/*` 共享资产”。属防御路径，无行为测试（无法由公开入口稳定构造）。未判为缺陷，建议后续若改解压树布局时补日志/用例。 |
+| A-03 导出双实现 | **仍为接受边界** | 单文件 HTML 走 `web/src/islands/export/**`，离线包走 `src/offline*`；差异（离线包不绝对化根外链接、单文件导出绝对化原始媒体）已在 `EXP-03/EXP-05` 已知边界分别记录并有行为断言。架构合并未做，不影响本轮结论。 |
+| A-04 归档安全不变量分散 | **映射已修，无新缺陷** | 安全不变量仍跨 `archive.rs`/`extract.rs`/`archive_access.rs`/`archive_walk.rs`/`archive_unlock.rs`/`browse`；功能点归属已按 F-14 修正；跨功能交叉引用见 ARC-02/ARC-03/ARC-04。 |
+
+## 3. 重点修复的独立核对
+
+### 3.1 D3 / D4 / D5（F-03 三项）
+
+- **D3 文本样音视频强制二进制（MED-01）**
+  - 实现：`src/file_types.rs:99-107` 将 `mp4/m4v/webm/ogv/mov` 与 `mp3/wav/ogg/oga/flac/m4a/aac/opus` 归为 Video/Audio；`src/server/mime.rs:54-62` 对 `Image|Video|Audio` 一律返回 `Kind::Binary` + `guess_binary_mime(&ext)`，不再进入文本嗅探；`media_kind`/row/nav/html 均查询同一登记表。
+  - 证据：夹具 `textlike.mp4` 内容为无 NUL 文本 `plain text pretending to be video\n`；单元 `med_01_identity_bytes_mime_security.rs:147-170` 断言 `textlike.mp4`/`textlike.wav` 返回 `video/mp4`/`audio/wav`、原字节；集成 `_preview-med01.mjs:118-122` 断言 200 + `video/mp4` + 逐字节相等；本次 `unit_media` 22 passed、MED-01 场景通过；另在 9 功能批次中 `MED-01` 459 断言通过。
+  - 范围边界：`MED-01.md:12` 明确登记表之外的图标类扩展（`tif/heic/m4b/avi`）不是媒体行、保持普通回退；实测其文本样字节仍按普通嗅探进入源码页（见 N-6），真实二进制字节仍为二进制——与“强制媒体二进制”范围一致，但规范“二进制回退”措辞不准。
+
+- **D4 ZIP 重复路径 / 不支持方法（ARC-03）**
+  - 实现：`src/archive/extract.rs:315-320` 在解压前用 `ZipArchive::has_duplicate_names()` 拒绝重复名（“压缩包包含重复路径”）；`Budget::add_entry`（`src/archive.rs:850-867`）继续对归一化后重复路径兜底；方法 99 由 `zip_entry_error`/`seven_z_error` 得到包含 `compression method not supported` 的消息，`ArchiveError::copy()`（`src/archive.rs:268-277`）命中 `unsupported/not supported` → “暂不支持这种压缩格式”，不泄漏英文原文。
+  - 证据：夹具 `duplicate.zip` 确有 2 个 `dup.txt`（Python zipfile 复核）；`unsupported-method.zip` 条目 `data.txt` `compress_type=99`；单元 `arc_03_budget_cache_errors.rs:469-492,1032-1046`；集成 `_browse-03.mjs:71-90`；本次 ARC-03 场景通过。**规范残留矛盾见 N-4。**
+  - 新发现关联：加密 ZIP 的路径安全错误会被错误映射为“密码不正确”（N-1）。
+
+- **D5 导出媒体绝对化（EXP-03）**
+  - 实现：`web/src/islands/export/standalone.ts:127-167` 对 Markdown 页与 HTML 页都调用 `absolutizeAttributes`，选择器含 `audio[src]/video[src]/audio source[src]/video source[src]/track[src]/iframe[src]/frame[src]/embed[src]/object[data]/video[poster]`（HTML 页另含 `link[href]/area[href]`）；`assets.ts:423-434` 只对 http(s) 可解析目标绝对化。
+  - 证据：集成 `_web-03.mjs:404-416` 断言 HTML 页 `video/audio/iframe` 绝对化且 module/json 脚本保持外链；`:434-437` 断言根 Markdown 缺失媒体导出为 `src="<server>/anim.gif"` 且不含相对 `src="anim.gif"`；本次 EXP-03 场景通过（批次 1）。规范 `EXP-03.md` 行为/矩阵/已知边界与 README 已同步“根 Markdown 原始媒体/iframe 同样绝对化”。
+
+### 3.2 D12 真实 7z 高字典 / 大归档真实数据
+
+- 高字典：见 F-17 证据；本次 `ARC-03` 通过说明本机实际生成成功（`LZMA2:28`、字典 256 MiB），`7z t` 通过，服务端返回 400 资源限制文案；无 `mem_limit`/`MemLimited` 泄漏（`_browse-03.mjs:311-313`）。注意代码断言是解析出的字典字节数 `>= 128 MiB`（`_browse-03.mjs:301-307`），并非硬编码 `28`；在 200 MiB 载荷下 7z 实际输出 `LZMA2:28`（256 MiB），满足 D12「字典 ≥128 MiB」要求，且 `-m0=lzma2:d=256m`、`-mx=1` 与 200 MiB 真实文本/结束标记均在工作树测试内。
+- 大归档真实数据：`_browse-large-fixtures.mjs:144-161` 用确定性 PRNG 生成真实高熵文本并列行 + `END ...` 结束标记；ZIP 为真实 stored ZIP（CRC/中央目录完整）；tar.gz 为手写 ustar + `zlib.gzipSync`；ARC-03 断言容器/单条/总量/条目数 413、大容器/条目下载 `Content-Length` 与逐字节一致；ARC-06 断言真实 ~330 KiB Markdown / ~371 KiB 文本条目完整渲染、分块与结束标记、下载逐字节一致，以及 ~4 MiB 真实文件夹 ZIP 的 2M/8M 阈值。本次 ARC-03/ARC-06 均通过。
+- 边界：`nested-budget.zip/big.tar`（声明 100 MB+1 的截断 tar）与 `high-dict.tar.xz` 仍在仓库；前者属“声明 vs 实际”边界样例，规范已记录；后者经 `xz -lvv` 复核是真实 xz 流（`--lzma2=dict=256MiB`、14.5 KiB 真实 tar），不是伪造头（见 N-9 措辞）。`high-dict.7z` 仅在集成运行时生成，不入仓库。
+
+### 3.3 A3b 离线链接 / `resolve_doc_link` / 路径边界
+
+- 单一路径：`src/path_policy.rs:233-253` 定义 `LinkRules::MARKDOWN`（双次严格解码、反斜杠字面、整体 trim、不拒 NUL）与 `LinkRules::OFFLINE`（单次有损、`\` 分段、路径 trim、拒 NUL/解码后绝对路径）；`resolve_doc_link`（`:344-397`）统一处理空/`#`/`//`/scheme/suffix/`.`/`..`/根相对/编码越根。
+- 调用点只剩三处：`src/render.rs:411-...`（MARKDOWN）、`src/offline.rs:79-84`（文档/资源收集）、`src/offline/rewrite.rs:66-90`（HTML/CSS 重写）。未发现第二套相对链接折叠实现。
+- 测试：`tests/unit/markdown/render/md_03_links_images_autolinks.rs:255-337` 表驱动覆盖 MARKDOWN/OFFLINE 差异（`\` 分段、`%2f`、`%252e%252e`、`%FF` 有损替换、NUL、绝对 `//x`、`file:///`、`.`/`/`、`?` suffix 保留）；`exp_05_offline_package_tokens_security.rs:400-497` 断言 Markdown 与 HTML 链接重写、越根/编码越根不进入包、`./`/`/`/query-only 保持、外部 scheme 保持；`:260-313` 覆盖 root 外软链接、`:317-397` 覆盖入口/目录穿越；`:776-849` 覆盖归档虚拟入口（解压树为 root、不混入真实 root）。本次 `unit_export`/`unit_markdown` 相关断言与 EXP-05/ARC-06 集成通过。
+- `safe_canonical`（`src/offline.rs:284-290`）先 `normalize_rel` 严格相对校验，再 canonicalize + `is_contained`；`safe_file`/`safe_dir` 只在 containment 后按文件/目录筛选，与 EXP-05 规范一致。未发现新的路径边界缺口。
+- 已知行为差异（与 `EXP-05.md` 一致）：离线包对 root 外链接保留根相对原样且 `file://` 不可跳转（没有 origin 可用）；单文件导出会将根外/原始媒体绝对化。属已记录设计边界，不是不一致缺陷。
+
+### 3.4 MED-03 去除 `app.js` 压缩字符串后的覆盖
+
+- 单元：`tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs` 只剩 2 个测试（`data-media` 动作名 10 个、可访问标签 12 个 + `预览 ` 前缀 + `1:1`），`:45-106`；原压缩 CSS/JS token、偏移窗口、键名/计时器/ARIA 字符串测试均已删除。
+- 浏览器行为覆盖核对（`_preview-med03.mjs`，本次 95 断言通过）：
+  - 键盘/别名：`+`、`-`、`=`、`_`（`:126-133`）、方向键/Shift、`0/1`、`r`/`R`（`:166-175`）、`f`/`F`（`:463-470`）、`w`/`W`（`:498-506`）、PageUp/PageDown、空格规则（dialog/媒体自身/工具条按钮，`:327-365`）、快速 PageDown（`:656-662`）。
+  - 焦点环/对话框：Tab 14 步循环（`:613-621`）、工具条按钮 `:focus-visible` + `outline-style: solid` + `outline-width ≥2` + `outline-offset: 2px`，聚焦 dialog 自身 `outline: none`（`:622-627`）。
+  - 全屏：原生全屏进入/退出/标签同步/重 fit/`Esc` 先退全屏再关、`f`/`F`、拒绝与不支持（`:438-521`）；网页全屏铺满/`aria-pressed`/标签/重 fit（`:476-508`）。
+  - ARIA：`aria-modal=true`、`aria-label`（`:88,610-611`）、`aria-live=polite`（`:85-87`）、`aria-pressed`（`:489-506`）、按钮动态标签（`:363,445,453,467,520`）。
+  - 关闭/减动效：140ms + backdrop 0.14s、stalled promise 200ms 兜底（`:528-572`）、Esc 回焦/按钮与背景回 body（`:545,574-584`）、reduced-motion（`:586-604`）、快速关闭重开（`:641-653`）。
+- 结论：行为覆盖充分，不因单元删除而失守；**但分支矩阵 4 行仍标“单元/集成 + 单元”，见 N-3**。
+- 其余删除的压缩字符串断言（MED-03 焦点样式/打印）由 `_interaction-09.mjs`/EXP-02 打印场景承担；本次未单独跑 UI-09（域外），但本域 EXP-02 打印场景通过。
+
+### 3.5 EXP-02 / EXP-03 纯函数与 CORS / 转义
+
+- `_web-pure.mjs` 经 esbuild 打包真实 `web/src/islands/export/{embed,render}.ts` 后在 Node 执行，只桩 `fetch`/`FileReader` 网络边界（`:15-63`），无源码字符串断言：
+  - EXP-02：`safeName`（路径/控制字符替换、CJK/空格、空回退）、`DEFAULT_EXPORT_MAX_BYTES/PAGES/DEPTH`、`readExportMax*` 非法/零值、预算预留/释放/超限回调、`MAX_SIDE=16000`/`MAX_AREA=120000000`/`MAX_SCALE=2`/`IMAGE_WAIT_MS=3000`/`EXPORT_FETCH_TIMEOUT_MS=3000`（`:68-100`）。
+  - EXP-03：`sniffImageMime` 7 种格式、`normalizeImageMime`/`imageMimeFromUrl`、`exportRuntimeScript` 对 `<`/U+2028/U+2029 转义且不含内嵌 `</script>`（`:121-126`）；data URI/`#`/`javascript:` 不 fetch；跨源可达图片 → data URI 且 `credentials=same-origin` + AbortSignal（`:145-154`）；网络失败/非图片/超预算回落解析后的绝对 URL 并回报 missing；`over-budget` 不残留用量（`:156-184`）。
+- 集成补充：`_web-02.mjs` loading dock 阶段/单调/4%/≥50%、3 秒等待上限、PNG 2x/白底/色板、打印 PDF、done lock；`_web-03.mjs` 资源 data URI 字节、`file://` 零外部请求、HTML 页切换、CORS 失败路径（不可达外部 URL 保留绝对 URL）、原始 Markdown 媒体绝对化。本次 EXP-02/03 场景均通过。
+- 结论：F-16 的 CORS 成功分支已从“仅源码契约”升级为真实 TS 模块行为断言；转义/嗅探/文件名净化不再是源码字符串锁定。
+
+### 3.6 ARC-06 / EXP-05 / `export_route.rs` 迁移后行为
+
+- `export_route.rs` 与迁移前 `content.rs` 的 `offline_package`/`offline_package_with_source` 实现逐行等价（对照 `git show HEAD:src/server/content.rs:406-...`）：token 优先、`prepare=1` 必需、HEAD 405、`build_zip` 在 `spawn_blocking`、失败 500 JSON、`store_zip_token` 溢出 413、下载名取虚拟 rel 词干。`file_service.rs:76-93` 与 `browse.rs:154` 调用点明确；`archive_offline.rs` 继续用最内层解压树 root + `strip_prefix` 入口，门禁与普通入口共享同一 `offline_package_with_source`。
+- 行为证据：EXP-05 单元 `:776-849` 归档虚拟入口（嵌套最内层、不混入真实 root、非 Markdown 门禁）与集成 `_web-05.mjs:169-195`（`files=7`、条目集合、包内相对链接）；ARC-06 `sample.zip`/`nested.zip` 离线入口与文件夹打包（本次 ARC-06 148 断言通过）；`_browse-06.mjs` 真实大条目/大文件夹断言；本次未发现迁移导致的行为差异。
+- `EXP-05` 已知边界（TTL 600s/池 8 条由源码契约 + 单元/集成覆盖、归档映射失败回落）与规范一致；`ZIP_TOKEN_TTL=600`/`MAX_ZIP_TOKENS=8` 由 `check-source-contracts.mjs` 固定。
+- ARC-06：`trusted-links.tar.gz` 已对齐 ARC-04（跳 6、硬链接入包）；`xhtml.zip/page.xht` 真实；`folders.zip` 空目录/隐藏/`.env`、真实 `docs/real-only.md` 隔离均有断言；真实大条目/大文件夹本次通过。未发现新问题。
+
+## 4. 新发现问题
+
+### N-1 [P2] 加密 ZIP/7z 的非密码提取错误被误报为“密码不正确”，违反 ARC-03/ARC-05 的错误分类契约
+
+- **类型**：产品错误分类（加密路径）；规范不变量违反。
+- **契约**：`docs/features/archives/browse/ARC-03.md:21` 规定“经过软链接的路径 → 压缩包内路径不安全”；`:25` 规定“`PasswordRequired`/`BadPassword`：仅由加密条目或密码校验产生，不用于分卷/损坏/格式错误”；`ARC-05.md:12` 重申“`PasswordRequired` 与 `BadPassword` 只用于密码场景；多卷、损坏、格式错误不会被误报为密码问题”。
+- **根因**：
+  - ZIP：`src/archive/extract.rs:379-381` 对加密条目把 `write_file` 的任何 `ArchiveErrorKind::Other` 映射为 `ArchiveError::bad_password()`。而 `write_file` 在 `ensure_real_parent`/`existing_symlink` 中返回的就是 `Other`（`extract.rs:113-118`，消息“压缩包包含经过软链接的路径”），文件与目录冲突也返回 `Other`（`:71`“路径已被普通文件占用”）。
+  - 7z：`src/archive/extract.rs:624-629` 对提供了密码时的任何 `write_file` `Other` 错误包装成 `sevenz_rust2::Error::MaybeBadPassword`，随后 `seven_z_error`（`:522-543`）映射为 `BadPassword`。
+  - 只有解码/解密阶段的读错误才应映射为 `BadPassword`；写入/路径策略错误不是密码错误。
+- **复现 1（ZIP，真实 release 二进制）**：临时目录创建 `docs/ok.md`、`docs/evil.txt`、软链接 `out -> docs`，用 `zip -q -y -P secret` 打包 `docs/`、`out`，再用 `zip -q -y -P secret` 追加 `out/evil.txt`（得到加密条目 `out`（symlink）→ `out/evil.txt`）。以 `--root` 启动 `target/release/mirador`：
+  - `POST /_archive?__mirador=archive`，`path=enc-sym.zip/&password=secret`（**正确密码**）→ **401** `{"title":"密码不正确","message":"密码不正确，或加密数据已损坏。",...}`。
+  - 将同一归档改为不加密（`zip -y`）：`GET /plain-sym.zip/` → **400** `<h1>压缩包内路径不安全</h1>` + `压缩包包含经过软链接的路径`。
+  - 加密路径本应返回同样的路径安全 400，却返回了密码 401。
+- **复现 2（7z，真实 release 二进制）**：临时目录创建常规文件 `block`，另一目录 `other/evil.txt`；`7z a -t7z -psecret -mhe=on blockprobe.7z block`，再 `7z a ... blockprobe.7z other`，`7z rn -psecret blockprobe.7z other/evil.txt block/evil.txt`。`POST /_archive`（正确密码 `secret`）→ **401** `{"title":"密码不正确",...}`；该失败来自 `write_file` 的“路径已被普通文件占用”，与密码无关。
+- **影响**：用户提供正确密码却被反复告知“密码不正确/加密数据可能损坏”，无法得到真实的“路径不安全/无法预览”诊断；违反规范明文；现有测试只对未加密夹具（`evil.zip`、`duplicate.tar`、tar through-symlink）断言路径安全，未覆盖加密路径。
+- **修复建议**：只把“读取/解码/解密流”阶段的失败映射为 `BadPassword`，`write_file` 的路径/IO 错误不得转成 `BadPassword`（ZIP 只在读取阶段错误映射；7z 改为区分写阶段错误，或按 `ArchiveError` 原始类别回传）；顺带让 7z 的 through-symlink 错误归入路径安全类；补加密 ZIP through-symlink、加密 7z 文件/目录冲突用例并断言 400 路径安全/通用文案、不含 `密码不正确`。
+- **确认**：**已确认**（源码 + 真实二进制 HTTP 复现，见上）。
+
+### N-2 [P2] 构造的 7z 条目名可让 `ArchiveError::copy()` 的“超过+上限”启发式回显底层 decoder 原文与服务器临时解压路径（并错判为资源限制）
+
+- **类型**：归档错误分类泄漏（违反“不回显底层 decoder 文本”）+ 临时路径信息泄露 + 错误分类错误。
+- **契约**：`ARC-03.md:27`：“所有页面/JSON 都不回显 `mem_limit`、`Multi-disk`、`EOCD`、`UnsupportedVersion`、`BadSignature`、`compression method` 等底层 decoder 文本；路径安全与预算文案只保留产品自己的说明与具体上限。” `:21` 要求 through-symlink 归“压缩包内路径不安全”。
+- **根因**：
+  - `src/archive.rs:225-234` 的 `ArchiveError::copy()` 对 `Other` 错误使用 `message.contains("超过") && message.contains("上限")` 的启发式判为 `is_limit`，并把 `self.message.clone()` 作为页面/ JSON 的 `message` 输出（`:233`）。
+  - `sevenz_rust2` 在调用回调前执行 `safe_join`，其错误消息包含完整目标路径：`entry path contains a link: {temp_root}/{hash}/{entry_name}`（或 `unsafe entry path escapes destination: {entry_name}`）；`extract_7z` 的 `seven_z_error`（`src/archive/extract.rs:542`）把它包成 `7z 解压失败: {other}`。若条目名同时含“超过”和“上限”（如 `超过上限`），`is_limit` 命中，`copy()` 原样回显整条消息（含临时路径与 decoder 英文）。
+- **复现（真实 release 二进制）**：临时目录创建 `docs/ok.md`、软链接 `超过上限 -> docs`，`7z a -t7z -snl leak.7z '超过上限'`，再追加 `docs` 并 `7z rn leak.7z docs/evil.txt '超过上限/evil.txt'`（顺序：`docs` → symlink `超过上限` → `超过上限/evil.txt`）。请求 `GET /leak.7z/`：
+  - 页面标题 `<h1>压缩包超出资源限制</h1>`（错误分类）；
+  - 页面说明 `<p>` 原文包含：`7z 解压失败: Other("entry path contains a link: /var/folders/.../T/mirador-archive-7djQHD/e45887fd92a8ad7b/超过上限")`（真实 decoder 文本 + 服务器临时路径；实测 HTML 与 JSON 均泄漏）。
+  - `POST /_archive?__mirador=archive`（`path=leak.7z/&password=x`）返回 JSON 同样含该 `message`（`title=压缩包超出资源限制`），临时根随机名可见。
+- **影响**：任何能打开本地归档的客户端可构造条目名使错误页/JSON 泄漏内部解压目录路径与底层 decoder 文本，违反 ARC-03 明确的安全文案契约；同时把路径安全/解码错误伪装成“资源限制”，给出错误的重试建议。无文件边界逃逸（未物化 symlink 目标；解压目录失败后删除，`src/archive.rs:684-690`），故不判 P1，但属安全相邻的信息泄漏与规范违反，必须修。
+- **修复建议**：`is_limit` 只认 `ArchiveErrorKind::TooLarge` 与固定的内存限制错误（如 `MaxMemLimited`/`mem_limit` 专用标记），不要用原始消息子串判定；`is_limit` 分支也绝不回显非预算消息；7z `safe_join` 的“entry path contains a link”错误应在 `extract_7z` 中先于库调用/或通过错误转换归入“路径不安全”且不回显路径；补对抗用例（含中文/关键字条目名、through-symlink 的 HTML/JSON 断言无 `mirador-archive-`/`entry path`/`7z 解压失败`）。
+- **确认**：**已确认**（源码 + 真实二进制 HTML/JSON 复现，见上）。注：此启发式与 `seven_z_error` 包装在 `HEAD` 已存在，非 Wave 1–4 引入，属原审计未发现的新问题。
+
+### N-3 [P3] Wave 4.6 A7 后多份分支矩阵的“自动化”列仍虚标：MED-03 的 4 行与 EXP-02/03/04 的若干行仍写“单元/跨层契约脚本”，但对应压缩字符串/源码契约已删除，实际只有浏览器集成
+
+- **类型**：验证映射漂移 / 自动化列虚标（`REMEDIATION-PLAN` DoD「分支矩阵/验证映射与真实断言一致」）。
+- **证据**：
+  - `docs/features/media/preview/MED-03.md:32` 工具条图标“集成 + 单元”、`:53` 减动效“单元 + 浏览器”、`:58` 静态契约“单元（键名、aria-modal/live/pressed、preload/playsinline/controls、140ms/200ms、reduced-motion CSS、touch-action、焦点样式）”。实际 `med_03_keyboard_focus_fullscreen_motion.rs` 只有 2 个控制协议测试（`data-media` 10 个 + 标签 12 个），上述键名/CSS/计时器/aria 字符串断言已按 `wave4-test-contracts-log.md` B4 删除；`MED-03.md:63,79` 自身也写明“只保留…窄契约”“其余由集成覆盖”，矩阵与验证映射自相矛盾。
+  - `docs/features/export/web/EXP-03.md:37` 干净单文件导出标“浏览器 + 跨层契约脚本”，但 `check-source-contracts.mjs` 的 EXP-03 组只剩“共享 assetUrl 表格运行时 / 共享 HIGHLIGHT_SKIP_CHARS / 三字体”三项，`lang=zh-CN/no-export-js/theme+palette` 现仅由浏览器场景与 `_web-pure` 覆盖。
+  - `docs/features/export/web/EXP-04.md:41,42,44,46`（404 分组、状态/超时分组、页数上限、预算上限）标“浏览器 + 跨层契约脚本”，但 `check-source-contracts.mjs:350-369` 的 EXP-04 组只剩内部查询标记与 `__mirador=export` 两项，分组/上限行为无源码契约。
+  - `docs/features/export/web/EXP-02.md:41,44`（打印外壳、目录/错误页打印）标“浏览器 + 跨层契约脚本”，`check-source-contracts.mjs:311-316` 只固定 `@page` 边距与拆块规则，不固定“隐藏 topbar/面包屑/导航/TOC/…/loading”，隐藏行为由浏览器断言承担。
+- **影响**：`check-feature-map.mjs` 只校验自动化列受控词表/映射存在，块状“跨层契约脚本/单元”仍能过门禁，误导后续审计与维护（同类问题即原 F-14/F-18）。`wave4-test-contracts-log.md:155` 已记录“矩阵自动化列留给 lead 统一收紧”，但截至当前工作树尚未完成。
+- **修复建议**：把上述行改为实际层级（MED-03 静态契约行可改“集成”或“单元（窄协议：data-media/标签）”；EXP-02/03/04 去掉不存在的“跨层契约脚本”，或补真正的契约）；必要时在 `check-feature-map` 对与 `check-source-contracts` 组名不对应的 “跨层契约脚本” 做校验。属文档/映射，不涉及行为。
+- **确认**：**已确认**（矩阵行、测试文件、契约脚本逐项对照；本次静态 gates 通过与映射真实性问题独立）。
+
+### N-4 [P3] `ARC-03.md:24` 仍把“ZIP 压缩方法不支持”归入“其它 → 无法预览压缩包”，与 D4 修复后的行为/同文件矩阵/README/测试矛盾
+
+- **证据**：`ARC-03.md:24`：“其它：ZIP 压缩方法不支持、垃圾 7z、大小声明不一致等 → ‘无法预览压缩包’。”但同文件 `:22` 规定消息含 `unsupported`/`not supported` → “暂不支持这种压缩格式”，`:52` 矩阵写“方法 99 → 暂不支持这种压缩格式”，`:76` 已知边界写“统一归入‘暂不支持这种压缩格式’”；`arc_03_budget_cache_errors.rs:1032-1046` 与 `_browse-03.mjs:84-90` 也断言“暂不支持…”文案。实际实现 `zip_entry_error` 消息含 `compression method not supported`，`copy()` 命中 `not supported` 分支。
+- **影响**：规范自相矛盾，按 `:24` 写测试会失败；原 D4 修复遗漏的文档点。行为正确。
+- **修复**：删除 `:24` 中的“ZIP 压缩方法不支持”，或改为指向 :22。
+
+### N-5 [P3] `MED-03.md:78` 仍写“无效 MP4 若无 NUL 文本会先被文本嗅探为源码页”，与 D3 后的强制二进制行为矛盾
+
+- **证据**：`docs/features/media/preview/MED-03.md:78`；实际 `MED-01.md:12` 与 `med_01_identity_bytes_mime_security.rs:147-170` 明确 `.mp4`（含纯文本字节 `textlike.mp4`）强制按 `video/mp4` 原字节返回，不进入源码页；`mime.rs:54-62` 对 Video/Audio 直接 Binary。夹具 `a-broken.mp4` 仍是含 NUL 的无效容器（`xxd` 核实），其存在不再需要“避免文本嗅探”这一理由，但行为仍正确（报解码错误）。
+- **影响**：规范已知边界与当前实现相反，可能误导后续测试/维护。修复：改写该句为“无效 MP4 进入 `video/mp4` 后由原生元素报错；即使字节为文本也会被强制按媒体二进制返回（见 MED-01/D3）”。
+
+### N-6 [P3] `MED-01.md:12` 的“图标类扩展保持二进制回退”措辞不实：`.tif/.heic/.m4b/.avi` 文本样字节实际按普通嗅探进入源码页
+
+- **证据**：`docs/features/media/preview/MED-01.md:12` 称“登记表之外的图标类扩展（如 `tif/heic/m4b/avi`）保持二进制回退而不是媒体行”。实测（真实 release 二进制 + 临时 root）：`probe.tif`/`probe.m4b`/`probe.avi`/`probe.heic` 内容为纯文本、无 NUL 时，均返回 `200 text/html` 源码页（`source-wrap`），无 `data-media` 行；真实二进制字节则仍为二进制。原因：`class_for_name` 对这些扩展返 `Binary`，但 `mime.rs:97-102` 对 `Binary` 仍执行 `sniff_text`。
+- **判断**：现有媒体强制二进制范围与 `MED-01.md` 开头列出的 `image/video/audio` 清单一致（且测试 `registered_extensions_agree...` 对 Binary 类探针使用含 NUL 字节，因此会通过），但“二进制回退”不是事实。若 D3 的意图仅为已列出媒体扩展，应改为“按普通文件嗅探/分类回退，不产生媒体行”；若意图是让所有音视频图标扩展（`avi/mkv/wmv/flv/mpg/wma/m4b/aif/mid` 等）都不再被文本嗅探，则需扩展 `CLASSIFIED` 并更新测试。建议在 D3 决策记录中明确范围。
+- **确认**：**已确认**（真实二进制探针；文本样 `.tif/.m4b/.avi/.heic` 均源码页）。属规范措辞/范围边界问题，无 XSS（源码页转义），定 P3。
+
+### N-7 [P3] 夹具 README 仍保留 A7 前“源码契约”描述：EXP-03 的 CORS 成功分支、EXP-02 的“单元源码契约”措辞
+
+- **证据**：
+  - `tests/fixtures/export/web/EXP-03/README.md:14`：“…因此 CORS 成功嵌入分支由源码契约覆盖，真实跨源成功分支未在集成中断言。” 实际 `tests/check-source-contracts.mjs` 的 EXP-03 组已无 CORS 检查，CORS 成功/失败由 `tests/integration/export/_web-pure.mjs:145-184` 在 Node 中加载真实 TS 模块断言；`docs/features/export/web/EXP-03.md` 已更新，夹具 README 未同步。
+  - `tests/fixtures/export/web/EXP-02/README.md:9` 写“`MAX_SCALE=2`、`MAX_SIDE=16000`、`MAX_AREA=120000000` 由单元源码契约锁定”；实际由 `check-source-contracts.mjs` 的 EXP-02 组固定 + `_web-pure.mjs` 行为断言，非“单元源码契约”。
+- **影响**：夹具 README 与规范/实际验证不一致（原 F-13 类）。修复：更新两行到当前覆盖来源。
+
+### N-8 [P3] ARC-03 集成新增对系统 `7z` 的硬依赖，但本地测试前置条件未记录
+
+- **证据**：`_browse-03.mjs:257-260` 在 `7z` 缺失时抛错（显式失败，符合 AGENTS 真实工具规则）；`.github/workflows/ci.yml:88-104` 在 Linux job 安装 `p7zip-full`；但 `AGENTS.md` 的“本地全量/常用命令”与 `tests/README.md` 只提 `expect`（TTY）和 `npm ci`，未提 `7z`/`p7zip-full`。本地 macOS 开发者若未安装 `7z`，`node tests/run-feature.mjs ARC-03` 或 `run-all.sh` 会在 ARC-03 失败。
+- **影响**：环境准备文档缺失，非测试缺陷；CI 与失败信息已兜底。建议在 `tests/README.md`“运行”/`AGENTS.md` 环境段补“ARC-03 高字典真实 7z 需要系统 `7z`（Linux 包 `p7zip-full`；缺失显式失败）”。（`_web-pure.mjs` 依赖 `web/node_modules/esbuild`，由 `npm --prefix web ci` 提供，已在全量流程中覆盖，可不单列。）
+
+### N-9 [P3] 其他轻微文档/命名残留（不影响行为与门禁）
+
+- `docs/features/archives/browse/ARC-03.md:50` 把“写入穿过已物化根内软链接父路径”与“（嵌套 `evil-nested` 见 ARC-02）”并列，易让人误以为 `evil-nested.zip` 是 through-symlink 样例；实际 `evil-nested.zip/inner-evil.zip` 成员为 `safe.md` 与 `../escape.txt`（越界路径，Python zipfile 复核），through-symlink 只在 `arc_03` 单元临时 tar 中构造。
+- `docs/features/archives/browse/ARC-03.md:73` 把 `high-dict.tar.xz` 称为“伪造头/极小阈值边界用例”；`xz -lvv` 显示它是真实 xz 流（`--lzma2=dict=256MiB`，14.5 KiB 真实 tar，内存需求 257 MiB），并非伪造头。建议单独归类为“真实高字典小夹具”。
+- `tests/unit/archives/browse/arc_03_budget_cache_errors.rs:469` 测试名仍为 `duplicate_paths_are_rejected_for_tar_and_deduplicated_by_the_zip_decoder`，实际现在对 tar 与 ZIP 都断言拒绝；建议改名去掉“deduplicated”。
+- `tests/integration/export/_web-01.mjs:111` 仍有 `await sleep(80)` 作为禁用按钮负向窗口（无注释）；同类 helpers 中 `_preview-helpers.mjs` 等有少量输入后短 sleep（40–80ms）。均非原 F-05 清单内的同步等待，本次未观察到 flaky；若统一收紧可加注释或改 `settle`/可观测等待。
+
+## 5. 未验证项 / 局限
+
+- 未重跑全量 `bash tests/run-all.sh`（按 Lead 要求，release 已最新、最终全量已通过）；全量总数（620 Rust / 10370 断言 / 93 features / 1604 分支行 / 64 契约 / 2510 链接）引用了 Lead 提供值，其中 1604/64/2510 与本地门禁输出一致，Rust/集成总数未逐项重算。
+- 未在 Windows 实机或 CI 运行；F-18/ARC-04 非 Unix 分支基于代码静态核对 + 本次 macOS 运行（非 Unix 测试本机不编译）。
+- 未单独跑域外 UI-09 的打印场景；MED-03 打印/减动效 CSS 的覆盖依赖已有 `_interaction-09.mjs`（本次未执行），本域 EXP-02 打印场景通过。
+- MED 播放条件分支在本机（Chrome 可解码 WebM/H.264/WAV/MP3）未触发 `SKIP`，因此未实际执行回退分支；仅核对了 `skipNote` 逻辑与文档。
+- 7z 高字典在本地 7-Zip 26.06 通过；CI 的 `p7zip-full` 16.02 路径未在本次环境验证 `7z l -slt` 的 `LZMA2:28` 文本格式（代码按 ≥128 MiB 解析，预期兼容 `LZMA2:<n>`）。
+- 未做源码级故障注入（只读约束），改用真实二进制黑盒对抗探针验证错误分类（N-1/N-2）与新行为（D3 图标扩展）。
+- 本次复审期间其他代理仍在运行其他域测试；本域局部运行结果仍全绿，但未对并行负载下本域场景做 10 次稳定性复跑。
+
+## 6. 结论与建议
+
+- 原报告 F-01..F-19：**19/19 关闭**（F-15、F-19 以窄协议/可检索 SKIP 的接受边界记录，已在规范/日志说明）；A-01..A-04：A-01 已收敛，A-02/A-03 接受边界，A-04 映射已修。
+- 独立复跑：本域 14/14 功能点集成（1909 断言）与 92 个 Rust 单元测试全部通过；静态门禁通过；未发现原修复导致的回归或假绿。
+- 新发现：**2 条 P2**（N-1 加密归档路径/结构错误误报“密码不正确”；N-2 构造 7z 条目名触发 decoder 原文与临时路径回显/误判资源限制）+ **7 条 P3**（N-3..N-9，文档/映射/工具链记录）。
+- **清零建议：暂不建议清零。** 先修复 N-1/N-2（改动集中在 `src/archive/extract.rs` 与 `src/archive.rs` 的错误分类/文案，不涉及安全边界重写），补加密 through-symlink/文件冲突与 7z 关键字条目名对抗测试（HTML+JSON），同步 N-3..N-9 文档后，再对 N-1/N-2 做一次针对性复审；届时原域可判 PASS-with-minor/清零。
+- 若 Lead 决定把 N-1/N-2 登记为后续维护项（accepted）并同步 P3，则按「原 19 条 finding 关闭」口径本轮可记 **PASS-with-minor**（不计清零），但需在报告中明确这两条为已知新缺陷，不能声称“无新 P2”。
+
+---
+
+## 附：对抗探针可复现命令（临时目录，未写入仓库）
+
+> 说明：以下为本次复现 N-1/N-2 的最小步骤；`/tmp/...` 目录用完已删除。`7z` 需支持 `-snl`（7-Zip 26.06 验证；Linux p7zip 16.02 可用 `-snl` 或等价构造）。
+
+```bash
+# N-1（ZIP，加密 through-symlink；unencrypted 对照）
+T=$(mktemp -d /tmp/probe-n1-XXXX); mkdir -p "$T/root" "$T/arc/docs"
+printf '# ok\n' > "$T/arc/docs/ok.md"; printf 'PWN\n' > "$T/arc/docs/evil.txt"; ln -s docs "$T/arc/out"
+cd "$T/arc"
+zip -q -y -P secret -r "$T/root/enc-sym.zip" docs out
+zip -q -y -P secret "$T/root/enc-sym.zip" out/evil.txt
+zip -q -y -r "$T/root/plain-sym.zip" docs out
+zip -q -y "$T/root/plain-sym.zip" out/evil.txt
+cd - >/dev/null
+CFG=$(mktemp -d); PORT=...   # 随机端口
+MIRADOR_CONFIG_DIR="$CFG" target/release/mirador run n1 --root "$T/root" --host 127.0.0.1 --port "$PORT" &
+curl -s -X POST "http://127.0.0.1:$PORT/_archive?__mirador=archive" \
+  -H 'content-type: application/x-www-form-urlencoded' -H 'accept: application/json' \
+  --data-urlencode 'path=enc-sym.zip/' --data-urlencode 'query=' --data-urlencode 'password=secret'
+# => 401 {"title":"密码不正确",...}   （正确密码）
+curl -s "http://127.0.0.1:$PORT/plain-sym.zip/" | grep -o '<h1>[^<]*</h1>\|压缩包包含[^<]*'
+# => 压缩包内路径不安全 / 压缩包包含经过软链接的路径
+
+# N-1（7z，加密文件/目录冲突）
+mkdir -p "$T/arc7" "$T/arc8/other"; printf 'data\n' > "$T/arc7/block"; printf 'PWN\n' > "$T/arc8/other/evil.txt"
+cd "$T/arc7"; 7z a -t7z -psecret -mhe=on "$T/root/blockprobe.7z" block
+cd "$T/arc8"; 7z a -t7z -psecret -mhe=on "$T/root/blockprobe.7z" other
+7z rn -psecret "$T/root/blockprobe.7z" other/evil.txt block/evil.txt
+# POST path=blockprobe.7z/&password=secret => 401 密码不正确
+
+# N-2（7z，关键字条目名 + through-symlink）
+T2=$(mktemp -d /tmp/probe-n2-XXXX); mkdir -p "$T2/root" "$T2/arc/docs" "$T2/arc2/docs"
+printf '# ok\n' > "$T2/arc/docs/ok.md"; ln -s docs "$T2/arc/超过上限"
+printf 'PWN\n' > "$T2/arc2/docs/evil.txt"
+cd "$T2/arc"; 7z a -t7z -snl "$T2/root/leak.7z" '超过上限'
+cd "$T2/arc2"; 7z a -t7z "$T2/root/leak.7z" docs
+7z rn "$T2/root/leak.7z" docs/evil.txt '超过上限/evil.txt'
+# GET /leak.7z/ => <h1>压缩包超出资源限制</h1>
+#   <p>7z 解压失败: Other("entry path contains a link: /var/folders/.../mirador-archive-XXXX/<hash>/超过上限")</p>
+```
+
+---
+
+# 第二轮复审（2026-12-30 01:35 起）：N-1 / N-2 生产修复与 N-3..N-9 文档项复核
+
+- 复审对象：Lead 在 01:09–01:29 期间对 N-1/N-2 的生产修复、`tests/integration/archives/_browse-03.mjs` / `tests/unit/archives/browse/arc_03_budget_cache_errors.rs` 的测试更新，以及 N-3..N-9 文档项；以当前工作树为准（release 二进制重建于 2026-12-30 01:29:53）。
+- 只读约束：除向本文件追加本节外未修改任何仓库文件；未 commit/push；临时探针均在 `/tmp` 创建，已清理。
+- **第二轮结论：N-1、N-2 修复 fixed+verified；N-3..N-7、N-9 文档修复 verified；N-8 未实际落盘（见 D 节，P3）；另有 4 条新的 P3 小项（R-1..R-4，见 E 节）。无 P0/P1/P2 遗留。第二轮总体：PASS-with-minor，建议清零（清零前建议补/接受 N-8 与 R-1 两项文档小项）。**
+
+## A. 本轮独立验证命令与结果
+
+```bash
+cargo test --test unit_archives --test unit_media --test unit_export --locked
+node tests/run-feature.mjs ARC-03 ARC-05 --jobs 1
+node tests/run-feature.mjs ARC-01 ARC-02 ARC-04 ARC-06 --jobs 1
+node tests/check-feature-map.mjs
+node tests/check-source-contracts.mjs
+node tests/check-code-standards.mjs
+node tests/check-doc-links.mjs
+```
+
+| 检查 | 结果 |
+|---|---|
+| `unit_archives` / `unit_media` / `unit_export` | **53 / 22 / 17 passed，0 failed，0 ignored**（无新增/减少） |
+| `ARC-03` + `ARC-05` 集成 | **2 features / 332 assertions passed，0 failed**（ARC-03 **167**、ARC-05 **165**，与 Lead 摘要一致；ARC-03 含新增加密冲突/构造条目名用例） |
+| `ARC-01` + `ARC-02` + `ARC-04` + `ARC-06` 集成 | **4 features / 632 assertions passed，0 failed**（回归检查：链接/嵌套/加密/文件夹打包/F 系列） |
+| `check-feature-map` | **OK：93 features / 1605 branch rows / 93 scenarios** |
+| `check-source-contracts` | **OK（67 checks）** |
+| `check-code-standards` | **OK**（生产 194 文件 / 测试 289 文件 / 生产函数 2375；超限 0） |
+| `check-doc-links` | **OK（2512 checked）** |
+
+另用当前 `target/release/mirador` 做黑盒对抗探针（结果见 B/C 节）：N-1 的加密 ZIP/7z 文件冲突与加密 ZIP through-symlink；N-2 的 `leak.7z`（条目名 `超过上限` + symlink + child）；以及错误密码/正确密码对照、`unsupported-method`、`multi-disk`、`corrupt` 等既有分类回归。
+
+## B. N-1 复核：加密 ZIP/7z 非密码错误误报“密码不正确”
+
+**代码核对（已修）：**
+
+- 新增 `ArchiveErrorKind::EntryRead`（`src/archive.rs:165`）与 `ArchiveError::entry_read/decoder`（`:210-226`）：`write_file`（`src/archive/extract.rs:121-140`）把 **读取 payload 失败**标为 `EntryRead`，**写文件失败**仍为 `Other`；`io::copy` 改为 64 KiB 缓冲循环，读/写错误分离。
+- ZIP：`extract_zip` 仅对 `encrypted && error.kind == EntryRead` 映射 `bad_password`（`src/archive/extract.rs:395-396`）；路径安全、文件/目录冲突、写失败等 `Other` 直接返回。
+- 7z：`extract_7z` 仅对 `password.is_some() && EntryRead` 映射 `MaybeBadPassword`（`src/archive/extract.rs:658-664`）；`seven_z_error` 对库在 `safe_join` 前包装的 `MaybeBadPassword` 若 io 错误为 `NotADirectory`/`IsADirectory`/`AlreadyExists`/`PermissionDenied`，映射为 `ArchiveError::new("无法写入解压文件: 路径不可写")`（`:542-556`），不再归 `BadPassword`。
+- 用户响应路径全部走 `copy()`（`src/server/archive_walk.rs:136-150`、`src/server/archive_unlock.rs:280-345`），未见直接回显 `ArchiveError.message`。
+
+**黑盒复现（当前 release 二进制；正确密码）：**
+
+| 构造 | 期望 | 实际 |
+|---|---|---|
+| `enc-conflict.zip`（ZipCrypto；成员 `block` 文件 + `block/evil.txt`）正确密码 `secret` | 400 产品错误、不含“密码不正确” | **400 `{"status":"error","title":"无法预览压缩包",...}`**，无密码文案；与修复前 401“密码不正确”不同 |
+| `enc-conflict.7z`（7z AES 数据加密、头明文；同结构）正确密码 `secret` | 400 产品错误、不含“密码不正确” | **400 `{"title":"无法预览压缩包",...}`**，无密码文案 |
+| `enc-sym.zip`（ZipCrypto；`out -> docs` symlink + `out/evil.txt`）正确密码 `secret` | 400 路径不安全 | **400 `{"title":"压缩包内路径不安全","message":"压缩包包含经过软链接的路径"}`**，不误报密码 |
+| 对照：普通加密 ZIP/7z 错误密码 | 401 密码不正确 | 仍 **401 `密码不正确`**（`simple-enc.zip`、`simple-enc.7z` 实测） |
+| 对照：普通加密 ZIP/7z 正确密码 | ready | 仍 **ready**（实测） |
+
+**测试/规范核对：**
+
+- `tests/integration/archives/_browse-03.mjs:315-364` 新增加密 ZIP/7z 文件-目录冲突用例（正确密码 400、不出现“密码不正确”、不泄露 `7z 解压失败`/条目正文、保留结构化 title）与 `leak.7z` 构造名用例；本次 ARC-03 **167/0** 通过。
+- 既有 `encrypted-corrupt.zip`（损坏→400 损坏）、`encrypted-multidisk.zip`（分卷）、`encrypted-data.7z` 错误密码等仍通过 ARC-03/ARC-05，未因 `EntryRead` 重分类而回归。
+- 规范 `ARC-03.md` 新增错误分类边界说明（`:79`）与矩阵行（`:44`；该行自动化列问题见 R-1）；`ARC-05.md:12,67,74` 的密码语义未被破坏。
+
+**判定：N-1 修复 confirmed / fixed+verified。**
+
+## C. N-2 复核：构造 7z 条目名触发“超过+上限”启发式并回显 decoder 原文/临时路径
+
+**代码核对（已修）：**
+
+- `ArchiveError` 新增私有 `raw_decoder`（`src/archive.rs:174`），`ArchiveError::decoder()` 保留原始文案仅供内部诊断（`:220-226`）；`seven_z_error` 的 `other` 分支改用 `decoder(...)`（`src/archive/extract.rs:576`）。
+- `copy()`（`src/archive.rs:250-334`）**移除** `message.contains("超过") && message.contains("上限")` 启发式：`is_limit` 仅由 `ArchiveErrorKind::TooLarge` 或 `memory_limit`（且要求 `!raw_decoder && !entry_read`）决定；`raw_decoder` 错误不再进入 `is_limit`、路径安全或 `memory_limit` 分支，也不会被 `self.message.clone()` 回显。`multi-disk`/`unsupported`/`corrupt`/generic 分支返回固定文案。
+- 预算类错误仍用 `TooLarge` 自产文案（如“压缩包单个条目超过 1 MB 上限”），内存诊断 `7z 解压内存超过上限` / `.tar.xz` `mem_limit` 仍归资源限制（ARC-03/unit 通过）。
+
+**黑盒复现（当前 release 二进制）：**
+
+- `leak.7z`：symlink `超过上限 -> docs` + `超过上限/evil.txt`（真实 `7z` 生成）。
+  - `GET /leak.7z/` → **400**，`<h1>无法预览压缩包</h1>`；页面不含 `压缩包超出资源限制`、`entry path contains a link`、`7z 解压失败`、`mirador-archive-`、`超过上限`（逐项检查均为 False；修复前为 `<h1>压缩包超出资源限制</h1>` 且原文回显临时路径）。
+  - `POST /_archive`（`path=leak.7z/&password=x`）→ JSON `title=无法预览压缩包`、`status=error`；无 `7z 解压失败`/`entry path contains a link`/`mirador-archive-`/`超过上限` 泄漏。
+- 回归：`unsupported-method.zip` 仍为“暂不支持这种压缩格式”；`encrypted-multidisk.zip`/`encrypted-corrupt.zip` 仍分别为分卷/损坏；高字典与预算错误仍是资源限制 413/400；均为本次/既有测试通过项。
+
+**测试/规范核对：** `_browse-03.mjs:355-362` 覆盖 `leak.7z` 的状态、非资源限制、无 decoder 文本、无 wrapper、无临时路径、无条目名；本次 ARC-03 通过。`ARC-03.md:79` 记录新边界。`arc_03` 单测同步 `EntryRead`/decoder 分类并删除旧合成 7z 头（本次 53 passed）。
+
+**判定：N-2 修复 confirmed / fixed+verified。**
+
+## D. N-3..N-9 文档项复核
+
+| 编号 | 判定 | 核对结果 |
+|---|---|---|
+| N-3 | **fixed+verified** | `MED-03.md:32` 工具条图标→`集成`；`:53` 减动效→`浏览器`；`:58` 改为“控制协议窄契约 … 单元（窄控制协议）”；`EXP-02.md:41,44`→`浏览器`；`EXP-03.md:37`→`浏览器`；`EXP-04.md:41,42,44,46`→`浏览器`。我逐条核对了仍保留 `跨层契约脚本` 的本域行：`EXP-02:32,36,42`、`EXP-03:41,42`、`EXP-05:52`，均有 `check-source-contracts.mjs` 的 EXP-02/03/05 组实际检查支撑（本轮 67 checks 通过）。`check-feature-map` 1605 行通过。 |
+| N-4 | **fixed+verified** | `ARC-03.md:24` 现为“其它：垃圾 7z、大小声明不一致等 → 无法预览压缩包；ZIP 不支持的压缩方法归‘暂不支持这种压缩格式’”，与 :22、:52、:76、单元/集成测试一致。 |
+| N-5 | **fixed+verified** | `MED-03.md:78` 已改为“D3 后音频/视频扩展始终按二进制原字节返回（即使字节为无 NUL 文本也不会再被嗅探为源码页）…”，与当前 `mime.rs`/MED-01 行为一致。 |
+| N-6 | **fixed+verified** | `MED-01.md:12` 已改为“登记表之外的图标类扩展…不是媒体行；真实二进制按普通二进制返回，文本样字节走普通文本嗅探（D3 的强制二进制范围仅登记表中的图片/音视频）”，与我此前的实测（`.tif/.m4b/.avi/.heic` 文本字节→源码页，真实二进制→二进制）完全一致。 |
+| N-7 | **fixed+verified** | `tests/fixtures/export/web/EXP-03/README.md:14` 改为“CORS 成功嵌入分支由 `_web-pure.mjs` 在 Node 桩网络边界下执行真实 TS 纯函数断言（非源码字符串锁定）”；`EXP-02/README.md:9` 改为“跨层契约脚本与 `_web-pure.mjs` 纯函数行为断言覆盖”。与 `EXP-03.md:58`/`EXP-02.md:49-50` 一致。 |
+| N-8 | **未落盘（仍 open，P3）** | `grep -n "7z\|p7zip" tests/README.md` 返回 **0 条**；`AGENTS.md` 仅有压缩包功能说明（:83），无本地前置；`docs/testing/README.md`、ARC-03 规范/夹具 README 只提 CI 安装 `p7zip-full`。Lead 摘要“tests/README 已注明 ARC-03 需系统 7z”与当前工作树不符。建议在 `tests/README.md`“运行”或 AGENTS“对话与测试环境”补一行：“ARC-03 真实高字典 7z 需系统 `7z`（Linux `p7zip-full`）；缺失显式失败”。 |
+| N-9 | **fixed+verified** | `ARC-03.md:50` 已把 through-symlink（单元临时生成）与嵌套 `evil-nested`（见 ARC-02）分开，并补加密包冲突/软链接路径；`:73` 改为“高内存 xz 样例”不再称伪造头；`arc_03_budget_cache_errors.rs:469` 测试名改为 `duplicate_paths_are_rejected_for_tar_and_zip`。 |
+
+## E. 本轮新发现（均为 P3，不阻断 P0/P1/P2 结论）
+
+- **R-1 [P3] `ARC-03.md:44` 新矩阵行“加密路径错误 / 构造条目名 … | 单元 + 集成”过度声称单元覆盖。**
+  证据：新增的加密冲突与构造名用例只存在于 `tests/integration/archives/_browse-03.mjs:315-364`；`cargo test --test unit_archives` 的 `arc_03` 模块中没有加密路径冲突或 `leak.7z`/`超过上限` 构造名用例（grep `enc-conflict`/`leak.7z`/`NotADirectory`/`超过上限` 在单测零命中，只有 `EntryRead` 的 underdeclared 断言与错误密码分类）。`check-feature-map` 只校验 `单元` 模块存在且含至少一个测试，因此能通过。建议把该行自动化列改为 `集成`（或补单元级加密/构造名测试）。这是本次修复新引入的映射漂移。
+- **R-2 [P3] `raw_decoder` 错误仍参与 `multi-disk`/`unsupported`/`invalid`/`corrupt` 的文本匹配，构造条目名可 spoof 标题（固定文案，无原文/临时路径泄漏）。**
+  证据（真实 release 二进制）：构造 7z symlink 条目名 `unsupported` + `unsupported/evil.txt`，`GET /spoof-unsupported.7z/` → `<h1>暂不支持这种压缩格式</h1>`；条目名 `multi-disk` → `<h1>暂不支持分卷压缩包</h1>`；条目名 `corrupt` → `<h1>压缩包已损坏或不完整</h1>`；三者页面均无 `7z 解压失败`/`entry path contains`/`mirador-archive-` 泄漏。原 N-2 的“资源限制误判 + 原文/临时路径回显”已关闭；此残余仅标题分类可被构造名影响。原因是 `copy()` 在 `raw_decoder` 分支仍做子串匹配，而 7z 的 `UnsupportedVersion`/`BadSignature` 等真实错误也走 `decoder` 包装，不能简单全部禁用子串匹配；建议后续把已知 7z 错误变体先映射为 typed error，或从 `safe_join` 错误中剥离条目路径。非阻断。
+- **R-3 [P3] `tests/fixtures/archives/browse/ARC-03/README.md` 未同步新增的运行时生成归档**：`_browse-03.mjs` 新增在 `ctx.fixtureTempDir` 生成的 `enc-conflict.zip`、`enc-conflict.7z`、`leak.7z`，但 README 的“覆盖内容/动态生成与临时目录”只列了 `high-dict.7z` 与大于 MB 的 ZIP/tar.gz；建议补一行（含正确密码 `secret` 与构造名 `超过上限`），保持夹具 README 与实际输入一致。
+- **R-4 [P3] `_browse-03.mjs:333` 的 `symlink('docs', ...)` 无平台守卫**：该用例在 Windows 本地跑集成时可能因无创建符号链接权限失败（CI 的 Windows job 不跑功能集成，Linux CI 正常）。若承诺本地 Windows 集成可运行，建议用 `process.platform` 条件跳过/改用 `7z -snl` 前先检查，并在 README 标注；非 CI 阻断项。
+
+## F. 最终结论（第二轮）
+
+- 原审计 F-01..F-19：**19/19 仍关闭**；A-01..A-04 结论不变。
+- N-1（P2）：**fixed+verified**（代码读写分离 + 加密冲突/软链接黑盒复现；正确密码不再报“密码不正确”；错误密码仍 401）。
+- N-2（P2）：**fixed+verified**（`raw_decoder` + 移除文本启发式；`leak.7z` HTML/JSON 无资源限制误判、无 decoder 原文/临时路径/条目名泄漏）。
+- N-3..N-7、N-9：**fixed+verified**；**N-8 未落盘**（P3 文档项）。
+- 新残余：R-1..R-4，均 **P3**（文档/映射/构造名标题 spoof/Windows 本地测试守卫），无行为安全边界问题、无 P0/P1/P2。
+- **是否还有 P0/P1/P2：没有。** 是否建议清零：**建议清零**。清零前建议约 5 分钟内完成两项文档小修：① 按 N-8 在 `tests/README.md`/`AGENTS.md` 补 `7z` 本地前置；② 把 `ARC-03.md:44` 自动化列改为 `集成`（或补单元测试）。R-2/R-3/R-4 可登记为后续 P3 接受项；若按最严格口径“全部 P3 清零”，完成上述四项后再宣布零遗留，均不涉及生产代码。

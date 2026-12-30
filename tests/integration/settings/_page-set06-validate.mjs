@@ -8,10 +8,8 @@ import {
   openPage,
   setFileBytes,
   setValue,
-  sleep,
   waitFor,
   waitMounted,
-  waitToast,
 } from './_page-helpers.mjs';
 
 const COMMANDS = [
@@ -32,25 +30,10 @@ async function writeTool(dir, name, content) {
   return path;
 }
 
-async function openGlobal(page, server) {
-  const link = newGlobalSettingsLink(server);
-  await page.goto(link);
-  await waitMounted(page);
-  await sleep(250);
-}
-
 async function fillPaths(page, mapping) {
   for (const [command, path] of Object.entries(mapping)) {
     await setValue(page, `input[name="formatter_path_${command}"]`, path);
   }
-  await sleep(120);
-}
-
-async function openConfirmAndSubmit(page) {
-  await page.evaluate(`document.querySelector('#global-settings-form button[type="submit"][name="action"]').click()`);
-  await page.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true`, 3000);
-  await sleep(120);
-  await page.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
 }
 
 async function leftovers(configDir) {
@@ -71,18 +54,22 @@ export async function runFormatterValidation(t, ctx, server, configDir) {
     const page = await openPage(ctx.browser, newGlobalSettingsLink(server), { width: 1440, height: 1000 });
     try {
       await waitMounted(page);
-      await sleep(250);
       await fillPaths(page, validPath);
       await page.evaluate(`document.querySelector('#global-settings-form button[type="submit"][name="action"]').click()`);
       await page.waitFor(`document.getElementById('settings-confirm-dialog')?.open === true && document.querySelectorAll('#settings-confirm-changes-list .settings-confirm-item').length === 9`, 3000);
       await page.evaluate(`(() => {
         window.__progressTexts = [];
         window.__progressEntries = [];
+        window.__sawIntermediate = false;
+        window.__saveToastSeen = false;
         const snap = () => {
           const row = document.getElementById('settings-confirm-busy');
           if (!row || row.hidden) return;
           const text = document.getElementById('settings-confirm-busy-text')?.textContent || '';
           const bar = document.getElementById('settings-confirm-progress');
+          const dialog = document.getElementById('settings-confirm-dialog');
+          const list = document.getElementById('settings-confirm-changes-list');
+          if (/（[1-8]\\/9）/.test(text)) window.__sawIntermediate = true;
           window.__progressTexts.push(text);
           window.__progressEntries.push({
             text,
@@ -92,31 +79,41 @@ export async function runFormatterValidation(t, ctx, server, configDir) {
             valueText: bar?.getAttribute('aria-valuetext'),
             confirmDisabled: document.getElementById('settings-confirm-confirm')?.disabled === true,
             cancelDisabled: document.getElementById('settings-confirm-cancel')?.disabled === true,
-            dialogBusy: document.getElementById('settings-confirm-dialog')?.getAttribute('aria-busy'),
+            dialogBusy: dialog?.getAttribute('aria-busy'),
+            activeId: document.activeElement?.id || document.activeElement?.tagName,
+            dialogOutline: getComputedStyle(dialog).outlineStyle,
+            listOutline: getComputedStyle(list).outlineStyle,
+            listFocusVisible: list.matches(':focus-visible'),
           });
         };
         new MutationObserver(snap).observe(document.getElementById('settings-confirm-form'), {
           subtree: true, childList: true, characterData: true, attributes: true,
         });
+        new MutationObserver(() => {
+          const toast = document.getElementById('mirador-toast');
+          if (toast?.textContent === '保存成功') window.__saveToastSeen = true;
+        }).observe(document.body, { childList: true, subtree: true, characterData: true });
         snap();
       })()`);
       await page.evaluate(`document.getElementById('settings-confirm-confirm').click()`);
-      await page.waitFor(`document.getElementById('settings-confirm-busy-text')?.textContent?.includes('（4/9）')`, 4000);
+      // Record focus/ring state at every busy-row snapshot in the MutationObserver
+      // instead of racing a live DOM read against a fast probe stream.
+      t.eq('validation progress reaches intermediate steps', await page.waitFor('window.__sawIntermediate === true', 4000), true);
       const focusDuringSave = await page.evaluate(`(() => {
-        const dialog = document.getElementById('settings-confirm-dialog');
-        const list = document.getElementById('settings-confirm-changes-list');
+        const entries = window.__progressEntries;
         return {
-          activeId: document.activeElement?.id || document.activeElement?.tagName,
-          dialogOutline: getComputedStyle(dialog).outlineStyle,
-          listOutline: getComputedStyle(list).outlineStyle,
-          listFocusVisible: list.matches(':focus-visible'),
+          entries: entries.length,
+          activeIds: [...new Set(entries.map((entry) => entry.activeId))],
+          dialogOutlines: [...new Set(entries.map((entry) => entry.dialogOutline))],
+          listOutlines: [...new Set(entries.map((entry) => entry.listOutline))],
+          listFocusVisible: entries.some((entry) => entry.listFocusVisible),
         };
       })()`);
-      t.eq('validation keeps focus on the dialog instead of the scrollable change list', focusDuringSave.activeId, 'settings-confirm-dialog');
+      t.eq('validation keeps focus on the dialog instead of the scrollable change list', [focusDuringSave.entries > 0, focusDuringSave.activeIds], [true, ['settings-confirm-dialog']]);
       t.eq('busy dialog and change list show no focus ring while probing',
-        [focusDuringSave.dialogOutline, focusDuringSave.listOutline, focusDuringSave.listFocusVisible],
-        ['none', 'none', false]);
-      t.eq('all-valid global save shows the success toast', await waitToast(page, '保存成功', 12000), true);
+        [focusDuringSave.dialogOutlines, focusDuringSave.listOutlines, focusDuringSave.listFocusVisible],
+        [['none'], ['none'], false]);
+      t.eq('all-valid global save shows the success toast', await page.waitFor('window.__saveToastSeen === true', 12000), true);
       const progress = await page.evaluate(`(() => {
         const texts = [...new Set(window.__progressTexts)];
         const start = window.__progressEntries.find((entry) => entry.text === '正在校验格式化器…（0/9）');
@@ -160,7 +157,6 @@ export async function runFormatterValidation(t, ctx, server, configDir) {
     const page2 = await openPage(ctx.browser, newGlobalSettingsLink(server), { width: 1440, height: 1000 });
     try {
       await waitMounted(page2);
-      await sleep(250);
       await setFileBytes(page2, 'input[name="formatter_file_biome"]', 'fake-biome', 0, { text: wrongUpload });
       await setFileBytes(page2, 'input[name="formatter_file_rustfmt"]', 'fake-rustfmt', 0, { text: wrongUpload });
       await page2.waitFor(`document.querySelector('input[name="formatter_path_biome"]')?.closest('.path-picker')?.dataset.state === 'selected' && document.querySelector('input[name="formatter_path_rustfmt"]')?.closest('.path-picker')?.dataset.state === 'selected'`, 2500);

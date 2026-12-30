@@ -15,8 +15,8 @@
 
 ## 动态内容
 
-- 集成场景在临时 root 生成 `huge.rs`（>256K 字符单块源码，触发 Worker 高亮）；轻量源码用 `--max-preview 150` 下的 `big.txt`（场景生成）。
-- 图标夹具 `icons/` 覆盖 `.env`/`.gitignore`/`.gitmodules`/`.gitattributes`/`.editorconfig`/`.npmrc`/`.nvmrc`/`Dockerfile`/`Makefile`/`Cargo.lock`/常见扩展名/未知扩展名/子目录；文件类型映射来自 `src/file_types.rs`，图标资产仍在 `src/file_icons.rs`；`sample.zip`、`encrypted.zip` 复制自旧 archives 小样例。
+- 集成场景在临时 root 生成 `huge.rs`（>256K 字符单块源码，触发 Worker 高亮）；轻量源码用 `--max-preview 150` 下的 `big.txt`（60 行，末行 `END-OF-BIG-FILE`，场景生成；浏览器断言完整渲染到结束标记与 复制/下载 操作）。
+- 图标夹具 `icons/` 实际覆盖 `.env`/`.gitignore`/`.gitmodules`/`.gitattributes`/`.editorconfig`/`.npmrc`/`.nvmrc`/`Dockerfile`/`Makefile`/`Cargo.lock`/常见扩展名/未知扩展名/子目录；文件类型映射来自 `src/file_types.rs`，图标资产仍在 `src/file_icons.rs`；`sample.zip`、`encrypted.zip` 复制自旧 archives 小样例。旧图标 key（`panel`/`copy`/`more`/`book`/`open-in-full`）映射到 Symbols 名由单元（服务端）与 UI-09 浏览器（媒体 toolbar）断言，旧 key 不泄漏到 `data-icon`。
 - 高亮为固定内置能力（无插件开关）；单元覆盖各页面类型的资产按需加载，集成侧覆盖轻量源码与其他页面。
 - `doc-with-archive-attr.md` 的正文包含字面量 `data-archive-unlock="1"`，用于验证 `archive` 岛只由加密密码页的显式页面标记触发，不扫描正文 HTML。
 

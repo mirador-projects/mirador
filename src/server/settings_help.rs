@@ -5,7 +5,9 @@
 //! adds hover, focus, pinned-click, dismissal, focus return and
 //! floating/inline positioning; it never fetches content.
 
-use super::*;
+use crate::html_escape::escape_html;
+
+use super::page::icon;
 
 /// User-facing copy for one field or plugin explanation.
 #[derive(Clone, Default)]

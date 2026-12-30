@@ -8,6 +8,8 @@ use std::path::Path;
 
 use axum::http::{HeaderMap, header};
 
+use crate::file_types;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum FetchKind {
     Navigation,
@@ -15,33 +17,22 @@ pub(crate) enum FetchKind {
     Subresource,
 }
 
-fn is_xhtml_path(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("xhtml") || ext.eq_ignore_ascii_case("xht"))
-}
-
 /// `.html` / `.htm` and the XHTML family (`.xhtml` / `.xht`) share the same
-/// main-origin delivery and source preview.
+/// main-origin delivery and source preview; the extension list lives in
+/// `src/file_types.rs`.
 pub(crate) fn is_html_path(path: &Path) -> bool {
     path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| {
-            ext.eq_ignore_ascii_case("html")
-                || ext.eq_ignore_ascii_case("htm")
-                || ext.eq_ignore_ascii_case("xhtml")
-                || ext.eq_ignore_ascii_case("xht")
-        })
+        .and_then(OsStr::to_str)
+        .is_some_and(file_types::is_html_extension)
 }
 
 /// Raw/document MIME for an HTML-family file. XHTML keeps its XML media type
 /// so browsers parse it as XML; everything else keeps the HTML media type.
 pub(crate) fn html_mime(path: &Path) -> &'static str {
-    if is_xhtml_path(path) {
-        "application/xhtml+xml"
-    } else {
-        "text/html"
-    }
+    path.extension()
+        .and_then(OsStr::to_str)
+        .and_then(file_types::html_mime_for_ext)
+        .unwrap_or("text/html")
 }
 
 /// Text files that an HTML page may load as a subresource. `.md` / `.txt`

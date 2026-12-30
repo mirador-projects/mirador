@@ -1,23 +1,12 @@
 //! Single registry of file-type facts used across the server.
 //!
-//! Each [`FileType`] entry bundles the four facts that used to live in separate
-//! tables: the source-page language label, the highlight.js language name, the
-//! directory file icon name, and whether the type is text. The same entry also
-//! carries the matching keys (`file_names`, `file_prefixes`, `extensions`).
-//!
-//! Matching rules are internal to this module and shared by every consumer:
-//! case-insensitive; exact file name first, then file-name prefix, then the
-//! extension (text after the last `.`, with a non-empty stem before it and a
-//! non-empty extension). Callers only look names up:
-//!
-//! - `src/server/source.rs` resolves labels and highlight languages by path.
-//! - [`crate::file_icons`] resolves directory icons by file name; the SVG assets
-//!   and `ICONS` table stay in `file_icons.rs`.
-//! - `src/server/mime.rs` resolves text-vs-binary candidates by extension or
-//!   file name; unknown extensions still fall back to content sniffing.
-//!
-//! Keys are stored lowercase because matching is case-insensitive; tests assert
-//! that exact names, prefixes and extensions are each unique across entries.
+//! Each [`FileType`] bundles the source-page language label, highlight.js
+//! language name, directory icon and text flag with the matching keys
+//! (`file_names`, `file_prefixes`, `extensions`); matching is case-insensitive
+//! (exact name, then name prefix, then last-dot extension). [`class_for_name`]
+//! derives the shared HTTP/navigation/media class from the same keys, so MIME
+//! detection, rows, navigation and media handling query this module; sniffing,
+//! archive detection and `mime_guess` fallbacks stay in `src/server/mime.rs`.
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -28,8 +17,7 @@ pub struct FileType {
     pub label: Option<&'static str>,
     /// highlight.js language name; `None` emits no `language-*` class.
     pub highlight: Option<&'static str>,
-    /// Embedded file icon name from [`crate::file_icons`]; `None` uses the
-    /// generic `draft` fallback.
+    /// Embedded icon name from [`crate::file_icons`]; `None` uses `draft`.
     pub icon: Option<&'static str>,
     /// Whether files of this type are text (source pages, nav, text MIME).
     pub text: bool,
@@ -49,24 +37,23 @@ pub fn entries() -> &'static [FileType] {
 /// Resolve a file name (not a full path) through the shared matching rules.
 pub fn lookup(file_name: &str) -> Option<&'static FileType> {
     let name = file_name.to_ascii_lowercase();
-    if let Some(entry) = TYPES
-        .iter()
-        .find(|entry| entry.file_names.contains(&name.as_str()))
-    {
-        return Some(entry);
-    }
-    if let Some(entry) = TYPES.iter().find(|entry| {
-        entry
-            .file_prefixes
-            .iter()
-            .any(|prefix| name.starts_with(prefix))
-    }) {
-        return Some(entry);
-    }
-    let extension = extension_of(&name)?;
     TYPES
         .iter()
-        .find(|entry| entry.extensions.contains(&extension))
+        .find(|entry| entry.file_names.contains(&name.as_str()))
+        .or_else(|| {
+            TYPES.iter().find(|entry| {
+                entry
+                    .file_prefixes
+                    .iter()
+                    .any(|prefix| name.starts_with(prefix))
+            })
+        })
+        .or_else(|| {
+            let extension = extension_of(&name)?;
+            TYPES
+                .iter()
+                .find(|entry| entry.extensions.contains(&extension))
+        })
 }
 
 /// Source-page language label for a path, or `None` for the plain-text label.
@@ -90,12 +77,79 @@ pub fn is_text_ext(ext: &str) -> bool {
     !ext.is_empty()
         && TYPES
             .iter()
-            .any(|entry| entry.text && entry.extensions.contains(&ext.as_str()))
+            .any(|e| e.text && e.extensions.contains(&ext.as_str()))
 }
 
 /// Whether `name` resolves through [`lookup`] to a text type.
 pub fn is_text_name(name: &str) -> bool {
     lookup(name).is_some_and(|entry| entry.text)
+}
+
+/// Coarse HTTP/navigation/media class shared by MIME detection, rows,
+/// navigation and media handling; unlisted extensions use the `text` flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[rustfmt::skip]
+pub enum FileClass {
+    Markdown, Html, Xhtml, Image, Video, Audio, Pdf, Text, Binary,
+}
+
+/// Extensions not decided by the `text` flag: MED-01 media viewer kinds, the
+/// main-origin HTML family (SEC-06), Markdown documents and PDF.
+#[rustfmt::skip]
+const CLASSIFIED: &[(&[&str], FileClass)] = &[
+    (&["md", "markdown"], FileClass::Markdown),
+    (&["html", "htm"], FileClass::Html),
+    (&["xhtml", "xht"], FileClass::Xhtml),
+    (&["pdf"], FileClass::Pdf),
+    (&["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg"], FileClass::Image),
+    (&["mp4", "m4v", "webm", "ogv", "mov"], FileClass::Video),
+    (&["mp3", "wav", "ogg", "oga", "flac", "m4a", "aac", "opus"], FileClass::Audio),
+];
+
+/// Classify a file name with the registry lookup rules (last-dot extension).
+#[rustfmt::skip]
+pub fn class_for_name(file_name: &str) -> FileClass {
+    let name = file_name.to_ascii_lowercase();
+    let by_ext = extension_of(&name).and_then(ext_class);
+    by_ext.unwrap_or(if is_text_name(&name) { FileClass::Text } else { FileClass::Binary })
+}
+
+/// Classify a lowercase extension; `None` when the `text` flag decides.
+fn ext_class(ext: &str) -> Option<FileClass> {
+    let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+    let (_, class) = CLASSIFIED
+        .iter()
+        .find(|(exts, _)| exts.contains(&ext.as_str()))?;
+    Some(*class)
+}
+
+/// Media viewer kind (`image`/`video`/`audio`) for a path, if any (MED-01).
+pub fn media_kind(path: &Path) -> Option<&'static str> {
+    match class_for_name(base_name(path)?) {
+        FileClass::Image => Some("image"),
+        FileClass::Video => Some("video"),
+        FileClass::Audio => Some("audio"),
+        _ => None,
+    }
+}
+
+/// Whether `ext` is one of the image media extensions served raw (MED-01).
+pub fn is_image_extension(ext: &str) -> bool {
+    ext_class(ext) == Some(FileClass::Image)
+}
+
+/// Whether `ext` opens as a main-origin HTML/XHTML document (SEC-06).
+pub fn is_html_extension(ext: &str) -> bool {
+    html_mime_for_ext(ext).is_some()
+}
+
+/// Main-origin MIME for an HTML/XHTML extension, `None` for other types.
+pub fn html_mime_for_ext(ext: &str) -> Option<&'static str> {
+    match ext_class(ext)? {
+        FileClass::Html => Some("text/html"),
+        FileClass::Xhtml => Some("application/xhtml+xml"),
+        _ => None,
+    }
 }
 
 fn base_name(path: &Path) -> Option<&str> {

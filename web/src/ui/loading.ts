@@ -20,12 +20,12 @@
 import { pushLayer } from './layers';
 import {
   LOADING_ERROR_ICON,
-  isLoadingScene,
   loadingSceneSvg,
   type LoadingScene,
 } from './loading-scenes';
+import { resolveAnchorIntent, resolveFormIntent } from './navigation-intent';
 
-const NAVIGATION_DELAY = 180;
+export const NAVIGATION_DELAY = 180;
 export const NAVIGATION_TIMEOUT = 15000;
 
 export interface LoadingProgress {
@@ -311,8 +311,11 @@ export function showLoading(options: LoadingOptions): LoadingHandle {
   return controller;
 }
 
-/** Default status copy for the scene the server chose for this navigation. */
-function navigationMessage(scene: LoadingScene): string {
+/**
+ * Default status copy for a loading scene. Shared by the app shell router and
+ * the legacy navigation overlay; explicit `data-loading` copy overrides it.
+ */
+export function loadingSceneMessage(scene: LoadingScene): string {
   switch (scene) {
     case 'extract':
       return '正在打开压缩包…';
@@ -347,44 +350,21 @@ function scheduleNavigation(event: Event, message: string, scene: LoadingScene):
   }, NAVIGATION_DELAY);
 }
 
-function samePageTarget(url: URL): boolean {
-  return url.pathname === window.location.pathname && url.search === window.location.search;
-}
-
 function onClickCapture(event: MouseEvent): void {
-  if (event.defaultPrevented || event.button !== 0) return;
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const target = event.target;
   if (!(target instanceof Element)) return;
   const anchor = target.closest<HTMLAnchorElement>('a[href]');
   if (!anchor) return;
-  if (anchor.hasAttribute('download') || anchor.hasAttribute('data-no-loading')) return;
-  // ZIP preparation owns its own cancellable overlay. Everything else is a
-  // normal navigation once its handlers agree.
-  if (anchor.matches('a[data-zip]')) return;
-  const explicitRaw = anchor.getAttribute('data-loading');
-  if (explicitRaw === 'off' || explicitRaw === 'none') return;
   // Whitelist: only links the server deliberately marked (or links with an
   // explicit status copy) take part. Unmarked previews and direct downloads
   // never get a loading overlay; never guess a scene from the URL.
-  const requestedScene = anchor.getAttribute('data-loading-scene');
-  const scene = isLoadingScene(requestedScene) ? requestedScene : null;
-  const explicit = explicitRaw?.trim() ?? '';
-  if (!scene && !explicit) return;
-  const targetAttr = anchor.getAttribute('target');
-  if (targetAttr && targetAttr !== '_self' && targetAttr !== '_top' && targetAttr !== '_parent') return;
-  let url: URL;
-  try {
-    url = new URL(anchor.href, window.location.href);
-  } catch {
-    return;
-  }
-  if (url.origin !== window.location.origin) return;
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
-  if (samePageTarget(url)) return;
-  if (url.searchParams.has('download')) return;
-  const resolvedScene: LoadingScene = scene ?? 'generic';
-  scheduleNavigation(event, explicit || navigationMessage(resolvedScene), resolvedScene);
+  const intent = resolveAnchorIntent(anchor, event, 'overlay');
+  if (!intent) return;
+  scheduleNavigation(
+    event,
+    intent.message || loadingSceneMessage(intent.scene),
+    intent.scene,
+  );
 }
 
 function onSubmitCapture(event: SubmitEvent): void {
@@ -392,34 +372,13 @@ function onSubmitCapture(event: SubmitEvent): void {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
   const submitter = event.submitter instanceof HTMLElement ? event.submitter : null;
-  if (form.hasAttribute('data-no-loading') || submitter?.hasAttribute('data-no-loading')) return;
-  const explicitRaw =
-    submitter?.getAttribute('data-loading') ?? form.getAttribute('data-loading');
-  if (explicitRaw === 'off' || explicitRaw === 'none') return;
-  const requestedScene =
-    submitter?.getAttribute('data-loading-scene') ?? form.getAttribute('data-loading-scene');
-  const scene = isLoadingScene(requestedScene) ? requestedScene : null;
-  const explicit = explicitRaw?.trim() ?? '';
-  if (!scene && !explicit) return;
-  const targetAttr =
-    submitter?.getAttribute('formtarget') || form.getAttribute('target') || '';
-  if (targetAttr && targetAttr !== '_self' && targetAttr !== '_top' && targetAttr !== '_parent') return;
-  const method = (
-    submitter?.getAttribute('formmethod') ||
-    form.getAttribute('method') ||
-    'get'
-  ).toLowerCase();
-  if (method !== 'get' && method !== 'post') return;
-  const action = submitter?.getAttribute('formaction') || form.getAttribute('action') || window.location.href;
-  let url: URL;
-  try {
-    url = new URL(action, window.location.href);
-  } catch {
-    return;
-  }
-  if (url.origin !== window.location.origin) return;
-  const resolvedScene: LoadingScene = scene ?? 'generic';
-  scheduleNavigation(event, explicit || navigationMessage(resolvedScene), resolvedScene);
+  const intent = resolveFormIntent(form, submitter);
+  if (!intent) return;
+  scheduleNavigation(
+    event,
+    intent.message || loadingSceneMessage(intent.scene),
+    intent.scene,
+  );
 }
 
 /**

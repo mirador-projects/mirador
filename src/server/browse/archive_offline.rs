@@ -5,9 +5,17 @@
 //! innermost extraction root and the entry path relative to that tree, so real
 //! root files never leak into the package. Eligibility gates, token binding to
 //! the virtual rel and prepare/download semantics stay shared with the regular
-//! `content::offline_package` pipeline.
+//! `export_route::offline_package` pipeline.
 
-use super::*;
+use std::collections::HashMap;
+
+use axum::response::Response;
+
+use super::super::archive_walk::ArchiveWalk;
+use super::super::export_route::offline_package_with_source;
+use super::super::mime::classify;
+use super::super::url::RequestRoot;
+use super::super::{AppState, Kind};
 
 /// Handle an eligible `?__mirador=offline` request for one archive file.
 ///
@@ -40,7 +48,7 @@ pub(super) async fn handle_offline(
         return None;
     }
     Some(
-        crate::server::content::offline_package_with_source(
+        offline_package_with_source(
             state,
             root,
             &walk.rel,

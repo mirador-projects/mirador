@@ -1,7 +1,7 @@
 // BRW-01: directory listing, sorting and row layout (real binary + Chrome).
 import { utimes } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withServer, fetchText, sleep } from '../../support/harness.mjs';
+import { withServer, fetchText } from '../../support/harness.mjs';
 import {
   realClick,
   pressEscape,
@@ -10,7 +10,6 @@ import {
   seedTree,
   writeZipFile,
   encodePath,
-  sleepMs,
 } from './_helpers.mjs';
 
 const DIRS = ['.hidden', 'alpha', 'beta', 'fake.zip', 'img dir', 'node_modules', '中文目录'];
@@ -703,15 +702,31 @@ export async function runBrw01(t, ctx) {
         })()`), true);
     });
 
-    // No JS: the server-rendered toolbar and default order stay usable/readable.
+    // First paint with app.js blocked (D10): a real browser navigation to `/`
+    // is served the app-shell (no JS fallback has been removed; see UI-12),
+    // while `?download=1` / non-navigation HTTP requests receive the full
+    // server-rendered page. Both paths are asserted separately.
     const noJs = await ctx.browser.openPage();
     try {
       await noJs.send('Network.enable');
       await noJs.send('Network.setBlockedURLs', { urls: ['*/_assets/app.js*'] });
       await noJs.setViewport(390, 844);
+      // Real navigation on `/`: app-shell skeleton only, no rows/toolbar.
+      await noJs.goto(`${server.url}/`);
+      t.eq('BRW-01 real browser navigation with app.js blocked receives the app-shell',
+        await noJs.waitFor(`document.body?.dataset.appShell === '1' && document.body?.dataset.islands === ''`, 5000), true);
+      const shell = await noJs.evaluate(`({
+        appShell: document.body?.dataset.appShell,
+        islands: document.body?.dataset.islands,
+        skeleton: document.body?.dataset.skeleton,
+        rows: document.querySelectorAll('.dir-row').length,
+        toolbar: Boolean(document.querySelector('.dir-toolbar')),
+      })`);
+      t.eq('BRW-01 app-shell first paint has data-skeleton=dir, no rows and no toolbar',
+        shell, { appShell: '1', islands: '', skeleton: 'dir', rows: 0, toolbar: false });
       // `?download=1` on a directory is a no-op listing request but bypasses
-      // the JS app-shell fast path, so the full server-rendered page renders
-      // with app.js blocked (the no-JS progressive-enhancement state).
+      // the app-shell fast path, so the full server-rendered page renders with
+      // app.js blocked. This is the direct SSR first paint, not a no-JS path.
       await noJs.goto(`${server.url}/?download=1`);
       await noJs.waitFor(`document.querySelectorAll('.dir-row').length > 0 && document.querySelector('.dir-toolbar')`, 5000);
       const blocked = await noJs.evaluate(`(() => ({
@@ -724,11 +739,11 @@ export async function runBrw01(t, ctx) {
         scrimHidden: document.querySelector('[data-dir-scrim]').hidden,
         rows: Array.from(document.querySelectorAll('.dir-row')).map((row) => row.dataset.name || row.dataset.file),
       }))()`);
-      t.eq('BRW-01 without JS the mobile toolbar stays visible with default summary and disabled 排序 button',
+      t.eq('BRW-01 direct SSR first paint (?download=1) keeps the mobile toolbar with default summary and disabled 排序 button',
         blocked.islandsReady === '' && blocked.toolbarDisplay === 'flex' && blocked.headDisplay === 'none'
         && blocked.summary === '名称 · 升序' && blocked.disabled === true
         && blocked.sheetHidden && blocked.scrimHidden, true, JSON.stringify(blocked));
-      t.eq('BRW-01 without JS the server order remains folders first then name ascending',
+      t.eq('BRW-01 direct SSR first paint (?download=1) keeps the server order folders first then name ascending',
         blocked.rows.join('|'), [...DIRS, ...FILES].join('|'));
     } finally {
       await noJs.close();

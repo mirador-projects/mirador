@@ -13,13 +13,13 @@ integration: tests/integration/runtime/ops.mjs
 
 全局设置进程使用固定运行码 `global-settings`：进程锁 `run/locks/settings-global-settings.lock`、停止文件 `run/global-settings.settings.stop`、ready 文件 `run/global-settings.settings.ready`；全局配置目录为 `<配置目录>/global-settings/`，链接文件为 `global-settings/settings-link.toml`（0600，只存哈希与过期时间）。它不写 `run/<code>.toml`，因此 `instances` / `instances --json` 永远不列出全局设置进程；无运行单元时列表为空。
 
-启动流程与运行单元链接一致：先停止已有全局设置进程（同一 `global-settings` 停止文件/进程锁机制），删除 ready 文件，启动 `__settings-serve-global --ready-file ...`，等待 ready 文本；在 `127.0.0.1:0` 取临时端口（全局设置固定 `http`，不使用运行单元 TLS），生成 10 分钟（600 秒）可重复打开的链接并打印与运行单元相同的两行输出。ready 文件与失败 `ERROR:` 文本都以私有临时文件原子替换（0600）写入，读取方不会看到空文件或半截内容。链接打开后 303 到 `/settings?__mirador=settings`，Cookie 为 `HttpOnly; SameSite=Strict; Path=/settings`，无 `Max-Age`。
+启动流程与运行单元链接一致：先停止已有全局设置进程（同一 `global-settings` 停止文件/进程锁机制），删除 ready 文件，启动 `__settings-serve-global --ready-file ...`，等待 ready 文本；在 `127.0.0.1:0` 取临时端口（全局设置固定 `http`，不使用运行单元 TLS），生成 10 分钟（600 秒）可重复打开的链接并打印与运行单元相同的两行输出。ready 文件与失败 `ERROR:` 文本都以私有临时文件原子替换（0600）写入，读取方不会看到空文件或半截内容。生成链接后若 ready 写入失败或子进程提前退出，子进程会撤销本次生成的链接并删除 ready/stop 文件与 ready 原子临时文件；`write_ready_error` 写 `ERROR:` 失败时同样清理 `.settings.toml.tmp`，因此失败后不留下陈旧链接、临时文件或进程锁。
 
 全局设置 origin 只暴露 `/settings`、`/settings/lock` 与设置资产。页面标题为「全局设置」，只包含全局字段：配置文件位置（插件与格式化器、工具目录）、格式化器路径输入与文件上传控件、格式化器上传上限、保存确认弹窗与 `plugins_revision` 隐藏字段；不再包含 Trust 与安全级别行、`trust_revision` 隐藏字段，也不包含运行单元字段（`settings_revision`、`max_preview`、端口、根目录、预览上限等）和插件提供者区块。页面挂载 `settings` 岛且不挂全站顶栏/导航。页面与进程不读取、不展示、不写入 `trust.toml`。
 
 链接与会话规则与运行单元页面相同：有效 token 换取会话；错误/过期 token、无会话访问干净 URL 返回 404 会话结束页，提示「设置链接已失效，请重新运行 mirador settings-link --global 生成新链接。」；`ping=1` 在有效会话下返回 200 `ok`，无会话 404；`POST /settings/lock` 可按会话活跃时间结束会话。再次 `settings-link --global` 停掉旧全局进程并生成新链接：旧链接、旧 origin 与旧会话失效，新链接/会话可用；失败/过期提示始终指向 `--global`。
 
-写入 `run/global-settings.settings.stop` 可使全局设置进程在 150ms 级轮询内退出，清理 ready/stop 文件、撤销本进程链接并按哈希条件移除；进程锁文件释放删除。全局链接与运行单元链接相互独立：单元 token 在全局 origin 验证失败（404），全局 token 在单元设置 origin 验证失败（404）；两者配置目录分别是 `global-settings/` 与 `instances/<名字>/`。全局页面的保存路径由设置类功能覆盖（SET-06/SET-08），本功能只覆盖进程、链接、页面可打开与隔离。
+写入 `run/global-settings.settings.stop` 可使全局设置进程在 150ms 级轮询内退出，清理 ready/stop 文件、ready 原子临时文件、撤销本进程链接并按哈希条件移除；进程锁文件释放删除。链接生成后的启动失败/提前退出也走同一清理（包括绑定端口失败与 ready 写入失败）。全局链接与运行单元链接相互独立：单元 token 在全局 origin 验证失败（404），全局 token 在单元设置 origin 验证失败（404）；两者配置目录分别是 `global-settings/` 与 `instances/<名字>/`。全局页面的保存路径由设置类功能覆盖（SET-06/SET-08），本功能只覆盖进程、链接、页面可打开与隔离。
 
 ## 分支矩阵
 
@@ -35,18 +35,19 @@ integration: tests/integration/runtime/ops.mjs
 | 停止全局进程 | 写 `run/global-settings.settings.stop` | 进程退出；停止文件与 ready 文件清理；链接文件撤销；进程锁删除 | 集成 |
 | 链接/会话过期与错误 token | 错误 token、过期链接、无会话 | 404 会话结束页，提示 `--global`；不暴露设置表单 | 单元 + 集成 |
 | 与运行单元隔离 | 单元链接与全局链接并存 | origin/链接文件/会话互不通用；交叉 token 404；设置 origin 不暴露 root 文件 | 单元 + 集成 |
+| 启动失败 | ready 路径被目录占用 | 退出 1 报「全局设置页进程已退出（…）」；不留下链接、ready/stop 文件、`.settings.toml.tmp` 或进程锁；占用的阻塞目录保留 | 集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/runtime/ops/RUN-08/README.md`](../../../../tests/fixtures/runtime/ops/RUN-08/README.md)。
-- 单元测试：`tests/unit_runtime.rs::ops::run_08_global_settings`（`tests/unit/runtime/ops/run_08_global_settings.rs`），覆盖 `GLOBAL_SETTINGS_CODE` 与路径、不产生运行记录/实例列表项、`global_settings_app` 的路由/会话/链接替换、`ping` 与过期提示、页面不含 Trust 列表/字段且不创建 `trust.toml`。
-- 集成测试：`tests/integration/runtime/ops.mjs` 的 `RUN-08`，经真实二进制、真实全局设置进程、真实 HTTP 与 Chrome 页面验证参数拒绝、启动/替换/停止、instances 排除与隔离。
-- 实现入口：[`src/main.rs`](../../../../src/main.rs)（`settings_link_cli`、`settings_link_global_command`、`stop_existing_settings_process`）、[`src/server/settings_ui/global.rs`](../../../../src/server/settings_ui/global.rs)（`GLOBAL_SETTINGS_CODE`、`run_global_settings_process`、`global_settings_app`、页面与会话）、[`src/settings_link.rs`](../../../../src/settings_link.rs)。
+- 单元测试：`tests/unit_runtime.rs::ops::run_08_global_settings`（`tests/unit/runtime/ops/run_08_global_settings.rs`），覆盖 `GLOBAL_SETTINGS_CODE` 与路径、不产生运行记录/实例列表项、`global_settings_app` 的路由/会话/链接替换、过期链接拒绝与移除、`ping` 与过期提示、页面不含 Trust 列表/字段且不创建 `trust.toml`。
+- 集成测试：`tests/integration/runtime/ops.mjs` 的 `RUN-08`，经真实二进制、真实全局设置进程、真实 HTTP 与 Chrome 页面验证参数拒绝、启动/替换/停止、过期链接与会话失效、instances 排除与隔离，以及 blocked ready 路径的启动失败清理（无链接/临时文件/进程锁）。
+- 实现入口：[`src/main.rs`](../../../../src/main.rs)（`settings_link_cli`、`settings_link_command(SettingsLinkScope::Global)`、`stop_existing_settings_process`）、[`src/server/settings_ui/global.rs`](../../../../src/server/settings_ui/global.rs) facade 与 `global/{app,commit,page,process,save,stream}.rs`（`GLOBAL_SETTINGS_CODE`、`run_global_settings_process`、`global_settings_app`、页面/保存/流式/会话）、[`src/server/settings_ui/{session,shell}.rs`](../../../../src/server/settings_ui/session.rs)、[`src/settings_link.rs`](../../../../src/settings_link.rs)。
 
 ## 已知边界
 
 - 全局设置进程与运行单元进程完全独立：它不监听主实例锁，主进程退出不会结束全局设置进程；只有在 stop 文件、TTL、信号或重新生成全局链接时退出。
 - 全局页面固定使用 `http://127.0.0.1:<临时端口>`，不继承任何运行单元的 TLS 配置；页面 CSP 为固定严格策略并禁止被框架嵌入（`frame-ancestors 'none'`）。
 - 全局设置页不再展示或修改 Trust/安全级别；旧 `trust.toml` 留在磁盘但不被读取或改写。全局设置页保存事务见 SET-02/SET-06 规范。
-- 全局链接/进程的失败路径：旧进程 3 秒内未退出会报「旧设置页进程未能及时退出」；全局设置进程提前退出时 `settings-link` 报「全局设置页进程已退出（…）」或 ready 文件中的 `ERROR:`；超时报「等待全局设置页进程启动超时」。
+- 全局链接/进程的失败路径：旧进程 3 秒内未退出会报「旧设置页进程未能及时退出」；全局设置进程提前退出时 `settings-link` 报「全局设置页进程已退出（…）」或 ready 文件中的 `ERROR:`；超时报「等待全局设置页进程启动超时」。生成链接后的失败/提前退出由子进程清理链接、ready/stop 与 `.settings.toml.tmp`；父进程超时后强制结束子进程时子进程无法执行清理（通常发生在链接生成前），该分支未自动化。
 - `settings-link --global` 首次使用时创建 `run/locks` 与 `global-settings/` 目录；停止/退出后这两个目录仍在，`global-settings/settings-link.lock` 也按锁文件策略保留。

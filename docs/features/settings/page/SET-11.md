@@ -138,7 +138,9 @@ integration: tests/integration/settings/page.mjs
   受影响的既有 SET 断言已同步更新（SET-05/07/09）。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-11`（真实二进制 + Chrome：单根与多根
   编辑器、增删/末行禁用/聚焦、实时校验与行下错误、空行阻断、确认弹窗根列表与失败恢复定位、
-  单根改名待重启、多根改名/删除+追加重排、运行状态 chip/复制标签、1→2 与 2→1 保存并重启）。
+  单根改名待重启、多根改名/删除+追加重排、运行状态 chip/复制标签、1→2 与 2→1 保存并重启；
+  帮助文案（多根含义/默认名/只读资料目录/24 字符规则/所有根目录监听备注）、零根
+  `root_rows` 组级错误、旧 `root` 表单兼容与 `root_path_0` 字段映射由真实 HTTP POST 覆盖）。
   SET-05/07/08/09 更新为新行字段与根基线，SET-10 无需改动。
 - 实现入口：[`src/server/settings_ui/roots.rs`](../../../../src/server/settings_ui/roots.rs)、
   [`form.rs`](../../../../src/server/settings_ui/form.rs)、
@@ -153,6 +155,8 @@ integration: tests/integration/settings/page.mjs
   [`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)、
   [`web/src/styles/settings.css`](../../../../web/src/styles/settings.css)。
 
+- 设置页前端模块（A6a 拆分）：[`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)（挂载/help/选择控制器）、[`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)/[`global-settings-controller.ts`](../../../../web/src/islands/global-settings-controller.ts)（表单 wiring、保存、生命周期）、[`settings-session.ts`](../../../../web/src/islands/settings-session.ts)（会话状态/确认弹窗/服务端错误/保存编排）、[`settings-dom.ts`](../../../../web/src/islands/settings-dom.ts)（一次解析注入）、[`settings-fields.ts`](../../../../web/src/islands/settings-fields.ts)、[`settings-size.ts`](../../../../web/src/islands/settings-size.ts)、[`settings-validation.ts`](../../../../web/src/islands/settings-validation.ts)、[`settings-confirm.ts`](../../../../web/src/islands/settings-confirm.ts)、[`settings-session-lock.ts`](../../../../web/src/islands/settings-session-lock.ts)、[`settings-transport.ts`](../../../../web/src/islands/settings-transport.ts)、[`settings-errors.ts`](../../../../web/src/islands/settings-errors.ts)、[`settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、[`settings-help.ts`](../../../../web/src/islands/settings-help.ts)。
+
 ## 已知边界
 
 - **没有拖拽重排控件**：行的显示/保存顺序由行 id 升序决定；界面上的「重排」通过删除后追加
@@ -166,9 +170,10 @@ integration: tests/integration/settings/page.mjs
 - **空 `[roots]`/外部损坏配置**：设置页 GET 以已保存表为初值回显，保存任何字段都会校验完整
   根列表；如果运行中的根目录被删除或外部配置不可解析，需先修复/移除该行再保存。设置页进程
   从运行记录恢复根集合，页面运行状态仍显示实际运行 roots。
-- **删除图标进入 UI 子集**：`delete` 新加入 Material Symbols UI 子集（61→62 个图标，
-  约 53.6 KB），并同步 `src/server/page_icon.rs` 与 `web/src/styles/m3.css` 选择器；
-  UI-10 规范中的图标数量/体积描述需由 lead 同步更新。
+- **删除图标进入 UI 子集**：`delete` 已加入 Material Symbols UI 子集；当前子集为 64 个图标
+  56,532 字节（含此前加入的 `open_in_full`/`house`/`swap_vert`），并同步
+  `src/server/page_icon.rs` 与 `web/src/styles/m3.css` 选择器；UI-10 规范与
+  `tests/unit/ui/interaction/ui_10_assets.rs` 已同步该数字。
 - **无 JS 降级**：设置页仍以 `js` 外壳输出（无 JS 降级已移除）。原生表单提交带有一行
   `root_name_0`/`root_path_0` 初始行可提交；没有 JS 时不能增删行，错误依赖脚本加载后的
   弹窗恢复流程。

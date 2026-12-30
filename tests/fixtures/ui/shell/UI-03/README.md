@@ -7,7 +7,7 @@
 - html/body 固定与 `.content-card` 唯一滚动容器、`overscroll-behavior-x: auto` / `y: none`。
 - 自定义滚动条显示、轨道位置、滑块比例、轨道点击/拖动/滚轮、淡出与 hover 显示。
 - find 面板与 totop 避让滚动条/缩略图；有/无 TOC 的全局回顶与岛内回顶；1100–1279 回顶右移（实测被内联轨道避让覆盖）。
-- 普通源码 minimap 管理、窄屏 scrollbar 岛接管、轻量源码无 minimap；错误/空态页与打印边界。
+- 普通源码 minimap 管理、同一页面 1440→390→1440 resize 时窄屏 scrollbar 岛接管并恢复 minimap/300 行模型/156px reserve、轻量源码无 minimap 且操作仅 复制/下载；滚动条精确几何（10px 宽/右缩 10px/避让岛头/底部 8px）；错误/空态页与打印（含去阴影）边界。
 
 ## 运行
 

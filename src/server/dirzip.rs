@@ -1,7 +1,20 @@
-use super::*;
+use std::collections::HashMap;
+use std::path::Path;
 use std::pin::Pin;
 use std::task::{Context, Poll};
+
+use axum::body::Body;
+use axum::http::StatusCode;
+use axum::response::Response;
 use tokio::io::{AsyncRead, ReadBuf};
+use tokio_util::io::ReaderStream;
+use walkdir::WalkDir;
+
+use super::AppState;
+use super::http::{file_response, json_response, plain_error};
+use super::mime::content_disposition;
+use super::page::error_page;
+use super::url::RequestRoot;
 
 pub(super) fn normalize_dir_rel(rel: &str) -> String {
     let mut parts: Vec<&str> = Vec::new();
@@ -145,25 +158,13 @@ pub(super) async fn serve_dir_zip_token(
     token: &str,
     is_head: bool,
 ) -> Response {
-    let now = Instant::now();
-    let entry = {
-        let mut tokens = state.zip_tokens.lock().unwrap();
-        tokens.retain(|_, entry| entry.expires > now);
-        // Do not burn the one-time token on a URL that does not match its
-        // folder; only the matching spelling consumes it.
-        if tokens
-            .get(token)
-            .is_some_and(|entry| entry.root == root_key && entry.rel == rel)
-        {
-            tokens.remove(token)
-        } else {
-            None
-        }
-    };
-    let Some(entry) = entry else {
+    let Some((temp, name)) = state
+        .take_zip_token(root_key, rel, token)
+        .map(|entry| entry.into_parts())
+    else {
         return plain_error(StatusCode::GONE, "下载链接已失效，请重新点击下载", is_head);
     };
-    stream_temp_zip(entry.path, &entry.name, is_head).await
+    stream_temp_zip(temp, &name, is_head).await
 }
 
 /// Open the prepared zip and stream it. `CleanupFile` deletes the temp file

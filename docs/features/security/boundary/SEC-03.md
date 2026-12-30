@@ -34,17 +34,17 @@ default-src 'none'; img-src 'self' https: data:; media-src 'self' https: data:; 
 | 裸脚本被 CSP 阻止 | 浏览器打开含 `<script>window.__injected` 的 Markdown | 启动脚本执行（`html.js`）；注入脚本未执行；脚本标签仍在 DOM 且无 nonce | 单元 + 浏览器集成 |
 | 安全头 | 页面外壳、错误页 | `nosniff`、`no-store`；错误页标题/按钮不变，`.error-icon` 存在 | 单元 + 集成 |
 | SVG sandbox | `GET /evil.svg`、`?download=1`、`Sec-Fetch-Dest: image`、归档内 SVG | `image/svg+xml` + sandbox CSP；下载仍带 sandbox CSP | 单元 + 集成 + 浏览器 |
-| 无 safe 拦截 | `secret.txt`、`notes.log`、`clip.mp4`、`report.pdf`、`report.docx`、`sample.zip`、`blocked/*` | 200（归档容器 301 到归档目录）；无 404 拦截，无 `安全模式` 空态/文案 | 单元 + 集成 |
-| 无 safe 门禁 | `/?download=zip`、`/blocked/?download=zip`、`?__mirador=export`、`?__mirador=offline&prepare=1`、`/_format` 浏览器端 provider | 目录 zip 200、export 200、offline 200 JSON；格式化器仍 400「该格式化器在浏览器端运行」 | 单元 + 集成 |
-| HTML 原字节直出 | `GET /page.html`、`GET /page.xhtml` | 200、`text/html` / `application/xhtml+xml`、无 CSP、无外壳、字节与磁盘一致 | 单元 + 集成 |
+| 无 safe 拦截 | `secret.txt`、`notes.log`、`clip.mp4`、`report.pdf`、`report.docx`、`sample.zip`、`blocked/*` | 200（归档容器 301 到归档目录）；无 404 拦截，无 `安全模式` 空态/文案 | 集成 |
+| 无 safe 门禁 | `/?download=zip`、`/blocked/?download=zip`、`?__mirador=export`、`?__mirador=offline&prepare=1`、`/_format` 浏览器端 provider | 目录 zip 200、export 200、offline 200 JSON；格式化器仍 400「该格式化器在浏览器端运行」 | 集成 |
+| HTML 原字节直出 | `GET /page.html`、`GET /page.xhtml` | 200、`text/html` / `application/xhtml+xml`、无 CSP、无外壳、字节与磁盘一致 | 集成（单元见 SEC-06） |
 | 主 origin 执行脚本 | 浏览器打开含脚本的 `page.html` | 脚本执行（主 origin 同源）；不再隔离到第二 origin | 浏览器集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/security/boundary/SEC-03/README.md`](../../../../tests/fixtures/security/boundary/SEC-03/README.md)（含裸 `<script>` 的 `doc.md`、HTML/XHTML 家族、图片、`secret.txt`/`notes.log`/`clip.mp4`/`sample.zip`/`report.docx`/`report.pdf` 与 `blocked/`）。
-- 单元测试：`tests/unit_security.rs::boundary::sec_03_csp_nonce_and_headers`（`tests/unit/security/boundary/sec_03_csp_nonce_and_headers.rs`），覆盖固定 strict CSP 精确串、nonce/脚本/链接检查、错误页 CSP 与 `.error-icon`、SVG sandbox、无 safe 拦截/门禁与 HTML 原字节直出。
-- 集成测试：[`tests/integration/security/boundary.mjs`](../../../../tests/integration/security/boundary.mjs) 的 `SEC-03`，用真实二进制验证精确 CSP 头、nonce 唯一性、浏览器阻断注入脚本与主 origin 执行 HTML 脚本，以及无 safe/no 第二 origin 的普通类型访问、目录 zip、导出与格式化器边界。
-- 实现入口：[`src/server.rs`](../../../../src/server.rs)（`csp_header`、`SVG_SANDBOX_CSP`）；[`src/server/page.rs`](../../../../src/server/page.rs)（`html_page` 注入 nonce/CSP/安全头、错误页 `.error-icon`）；[`src/server/routing.rs`](../../../../src/server/routing.rs)（固定分派，无 safe/级别分支）；[`src/server/content.rs`](../../../../src/server/content.rs)（`format_source`、`serve_file`、`offline_package`）；[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`）。
+- 单元测试：`tests/unit_security.rs::boundary::sec_03_csp_nonce_and_headers`（`tests/unit/security/boundary/sec_03_csp_nonce_and_headers.rs`），覆盖固定 strict CSP 精确串、nonce/脚本/链接检查、错误页 CSP 与 `.error-icon`、SVG sandbox。
+- 集成测试：[`tests/integration/security/boundary.mjs`](../../../../tests/integration/security/boundary.mjs) 的 `SEC-03`，用真实二进制验证精确 CSP 头、nonce 唯一性、浏览器阻断注入脚本与主 origin 执行 HTML 脚本，以及无 safe/no 第二 origin 的普通类型访问、目录 zip、导出与格式化器边界、HTML/XHTML 原字节直出；HTML 原字节直出的单元覆盖见 SEC-06 的 `sec_06_html_documents_source_download`。
+- 实现入口：[`src/server.rs`](../../../../src/server.rs)（`csp_header`、`SVG_SANDBOX_CSP`）；[`src/server/page.rs`](../../../../src/server/page.rs)（`html_page` 注入 nonce/CSP/安全头、错误页 `.error-icon`）；[`src/server/routing.rs`](../../../../src/server/routing.rs)（固定分派，无 safe/级别分支）；[`src/server/format_route.rs`](../../../../src/server/format_route.rs)（`format_source`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`serve_file`）、[`src/server/export_route.rs`](../../../../src/server/export_route.rs)（`offline_package`）；[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`）。
 
 ## 已知边界
 

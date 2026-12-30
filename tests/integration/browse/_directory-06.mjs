@@ -1,7 +1,7 @@
 // BRW-06: directory/file routing, MIME sniffing, downloads, disposition and HEAD.
 import { join } from 'node:path';
 import { withServer, fetchText } from '../../support/harness.mjs';
-import { rawRequest, seedTree } from './_helpers.mjs';
+import { rawRequest, seedTree, SVG_SANDBOX_CSP } from './_helpers.mjs';
 
 async function bytesReply(url, opts) {
   const response = await fetch(url, opts);
@@ -129,7 +129,7 @@ export async function runBrw06(t, ctx) {
       t.eq(`BRW-06 navigation MIME ${uri}`, [reply.status, reply.headers.get('content-type')], [200, mime]);
     }
     const svg = await fetch(`${base}/evil.svg`);
-    t.eq('BRW-06 direct SVG navigation carries the sandbox CSP', [svg.headers.get('content-type'), svg.headers.get('content-security-policy')], ['image/svg+xml', 'sandbox allow-top-navigation-by-user-activation']);
+    t.eq('BRW-06 direct SVG navigation carries the sandbox CSP', [svg.headers.get('content-type'), svg.headers.get('content-security-policy')], ['image/svg+xml', SVG_SANDBOX_CSP]);
     for (const uri of ['/notes.txt', '/README', '/sample.rs', '/noext-text', '/sub/style.css', '/sub/app.js', '/sub/data.json']) {
       const reply = await fetchText(`${base}${uri}`);
       t.eq(`BRW-06 navigation ${uri} renders the source page`, [reply.status, reply.headers.get('content-type')?.startsWith('text/html'), reply.text.includes('class="source-wrap"')], [200, true, true]);
@@ -170,7 +170,7 @@ export async function runBrw06(t, ctx) {
       t.eq(`BRW-06 ${path} download is the same bytes as an attachment`, [download.response.headers.get('content-type'), download.response.headers.get('content-disposition')?.includes('attachment'), download.response.headers.get('cache-control'), download.response.headers.get('x-content-type-options'), download.bytes.equals(source)], [mime, true, 'no-store', 'nosniff', true]);
     }
     const svgDownload = await fetch(`${base}/evil.svg?download=1`);
-    t.eq('BRW-06 SVG download keeps the sandbox CSP', [svgDownload.headers.get('content-security-policy'), svgDownload.headers.get('content-disposition')?.includes('attachment')], ['sandbox allow-top-navigation-by-user-activation', true]);
+    t.eq('BRW-06 SVG download keeps the sandbox CSP', [svgDownload.headers.get('content-security-policy'), svgDownload.headers.get('content-disposition')?.includes('attachment')], [SVG_SANDBOX_CSP, true]);
 
     for (const [uri, mime] of [
       ['/image.png', 'image/png'],

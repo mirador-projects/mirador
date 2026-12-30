@@ -274,92 +274,39 @@ async fn card_visuals_are_deterministic_solid_and_within_prototype_ranges() {
 }
 
 #[tokio::test]
-async fn selection_page_css_overrides_fixed_shell_scroll_and_avoids_gradients() {
-    let state = multi_state(&NAMES);
-    let _ = get(&state, "/").await;
-    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let roots_css =
-        std::fs::read_to_string(repo.join("web/src/styles/roots.css")).expect("roots.css");
-    let compact: String = roots_css.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert!(
-        !compact.to_ascii_lowercase().contains("gradient"),
-        "selection page must stay solid"
+async fn root_visuals_depend_only_on_names_not_directory_contents() {
+    let dir = tempfile::tempdir().unwrap();
+    let root_a = dir.path().join("a");
+    let root_b = dir.path().join("b");
+    std::fs::create_dir_all(&root_a).unwrap();
+    std::fs::create_dir_all(&root_b).unwrap();
+    std::fs::write(root_a.join("one.md"), "# one\n").unwrap();
+    std::fs::write(root_b.join("two.txt"), "two\n").unwrap();
+    std::fs::write(root_b.join("extra.md"), "# extra\n").unwrap();
+    let state_for = |path: &std::path::Path| {
+        AppState::with_roots(
+            RootSet::from_entries(vec![
+                RootEntry::new(
+                    RootName::parse("文档").expect("valid root name"),
+                    path.to_path_buf(),
+                ),
+                RootEntry::new(
+                    RootName::parse("副本").expect("valid root name"),
+                    fixture_root("UI-13"),
+                ),
+            ])
+            .expect("valid root set"),
+            1024 * 1024,
+        )
+    };
+    let first = card_styles(&get(&state_for(&root_a), "/").await.body);
+    let second = card_styles(&get(&state_for(&root_b), "/").await.body);
+    assert_eq!(first.len(), 2);
+    assert_eq!(second.len(), 2);
+    assert_eq!(
+        first, second,
+        "same root names must derive identical visuals regardless of directory contents"
     );
-    assert!(compact.contains("html.roots-standalone-html"), "{compact}");
-    assert!(compact.contains("overflow-y: auto"), "{compact}");
-    assert!(compact.contains("body.roots-standalone-body"), "{compact}");
-    assert!(compact.contains("min-height: 100dvh"), "{compact}");
-    assert!(compact.contains("100vh"), "{compact}");
-    assert!(compact.contains("@media (hover: hover)"), "{compact}");
-    assert!(
-        compact.contains("@media (hover: hover) and (min-width: 641px)"),
-        "{compact}"
-    );
-    assert!(compact.contains("@media (max-width: 640px)"), "{compact}");
-    assert!(
-        compact.contains("@supports (color: color-mix(in srgb, red, blue))"),
-        "{compact}"
-    );
-    assert!(
-        compact.contains("prefers-reduced-motion: reduce"),
-        "{compact}"
-    );
-    assert!(compact.contains("env(safe-area-inset-right"), "{compact}");
-    // The authored stylesheet must be part of the app.ts cascade (loaded last).
-    let app_ts = std::fs::read_to_string(repo.join("web/src/app.ts")).expect("app.ts");
-    let roots_at = app_ts.find("styles/roots.css").expect("roots.css imported");
-    assert!(
-        !app_ts[roots_at..].contains("styles/settings-help.css"),
-        "roots.css must stay last"
-    );
-    assert!(
-        css().contains(".roots-standalone-body"),
-        "roots.css must be part of the cascade"
-    );
-    assert!(
-        css().contains(".roots-tooltip"),
-        "tooltip portal styles must be in the cascade"
-    );
-    assert!(
-        css().contains(".ui-tooltip"),
-        "the shared body-level tooltip styles must be in the cascade"
-    );
-}
-
-#[test]
-fn roots_tooltip_reuses_the_shared_floating_tooltip() {
-    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let roots =
-        std::fs::read_to_string(repo.join("web/src/islands/roots.ts")).expect("roots island");
-    assert!(roots.contains("from '../ui/tooltip'"), "{roots}");
-    assert!(roots.contains("new FloatingTooltip("), "{roots}");
-    assert!(!roots.contains("class RootTooltip"), "{roots}");
-    assert!(
-        roots.contains("hoverQuery: TOOLTIP_QUERY") && roots.contains("side: 'above'"),
-        "{roots}"
-    );
-    let tooltip = std::fs::read_to_string(repo.join("web/src/ui/tooltip.ts"))
-        .expect("shared floating tooltip module");
-    // The root tooltip keeps its old behaviour: hover/focus, touch guard,
-    // Escape/scroll/resize/blur dismissal and reduced-motion hover lift.
-    for needle in [
-        "onPointerEnter(",
-        "onPointerLeave(",
-        "onFocus(",
-        "onBlur(",
-        "onPointerDown(",
-        "handleKeydown(",
-        "onScroll =",
-        "onMediaChange =",
-        "this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')",
-        "document.body.appendChild(tooltip)",
-    ] {
-        assert!(tooltip.contains(needle), "shared tooltip missing {needle}");
-    }
-    let css = normalized_css();
-    assert!(css.contains(
-        ".roots-standalone-body .roots-tooltip { z-index: 60; max-width: min(360px, var(--roots-tip-card-width, 360px)); }"
-    ));
 }
 
 #[tokio::test]

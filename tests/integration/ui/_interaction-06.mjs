@@ -6,13 +6,16 @@ import { click, mouseClick, press, inject } from './_interaction-common.mjs';
 
 /** Contract test for the shared dismiss stack module (no DOM framework needed). */
 async function layersContract(t) {
+  const originalDocument = globalThis.document;
+  const originalNode = globalThis.Node;
   const listeners = new Map();
   globalThis.document = {
     addEventListener(type, fn) { listeners.set(type, fn); },
     removeEventListener(type, fn) { if (listeners.get(type) === fn) listeners.delete(type); },
   };
   globalThis.Node = class Node {};
-  const { pushLayer, closeTopLayer } = await import('../../../web/src/ui/layers.ts');
+  try {
+  const { pushLayer, closeTopLayer, layerIdContaining, dismissLayerContaining } = await import('../../../web/src/ui/layers.ts');
   const node = () => new globalThis.Node();
   const keydown = (key) => {
     const event = { key, defaultPrevented: false, prevented: false, stopped: false, preventDefault() { this.prevented = true; this.defaultPrevented = true; }, stopImmediatePropagation() { this.stopped = true; } };
@@ -80,11 +83,70 @@ async function layersContract(t) {
   pushLayer({ id: 'below', contains: (target) => target === aNode, onDismiss: (reason) => log.push(`below:${reason}`) });
   outside(node());
   t.eq('dismissOnOutside=false keeps its layer but lets the click continue to lower layers', log.join(','), 'below:outside');
+  t.eq('cleanup: the remaining pass-through layer is dismissible and detaches listeners',
+    [closeTopLayer('escape'), listeners.has('keydown'), listeners.has('click')], [true, false, false]);
+
+  // ---- parentId / cascade / lookup helpers / callback re-entrancy ----
+  log.length = 0;
+  const pNode = node();
+  const cNode = node();
+  const gNode = node();
+  pushLayer({ id: 'parent', contains: (target) => target === pNode, onDismiss: (reason) => log.push(`parent:${reason}`) });
+  pushLayer({ id: 'child', parentId: 'parent', contains: (target) => target === cNode, onDismiss: (reason) => log.push(`child:${reason}`) });
+  pushLayer({ id: 'grandchild', parentId: 'child', contains: (target) => target === gNode, onDismiss: (reason) => log.push(`grandchild:${reason}`) });
+  t.eq('layerIdContaining resolves the topmost matching layer',
+    [layerIdContaining(gNode), layerIdContaining(cNode), layerIdContaining(pNode), layerIdContaining(node())],
+    ['grandchild', 'child', 'parent', undefined]);
+  keydown('Escape');
+  t.eq('parentId: Escape closes only the top child layer', log.join(','), 'grandchild:escape');
+  t.eq('dismissLayerContaining closes the matching layer with the requested reason',
+    [dismissLayerContaining(cNode, 'parent'), log.join(',')], [true, 'grandchild:escape,child:parent']);
+  keydown('Escape');
+  t.eq('the remaining parent closes on the next Escape', log.join(','), 'grandchild:escape,child:parent,parent:escape');
+
+  log.length = 0;
+  const offParent = pushLayer({ id: 'p', contains: (target) => target === pNode, onDismiss: (reason) => log.push(`p:${reason}`) });
+  pushLayer({ id: 'c', parentId: 'p', contains: (target) => target === cNode, onDismiss: (reason) => log.push(`c:${reason}`) });
+  pushLayer({ id: 'g', parentId: 'c', contains: (target) => target === gNode, onDismiss: (reason) => log.push(`g:${reason}`) });
+  offParent();
+  t.eq('closing a parent unregisters its child chain first with reason parent', log.join(','), 'g:parent,c:parent');
+
+  log.length = 0;
+  pushLayer({
+    id: 'solo',
+    onDismiss: (reason) => {
+      log.push(`solo:${reason}`);
+      pushLayer({ id: 'after', onDismiss: (next) => log.push(`after:${next}`) });
+    },
+  });
+  keydown('Escape');
+  t.eq('a dismissal callback runs after removal and may push a new layer',
+    [log.join(','), listeners.has('keydown'), listeners.has('click')], ['solo:escape', true, true]);
+  keydown('Escape');
+  t.eq('the layer pushed from a dismissal callback becomes the next top layer', log.join(','), 'solo:escape,after:escape');
+
+  log.length = 0;
+  pushLayer({ id: 'low', onDismiss: (reason) => log.push(`low:${reason}`) });
+  pushLayer({
+    id: 'top',
+    onDismiss: (reason) => {
+      log.push(`top:${reason}`);
+      log.push(`nested:${closeTopLayer('escape')}`);
+    },
+  });
+  keydown('Escape');
+  t.eq('a dismissal callback runs after removal so a nested closeTopLayer reaches the lower layer',
+    log.join(','), 'top:escape,low:escape,nested:true');
+  } finally {
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+    if (originalNode === undefined) delete globalThis.Node;
+    else globalThis.Node = originalNode;
+  }
 }
 
 export async function run(t, ctx) {
   await layersContract(t);
-  await writeFile(join(ctx.fixtureRoot, 'm00.md'), '# m00\n').catch(() => {});
   for (let i = 0; i < 40; i += 1) {
     await writeFile(join(ctx.fixtureRoot, `m${String(i).padStart(2, '0')}.md`), `# m${i}\n`);
   }
@@ -191,10 +253,13 @@ export async function run(t, ctx) {
           moreLabel: more.querySelector('.more-btn')?.getAttribute('aria-label'), infoLabel: info.querySelector('.more-btn')?.getAttribute('aria-label'),
           metaPanel: Array.from(info.querySelectorAll('.meta-panel-body .island-meta-item')).map((node) => node.textContent.trim()),
           moreExpanded: more.querySelector('.more-btn')?.getAttribute('aria-expanded'), panelHidden: more.querySelector('.more-panel')?.hidden,
+          moreMenuOpen: more.dataset.menuOpen, metaMenuOpen: info.dataset.menuOpen, metaBodyHidden: info.querySelector('.meta-panel-body')?.hidden,
         };
       })()`);
       t.eq('narrow island head pre-collapses actions and metadata into labeled menus', [head.collapsed, head.metaCollapsed, head.inlineActions, head.moreDisplay, head.infoDisplay, head.moreLabel, head.infoLabel], [true, true, 0, 'flex', 'flex', '更多', '文件信息']);
       t.eq('collapsed menu lists every action in order', head.panelActions, ['搜索', '复制', '下载', '源码', '导出图片', '导出 PDF', '导出 HTML']);
+      t.eq('collapsed menus declare their closed state explicitly and keep the action body visible',
+        [head.moreMenuOpen, head.metaMenuOpen, head.panelHidden, head.metaBodyHidden], ['false', 'false', true, false]);
       t.eq('info menu carries every metadata chip', [head.metaPanel.length, head.metaPanel[0], head.metaPanel.some((chip) => chip === 'UTF-8'), head.metaPanel.some((chip) => chip.endsWith(' 行'))], [5, 'Markdown', true, true]);
 
       await click(page, '.island-more .more-btn');
@@ -209,6 +274,7 @@ export async function run(t, ctx) {
         });
         return {
           expanded: document.querySelector('.island-more .more-btn').getAttribute('aria-expanded'),
+          menuOpen: document.querySelector('.island-more').dataset.menuOpen,
           labels: actions.map((node) => node.textContent.trim()),
           inside: rect.left >= -0.5 && rect.right <= innerWidth + 0.5,
           width: Math.round(rect.width),
@@ -218,8 +284,8 @@ export async function run(t, ctx) {
         };
       })()`);
       t.eq('more menu opens with aria-expanded and stays inside the viewport',
-        [moreOpen.expanded, moreOpen.labels.length, moreOpen.inside, moreOpen.width > 0, moreOpen.height > 0, moreOpen.slotHidden, moreOpen.visible],
-        ['true', 7, true, true, true, false, 7]);
+        [moreOpen.expanded, moreOpen.menuOpen, moreOpen.labels.length, moreOpen.inside, moreOpen.width > 0, moreOpen.height > 0, moreOpen.slotHidden, moreOpen.visible],
+        ['true', 'true', 7, true, true, true, false, 7]);
 
       await click(page, '.island-meta-menu .more-btn');
       const exclusive = await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true && document.querySelector('.island-meta-menu .meta-panel')?.hidden === false`, 1500);
@@ -229,6 +295,8 @@ export async function run(t, ctx) {
       const infoClosed = await page.waitFor(`document.querySelector('.island-meta-menu .meta-panel')?.hidden === true && document.querySelector('.island-meta-menu .more-btn')?.getAttribute('aria-expanded') === 'false'`, 1500);
       const infoFocus = await page.evaluate(`document.activeElement?.matches('.island-meta-menu .more-btn') === true`);
       t.eq('Escape closes the info menu and keeps focus on its trigger', [infoClosed, infoFocus], [true, true]);
+      const infoClosedState = await page.evaluate(`({ menuOpen: document.querySelector('.island-meta-menu')?.dataset.menuOpen, bodyHidden: document.querySelector('.island-meta-menu .meta-panel-body')?.hidden === true })`);
+      t.eq('closed info menu keeps its explicit state and visible body slot', [infoClosedState.menuOpen, infoClosedState.bodyHidden], ['false', false]);
 
       // Escape while focus sits inside the panel: focus falls back to body.
       await click(page, '.island-more .more-btn');
@@ -291,6 +359,8 @@ export async function run(t, ctx) {
       await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
       await mouseClick(page, 320, 500);
       t.eq('outside click closes the more menu', await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true`, 1500), true);
+      const outsideMenuClosed = await page.evaluate(`({ menuOpen: document.querySelector('.island-more')?.dataset.menuOpen, aria: document.querySelector('.island-more .more-btn')?.getAttribute('aria-expanded'), bodyHidden: document.querySelector('.island-more .page-actions')?.hidden === true })`);
+      t.eq('outside click leaves the menu explicitly closed with the body slot intact', [outsideMenuClosed.menuOpen, outsideMenuClosed.aria, outsideMenuClosed.bodyHidden], ['false', 'false', false]);
 
       await click(page, '.island-more .more-btn');
       await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
@@ -300,8 +370,9 @@ export async function run(t, ctx) {
       t.eq('resizing wide restores inline actions and metadata and hides the collapsed menu', [wide, wideState.inline, wideState.panel, wideState.moreDisplay, wideState.moreWidth, wideState.metaInline], [true, 7, 0, 'none', 0, 5]);
       await page.setViewport(390, 844);
       const narrow = await page.waitFor(`document.querySelector('.island-head')?.classList.contains('is-collapsed') && document.querySelector('.island-head')?.classList.contains('is-meta-collapsed')`, 2000);
-      const narrowState = await page.evaluate(`(() => { const head = document.querySelector('.island-head'); const more = head.querySelector('.island-more'); const actions = more.querySelector('.page-actions'); return { inline: head.querySelectorAll('.island-actions .action').length, panel: more.querySelectorAll('.more-panel .action').length, metaPanel: head.querySelectorAll('.island-meta-menu .meta-panel-body .island-meta-item').length, actionsHidden: actions.hidden, panelHeight: Math.round(more.querySelector('.more-panel').getBoundingClientRect().height), expanded: more.querySelector('.more-btn').getAttribute('aria-expanded') }; })()`);
+      const narrowState = await page.evaluate(`(() => { const head = document.querySelector('.island-head'); const more = head.querySelector('.island-more'); const actions = more.querySelector('.page-actions'); return { inline: head.querySelectorAll('.island-actions .action').length, panel: more.querySelectorAll('.more-panel .action').length, metaPanel: head.querySelectorAll('.island-meta-menu .meta-panel-body .island-meta-item').length, actionsHidden: actions.hidden, panelHeight: Math.round(more.querySelector('.more-panel').getBoundingClientRect().height), expanded: more.querySelector('.more-btn').getAttribute('aria-expanded'), moreMenuOpen: more.dataset.menuOpen, metaMenuOpen: head.querySelector('.island-meta-menu').dataset.menuOpen }; })()`);
       t.eq('resizing narrow moves actions and metadata back into the collapsed menus', [narrow, narrowState.inline, narrowState.panel, narrowState.metaPanel], [true, 0, 7, 5]);
+      t.eq('resizing narrow resets both menus to the explicit closed state', [narrowState.moreMenuOpen, narrowState.metaMenuOpen, narrowState.actionsHidden], ['false', 'false', false]);
       // Regression: narrow → wide → narrow used to leave `.page-actions[hidden]`
       // so reopening 更多 showed an empty body. Opening it after the round trip
       // must reveal all seven actions again.
@@ -319,12 +390,13 @@ export async function run(t, ctx) {
           slotHidden: slot?.hidden === true,
           panelHeight: Math.round(panel.getBoundingClientRect().height),
           visible: visible.length,
+          menuOpen: document.querySelector('.island-more')?.dataset.menuOpen,
           expanded: document.querySelector('.island-more .more-btn')?.getAttribute('aria-expanded'),
         };
       })()`);
       t.eq('narrow→wide→narrow keeps the more menu action body visible when reopened',
-        [narrowState.actionsHidden, roundTripOpen.slotHidden, roundTripOpen.panelHeight > 100, roundTripOpen.visible, roundTripOpen.expanded],
-        [false, false, true, 7, 'true']);
+        [narrowState.actionsHidden, roundTripOpen.slotHidden, roundTripOpen.panelHeight > 100, roundTripOpen.visible, roundTripOpen.expanded, roundTripOpen.menuOpen],
+        [false, false, true, 7, 'true', 'true']);
 
       // ---- overlay stack through real overlays ---------------------------------------
       await page.setViewport(1200, 900);

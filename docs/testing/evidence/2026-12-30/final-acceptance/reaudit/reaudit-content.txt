@@ -1,0 +1,234 @@
+# content 域独立复审报告（markdown + source + encoding）
+
+- 复审身份：独立复审员（`audit2-content`，新会话；不沿用原审查/修复代理的结论）。
+- 复审输入：`.logs/audit/content.md`（F-01..F-13、A-01..A-05）、`.logs/audit/REMEDIATION-PLAN.md`、`.logs/audit/BACKLOG.md` 中 content 域全部条目、`.logs/audit/wave2-content.md`、`arch-a3b-log.md`、`wave4-test-contracts-log.md`、`wave4b-*.md`、`wave5-runtime-log.md` 以及 `docs/testing/reports/2026-12-29-remediation-wave{1..4}.md`。
+- 复审范围：`MD-01..MD-07`、`SRC-01..SRC-04`、`ENC-01..ENC-02` 的规范、夹具、单元与集成测试；并按要求专项复核 A3b `path_policy::resolve_doc_link` 迁移、`file_types.rs` 单一分类、test-infra 删除源码断言后的 MED/MD 覆盖。
+- 只读声明：除本报告外未修改任何仓库文件；未 commit/push；未跑全量 `run-all.sh`。临时探针脚本与日志仅写 `/tmp`，未写入仓库或夹具目录（复审后 `git status` 夹具目录与开始时一致）。
+- 环境：macOS，Rust 1.101.0，Node v22.22.3，headless Chrome（harness），release 二进制 `target/release/mirador` mtime 2026-12-30 00:41:23（新于最新源码 mtime 00:35:15）。工作树含 Wave 1–5 全部未提交改动。
+
+## 0. 总体结论
+
+**PASS-with-minor**。原 13 条 finding 中 **12 条已修复并有可复现证据**；**F-08 部分关闭**（5 个子句中 4 个已补断言，`当前命中居中滚动`仍无断言且未登记为已知边界）。未发现 P0/P1 问题，未发现当前测试假绿；本轮新发现集中在 P2 可追踪性/交付门禁与 P3 规格/映射/测试卫生。建议按 §7 清零（均为低成本）后再宣称 content 域审计问题清零。
+
+- 原 finding：13 条 → 通过 12、部分通过 1（F-08）、未通过 0。
+- 新发现（含 F-08 残留）：P2 ×3（F-08 残句、裸等待门禁/迁移缺口、CRLF index 交付门禁）、P3 ×7（见 §3）。
+- 验证结果：本域 3 个 Rust target 111 passed；9 个指定集成场景 1541 assertions 连续两次全过且逐功能点计数一致；补充受影响场景（MD-04 / EXP-05 / MED-01 / MED-03）691+95 passed；静态门禁全部 OK。
+
+---
+
+## 1. 原 finding 逐条判定
+
+| 编号 | 原问题 | 判定 | 独立验证证据（当前工作树） |
+|---|---|---|---|
+| F-01 | `*crlf*` 夹具实为 LF；MD-01/MD-04 CRLF 断言空转 | **已修复** | 字节实测：`MD-01/root/crlf.md` 34 B（4 CRLF / 0 裸 LF）、`MD-01/root/frontmatter-crlf.md` 67 B（5 CRLF / 0 裸 LF）、`MD-04/root/frontmatter-crlf.md` 41 B（5 CRLF / 0 裸 LF）。`.gitattributes:35-37` 三行 `-text`，`git check-attr` 为 `text: unset`。集成在请求前断言夹具含 `\r\n`（`tests/integration/markdown/_render-01.mjs:20-29`、`_render-04.mjs:14-18`），并断言输出无 `\r`（`_render-01.mjs:162,181`、`_render-04.mjs:91`）。**交付注意**：见 N-03（index 仍为 LF）。 |
+| F-02 | `.gitattributes` 编码规则指向旧路径 | **已修复** | `.gitattributes:31` 改为 `tests/fixtures/encoding/detect/*/root/* binary`；旧 `tests/fixtures/encoding/root/*` 规则已删除；另加 `SRC-03/root/gbk-lite.txt`、`SRC-04/root/gbk.txt`、`SRC-04/root/utf16le.txt`、`MD-01/root/nul-char.md`（`:32-38`）。`git check-attr` 抽查 `ENC-01/gbk.md`、`ENC-02/noext_nul_at_511`、`gbk.json`、`utf16be.txt`、SRC-03/04、MD-01 NUL 均 `binary: set`。独立扫描本域全部夹具的非 UTF-8/CR/NUL 文件，需保护的均被规则覆盖（`.png` 由 `*.png binary` 覆盖；`tone.wav`/`clip.mp4` 含 NUL 由 Git 自动 binary 判定）。 |
+| F-03 | MD-06 嵌套列表等待被忽略、`.line-target` 数量未断言、锚点无上界 | **已修复** | `tests/integration/markdown/_document-06.mjs:110-116`：`nestedUl` 返回值纳入 `[nestedUl, nested.tag, nested.count] == [true,'UL',1]`；每个目标步骤均断言 `count===1`，到期后断言 0（`:81,94,101,108,115,126,133,141,150,161,170,233,242,253`）；引用/代码锚点上下界 `headHeight-2 .. headHeight+60`（`:125,160`），段落 `..+40`（`:148`）。 |
+| F-04 | MD-01 128 清空未固定下界；集成清空点偏移 | **已修复** | 单元（`tests/unit/markdown/render/md_01_commonmark_code_lists_quotes.rs:391-449`）：128 个填充后断言 target 仍命中旧 HTML，第 129 个填充触发清空后再读为新内容；阈值改小/改大均会失败（双向夹逼）。集成（`_render-01.mjs:228-260`）：独立 server 空缓存，128 个填充后仍命中、第 129 个后刷新；实测通过。实现核对 `src/server/state.rs:62-66`（插入前 `len > 128` 清空）。 |
+| F-05 | MD-05 正文宽度过宽；>256K 复制只查长度 | **已修复** | `_document-05.mjs:106` 宽度收紧为 `1150..1201`（独立探针实测 1440 视口 `mdWidth=1189`，`base.css:277` 的 780 回退必失败）；`_document-05.mjs:447-452` 剪贴板文本与页面代码 `innerText` 逐字相等并断言末行 `print("line 8999 padding padding")`。 |
+| F-06 | 多份矩阵“单元/集成”标注高于断言 | **已修复**（逐项核对见 §3 末） | 21 个列举行全部核对：MD-01 任务列表改为“单元（含嵌套/有序）+ 集成（平铺夹具）”；MD-01 BOM/CRLF/三连 dash、MD-03 extra-links、MD-04 BOM/空标题/-3/三连 dash/HTML export 404、MD-06 front matter 行号、SRC-02/04 目标行改标、ENC-01 BOM-only/空文件、XHTML 源码、symlink alias、bundle.zip 均已有对应断言；`MD-03 data 放行` 与 `MD-04 slug/行锚点` 等按实际覆盖层级修正。`check-feature-map` 通过（1604 行）。 |
+| F-07 | MD-05 TOC 自动 id、不改 hash、手动滚动 scroll-spy 无断言 | **已修复**（附 P3 观察 N-05） | `toc-auto.md` + `_document-05.mjs:369-379` 断言标题 id 序列 `['自动目录-id','toc-2','toc-3-2','existing-raw']` 与 TOC targets 一致，并校验 `#toc-2` 指向 H2；`_document-05.mjs:138` 断言 TOC 点击后 `location.hash===''`；`:139-148` 手动滚动后 active 更新为 `section-c`。`toc.tsx:29-43` 自动 id 与冲突后缀逻辑与规范一致。 |
+| F-08 | SRC-04 文档页查找/trim/busy 重复点击/命中居中/轨道滑块拖动未断言 | **部分关闭** | 已补：文档页 `.markdown-body` 查找（`_view-src04.mjs:210-221`）、查询 `trim`（`:170-172`）、busy 重复点击仅一次剪贴板写入（`:243-250`，fetch 延迟 600ms）、轨道滑块拖动（`:407-427`）。**未补**：`当前命中居中滚动`；`filetools.ts:187` 实现 `mark.scrollIntoView({block:'center'})`，但全套测试无 find active 滚动断言，规范 `SRC-04.md:12` 仍声称该行为，wave2 报告 §4.8 自认未补测，BACKLOG 却标 `fixed+verified`。详见 N-01。 |
+| F-09 | MD-03 被拒图片 alt 规范与行为/断言矛盾 | **已修复** | `docs/features/markdown/render/MD-03.md:19` 改为“被拒链接标签内行内标记仍渲染；被拒图片 alt 纯文本（见 MD-01）”，`:88` 已知边界同步；断言名改为 `MD-03 rejected image with emphasis keeps alt text`（`_render-03.mjs:78`）。参考 `MD-01.md:16` 一致。 |
+| F-10 | MD-05 表格内部属性“非契约”却依赖 | **已修复** | `MD-05.md:94` 明确 `data-table-layout`/`data-table-cols`/`data-table-nowrap` 及 `tables.css` 选择器为可观察 DOM 契约；`MD-05.md:80` 同步；`check-source-contracts.mjs` 已不再固定 table CSS（`grep data-table` 为 0），MD-05 组仅保留 96/320 常量（`:387-396`），与规范一致。 |
+| F-11 | 6 份 README 旧夹具路径；“动态生成：无”不符 | **已修复** | 全仓（除 `.logs/` 与归档证据）`grep 'tests/fixtures/(markdown|source|encoding)/root'` 无命中；`SRC-01/README.md:18-20` 已改真实临时生成清单与自包含说明；MD-01/02/03/04、SRC-04 README 旧路径已清理。 |
+| F-12 | 未用/与 README 不符的夹具与描述 | **已修复** | 已删除 `MD-01/simple.md`、`SRC-02/small.rs`、`SRC-02/longline.txt`、`ENC-02/empty.txt`；全量脚本扫描：本域 13 个夹具 root 中仅 `MD-05/tables.md` 未被测试引用，其 README:12 明示为“手工对照演示页”；ENC-01 全部 33 个夹具文件均被测试引用；ENC-02 README:9 “夹具自带 `noext_utf16/32`” 与 `_detect-02.mjs:416-430` 一致；SRC-01 单元 `fixture()` 已补 `config.repo`（`src_01...rs:87,303,918`）。 |
+| F-13 | SRC-04 README 仍写“仅切色板不重绘” | **已修复** | `SRC-04/README.md:15` 已改为“直接改 `data-palette` 与 UI 切色板/主题均重绘”；`_view-src04.mjs:479-497` 断言直接改属性和 UI 切换都重绘；规范 `:16` 与实现 `minimap.ts` 一致。残留 README `<900` 措辞见 N-04。 |
+
+**F-06 核对补充**：`check-feature-map.mjs` 的门禁只验证 `单元→模块有测试`、`集成→场景存在`、`浏览器→browser 场景`、`跨层契约脚本→有 ID 组`，不验证“某行期望”是否逐条被断言；因此 F-06 的关闭依赖本次人工逐行核对（§2.3），门禁本身不能证明行级一致。N-04/N-05 即是门禁漏过的行级映射偏差。
+
+---
+
+## 2. 专项复核证据
+
+### 2.1 A3b `path_policy::resolve_doc_link` 迁移（在线 Markdown 与离线 EXP-05）
+
+**在线（MD-03）**：把 `git show HEAD:src/render.rs` 的旧 `rewrite_target` 精确移植到 Node（`has_scheme`、首 `?`/`#` 拆 suffix、两次严格 UTF-8 解码、`.`/空段/`..` 折叠、越根原样、`URL_SEGMENT_SET` 编码），对当前 release 二进制渲染结果逐条比较：
+
+- 语料 56 个 target（`x/`、`/dir/`、`sub/`、`.`、`..`、`/`、`//`、反斜杠、`%2F` 前导/编码分隔、`%252e%252e`、双解码越根、`%20`/`%2520`、`%23/%3F/%25/%2B`、中文/CJK 路径、`?`/`#`/query-only、外部 scheme、大写/混淆 scheme、`data:`、`//cdn`、`a%00b`、`]`、空格、空目标等）。
+- 四组文档：多根 `/alpha/doc.md`（prefix `/alpha/`）、多根子目录 `/alpha/sub/doc.md`、单根 `/doc.md`、单根 `/sub/doc.md`。`security` 拒绝（`javascript:`/`JaVaScRiPt:`/前导空格 `javascript:` 无 href）与 comrak `escape_href` 的 HTML 层编码（`#锚`→`#%E9%94%9A`、`]`→`%5D`、`?q=[x]`）是渲染器既有行为，不属 A3b 差异；排除这两类后**其余 50 个 target 在四组文档上均与旧实现逐字节一致**（含尾斜杠折叠、段编码一次、query 原样、协议白名单、越根、反斜杠 `%5C`）。
+- 多根编码专项：root 名 `文档` 时输出 `/%E6%96%87%E6%A1%A3/sub/a.md`、`/%E6%96%87%E6%A1%A3/abs.md`、`/%E6%96%87%E6%A1%A3/doc.md?raw=1#h` 等，前缀只编码一次、无双重编码；`https://…` 保持原样。
+
+**离线（EXP-05）**：逐条对照旧 `normalize_relative` + `rewrite_url` 与新 `resolve_doc_link(..., LinkRules::OFFLINE)`（单次有损解码、`\`→`/`、path trim、NUL 拒绝、解码后绝对路径拒绝、`Path::components` 等价的 `..` 折叠）；差异仅来自显式 `LinkRules` 参数；`safe_file/safe_dir/safe_canonical` 的新 `normalize_rel` 对调用方传入的包内 rel（均已由 `package_link_target` 规范化，无空/`.`/`..`/反斜杠）等价。验证：
+
+- `cargo test --test unit_export offline_link_rewrites_follow_shared_document_link_rules` → 1 passed（真实 `build_zip` 包，覆盖 Markdown/HTML 的 `sub\`、`sub/`、`%2F`、`.`、`/`、`?raw`、`../`、`%2e%2e`、`%252e%252e`、external/proto/ftp 与子目录相对链接；断言越界内容不入包）。
+- `node tests/run-feature.mjs EXP-05` → **94 passed / 0 failed**。
+- 结论：在线多根/编码/尾斜杠/协议白名单与离线链接**未见与旧行为不一致**；无隐藏行为差异证据。
+
+### 2.2 `file_types.rs` 单一分类对源码页/图标/高亮的影响
+
+- `git diff src/file_types.rs`：`TYPES` 登记条目（label/highlight/icon/text/keys）**未改**；仅模块头、`lookup` 等价改写与新增 `FileClass/CLASSIFIED/class_for_name/media_kind/is_image_extension/is_html_extension/html_mime_for_ext`。
+- 源码页/图标/高亮：`src/server/source.rs:416,422` 仍调用 `file_types::label_for_path`/`highlight_for_path`；`src/file_icons.rs` 未改且仍由 `icon_name` 查表，未知回退 `draft`（`ui_10_assets.rs:597-598`、`_interaction-10.mjs:123` 覆盖）；`TYPES` 高亮/标签/图标映射由 `src_01...rs:734+` 表驱动测试锁定。
+- 分类消费者：`mime.rs::classify` 改 `class_for_name` 分派（保留 UTF-32 文本候选与归档先于 Text 两处旧边界）；`html_files.rs`、`media_files.rs`、`nav.rs` 委托。`class_for_name` 与旧判定差异仅：① MED-01 媒体扩展强制二进制（D3 有意修复，新测试锁定）；② 文本前缀 + 媒体扩展名在 nav 由 `text` 对齐为 `binary`（A3b 有意一致性修复，`med_01` 新测试锁定）；③ `.shtml` 保持 Text/源码页、`tif/tiff/heic/...` 保持 Binary（规范已知边界与测试锁定）。
+- 验证：`unit_source` 17 passed（含新表驱动 `file_class_queries_match_registry_entries_and_spec_tables`，独立维护一份规范表而非从实现反推）；`unit_media` 22（含 `registered_extensions_agree_across_registry_mime_media_and_nav`）、`unit_browse` 56、`unit_security` 32、`unit_archives` 53、`unit_export` 17 全过；`MD-04` 139、`MED-01` 458 集成全过。未发现源码页/图标/高亮回归。
+
+### 2.3 MD 弱断言/选块/锚点/清空阈值（F-03/F-04/F-05 复核）
+
+- MD-06 选块：嵌套 `ul`、外层 `blockquote`、`tr`、空白行回退、越界、非法 hash、重载/重复 hash、懒高亮重放、front matter 物理行 `#L7` 均有具名断言；`.line-target` 每步 `count===1`，到期 0。
+- 锚点：段落/引用/代码 `anchorTop` 上下界检查；`tall` 目标另有 SRC-02/SRC-04 的居中/顶部对齐行为断言。
+- MD-01 缓存：单元与集成双向夹逼 128→129（见 §1 F-04），比原 finding 要求更严格。
+- MD-05：宽度 1150–1201、TOC 自动 id、hash 不变、scroll-spy、>256K 全文复制均落地；TOC 点击偏移仅下界（N-05）。
+
+### 2.4 TOC 自动 id / hash（F-07）
+
+- `toc.tsx:29-43`：无 id 标题按 `toc-<index+1>` 生成，遇 `document.getElementById` 已存在则追加 `-2/-3…`；fixture `toc-auto.md` 含 `<div id="toc-3">` 冲突；断言 id 与 targets 精确匹配并验证 `getElementById('toc-2')` 命中 H2。
+- 点击 `preventDefault`（`toc.tsx:134-137`），`select()` 只滚动不写 hash；`_document-05.mjs:138` 与 `_document-06.mjs:215` 均断言 `location.hash===''`。
+- 实测探针（1440×900）：点击 `section-b` 后 `location.hash=''`、`relTop=80`、`headHeight=60`；手动滚动到文档末尾后 active 变为 `section-c`。**注意**：该手动滚动实际触发 `toc.tsx:179-185` 的 `atBottom` 分支（`scrollTop=954` 为最大滚动、`section-c` 相对卡片 top=632），并非按标题阈值判定；阈值 scroll-spy 由 UI-05 的长文档场景覆盖（`_shell-05.mjs:189-195,259-285`），见 N-05。
+
+### 2.5 SRC-04 查找/拖动/复制（F-08）
+
+- 文档页查找：`find-doc.md` 运行期生成，查询 `find me` → `1/2`，两个 mark 文本与 active=0，均位于 `.markdown-body`（`:210-221`）。
+- trim：输入 `'  find me  '` → `1/3`，marks 文本全部 `find me`（`:170-172`）。
+- busy 并发：`window.fetch` 对 `?download=1` 注入 600ms 延迟（`:232`）；点击后 busy；再次点击仍 busy；复制完成后 `window.__clipboardCalls===1`（`:243-250`）。
+- 拖动：minimap 视口滑块拖动到 25% 区（`:382-386`，`dragRatio<0.45 && < clickRatio-0.2`）；轨道滑块拖动（`:407-427`，`thumbRatio>0.5 && <0.95`）；点击/滚轮/淡出/缩放/主题/无 context 等原断言保留。
+- 未覆盖：查找当前命中居中滚动（N-01）。
+- 文档偏差：README `<900`、矩阵 `300ms`（N-04）、矩阵未列新增的文档查找/trim/busy 重复/轨道滑块拖动行（不构成虚标，验证映射已列）。
+
+### 2.6 test-infra 删除源码断言后 MED/MD 覆盖
+
+- **MD-05**：`check-source-contracts.mjs` 由 10 项收敛为 1 项（`TABLE_MIN_COL_PX=96`/`TABLE_WRAP_LIMIT_PX=320`），删除 3 条 tables.css 规则、3 个导出签名、`build.mjs` 入口等。复核：
+  - 初始表格行为：`_document-05.mjs:311-356`（铺满/不滚动、短列 96、长列 ≥900、长 URL 折行、12 列横向滚动、页面不溢出）；
+  - 构建入口：`unit/delivery/build.rs:96-97`、`ui_10_assets.rs:221`、`_interaction-10.mjs:56`；
+  - 打印：`_interaction-09.mjs:173-201`、`_web-02.mjs:274-279`（真实 print 媒体隐藏/固定布局）；
+  - resize 重排：仅 EXP-03 离线包 `_web-03.mjs:247-262` 覆盖；MD-05 未覆盖但映射声称 MD-05 覆盖（N-05）。
+- **MED-03**：单元由 6 个源码/压缩串测试收敛为 2 个窄契约（10 个 `data-media` 动作名、12 个按钮标签 + `预览 ` 前缀 + `1:1`，`med_03...rs:46,77`）；其余行为由真实 Chrome 覆盖：键盘/别名（`_preview-med03.mjs:135,175,464-506`）、原生/网页全屏与拒绝/不支持（`:442-520`）、关闭 140ms/200ms 兜底（`:540-570`）、减动效（`:588-604`）、Tab 焦点循环与工具条 focus-visible 环/对话框无 outline（`:616-627`）、打印隐藏媒体查看器（UI-09 `:173-196`、EXP-02 `:274-279`）、动态 aria 标签（`:85-88,445,467` 等）。**`MED-03` 集成 95 passed / 0 failed**（本轮实跑）；`unit_media` 22 passed。覆盖充分；保留的压缩产物控制协议字符串匹配已在 tests/README 登记为 accepted-boundary。
+- **结论**：删除源码断言后，MD/MED 行为覆盖总体仍充分；唯一需修正的是 MD-05 对“resize 重排”的归属表述（N-05）。
+
+### 2.7 夹具 README / root / 使用情况
+
+- 旧夹具路径引用（排除 `.logs/` 与归档证据）：0。
+- 内容域夹具未引用扫描：仅 `MD-05/tables.md`（README 明示手工演示页）；其余 root 文件均被测试引用。
+- 检查的 README（MD-01..07、SRC-01..04、ENC-01/02）与实际 root 一致：新增 fixture 均列入（`frontmatter-bom.md`、`triple-dash.md`、`empty-headings.md`、`extra-links.md`、`toc-auto.md`、`MD-06/frontmatter.md`）；删除的 fixture 已从 README 移除；ENC-01 33 文件全覆盖；ENC-02 `noext_utf16/32` 描述已改“夹具自带”。
+- 测试后仓库夹具未被写入（`MD-05/root`、`SRC-04/root`、`ENC-01/root` 33 文件均无新增运行期文件）。
+
+---
+
+## 3. 新发现（含原 finding 残留）
+
+| 编号 | 级别 | 位置 | 问题 | 证据 | 建议 |
+|---|---|---|---|---|---|
+| N-01 | **P2**（残留；影响 P3） | `docs/features/source/view/SRC-04.md:12`；`web/src/islands/filetools.ts:187`；`tests/integration/source/_view-src04.mjs:114-221` | 原 F-08 子句“当前命中带 `.is-active` 并居中滚动到视口”仍无断言，也未登记已知边界；BACKLOG 标 `fixed+verified` 与 wave2 报告 §4.8 自认未补测矛盾 | `activate()` 调用 `mark.scrollIntoView({block:'center'})`；全部测试对 find active 只断言 `is-active` 索引（`_view-src04.mjs:63-73,122,131`），无滚动位置断言；`_interaction-09.mjs:82-86` 只查计数 | 在 `_view-src04.mjs` 增加“长文件滚到底→Enter 下一个→active mark 在卡片视口内/居中容差”断言；或在规范已知边界明确未自动化并修正 BACKLOG/矩阵 |
+| N-02 | **P2**（计划/门禁缺口；当前假绿未证实） | `REMEDIATION-PLAN.md:101,190`；`tests/support/harness/browser.mjs:101-117`；内容域 8 个集成文件 | Wave 1/4.7 计划的“裸 `await page.waitFor` 迁移 + 静态检查/allowlist”未落地：全仓仍 841 处裸 `waitFor`、仅 31 处 `mustWaitFor`；content 域 157 处裸 `waitFor`、0 处 `mustWaitFor`；无任何门禁脚本检查等待语义。`_view-src02.mjs:362` 已证实一处恒超时死等待 | 计数命令：`grep -rn 'await page\.waitFor(' tests/integration tests/support | wc -l` → 841；`grep -rn 'mustWaitFor(' …` → 31；逐文件计数见 §4。独立浏览器探针复现 `_view-src02.mjs:362`：目标 `#L3`（`:357`）后等待 overlay 与 `#L4` 对齐，`ok=false elapsed=5017ms`，返回值被忽略；下一条断言（`:364`）用 `anchor3=L3` 通过；SRC-02 单跑 11.2s 中约 5s 为死等待 | 至少把 `:362` 的 `L4` 改为 `L3` 并断言（或删冗余等待）；补一个轻量静态门禁（禁止新增裸前置等待/列出允许清单）或把该计划项登记为 accepted-boundary |
+| N-03 | **P2**（交付门禁） | `.gitattributes:35-37`；`tests/fixtures/.../*crlf*`；`_render-01.mjs:20-29`、`_render-04.mjs:14-18` | 工作树 CRLF 夹具真实，但 **index 中仍是 LF**（`git ls-files --eol` → `i/lf w/crlf attr/-text`；`git show :crlf.md` 为 30 B/0 CRLF）。若提交前未重新 `git add`，新克隆/CI 会得到 LF，而新增字节断言会直接失败（不会假绿，但 F-01 修复失效）。另有 8 个新夹具未跟踪、4 个删除未暂存 | `git add` 后复核 `git ls-files --eol -- <3 个 CRLF 文件>` 应为 `i/crlf w/crlf attr/-text`，`git show :file` 应含 `\r\n`；一并暂存 8 新/4 删及 README | 交付前执行并记录到提交检查清单 |
+| N-04 | P3 | `tests/fixtures/source/view/SRC-04/README.md:15`；`docs/features/source/view/SRC-04.md:36` | ① README 写“`<900` 隐藏”，规范/CSS 为 `≤900px`（`SRC-04.md:16,77`、`web/src/styles/base.css:299` 的 `max-width: 900px`）；② 矩阵“复制 GBK（fetch 延迟 300ms）”与测试实际 600ms 不符（`_view-src04.mjs:232`，为 busy 重复点击窗口）；③ 精确 900px 边界未被断言（仅 800/1100） | 上述行号；`git diff` 显示 300→600ms 是 F-08 修改但文档未同步 | 改 README 为 `≤900`；矩阵改 600ms 并补“busy 重复点击/轨道滑块拖动/文档页查找”行或括号交叉引用；可选在 900/901 各断言一次 |
+| N-05 | P3 | `docs/features/markdown/document/MD-05.md:80`；`_document-05.mjs:311-356`；`tests/integration/export/_web-03.mjs:247-262` | MD-05 映射声称 `data-table-*`“由 MD-05 集成在真实 Chrome 中断言（… 与 resize 重排）”，但 MD-05 集成无表格 resize 步骤；resize 重排仅在 EXP-03 离线导出场景用共享运行时验证。`wave4-test-contracts-log.md:41` 删除 tables.css 契约时以“resize 重排”为覆盖依据 | 检索 `_document-05.mjs` 无表格页面上的 `setViewport`；`_web-03.mjs` 是唯一 table resize 断言 | 改 MD-05:80 为“resize 重排见 EXP-03 离线导出”；或在 `_document-05.mjs` 补 1440→1000 的列宽重排断言（更稳） |
+| N-06 | P3 | `_document-05.mjs:137,139-148`；`web/src/islands/toc.tsx:179-185`；`_shell-05.mjs:189-195` | ① TOC 点击落点仅断言 `relTop >= headHeight-2`，无上界；实测 `relTop=80/headHeight=60`（期望 head+20），过滚/贴底回归仍通过；② 手动滚动 scroll-spy 用短文档滚到 `section-c`，实际 `atBottom` 分支生效（`scrollTop=954` 最大，`relTop=632`），未在 MD-05 内验证阈值逻辑 | 独立探针输出见 §2.4；UI-05 已精确断言点击落点 `headHeight+20±4` 与长文档 spy | MD-05 自身断言加上界 `<= headHeight+40`（与 MD-06 同口径）；或标注“阈值 spy 由 UI-05 覆盖”并在矩阵括号交叉引用 |
+| N-07 | P3 | `tests/check-source-contracts.mjs:247-258`；`arch-a3b-log.md` §6.8 | A3b 新单一来源（`class_for_name`/`is_image_extension`/`html_mime_for_ext`、`resolve_doc_link`/`LinkRules`）未加入静态契约；contracts 仍 64；SRC-01 组仍只查 `mime.rs` 的 `is_text_ext/is_text_name` 包装与旧表移除。若未来 `media_files.rs`/`nav.rs` 重新内联表，行为测试可能因表值一致而全绿 | A3b 日志 §6.8 自列建议未落地；`grep class_for_name tests/check-source-contracts.mjs` 为 0 | 择机补少量“消费者委托 + 旧表不回流”契约（会改契约总数，需同步计数）；或登记 accepted-boundary（行为测试已覆盖当前映射） |
+| N-08 | P3 | `_document-05.mjs:39-41,449-452`；`MD-05.md:64` | >256K 复制断言是“剪贴板 === DOM `innerText` + 末行”，未与生成源 `bigText` 逐字比较；若服务端与 DOM 同步丢行但保留 >256K 与末行，可通过（MD-07 采用 `copiedText === bigText`） | 测试生成 `bigText` 但未参与比对；`big.length > 256*1024` 与末行仅缓解 | 断言 `bigCodeText === bigLines.join('\n')` 或至少行数/首尾+全等源文本；低成本高收益 |
+| N-09 | P3（观察） | `docs/features/source/view/SRC-02.md:47`；`tests/check-source-contracts.mjs:217-219`；`tests/integration/ui/_interaction-09.mjs:173-201` | SRC-02 矩阵“`@supports` 回退”行自动化标 `跨层契约脚本 + 集成`，期望含“打印恢复 visible”；运行期仅 `_view-src02.mjs:179` 验证启用路径，打印恢复仅静态契约，无 chunked source 的 print 集成断言（UI-09 print 是文档/表格页） | 上述行号；`grep print _view-src02.mjs` 无命中 | 矩阵括号注明“打印恢复：跨层契约脚本”；或补一条 chunked source 在 print 媒体下 `content-visibility:visible` 的浏览器断言 |
+| N-10 | P3（观察） | `tests/check-feature-map.mjs` 门禁规则；`tests/README.md:120-126` | 门禁只校验自动化 token 与模块/场景/契约存在，不能发现行级期望与断言不符（N-04、N-05 即例）；"`集成`" 对 `browser:false` 场景也合法，无法区分“HTTP 集成”与“浏览器集成”的声明是否匹配具体子句 | 读 `check-feature-map.mjs:639-656`；它不解析期望列 | 可在行级增加可选 `验证映射` 引用或由复审抽检；无需强门禁时保留说明即可 |
+
+**未构成缺陷的观察**：
+- `_view-src04.mjs` 的文档页查找仅证明“文档页能在 `.markdown-body` 命中”，未构造同时存在 `.source-wrap` 的优先级对照；当前页面结构不存在双根，优先级语句由 `filetools.ts` 实现保证，风险低。
+- 新测试中未见恒真/空壳断言；`_render-01`/`_render-04` 字节护栏、`_document-06` wait 返回值、`_view-src04` busy 计数、`_detect-01` 样例矩阵、`md_01` 缓存夹逼、`md_03`/`exp_05` 链接规则均为真行为断言。
+- F-06 列举行复核结果（21 项）均能在测试找到对应的新断言或已改为实际覆盖层级：MD-01 任务列表/CRLF/BOM/三连 dash；MD-03 空白/尖角/data/大小写/前导空格/大写 scheme/7 标点/围栏；MD-04 空标题 -1/-2/-3/BOM/三连 dash/HTML export 404/raw md；MD-06 front matter 行号；SRC-02/04 目标行；ENC-01 BOM-only/empty/xhtml 源码/symlink/归档。
+- 架构观察 A-01..A-05 现状：A-01（`page.rs:678` 用 body 字符串含 `data-source-lite="1"` 推导）仍在，属原报告“不直接判缺陷”的观察；A-02 `.shtml` 展示/HTTP 双轨仍在但已由 `SRC-01.md:50` 明确为分类边界并测试锁定；A-03 部分改善（SRC-01 单测补 `config.repo`，未用夹具删除）；A-04 契约瘦身后仍以源码字面量锁真实常量（AGENTS 允许）；A-05 渲染缓存仍横跨 MD-01/ENC-01/MD-07，ENC-01 集成已补 symlink。均不阻塞本次结论。
+
+---
+
+## 4. 验证命令与结果
+
+### 4.1 指定局部验证（本机实跑）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --locked --test unit_markdown --test unit_source --test unit_encoding` | **111 passed / 0 failed**：`unit_encoding` 18、`unit_markdown` 76、`unit_source` 17（无 ignored） |
+| `node tests/run-feature.mjs MD-01 MD-03 MD-05 MD-06 SRC-01 SRC-02 SRC-04 ENC-01 ENC-02 --jobs 1`（第 1 次） | **9 features / 1541 assertions passed / 0 failed / 0 zero**，71.6s；逐项：MD-01 119、MD-03 148、MD-05 121、MD-06 75、SRC-01 186、SRC-02 63、SRC-04 108、ENC-01 186、ENC-02 535 |
+| 同上（第 2 次稳定性复跑 `--jobs 1`） | **同上，1541 passed / 0 failed**，65.5s；逐项计数完全一致 |
+| `cargo test --locked --test unit_media --test unit_browse --test unit_export --test unit_security --test unit_archives` | 全过：media 22、browse 56、export 17、security 32、archives 53 |
+| `cargo test --locked --test unit_export offline_link_rewrites_follow_shared_document_link_rules` | 1 passed |
+| `node tests/run-feature.mjs MD-04 EXP-05 MED-01 --jobs 1`（A3b/密度补充） | **691 passed / 0 failed**：MD-04 139、EXP-05 94、MED-01 458 |
+| `node tests/run-feature.mjs MED-03 --jobs 1`（test-infra 覆盖补充） | **95 passed / 0 failed**（23.3s） |
+| `node tests/run-feature.mjs SRC-02 --jobs 1`（死等待计时） | 63 passed，11.2s（其中 5s 为 N-02 死等待） |
+| `node tests/check-feature-map.mjs`（及 `--category markdown/source/encoding`） | OK：13 categories / 21 subcategories / 93 features / **1604 branch rows** / 93 scenarios |
+| `node tests/check-source-contracts.mjs` | OK（**64 checks**） |
+| `node tests/check-doc-links.mjs` | ok（**2510 checked**） |
+| `node tests/check-code-standards.mjs` | ok：生产 194 / 测试 289 / 生产函数 2373，超限 0 |
+| `node tests/check-css-baseline.mjs` / `check-js-baseline.mjs` | ok（17 stylesheets；594/594 override 预算；chrome111） |
+
+### 4.2 独立静态/探针命令（只读）
+
+- CRLF/属性：`git ls-files --eol -- crlf.md frontmatter-crlf.md`、`git check-attr text binary -- <files>`、`python3` 字节统计、`git show :<crlf file>`。
+- 夹具引用扫描：遍历 13 个 fixture root 与 `tests/integration|unit/**`、`tests/check-*.mjs`；ENC-01 33/33 引用；仅 `MD-05/tables.md` 为 README 明示手工演示页。
+- A3b 在线差分：`/tmp/probe-links.mjs`、`/tmp/probe-links-one.mjs`、`/tmp/probe-multiroot.mjs`（旧 `rewrite_target` 移植 + release 二进制 + 多根 `文档`/`设计`），结果见 §2.1。
+- MD-05 探针：`/tmp/probe-md05.mjs` → `headHeight=60, mdWidth=1189`；TOC 点击 `relTop=80, hash=''`；手动滚动 `scrollTop=954`（最大）、`section-c relTop=632`。
+- SRC-02 探针：`/tmp/probe-src02.mjs` → `line 362 condition ok=false elapsed=5017ms`；`target=L3`，overlay top=L3 top=648.39，L4 top=669.39。
+- 裸等待统计：本域 `_document-05` 26、`_document-06` 27、`_document-07` 3、`_render-02` 2、`_render-04` 2、`_view-src02` 26、`_view-src04` 69、`_detect-01` 2，合计 **157**（0 `mustWaitFor`）；全仓 841 / 31。
+- 静态检查：`grep -rn` 确认无新内容域源码字符串单测；`file_types` TYPES 未改；`src/file_icons.rs` 未改。
+
+---
+
+## 5. 审查限制与备注
+
+- 未运行 `bash tests/run-all.sh`、`cargo build --release`（遵守“勿跑全量”与 release 已最新）；未跑 Windows；浏览器结论仅 macOS headless Chrome + 指定/补充场景。
+- 未做生产代码故障注入（只读约束下未临时改/回退源码）；对关键断言以“读取断言+边界推理+独立浏览器/HTTP 探针”验证。A3b 的“旧行为一致”采用 HEAD 源码移植差分 + 既有基线单元（`arch-a3b-log.md` 记录作者在 HEAD 基线跑通）+ 规则逐条对照，而非在 HEAD 重新构建二进制。
+- 未检查其他域（archives/media/export/ui/settings/plugins/runtime）的新问题，仅检查与 content 交叉的 A3b/MED/MD 影响面。
+- 本复审结论仅针对当前未提交工作树；交付前需完成 N-03 的暂存核实。
+
+## 6. 清零建议（按优先级）
+
+1. **N-01（F-08 残句）**：给 `_view-src04.mjs` 补“当前命中居中滚动”断言；或写入 `SRC-04.md` 已知边界并修正 BACKLOG F-08 状态/矩阵说明。这是唯一未清零的原 content finding。
+2. **N-02**：修 `_view-src02.mjs:362`（`L4`→`L3` 并断言/删除冗余等待）；对“裸等待迁移+静态 allowlist”给出落地或 accepted-boundary 记录（至少禁止新增前置裸等待）。
+3. **N-03**：`git add` 8 个新夹具/4 个删除/CRLF 三文件后核对 `git ls-files --eol` 为 `i/crlf w/crlf attr/-text` 与 `git show :crlf.md` 含 CRLF。
+4. **N-04/N-05/N-06/N-08**：修正 SRC-04 README/矩阵、MD-05 resize 归属与 >256K 源文本比对、给 MD-05 TOC 落点加上界；均为一两行改动。
+5. **N-07/N-09/N-10**：A3b 契约锁定、SRC-02 print 行说明、行级门禁限制——可登记 accepted-boundary 或后续任务，不阻塞交付。
+
+完成 1–4 后，content 域可判定为“原 finding 全部关闭、无新的 P0/P1/P2 问题”，建议由 Lead 复核后关闭本域并更新 BACKLOG/计数。
+
+---
+
+## 7. 第二轮复审（2026-12-30，N-01..N-10 处置后追加）
+
+- 范围：Lead 对 N-01..N-10 的处理（N-01/N-02 修复、N-03..N-10 登记）；只读复核当前工作树并追加本节，未修改其他文件、未 commit/push、未跑全量 `run-all.sh`。
+- 复审时间点：Lead 的 `final-run-all-1.log` 已生成（01:32）；最终验收报告 `docs/testing/reports/2026-12-30-remediation-final.md` 在本次复查时**尚未出现在仓库**。
+
+### 7.1 N-01（F-08 残句）——已修复，F-08 关闭
+
+- `tests/integration/source/_view-src04.mjs:574-599` 新增长文件查找场景：在 `long.rs`（700 行）上先重激活 `#L350`，再 `openFind(page, 'value_690')`；断言 `find-count === '1/1'`（`:579`）、`mark.find-hit.is-active` 存在、位于卡片视口内（`m.top >= c.top-1 && m.bottom <= c.bottom+1`）、中心偏差 `<= cardHeight * 0.35`、`card.scrollTop > 100`（`:593-597`）。
+- 有效性判断：若移除 `filetools.ts:187` 的 `scrollIntoView`，`value_690`（约第 691 行）远离 L350 所在视口，`visible`/中心偏差必失败；若改为 `block:'start'` 或 `nearest`，中心偏差约 0.5×卡片高，`<=0.35` 会失败——断言真正锁定“居中滚动”，不是恒真。无 mark 时 `findCentered=null` 会在读取属性时抛错，不会假绿。
+- 独立实跑：我本轮 3 次独立通过 SRC-04（9-feature 合跑 1 次 + `SRC-04 SRC-02` 合跑 2 次），均 `113/0`；与 Lead 的 `src04-recheck-{1,2,3}.log` 3 次一致。`SRC-04` 增量为 108→113（+5）。
+- 结论：**N-01 fixed+verified；F-08 由“部分关闭”更新为“已修复”**。
+- **新 P3（N-11）**：`_view-src04.mjs:546-547` 出现两条完全相同的 `t.eq('SRC-04 non-numeric hash clears target/overlay', …)`；HEAD 只有 1 条，当前 2 条（应为 N-01 改动时误留/重复插入）。因此 113 中约 1 条为重复计数；不影响行为覆盖，但建议删去一行（删后 SRC-04 112、全量 10401→10400，需同步计数）。另 SRC-04 验证映射 `:64` 未列出新增的“长文件查找滚动/居中”断言（行为句 `:12` 已覆盖），可顺手补一句，非阻塞。
+
+### 7.2 N-02（死等待 + 裸等待边界）——已修复/已登记
+
+- `tests/integration/source/_view-src02.mjs:362-364`：等待目标由 `L4` 改为 `L3`，并改为 `t.eq('SRC-02 resize keeps the target overlay aligned to L3', await page.waitFor(...), true)`；另补全 gutter 对齐等待（`:365`，其结果由 `:367` 的 `resized.aligned` 复核）。原先“目标 L3 却等 L4、恒超时 5s”的死等待已消除。
+- 独立实跑：`SRC-02` 单跑 **64/0**、8.8s（修复前 63/0、11.2s，约 2.4s 为原死等待开销）；本轮 3 次 SRC-04/SRC-02 合跑均 `SRC-02 64/0`；与 Lead 一致。
+- 接受边界登记：`tests/README.md:95` 已写明裸 `await page.waitFor` 全量迁移/静态 allowlist 未落地、新增等待优先 `mustWaitFor` 或纳入断言、`_view-src02` 死等待已修复。独立计数：全仓当前 **846** 处裸 `waitFor` / **31** 处 `mustWaitFor`（content 域 **161** 处裸等待），README 写“约 840 处”属近似值，可保留或改成 846。
+- 结论：**N-02 死等待 fixed+verified；系统性裸等待缺口 accepted-boundary 已登记**（不再作为 content 域 P2）。
+
+### 7.3 N-03..N-10 处理复核
+
+| 项 | 当前工作树证据 | 判定 |
+|---|---|---|
+| N-03 CRLF index | 3 个 `*crlf*` 夹具工作树仍为真实 CRLF（`MD-01/crlf.md` 34 B、4 个 CRLF；`MD-01/frontmatter-crlf.md` 67 B、5 个；`MD-04/frontmatter-crlf.md` 41 B、5 个；均 0 裸 LF）；`git ls-files --eol` 仍为 `i/lf w/crlf attr/-text`，`git show :crlf.md` 仍为 30 B/0 CRLF（未暂存，符合 Lead 说明）；`tests/README.md:96` 已登记 accepted-boundary（交付边界），写明提交时正常 `git add` 并用 `git ls-files --eol` 复核 `i/crlf w/crlf attr/-text` | **accepted-boundary（交付门禁）已验证**；当前未提交状态下不能宣称 index 已修正；提交时必须执行并记录，否则新克隆/CI 会因新增字节断言失败。最终报告需写入（当前未落盘） |
+| N-04 SRC-04 文档/矩阵 | `tests/fixtures/source/view/SRC-04/README.md:15` 已改 `≤900 隐藏`；`docs/features/source/view/SRC-04.md:36` 已改 `fetch 延迟 600ms`（与 `_view-src04.mjs:232` 一致） | **fixed+verified** |
+| N-05 MD-05 resize 归属 | `docs/features/markdown/document/MD-05.md:80` 改为“表格 resize 重排由 EXP-03 的共享表格运行时场景覆盖”，`:81` 集成说明同步；`tests/integration/export/_web-03.mjs:247-262` 确有 EXP-03 resize 重排断言（共享运行时） | **fixed+verified** |
+| N-06 TOC 落点/spy 边界 | 重新检索：`MD-05.md:21,56,84-94` 未新增 TOC 落点上界/`atBottom` 的已知边界条目；但 `docs/features/ui/shell/UI-05.md:52-53` 已明确 spy 阈值 14px 余量、点击落点 80–94px 不一致、页底强制最后一项等边界，UI-05 集成（`_shell-05.mjs:189-195,259-285`）验证精确落点 `headHeight+20±4` 与长文档 spy；Lead 的全量日志 UI-05 PASS=45 | **行为覆盖有效（UI-05 交叉覆盖）**；但 content 域自身的 accepted-boundary 登记（MD-05 侧）**未在仓库中找到**，仅 BACKLOG 汇总行指向未落盘的最终报告 → P3 文档待补 |
+| N-07 A3b 委托契约 | `tests/check-source-contracts.mjs` 现 67 项（较我的首轮 64 增加 3 项来自其他复审域修复：CSS 15 项顺序、`roots.css` safe-area、SET-06 探测预算、ARCH glob 泛化等）；`grep class_for_name|resolve_doc_link` 在契约脚本仍为 0；`tests/README.md:90` 的存量例外清单未提 A3b。行为面仍由 `unit_source`（表驱动分类）、`med_01` 全扩展一致性、`md_03`/`exp_05` 链接规则测试覆盖 | **接受边界合理，但仓库内登记未落盘**（仅 BACKLOG 汇总）+ P3 文档待补 |
+| N-08 MD-05 复制全文 vs 生成源 | `MD-05.md:64,80-81` 与 `_document-05.mjs:449-452` 未变化：剪贴板与 DOM `innerText` 逐字相等 + 末行 + `>256K` 长度；未新增“与生成源 `bigText` 比对”的已知边界条目 | **登记未在 MD-05 中落盘**（仅 BACKLOG 汇总）→ P3 文档待补；当前行为覆盖风险低 |
+| N-09 SRC-02 打印静态契约 | `SRC-02.md:66` 原有“`content-visibility` 回退只做静态契约”，`:68`“打印分块”；矩阵 `:47` 仍为 `跨层契约脚本 + 集成`，未改列；未新增针对“打印恢复仅静态契约”的专门登记 | 既有边界部分覆盖；**专门登记未落盘** → P3 文档待补 |
+| N-10 feature-map 行级映射局限 | `tests/README.md:113-128` 仍只描述受控词表/可验证映射与“不假装执行 CI/静态/手动探针”，未新增“门禁不校验行级期望语义”的边界说明；`tests/check-feature-map.mjs` 头部注释同样只列 token/模块/场景级检查 | **登记未落盘** → P3 文档待补 |
+
+关于 N-06..N-10：`docs/testing/reports/2026-12-30-remediation-final.md` 在本次检查时尚不存在，`.logs/audit/BACKLOG.md` 的 Wave 5 汇总表已把 content N-04..N-10 归为“逐项修复或登记 accepted-boundary（详见最终验收报告 §3）”。因此在 Lead 完成最终验收报告落盘前，**这几项不能算“已登记完成”**；属 P3 文档缺口，不影响当前测试/行为正确性。若最终报告如实写入上述边界（并建议同时在 `MD-05.md`/`SRC-02.md` 已知边界补 1–2 句），即可关闭。
+
+### 7.4 计数与全量日志复核
+
+- 从 Lead 的 `.logs/audit/final-run-all-1.log` 独立汇总：`test result: ok` 的 passed 合计 **621** / failed **0** / ignored **1**；`Features: 93  assertions: 10401 passed, 0 failed, 0 with zero assertions, 0 failed`；`feature map OK … 1605 branch rows`；`source contracts OK (67 checks)`；`doc links: ok (2512 checked)`；`code standards: ok（生产 194 / 测试 289 / 生产函数 2375，超限 0）`；末尾 `ALL LOCAL CHECKS PASSED`。
+- 我独立运行静态门禁：`check-feature-map` 1605 行 OK；`check-source-contracts` 67 OK；`check-doc-links` 2512 OK；`check-code-standards` 194/289/2375 超限 0——与日志一致。
+- 我独立运行 content 域：
+  - `cargo test --locked --test unit_markdown --test unit_source --test unit_encoding` → **111 passed**（76/17/18）。
+  - `node tests/run-feature.mjs MD-01 MD-03 MD-05 MD-06 SRC-01 SRC-02 SRC-04 ENC-01 ENC-02 --jobs 1` → **9 features / 1547 assertions passed**：MD-01 119、MD-03 148、MD-05 121、MD-06 75、SRC-01 186、SRC-02 64、SRC-04 113、ENC-01 186、ENC-02 535（较首轮 1541：SRC-02 +1、SRC-04 +5）。
+  - `SRC-04 SRC-02` 合跑 2 次均 `177 passed`（SRC-04 113、SRC-02 64）；`SRC-02` 单跑 8.8s；连同 9-feature 合跑共 3 次独立稳定通过。
+- 其他域变更对 content 的影响面：本轮仅 `src/server/source.rs` 新增 `Page.dir_has_files: false`（其他复审 D8 修复，与 content 行为无关）；content 生产代码（`render/offline/path_policy/file_types/encoding/mime/nav/html_files/media_files`）未见新改动。
+
+### 7.5 最终结论（第二轮）
+
+- **原 content 域 13 条 finding：13/13 已关闭**（F-01..F-07、F-09..F-13 fixed+verified；F-08 经 N-01 补充断言后 fixed+verified）。
+- **N-01..N-10 复核结果**：N-01 fixed+verified；N-02 fixed（死等待）+ accepted-boundary（裸等待系统项，已登记）；N-03 accepted-boundary（交付门禁，已登记）；N-04/N-05 fixed+verified；N-06..N-10 的行为/边界理由成立，但 **N-06、N-07、N-08、N-09、N-10 的正式登记尚未在仓库文档落盘**（仅 BACKLOG 汇总，依赖待写的最终验收报告）。
+- **是否还有 P0/P1/P2**：content 域**无剩余 P0/P1/P2**。前提/硬门禁：N-03 在提交前必须 `git add` 并核对 `i/crlf w/crlf attr/-text`（未执行则会在新克隆/CI 直接红灯，非假绿）；N-06..N-10 登记须在最终验收报告（及建议的 MD-05/SRC-02 已知边界）落盘后，才可宣称“已登记清零”。
+- **新发现**：仅 N-11（P3，`_view-src04.mjs:546-547` 重复断言，导致 SRC-04 113 / 全量 10401 中各含 1 条重复；删后应为 112 / 10400，可同步计数）及 SRC-04 验证映射补充一句话；不影响行为覆盖，不阻塞通过。
+- **清零建议**：**建议清零/通过**。交付前完成三件低成本动作即可：
+  1. 删除 `_view-src04.mjs` 重复的一行断言（或明确登记不去重），并同步 SRC-04/全量计数（若删除）；
+  2. 在 `docs/testing/reports/2026-12-30-remediation-final.md` §3 明确写入 N-03、N-06..N-10 的 accepted-boundary（含理由/保护手段/交付检查），建议同时在 `MD-05.md` 已知边界补 TOC/复制边界一句、`SRC-02.md` 补打印静态契约一句；
+  3. 提交前 `git add` 全部 CRLF 夹具及新增/删除夹具，`git ls-files --eol` 复核 `i/crlf w/crlf attr/-text` 并留存记录。
+  完成 1–3 后，content 域可判定 **PASS（清零）**。

@@ -262,15 +262,22 @@ fn in_root_linked_documents_are_followed_while_outside_targets_stay_out() {
     let parent = temp_root("symlink-follow");
     let root = parent.path().join("root");
     fs::create_dir_all(&root).unwrap();
-    write(parent.path(), "outside.md", "# Outside\n");
+    write(parent.path(), "outside.md", "# Outside\n\nOUTSIDE SECRET\n");
+    write(parent.path(), "outside-dir/escape.txt", "OUTSIDE DIR\n");
     write(
         &root,
         "doc.md",
-        "# Doc\n\n[Guide](guide.md) [Outside](../outside.md) [Linked](linked.md)\n",
+        "# Doc\n\n[Guide](guide.md) [Outside](../outside.md) [Linked](linked.md) \
+         [EscapeLink](escape.md) [EscapeDir](escape-dir/escape.txt)\n",
     );
     write(&root, "guide.md", "# Guide\n\n[Back](doc.md)\n");
     write(&root, "real.md", "# Real\n");
     symlink(root.join("real.md"), root.join("linked.md")).unwrap();
+    // Symlinks whose canonical target leaves the root must be refused by the
+    // safe_file/safe_dir canonical containment check, just like lexical `..`
+    // links; neither the link nor its target may enter the package.
+    symlink(parent.path().join("outside.md"), root.join("escape.md")).unwrap();
+    symlink(parent.path().join("outside-dir"), root.join("escape-dir")).unwrap();
     let bytes = package_bytes(&root, "doc.md", "light", "tide");
     let names = names_set(&bytes);
     assert!(names.contains("guide.md.html"), "{names:?}");
@@ -279,13 +286,31 @@ fn in_root_linked_documents_are_followed_while_outside_targets_stay_out() {
         "in-root symlinked document is followed: {names:?}"
     );
     assert!(
-        !names.iter().any(|name| name.contains("outside")),
-        "outside-root target stays out: {names:?}"
+        !names
+            .iter()
+            .any(|name| name.contains("outside") || name.contains("escape")),
+        "outside-root target and escaping symlinks stay out: {names:?}"
     );
+    for name in zip_names(&bytes) {
+        let content = zip_bytes(&bytes, &name);
+        assert!(
+            !content
+                .windows(b"OUTSIDE SECRET".len())
+                .any(|window| window == b"OUTSIDE SECRET".as_slice())
+                && !content
+                    .windows(b"OUTSIDE DIR".len())
+                    .any(|window| window == b"OUTSIDE DIR".as_slice()),
+            "outside content leaked into {name}"
+        );
+    }
     let index = zip_text(&bytes, "index.html");
     assert!(index.contains("href=\"guide.md.html\""), "{index}");
     assert!(index.contains("href=\"linked.md.html\""), "{index}");
     assert!(!index.contains("outside.md.html"), "{index}");
+    assert!(
+        !index.contains("escape.md.html") && !index.contains("escape-dir/escape.txt.html"),
+        "escaping symlink targets must not be rewritten into package pages: {index}"
+    );
 }
 
 #[test]
@@ -369,6 +394,106 @@ fn subdirectory_entry_reserved_collision_and_path_escape_are_handled() {
         names.contains("index.html") && !names.iter().any(|name| name.contains("outside")),
         "{names:?}"
     );
+}
+
+#[test]
+fn offline_link_rewrites_follow_shared_document_link_rules() {
+    let dir = temp_root("link-rules");
+    let root = dir.path().join("root");
+    fs::create_dir_all(&root).unwrap();
+    write(
+        dir.path(),
+        "outside.md",
+        "# Outside\n\nOUTSIDE_LINK_SECRET\n",
+    );
+    write(
+        &root,
+        "doc.md",
+        "# Link Rules\n\n[Page](page.html) [Guide](guide.md) [Trail](sub/) [Back](sub\\child.md) \
+         [Encoded](sub%2Fchild.md) [Here](./) [Query](?raw=1#x) [Outside](../outside.md) \
+         [EncodedOutside](%2e%2e/outside.md) [DoubleOutside](%252e%252e/outside.md) \
+         [External](https://example.com/x) [Proto](//cdn.example/x) [Ftp](ftp://example.com/f)\n",
+    );
+    write(&root, "guide.md", "# Guide\n\n[Home](doc.md)\n");
+    write(&root, "sub/child.md", "# Child\n\n[Up](../guide.md)\n");
+    write(
+        &root,
+        "page.html",
+        "<!doctype html><html><body>\
+         <a href=\"guide.md\">guide</a>\
+         <a href=\"sub\\child.md\">back</a>\
+         <a href=\"sub/\">dir</a>\
+         <a href=\"%2Fguide.md\">root-guide</a>\
+         <a href=\".\">dot</a>\
+         <a href=\"/\">root</a>\
+         <a href=\"?raw=1#h\">query</a>\
+         <a href=\"../outside.md\">outside</a>\
+         <a href=\"%2e%2e/outside.md\">encoded-outside</a>\
+         <a href=\"%252e%252e/outside.md\">double-outside</a>\
+         <a href=\"https://example.com/x\">external</a>\
+         <a href=\"//cdn.example/x\">proto</a>\
+         <a href=\"ftp://example.com/f\">ftp</a>\
+         </body></html>\n",
+    );
+    let bytes = package_bytes(&root, "doc.md", "light", "tide");
+    let names = names_set(&bytes);
+    assert!(
+        !names.iter().any(|name| name.contains("outside")),
+        "escaping link targets never enter the package: {names:?}"
+    );
+
+    // Markdown links feed the renderer output into the offline rewrite:
+    // backslashes survive the renderer as %5C and become separators offline,
+    // while `/`, `?`-only and escaping targets keep their existing forms.
+    let index = zip_text(&bytes, "index.html");
+    for expected in [
+        "href=\"page.html\"",
+        "href=\"guide.md.html\"",
+        "href=\"sub/index.html\"",
+        "href=\"sub/child.md.html\"",
+        "href=\"index.html?raw=1#x\"",
+        "href=\"/\"",
+        "href=\"../outside.md\"",
+        "href=\"%2e%2e/outside.md\"",
+        "href=\"%252e%252e/outside.md\"",
+        "href=\"https://example.com/x\"",
+        "href=\"//cdn.example/x\"",
+        "href=\"ftp://example.com/f\"",
+    ] {
+        assert!(
+            index.contains(expected),
+            "index.html missing {expected}: {index}"
+        );
+    }
+
+    // Raw HTML links are resolved directly by the offline rewrite: `.`/`/`
+    // empty results stay verbatim, query-only stays verbatim, trailing slash
+    // resolves to the directory page, and encoded traversal never escapes.
+    let page = zip_text(&bytes, "page.html");
+    for expected in [
+        "href=\"guide.md.html\"",
+        "href=\"sub/child.md.html\"",
+        "href=\"sub/index.html\"",
+        "href=\".\"",
+        "href=\"/\"",
+        "href=\"?raw=1#h\"",
+        "href=\"../outside.md\"",
+        "href=\"%2e%2e/outside.md\"",
+        "href=\"%252e%252e/outside.md\"",
+        "href=\"https://example.com/x\"",
+        "href=\"//cdn.example/x\"",
+        "href=\"ftp://example.com/f\"",
+    ] {
+        assert!(
+            page.contains(expected),
+            "page.html missing {expected}: {page}"
+        );
+    }
+
+    let child = zip_text(&bytes, "sub/child.md.html");
+    assert!(child.contains("href=\"../guide.md.html\""), "{child}");
+    let guide = zip_text(&bytes, "guide.md.html");
+    assert!(guide.contains("href=\"index.html\""), "{guide}");
 }
 
 #[tokio::test]
