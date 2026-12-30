@@ -332,15 +332,26 @@ async fn topbar_appearance_and_favicon_contract() {
         !actions.contains("instance-wrap"),
         "no runtime -> no instance info"
     );
-    // Topbar search entry, popover and form are removed.
+    // The new global search trigger (gs-*) sits before appearance; old search
+    // popover/form entry tokens remain removed.
     assert!(!actions.contains("search-wrap"));
     assert!(!actions.contains("search-open"));
     assert!(!actions.contains("search-pop"));
     assert!(!actions.contains("__mirador\" value=\"search\""));
     assert!(
-        actions.starts_with("<div class=\"appearance-wrap\">"),
-        "appearance is the first topbar action"
+        actions.starts_with("<button class=\"icon-btn gs-trigger\" id=\"gs-trigger\""),
+        "global search trigger is the first topbar action"
     );
+    let search_at = actions.find("id=\"gs-trigger\"").unwrap();
+    let appearance_at = actions.find("<div class=\"appearance-wrap\">").unwrap();
+    assert!(
+        search_at < appearance_at,
+        "search trigger precedes appearance"
+    );
+    assert!(actions.contains("aria-label=\"搜索\""), "{actions}");
+    assert!(actions.contains("data-tip=\"搜索\""), "{actions}");
+    assert!(actions.contains("aria-haspopup=\"dialog\""), "{actions}");
+    assert!(actions.contains("data-icon=\"search\""), "{actions}");
     assert!(actions.contains("aria-controls=\"appearance-pop\""));
     assert!(actions.contains("id=\"appearance-pop\" hidden"));
     assert!(actions.contains("id=\"appearance-palette-label\">色板<"));

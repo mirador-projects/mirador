@@ -10,7 +10,7 @@
 | 功能集成 | `tests/integration/<category>/<subcategory>.mjs` | 真实二进制、真实配置目录、真实 PTY/HTTP/浏览器、真实 Worker/行定位/导出等 |
 | 工程门禁 | `tests/run-all.sh` 与 CI | typecheck、fmt、clippy、cargo test、功能追踪、文档链接、CSS/JS 基线、代码规模、依赖审计、基线探针、性能、产物冒烟 |
 
-跨层静态契约集中在 [`tests/check-source-contracts.mjs`](../../tests/check-source-contracts.mjs)（Wave 4.6 A7 收敛后 **67 项检查**）：只保留行为测试难以稳定观察的真实计时/尺寸常量、安全/CSP 与内部标记边界、资源嵌入/构建接线与样式表级联顺序、旧内核回退（`@supports`/打印）、单一来源委托、服务端模块依赖门禁（ARCH）与少量行为测试覆盖不到的固定文案。行为可观测的页面 DOM/HTTP/导出/文案改由 Rust 行为测试、Node 纯函数行为断言（`tests/integration/export/_web-pure.mjs`、`tests/integration/plugins/_format-09-pure.mjs`）与真实 Chrome 集成覆盖；私有签名、实现表达式、压缩产物匹配与重复覆盖原则上不再进入契约；剩余少量跨层接线/公式断言（MED-02 host、`app.ts` 共享运行时、PLG-08 超时公式、SRC-04 防抖、EXP-03 表格运行时、UI-10 运行时装配）与 `ui_12_shell_contract.rs` 源码级契约已在 [`tests/README.md`](../../tests/README.md) 逐项登记为 accepted-boundary。UI shell 的 authored CSS 规则断言（`tests/unit/ui/shell/`）与 `app_css()` 压缩规则断言（`ui_06`/`ui_09`/`ui_10`/`ui_12`）作为 accepted-boundary 保留，边界与理由见 [`tests/README.md`](../../tests/README.md)；集成 harness 的 `instances --json`/运行记录/settings-link/停止文件协议边界同样见该文件「测试支持与协议边界」。
+跨层静态契约集中在 [`tests/check-source-contracts.mjs`](../../tests/check-source-contracts.mjs)（Wave 4.6 A7 收敛后 **69 项检查**）：只保留行为测试难以稳定观察的真实计时/尺寸常量、安全/CSP 与内部标记边界、资源嵌入/构建接线与样式表级联顺序、旧内核回退（`@supports`/打印）、单一来源委托、服务端模块依赖门禁（ARCH）与少量行为测试覆盖不到的固定文案。行为可观测的页面 DOM/HTTP/导出/文案改由 Rust 行为测试、Node 纯函数行为断言（`tests/integration/export/_web-pure.mjs`、`tests/integration/plugins/_format-09-pure.mjs`）与真实 Chrome 集成覆盖；私有签名、实现表达式、压缩产物匹配与重复覆盖原则上不再进入契约；剩余少量跨层接线/公式断言（MED-02 host、`app.ts` 共享运行时、PLG-08 超时公式、SRC-04 防抖、EXP-03 表格运行时、UI-10 运行时装配）与 `ui_12_shell_contract.rs` 源码级契约已在 [`tests/README.md`](../../tests/README.md) 逐项登记为 accepted-boundary。UI shell 的 authored CSS 规则断言（`tests/unit/ui/shell/`）与 `app_css()` 压缩规则断言（`ui_06`/`ui_09`/`ui_10`/`ui_12`）作为 accepted-boundary 保留，边界与理由见 [`tests/README.md`](../../tests/README.md)；集成 harness 的 `instances --json`/运行记录/settings-link/停止文件协议边界同样见该文件「测试支持与协议边界」。
 
 每个功能点必须有：规范 `docs/features/<category>/<subcategory>/<ID>.md`、夹具 `tests/fixtures/<category>/<subcategory>/<ID>/`、单元模块、集成场景。`node tests/check-feature-map.mjs` 会校验四者一一对应并生成功能目录。
 
@@ -232,6 +232,10 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 
 - 报告：[`reports/2026-12-30-pr-ci-fixes.md`](reports/2026-12-30-pr-ci-fixes.md)
 - 证据：[`evidence/2026-12-30/pr-ci-fixes/`](evidence/2026-12-30/pr-ci-fixes/)（首轮失败摘录、本地复跑日志、CI 重跑结果）
+2026-12-31 全局搜索 Issue #284 与索引驱动开发工作流（BRW-10 服务端 `/_search` + 顶栏入口/搜索浮层/`search.css`/键盘/无障碍/移动端 + 浏览器级集成；CocoIndex+SCIP 三层索引、影响分析、`dev-fast`、`run-all` 计时/并行度、CI `--jobs 3`、`perf-search`；`ALL LOCAL CHECKS PASSED`；Rust 645 passed / 0 failed / 1 ignored；94 features / 10621 assertions；源码契约 69；分支行 1659；文档链接 2776；生产 204/测试 294/函数 2460；全量 191s/3 jobs（最终复跑））：
+
+- 报告：[`reports/2026-12-31-global-search.md`](reports/2026-12-31-global-search.md)
+- 证据：[`evidence/2026-12-30/global-search/`](evidence/2026-12-30/global-search/)（实现前原型 21 张 + 文案清单与审核结论、实现后 25 张真实浏览器截图/195 项检查、架构影响与开发流程分析、索引查询与健康快照、perf-search 与全量摘要）
 
 ## 旧文档与旧测试
 

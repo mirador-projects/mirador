@@ -5,7 +5,7 @@ unit: tests/unit_browse.rs::search::brw_10_global_search
 integration: tests/integration/browse/search.mjs
 ---
 
-# BRW-10 全局搜索（服务端扫描核心与根作用域端点）
+# BRW-10 全局搜索（服务端扫描核心、根作用域端点与浏览器浮层）
 
 ## 行为
 
@@ -26,6 +26,16 @@ integration: tests/integration/browse/search.mjs
 **响应 JSON 与 href。** `{items:[{path,href,pathMatch,lineCount,lines:[{line,text,href}]}],partial,stop,scannedFiles,tookMs}`；`stop` 为 `complete`/`results`/`files`/`time`。`path` 是根内相对路径（`/` 分隔、原始大小写）；`href` 由 `UrlSpace::page(rel)` 生成（单根 `/...`，多根 `/<encoded-root>/...`）。内容行链接：`FileClass::Html`/`Xhtml` 追加 `?raw=1#L<n>`，其余（Markdown/Text/源码等）追加 `#L<n>`；纯路径命中没有行链接。返回前校验相对路径只由普通段组成、不含 `.`/`..`/反斜杠/NUL，且 `href` 以当前根挂载前缀开头；扫描结果本身只来自根内普通文件，不返回归档内部或越界路径。响应只给纯文本 JSON，不拼接 HTML 转义。`UrlSpace::search_api()` 提供规范端点（单根 `/_search`、多根 `/<prefix>_search`），前端可由根前缀推导同一地址。
 
 **日志脱敏。** `--verbose` 访问日志的 `loggable_uri` 对 `q`、`token`、`access` 的值统一替换为 `***`，并按**解码后的参数名**匹配（大小写不敏感），因此 `%71=...`、`%74oken=...` 不会绕过；原始参数名保留在日志中。搜索 handler 不打印查询词、文件内容或底层错误。响应不持久化查询/结果，不写盘、不建索引。
+
+**前端入口与浮层。** 文档级搜索服务由 `web/src/global-search/{index,view}.ts` 实现，由 `web/src/app.ts` 在站点主页面挂载一次（不是页面 island；设置页/根目录选择页不挂载）。有根的页面在顶栏 `.topbar-actions` 最前渲染 `.gs-trigger` 按钮（`id="gs-trigger"`、`data-gs-trigger`、`aria-label="搜索"`、`aria-haspopup="dialog"`、`aria-expanded`，图标 `search`）；无根页面不渲染。桌面 `data-tip="搜索（⌘K）"`，其它平台 `搜索（Ctrl K）`（按 `navigator.platform`/UA 判定 macOS/iOS；提示由共享 body portal 显示）。点击触发按钮或 `Ctrl/Cmd+K` 打开模态浮层；`K` 带 Alt/Shift、焦点在输入框/可编辑元素、已有打开的层（`hasOpenLayer()`）或原生 `dialog[open]` 时不打开；`/` 不打开搜索。打开时创建 `.gs-overlay[data-gs-overlay]` 与 `.gs-dialog#gs-dialog`（`role="dialog"`、`aria-modal="true"`、`aria-labelledby="gs-title"`，标题「搜索」），输入框自动聚焦。`Esc`、关闭按钮（`aria-label="关闭搜索"`）、遮罩点击关闭并把焦点还给顶栏触发按钮；点击结果链接关闭但不恢复焦点（导航接管）；路由变化事件关闭浮层并刷新触发按钮提示。关闭时中止请求、清理防抖定时器并移除浮层。
+
+**请求生命周期与状态。** 输入 `trim()` 后为空时不发请求，显示空输入提示「输入关键词，搜索文件名和文件内容。」；非空输入立即进入加载状态，300ms 防抖后才发 `GET <rootPrefix>_search?__mirador=search&q=<encodeURIComponent(query)>`（`Accept: application/json`、`credentials: same-origin`）；每次新输入取消前一请求（`AbortController`）并让旧响应失效（序号守卫），重试与输入更新立即发送。响应非 2xx、JSON 无法解析或结构不符（`isSearchResponse`）→失败态（`role="alert"`，保留查询词与「重试」按钮，重试立即重新请求；被主动中止的旧请求不显示失败）；成功且 `items` 为空→无结果「没有找到匹配的文件或内容。」；结果非空→结果态。`partial=true` 时摘要为「显示 N 个文件，结果可能不完整」并显示提示「搜索范围较大。请换一个更具体的关键词。」；完整结果摘要「找到 N 个文件」。结果容器 `data-state` 依次为 `empty/loading/no-results/failure/results/partial`；加载态 `aria-busy="true"` 且状态块 `role="status"`、文案「正在搜索…」。浮层不显示 `scannedFiles`/`tookMs`，不显示可见分组标题（仅按 `pathMatch` 分段保持路径命中在前），部分结果不提供“重试”。
+
+**结果渲染与安全。** 每个命中文件渲染为一个 `role="group"`（`aria-label` 为相对路径）文件组：文件头是 `a.gs-item.gs-file[role="option"][href]`（`aria-label="打开 <path>"`），显示文件图标、路径与（内容命中时）`<n> 行` 徽标；内容行是 `a.gs-item.gs-line[role="option"]`（`aria-label="打开 <path> 第 <line> 行"`），显示行号与片段。纯路径命中（`lineCount=0`）不显示行徽标、无内容行；`lineCount>3` 时在文件组末尾显示「仅显示前 3 行」。路径与片段只用 `textContent`/文本节点渲染，高亮用 `<mark>` 包裹按 Unicode 小写映射与查询同规则的命中字面量；文件内容从不经 `innerHTML` 注入，原始 HTML 行按纯文本显示。结果链接直接使用服务端返回的 `href`（UTF-8 百分号编码、HTML 行 `?raw=1#L<n>`、其余 `#L<n>`），点击走真实导航（含行号跳转）；结果链接带 `data-loading-scene="generic"`。打开搜索不改变 URL/历史记录、不写本地存储、不持久化查询或结果。键盘提示「↑↓ 选择 · Enter 打开 · Esc 关闭」只在结果态（含部分结果）显示，空/加载/无结果/失败时不显示。
+
+**键盘与无障碍。** 输入框 `role="combobox"`、`aria-autocomplete="list"`、`aria-controls="gs-results"`、`aria-label`/`placeholder` 均为「搜索文件名和内容」、`maxlength=100`；空态/加载/无结果/失败时 `aria-expanded="false"`，结果态 `aria-expanded="true"` 且结果主体 `#gs-results[role="listbox"]`。选项为真实 `<a role="option">`，当前项 `aria-selected="true"`，输入框 `aria-activedescendant` 指向当前项；结果出现后默认选中第一项；`↑`/`↓` 循环移动选择且焦点保持在输入框，`Enter` 激活当前项（无选项或未选中时不动作）；IME 组合输入（`isComposing`/`keyCode 229`）期间不处理快捷键与选择键。摘要与加载、无结果使用 `role="status"`（摘要、加载 `aria-live="polite"`），失败使用 `role="alert"`。弹层内可聚焦顺序为关闭按钮→输入框→结果链接；关闭后（结果链接导航除外）焦点回到顶栏触发按钮。原 UI-09 的 Tab 顺序、`/` 行为与旧搜索负向断言已同步到新入口。
+
+**移动端、主题与打印。** ≤900px 时浮层与对话框占满视口（保留 `100vh`→`100dvh` 回退），关闭按钮 44×44px、输入框 16px 字号，底部键盘提示隐藏；390px/320px 视口无横向溢出、结果不超出浮层。颜色只用现有 M3 token，跟随六套色板与系统/显式深浅色（深色只在 `@media screen` 生效）；`@media print` 隐藏浮层；`prefers-reduced-motion: reduce` 下禁用动画。样式只在 `web/src/styles/search.css` 新增 `.gs-*` 选择器，由 `app.ts` 在 `archive.css` 之后、`palettes-dark.css` 之前导入，`roots.css` 保持最后；不改既有组件选择器，跨层覆盖预算 596（594 + 2 处 `100vh→100dvh` 回退）。
 
 **根保留名。** `_search` 加入根保留名：`RESERVED_ROOT_NAMES` 为 `["_assets", "_format", "_nav", "_archive", "_search"]`（5 项）；`RootName::parse("_search")` 返回 `Reserved` 并用统一文案「根名「_search」是保留名称，请换一个名称。」；CLI、设置页、已存 `[roots]` 与客户端 `web/src/roots-validation.ts` 同步，设置页根目录帮助文案列出 `_search`。
 
@@ -52,15 +62,25 @@ integration: tests/integration/browse/search.mjs
 | 根保留名 `_search` | `RootName::parse`；CLI `--root _search:...`；设置页保留名；客户端校验；帮助文案 | 5 项保留名；统一保留名文案；CLI 非 0 退出；服务端/客户端常量与帮助文案同步 | 单元 + 集成 |
 | 响应结构与纯文本 | 成功响应字段/类型；HTML 行文本；`tookMs`；无 HTML 转义 | 顶层 `items/partial/stop/scannedFiles/tookMs`；行对象 `line/text/href`；原始 `<title>…</title>` 文本不经 HTML 转义返回 | 单元 + 集成 |
 | 日志脱敏 | `--verbose`：q 值、畸形 q、`%71`、token、access、`%74oken`、普通页面 q | 日志含 `q=***`/`%71=***`/`%74oken=***`/`token=***`/`access=***`；任意查询词、token、access 值、畸形串与文件内容不出现 | 集成 |
-| 旧负向契约 | `/search` 与旧搜索 marker/参数；旧 search 大类/SCH 功能点/旧测试路径 | `/search` 仍为普通路径；search 大类与旧测试资产保持删除；不恢复旧页面或旧 token | 单元 + 集成 |
+| 旧负向契约 | `/search` 与旧搜索 marker/参数；旧 search 大类/SCH 功能点/旧测试路径；旧 `search-*`/旧中文搜索 token；`/` 快捷键 | `/search` 仍为普通路径；旧资产/旧 token 不恢复；打包产物不含旧 token；`/` 不再打开搜索；新入口 `gs-*` 存在 | 单元 + 集成 + 浏览器 |
+| 顶栏入口与快捷键 | 有根/无根页面；桌面与非 macOS 平台；点击触发；`Ctrl/Cmd+K`；`K` 带 Alt/Shift；焦点在输入框/可编辑元素；已打开层/原生 dialog；`/` | 有根页面触发按钮位于 `.topbar-actions` 最前、`aria-*`/图标/tip 正确；无根页面无触发按钮；点击与快捷键打开并聚焦输入框；平台 tip 正确；被守卫条件拦截不打开；`/` 不打开 | 浏览器 |
+| 打开/关闭与焦点 | 自动聚焦；`Esc`、关闭按钮、遮罩点击；点击结果链接；路由变化 | 打开即聚焦输入框；前三种关闭后焦点回触发按钮，`aria-expanded` 复位且浮层移除；结果链接关闭不抢焦点并完成导航；路由变化关闭浮层；关闭时请求被中止 | 浏览器 |
+| 状态机与请求生命周期 | 空输入；300ms 防抖；连续输入；慢响应/过期响应；无结果；失败（网络拒绝）与重试；部分结果 | 空输入不发请求并显示提示；输入即加载、停顿 300ms 才发请求；新输入中止旧请求且旧响应不覆盖；无结果/失败/部分文案与 `aria-busy`/`role` 正确；重试保留关键词并恢复结果 | 浏览器 + 跨层契约脚本 |
+| 结果渲染与安全 | 路径命中与内容命中混合；含 HTML 的 `.html` 行；`>3` 行命中；中文/空格/百分号路径；行链接 | 路径命中在前；摘要/徽标/`仅显示前 3 行` 正确；`<mark>` 高亮按小写映射；HTML 行以纯文本显示且 `href` 保留 `?raw=1#L<n>`；其余 `#L<n>`；无 `innerHTML` 注入 | 浏览器 |
+| 键盘选择与无障碍 | 结果出现；`↓`/`↑` 循环；`Enter`；IME 组合；`Esc` | 默认选中第一项；`aria-activedescendant`/`aria-selected` 随按键移动且焦点留在输入框；`Enter` 走真实导航（含行号跳转）；IME 不误触发；对话框/组合框/选项/状态/告警 ARIA 完整 | 浏览器 |
+| 移动端、主题与打印 | 390×844、320×720；深色；print media；`prefers-reduced-motion: reduce` | ≤900px 全屏、关闭 44px、输入 16px、无键盘提示且无横向溢出；深色 token 生效；打印隐藏浮层；减动效禁用动画 | 浏览器 + 单元 |
+| 多根、无持久化与隔离 | 多根中文根名；打开/搜索/关闭全程；同源请求 | 请求发往当前根 `/<root>/_search`；不改变 URL/历史、不写存储；只发同源请求；结果链接带当前根前缀 | 浏览器 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/browse/search/BRW-10/README.md`](../../../../tests/fixtures/browse/search/BRW-10/README.md)。静态 `root/` 含真实 `_search`（仅作普通文件）、Markdown/HTML/文本/源码、隐藏文件 `.env`、隐藏目录 `.hidden/`、生成目录 `node_modules/`/`target/`、中文路径与仅路径命中的 `星舟-笔记.txt`；50/51 文件预算、多根临时根、GBK/UTF-16/UTF-32、2 MiB 文件、链接/FIFO/socket 与归档均在测试临时目录动态生成。
 - 单元测试：`tests/unit_browse.rs::search::brw_10_global_search`（`tests/unit/browse/search.rs`）覆盖常量与纯查询解析、错误信封与头、标记/真实文件/目录/方法/HEAD、多根作用域与 origin 回退、路径/内容匹配与排序、物理行/CRLF、片段与 Unicode 扩展、50/51 与注入预算、跳过规则、二进制/媒体/归档/嗅探、GBK/UTF-16/UTF-32、2 MiB 边界、href 编码与行链接、`_search` 保留名。
-- 集成测试：[`tests/integration/browse/search.mjs`](../../../../tests/integration/browse/search.mjs) 的 `BRW-10`（实现于 `_search-10-http.mjs`，`browser: false`）：真实二进制与 HTTP 验证单根/多根端点、匹配排序与行链接、真实文件优先、错误/HEAD/方法矩阵、`--verbose` 日志脱敏（含 `%71`/`%74oken`）、51→50 与恰好 50 的文件预算结果、CLI 保留名；结果上限/日志脱敏/多根用临时目录现场生成。
+- 集成测试：[`tests/integration/browse/search.mjs`](../../../../tests/integration/browse/search.mjs) 的 `BRW-10`（`browser: true`）。HTTP 部分（`_search-10-http.mjs`）用真实二进制与 HTTP 验证单根/多根端点、匹配排序与行链接、真实文件优先、错误/HEAD/方法矩阵、`--verbose` 日志脱敏（含 `%71`/`%74oken`）、51→50 与恰好 50 的文件预算结果、CLI 保留名；浏览器部分（`_search-10-ui.mjs`）用真实 Chrome 验证顶栏入口/快捷键、空/加载/结果/无结果/部分/失败与重试、去抖/中止/过期响应、高亮与 HTML 纯文本、键盘选择与 Enter 导航、行号跳转、焦点规则、快捷键守卫、路由变化、多根端点、无 URL/存储持久化、390/320 全屏、深色/打印/减动效与 50 文件部分结果。结果上限/日志脱敏/多根/部分结果用临时目录现场生成。
+- 跨层契约：`tests/check-source-contracts.mjs` 的 `BRW-10 — search budgets and client debounce` 固定服务端 7 个预算/片段常量与前端 `SEARCH_DEBOUNCE_MS = 300`（且不可运行时覆盖）。
 - 相关既有测试同步：`unit_security`（SEC-05 搜索标记/真实文件、SEC-08 方法/HEAD/400 头、SEC-10 多根 origin 与保留名）、`unit_runtime`（RUN-11 保留名）、`unit_settings`（SET-09 帮助文案、SET-11 保留名）、`unit_ui`（UI-12 保留名双向契约）、`unit_delivery`（功能树数量），以及 `_cli-run11.mjs`、`_page-set09.mjs`、`_boundary-10.mjs` 的保留名/端点循环。
 - 实现入口：[`src/server/search.rs`](../../../../src/server/search.rs)（handler、响应/头与 href 校验）、[`src/server/search/query.rs`](../../../../src/server/search/query.rs)（严格/宽松查询解析与错误码）、[`src/server/search/scan.rs`](../../../../src/server/search/scan.rs)（遍历、预算、排序、`SearchBudget`）、[`src/server/search/text.rs`](../../../../src/server/search/text.rs)（文本候选、512B 嗅探、2 MiB 读取与解码）、[`src/server/search/snippet.rs`](../../../../src/server/search/snippet.rs)（字面量匹配、240 字符窗口）；[`src/server.rs`](../../../../src/server.rs)（路由注册、`loggable_uri` 脱敏）、[`src/server/http.rs`](../../../../src/server/http.rs)（`json_response`/`json_head_response`）、[`src/server/url.rs`](../../../../src/server/url.rs)（`UrlSpace::search_api`）、[`src/roots.rs`](../../../../src/roots.rs)（保留名）、[`src/server/settings_help.rs`](../../../../src/server/settings_help.rs)（帮助文案）、[`web/src/roots-validation.ts`](../../../../web/src/roots-validation.ts)（客户端保留名）。
+
+- 前端实现入口：[`web/src/global-search/index.ts`](../../../../web/src/global-search/index.ts)（触发入口、快捷键、请求生命周期/去抖/中止/序号、键盘与焦点）、[`web/src/global-search/view.ts`](../../../../web/src/global-search/view.ts)（浮层 DOM、六种状态、安全高亮与 ARIA）、[`web/src/styles/search.css`](../../../../web/src/styles/search.css)（`.gs-*` 样式）、[`src/server/page.rs`](../../../../src/server/page.rs)（顶栏触发按钮）、[`web/src/app.ts`](../../../../web/src/app.ts)（挂载与样式导入）、[`web/src/ui/modal.ts`](../../../../web/src/ui/modal.ts)（焦点恢复选项与关闭清理）、[`web/src/ui/layers.ts`](../../../../web/src/ui/layers.ts)（`hasOpenLayer`）。
 
 ## 已知边界
 
@@ -71,4 +91,6 @@ integration: tests/integration/browse/search.mjs
 - `spawn_blocking` 的 `JoinError` 分支（500 JSON `search_failed`，日志固定文案、不含 q）是无故障注入时不可稳定复现的防护路径；正常扫描的不可读目录/文件、解码失败与超时均由跳过或预算结果覆盖。
 - 未知扩展名/无扩展名按 512 字节前缀嗅探；`mime_guess` 已知的 `text/*` 类型直接作为候选（不额外嗅探 NUL/UTF-32，由 `encoding::decode` 处理）；`.tar.gz`/`.tgz` 等按 `ArchiveKind::detect` 名称识别，无扩展名归档额外按常见魔数跳过。`had_errors` 解码按替换文本参与匹配（可能命中替换字符，不另行阻断）。
 - 多根 origin `/_search` 与 origin `/_nav` 一样在基础路由中注册为 `get(...)`：GET/HEAD 未命中标记时回退普通文件/404，非 GET/HEAD 由 axum MethodRouter 直接返回 405 空响应（不是未知根 HTML 错误页）。
-- 前端顶栏入口、搜索浮层、快捷键、文案/原型审核与浏览器级 BRW-10 UI 场景不在本阶段；本规范只覆盖服务端扫描核心、端点与日志/保留名契约，浏览器场景待原型与文案审核后由前端阶段补充。
+- 浏览器场景不重启服务或用假数据：失败态通过页面内 `window.fetch` 探针拒绝 `_search` 请求再恢复验证重试；防抖/中止按真实时间与真实请求日志验证；不覆盖真实网络断连、DNS 或代理故障。加载态为通用骨架/转圈文案（不复制服务端进度）；`scannedFiles`/`tookMs` 只用于测试/诊断，不在 UI 展示。
+- 结果点击由真实导航接管（SPA 路由或整页跳转取决于目标页）；浮层不做“搜索历史/最近搜索/全部根搜索”；打开搜索不改变 URL、不写 localStorage/sessionStorage。浏览器场景只覆盖 Chromium（与全库一致），不覆盖 Safari/Firefox 的 IME 与滚动差异；原生 `dialog` 仅用于快捷键守卫（打开的媒体/导出 dialog）。
+- 跨层契约只固定预算/防抖常量与不可运行时覆盖，不固定按钮文案、DOM 类名或模板字面量（由浏览器集成与 UI 单元断言覆盖）；`.gs-*` 命名避免与已删除的旧 `search-*` token/负向断言冲突。

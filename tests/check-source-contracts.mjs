@@ -156,12 +156,12 @@ check('CSS', 'app.ts imports every web/src/styles/*.css', () => {
   );
   expect(missing.length === 0, `web/src/app.ts 未导入：${missing.join(', ')}`);
 });
-check('CSS', 'app.ts imports the 15 stylesheets in the documented cascade order', () => {
+check('CSS', 'app.ts imports the 16 stylesheets in the documented cascade order', () => {
   const app = read('web/src/app.ts');
   const order = [...app.matchAll(/import\s+['"]\.\/styles\/([^'"]+)['"]/g)].map((match) => match[1]);
   const expected = [
     'tokens.css', 'base.css', 'shell.css', 'm3.css', 'm3-components.css', 'tables.css',
-    'settings.css', 'format.css', 'media.css', 'archive.css', 'palettes-dark.css',
+    'settings.css', 'format.css', 'media.css', 'archive.css', 'search.css', 'palettes-dark.css',
     'loading.css', 'skeleton.css', 'settings-help.css', 'roots.css',
   ];
   expect(
@@ -292,6 +292,33 @@ group('BRW-08 — hover preheat threshold');
 includes('BRW-08', 'web/src/islands/nav.tsx', [
   ['hover preheat delay is 150ms', 'const HOVER_DELAY = 150;'],
 ]);
+
+// ---------------------------------------------------------------------------
+// BRW-10：扫描预算/片段常量与前端 300ms 防抖是行为测试只能近似观测的真实
+// 计时/尺寸事实（单元测试注入小预算、浏览器场景只按真实时间边界断言），在
+// 这里固定；匹配/href/UI 文案/键盘行为由单元、HTTP 与浏览器集成覆盖。
+// ---------------------------------------------------------------------------
+
+group('BRW-10 — search budgets and client debounce');
+check('BRW-10', 'server search budgets are 100 chars / 2 MiB / 5000 files / 3000ms / 50 files / 3 lines / 240 chars', () => {
+  const search = read('src/server/search.rs');
+  for (const needle of [
+    'pub const MAX_QUERY_CHARS: usize = 100;',
+    'pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;',
+    'pub const MAX_FILES_SCANNED: usize = 5_000;',
+    'pub const TIME_BUDGET_MS: u64 = 3_000;',
+    'pub const MAX_RESULT_FILES: usize = 50;',
+    'pub const MAX_LINES_PER_FILE: usize = 3;',
+    'pub const SNIPPET_CHARS: usize = 240;',
+  ]) {
+    expect(search.includes(needle), `src/server/search.rs 缺少 ${needle}`);
+  }
+});
+check('BRW-10', 'client search debounce is 300ms and not shortened in production', () => {
+  const client = read('web/src/global-search/index.ts');
+  expect(client.includes('export const SEARCH_DEBOUNCE_MS = 300;'), 'web/src/global-search/index.ts 缺少 SEARCH_DEBOUNCE_MS = 300');
+  expect(!/SEARCH_DEBOUNCE_MS\s*=\s*(?:process\.env|window\.|globalThis\.)/.test(client), 'debounce cannot be overridden at runtime');
+});
 
 // ---------------------------------------------------------------------------
 // EXP-02：PNG 缩放、等待/完成锁定与文件名安全由 EXP-02 集成与导出纯函数行为

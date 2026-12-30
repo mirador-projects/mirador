@@ -93,7 +93,13 @@ export interface ModalOptions {
 
 export interface ModalHandle {
   readonly dialog: HTMLElement;
-  close(): void;
+  /** Close the modal; pass `{ restoreFocus: false }` when navigation takes over. */
+  close(options?: ModalCloseOptions): void;
+}
+
+export interface ModalCloseOptions {
+  /** Restore focus to the element focused before opening; defaults to true. */
+  restoreFocus?: boolean;
 }
 
 export function openModal(options: ModalOptions): ModalHandle {
@@ -117,14 +123,14 @@ export function openModal(options: ModalOptions): ModalHandle {
 
   return {
     dialog,
-    close: (): void => {
+    close: (options: ModalCloseOptions = {}): void => {
       if (closed) return;
       closed = true;
       offLayer();
       const index = modals.indexOf(entry);
       if (index >= 0) modals.splice(index, 1);
       if (modals.length === 0) detachTabTrap();
-      restoreFocus(previousFocus);
+      if (options.restoreFocus !== false) restoreFocus(previousFocus);
     },
   };
 }

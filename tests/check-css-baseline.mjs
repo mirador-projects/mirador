@@ -571,7 +571,10 @@ const layerOverrides = (() => {
   }
   return overridden;
 })();
-const LAYER_OVERRIDE_BUDGET = 594;
+// 596 = 594 (existing) + 2 intentional 100vh→100dvh fallbacks in search.css
+// (desktop dialog max-height and mobile dialog height); search.css adds no
+// cross-layer override of existing selectors.
+const LAYER_OVERRIDE_BUDGET = 596;
 if (layerOverrides > LAYER_OVERRIDE_BUDGET) {
   violations.push({
     file: 'web/src/styles',

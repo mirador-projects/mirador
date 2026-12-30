@@ -1,10 +1,20 @@
-# 证据：全局搜索（Issue #284）实现前原型与文案清单
+# 证据：全局搜索（Issue #284）实现前原型、文案清单与实现后验证
 
-日期：2026-12-30
+日期：2026-12-30（提交原型/文案审核）；2026-12-31 审核确认、实现并验证
 
-状态：**开发前原型，待用户审核**。按 AGENTS.md「界面与文案审核」，先提交原型图与逐项文案清单，审核通过后再落实现；本目录当前没有 `implementation/` 截图，也没有实现后证据。本次只新增 `docs/testing/evidence/2026-12-30/global-search/` 下的文件，未改生产代码、测试、功能规范或构建配置。
+状态：**原型与文案已审核通过，实现与验证完成**。按 AGENTS.md「界面与文案审核」，先提交原型图与逐项文案清单；用户确认「效果我觉得可以接受」后完成正式实现。本目录同时保留 `prototype/`（实现前原型，不用实现截图替代）与 `implementation/`（实现后真实浏览器证据），以及文案清单、确认结论与自动检查记录。
 
 ## 文件清单
+
+- [`implementation/README.md`](implementation/README.md)：实现后证据说明（25 张真实 Chrome 截图、195 项检查、复现方式、与原型/文案对应、已知边界）。
+- `implementation/*.png`：真实二进制 + 真实 Chrome + 真实 `/_search` 的实现后截图 25 张（桌面 9、移动 390 9、移动 320 7），不注入原型 CSS/JS。
+- `implementation/build.mjs`：实现后证据可复现脚本（多根 demo/many 临时目录；`fetch` 延迟/拒绝探针仅用于截取 loading/failure 并随后恢复）。
+- [`implementation/layout-check.json`](implementation/layout-check.json)：195 项检查（全部通过）与 28 条实测记录。
+- [`implementation/run-all-summary.txt`](implementation/run-all-summary.txt)：2026-12-31 全量验收关键行摘要（最终复跑 191s / 3 jobs / 94 features / 10,621 assertions）。
+- [`implementation/perf-search.log`](implementation/perf-search.log)：`tests/perf-search.mjs` 基准输出（1,002 文件 28ms/20ms；5,000 文件预算 96ms）。
+- [`architecture-index/README.md`](architecture-index/README.md)：CocoIndex + SCIP 架构影响分析、开发流程耗时分析、索引刷新记录、查询输出与健康快照（`arch-impact-284.md`、`workflow-analysis.md`、`health-snapshot.md`、`feature-brw10.txt`、`impact-*.txt`）。
+
+### 原型与文案文件
 
 - [`prototype/README.md`](prototype/README.md)：实现前原型说明（设计依据、与现有 M3/顶栏/模态层关系、关键设计决定、21 张截图说明、交互假设、待用户决定的问题）。
 - `prototype/*.png`：真实 Chrome 原型截图 21 张：
@@ -16,6 +26,15 @@
 - `prototype/search-overlay.js`：原型状态渲染器（文本节点 + `<mark>`、真实链接、combobox/listbox 语义；未上线）。
 - `prototype/build.mjs`：可复现生成脚本（真实 `target/release/mirador` + 真实 Chrome + 临时演示根；不写仓库数据）。
 - [`prototype/layout-check.json`](prototype/layout-check.json)：128 项检查与页面/对话框/关闭按钮/字号/选中项等实测记录。
+
+## 实现后证据（2026-12-31）
+
+- 命令：`node docs/testing/evidence/2026-12-30/global-search/implementation/build.mjs` → **25 张 PNG、195 项检查全部通过**（`implementation/layout-check.json`）。
+- 全量验收：`MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`（最终复跑 191s）；Rust 645 passed / 1 ignored；94 features / 10,621 assertions；契约 69；分支行 1659；文档链接 2776；实现后证据与报告见 [`implementation/README.md`](implementation/README.md) 与 [`reports/2026-12-31-global-search.md`](../../../reports/2026-12-31-global-search.md)。
+- 覆盖状态：桌面入口 tooltip/空/加载/结果/键盘选择/无结果/失败+重试/深色/部分结果；移动 390 入口/空/加载/结果/键盘选择/无结果/失败/深色/部分结果；移动 320 入口/空/加载/结果/无结果/失败/部分结果。
+- 实测布局：桌面对话框 720px 宽、顶 80px、最大高 780px；移动全屏；关闭按钮桌面 40×40、移动 44×44；移动输入框 16px；无横向溢出；`Esc`/关闭按钮恢复焦点到触发按钮；部分结果 50 文件（55 命中）且无重试。
+- 实现与原型差异仅在类名 `search-*`→`gs-*` 与范围说明按审核保留「当前目录」；视觉、DOM 语义与文案一致。
+- 完整交互契约（Enter 导航、行号跳转、HTML 纯文本、快捷键守卫、路由变化、多根端点、无 URL/存储持久化等）由 `tests/integration/browse/_search-10-ui.mjs` 真实浏览器测试覆盖，见验收报告 [`reports/2026-12-31-global-search.md`](../../../reports/2026-12-31-global-search.md)。
 
 ## 原型覆盖
 
@@ -45,14 +64,16 @@
 - 样式：全部使用现有 M3 token（六套色板/深浅色自动切换）；`<mark>` 复用 `warning-container` 色对；重试复用 `.action.primary`；仅用现有图标子集；支持减动效与打印隐藏。
 - 文案：部分结果说明去掉与摘要重复的「结果可能不完整」；tooltip 初始 `搜索`、挂载后按平台补 `⌘K`/`Ctrl K`；placeholder 不带省略号。
 
-## 待用户决定的问题
+## 审核确认结果（2026-12-31）
 
-1. 范围说明「当前目录」：搜索覆盖整个当前根，是否显示具体根名或改为「当前根目录」？
-2. 部分结果说明去重（`搜索范围较大。请换一个更具体的关键词。`）是否接受？部分结果是否也要「重试」按钮？
-3. 是否需要可见的「文件名或路径命中 / 内容命中」分组标题？原型只用顺序、分隔线与路径高亮区分。
-4. 桌面键盘提示只在一屏有可选项时显示（空/加载/无结果/失败不显示），是否接受？
-5. 纯路径命中不显示「0 行」；「仅显示前 3 行」放在第 3 条内容行之后，是否接受？
-6. 关闭按钮只给 `aria-label="关闭搜索"`、不加可见 tooltip；遮罩覆盖顶栏，是否接受？
+用户审核后确认「效果我觉得可以接受」，并指示后续需要确认的决策按推荐方案实现。逐项结论：
+
+1. 范围说明保持「当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部」；不改「当前根目录」、不显示根名。
+2. 部分结果说明去重为「搜索范围较大。请换一个更具体的关键词。」；部分结果不加「重试」按钮。
+3. 不加可见分组标题；结果按路径命中在前、内容命中在后排序分段，用分隔线与高亮区分。
+4. 键盘提示只在有结果（含部分结果）时显示；空/加载/无结果/失败不显示。
+5. 纯路径命中不显示「0 行」；「仅显示前 3 行」放在第 3 条内容行之后。
+6. 关闭按钮只给 `aria-label="关闭搜索"`、不加可见 tooltip；遮罩覆盖顶栏。
 
 ## 复现
 
@@ -62,6 +83,6 @@ node docs/testing/evidence/2026-12-30/global-search/prototype/build.mjs
 
 需要仓库已有 `target/release/mirador` 与本机 Chrome（或设置 `CHROME`）；脚本在系统临时目录生成演示根与配置目录，结束后清理。
 
-## 实现阶段待办（不在本次范围）
+## 实现记录
 
-原型审核通过后，按 Issue #284 实现 `BRW-10`：新增规范/夹具/单元/集成、服务端 `/_search` 与保留名、顶栏按钮与文档级搜索服务/浮层/`search.css`、旧负向断言同步、性能基准、全量验收与实现后证据。
+原型/文案审核通过后已按 Issue #284 完成 `BRW-10`：服务端 `/_search`（单根/多根、预算、片段、href、方法/HEAD、日志脱敏、`_search` 保留名）、顶栏触发按钮与文档级搜索服务/浮层/`search.css`、旧 UI 断言同步、浏览器级集成、跨层契约、性能基准、实现后证据与验收报告；规范见 [`docs/features/browse/search/BRW-10.md`](../../../../features/browse/search/BRW-10.md)。后续若再调整文案或交互，应同步更新原型、清单、实现证据与规范。
