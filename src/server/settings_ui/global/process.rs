@@ -11,11 +11,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::instance::{self, RuntimeContext};
+use crate::net_addr;
 use crate::plugin::{PluginHost, PluginHostEnv};
 use crate::roots::RootSet;
 use crate::settings::EffectiveSettings;
 use crate::settings_link;
 
+use super::super::super::addr::format_addr;
 use super::super::super::{AppState, RunningState, RuntimeSettings, RuntimeSnapshot, random_nonce};
 use super::super::process::{
     SettingsProcessLock, SettingsStartupCleanup, bind_settings, global_settings_shutdown,
@@ -71,21 +73,26 @@ fn global_state(base: &Path, runtime: Arc<RuntimeSettings>) -> AppState {
         .with_plugins(plugins)
 }
 
-pub async fn run_global_settings_process(base: PathBuf, ready_file: PathBuf) -> anyhow::Result<()> {
+pub async fn run_global_settings_process(
+    base: PathBuf,
+    ready_file: PathBuf,
+    host: String,
+) -> anyhow::Result<()> {
     let lock_path = instance::settings_process_lock_path(&base, GLOBAL_SETTINGS_CODE);
     let _process_lock = SettingsProcessLock::acquire(&lock_path)?;
     let runtime = global_runtime(&base);
     let link_path = runtime.instance.link_path();
-    let generated = settings_link::generate_at_path(&link_path)?;
-    let generated_hash = settings_link::load_active(&link_path).map(|record| record.hash);
     let stop_path = instance::settings_stop_path(&base, GLOBAL_SETTINGS_CODE);
     let ready_path = ready_file.clone();
-    let _cleanup =
-        SettingsStartupCleanup::new(ready_file, stop_path.clone(), link_path, generated_hash);
-    let (listener, port) = bind_settings()
+    let output_host = net_addr::resolve_output_host(&host)?;
+    let (listener, port) = bind_settings(&host)
         .await
         .ok_or_else(|| anyhow::anyhow!("无法绑定设置页端口"))?;
-    let origin = format!("http://127.0.0.1:{port}");
+    let generated = settings_link::generate_at_path(&link_path)?;
+    let generated_hash = settings_link::load_active(&link_path).map(|record| record.hash);
+    let _cleanup =
+        SettingsStartupCleanup::new(ready_file, stop_path.clone(), link_path, generated_hash);
+    let origin = format!("http://{}", format_addr(&output_host, port));
     write_ready_file(&ready_path, &origin, &generated)?;
     let state = global_state(&base, runtime);
     let shutdown = global_settings_shutdown(stop_path.clone(), generated.expires_unix);

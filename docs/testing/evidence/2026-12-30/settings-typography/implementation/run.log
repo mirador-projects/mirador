@@ -1,0 +1,97 @@
+settings typography implementation facts
+{
+  "running": {
+    "status": "运行中",
+    "save": true,
+    "restart": true,
+    "portRow": false,
+    "listenerCopy": false,
+    "root": "/Users/hpy/dev/PROJECTS/vibes/md-preview"
+  },
+  "fontSizes": {
+    "24px": {
+      "count": 1,
+      "weights": {
+        "400": 1
+      },
+      "samples": [
+        "h1: 设置"
+      ]
+    },
+    "18px": {
+      "count": 8,
+      "weights": {
+        "600": 8
+      },
+      "samples": [
+        "span.settings-config-title: 实例信息",
+        "span.settings-config-title: 运行状态",
+        "span.settings-summary-title: 服务",
+        "span.settings-summary-title: 内容与预览",
+        "span.settings-summary-title: 导出"
+      ]
+    },
+    "14px": {
+      "count": 243,
+      "weights": {
+        "400": 146,
+        "500": 58,
+        "600": 39
+      },
+      "samples": [
+        "dt: 运行单元",
+        "code.settings-config-inline: demo-running",
+        "dt: 配置目录",
+        "h3.settings-instance-subhead: 共享配置",
+        "dt: 插件与格式化器"
+      ]
+    },
+    "13px": {
+      "count": 20,
+      "weights": {
+        "400": 20
+      },
+      "samples": [
+        "code.settings-config-path: /private/var/folders/yy/sm1ft6td",
+        "code.settings-config-path: /private/var/folders/yy/sm1ft6td",
+        "code.settings-config-path: /Users/hpy/dev/PROJECTS/vibes/md",
+        "code.plugin-id: core-runtime",
+        "code.plugin-id: core-fs"
+      ]
+    },
+    "12px": {
+      "count": 207,
+      "weights": {
+        "400": 137,
+        "500": 23,
+        "600": 47
+      },
+      "samples": [
+        "span.settings-summary-desc: 监听地址、端口与根目录",
+        "button.field-help-trigger: ?",
+        "dt: 默认",
+        "dt: 建议",
+        "span: 无登录认证；对外开放（0.0.0.0）时，局域网设备可读取所有根"
+      ]
+    },
+    "22px": {
+      "count": 1,
+      "weights": {
+        "500": 1
+      },
+      "samples": [
+        "h2.settings-profile-title: 确认保存设置"
+      ]
+    }
+  },
+  "stopped": {
+    "status": "未运行",
+    "save": true,
+    "restart": false,
+    "portRow": false,
+    "listenerCopy": false,
+    "root": "/Users/hpy/dev/PROJECTS/vibes/md-preview"
+  }
+}
+
+distinct sizes: 24px, 22px, 18px, 14px, 13px, 12px

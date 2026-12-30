@@ -338,7 +338,7 @@ export const set08 = {
           add('csrf', document.querySelector('[name=csrf]').value);
           add('settings_revision', document.querySelector('[name=settings_revision]').value);
           add('host', '127.0.0.1');
-          add('port', '0');
+          add('port', '${server.port}');
           add('root_name_0', 'default');
           add('root_path_0', '/definitely/missing-dir');
           add('action', 'restart');

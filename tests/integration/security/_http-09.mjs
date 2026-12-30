@@ -415,12 +415,13 @@ export async function runSec09(t, ctx) {
     t.eq('SEC-09 HTTP settings page nosniff', header(settingsPage.headers, 'x-content-type-options'), 'nosniff');
     t.includes('SEC-09 HTTP settings page body', settingsPage.text, 'settings-standalone-card');
     t.includes('SEC-09 HTTP settings page heading', settingsPage.text, '<h1>设置</h1>');
-    t.includes('SEC-09 HTTP settings page reports the HTTPS main origin', settingsPage.text, '当前监听：HTTPS');
+    t.includes('SEC-09 HTTP settings page shows the live running status', settingsPage.text, 'id="settings-running-status">运行中<');
+    t.excludes('SEC-09 HTTP settings page has no listener status line', settingsPage.text, '当前监听');
 
-    await stopSettingsProcess(tlsConfig, tlsServer.record.code, linkInfo.port);
+    await stopSettingsProcess(tlsConfig, unitName, linkInfo.port);
     t.eq('SEC-09 settings process stopped', await portClosed(linkInfo.port, 3000), true);
   } finally {
-    await stopSettingsProcess(tlsConfig, tlsServer.record.code, null);
+    await stopSettingsProcess(tlsConfig, unitName, null);
     await tlsServer.stop();
     await rm(tlsConfig, { recursive: true, force: true }).catch(() => {});
   }

@@ -14,23 +14,22 @@ async fn main() -> anyhow::Result<()> {
             from,
             options,
         }) => (name, from, *options),
-        Some(cli::Commands::SettingsLink { name, global }) => {
-            settings_link_cli(&name, global)?;
+        Some(cli::Commands::SettingsLink { name, global, host }) => {
+            settings_link_cli(&name, global, &host)?;
             return Ok(());
         }
-        Some(cli::Commands::SettingsServeGlobal { ready_file }) => {
-            settings_serve_global_cli(ready_file).await?;
+        Some(cli::Commands::SettingsServeGlobal { ready_file, host }) => {
+            settings_serve_global_cli(ready_file, host).await?;
             return Ok(());
         }
-        Some(cli::Commands::SettingsServe { code, ready_file }) => {
+        Some(cli::Commands::SettingsServe {
+            unit,
+            ready_file,
+            host,
+        }) => {
             let base =
                 settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-            let result = match instance::read_runtime_record(&base, &code) {
-                Some(record) => {
-                    server::run_settings_process(base, record, ready_file.clone()).await
-                }
-                None => Err(anyhow::anyhow!("找不到运行中的实例 {code}")),
-            };
+            let result = server::run_settings_process(base, unit, ready_file.clone(), host).await;
             if let Err(error) = result {
                 write_ready_error(&ready_file, &error);
                 return Err(error);
@@ -87,6 +86,9 @@ async fn main() -> anyhow::Result<()> {
     if report_running_run_unit(&base_dir, &location, &run_name) {
         return Ok(());
     }
+    if cli.port == 0 {
+        anyhow::bail!(mirador::cli::RUN_PORT_RANGE_MESSAGE);
+    }
     let roots = settings::resolve_run_roots(&cli, &stored, &explicit)?;
     let max_preview = cli.max_preview_bytes()?;
     let export_max_bytes = cli.export_max_bytes_value()?;
@@ -95,6 +97,7 @@ async fn main() -> anyhow::Result<()> {
         None => None,
         Some((cert, key)) => Some(server::load_tls(cert, key)?),
     };
+    let output_host = mirador::net_addr::resolve_output_host(&cli.host)?;
     let mut effective = settings::EffectiveSettings::from_cli_roots(&cli, roots.clone());
     effective.plugins = stored.plugins.clone();
     settings::save_stored_to(&location.settings_path(), &effective.to_stored())?;
@@ -117,6 +120,7 @@ async fn main() -> anyhow::Result<()> {
         export_max_bytes,
         limits,
         tls,
+        output_host,
         effective,
         runtime_context.clone(),
     )
@@ -204,33 +208,48 @@ impl SettingsLinkScope<'_> {
         }
     }
 
-    /// Runtime code the settings process locks/registers under.
-    fn resolve(self, base: &std::path::Path) -> anyhow::Result<String> {
+    /// Stable settings-process key plus any legacy per-launch key to stop.
+    fn resolve(self, base: &std::path::Path) -> anyhow::Result<(String, Vec<String>)> {
         match self {
             Self::RunUnit(target) => {
-                let record = instance::find_live_run_unit(base, target).ok_or_else(|| {
-                    anyhow::anyhow!(
-                        "找不到运行单元 {target} 的运行中实例；可用 mirador instances 查看"
-                    )
-                })?;
-                Ok(record.code.clone())
+                let location = instance::location_for_run_unit(base, target)?;
+                if !location.settings_path().is_file() {
+                    anyhow::bail!("找不到运行单元 {target}；可先运行 mirador run {target} 创建");
+                }
+                let key = instance::settings_unit_key(target);
+                let mut stale = vec![key.clone()];
+                // A settings process from the old per-launch scope may still be
+                // running for a live unit; stop it before replacing the link.
+                if let Some(record) = instance::find_live_run_unit(base, target)
+                    && record.code != key
+                {
+                    stale.push(record.code);
+                }
+                Ok((key, stale))
             }
-            Self::Global => Ok(server::GLOBAL_SETTINGS_CODE.to_string()),
+            Self::Global => {
+                let key = server::GLOBAL_SETTINGS_CODE.to_string();
+                Ok((key.clone(), vec![key]))
+            }
         }
     }
 
     /// Hidden internal subcommand and its arguments for this scope. Run-unit
     /// serving takes the runtime code; the global process takes only the ready
     /// file (appended by the launcher).
-    fn configure(self, command: &mut std::process::Command, code: &str) {
+    fn configure(self, command: &mut std::process::Command, host: &str) {
         match self {
             Self::RunUnit(_) => {
-                command.arg("__settings-serve").arg(code);
+                let Self::RunUnit(target) = self else {
+                    unreachable!();
+                };
+                command.arg("__settings-serve").arg(target);
             }
             Self::Global => {
                 command.arg("__settings-serve-global");
             }
         }
+        command.arg("--host").arg(host);
     }
 }
 
@@ -238,16 +257,20 @@ impl SettingsLinkScope<'_> {
 /// share the config-dir lookup, stale-process stop, ready-file polling,
 /// `ERROR:` protocol, five-second deadline and cleanup; only the internal
 /// subcommand and the ``{}`` product label in messages differ.
-fn settings_link_command(scope: SettingsLinkScope<'_>) -> anyhow::Result<()> {
+fn settings_link_command(scope: SettingsLinkScope<'_>, host: &str) -> anyhow::Result<()> {
     let base = settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-    let code = scope.resolve(&base)?;
-    stop_existing_settings_process(&base, &code)?;
-    let ready_file = instance::settings_ready_path(&base, &code);
+    let (key, stale_keys) = scope.resolve(&base)?;
+    mirador::net_addr::resolve_output_host(host)
+        .map_err(|error| anyhow::anyhow!("无法生成设置页链接：{error}"))?;
+    for stale in &stale_keys {
+        stop_existing_settings_process(&base, stale)?;
+    }
+    let ready_file = instance::settings_ready_path(&base, &key);
     let _ = std::fs::remove_file(&ready_file);
     let exe = std::env::current_exe()
         .map_err(|error| anyhow::anyhow!("无法找到当前可执行文件: {error}"))?;
     let mut command = std::process::Command::new(exe);
-    scope.configure(&mut command, &code);
+    scope.configure(&mut command, host);
     command
         .arg("--ready-file")
         .arg(&ready_file)
@@ -266,6 +289,11 @@ fn settings_link_command(scope: SettingsLinkScope<'_>) -> anyhow::Result<()> {
                 anyhow::bail!("无法启动{}：{message}", scope.label());
             }
             print!("{text}");
+            if !mirador::net_addr::is_loopback_host(host) {
+                eprintln!(
+                    "warning: settings page is reachable from the network over plain HTTP; anyone with the link can change settings; use --host 127.0.0.1 for local-only access"
+                );
+            }
             return Ok(());
         }
         if let Ok(Some(status)) = child.try_wait() {
@@ -286,7 +314,7 @@ fn print_instances_cli(json: bool) -> anyhow::Result<()> {
     instances_cli::print_instances(&records, json)
 }
 
-fn settings_link_cli(name: &Option<String>, global: bool) -> anyhow::Result<()> {
+fn settings_link_cli(name: &Option<String>, global: bool, host: &str) -> anyhow::Result<()> {
     let scope = if global {
         if name.is_some() {
             anyhow::bail!("settings-link --global 不接受运行单元名");
@@ -298,12 +326,15 @@ fn settings_link_cli(name: &Option<String>, global: bool) -> anyhow::Result<()> 
         };
         SettingsLinkScope::RunUnit(name)
     };
-    settings_link_command(scope)
+    settings_link_command(scope, host)
 }
 
-async fn settings_serve_global_cli(ready_file: std::path::PathBuf) -> anyhow::Result<()> {
+async fn settings_serve_global_cli(
+    ready_file: std::path::PathBuf,
+    host: String,
+) -> anyhow::Result<()> {
     let base = settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
-    if let Err(error) = server::run_global_settings_process(base, ready_file.clone()).await {
+    if let Err(error) = server::run_global_settings_process(base, ready_file.clone(), host).await {
         write_ready_error(&ready_file, &error);
         return Err(error);
     }
@@ -335,6 +366,9 @@ fn stop_existing_settings_process(base: &std::path::Path, code: &str) -> anyhow:
     }
     let stop_path = instance::settings_stop_path(base, code);
     let _ = std::fs::remove_file(&stop_path);
+    if !lock_path.exists() {
+        return Ok(());
+    }
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         let free = match fsutil::open_lock(&lock_path) {

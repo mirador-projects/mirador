@@ -6,6 +6,7 @@ import {
 import { copyWithFeedback } from "../copy-feedback";
 import { showToast } from "../utils";
 import { focusFieldTarget } from "./settings-errors";
+import { bindHostControl } from "./settings-host";
 import { SettingsSession } from "./settings-session";
 import { postSettingsSave, type SettingsProgress } from "./settings-transport";
 
@@ -214,6 +215,7 @@ export class SettingsController extends SettingsSession {
     for (const element of this.editableFields()) {
       this.initialFields.set(element.name, this.fieldState(element));
     }
+    bindHostControl(this.form);
     this.mountRootsEditor();
     this.bindFormEvents();
     this.bindSubmit();
@@ -238,7 +240,7 @@ export class SettingsController extends SettingsSession {
         target instanceof HTMLTextAreaElement
       ))
         return;
-      if (target.type === "hidden" || target.type === "file") return;
+      if (target.type === "hidden" || target.type === "file" || target.type === "radio") return;
       if (target.getAttribute("aria-invalid") === "true") {
         const sizeInput = this.sizeInputFor(target);
         const element = sizeInput ?? target;
@@ -264,7 +266,8 @@ export class SettingsController extends SettingsSession {
       if (
         target.type === "hidden" ||
         target.type === "file" ||
-        target.type === "checkbox"
+        target.type === "checkbox" ||
+        target.type === "radio"
       )
         return;
       const sizeInput = this.sizeInputFor(target);
@@ -288,7 +291,8 @@ export class SettingsController extends SettingsSession {
       if (
         target.type === "hidden" ||
         target.type === "file" ||
-        target.type === "checkbox"
+        target.type === "checkbox" ||
+        target.type === "radio"
       )
         return;
       const sizeInput = this.sizeInputFor(target);

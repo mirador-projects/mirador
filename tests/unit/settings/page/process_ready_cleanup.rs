@@ -60,7 +60,8 @@ fn runtime_record(
 #[tokio::test]
 async fn run_unit_settings_ready_failure_cleans_every_startup_artifact() {
     let dir = tempfile::tempdir().unwrap();
-    let base = dir.path();
+    let base_buf = std::fs::canonicalize(dir.path()).unwrap();
+    let base = base_buf.as_path();
     let root = base.join("root");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("doc.md"), "# ready cleanup\n").unwrap();
@@ -73,14 +74,28 @@ async fn run_unit_settings_ready_failure_cleans_every_startup_artifact() {
     let record = runtime_record(code, unit, base, &root, &instance_dir);
     let record_path = run_dir.join(format!("{code}.toml"));
     std::fs::write(&record_path, toml::to_string(&record).unwrap()).unwrap();
+    let cli = Cli::try_parse_from(["mirador"]).expect("built-in CLI defaults must parse");
+    let effective = EffectiveSettings::from_cli(&cli, &root);
+    mirador::settings::save_stored_to(&instance_dir.join("settings.toml"), &effective.to_stored())
+        .unwrap();
+    // The unit is live while the settings process starts, so the failed startup
+    // must clear the settings origin it published.
+    let lock_file = mirador::fsutil::open_lock(Path::new(&record.lock_path)).unwrap();
+    mirador::fsutil::acquire_lock(&lock_file, mirador::fsutil::LockMode::Immediate).unwrap();
 
     // A directory at the ready path makes the atomic publish fail after link
     // generation and origin publication, matching an early child exit.
-    let ready_file = run_dir.join(format!("{code}.settings.ready"));
+    let key = instance::settings_unit_key(unit);
+    let ready_file = run_dir.join(format!("{key}.settings.ready"));
     std::fs::create_dir_all(&ready_file).unwrap();
-    let error = run_settings_process(base.to_path_buf(), record, ready_file.clone())
-        .await
-        .expect_err("blocked ready path must fail startup");
+    let error = run_settings_process(
+        base.to_path_buf(),
+        unit.to_string(),
+        ready_file.clone(),
+        "127.0.0.1".to_string(),
+    )
+    .await
+    .expect_err("blocked ready path must fail startup");
     assert!(
         error.to_string().contains("无法写入设置就绪文件"),
         "{error}"
@@ -93,8 +108,8 @@ async fn run_unit_settings_ready_failure_cleans_every_startup_artifact() {
         "ready temp file left behind"
     );
     assert!(ready_file.is_dir(), "the blocking directory is untouched");
-    assert!(!instance::settings_stop_path(base, code).exists());
-    assert!(!instance::settings_process_lock_path(base, code).exists());
+    assert!(!instance::settings_stop_path(base, &key).exists());
+    assert!(!instance::settings_process_lock_path(base, &key).exists());
     let text = std::fs::read_to_string(&record_path).unwrap();
     let updated: RuntimeRecord = toml::from_str(&text).unwrap();
     assert_eq!(
@@ -102,6 +117,7 @@ async fn run_unit_settings_ready_failure_cleans_every_startup_artifact() {
         "instances must not report settings_started after a failed startup"
     );
     assert_eq!(updated.settings_port, None);
+    drop(lock_file);
 }
 
 #[tokio::test]
@@ -112,9 +128,13 @@ async fn global_settings_ready_failure_cleans_link_and_ready_temp() {
     std::fs::create_dir_all(&run_dir).unwrap();
     let ready_file = run_dir.join(format!("{GLOBAL_SETTINGS_CODE}.settings.ready"));
     std::fs::create_dir_all(&ready_file).unwrap();
-    let error = run_global_settings_process(base.to_path_buf(), ready_file.clone())
-        .await
-        .expect_err("blocked ready path must fail startup");
+    let error = run_global_settings_process(
+        base.to_path_buf(),
+        ready_file.clone(),
+        "127.0.0.1".to_string(),
+    )
+    .await
+    .expect_err("blocked ready path must fail startup");
     assert!(
         error.to_string().contains("无法写入设置就绪文件"),
         "{error}"
@@ -156,15 +176,20 @@ fn settings_serve_child_ready_failure_leaves_no_ready_temp_or_stale_state() {
     let record = runtime_record(code, unit, &base, &root, &instance_dir);
     let record_path = run_dir.join(format!("{code}.toml"));
     std::fs::write(&record_path, toml::to_string(&record).unwrap()).unwrap();
+    let cli = Cli::try_parse_from(["mirador"]).expect("built-in CLI defaults must parse");
+    let effective = EffectiveSettings::from_cli(&cli, &root);
+    mirador::settings::save_stored_to(&instance_dir.join("settings.toml"), &effective.to_stored())
+        .unwrap();
     // `read_runtime_record` requires the main instance lock to be held.
     let lock_path = run_dir.join("locks").join(format!("{code}.lock"));
     let lock_file = mirador::fsutil::open_lock(&lock_path).unwrap();
     mirador::fsutil::acquire_lock(&lock_file, mirador::fsutil::LockMode::Immediate).unwrap();
-    let ready_file = run_dir.join(format!("{code}.settings.ready"));
+    let key = instance::settings_unit_key(unit);
+    let ready_file = run_dir.join(format!("{key}.settings.ready"));
     std::fs::create_dir_all(&ready_file).unwrap();
     let output = std::process::Command::new(binary)
         .arg("__settings-serve")
-        .arg(code)
+        .arg(unit)
         .arg("--ready-file")
         .arg(&ready_file)
         .env("MIRADOR_CONFIG_DIR", &base)
@@ -192,8 +217,8 @@ fn settings_serve_child_ready_failure_leaves_no_ready_temp_or_stale_state() {
     let updated: RuntimeRecord = toml::from_str(&text).unwrap();
     assert_eq!(updated.settings_origin, "");
     assert_eq!(updated.settings_port, None);
-    assert!(!instance::settings_stop_path(&base, code).exists());
-    assert!(!instance::settings_process_lock_path(&base, code).exists());
+    assert!(!instance::settings_stop_path(&base, &key).exists());
+    assert!(!instance::settings_process_lock_path(&base, &key).exists());
     drop(lock_file);
 }
 

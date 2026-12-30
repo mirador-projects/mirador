@@ -92,6 +92,7 @@ export const feature = {
         '多根每项用 name:path',
         '相对路径含冒号时写成 ./foo:bar',
         '必须与 --tls-key 同时提供',
+        '监听端口（1–65535）',
       ]) {
         t.includes(`run help documents ${needle}`, result.stdout, needle);
       }
@@ -304,7 +305,7 @@ export const feature = {
         const unitName = `bad-${args[1].length}-${Math.random().toString(36).slice(2, 8)}`;
         const bad = runCli(
           ctx.binary,
-          ['run', unitName, '--root', root, '--port', '0', ...args],
+          ['run', unitName, '--root', root, '--port', String(await freePort()), ...args],
           { MIRADOR_CONFIG_DIR: cfgBad },
         );
         t.eq(`invalid size ${args.join(' ')} fails`, bad.status !== 0, true);
@@ -331,7 +332,7 @@ export const feature = {
         const unitName = `zero-${flag.slice(2)}`;
         const bad = runCli(
           ctx.binary,
-          ['run', unitName, '--root', root, '--port', '0', flag, '0'],
+          ['run', unitName, '--root', root, '--port', String(await freePort()), flag, '0'],
           { MIRADOR_CONFIG_DIR: cfgBad },
         );
         t.eq(`${flag} 0 is rejected`, bad.status !== 0, true);
@@ -347,7 +348,7 @@ export const feature = {
       ]) {
         const upper = runCli(
           ctx.binary,
-          ['run', `upper-${flag.slice(2)}`, '--root', root, '--port', '0', flag, value],
+          ['run', `upper-${flag.slice(2)}`, '--root', root, '--port', String(await freePort()), flag, value],
           { MIRADOR_CONFIG_DIR: cfgBad },
         );
         t.eq(`${flag} upper bound is rejected`, upper.status !== 0, true);
@@ -355,7 +356,7 @@ export const feature = {
       }
       const malformedEntry = runCli(
         ctx.binary,
-        ['run', 'malformed-entry', '--root', root, '--port', '0', '--archive-max-entries', 'abc'],
+        ['run', 'malformed-entry', '--root', root, '--port', String(await freePort()), '--archive-max-entries', 'abc'],
         { MIRADOR_CONFIG_DIR: cfgBad },
       );
       t.eq('non-numeric archive entries is rejected', malformedEntry.status, 2);
@@ -385,7 +386,7 @@ export const feature = {
       const cfgTls = join(temp, 'cfg-tls-pair');
       const tlsOnly = runCli(
         ctx.binary,
-        ['run', 'tls-one', '--root', root, '--port', '0', '--tls-cert', '/tmp/cert.pem'],
+        ['run', 'tls-one', '--root', root, '--port', String(await freePort()), '--tls-cert', '/tmp/cert.pem'],
         { MIRADOR_CONFIG_DIR: cfgTls },
       );
       t.eq('single TLS flag fails', tlsOnly.status, 1);

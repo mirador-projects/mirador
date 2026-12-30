@@ -22,9 +22,9 @@ cargo build --release
 # 打开 http://127.0.0.1:8000/
 ```
 
-`--root` 可以是任意目录，也可以声明多个根目录（见下）。默认只监听本机；需要局域网访问时把 `--host` 改为 `0.0.0.0`（无登录认证，所有根目录对能访问该端口的设备可读）。HTML/XHTML 与主站同源运行，页面里的脚本可以调用导航等只读接口；端口暴露范围由部署者控制。
+`--root` 可以是任意目录，也可以声明多个根目录（见下）。默认只监听本机；需要局域网访问时把 `--host` 改为 `0.0.0.0`（无登录认证，所有根目录对能访问该端口的设备可读），此时启动输出与 `instances` 显示本机 IPv4 地址而不是 `0.0.0.0`；没有可用非回环 IPv4 时无法启动。也可把 `--host` 设为某个本机 IPv4，只绑定该网卡。HTML/XHTML 与主站同源运行，页面里的脚本可以调用导航等只读接口；端口暴露范围由部署者控制。
 
-常用选项：`--max-preview`、`--export-max-bytes|--export-max-pages|--export-max-depth`、`--archive-*`、`--folder-zip-max-bytes`、`--format-*`、`--tls-cert`/`--tls-key`。`run` 的选项会写回该运行单元的 `settings.toml`；端口冲突直接报错，可用 `--port` 换端口。`run --help` 是选项与默认值的准确入口。
+常用选项：`--max-preview`、`--export-max-bytes|--export-max-pages|--export-max-depth`、`--archive-*`、`--folder-zip-max-bytes`、`--format-*`、`--tls-cert`/`--tls-key`。`run` 的选项会写回该运行单元的 `settings.toml`；运行单元端口由 `--port` 指定，取值范围 1–65535（默认 8000），`--port 0` 不再自动分配端口，旧配置中的 `port = 0` 启动时会报错，需要改成固定端口；端口冲突直接报错，可用 `--port` 换端口。`run --help` 是选项与默认值的准确入口。
 
 配置基础目录：macOS `~/Library/Application Support/mirador/`，Linux `$XDG_CONFIG_HOME/mirador/`（默认 `~/.config/mirador/`），Windows `%APPDATA%\mirador\config\`，可用 `MIRADOR_CONFIG_DIR` 覆盖。运行单元在 `instances/<名字>/settings.toml`；`plugins.toml`（格式化器路径与上传上限）、`plugins/`、`tools/`、`global-settings/` 全局共享。
 
@@ -58,12 +58,13 @@ default = "/Users/me/docs"
 只有运行单元：`mirador run <名字> [--from <已有名字>]` 创建或启动一份独享配置；`mirador run <名字>` 对已在运行的单元只提示并退出。设置页不再有顶栏入口：
 
 ```bash
-mirador settings-link <名字>       # 运行单元设置页，10 分钟有效，可重复打开
+mirador settings-link <名字>       # 运行单元设置页（运行中或已停止），10 分钟有效，可重复打开
 mirador settings-link --global     # 全局设置页
+mirador settings-link <名字> --host 0.0.0.0   # 无界面服务器：设置页绑定所有 IPv4 网卡，输出本机 IPv4 链接
 mirador instances                  # 人类终端五列表格，窄终端自动换行；多根根目录列显示「N 个根：名称…」；--json 供脚本
 ```
 
-运行单元设置页修改并保存后，需要「保存并重启」才让主服务生效；全局设置保存后重启运行实例生效。设置页使用独立临时端口进程，主进程退出或保存并重启时自动退出。
+设置页默认只监听 `127.0.0.1`；无界面服务器用 `settings-link --host 0.0.0.0`（或 `--global --host 0.0.0.0`）把设置页绑定到所有 IPv4 网卡，链接与 `instances` 显示本机 IPv4 地址；没有可用非回环 IPv4 时不会生成链接。设置页始终是 HTTP，链接 10 分钟内有效，暴露局域网时请只发给可信任的人。运行单元设置页可在运行中或已停止时打开（停止的单元需已存在 `settings.toml`）：设置页以该单元的 `settings.toml` 为准，每次刷新重新读取配置并检测运行状态——运行中显示「运行中」、根目录与「保存」/「保存并重启」，未运行显示「未运行」、根目录与只有「保存」（停止态只保存配置，不启动运行单元）。运行中修改并「保存并重启」后主服务生效；全局设置保存后重启运行实例生效。设置页进程使用独立临时端口（与运行单元端口设置无关），不监听主实例锁，按停止文件、链接过期（10 分钟）或系统信号退出；运行单元停止后旧设置页链接在过期或重新生成前仍可刷新为未运行状态。
 
 交叉编译 Linux musl 时先构建 Web 资产并复用：
 

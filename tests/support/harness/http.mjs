@@ -1,6 +1,19 @@
 // HTTP polling and request helpers shared by integration scenarios.
 import net from 'node:net';
+import os from 'node:os';
 import { sleep } from './common.mjs';
+
+/** Non-loopback IPv4 addresses currently assigned to this host. */
+export function nonLoopbackIPv4s() {
+  const addresses = [];
+  for (const entries of Object.values(os.networkInterfaces())) {
+    for (const entry of entries || []) {
+      const family = entry.family === 'IPv4' || entry.family === 4;
+      if (family && !entry.internal) addresses.push(entry.address);
+    }
+  }
+  return [...new Set(addresses)];
+}
 
 export async function freePort() {
   return new Promise((resolve, reject) => {

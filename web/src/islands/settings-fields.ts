@@ -36,6 +36,8 @@ const IGNORED_FIELD_NAMES = new Set([
   "action",
   "plugins_revision",
   "plugins_form",
+  "host_choice",
+  "restart_code",
   ...SIZE_FIELD_NAMES.map((name) => `${name}_value`),
   ...SIZE_FIELD_NAMES.map((name) => `${name}_unit`),
 ]);
@@ -118,6 +120,11 @@ export function fieldDisplay(
   state: FieldState,
   baseline?: FieldState,
 ): string {
+  if (element.name === "host") {
+    if (state.value === "127.0.0.1") return "仅本机（127.0.0.1）";
+    if (state.value === "0.0.0.0") return "对外开放（0.0.0.0，局域网可访问）";
+    return state.value === "" ? "自定义地址" : `自定义地址（${state.value}）`;
+  }
   if (isPickerInput(element)) {
     if (state.file) return `上传 ${state.file}`;
     if (state.uploaded) return "已上传";

@@ -169,14 +169,14 @@ async fn editor_renders_rows_columns_delete_add_and_root_baselines() {
 }
 
 #[tokio::test]
-async fn save_only_persists_ordered_roots_and_pending_on_reorder_and_rename() {
+async fn save_only_persists_ordered_roots_without_pending_card() {
     let temp = TempDir::new().unwrap();
     let [docs, design] =
         <[PathBuf; 2]>::try_from(make_dirs(temp.path(), &["docs", "design"])).unwrap();
     let h = Harness::with(multi_root_options(&docs, &design));
     let cookie = h.login().await;
 
-    // Reorder only: saved order 设计,文档; running stays 文档,设计.
+    // Reorder only: saved order 设计,文档; running stays 文档,设计, no pending card.
     let mut form = h.valid_form();
     form.set("port", "8000");
     form.remove_roots();
@@ -200,41 +200,31 @@ async fn save_only_persists_ordered_roots_and_pending_on_reorder_and_rename() {
     );
     assert_eq!(effective_root_pairs(&h), stored_root_pairs(&h));
     let html = h.page_html(&cookie).await;
-    assert!(html.contains("已保存待重启"));
-    assert!(html.contains("id=\"settings-saved-root\""));
-    assert!(html.contains("id=\"settings-saved-root-1\""));
-    // Running card keeps the old order/chips; pending card lists saved order.
+    assert!(!html.contains("已保存待重启"));
+    assert!(!html.contains("settings-saved-root"));
+    // The runtime card reads the saved roots from settings.toml, so it shows
+    // the new order even though the running instance still serves the old one.
+    assert!(html.contains("id=\"settings-running-status\">运行中<"));
     let running_doc = html
         .find("<span class=\"settings-root-chip\">文档</span>")
         .unwrap();
     let running_design = html
         .find("<span class=\"settings-root-chip\">设计</span>")
         .unwrap();
-    assert!(running_doc < running_design, "{html}");
+    assert!(running_design < running_doc, "{html}");
     let running_first = html.find("id=\"settings-running-root\"").unwrap();
     let running_second = html.find("id=\"settings-running-root-1\"").unwrap();
-    let saved_first = html.find("id=\"settings-saved-root\"").unwrap();
     assert!(
-        running_doc < running_first && running_first < running_second,
+        running_design < running_first
+            && running_first < running_doc
+            && running_doc < running_second,
         "{html}"
     );
-    assert!(
-        running_first < running_second && running_second < saved_first,
-        "{html}"
-    );
-    assert!(html.contains(&format!(
-        "id=\"settings-saved-root\" title=\"{}\"",
-        design.display()
-    )));
-    assert!(html.contains(&format!(
-        "id=\"settings-saved-root-1\" title=\"{}\"",
-        docs.display()
-    )));
-    assert_eq!(html.matches("<dt>根目录</dt>").count(), 2);
+    assert_eq!(html.matches("<dt>根目录</dt>").count(), 1);
     assert_eq!(input_value(&html, "root_name_0"), "设计");
     assert_eq!(input_value(&html, "root_name_1"), "文档");
 
-    // Saving the running order back clears the pending card.
+    // Saving the running order back changes only the saved config.
     let mut form = h.valid_form();
     form.set("port", "8000");
     form.remove_roots();
@@ -246,7 +236,7 @@ async fn save_only_persists_ordered_roots_and_pending_on_reorder_and_rename() {
     assert!(!html.contains("已保存待重启"), "{html}");
     assert!(!html.contains("settings-saved-root"));
 
-    // Rename only (path and order unchanged) still counts as pending.
+    // Rename only: the saved name changes and the runtime card follows the file.
     let mut form = h.valid_form();
     form.set("port", "8000");
     form.remove_roots();
@@ -255,9 +245,11 @@ async fn save_only_persists_ordered_roots_and_pending_on_reorder_and_rename() {
     let saved = h.post(&cookie, &form, true, &[]).await;
     assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
     let html = h.page_html(&cookie).await;
-    assert!(html.contains("已保存待重启"));
+    assert!(!html.contains("已保存待重启"));
+    assert!(!html.contains("settings-saved-root"));
     assert!(html.contains("<span class=\"settings-root-chip\">设计稿</span>"));
-    assert!(html.contains("<span class=\"settings-root-chip\">设计</span>"));
+    assert!(!html.contains("<span class=\"settings-root-chip\">设计</span>"));
+    assert_eq!(input_value(&html, "root_name_1"), "设计稿");
     assert_eq!(
         running_root_pairs(&h),
         vec![
@@ -267,7 +259,8 @@ async fn save_only_persists_ordered_roots_and_pending_on_reorder_and_rename() {
     );
     assert_eq!(stored_root_pairs(&h)[1].0, "设计稿");
 
-    // Single-root rename only: pending appears while the running path row stays.
+    // Single-root rename only: the form echoes the saved name and the running
+    // path row stays; no pending card is rendered.
     let single = Harness::new();
     let cookie = single.login().await;
     let mut form = single.valid_form();
@@ -278,11 +271,8 @@ async fn save_only_persists_ordered_roots_and_pending_on_reorder_and_rename() {
     assert_eq!(stored_root_pairs(&single)[0].0, "文档");
     assert_eq!(running_root_pairs(&single)[0].0, "default");
     let html = single.page_html(&cookie).await;
-    assert!(html.contains("已保存待重启"));
-    assert!(html.contains(&format!(
-        "id=\"settings-saved-root\" title=\"{}\"",
-        single.root.display()
-    )));
+    assert!(!html.contains("已保存待重启"));
+    assert!(!html.contains("settings-saved-root"));
     assert!(html.contains(&format!(
         "id=\"settings-running-root\" title=\"{}\"",
         single.root.display()
@@ -684,7 +674,7 @@ async fn first_error_follows_form_order_and_rejects_bad_restart_before_writing()
     form.set("port", "abc");
     form.set_root("default", "/definitely/missing-root");
     let reply = h.post(&cookie, &form, true, &[]).await;
-    assert_exact_error(&reply, "port", "端口必须是 0–65535 的整数");
+    assert_exact_error(&reply, "port", "监听端口必须是 1–65535 的整数");
 
     // The root list comes before content/preview fields.
     let mut form = h.valid_form();

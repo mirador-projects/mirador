@@ -1,0 +1,29 @@
+(node:48879) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+{
+  "running": {
+    "status": "运行中",
+    "stoppedClass": false,
+    "portRow": false,
+    "root": "/Users/hpy/dev/PROJECTS/vibes/md-preview/tests/fixtures/settings/page/SET-11/root",
+    "copy": true,
+    "save": true,
+    "restart": true,
+    "restartCode": "4ae5w5tt",
+    "listenerCopy": false
+  },
+  "stopped": {
+    "status": "未运行",
+    "stoppedClass": true,
+    "portRow": false,
+    "root": "/Users/hpy/dev/PROJECTS/vibes/md-preview/tests/fixtures/settings/page/SET-11/root",
+    "copy": true,
+    "save": true,
+    "restart": false,
+    "restartCode": "",
+    "listenerCopy": false
+  },
+  "finalReloadStatus": "未运行"
+}
+implementation screenshots written
+EXIT:0

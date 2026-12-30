@@ -77,20 +77,20 @@ integration: tests/integration/settings/page.mjs
   原始名称/路径字符串与数字 id；旧 `root` 表单错误重渲染为一行 `default`。保存成功后前端
   把当前行作为新基线（同时刷新 `#settings-roots-baseline` 与分组「已修改」计数）。
 
-### 运行状态与待重启
+### 运行状态
 
-- 单根：保持既有「根目录」路径行 + 复制按钮（`title`/`aria-label` 均 `复制根目录路径`），
-  无根名 chip；「已保存待重启」中同样只显示路径行。
-- 多根：运行状态在 `根目录` 标签下逐行显示根名 chip（数据）+ 路径 + 复制按钮；`根目录`
-  标签只出现在首行，后续行 `<dt aria-hidden="true">` 对齐；路径维持现有省略/`title` 完整
-  路径策略；复制按钮 `title="复制根目录路径"`、`aria-label="复制「{根名}」的根目录路径"`。
-  行 id 为首行 `settings-running-root`、后续 `settings-running-root-{index}`；待重启区对应
-  `settings-saved-root` / `settings-saved-root-{index}`。
-- 待重启比较 `[roots]` 的原始（trim 后）名称、路径与顺序与运行中 `RootSet` 的名称、路径、
-  顺序：仅改名、仅改路径、仅改顺序都显示「已保存待重启」。多根待重启区按保存顺序显示根名
-  chip + 路径 + 复制；保存列表为空或缺失时回退为空路径行。save-only 只更新
-  `snapshot.effective.roots`、已保存配置、待重启与基线，不改 `running.roots`、路由或主服务；
-  「运行状态」始终显示实际运行 roots。
+- 运行状态卡固定两行：第一行 `状态` 为绿点 `运行中` 或红点 `未运行`（每次渲染实时检测）；
+  第二行 `根目录` **始终展示 `settings.toml` 的 `[roots]`**（运行中或未运行都一样），不再显示
+  监听端口，也不使用运行记录/运行实例的 roots。
+- 单根：`根目录` 路径行 + 复制按钮（`title`/`aria-label` 均 `复制根目录路径`），无根名 chip。
+- 多根：在 `根目录` 标签下逐行显示根名 chip + 路径 + 复制按钮；`根目录` 标签只出现在首行，
+  后续行 `<dt aria-hidden="true">` 对齐；路径维持现有省略/`title` 完整路径策略；复制按钮
+  `title="复制根目录路径"`、`aria-label="复制「{根名}」的根目录路径"`。行 id 为首行
+  `settings-running-root`、后续 `settings-running-root-{index}`。
+- **不再渲染「已保存待重启」卡**：页面不比较 `[roots]` 保存值与运行中 `RootSet`，也不生成
+  `settings-saved-root`/`settings-saved-root-{index}`。save-only 更新已保存配置、基线与
+  `snapshot.effective.roots`，不改 `running.roots`、路由或主服务；运行卡根目录立即跟随新保存
+  的文件值，实际运行中的根要等「保存并重启」后才切换。
 - 保存并重启沿用 revision 冲突、写锁、TLS、确认弹窗与链接撤销流程；根集合从 1 变 2 时重启后
   首页为选择页、根 URL 加 `/<name>/` 前缀（旧无前缀链接 404）；从 2 变 1 时重启后恢复单根
   直达。`instances`/启动 banner 不变。
@@ -123,8 +123,9 @@ integration: tests/integration/settings/page.mjs
 | 结构化错误 | JSON 400 根错误 | `{ok:false,error,field,dialog:"confirm"}`，动态 `field`；非根字段行为不变 | 单元 + 集成 |
 | 基线/确认弹窗 | 单根改名；多根改名/新增/删除/重排 | `#settings-roots-baseline` 有序行；一个 `根目录` 项 `名称：路径`（`；` 连接）；确认/取消/保存 | 单元 + 集成 |
 | 失败恢复 | 对话框内 400 根路径错误 | 弹窗保留、行下错误、`定位到「根目录」` 可关闭弹窗展开服务并聚焦行输入 | 集成 |
-| 运行状态多根 | 多根 GET | chip + 路径 + 复制；`title` 完整路径；复制 aria-label 按根名；无单根复制标签 | 单元 + 集成 |
-| 待重启 | 仅改名单根/多根；改路径；改顺序；保存回运行值 | 仅改名/改序也显示；运行卡保持运行 roots；回运行值后消失；save-only 不改 `running.roots`/路由 | 单元 + 集成 |
+| 运行状态多根 | 多根 GET/停止态 | 第一行状态（绿点/红点），第二行起 chip + 路径 + 复制；`title` 完整路径；复制 aria-label 按根名；无单根复制标签 | 单元 + 集成 |
+| 保存但不重启 | 仅改名单根/多根；改路径；改顺序 | 运行卡根目录改为文件中的新保存根；表单回显保存值；页面不出现「已保存待重启」或 `settings-saved-root*`；save-only 不改 `running.roots`/路由 | 单元 + 集成 |
+| 动态运行态 | 运行卡打开后手动停止/启动单元并刷新 | 状态行绿点 `运行中`/红点 `未运行` 切换；根目录始终取文件；按钮随状态（`保存并重启` 仅运行中）；无监听端口行 | 单元 + 集成（RUN-07） |
 | 保存并重启 | 1→2 / 2→1 根 | 旧链接失效并进入结束页；重启后前缀根生效/恢复单根直达；`[roots]` 保序且无旧 `root` | 集成（+单元重启写盘） |
 | 保存失败不写 | 根路径错误（save / restart） | 400；`settings.toml` 不变；restart 不产生重启请求、不撤销链接 | 单元 |
 | 帮助文案 | 根目录/监听范围帮助 | 多根含义、默认名、建议、备注规则与「所有根目录」 | 单元 + 集成 |
@@ -133,12 +134,12 @@ integration: tests/integration/settings/page.mjs
 
 - 夹具：[`tests/fixtures/settings/page/SET-11/README.md`](../../../../tests/fixtures/settings/page/SET-11/README.md)。
 - 单元测试：`tests/unit_settings.rs::page::set_11_root_list_editor`（编辑器/基线/多根运行状态、
-  save-only 改名与重排待重启、id 数值排序与计数忽略、名称/重名/路径矩阵、空行/零根/组级错误、
+  save-only 改名与重排后运行卡跟随文件根/无待重启卡、id 数值排序与计数忽略、名称/重名/路径矩阵、空行/零根/组级错误、
   旧 `root` 兼容与优先级、首错顺序、失败 restart 不写盘/有效 restart 写序并撤销链接）。
   受影响的既有 SET 断言已同步更新（SET-05/07/09）。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-11`（真实二进制 + Chrome：单根与多根
   编辑器、增删/末行禁用/聚焦、实时校验与行下错误、空行阻断、确认弹窗根列表与失败恢复定位、
-  单根改名待重启、多根改名/删除+追加重排、运行状态 chip/复制标签、1→2 与 2→1 保存并重启；
+  单根改名/多根改名/删除+追加重排后运行卡跟随文件根且无待重启卡、运行状态 chip/复制标签、1→2 与 2→1 保存并重启；
   帮助文案（多根含义/默认名/只读资料目录/24 字符规则/所有根目录监听备注）、零根
   `root_rows` 组级错误、旧 `root` 表单兼容与 `root_path_0` 字段映射由真实 HTTP POST 覆盖）。
   SET-05/07/08/09 更新为新行字段与根基线，SET-10 无需改动。
@@ -167,9 +168,9 @@ integration: tests/integration/settings/page.mjs
   `char::is_alphabetic`/`is_numeric`，服务端为唯一权威。
 - **根名 24 字符上限**按 Unicode 标量值计（JS `Array.from().length` 与服务端
   `chars().count()` 对 BMP 与代理对一致）；组合字符不归一化，与 CLI/已存 `[roots]` 相同。
-- **空 `[roots]`/外部损坏配置**：设置页 GET 以已保存表为初值回显，保存任何字段都会校验完整
-  根列表；如果运行中的根目录被删除或外部配置不可解析，需先修复/移除该行再保存。设置页进程
-  从运行记录恢复根集合，页面运行状态仍显示实际运行 roots。
+- **空 `[roots]`/外部损坏配置**：设置页每次渲染从 `settings.toml` 读取根列表回显（缺/空时用回退
+  根补位），保存任何字段都会校验完整根列表；如果根目录被删除或外部配置不可解析，需先修复/
+  移除该行再保存。运行状态卡根目录始终显示文件值，不显示实际运行 roots（与保存值一致）。
 - **删除图标进入 UI 子集**：`delete` 已加入 Material Symbols UI 子集；当前子集为 64 个图标
   56,532 字节（含此前加入的 `open_in_full`/`house`/`swap_vert`），并同步
   `src/server/page_icon.rs` 与 `web/src/styles/m3.css` 选择器；UI-10 规范与

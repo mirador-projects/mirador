@@ -25,6 +25,7 @@ import {
   parseSettingsLinkOutput,
   settingsProcessLockPath,
   settingsStopPath,
+  settingsUnitKey,
 } from '../../support/runtime-contract.mjs';
 
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
@@ -154,14 +155,14 @@ async function openUnitSettings({ binary, configDir, unitName, runtimeCode, env 
   if (run.status !== 0) throw new Error(`settings-link ${unitName} failed: ${run.stderr || run.stdout}`);
   const link = parseSettingsLinkOutput(run.stdout, { command: `mirador settings-link ${unitName}` }).link;
   const opened = await openSettingsLink(link);
-  const stopPath = settingsStopPath(configDir, runtimeCode);
+  const stopPath = settingsStopPath(configDir, settingsUnitKey(unitName));
   return {
     origin: new URL(link).origin,
     cookie: opened.cookie,
     link,
     async close() {
       await writeFile(stopPath, '').catch(() => {});
-      const lock = settingsProcessLockPath(configDir, runtimeCode);
+      const lock = settingsProcessLockPath(configDir, settingsUnitKey(unitName));
       const deadline = Date.now() + 6000;
       while (Date.now() < deadline && existsSync(lock)) await sleep(40);
       await rm(stopPath, { force: true }).catch(() => {});
@@ -200,7 +201,7 @@ export const features = [
           binary,
           configDir: linkConfig,
           unitName: 'set01-symlink',
-          args: ['--root', ctx.fixtureRoot, '--port', '0'],
+          args: ['--root', ctx.fixtureRoot, '--port', String(await freePort())],
         }));
         const realConfigPath = await realpath(realConfig);
         t.eq(
@@ -220,7 +221,7 @@ export const features = [
           binary,
           configDir: deepConfig,
           unitName: 'set01-create',
-          args: ['--root', ctx.fixtureRoot, '--port', '0'],
+          args: ['--root', ctx.fixtureRoot, '--port', String(await freePort())],
         }));
         const deepReal = await realpath(deepConfig);
         t.eq(
@@ -234,7 +235,7 @@ export const features = [
         // 2) Whitespace MIRADOR_CONFIG_DIR falls back to ProjectDirs under HOME.
         const home = join(tmp, 'home');
         await mkdir(home, { recursive: true });
-        const homeChild = spawn(binary, ['run', 'set01-home', '--root', ctx.fixtureRoot, '--port', '0'], {
+        const homeChild = spawn(binary, ['run', 'set01-home', '--root', ctx.fixtureRoot, '--port', String(await freePort())], {
           env: {
             ...process.env,
             HOME: home,
@@ -362,7 +363,7 @@ export const features = [
           binary,
           configDir: corruptConfig,
           unitName: 'set01-corrupt',
-          args: ['--root', ctx.fixtureRoot, '--port', '0'],
+          args: ['--root', ctx.fixtureRoot, '--port', String(await freePort())],
           wait: false,
         });
         const corruptExit = await corrupt.waitExit();
@@ -378,7 +379,7 @@ export const features = [
         const legacyDir = join(legacyConfig, 'instances', 'set01-legacy');
         await mkdir(legacyDir, { recursive: true });
         const legacyFile = join(legacyDir, 'settings.toml');
-        const legacyOriginal = ['host = "127.0.0.1"', 'port = 0', `root = ${JSON.stringify(realRoot)}`, ''].join('\n');
+        const legacyOriginal = ['host = "127.0.0.1"', `port = ${await freePort()}`, `root = ${JSON.stringify(realRoot)}`, ''].join('\n');
         await writeFile(legacyFile, legacyOriginal);
         const legacy = await spawnUnit({
           binary,
@@ -401,7 +402,7 @@ export const features = [
         const partialOriginal = [
           'max_preview = "7K"',
           'archive_max_depth = "not-a-number"',
-          'port = 0',
+          `port = ${await freePort()}`,
           '[roots]',
           `default = ${JSON.stringify(realRoot)}`,
           '[plugins]',
@@ -429,7 +430,7 @@ export const features = [
         const badLimitDir = join(badLimitConfig, 'instances', 'set01-bad-limit');
         await mkdir(badLimitDir, { recursive: true });
         const badLimitFile = join(badLimitDir, 'settings.toml');
-        const badLimitText = ['port = 0', 'archive_max_bytes = "0"', '[roots]', `default = ${JSON.stringify(realRoot)}`, ''].join('\n');
+        const badLimitText = [`port = ${await freePort()}`, 'archive_max_bytes = "0"', '[roots]', `default = ${JSON.stringify(realRoot)}`, ''].join('\n');
         await writeFile(badLimitFile, badLimitText);
         const badLimit = await spawnUnit({ binary, configDir: badLimitConfig, unitName: 'set01-bad-limit', args: [], wait: false });
         const badExit = await badLimit.waitExit();
@@ -444,7 +445,7 @@ export const features = [
         await mkdir(tlsDir, { recursive: true });
         const tlsFile = join(tlsDir, 'settings.toml');
         await writeFile(tlsFile, [
-          'port = 0',
+          `port = ${await freePort()}`,
           `tls_cert = ${JSON.stringify(certs.cert)}`,
           '[roots]',
           `default = ${JSON.stringify(realRoot)}`,
@@ -454,7 +455,7 @@ export const features = [
           binary,
           configDir: tlsConfig,
           unitName: 'set01-tls',
-          args: ['--port', '0', '--tls-key', certs.key],
+          args: ['--port', String(await freePort()), '--tls-key', certs.key],
         }));
         t.eq('stored certificate plus explicit key starts HTTPS', tls.origin.startsWith('https://'), true);
         const tlsWritten = await readText(tlsFile);
@@ -466,14 +467,14 @@ export const features = [
         await mkdir(halfTlsDir, { recursive: true });
         const halfTlsFile = join(halfTlsDir, 'settings.toml');
         const halfTlsText = [
-          'port = 0',
+          `port = ${await freePort()}`,
           `tls_cert = ${JSON.stringify(certs.cert)}`,
           '[roots]',
           `default = ${JSON.stringify(realRoot)}`,
           '',
         ].join('\n');
         await writeFile(halfTlsFile, halfTlsText);
-        const halfTls = await spawnUnit({ binary, configDir: halfTlsConfig, unitName: 'set01-half-tls', args: ['--port', '0'], wait: false });
+        const halfTls = await spawnUnit({ binary, configDir: halfTlsConfig, unitName: 'set01-half-tls', args: ['--port', String(await freePort())], wait: false });
         const halfExit = await halfTls.waitExit();
         t.eq('stored certificate without a key fails startup', halfExit.code !== 0, true);
         t.eq('incomplete TLS names both flags', halfExit.stderr.includes('--tls-cert') && halfExit.stderr.includes('--tls-key'), true, halfExit.stderr);
@@ -649,7 +650,7 @@ export const features = [
         binary,
         configDir,
         unitName,
-        args: ['--root', ctx.fixtureRoot, '--port', '0'],
+        args: ['--root', ctx.fixtureRoot, '--port', String(await freePort())],
         env: { PATH: emptyPath },
       }));
       const uploadLimitValue = (html) => hidden(html, 'format_max_upload_bytes_value');

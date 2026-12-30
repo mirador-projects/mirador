@@ -17,15 +17,25 @@ use crate::roots::{self, RootSet};
 /// allows one nested archive to be entered. Configurable to 1..=5.
 pub const DEFAULT_ARCHIVE_MAX_DEPTH: u32 = 2;
 
+/// Shared run-unit port range copy for CLI, stored config and settings forms.
+pub const RUN_PORT_RANGE_MESSAGE: &str = "监听端口必须是 1–65535 的整数";
+
+fn parse_run_port(value: &str) -> Result<u16, String> {
+    match value.parse::<u16>() {
+        Ok(port) if port > 0 => Ok(port),
+        _ => Err(RUN_PORT_RANGE_MESSAGE.to_string()),
+    }
+}
+
 /// Server options accepted by the `run` subcommand.
 #[derive(Debug, Clone, PartialEq, Eq, Parser)]
 pub struct Cli {
-    /// 监听地址；默认只监听本机，局域网访问设为 0.0.0.0（无认证，所有根目录可读）
+    /// 监听地址；默认只监听本机，局域网访问设为 0.0.0.0（无认证，所有根目录可读；输出使用本机 IPv4 地址）
     #[arg(global = true, long, default_value = "127.0.0.1")]
     pub host: String,
 
-    /// 监听端口
-    #[arg(global = true, long, default_value_t = 8000)]
+    /// 监听端口（1–65535）
+    #[arg(global = true, long, default_value_t = 8000, value_parser = parse_run_port)]
     pub port: u16,
 
     /// 服务根目录；可写多个。单根可用路径（保存为根名 default）或 name:path；多根每项用 name:path（如 文档:./docs 设计:./design）；相对路径含冒号时写成 ./foo:bar；默认当前目录
@@ -138,6 +148,9 @@ pub enum Commands {
         /// 生成全局设置页链接（不绑定运行单元）
         #[arg(long)]
         global: bool,
+        /// 设置页监听地址；默认只监听本机；无界面服务器设为 0.0.0.0（凭链接访问；输出使用本机 IPv4 地址）
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
     },
     /// 列出本机正在运行的 mirador 实例
     Instances {
@@ -145,18 +158,22 @@ pub enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// 内部：按需运行的设置页服务进程
+    /// 内部：按需运行的设置页服务进程（按运行单元名）
     #[command(hide = true, name = "__settings-serve")]
     SettingsServe {
-        code: String,
+        unit: String,
         #[arg(long)]
         ready_file: PathBuf,
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
     },
     /// 内部：按需运行的全局设置页服务进程
     #[command(hide = true, name = "__settings-serve-global")]
     SettingsServeGlobal {
         #[arg(long)]
         ready_file: PathBuf,
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
     },
 }
 

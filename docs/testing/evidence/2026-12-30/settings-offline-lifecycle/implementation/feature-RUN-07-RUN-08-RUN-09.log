@@ -1,0 +1,438 @@
+(node:48082) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Running 3 feature(s) across 1 module(s) with 1 job(s)
+
+== feature: RUN-07 settings-link 运行单元链接 ==
+  [32mok[0m   settings-link fails for missing unit
+  [32mok[0m   settings-link error for missing unit
+  [32mok[0m   settings-link fails for invalid unit name
+  [32mok[0m   settings-link error for invalid unit name
+  [32mok[0m   settings-link opens a configured stopped unit
+  [32mok[0m   stopped unit settings link redirects with 303
+  [32mok[0m   stopped unit settings page loads
+  [32mok[0m   stopped unit page shows the red stopped state
+  [32mok[0m   stopped unit page shows 未运行
+  [32mok[0m   stopped unit page still shows the saved root with copy
+  [32mok[0m   stopped unit page keeps the root copy button
+  [32mok[0m   stopped unit page omits the restart button
+  [32mok[0m   stopped unit page keeps the save button
+  [32mok[0m   stopped unit page omits the listener status line
+  [32mok[0m   settings-link exits 0 for a live unit
+  [32mok[0m   settings-link prints a loopback link with a 64-hex token
+  [32mok[0m   link origin is loopback with an ephemeral port
+  [32mok[0m   link carries the settings marker
+  [32mok[0m   settings-link prints the 10-minute expiry hint
+  [32mok[0m   link file stores the token hash
+  [32mok[0m   link file does not store the raw token
+  [32mok[0m   link expires in about ten minutes
+  [32mok[0m   link file is owner-only (0600)
+  [32mok[0m   runtime record gets the settings origin
+  [32mok[0m   runtime record gets the settings port
+  [32mok[0m   opening the link redirects with 303
+  [32mok[0m   link redirects to the clean settings URL
+  [32mok[0m   link exchange sets Referrer-Policy to no-referrer
+  [32mok[0m   session cookie is named for settings sessions
+  [32mok[0m   session cookie contains Path=/settings
+  [32mok[0m   session cookie contains HttpOnly
+  [32mok[0m   session cookie contains SameSite=Strict
+  [32mok[0m   session cookie has no Max-Age
+  [32mok[0m   plain HTTP settings cookie is not Secure
+  [32mok[0m   run-unit settings page loads
+  [32mok[0m   settings page contains <h1>设置</h1>
+  [32mok[0m   settings page contains data-islands="settings"
+  [32mok[0m   settings page contains id="settings-page"
+  [32mok[0m   settings page contains id="settings-unit-name"
+  [32mok[0m   settings page contains id="settings-config-banner"
+  [32mok[0m   settings page contains data-session-ms="
+  [32mok[0m   settings page contains name="max_preview"
+  [32mok[0m   settings page contains 保存并重启
+  [32mok[0m   settings page displays the run-unit name
+  [32mok[0m   settings page omits the site topbar
+  [32mok[0m   settings page omits site navigation
+  [32mok[0m   settings origin does not serve root files
+  [32mok[0m   settings ping is ok with a session
+  [32mok[0m   settings ping without a session is 404
+  [32mok[0m   clean settings URL without a session returns 404
+  [32mok[0m   no-session page explains the invalid link
+  [32mok[0m   no-session page names the run-unit command
+  [32mok[0m   no-session page hides the settings form
+  [32mok[0m   link can be reopened within TTL
+  [32mok[0m   first session remains valid after reopening
+  [32mok[0m   reopened session is valid too
+  [32mok[0m   wrong token returns the session-ended page
+  [32mok[0m   wrong token explains the failed link
+  [32mok[0m   wrong token names the run-unit link command
+  [32mok[0m   wrong token does not remove the link file
+  [32mok[0m   active link still opens after a wrong token
+  [32mok[0m   settings/lock returns 204
+  [32mok[0m   locked session gets the session-ended page
+  [32mok[0m   session-ended page explains the invalid link
+  [32mok[0m   session-ended page names the run-unit command
+  [32mok[0m   session-ended page uses the ended card
+  [32mok[0m   session-ended page hides the settings form
+  [32mok[0m   session lock keeps the link file
+  [32mok[0m   link still exchanges after a session exit
+  [32mok[0m   fresh session works after a session exit
+  [32mok[0m   second settings-link exits 0
+  [32mok[0m   a new link gets a new token
+  [32mok[0m   link file is replaced with the new hash
+  [32mok[0m   link file hash matches the new token
+  [32mok[0m   runtime record follows the new settings origin
+  [32mok[0m   old link is no longer exchangeable
+  [32mok[0m   old origin is gone or rejects the old token
+  [32mok[0m   old session cookie is rejected by the new process
+  [32mok[0m   new link opens a new session
+  [32mok[0m   new link session loads the settings page
+  [32mok[0m   new link session shows the run-unit name
+  [32mok[0m   settings-link for the second unit exits 0
+  [32mok[0m   second unit has its own link file
+  [32mok[0m   first unit settings origin is unchanged by the second link
+  [32mok[0m   second unit record has its own settings origin
+  [32mok[0m   instances marks the first unit settings as running
+  [32mok[0m   instances marks the second unit settings as running
+  [32mok[0m   first unit token is rejected on the second settings origin
+  [32mok[0m   second unit token is rejected on the first settings origin
+  [32mok[0m   cross-token attempts keep the first link usable
+  [32mok[0m   cross-token attempts keep the second link usable
+  [32mok[0m   browser loads the run-unit settings page
+  [32mok[0m   settings island mounts in the browser
+  [32mok[0m   settings island has no errors
+  [32mok[0m   browser lands on the clean settings URL
+  [32mok[0m   browser settings page has no site topbar
+  [32mok[0m   browser settings page shows the run-unit name
+  [32mok[0m   browser session timer is positive
+  [32mok[0m   reload keeps the settings session
+  [32mok[0m   fresh link opens before expiry check
+  [32mok[0m   expired link returns the ended page
+  [32mok[0m   expired link explains the invalid link
+  [32mok[0m   expired link names the run-unit command
+  [32mok[0m   expired link file is removed during validation
+  [32mok[0m   expired link invalidates the existing session
+  [32mok[0m   stopping the main process clears runtime records
+  [32mok[0m   settings-link works for the stopped unit after main exit
+  [32mok[0m   stopped unit settings link redirects with 303
+  [32mok[0m   stopped unit settings page loads after main exit
+  [32mok[0m   stopped unit page shows the red dot state
+  [32mok[0m   stopped unit page shows 未运行
+  [32mok[0m   stopped unit page keeps the saved root copy row
+  [32mok[0m   stopped unit page omits 保存并重启
+  [32mok[0m   stopped unit page omits the listener status line
+  [32mok[0m   stopped settings page writes no runtime record
+  [32mok[0m   stopped page save 31 redirects
+  [32mok[0m   stopped page save 31 writes settings
+  [32mok[0m   stopped page stays stopped after save 31
+  [32mok[0m   stopped page save 32 redirects
+  [32mok[0m   stopped page save 32 writes settings
+  [32mok[0m   stopped page stays stopped after save 32
+  [32mok[0m   refresh after manual start keeps the same settings page reachable
+  [32mok[0m   refresh after manual start shows 运行中
+  [32mok[0m   refresh after manual start shows 保存并重启
+  [32mok[0m   refresh after manual start keeps the saved root copy row
+  [32mok[0m   refreshed page targets the currently live code
+  [32mok[0m   stale save-and-restart redirects after saving
+  [32mok[0m   stale save-and-restart saves the config
+  [32mok[0m   stale save-and-restart leaves the new instance running with its own code
+  [32mok[0m   stale save-and-restart writes no restart request for the new instance
+  [32mok[0m   new instance still serves after the stale restart submit
+  [32mok[0m   stale save-and-restart ends the old settings page as usual
+  [32mok[0m   stale save-and-restart revokes the old link file
+  [32mok[0m   settings-link works for a TLS unit
+  [32mok[0m   TLS unit settings link stays loopback HTTP
+  [32mok[0m   TLS unit settings link redirects with 303
+  [32mok[0m   TLS unit settings cookie contains Path=/settings
+  [32mok[0m   TLS unit settings cookie contains HttpOnly
+  [32mok[0m   TLS unit settings cookie contains SameSite=Strict
+  [32mok[0m   TLS unit settings cookie is not Secure on the HTTP loopback origin
+  [32mok[0m   TLS unit settings page loads over HTTP
+  [32mok[0m   TLS unit settings page shows the unit name
+  [32mok[0m   TLS unit settings page omits the listener status line
+  [32mok[0m   TLS unit settings page keeps the saved TLS cert path
+  [32mok[0m   test host has a non-loopback IPv4 for settings-link
+  [32mok[0m   settings-link --host 0.0.0.0 exits 0
+  [32mok[0m   LAN settings link uses a local non-loopback IPv4 over HTTP
+  [32mok[0m   LAN settings link does not expose the wildcard
+  [32mok[0m   LAN settings link carries the settings marker
+  [32mok[0m   LAN settings link prints the network warning
+  [32mok[0m   LAN settings runtime record uses the IPv4 origin
+  [32mok[0m   instances settings address uses the IPv4 origin
+  [32mok[0m   LAN settings link exchanges a session over IPv4
+  [32mok[0m   LAN settings cookie contains Path=/settings
+  [32mok[0m   LAN settings cookie contains HttpOnly
+  [32mok[0m   LAN settings cookie contains SameSite=Strict
+  [32mok[0m   LAN settings cookie is not Secure over LAN HTTP
+  [32mok[0m   LAN settings page loads over IPv4
+  [32mok[0m   LAN settings page shows the run unit
+  [32mok[0m   LAN settings page does not serve root files
+  [32mok[0m   settings-link accepts a specific local IPv4
+  [32mok[0m   specific IPv4 is printed as-is
+  [32mok[0m   specific IPv4 link opens a session
+  [32mok[0m   specific IPv4 settings link warns when network exposed
+  [32mok[0m   unassigned settings bind address fails
+  [32mok[0m   unassigned settings bind error
+  [32mok[0m   settings-link fails when the old settings process does not exit
+  [32mok[0m   settings-link reports the old settings process timeout
+  [32mok[0m   timed-out linked unit stays without a settings link
+  [32mok[0m   settings-link fails when the stopped config is invalid
+  [32mok[0m   stopped config ERROR text is surfaced by settings-link
+  [32mok[0m   stopped config ERROR leaves no link file
+  [32mok[0m   stopped config ERROR leaves settings untouched
+  [32mok[0m   stopped config ERROR cleans the ready file
+  [32mok[0m   stopped config ERROR removes the settings process lock
+  [32mok[0m   settings-link fails when the settings process exits early
+  [32mok[0m   early settings-process exit is reported instead of hanging
+  [32mok[0m   early settings-process exit removes its process lock
+  [32mok[0m   early settings-process exit leaves no link file
+  [32mok[0m   early settings-process exit leaves no ready temp file
+  [32mok[0m   early settings-process exit clears the recorded settings origin
+  [32mok[0m   instances reports settings not started after an early exit
+
+[RUN-07] PASS=182 FAIL=0
+
+== feature: RUN-08 settings-link --global 与全局设置进程 ==
+  [32mok[0m   invalid global invocation fails: settings-link
+  [32mok[0m   invalid global invocation explains: settings-link
+  [32mok[0m   invalid global invocation creates no link: settings-link
+  [32mok[0m   invalid global invocation creates no global dir: settings-link
+  [32mok[0m   invalid global invocation fails: settings-link some-unit --global
+  [32mok[0m   invalid global invocation explains: settings-link some-unit --global
+  [32mok[0m   invalid global invocation creates no link: settings-link some-unit --global
+  [32mok[0m   invalid global invocation creates no global dir: settings-link some-unit --global
+  [32mok[0m   invalid global invocation fails: settings-link --global some-unit
+  [32mok[0m   invalid global invocation explains: settings-link --global some-unit
+  [32mok[0m   invalid global invocation creates no link: settings-link --global some-unit
+  [32mok[0m   invalid global invocation creates no global dir: settings-link --global some-unit
+  [32mok[0m   global settings-link exits 0 without any run unit
+  [32mok[0m   global settings-link prints a 64-hex loopback link
+  [32mok[0m   global link prints the 10-minute expiry hint
+  [32mok[0m   global link file stores the token hash
+  [32mok[0m   global link file does not store the raw token
+  [32mok[0m   global link expires in about ten minutes
+  [32mok[0m   global link file is owner-only (0600)
+  [32mok[0m   global settings writes no runtime record
+  [32mok[0m   global settings process writes no runtime toml
+  [32mok[0m   instances --json does not list global settings
+  [32mok[0m   instances TSV stays empty while global runs
+  [32mok[0m   global process holds its own process lock
+  [32mok[0m   global link redirects with 303
+  [32mok[0m   global link redirects to the clean URL
+  [32mok[0m   global link exchange sets no-referrer
+  [32mok[0m   global session cookie uses the settings session name
+  [32mok[0m   global session cookie contains Path=/settings
+  [32mok[0m   global session cookie contains HttpOnly
+  [32mok[0m   global session cookie contains SameSite=Strict
+  [32mok[0m   global session cookie has no Max-Age
+  [32mok[0m   global session cookie is not Secure over plain HTTP
+  [32mok[0m   global settings page loads
+  [32mok[0m   global page contains <h1>全局设置</h1>
+  [32mok[0m   global page contains data-islands="settings"
+  [32mok[0m   global page contains id="settings-page"
+  [32mok[0m   global page contains id="global-settings-form"
+  [32mok[0m   global page contains settings-config-banner
+  [32mok[0m   global page contains name="formatter_path_biome"
+  [32mok[0m   global page contains name="format_max_upload_bytes_value"
+  [32mok[0m   global page contains name="plugins_revision"
+  [32mok[0m   global page contains id="settings-confirm-dialog"
+  [32mok[0m   global page contains 保存不影响正在运行的实例，重启后生效。
+  [32mok[0m   global page omits name="settings_revision"
+  [32mok[0m   global page omits name="max_preview"
+  [32mok[0m   global page omits id="settings-unit-name"
+  [32mok[0m   global page omits id="settings-trust-list"
+  [32mok[0m   global page omits name="trust_root_0"
+  [32mok[0m   global page omits name="trust_trusted_0"
+  [32mok[0m   global page omits name="trust_security_0"
+  [32mok[0m   global page omits name="trust_revision"
+  [32mok[0m   global page omits Trust 与安全级别
+  [32mok[0m   global page omits 插件提供者
+  [32mok[0m   global page omits plugin-provider-list
+  [32mok[0m   global page omits class="topbar"
+  [32mok[0m   global page omits id="nav-panel"
+  [32mok[0m   global page gives revisions
+  [32mok[0m   global settings never writes a trust config
+  [32mok[0m   global page CSP blocks framing
+  [32mok[0m   global page X-Frame-Options is DENY
+  [32mok[0m   global page referrer policy is same-origin
+  [32mok[0m   global page ping is ok
+  [32mok[0m   global page ping without a session is 404
+  [32mok[0m   wrong global token returns the ended page
+  [32mok[0m   wrong global token names --global
+  [32mok[0m   global page without a session returns the ended page
+  [32mok[0m   no-session global page names --global
+  [32mok[0m   no-session global page hides the form
+  [32mok[0m   global settings origin does not serve root files
+  [32mok[0m   browser loads the global settings page
+  [32mok[0m   global settings island mounts
+  [32mok[0m   global settings island has no errors
+  [32mok[0m   browser global page has the global heading
+  [32mok[0m   browser global page has no site topbar
+  [32mok[0m   browser global page lands on the clean URL
+  [32mok[0m   second global settings-link exits 0
+  [32mok[0m   new global link gets a new token
+  [32mok[0m   global link file is updated with the new hash
+  [32mok[0m   global link file hash matches the new token
+  [32mok[0m   old global link is no longer exchangeable
+  [32mok[0m   old global origin is gone or rejects the token
+  [32mok[0m   old global session cookie is rejected by the new process
+  [32mok[0m   new global link opens a session
+  [32mok[0m   new global link loads the global page
+  [32mok[0m   new global page keeps the global heading
+  [32mok[0m   unit settings-link works alongside the global process
+  [32mok[0m   unit and global settings origins are distinct
+  [32mok[0m   instances lists only the run unit while global runs
+  [32mok[0m   global settings process stays out of the instances record
+  [32mok[0m   unit token is rejected on the global origin
+  [32mok[0m   global token is rejected on the unit origin
+  [32mok[0m   unit link still works after cross-token attempts
+  [32mok[0m   global link still works after cross-token attempts
+  [32mok[0m   stopping the run unit leaves the global settings process running
+  [32mok[0m   global settings process exits after the stop file
+  [32mok[0m   global link file is removed on stop
+  [32mok[0m   global stop file is removed on stop
+  [32mok[0m   global process lock is removed on stop
+  [32mok[0m   stopped global link cannot be opened
+  [32mok[0m   instances stays empty after global stops
+  [32mok[0m   global settings-link starts a fresh process for the expiry check
+  [32mok[0m   fresh global link opens a session before expiry
+  [32mok[0m   expired global link returns the ended page
+  [32mok[0m   expired global link explains the invalid link
+  [32mok[0m   expired global link names --global
+  [32mok[0m   expired global link file is removed during validation
+  [32mok[0m   expired global link invalidates the existing session
+  [32mok[0m   expiry-check global process exits after the stop file
+  [32mok[0m   expiry-check stop file is removed on stop
+  [32mok[0m   expiry-check global process lock is removed on stop
+  [32mok[0m   test host has a non-loopback IPv4 for the global LAN scenario
+  [32mok[0m   global settings-link --host 0.0.0.0 exits 0
+  [32mok[0m   LAN global settings link uses a local non-loopback IPv4 over HTTP
+  [32mok[0m   LAN global settings link does not expose the wildcard
+  [32mok[0m   LAN global settings link prints the network warning
+  [32mok[0m   LAN global settings link exchanges a session over IPv4
+  [32mok[0m   LAN global settings page loads over IPv4
+  [32mok[0m   LAN global settings page shows the global title
+  [32mok[0m   LAN global settings page does not serve root files
+  [32mok[0m   LAN global settings process exits after the stop file
+  [32mok[0m   LAN global link is removed on stop
+  [32mok[0m   LAN global stop file is removed on stop
+  [32mok[0m   LAN global process lock is removed on stop
+  [32mok[0m   global settings-link fails when the ready path is blocked
+  [32mok[0m   blocked global ready path reports the early child exit
+  [32mok[0m   blocked global ready path leaves no link file
+  [32mok[0m   blocked global ready path leaves no ready temp file
+  [32mok[0m   blocked global ready path removes the process lock
+  [32mok[0m   blocked global ready path removes the stop file
+  [32mok[0m   blocked global ready path keeps the blocking directory
+
+[RUN-08] PASS=131 FAIL=0
+
+== feature: RUN-09 设置进程生命周期、会话退出与保存并重启 ==
+  [32mok[0m   fresh link opens a session
+  [32mok[0m   settings page loads with a session
+  [32mok[0m   settings ping is ok with a session
+  [32mok[0m   settings ping without a session is 404
+  [32mok[0m   settings/lock returns 204
+  [32mok[0m   locked session sees the session-ended page
+  [32mok[0m   session-ended page explains the invalid link
+  [32mok[0m   session-ended page names the run-unit command
+  [32mok[0m   session-ended page uses the ended card
+  [32mok[0m   session-ended page hides the settings form
+  [32mok[0m   session lock keeps the link file
+  [32mok[0m   link still opens after a session exit
+  [32mok[0m   new session after lock loads the page
+  [32mok[0m   browser loads the run-unit settings page
+  [32mok[0m   settings island mounts
+  [32mok[0m   browser pagehide lock returns 204
+  [32mok[0m   browser reload shows the session-ended page
+  [32mok[0m   browser ended page explains the invalid link
+  [32mok[0m   browser ended page names the run-unit command
+  [32mok[0m   browser ended page hides the settings form
+  [32mok[0m   browser can reopen the still-active link
+  [32mok[0m   link for save test opens
+  [32mok[0m   settings page loads before save
+  [32mok[0m   runtime record code matches server state
+  [32mok[0m   max-preview not applied before restart
+  [32mok[0m   plain save redirects with 303
+  [32mok[0m   plain save returns to the clean URL
+  [32mok[0m   plain save persists max_preview
+  [32mok[0m   plain save keeps the link file
+  [32mok[0m   plain save keeps the session
+  [32mok[0m   plain save shows the saved notice
+  [32mok[0m   plain save shows the new preview value
+  [32mok[0m   plain save shows the new preview unit
+  [32mok[0m   plain save does not apply the new max-preview yet
+  [32mok[0m   plain save keeps the same runtime code
+  [32mok[0m   settings page reloads after plain save
+  [32mok[0m   save-and-restart redirects with 303
+  [32mok[0m   save-and-restart returns to the clean URL
+  [32mok[0m   save-and-restart hands over to a new runtime code
+  [32mok[0m   new runtime code differs from the old one
+  [32mok[0m   new record keeps the run-unit profile
+  [32mok[0m   new record keeps the config directory
+  [32mok[0m   new record serves the same main port
+  [32mok[0m   old runtime record is gone
+  [32mok[0m   restart brings the server back
+  [32mok[0m   save-and-restart applies the saved max-preview
+  [32mok[0m   save-and-restart removes the old link file
+  [32mok[0m   old link is unusable after restart
+  [32mok[0m   old session is unusable after restart
+  [32mok[0m   new link after restart opens a session
+  [32mok[0m   new link after restart loads the page
+  [32mok[0m   new page shows the saved preview value
+  [32mok[0m   new page shows the saved preview unit
+  [32mok[0m   new page shows the run-unit name
+  [32mok[0m   new link file is active after restart
+  [32mok[0m   instances runs while a live restart request is pending
+  [32mok[0m   instances cleanup preserves a pending restart request for the live code
+  [32mok[0m   instances still lists the live unit while its restart request is pending
+  [32mok[0m   external restart request starts a new process
+  [32mok[0m   external restart rotates the runtime code
+  [32mok[0m   external restart request file is consumed
+  [32mok[0m   server answers after external restart
+  [32mok[0m   old-code restart request does not restart the new process
+  [32mok[0m   instances runs while the stale request exists
+  [32mok[0m   instances cleanup removes the stale restart request
+  [32mok[0m   removing the stale request leaves the running code unchanged
+  [32mok[0m   server still answers after stale request cleanup
+  [32mok[0m   final link opens before main exit
+  [32mok[0m   final link file exists before main exit
+  [32mok[0m   main exit removes the runtime record
+  [32mok[0m   main exit removes the runtime record file
+  [32mok[0m   main exit removes the instance lock
+  [32mok[0m   settings page stays reachable after main exit
+  [32mok[0m   settings page reports 未运行 after main exit
+  [32mok[0m   stopped page omits the restart button
+  [32mok[0m   main exit keeps the settings link file while the settings page runs
+  [32mok[0m   main exit keeps the settings process lock
+  [32mok[0m   instances is empty after main exit
+  [32mok[0m   stop file / cleanup removes the settings link file
+  [32mok[0m   stop file / cleanup removes the settings process lock
+  [32mok[0m   lock-miss setup writes the settings link
+  [32mok[0m   lock-miss leaves the runtime record removed by graceful main exit
+  [32mok[0m   lock-miss keeps run.lock as an unlocked file
+  [32mok[0m   lock-miss removes the instance lock file
+  [32mok[0m   settings page stays reachable after main lock loss
+  [32mok[0m   settings page reports 未运行 after main lock loss
+  [32mok[0m   main lock loss keeps the settings link file
+  [32mok[0m   main lock loss keeps the settings process lock
+  [32mok[0m   stopping the settings page revokes the link
+  [32mok[0m   settings process lock is removed on stop file
+  [32mok[0m   SIGKILL setup writes the settings link
+  [32mok[0m   SIGKILL takes the main listener down
+  [32mok[0m   SIGKILL leaves the runtime record behind
+  [32mok[0m   SIGKILL leaves the instance lock file behind
+  [32mok[0m   settings page stays reachable after SIGKILL
+  [32mok[0m   settings page reports 未运行 after SIGKILL
+  [32mok[0m   SIGKILL keeps the settings link file while the page runs
+  [32mok[0m   SIGKILL keeps the settings process lock while the page runs
+  [32mok[0m   instances after SIGKILL cleans the stale runtime
+  [32mok[0m   instances after SIGKILL removes the stale record
+  [32mok[0m   instances after SIGKILL removes the stale instance lock
+  [32mok[0m   stopping the settings page after SIGKILL revokes the link
+  [32mok[0m   SIGKILL settings process lock is removed on stop file
+
+[RUN-09] PASS=103 FAIL=0
+
+(node:48083) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [runtime/ops.mjs] 19.1s
+
+Features: 3  assertions: 416 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 19.1s

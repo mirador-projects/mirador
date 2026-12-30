@@ -22,6 +22,7 @@ mod html_escape;
 pub mod instance;
 pub mod instances_cli;
 pub mod limits;
+pub mod net_addr;
 pub mod offline;
 pub mod path_policy;
 pub mod plugin;

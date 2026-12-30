@@ -160,6 +160,16 @@ pub fn short_hash(text: &str) -> String {
     crate::util::sha256_hex_prefix(text, 6)
 }
 
+/// Stable settings-process key for a run unit. Unlike the per-launch runtime
+/// code, this does not change when the unit stops or restarts: the settings
+/// page is addressed by unit name and detects the live state on every render.
+pub fn settings_unit_key(name: &str) -> String {
+    format!(
+        "unit-settings-{}",
+        crate::util::sha256_hex_prefix(&format!("unit-settings:{name}"), 12)
+    )
+}
+
 pub fn run_dir(base: &Path) -> PathBuf {
     base.join(RUN_DIR)
 }
@@ -398,7 +408,12 @@ pub fn generate_code(base: &Path) -> String {
             let index = rng.random_range(0..CODE_ALPHABET.len());
             code.push(CODE_ALPHABET[index] as char);
         }
-        if !dir.join(format!("{code}.toml")).exists() {
+        // Never reuse a code that still has a pending restart request: a later
+        // instance with the same code could consume a request meant for an
+        // earlier (already stopped) instance.
+        if !dir.join(format!("{code}.toml")).exists()
+            && !dir.join(format!("{code}.restart.toml")).exists()
+        {
             return code;
         }
     }

@@ -5,11 +5,13 @@ import { withServer } from '../../support/harness.mjs';
 import {
   fetchText,
   formValues,
+  openGroup,
   openPage,
   openRunSession,
   postJson,
   realpath,
   setValue,
+  waitUntil,
   waitFor,
   waitMounted,
 } from './_page-helpers.mjs';
@@ -41,6 +43,25 @@ async function errorState(page, name) {
   })()`);
 }
 
+async function hostState(page) {
+  return page.evaluate(`(() => {
+    const custom = document.querySelector('[data-host-custom]');
+    const host = document.querySelector('input[name="host"]');
+    const radio = document.querySelector('input[name="host_choice"]:checked');
+    const error = document.getElementById('settings-error-host');
+    return {
+      radio: radio?.value ?? null,
+      host: host?.value ?? null,
+      customHidden: custom ? custom.hidden : null,
+      customDisplay: custom ? getComputedStyle(custom).display : null,
+      focused: document.activeElement === host,
+      errorText: error?.textContent || '',
+      errorHidden: error ? error.hidden : null,
+      invalid: host?.getAttribute('aria-invalid') ?? null,
+    };
+  })()`);
+}
+
 async function holdPort() {
   const server = createServer();
   await new Promise((resolve, reject) => {
@@ -67,12 +88,72 @@ export const set07 = {
         t.eq('input on a pristine field does not show an error yet', await page.evaluate("document.getElementById('settings-error-port') === null && document.querySelector('[name=port]').getAttribute('aria-invalid') === null"), true);
         await focusOut(page, 'input[name="port"]');
         t.eq('blur validates an invalid port', await errorState(page, 'port'), {
-          invalid: 'true', errorHidden: false, errorText: '监听端口必须是 0–65535 的整数', focused: false,
+          invalid: 'true', errorHidden: false, errorText: '监听端口必须是 1–65535 的整数', focused: false,
         });
         await setValue(page, 'input[name="port"]', String(server.port));
         t.eq('input clears the error after the field was marked invalid', await errorState(page, 'port'), {
           invalid: 'false', errorHidden: true, errorText: '', focused: false,
         });
+
+        // host radio control: initial preset, custom reveal/focus, empty error,
+        // confirmation summary, saved custom host after reload, and switching back.
+        const clickHostRadio = (value) => page.evaluate(`document.querySelector('input[name="host_choice"][value="${value}"]').click()`);
+        t.eq('host starts on the local preset with the custom input hidden', await hostState(page), {
+          radio: '127.0.0.1', host: '127.0.0.1', customHidden: true, customDisplay: 'none', focused: false,
+          errorText: '', errorHidden: null, invalid: null,
+        });
+        await clickHostRadio('custom');
+        t.eq('choosing custom reveals an empty focused host input', await hostState(page), {
+          radio: 'custom', host: '', customHidden: false, customDisplay: 'block', focused: true,
+          errorText: '', errorHidden: null, invalid: null,
+        });
+        await page.evaluate("document.querySelector('button[value=\"save\"]').click()");
+        t.eq('empty custom host blocks save inside the form', await hostState(page), {
+          radio: 'custom', host: '', customHidden: false, customDisplay: 'block', focused: true,
+          errorText: '监听地址不能为空', errorHidden: false, invalid: 'true',
+        });
+        t.eq('empty custom host keeps the confirm dialog closed', await page.evaluate("document.getElementById('settings-confirm-dialog')?.open === true"), false);
+        await setValue(page, 'input[name="host"]', '192.168.1.20');
+        t.eq('typing a custom host clears its field error', await hostState(page), {
+          radio: 'custom', host: '192.168.1.20', customHidden: false, customDisplay: 'block', focused: true,
+          errorText: '', errorHidden: true, invalid: 'false',
+        });
+        await page.evaluate("document.querySelector('button[value=\"save\"]').click()");
+        t.eq('custom host opens the confirmation dialog', await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === true", 3000), true);
+        const customSummary = await page.evaluate("document.getElementById('settings-confirm-changes-list')?.innerText || ''");
+        t.eq('confirmation lists the custom host as one 监听范围 change', [customSummary.includes('监听范围'), customSummary.includes('自定义地址（192.168.1.20）')], [true, true]);
+        await page.evaluate("document.getElementById('settings-confirm-confirm').click()");
+        t.eq('confirming the custom host closes the dialog', await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === false", 5000), true);
+        t.eq('custom host save is written to settings.toml', await waitUntil(async () => (await readFile(server.settingsPath, 'utf8')).includes('host = "192.168.1.20"')), true);
+        await page.reload();
+        await waitMounted(page);
+        await openGroup(page, '服务');
+        t.eq('reloading the settings page restores the custom radio and input value', await hostState(page), {
+          radio: 'custom', host: '192.168.1.20', customHidden: false, customDisplay: 'block', focused: false,
+          errorText: '', errorHidden: null, invalid: null,
+        });
+        await clickHostRadio('0.0.0.0');
+        t.eq('choosing open access hides the custom input and fills its preset', await hostState(page), {
+          radio: '0.0.0.0', host: '0.0.0.0', customHidden: true, customDisplay: 'none', focused: false,
+          errorText: '', errorHidden: null, invalid: null,
+        });
+        await clickHostRadio('custom');
+        t.eq('switching back to custom clears the preset value and focuses the input', await hostState(page), {
+          radio: 'custom', host: '', customHidden: false, customDisplay: 'block', focused: true,
+          errorText: '', errorHidden: null, invalid: null,
+        });
+        await clickHostRadio('127.0.0.1');
+        t.eq('choosing local again restores the preset value', await hostState(page), {
+          radio: '127.0.0.1', host: '127.0.0.1', customHidden: true, customDisplay: 'none', focused: true,
+          errorText: '', errorHidden: null, invalid: null,
+        });
+        await page.evaluate("document.querySelector('button[value=\"save\"]').click()");
+        t.eq('switching back to local opens the confirmation dialog', await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === true", 3000), true);
+        const localSummary = await page.evaluate("document.getElementById('settings-confirm-changes-list')?.innerText || ''");
+        t.eq('confirmation shows the local preset value', localSummary.includes('仅本机（127.0.0.1）'), true);
+        await page.evaluate("document.getElementById('settings-confirm-confirm').click()");
+        t.eq('confirming the local preset closes the dialog', await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === false", 5000), true);
+        t.eq('switching back to local is written to settings.toml', await waitUntil(async () => (await readFile(server.settingsPath, 'utf8')).includes('host = "127.0.0.1"')), true);
 
         // size value/unit sync, zero policy and required/format errors.
         await page.evaluate(`[...document.querySelectorAll('details.settings-group')].find((d) => d.querySelector('.settings-summary-title')?.textContent === '资源限制').open = true`);
@@ -193,8 +274,9 @@ export const set07 = {
         [{ host: '' }, /host$/, '监听地址不能为空，也不能包含空白字符'],
         [{ host: '127.0.0.1 bad' }, /host$/, '监听地址不能为空，也不能包含空白字符'],
         [{ host: 'no-such-host.invalid' }, /host$/, '监听地址无法解析：no-such-host.invalid'],
-        [{ port: 'abc' }, /port$/, '端口必须是 0–65535 的整数'],
-        [{ port: '70000' }, /port$/, '端口必须是 0–65535 的整数'],
+        [{ port: 'abc' }, /port$/, '监听端口必须是 1–65535 的整数'],
+        [{ port: '70000' }, /port$/, '监听端口必须是 1–65535 的整数'],
+        [{ port: '0' }, /port$/, '监听端口必须是 1–65535 的整数'],
         [{ max_preview_value: '25Msdhjsad' }, /max_preview_value$/, '--max-preview 必须是 0 或正整数'],
         [{ max_preview_value: '' }, /max_preview_value$/, '--max-preview 不能为空'],
         [{ max_preview_unit: 'T' }, /max_preview_value$/, '单位必须是 B/K/M/G'],

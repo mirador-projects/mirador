@@ -15,7 +15,7 @@ integration: tests/integration/settings/page.mjs
 校验后返回 303 到干净 URL `?__mirador=settings`，同时设置会话 Cookie 并带
 `Referrer-Policy: no-referrer`。Cookie 名为
 `mirador_settings_session_<运行单元码 sha256 前 6 字节>`，`Path=/settings`、`HttpOnly`、
-`SameSite=Strict`；设置进程始终以本机回环 HTTP 提供设置页，Cookie 不追加 `Secure`（即使主实例启用 TLS）。
+`SameSite=Strict`；设置进程默认以本机回环 HTTP 提供设置页（`settings-link --host` 可绑定 LAN），Cookie 不追加 `Secure`（即使主实例启用 TLS 或设置页监听 LAN）。
 
 链接在 10 分钟 TTL 内可重复交换，每次交换产生独立会话，旧会话在链接未替换前继续有效。
 重新生成链接会替换 `settings-link.toml` 的哈希并重启设置进程，旧 access 与旧会话都失效；
@@ -46,7 +46,7 @@ reload 误杀），空闲后接受并以约 300ms 延迟删除会话。前端在
 | lock 节流 | 页面加载后 150ms 内 POST | 204，不删除会话 | 集成 |
 | lock 生效 | 空闲后 POST | 204；约 300ms 后会话失效，页面 404 | 集成 |
 | lock 边界 | 无 Cookie、非 POST、无标记、带会话 POST | 无 Cookie 204 不影响其它会话 / 405 / 404 / 带会话 204 + nosniff + no-store | 单元 + 集成 |
-| TLS 主实例的会话 Cookie | 主实例 HTTPS 监听 | 设置链接/设置页仍为本机回环 HTTP；`Set-Cookie` 不含 `Secure` | 单元 + 集成 |
+| TLS 主实例的会话 Cookie | 主实例 HTTPS 监听 | 设置链接/设置页默认仍为本机回环 HTTP（`--host 0.0.0.0` 为 IPv4 HTTP）；`Set-Cookie` 不含 `Secure` | 单元 + 集成 |
 | 浏览器生命周期 | reload、离开、bfcache、计时到期 | reload 保留；离开锁定；persisted pageshow reload；到期显示结束卡片 | 集成 |
 | keepUnlocked（保存成功） | 保存成功后离开 | 恢复锁定；离开发送 lock，重新打开显示会话结束页 | 集成 |
 | keepUnlocked（取消/校验失败/服务端错误） | 取消确认框、客户端校验失败、服务端保存错误后分别离开 | 不抑制 pagehide lock；离开发送 lock，重新打开显示会话结束页 | 集成 |

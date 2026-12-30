@@ -8,6 +8,7 @@ import {
   globalSettingsProcessLockPath,
   parseSettingsLinkOutput,
   settingsProcessLockPath,
+  settingsUnitKey,
 } from '../runtime-contract.mjs';
 import { refreshServerRecord } from './runtime.mjs';
 
@@ -35,12 +36,12 @@ export function runSettingsLinkCommand({ binary, configDir, env = {}, args, labe
 /** Poll until the requested settings process lock(s) are gone. */
 export async function waitForSettingsProcessesGone(
   configDir,
-  code,
+  unitName,
   timeoutMs = 5000,
   { unit = true, global = true } = {},
 ) {
   const locks = [];
-  if (unit) locks.push(settingsProcessLockPath(configDir, code));
+  if (unit) locks.push(settingsProcessLockPath(configDir, settingsUnitKey(unitName)));
   if (global) locks.push(globalSettingsProcessLockPath(configDir));
   if (!locks.length) return true;
   const deadline = Date.now() + timeoutMs;

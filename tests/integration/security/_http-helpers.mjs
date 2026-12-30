@@ -16,6 +16,7 @@ import {
   globalSettingsStopPath,
   parseSettingsLinkOutput,
   settingsStopPath,
+  settingsUnitKey,
 } from '../../support/runtime-contract.mjs';
 
 export { sleep };
@@ -253,9 +254,9 @@ export function settingsLink(binary, configDir, unitName) {
   };
 }
 
-export async function stopSettingsProcess(configDir, code, port) {
+export async function stopSettingsProcess(configDir, unitName, port) {
   try {
-    await writeFile(settingsStopPath(configDir, code), '');
+    await writeFile(settingsStopPath(configDir, settingsUnitKey(unitName)), '');
   } catch { /* ignore */ }
   if (port) await portClosed(port, 5000);
   else await sleep(600);
@@ -319,7 +320,7 @@ async function startTlsServerOnce({
   }
   const mainPort = record.main_port || port;
   const stop = async () => {
-    try { await writeFile(settingsStopPath(configDir, record.code), ''); } catch { /* ignore */ }
+    try { await writeFile(settingsStopPath(configDir, settingsUnitKey(name)), ''); } catch { /* ignore */ }
     try { await writeFile(globalSettingsStopPath(configDir), ''); } catch { /* ignore */ }
     if (!exited) {
       try { child.kill(); } catch { /* already gone */ }

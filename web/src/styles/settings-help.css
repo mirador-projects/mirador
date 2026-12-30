@@ -26,7 +26,7 @@
 .field-help-trigger:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 2px; }
 .settings-field > span > .field-help-trigger,
 .settings-check > span > .field-help-trigger { margin-left: 6px; }
-.plugin-config-body .settings-field > span > .field-help-trigger { width: 18px; height: 18px; font-size: 10px; margin-left: 5px; }
+.plugin-config-body .settings-field > span > .field-help-trigger { width: 18px; height: 18px; font-size: 12px; margin-left: 5px; }
 
 /* 说明面板：桌面浮层贴在当前字段控件下方（上方空间不足时翻转），窄屏内联展开。 */
 .field-help {
@@ -41,7 +41,7 @@
   color: var(--md-sys-color-on-surface);
   box-shadow: var(--md-sys-elevation-3);
   text-align: left;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 20px;
 }
 .field-help.is-open { display: block; }
@@ -101,7 +101,7 @@
 }
 .field-help__close:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 2px; }
 .field-help__close .icon { width: 18px; height: 18px; font-size: 18px; }
-.field-help__meaning { margin: 0 0 10px; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-body-small); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.field-help__meaning { margin: 0 0 10px; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-body-medium); line-height: 20px; overflow-wrap: anywhere; }
 .field-help__scope {
   display: grid;
   gap: 2px;
@@ -110,22 +110,22 @@
   border-radius: 10px;
   background: var(--md-sys-color-surface-container-low);
   color: var(--md-sys-color-on-surface);
-  font: var(--md-sys-typescale-label-small);
-  line-height: 17px;
+  font: var(--md-sys-typescale-body-small);
+  line-height: 18px;
   overflow-wrap: anywhere;
 }
-.field-help__scope-label { color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); font-weight: 600; }
+.field-help__scope-label { color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); font-weight: 600; }
 .field-help__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0 0 10px; padding: 0; }
 .field-help__facts > div { padding: 7px 9px; border-radius: 10px; background: var(--md-sys-color-surface-container-low); min-width: 0; }
-.field-help__facts dt { margin: 0 0 1px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); line-height: 16px; }
-.field-help__facts dd { margin: 0; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-label-medium); line-height: 18px; overflow-wrap: anywhere; }
+.field-help__facts dt { margin: 0 0 1px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); line-height: 16px; }
+.field-help__facts dd { margin: 0; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-body-medium); line-height: 20px; overflow-wrap: anywhere; }
 .field-help__note { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); line-height: 18px; overflow-wrap: anywhere; }
 .field-help__note .icon { width: 14px; height: 14px; font-size: 14px; margin-top: 2px; color: var(--md-sys-color-outline); flex: 0 0 auto; }
 
 @media (max-width: 720px) {
-  .field-help-trigger { width: 28px; height: 28px; font-size: 13px; }
+  .field-help-trigger { width: 28px; height: 28px; font-size: 14px; }
   .field-help-trigger::after { inset: -7px; }
-  .plugin-config-body .settings-field > span > .field-help-trigger { width: 22px; height: 22px; font-size: 11px; }
+  .plugin-config-body .settings-field > span > .field-help-trigger { width: 22px; height: 22px; font-size: 12px; }
   .field-help.is-inline {
     width: 100%;
     max-width: none;

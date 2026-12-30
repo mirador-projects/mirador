@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 
 use super::harness::{
     CLEAN, Harness, Options, has_input, help_trigger_keys, id_value, input_names, input_value,
-    is_checked, selected_option, summary_titles,
+    is_checked, selected_option, selected_radio, summary_titles,
 };
 
 const EXPECTED_FIELDS: &[&str] = &[
@@ -160,7 +160,10 @@ async fn shell_headers_groups_and_field_exclusions() {
         "<button class=\"action\" type=\"submit\" name=\"action\" value=\"save\">保存</button>"
     ));
     assert!(html.contains("<button class=\"action primary\" type=\"submit\" name=\"action\" value=\"restart\">保存并重启</button>"));
-    assert!(html.contains("当前监听：HTTP。未配置 TLS。"));
+    assert!(
+        !html.contains("当前监听"),
+        "TLS listener status line is removed"
+    );
     assert!(html.contains("<span>TLS 证书"));
     assert!(html.contains("<span>TLS 私钥"));
     assert!(!html.contains("TLS 证书服务器路径"));
@@ -179,7 +182,8 @@ async fn shell_headers_groups_and_field_exclusions() {
     assert!(html.contains("id=\"settings-config-banner\""));
     assert!(html.contains("id=\"settings-unit-name\">unit-a<"));
     assert!(html.contains("id=\"settings-runtime-banner\""));
-    assert!(html.contains("id=\"settings-running-main-port\">8000<"));
+    assert!(html.contains("id=\"settings-running-status\">运行中<"));
+    assert!(!html.contains("settings-running-main-port"));
     assert!(html.contains("data-copy-config=\"#settings-plugins-path\""));
     let plugins_path = h.base_dir.join("plugins.toml").display().to_string();
     assert!(
@@ -201,17 +205,19 @@ async fn shell_headers_groups_and_field_exclusions() {
 }
 
 #[tokio::test]
-async fn runtime_cards_baseline_and_pending_state() {
+async fn runtime_card_and_saved_root_after_save_only() {
     let h = Harness::with(Options {
         port: 9001,
         ..Options::default()
     });
     let cookie = h.login().await;
     let html = h.page_html(&cookie).await;
-    assert!(html.contains("id=\"settings-running-main-port\">9001<"));
+    assert!(html.contains("id=\"settings-running-status\">运行中<"));
+    assert!(!html.contains("settings-running-main-port"));
     assert!(!html.contains("id=\"settings-running-html-port\""));
     assert!(html.contains(&format!("title=\"{}\"", h.root.display())));
-    assert_eq!(selected_option(&html, "host"), "127.0.0.1");
+    assert_eq!(selected_radio(&html, "host_choice"), "127.0.0.1");
+    assert_eq!(input_value(&html, "host"), "127.0.0.1");
     assert_eq!(input_value(&html, "port"), "9001");
     assert_eq!(input_value(&html, "root_name_0"), "default");
     assert_eq!(input_value(&html, "root_path_0"), h.root.to_string_lossy());
@@ -261,7 +267,8 @@ async fn runtime_cards_baseline_and_pending_state() {
         );
     }
 
-    // A changed root appears as pending while the running card stays old.
+    // A changed root is saved and echoed by the form; the runtime card reads
+    // the saved roots from settings.toml (file is the single source).
     let alt = h.base_dir.join("alt-root");
     std::fs::create_dir_all(&alt).unwrap();
     let mut pending_form = h.valid_form();
@@ -270,12 +277,18 @@ async fn runtime_cards_baseline_and_pending_state() {
     let pending = h.post(&cookie, &pending_form, true, &[]).await;
     assert_eq!(pending.status, StatusCode::OK, "{}", pending.body);
     let pending_html = h.page_html(&cookie).await;
-    assert!(pending_html.contains("已保存待重启"));
-    assert!(pending_html.contains("id=\"settings-saved-root\""));
-    assert!(!pending_html.contains("id=\"settings-saved-html-port\""));
+    assert!(!pending_html.contains("已保存待重启"));
+    assert!(!pending_html.contains("settings-saved-root"));
+    assert!(!pending_html.contains("settings-saved-main-port"));
     assert!(!pending_html.contains("HTML 第二 origin"));
-    assert!(!pending_html.contains("id=\"settings-saved-main-port\""));
-    assert!(pending_html.contains(&format!("title=\"{}\"", h.root.display())));
+    assert!(pending_html.contains(&format!(
+        "id=\"settings-running-root\" title=\"{}\"",
+        alt.display()
+    )));
+    assert!(!pending_html.contains(&format!(
+        "id=\"settings-running-root\" title=\"{}\"",
+        h.root.display()
+    )));
     assert_eq!(input_value(&pending_html, "root_name_0"), "default");
     assert_eq!(
         input_value(&pending_html, "root_path_0"),
@@ -289,6 +302,89 @@ async fn runtime_cards_baseline_and_pending_state() {
             .map(|(name, path)| (name.as_str(), path.as_str())),
         Some(("default", alt.to_string_lossy().as_ref()))
     );
+}
+
+#[tokio::test]
+async fn runtime_status_and_roots_are_dynamic_and_file_driven() {
+    let port = Harness::free_port();
+    let mut h = Harness::with(Options {
+        port,
+        ..Options::default()
+    });
+    let cookie = h.login().await;
+    let html = h.page_html(&cookie).await;
+    assert!(html.contains("id=\"settings-running-status\">运行中<"));
+    assert!(!html.contains("settings-running-main-port"));
+    assert!(html.contains(&format!(
+        "id=\"settings-running-root\" title=\"{}\"",
+        h.root.display()
+    )));
+    assert!(html.contains("value=\"restart\">保存并重启<"));
+    assert_eq!(input_value(&html, "restart_code"), "abcd2345");
+
+    // External file edit: the next render reflects settings.toml alone and the
+    // runtime card root follows the file, not the live record.
+    let alt = h.base_dir.join("file-root");
+    std::fs::create_dir_all(&alt).unwrap();
+    let mut stored = h.stored();
+    stored.max_preview = Some("9K".to_string());
+    stored.roots = Some(mirador::roots::RootMap::single(
+        "alt",
+        alt.to_string_lossy(),
+    ));
+    mirador::settings::save_stored_to(&h.settings_path, &stored).unwrap();
+    let html = h.page_html(&cookie).await;
+    assert_eq!(input_value(&html, "max_preview_value"), "9");
+    assert_eq!(selected_option(&html, "max_preview_unit"), "K");
+    assert!(html.contains(&format!(
+        "id=\"settings-running-root\" title=\"{}\"",
+        alt.display()
+    )));
+    assert!(!html.contains(&format!(
+        "id=\"settings-running-root\" title=\"{}\"",
+        h.root.display()
+    )));
+
+    // Stop the live unit: the same page turns red/stopped on refresh, keeps
+    // the file root row with its copy button, and offers only 保存.
+    h.stop_unit();
+    let html = h.page_html(&cookie).await;
+    assert!(html.contains("class=\"settings-config-status is-stopped\""));
+    assert!(html.contains(">未运行<"));
+    assert!(!html.contains("id=\"settings-running-status\">运行中<"));
+    assert!(html.contains(&format!(
+        "id=\"settings-running-root\" title=\"{}\"",
+        alt.display()
+    )));
+    assert!(html.contains("data-copy-config=\"#settings-running-root\""));
+    assert!(!html.contains("value=\"restart\">保存并重启<"));
+    assert!(html.contains("value=\"save\">保存<"));
+    assert_eq!(input_value(&html, "restart_code"), "");
+
+    // Saving while stopped works repeatedly and leaves the page in stopped mode.
+    for (preview, expected) in [("31", "31M"), ("32", "32M")] {
+        let mut form = h.valid_form();
+        form.set("max_preview_value", preview);
+        form.set_root("alt", &alt);
+        let saved = h.post(&cookie, &form, true, &[]).await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
+        assert_eq!(h.stored().max_preview.as_deref(), Some(expected));
+        let html = h.page_html(&cookie).await;
+        assert!(html.contains("class=\"settings-config-status is-stopped\""));
+        assert!(!html.contains("value=\"restart\">保存并重启<"));
+    }
+
+    // Starting the unit again (new code) turns the whole page into running
+    // mode and target the new instance for 保存并重启.
+    h.start_unit("nextcode");
+    let html = h.page_html(&cookie).await;
+    assert!(html.contains("id=\"settings-running-status\">运行中<"));
+    assert!(html.contains("value=\"restart\">保存并重启<"));
+    assert_eq!(input_value(&html, "restart_code"), "nextcode");
+    assert!(html.contains(&format!(
+        "id=\"settings-running-root\" title=\"{}\"",
+        alt.display()
+    )));
 }
 
 #[tokio::test]
@@ -336,7 +432,10 @@ async fn tls_clear_condition_plain_flash_and_json_no_flash() {
     });
     let cookie = tls.login().await;
     let html = tls.page_html(&cookie).await;
-    assert!(html.contains("当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。"));
+    assert!(
+        !html.contains("当前监听"),
+        "TLS listener status line is removed"
+    );
     assert!(html.contains("name=\"tls_clear\""));
     assert!(html.contains("data-help-trigger=\"tls_clear\""));
     assert!(html.contains("移除 TLS 配置（改回 HTTP）"));
@@ -403,10 +502,7 @@ async fn error_rerender_escapes_and_preserves_form() {
             .body
             .contains("监听地址不能为空，也不能包含空白字符")
     );
-    assert!(
-        host_reply
-            .body
-            .contains("<option value=\"bad&lt;script&gt; host\" selected>")
-    );
+    assert_eq!(selected_radio(&host_reply.body, "host_choice"), "custom");
+    assert!(host_reply.body.contains("value=\"bad&lt;script&gt; host\""));
     assert_eq!(h.read_settings(), before);
 }

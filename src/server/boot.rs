@@ -22,6 +22,9 @@ use super::{
 /// Bind the main listener. A conflicting port is a startup error; there is no
 /// automatic port shifting.
 async fn bind_main_listener(cli: &Cli) -> anyhow::Result<(tokio::net::TcpListener, u16)> {
+    if cli.port == 0 {
+        anyhow::bail!(crate::cli::RUN_PORT_RANGE_MESSAGE);
+    }
     let addr = format_addr(&cli.host, cli.port);
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
@@ -182,6 +185,7 @@ pub async fn run(
     export_max_bytes: u64,
     limits: Limits,
     tls: Option<tokio_rustls::TlsAcceptor>,
+    output_host: String,
     effective: EffectiveSettings,
     instance_ctx: Arc<RuntimeContext>,
 ) -> anyhow::Result<RunOutcome> {
@@ -223,7 +227,7 @@ pub async fn run(
     let app = app(state.clone());
 
     let scheme = if tls.is_some() { "https" } else { "http" };
-    let main_origin = format!("{scheme}://{}", format_addr(&cli.host, port));
+    let main_origin = format!("{scheme}://{}", format_addr(&output_host, port));
     let runtime_record = runtime_record(&instance_ctx, main_origin, port, &runtime, default_root);
     let runtime_guard = match instance::write_runtime(&instance_ctx.base_dir, &runtime_record) {
         Ok(guard) => Some(guard),
@@ -238,6 +242,7 @@ pub async fn run(
         max_preview,
         port,
         tls.is_some(),
+        &output_host,
         instance_ctx.as_ref(),
     );
 
@@ -260,6 +265,7 @@ pub(super) fn print_banner(
     max_preview: u64,
     port: u16,
     tls: bool,
+    output_host: &str,
     instance_ctx: &RuntimeContext,
 ) {
     let scheme = if tls { "https" } else { "http" };
@@ -294,7 +300,10 @@ pub(super) fn print_banner(
             println!("  {}: {}", entry.name, entry.path.display());
         }
     }
-    println!("  listen:      {scheme}://{}", format_addr(&cli.host, port));
+    println!(
+        "  listen:      {scheme}://{}",
+        format_addr(output_host, port)
+    );
     println!("  unit:        {}", instance_ctx.unit_name());
     println!("  config:      {}", instance_ctx.config_dir().display());
     println!(
@@ -307,8 +316,7 @@ pub(super) fn print_banner(
     );
     if cli.host == "0.0.0.0" || cli.host == "::" {
         eprintln!(
-            "warning: listening on {} exposes the configured roots to the network; use --host 127.0.0.1 for local-only access",
-            cli.host
+            "warning: listening on all interfaces exposes the configured roots to the network; use --host 127.0.0.1 for local-only access"
         );
     }
 }

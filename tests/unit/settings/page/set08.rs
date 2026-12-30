@@ -1,12 +1,19 @@
 use axum::http::StatusCode;
 
-use super::harness::{CLEAN, Harness};
+use super::harness::{CLEAN, Harness, Options, input_value, read_dir_names};
+
+fn restart_requests(h: &Harness) -> Vec<String> {
+    let mut names = read_dir_names(&h.base_dir.join("run"));
+    names.retain(|name| name.ends_with(".restart.toml"));
+    names
+}
 
 #[tokio::test]
 async fn json_save_revision_csrf_origin_and_session_errors() {
     let h = Harness::new();
     let cookie = h.login().await;
-    let form = h.valid_form();
+    let mut form = h.valid_form();
+    form.set("max_preview_value", "21");
     let saved = h.post(&cookie, &form, true, &[]).await;
     assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
     let payload = saved.json();
@@ -15,7 +22,7 @@ async fn json_save_revision_csrf_origin_and_session_errors() {
     assert_eq!(payload["redirect"], CLEAN);
     assert_eq!(payload["settings_revision"], h.revision());
     let after_save = h.read_settings();
-    assert!(after_save.contains("max_preview = \"20M\""));
+    assert!(after_save.contains("max_preview = \"21M\""));
     assert_eq!(h.stored().host.as_deref(), Some("127.0.0.1"));
 
     // The page form captured before the save is now stale.
@@ -161,6 +168,75 @@ async fn restart_revokes_link_sessions_and_reports_failures() {
             "observed boundary: settings are committed before the restart request"
         );
     }
+}
+
+#[tokio::test]
+async fn stale_restart_never_targets_a_later_instance() {
+    // Page rendered for the live instance; the unit stops before the submit.
+    let mut h = Harness::new();
+    let cookie = h.login().await;
+    let mut form = h.valid_form();
+    form.set("action", "restart");
+    form.set("max_preview_value", "43");
+    h.stop_unit();
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["action"], "restart");
+    assert_eq!(h.stored().max_preview.as_deref(), Some("43M"));
+    assert!(restart_requests(&h).is_empty());
+    assert!(!h.link_path.exists());
+
+    // A new instance under the same unit must not be restarted by a stale page.
+    let mut h = Harness::with(Options {
+        port: Harness::free_port(),
+        ..Options::default()
+    });
+    let cookie = h.login().await;
+    let mut stale = h.valid_form();
+    stale.set("action", "restart");
+    stale.set("max_preview_value", "44");
+    h.stop_unit();
+    h.start_unit("zzzz9999");
+    let reply = h.post(&cookie, &stale, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(reply.json()["action"], "restart");
+    assert_eq!(h.stored().max_preview.as_deref(), Some("44M"));
+    assert!(
+        restart_requests(&h).is_empty(),
+        "stale restart must not target the later instance"
+    );
+
+    // Refreshing first picks up the new code, and that instance is restarted.
+    let mut h = Harness::with(Options {
+        port: Harness::free_port(),
+        ..Options::default()
+    });
+    let cookie = h.login().await;
+    h.stop_unit();
+    h.start_unit("newcode9");
+    let html = h.page_html(&cookie).await;
+    assert_eq!(input_value(&html, "restart_code"), "newcode9");
+    let mut form = h.valid_form();
+    form.set("action", "restart");
+    form.set("max_preview_value", "45");
+    let reply = h.post(&cookie, &form, true, &[]).await;
+    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
+    assert_eq!(
+        restart_requests(&h),
+        vec!["newcode9.restart.toml".to_string()]
+    );
+    assert_eq!(h.stored().max_preview.as_deref(), Some("45M"));
+
+    // An orphan restart request for a dead code is cleaned up and cannot be
+    // picked up by a newly started instance.
+    let mut h = Harness::new();
+    h.stop_unit();
+    let orphan = h.base_dir.join("run").join("abcd2345.restart.toml");
+    std::fs::write(&orphan, "").unwrap();
+    h.start_unit("fresh999");
+    assert!(mirador::instance::find_live_run_unit(&h.base_dir, "unit-a").is_some());
+    assert!(!orphan.exists());
+    assert!(restart_requests(&h).is_empty());
 }
 
 #[tokio::test]

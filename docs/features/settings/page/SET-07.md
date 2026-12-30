@@ -12,7 +12,7 @@ integration: tests/integration/settings/page.mjs
 ### 服务端解析
 
 `settings_from_form` 依次解析并校验：`host`（非空、无空白；预检再经系统 `lookup_host`）、
-`port`（u16，0–65535）、根列表行（`root_name_{id}`/`root_path_{id}`：名称按共享
+`port`（u16，1–65535；`0`、越界与非数字统一报「监听端口必须是 1–65535 的整数」）、根列表行（`root_name_{id}`/`root_path_{id}`：名称按共享
 `RootName::parse`、路径非空且 canonicalize 后必须是可读目录；行排序、空行/至少 1 根、
 重名与结构化首错见 SET-11）、大小字段、导出页数/
 深度、8 项资源限制、嵌套深度、格式化器插件开关、TLS 路径/上传。已删除的 `html_port`/`safe` 与
@@ -21,10 +21,13 @@ integration: tests/integration/settings/page.mjs
 旧 flat 字段（如 `max_preview=11K`），两者同时存在时 `_value` 优先。缺失的资源限制字段与
 `archive_max_depth` 回退内置默认值（兼容旧表单），显式空/非法值仍拒绝。`max_preview`/
 `export_max_bytes` 拼成规范字符串（如 `20M`、`0`），其余大小保留 `150M` 形态。
+表单解析只以提交字段为准；隐藏字段 `restart_code` 不参与 `settings_from_form` 与
+`settings.toml` 写回，仅由保存处理在 `action=restart` 时与当前在线运行码比对（见 SET-08/RUN-09）。
 
 资源限制必须 >0（0 不表示不限制）：数量项为空/非正整数拒绝；`format_max_concurrency`
 1–16；`archive_max_depth` 1–5；导出页数/深度为 u32 整数。监听预检：`lookup_host` 失败
-返回 `监听地址无法解析：<host>`；主端口非 0 且不等于当前运行主端口时试绑定，占用返回
+返回 `监听地址无法解析：<host>`；端口为 0 直接以端口范围文案拒绝；提交时实时检测在线实例，
+端口等于当前在线主端口时跳过绑定，未运行或端口不同时试绑定，占用返回
 `无法监听 <host>:<port>，端口可能被占用`。没有第二 origin，因此不再有 `html_port` 预检或
 端口冲突规则。
 
@@ -46,13 +49,20 @@ integration: tests/integration/settings/page.mjs
 ### 客户端校验
 
 `SettingsController`/`SettingsSession` 在输入（字段已标错时）、`change`、`focusout` 与提交
-时校验：host 非空/无空白；端口 0–65535；`port_tries`/`settings_port`（兼容代码，页面当前
+时校验：host 非空/无空白；端口 1–65535；`port_tries`/`settings_port`（兼容代码，页面当前
 不渲染）；大小值正整数/`0` 规则、单位 B/K/M/G、BigInt 溢出；正整数项与并发 1–16；导出页/
 深度非负整数；`archive_max_depth` 1–5；TLS 路径必须 `/` 或 Windows 盘符开头；格式化器路径
 绝对。不再校验 `html_port`、`trust_revision`、Trust 行或安全级别。`syncSizeInputs` 把值+单位
 合并写回隐藏基值；`validateAll` 追加兼容的 `settings_port == port` 跨端口校验（不再有
 `html_port == port` 或 HTML-设置端口冲突），展开首个错误所在的折叠组、滚动并聚焦；
-`revealFieldGroup`/`applyServerFieldError` 用于服务端字段错误定位。`tls_clear` 勾选时
+`revealFieldGroup`/`applyServerFieldError` 用于服务端字段错误定位。监听范围由
+`settings-host.ts::bindHostControl` 绑定三选一单选组 `host_choice`（`127.0.0.1`/`0.0.0.0`/`custom`）：
+选预设时写入 `host` 预设值并隐藏自定义输入；选「自定义地址」时（若当前是预设/空）清空 `host`、
+显示并聚焦输入框；`host_choice` 不参与字段校验、差异/确认清单或保存载荷（`IGNORED_FIELD_NAMES`）。
+`settings-fields.ts::fieldDisplay` 对 `host` 输出 `仅本机（127.0.0.1）`、`对外开放（0.0.0.0，局域网可访问）`、
+`自定义地址` 或 `自定义地址（{host}）`，确认弹窗修改清单沿用该显示。`restart_code` 与
+`host_choice` 一样列入客户端忽略字段，不参与校验、差异或确认清单；运行中/未运行的按钮与
+在线状态由服务端每次渲染检测。`tls_clear` 勾选时
 `syncTlsClearState` 禁用证书/私钥的路径与文件输入、芯片的「更换文件」「移除」及
 `.path-picker`（`is-disabled`），并把被禁用的 TLS 选择器从摘要/确认计算中排除（只算
 `移除 TLS 配置（改回 HTTP）` 一项）。
@@ -62,7 +72,10 @@ integration: tests/integration/settings/page.mjs
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | host | 空/空白/不可解析域名 | 400 字段 host 与对应文案（空白 vs 解析失败） | 单元 + 集成 |
-| port | 文本、越界、占用主端口 | 400 字段 port；主端口占用预检失败 | 单元 + 集成 |
+| 监听范围控件 | 初始仅本机；切自定义；空自定义提交；输入自定义；确认；保存后重载；切对外开放/自定义/仅本机 | 初始自定义输入隐藏；自定义显示空输入并聚焦；空值报「监听地址不能为空」并聚焦、不弹确认、不写配置；确认清单显示「监听范围：自定义地址（192.168.1.20）」；保存后重载回显 `custom` + 输入值；切预设隐藏输入并写入预设，切回自定义清空预设并聚焦；切回仅本机保存写回 `host = "127.0.0.1"` | 集成（真实浏览器） |
+| 文件来源/动态状态 | 外部改写 `settings.toml`；运行中/停止态保存；手动启停后刷新 | 表单与运行卡根目录取文件值（缺字段用内置默认）；运行中仅 `保存`/`保存并重启`，未运行仅 `保存`；两种状态都能保存；`restart_code` 随在线 code 出现/为空且被客户端忽略 | 单元 + 集成（SET-05/RUN-07） |
+| 监听预检端口来源 | 运行中保存同一端口；停止态保存；改端口占用 | 运行中同端口跳过绑定；停止态/新端口试绑定；占用返回 `无法监听 <host>:<port>，端口可能被占用` | 单元 + 集成（SET-07） |
+| port | 文本、`0`、越界、占用主端口 | 400 字段 port，`0`/越界/文本同一文案；主端口占用预检失败 | 单元 + 集成 |
 | 已删除字段 | 表单含 `html_port`/`safe`/`trusted`/`security_level`/`no_search`/`search_*` | 服务端忽略且不写回；客户端不渲染也不校验 | 单元 + 集成（真实 POST 携带这些键） |
 | 根列表路径 | 空、不存在、是文件（权限不足见 SET-11） | 400 字段 `root_path_0` 与设置页文案，不写配置 | 单元 + 集成（名称/重名/空行/零根见 SET-11） |
 | 大小 `_value/_unit` | 20+m、0+G、非法文本、空、非法单位 | 规范化值；非法 400 字段 `*_value` | 单元 + 集成 |
@@ -86,8 +99,9 @@ integration: tests/integration/settings/page.mjs
   TLS 选择器文案与双值字段映射/当前外部路径回显替换；提交含已删除字段的表单返回 200 且
   `settings.toml` 不写回这些键）。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-07`（真实二进制 HTTP 解析矩阵、
-  浏览器输入/失焦/提交/折叠组聚焦/TLS 盘符差异、已删除字段不渲染、真实 POST 携带已删除
-  字段被忽略且不写回、根路径指向真实夹具文件 `sub/alt.md` 被拒）。
+  浏览器输入/失焦/提交/折叠组聚焦/TLS 盘符差异、监听范围单选组与自定义输入/空值报错/确认清单/
+  保存后重载/预设切换、已删除字段不渲染、真实 POST 携带已删除字段被忽略且不写回、根路径指向
+  真实夹具文件 `sub/alt.md` 被拒）。
 - 实现入口：[`src/server/settings_ui/form.rs`](../../../../src/server/settings_ui/form.rs)、
   [`form_helpers.rs`](../../../../src/server/settings_ui/form_helpers.rs)、
   [`page_form.rs`](../../../../src/server/settings_ui/page_form.rs)（`settings_error_field`
@@ -124,6 +138,9 @@ integration: tests/integration/settings/page.mjs
 - **host 校验依赖系统解析**：服务端只拒绝空/空白，再交给 `lookup_host` + 绑定；实测
   macOS 上带 `<` 的非法主机名（如 `bad<script>host`）被系统解析通过并可保存。主机名不是
   通过白名单枚举校验，重启时仍会按系统解析结果绑定。
+- **自定义地址不做网卡归属校验**：自定义 host 可为任意可解析的主机名或 IP；只有新端口与当前
+  运行主端口不同时预检才按新 `host:port` 试绑定，同端口改 host 只做系统解析；实际绑定在
+  「保存并重启」/下次启动时由主进程完成，绑定失败按启动错误处理。
 - **兼容字段**：客户端仍校验 `port_tries`/`settings_port`，但当前运行单元/全局页面都不渲染
   这两个字段；实际跨端口校验只覆盖 `settings_port == port`，`html_port` 已从字段、校验与
   冲突规则中删除。

@@ -206,6 +206,29 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - 报告：[`reports/2026-12-30-legacy-plugins-silent-ignore.md`](reports/2026-12-30-legacy-plugins-silent-ignore.md)
 - 证据：[`evidence/2026-12-30/legacy-plugins-silent-ignore/`](evidence/2026-12-30/legacy-plugins-silent-ignore/)（单元/集成定向日志、全量摘要、本地启动输出）
 
+2026-12-30 设置页 LAN 监听与 `0.0.0.0` 输出 IPv4（新增 `settings-link --host <HOST>`，默认 `127.0.0.1`；`run --host 0.0.0.0` 与设置页 `0.0.0.0` 均解析本机非回环 IPv4 后再输出；无可用 IPv4 时启动/生成失败；`run` 警告改为 `all interfaces`，设置页 LAN 监听新增明文 HTTP 警告；设置页 UI/表单不改；`ALL LOCAL CHECKS PASSED`；Rust 626/1 ignored；93 features / 10446 assertions；源码契约 67；分支行 1612；文档链接 2573；生产 195/测试 289/函数 2387）：
+
+- 报告：[`reports/2026-12-30-settings-lan-ipv4.md`](reports/2026-12-30-settings-lan-ipv4.md)
+- 证据：[`evidence/2026-12-30/settings-lan-ipv4/`](evidence/2026-12-30/settings-lan-ipv4/)（文案清单、真实二进制手动冒烟、定向/全量结果）
+
+2026-12-30 移除设置页「已保存待重启」卡与旧设计语义审计（删除 `saved_status_section`/保存根列表/监听端口待重启行；运行状态卡固定单列；保存但不重启只写配置并在表单回显；确认弹窗「已修改/修改清单」与 TLS/根目录/全局设置的保存后说明保留；自动端口回显与 host「当前命令行值」文案列为遗留待确认；`ALL LOCAL CHECKS PASSED`；Rust 626/1 ignored；93 features / 10444 assertions；源码契约 67；分支行 1612；文档链接 2595；生产 195/测试 289/函数 2384）：
+
+- 报告：[`reports/2026-12-30-settings-pending-removal.md`](reports/2026-12-30-settings-pending-removal.md)
+- 证据：[`evidence/2026-12-30/settings-pending-removal/`](evidence/2026-12-30/settings-pending-removal/)（原型、实现后截图、文案清单与审计）
+
+2026-12-30 运行单元取消自动端口与设置页监听范围单选组（`--port` 与设置页端口统一 1–65535、`--port 0`/已存 `port=0` 报错；监听范围改为仅本机/对外开放/自定义地址三选一 + 条件输入，确认清单显示「自定义地址（{host}）」；`ALL LOCAL CHECKS PASSED`；Rust 626 passed / 0 failed / 1 ignored；93 features / 10471 assertions；源码契约 67；分支行 1618；文档链接 2626；生产 196/测试 289/函数 2388）：
+
+- 报告：[`reports/2026-12-30-run-port-and-host-control.md`](reports/2026-12-30-run-port-and-host-control.md)
+- 证据：[`evidence/2026-12-30/settings-host-port-cleanup/`](evidence/2026-12-30/settings-host-port-cleanup/)（原型、文案清单、6 张实现截图、真实浏览器交互验证、定向/全量结果）
+2026-12-30 运行单元设置页动态状态与文件唯一来源（停止态可打开/只保存：设置页按运行单元名绑定、每次渲染重读 `settings.toml` 并实时检测在线状态；表单/根目录/基线/运行卡根目录以文件为唯一来源；运行卡两行（状态绿点运行中/红点未运行 + 文件根目录带复制），不再显示监听端口；未运行只有「保存」、可重复保存；TLS 分组不再渲染「当前监听」状态行；设置进程不再监听主实例锁；运行中保存并重启按隐藏字段 `restart_code` 精确匹配在线 code，旧页面提交只保存不重启新实例；`ALL LOCAL CHECKS PASSED`；Rust 628 passed / 0 failed / 1 ignored；93 features / 10517 assertions；源码契约 67；分支行 1628；文档链接 2646；生产 196/测试 289/函数 2390）：
+
+- 报告：[`reports/2026-12-30-settings-offline-lifecycle.md`](reports/2026-12-30-settings-offline-lifecycle.md)
+- 证据：[`evidence/2026-12-30/settings-offline-lifecycle/`](evidence/2026-12-30/settings-offline-lifecycle/)（文案清单、实现前原型、实现后 5 张截图与 DOM 事实输出、定向/全量结果）
+2026-12-30 设置页字体层级重设计（方案 B：24/22(仅弹窗)/18/14/13(等宽)/12；顶部两张卡片与 6 个折叠组标题统一 18/600；卡片行标签 11→14、路径/单元名 11→13 等宽、帮助正文/事实值 13→14、次要信息统一 12、去掉 11px 正文与 16px 标题；卡片标签列 96→120px、行高 34→38px；SET-05 新增真实浏览器字号断言；`ALL LOCAL CHECKS PASSED`；Rust 628 passed / 0 failed / 1 ignored；93 features / 10520 assertions；源码契约 67；分支行 1629；文档链接 2666；生产 196/测试 289/函数 2390）：
+
+- 报告：[`reports/2026-12-30-settings-typography.md`](reports/2026-12-30-settings-typography.md)
+- 证据：[`evidence/2026-12-30/settings-typography/`](evidence/2026-12-30/settings-typography/)（方案 A/B 原型、实现后 8 张截图、DOM 字号事实输出、定向/全量结果）
+
 ## 旧文档与旧测试
 
 本轮的旧文档（历史 ADR、研究、发布说明、旧手册/参考/报告/证据）与旧测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）已在新规范、新夹具、新单元测试与新集成测试全部通过后删除；Git 历史保留追溯。当前仓库只保留新功能台账与工程门禁所需的文档；不再维护旧编号和旧测试命令。

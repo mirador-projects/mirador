@@ -312,14 +312,12 @@ pub(super) struct TlsEditor {
     pub(super) key_path: String,
     pub(super) cert_uploaded: bool,
     pub(super) key_uploaded: bool,
-    pub(super) current: String,
     pub(super) clear_label: String,
 }
 
 pub(super) fn tls_editor_state(
     form: Option<&HashMap<String, String>>,
     effective: &crate::settings::EffectiveSettings,
-    listening_tls: bool,
     tls_dir: &Path,
 ) -> TlsEditor {
     let value = |name: &str, fallback: String| settings_field_value(form, name, fallback);
@@ -343,31 +341,6 @@ pub(super) fn tls_editor_state(
     let cert_uploaded = is_uploaded_tls_path(tls_dir, &tls_cert_path, "cert.pem");
     let key_uploaded = is_uploaded_tls_path(tls_dir, &tls_key_path, "key.pem");
     let tls_configured = effective.tls_cert.is_some() && effective.tls_key.is_some();
-    let current_tls = match (&effective.tls_cert, &effective.tls_key, listening_tls) {
-        (Some(cert), Some(key), true) => {
-            let cert_managed = is_uploaded_tls_path(tls_dir, &cert.to_string_lossy(), "cert.pem");
-            let key_managed = is_uploaded_tls_path(tls_dir, &key.to_string_lossy(), "key.pem");
-            match (cert_managed, key_managed) {
-                (true, true) => "当前监听：HTTPS。证书和私钥已上传。".to_string(),
-                (true, false) => {
-                    format!("当前监听：HTTPS。证书已上传，私钥 {}。", key.display())
-                }
-                (false, true) => {
-                    format!("当前监听：HTTPS。证书 {}，私钥已上传。", cert.display())
-                }
-                (false, false) => format!(
-                    "当前监听：HTTPS。已配置证书 {}，私钥 {}。",
-                    cert.display(),
-                    key.display()
-                ),
-            }
-        }
-        (Some(_), Some(_), false) => {
-            "当前监听：HTTP。TLS 配置已保存，重启后切换为 HTTPS。".to_string()
-        }
-        (_, _, true) => "当前监听：HTTPS。TLS 配置已保存为移除，重启后切换为 HTTP。".to_string(),
-        (_, _, false) => "当前监听：HTTP。未配置 TLS。".to_string(),
-    };
     let tls_clear_label = if tls_configured {
         let trigger = settings_help::field_trigger("tls_clear");
         let panel = settings_help::field_panel("tls_clear");
@@ -383,7 +356,6 @@ pub(super) fn tls_editor_state(
         key_path: tls_key_path,
         cert_uploaded,
         key_uploaded,
-        current: current_tls,
         clear_label: tls_clear_label,
     }
 }
@@ -400,6 +372,10 @@ pub(super) struct SettingsFormInput<'a> {
     pub(super) tls: &'a TlsEditor,
     pub(super) plugin_overrides: &'a std::collections::BTreeMap<String, bool>,
     pub(super) confirm_error: Option<(&'a str, Option<&'a str>)>,
+    /// Runtime code of the instance the page observed when it was rendered.
+    /// The form echoes it back so a stale `保存并重启` can only target that
+    /// exact instance (never a later instance that reused the unit name).
+    pub(super) live_code: Option<&'a str>,
 }
 
 pub(super) fn checked(flag: bool) -> &'static str {
@@ -428,16 +404,13 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
             .map(|field| (message, field))
     });
     let roots_editor = roots_editor_html(&input.values.roots, roots_error);
-    let host_local = selected(input.values.host == "127.0.0.1");
-    let host_all = selected(input.values.host == "0.0.0.0");
-    let host_custom_option = if input.values.host != "127.0.0.1" && input.values.host != "0.0.0.0" {
-        format!(
-            "<option value=\"{}\" selected>当前命令行值（{}）</option>",
-            escape_html(&input.values.host),
-            escape_html(&input.values.host)
-        )
+    let host_local = checked(!input.values.host_is_custom && input.values.host == "127.0.0.1");
+    let host_all = checked(!input.values.host_is_custom && input.values.host == "0.0.0.0");
+    let host_custom = checked(input.values.host_is_custom);
+    let host_custom_hidden = if input.values.host_is_custom {
+        ""
     } else {
-        String::new()
+        " hidden"
     };
     format!(
         "<details class=\"settings-group settings-disclosure\"{open_attr}>\
@@ -445,11 +418,15 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
          <span class=\"settings-summary-desc\">监听地址、端口与根目录</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
-         <label class=\"settings-field\"><span>监听范围{mark_host}</span>\
-         <select name=\"host\" required>\
-         <option value=\"127.0.0.1\"{host_local}>仅本机（127.0.0.1）</option>\
-         <option value=\"0.0.0.0\"{host_all}>对外开放（0.0.0.0，局域网可访问）</option>\
-         {host_custom_option}</select></label>{panel_host}
+         <div class=\"settings-field settings-host-field\" data-host-field><span>监听范围{mark_host}</span>\
+         <div class=\"settings-host-options\" role=\"radiogroup\" aria-label=\"监听范围\">\
+         <label class=\"settings-host-option\"><input type=\"radio\" name=\"host_choice\" value=\"127.0.0.1\"{host_local}><span>仅本机（127.0.0.1）</span></label>\
+         <label class=\"settings-host-option\"><input type=\"radio\" name=\"host_choice\" value=\"0.0.0.0\"{host_all}><span>对外开放（0.0.0.0，局域网可访问）</span></label>\
+         <label class=\"settings-host-option\"><input type=\"radio\" name=\"host_choice\" value=\"custom\"{host_custom}><span>自定义地址</span></label>\
+         </div>\
+         <div class=\"settings-host-custom\" data-host-custom{host_custom_hidden}>\
+         <input name=\"host\" type=\"text\" value=\"{host}\" placeholder=\"例如 192.168.1.20 或 localhost\" aria-label=\"自定义监听地址\" autocomplete=\"off\" spellcheck=\"false\"></div>\
+         {panel_host}</div>\
          <label class=\"settings-field\"><span>监听端口{mark_port}</span><input name=\"port\" type=\"text\" inputmode=\"numeric\" pattern=\"[0-9]*\" autocomplete=\"off\" value=\"{port}\" required></label>{panel_port}\
          <div class=\"settings-field settings-roots-field\"><span>根目录{mark_root}</span>{roots_editor}</div>{panel_root}\
          </div></details>",
@@ -457,7 +434,9 @@ pub(super) fn settings_service_section(input: &SettingsFormInput<'_>) -> String 
         chevron = input.chevron,
         host_local = host_local,
         host_all = host_all,
-        host_custom_option = host_custom_option,
+        host_custom = host_custom,
+        host_custom_hidden = host_custom_hidden,
+        host = escape_html(&input.values.host),
         port = escape_html(&input.values.port),
         roots_editor = roots_editor,
     )
@@ -556,7 +535,6 @@ pub(super) fn settings_tls_section(input: &SettingsFormInput<'_>) -> String {
          <span class=\"settings-summary-desc\">HTTPS 证书与私钥、移除 TLS、请求日志</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">\
-         <p class=\"settings-path\">{current_tls}</p>\
          <div class=\"settings-field\"><span>TLS 证书{mark_tls_cert}</span>{cert_picker}</div>{panel_tls_cert}\
          <div class=\"settings-field\"><span>TLS 私钥{mark_tls_key}</span>{key_picker}</div>{panel_tls_key}\
          {tls_clear_label}\
@@ -564,7 +542,6 @@ pub(super) fn settings_tls_section(input: &SettingsFormInput<'_>) -> String {
          </div></details>",
         open_attr = input.open_attr,
         chevron = input.chevron,
-        current_tls = escape_html(&input.tls.current),
         cert_picker = cert_picker,
         key_picker = key_picker,
         tls_clear_label = input.tls.clear_label,
@@ -573,8 +550,15 @@ pub(super) fn settings_tls_section(input: &SettingsFormInput<'_>) -> String {
 }
 
 pub(super) fn settings_form_html(input: &SettingsFormInput<'_>) -> String {
+    let restart_code = escape_html(input.live_code.unwrap_or(""));
+    let restart_button = if input.live_code.is_some() {
+        "<button class=\"action primary\" type=\"submit\" name=\"action\" value=\"restart\">保存并重启</button>"
+    } else {
+        ""
+    };
     format!(
         "<form class=\"settings-form\" method=\"post\" enctype=\"multipart/form-data\" action=\"{settings_action}\">{csrf}\
+         <input type=\"hidden\" name=\"restart_code\" value=\"{restart_code}\">\
          {service}\
          {content}\
          {export}\
@@ -586,9 +570,10 @@ pub(super) fn settings_form_html(input: &SettingsFormInput<'_>) -> String {
          {tls}\
          {plugin_section}\
          <div class=\"settings-actions\">\
-         <button class=\"action\" type=\"submit\" name=\"action\" value=\"save\">保存</button>\
-         <button class=\"action primary\" type=\"submit\" name=\"action\" value=\"restart\">保存并重启</button></div></form>",
+         <button class=\"action\" type=\"submit\" name=\"action\" value=\"save\">保存</button>{restart_button}</div></form>",
         csrf = input.csrf,
+        restart_code = restart_code,
+        restart_button = restart_button,
         settings_action = SETTINGS_CLEAN_URL,
         service = settings_service_section(input),
         content = settings_content_section(input),

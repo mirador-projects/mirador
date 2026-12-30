@@ -20,6 +20,8 @@ import {
   readInstancesJson,
   readRuntimeTomlRecords,
   settingsStopPath,
+  settingsProcessLockPath,
+  settingsUnitKey,
   tryReadInstancesJson,
 } from '../runtime-contract.mjs';
 import { findInstanceRowForStart, findRuntimeRecordForInstance, refreshServerRecord } from './runtime.mjs';
@@ -198,9 +200,8 @@ export async function startServer({ root, roots, extraArgs = [], env = {}, setup
       const mainPort = instanceRowPort(instanceRow);
       const configDirPath = instanceRow.config_dir || runtimeRecord.config_dir;
       const stop = async ({
-        writeStopFile = false,
+        keepSettings = false,
         stopGlobalSettings,
-        waitForSettingsExit = true,
       } = {}) => {
         // The runtime code changes when the main process restarts; refresh
         // from the public instance row at stop time (also covers restarts not
@@ -208,15 +209,9 @@ export async function startServer({ root, roots, extraArgs = [], env = {}, setup
         try {
           refreshServerRecord(server);
         } catch { /* main may already be gone; keep the last known code */ }
-        const currentCode = server.runtimeCode || runtimeRecord.code;
+        const settingsUnit = server.unitName || unitName;
+        const settingsActive = Boolean(settingsChildStarted || server.unitSettingsActive);
         const stopGlobal = stopGlobalSettings ?? Boolean(server.globalSettingsActive);
-        if (writeStopFile) {
-          const stopPath = settingsStopPath(configDir, currentCode);
-          try { await writeFile(stopPath, ''); } catch { /* ignore */ }
-        }
-        if (stopGlobal) {
-          try { await writeFile(globalSettingsStopPath(configDir), ''); } catch { /* ignore */ }
-        }
         if (!exited) {
           try { child.kill(); } catch { /* already stopped */ }
           await new Promise((resolve) => {
@@ -225,14 +220,29 @@ export async function startServer({ root, roots, extraArgs = [], env = {}, setup
             setTimeout(resolve, 1500);
           });
         }
-        if (waitForSettingsExit) {
-          const waitUnit = Boolean(settingsChildStarted || writeStopFile || server.unitSettingsActive);
-          if (waitUnit || stopGlobal) {
-            await waitForSettingsProcessesGone(configDir, currentCode, 5000, {
-              unit: waitUnit,
-              global: stopGlobal,
-            });
-          }
+        if (keepSettings) return;
+        await stopSettings();
+      };
+      const stopSettings = async () => {
+        const settingsUnit = server.unitName || unitName;
+        const stopGlobal = Boolean(server.globalSettingsActive);
+        // Settings processes are keyed by unit name and no longer exit with
+        // the main lock, so a stop file is needed whenever a unit settings
+        // process was launched — including links started directly through
+        // `mirador settings-link` which this harness did not observe.
+        const unitLock = settingsProcessLockPath(configDir, settingsUnitKey(settingsUnit));
+        const settingsActive = existsSync(unitLock) || Boolean(settingsChildStarted || server.unitSettingsActive);
+        if (settingsActive) {
+          try { await writeFile(settingsStopPath(configDir, settingsUnitKey(settingsUnit)), ''); } catch { /* ignore */ }
+        }
+        if (stopGlobal) {
+          try { await writeFile(globalSettingsStopPath(configDir), ''); } catch { /* ignore */ }
+        }
+        if (settingsActive || stopGlobal) {
+          await waitForSettingsProcessesGone(configDir, settingsUnit, 5000, {
+            unit: settingsActive,
+            global: stopGlobal,
+          });
         }
         await cleanupConfig(configDir, providedConfigDir);
       };
@@ -252,6 +262,7 @@ export async function startServer({ root, roots, extraArgs = [], env = {}, setup
         settingsUrl: runtimeRecord.settings_origin,
         env,
         stop,
+        stopSettings,
         log: () => log,
       };
       return server;

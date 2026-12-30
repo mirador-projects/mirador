@@ -7,6 +7,8 @@ import {
   runtimeRecordPath,
   settingsProcessLockPath,
   settingsReadyPath,
+  settingsStopPath,
+  settingsUnitKey,
 } from '../../support/runtime-contract.mjs';
 import {
   cleanUrl,
@@ -14,6 +16,7 @@ import {
   linkFileForUnit,
   openLink,
   parseLinkOutput,
+  postSettings,
   readFile,
   readLinkFile,
   readUnitRecord,
@@ -30,6 +33,7 @@ import {
 import {
   freePort,
   holdFlock,
+  nonLoopbackIPv4s,
   releaseFlock,
   readRecords,
   startRun,
@@ -58,18 +62,37 @@ export const feature = {
         noSettings: true,
       });
 
-      // A configured but stopped unit and invalid names have no live instance.
-      await mkdir(join(configDir, 'instances', 'stopped'), { recursive: true });
-      await writeFile(join(configDir, 'instances', 'stopped', 'settings.toml'), 'host = "127.0.0.1"\n');
-      for (const [target, label] of [
-        ['nosuch', 'missing unit'],
-        ['stopped', 'stopped unit'],
-        ['bad name', 'invalid unit name'],
-      ]) {
-        const missing = runCli(binary, ['settings-link', target], { MIRADOR_CONFIG_DIR: configDir });
-        t.eq(`settings-link fails for ${label}`, missing.status, 1);
-        t.includes(`settings-link error for ${label}`, missing.stderr, `找不到运行单元 ${target} 的运行中实例；可用 mirador instances 查看`);
-      }
+      // Missing and invalid unit names fail with the new copy; a configured
+      // stopped unit opens an edit-only settings page.
+      const missing = runCli(binary, ['settings-link', 'nosuch'], { MIRADOR_CONFIG_DIR: configDir });
+      t.eq('settings-link fails for missing unit', missing.status, 1);
+      t.includes('settings-link error for missing unit', missing.stderr, '找不到运行单元 nosuch；可先运行 mirador run nosuch 创建');
+      const invalidName = runCli(binary, ['settings-link', 'bad name'], { MIRADOR_CONFIG_DIR: configDir });
+      t.eq('settings-link fails for invalid unit name', invalidName.status, 1);
+      t.includes('settings-link error for invalid unit name', invalidName.stderr, '运行单元名只能包含字母、数字');
+
+      const stoppedUnit = 'stopped';
+      await mkdir(join(configDir, 'instances', stoppedUnit), { recursive: true });
+      await writeFile(
+        join(configDir, 'instances', stoppedUnit, 'settings.toml'),
+        `host = "127.0.0.1"\nport = 8000\n\n[roots]\ndefault = ${JSON.stringify(ctx.fixtureRoot)}\n`,
+      );
+      const stoppedLinkRun = runCli(binary, ['settings-link', stoppedUnit], { MIRADOR_CONFIG_DIR: configDir });
+      t.eq('settings-link opens a configured stopped unit', stoppedLinkRun.status, 0, stoppedLinkRun.stderr);
+      const stoppedLink = parseLinkOutput(stoppedLinkRun.stdout).link;
+      const stoppedOpened = await openLink(stoppedLink);
+      t.eq('stopped unit settings link redirects with 303', stoppedOpened.status, 303);
+      const stoppedPage = await settingsPage(new URL(stoppedLink).origin, stoppedOpened.cookie);
+      t.eq('stopped unit settings page loads', stoppedPage.status, 200);
+      t.includes('stopped unit page shows the red stopped state', stoppedPage.text, 'class="settings-config-status is-stopped"');
+      t.includes('stopped unit page shows 未运行', stoppedPage.text, '>未运行<');
+      t.includes('stopped unit page still shows the saved root with copy', stoppedPage.text, 'id="settings-running-root"');
+      t.includes('stopped unit page keeps the root copy button', stoppedPage.text, 'data-copy-config="#settings-running-root"');
+      t.excludes('stopped unit page omits the restart button', stoppedPage.text, 'value="restart">保存并重启<');
+      t.includes('stopped unit page keeps the save button', stoppedPage.text, 'value="save">保存<');
+      t.excludes('stopped unit page omits the listener status line', stoppedPage.text, '当前监听');
+      await writeFile(settingsStopPath(configDir, settingsUnitKey(stoppedUnit)), '');
+      await waitFor(async () => !existsSync(settingsProcessLockPath(configDir, settingsUnitKey(stoppedUnit))), { timeout: 5000 });
 
       // --- link output, TTL and hash persistence ---
       const linkRun = runCli(binary, ['settings-link', unit], { MIRADOR_CONFIG_DIR: configDir });
@@ -274,17 +297,73 @@ export const feature = {
       const expiredSession = await settingsPage(browserOrigin, expiring.cookie);
       t.eq('expired link invalidates the existing session', expiredSession.status, 404);
 
-      // Stop the main process; the unit is no longer linkable and settings cleanup runs.
-      // Write the unit stop file explicitly here: stop() defaults to not writing
-      // stop files (RUN-09 covers the main-lock-loss path without one).
-      await server.stop({ writeStopFile: true });
+      // Stop the main process: the unit-scoped settings page stays alive and
+      // reports 未运行 on the next render; the link remains valid until its
+      // expiry/stop file. A fresh settings-link works for the stopped unit.
+      const oldLiveCode = (await waitForUnitRecord(configDir, unit)).code;
+      const stoppedServer = server;
+      await stoppedServer.stop({ keepSettings: true });
       server = null;
-      const cleaned = await waitFor(async () => !existsSync(linkFile), { timeout: 5000 });
-      t.eq('stopping the main process removes the unit link file', cleaned !== null, true);
-      t.eq('stopping the main process clears runtime records', (await readRecords(configDir)).length, 0);
-      const afterStop = runCli(binary, ['settings-link', unit], { MIRADOR_CONFIG_DIR: configDir });
-      t.eq('settings-link fails for the stopped unit', afterStop.status, 1);
-      t.includes('stopped unit error names the missing instance', afterStop.stderr, `找不到运行单元 ${unit} 的运行中实例`);
+      const recordsGone = await waitFor(async () => (await readRecords(configDir)).length === 0, { timeout: 5000 });
+      t.eq('stopping the main process clears runtime records', recordsGone !== null, true);
+      const afterStopLinkRun = runCli(binary, ['settings-link', unit], { MIRADOR_CONFIG_DIR: configDir });
+      t.eq('settings-link works for the stopped unit after main exit', afterStopLinkRun.status, 0, afterStopLinkRun.stderr);
+      const afterStopLink = parseLinkOutput(afterStopLinkRun.stdout).link;
+      const afterStopOrigin = new URL(afterStopLink).origin;
+      const afterStopOpened = await openLink(afterStopLink);
+      t.eq('stopped unit settings link redirects with 303', afterStopOpened.status, 303);
+      const stoppedAfterMain = await settingsPage(afterStopOrigin, afterStopOpened.cookie);
+      t.eq('stopped unit settings page loads after main exit', stoppedAfterMain.status, 200);
+      t.includes('stopped unit page shows the red dot state', stoppedAfterMain.text, 'class="settings-config-status is-stopped"');
+      t.includes('stopped unit page shows 未运行', stoppedAfterMain.text, '>未运行<');
+      t.includes('stopped unit page keeps the saved root copy row', stoppedAfterMain.text, 'data-copy-config="#settings-running-root"');
+      t.excludes('stopped unit page omits 保存并重启', stoppedAfterMain.text, 'value="restart">保存并重启<');
+      t.excludes('stopped unit page omits the listener status line', stoppedAfterMain.text, '当前监听');
+      t.eq('stopped settings page writes no runtime record', (await readRecords(configDir)).length, 0);
+
+      // Stopped page saves work repeatedly (same save-only behavior as before).
+      let stoppedFormHtml = stoppedAfterMain.text;
+      for (const [preview, expected] of [['31', '31M'], ['32', '32M']]) {
+        const saveReply = await postSettings(afterStopOrigin, afterStopOpened.cookie, stoppedFormHtml, { action: 'save', max_preview_value: preview });
+        t.eq(`stopped page save ${preview} redirects`, saveReply.status, 303, saveReply.text);
+        t.includes(`stopped page save ${preview} writes settings`, await readFile(join(configDir, 'instances', unit, 'settings.toml'), 'utf8'), `max_preview = "${expected}"`);
+        const savedPage = await settingsPage(afterStopOrigin, afterStopOpened.cookie);
+        t.includes(`stopped page stays stopped after save ${preview}`, savedPage.text, 'class="settings-config-status is-stopped"');
+        stoppedFormHtml = savedPage.text;
+      }
+
+      // Starting the unit manually makes the next refresh render the running
+      // state on the same settings origin/session (file + live status).
+      const startedPort = await freePort();
+      const restartedChild = await startRun(
+        binary,
+        ['run', unit, '--root', ctx.fixtureRoot, '--host', '127.0.0.1', '--port', String(startedPort)],
+        { configDir },
+      );
+      tlsChildren.push(restartedChild.child);
+      const restartedRecord = await waitForUnitRecord(configDir, unit);
+      const resumedPage = await settingsPage(afterStopOrigin, afterStopOpened.cookie);
+      t.eq('refresh after manual start keeps the same settings page reachable', resumedPage.status, 200);
+      t.includes('refresh after manual start shows 运行中', resumedPage.text, 'id="settings-running-status">运行中<');
+      t.includes('refresh after manual start shows 保存并重启', resumedPage.text, 'value="restart">保存并重启<');
+      t.includes('refresh after manual start keeps the saved root copy row', resumedPage.text, 'data-copy-config="#settings-running-root"');
+      const resumedRestartCode = /name="restart_code" value="([^"]*)"/.exec(resumedPage.text)?.[1] || '';
+      t.eq('refreshed page targets the currently live code', resumedRestartCode, restartedRecord.code);
+
+      // Stale 保存并重启 from the pre-stop running page: the config is saved,
+      // no restart request is written for the newly started instance, and the
+      // old page follows the normal end-of-restart flow.
+      const staleReply = await postSettings(afterStopOrigin, afterStopOpened.cookie, resumedPage.text, { action: 'restart', restart_code: oldLiveCode, max_preview_value: '35' });
+      t.eq('stale save-and-restart redirects after saving', staleReply.status, 303, staleReply.text);
+      t.includes('stale save-and-restart saves the config', await readFile(join(configDir, 'instances', unit, 'settings.toml'), 'utf8'), 'max_preview = "35M"');
+      t.eq('stale save-and-restart leaves the new instance running with its own code', (await readUnitRecord(configDir, unit))?.code, restartedRecord.code);
+      t.eq('stale save-and-restart writes no restart request for the new instance', existsSync(join(configDir, 'run', `${restartedRecord.code}.restart.toml`)), false);
+      t.eq('new instance still serves after the stale restart submit', (await fetch(`http://127.0.0.1:${startedPort}/`)).status, 200);
+      const staleSettingsGone = await waitFor(async () => !existsSync(settingsProcessLockPath(configDir, settingsUnitKey(unit))), { timeout: 5000 });
+      t.eq('stale save-and-restart ends the old settings page as usual', staleSettingsGone !== null, true);
+      t.eq('stale save-and-restart revokes the old link file', existsSync(linkFileForUnit(configDir, unit)), false);
+      await stopChild(restartedChild.child);
+      await stoppedServer.stopSettings();
 
       // --- TLS settings origin ---
       const tlsConfig = join(temp, 'config-tls');
@@ -316,9 +395,86 @@ export const feature = {
       const tlsPage = await settingsPage(tlsOrigin, tlsOpened.cookie);
       t.eq('TLS unit settings page loads over HTTP', tlsPage.status, 200);
       t.includes('TLS unit settings page shows the unit name', tlsPage.text, 'id="settings-unit-name"');
-      t.includes('TLS unit settings page still reports the main origin as HTTPS', tlsPage.text, '当前监听：HTTPS');
+      t.excludes('TLS unit settings page omits the listener status line', tlsPage.text, '当前监听');
+      t.includes('TLS unit settings page keeps the saved TLS cert path', tlsPage.text, 'name="tls_cert_path"');
       await stopChild(tlsServer.child);
       await waitFor(async () => (await readRecords(tlsConfig)).length === 0, { timeout: 5000 });
+      // The TLS run unit was started as a raw child; the settings page stays
+      // alive after its main process exits, so stop it explicitly.
+      await writeFile(settingsStopPath(tlsConfig, settingsUnitKey(tlsUnit)), '');
+      await waitFor(
+        async () => !existsSync(settingsProcessLockPath(tlsConfig, settingsUnitKey(tlsUnit))),
+        { timeout: 5000 },
+      );
+
+      // --- LAN settings page: --host 0.0.0.0 and an explicit local IPv4 ---
+      const lanConfig = join(temp, 'config-lan');
+      const lanUnit = 'lan-unit';
+      const lanServer = await startServer({
+        root: ctx.fixtureRoot,
+        unitName: lanUnit,
+        configDir: lanConfig,
+        noSettings: true,
+      });
+      try {
+        const lanIPv4s = nonLoopbackIPv4s();
+        t.eq('test host has a non-loopback IPv4 for settings-link', lanIPv4s.length > 0, true, JSON.stringify(lanIPv4s));
+        const lanRun = runCli(binary, ['settings-link', lanUnit, '--host', '0.0.0.0'], { MIRADOR_CONFIG_DIR: lanConfig });
+        t.eq('settings-link --host 0.0.0.0 exits 0', lanRun.status, 0, lanRun.stderr);
+        const lan = parseLinkOutput(lanRun.stdout);
+        const lanUrl = new URL(lan.link);
+        t.eq(
+          'LAN settings link uses a local non-loopback IPv4 over HTTP',
+          [lanIPv4s.includes(lanUrl.hostname), Number(lanUrl.port) > 0, lanUrl.protocol],
+          [true, true, 'http:'],
+          lan.link,
+        );
+        t.excludes('LAN settings link does not expose the wildcard', lan.link, '0.0.0.0');
+        t.includes('LAN settings link carries the settings marker', lan.link, '__mirador=settings');
+        t.includes(
+          'LAN settings link prints the network warning',
+          lanRun.stderr,
+          'warning: settings page is reachable from the network over plain HTTP; anyone with the link can change settings; use --host 127.0.0.1 for local-only access',
+        );
+        const lanRecord = await waitForUnitRecord(lanConfig, lanUnit);
+        t.eq('LAN settings runtime record uses the IPv4 origin', lanRecord.settings_origin, lanUrl.origin);
+        const lanInstances = JSON.parse(
+          runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: lanConfig }).stdout,
+        );
+        t.eq(
+          'instances settings address uses the IPv4 origin',
+          lanInstances.find((row) => row.unit === lanUnit)?.settings_origin,
+          lanUrl.origin,
+        );
+        const lanOpened = await openLink(lan.link);
+        t.eq('LAN settings link exchanges a session over IPv4', lanOpened.status, 303);
+        for (const part of ['Path=/settings', 'HttpOnly', 'SameSite=Strict']) {
+          t.includes(`LAN settings cookie contains ${part}`, lanOpened.setCookie, part);
+        }
+        t.eq('LAN settings cookie is not Secure over LAN HTTP', lanOpened.setCookie.includes('Secure'), false);
+        const lanPage = await settingsPage(lanUrl.origin, lanOpened.cookie);
+        t.eq('LAN settings page loads over IPv4', lanPage.status, 200);
+        t.includes('LAN settings page shows the run unit', lanPage.text, 'id="settings-unit-name"');
+        t.eq('LAN settings page does not serve root files', await statusOnly(`${lanUrl.origin}/hello.md`), 404);
+
+        const pinned = lanIPv4s[0];
+        const pinnedRun = runCli(binary, ['settings-link', lanUnit, '--host', pinned], { MIRADOR_CONFIG_DIR: lanConfig });
+        t.eq('settings-link accepts a specific local IPv4', pinnedRun.status, 0, pinnedRun.stderr);
+        const pinnedUrl = new URL(parseLinkOutput(pinnedRun.stdout).link);
+        t.eq('specific IPv4 is printed as-is', [pinnedUrl.hostname, pinnedUrl.protocol], [pinned, 'http:']);
+        t.eq('specific IPv4 link opens a session', (await openLink(pinnedUrl.href)).status, 303);
+        t.includes(
+          'specific IPv4 settings link warns when network exposed',
+          pinnedRun.stderr,
+          'warning: settings page is reachable from the network over plain HTTP',
+        );
+
+        const badRun = runCli(binary, ['settings-link', lanUnit, '--host', '192.0.2.123'], { MIRADOR_CONFIG_DIR: lanConfig });
+        t.eq('unassigned settings bind address fails', badRun.status, 1);
+        t.includes('unassigned settings bind error', badRun.stderr, '无法启动设置页');
+      } finally {
+        await lanServer.stop();
+      }
 
       // --- failure: an existing settings process that will not exit ---
       const blockedConfig = join(temp, 'config-blocked');
@@ -360,58 +516,26 @@ export const feature = {
       // `ERROR:<message>` through the atomic ready file.
       const errorConfig = join(temp, 'config-ready-error');
       const errorUnit = 'broken-unit';
-      const errorCode = 'errunit1';
-      await mkdir(join(errorConfig, 'instances', errorUnit), { recursive: true });
-      const errorUnitDir = await realpath(join(errorConfig, 'instances', errorUnit));
-      await mkdir(runtimeLockDir(errorConfig), { recursive: true });
-      const errorLock = instanceLockPath(errorConfig, errorCode);
-      await writeFile(errorLock, '');
-      await writeFile(
-        runtimeRecordPath(errorConfig, errorCode),
-        [
-          `code = "${errorCode}"`,
-          `profile = "${errorUnit}"`,
-          'pid = 4242',
-          'started_unix = 1',
-          'version = "test"',
-          `roots = [{ name = "default", path = ${JSON.stringify(ctx.fixtureRoot)} }]`,
-          `config_dir = ${JSON.stringify(errorUnitDir)}`,
-          `lock_path = ${JSON.stringify(errorLock)}`,
-          'main_origin = "http://127.0.0.1:1"',
-          'main_port = 1',
-          'settings_origin = ""',
-          '',
-        ].join('\n'),
+      const errorUnitDir = join(errorConfig, 'instances', errorUnit);
+      await mkdir(errorUnitDir, { recursive: true });
+      const errorLegacyText = `root = ${JSON.stringify(ctx.fixtureRoot)}\n`;
+      await writeFile(join(errorUnitDir, 'settings.toml'), errorLegacyText);
+      const errorKey = settingsUnitKey(errorUnit);
+      const errorLink = runCli(binary, ['settings-link', errorUnit], { MIRADOR_CONFIG_DIR: errorConfig });
+      t.eq('settings-link fails when the stopped config is invalid', errorLink.status, 1);
+      t.includes(
+        'stopped config ERROR text is surfaced by settings-link',
+        errorLink.stderr,
+        '无法启动设置页：运行单元配置仍是旧格式（root 字段）',
       );
-      const errorHolder = await holdFlock(errorLock);
-      try {
-        const errorLink = runCli(binary, ['settings-link', errorUnit], { MIRADOR_CONFIG_DIR: errorConfig });
-        t.eq('settings-link fails when the settings process reports a ready error', errorLink.status, 1);
-        t.includes(
-          'ready ERROR text is surfaced by settings-link',
-          errorLink.stderr,
-          '无法启动设置页：运行记录缺少当前生效配置',
-        );
-        t.eq('ready ERROR leaves no link file', existsSync(linkFileForUnit(errorConfig, errorUnit)), false);
-        t.eq('ready ERROR cleans the ready file', existsSync(settingsReadyPath(errorConfig, errorCode)), false);
-        t.eq(
-          'ready ERROR removes the settings process lock',
-          existsSync(settingsProcessLockPath(errorConfig, errorCode)),
-          false,
-        );
-        const errorRecordAfter = await readUnitRecord(errorConfig, errorUnit);
-        t.eq('ready ERROR keeps the settings origin empty', errorRecordAfter?.settings_origin, '');
-        const errorInstances = JSON.parse(
-          runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: errorConfig }).stdout,
-        );
-        t.eq(
-          'instances reports settings not started after a ready error',
-          errorInstances.find((row) => row.unit === errorUnit)?.settings_started,
-          false,
-        );
-      } finally {
-        await releaseFlock(errorHolder);
-      }
+      t.eq('stopped config ERROR leaves no link file', existsSync(linkFileForUnit(errorConfig, errorUnit)), false);
+      t.eq('stopped config ERROR leaves settings untouched', await readFile(join(errorUnitDir, 'settings.toml'), 'utf8'), errorLegacyText);
+      t.eq('stopped config ERROR cleans the ready file', existsSync(settingsReadyPath(errorConfig, errorKey)), false);
+      t.eq(
+        'stopped config ERROR removes the settings process lock',
+        existsSync(settingsProcessLockPath(errorConfig, errorKey)),
+        false,
+      );
 
       // --- failure: the settings process exits before publishing a ready file ---
       // Blocking the ready path with a directory makes the child fail after
@@ -426,7 +550,8 @@ export const feature = {
       });
       try {
         const earlyRecord = await waitForUnitRecord(earlyConfig, 'early');
-        await mkdir(settingsReadyPath(earlyConfig, earlyRecord.code));
+        const earlyKey = settingsUnitKey('early');
+        await mkdir(settingsReadyPath(earlyConfig, earlyKey));
         const earlyLink = runCli(binary, ['settings-link', 'early'], { MIRADOR_CONFIG_DIR: earlyConfig });
         t.eq('settings-link fails when the settings process exits early', earlyLink.status, 1);
         t.includes(
@@ -436,7 +561,7 @@ export const feature = {
         );
         t.eq(
           'early settings-process exit removes its process lock',
-          existsSync(settingsProcessLockPath(earlyConfig, earlyRecord.code)),
+          existsSync(settingsProcessLockPath(earlyConfig, earlyKey)),
           false,
         );
         const earlyRecordAfter = await readUnitRecord(earlyConfig, 'early');
@@ -447,7 +572,7 @@ export const feature = {
         );
         t.eq(
           'early settings-process exit leaves no ready temp file',
-          existsSync(join(earlyConfig, 'run', `${earlyRecord.code}.settings.toml.tmp`)),
+          existsSync(join(earlyConfig, 'run', `${earlyKey}.settings.toml.tmp`)),
           false,
         );
         t.eq(

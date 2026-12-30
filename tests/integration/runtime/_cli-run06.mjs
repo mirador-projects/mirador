@@ -8,6 +8,7 @@ import {
   freeMainWithNext,
   freePort,
   httpsRequest,
+  nonLoopbackIPv4s,
   occupyPort,
   readRecords,
   firstRoot,
@@ -52,35 +53,48 @@ export const feature = {
     const canonicalRoot = await realpath(root);
     const temp = ctx.fixtureTempDir;
     try {
-      // --- port 0 binds a real main port and serves HTML on that origin ---
-      const cfgZero = join(temp, 'cfg-zero');
-      const zero = await start(
-        ['run', 'zero', '--root', root, '--host', '127.0.0.1', '--port', '0'],
-        cfgZero,
+      // --- a fixed custom port binds and serves HTML on that origin ---
+      const customPort = await freePort();
+      const cfgCustom = join(temp, 'cfg-custom-port');
+      const custom = await start(
+        ['run', 'custom', '--root', root, '--host', '127.0.0.1', '--port', String(customPort)],
+        cfgCustom,
       );
-      const mainZero = Number(zero.record.main_port);
-      t.eq('port 0 records the actual main port', mainZero > 0, true);
-      t.eq('record main_origin uses the actual port', zero.record.main_origin, `http://127.0.0.1:${mainZero}`);
-      t.includes('banner reports the actual main listener', zero.out(), `listen:      http://127.0.0.1:${mainZero}`);
+      const mainCustom = Number(custom.record.main_port);
+      t.eq('custom port records the requested main port', mainCustom, customPort);
+      t.eq('record main_origin uses the requested port', custom.record.main_origin, `http://127.0.0.1:${mainCustom}`);
+      t.includes('banner reports the requested main listener', custom.out(), `listen:      http://127.0.0.1:${mainCustom}`);
       for (const removed of ['html:', 'safe:', 'trust:', 'security:']) {
-        t.excludes(`banner omits removed ${removed}`, zero.out(), removed);
+        t.excludes(`banner omits removed ${removed}`, custom.out(), removed);
       }
       t.eq(
         'record omits removed trust fields',
-        ['html_port', 'trusted', 'security_level'].some((key) => key in zero.record),
+        ['html_port', 'trusted', 'security_level'].some((key) => key in custom.record),
         false,
       );
-      let settings = await readSettings(cfgZero, 'zero');
-      t.eq('settings keep port 0 after binding', settings.fields.port, 0);
+      let settings = await readSettings(cfgCustom, 'custom');
+      t.eq('settings keep the requested fixed port', settings.fields.port, customPort);
       t.eq('settings persist no html_port', 'html_port' in settings.fields, false);
-      t.eq('main origin serves the root', (await fetch(`http://127.0.0.1:${mainZero}/hello.md`)).status, 200);
-      const html = await fetch(`http://127.0.0.1:${mainZero}/page.html`, {
+      t.eq('main origin serves the root', (await fetch(`http://127.0.0.1:${mainCustom}/hello.md`)).status, 200);
+      const html = await fetch(`http://127.0.0.1:${mainCustom}/page.html`, {
         redirect: 'manual',
         headers: NAV_HEADERS,
       });
       t.eq('HTML is served directly on the main origin', html.status, 200);
       t.includes('HTML response is the raw document', await html.text(), 'RUN-06 HTML');
-      await stopChild(zero.child);
+      await stopChild(custom.child);
+
+      // --- port 0 is rejected for run units (setting processes still use 0) ---
+      const cfgZero = join(temp, 'cfg-zero');
+      const zeroReject = runCli(
+        ctx.binary,
+        ['run', 'zero', '--root', root, '--host', '127.0.0.1', '--port', '0'],
+        { MIRADOR_CONFIG_DIR: cfgZero },
+      );
+      t.eq('--port 0 is rejected', zeroReject.status, 2);
+      t.includes('--port 0 error explains the valid range', zeroReject.stderr, '监听端口必须是 1–65535 的整数');
+      t.eq('--port 0 writes no settings', existsSync(join(cfgZero, 'instances', 'zero', 'settings.toml')), false);
+      t.eq('--port 0 writes no runtime record', (await readRecords(cfgZero)).length, 0);
 
       // --- occupied main port: error, config side effects, no record ---
       const cfgConflict = join(temp, 'cfg-conflict');
@@ -159,6 +173,8 @@ export const feature = {
       // --- 0.0.0.0 warning ---
       const cfgWarn = join(temp, 'cfg-warn');
       const warnPort = await freePort();
+      const localIPv4s = nonLoopbackIPv4s();
+      t.eq('test host has a non-loopback IPv4 for the 0.0.0.0 scenario', localIPv4s.length > 0, true, JSON.stringify(localIPv4s));
       const warn = await start(
         ['run', 'warn', '--root', root, '--host', '0.0.0.0', '--port', String(warnPort)],
         cfgWarn,
@@ -166,10 +182,22 @@ export const feature = {
       t.includes(
         '0.0.0.0 prints the network exposure warning',
         warn.err(),
-        'warning: listening on 0.0.0.0 exposes the configured roots to the network; use --host 127.0.0.1 for local-only access',
+        'warning: listening on all interfaces exposes the configured roots to the network; use --host 127.0.0.1 for local-only access',
       );
-      t.eq('0.0.0.0 main_origin keeps the bind address', warn.record.main_origin, `http://0.0.0.0:${warnPort}`);
-      t.includes('0.0.0.0 banner reports the bind address', warn.out(), `listen:      http://0.0.0.0:${warnPort}`);
+      t.excludes('0.0.0.0 warning no longer prints the wildcard address', warn.err(), 'listening on 0.0.0.0');
+      const warnUrl = new URL(warn.record.main_origin);
+      t.eq(
+        '0.0.0.0 main_origin uses a local non-loopback IPv4',
+        [localIPv4s.includes(warnUrl.hostname), warnUrl.port],
+        [true, String(warnPort)],
+        warn.record.main_origin,
+      );
+      t.excludes('0.0.0.0 main_origin does not expose the wildcard', warn.record.main_origin, '0.0.0.0');
+      t.includes('0.0.0.0 banner reports the resolved IPv4 origin', warn.out(), `listen:      ${warn.record.main_origin}`);
+      t.excludes('0.0.0.0 banner contains no wildcard address', warn.out(), '0.0.0.0');
+      const warnInstances = JSON.parse(runCli(ctx.binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: cfgWarn }).stdout);
+      t.eq('instances main address uses the resolved IPv4', warnInstances.find((row) => row.unit === 'warn')?.main_origin, warn.record.main_origin);
+      t.eq('0.0.0.0 listener is reachable via the resolved IPv4', (await fetch(`http://${warnUrl.hostname}:${warnPort}/hello.md`)).status, 200);
       t.eq('0.0.0.0 listener is reachable via loopback', (await fetch(`http://127.0.0.1:${warnPort}/hello.md`)).status, 200);
       await stopChild(warn.child);
 
@@ -182,7 +210,7 @@ export const feature = {
         const badCfg = join(temp, `cfg-${unitName}`);
         const failed = runCli(
           ctx.binary,
-          ['run', unitName, ...extraArgs, '--port', '0'],
+          ['run', unitName, ...extraArgs, '--port', String(await freePort())],
           { MIRADOR_CONFIG_DIR: badCfg },
         );
         t.eq(`${unitName} fails before binding`, failed.status, 1);

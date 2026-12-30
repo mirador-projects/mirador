@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { chmod, stat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { withServer, fetchText } from '../../support/harness.mjs';
+import { withServer, fetchText, freePort } from '../../support/harness.mjs';
 import {
   emptySection,
   realClick,
@@ -297,7 +297,7 @@ export async function runBrw03(t, ctx) {
         const lockedCfg = join(ctx.fixtureTempDir, 'cfg-brw03-locked');
         const locked = spawnSync(
           ctx.binary,
-          ['run', 'brw03-locked-root', '--root', lockedRoot, '--port', '0'],
+          ['run', 'brw03-locked-root', '--root', lockedRoot, '--port', String(await freePort())],
           {
             env: { ...process.env, MIRADOR_CONFIG_DIR: lockedCfg },
             encoding: 'utf8',

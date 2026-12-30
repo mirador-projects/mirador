@@ -8,13 +8,19 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware;
 use axum::response::Response;
 use axum::routing::{any, get};
+use clap::Parser as _;
 use tower_http::compression::CompressionLayer;
 
+use crate::cli::Cli;
 use crate::fsutil::{self, LockMode};
 use crate::instance::{self, RuntimeContext};
+use crate::net_addr;
 use crate::plugin::{PluginHost, PluginHostEnv};
+use crate::roots::RootSet;
+use crate::settings::{self, EffectiveSettings};
 use crate::settings_link;
 
+use super::super::addr::format_addr;
 use super::super::asset_routes::with_settings_assets;
 use super::super::boot::shutdown_signal;
 use super::super::http::plain_error;
@@ -106,88 +112,85 @@ impl Drop for SettingsStartupCleanup {
     }
 }
 
-/// Everything the settings process needs after binding its port.
-pub(super) struct SettingsRun {
-    state: AppState,
-    runtime: Arc<RuntimeSettings>,
-    runtime_ctx: Arc<RuntimeContext>,
-    listener: tokio::net::TcpListener,
-    settings_origin: String,
-    settings_port: u16,
-}
-
-/// Resolve the runtime record into a bound listener, TLS acceptor and app
-/// state for the settings origin.
-pub(super) async fn prepare_settings_run(
+/// Build the settings-page runtime for one run unit from `settings.toml`.
+///
+/// The process is unit-scoped, not launch-scoped: a run unit may be stopped or
+/// restarted while the settings page stays open, and every page render/save
+/// re-reads the file and re-checks the live state. `settings.toml` is the
+/// single source of truth; the live record is only used for the status, the
+/// default-root fallback when the file has no roots, and restart targeting.
+fn unit_settings_runtime(
     base_dir: &Path,
-    record: &instance::RuntimeRecord,
-) -> anyhow::Result<SettingsRun> {
-    let effective = record
-        .effective
-        .clone()
-        .ok_or_else(|| anyhow::anyhow!("运行记录缺少当前生效配置"))?;
-    let roots = record.roots.clone();
-    let config_dir = record
-        .config_dir
+    unit_name: &str,
+) -> anyhow::Result<(Arc<RuntimeSettings>, AppState)> {
+    let location = instance::location_for_run_unit(base_dir, unit_name)?;
+    let settings_path = location.settings_path();
+    if !settings_path.is_file() {
+        anyhow::bail!("找不到运行单元 {unit_name}；可先运行 mirador run {unit_name} 创建");
+    }
+    let stored = settings::load_stored_checked(&settings_path)?;
+    let live = instance::find_live_run_unit(base_dir, unit_name);
+    let fallback = live
         .as_ref()
+        .map(|record| record.roots.clone())
+        .unwrap_or_else(|| {
+            crate::roots::default_root_set()
+                .unwrap_or_else(|_| RootSet::single_default(base_dir.to_path_buf()))
+        });
+    let fallback_root = fallback
+        .primary_path()
         .map(PathBuf::from)
-        .ok_or_else(|| anyhow::anyhow!("运行记录缺少配置目录"))?;
-    let location = instance::InstanceLocation {
-        config_id: record
-            .config_id
-            .clone()
-            .or_else(|| record.profile.clone())
-            .unwrap_or_else(|| "profile".to_string()),
-        config_dir,
-        name: record
-            .profile
-            .clone()
-            .unwrap_or_else(|| record.code.clone()),
-    };
-    let runtime_ctx = Arc::new(RuntimeContext::new(
-        base_dir.to_path_buf(),
-        roots.clone(),
-        record.code.clone(),
-        PathBuf::from(&record.lock_path),
-        location,
-    ));
-    let (listener, settings_port) = bind_settings()
-        .await
-        .ok_or_else(|| anyhow::anyhow!("无法绑定设置页端口"))?;
-    // The settings process only listens on loopback, so its link is always
-    // plain HTTP: a self-signed certificate would make the browser warn on
-    // 127.0.0.1 without protecting any network traffic. The main instance keeps
-    // its own TLS origin; `listening_tls` below reports the main listener's
-    // scheme so the settings page still shows the real running state.
-    let main_tls = record.main_origin.starts_with("https://");
-    let settings_origin = format!("http://127.0.0.1:{settings_port}");
+        .unwrap_or_else(|| base_dir.to_path_buf());
+    let default_cli = Cli::try_parse_from(["mirador"]).expect("built-in CLI defaults must parse");
+    let defaults = EffectiveSettings::from_cli(&default_cli, &fallback_root);
+    let mut effective = settings::effective_from_stored(&stored, &defaults);
+    if stored
+        .roots
+        .as_ref()
+        .and_then(settings::root_set_from_map)
+        .is_none()
+    {
+        effective.roots = fallback;
+    }
+    effective.tls_cert = stored.tls_cert.as_ref().map(PathBuf::from);
+    effective.tls_key = stored.tls_key.as_ref().map(PathBuf::from);
+    let roots = effective.roots.clone();
     let max_preview_bytes =
         crate::cli::parse_size_for(&effective.max_preview, "--max-preview").unwrap_or(0);
     let export_max_bytes =
         crate::cli::parse_size_for(&effective.export_max_bytes, "--export-max-bytes").unwrap_or(0);
-    let limits = effective
-        .limits()
-        .map_err(|message| anyhow::anyhow!("资源限制配置无效：{message}"))?;
-    let plugin_env = PluginHostEnv::for_config_dir(&runtime_ctx.base_dir);
+    // Invalid stored limits can still be opened and fixed on the settings page;
+    // the page does not serve content, so default limits are safe placeholders
+    // until the form is saved with valid values.
+    let limits = effective.limits().unwrap_or_default();
+    let plugin_env = PluginHostEnv::for_config_dir(base_dir);
     let plugins = Arc::new(
         PluginHost::load_with_env(&plugin_env, &effective.plugins)
             .with_format_limits(limits.format),
     );
+    let key = instance::settings_unit_key(unit_name);
+    let runtime_ctx = Arc::new(RuntimeContext::new(
+        base_dir.to_path_buf(),
+        roots.clone(),
+        key.clone(),
+        instance::lock_path_for_code(base_dir, &key),
+        location,
+    ));
     let runtime = Arc::new(RuntimeSettings {
         snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
             startup: effective.clone(),
             effective: effective.clone(),
             running: RunningState {
                 roots: roots.clone(),
-                main_port: record.main_port,
+                main_port: live.as_ref().map(|record| record.main_port).unwrap_or(0),
             },
-            listening_tls: main_tls,
-            default_root: record.default_root.clone(),
+            listening_tls: false,
+            default_root: live.and_then(|record| record.default_root),
         })),
         csrf: random_nonce(),
         settings_sessions: Arc::new(Mutex::new(HashMap::new())),
         restart: Arc::new(tokio::sync::Notify::new()),
-        instance: runtime_ctx.clone(),
+        instance: runtime_ctx,
         save_lock: Arc::new(tokio::sync::Mutex::new(())),
     });
     let state = AppState::with_roots(roots, max_preview_bytes)
@@ -199,17 +202,9 @@ pub(super) async fn prepare_settings_run(
         )
         .with_limits(limits)
         .with_archive_max_depth(effective.archive_max_depth)
-        .with_listen_ports(record.main_port)
         .with_runtime(runtime.clone())
         .with_plugins(plugins);
-    Ok(SettingsRun {
-        state,
-        runtime,
-        runtime_ctx,
-        listener,
-        settings_origin,
-        settings_port,
-    })
+    Ok((runtime, state))
 }
 
 /// Write the settings link + expiry into the ready file the launcher waits on.
@@ -241,17 +236,16 @@ pub(super) fn write_ready_file(
 }
 
 /// Stop serving when the link expires, the stop file appears and — for run-unit
-/// settings — a restart is requested or the main instance lock has been gone
-/// for three ticks. The global settings process passes `None` for both and
-/// therefore only watches the stop file and its link expiry.
+/// settings — a restart is requested. Settings processes no longer watch the
+/// main instance lock: a run-unit page stays reachable across stop/restart and
+/// reports the live state on every render. The global settings process passes
+/// `None` for the restart signal.
 async fn settings_shutdown_loop(
     restart: Option<Arc<tokio::sync::Notify>>,
     stop_path: PathBuf,
-    main_lock: Option<PathBuf>,
     expires_unix: u64,
 ) {
     let mut tick = tokio::time::interval(Duration::from_millis(150));
-    let mut main_lock_misses = 0;
     loop {
         tokio::select! {
             _ = shutdown_signal() => break,
@@ -259,16 +253,6 @@ async fn settings_shutdown_loop(
             _ = tick.tick() => {
                 if stop_path.exists() || settings_link::now_unix() >= expires_unix {
                     break;
-                }
-                if let Some(main_lock) = &main_lock {
-                    if instance::runtime_lock_held(main_lock) {
-                        main_lock_misses = 0;
-                    } else {
-                        main_lock_misses += 1;
-                        if main_lock_misses >= 3 {
-                            break;
-                        }
-                    }
                 }
             }
         }
@@ -284,63 +268,74 @@ async fn wait_for_restart(restart: &Option<Arc<tokio::sync::Notify>>) {
 }
 
 /// Run-unit settings process shutdown: restart request, stop file, link expiry
-/// or a gone main instance (three ticks).
+/// or a shutdown signal.
 pub(super) async fn settings_shutdown(
     restart: Arc<tokio::sync::Notify>,
     stop_path: PathBuf,
-    main_lock: PathBuf,
     expires_unix: u64,
 ) {
-    settings_shutdown_loop(Some(restart), stop_path, Some(main_lock), expires_unix).await;
+    settings_shutdown_loop(Some(restart), stop_path, expires_unix).await;
 }
 
 /// Global settings process shutdown: signal, stop file or link expiry only.
 pub(super) async fn global_settings_shutdown(stop_path: PathBuf, expires_unix: u64) {
-    settings_shutdown_loop(None, stop_path, None, expires_unix).await;
+    settings_shutdown_loop(None, stop_path, expires_unix).await;
 }
 
 pub async fn run_settings_process(
     base_dir: PathBuf,
-    record: instance::RuntimeRecord,
+    unit_name: String,
     ready_file: PathBuf,
+    host: String,
 ) -> anyhow::Result<()> {
-    let lock_path = instance::settings_process_lock_path(&base_dir, &record.code);
+    let key = instance::settings_unit_key(&unit_name);
+    let lock_path = instance::settings_process_lock_path(&base_dir, &key);
     let _process_lock = SettingsProcessLock::acquire(&lock_path)?;
-    let prepared = prepare_settings_run(&base_dir, &record).await?;
-    let link_path = prepared.runtime_ctx.link_path();
+    let (runtime, state) = unit_settings_runtime(&base_dir, &unit_name)?;
+    let output_host = net_addr::resolve_output_host(&host)?;
+    let (listener, port) = bind_settings(&host)
+        .await
+        .ok_or_else(|| anyhow::anyhow!("无法绑定设置页端口"))?;
+    let settings_origin = format!("http://{}", format_addr(&output_host, port));
+    let link_path = runtime.instance.link_path();
     let generated = settings_link::generate_at_path(&link_path)?;
     let generated_hash = settings_link::load_active(&link_path).map(|record| record.hash);
-    let stop_path = instance::settings_stop_path(&base_dir, &record.code);
+    let stop_path = instance::settings_stop_path(&base_dir, &key);
     let ready_path = ready_file.clone();
-    let _cleanup =
-        SettingsStartupCleanup::new(ready_file, stop_path.clone(), link_path, generated_hash)
-            .with_origin(base_dir.clone(), record.code.clone());
-    let _ = instance::update_runtime_settings_origin(
-        &base_dir,
-        &record.code,
-        &prepared.settings_origin,
-        Some(prepared.settings_port),
-    );
-    write_ready_file(&ready_path, &prepared.settings_origin, &generated)?;
+    let live_code = instance::find_live_run_unit(&base_dir, &unit_name).map(|record| record.code);
+    let mut cleanup =
+        SettingsStartupCleanup::new(ready_file, stop_path.clone(), link_path, generated_hash);
+    if let Some(code) = live_code {
+        // Keep `instances` showing the settings-page address while the unit was
+        // running when the page started; stopped pages have no runtime record.
+        let _ = instance::update_runtime_settings_origin(
+            &base_dir,
+            &code,
+            &settings_origin,
+            Some(port),
+        );
+        cleanup = cleanup.with_origin(base_dir.clone(), code);
+    }
+    let _cleanup = cleanup;
+    write_ready_file(&ready_path, &settings_origin, &generated)?;
 
-    let app = settings_app(prepared.state);
-    let shutdown = settings_shutdown(
-        prepared.runtime.restart.clone(),
-        stop_path,
-        PathBuf::from(&record.lock_path),
-        generated.expires_unix,
-    );
-    let result = axum::serve(prepared.listener, app)
+    let app = settings_app(state);
+    let shutdown = settings_shutdown(runtime.restart.clone(), stop_path, generated.expires_unix);
+    let result = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown)
         .await;
     result?;
     Ok(())
 }
 
-/// The settings origin is an on-demand, link-addressed process: bind loopback
-/// on an OS-assigned ephemeral port; the generated link carries the actual port.
-pub(super) async fn bind_settings() -> Option<(tokio::net::TcpListener, u16)> {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.ok()?;
+/// The settings origin is an on-demand, link-addressed process: bind the
+/// requested host on an OS-assigned ephemeral port; the generated link carries
+/// the actual port. `0.0.0.0` requires a concrete IPv4 in the link (see
+/// [`net_addr::resolve_output_host`]).
+pub(super) async fn bind_settings(host: &str) -> Option<(tokio::net::TcpListener, u16)> {
+    let listener = tokio::net::TcpListener::bind(format_addr(host, 0))
+        .await
+        .ok()?;
     let port = listener.local_addr().ok()?.port();
     Some((listener, port))
 }

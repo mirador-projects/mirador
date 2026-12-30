@@ -30,6 +30,8 @@ pub struct Options {
     pub unit: String,
     pub code: String,
     pub global: bool,
+    /// Simulate a live run unit (runtime record + held main lock).
+    pub running: bool,
     pub port: u16,
     pub listening_tls: bool,
     pub tls_cert: Option<PathBuf>,
@@ -45,6 +47,7 @@ impl Default for Options {
             unit: "unit-a".to_string(),
             code: "abcd2345".to_string(),
             global: false,
+            running: true,
             port: 8000,
             listening_tls: false,
             tls_cert: None,
@@ -62,6 +65,12 @@ pub struct Harness {
     pub settings_path: PathBuf,
     pub link_path: PathBuf,
     pub runtime: Arc<RuntimeSettings>,
+    pub unit: String,
+    pub live_code: Option<String>,
+    runtime_record_path: PathBuf,
+    main_lock_path: PathBuf,
+    main_lock: Option<std::fs::File>,
+    pub port: u16,
     pub app: Router,
     pub main_app: Router,
 }
@@ -102,13 +111,15 @@ impl Harness {
         let settings_path = instance_dir.join("settings.toml");
         let link_path = instance_dir.join("settings-link.toml");
 
-        let args = vec![
+        let mut args = vec![
             "mirador".to_string(),
             "--root".to_string(),
             root.to_string_lossy().to_string(),
-            "--port".to_string(),
-            opts.port.to_string(),
         ];
+        if opts.port > 0 {
+            args.push("--port".to_string());
+            args.push(opts.port.to_string());
+        }
         let cli = Cli::try_parse_from(args).expect("built-in CLI defaults must parse");
         let mut effective = EffectiveSettings::from_cli(&cli, &root);
         let mut roots = RootSet::single_default(root.clone());
@@ -137,10 +148,50 @@ impl Harness {
             settings::save_stored_to(&settings_path, &effective.to_stored())
                 .expect("write initial settings.toml");
         }
+        let run_dir = base_dir.join("run");
+        std::fs::create_dir_all(run_dir.join("locks")).unwrap();
+        let runtime_record_path = run_dir.join(format!("{}.toml", opts.code));
+        let main_lock_path = run_dir.join("locks").join(format!("{}.lock", opts.code));
+        let mut main_lock = None;
+        let live_code = if !opts.global && opts.running {
+            let file = mirador::fsutil::open_lock(&main_lock_path).unwrap();
+            mirador::fsutil::acquire_lock(&file, mirador::fsutil::LockMode::Immediate).unwrap();
+            let record = mirador::instance::RuntimeRecord {
+                code: opts.code.clone(),
+                profile: Some(opts.unit.clone()),
+                pid: 4242,
+                started_unix: 1,
+                version: "test".to_string(),
+                roots: roots.clone(),
+                default_root: Some(root.to_string_lossy().to_string()),
+                config_id: Some(opts.unit.clone()),
+                config_dir: Some(instance_dir.to_string_lossy().to_string()),
+                settings_path: Some(settings_path.to_string_lossy().to_string()),
+                lock_path: main_lock_path.to_string_lossy().to_string(),
+                main_origin: format!("http://127.0.0.1:{}", opts.port),
+                main_port: opts.port,
+                settings_origin: String::new(),
+                settings_port: None,
+                effective: Some(effective.clone()),
+            };
+            std::fs::write(
+                &runtime_record_path,
+                toml::to_string(&record).expect("serialize runtime record"),
+            )
+            .unwrap();
+            main_lock = Some(file);
+            Some(opts.code.clone())
+        } else {
+            None
+        };
         let main_port = if opts.global { 0 } else { opts.port };
         let snapshot =
             runtime_fixture::snapshot(effective, roots.clone(), main_port, opts.listening_tls);
-        let code = opts.code.clone();
+        let code = if opts.global {
+            opts.code.clone()
+        } else {
+            mirador::instance::settings_unit_key(&opts.unit)
+        };
         let location = runtime_fixture::location(
             if opts.global {
                 "global"
@@ -182,6 +233,12 @@ impl Harness {
             settings_path,
             link_path,
             runtime,
+            unit: opts.unit.clone(),
+            live_code,
+            runtime_record_path,
+            main_lock_path,
+            main_lock,
+            port: if opts.global { 8000 } else { opts.port },
             app,
             main_app,
         }
@@ -280,8 +337,9 @@ impl Harness {
         let mut form = FormData::new();
         form.text("csrf", &self.runtime.csrf);
         form.text("settings_revision", self.revision());
+        form.text("restart_code", self.live_code.clone().unwrap_or_default());
         form.text("host", "127.0.0.1");
-        form.text("port", "0");
+        form.text("port", self.port.to_string());
         form.text("root_name_0", "default");
         form.text("root_path_0", self.root.to_string_lossy());
         form.text("max_preview_value", "20");
@@ -292,6 +350,70 @@ impl Harness {
         form.text("export_max_depth", "16");
         form.text("action", "save");
         form
+    }
+
+    /// Stop the simulated live unit: drop the main lock and remove its record.
+    pub fn stop_unit(&mut self) {
+        self.main_lock.take();
+        let _ = std::fs::remove_file(&self.runtime_record_path);
+        let _ = std::fs::remove_file(&self.main_lock_path);
+        self.live_code = None;
+    }
+
+    /// Start (or restart) the simulated live unit under a new runtime code.
+    pub fn start_unit(&mut self, code: &str) {
+        self.stop_unit();
+        let stored = settings::load_stored_from(&self.settings_path);
+        let cli = Cli::try_parse_from([
+            "mirador".to_string(),
+            "--root".to_string(),
+            self.root.to_string_lossy().to_string(),
+            "--port".to_string(),
+            self.port.to_string(),
+        ])
+        .expect("built-in CLI defaults must parse");
+        let defaults = EffectiveSettings::from_cli(&cli, &self.root);
+        let mut effective = settings::effective_from_stored(&stored, &defaults);
+        effective.tls_cert = stored.tls_cert.as_ref().map(PathBuf::from);
+        effective.tls_key = stored.tls_key.as_ref().map(PathBuf::from);
+        let run_dir = self.base_dir.join("run");
+        std::fs::create_dir_all(run_dir.join("locks")).unwrap();
+        self.runtime_record_path = run_dir.join(format!("{code}.toml"));
+        self.main_lock_path = run_dir.join("locks").join(format!("{code}.lock"));
+        let file = mirador::fsutil::open_lock(&self.main_lock_path).unwrap();
+        mirador::fsutil::acquire_lock(&file, mirador::fsutil::LockMode::Immediate).unwrap();
+        let record = mirador::instance::RuntimeRecord {
+            code: code.to_string(),
+            profile: Some(self.unit.clone()),
+            pid: 4243,
+            started_unix: 2,
+            version: "test".to_string(),
+            roots: effective.roots.clone(),
+            default_root: Some(self.root.to_string_lossy().to_string()),
+            config_id: Some(self.unit.clone()),
+            config_dir: Some(self.instance_dir.to_string_lossy().to_string()),
+            settings_path: Some(self.settings_path.to_string_lossy().to_string()),
+            lock_path: self.main_lock_path.to_string_lossy().to_string(),
+            main_origin: format!("http://127.0.0.1:{}", self.port),
+            main_port: self.port,
+            settings_origin: String::new(),
+            settings_port: None,
+            effective: Some(effective),
+        };
+        std::fs::write(
+            &self.runtime_record_path,
+            toml::to_string(&record).expect("serialize runtime record"),
+        )
+        .unwrap();
+        self.main_lock = Some(file);
+        self.live_code = Some(code.to_string());
+    }
+
+    /// A currently free loopback port for stopped-state tests whose save
+    /// preflight must be able to bind the configured port.
+    pub fn free_port() -> u16 {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind free port");
+        listener.local_addr().unwrap().port()
     }
 }
 
@@ -506,6 +628,21 @@ pub fn selected_option(html: &str, name: &str) -> String {
         .next()
         .unwrap_or("")
         .to_string()
+}
+
+/// Value of the checked radio button in a named group (host_choice).
+pub fn selected_radio(html: &str, name: &str) -> String {
+    let needle = format!("name=\"{name}\"");
+    for tag in html.split('<').skip(1) {
+        let tag = tag.split('>').next().unwrap_or("");
+        if !tag.contains(&needle) || !tag.contains(" checked") {
+            continue;
+        }
+        if let Some(start) = tag.find("value=\"") {
+            return decode_entities(tag[start + 7..].split('"').next().unwrap_or(""));
+        }
+    }
+    String::new()
 }
 
 pub fn help_trigger_keys(html: &str) -> Vec<String> {

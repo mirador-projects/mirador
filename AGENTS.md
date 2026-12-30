@@ -20,7 +20,7 @@
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、21 个小类、93 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1605 分支行、93 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、21 个小类、93 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1629 分支行、93 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -50,13 +50,13 @@
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
-- **当前基线（截至 2026-12-30 最终验收全量）**：Rust **621 passed / 0 failed / 1 ignored**；**93 features / 10401 assertions**；**1605** 分支行；**2547** 文档链接；源码契约 **67** 项；代码规模 生产 **194** 文件 / 测试 **289** 文件 / 生产函数 **2375**，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **当前基线（截至 2026-12-30 设置页字体层级重设计全量）**：Rust **628 passed / 0 failed / 1 ignored**；**93 features / 10520 assertions**；**1629** 分支行；**2666** 文档链接；源码契约 **67** 项；代码规模 生产 **196** 文件 / 测试 **289** 文件 / 生产函数 **2390**，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 
 | 功能大类 | 规范目录 | 主要入口 |
 |---|---|---|
-| 运行单元与启动 `runtime` | `docs/features/runtime/` | `src/main.rs`、`src/cli.rs`、`src/instance.rs`、`src/settings_link.rs`、`src/instances_cli.rs` |
+| 运行单元与启动 `runtime` | `docs/features/runtime/` | `src/main.rs`、`src/cli.rs`、`src/net_addr.rs`、`src/instance.rs`、`src/settings_link.rs`、`src/instances_cli.rs` |
 | 设置页与配置 `settings` | `docs/features/settings/` | `src/settings.rs`、`src/server/settings_ui/`、`src/server/settings_runtime.rs`、`web/src/islands/settings*.ts` |
 | 插件与格式化 `plugins` | `docs/features/plugins/` | `src/plugin.rs`、`src/plugin/`、`src/plugins/`、`src/server/format_route.rs::format_source`、`web/src/format/`、`web/src/format.ts` |
 | 安全、HTTP 与 HTML `security` | `docs/features/security/` | `src/server.rs`、`src/server/{routing,paths,content,http,mime,tls,boot,archive_unlock}.rs` |
