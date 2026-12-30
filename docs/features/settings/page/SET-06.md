@@ -61,7 +61,7 @@ integration: tests/integration/settings/page.mjs
   上传文件全部校验（字节先写到配置目录下的临时可执行文件 `.mirador-probe-<command>-*`，权限 0755，
   校验后立即删除，不创建 `tools/`、不写最终工具文件）；手填路径中**已存在且是文件**的也校验；
   空值与不存在的路径保持旧规则（不探测、允许保存，运行时提示找不到可执行文件）。
-  探测按 `--version` → `--help` → `-h` 顺序运行（每格总预算 5 秒，最多同时 4 个；环境仅保留
+  探测按 `--version` → `--help` → `-h` 顺序运行（每格总预算 5 秒，最多同时 4 个；探测进程启动对瞬态忙错误（Linux `ETXTBSY`/`ExecutableFileBusy`、`Interrupted`、`WouldBlock`）最多重试 9 次、每次间隔 10 ms，与格式化执行路径一致，避免并发 fork/文件写入窗口把有效上传误报为无效；缺失/不可执行等其它启动失败立即判为未通过；环境仅保留
   `PATH`/`HOME`/Windows `SystemRoot` 与固定 `NO_COLOR`/`TERM`/`CLICOLOR`，tombi 另加 `TOMBI_OFFLINE=true`），
   输出（stdout 与 stderr 各最多 64 KiB，合计最多 128 KiB）忽略大小写包含对应工具名才通过：
   `biome`/`rustfmt`/`gofmt`/`ruff`/`clang-format`/`shfmt`/`fish_indent`/`stylua`/`tombi`。

@@ -101,7 +101,31 @@ async fn probe_output(
         formatter_env,
         tool_env_for_command(command).iter().copied(),
     );
-    let mut child = cmd.spawn().ok()?;
+    // A freshly written probe script can be transiently busy while another
+    // thread/process (or a fork in this multithreaded test/process tree) still
+    // holds it open for writing: Linux returns ETXTBSY, which must not be
+    // misread as "not the expected formatter". Retry only those transient
+    // spawn errors briefly, matching the formatter execution path; missing or
+    // non-executable files still fail immediately.
+    let mut attempts = 0u8;
+    let mut child = loop {
+        match cmd.spawn() {
+            Ok(child) => break child,
+            Err(error)
+                if attempts < 9
+                    && matches!(
+                        error.kind(),
+                        std::io::ErrorKind::ExecutableFileBusy
+                            | std::io::ErrorKind::Interrupted
+                            | std::io::ErrorKind::WouldBlock
+                    ) =>
+            {
+                attempts += 1;
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Err(_) => return None,
+        }
+    };
     let stdout = child.stdout.take()?;
     let stderr = child.stderr.take()?;
     let collected = async move {
