@@ -15,6 +15,11 @@
 5. **局部验证**：只跑与本轮直接相关的 `cargo test --test unit_<category>` 和 `node tests/run-feature.mjs <ID...>`；复现行为或偶发问题用 `--jobs 1`；改生产代码后先 `cargo build --release --locked`（集成场景使用 `target/release/mirador`）。没有对应测试时先构建并启动服务给用户看效果；局部调试/预览阶段不跑全量测试。
 6. **全量验收与报告证据**：大/跨功能改动、准备交付或用户要求时运行 `bash tests/run-all.sh`；纯文档改动只跑相关文档检查。全量失败必须先区分本次改动与既有偶发：本次导致的直接修；既有偶发记录复现、单独复跑、修根因、再复跑，不得只靠重试或放宽断言过关。全绿后按改动类型留证据：界面/交互/样式改动用真实浏览器或 `node tests/visual-story.mjs --out docs/testing/evidence/<YYYY-MM-DD>/<主题>` 截图（动效 GIF）；后端/测试/文档改动用真实命令输出、断言日志、稳定性复跑记录或 diff。报告写 `docs/testing/reports/<YYYY-MM-DD>-<主题>.md`，在 `docs/testing/reports/README.md` 登记并在 `docs/testing/README.md` 加索引；报告写清范围、改动/测试映射、环境、命令结果、证据、已知边界与未覆盖项。改动测试断言或文档链接后，同步更新全量总数（功能点/断言/Rust 测试/分支行/文档链接）到 CHANGELOG、报告和证据；历史批次保留当时数值并注明后续总数。
 7. **发布按需批量**：累计一组 feature/fix 后发 release PR，更新版本号、`CHANGELOG.md`；合并后打 annotated tag（必须与 `Cargo.toml` 版本一致）；Release workflow 构建 4 个目标（`aarch64-apple-darwin`、`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-musl`、`x86_64-pc-windows-msvc`）、生成 `SHA256SUMS` 并用 GitHub 生成式 release notes 发布。
+8. **一次推齐，避免重复全量 CI**：一轮交付的代码/测试修复、规范/夹具、报告/证据、`CHANGELOG.md`、`AGENTS.md` 与所有计数必须在本地一次准备完成，先跑 `bash tests/run-all.sh` 与 `node tests/check-doc-links.mjs`（按改动类型补齐对应门禁），通过后只做一次 commit、一次 push，让 PR 最终 head 只触发一轮 CI。
+   - CI 失败时：修复、失败/根因/复跑记录与计数更新放进**同一个 commit** 再 push；不要先推修复、等 CI 绿后再追加文档/计数 commit——PR head 一变，CI 就会按整个 PR diff 重跑全量。
+   - 若旧 head 的 CI 仍在运行：尽快把包含最终修复与文档的 commit 推上去，利用 `.github/workflows/ci.yml` 已有的 `concurrency: cancel-in-progress: true` 取消旧 run，只保留最终 head 一轮；不要等旧 run 跑完再推。
+   - 合并时机：最终 head 全绿后立即 squash 合并；本仓库未开启 auto-merge（`enablePullRequestAutoMerge`），需要自行等绿，但不要在 PR 上追加无关的纯文档 commit。若代码已合并后确实只需补文档，另开 docs-only PR（`changes` job 只对相对 base 的完整 diff 判断，同一 PR 追加文档仍会跑全量；docs-only PR 则只跑文档链接检查）。
+   - 不要用跳过/禁用必需检查（如 `[skip ci]`）、绕过门禁或单纯重试来“省时间”；失败根因必须修复并留记录。
 
 提交信息与文档用中文，提交前缀 `feat:`/`fix:`/`docs:`/`refactor:`/`style:`/`test:`/`chore:`。
 
