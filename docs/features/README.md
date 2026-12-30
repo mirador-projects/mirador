@@ -5,7 +5,7 @@
 本目录是 mirador 的唯一功能台账：每个功能点对应一份规范、一份夹具、一个单元测试组和一条真实二进制/浏览器集成场景。
 测试与夹具也按同一「功能大类 → 功能小类 → 功能点」层级组织，详见 [`tests/README.md`](../../tests/README.md)。
 
-共 **93** 个功能点、**21** 个功能小类、**13** 个功能大类。
+共 **94** 个功能点、**22** 个功能小类、**13** 个功能大类。
 
 | 功能大类 | 功能小类数 | 功能点数 |
 |---|---:|---:|
@@ -13,7 +13,7 @@
 | 设置页与配置（`settings`） | 2 | 11 |
 | 插件与格式化（`plugins`） | 2 | 10 |
 | 安全、HTTP 与 HTML（`security`） | 2 | 8 |
-| 目录与导航（`browse`） | 2 | 9 |
+| 目录与导航（`browse`） | 3 | 10 |
 | Markdown 渲染（`markdown`） | 2 | 7 |
 | 源码与文本（`source`） | 1 | 4 |
 | 编码检测（`encoding`） | 1 | 2 |
@@ -131,6 +131,12 @@
 |---|---|---|---|---|
 | **BRW-07** 导航分层预载、脊柱与安全校验 | [规范](browse/nav/BRW-07.md) | [夹具](../../tests/fixtures/browse/nav/BRW-07) | [单元](../../tests/unit_browse.rs) | [集成](../../tests/integration/browse/nav.mjs) |
 | **BRW-08** 导航交互、缓存、懒加载与容错 | [规范](browse/nav/BRW-08.md) | [夹具](../../tests/fixtures/browse/nav/BRW-08) | [单元](../../tests/unit_browse.rs) | [集成](../../tests/integration/browse/nav.mjs) |
+
+### 全局搜索（`search`）
+
+| 功能点 | 规范 | 夹具 | 单元测试 | 集成测试 |
+|---|---|---|---|---|
+| **BRW-10** 全局搜索 | [规范](browse/search/BRW-10.md) | [夹具](../../tests/fixtures/browse/search/BRW-10) | [单元](../../tests/unit_browse.rs) | [集成](../../tests/integration/browse/search.mjs) |
 
 ## Markdown 渲染（`markdown`）
 

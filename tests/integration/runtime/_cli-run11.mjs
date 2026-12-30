@@ -560,7 +560,7 @@ export const feature = {
         ['dotdot root name', ['--root', `..:${docs}`], '根名不能是 . 或 ..。'],
         ['trimmed duplicate names', ['--root', `文档:${docs}`, ` 文档 :${design}`], '根名「文档」重复，请换一个名称。'],
       ];
-      for (const reserved of ['_assets', '_format', '_nav', '_archive']) {
+      for (const reserved of ['_assets', '_format', '_nav', '_archive', '_search']) {
         errorCases.push([
           `reserved root name ${reserved}`,
           ['--root', `${reserved}:${docs}`],

@@ -17,6 +17,7 @@ export const RESERVED_ROOT_NAMES = new Set([
   "_format",
   "_nav",
   "_archive",
+  "_search",
 ]);
 
 /**

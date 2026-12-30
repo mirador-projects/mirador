@@ -162,6 +162,8 @@ async fn route_methods_real_file_precedence_and_405_shapes() {
         (Method::POST, "/_nav"),
         (Method::POST, "/_nav?__mirador=nav"),
         (Method::OPTIONS, "/_nav?__mirador=nav"),
+        (Method::POST, "/_search?__mirador=search"),
+        (Method::OPTIONS, "/_search?__mirador=search"),
         (Method::POST, "/_assets/app.css"),
         (Method::POST, "/_assets/app.css?__mirador=asset"),
         (Method::PUT, "/_assets/app.js?__mirador=asset"),
@@ -242,6 +244,35 @@ async fn route_methods_real_file_precedence_and_405_shapes() {
             );
         }
     }
+
+    // Search has its own HEAD contract: validation runs, then the JSON headers
+    // are returned with Content-Length 0 and an empty body without scanning.
+    let (status, headers, body) = request(
+        app.clone(),
+        Method::HEAD,
+        "/_search?__mirador=search&q=needle",
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        header(&headers, "content-type"),
+        Some("application/json; charset=utf-8")
+    );
+    assert_eq!(header(&headers, "cache-control"), Some("no-store"));
+    assert_eq!(header(&headers, "x-content-type-options"), Some("nosniff"));
+    assert_eq!(header(&headers, "content-length"), Some("0"));
+    assert!(body.is_empty());
+    let (status, headers, body) = get(&app, "/_search?__mirador=search").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        header(&headers, "content-type"),
+        Some("application/json; charset=utf-8")
+    );
+    assert_eq!(header(&headers, "cache-control"), Some("no-store"));
+    assert_eq!(header(&headers, "x-content-type-options"), Some("nosniff"));
+    assert_eq!(body_text(&body), "{\"error\":\"empty_query\"}");
 
     // `/_format` and `/_archive` use `any(...)` and implement their own 405
     // responses (plain text, no greeting shell), while unmarked requests fall

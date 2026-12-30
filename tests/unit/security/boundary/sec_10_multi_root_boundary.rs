@@ -184,7 +184,7 @@ async fn selection_page_root_routing_encoding_and_root_names() {
     }
 
     // Root-name rules are shared with CLI/settings and reject reserved names.
-    for reserved in ["_assets", "_format", "_nav", "_archive"] {
+    for reserved in ["_assets", "_format", "_nav", "_archive", "_search"] {
         assert_eq!(
             RootName::parse(reserved).unwrap_err(),
             RootNameError::Reserved,
@@ -472,6 +472,18 @@ async fn root_scoped_endpoints_and_origin_level_services() {
         (Method::GET, "/_nav?__mirador=nav", &[][..], None),
         (Method::GET, "/_nav", &[][..], None),
         (Method::GET, "/unknown/_nav?__mirador=nav", &[][..], None),
+        (
+            Method::GET,
+            "/_search?__mirador=search&q=needle",
+            &[][..],
+            None,
+        ),
+        (
+            Method::GET,
+            "/unknown/_search?__mirador=search&q=needle",
+            &[][..],
+            None,
+        ),
         (Method::GET, "/_archive?__mirador=archive", &[][..], None),
         (
             Method::POST,

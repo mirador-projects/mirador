@@ -6,7 +6,7 @@
 
 - 入口：多根 `/` 独立选择页；`/<name>` 301 保留 query；`/<name>/...` 根内页面（`rel` 根内相对）；未知首段根 404 无根导航；根名按解码后的首段精确比较（中文、空格、`-_.`、大小写与不归一化）；保留名拒绝。
 - 安全边界：根内 `..`/编码 `..` 越界 403、顶层 `..` 不落到任一根（404）；跨根 symlink/路径不可读且不泄漏字节；`%5C`/`%00`/非法 UTF-8 400；单根完全不解析根名。
-- 端点：多根 origin 级 `/_nav`、`/_archive` 404；`/<name>/_nav`、`/<name>/_archive` 根作用域；真实文件/目录与 marker 的优先级；`/_assets`、`/_format` 始终 origin 级。
+- 端点：多根 origin 级 `/_nav`、`/_archive`、`/_search` 404（`/_search` 与 `/_nav` 的非 GET/HEAD 为框架 405）；`/<name>/_nav`、`/<name>/_archive`、`/<name>/_search` 根作用域；真实文件/目录与 marker 的优先级；`/_assets`、`/_format` 始终 origin 级。
 - 状态隔离：Markdown 缓存按 (根名, 物理路径) 隔离（同一物理目录双挂载各自前缀正确）；folder zip/offline 一次性 token 绑定根名 + rel，跨根使用 410 且不消耗原 token；归档解锁授权按根隔离（同 Cookie 在根 A 解锁同一物理归档，根 B 仍要求密码）；Referer/cancel/redirect 带根前缀。
 - 页面 API：`X-Mirador-Page` 对 `/` 返回 `{kind:"document"}` + `mirador_shell_bypass` Cookie；根页面 payload 的 `rootName/rootPrefix/rootHome/multiRoot/navApi`（无 `homeHref`）与 301 重定向；错误页无根导航，根内错误页首页/fallback 指向根首页并显示 `#roots-back`，未知根错误页首页 `/` 且无 `#roots-back`。
 

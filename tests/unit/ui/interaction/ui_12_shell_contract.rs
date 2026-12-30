@@ -748,6 +748,7 @@ fn roots_validation_shares_client_module_and_matches_server() {
         "\"_format\"",
         "\"_nav\"",
         "\"_archive\"",
+        "\"_search\"",
         "根名不能为空。",
         "根名不能是 . 或 ..。",
         "根名不能超过 24 个字符。",
@@ -760,7 +761,7 @@ fn roots_validation_shares_client_module_and_matches_server() {
     }
     for text in [
         "MAX_ROOT_NAME_CHARS: usize = 24",
-        "RESERVED_ROOT_NAMES: [&str; 4] = [\"_assets\", \"_format\", \"_nav\", \"_archive\"]",
+        "RESERVED_ROOT_NAMES: [&str; 5] = [\"_assets\", \"_format\", \"_nav\", \"_archive\", \"_search\"]",
         "\"根名不能为空。\"",
         "\"根名不能是 . 或 ..。\"",
         "\"根名不能超过 24 个字符。\"",

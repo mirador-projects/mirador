@@ -33,6 +33,7 @@ fn precedence_root() -> tempfile::TempDir {
     std::fs::write(root.join("_nav"), "real_nav_file_marker\n").unwrap();
     std::fs::write(root.join("_format"), "real_format_file_marker\n").unwrap();
     std::fs::write(root.join("_archive"), "real_archive_file_marker\n").unwrap();
+    std::fs::write(root.join("_search"), "real_search_endpoint_file_marker\n").unwrap();
     std::fs::write(root.join("settings"), "real_settings_file_marker\n").unwrap();
     std::fs::write(root.join("_assets/app.css"), "real_app_css_marker\n").unwrap();
     std::fs::write(
@@ -71,6 +72,28 @@ async fn clean_root_internal_routes_require_the_marker() {
     assert!(header(&headers, "content-type").starts_with("application/json"));
     assert!(nav.contains("\"tree\"") && nav.contains("\"doc.md\""));
     for uri in ["/_nav", "/_nav?__mirador=wrong"] {
+        let (status, _, _) = get_text(&router, uri).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+    }
+
+    // Root-scoped search: only the marker selects the endpoint; otherwise
+    // `/_search` stays an ordinary file path.
+    let (status, headers, search_body) = get_text(
+        &router,
+        "/_search?__mirador=search&q=internal_route_doc_body",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(header(&headers, "content-type").starts_with("application/json"));
+    assert!(
+        search_body.contains("\"items\"") && search_body.contains("doc.md"),
+        "{search_body}"
+    );
+    for uri in [
+        "/_search",
+        "/_search?__mirador=wrong",
+        "/_search?q=internal_route_doc_body",
+    ] {
         let (status, _, _) = get_text(&router, uri).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
     }
@@ -258,6 +281,28 @@ async fn real_files_and_directories_win_without_the_marker() {
     assert!(marked_nav.contains("\"tree\"") && !marked_nav.contains("real_nav_file_marker"));
     let (_, _, wrong_nav) = get_text(&router, "/_nav?__mirador=wrong").await;
     assert!(wrong_nav.contains("real_nav_file_marker"));
+
+    let (status, headers, real_search_endpoint) = get_text(&router, "/_search").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(header(&headers, "content-type").starts_with("text/html"));
+    assert!(real_search_endpoint.contains("real_search_endpoint_file_marker"));
+    let (_, _, wrong_search_endpoint) = get_text(&router, "/_search?__mirador=wrong").await;
+    assert!(wrong_search_endpoint.contains("real_search_endpoint_file_marker"));
+    let (status, headers, marked_search_endpoint) = get_text(
+        &router,
+        "/_search?__mirador=search&q=real_search_endpoint_file_marker",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(header(&headers, "content-type").starts_with("application/json"));
+    let marked_json: serde_json::Value = serde_json::from_str(&marked_search_endpoint).unwrap();
+    assert!(
+        marked_json["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["path"] == "_search")),
+        "{marked_search_endpoint}"
+    );
+    assert!(!marked_search_endpoint.contains("<html"));
 
     let (status, headers, css) = get_text(&router, "/_assets/app.css?__mirador=asset").await;
     assert_eq!(status, StatusCode::OK);

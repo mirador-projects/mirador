@@ -19,7 +19,7 @@ integration: tests/integration/runtime/cli.mjs
 
 数量语义：`--root` 总数 = 1 时，裸路径保存为根名 `default`，`name:path` 保存为该根名（仍是单根模式）；总数 ≥ 2 时每项必须为 `name:path`，出现裸路径（包括裸绝对路径）报「--root 多根时每项都需要 name:path 格式：{原始值}」。根集合按声明顺序保存与展示。POSIX 下第一段含冒号的相对路径须写成 `./foo:bar`；`foo:bar` 会被当作 `name:path`。`~` 仍由 shell 展开，引号包住的 `"~/docs"` 按以 `~/` 开头的路径处理、不展开。帮助文案：`--root` 为「服务根目录；可写多个。单根可用路径（保存为根名 default）或 name:path；多根每项用 name:path（如 文档:./docs 设计:./design）；相对路径含冒号时写成 ./foo:bar；默认当前目录」；`--host` 为「监听地址；默认只监听本机，局域网访问设为 0.0.0.0（无认证，所有根目录可读；输出使用本机 IPv4 地址）」。
 
-**名称与路径校验。** 根名校验（`RootName::parse`，CLI、设置页、已存 `[roots]` 共用）：trim 后为空报「根名不能为空。」；`.`/`..` 报「根名不能是 . 或 ..。」；超过 24 个 Unicode 字符（`chars().count()`）报「根名不能超过 24 个字符。」；含 `/`、`\`、`:` 或控制字符报「根名不能包含 /、\、: 或控制字符。」；非字母、数字、空格、`-_.`（含 emoji）报「根名只能包含中文、字母、数字、空格与 - _ .。」；保留名 `_assets`、`_format`、`_nav`、`_archive` 报「根名「{根名}」是保留名称，请换一个名称。」。重名（trim 后精确比较）报「根名「{根名}」重复，请换一个名称。」；大小写敏感、不做 Unicode 归一化。路径校验（`resolve_root_path`）：trim 后为空或 canonicalize 失败报「无法解析根目录: {原始值}」；不是目录报「根目录不是目录: {canonical}」；`read_dir` 失败报「根目录无法读取（权限不足）: {canonical}」；成功保存 canonical 路径。同一 canonical 路径允许挂多个名称，根数量不设业务上限。
+**名称与路径校验。** 根名校验（`RootName::parse`，CLI、设置页、已存 `[roots]` 共用）：trim 后为空报「根名不能为空。」；`.`/`..` 报「根名不能是 . 或 ..。」；超过 24 个 Unicode 字符（`chars().count()`）报「根名不能超过 24 个字符。」；含 `/`、`\`、`:` 或控制字符报「根名不能包含 /、\、: 或控制字符。」；非字母、数字、空格、`-_.`（含 emoji）报「根名只能包含中文、字母、数字、空格与 - _ .。」；保留名 `_assets`、`_format`、`_nav`、`_archive`、`_search` 报「根名「{根名}」是保留名称，请换一个名称。」。重名（trim 后精确比较）报「根名「{根名}」重复，请换一个名称。」；大小写敏感、不做 Unicode 归一化。路径校验（`resolve_root_path`）：trim 后为空或 canonicalize 失败报「无法解析根目录: {原始值}」；不是目录报「根目录不是目录: {canonical}」；`read_dir` 失败报「根目录无法读取（权限不足）: {canonical}」；成功保存 canonical 路径。同一 canonical 路径允许挂多个名称，根数量不设业务上限。
 
 **`[roots]` 持久化。** `StoredSettings.roots: Option<RootMap>` 序列化为 `[roots]` 名称→路径表，保留声明顺序（`toml` 启用 `preserve_order`；`RootMap` 自定义有序序列化/反序列化）；写回只写 `[roots]`，不再写顶层 `root`。规范写回中全部标量字段在前，`[roots]` 紧随标量、位于其它表（如非空 `[plugins]`）之前；非 ASCII 根名按 TOML 规则加引号。启动成功写回本次生效根集合（显式或已存），显式 `--root` 即整体替换；未给 `--root` 时沿用已存 `[roots]`（顺序不变）。`StoredSettings` 的 `roots` 是唯一根事实源，不再有 `root` 字段。
 
@@ -60,7 +60,7 @@ integration: tests/integration/runtime/cli.mjs
 | 冒号与路径前缀边界 | `--root /tmp/a:b`、`--root 文档:/tmp/a:b`、`--root ./foo:bar`、`--root dir/file:part`、`--root foo:bar` | `/tmp/a:b` 按路径（单根 `default`）；`文档:/tmp/a:b` 按 `name:path`（根名「文档」、路径含冒号）；`./foo:bar` 与 `dir/file:part` 按路径；`foo:bar` 按 `name:path` 拆为根名 `foo`、路径 `bar`（路径 `foo:bar` 须写 `./foo:bar`） | 单元 + 集成 |
 | Windows 盘符路径 | `--root C:\docs`、`--root docs:C:\docs design:D:\design` | 单根裸盘符按路径保存为 `default`；多根只拆第一个冒号、路径保留盘符冒号 | 单元（`parse_root_value` 值解析层；POSIX 下不校验 Windows 路径存在性） |
 | 根名长度 | 24 字符中文/英文通过；25 字符 | 24 通过；25 报「根名不能超过 24 个字符。」 | 单元 + 集成 |
-| 根名字符集与保留名 | 含空格/中文/`-_.`；emoji、`/`、`\`、`:`、控制字符、`.`、`..`、`_assets`/`_format`/`_nav`/`_archive` | 合法通过；非法按统一文案拒绝；保留名点名根名 | 单元 + 集成 |
+| 根名字符集与保留名 | 含空格/中文/`-_.`；emoji、`/`、`\`、`:`、控制字符、`.`、`..`、`_assets`/`_format`/`_nav`/`_archive`/`_search` | 合法通过；非法按统一文案拒绝；保留名点名根名 | 单元 + 集成 |
 | 重名 | `--root a:./docs a:./design`、`--root " a :./docs" a:./design` | 报「根名「a」重复，请换一个名称。」 | 单元 + 集成 |
 | 路径非法 | 不存在、指向文件、无 `read_dir` 权限、空串 | 分别报无法解析/不是目录/无法读取（权限不足）；canonical 路径写入成功场景 | 单元 + 集成 |
 | 声明顺序持久化 | 多根以非字母序声明（如 `zeta`、`alpha`、中文名） | `[roots]` 顺序与声明一致，不被名称排序改写；运行记录与 banner 顺序一致 | 单元 + 集成 |

@@ -71,6 +71,21 @@ pub(super) fn json_response(status: StatusCode, body: serde_json::Value) -> Resp
         .expect("json response has valid headers")
 }
 
+/// A HEAD response for a JSON endpoint: the JSON content type with the same
+/// `no-store` / `nosniff` headers, an empty body and `Content-Length: 0`.
+/// Search HEAD validates the query but must not start a scan, so it never
+/// computes the GET body length.
+pub(super) fn json_head_response(status: StatusCode) -> Response {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/json; charset=utf-8")
+        .header(header::CONTENT_LENGTH, "0")
+        .header(header::CACHE_CONTROL, NO_STORE)
+        .header(NOSNIFF_HEADER, NOSNIFF)
+        .body(Body::empty())
+        .expect("json head response has valid headers")
+}
+
 /// An empty body (`204 No Content`). A 204 must not carry `Content-Length`
 /// (RFC 9110 §8.6); `no-store` and `nosniff` still match the other responses.
 pub(super) fn empty_response(status: StatusCode) -> Response {

@@ -239,7 +239,7 @@ fn root_name_rejects_each_invalid_category_with_the_shared_wording() {
 
     assert_eq!(
         RESERVED_ROOT_NAMES,
-        ["_assets", "_format", "_nav", "_archive"]
+        ["_assets", "_format", "_nav", "_archive", "_search"]
     );
     for reserved in RESERVED_ROOT_NAMES {
         let expected = format!("根名「{reserved}」是保留名称，请换一个名称。");
