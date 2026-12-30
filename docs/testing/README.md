@@ -201,7 +201,7 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - 报告：[`reports/2026-12-30-remediation-final.md`](reports/2026-12-30-remediation-final.md)
 - 证据：[`evidence/2026-12-30/final-acceptance/`](evidence/2026-12-30/final-acceptance/)（两轮全量摘要、flaky 10+5 次复跑摘要、8 份独立复审报告、故障注入记录、SRC-04 连续复跑日志）
 
-2026-12-30 后续调整（旧共享 `plugins.toml [plugins]` 表改为静默忽略：按用户要求移除 Wave 4 D13 的忽略诊断与专门检测，旧表与未知顶层键一样被忽略、不产生诊断、不参与宿主组合，下次全局保存清理；运行单元 `settings.toml [plugins]` 仍是唯一生效开关来源；`ALL LOCAL CHECKS PASSED`；Rust 621/1 ignored；93 features / 10401 assertions；源码契约 67；分支行 1605；文档链接 2555；生产 194/测试 289/函数 2375，超限 0）：
+2026-12-30 后续调整（旧共享 `plugins.toml [plugins]` 表改为静默忽略：按用户要求移除 Wave 4 D13 的忽略诊断与专门检测，旧表与未知顶层键一样被忽略、不产生诊断、不参与宿主组合，下次全局保存清理；运行单元 `settings.toml [plugins]` 仍是唯一生效开关来源；`ALL LOCAL CHECKS PASSED`；Rust 621/1 ignored；93 features / 10401 assertions；源码契约 67；分支行 1605；文档链接 2547；生产 194/测试 289/函数 2375，超限 0）：
 
 - 报告：[`reports/2026-12-30-legacy-plugins-silent-ignore.md`](reports/2026-12-30-legacy-plugins-silent-ignore.md)
 - 证据：[`evidence/2026-12-30/legacy-plugins-silent-ignore/`](evidence/2026-12-30/legacy-plugins-silent-ignore/)（单元/集成定向日志、全量摘要、本地启动输出）

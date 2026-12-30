@@ -48,4 +48,4 @@
 
 - Wave 3 待修：D1 SET-04 keepUnlocked、D2 SET-10 TLS 重播、D3 MED-01 文本样音视频、D4 ARC-03 重复路径/方法 99、D5 EXP-03 导出媒体绝对化、D6 UI-04 minimap 色板重绘、D7 SET-10 托管文件残留、D8 空目录 dirrows、D12 7z 真实高字典、D13 `[plugins]` overrides、PLG-01/02 Blocked/Failed 生产 seam、SET-02 探测预算评估、设置进程 ready 失败残留（runtime F-01 新发现）、Wave 4/5 架构（A3b/A4/A5b/A6d/A7、依赖门禁与 `check-feature-map` 自动化列）。
 - `use super::*` 仍有 12 处（settings_ui）待 A2b/后续；`asset_routes↔settings_ui` 环保留；UI-09 打印遮罩仅静态 CSS 契约、UI-13 tooltip 水平夹取为防御边界、UI-06 层栈 Node fake DOM 降级边界；若干 A7 源码字面量断言保留待解耦。
-- 最终独立复审尚未开始；[`BACKLOG`](../../../.logs/audit/BACKLOG.md) 中 Wave 3/4/5 项保持 open；本报告不宣称审计问题已清零。
+- 最终独立复审尚未开始；本地审计台账 `.logs/audit/BACKLOG.md`（不入库）中 Wave 3/4/5 项保持 open；本报告不宣称审计问题已清零。

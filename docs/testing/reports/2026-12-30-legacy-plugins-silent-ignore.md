@@ -21,6 +21,7 @@ mirador: 插件：共享配置 plugins.toml 的 [plugins] 表已不再生效，�
 | 集成断言 | `settings/config.mjs`（SET-03）：运行单元设置页诊断由“包含旧表诊断”改为“不出现旧表诊断”；旧表不生效、运行不重写、全局保存清理保持。`plugins/host.mjs`（PLG-04）：页面与插件页脚不出现旧表诊断（两处断言改为负向），其余卡片/诊断/帮助断言保持 | `targeted-set03-plg04.log`（SET-03 60/0、PLG-04 78/0） |
 | 规范/夹具 | SET-03、SET-02、PLG-02、PLG-04、`docs/architecture.md`、SET-03/PLG-04 夹具 README 同步为“静默忽略、不产生诊断”；明确非法值类型旧表也不再导致整份配置解析失败 | `check-feature-map` 1605 行 OK |
 | 文档/索引 | 最终验收报告 §7 边界项与计数说明、Wave 4 报告历史说明、CHANGELOG、AGENTS 当前基线、reports/testing README、本报告与证据 | `check-doc-links` |
+| CI 交付修正 | 修复 2 处指向本地 `.logs/audit/` 的 Markdown 链接（Wave 2 报告与最终验收报告复审输入）；`check-doc-links` 跳过本地 `.logs` 与 `format-tools` 子模块（非主仓库文档），本地与 CI 扫描计数一致（**2547**） | `check-doc-links`（本地与干净检出副本均 2547） |
 | 本地启动验证 | 共享配置 `plugins.toml` 仍保留空 `[plugins]` 表时重启 `local`，启动 stderr 不再出现旧表诊断；主站/设置页正常 | `local-startup.txt` |
 
 ## 3. 环境
@@ -31,7 +32,7 @@ macOS 27.2.1（arm64）、Rust 1.101.0、Node v22.22.3、release `target/release
 
 - `cargo test --locked --test unit_settings set_03_plugins_shared_diagnostics_and_revision` → **4 passed / 0 failed**；`cargo test --locked --test unit_plugins plg_04_switches_scope_cards` → **4 passed / 0 failed**（见 `unit-targeted.txt`）。
 - `node tests/run-feature.mjs SET-03 PLG-04 --jobs 1` → **SET-03 60/0、PLG-04 78/0**，2 features / **138 assertions** 全过（见 `targeted-set03-plg04.log`）。
-- `bash tests/run-all.sh` → **`ALL LOCAL CHECKS PASSED`**；Rust **621 passed / 0 failed / 1 ignored**；**93 features / 10401 assertions / 0 failed**；源码契约 **67**；分支行 **1605**；文档链接 **2555**；代码规模 生产 **194** / 测试 **289** / 生产函数 **2375**，超限 0；harness selftest **74**（见 `run-all-1-summary.txt`）。
+- `bash tests/run-all.sh` → **`ALL LOCAL CHECKS PASSED`**；Rust **621 passed / 0 failed / 1 ignored**；**93 features / 10401 assertions / 0 failed**；源码契约 **67**；分支行 **1605**；文档链接 **2547**；代码规模 生产 **194** / 测试 **289** / 生产函数 **2375**，超限 0；harness selftest **74**（见 `run-all-1-summary.txt`）。
 - 本地启动：`target/release/mirador run local --host 127.0.0.1 --port 8000 --root .` → 启动输出无 `mirador: 插件：…` 旧表诊断；`GET /` 200（见 `local-startup.txt`）。共享配置仍保持原空 `[plugins]` 表，未手动修改。
 
 ## 5. 证据

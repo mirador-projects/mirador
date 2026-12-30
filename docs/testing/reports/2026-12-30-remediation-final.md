@@ -14,7 +14,7 @@
 
 ## 2. 独立复审结果（8 域 + 架构）
 
-复审输入：原 8 份审计报告、`REMEDIATION-PLAN.md`、`BACKLOG.md`、Wave 1–4 报告/日志/证据；复审方式：独立阅读当前代码/测试/夹具/规范 + 定向真实运行 + 故障/负例探针；复审报告在 [`.logs/audit/reaudit-*.md`](../../../.logs/audit/)（已复制为证据 `reaudit/*.txt`）。
+复审输入：原 8 份审计报告、`REMEDIATION-PLAN.md`、`BACKLOG.md`、Wave 1–4 报告/日志/证据；复审方式：独立阅读当前代码/测试/夹具/规范 + 定向真实运行 + 故障/负例探针；复审报告在本地 `.logs/audit/reaudit-*.md`（不入库；已复制为证据 [`reaudit/`](../evidence/2026-12-30/final-acceptance/reaudit/)）。
 
 | 独立复审员 | 范围 | 原 finding | 首轮 | 第二轮复核结论 |
 |---|---|---|---|---|
@@ -95,7 +95,7 @@
 - 分支行：**1605**；源码契约：**67** 项；文档链接：**2540**（最终报告/证据/索引登记后）；harness selftest：**74**。
 - 代码规模：生产 **194** 文件 / 测试 **289** 文件 / 生产函数 **2375**，超限 0；CSS 17 stylesheets / 594 overrides within budget；JS baseline ok。
 - BACKLOG：168 条 = 166 fixed+verified + 2 accepted-boundary + 0 open；Wave 5 复审新发现表见 `.logs/audit/BACKLOG.md` 末尾。
-- **后续调整**：2026-12-30 用户要求移除旧共享 `[plugins]` 忽略诊断并改为静默忽略；本报告计数（含 10401 断言、2540 文档链接）为当时总数，当前文档链接总数更新为 2555（其余计数不变），见 [`2026-12-30-legacy-plugins-silent-ignore.md`](2026-12-30-legacy-plugins-silent-ignore.md)。
+- **后续调整**：2026-12-30 用户要求移除旧共享 `[plugins]` 忽略诊断并改为静默忽略；本报告计数（含 10401 断言、2540 文档链接）为当时总数，当前文档链接总数更新为 2547（其余计数不变），见 [`2026-12-30-legacy-plugins-silent-ignore.md`](2026-12-30-legacy-plugins-silent-ignore.md)。
 
 ### 6.2 交付清单（未提交状态）
 
@@ -131,6 +131,7 @@
 - 当前全量摘要：[`run-all-1-summary.txt`](../evidence/2026-12-30/final-acceptance/run-all-1-summary.txt)、[`run-all-2-summary.txt`](../evidence/2026-12-30/final-acceptance/run-all-2-summary.txt)；曾 flaky 复跑：[`flaky-summary.txt`](../evidence/2026-12-30/final-acceptance/flaky-summary.txt)；定向复跑（去重前 113/0 ×3）：[`src04-recheck-1.log`](../evidence/2026-12-30/final-acceptance/src04-recheck-1.log)、[`src04-recheck-2.log`](../evidence/2026-12-30/final-acceptance/src04-recheck-2.log)、[`src04-recheck-3.log`](../evidence/2026-12-30/final-acceptance/src04-recheck-3.log)；证据索引：[`README.md`](../evidence/2026-12-30/final-acceptance/README.md)。
 - Wave 4 报告与证据：[`2026-12-29-remediation-wave4.md`](2026-12-29-remediation-wave4.md)、[`evidence/2026-12-29/remediation-wave4/`](../evidence/2026-12-29/remediation-wave4/)；Wave 1–3 报告见 [`reports/README.md`](README.md)。
 - **最终两轮全量**（本报告、证据、索引与计数全部登记后的当前状态）：连续两轮 `bash tests/run-all.sh` 均 `ALL LOCAL CHECKS PASSED`；Rust **621 passed / 0 failed / 1 ignored**；93 features / **10401 assertions** / 0 failed / 0 zero-assertion；分支行 **1605**；源码契约 **67**；文档链接 **2540**；代码规模 194/289/2375 超限 0；harness-selftest **74**；性能与产物冒烟通过。两轮均无失败、无重试。摘要见 `run-all-1-summary.txt`、`run-all-2-summary.txt`。
+- **CI 交付修正（PR 阶段）**：首次 PR CI 在干净检出环境发现 2 处指向本地 `.logs/audit/` 的 Markdown 链接（Wave 2 报告 BACKLOG 与最终验收报告复审输入）；已改为本地台账代码路径并链接入库 `reaudit/` 证据。`tests/check-doc-links.mjs` 跳过本地 `.logs` 与 `format-tools` 子模块（均非主仓库文档），本地与 CI 扫描一致；入库文档链接最终为 **2547**（历史计数 2540 保留于本轮验收记录）。
 
 ## 9. 后续建议
 

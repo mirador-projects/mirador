@@ -140,7 +140,7 @@ integration: tests/integration/runtime/ops.mjs
 以下脚本属于工程质量门禁，不属于按功能重建的验收测试，继续保留并在 `run-all.sh` / CI 中运行：
 
 - `npm --prefix web run typecheck`、`cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`
-- `tests/check-doc-links.mjs`、`tests/check-css-baseline.mjs`、`tests/check-js-baseline.mjs`
+- `tests/check-doc-links.mjs`（跳过本地 `.logs` 台账与 `format-tools` 子模块，与 CI 干净检出计数一致）、`tests/check-css-baseline.mjs`、`tests/check-js-baseline.mjs`
 - `tests/check-code-standards.mjs`（含 `tests/code-size-baseline.json`）
 - `tests/check-feature-map.mjs`（功能、规范、夹具、单元、集成追踪；并校验分支矩阵 4 列结构、自动化列受控词表与 `单元`/`集成`/`浏览器`/`跨层契约脚本` 的可验证映射）
 - `tests/check-source-contracts.mjs`（跨层源码契约：真实常量、回退/资源嵌入/安全不变量与固定文案；跨平台，CI Ubuntu + Windows）
