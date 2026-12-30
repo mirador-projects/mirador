@@ -50,7 +50,7 @@
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
-- **当前基线（截至 2026-12-30 设置页字体层级重设计全量）**：Rust **628 passed / 0 failed / 1 ignored**；**93 features / 10520 assertions**；**1629** 分支行；**2666** 文档链接；源码契约 **67** 项；代码规模 生产 **196** 文件 / 测试 **289** 文件 / 生产函数 **2390**，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **当前基线（截至 2026-12-30 PR #288 全量：设置页动态状态/字体层级 + PLG-09 CI 修复）**：Rust **628 passed / 0 failed / 1 ignored**；**93 features / 10520 assertions**；**1629** 分支行；**2672** 文档链接；源码契约 **67** 项；代码规模 生产 **196** 文件 / 测试 **289** 文件 / 生产函数 **2390**，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 

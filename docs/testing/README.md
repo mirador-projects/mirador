@@ -228,6 +228,10 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 
 - 报告：[`reports/2026-12-30-settings-typography.md`](reports/2026-12-30-settings-typography.md)
 - 证据：[`evidence/2026-12-30/settings-typography/`](evidence/2026-12-30/settings-typography/)（方案 A/B 原型、实现后 8 张截图、DOM 字号事实输出、定向/全量结果）
+2026-12-30 PR #288 CI 修复（首轮 Ubuntu feature 集成在 PLG-09 失败：`failing rs formatter opens dialog`；根因是 `source` 岛 `when: visible` 用 IntersectionObserver 异步挂载，服务端渲染的 `format-toggle` 出现后 `clickFormat` 立即点击，慢机/并行 CI 下早于 `mountSource` 绑定处理器；`clickFormat` 先等待 `window.__miradorIslands?.mounted.includes('source')` 再点击；本地 `plugins` 10 features / 910 assertions FAIL=0，CI 重跑 52776656417 全绿；`ALL LOCAL CHECKS PASSED`；Rust 628 / 93 features / 10520 assertions / 1629 分支行 / 2672 文档链接）：
+
+- 报告：[`reports/2026-12-30-pr-ci-fixes.md`](reports/2026-12-30-pr-ci-fixes.md)
+- 证据：[`evidence/2026-12-30/pr-ci-fixes/`](evidence/2026-12-30/pr-ci-fixes/)（首轮失败摘录、本地复跑日志、CI 重跑结果）
 
 ## 旧文档与旧测试
 

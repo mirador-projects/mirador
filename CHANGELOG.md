@@ -8,6 +8,13 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### 测试修复：PLG-09 格式化点击等待 `source` 岛挂载（PR #288 CI）（2026-12-30）
+
+- **现象**：PR #288 首轮 CI（run 52774176041）`test (ubuntu-24.04)` feature 集成在 PLG-09 失败：`failing rs formatter opens dialog (expected true, got false)`，随后读取失败弹窗 `textContent` 抛 `TypeError`，套件 93 features / 10486 passed / 2 failed；Windows、msrv、baseline、dependency audit 通过。
+- **根因**：`source` 岛是 `when: 'visible'`（IntersectionObserver 异步挂载），而 `format-toggle` 是服务端渲染的；`tests/integration/plugins/_support.mjs::clickFormat` 在 `format-toggle` 出现后立即点击，慢机/并行 CI 下可能早于 `mountSource()` 绑定点击处理器，格式化请求未发出、失败弹窗不出现。属测试就绪竞态，不是产品行为回退；其它 source 集成已等待 `window.__miradorIslands.mounted.includes('source')`。
+- **修复**：`clickFormat` 点击前等待 `window.__miradorIslands?.mounted.includes('source')`（5s，超时抛 `source island did not mount before format click`）；覆盖 PLG-05..10 与 `_format-06-large` 全部格式化场景，不改产品代码、不放宽业务断言。
+- **验收**：`node tests/run-feature.mjs plugins --jobs 2` → 10 features / 910 assertions / 0 failed（PLG-09 319）；本地 `bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`（Rust **628 passed / 0 failed / 1 ignored**；**93 features / 10520 assertions**；分支行 **1629**；源码契约 **67**；文档链接 **2672**；代码规模 196 / 289 / 2390，超限 0）；CI 重跑（run 52776656417）全部 required jobs 通过，PLG-09 319 passed。报告见 `docs/testing/reports/2026-12-30-pr-ci-fixes.md`，证据见 `docs/testing/evidence/2026-12-30/pr-ci-fixes/`。
+
 ### 设置页字体层级重设计（方案 B：24 / 22 / 18 / 14 / 13 / 12）（2026-12-30）
 
 - **行为**：重做运行单元设置页（全局设置页共用样式）文字层级：顶部「实例信息」「运行状态」卡片标题与 6 个折叠组标题统一为 18px/600（原卡片 14、分组 16）；卡片行标签 11→14px（次要色 500）、值/状态 14px、路径/单元名等代码 11→13px 等宽；卡片行高 34→38px、标签列宽 96→120px（≤640 视口 112px），「插件与格式化器」不再折行。表单主内容保持 14px；帮助正文与事实值 13→14px；分组说明、帮助触发「?」、事实标签/备注、字段错误、根列表列头、根名 chip、摘要「已修改」、插件芯片/状态/原因/锁定、确认弹窗字段标签与提示统一 12px；页面标题 24px、确认弹窗标题 22px、字段值/输入/按钮 14px 保持。去掉此前的 11px 正文与 16px 标题；13px 仅用于等宽代码（卡片路径、单元名、插件 ID/工具名、格式化器卡片 ID）。文案、结构、交互、校验与 `settings.toml` 行为不变。
