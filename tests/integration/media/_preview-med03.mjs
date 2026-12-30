@@ -654,9 +654,16 @@ export async function runMed03(t, ctx) {
       await closeViaButton(page);
 
       // Rapid repeated PageDown: final index is stable and matches the playlist.
+      // Dispatch the three presses in one task so React cannot re-render or
+      // re-attach the key listener between them; stale closures would collapse
+      // the burst into a single step (CI caught this race).
       await openAt(page, '/a-broken.mp4');
       await focusedDialog(page);
-      for (let press = 0; press < 3; press += 1) await pressKey(page, 'PageDown', 'PageDown', 34);
+      await page.evaluate(`(() => {
+        for (let press = 0; press < 3; press += 1) {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', code: 'PageDown', bubbles: true, cancelable: true }));
+        }
+      })()`);
       t.eq('MED-03 rapid PageDown reaches the expected item/count without stale state',
         await page.waitFor(`document.querySelector('dialog.media-viewer .media-name')?.textContent === 'd-extreme.png'`, 3000)
         && (await viewerState(page)).count === '4 / 11', true);

@@ -116,7 +116,15 @@ export function useMediaPlaylist(
   resetView: () => void,
 ) {
   const [playlist, setPlaylist] = useState<MediaItem[] | null>(null);
-  const [index, setIndex] = useState(0);
+  const [index, setIndexState] = useState(0);
+  // Synchronous mirror of `index`: rapid PageDown/PageUp events can arrive
+  // before React re-renders and re-attaches the key listener, so `go()` must
+  // read the latest index instead of its render closure's stale value.
+  const indexRef = useRef(0);
+  function setIndex(value: number): void {
+    indexRef.current = value;
+    setIndexState(value);
+  }
   const item =
     playlist && playlist.length > 0 ? (playlist[index] ?? null) : null;
   const dragRef = useRef<{
@@ -147,7 +155,7 @@ export function useMediaPlaylist(
 
   function go(delta: number): void {
     if (!playlist || playlist.length < 2) return;
-    const next = index + delta;
+    const next = indexRef.current + delta;
     if (next < 0 || next >= playlist.length) return;
     const media = dialogRef.current?.querySelectorAll<HTMLMediaElement>(
       ".media-video, .media-audio",

@@ -704,6 +704,9 @@ export async function runUi13(t, ctx) {
       await realClick(page0, '[data-root-card]', 0);
       await waitUntil(page0, `location.pathname === ${JSON.stringify(`/${encodedName(ROOT_NAMES[0])}/`)} && Boolean(document.querySelector('.topbar'))`, { timeout: 5000 });
       t.includes('UI-13 clicking a root island enters its directory', await page0.evaluate('location.pathname'), `/${encodedName(ROOT_NAMES[0])}/`);
+      // The shell appears before the directory island has rendered its rows;
+      // wait for the rows so the context snapshot is not timing-dependent.
+      await page0.mustWaitFor(`document.querySelectorAll('.dir-row').length >= 2`, 5000, 'root directory rows');
       const rootState = await page0.evaluate(`(() => ({
         page: document.body.dataset.page,
         title: document.title,

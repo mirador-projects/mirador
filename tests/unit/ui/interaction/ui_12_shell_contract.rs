@@ -26,7 +26,10 @@ fn state(root: &Path) -> AppState {
 }
 
 fn multi_state(names: &[&str]) -> AppState {
-    let root = fixture_root("UI-12");
+    // Canonicalize like `state()` and the runtime root loader: on Windows a
+    // non-canonical root keeps its drive prefix while `resolve_under_async`
+    // canonicalizes the target to `\\?\...`, which breaks containment.
+    let root = std::fs::canonicalize(fixture_root("UI-12")).unwrap();
     let entries = names
         .iter()
         .map(|name| {
