@@ -19,9 +19,9 @@ use std::time::Duration;
 
 use mirador::limits::DEFAULT_FORMAT_MAX_UPLOAD_BYTES;
 use mirador::plugin::{
-    PluginHost, PluginHostEnv, format_max_upload_limit_in, is_supported_system_tool,
-    load_plugin_config_in, plugin_config_revision_in, prepare_plugin_config_update_in,
-    update_plugin_config_in,
+    PluginConfigError, PluginHost, PluginHostEnv, format_max_upload_limit_in,
+    is_supported_system_tool, load_plugin_config_in, plugin_config_revision_in,
+    prepare_plugin_config_update_in, update_plugin_config_in,
 };
 
 const DEFAULT_UPLOAD_TEXT: &str = "256M";
@@ -34,7 +34,7 @@ fn plugin_config_reads_diagnostics_and_allowlist() {
     let path = config_dir.join("plugins.toml");
 
     let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
-    assert!(config.overrides.is_empty() && config.formatter_paths.is_empty());
+    assert!(config.formatter_paths.is_empty());
     assert_eq!(config.format_max_upload_bytes, DEFAULT_UPLOAD_TEXT);
     assert!(diagnostics.is_empty());
     assert_eq!(
@@ -74,20 +74,30 @@ fn plugin_config_reads_diagnostics_and_allowlist() {
     let valid = "format_max_upload_bytes = \" 16M \"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \" /opt/biome \"\nblack = \"/opt/black\"\nrustfmt = \"   \"\n[extra]\nignored = 1\n";
     std::fs::write(&path, valid).unwrap();
     let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
-    assert_eq!(config.overrides.len(), 2);
-    assert_eq!(config.overrides.get("format-prettier"), Some(&false));
-    assert_eq!(config.overrides.get("format-prettier-java"), Some(&true));
     assert_eq!(
         config.formatter_paths,
         std::collections::BTreeMap::from([("biome".to_string(), "/opt/biome".to_string())])
     );
     assert_eq!(config.format_max_upload_bytes, "16M");
-    assert_eq!(diagnostics, vec!["未知的格式化器路径配置: black"]);
+    assert_eq!(
+        diagnostics,
+        vec!["未知的格式化器路径配置: black".to_string()]
+    );
     assert_eq!(
         format_max_upload_limit_in(Some(&config_dir)),
         16 * 1024 * 1024
     );
     assert_eq!(plugin_config_revision_in(&config_dir), sha256_text(valid));
+
+    // The legacy shared `[plugins]` table is ignored silently even when its
+    // values are not booleans: the dead table must not invalidate the rest of
+    // the shared config or produce a diagnostic.
+    let legacy_invalid = "format_max_upload_bytes = \"32M\"\n[plugins]\nformat-prettier = \"off\"\nformat-prettier-java = [1, 2]\n";
+    std::fs::write(&path, legacy_invalid).unwrap();
+    let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
+    assert_eq!(config.format_max_upload_bytes, "32M");
+    assert!(config.formatter_paths.is_empty());
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
 
     std::fs::write(&path, "format_max_upload_bytes = \"abc\"\n").unwrap();
     let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
@@ -126,7 +136,7 @@ fn plugin_config_reads_diagnostics_and_allowlist() {
     let malformed = "plugins = [\n";
     std::fs::write(&path, malformed).unwrap();
     let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
-    assert!(config.overrides.is_empty() && config.formatter_paths.is_empty());
+    assert!(config.formatter_paths.is_empty());
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert!(diagnostics[0].contains("解析失败"), "{diagnostics:?}");
     assert!(diagnostics[0].contains("plugins.toml"), "{diagnostics:?}");
@@ -172,10 +182,18 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
         })
         .unwrap();
     defaults_prepared.commit().unwrap();
+    assert!(
+        defaults_dir.join("plugins.lock").exists(),
+        "plugins.lock is kept after the default-cap commit"
+    );
     let defaults_saved = std::fs::read_to_string(defaults_dir.join("plugins.toml")).unwrap();
     assert!(
         defaults_saved.contains("format_max_upload_bytes = \"256M\""),
         "{defaults_saved}"
+    );
+    assert!(
+        !defaults_saved.contains("[plugins]"),
+        "canonical plugins.toml never writes the legacy [plugins] table: {defaults_saved}"
     );
 
     let prepared = prepare_plugin_config_update_in(&config_dir, EMPTY_SHA256, |config| {
@@ -219,10 +237,17 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
         "plugins.lock is held across prepare..commit"
     );
     prepared.commit().unwrap();
+    assert!(
+        config_dir.join("plugins.lock").exists(),
+        "plugins.lock is kept after a successful commit"
+    );
     let text = std::fs::read_to_string(&path).unwrap();
     let parsed: toml::Value = toml::from_str(&text).unwrap();
     assert_eq!(parsed["format_max_upload_bytes"].as_str(), Some("8M"));
-    assert_eq!(parsed["plugins"].as_table().map(toml::Table::len), Some(0));
+    assert!(
+        parsed.get("plugins").is_none(),
+        "canonical write shape never includes the legacy [plugins] table: {text}"
+    );
     assert_eq!(
         parsed["formatter_paths"]["biome"].as_str(),
         Some("/opt/biome")
@@ -235,7 +260,11 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
         .recv_timeout(Duration::from_secs(5))
         .expect("contender finishes after commit")
         .unwrap_err();
-    assert_eq!(stale, "插件配置已被其他实例修改，请刷新设置页后重试");
+    assert_eq!(stale, PluginConfigError::RevisionConflict);
+    assert_eq!(
+        stale.to_string(),
+        "插件配置已被其他实例修改，请刷新设置页后重试"
+    );
     assert!(
         !stale_closure_ran.load(Ordering::SeqCst),
         "a stale prepare must reject before running the update closure"
@@ -248,12 +277,13 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
         prepare_plugin_config_update_in(&config_dir, &revision, |_| Err("boom".to_string()))
             .err()
             .expect("update failure");
-    assert_eq!(error, "boom");
+    assert_eq!(error, PluginConfigError::Other("boom".to_string()));
+    assert_eq!(error.to_string(), "boom");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
     assert_eq!(plugin_config_revision_in(&config_dir), revision);
 
-    // Updates preserve existing overrides and paths, drop unknown/empty
-    // paths, and rewrite the file with the canonical shape.
+    // Updates ignore and drop the legacy [plugins] table, preserve existing
+    // paths, drop unknown/empty paths, and rewrite the canonical shape.
     let seeded = "format_max_upload_bytes = \"32M\"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \"/opt/biome\"\nblack = \"/opt/black\"\nshfmt = \"  \"\n";
     std::fs::write(&path, seeded).unwrap();
     let revision = plugin_config_revision_in(&config_dir);
@@ -265,8 +295,6 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     })
     .unwrap();
     let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
-    assert_eq!(config.overrides.len(), 2);
-    assert_eq!(config.overrides.get("format-prettier"), Some(&false));
     assert_eq!(
         config.formatter_paths,
         std::collections::BTreeMap::from([
@@ -283,7 +311,16 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
         "{rewritten}"
     );
     assert!(
-        rewritten.contains("format-prettier-java = true"),
+        !rewritten.contains("[plugins]") && !rewritten.contains("format-prettier"),
+        "legacy [plugins] entries are ignored and dropped on rewrite: {rewritten}"
+    );
+    assert!(
+        rewritten.starts_with("format_max_upload_bytes = \"32M\"\n"),
+        "canonical write shape starts with the scalar upload cap: {rewritten}"
+    );
+    assert!(
+        rewritten
+            .contains("[formatter_paths]\nbiome = \"/opt/biome\"\nrustfmt = \"/opt/rustfmt\"\n"),
         "{rewritten}"
     );
     assert_eq!(
@@ -291,7 +328,7 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
         sha256_text(&rewritten)
     );
     let error = update_plugin_config_in(&config_dir, &revision, |_| Ok(())).unwrap_err();
-    assert!(error.contains("插件配置已被其他实例修改"), "{error}");
+    assert_eq!(error, PluginConfigError::RevisionConflict);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), rewritten);
 
     let revision = plugin_config_revision_in(&config_dir);
@@ -310,7 +347,7 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     let cleared = std::fs::read_to_string(&path).unwrap();
     assert!(!cleared.contains("[formatter_paths]"), "{cleared}");
     assert!(
-        cleared.contains("[plugins]") && cleared.contains("format_max_upload_bytes = \"1M\""),
+        !cleared.contains("[plugins]") && cleared.contains("format_max_upload_bytes = \"1M\""),
         "{cleared}"
     );
 
@@ -380,7 +417,11 @@ fn plugin_host_consumes_passed_overrides_not_plugins_table() {
             .map(|provider| provider.plugin_id.as_str()),
         Some("format-system-biome")
     );
-    assert!(host.diagnostics.is_empty(), "{:?}", host.diagnostics);
+    assert!(
+        host.diagnostics.is_empty(),
+        "legacy shared [plugins] table is ignored silently: {:?}",
+        host.diagnostics
+    );
 
     let overridden = PluginHost::load_with_env(
         &env,
@@ -417,6 +458,11 @@ fn plugin_host_consumes_passed_overrides_not_plugins_table() {
             .map(|provider| provider.plugin_id.as_str()),
         Some("format-prettier")
     );
+    assert!(
+        reloaded.diagnostics.is_empty(),
+        "legacy shared [plugins] table is ignored silently: {:?}",
+        reloaded.diagnostics
+    );
 
     // Config diagnostics flow into the host diagnostics list.
     std::fs::write(
@@ -439,4 +485,38 @@ fn plugin_host_consumes_passed_overrides_not_plugins_table() {
         "{:?}",
         diagnosed.diagnostics
     );
+}
+
+/// The global settings save maps stale revisions to HTTP 409 through the typed
+/// `PluginConfigError::RevisionConflict` variant (never by matching message
+/// text), so changing the user-facing copy cannot change the status code.
+#[test]
+fn revision_conflict_is_typed_and_status_mapping_does_not_read_copy() {
+    let conflict = PluginConfigError::RevisionConflict;
+    assert!(conflict.is_revision_conflict());
+    assert_eq!(
+        conflict.to_string(),
+        "插件配置已被其他实例修改，请刷新设置页后重试"
+    );
+
+    // The same copy wrapped in a generic error must not be classified as a
+    // revision conflict: handlers branch on the variant, not the text.
+    let same_copy_other = PluginConfigError::Other(conflict.to_string());
+    assert!(!same_copy_other.is_revision_conflict());
+    assert_eq!(same_copy_other.to_string(), conflict.to_string());
+
+    // A real stale prepare returns the typed variant and never runs the update
+    // closure.
+    let dir = tempfile::tempdir().unwrap();
+    let closure_ran = Arc::new(AtomicBool::new(false));
+    let flag = closure_ran.clone();
+    let error = prepare_plugin_config_update_in(dir.path(), "stale-revision", |_| {
+        flag.store(true, Ordering::SeqCst);
+        Ok(())
+    })
+    .err()
+    .expect("stale prepare must fail");
+    assert_eq!(error, PluginConfigError::RevisionConflict);
+    assert!(error.is_revision_conflict());
+    assert!(!closure_ran.load(Ordering::SeqCst));
 }

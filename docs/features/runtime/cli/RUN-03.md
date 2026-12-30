@@ -35,7 +35,7 @@ integration: tests/integration/runtime/cli.mjs
 
 - 夹具：[`tests/fixtures/runtime/cli/RUN-03/README.md`](../../../../tests/fixtures/runtime/cli/RUN-03/README.md)。
 - 单元测试：`tests/unit_runtime.rs::cli::run_03_run_start`（`tests/unit/runtime/cli/run_03_run_start.rs`），覆盖 `RunUnitLock` 冲突/释放、按名字发现在线记录、运行记录守卫写删、显式选项写回与旧值覆盖。
-- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-03`，经真实二进制与真实进程验证首次启动、同名运行中、锁竞争、双进程竞态、停止后重跑及失败副作用。
+- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-03`，经真实二进制与真实进程验证首次启动、同名运行中（含忽略非法选项）、锁竞争、双进程竞态、停止后重跑、旧单根运行记录清理（不参与同名运行中判断、重跑重建 `[[roots]]` 记录）及失败副作用。
 - 实现入口：[`src/main.rs`](../../../../src/main.rs)（`run` 流程、`report_running_run_unit`）、[`src/instance.rs`](../../../../src/instance.rs)（`RunUnitLock`、`InstanceLock`、`write_runtime`、`find_live_run_unit`）、[`src/server/boot.rs`](../../../../src/server/boot.rs)（绑定、运行记录、banner）、[`src/settings.rs`](../../../../src/settings.rs)（写回）。
 
 ## 已知边界

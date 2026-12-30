@@ -4,12 +4,18 @@ import { copyWithFeedback } from '../copy-feedback';
 import { Icon } from '../icons';
 import { hasExplicitLanguage, languageOf, whenHljsReady } from '../utils';
 import type { IslandCleanup } from '../types';
-
-const MAX_HIGHLIGHT_CHARS = 256 * 1024;
+import { HIGHLIGHT_SKIP_CHARS } from '../ui/limits';
+import {
+  FILE_TOOLS_ISLAND,
+  HIGHLIGHTED_EVENT,
+  pageHasIsland,
+} from './island-events';
 
 function CodeBar({ code, lang, skipped }: { code: HTMLElement; lang: string; skipped: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
-  const fileTools = (document.body.dataset.islands || '').split(/\s+/).includes('filetools');
+  // The copy button cooperates with the file-tools island; read the page
+  // manifest through the shared capability helper instead of inline parsing.
+  const fileTools = pageHasIsland(FILE_TOOLS_ISLAND);
 
   return (
     <>
@@ -88,7 +94,7 @@ export function mountMarkdownCode(): IslandCleanup {
     wrapper.appendChild(pre);
 
     const lang = languageOf(code);
-    const skipped = Boolean(code.textContent && code.textContent.length > MAX_HIGHLIGHT_CHARS);
+    const skipped = Boolean(code.textContent && code.textContent.length > HIGHLIGHT_SKIP_CHARS);
     built.push({ wrapper, pre, bar, skipped, code });
     if (skipped) code.dataset.highlightSkipped = '1';
     render(<CodeBar code={code} lang={lang} skipped={skipped} />, bar);
@@ -101,7 +107,7 @@ export function mountMarkdownCode(): IslandCleanup {
       } catch {
         // keep plain text
       }
-      code.dispatchEvent(new CustomEvent('mirador:highlighted', { bubbles: true }));
+      code.dispatchEvent(new CustomEvent(HIGHLIGHTED_EVENT, { bubbles: true }));
     };
     if ('IntersectionObserver' in window) {
       const record = { wrapper, observer: null as IntersectionObserver | null, highlight };

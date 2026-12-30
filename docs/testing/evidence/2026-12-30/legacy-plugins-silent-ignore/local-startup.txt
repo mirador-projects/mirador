@@ -1,0 +1,28 @@
+=== 时间 ===
+2026-12-30 07:57:28 CST
+
+=== 共享配置 plugins.toml（未修改，仍含空 [plugins] 表）===
+format_max_upload_bytes = "500M"
+
+[plugins]
+
+=== 重启命令 ===
+target/release/mirador run local --host 127.0.0.1 --port 8000 --root .
+
+=== 启动输出（.logs/audit/local-startup.log，已无「mirador: 插件：…」诊断）===
+mirador 4.2.0  单文件离线只读目录与工作区浏览
+  root:        /Users/hpy/dev/PROJECTS/vibes/md-preview
+  listen:      http://127.0.0.1:8000
+  unit:        local
+  config:      /Users/hpy/Library/Application Support/mirador/instances/local
+  max preview: 20 MB
+
+=== HTTP 检查 ===
+GET / -> HTTP 200
+
+=== 诊断关键字计数（期望 0）===
+插件：/已不再生效 命中行数: 0
+
+=== instances ===
+运行单元	根目录	主地址	设置页地址	配置目录
+local	/Users/hpy/dev/PROJECTS/vibes/md-preview	http://127.0.0.1:8000	未启动（mirador settings-link local）	/Users/hpy/Library/Application Support/mirador/instances/local

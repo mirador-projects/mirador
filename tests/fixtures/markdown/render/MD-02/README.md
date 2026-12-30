@@ -8,7 +8,7 @@
 - `table.md`：四列对齐、表内行内代码/图片/链接、转义管道、空单元格。
 - `table-code-pipe.md`：转义管道 `\|` 与代码 span 内裸管道（comrak 按 GFM 先切格，记录在规范「已知边界」）。
 - `raw-table.md`：裸 HTML `<table>`，服务端不包 `.table-scroll`，由共享表格布局运行时在浏览器补齐；本场景用真实 Chrome 断言。
-- `img.png`、`guide.md`：复用旧 `tests/fixtures/markdown/root/` 的图片与链接目标。
+- `img.png`、`guide.md`：本夹具自带的图片与链接目标。
 
 ## 运行
 

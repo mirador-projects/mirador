@@ -24,6 +24,25 @@ export async function waitUntil(page, expression, { timeout = 5000, interval = 3
   return false;
 }
 
+/**
+ * Wait for one macrotask so input/click handlers and their microtasks/DOM
+ * updates have run. Use this instead of a fixed sleep when the next assertion
+ * checks that an action had no effect. Deliberately avoids rAF: closing a modal
+ * dialog can background a headless page, where animation frames may not fire.
+ */
+export async function settle(page) {
+  await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 0))`);
+}
+
+/**
+ * Record an environment-conditional skip in the log without changing the
+ * runner API. The paired `t(..., true)` keeps the scenario's assertion count
+ * stable, while this line makes the skipped coverage searchable as `SKIP`.
+ */
+export function skipNote(label, reason) {
+  console.log(`  \x1b[33mSKIP\x1b[0m ${label}: ${reason}`);
+}
+
 /** Install a marker on the current document so a reload/navigation can be detected. */
 export async function markDocument(page) {
   try {

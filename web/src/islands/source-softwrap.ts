@@ -6,6 +6,7 @@
  * height, and re-runs #L<n> overlays after sizes change.
  */
 import type { IslandCleanup } from "../types";
+import { syncSourceLineTargets } from "./source-highlight";
 
 const SOFT_WRAP_VOID_TAGS = new Set([
   "area",
@@ -110,7 +111,8 @@ function syncSoftGutter(code: HTMLElement): boolean {
  * Long source lines get per-line block wrappers after each (lazy) highlight
  * pass, and their gutter anchors are resized to keep numbers aligned. A
  * MutationObserver catches the async worker/highlight rewrites; a changed
- * line anchor re-runs the hash target overlay so #L<n> remains accurate.
+ * line anchor explicitly notifies the mounted #L target overlays so they stay
+ * accurate after relayout.
  */
 export function initSoftWrap(source: HTMLElement): IslandCleanup {
   let scheduled = 0;
@@ -125,7 +127,7 @@ export function initSoftWrap(source: HTMLElement): IslandCleanup {
         wrapSoftCode(code);
         if (syncSoftGutter(code)) changed = true;
       });
-    if (changed && window.location.hash) window.dispatchEvent(new Event("hashchange"));
+    if (changed && window.location.hash) syncSourceLineTargets();
   };
   const schedule = (): void => {
     if (!disposed && !scheduled) scheduled = window.setTimeout(refresh, 0);

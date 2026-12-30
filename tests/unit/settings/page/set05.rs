@@ -291,15 +291,6 @@ async fn runtime_cards_baseline_and_pending_state() {
     );
 }
 
-#[test]
-fn has_input_helper_checks_field_names() {
-    let html = "<input name=\"host\"><select name=\"port\"></select>";
-    assert!(has_input(html, "host"));
-    assert!(has_input(html, "port"));
-    assert!(!has_input(html, "html_port"));
-    assert!(!has_input(html, "safe"));
-}
-
 #[tokio::test]
 async fn tls_clear_condition_plain_flash_and_json_no_flash() {
     let h = Harness::new();

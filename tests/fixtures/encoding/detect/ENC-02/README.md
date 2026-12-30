@@ -6,7 +6,7 @@
 
 - **GBK 家族**：`gbk.md`、`gbk.txt`、`gbk.css`、`gbk.js`、`gbk.json`、`gbk.xml`、`gbk.mf`、`gbk.html`（`<meta charset="gbk">`）、`gbk.xhtml`、`gbk.xht`（XML 声明 `encoding="gbk"`）。用于下载（`classify` MIME）与子资源（`raw_mime` + 检测 charset）的对照。
 - **UTF-16 / UTF-32**：`utf16le.txt`、`utf16be.txt`、`utf32le.txt`、`utf32be.txt`、`utf32le.css`、`utf32le.md`。
-- **无扩展名嗅探**（512 字节 NUL 边界，由历史小样例规范化复制）：`noext_empty`、`noext_text`、`noext_gbk`、`noext_nul_at_0`、`noext_nul_at_511`、`noext_nul_at_512`、`noext_nul_at_5000`、`noext_random`；另生成 `noext_utf16`（UTF-16LE BOM）与 `noext_utf32`（UTF-32LE BOM）。二进制格式的无扩展名副本：`noext_elf`、`noext_macho`、`noext_png`（前 512 字节含 NUL → 二进制）与 `noext_pdf`（前 512 字节无 NUL → 实测判为文本源码页，锁定 NUL-only 嗅探的边界）。
+- **无扩展名嗅探**（512 字节 NUL 边界，本夹具自带样例）：`noext_empty`、`noext_text`、`noext_gbk`、`noext_nul_at_0`、`noext_nul_at_511`、`noext_nul_at_512`、`noext_nul_at_5000`、`noext_random`；以及夹具自带的 `noext_utf16`（UTF-16LE BOM）与 `noext_utf32`（UTF-32LE BOM）。二进制格式的无扩展名副本：`noext_elf`、`noext_macho`、`noext_png`（前 512 字节含 NUL → 二进制）与 `noext_pdf`（前 512 字节无 NUL → 实测判为文本源码页，锁定 NUL-only 嗅探的边界）。
 - **`.manifests` / `.mf`**：`sample.manifests`（未知扩展名、纯文本）、`manifests_bin.manifests`（NUL）、`manifests_utf16.manifests`（UTF-16 BOM，未知扩展名不接受 BOM 判文本）；`manifest.mf`（GBK）、`mf_utf16.mf`（UTF-16LE BOM）、`mf_utf32.mf`（UTF-32 BOM）。
 - **未知扩展名**：`unknown_text.unknown`、`unknown_bin.unknown`、`blob.bin`。
 - **二进制/媒体**：`real.png`、`real.pdf`、`fake.elf`、`fake.macho`（历史小样例规范化复制，样例头部含 NUL）、`icon.svg`。

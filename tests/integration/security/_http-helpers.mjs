@@ -12,8 +12,16 @@ import net from 'node:net';
 import tls from 'node:tls';
 import zlib from 'node:zlib';
 import { freePort, readRuntimeRecords, sleep } from '../../support/harness.mjs';
+import {
+  globalSettingsStopPath,
+  parseSettingsLinkOutput,
+  settingsStopPath,
+} from '../../support/runtime-contract.mjs';
 
 export { sleep };
+
+/** Exact sandbox CSP carried by every image/svg+xml response. */
+export const SVG_SANDBOX_CSP = 'sandbox allow-top-navigation-by-user-activation';
 
 export async function waitFor(predicate, { timeoutMs = 6000, intervalMs = 50, label = 'condition' } = {}) {
   const deadline = Date.now() + timeoutMs;
@@ -234,11 +242,10 @@ export function settingsLink(binary, configDir, unitName) {
   if (result.status !== 0) {
     throw new Error(`settings-link failed: ${result.stderr || result.stdout}`);
   }
-  const match = /设置页链接：(\S+)/.exec(result.stdout || '');
-  if (!match) throw new Error(`settings-link output missing link: ${result.stdout}`);
-  const url = new URL(match[1]);
+  const parsed = parseSettingsLinkOutput(result.stdout, { command: 'mirador settings-link' });
+  const url = parsed.url;
   return {
-    link: match[1],
+    link: parsed.link,
     url,
     port: Number(url.port),
     host: url.host,
@@ -248,7 +255,7 @@ export function settingsLink(binary, configDir, unitName) {
 
 export async function stopSettingsProcess(configDir, code, port) {
   try {
-    await writeFile(join(configDir, 'run', `${code}.settings.stop`), '');
+    await writeFile(settingsStopPath(configDir, code), '');
   } catch { /* ignore */ }
   if (port) await portClosed(port, 5000);
   else await sleep(600);
@@ -312,8 +319,8 @@ async function startTlsServerOnce({
   }
   const mainPort = record.main_port || port;
   const stop = async () => {
-    try { await writeFile(join(configDir, 'run', `${record.code}.settings.stop`), ''); } catch { /* ignore */ }
-    try { await writeFile(join(configDir, 'run', 'global-settings.settings.stop'), ''); } catch { /* ignore */ }
+    try { await writeFile(settingsStopPath(configDir, record.code), ''); } catch { /* ignore */ }
+    try { await writeFile(globalSettingsStopPath(configDir), ''); } catch { /* ignore */ }
     if (!exited) {
       try { child.kill(); } catch { /* already gone */ }
       await new Promise((resolve) => {

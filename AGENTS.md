@@ -20,7 +20,7 @@
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、21 个小类、93 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1591 分支行、93 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、21 个小类、93 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1605 分支行、93 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -49,8 +49,8 @@
   - `test`（Ubuntu 24.04 + Windows）：typecheck、文档链接、源码契约、CSS/JS 基线、代码规模、功能追踪、clippy、`cargo test`、release 构建；Linux 另跑 fmt、产物冒烟、功能集成与源码性能；Windows 不跑功能集成。
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
-- **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`。
-- **当前基线（截至 2026-12-29 最近一次全量）**：Rust **587 passed / 0 failed / 1 ignored**；**93 features / 9600 assertions**；**1591** 分支行；**2298** 文档链接；代码规模 生产 156 文件 / 268 测试文件 / 2209，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
+- **当前基线（截至 2026-12-30 最终验收全量）**：Rust **621 passed / 0 failed / 1 ignored**；**93 features / 10401 assertions**；**1605** 分支行；**2547** 文档链接；源码契约 **67** 项；代码规模 生产 **194** 文件 / 测试 **289** 文件 / 生产函数 **2375**，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 
@@ -58,11 +58,11 @@
 |---|---|---|
 | 运行单元与启动 `runtime` | `docs/features/runtime/` | `src/main.rs`、`src/cli.rs`、`src/instance.rs`、`src/settings_link.rs`、`src/instances_cli.rs` |
 | 设置页与配置 `settings` | `docs/features/settings/` | `src/settings.rs`、`src/server/settings_ui/`、`src/server/settings_runtime.rs`、`web/src/islands/settings*.ts` |
-| 插件与格式化 `plugins` | `docs/features/plugins/` | `src/plugin.rs`、`src/plugin/`、`src/plugins/`、`src/server/content.rs::format_source`、`web/src/format/`、`web/src/format.ts` |
+| 插件与格式化 `plugins` | `docs/features/plugins/` | `src/plugin.rs`、`src/plugin/`、`src/plugins/`、`src/server/format_route.rs::format_source`、`web/src/format/`、`web/src/format.ts` |
 | 安全、HTTP 与 HTML `security` | `docs/features/security/` | `src/server.rs`、`src/server/{routing,paths,content,http,mime,tls,boot,archive_unlock}.rs` |
 | 目录与导航 `browse` | `docs/features/browse/` | `src/server/{browse.rs,browse/,nav.rs,dirzip.rs}`、`web/src/islands/{dirrows,dirzip,nav}.*` |
 | Markdown `markdown` | `docs/features/markdown/` | `src/render.rs`、`src/server/document.rs`、`web/src/islands/{toc,code,linetarget}.*` |
-| 源码与文本 `source` | `docs/features/source/` | `src/file_types.rs`（文件类型单一登记表）、`src/server/source.rs`、`src/file_icons.rs`、`web/src/islands/{source,minimap,filetools,cardscroll}.*`、`web/src/worker-highlight.ts` |
+| 源码与文本 `source` | `docs/features/source/` | `src/file_types.rs`（文件类型与扩展分类单一登记表）、`src/server/source.rs`、`src/file_icons.rs`、`web/src/islands/{source,minimap,filetools,cardscroll}.*`、`web/src/worker-highlight.ts` |
 | 编码 `encoding` | `docs/features/encoding/` | `src/encoding.rs`、`src/server/content.rs::streaming_charset` |
 | 压缩包 `archives` | `docs/features/archives/` | `src/archive.rs`、`src/archive/extract.rs`、`src/server/browse.rs` 归档分支、`src/server/archive_unlock.rs`、`web/src/islands/archive.ts` |
 | 媒体预览 `media` | `docs/features/media/` | `src/server/media_files.rs`、`web/src/islands/media*`、`web/src/app.ts`（全局查看器挂载） |
@@ -74,7 +74,7 @@
 
 - **单文件、零外部请求**：运行期资产全部嵌入；页面不得引用外部脚本/样式/字体/图片。构建/预构建/嵌入清单与释放见 DLV-01、UI-10。
 - **安全边界在自定义层**：链接/图片过 `is_safe_link`；路径 canonicalize 后必须 `starts_with(root)`；归档虚拟根内的软/硬链接也只能解析到归档根内；拒绝 NUL/反斜杠；`javascript:`/`vbscript:`/`file:`/`vscode:` 拒绝，`data:image/*;…` 是唯一 data 例外；页面 CSP 的 `script-src` 只信任 per-response nonce（不得加 `'self'`/`'unsafe-inline'`），只允许高亮 Worker 用 `worker-src 'self'`。详见 SEC-03、SEC-04、ARC-04、MD-03。
-- **URL 重写只有 `rewrite_target` 一条路**（MD-03）；Markdown 目标解码两次再编码一次；服务端路由只解码一次（SEC-04）。不要在各入口重复实现。
+- **URL 重写只有 `rewrite_target` 一条路**（MD-03）；文档相对链接的目标分类、两次解码、`.`/`..` 折叠与根相对判定统一走 `src/path_policy.rs::resolve_doc_link`（`LinkRules::MARKDOWN`/`OFFLINE`），渲染器只把段编码一次、离线包只做包内映射；服务端路由只解码一次（SEC-04）。不要在各入口重复实现。
 - **同源只读边界**：不设 Trust、安全模式或 HTML 第二 origin；HTML/XHTML 与主站同源，脚本可正常运行并调用只读接口。root 与归档根是访问边界：普通文件、软链接、硬链接、归档内链接最终都不能读取边界外的宿主路径。设置页仍使用独立 origin 与会话。详见 SEC-03、SEC-04、SEC-06、SEC-07。
 - **HTML/XHTML**：主 origin 原字节、无外壳/CSP/强制 charset；`?raw=1` 是源码页；`?download=1` 是原字节附件；`?view=1` 无独立语义；归档内同规则；`.mf` 是源码，`.epub` 不是阅读器；SVG 直开始终 sandbox CSP。详见 SEC-06、SEC-07。
 - **内部 URL**：`/settings?__mirador=settings`、`/_format?__mirador=format`、`/_nav?__mirador=nav`、`/_archive?__mirador=archive`、`/_assets/<name>?__mirador=asset`；无标记/错误标记是普通文件路径，真实文件/目录优先，缺失 404。详见 SEC-05。
@@ -84,7 +84,7 @@
 - **编码**：BOM → 无 BOM UTF-16 启发式 → UTF-8 → chardetng；UTF-32 BOM 按二进制；HTML/XHTML 顶层/下载不转码、不强制 charset；非 HTML 文本 raw/下载用检测 charset；标签写“检测编码”。详见 ENC-01..02。
 - **中文 Markdown 扩展**：只有 `.md`/`.markdown` 渲染；`.mdx` 是源码；`<s>` 不是 `<del>`；表格对齐用 `style="text-align:…"`；front matter 空块消费为空；引用块首末元素收边距。详见 MD-01..04。
 - **Chromium 111 + Material 3 单一风格**：CSS/JS 构建 target 固定 `chrome111`；`color-mix()` 派生 token 限 `@supports`，`dvh` 前保留 `vh`；六套色板、系统/浅色/深色，深色只在 `@media screen`；打印/导出回落浅色。详见 UI-04、UI-09、DLV-03。
-- **资源与图标**：highlight 资产只在源码页或含 `<pre>` 的文档加载；字体/图标全部内嵌，资产 URL 带 marker 与版本；新增图标需同步 UI 子集与选择器（工具脚本见 UI-10）。文件类型（语言标签、highlight.js 语言名、文件图标、文本判定与匹配键）统一来自 `src/file_types.rs` 单一登记表；`src/file_icons.rs` 只保留 40 个内嵌 SVG 资产与图标查找，未知类型回退 `draft`。
+- **资源与图标**：highlight 资产只在源码页或含 `<pre>` 的文档加载；字体/图标全部内嵌，资产 URL 带 marker 与版本；新增图标需同步 UI 子集与选择器（工具脚本见 UI-10）。文件类型（语言标签、highlight.js 语言名、文件图标、文本判定与匹配键）与扩展分类（Markdown/HTML 家族/图片音视频媒体/PDF：`class_for_name`、`media_kind`、`is_image_extension`、`is_html_extension`、`html_mime_for_ext`）统一来自 `src/file_types.rs` 单一登记表；`src/file_icons.rs` 只保留 40 个内嵌 SVG 资产与图标查找，未知类型回退 `draft`。
 - **弹窗与设置表单**：弹窗校验/提交错误必须显示在当前弹窗内并保持打开；设置页字段具备输入/失焦/提交校验，首个错误展开定位；大小字段拆数值+单位；端口/整数/路径/TLS 校验与 revision 冲突见 SET-07、SET-08、SET-10。
 - **代码规模**：生产文件（`src/**/*.rs`、`build.rs`、`web/src/**/*.{ts,tsx,css}`、`assets/*.css`）≤1000 行；测试文件（`tests/**`，不含 `fixtures/`）≤1500 行；生产函数 ≤150 行；当前 `tests/code-size-baseline.json` 为空（超限 0），只许收紧。超限先拆分（测试场景拆同目录 `_` helper），不要删断言或放宽基线；`node tests/check-code-standards.mjs --update` 只用于收紧基线，CI/run-all 只检查。
 - **对话与测试环境**：测试不写仓库、不把固定 sleep 当同步手段、不假设旧夹具路径；并行测试用临时配置目录/随机端口；TTY 测试用 `expect`（本地 macOS/Linux）；CI 的 Windows job 不跑功能集成、性能与产物冒烟（这些在 Linux job），详见「验收与 CI」。

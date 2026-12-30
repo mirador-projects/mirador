@@ -31,7 +31,7 @@ integration: tests/integration/archives/browse.mjs
 | 每层预算 | `/nested-budget.zip/big.tar/` | 外层 200；内层 413，保留 100 MB 具体上限、返回操作 | 单元 + 集成 |
 | 每层路径安全 | `/evil-nested.zip/inner-evil.zip/` | 外层 200；内层 400 越界路径；外层可继续预览 | 单元 + 集成 |
 | 每层链接边界 | `/nested-links.zip/inner-links.zip/` | 越界链接（`/etc/passwd`）与特殊条目跳过：外层跳过 1（链接 1）；内层合并跳过 3（链接 2、特殊 1）；无 link notice | 单元 + 集成 |
-| 每层密码 | `/plain-outer-encrypted.zip/` 与 `/inner.zip/` | 外层零接触；内层提示 `inner.zip`，取消回外层根，未解锁不泄漏 `inner.md` | 单元 + 集成 |
+| 每层密码 | `/plain-outer-encrypted.zip/` 与 `/inner.zip/` | 外层零接触；内层提示 `inner.zip`，取消回外层根，未解锁不泄漏 `secret.md` 及其正文 | 单元 + 集成 |
 | 祖先树存活 | `cache_bytes=1` 下访问 `/nested.zip/inner.zip/note.md` | 请求期间祖先层不被淘汰；嵌套条目/图片/子目录均 200 | 单元 |
 | 面包屑与 `../` | `/nested.zip/inner.zip/docs/a.md`、depth 3 `deep.md` | 每层 crumb 链接齐全；`../note.md` 重写为 inner 下路径 | 单元 + 集成 |
 | 下载名 | 嵌套文件/容器/目录打包 | 附件 basename 为条目名/内层归档名；打包为 `docs.zip`/`sub.zip` | 单元 + 集成 |
@@ -40,9 +40,9 @@ integration: tests/integration/archives/browse.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/archives/browse/ARC-02/README.md`](../../../../tests/fixtures/archives/browse/ARC-02/README.md)（`nested.zip` 6 层链、`nested-tar.zip`、`sample.tar`、`nested-budget.zip`、`evil-nested.zip`、`nested-links.zip`、`plain-outer-encrypted.zip`、`lazy-broken.zip`）。
-- 单元测试：`tests/unit_archives.rs::browse::arc_02_nested_depth`，覆盖默认/1–5 深度矩阵、边界文件、惰性失败、每层预算/安全/链接/密码、祖先树缓存、面包屑/下载名。
-- 集成测试：[`tests/integration/archives/browse.mjs`](../../../../tests/integration/archives/browse.mjs) 的 `ARC-02`，真实二进制与 `--archive-max-depth 1/3/4/5` 启动验证边界、CLI 拒绝 0/6、惰性/预算/越界/链接跳过计数/密码页面，并用 Chrome 验证嵌套目录/文档导航与图片加载。
-- 实现入口：[`src/server/browse.rs`](../../../../src/server/browse.rs)（`walk_archive` 层遍历与 `WalkKind::{Dir,File,Container}`、`archive_view_for`、`ArchiveWalk.layers` 防淘汰、`serve_archive_directory`、`archive_at_limit`）；[`src/server/browse/archive_notices.rs`](../../../../src/server/browse/archive_notices.rs)（深度/跳过提示合并）；[`src/server/browse/rows.rs`](../../../../src/server/browse/rows.rs)（`archive_at_limit` loading scene）；[`src/cli.rs`](../../../../src/cli.rs)（深度范围）；[`src/server/page.rs`](../../../../src/server/page.rs)（面包屑）。
+- 单元测试：`tests/unit_archives.rs::browse::arc_02_nested_depth`，覆盖默认/1–5 深度矩阵、`--archive-max-depth` CLI 的 1–5 接受与 0/6/非数字拒绝并点名参数、边界文件、惰性失败、每层预算/安全/链接/密码、祖先树缓存、面包屑/下载名。
+- 集成测试：[`tests/integration/archives/browse.mjs`](../../../../tests/integration/archives/browse.mjs) 的 `ARC-02`，真实二进制与 `--archive-max-depth 1/3/4/5` 启动验证边界、CLI 拒绝 0/6/非数字、惰性/预算/越界/链接跳过计数/密码页面，并用 Chrome 验证嵌套目录/文档导航与图片加载。
+- 实现入口：[`src/server/archive_walk.rs`](../../../../src/server/archive_walk.rs)（`walk_archive` 层遍历与 `WalkKind::{Dir,File,Container}`、`ArchiveWalk.layers` 防淘汰）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`archive_view_for`、`serve_archive_directory`、`archive_at_limit`）；[`src/server/browse/archive_notices.rs`](../../../../src/server/browse/archive_notices.rs)（深度/跳过提示合并）；[`src/server/browse/rows.rs`](../../../../src/server/browse/rows.rs)（`archive_at_limit` loading scene）；[`src/cli.rs`](../../../../src/cli.rs)（深度范围）；[`src/server/page.rs`](../../../../src/server/page.rs)（面包屑）。
 
 ## 已知边界
 

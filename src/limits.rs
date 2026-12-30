@@ -7,6 +7,8 @@
 //! value would either disable a safety bound or make the feature unusable, so
 //! validation rejects it explicitly instead of silently broadening the limit.
 
+use anyhow::{Context, bail};
+
 /// Archive container size limit (bytes).
 pub const DEFAULT_ARCHIVE_MAX_BYTES: u64 = 200 * 1024 * 1024;
 /// Total extracted bytes per archive.
@@ -199,4 +201,32 @@ pub fn default_archive_max_entries() -> usize {
 }
 pub fn default_format_max_concurrency() -> usize {
     DEFAULT_FORMAT_MAX_CONCURRENCY
+}
+
+/// Parse a human-readable size such as `512K`, `20M` or `2G` into bytes.
+///
+/// `flag` names the option in diagnostics (for example `--max-preview`).
+/// This lives in `limits` rather than `cli` so shared formatter settings can
+/// parse their upload cap without depending on the CLI module.
+pub fn parse_size_for(raw: &str, flag: &str) -> anyhow::Result<u64> {
+    let text = raw.trim();
+    if text.is_empty() {
+        bail!("{flag} 不能为空");
+    }
+    if text == "0" {
+        return Ok(0);
+    }
+    let (number, multiplier) = match text.chars().last().map(|c| c.to_ascii_uppercase()) {
+        Some('K') => (&text[..text.len() - 1], 1024u64),
+        Some('M') => (&text[..text.len() - 1], 1024u64 * 1024),
+        Some('G') => (&text[..text.len() - 1], 1024u64 * 1024 * 1024),
+        _ => (text, 1),
+    };
+    let value: u64 = number
+        .trim()
+        .parse()
+        .with_context(|| format!("无效的 {flag}: {raw}"))?;
+    value
+        .checked_mul(multiplier)
+        .with_context(|| format!("{flag} 溢出: {raw}"))
 }

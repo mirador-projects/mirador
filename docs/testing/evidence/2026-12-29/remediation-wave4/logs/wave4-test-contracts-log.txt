@@ -1,0 +1,180 @@
+# Wave 4.6 A7 — 测试与实现解耦执行日志（test-infra）
+
+- 任务：`task-30`（测试与实现解耦：源码契约瘦身 + 去除源码字符串单测 + MED-03 压缩 `app.js` 断言）
+- 目标 finding：arch-backend **F-11**、arch-frontend **F10**、archives-media-export **F-15**
+- 工作树：已有 Wave 1–4 大量未提交并行改动；**未 commit/push**；按 lead 要求未跑 `cargo build --release`、`run-all.sh` 与浏览器集成（release 重建中，避免旧二进制）。
+- 范围确认（lead 2026-12-30）：B 组只迁移点名的 UI-11 / UI-01 / UI-13 / MED-03；`common.rs` 的 `css()/normalized_css()` 保留给 UI-02..05，`ui_06/09/10/12` 的 `app_css()` 压缩串断言不动，作为 accepted-boundary 记录。
+
+## 结论摘要
+
+| 项 | 前 | 后 | 变化 |
+|---|---|---|---|
+| `tests/check-source-contracts.mjs` 契约数 | 475 | **64** | **-411（-86.5%）** |
+| 源码字符串单测文件 | `ui_11_copy.rs` 7 处 `include_str!`、`ui_01_page_shell.rs` 3 个源码/CSS 测试、`ui_13_roots_page.rs` 2 个源码/CSS 测试、`med_03` 4 个压缩产物测试 | 全部移除；MED-03 仅保留 1 个控制协议窄契约测试文件（2 测试） | UI-01/UI-11/UI-13 行为均由既有浏览器/HTTP 场景覆盖 |
+| Rust 测试函数 | 当前基线（并行 wave 后） | **-9** 个测试函数（ui_11 -2、ui_01 -3、ui_13 -2、med_03 -2） | 不减少行为覆盖（见 B 节覆盖对照） |
+| 集成断言 | — | **+94**（PLG-09 +72、EXP-02 +8、EXP-03 +12、MED-03 +2）；UI-11 1 条既有断言扩展（数量不变） | 新增均为行为断言（真实 TS 模块/真实 DOM/真实 Chrome） |
+| 文档链接 | 2487 | **2489** | +2（docs/testing/README 新增跨层契约段落 + 规范验证映射新增契约/行为断言引用） |
+| 分支行 / 功能点 | 1603 / 93 | 1603 / 93 | 未改分支矩阵数据行 |
+| 代码规模 | — | 生产 185 文件 / 测试 276 文件 / 生产函数 2362；超限 0 | 新增测试 helper `_web-pure.mjs`；无超限 |
+
+- **F-10 关闭**：脚本由 475 项收敛到 64 项，文件头原则与内容一致；私有函数签名、局部变量、实现表达式、大段模板/分支字面量、压缩 CSS 与重复覆盖的行为测试均删除。
+- **F-15 关闭**：MED-03 删除全部压缩 `app.js`/`app.css` token/规则/偏移窗口匹配；行为由真实 Chrome 集成覆盖，单元只保留 `data-media` 动作名与按钮可访问标签的稳定控制协议（并要求测试用 `"data-media":"<control>"` 结构匹配）。
+- **F-11 主要关闭**：`ui_11_copy.rs` 的 `include_str!` 全部移除；`ui_01`/`ui_13` 的 TS/CSS 源码字符串断言移除；`tests/README.md` 过期 `builtins_without` 更正为 `formatters_disabled`。残留 accepted-boundary：UI-02..05 authored CSS 断言、`ui_06/09/10/12` 的 `app_css()` 压缩规则断言（lead 确认本轮不扩大）、`ui_12_shell_contract.rs` 源码级契约（arch-frontend 并行新增）。
+
+## A. `tests/check-source-contracts.mjs` 逐组分类（保留 / 迁移 / 删除）
+
+文件头原则已改写为：只保留「重构可自由改实现、但跨层事实不能漂移」且行为测试难以稳定观测的项；行为可观测项由 Rust/HTTP、Node 纯函数行为断言与真实 Chrome 集成覆盖；每条保留项在组注释里写理由。
+
+| 组 | 前 | 后 | 保留（及理由） | 迁移（行为断言） | 删除（为何不是跨层契约） |
+|---|---|---|---|---|---|
+| CSS 接线/级联 | 1 | 3 | `app.ts` 导入全部 `web/src/styles/*.css`（资源接线）；`roots.css` 最后且晚于 `settings.css`（级联顺序，来自 UI-13 旧 assert 收窄）；roots 选择页 `100vh→100dvh` 回退 + `color-mix` 限 `@supports`（AGENTS 旧内核回退硬约束） | — | — |
+| UI-07 | 45 | 2 | `NAVIGATION_TIMEOUT = 15000`、`ZIP_TIMEOUT = 120000`（集成缩短/挂起计时器后无法用行为验证真实值，AGENTS 真实常量规则） | — | 43 项：loading/压缩固定文案（UI-07 集成 `_interaction-07` 断言）；`status`/`progressbar` 角色、aria-live/valuemin/valuemax（同上）；5 个 loading 场景声明/错误图标/无脚本无外链（`_interaction-07.mjs` 的 `scenesContract` 导入真实 `loading-scenes.ts` 行为断言）；overlay 动画/减动效/print CSS（UI-07/UI-09/EXP-02 浏览器计算样式与 print 断言）；`NAVIGATION_DELAY=180`（集成计时器探针观测 `setTimeout(180)`）；`dismissOnOutside`/`export function` 签名/`id: 'loading-overlay'`（私有实现）；`search:` 场景排除（移除功能，行为已由 UI-11 无搜索页覆盖） |
+| SRC-02 | 9 | 5 | `CHUNK_MARGIN = 1500`、`WORKER_TIMEOUT = 3000`、`MAX_HIGHLIGHT_CHARS = HIGHLIGHT_SKIP_CHARS`（共享 256K 单源复用）；`content-visibility`/`contain-intrinsic-*` 必须在 `@supports` 门内（旧内核回退，当前 Chrome 只能验证启用路径；3 项合并为 1 项块断言）；打印恢复 `visible` 回退 | — | 软换行 CSS 规则（`_view-src02` 断言 `.source-text-line` 分块、无横向溢出、resize 重排）；3 项 `@supports` 拆项（合并保留） |
+| SRC-04 | 14 | 5 | 查找防抖 120ms、复制反馈 3000ms、toast 默认 2400ms（集成只能近似观测）；minimap 分块 1024 行 + 最多 8 块缓存（内存上限） | — | 查找上限 2000（`_view-src04` 实测 2000 marks）；minimap 宽度 120/淡出 900ms/900px 隐藏/轻量不预留列（集成已断言 `windowStart`、`findRight: 162px`、淡出 800–2500ms、窄屏隐藏、轻量无 minimap）；`MIN_SLIDER`/`COLOR_REFRESH`/4 条布局 CSS（浏览器计算样式/交互） |
+| SRC-01 | 18 | 2 | 统一文件类型登记表唯一来源：source/file_icons/mime 委托 `file_types`；旧内联标签/高亮/图标/文本表不回流（两条合并检查，单点架构不变量） | — | 16 项：`pub mod file_types;` 与 7 个 registry `pub fn` 逐字签名（公开 API，映射行为由 SRC-01 单元/集成表驱动覆盖） |
+| BRW-08 | 3 | 1 | `HOVER_DELAY = 150`（`_nav-08` 注释明确由契约脚本固定，集成按真实时间边界断言） | — | hover 能力 `matchMedia` 表达式、`onPointerLeave={clearHover}`（`_nav-08` 已断言 touch 不预热、离开取消、桌面预热） |
+| BRW-01 | 8 | 0 | — | — | 默认全显示（`.DS_Store`/隐藏/`SKIP_DIRS`/链接/懒加载拒绝符号链接）由 BRW-01/03/07 单元与集成覆盖；`let is_regular` 局部变量、`metadata.file_type().is_symlink() || !metadata.is_dir()`、`allow_hidden` 为实现表达式；旧过滤 `excludes` 是行为已覆盖的删除分支守卫 |
+| EXP-01 | 5 | 0 | — | — | offline 项 `disabled===false`/`aria-disabled===null`/无「不可用」文案由 `_web-01` 浏览器直接断言；trust 文案由 UI-11 浏览器检查；`exportOfflineDisabled`/`followLinks`/`followExportLinks` 等已删标识符非跨层事实 |
+| EXP-02 | 30 | 7 | PNG 上限 `MAX_SIDE=16000`/`MAX_AREA=120000000`/`MAX_SCALE=2`（面积上限无浏览器样例）；`IMAGE_WAIT_MS=3000`/`EXPORT_FETCH_TIMEOUT_MS=3000`；`DONE_MS=500`（完成锁只能近似观测）；`shell.css` 打印禁止拆块 + `@page 16mm 14mm`（分页回退规则） | **+8** Node 行为断言（`_web-pure.mjs::assertExportRenderPure`）：`safeName` 路径/控制字符净化与空名回退、导出上限默认值 50MiB/200/16、非法值与零值、预算预留/超限回调/释放/零限制不封顶、PNG 上限与超时常量导出值 | 23 项：缩放公式/`<1` 失败/「文档过长」哨兵与 toast 文案（`_web-02` 2x/降级/超长 toast 覆盖）；文件名正则字面量（迁 Node 行为断言）；`m3.css`/`m3-components.css`/`tables.css`/`loading.css` 打印规则（UI-09 + EXP-02 print/PDF 浏览器断言：隐藏列表、白底浅色、表格固定布局/折行、loading dock 打印隐藏） |
+| EXP-03 | 47 | 3 | 共享 `assetUrl` 表格运行时接入（跨模块资产 URL/版本）；`HIGHLIGHT_SKIP_CHARS` 在 `embed.ts`/`assets.ts` 的共享与无 256K 副本（单源阈值）；Roboto 三字体嵌入且不含图标字体（资源嵌入） | **+12** Node 行为断言（`_web-pure.mjs::assertExportEmbedPure`）：`sniffImageMime` 7 格式、MIME 归一/URL 推断、`exportRuntimeScript` 的 `<`/U+2028/U+2029 转义（防 `</script>` 逃逸）、`rewriteImageUrl` 保留 data/片段/非 http scheme、**跨源可达 CORS 响应→data URI 且 `credentials:'same-origin'`+AbortSignal**、网络失败→解析后绝对 URL+missing、无 MIME 时字节嗅探、非图片响应回落、超预算回落与预算不污染 | 44 项：导出壳模板/`.doc-prose`/`data-mirador-markdown`、`__MIRADOR_PAGES_LIST`、`EXPORT_COPY_SCRIPT`/`EXPORT_NAVIGATION_SCRIPT` 导出名、`DEFAULT_EXPORT_MAX_BYTES`（`_web-pure` 断言默认值与 `ui_12_shell_contract` 服务端 parity）、图片嵌入 5 条实现表达式与 MIME 3 条（迁 Node 行为断言）、`高亮已关闭`/`data-highlight-skipped`（`_web-03` 浏览器）、链接 HTML 脚本/媒体 10 选择器与打印/表格运行时接入（`_web-03` 浏览器离线运行/重排/零外链）、`material-symbols` excludes（`_web-03` 断言）、脚本 JSON 转义（迁 Node 行为断言） |
+| EXP-04 | 40 | 2 | 内部查询标记 `raw/download/view/__mirador` 与服务端 `INTERNAL_QUERY_KEY`/`file_service` 对齐；Markdown 递归抓取 `__mirador=export`（跨 Rust/TS 协议） | — | 38 项：trust 移除 excludes；链接类型/同源目录/跨源/锚点/`#pN` 页哈希/诊断原因 detail 表达式（`_web-04` 递归导出、hash 路由、9 类失败分组覆盖）；`depth-limit`/`page-limit` 记录表达式（`_web-04` 页数/深度分组）；确认弹窗 title/subtitle/message/cancel/continue、11 个分组标签、复制反馈 aria/toast（`_web-04` 对话框快照、分组、Tab 陷阱、复制反馈/失败 toast 与 `_web-05`/`_interaction-09` 覆盖） |
+| MD-05 | 10 | 1 | 列宽保底 `TABLE_MIN_COL_PX=96`、换行阈值 `TABLE_WRAP_LIMIT_PX=320`（320 无精确浏览器边界） | — | 9 项：tables.css 3 条规则（`_document-05` 计算列宽/nowrap/横向滚动/resize 重排）；`installTableLayout`/`layoutMarkdownTables`/`expandTablesForImage` 导出签名；`build.mjs` tablelayout 入口（delivery/build 单元 + PLG-08 构建断言） |
+| EXP-05 | 4 | 2 | `ZIP_TOKEN_TTL=600s`（无法等待 10 分钟）；`MAX_ZIP_TOKENS=8`（池上限真实常量） | — | 2 项：池满淘汰 `while tokens.len() >= MAX_ZIP_TOKENS` 与总大小求和表达式（`brw_05_folder_zip_tokens.rs` 行为断言第 9 个 token 淘汰最旧、两个包总大小超限） |
+| MED-02 | 10 | 4 | arch-frontend 收敛项：查看器 host 幂等（`MEDIA_VIEWER_HOST_SELECTOR` 守卫）、`media-viewer-host` 稳定 class、错误页岛清单来自服务端 `contract.islands`、无 `ERROR_PAGE_ISLANDS` 本地副本 | — | 6 项：设置页先于 viewer 返回、`mountMediaViewer()`、app shell 启动顺序（UI-11/SET 浏览器断言设置页 `mediaHosts=0`、主站查看器首屏挂载）；`fn page_islands(...)` 私有完整签名（F-11 点名）；轻量源码 omit islands 表达式（`ui_10_assets` 轻量页断言）；`islands.push("media")` exclude（页面清单单元/集成已断言无 media） |
+| UI-10 | 17 | 4 | 单共享岛运行时装配（`createIslandRuntime`/`bootLegacy`/`bootShell`，合并 1 项）；错误页消费服务端 `errorPageContract()`；app-shell 无 `SINGLETON_ISLANDS`/`function setupPageIslands`（合并）；archive 岛由 `if page.archive_unlock` 决定且不扫描 body（合并） | — | 13 项：`mountManifest`/`beginNavigation`/`cleanupPage` 调用表达式、`island-runtime.ts` 内部注册表诊断/未知岛诊断/idle/visible 条件/单例取值/`if (!island) continue;`（`_island-runtime.mjs`、`_interaction-10/12` 浏览器行为、`ui_12_shell_contract` 语义契约覆盖） |
+| PLG-04 | 45 | 3 | prettier 插件稳定开关键 `format-prettier`/`format-prettier-java`（跨 `settings.toml`/页面/帮助）；两条集成未直接覆盖的用户可见帮助文案（「找不到可执行文件时不生效」「未声明的能力」） | — | 42 项：卡片/开关/依赖/分组/状态/诊断 hook 与固定文案（`host.mjs` 卡片快照、核心锁定、分组顺序、诊断、帮助触发器/面板与设置页单元真实渲染断言）；`format-system-`/`format-`/`plugin.` 前缀实现；`pub(super) fn plugin_help` 私有签名、`PLUGIN_HELP` 表与 `format!("plugin-{}", ...)` 实现表达式（F-11/F10 点名）；旧 `ext-*` 分组/帮助 excludes（集成断言无 ext 卡片） |
+| PLG-06 | 34 | 1 | `FORMAT_OVERLAY_DELAY = 180`（集成只能验证慢格式化出现遮罩，不能精确锁 180ms） | — | 33 项：服务端 `data-format-*` 属性/候选 payload 字段/HTML 转义（`sourceFormatAttrs` 读真实 HTML 断言）；`dataset.format*`、`format-toggle` 表达式；`FORMAT_CHUNK_LINES=500`/`256KiB`/`5000`（`_format-06-large.mjs` 真实大文件与 `_view-src02` 256K 边界观测）；event 常量/派发与监听（浏览器断言 `mirador:source-format-change`、find/minimap 重跑）；class/body marker 表达式 |
+| PLG-07 | 17 | 1 | 33 MiB 请求体 / 32 MiB 内容硬上限（资源上限，避免静默放宽） | — | 16 项：`/_format` 路由字符串、`internal_marker`/`method` 分支、failure 三字段、`/web/src/format.ts` 的 URL/POST/请求体/字段校验/`requestControl` 表达式（PLG-07 HTTP/浏览器集成真实请求、422/413、客户端解析覆盖） |
+| PLG-08 | 43 | 11 | 构建入口+WASM 复制（合并）；`src/assets.rs` 4 嵌入常量/输出名（合并）；CSP 5 项（`worker-src 'self'`、`script-src 'nonce-{nonce}'`、`connect-src 'self'`、无 blob 两种写法）；5000/8000ms 超时；`source.ts` 超时公式+30000ms 上限；core/java Worker 映射；缺失 Worker 文案（难以稳定触发） | — | 32 项：`asset_routes.rs` 4 项 `source.slice(...).includes('true,\n false,')` 暴露矩阵（F-10 点名；PLG-08 集成断言主源 200/MIME、设置源 404、app.js 200）；Worker URL 由 app.js 替换/模块 Worker 类型（集成观测 Worker URL 与 `type:'module'`）；`format.ts` 不可用文案之外的 `WORKER_UNAVAILABLE` 结构（保留文案本身）；`src/server/source.rs` 委托与 `file_types.rs` 标签（SRC-01 组 + SRC-01 单元/集成） |
+| PLG-09 | 38 | 0 | — | **+72** Node 行为断言（`_format-09-pure.mjs::assertFormatPolicyMatrix`，在 PLG-09 场景调用）：17 个格式家族逐一执行 `conservativeFormat`（返回字符串、内容保持、幂等）与 `prettierOptionCandidates`（家族候选数、首候选基础策略 printWidth/tabWidth/useTabs/endOfLine/embeddedLanguageFormatting），加全家族清单、`quoteProps:'preserve'`、svelte auto 兜底、xml ignore→strict；既有 `assertContentFamilyMatrix` 继续覆盖 parser→家族 | 38 项：`FORMAT_FAMILIES` 17 项逐字 switch 检查（改为真实函数执行）；`contentFamily`/`conservativeFormat`/`prettierOptionCandidates`/`trailingComma*`/`EQUIVALENCE_RULES` 等导出签名（真实模块行为断言已调用）；content gate 导入/实现表达式、`isJsTrailingComma` exclude（行为纯函数覆盖）；Prettier 基础选项字面量（行为矩阵直接断言）；失败弹窗 5 个 hook（`format.mjs` 浏览器断言 `format-failure-dialog/title/desc/keep/conservative`） |
+| PLG-10 | 33 | 3 | 共享配置所有权边界：运行单元 `settings.rs` 无 `format_max_upload_bytes`、`main.rs` 的 `--from` 不复制 `plugins.toml`、`settings_link.rs` 不复制 `plugins.toml` | — | 30 项：CLI flag/字段、设置字段、表单/页面字段、`form_helpers` 尺寸字段、全局上传字段/`formatter_file_*`/`plugins_revision`、`plugins.toml` 键、`<config>/tools` 路径（`unit_runtime`/`unit_settings`/`unit_plugins` 与 SET-05/06/07/09/11、PLG-10 集成覆盖）；settings-plugins 已删除的 `[plugins]` 死检查保持删除 |
+| ARCH | 4 | 4 | **全部保留**（arch-backend 新增）：`src/server/**` 无 `use super::*`、server 顶层模块无环、21 条禁止反向边、AppState `cache`/`zip_tokens` 仅经 `state.rs` 方法访问；新增 `ARCH` 组标题便于计数 | — | — |
+
+合计：475 → 64，保留/收窄 64 项（全部在组注释写理由），删除/迁移 411 项；安全/CSP、ARCH、`use super::*`、单一来源、回退规则（`@supports`/打印/宽高回退）、资源嵌入/构建接线、真实常量与内部标记边界均保留或有真实行为断言。
+
+## B. 源码字符串单测迁移与删除
+
+### B1. `tests/unit/ui/interaction/ui_11_copy.rs`（434 → 352 行）
+
+删除：
+- 7 个 `include_str!` 常量（`page_form.rs`、`global.rs`、`settings_help.rs`、`dirzip.ts`、`export/confirm.ts`、`export/run.ts`、`filetools.ts`）与 `loading.ts` 内联 `include_str!`。
+- `settings_copy_contract`：设置页/全局页模板文案、trust/safe/html_port 源码移除检查。
+- `overlay_scene_and_toast_copy_are_stable`：压缩前 TS 源码里的压缩/导出/复制/loading 文案。
+
+保留：5 个真实 HTTP 渲染测试（标题/语言/主站文案、错误标题映射、空态四态、移除搜索路由、归档提示/嵌套/解锁提示与错误密码），不是源码字符串。
+
+行为覆盖对照（均已存在，核实后删除）：
+- 设置页按钮 `保存`/`保存并重启`、确认标题/动态描述/修改项/取消/确认文案与 `settings-confirm-cancel` 焦点：`_interaction-11.mjs` 浏览器；"确认保存" 按钮：`_page-set08.mjs`；全局「确认保存设置」/「共 1 项修改，确认后保存到全局配置。」/「全局设置已保存。」：`_page-set06.mjs`；trust/safe/html_port 可见文案：`_interaction-11.mjs`（新增 `document.body.textContent` 检查覆盖隐藏帮助面板）；导出确认标题/正文/分组/继续导出/取消：`_web-04`/`_web-05`/`_interaction-09`；复制失败 toast：`_interaction-11`/`_view-src04`；文件夹打包/loading 文案：`_interaction-07`；`正在导出…`：`_web-02`/`_web-05`。
+- 不可观测项：`确认后立即写入运行单元配置。` 只在无修改时显示，而控制器在 `changes.length > 0` 才打开确认弹窗、无修改直接提交，因此该静态模板文案不可达（UI-11 规范已注明）；不再断言。
+
+### B2. `tests/unit/ui/shell/ui_01_page_shell.rs`（722 → 599 行）
+
+删除 3 个纯源码/样式测试：
+- `css_layout_contracts_for_shell`：authored CSS 整段布局规则 + trust/search 旧样式 excludes。
+- `topbar_title_tooltip_reuses_the_shared_floating_tooltip`：读 `tooltip.ts`/`title-tooltip.ts`/`app.ts`/`roots.ts` 断模块名/类名/事件名。
+- `ripple_targets_live_in_one_module_with_an_explicit_opt_in`：读 `page-ui.ts`/`ripple.ts` 断类清单与实现位置。
+
+行为覆盖：`_shell-01.mjs` 覆盖顶栏布局几何、标题截断 tooltip 全部交互（悬停/Esc/移出/滚动/resize/失焦/SPA 路由/901–900 边界/触屏/≤900）、面包屑/多根/移动布局；`_shell-02.mjs` 覆盖真实按压 ripple 与 `data-ripple` opt-in；CSS 布局/响应式规则仍由 UI-02/03/05 accepted-boundary 静态样式断言与 UI-01 集成计算几何覆盖；`roots.css` 级联顺序由 CSS 契约（新）固定。保留全部 HTTP/服务端渲染测试（head/CSP/资产/岛屿/顶栏/面包屑/PageHead/身份）。
+
+### B3. `tests/unit/ui/shell/ui_13_roots_page.rs`（572 → 432 行）
+
+删除：
+- `selection_page_css_overrides_fixed_shell_scroll_and_avoids_gradients`：读 `roots.css`/`app.ts` 断全部协议/断点/回退规则、`app.ts` 完整样式导入清单与 `css()` 拼接。
+- `roots_tooltip_reuses_the_shared_floating_tooltip`：读 `roots.ts`/`tooltip.ts` 断模块/事件名与浮层 CSS。
+
+迁移/覆盖：
+- 级联顺序收窄为 CSS 契约：`roots.css` 必须是最后且晚于 `settings.css`；`roots.css` 的 `100vh→100dvh` 与 `color-mix` `@supports` 回退也由 CSS 契约固定。
+- 无渐变/纯色/elevation-1/断点列数/641–640 hover 守卫/tooltip 全部交互/reduced-motion：`_shell-13.mjs` 浏览器断言。
+- 保留全部服务端渲染/派生/编码/单根/`X-Mirador-Page` 测试。
+
+### B4. `tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs`（234 → 121 行）
+
+删除 4 个压缩产物测试（含 6 个 CSS 真实规则与 app.js token/偏移窗口/ARIA 字符串匹配）：
+- `embedded_css_keeps_fullscreen_reduced_motion_and_gesture_contract`
+- `embedded_bundle_keeps_keyboard_fullscreen_animation_and_a11y_contract`
+- `embedded_bundle_keeps_accessible_control_labels`（原全量 token 版）
+- `embedded_css_hides_media_viewer_for_print_and_keeps_focus_visible_outline`
+
+保留 2 个窄契约测试（仅控制协议）：
+- `embedded_bundle_exposes_media_control_protocol`：10 个 `data-media` 动作名，按 `"data-media":"<control>"` 结构匹配（JS 键含连字符必须加引号，不依赖变量名/顺序/空白）。
+- `embedded_bundle_exposes_accessible_control_labels`：12 个按钮可访问标签（兼容 `\uXXXX` 转义）、`预览 ` 前缀、`1:1` 文本。
+
+行为迁移/覆盖：
+- 键位（含 `=/​_/R/W/F` 别名、PageUp/PageDown）、全屏两种模式/拒绝/不支持/Esc、关闭 140ms 动画与 200ms 兜底（含 stalled promise 注入）、减动效、触摸/鼠标/滚轮/双击/resize、图标映射、`aria-modal/live/pressed`、preload/playsinline/controls、打印隐藏媒体查看器（UI-09 print + EXP-02 print 隐藏媒体）均由 `_preview-med03.mjs`/`_interaction-09.mjs` 既有真实 Chrome 断言覆盖。
+- **新增 2 条浏览器断言**（替代被删的焦点 CSS 匹配）：`_preview-med03.mjs` 的 Tab 焦点循环记录每个焦点的 `:focus-visible`/outline 样式，断言工具条按钮 `solid >=2px` 且 `outline-offset:2px`，并断言聚焦的 `dialog.media-viewer` 自身 `outline-style: none`。
+- 规范/夹具 README 已同步验证映射与已知边界。
+
+## C. 文档更新
+
+- `tests/README.md`：更正 `builtins_without`→`formatters_disabled`；重写静态契约分层原则、契约分组清单（**64 项**）、UI shell authored CSS 与 `app_css()` 压缩规则断言的 **accepted-boundary** 说明与保护手段（浏览器集成 + `check-css-baseline` + 生效规则/回退契约）；记录 UI-01/UI-13/UI-11/MED-03 的 A7 迁移。仅改契约/测试边界段落，未改 automation 列章节。
+- `docs/testing/README.md`：在「分层」表后新增跨层契约段落（64 项边界 + 行为迁移去向 + accepted-boundary 指向 tests/README）；未触碰 runtime-delivery 的 automation/历史索引段落。
+- 规范验证映射（小 hunk，避开 UI/media 矩阵行）：`docs/features/ui/shell/UI-01.md`、`UI-13.md`、`docs/features/ui/interaction/UI-07.md`、`UI-09.md`、`UI-10.md`、`UI-11.md`、`docs/features/media/preview/MED-03.md`、`tests/fixtures/media/preview/MED-03/README.md`；并按契约组变化同步 `docs/features/export/web/EXP-01..05.md`、`docs/features/plugins/host/PLG-04.md`、`docs/features/plugins/format/PLG-06/07/08/09/10.md`、`docs/features/source/view/SRC-02.md`、`SRC-04.md`、`docs/features/markdown/document/MD-05.md`；仅将 PLG-06/PLG-09 两条明确指向已删组的矩阵自动化单元格改为「集成」，其余分支矩阵未动。
+
+## D. 验证（本地，test-infra 完成时实测）
+
+| 命令 | 结果 |
+|---|---|
+| `node tests/check-source-contracts.mjs` | `source contracts OK (64 checks)`（前 475；全绿） |
+| `cargo test --test unit_ui --test unit_media --locked` | `unit_media: 22 passed / 0 failed`；`unit_ui: 80 passed / 0 failed`（Rust 测试函数共 -9） |
+| `npm --prefix web run typecheck` | `tsc --noEmit` 通过（无错误输出） |
+| `node tests/check-code-standards.mjs` | `ok（生产文件185个、测试文件276个、生产函数2362个；超限文件0项、超限函数0项，与基线一致）` |
+| `node tests/check-doc-links.mjs` | `doc links: ok (2489 checked)` |
+| `node tests/check-feature-map.mjs` | `feature map OK: 13 categories, 21 subcategories, 93 features, 1603 branch rows, 93 integration scenarios` |
+| `rustfmt --edition 2024 --check`（5 个改动 Rust 文件） | 无 diff |
+| Node 行为断言独立预演 | `_web-pure.mjs`：render 8 + embed 12 断言全过；`assertFormatPolicyMatrix`：72 断言全过（含真实 TS 模块导出） |
+
+未运行（按 lead 要求）：`cargo build --release --locked`、`bash tests/run-all.sh`、全部浏览器集成。
+
+## E. 新增/调整断言与测试数（供 lead 统一更新 CHANGELOG/AGENTS/报告/证据）
+
+- 源码契约：**475 → 64**（-411）。
+- Rust 测试函数：**-9**（ui_11 -2、ui_01 -3、ui_13 -2、med_03 -2；均是删除源码字符串测试，无行为断言丢失）。
+- 集成断言：**+94**：
+  - PLG-09 `_format-09-pure.mjs::assertFormatPolicyMatrix`：+72（17 家族 × 4 + 3 项边界 + 1 项语法/策略；另 1 项全家族清单 = 4 项额外中已含清单是第 69–72 项，合计 72）。
+  - EXP-02 `_web-pure.mjs::assertExportRenderPure`：+8。
+  - EXP-03 `_web-pure.mjs::assertExportEmbedPure`：+12。
+  - MED-03 `_preview-med03.mjs`：+2（工具条焦点环、聚焦 dialog 无 outline）。
+  - UI-11 `_interaction-11.mjs`：扩展 1 条既有断言（`textContent` 隐藏帮助面板移除文案），断言总数不变。
+- 分支行：**1603 未变**（未改矩阵数据行）；feature map 93 features / 93 scenarios 未变。
+- 文档链接：**2489**；代码规模：生产 185 / 测试 276 / 生产函数 2362，超限 0。
+- 说明：以上集成断言数为本任务新增；全量 10240+ 断言总数受并行 Wave 4 改动影响，以 lead 最终全量结果为准。
+
+## F. 需 lead 复跑 / 关注
+
+### 必复跑（集成脚本已改，且不能在本次用旧 release 运行）
+1. `node tests/run-feature.mjs EXP-02`（`_web-02.mjs` 新增 `assertExportRenderPure`；`_web-pure` 已在 Node 独立预演通过）。
+2. `node tests/run-feature.mjs EXP-03`（`_web-03.mjs` 新增 `assertExportEmbedPure`）。
+3. `node tests/run-feature.mjs PLG-09`（`format.mjs` 新增 `assertFormatPolicyMatrix`；独立预演 127 断言通过）。
+4. `node tests/run-feature.mjs MED-03`（新增焦点环/无 outline 断言；依赖真实 Chrome `:focus-visible` 与 `.media-btn:focus-visible` 规则，若 Tab 首站为 dialog 自身仍应有按钮停靠点；若真实运行与预期不符请回报）。
+5. `node tests/run-feature.mjs UI-11`（`_interaction-11.mjs` 新增 `textContent` 移除文案检查；已在源码确认设置页无 Trust/safe/html_port 文案、无 body 内联脚本）。
+6. `node tests/run-feature.mjs EXP-04 EXP-05 UI-07 UI-09 UI-10 MED-02 PLG-04 PLG-06 PLG-07 PLG-08 PLG-10 SRC-02 SRC-04 MD-05 BRW-08`：本次只删除重复源码契约，覆盖依据来自这些既有浏览器/HTTP 用例；建议全量集成时一并确认。
+
+### 冲突/合流说明
+- `tests/README.md`：改动了第 74–78 行（契约边界/静态契约清单/UI shell accepted-boundary）。若 runtime-delivery 同时改了这些行，以本次内容为准（仅契约边界，不涉及 automation 列）。
+- `docs/testing/README.md`：仅新增「## 分层」后一段（约第 13 行），未改 automation/历史索引段。
+- UI/media 规范仅改验证映射/已知边界小 hunk，**未触碰分支矩阵行**。分支矩阵里仍保留的「自动化：源码契约/单元（模板静态）」字样（UI-07 的 CSS/超时行、UI-10 的岛清单/共享运行时行、UI-11 的设置/导出/toast 行、MED-03 的「静态契约」行）已与 A7 结果不完全一致；按 lead 指示留给 lead/runtime-delivery 统一收紧自动化列。
+- 额外触碰了 task-30 writeScopes 之外的文件（无活跃 owner 冲突）：`tests/integration/export/{_web-pure.mjs(new), _web-02.mjs, _web-03.mjs}`、`tests/integration/plugins/{_format-09-pure.mjs, format.mjs}`、`tests/integration/media/_preview-med03.mjs`、`tests/integration/ui/_interaction-11.mjs`、`tests/unit/media/preview.rs`、`docs/features/{export,plugins,source,markdown}` 的验证映射小 hunk、`tests/fixtures/media/preview/MED-03/README.md`、`docs/features/ui/{interaction,shell}`（在 writeScope 内）。
+- 未触碰 `tests/README.md` / `docs/testing/README.md` 的 automation 列章节（runtime-delivery 负责）。
+
+## G. 残留 / accepted-boundary（本轮有意保留，供独立复审判断）
+
+1. **UI-02..05 authored CSS 断言 + `common.rs::css()/normalized_css()`**（lead 确认 accepted-boundary）：`ui_02_responsive`/`ui_03_scroll`/`ui_04_theme`/`ui_05_toc` 仍读 `web/src/styles/*.css` 与 `app.ts` 导入顺序锁定布局/断点/主题 token/滚动/打印规则；由浏览器集成（计算几何/断点/打印/减动效）、`check-css-baseline`（语法/色板/`content-visibility` @supports/结构）与 `check-source-contracts` CSS 组（接线/级联顺序/roots 回退）共同保护。后续继续去耦需逐条迁移为计算样式断言后再删。
+2. **`ui_06_nav_layer`/`ui_09_a11y`/`ui_10_assets`/`ui_12_app_shell` 的 `app_css()` 压缩规则断言**（lead 确认本轮不动）：读取构建产物的压缩 CSS 精确规则串；行为由 UI-06/09/10/12 浏览器场景与 `check-css-baseline` 覆盖。
+3. **`tests/unit/ui/interaction/ui_12_shell_contract.rs`**：arch-frontend 并行新增的源码级契约（错误页/chrome/URL/根名校验/island runtime 语义）；本轮不拆（属 lead 已接受的既有测试结构）。
+4. **MED-03 单元窄契约**：保留 app.js 中 10 个 `data-media` 动作名与 12 个按钮可访问标签的字符串存在性（兼容 esbuild 的 `\uXXXX` 转义）；这是 CSS/浏览器/辅助技术共享的控制协议，但仍是构建产物字符串匹配；其行为层断言已在 `_preview-med03.mjs`/`_interaction-09.mjs` 存在。
+5. **UI-01/UI-13 删除的重复守卫残余**：`FloatingTooltip`/`ripple` 的"单一模块实现"不再有源码级防重复检查（两者行为分别由 UI-01/UI-13/UI-02 浏览器场景覆盖）；信任/搜索旧样式规则不再有 excludes（相关路由/markup 已由 UI-11 浏览器断言移除）。属内部实现/视觉残余，不构成跨层漂移。
+6. **分支矩阵 automation 列**：见 F 节，部分行仍写"跨层契约脚本"；鉴于契约脚本仍存在且行所述行为多数有集成覆盖，未逐一改列避免与 runtime-delivery 冲突。
+7. **`docs/features/delivery/quality/DLV-04.md`/`DLV-05.md`**：仍将 `check-source-contracts.mjs` 描述为跨层真实常量/回退/资源嵌入/安全不变量与固定文案，收敛后仍准确；未改。
+8. **EXP-03 CORS 成功分支**：仍无法在无头 Chrome 页面真实触发（EXP-03 规范已知边界保留）；本轮已从源码字符串迁移为 Node 加载真实 `embed.ts`、只桩网络边界的行为断言（15 条断言中的 12 条 embed 断言涵盖 CORS 成功/失败/回退/嗅探/脚本转义），`_web-03.mjs` 的真实浏览器失败路径仍保留。
+9. **测试环境依赖**：`_web-pure.mjs` 与 `_format-09-pure.mjs` 依赖 `web/node_modules/esbuild`（与既有 `loadFormatPure`/构建场景相同）；不新增生产依赖。
+10. **`tests/check-source-contracts.mjs` 的 CSS 组 `@supports`/回退检查与 `check-css-baseline` 的 `@supports` 结构检查存在部分重叠**：前者读取 authored CSS 语义（回退声明顺序/内容），后者负责全仓语法/分级；属有意双重保护。
+
+## H. 改动文件清单（本任务）
+
+- 契约：`tests/check-source-contracts.mjs`
+- 单元：`tests/unit/ui/interaction/ui_11_copy.rs`、`tests/unit/ui/shell/ui_01_page_shell.rs`、`tests/unit/ui/shell/ui_13_roots_page.rs`、`tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs`、`tests/unit/media/preview.rs`
+- 集成：`tests/integration/export/_web-pure.mjs`（新）、`tests/integration/export/_web-02.mjs`、`tests/integration/export/_web-03.mjs`、`tests/integration/plugins/_format-09-pure.mjs`、`tests/integration/plugins/format.mjs`、`tests/integration/media/_preview-med03.mjs`、`tests/integration/ui/_interaction-11.mjs`
+- 文档/夹具：`tests/README.md`、`docs/testing/README.md`、`docs/features/ui/shell/{UI-01,UI-13}.md`、`docs/features/ui/interaction/{UI-07,UI-09,UI-10,UI-11}.md`、`docs/features/media/preview/MED-03.md`、`tests/fixtures/media/preview/MED-03/README.md`、`docs/features/export/web/EXP-01..05.md`、`docs/features/plugins/host/PLG-04.md`、`docs/features/plugins/format/PLG-06..10.md`、`docs/features/source/view/{SRC-02,SRC-04}.md`、`docs/features/markdown/document/MD-05.md`
+- 本日志：`.logs/audit/wave4-test-contracts-log.md`
+
+未 commit/push；未运行 release 构建、全量 `run-all.sh` 或浏览器集成。

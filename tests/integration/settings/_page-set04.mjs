@@ -18,6 +18,26 @@ import {
 
 const sleepFor = (ms) => sleep(ms);
 
+/**
+ * The pagehide lock beacon is asynchronous and removes the session after
+ * ~300 ms. Poll `?ping=1` from the settings origin instead of sleeping: ping
+ * does not refresh `last_seen`, so polling it cannot cancel the pending lock
+ * (reloading the clean URL would refresh `last_seen` and cancel it).
+ */
+async function waitForLockedPage(page, clean, timeout = 4000) {
+  const pingUrl = `${clean}&ping=1`;
+  await page.goto(pingUrl);
+  const locked = await waitUntil(async () => {
+    const status = await page.evaluate(
+      `fetch(${JSON.stringify(pingUrl)}, { credentials: 'same-origin' }).then((response) => response.status)`,
+    );
+    return status === 404;
+  }, { timeout, interval: 80 });
+  if (!locked) return false;
+  await page.goto(clean);
+  return page.evaluate("document.querySelector('.settings-session-ended') !== null");
+}
+
 export const set04 = {
   id: 'SET-04',
   title: '设置链接交换、会话 Cookie 与 lock/ping',
@@ -127,11 +147,13 @@ export const set04 = {
       const lockClean = cleanUrl(lockOrigin);
       const lockCookie = (await openSettingsLink(lockLink)).cookie;
       const lockPing = async () => (await fetchText(`${lockClean}&ping=1`, { headers: { cookie: lockCookie } })).status;
-      t.eq('lock session starts valid', await lockPing(), 200);
+      // Send the lock immediately after the exchange: the 150 ms throttle is
+      // measured from the session's last page GET, so an extra ping round trip
+      // must not delay this POST. The ping below both proves the session is
+      // still valid and that `ping` did not refresh `last_seen`.
       t.eq('immediate lock after page load is throttled', (await lock(lockCookie, lockOrigin)).status, 204);
       await sleepFor(420);
       t.eq('throttled lock did not remove the session', await lockPing(), 200);
-      await sleepFor(180);
       t.eq('idle lock is accepted', (await lock(lockCookie, lockOrigin)).status, 204);
       const removed = await waitUntil(async () => (await lockPing()) === 404, { timeout: 2500 });
       t.eq('accepted lock removes the session after the delay', removed, true);
@@ -157,11 +179,9 @@ export const set04 = {
         t.eq('reload keeps the settings session', await waitMounted(page), true);
         t.eq('reload keeps the settings form', await page.evaluate("document.getElementById('settings-page') !== null"), true);
         await page.goto(`${beaconOrigin}/`);
-        await sleepFor(650);
         const beacons = await page.evaluate("JSON.parse(sessionStorage.getItem('__lockBeacons') || '[]')");
         t.eq('pagehide sends one lock beacon', beacons, ['/settings/lock?__mirador=settings']);
-        await page.goto(beaconClean);
-        t.eq('beacon-locked session shows the ended page', await waitFor(page, "document.querySelector('.settings-session-ended') !== null", 3000), true);
+        t.eq('beacon-locked session shows the ended page', await waitForLockedPage(page, beaconClean), true);
 
         // bfcache pageshow reloads the page instead of showing stale state.
         const bfLink = newSettingsLink(server);
@@ -185,11 +205,9 @@ export const set04 = {
         await waitMounted(page);
         t.eq('reload after save keeps the session and saved value', await page.evaluate("document.querySelector('input[name=\"max_preview_value\"]').value"), '21');
         await page.goto(`${saveOrigin}/`);
-        await sleepFor(650);
-        await page.goto(saveClean);
-        t.eq('leaving after a successful save locks the session', await waitFor(page, "document.querySelector('.settings-session-ended') !== null", 3000), true);
+        t.eq('leaving after a successful save locks the session', await waitForLockedPage(page, saveClean), true);
 
-        // keepUnlocked boundary: opening the confirm dialog and cancelling skips pagehide lock.
+        // Cancelling the confirmation dialog must not suppress the pagehide lock.
         const cancelLink = newSettingsLink(server);
         const cancelOrigin = new URL(cancelLink).origin;
         const cancelClean = cleanUrl(cancelOrigin);
@@ -200,14 +218,54 @@ export const set04 = {
         await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === true", 3000);
         await page.evaluate("document.getElementById('settings-confirm-cancel').click()");
         await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === false", 2000);
+        // Clear the server's 150ms lock throttle before leaving the page.
+        await sleepFor(200);
         await page.goto(`${cancelOrigin}/`);
-        await sleepFor(650);
-        await page.goto(cancelClean);
-        await page.waitFor("document.readyState === 'complete'", 3000);
-        const cancelLeaked = await page.evaluate("document.getElementById('settings-page') !== null");
         t.eq(
-          'observed boundary: cancelling the confirm dialog leaves the session unlocked after leaving',
-          cancelLeaked,
+          'cancelling the confirm dialog then leaving locks the session',
+          await waitForLockedPage(page, cancelClean),
+          true,
+        );
+
+        // A client-side validation failure must not suppress the pagehide lock either.
+        // Use `archive_max_entries = 0`: it satisfies the input's native
+        // pattern/required constraints, so the submit event reaches the
+        // settings island and fails the positive-integer rule there (same
+        // field SET-07 uses to test submit blocking).
+        const invalidLink = newSettingsLink(server);
+        const invalidOrigin = new URL(invalidLink).origin;
+        const invalidClean = cleanUrl(invalidOrigin);
+        await page.goto(invalidLink);
+        await waitMounted(page);
+        await setValue(page, 'input[name="archive_max_entries"]', '0');
+        await page.evaluate("document.querySelector('button[value=\"save\"]').click()");
+        t.eq('zero archive max entries fails client-side validation before the confirmation dialog',
+          await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open !== true && document.querySelector('[name=archive_max_entries]')?.getAttribute('aria-invalid') === 'true'", 3000), true);
+        await sleepFor(200);
+        await page.goto(`${invalidOrigin}/`);
+        t.eq(
+          'leaving after a client-side validation failure locks the session',
+          await waitForLockedPage(page, invalidClean),
+          true,
+        );
+
+        // A server-side save error must reset keepUnlocked so leaving still locks.
+        const staleLink = newSettingsLink(server);
+        const staleOrigin = new URL(staleLink).origin;
+        const staleClean = cleanUrl(staleOrigin);
+        await page.goto(staleLink);
+        await waitMounted(page);
+        await setValue(page, 'input[name="max_preview_value"]', '23');
+        await page.evaluate("document.querySelector('[name=settings_revision]').value = 'stale-revision'; document.querySelector('button[value=\"save\"]').click()");
+        await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === true", 3000);
+        await page.evaluate("document.getElementById('settings-confirm-confirm').click()");
+        t.eq('stale revision shows the server error inside the dialog',
+          await waitFor(page, "document.getElementById('settings-confirm-error')?.textContent === '保存设置失败：配置已被其他实例修改，请刷新设置页后重试'", 4000), true);
+        await sleepFor(200);
+        await page.goto(`${staleOrigin}/`);
+        t.eq(
+          'leaving after a server-side save error locks the session',
+          await waitForLockedPage(page, staleClean),
           true,
         );
         await page.close();

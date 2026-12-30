@@ -1,6 +1,7 @@
 // UI-07: unified loading overlay, scenes, lifecycle and navigation loading.
 import { withServer, withPage, installLoadingRecorder, readLoadingEvents, setNetworkLatency, sleep } from '../../support/harness.mjs';
 import { click, press, inject, startSlowExternal } from './_interaction-common.mjs';
+import { waitUntil } from './_shell-helpers.mjs';
 
 async function scenesContract(t) {
   const scenes = await import('../../../web/src/ui/loading-scenes.ts');
@@ -97,6 +98,8 @@ async function exclusions(t, page, server) {
     <a id="probe-hash" href="#section-b" data-loading-scene="preview">hash</a>
     <a id="probe-same" href="/doc.md" data-loading-scene="preview">same</a>
     <a id="probe-zip" href="/folder/?download=zip" data-zip="1" data-loading-scene="preview">zip</a>
+    <a id="probe-guard" href="/next.md" data-loading-scene="preview">guard</a>
+    <a id="probe-no-loading" href="/next.md" data-loading-scene="preview" data-no-loading>no-loading</a>
   `);
   await installLoadingRecorder(page);
   for (const id of ['probe-blank', 'probe-download-attr', 'probe-download-query']) {
@@ -124,6 +127,39 @@ async function exclusions(t, page, server) {
   const stillHere = await page.evaluate(`location.pathname === '/doc.md' && location.hash === '#section-b' && document.querySelector('.loading-overlay') === null`);
   let log = await readLoadingEvents(page);
   t.eq('new-tab, download, hash and data-zip links never arm the navigation overlay', [stillHere, showsOf(log).length], [true, 0]);
+
+  // Modifier clicks, non-left buttons and data-no-loading must bypass both the
+  // loading timer and the app-shell client router. A late window listener
+  // observes whether the router prevented default, then cancels the native
+  // navigation so the probe never leaves /doc.md.
+  const guardClick = (id, init = {}) => page.evaluate(`(() => new Promise((resolve) => {
+    const a = document.getElementById(${JSON.stringify(id)});
+    const real = window.setTimeout.bind(window);
+    let timers = 0;
+    window.setTimeout = (fn, ms, ...args) => { if (ms === 180) timers += 1; return real(fn, ms, ...args); };
+    const onClick = (event) => {
+      const before = event.defaultPrevented;
+      event.preventDefault();
+      window.setTimeout = real;
+      window.removeEventListener('click', onClick);
+      resolve({ before, timers });
+    };
+    window.addEventListener('click', onClick);
+    a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...${JSON.stringify(init)} }));
+  }))()`);
+  const modified = [];
+  for (const [label, init] of [['meta', { metaKey: true }], ['ctrl', { ctrlKey: true }], ['shift', { shiftKey: true }], ['alt', { altKey: true }], ['middle', { button: 1 }]]) {
+    modified.push([label, await guardClick('probe-guard', init)]);
+  }
+  const noLoading = await guardClick('probe-no-loading');
+  await sleep(260);
+  const guardPath = await page.evaluate(`location.pathname + location.hash`);
+  log = await readLoadingEvents(page);
+  t.eq('modifier and non-left clicks are excluded from loading and client routing',
+    [modified.map(([label, result]) => [label, result.before, result.timers]), guardPath, showsOf(log).length],
+    [modified.map(([label]) => [label, false, 0]), '/doc.md#section-b', 0], JSON.stringify({ modified, guardPath }));
+  t.eq('data-no-loading links are excluded from loading and client routing',
+    [noLoading.before, noLoading.timers, guardPath], [false, 0, '/doc.md#section-b'], JSON.stringify(noLoading));
 
   // Removed search entry, form and continue-search link are gone from pages.
   t.eq('removed search entry, search form and continue-search link are absent',
@@ -198,6 +234,39 @@ async function formLoading(t, page, server) {
   const kept = await page.evaluate(`location.pathname === '/doc.md' && document.querySelector('.loading-overlay') === null`);
   log = await readLoadingEvents(page);
   t.eq('formtarget=_blank form never arms the overlay on the current page', [kept, showsOf(log).length], [true, 0]);
+
+  // Forms opting out with data-loading=off|none / data-no-loading, and
+  // unmarked forms, are never intercepted by the app shell or the overlay.
+  await page.goto(`${server.url}/doc.md`);
+  await page.waitFor(`window.__miradorIslands?.mounted.includes('nav')`, 3000);
+  await inject(page, `
+    <form id="probe-form-off" action="/next.md" method="get" data-loading="off" data-loading-scene="preview"><button type="submit">off</button></form>
+    <form id="probe-form-none" action="/next.md" method="get" data-loading="none" data-loading-scene="preview"><button type="submit">none</button></form>
+    <form id="probe-form-no-loading" action="/next.md" method="get" data-loading-scene="preview" data-no-loading><button type="submit">no-loading</button></form>
+    <form id="probe-form-unmarked" action="/next.md" method="get"><button type="submit">unmarked</button></form>
+  `);
+  await installLoadingRecorder(page);
+  const formGuard = async (id) => page.evaluate(`(() => new Promise((resolve) => {
+    const form = document.getElementById(${JSON.stringify(id)});
+    const onSubmit = (event) => {
+      const before = event.defaultPrevented;
+      event.preventDefault();
+      window.removeEventListener('submit', onSubmit);
+      resolve(before);
+    };
+    window.addEventListener('submit', onSubmit);
+    form.requestSubmit();
+  }))()`);
+  const formGuards = [];
+  for (const id of ['probe-form-off', 'probe-form-none', 'probe-form-no-loading', 'probe-form-unmarked']) {
+    formGuards.push([id, await formGuard(id)]);
+  }
+  await sleep(300);
+  await page.send('Page.bringToFront');
+  log = await readLoadingEvents(page);
+  t.eq('data-loading=off|none, data-no-loading and unmarked forms are not intercepted and never show loading',
+    [formGuards.map(([id, before]) => [id, before]), showsOf(log).length, await page.evaluate(`location.pathname`)],
+    [formGuards.map(([id]) => [id, false]), 0, '/doc.md'], JSON.stringify(formGuards));
 }
 
 async function operationScenes(t, page, server) {
@@ -300,6 +369,22 @@ async function operationScenes(t, page, server) {
 async function folderZipLoading(t, page, server) {
   await page.goto(`${server.url}/`);
   await page.waitFor(`window.__miradorIslands?.mounted.includes('dirzip')`, 3000);
+  // Observe the AbortSignal passed to the prepare request without changing the
+  // request or the zip flow (browser boundary probe).
+  await page.evaluate(`(() => {
+    window.__prepareSignals = [];
+    const real = window.fetch.bind(window);
+    window.__origFetchForPrepare = window.fetch;
+    window.fetch = (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.includes('prepare=1') && init.signal) {
+        const entry = { url, aborted: false };
+        init.signal.addEventListener('abort', () => { entry.aborted = true; });
+        window.__prepareSignals.push(entry);
+      }
+      return real(input, init);
+    };
+  })()`);
   await setNetworkLatency(page, 2000);
   await click(page, 'a[data-zip]');
   const cancelable = await page.waitFor(`document.querySelector('.loading-cancel') !== null && document.activeElement?.classList.contains('loading-cancel')`, 2000);
@@ -307,11 +392,28 @@ async function folderZipLoading(t, page, server) {
   t.eq('folder zip shows a cancellable generic loading card and focuses 取消', [cancelable, zipLive.message, zipLive.scene, zipLive.cancel, zipLive.role, zipLive.expanded], [true, '正在压缩文件夹…', 'generic', '取消', 'status', '']);
   await click(page, '.loading-cancel');
   t.eq('cancel button aborts folder zip preparation and removes the overlay', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+  const firstAborted = await waitUntil(page, `window.__prepareSignals.length === 1 && window.__prepareSignals[0].aborted === true`, { timeout: 2000 });
+  t.eq('cancel button aborts the in-flight prepare request', firstAborted, true, JSON.stringify(await page.evaluate(`window.__prepareSignals`)));
 
   await click(page, 'a[data-zip]');
   await page.waitFor(`document.querySelector('.loading-cancel') !== null`, 2000);
   await press(page, 'Escape');
   t.eq('Escape cancels folder zip preparation through the dismiss stack', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+  const secondAborted = await waitUntil(page, `window.__prepareSignals.length === 2 && window.__prepareSignals[1].aborted === true`, { timeout: 2000 });
+  t.eq('Escape also aborts the in-flight prepare request', secondAborted, true, JSON.stringify(await page.evaluate(`window.__prepareSignals`)));
+
+  // Keyboard activation keeps focus on the trigger; closing the overlay
+  // restores focus to that trigger.
+  await page.evaluate(`document.querySelector('a[data-zip]').focus()`);
+  await press(page, 'Enter');
+  await page.mustWaitFor(`document.querySelector('.loading-cancel') !== null && document.activeElement?.classList.contains('loading-cancel')`, 2500, 'keyboard zip overlay');
+  await click(page, '.loading-cancel');
+  await page.mustWaitFor(`document.querySelector('.loading-overlay') === null`, 3000, 'keyboard zip overlay closed');
+  const focusRestored = await page.waitFor(`document.activeElement?.matches('a[data-zip]') === true`, 2000);
+  t.eq('closing the folder zip loading returns focus to the triggering link', focusRestored, true);
+  const thirdAborted = await waitUntil(page, `window.__prepareSignals.length === 3 && window.__prepareSignals[2].aborted === true`, { timeout: 2000 });
+  t.eq('all cancelled prepare requests are aborted', thirdAborted, true, JSON.stringify(await page.evaluate(`window.__prepareSignals`)));
+  await page.evaluate(`window.fetch = window.__origFetchForPrepare; window.__origFetchForPrepare = undefined;`);
   await setNetworkLatency(page, 0);
 
   // Real network interception turns prepare into a server error response.
@@ -395,6 +497,55 @@ async function folderZipTimeout(t, page, server) {
   );
 }
 
+async function legacyNavigationGuards(t, ctx) {
+  // The standalone multi-root selection page boots through the legacy path
+  // (no app shell) and installs the navigation-loading click/submit listener.
+  // Its marked links must arm the 180ms timer; modifier/non-left clicks and
+  // data-loading=off|none / data-no-loading must never arm it.
+  await withServer({
+    roots: [{ name: '文档', path: ctx.fixtureRoot }, { name: '副本', path: ctx.fixtureRoot }],
+    noSettings: true,
+  }, async (server) => {
+    await withPage(ctx.browser, async (page) => {
+      await page.setViewport(1440, 900);
+      await page.goto(`${server.url}/`);
+      await page.mustWaitFor(`document.body.dataset.page === 'roots' && Boolean(document.querySelector('[data-roots-grid]'))`, 6000, 'selection page');
+      await inject(page, `
+        <a id="legacy-marked" href="/next-root.md" data-loading-scene="preview">marked</a>
+        <a id="legacy-off" href="/next-root.md" data-loading="off" data-loading-scene="preview">off</a>
+        <a id="legacy-none" href="/next-root.md" data-loading="none" data-loading-scene="preview">none</a>
+        <a id="legacy-no-loading" href="/next-root.md" data-loading-scene="preview" data-no-loading>no-loading</a>
+      `);
+      const probe = (id, init = {}) => page.evaluate(`(() => new Promise((resolve) => {
+        const real = window.setTimeout.bind(window);
+        let timers = 0;
+        window.setTimeout = (fn, ms, ...args) => { if (ms === 180) timers += 1; return real(fn, ms, ...args); };
+        const a = document.getElementById(${JSON.stringify(id)});
+        const onClick = (event) => {
+          event.preventDefault();
+          window.setTimeout = real;
+          window.removeEventListener('click', onClick);
+          resolve(timers);
+        };
+        window.addEventListener('click', onClick);
+        a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...${JSON.stringify(init)} }));
+      }))()`);
+      const markedTimers = await probe('legacy-marked');
+      const excluded = [];
+      for (const [label, init] of [['meta', { metaKey: true }], ['ctrl', { ctrlKey: true }], ['shift', { shiftKey: true }], ['alt', { altKey: true }], ['middle', { button: 1 }]]) {
+        excluded.push([label, await probe('legacy-marked', init)]);
+      }
+      for (const id of ['legacy-off', 'legacy-none', 'legacy-no-loading']) {
+        excluded.push([id, await probe(id)]);
+      }
+      t.eq('UI-07 marked links arm the legacy 180ms navigation timer', markedTimers >= 1, true, `timers=${markedTimers}`);
+      t.eq('UI-07 modifier/non-left clicks and data-loading=off|none / data-no-loading never arm the legacy navigation timer',
+        excluded.map(([label, timers]) => [label, timers]),
+        excluded.map(([label]) => [label, 0]), JSON.stringify(excluded));
+    });
+  });
+}
+
 export async function run(t, ctx) {
   await scenesContract(t);
   await withServer({ root: ctx.fixtureRoot }, async (server) => {
@@ -409,4 +560,5 @@ export async function run(t, ctx) {
       await folderZipTimeout(t, page, server);
     });
   });
+  await legacyNavigationGuards(t, ctx);
 }

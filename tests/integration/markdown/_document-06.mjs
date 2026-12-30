@@ -78,6 +78,7 @@ export async function runMd06(t, ctx) {
       t.eq('MD-06 paragraph target contains both source lines', [first.text.includes('paragraph marker alpha'), first.text.includes('paragraph second line')], [true, true]);
       t.eq('MD-06 paragraph target scrolls the content card', first.scroll > 0, true);
       t.eq('MD-06 paragraph target carries the line anchor', first.anchorInTarget, true);
+      t.eq('MD-06 page load leaves exactly one line target', first.count, 1);
       // The first landing may be overridden by the browser's own fragment
       // scroll (see known boundaries); the sticky-head offset is asserted on
       // hashchange targets below, where that race does not occur.
@@ -97,19 +98,22 @@ export async function runMd06(t, ctx) {
       await page.waitFor(`document.querySelector('.line-target')?.tagName === 'P'`, 2500);
       const second = await targetInfo();
       t.eq('MD-06 second line of a paragraph maps to the same paragraph', [second.tag, second.text.includes('paragraph second line')], ['P', true]);
+      t.eq('MD-06 second paragraph target is unique', second.count, 1);
 
       await page.evaluate(`location.hash = '#L${L.listTwo}'`);
       await page.waitFor(`document.querySelector('.line-target')?.tagName === 'LI'`, 2500);
       const list = await targetInfo();
       t.eq('MD-06 list line selects the smallest li block', list.tag, 'LI');
       t.includes('MD-06 list target keeps its item text', list.text, 'list item marker two');
+      t.eq('MD-06 list target is unique', list.count, 1);
 
       await page.evaluate(`location.hash = '#L${L.nested}'`);
-      await page.waitFor(`document.querySelector('.line-target')?.tagName === 'UL'`, 2500);
+      const nestedUl = await page.waitFor(`document.querySelector('.line-target')?.tagName === 'UL'`, 2500);
       await settle(page, 100);
       const nested = await targetInfo();
       // The nested ul and its li share the same range; document order picks the ul.
-      t.includes('MD-06 nested list line selects the nested list block', nested.text, 'nested marker');
+      t.eq('MD-06 nested list line selects the nested ul block', [nestedUl, nested.tag, nested.count], [true, 'UL', 1]);
+      t.includes('MD-06 nested list target keeps the nested marker', nested.text, 'nested marker');
 
       await page.evaluate(`location.hash = '#L${L.quoteOne}'`);
       await page.waitFor(`document.querySelector('.line-target')?.tagName === 'BLOCKQUOTE'`, 2500);
@@ -118,13 +122,15 @@ export async function runMd06(t, ctx) {
       t.eq('MD-06 blockquote line selects the blockquote (outer wins equal spans)', quote.tag, 'BLOCKQUOTE');
       t.includes('MD-06 blockquote target keeps its text', quote.text, 'quote marker one');
       t.eq('MD-06 blockquote target scrolls to the inline L anchor', quote.anchorInTarget, true);
-      t.eq('MD-06 blockquote anchor sits below the sticky head', quote.anchorTop >= quote.headHeight - 2, true, JSON.stringify(quote));
+      t.eq('MD-06 blockquote anchor sits below the sticky head', quote.anchorTop >= quote.headHeight - 2 && quote.anchorTop <= quote.headHeight + 60, true, JSON.stringify(quote));
+      t.eq('MD-06 blockquote target is unique', quote.count, 1);
 
       await page.evaluate(`location.hash = '#L${L.cell}'`);
       await page.waitFor(`document.querySelector('.line-target')?.tagName === 'TR'`, 2500);
       const row = await targetInfo();
       t.eq('MD-06 table row line selects the tr block', row.tag, 'TR');
       t.includes('MD-06 table row target text', row.text, 'cell marker');
+      t.eq('MD-06 table row target is unique', row.count, 1);
 
       // Blank line after the code block: fallback to the next block.
       await page.evaluate(`location.hash = '#L${L.filler00 - 1}'`);
@@ -132,6 +138,7 @@ export async function runMd06(t, ctx) {
       const blank = await targetInfo();
       t.eq('MD-06 blank line falls back to the next block', blank.tag, 'P');
       t.includes('MD-06 blank line fallback lands on following paragraph', blank.text, 'filler paragraph 00');
+      t.eq('MD-06 blank line target is unique', blank.count, 1);
 
       // Mid-document paragraph target: scroll offset check away from page edges.
       await page.evaluate(`location.hash = '#L${L.filler20}'`);
@@ -140,6 +147,7 @@ export async function runMd06(t, ctx) {
       const mid = await targetInfo();
       t.eq('MD-06 mid-document target lands below the sticky head', mid.relTop >= mid.headHeight - 2 && mid.relTop <= mid.headHeight + 40, true, JSON.stringify(mid));
       t.eq('MD-06 mid-document target scrolls the card', mid.scroll > 0, true);
+      t.eq('MD-06 mid-document target is unique', mid.count, 1);
 
       // Code-line target: pre block + exact inline anchor, after lazy highlight.
       await page.evaluate(`location.hash = '#L${L.codeAlpha}'`);
@@ -149,7 +157,8 @@ export async function runMd06(t, ctx) {
       t.eq('MD-06 code line targets the pre block', code.tag, 'PRE');
       t.eq('MD-06 code line anchor is inside the target pre', code.anchorInTarget, true);
       t.includes('MD-06 code line target text', code.text, 'fn alpha_marker() {}');
-      t.eq('MD-06 code line anchor lands below the sticky head', code.anchorTop >= code.headHeight - 2, true, JSON.stringify(code));
+      t.eq('MD-06 code line anchor lands below the sticky head', code.anchorTop >= code.headHeight - 2 && code.anchorTop <= code.headHeight + 60, true, JSON.stringify(code));
+      t.eq('MD-06 code line target is unique', code.count, 1);
 
       // Out-of-range high line: fallback to the last block.
       await page.evaluate(`location.hash = '#L${L.tail + 500}'`);
@@ -158,6 +167,7 @@ export async function runMd06(t, ctx) {
       const beyond = await targetInfo();
       t.eq('MD-06 out-of-range high line falls back to the last block', beyond.tag, 'P');
       t.includes('MD-06 out-of-range fallback is the final paragraph', beyond.text, 'END_OF_LINE_DOC');
+      t.eq('MD-06 out-of-range target is unique', beyond.count, 1);
 
       // Invalid hashes are ignored and clear any previous highlight.
       for (const invalid of ['#L0', '#Lx', '#L', '#L-1', '#L1.5']) {
@@ -202,6 +212,7 @@ export async function runMd06(t, ctx) {
         2500,
       );
       t.eq('MD-06 TOC click works before line targeting', tocOk, true);
+      t.eq('MD-06 TOC click does not write a location hash', await page.evaluate(`location.hash`), '');
       await page.evaluate(`location.hash = '#L${L.alpha}'`);
       const afterToc = await page.waitFor(`document.querySelector('.line-target')?.tagName === 'P'`, 2500);
       t.eq('MD-06 hashchange after TOC click applies line target', afterToc, true);
@@ -219,6 +230,7 @@ export async function runMd06(t, ctx) {
       await settle(page, 200);
       const lazyCode = await targetInfo();
       t.eq('MD-06 lazy code target is the pre block', lazyCode.tag, 'PRE');
+      t.eq('MD-06 lazy code target is unique', lazyCode.count, 1);
       t.eq('MD-06 lazy highlight re-adds code line anchors', lazyCode.codeAnchors.length >= 2 && lazyCode.codeAnchors.includes(`L${lazyAlpha}`), true, JSON.stringify(lazyCode.codeAnchors));
       t.eq('MD-06 lazy line anchor is inside the pre target', lazyCode.anchorInTarget, true);
       t.eq('MD-06 lazy highlight dispatches highlighted event', await page.evaluate(`window.__highlighted.some((event) => event.cls.includes('language-rust'))`), true);
@@ -227,7 +239,24 @@ export async function runMd06(t, ctx) {
       t.eq('MD-06 hashchange after highlight targets the next code line', lazySecond, true);
       const lazySecondInfo = await targetInfo();
       t.eq('MD-06 second lazy code anchor is inside the target', lazySecondInfo.anchorInTarget, true);
+      t.eq('MD-06 second lazy code target is unique', lazySecondInfo.count, 1);
       t.includes('MD-06 lazy code target text contains both functions', lazySecondInfo.text, 'fn lazy_beta() {}');
+
+      // Front matter still uses physical line numbers for document targets.
+      await page.goto(`${server.url}/frontmatter.md#L7`);
+      t.eq('MD-06 front matter page applies a line target', await page.waitFor(`document.querySelector('.line-target') !== null`, 3000), true);
+      await settle(page, 100);
+      const fm = await targetInfo();
+      t.eq(
+        'MD-06 front matter physical line 7 targets the paragraph',
+        [fm.tag, fm.text.includes('fm target paragraph'), fm.anchorInTarget, fm.count],
+        ['P', true, true, 1],
+      );
+      t.eq(
+        'MD-06 front matter title is consumed while L7 and heading remain addressable',
+        await page.evaluate(`!document.querySelector('.markdown-body')?.textContent.includes('title: FM Target') && document.getElementById('L7') !== null && document.getElementById('fm-target-heading') !== null`),
+        true,
+      );
     }, { width: 1440, height: 900 });
   });
 }

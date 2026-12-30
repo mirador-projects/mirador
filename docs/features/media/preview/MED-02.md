@@ -9,7 +9,9 @@ integration: tests/integration/media/preview.mjs
 
 ## 行为
 
-主站页面启动时，`app.js` 调用 `mountMediaViewer()` 在 `document.body` 下创建 `.media-viewer-host` 单例并渲染原生 `<dialog class="media-viewer" aria-modal="true" aria-label="预览 …">`，由 `showModal()` 打开；媒体查看器不是页面岛，页面 `data-islands` 不再包含 `media`，设置页不挂载。该全局查看器由目录媒体行、Markdown 图片与全站导航共用，跨客户端路由保持同一实例。目录行 `data-media` 固定输出（媒体识别固定内置，无插件开关）；媒体行点击由全局查看器的文档级点击委托拦截并 `preventDefault`，不触发整行导航，也不写入目录返回定位（`mirador:dir-return`）。无修饰左键点击行内名称、图标、元信息（大小/时间）或行顶部空白区域都会打开查看器；`.dl` 下载、`.row-more`/`.more-panel`/`.more-btn`、带 Ctrl/Cmd/Shift/Alt 的点击与其他行操作仍走原链接语义。点击目录行后先在打开前 `blur()` 当前焦点，再让对话框获得焦点。
+主站页面启动时，`app.js` 调用 `mountMediaViewer()` 在 `document.body` 下创建 `.media-viewer-host` 单例并渲染原生 `<dialog class="media-viewer" aria-modal="true" aria-label="预览 …">`，由 `showModal()` 打开；媒体查看器不是页面岛，页面 `data-islands` 不再包含 `media`，设置页不挂载。该全局查看器由目录媒体行、Markdown 图片与全站导航共用，跨客户端路由保持同一实例。目录行 `data-media` 固定输出（媒体识别固定内置，无插件开关）；媒体行点击由全局查看器的文档级点击委托拦截并 `preventDefault`，不触发整行导航，也不写入目录返回定位（`mirador:dir-return`）。无修饰左键点击行内名称、图标、元信息（大小/时间）或行顶部空白区域都会打开查看器；`.dl` 下载、`.row-more`/`.more-panel`/`.more-btn`、带 Ctrl/Cmd/Shift/Alt 的点击与其他行操作仍走原链接语义。
+
+**显式 opener 协议（F4）**：媒介入口不靠行/操作类名猜测，而由数据属性声明。`dirrows` 岛在挂载时为每个 `[data-media][data-media-src]` 行把文件名链接标为 `data-media-trigger`（也是焦点归还目标）、把 `.row-actions` 操作区标为 `data-media-ignore`；全局查看器只读取这些属性：点击 `data-media-ignore` 子树永不打开查看器（含操作区空白），其他链接/按钮等原生控件保持自身行为，只有 `data-media-trigger` 或图标/元信息/空白等非控件区域打开查看器。播放列表由所有 `[data-media][data-media-src]` 条目按 DOM 顺序组成（名称取 `data-media-name`），因此任何媒体列表都可用同一组属性复用查看器；从导航打开仍用 `mirador:media-open` 事件。点击目录行后先在打开前 `blur()` 当前焦点，再让对话框获得焦点。
 
 全站导航中的媒体文件也打开同一个查看器（节点 `media=image|video|audio` 始终输出，见 BRW-07）：导航通过 `mirador:media-open` 事件把单条条目交给全局查看器，不依赖当前页面的岛清单（源码页、错误页同样可用）。导航入口打开的是**单条播放列表**（没有上一项/下一项与计数，不写目录返回定位），点击后关闭导航浮层但保持当前页面与 URL；`Esc` 关闭查看器后焦点回到 `#nav-toggle`。带 Ctrl/Cmd/Shift/Alt 的点击、中键/右键以及浏览器不支持 `showModal` 时不被拦截，保持原链接导航。
 
@@ -27,9 +29,10 @@ Markdown 图片有两种入口：渲染器给普通图片包一层 `<a class="zo
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
-| 目录行点击区域 | 名称/图标/大小/时间/行顶部空白 | 打开媒体查看器，起始项为被点行 | 集成 |
-| 行操作排除 | `.dl` 下载、`.row-more`/`.more-btn`/`.more-panel` | 不打开查看器，URL 不变 | 集成 |
-| 播放列表来源 | 目录 5 个混合媒体行 | 列表按当前 DOM 顺序，混合 image/video/audio | 集成 |
+| 目录行点击区域 | 名称/图标/大小/时间/行顶部空白 | 打开媒体查看器，起始项为被点行；名称链接带 `data-media-trigger` | 集成 |
+| 行操作排除 | `.dl` 下载、`.row-more`/`.more-btn`/`.more-panel`、操作区 `data-media-ignore` 空白 | 不打开查看器，URL 不变；声明式忽略区整块不响应 | 集成 |
+| 显式 opener 协议 | 5 个目录媒体行；注入的非 `.dir-row` 媒体列表（`data-media`/`data-media-src`/`data-media-name` + `data-media-trigger` + `data-media-ignore`） | 行声明 trigger 与 ignore 区；列表项加入播放列表并按其 DOM 位置起播；忽略控件不打开；Esc 焦点回声明的 trigger | 集成 |
+| 播放列表来源 | 目录 5 个混合媒体行 | 列表按当前 DOM 顺序，混合 image/video/audio；按 `[data-media][data-media-src]` 协议条目收集 | 集成 |
 | 起始项与计数 | 点击第 2/3/4 行 | `n / total` 与起始项匹配被点行 | 集成 |
 | 首尾边界 | 首项按 PageUp/点禁用上一项；末项 PageDown/禁用下一项 | 不循环，计数不变 | 集成 |
 | 键盘翻页 | PageUp/PageDown | 上一项/下一项切换并更新计数 | 集成 |
@@ -52,8 +55,8 @@ Markdown 图片有两种入口：渲染器给普通图片包一层 `<a class="zo
 
 - 夹具：[`tests/fixtures/media/preview/MED-02/README.md`](../../../../tests/fixtures/media/preview/MED-02/README.md)（根目录 5 个混合媒体行、`gallery.md` 覆盖 a.zoom/空 alt/data URI/外部 URL/原始 img/badge、`assets/my file.png` 与 `solo/` 单媒体目录）。
 - 单元测试：[`tests/unit/media/preview/med_02_island_playlist_controls.rs`](../../../../tests/unit/media/preview/med_02_island_playlist_controls.rs)，覆盖 Markdown zoom 包装与 href/src 一致性、badge/原始 img/代码/拒绝协议、目录行顺序与属性、目录/文档岛清单不含 `media`、SSR 无 host 与媒体行链接合同；目录/文档/源码/归档/错误页清单不含 `media` 与格式化器关闭时媒体行不变由 [`med_01_identity_bytes_mime_security.rs`](../../../../tests/unit/media/preview/med_01_identity_bytes_mime_security.rs) 覆盖；导航节点始终输出 `media` 字段由 [`brw_07_nav_payload_security.rs`](../../../../tests/unit/browse/nav/brw_07_nav_payload_security.rs) 覆盖。
-- 集成测试：[`tests/integration/media/preview.mjs`](../../../../tests/integration/media/preview.mjs) 的 `MED-02`（实现于 `_preview-med02.mjs`），真实 Chrome 指针/键盘验证行点击区域、排除项、播放列表、排序、切换重置、焦点归还、Markdown 各入口、导航媒体入口（全局查看器、单条、焦点、修饰键）、`showModal` 缺失与全局 host 覆盖范围（目录/文档/源码/错误/无媒体行目录，跨客户端路由保持同一 host）；设置页无 host 由 UI-11 集成覆盖。
-- 实现入口：[`web/src/islands/media.tsx`](../../../../web/src/islands/media.tsx)（`mountMediaViewer` 全局单例、`MediaViewer` 的 dialog/toolbar/stage 渲染）、[`web/src/islands/media-hooks.ts`](../../../../web/src/islands/media-hooks.ts)（`useMediaPlaylist`、`useMediaOpeners`、`useMediaDialog`、`useMediaClose`、`MEDIA_OPEN_EVENT`）、[`web/src/islands/nav.tsx`](../../../../web/src/islands/nav.tsx)（导航媒体点击派发 `mirador:media-open`）、[`web/src/app.ts`](../../../../web/src/app.ts)（主站启动时调用 `mountMediaViewer()`）、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)（媒体行跳过整行导航与返回定位）、[`web/src/return-position.ts`](../../../../web/src/return-position.ts)、[`src/render.rs`](../../../../src/render.rs)（a.zoom 包装）、[`src/server/browse.rs`](../../../../src/server/browse.rs)、[`src/server/media_files.rs`](../../../../src/server/media_files.rs)（`media_kind`）、[`src/server/nav.rs`](../../../../src/server/nav.rs)（导航媒体类型）、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_islands`，不含 `media`）。
+- 集成测试：[`tests/integration/media/preview.mjs`](../../../../tests/integration/media/preview.mjs) 的 `MED-02`（实现于 `_preview-med02.mjs`），真实 Chrome 指针/键盘验证行点击区域、排除项、显式 opener 协议（媒体行 `data-media-trigger`/`data-media-ignore`、声明忽略区空白不打开、注入的非 `.dir-row` 媒体列表复用协议并加入播放列表、Esc 回声明 trigger）、播放列表、排序、切换重置、焦点归还、Markdown 各入口、导航媒体入口（全局查看器、单条、焦点、修饰键）、`showModal` 缺失与全局 host 覆盖范围（目录/文档/源码/错误/无媒体行目录，跨客户端路由保持同一 host）；设置页无 host 由 UI-11 集成覆盖。
+- 实现入口：[`web/src/islands/media.tsx`](../../../../web/src/islands/media.tsx)（`mountMediaViewer` 幂等全局单例并返回清理函数、`MediaViewer` 的 dialog/toolbar/stage 渲染）、[`web/src/islands/media-hooks.ts`](../../../../web/src/islands/media-hooks.ts)（`useMediaPlaylist`、`useMediaOpeners`、`useMediaDialog`、`useMediaClose`、`MEDIA_OPEN_EVENT`）、[`web/src/islands/media-contract.ts`](../../../../web/src/islands/media-contract.ts)（显式 opener 协议：`data-media`/`data-media-src`/`data-media-name`/`data-media-trigger`/`data-media-ignore` 与收集/忽略判定）、[`web/src/islands/nav.tsx`](../../../../web/src/islands/nav.tsx)（导航媒体点击派发 `mirador:media-open`）、[`web/src/app.ts`](../../../../web/src/app.ts)（主站启动时调用 `mountMediaViewer()`）、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)（媒体行跳过整行导航与返回定位）、[`web/src/return-position.ts`](../../../../web/src/return-position.ts)、[`src/render.rs`](../../../../src/render.rs)（a.zoom 包装）、[`src/server/browse.rs`](../../../../src/server/browse.rs)、[`src/server/media_files.rs`](../../../../src/server/media_files.rs)（`media_kind`）、[`src/server/nav.rs`](../../../../src/server/nav.rs)（导航媒体类型）、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_islands`，不含 `media`）。
 
 ## 已知边界
 
@@ -65,5 +68,9 @@ Markdown 图片有两种入口：渲染器给普通图片包一层 `<a class="zo
 - **同类型音视频切换复用节点**：视频→视频或音频→音频切换时 Preact 复用同一 `<video>`/`<audio>` 元素并替换 `src`，旧元素不是卸载而是暂停/归零后复用；因此“旧元素已断开”不是契约，`paused=true` 与 `currentTime=0` 是契约。
 - **排序与播放列表**：列表在打开瞬间从 DOM 收集；打开期间再做客户端排序不会改变当前列表。排序会改变 DOM，因此下一次打开的起始索引与顺序按新 DOM 计算。
 - **外部图片**：`a.zoom` 对外部图片 URL 打开查看器不改写源；离线环境下外部图片本身可能加载失败，但查看器仍以原 URL 打开（测试用 `Network.setBlockedURLs` 阻止真实外网请求）。
+- **播放条件性**：音视频播放/暂停归零仅在浏览器可解码时断言；条件不满足时测试在日志输出可检索的 `SKIP` 行（如 `SKIP MED-02 video playback reset: ...`）并保留原生元素/结构断言，不改变 runner 的通过计数。
 - **原始 img 的焦点归还**：原始 HTML `<img>` 没有可聚焦语义，虽然记录为 `lastFocus`，`focus()` 不保证把 `activeElement` 放回图片；本场景不对其焦点归还做断言（仅断言菜单关闭与行为）。
 - **焦点归还目标**：从目录打开后切到别的条目再关闭时，Esc 归还的是**当前条目**所在行的 `.nm`，不是最初点击的行；这是现有 `lastFocus` 随条目切换的实测行为。
+- **显式 opener 协议依赖 `dirrows` 打点**：`data-media-trigger`（文件名链接）与 `.row-actions` 的 `data-media-ignore` 由 `dirrows` 岛在挂载时写入；若 `dirrows` 未挂载/失败，名称链接会按普通链接导航（不会被误当媒体打开），图标/元信息/空白等非控件区域仍按协议打开查看器。查看器源码不再引用 `.dir-row`/`.dl`/`.row-more`/`.more-panel`/`.more-btn`/`.nm` 等行结构类名。
+- **更多控件为事件级排除**：`.row-more` 与 `.more-panel` 位于声明忽略区内，`.more-btn` 是原生 `button`；MED-02 仍以合成 `MouseEvent` 验证“不打开媒体查看器、不 preventDefault”；真实更多面板展开/菜单交互由更多菜单/UI 功能点覆盖。
+- **全局查看器生命周期（F13）**：`mountMediaViewer()` 幂等（已有 `.media-viewer-host` 时返回空清理）并返回 cleanup（`render(null, host)` 卸载 Preact 树、移除 host 与文档监听）；`app.ts` 作为文档级服务沿用既有生命周期，不在 SPA 换页时销毁；host 带 `data-media-viewer-host="1"`。

@@ -1,0 +1,52 @@
+== feature: ARC-02 嵌套深度、惰性展开与页面提示 ==
+[ARC-02] PASS=124 FAIL=0
+== feature: ARC-03 安全、预算、解压缓存与错误分类 ==
+  FAIL real high-dictionary 7z status (expected 400, got 200)
+  FAIL real high-dictionary 7z memory title (missing "<h1>压缩包超出资源限制</h1>")
+  FAIL real high-dictionary 7z memory copy (missing "压缩包解压所需的内存超过了当前限制。")
+  FAIL real high-dictionary 7z memory advice mentions resource limit (expected true, got false)
+[ARC-03] PASS=146 FAIL=4
+== feature: BRW-03 空目录四态与读取边界 ==
+  FAIL BRW-03 empty directory does not mount dirrows or consume its return record (expected {"mounted":false,"kept":true,"islands":"appearance totop scrollbar"}, got {"mounted":false,"kept":true,"islands":"appearance nav totop scrollbar"})
+[BRW-03] PASS=99 FAIL=1
+== feature: BRW-04 面包屑与返回原行定位 ==
+[BRW-04] PASS=52 FAIL=0
+== feature: EXP-03 单文件 HTML：资源内嵌、主题字体与离线运行 ==
+[EXP-03] PASS=45 FAIL=0
+== feature: MED-01 媒体识别、原字节、MIME 与安全边界 ==
+[MED-01] PASS=458 FAIL=0
+== feature: RUN-07 settings-link 运行单元链接 ==
+[RUN-07] PASS=128 FAIL=0
+== feature: RUN-08 settings-link --global 与全局设置进程 ==
+[RUN-08] PASS=117 FAIL=0
+== feature: RUN-09 设置进程生命周期、会话退出与保存并重启 ==
+[RUN-09] PASS=93 FAIL=0
+== feature: SET-02 全局设置保存事务与回滚 ==
+[SET-02] PASS=43 FAIL=0
+== feature: SET-04 设置链接交换、会话 Cookie 与 lock/ping ==
+  FAIL empty max preview fails client-side validation before the confirmation dialog (expected true, got false)
+[SET-04] PASS=64 FAIL=1
+== feature: SET-06 全局设置页字段、格式化器与工具上传 ==
+[SET-06] PASS=128 FAIL=0
+== feature: SET-07 设置表单解析与两端字段校验 ==
+[SET-07] PASS=54 FAIL=0
+== feature: SET-08 保存确认、revision 冲突、错误恢复与反馈 ==
+[SET-08] PASS=75 FAIL=0
+== feature: SET-10 TLS 配置编辑、证书上传与生效 ==
+[SET-10] PASS=112 FAIL=0
+== feature: SET-11 设置页根列表编辑器与多根运行状态 ==
+[SET-11] PASS=66 FAIL=0
+== feature: SRC-04 查找、复制、下载、minimap 与滚动条 ==
+[SRC-04] PASS=108 FAIL=0
+== feature: UI-04 主题、六色板与外观浮层 ==
+[UI-04] PASS=35 FAIL=0
+== feature: UI-05 TOC 三形态、scroll-spy 与细轨 ==
+[UI-05] PASS=44 FAIL=0
+Features: 19  assertions: 1991 passed, 6 failed, 0 with zero assertions, 3 failed
+== feature: ARC-03 安全、预算、解压缓存与错误分类 ==
+[ARC-03] PASS=151 FAIL=0
+== feature: BRW-03 空目录四态与读取边界 ==
+[BRW-03] PASS=100 FAIL=0
+== feature: SET-04 设置链接交换、会话 Cookie 与 lock/ping ==
+[SET-04] PASS=65 FAIL=0
+Features: 3  assertions: 316 passed, 0 failed, 0 with zero assertions, 0 failed

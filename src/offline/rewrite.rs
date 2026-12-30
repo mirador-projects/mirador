@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::path_policy::{LinkResolution, LinkRules, resolve_doc_link};
+
 pub(super) fn relative_url(from_pkg: &str, target_pkg: &str) -> String {
     let from_parts: Vec<&str> = from_pkg.split('/').collect();
     let to_parts: Vec<&str> = target_pkg.split('/').collect();
@@ -68,35 +70,23 @@ pub(super) fn rewrite_url(
     map: &BTreeMap<String, String>,
 ) -> String {
     let trimmed = raw.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    if trimmed.is_empty()
-        || trimmed.starts_with('#')
-        || trimmed.starts_with("//")
-        || lower.starts_with("data:")
-        || lower.starts_with("blob:")
-        || lower.starts_with("mailto:")
-        || lower.starts_with("javascript:")
-        || lower.starts_with("http://")
-        || lower.starts_with("https://")
-    {
+    // Target classification (external schemes, `//`, `#`, empty, query-only),
+    // decoding, `.`/`..` folding and the raw query/fragment suffix come from
+    // the shared `path_policy::resolve_doc_link` rules.
+    let LinkResolution::InRoot { segments, suffix } =
+        resolve_doc_link(trimmed, current_rel, LinkRules::OFFLINE)
+    else {
+        return trimmed.to_string();
+    };
+    if segments.is_empty() {
         return trimmed.to_string();
     }
-    let (before_hash, hash) = match trimmed.find('#') {
-        Some(pos) => (&trimmed[..pos], &trimmed[pos..]),
-        None => (trimmed, ""),
-    };
-    let (path_part, query) = match before_hash.find('?') {
-        Some(pos) => (&before_hash[..pos], &before_hash[pos..]),
-        None => (before_hash, ""),
-    };
-    let Some(target_rel) = normalize_relative(current_rel, path_part) else {
-        return trimmed.to_string();
-    };
+    let target_rel = segments.join("/");
     let Some(target_pkg) = map.get(&target_rel) else {
         return trimmed.to_string();
     };
     let rel_url = encode_relative_url(&relative_url(current_pkg, target_pkg));
-    format!("{rel_url}{query}{hash}")
+    format!("{rel_url}{suffix}")
 }
 
 pub(super) fn rewrite_srcset(

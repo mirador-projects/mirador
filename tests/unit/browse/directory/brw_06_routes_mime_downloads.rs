@@ -63,9 +63,8 @@ async fn directory_redirects_and_traversal_boundaries() {
     );
     // Protocol-relative input never becomes a protocol-relative Location.
     let doubled = call(&app, Method::GET, "//sub").await;
-    if doubled.status == StatusCode::MOVED_PERMANENTLY {
-        assert_eq!(doubled.location(), "/sub/");
-    }
+    assert_eq!(doubled.status, StatusCode::MOVED_PERMANENTLY);
+    assert_eq!(doubled.location(), "/sub/");
 
     // A file path ending in `/` (literal or encoded) is not a file.
     for uri in ["/a.md/", "/a.md%2f", "/a.md%2F", "/sub/../a.md/"] {
@@ -296,10 +295,7 @@ async fn mime_navigation_and_subresource_requests_are_classified_separately() {
     }
     // SVG direct navigation is sandboxed.
     let svg = call(&app, Method::GET, "/evil.svg").await;
-    assert_eq!(
-        svg.header("content-security-policy"),
-        "sandbox allow-top-navigation-by-user-activation"
-    );
+    assert_eq!(svg.header("content-security-policy"), SVG_SANDBOX_CSP);
 
     // Subresource requests get the real asset MIME and original bytes.
     for (uri, mime, body) in [
@@ -411,7 +407,7 @@ async fn media_and_downloads_stream_original_bytes_and_headers() {
     let svg_download = call(&app, Method::GET, "/evil.svg?download=1").await;
     assert_eq!(
         svg_download.header("content-security-policy"),
-        "sandbox allow-top-navigation-by-user-activation"
+        SVG_SANDBOX_CSP
     );
     assert!(svg_download.disposition().contains("attachment"));
 

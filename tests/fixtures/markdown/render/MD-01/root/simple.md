@@ -1,3 +1,0 @@
-# Simple Doc
-
-plain paragraph

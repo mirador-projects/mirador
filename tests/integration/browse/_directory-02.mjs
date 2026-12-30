@@ -8,7 +8,7 @@ import {
   pressEscape,
   touchStart,
   touchEnd,
-  sleepMs,
+  settle,
 } from './_helpers.mjs';
 
 async function outsidePoint(page) {
@@ -164,7 +164,7 @@ export async function runBrw02(t, ctx) {
       await goRoot();
       await page.evaluate(`sessionStorage.removeItem('mirador:dir-return')`);
       await realClick(page, '.dir-row[data-file="a.md"] .dl[href*="download=1"]');
-      await sleep(220);
+      await settle(page);
       t.eq('BRW-02 clicking the download action keeps the directory page', await page.evaluate(`location.pathname`), '/');
 
       // Source action keeps its own target.
@@ -187,19 +187,19 @@ export async function runBrw02(t, ctx) {
       await realClick(page, 'dialog.media-viewer button[data-media="close"]');
       await page.waitFor(`document.querySelector('dialog.media-viewer')?.open !== true`, 2000);
       await realClick(page, '.dir-row[data-file="pixel.png"] .dl[href*="download=1"]');
-      await sleep(220);
+      await settle(page);
       t.eq('BRW-02 media row download neither navigates nor opens the viewer', await page.evaluate(`location.pathname === '/' && document.querySelector('dialog.media-viewer')?.open !== true`), true);
 
       // Modifier / middle clicks are never hijacked by row navigation.
       await goRoot();
       await realClick(page, '.dir-row[data-file="a.md"] .meta-size', { modifiers: 4 });
-      await sleep(150);
+      await settle(page);
       t.eq('BRW-02 Cmd/Ctrl click on row metadata does not navigate', await page.evaluate(`location.pathname`), '/');
       const middle = await pointOf(page, '.dir-row[data-file="a.md"] .meta-size');
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: middle.x, y: middle.y });
       await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: middle.x, y: middle.y, button: 'middle', buttons: 4, clickCount: 1 });
       await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: middle.x, y: middle.y, button: 'middle', buttons: 0, clickCount: 1 });
-      await sleep(150);
+      await settle(page);
       t.eq('BRW-02 middle click on row metadata does not navigate', await page.evaluate(`location.pathname`), '/');
 
       // A modifier click on the name keeps native new-tab semantics and the current page.
@@ -229,13 +229,15 @@ export async function runBrw02(t, ctx) {
         selection.addRange(range);
       })()`);
       await page.evaluate(`document.querySelector('.dir-row[data-file="b.md"] .meta-time').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }))`);
-      await sleep(200);
+      await settle(page);
       t.eq('BRW-02 clicking row metadata with selected text does not navigate', await page.evaluate(`location.pathname`), '/');
       await page.evaluate(`getSelection().removeAllRanges()`);
       await realClick(page, '.dir-row[data-file="b.md"] .meta-time');
       t.eq('BRW-02 the same click navigates once the selection is cleared', await page.waitFor(`location.pathname === '/b.md' && document.readyState === 'complete'`, 5000), true);
 
       // ---------- Touch press + tooltip state ----------
+      // The short waits below observe real UX timers (pressed highlight ~450ms,
+      // hover-only tooltip); they are timing semantics, not synchronization.
       await page.setViewport(390, 844);
       await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
       await goRoot();
@@ -335,7 +337,7 @@ export async function runBrw02(t, ctx) {
         panel.appendChild(fake);
         fake.click();
       })()`);
-      await sleep(150);
+      await settle(page);
       t.eq('BRW-02 export-png leaves the more menu open', await page.evaluate(`document.querySelector('.island-more .more-panel').hidden`), false);
       await pressEscape(page);
       t.eq('BRW-02 Escape closes the head menu and keeps focus on the trigger', await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true && document.activeElement?.classList.contains('more-btn')`, 1500), true);
@@ -396,9 +398,10 @@ export async function runBrw02(t, ctx) {
       t.eq('BRW-02 row action column keeps a fixed two-slot width', await page.evaluate(`getComputedStyle(document.querySelector('.dir-row[data-file="a.md"] .row-actions')).width`), '96px');
       await realClick(page, '.dir-row[data-file="a.md"] .row-more .more-btn');
       t.eq('BRW-02 row more menu opens without navigating', await page.waitFor(`document.querySelector('.dir-row[data-file="a.md"] .more-panel')?.hidden === false && location.pathname === '/'`, 1500), true);
-      // Regression: the row menu must open with real, clickable items. more.ts clears
-      // the inner `.page-actions` slot on open, so a row with >2 actions no longer
-      // shows an empty popup even though dirrows.ts stores that slot as its state.
+      // Regression: the row menu must open with real, clickable items. The shared
+      // action-menu protocol keeps the `.page-actions` body visible at all times
+      // and stores open state only on the panel/trigger/data-menu-open, so a row
+      // with >2 actions can never reopen with an empty popup.
       const rowPanel = await page.evaluate(`(() => {
         const row = document.querySelector('.dir-row[data-file="a.md"]');
         const panel = row.querySelector('.more-panel');
@@ -410,6 +413,7 @@ export async function runBrw02(t, ctx) {
           actionsDisplay: getComputedStyle(actions).display,
           itemWidths: Array.from(panel.querySelectorAll('.dl')).map((el) => Math.round(el.getBoundingClientRect().width)),
           expanded: row.querySelector('.row-more .more-btn').getAttribute('aria-expanded'),
+          menuOpen: row.querySelector('.row-more').dataset.menuOpen,
         };
       })()`);
       t.eq('BRW-02 row more panel opens with visible clickable items', {
@@ -418,8 +422,9 @@ export async function runBrw02(t, ctx) {
         actionsDisplay: rowPanel.actionsDisplay,
         itemsVisible: rowPanel.itemWidths.length === 2 && rowPanel.itemWidths.every((width) => width > 0),
         expanded: rowPanel.expanded,
+        menuOpen: rowPanel.menuOpen,
         compactPanel: rowPanel.panelHeight <= 20,
-      }, { panelHidden: false, actionsHidden: false, actionsDisplay: 'flex', itemsVisible: true, expanded: 'true', compactPanel: false });
+      }, { panelHidden: false, actionsHidden: false, actionsDisplay: 'flex', itemsVisible: true, expanded: 'true', menuOpen: 'true', compactPanel: false });
       // The delegated more/menu handlers still work when an item is activated
       // programmatically: export-png keeps the panel open.
       await page.evaluate(`(() => {
@@ -433,10 +438,12 @@ export async function runBrw02(t, ctx) {
         panel.appendChild(fake);
         fake.click();
       })()`);
-      await sleep(150);
+      await settle(page);
       t.eq('BRW-02 row-menu export-png keeps the row menu open', await page.evaluate(`document.querySelector('.dir-row[data-file="a.md"] .more-panel').hidden`), false);
       await pressEscape(page);
       t.eq('BRW-02 Escape closes the row menu and keeps focus on its trigger', await page.waitFor(`document.querySelector('.dir-row[data-file="a.md"] .more-panel')?.hidden === true && document.activeElement?.classList.contains('more-btn')`, 1500), true);
+      const rowClosed = await page.evaluate(`(() => { const row = document.querySelector('.dir-row[data-file="a.md"]'); return { menuOpen: row.querySelector('.row-more').dataset.menuOpen, bodyHidden: row.querySelector('.more-panel .page-actions').hidden, expanded: row.querySelector('.row-more .more-btn').getAttribute('aria-expanded'), triggers: row.querySelectorAll('.row-more .more-btn').length, items: row.querySelectorAll('.more-panel .dl').length }; })()`);
+      t.eq('BRW-02 Escape leaves the row menu explicitly closed with its body slot and items intact', rowClosed, { menuOpen: 'false', bodyHidden: false, expanded: 'false', triggers: 1, items: 3 });
 
       await realClick(page, '.dir-row[data-file="a.md"] .row-more .more-btn');
       await page.waitFor(`document.querySelector('.dir-row[data-file="a.md"] .more-panel')?.hidden === false`, 1500);

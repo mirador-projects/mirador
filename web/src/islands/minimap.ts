@@ -1,11 +1,17 @@
 import type { IslandCleanup } from "../types";
+import { SOURCE_FORMAT_CHANGE_EVENT } from "./island-events";
+import {
+  applyMinimapRail,
+  measureRail,
+  railOwner,
+  readRailParts,
+  releaseRail,
+  setMinimapReserve,
+  type RailParts,
+} from "./scroll-rail";
 
 const DEFAULT_WIDTH = 120;
 const DEFAULT_GAP = 8;
-const EDGE_GAP = 14;
-const BOTTOM_GAP = 8;
-const SCROLLBAR_WIDTH = 10;
-const SCROLLBAR_INSET = 10;
 const SCROLL_MIN = 24;
 const LINE_HEIGHT = 4;
 const BAR_HEIGHT = 2;
@@ -139,6 +145,7 @@ interface MinimapParts {
 
 /** Minimap thumbnail plus the card scroll rail on source pages. */
 class Minimap {
+  private readonly parts: RailParts;
   private readonly card: HTMLElement;
   private readonly main: HTMLElement;
   private activeWrap: HTMLElement;
@@ -148,8 +155,6 @@ class Minimap {
   private readonly context: CanvasRenderingContext2D;
   private readonly scrollbar: HTMLDivElement;
   private readonly scrollThumb: HTMLDivElement;
-  private readonly findPanel: HTMLElement | null;
-  private readonly totop: HTMLElement | null;
   private readonly root = document.documentElement;
   private width: number;
   private gap: number;
@@ -202,14 +207,10 @@ class Minimap {
     });
   };
 
-  constructor(
-    card: HTMLElement,
-    main: HTMLElement,
-    sourceWrap: HTMLElement,
-    parts: MinimapParts,
-  ) {
-    this.card = card;
-    this.main = main;
+  constructor(rail: RailParts, sourceWrap: HTMLElement, parts: MinimapParts) {
+    this.parts = rail;
+    this.card = rail.card;
+    this.main = rail.main;
     this.activeWrap = sourceWrap;
     this.host = parts.host;
     this.canvas = parts.canvas;
@@ -217,15 +218,13 @@ class Minimap {
     this.context = parts.context;
     this.width = cssLength("--minimap-width", DEFAULT_WIDTH);
     this.gap = cssLength("--minimap-gap", DEFAULT_GAP);
-    this.findPanel = document.querySelector<HTMLElement>(".find-panel");
-    this.totop = document.querySelector<HTMLElement>(".totop");
     this.scrollbar = document.createElement("div");
     this.scrollbar.className = "card-scrollbar";
     this.scrollbar.setAttribute("aria-hidden", "true");
     this.scrollThumb = document.createElement("div");
     this.scrollThumb.className = "card-scrollbar-thumb";
     this.scrollbar.appendChild(this.scrollThumb);
-    main.appendChild(this.scrollbar);
+    this.main.appendChild(this.scrollbar);
     document.body.classList.add("has-card-scrollbar");
   }
 
@@ -430,36 +429,22 @@ class Minimap {
 
   private layout(): void {
     if (this.disposed) return;
-    if (window.matchMedia("(max-width: 900px)").matches) {
+    // Ownership, breakpoint and page-type rules are shared with cardscroll.ts.
+    if (railOwner() !== "minimap") {
       this.host.style.display = "none";
       this.scrollbar.style.display = "none";
       // 窄屏由 scrollbar 岛的窗口滚动轨道统一管理 findPanel / totop 的偏移，
       // 这里不能清空，否则格式化等触发布局变化时回顶按钮会跳位。
-      this.root.style.removeProperty("--minimap-reserve");
+      releaseRail("minimap");
+      setMinimapReserve(null);
       return;
     }
     this.host.style.display = "";
     this.scrollbar.style.display = "";
-    const mainRect = this.main.getBoundingClientRect();
-    const cardRect = this.card.getBoundingClientRect();
-    const cardLeft =
-      this.card.offsetParent === this.main
-        ? this.card.offsetLeft
-        : cardRect.left - mainRect.left;
-    const cardTop =
-      this.card.offsetParent === this.main
-        ? this.card.offsetTop
-        : cardRect.top - mainRect.top;
-    const head = this.card.querySelector<HTMLElement>(".island-head");
-    const headHeight = head ? head.offsetHeight : 0;
+    const layout = measureRail(this.parts);
     this.width = cssLength("--minimap-width", DEFAULT_WIDTH);
     this.gap = cssLength("--minimap-gap", DEFAULT_GAP);
-    const contentRight =
-      cardLeft + this.card.clientLeft + this.card.clientWidth;
-    const railLeft = Math.round(
-      contentRight - SCROLLBAR_WIDTH - SCROLLBAR_INSET,
-    );
-    const hostLeft = Math.round(railLeft - this.gap - this.width);
+    const hostLeft = Math.round(layout.railLeft - this.gap - this.width);
     const nextDpr = Math.max(1, window.devicePixelRatio || 1);
     const dprChanged = nextDpr !== this.dpr;
     this.dpr = nextDpr;
@@ -471,28 +456,19 @@ class Minimap {
       : 21;
     this.editorLineHeight =
       Number.isFinite(lineHeight) && lineHeight > 0 ? lineHeight : 21;
-    const bodyTop = Math.round(cardTop + this.card.clientTop + headHeight);
-    const bodyHeight = Math.round(
-      Math.max(0, this.card.clientHeight - headHeight - BOTTOM_GAP),
-    );
     this.host.style.width = `${this.width}px`;
-    this.host.style.top = `${bodyTop}px`;
+    this.host.style.top = `${layout.railTop}px`;
     // Leave the rounded bottom edge of the island untouched.
-    this.host.style.height = `${bodyHeight}px`;
+    this.host.style.height = `${layout.railHeight}px`;
     this.host.style.left = `${hostLeft}px`;
     this.host.style.right = "auto";
-    this.railHeight = bodyHeight;
-    this.scrollbar.style.left = `${railLeft}px`;
-    this.scrollbar.style.top = `${bodyTop}px`;
+    this.railHeight = layout.railHeight;
+    this.scrollbar.style.left = `${layout.railLeft}px`;
+    this.scrollbar.style.top = `${layout.railTop}px`;
     this.scrollbar.style.height = `${this.railHeight}px`;
-    if (this.findPanel)
-      this.findPanel.style.right = `${Math.round(SCROLLBAR_WIDTH + SCROLLBAR_INSET + this.gap + this.width + EDGE_GAP)}px`;
-    if (this.totop)
-      this.totop.style.right = `${Math.round(window.innerWidth - mainRect.left - hostLeft + EDGE_GAP)}px`;
-    this.root.style.setProperty(
-      "--minimap-reserve",
-      `${Math.round(SCROLLBAR_WIDTH + SCROLLBAR_INSET + this.gap + this.width + 8)}px`,
-    );
+    // Find-panel/back-to-top offsets and the minimap reserve come from the
+    // shared scroll-rail contract (the same measurement cardscroll.ts uses).
+    applyMinimapRail(this.parts, layout, hostLeft, this.width, this.gap);
     const nextWidth = this.host.clientWidth;
     const nextHeight = this.host.clientHeight;
     if (
@@ -672,7 +648,9 @@ class Minimap {
     });
     this.themeObserver.observe(this.root, {
       attributes: true,
-      attributeFilter: ["data-theme", "data-theme-mode"],
+      // Palette-only switches change computed token colors too, so repaint for
+      // every theme attribute rather than only theme/mode changes.
+      attributeFilter: ["data-theme", "data-theme-mode", "data-palette"],
     });
     this.colorObserver = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
@@ -727,7 +705,8 @@ class Minimap {
     this.bindHost();
     this.bindCardScroll();
     this.observe();
-    document.addEventListener("mirador:source-format-change", this.formatHandler);
+    // Rebuild the model when the shared `mirador:source-format-change` fires.
+    document.addEventListener(SOURCE_FORMAT_CHANGE_EVENT, this.formatHandler);
 
     // Paint the empty panel with the page, then build the full line model and
     // first tile on the next frame. Building synchronously delayed the whole
@@ -761,32 +740,31 @@ class Minimap {
     this.schemeQuery.removeEventListener("change", this.onSchemeChange);
     this.card.removeEventListener("scroll", this.onCardScroll);
     window.removeEventListener("resize", this.onResize);
-    document.removeEventListener("mirador:source-format-change", this.formatHandler);
+    document.removeEventListener(SOURCE_FORMAT_CHANGE_EVENT, this.formatHandler);
     this.host.remove();
     this.scrollbar.remove();
-    this.findPanel?.style.removeProperty("right");
-    this.totop?.style.removeProperty("right");
-    this.root.style.removeProperty("--minimap-reserve");
-    document.body.classList.remove("has-card-scrollbar");
+    // Release only the layout this island owns: at ≤900px the generic card
+    // scrollbar already owns the find/totop offsets, while the minimap reserve
+    // is always ours to clear.
+    releaseRail("minimap", { parts: this.parts, reserve: true });
   }
 }
 
 export function mountMinimap(): IslandCleanup {
-  const card = document.querySelector<HTMLElement>(".content-card");
-  const main = card?.parentElement;
+  const parts = readRailParts();
   const sourceWrap = activeSourceWrap();
   const code = sourceWrap?.querySelector<HTMLElement>(
     ".source .code code, .source-chunk .code code",
   );
   if (
-    !card ||
-    !main ||
+    !parts ||
     !sourceWrap ||
     sourceWrap.hasAttribute("data-source-lite") ||
     !code
   ) {
     return () => {};
   }
+  const { card, main } = parts;
   const host = document.createElement("div");
   host.className = "minimap";
   host.setAttribute("aria-hidden", "true");
@@ -802,7 +780,7 @@ export function mountMinimap(): IslandCleanup {
     host.remove();
     return () => {};
   }
-  const minimap = new Minimap(card, main, sourceWrap, { host, canvas, view, context });
+  const minimap = new Minimap(parts, sourceWrap, { host, canvas, view, context });
   minimap.start();
   return () => minimap.destroy();
 }

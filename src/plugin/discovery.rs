@@ -5,6 +5,8 @@ use super::*;
 pub(super) struct SystemToolSpec {
     pub(super) tool: &'static str,
     pub(super) command: &'static str,
+    /// Case-insensitive marker expected in `--version`/`--help` output.
+    pub(super) probe_marker: &'static str,
     pub(super) label: &'static str,
     pub(super) description: &'static str,
     pub(super) extensions: &'static [&'static str],
@@ -18,6 +20,7 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
     SystemToolSpec {
         tool: "biome",
         command: "biome",
+        probe_marker: "biome",
         label: "Web/JSON/文档/配置 · Biome",
         description: "支持 JavaScript/TypeScript、CSS、Markdown、YAML、GraphQL 等格式。",
         extensions: &[
@@ -37,6 +40,7 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
     SystemToolSpec {
         tool: "biome-json",
         command: "biome",
+        probe_marker: "biome",
         label: "JSON · Biome",
         description: "JSON/JSONC 强制展开（.json/.jsonc）",
         extensions: &["json", "jsonc"],
@@ -54,6 +58,7 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
     SystemToolSpec {
         tool: "rustfmt",
         command: "rustfmt",
+        probe_marker: "rustfmt",
         label: "Rust · rustfmt",
         description: "处理 Rust 源码（.rs）",
         extensions: &["rs"],
@@ -62,6 +67,7 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
     SystemToolSpec {
         tool: "gofmt",
         command: "gofmt",
+        probe_marker: "gofmt",
         label: "Go · gofmt",
         description: "处理 Go 源码（.go）",
         extensions: &["go"],
@@ -70,6 +76,7 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
     SystemToolSpec {
         tool: "ruff",
         command: "ruff",
+        probe_marker: "ruff",
         label: "Python · Ruff",
         description: "处理 Python 源码（.py）",
         extensions: &["py"],
@@ -78,6 +85,7 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
     SystemToolSpec {
         tool: "clang-format",
         command: "clang-format",
+        probe_marker: "clang-format",
         label: "C/C++/Java/C#/Proto · clang-format",
         description: "处理 C/C++/Java/C#/Proto 源码（.c/.h/.cc/.cpp/.cxx/.hpp/.hh/.java/.cs/.proto）",
         extensions: &[
@@ -88,6 +96,7 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
     SystemToolSpec {
         tool: "shfmt",
         command: "shfmt",
+        probe_marker: "shfmt",
         label: "Shell · shfmt",
         description: "支持 Shell 脚本（.sh/.bash）；需本机安装 shfmt。",
         extensions: &["sh", "bash"],
@@ -96,6 +105,7 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
     SystemToolSpec {
         tool: "fish_indent",
         command: "fish_indent",
+        probe_marker: "fish_indent",
         label: "Fish · fish_indent",
         description: "支持 Fish 脚本（.fish）；需本机安装 fish_indent。",
         extensions: &["fish"],
@@ -104,6 +114,7 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
     SystemToolSpec {
         tool: "stylua",
         command: "stylua",
+        probe_marker: "stylua",
         label: "Lua · StyLua",
         description: "处理 Lua 源码（.lua）",
         extensions: &["lua"],
@@ -112,12 +123,30 @@ pub(super) const SYSTEM_TOOLS: &[SystemToolSpec] = &[
     SystemToolSpec {
         tool: "tombi",
         command: "tombi",
+        probe_marker: "tombi",
         label: "TOML · Tombi",
         description: "处理 TOML 配置（.toml）",
         extensions: &["toml"],
         args: &["format", "-"],
     },
 ];
+
+/// Look up the allowlist entry for a formatter command (the first spec wins).
+/// `SYSTEM_TOOLS` is the single source for commands, probe markers and
+/// tool-specific child environment rules.
+pub(super) fn system_tool_spec(command: &str) -> Option<&'static SystemToolSpec> {
+    SYSTEM_TOOLS.iter().find(|spec| spec.command == command)
+}
+
+/// Case-insensitive marker that identifies `command` in a probe output.
+pub(super) fn probe_marker(command: &str) -> Option<&'static str> {
+    system_tool_spec(command).map(|spec| spec.probe_marker)
+}
+
+/// Tool-specific environment overrides for one formatter command.
+pub(super) fn tool_env_for_command(command: &str) -> &'static [(&'static str, &'static str)] {
+    system_tool_spec(command).map_or(&[], |spec| tool_env(spec.tool))
+}
 
 /// Tool-specific environment overrides for the sandboxed formatter process.
 /// `env_clear()` removes inherited proxies/credentials; these only add what is
@@ -140,7 +169,7 @@ pub(super) fn tool_fallback_args(tool: &str) -> &'static [&'static [&'static str
 }
 
 pub fn is_supported_system_tool(command: &str) -> bool {
-    SYSTEM_TOOLS.iter().any(|spec| spec.command == command)
+    system_tool_spec(command).is_some()
 }
 
 pub(super) struct SystemToolProvider {
@@ -314,7 +343,7 @@ impl PluginHostEnv {
     /// `SystemRoot` and the executable-adjacent `plugins/` directory.
     pub fn from_process() -> Self {
         Self {
-            config_dir: crate::settings::config_dir(),
+            config_dir: crate::config_dir::config_dir(),
             ..Self::from_process_without_config()
         }
     }

@@ -35,6 +35,8 @@ interface DeferredTask {
 const IDLE_TIMEOUT_MS = 1000;
 const VISIBLE_ROOT_MARGIN = '1200px 0px';
 const UNKNOWN_ISLAND_MESSAGE = 'island is not registered';
+const MISSING_ROOT_MESSAGE = 'island root is missing';
+const SINGLETON_CLEANUP_MESSAGE = 'singleton islands must not return a cleanup';
 
 export class IslandRuntime {
   private readonly registry: Record<string, IslandDefinition>;
@@ -108,8 +110,16 @@ export class IslandRuntime {
         this.markMounted(name);
         continue;
       }
-      const root = island.root?.() ?? document.body;
-      if (!root) continue;
+      // A declared root is the island's mount point. When the manifest lists
+      // an island whose marker is absent, skip it with a diagnostic instead of
+      // falling back to document.body: attaching page behavior to an unrelated
+      // container would mask server/client drift (for example empty-directory
+      // dirrows after D8, or the error-page nav island on rootless pages).
+      const root = island.root ? island.root() : document.body;
+      if (!root) {
+        this.report(name, new Error(MISSING_ROOT_MESSAGE));
+        continue;
+      }
       if (island.when === 'idle') {
         this.scheduleIdle(name, island, singleton, isCurrent);
       } else if (island.when === 'visible') {
@@ -142,7 +152,13 @@ export class IslandRuntime {
       this.markMounted(name);
       if (singleton) {
         this.singletons.add(name);
-        // Singleton cleanups live for the lifetime of the document.
+        // Singletons live for the lifetime of the document, so a per-page
+        // cleanup is a registry contract error: it would either be dropped or
+        // tear down document-level behavior on the next route change. Report
+        // the mislabel instead of silently ignoring the cleanup.
+        if (typeof result === 'function') {
+          this.report(name, new Error(SINGLETON_CLEANUP_MESSAGE));
+        }
       } else if (typeof result === 'function') {
         this.pageCleanups.push({ name, cleanup: result });
       }

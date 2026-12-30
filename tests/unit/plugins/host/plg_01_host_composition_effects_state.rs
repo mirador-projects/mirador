@@ -212,6 +212,15 @@ fn status_and_kind_labels_are_product_copy() {
     assert_eq!(PluginStatus::Blocked.label(), "缺少依赖");
     assert_eq!(PluginStatus::Unavailable.label(), "不可用");
     assert_eq!(PluginStatus::Failed.label(), "初始化失败");
+    for (status, wire) in [
+        (PluginStatus::Active, "active"),
+        (PluginStatus::Disabled, "disabled"),
+        (PluginStatus::Blocked, "blocked"),
+        (PluginStatus::Unavailable, "unavailable"),
+        (PluginStatus::Failed, "failed"),
+    ] {
+        assert_eq!(serde_json::to_value(status).unwrap(), wire);
+    }
     let host = PluginHost::builtins();
     let active = serde_json::to_value(record(&host, "format-prettier")).unwrap();
     assert_eq!(active["status"], "active");
@@ -628,4 +637,240 @@ fn provider_ids(ctx: &Context) -> Vec<String> {
         .iter()
         .map(|provider| provider.id.clone())
         .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Composition seam: defensive Blocked / Failed branches and dependency order.
+// These states are unreachable through the public built-in composition (all
+// built-ins activate and core capabilities are always present), so the tests
+// drive the production `compose` state machine through the narrow
+// `PluginHost::compose_for_test` seam with small custom `Plugin` values.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn compose_blocks_plugins_with_missing_required_capabilities() {
+    let blocked_plugin = || {
+        TestPlugin::new(
+            test_descriptor("test-blocked", PluginKind::Builtin, &["test.missing"], &[]),
+            |_| panic!("a Blocked plugin must never activate"),
+        )
+    };
+    let host = PluginHost::compose_for_test(
+        vec![Box::new(blocked_plugin()) as Box<dyn Plugin>],
+        &BTreeMap::new(),
+    );
+    let blocked = record(&host, "test-blocked");
+    assert_eq!(blocked.status, PluginStatus::Blocked);
+    assert!(!blocked.active);
+    assert_eq!(blocked.reason.as_deref(), Some("缺少依赖: test.missing"));
+    assert!(blocked.provider_ids.is_empty());
+    assert!(
+        host.providers.is_empty(),
+        "blocked plugin registers nothing"
+    );
+    assert!(host.diagnostics.is_empty(), "{:?}", host.diagnostics);
+    assert!(!host.capabilities.contains("format"));
+
+    // An explicit `true` override never clears a missing-capability Blocked.
+    let still_blocked = PluginHost::compose_for_test(
+        vec![Box::new(blocked_plugin()) as Box<dyn Plugin>],
+        &overrides(&[("test-blocked", true)]),
+    );
+    assert_eq!(
+        record(&still_blocked, "test-blocked").status,
+        PluginStatus::Blocked
+    );
+    assert_eq!(
+        record(&still_blocked, "test-blocked").reason.as_deref(),
+        Some("缺少依赖: test.missing")
+    );
+}
+
+#[test]
+fn compose_failed_activation_rolls_back_and_blocks_dependents() {
+    let failing = || {
+        TestPlugin::new(
+            test_descriptor(
+                "test-failing",
+                PluginKind::Builtin,
+                &["assets"],
+                &["test.cap"],
+            ),
+            |ctx| {
+                ctx.register_capability("test.cap");
+                ctx.register_format_provider(provider(
+                    "test-leak",
+                    "plugin.test-failing",
+                    &["leak"],
+                    150,
+                ));
+                ctx.diagnose("partial activation diagnostic");
+                Err("boom".to_string())
+            },
+        )
+    };
+    let dependent = || {
+        TestPlugin::noop(test_descriptor(
+            "test-dependent",
+            PluginKind::Builtin,
+            &["test.cap"],
+            &[],
+        ))
+    };
+    let host = PluginHost::compose_for_test(
+        vec![
+            Box::new(failing()) as Box<dyn Plugin>,
+            Box::new(dependent()) as Box<dyn Plugin>,
+        ],
+        &BTreeMap::new(),
+    );
+    let failed = record(&host, "test-failing");
+    assert_eq!(failed.status, PluginStatus::Failed);
+    assert!(!failed.active);
+    assert_eq!(failed.reason.as_deref(), Some("boom"));
+    assert!(failed.provider_ids.is_empty());
+    assert!(
+        host.providers.is_empty(),
+        "failed activation must not leak providers: {:?}",
+        host.providers.iter().map(|p| &p.id).collect::<Vec<_>>()
+    );
+    assert!(!host.capabilities.contains("test.cap"));
+    assert!(!host.capabilities.contains("format"));
+    assert!(!host.capabilities.contains("format:plugin.test-failing"));
+    assert!(
+        !host
+            .diagnostics
+            .contains(&"partial activation diagnostic".to_string()),
+        "failed activation diagnostics are rolled back: {:?}",
+        host.diagnostics
+    );
+    let dependent_record = record(&host, "test-dependent");
+    assert_eq!(dependent_record.status, PluginStatus::Blocked);
+    assert_eq!(
+        dependent_record.reason.as_deref(),
+        Some("缺少依赖: test.cap")
+    );
+}
+
+#[test]
+fn compose_activates_ordered_dependencies_and_publishes_capabilities() {
+    let capability_provider = || {
+        TestPlugin::new(
+            test_descriptor(
+                "test-provider",
+                PluginKind::Builtin,
+                &["assets"],
+                &["test.cap"],
+            ),
+            |ctx| {
+                ctx.register_capability("test.cap");
+                Ok(ctx.register_format_provider(provider(
+                    "test-provider-json",
+                    "plugin.test-provider",
+                    &["test"],
+                    120,
+                )))
+            },
+        )
+    };
+    let consumer = || {
+        TestPlugin::new(
+            test_descriptor(
+                "test-consumer",
+                PluginKind::Builtin,
+                &["test.cap"],
+                &["test.consumed"],
+            ),
+            |ctx| {
+                ctx.register_capability("test.consumed");
+                Ok(Effect::empty())
+            },
+        )
+    };
+
+    let host = PluginHost::compose_for_test(
+        vec![
+            Box::new(capability_provider()) as Box<dyn Plugin>,
+            Box::new(consumer()) as Box<dyn Plugin>,
+        ],
+        &BTreeMap::new(),
+    );
+    assert_eq!(record(&host, "test-provider").status, PluginStatus::Active);
+    assert_eq!(record(&host, "test-consumer").status, PluginStatus::Active);
+    assert!(host.capabilities.contains("test.cap"));
+    assert!(host.capabilities.contains("test.consumed"));
+    assert!(host.capabilities.contains("format"));
+    assert!(host.capabilities.contains("format:plugin.test-provider"));
+    assert_eq!(
+        record(&host, "test-provider").provider_ids,
+        vec!["test-provider-json".to_string()]
+    );
+    assert_eq!(
+        host.format_provider(Path::new("x.test"))
+            .map(|provider| provider.id.as_str()),
+        Some("test-provider-json")
+    );
+    assert!(host.diagnostics.is_empty(), "{:?}", host.diagnostics);
+
+    // Dependency order matters: without the capability provider first, the
+    // dependent plugin is Blocked instead of silently activating.
+    let reversed = PluginHost::compose_for_test(
+        vec![
+            Box::new(consumer()) as Box<dyn Plugin>,
+            Box::new(capability_provider()) as Box<dyn Plugin>,
+        ],
+        &BTreeMap::new(),
+    );
+    assert_eq!(
+        record(&reversed, "test-consumer").status,
+        PluginStatus::Blocked
+    );
+    assert_eq!(
+        record(&reversed, "test-provider").status,
+        PluginStatus::Active
+    );
+    assert!(reversed.format_provider(Path::new("x.test")).is_some());
+
+    // Disabling the provider through overrides removes its capability, so the
+    // dependent plugin becomes Blocked in the same composition.
+    let disabled = PluginHost::compose_for_test(
+        vec![
+            Box::new(capability_provider()) as Box<dyn Plugin>,
+            Box::new(consumer()) as Box<dyn Plugin>,
+        ],
+        &overrides(&[("test-provider", false)]),
+    );
+    assert_eq!(
+        record(&disabled, "test-provider").status,
+        PluginStatus::Disabled
+    );
+    assert_eq!(
+        record(&disabled, "test-consumer").status,
+        PluginStatus::Blocked
+    );
+    assert!(disabled.format_provider(Path::new("x.test")).is_none());
+}
+
+#[test]
+fn compose_core_override_is_ignored_with_diagnostic_through_seam() {
+    let core = TestPlugin::noop(test_descriptor(
+        "test-core",
+        PluginKind::Core,
+        &[],
+        &["test.core"],
+    ));
+    let host = PluginHost::compose_for_test(
+        vec![Box::new(core) as Box<dyn Plugin>],
+        &overrides(&[("test-core", false)]),
+    );
+    let record = record(&host, "test-core");
+    assert_eq!(record.status, PluginStatus::Active);
+    assert!(record.active);
+    assert_eq!(record.descriptor.kind, PluginKind::Core);
+    assert!(
+        host.diagnostics
+            .contains(&"核心插件 test-core 不可关闭，已忽略配置".to_string()),
+        "{:?}",
+        host.diagnostics
+    );
 }

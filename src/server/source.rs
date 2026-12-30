@@ -4,8 +4,27 @@
 //! Moved out of `server.rs` as part of #172 (source subdomain). Behaviour,
 //! markup and labels are unchanged.
 
-use super::*;
-use crate::plugin::FormatProvider;
+use std::ffi::OsStr;
+use std::fmt::Write as _;
+use std::path::Path;
+use std::time::SystemTime;
+
+use axum::http::StatusCode;
+use axum::response::Response;
+
+use crate::encoding;
+use crate::html_escape::{escape_html, escape_html_into};
+use crate::plugin::{FormatEngine, FormatProvider};
+
+use super::content::serve_file;
+use super::page::{
+    Page, PageAction, PageHead, PageKind, PageMeta, error_page, html_page, page_crumbs,
+};
+use super::url::RequestRoot;
+use super::{
+    AppState, CHUNKED_SOURCE_THRESHOLD, FileInfo, Kind, SOURCE_CHUNK_LINES, format_mtime,
+    format_size,
+};
 
 /// Lines longer than this enable the source island's soft-wrap mode so the
 /// browser never has to lay out a multi-million-pixel line box.
@@ -383,6 +402,8 @@ pub(super) async fn source_page(
             kind: PageKind::Source,
             body,
             archive_unlock: false,
+            dir_empty: false,
+            dir_has_files: false,
             topbar_title: Some(name.to_string()),
             gap_crumb,
             island_head,

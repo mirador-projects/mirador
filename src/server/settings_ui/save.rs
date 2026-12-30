@@ -1,4 +1,32 @@
-use super::*;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use axum::extract::{Multipart, Query, State};
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::response::Response;
+
+use crate::instance;
+use crate::roots::RootSet;
+use crate::settings_link;
+
+use super::super::http::{empty_response, json_response, see_other};
+use super::super::url::SETTINGS_CLEAN_URL;
+use super::super::{AppState, RuntimeSettings, RuntimeSnapshot, SettingsFlash, internal_marker};
+use super::editor::settings_session_ended_page;
+use super::form::{
+    form_checkbox, prune_managed_tls_files, resolve_tls_settings, settings_from_form,
+    validate_listen_preflight,
+};
+use super::page_form::{
+    SaveErrorDialog, SaveFailure, save_json_error, settings_save_early_error, wants_json_response,
+};
+use super::process::{
+    origin_matches_host, session_cookie, settings_method_not_allowed, settings_not_found_response,
+    settings_session_state,
+};
+use super::save_form::{SaveFormData, read_save_form};
 
 pub(super) async fn settings_lock(
     State(state): State<AppState>,
@@ -67,6 +95,11 @@ pub(super) fn revoke_and_notify_restart(runtime: &Arc<RuntimeSettings>, original
 }
 
 /// Apply a save-only submit to the runtime snapshot and mark the session.
+///
+/// The per-field merge rule lives in [`EffectiveSettings::overlay_stored`]
+/// (settings.rs): every scalar set by the form wins, unset scalars keep the
+/// running value, plugins and TLS always follow the saved profile, and roots
+/// use the already validated root set from the form.
 pub(super) fn apply_saved_snapshot(
     runtime: &Arc<RuntimeSettings>,
     stored: &crate::settings::StoredSettings,
@@ -78,58 +111,7 @@ pub(super) fn apply_saved_snapshot(
         let snapshot = runtime.snapshot.lock().unwrap();
         snapshot.effective.clone()
     };
-    let new_effective = EffectiveSettings {
-        host: stored.host.clone().unwrap_or_else(|| current.host.clone()),
-        port: stored.port.unwrap_or(current.port),
-        plugins: stored.plugins.clone(),
-        roots: new_roots,
-        max_preview: stored
-            .max_preview
-            .clone()
-            .unwrap_or_else(|| current.max_preview.clone()),
-        export_max_bytes: stored
-            .export_max_bytes
-            .clone()
-            .unwrap_or_else(|| current.export_max_bytes.clone()),
-        export_max_pages: stored.export_max_pages.unwrap_or(current.export_max_pages),
-        export_max_depth: stored.export_max_depth.unwrap_or(current.export_max_depth),
-        archive_max_bytes: stored
-            .archive_max_bytes
-            .clone()
-            .unwrap_or_else(|| current.archive_max_bytes.clone()),
-        archive_max_extracted_bytes: stored
-            .archive_max_extracted_bytes
-            .clone()
-            .unwrap_or_else(|| current.archive_max_extracted_bytes.clone()),
-        archive_max_entries: stored
-            .archive_max_entries
-            .unwrap_or(current.archive_max_entries),
-        archive_max_entry_bytes: stored
-            .archive_max_entry_bytes
-            .clone()
-            .unwrap_or_else(|| current.archive_max_entry_bytes.clone()),
-        archive_cache_bytes: stored
-            .archive_cache_bytes
-            .clone()
-            .unwrap_or_else(|| current.archive_cache_bytes.clone()),
-        folder_zip_max_bytes: stored
-            .folder_zip_max_bytes
-            .clone()
-            .unwrap_or_else(|| current.folder_zip_max_bytes.clone()),
-        format_max_output_bytes: stored
-            .format_max_output_bytes
-            .clone()
-            .unwrap_or_else(|| current.format_max_output_bytes.clone()),
-        format_max_concurrency: stored
-            .format_max_concurrency
-            .unwrap_or(current.format_max_concurrency),
-        archive_max_depth: stored
-            .archive_max_depth
-            .unwrap_or(current.archive_max_depth),
-        tls_cert: stored.tls_cert.as_ref().map(PathBuf::from),
-        tls_key: stored.tls_key.as_ref().map(PathBuf::from),
-        verbose: stored.verbose.unwrap_or(current.verbose),
-    };
+    let new_effective = current.overlay_stored(stored, new_roots);
     {
         let mut snapshot = runtime.snapshot.lock().unwrap();
         snapshot.effective = new_effective;
@@ -166,13 +148,13 @@ pub(super) fn finish_save_only(
             serde_json::json!({
                 "ok": true,
                 "action": "save",
-                "redirect": "/settings?__mirador=settings",
+                "redirect": SETTINGS_CLEAN_URL,
                 "settings_revision": settings_revision,
                 "uploaded": uploaded,
             }),
         );
     }
-    see_other("/settings?__mirador=settings")
+    see_other(SETTINGS_CLEAN_URL)
 }
 
 /// Ask the instance to restart, revoke the link and redirect.
@@ -204,11 +186,11 @@ pub(super) async fn finish_restart(
             serde_json::json!({
                 "ok": true,
                 "action": "restart",
-                "redirect": "/settings?__mirador=settings",
+                "redirect": SETTINGS_CLEAN_URL,
             }),
         );
     }
-    see_other("/settings?__mirador=settings")
+    see_other(SETTINGS_CLEAN_URL)
 }
 
 /// CSRF token and same-origin checks for a settings save.
@@ -284,9 +266,14 @@ pub(super) async fn parse_stored_form(
             }
         }
     }
-    if let Err(message) = validate_listen_preflight(state, &stored).await {
+    if let Err(error) = validate_listen_preflight(state, &stored).await {
         return Err(failure
-            .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
+            .respond_field(
+                &error.message,
+                error.field.as_deref(),
+                SaveErrorDialog::Confirm,
+                StatusCode::BAD_REQUEST,
+            )
             .await);
     }
     Ok((stored, roots))
@@ -322,15 +309,17 @@ pub(super) async fn apply_tls_uploads(
         &save_location.tls_dir(),
     ) {
         Ok(resolved) => {
-            if resolved.cert.is_none() && resolved.key.is_none() {
-                remove_managed_tls_files(&save_location.tls_dir());
-            }
             stored.tls_cert = resolved.cert;
             stored.tls_key = resolved.key;
             Ok(resolved.uploaded)
         }
-        Err(message) => Err(failure
-            .respond(&message, SaveErrorDialog::Confirm, StatusCode::BAD_REQUEST)
+        Err(error) => Err(failure
+            .respond_field(
+                &error.message,
+                error.field.as_deref(),
+                SaveErrorDialog::Confirm,
+                StatusCode::BAD_REQUEST,
+            )
             .await),
     }
 }
@@ -428,6 +417,15 @@ async fn commit_saved_settings(
             )
             .await);
     }
+    // A save that switches a slot from managed upload to an external path (or
+    // clears it) must delete the managed file it no longer references; external
+    // paths are never touched. Prune only after the settings write commits so a
+    // failed write cannot leave the profile pointing at deleted files.
+    prune_managed_tls_files(
+        &save_location.tls_dir(),
+        stored.tls_cert.as_deref(),
+        stored.tls_key.as_deref(),
+    );
     Ok(uploaded)
 }
 

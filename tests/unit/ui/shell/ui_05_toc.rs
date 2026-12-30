@@ -32,8 +32,8 @@ fn toc_modes_and_island_rules_css() {
         ".toc-inline { display: block; width: 100%; max-width: var(--read-width); margin: 16px 0 0; padding: 0 30px; }",
         ".toc-inline[hidden] { display: none; }",
         ".toc-list { display: flex; flex-direction: column; gap: 1px; margin-top: 8px; }",
-        ".toc-link.toc-h3 { padding-left: 20px; font-size: 12px; } .toc-link.toc-h4 { padding-left: 32px; font-size: 12px; }",
-        ".toc-link.toc-h5 { padding-left: 44px; font-size: 11.5px; } .toc-link.toc-h6 { padding-left: 56px; font-size: 11.5px; }",
+        ".toc-link.toc-h3 { padding-left: 28px; font-size: 13px; } .toc-link.toc-h4 { padding-left: 40px; font-size: 13px; }",
+        ".toc-link.toc-h5 { padding-left: 52px; font-size: 12px; } .toc-link.toc-h6 { padding-left: 64px; font-size: 12px; }",
         ".toc-rail { display: none; position: sticky; top: var(--shell-top); width: var(--toc-rail); min-height: 220px; padding: 2px 0; }",
         ".toc-rail[hidden] { display: none; }",
         ".toc-rail-btn { position: relative; z-index: 2; display: grid; place-items: center; width: 24px; height: 28px;",
@@ -47,8 +47,8 @@ fn toc_modes_and_island_rules_css() {
         "body[data-has-toc=\"1\"] .shell.has-toc:not(.no-toc) .toc-island { animation: toc-island-in .24s ease-out; }",
         "@media (prefers-reduced-motion: reduce) { body[data-has-toc=\"1\"] .shell.has-toc:not(.no-toc) .toc-island { animation: none; } }",
         ".toc-rail-btn:focus, .toc-tick:focus { outline: none; }",
-        ".toc-rail-btn:focus-visible, .toc-tick:focus-visible { outline: 2px solid var(--border-strong); outline-offset: 0; }",
-        ".toc-link.active { color: var(--accent); background: transparent; border-left-color: var(--accent); font-weight: 600; }",
+        ".toc-top:focus-visible, .toc-close:focus-visible, .toc-rail-btn:focus-visible, .toc-tick:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: -2px; }",
+        ".toc-link.active { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-weight: 500; }",
         ".toc-island { display: none; }",
         ".toc-island .toc-link { flex: 0 0 auto;",
     ] {
@@ -156,6 +156,9 @@ async fn heading_ids_are_preserved_generated_or_deduplicated() {
     // Raw heading without an id stays id-less on the server; toc.ts assigns
     // `toc-<index>` in the browser.
     assert!(body.contains("<h3>Raw heading without id</h3>"));
+    // Existing toc-3/toc-3-2 elements force the browser to skip occupied ids.
+    assert!(body.contains("<span id=\"toc-3\"></span>"));
+    assert!(body.contains("<span id=\"toc-3-2\"></span>"));
     // comrak generates ids for Markdown headings and suffixes duplicates.
     // Rendered doc pages also add data-sourcepos and line anchors.
     for needle in [

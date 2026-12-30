@@ -180,7 +180,11 @@ export const set05 = {
       t.eq('plain form save redirects with 303', [plainSave.status, plainSave.headers.get('location')], [303, '/settings?__mirador=settings']);
       const flashPage = await fetchText(clean, { headers: { cookie } });
       t.includes('one-shot flash shows the saved notice', flashPage.text, 'id="settings-saved-status" role="status">设置已保存。');
-      t.eq('saved settings.toml has no removed safe/html_port keys', [formValues(flashPage.text).safe, formValues(flashPage.text).html_port], [undefined, undefined]);
+      const flashSettings = await readFile(server.settingsPath, 'utf8');
+      t.eq('saved settings.toml has no removed keys', [
+        'html_port', 'safe', 'trusted', 'security_level',
+        'no_search', 'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file',
+      ].filter((key) => flashSettings.includes(`${key} = `)), []);
       const noFlashPage = await fetchText(clean, { headers: { cookie } });
       t.eq('flash is consumed by the next page load', noFlashPage.text.includes('设置已保存。'), false);
       const jsonSave = await postJson(clean, cookie, { ...formValues(noFlashPage.text), action: 'save' });

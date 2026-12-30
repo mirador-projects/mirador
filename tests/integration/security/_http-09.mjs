@@ -1,6 +1,6 @@
 // SEC-09 integration scenario: TLS startup validation, HTTPS main origin,
-// plaintext 308 on the TLS port, idle/interleaved sockets, settings HTTPS +
-// Secure cookie, and the non-TLS Secure-cookie contrast.
+// plaintext 308 on the TLS port, idle/interleaved sockets, loopback-HTTP
+// settings with a never-Secure session cookie, and the non-TLS contrast.
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -253,6 +253,18 @@ export async function runSec09(t, ctx) {
     );
     assert308(
       t,
+      'empty Host falls back to listener address',
+      await plainRequest(port, 'GET', '/x?y=2', { host: '' }),
+      `https://127.0.0.1:${port}/x?y=2`,
+    );
+    assert308(
+      t,
+      'relative target gains a leading slash',
+      await plainRequest(port, 'GET', 'relative', { host: `127.0.0.1:${port}` }),
+      `https://127.0.0.1:${port}/relative`,
+    );
+    assert308(
+      t,
       'absolute http URI keeps path+query and Host authority',
       await plainRequest(port, 'GET', 'http://example.test/p?q=1', { host: `example.test:${port}` }),
       `https://example.test:${port}/p?q=1`,
@@ -287,6 +299,8 @@ export async function runSec09(t, ctx) {
       ['host with at sign', `GET /x HTTP/1.1\r\nHost: a@b\r\nConnection: close\r\n\r\n`],
       ['host with question mark', `GET /x HTTP/1.1\r\nHost: a?b\r\nConnection: close\r\n\r\n`],
       ['host with hash', `GET /x HTTP/1.1\r\nHost: a#b\r\nConnection: close\r\n\r\n`],
+      ['host with backslash', `GET /x HTTP/1.1\r\nHost: a\\b\r\nConnection: close\r\n\r\n`],
+      ['host with control char', `GET /x HTTP/1.1\r\nHost: a\x01b\r\nConnection: close\r\n\r\n`],
       ['malformed request line', `not-http\r\n\r\n`],
       ['request line without target', `GET\r\n\r\n`],
     ]) {

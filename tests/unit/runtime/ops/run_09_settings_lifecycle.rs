@@ -1,89 +1,21 @@
 use mirador::instance::{
-    InstanceLock, cleanup_stale_runtime, read_runtime_record, request_restart,
-    restart_request_path, restart_request_pending, run_dir, take_restart_request,
-    update_runtime_settings_origin, write_runtime,
+    InstanceLock, read_runtime_record, request_restart, restart_request_pending,
+    take_restart_request, update_runtime_settings_origin, write_runtime,
 };
 use mirador::settings_link::{
     generate_in_dir, link_path_in, load_active, revoke, revoke_if_hash, validate_active,
 };
 
-use super::support::{record, touch};
-
-fn sha256_hex(text: &str) -> String {
-    use sha2::{Digest, Sha256};
-    use std::fmt::Write as _;
-    let digest = Sha256::digest(text.as_bytes());
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        let _ = write!(&mut out, "{byte:02x}");
-    }
-    out
-}
+use super::support::{record, sha256_hex};
 
 #[test]
 fn restart_request_round_trip_and_take_removes_the_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let base = dir.path();
-    std::fs::create_dir_all(run_dir(base)).unwrap();
-    let path = restart_request_path(base, "abcd2345");
-    assert!(path.ends_with("run/abcd2345.restart.toml"));
-    assert!(!restart_request_pending(base, "abcd2345"));
-    assert!(take_restart_request(base, "abcd2345").is_none());
-
-    request_restart(base, "abcd2345", Some("unit")).unwrap();
-    assert!(restart_request_pending(base, "abcd2345"));
-    let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains("profile = \"unit\""), "{text}");
-    assert_eq!(
-        take_restart_request(base, "abcd2345"),
-        Some(Some("unit".to_string()))
-    );
-    assert!(!restart_request_pending(base, "abcd2345"));
-    assert!(!path.exists());
-    assert!(take_restart_request(base, "abcd2345").is_none());
-
-    request_restart(base, "abcd2345", None).unwrap();
-    assert_eq!(take_restart_request(base, "abcd2345"), Some(None));
-
-    touch(&path, "not = [valid");
-    assert!(restart_request_pending(base, "abcd2345"));
-    assert_eq!(
-        take_restart_request(base, "abcd2345"),
-        Some(None),
-        "a corrupt request still triggers a same-unit restart"
-    );
-    assert!(!path.exists());
+    crate::shared::assert_restart_request_round_trip();
 }
 
 #[test]
 fn cleanup_preserves_a_live_restart_request_and_removes_stale_ones() {
-    let dir = tempfile::tempdir().unwrap();
-    let base = dir.path();
-    let config = base.join("instances/live");
-    std::fs::create_dir_all(&config).unwrap();
-    let lock = InstanceLock::acquire_code(base, "abcd2345").unwrap();
-    let rec = record("abcd2345", &config, lock.path(), 10);
-    let guard = write_runtime(base, &rec).unwrap();
-    request_restart(base, "abcd2345", Some("unit")).unwrap();
-    request_restart(base, "dead2345", Some("dead")).unwrap();
-    let live_request = restart_request_path(base, "abcd2345");
-    let dead_request = restart_request_path(base, "dead2345");
-    cleanup_stale_runtime(base);
-    assert!(
-        live_request.is_file() && restart_request_pending(base, "abcd2345"),
-        "a live runtime keeps its pending restart request"
-    );
-    assert!(
-        !dead_request.exists(),
-        "a dead code's restart request is removed"
-    );
-    drop(guard);
-    drop(lock);
-    cleanup_stale_runtime(base);
-    assert!(
-        !live_request.exists(),
-        "the request is cleaned once its runtime code is no longer live"
-    );
+    crate::shared::assert_cleanup_preserves_live_restart_request();
 }
 
 #[test]

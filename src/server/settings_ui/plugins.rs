@@ -1,4 +1,11 @@
-use super::*;
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+
+use super::super::AppState;
+use super::super::page::icon;
+use super::super::settings_help;
+use super::form::form_checkbox;
+use crate::html_escape::escape_html;
 
 /// Status chip for a non-formatter plugin card.
 pub(super) fn plugin_status_chip(

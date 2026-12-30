@@ -113,7 +113,7 @@ fn toc_and_nav_modes_change_only_at_their_breakpoints() {
 #[test]
 fn hover_styles_are_gated_and_row_actions_never_depend_on_hover() {
     let css = normalized_css();
-    assert!(css.contains("@media (hover: hover) { .dir-row:hover { background: var(--surface-2); border-color: var(--border); } }"));
+    assert!(css.contains("@media (hover: hover) { .dir-row:hover { background: var(--md-sys-color-surface-container-high); border-color: transparent; } }"));
     assert!(css.contains("@media (hover: hover) { .dir-row .dl:hover {"));
     assert!(css.contains("@media (hover: hover) { .island-actions .action:hover::after, .island-more .more-btn:hover::after"));
     assert!(css.contains(

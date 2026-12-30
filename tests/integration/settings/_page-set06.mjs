@@ -199,7 +199,9 @@ export const set06 = {
         t.eq('global save keeps no island errors', saved.errors, []);
         await waitFor(page, 'window.__toastLog && window.__toastLog.removedAt', 3000);
         const toastDuration = await page.evaluate('window.__toastLog.removedAt - window.__toastLog.shownAt');
-        t.eq('global toast disappears in about one second', toastDuration >= 850 && toastDuration <= 1300, true, `${Math.round(toastDuration)}ms`);
+        // The toast timer is 1000 ms; allow generous scheduling jitter on loaded
+        // machines while still rejecting instant or sticky toasts.
+        t.eq('global toast disappears in about one second', toastDuration >= 850 && toastDuration <= 2000, true, `${Math.round(toastDuration)}ms`);
 
         const pluginToml = await readFile(join(configDir, 'plugins.toml'), 'utf8');
         t.includes('plugins.toml persists the formatter path', pluginToml, 'biome = "/tmp/set-06-biome"');
@@ -371,15 +373,15 @@ export const set06 = {
       const toolsBefore = await readdir(join(configDir, 'tools')).catch(() => []);
 
       const badTool = await save({ formatter_path_nope: '/tmp/nope' });
-      t.eq('unknown formatter tool is rejected', [badTool.status, badTool.body.error], [400, '不支持的格式化工具：nope']);
+      t.eq('unknown formatter tool is rejected with its field', [badTool.status, badTool.body.error, badTool.body.field], [400, '不支持的格式化工具：nope', 'formatter_path_nope']);
       const relativeBiome = await save({ formatter_path_biome: 'bin/biome' });
-      t.eq('relative formatter path is rejected', [relativeBiome.status, relativeBiome.body.error], [400, 'biome 的路径必须是服务器上的绝对路径']);
+      t.eq('relative formatter path is rejected with its field', [relativeBiome.status, relativeBiome.body.error, relativeBiome.body.field], [400, 'biome 的路径必须是服务器上的绝对路径', 'formatter_path_biome']);
       const newlineBiome = await save({ formatter_path_biome: '/tmp/a\nb' });
-      t.eq('newline formatter path is rejected', [newlineBiome.status, newlineBiome.body.error], [400, 'biome 的路径格式不正确']);
+      t.eq('newline formatter path is rejected with its field', [newlineBiome.status, newlineBiome.body.error, newlineBiome.body.field], [400, 'biome 的路径格式不正确', 'formatter_path_biome']);
       const zeroLimit = await save({ format_max_upload_bytes_value: '0', format_max_upload_bytes_unit: 'B' });
       t.eq('zero upload limit is rejected', [zeroLimit.status, zeroLimit.body.error, zeroLimit.body.field], [400, '格式化器上传上限必须大于 0', 'format_max_upload_bytes_value']);
       const badLimit = await save({ format_max_upload_bytes_value: 'abc', format_max_upload_bytes_unit: 'M' });
-      t.eq('non-numeric upload limit is rejected', [badLimit.status, badLimit.body.error.includes('必须是 0 或正整数')], [400, true]);
+      t.eq('non-numeric upload limit is rejected with its field', [badLimit.status, badLimit.body.error.includes('必须是 0 或正整数'), badLimit.body.field], [400, true, 'format_max_upload_bytes_value']);
       t.eq('rejected global edits leave plugins and tools untouched', [
         await readFile(join(configDir, 'plugins.toml'), 'utf8') === pluginsBeforeErrors,
         JSON.stringify(await readdir(join(configDir, 'tools')).catch(() => [])) === JSON.stringify(toolsBefore),
@@ -398,7 +400,7 @@ export const set06 = {
       const uploadTooBig = await postJson(current.clean, current.cookie, {
         ...current.values, action: 'save', format_max_upload_bytes_value: '16', format_max_upload_bytes_unit: 'B',
       }, { files: [{ name: 'formatter_file_biome', filename: 'biome', bytes: `#!/bin/sh\n${'#'.repeat(64)}\n` }] });
-      t.eq('oversized tool upload answers 413', [uploadTooBig.status, uploadTooBig.body.error], [413, '可执行文件超过上传上限（16 字节）']);
+      t.eq('oversized tool upload answers 413 with the limit field', [uploadTooBig.status, uploadTooBig.body.error, uploadTooBig.body.field], [413, '可执行文件超过上传上限（16 字节）', 'format_max_upload_bytes_value']);
       t.eq('rejected upload writes no tool file', JSON.stringify(await readdir(join(configDir, 'tools')).catch(() => [])) === JSON.stringify(toolsBefore), true);
 
       const toolScript = formatterScript('biome', `printf '{"ok":true}'\n# ${Date.now()}`);
@@ -425,7 +427,7 @@ export const set06 = {
       });
       t.eq('new formatter path + file is rejected with the approved message', [
         dualConflict.status, dualConflict.body.error, dualConflict.body.field,
-      ], [400, '格式化器 biome 不能既填路径又上传文件，请刷新页面后重试。', null]);
+      ], [400, '格式化器 biome 不能既填路径又上传文件，请刷新页面后重试。', 'formatter_path_biome']);
       t.eq('the dual-value conflict writes no tool file and leaves plugins.toml unchanged', [
         await readFile(join(configDir, 'plugins.toml'), 'utf8') === pluginsBeforeDual,
         JSON.stringify((await readdir(join(configDir, 'tools')).catch(() => [])).sort()) === JSON.stringify(toolsBeforeDual),

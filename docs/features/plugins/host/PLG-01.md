@@ -31,29 +31,30 @@ integration: tests/integration/plugins/host.mjs
 | 旧 `ext-*` 覆盖忽略 | 覆盖表含 `ext-markdown`/`ext-media`/`ext-appearance = false` | 不产生对应记录/诊断/能力，格式化器与核心记录不受影响 | 单元 |
 | check 不可用 | manifest 命令不存在 / PATH 无系统工具 | `Unavailable` 且原因明确；不注册 provider；`POST /_format` 未知 provider 返回 400 | 单元 + 集成 |
 | Effect 回滚 | 注册两个 format provider 后逐个 revert | 只移除目标 Provider；`format:<plugin>` 随最后一个 Provider 清除，`format` 在无 Provider 时清除；核心能力保留 | 单元 |
-| 激活失败回滚 | 激活途中注册后返回错误 | 以激活前快照恢复，不残留 Provider/能力（`Failed` 防御分支，见已知边界） | 单元 |
+| 激活失败回滚 | 激活途中注册后返回错误 | `Failed` 且原因为错误消息；以激活前快照恢复，不残留 Provider/能力/诊断；后续依赖该插件能力的插件因缺能力 `Blocked` | 单元（`compose_for_test` 驱动 `compose` 的 `Failed` 分支 + 快照契约） |
 | provider id / effective_path | 系统工具 + manifest | 系统工具报告 `provider_ids` 与可执行文件 `effective_path`；manifest `effective_path=None`；provider id 可查询 | 单元 + 集成 |
-| 状态机文案与序列化 | 五种状态 | 标签与 snake_case 序列化稳定；设置页展示 Active/Disabled/Blocked/Unavailable | 单元 + 集成 |
+| 状态机文案与序列化 | 五种状态 | 标签与 snake_case 序列化稳定；设置页展示 Active/Disabled/Unavailable；Blocked/Failed 状态由测试 seam 驱动（真实组合不可达） | 单元 + 集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/plugins/host/PLG-01/README.md`](../../../../tests/fixtures/plugins/host/PLG-01/README.md)（最小站点；系统工具与 manifest 在临时配置目录动态生成）。
-- 单元测试：`tests/unit_plugins.rs::host::plg_01_host_composition_effects_state`（`tests/unit/plugins/host/plg_01_host_composition_effects_state.rs`），覆盖核心/Prettier 内置顺序、格式化器覆盖/Blocked/Unavailable、Effect 回滚与快照、provider id/effective path、状态文案。
+- 单元测试：`tests/unit_plugins.rs::host::plg_01_host_composition_effects_state`（`tests/unit/plugins/host/plg_01_host_composition_effects_state.rs`），覆盖核心/Prettier 内置顺序、格式化器覆盖/Unavailable、Effect 回滚与快照、provider id/effective path、五态文案与 snake_case 序列化、descriptor `requires` 与默认组合无 Blocked/Failed 记录；并通过 `PluginHost::compose_for_test` 这一窄测试 seam 注入自定义 `Plugin`，覆盖：缺 `requires` 能力 → `Blocked`（原因 `缺少依赖: …`、不激活、不注册 provider，显式 `true` 覆盖也不解除）；`activate` 返回错误 → `Failed` 且失败前注册的 provider/能力/诊断被整体回滚、后续依赖者 `Blocked`；依赖顺序正确时提供者与依赖者均 `Active` 且 provider/能力可见；核心插件 `false` 覆盖被忽略并产生诊断。生产路径不调用该 seam（见实现入口与已知边界）。
 - 集成测试：`tests/integration/plugins/host.mjs` 的 `PLG-01`，通过真实二进制验证默认组合（核心 + Prettier + 系统工具 + 外部 manifest）、系统工具与 manifest 执行、禁用/核心覆盖诊断、旧 `ext-*` 覆盖被忽略与设置页状态。
-- 实现入口：[`src/plugin.rs`](../../../../src/plugin.rs)（`PluginHost::load`、`compose`、`Context`/`Effect`）、[`src/plugin/discovery.rs`](../../../../src/plugin/discovery.rs)、[`src/plugin/config.rs`](../../../../src/plugin/config.rs)。
+- 实现入口：[`src/plugin.rs`](../../../../src/plugin.rs)（`PluginHost::load`、`compose`、`Context`/`Effect`、`PluginHost::compose_for_test`）、[`src/plugin/discovery.rs`](../../../../src/plugin/discovery.rs)、[`src/plugin/config.rs`](../../../../src/plugin/config.rs)。
 
 ## 实现入口
 
 - `PluginHost::load(overrides)`：核心记录 → Prettier → 系统工具 → 外部 manifest 的组合入口；`PluginHost::builtins()` 只组合内置且不探测宿主机。
+- `PluginHost::compose_for_test(plugins, overrides)`：`#[doc(hidden)]` 的窄测试 seam，只把显式插件列表/覆盖交给生产 `compose`（不探测宿主机、不读配置/插件目录），供单元测试触发 `Blocked`/`Failed` 等真实组合不可达的防御分支；生产代码不调用，不属于稳定公开 API。
 - `compose`：核心/禁用/依赖/check/activate 五段状态机与快照回滚。
 - `Context::register_capability` / `Context::register_format_provider` / `Context::revert` / `Effect::extend`：可逆注册与能力派生清理。
 - `PluginStatus` / `PluginKind`：产品文案与序列化。
 
 ## 已知边界
 
-- `Failed` 状态与「activate 抛错后整体回滚」在当前内置、系统工具与 manifest 插件中不可通过外部输入触发：`check` 已解析到的命令在 `activate` 中不会失败，内置插件激活也永不报错。该分支是防御性的；自动化用 `Context::revert` 与「快照替换」验证等价回滚契约，并断言 `Failed` 文案与当前公开组合不产生 `Failed` 记录。若未来新增可在激活阶段失败的插件类型，应补一条真实 `Failed` 场景。
-- `Blocked`（缺少依赖）同样是防御分支：当前公开组合只有 6 个核心记录与依赖 `core.fs`/`assets` 的格式化插件，核心始终提供这些能力，因此真实组合不会产生 Blocked 记录；`PluginStatus::Blocked` 文案与依赖判定逻辑由单元覆盖，`builtins_expose_no_failed_or_blocked_records` 断言默认组合无 Blocked/Failed。若未来删除核心记录或引入外部能力依赖，应补真实 Blocked 场景。
+- `Failed` 状态与「activate 抛错后整体回滚」在当前内置、系统工具与 manifest 插件中仍不可通过外部输入触发：`check` 已解析到的命令在 `activate` 中不会失败，内置插件激活也永不报错。该分支是防御性的；自动化通过 `PluginHost::compose_for_test` 注入 `activate` 返回错误的 fake `Plugin`，断言 `compose` 的 `Failed` 分支：记录 `Failed`/原因、失败前注册的 provider/能力/诊断被快照回滚、后续依赖者因缺能力 `Blocked`；同时保留 `Context` 快照与 `revert` 的等价回滚契约测试。真实内置组合仍不产生 `Failed` 记录（`builtins_expose_no_failed_or_blocked_records`）。
+- `Blocked`（缺少依赖）同样是防御分支：当前公开组合只有 6 个核心记录与依赖 `core.fs`/`assets` 的格式化插件，核心始终提供这些能力，因此真实组合不会产生 Blocked 记录，设置页也不会展示 Blocked。单元通过 `compose_for_test` 注入 `requires` 缺失的 fake `Plugin` 断言 `Blocked`/`缺少依赖: …`/不激活、显式 `true` 覆盖不解除；并断言默认组合无 Blocked/Failed。seam 仅用于组合逻辑测试，不改变真实插件行为。
 - 缺失的系统工具仍会出现在 `records` 中（Unavailable），而不是被省略；`missing_system_tools` 另行列出 9 个 command 的缺失项。设置页因此始终显示全部系统工具卡片与缺失提示。
-- 显式 `true` 覆盖不会解除 `requires` 缺失导致的 Blocked；覆盖表只识别匹配插件 id 的布尔值，未知 id（包括已移除的 `ext-*`）被静默忽略（不产生诊断）。
+- 显式 `true` 覆盖不会解除 `requires` 缺失导致的 Blocked（真实组合不可达，由 `compose_for_test` 单元验证）；覆盖表只识别匹配插件 id 的布尔值，未知 id（包括已移除的 `ext-*`）被静默忽略（不产生诊断）。
 - 系统工具记录的 `effective_path` 是启动时探测到的路径；manifest 不提供 `effective_path`。设置页表单化显示系统工具告警时使用「系统无法找到 `<command>`」文案，不直接展示记录里的原始 reason。
 - 插件目录列表固定为「可执行文件同级 `plugins/` → 配置目录 `plugins/`」并去重；可执行文件同级目录即使不存在也会出现在 `plugin_dirs` 与设置页的目录展示中（当前构建产物位于 `target/<profile>/plugins`）。

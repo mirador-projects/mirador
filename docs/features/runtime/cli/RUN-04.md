@@ -22,23 +22,23 @@ integration: tests/integration/runtime/cli.mjs
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | 复制+覆盖 | 源含 `max_preview=7K` 等；目标显式 `--port`/`--max-preview`/`--root` | 源配置被复制；显式值覆盖；其余继承；启动成功 | 单元 + 集成 |
-| `[roots]` 复制与顺序 | 源 `[roots]` 含多个有序根（非字母序）；目标不带/带 `--root`；源含托管 TLS | 不带 `--root` 时目标保留源 `[roots]` 顺序；显式 `--root` 整体替换复制来的根集合；TLS 路径改写不重排 `[roots]`（由 `toml` `preserve_order` 保证） | 单元 + 集成（`--from` 复制顺序由 RUN-11 覆盖） |
+| `[roots]` 复制与顺序 | 源 `[roots]` 含多个有序根（非字母序）；目标不带/带 `--root`；源含托管 TLS | 不带 `--root` 时目标保留源 `[roots]` 顺序；显式 `--root` 整体替换复制来的根集合；TLS 路径改写不重排 `[roots]`（由 `toml` `preserve_order` 保证） | 集成（RUN-11 覆盖多根 `--from` 顺序与显式覆盖；RUN-04 覆盖多根源 + 托管 TLS 改写保序） |
 | 格式化器插件继承 | 源 `settings.toml` 含 `[plugins] format-prettier = false` | 目标 `settings.toml` 保留该插件表 | 单元 + 集成 |
 | 同源 HTML 交付 | 目标显式新 root | 复制不产生 `trust.toml`；运行记录不含 `trusted`/`security_level`/`html_port`；目标主 origin 直接返回 HTML 原文（200，无重定向） | 集成（旧字段由单元覆盖） |
-| 托管 TLS 复制 | 源 TLS 路径位于 `instances/<源>/tls/` | 目标 `tls/` 出现同名证书/私钥，内容一致；目标 settings 路径改写为自身 `tls/`；目标 HTTPS 启动；源文件保留 | 单元 + 集成 |
+| 托管 TLS 复制 | 源 TLS 路径位于 `instances/<源>/tls/` | 目标 `tls/` 出现同名证书/私钥，内容一致；目标 settings 路径改写为自身 `tls/`；目标 HTTPS 启动；源文件保留 | 集成（单元仅覆盖定位/叠加 helper，不触及复制实现） |
 | 外部 TLS 路径 | 源 TLS 指向单元目录外 | 不复制、不创建目标 `tls/`；目标 settings 保持外部路径；目标 HTTPS 启动 | 集成 |
-| 非规范路径 | 源 TLS 用符号链接别名或 `/var`（规范为 `/private/var`）拼写 | 词法前缀不匹配，按外部路径保留；目标仍可用该路径 HTTPS 启动；目标无 `tls/` | 单元 + 集成 |
+| 非规范路径 | 源 TLS 用符号链接别名或 `/var`（规范为 `/private/var`）拼写 | 词法前缀不匹配，按外部路径保留；目标仍可用该路径 HTTPS 启动；目标无 `tls/` | 集成（单元覆盖既有/新建单元定位的 canonicalize 与别名拼写关系） |
 | 目标已存在 | 目标目录已存在（运行中/已停止/仅残留） | 退出 1，报「运行单元已存在：…」；不发生复制 | 集成 |
 | 源不存在/源=目标 | 源无 `settings.toml`；或目标=源且目标目录不存在 | 退出 1，报「找不到运行单元：<源>」；目标目录保留 `run.lock`，无 `settings.toml` | 集成 |
 | 源名非法 | `--from "bad name"` | 退出 1，报运行单元名规则错误；目标目录只保留 `run.lock`，无 `settings.toml` | 集成 |
 | 复制失败残留 | 源托管 TLS 文件缺失 | 退出 1（OS 错误）；目标保留 `run.lock`（及 `tls/`），无 `settings.toml`、无运行记录 | 集成 |
-| 损坏/旧格式副本 | 源 `settings.toml` 含旧 `root`、损坏 TOML 或 `[roots]` 结构错误 | 副本写入目标后严格加载失败，退出非 0；目标保留复制来的 `settings.toml` 与 `run.lock`，无运行记录、不启动 | 行为由 RUN-02/RUN-11 严格加载覆盖（`--from` 无独立场景） |
+| 损坏/旧格式副本 | 源 `settings.toml` 含旧 `root`、损坏 TOML、`[roots]` 结构错误或非法根 | 副本写入目标后严格加载/校验失败，退出非 0；目标保留复制来的 `settings.toml` 与 `run.lock`，无 `.bak`、无运行记录、不启动，无法再用 `--from` 重试 | 集成（D14） |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/runtime/cli/RUN-04/README.md`](../../../../tests/fixtures/runtime/cli/RUN-04/README.md)。
-- 单元测试：`tests/unit_runtime.rs::cli::run_04_from_copy`（`tests/unit/runtime/cli/run_04_from_copy.rs`），覆盖复制来的配置经 `apply_stored` 叠加显式参数、`[roots]` 继承与顺序、显式 `--root` 整体替换、插件继承、settings 不含已移除的 `safe`/`html_port`/Trust 字段、托管 TLS 目录路径关系（含 TLS 改写保留 `[roots]` 顺序）与符号链接/非规范词法前缀边界。
-- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-04`，经真实二进制、真实自签证书、真实 HTTPS 与临时目录验证复制、`[roots]` 继承/覆盖与顺序、托管/外部/非规范 TLS、不写 trust 配置、主 origin 直接交付 HTML、目标/源错误、旧格式/损坏副本失败与失败残留。
+- 单元测试：`tests/unit_runtime.rs::cli::run_04_from_copy`（`tests/unit/runtime/cli/run_04_from_copy.rs`），覆盖复制来的配置经 `apply_stored` 叠加显式参数、单根 `[roots]` 继承与显式 `--root` 整体替换、插件继承、settings 不含已移除的 `safe`/`html_port`/Trust 字段，以及运行单元定位对既有/新建单元的 `tls/` 路径与别名拼写关系（不重复断言标准库前缀行为）；多根 `[roots]` 顺序由 RUN-11 单元与 RUN-04/RUN-11 集成覆盖；真实 `--from` 复制、词法托管判定与多根 + TLS 改写保序由集成覆盖。
+- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-04`，经真实二进制、真实自签证书、真实 HTTPS 与临时目录验证复制、`[roots]` 继承/覆盖与顺序、多根源 + 托管 TLS 复制保序、托管/外部/非规范 TLS、不写 trust 配置、主 origin 直接交付 HTML（含夹具 `page.html`）、目标/源错误、旧格式/损坏/非法根源副本失败与失败残留（D14）。
 - 实现入口：[`src/main.rs`](../../../../src/main.rs)（`run` 的 `--from` 分支、`copy_tls_for_run_unit`）、[`src/settings.rs`](../../../../src/settings.rs)（已存配置、`load_stored_checked`、显式覆盖、写回）、[`src/roots.rs`](../../../../src/roots.rs)（`RootMap` 顺序）、[`src/instance.rs`](../../../../src/instance.rs)（源/目标定位与 `tls_dir`）。
 
 ## 已知边界

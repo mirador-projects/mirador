@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { withServer } from '../../support/harness.mjs';
@@ -198,24 +198,30 @@ export const set07 = {
         [{ max_preview_value: '25Msdhjsad' }, /max_preview_value$/, '--max-preview 必须是 0 或正整数'],
         [{ max_preview_value: '' }, /max_preview_value$/, '--max-preview 不能为空'],
         [{ max_preview_unit: 'T' }, /max_preview_value$/, '单位必须是 B/K/M/G'],
+        [{ export_max_bytes_value: '12X' }, /export_max_bytes_value$/, '--export-max-bytes 必须是 0 或正整数'],
         [{ export_max_pages: 'abc' }, /export_max_pages$/, '导出最大页数必须是整数'],
         [{ export_max_depth: '' }, /export_max_depth$/, '导出最大深度必须是整数'],
         [{ archive_max_depth: '6' }, /archive_max_depth$/, '压缩包最大嵌套深度必须是 1–5 的整数'],
         [{ archive_max_depth: '0' }, /archive_max_depth$/, '压缩包最大嵌套深度必须是 1–5 的整数'],
-        [{ archive_max_bytes_value: '0' }, null, '压缩包最大体积上限必须大于 0'],
-        [{ format_max_output_bytes_value: '0' }, null, '格式化输出上限必须大于 0'],
+        [{ archive_max_bytes_value: '0' }, /archive_max_bytes_value$/, '压缩包最大体积上限必须大于 0'],
+        [{ archive_max_bytes_value: '12X' }, /archive_max_bytes_value$/, '--archive-max-bytes 必须是 0 或正整数'],
+        [{ archive_max_extracted_bytes_value: '0' }, /archive_max_extracted_bytes_value$/, '压缩包解压后总量上限必须大于 0'],
+        [{ archive_max_entry_bytes_value: '0' }, /archive_max_entry_bytes_value$/, '压缩包单条目大小上限必须大于 0'],
+        [{ archive_cache_bytes_value: '0' }, /archive_cache_bytes_value$/, '压缩包解压缓存上限必须大于 0'],
+        [{ folder_zip_max_bytes_value: '0' }, /folder_zip_max_bytes_value$/, '文件夹打包临时 zip 上限必须大于 0'],
+        [{ format_max_output_bytes_value: '0' }, /format_max_output_bytes_value$/, '格式化输出上限必须大于 0'],
+        [{ format_max_concurrency: '0' }, /format_max_concurrency$/, '格式化并发数必须大于 0'],
         [{ format_max_concurrency: '17' }, /format_max_concurrency$/, '格式化并发数不能超过 16'],
         [{ archive_max_entries: '0' }, /archive_max_entries$/, '压缩包最多条目数必须大于 0'],
       ];
       for (const [override, fieldPattern, message] of invalidCases) {
         const result = await post(override);
-        const fieldMatches = fieldPattern === null
-          ? result.body?.field === null
-          : fieldPattern.test(result.body?.field || '');
+        const fieldMatches = fieldPattern.test(result.body?.field || '');
         t.eq(`invalid ${Object.keys(override)[0]}=${JSON.stringify(Object.values(override)[0])} reports its field`, [result.status, fieldMatches, (result.body?.error || '').includes(message)], [400, true, true]);
       }
-      const filePath = join(ctx.fixtureTempDir, 'set-07-not-a-dir.txt');
-      await writeFile(filePath, 'not a dir\n');
+      // The fixture's nested `sub/alt.md` is a real file used as the
+      // "root path points at a file" case.
+      const filePath = join(ctx.fixtureRoot, 'sub', 'alt.md');
       const fileRoot = await post({ root_path_0: filePath });
       t.eq('root pointing at a file is rejected', [fileRoot.status, fileRoot.body.field, fileRoot.body.error.includes('根目录不是目录')], [400, 'root_path_0', true]);
       t.eq('invalid posts leave settings.toml untouched', await readSettings(), before);
@@ -265,6 +271,29 @@ export const set07 = {
         partialText.includes('format_max_concurrency = 2'),
         partialText.includes('archive_max_depth = 2'),
       ], [200, true, true, true, true]);
+      await refresh();
+
+      // Removed second-origin/search fields submitted by an old form or script
+      // are ignored by the server and never written back.
+      const removed = await post({
+        html_port: '9101',
+        safe: 'true',
+        trusted: 'true',
+        security_level: '2',
+        no_search: 'true',
+        search_scan_files: '999',
+        search_scan_time_ms: '1234',
+        search_max_groups: '9',
+        search_max_hits: '99',
+        search_hits_per_file: '10',
+      });
+      const removedText = await readSettings();
+      t.eq('removed form fields are ignored and never written back', [
+        removed.status,
+        removed.body?.ok,
+        ['html_port', 'safe', 'trusted', 'security_level', 'no_search', 'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file']
+          .filter((key) => removedText.includes(`${key} = `)),
+      ], [200, true, []]);
       await refresh();
 
       // plugin switches: absence means disabled, checked means enabled, core skipped.

@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { sleep, withServer } from '../../support/harness.mjs';
 import {
   blockExternalPageImage, clearClickRecorder, clickBackdrop, clickControl, clickInRow,
-  expectedFit, installClickRecorder, mediaDomOrder, navigate, openRow, openRowBlank,
-  parseInlineTransform, pressEscape, pressKey, realClick, reload, VIEWPORT, viewerState,
-  waitClosed, waitMediaMounted, waitMetadata, waitOpen, waitSettled,
+  clickPoint, expectedFit, installClickRecorder, mediaDomOrder, navigate, openRow, openRowBlank,
+  parseInlineTransform, pressEscape, pressKey, realClick, rectOf, reload, VIEWPORT, viewerState,
+  settle, skipNote, waitClosed, waitMediaMounted, waitMetadata, waitOpen, waitSettled,
 } from './_preview-helpers.mjs';
 
 async function waitFocusHref(page, href) {
@@ -110,7 +110,7 @@ export async function runMed02(t, ctx) {
       await page.evaluate(`document.querySelector('dialog.media-viewer').focus()`);
       await pressKey(page, 'PageUp', 'PageUp', 33);
       await page.evaluate(`document.querySelector('[data-media="prev"]').click()`);
-      await sleep(120);
+      await settle(page);
       const atFirst = await playlistState(page);
       t.eq('MED-02 PageUp/prev at first item do not wrap', atFirst.name === 'a-pixel.png' && atFirst.count === '1 / 5', true);
 
@@ -141,16 +141,16 @@ export async function runMed02(t, ctx) {
       await page.evaluate(`document.querySelector('dialog.media-viewer').focus()`);
       await pressKey(page, 'PageDown', 'PageDown', 34);
       await page.evaluate(`document.querySelector('[data-media="next"]').click()`);
-      await sleep(120);
+      await settle(page);
       const atLast = await playlistState(page);
       t.eq('MED-02 PageDown/next at last item do not wrap', atLast.name === 'e-photo.jpg' && atLast.count === '5 / 5', true);
 
       // PageUp/PageDown navigate the list; Esc restores focus to the current row.
       await pressKey(page, 'PageUp', 'PageUp', 33);
-      await sleep(100);
+      await waitName(page, 'd-tone.wav');
       t.eq('MED-02 PageUp moves to the previous media', (await playlistState(page)).name === 'd-tone.wav' && (await playlistState(page)).count === '4 / 5', true);
       await pressKey(page, 'PageDown', 'PageDown', 34);
-      await sleep(100);
+      await waitName(page, 'e-photo.jpg');
       t.eq('MED-02 PageDown moves back to the last media', (await playlistState(page)).name === 'e-photo.jpg', true);
       await pressEscape(page);
       t.eq('MED-02 Esc closes the viewer', await waitClosed(page), true);
@@ -179,6 +179,14 @@ export async function runMed02(t, ctx) {
       t.eq('MED-02 backdrop close does not restore row focus (body)', await waitBodyFocus(page), true);
       t.eq('MED-02 backdrop close does not navigate', await page.evaluate('location.pathname'), '/');
 
+      await clickInRow(page, '/e-photo.jpg', '.meta-size');
+      t.eq('MED-02 clicking row size metadata opens the viewer at that row', await waitOpen(page), true);
+      await waitSettled(page);
+      t.eq('MED-02 size metadata click uses the clicked row as start', (await playlistState(page)).name === 'e-photo.jpg' && (await playlistState(page)).count === '5 / 5', true);
+      t.eq('MED-02 size metadata click keeps the directory URL', await page.evaluate('location.pathname'), '/');
+      await pressEscape(page);
+      await waitClosed(page);
+
       await openRowBlank(page, '/c-clip.mp4');
       await waitSettled(page);
       t.eq('MED-02 clicking the blank row strip opens the clicked row', (await playlistState(page)).name === 'c-clip.mp4' && (await playlistState(page)).count === '3 / 5', true);
@@ -190,7 +198,7 @@ export async function runMed02(t, ctx) {
       await clearClickRecorder(page);
       await page.evaluate('window.__mediaPreventDefault = true');
       await realClick(page, '.dir-row[data-media-src="/a-pixel.png"] .dl[href*="download=1"]');
-      await sleep(150);
+      await page.waitFor(`(window.__mediaClicks || []).length > 0`, 1500);
       const clicks = await page.evaluate('window.__mediaClicks || []');
       t.eq('MED-02 download action is not intercepted by the media opener', clicks.length > 0 && clicks[clicks.length - 1].defaultPrevented === false && !(await page.evaluate(`document.querySelector('dialog.media-viewer')?.open === true`)), true);
       t.eq('MED-02 download action leaves the URL untouched', await page.evaluate('location.pathname'), '/');
@@ -212,6 +220,50 @@ export async function runMed02(t, ctx) {
         return { results, open: document.querySelector('dialog.media-viewer')?.open === true };
       })()`);
       t.eq('MED-02 .row-more/.more-btn/.more-panel clicks do not open the viewer', more.missing !== true && more.opened === undefined && more.open === false, true);
+
+      // Explicit opener protocol: every media row declares its trigger and its
+      // ignore region; the viewer reads only those data attributes.
+      const protocol = await page.evaluate(`(() => {
+        const rows = Array.from(document.querySelectorAll('.dir-row[data-media]'));
+        return {
+          rows: rows.length,
+          triggers: rows.filter((row) => row.querySelector('a.nm')?.hasAttribute('data-media-trigger')).length,
+          ignored: rows.filter((row) => row.querySelector('.row-actions')?.hasAttribute('data-media-ignore')).length,
+        };
+      })()`);
+      t.eq('MED-02 media rows declare the opener trigger and the ignored action region',
+        [protocol.rows, protocol.triggers, protocol.ignored], [5, 5, 5], JSON.stringify(protocol));
+      // The blank part of the action cell sits inside the declared ignore region.
+      const actionsBox = await rectOf(page, '.dir-row[data-media-src="/a-pixel.png"] .row-actions');
+      await clickPoint(page, actionsBox.left + 2, actionsBox.top + actionsBox.height / 2);
+      await page.waitFor(`true`, 100);
+      t.eq('MED-02 the declared ignore region never opens the viewer or navigates',
+        await page.evaluate(`document.querySelector('dialog.media-viewer')?.open !== true && location.pathname === '/'`), true);
+      // The same protocol lets a media list (not a .dir-row) reuse the viewer.
+      await page.evaluate(`(() => {
+        const list = document.createElement('div');
+        list.id = 'protocol-media-list';
+        list.className = 'media-list';
+        list.dataset.media = 'image';
+        list.dataset.mediaSrc = '/b-wide.png';
+        list.dataset.mediaName = 'list-entry.png';
+        list.innerHTML = '<a href="/b-wide.png" data-media-trigger>list-entry.png</a> <button type="button" data-media-ignore>操作</button>';
+        document.body.appendChild(list);
+      })()`);
+      await realClick(page, '#protocol-media-list [data-media-ignore]');
+      await page.waitFor(`true`, 100);
+      t.eq('MED-02 an ignored control inside a protocol media list does not open the viewer',
+        await page.evaluate(`document.querySelector('dialog.media-viewer')?.open !== true`), true);
+      await realClick(page, '#protocol-media-list [data-media-trigger]');
+      t.eq('MED-02 a non-row media list reuses the opener protocol', await waitOpen(page), true);
+      await waitSettled(page);
+      const listState = await playlistState(page);
+      t.eq('MED-02 the protocol media list joins the playlist at its DOM position',
+        [listState.name, listState.count], ['list-entry.png', '6 / 6'], JSON.stringify(listState));
+      await pressEscape(page);
+      t.eq('MED-02 closing a protocol list entry restores focus to its declared trigger',
+        await waitClosed(page) && await page.evaluate(`document.activeElement === document.querySelector('#protocol-media-list [data-media-trigger]')`), true);
+      await page.evaluate(`document.getElementById('protocol-media-list')?.remove()`);
 
       // Media rows never trigger whole-row navigation or return positioning.
       await page.evaluate(`sessionStorage.removeItem('mirador:dir-return')`);
@@ -242,7 +294,6 @@ export async function runMed02(t, ctx) {
 
       await clickControl(page, 'next');
       t.eq('MED-02 next switches to the video item', await page.waitFor(`!!document.querySelector('dialog.media-viewer .media-video')`, 3000), true);
-      await sleep(200);
       const videoSupported = await waitMetadata(page, 'dialog.media-viewer video', 8000);
       if (videoSupported) {
         const playedVideo = await page.evaluate(`(async () => {
@@ -261,11 +312,13 @@ export async function runMed02(t, ctx) {
           const oldVideo = await page.evaluate(`({ paused: window.__oldVideo.paused, t: window.__oldVideo.currentTime, connected: window.__oldVideo.isConnected })`);
           t.eq('MED-02 switching away pauses the old video and resets currentTime', oldVideo.paused === true && oldVideo.t <= 0.01 && oldVideo.connected === false, true);
         } else {
+          skipNote('MED-02 video playback reset', 'video metadata loaded but play() did not advance currentTime');
           t('MED-02 video playback unavailable; native element/reset structure asserted', true);
           await pressKey(page, 'PageDown', 'PageDown', 34);
           await page.waitFor(`!!document.querySelector('dialog.media-viewer .media-audio')`, 3000);
         }
       } else {
+        skipNote('MED-02 video playback reset', 'video metadata unavailable in this Chrome');
         t('MED-02 video decode unavailable in this Chrome; native element/reset structure asserted', true);
         await pressKey(page, 'PageDown', 'PageDown', 34);
         await page.waitFor(`!!document.querySelector('dialog.media-viewer .media-audio')`, 3000);
@@ -289,11 +342,13 @@ export async function runMed02(t, ctx) {
           const oldAudio = await page.evaluate(`({ paused: window.__oldAudio.paused, t: window.__oldAudio.currentTime, connected: window.__oldAudio.isConnected })`);
           t.eq('MED-02 switching away pauses the old audio and resets currentTime', oldAudio.paused === true && oldAudio.t <= 0.01 && oldAudio.connected === false, true);
         } else {
+          skipNote('MED-02 audio playback reset', 'audio metadata loaded but play() did not advance currentTime');
           t('MED-02 audio playback unavailable; native element/reset structure asserted', true);
           await pressKey(page, 'PageDown', 'PageDown', 34);
           await waitName(page, 'e-photo.jpg');
         }
       } else {
+        skipNote('MED-02 audio playback reset', 'audio metadata unavailable in this Chrome');
         t('MED-02 audio decode unavailable in this Chrome; native element/reset structure asserted', true);
         await pressKey(page, 'PageDown', 'PageDown', 34);
         await waitName(page, 'e-photo.jpg');
@@ -304,8 +359,8 @@ export async function runMed02(t, ctx) {
       for (const expectedName of ['d-tone.wav', 'c-clip.mp4', 'b-wide.png']) {
         await pressKey(page, 'PageUp', 'PageUp', 33);
         await waitName(page, expectedName);
-        await sleep(60);
       }
+      await page.waitFor(`(() => { const img = document.querySelector('dialog.media-viewer .media-image'); return !!img && img.complete && img.naturalWidth > 0; })()`, 3000);
       await waitSettled(page);
       await waitSettled(page);
       const returned = await viewerState(page);
@@ -349,7 +404,7 @@ export async function runMed02(t, ctx) {
       await page.evaluate(`document.querySelector('dialog.media-viewer').focus()`);
       await pressKey(page, 'PageDown', 'PageDown', 34);
       await pressKey(page, 'PageUp', 'PageUp', 33);
-      await sleep(100);
+      await settle(page);
       t.eq('MED-02 PageUp/PageDown do nothing for single media', (await playlistState(page)).name === 'only.png', true);
       await clickControl(page, 'close');
       await waitClosed(page);
@@ -561,17 +616,36 @@ export async function runMed02(t, ctx) {
       await navigate(page, `${server.url}/`, '/');
       await waitMediaMounted(page);
       await openNav(page);
-      const modifier = await page.evaluate(`(() => {
-        let prevented = null;
-        const handler = (event) => { prevented = event.defaultPrevented; event.preventDefault(); };
-        window.addEventListener('click', handler, { once: true });
-        const anchor = Array.from(document.querySelectorAll('#nav-panel .nav-file')).find((el) => el.textContent.trim() === 'a-pixel.png');
-        anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ctrlKey: true }));
-        return { prevented, dialog: document.querySelector('dialog.media-viewer')?.open === true, navHidden: document.getElementById('nav-panel').getAttribute('aria-hidden') };
+      const modifiers = [['ctrl', { ctrlKey: true }], ['meta', { metaKey: true }], ['shift', { shiftKey: true }], ['alt', { altKey: true }]];
+      const navModifiers = await page.evaluate(`(() => {
+        const results = [];
+        for (const [name, init] of ${JSON.stringify(modifiers)}) {
+          let prevented = null;
+          const handler = (event) => { prevented = event.defaultPrevented; event.preventDefault(); };
+          window.addEventListener('click', handler, { once: true });
+          const anchor = Array.from(document.querySelectorAll('#nav-panel .nav-file')).find((el) => el.textContent.trim() === 'a-pixel.png');
+          anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }));
+          results.push({ name, prevented, dialog: document.querySelector('dialog.media-viewer')?.open === true, navHidden: document.getElementById('nav-panel').getAttribute('aria-hidden') });
+        }
+        return results;
       })()`);
-      t.eq('MED-02 ctrl-clicking a nav media file keeps the default link path', modifier, { prevented: false, dialog: false, navHidden: 'false' });
-      await pressEscape(page);
-      await waitClosed(page);
+      t.eq('MED-02 ctrl/meta/shift/alt clicks on a nav media file keep the default link path', navModifiers.map(({ prevented, dialog, navHidden }) => [prevented, dialog, navHidden]), [[false, false, 'false'], [false, false, 'false'], [false, false, 'false'], [false, false, 'false']]);
+
+      await navigate(page, `${server.url}/`, '/');
+      await waitMediaMounted(page);
+      const rowModifiers = await page.evaluate(`(() => {
+        const results = [];
+        for (const [name, init] of ${JSON.stringify(modifiers)}) {
+          let prevented = null;
+          const handler = (event) => { prevented = event.defaultPrevented; event.preventDefault(); };
+          window.addEventListener('click', handler, { once: true });
+          const anchor = document.querySelector('.dir-row[data-media-src="/a-pixel.png"] a.nm');
+          anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }));
+          results.push({ name, prevented, dialog: document.querySelector('dialog.media-viewer')?.open === true, path: location.pathname });
+        }
+        return results;
+      })()`);
+      t.eq('MED-02 ctrl/meta/shift/alt clicks on a directory media row keep normal link semantics', rowModifiers.map(({ prevented, dialog, path }) => [prevented, dialog, path]), [[false, false, '/'], [false, false, '/'], [false, false, '/'], [false, false, '/']]);
 
       // ---------------------------------------------------------------------
       // No showModal fallback: links navigate to the raw file; raw img does nothing.
@@ -592,6 +666,8 @@ export async function runMed02(t, ctx) {
       await waitMediaMounted(page);
       await page.evaluate(`HTMLDialogElement.prototype.showModal = undefined`);
       await realClick(page, '#raw-img');
+      // Negative navigation check: when the opener correctly does nothing there
+      // is no navigation event to await, so keep a bounded settle window.
       await sleep(150);
       t.eq('MED-02 without showModal raw img neither opens a viewer nor navigates', await page.evaluate(`location.pathname === '/gallery.md' && document.querySelector('dialog.media-viewer')?.open !== true`), true);
 

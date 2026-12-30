@@ -10,10 +10,13 @@ use crate::assets::{
 };
 use crate::encoding;
 use crate::html_escape::escape_html;
+use crate::path_policy::{
+    LinkResolution, LinkRules, is_contained, normalize_rel, resolve_doc_link,
+};
 use crate::render::render_markdown_with_sourcepos;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Write;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
 pub struct BuiltPackage {
@@ -69,56 +72,15 @@ fn decode_html_entities(value: &str) -> String {
     out
 }
 
-fn normalize_relative(base_doc: &str, raw: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("//") {
-        return None;
+/// Resolve an in-package link target against the document that contains it
+/// with the shared document-link rules ([`LinkRules::OFFLINE`]). Returns the
+/// normalized root-relative target path, or `None` for external, escaping,
+/// empty or query/fragment-only targets.
+fn package_link_target(base_doc: &str, raw: &str) -> Option<String> {
+    match resolve_doc_link(raw, base_doc, LinkRules::OFFLINE) {
+        LinkResolution::InRoot { segments, .. } if !segments.is_empty() => Some(segments.join("/")),
+        _ => None,
     }
-    let path_part = trimmed.split(['#', '?']).next().unwrap_or("").trim();
-    if path_part.is_empty() || path_part.starts_with("//") {
-        return None;
-    }
-    if let Some(colon) = path_part.find(':') {
-        let scheme = &path_part[..colon];
-        if !scheme.is_empty()
-            && scheme
-                .chars()
-                .next()
-                .is_some_and(|ch| ch.is_ascii_alphabetic())
-            && scheme
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.'))
-        {
-            return None;
-        }
-    }
-    let decoded = percent_encoding::percent_decode_str(path_part)
-        .decode_utf8_lossy()
-        .replace('\\', "/");
-    if decoded.contains('\0') {
-        return None;
-    }
-    let candidate = if let Some(stripped) = decoded.strip_prefix('/') {
-        PathBuf::from(stripped)
-    } else {
-        let parent = Path::new(base_doc).parent().unwrap_or(Path::new(""));
-        parent.join(decoded)
-    };
-    let mut parts: Vec<String> = Vec::new();
-    for component in candidate.components() {
-        match component {
-            Component::Normal(value) => parts.push(value.to_string_lossy().to_string()),
-            Component::CurDir => {}
-            Component::ParentDir => {
-                parts.pop()?;
-            }
-            Component::RootDir | Component::Prefix(_) => return None,
-        }
-    }
-    if parts.is_empty() {
-        return None;
-    }
-    Some(parts.join("/"))
 }
 
 fn doc_kind(rel: &str) -> Option<DocKind> {
@@ -312,36 +274,19 @@ fn read_decoded(path: &Path) -> Option<String> {
 }
 
 fn safe_file(root: &Path, root_canon: &Path, rel: &str) -> Option<PathBuf> {
-    if rel
-        .split('/')
-        .any(|part| part.is_empty() || part == "." || part == "..")
-    {
-        return None;
-    }
-    let path = root.join(rel);
-    let canon = path.canonicalize().ok()?;
-    if canon.starts_with(root_canon) && canon.is_file() {
-        Some(canon)
-    } else {
-        None
-    }
+    safe_canonical(root, root_canon, rel).filter(|path| path.is_file())
 }
 
 fn safe_dir(root: &Path, root_canon: &Path, rel: &str) -> Option<PathBuf> {
-    if rel.is_empty()
-        || rel
-            .split('/')
-            .any(|part| part.is_empty() || part == "." || part == "..")
-    {
-        return None;
-    }
-    let path = root.join(rel);
-    let canon = path.canonicalize().ok()?;
-    if canon.starts_with(root_canon) && canon.is_dir() {
-        Some(canon)
-    } else {
-        None
-    }
+    safe_canonical(root, root_canon, rel).filter(|path| path.is_dir())
+}
+
+/// Lexically validate `rel`, canonicalize it under `root` and require it to
+/// stay inside `root_canon`; callers then narrow to file or directory.
+fn safe_canonical(root: &Path, root_canon: &Path, rel: &str) -> Option<PathBuf> {
+    normalize_rel(rel).ok()?;
+    let canon = root.join(rel).canonicalize().ok()?;
+    is_contained(&canon, root_canon).then_some(canon)
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
@@ -682,7 +627,7 @@ fn collect_package_sources(
         };
         for raw in refs {
             let raw = decode_html_entities(&raw);
-            let Some(target) = normalize_relative(&rel, &raw) else {
+            let Some(target) = package_link_target(&rel, &raw) else {
                 continue;
             };
             if let Some(target_path) = safe_file(root, root_canon, &target) {
@@ -699,7 +644,7 @@ fn collect_package_sources(
                                 && let Some(css) = read_decoded(&target_path)
                             {
                                 for css_raw in extract_css_refs(&css) {
-                                    let Some(css_target) = normalize_relative(&target, &css_raw)
+                                    let Some(css_target) = package_link_target(&target, &css_raw)
                                     else {
                                         continue;
                                     };

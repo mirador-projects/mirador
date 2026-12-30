@@ -92,6 +92,8 @@ SET-11；修改/新增/删除/重排都计入）。无改动时直接按被点�
   [`web/src/islands/settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)、
   [`src/settings.rs`](../../../../src/settings.rs)（`SettingsWriteLock`）。
 
+- 设置页前端模块（A6a 拆分）：[`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)（挂载/help/选择控制器）、[`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)/[`global-settings-controller.ts`](../../../../web/src/islands/global-settings-controller.ts)（表单 wiring、保存、生命周期）、[`settings-session.ts`](../../../../web/src/islands/settings-session.ts)（会话状态/确认弹窗/服务端错误/保存编排）、[`settings-dom.ts`](../../../../web/src/islands/settings-dom.ts)（一次解析注入）、[`settings-fields.ts`](../../../../web/src/islands/settings-fields.ts)、[`settings-size.ts`](../../../../web/src/islands/settings-size.ts)、[`settings-validation.ts`](../../../../web/src/islands/settings-validation.ts)、[`settings-confirm.ts`](../../../../web/src/islands/settings-confirm.ts)、[`settings-session-lock.ts`](../../../../web/src/islands/settings-session-lock.ts)、[`settings-transport.ts`](../../../../web/src/islands/settings-transport.ts)、[`settings-errors.ts`](../../../../web/src/islands/settings-errors.ts)、[`settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、[`settings-help.ts`](../../../../web/src/islands/settings-help.ts)。
+
 ## 已知边界
 
 - **路径选择器按一格一项计数**：已选文件值为 `上传 {文件名}`、移除已上传项为 `已移除`、
@@ -103,9 +105,8 @@ SET-11；修改/新增/删除/重排都计入）。无改动时直接按被点�
 - **重启失败已写配置（实测）**：500 来自 `finish_restart` 写入重启请求失败；此时
   `settings.toml` 已在同一保存中提交，且链接/会话未撤销。用户修正后再次保存/重试可能应用
   已保存值。
-- 弹窗打开后取消/离开不锁定会话（见 SET-04 已知边界）；`data-open-confirm` 重开弹窗会恢复
-  `restart` 动作文案，但不会自动重新提交。
-- 保存成功后的 Toast 时长固定约 1000ms；验证以 DOM 出现/移除时间差衡量，未依赖固定等待。
+- 弹窗打开后取消/离开会按 SET-04 行为锁定会话（`keepUnlocked` 仅在真正提交保存请求期间为真）；`data-open-confirm` 重开弹窗会恢复 `restart` 动作文案，但不会自动重新提交。
+- 保存成功后的 Toast 时长固定约 1000ms；验证以 DOM 出现/移除时间差衡量，未依赖固定等待（上界留 2000ms 调度余量，避免重载机器误报，下界 850ms 拒绝瞬时隐藏）。
 - 前端字段错误与确认弹窗错误分离：弹窗打开时错误只进弹窗（`showConfirmError`），不显示
   页面顶部条；弹窗关闭后的服务端错误才落到 `#settings-inline-error`。
 - 并发保存由服务端 `save_lock` 串行化 + revision 检查保证一成一败；顺序由到达锁的顺序决定。

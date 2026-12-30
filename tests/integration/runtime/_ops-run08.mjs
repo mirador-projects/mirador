@@ -1,12 +1,19 @@
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { startServer } from '../../support/harness.mjs';
+import {
+  GLOBAL_SETTINGS_CODE,
+  globalSettingsProcessLockPath,
+  globalSettingsStopPath,
+  settingsReadyPath,
+} from '../../support/runtime-contract.mjs';
 import {
   cleanUrl,
   existsSync,
   globalLinkFile,
   openLink,
   parseLinkOutput,
+  readFile,
   readLinkFile,
   runCli,
   settingsPage,
@@ -29,8 +36,8 @@ export const feature = {
     await mkdir(configDir, { recursive: true });
     const env = { MIRADOR_CONFIG_DIR: configDir };
     const linkFile = globalLinkFile(configDir);
-    const stopFile = join(configDir, 'run', 'global-settings.settings.stop');
-    const processLock = join(configDir, 'run', 'locks', 'settings-global-settings.lock');
+    const stopFile = globalSettingsStopPath(configDir);
+    const processLock = globalSettingsProcessLockPath(configDir);
     let unitServer;
     try {
       // --- argument rules happen before creating anything ---
@@ -84,7 +91,7 @@ export const feature = {
       const emptyJson = runCli(binary, ['instances', '--json'], env);
       t.eq('instances --json does not list global settings', JSON.parse(emptyJson.stdout), []);
       const emptyTsv = runCli(binary, ['instances'], env);
-      t.eq('instances TTY/TSV stays empty while global runs', emptyTsv.stdout, '没有正在运行的 mirador 实例\n');
+      t.eq('instances TSV stays empty while global runs', emptyTsv.stdout, '没有正在运行的 mirador 实例\n');
       t.eq('global process holds its own process lock', existsSync(processLock), true);
 
       // --- global link exchange, cookie and standalone page ---
@@ -215,6 +222,11 @@ export const feature = {
       t.eq('global link still works after cross-token attempts', (await openLink(newLink)).status, 303);
       await unitServer.stop();
       unitServer = null;
+      t.eq(
+        'stopping the run unit leaves the global settings process running',
+        (await openLink(newLink)).status,
+        303,
+      );
 
       // --- stop file ends the global process and cleans up ---
       await writeFile(stopFile, '');
@@ -225,11 +237,59 @@ export const feature = {
       t.eq('global settings process exits after the stop file', stopped !== null, true);
       const linkCleaned = await waitFor(async () => !existsSync(linkFile), { timeout: 3000 });
       t.eq('global link file is removed on stop', linkCleaned !== null, true);
-      t.eq('global stop file is removed on stop', existsSync(stopFile), false);
+      const stopFileCleaned = await waitFor(async () => !existsSync(stopFile), { timeout: 3000 });
+      t.eq('global stop file is removed on stop', stopFileCleaned !== null, true);
       const lockCleaned = await waitFor(async () => !existsSync(processLock), { timeout: 3000 });
       t.eq('global process lock is removed on stop', lockCleaned !== null, true);
       t.eq('stopped global link cannot be opened', (await openLink(newLink)).status !== 303, true);
       t.eq('instances stays empty after global stops', JSON.parse(runCli(binary, ['instances', '--json'], env).stdout), []);
+
+      // --- expired global link is rejected and removed; the session dies with it ---
+      const expiryRun = runCli(binary, ['settings-link', '--global'], env);
+      t.eq('global settings-link starts a fresh process for the expiry check', expiryRun.status, 0);
+      const expiryLink = parseLinkOutput(expiryRun.stdout).link;
+      const expiryOrigin = new URL(expiryLink).origin;
+      const expiryOpened = await openLink(expiryLink);
+      t.eq('fresh global link opens a session before expiry', expiryOpened.status, 303);
+      await writeFile(linkFile, (await readFile(linkFile, 'utf8')).replace(/expires_unix = \d+/, 'expires_unix = 1'));
+      const expiredOpen = await openLink(expiryLink);
+      t.eq('expired global link returns the ended page', expiredOpen.status, 404);
+      t.includes('expired global link explains the invalid link', expiredOpen.text, '设置链接已失效');
+      t.includes('expired global link names --global', expiredOpen.text, 'mirador settings-link --global');
+      t.eq('expired global link file is removed during validation', existsSync(linkFile), false);
+      const expiredSession = await settingsPage(expiryOrigin, expiryOpened.cookie);
+      t.eq('expired global link invalidates the existing session', expiredSession.status, 404);
+      await writeFile(stopFile, '');
+      const expiryStopped = await waitFor(
+        async () => String(await statusOnly(cleanUrl(expiryOrigin))).startsWith('ERR'),
+        { timeout: 6000 },
+      );
+      t.eq('expiry-check global process exits after the stop file', expiryStopped !== null, true);
+      const expiryStopCleared = await waitFor(async () => !existsSync(stopFile), { timeout: 3000 });
+      t.eq('expiry-check stop file is removed on stop', expiryStopCleared !== null, true);
+      const expiryLockCleared = await waitFor(async () => !existsSync(processLock), { timeout: 3000 });
+      t.eq('expiry-check global process lock is removed on stop', expiryLockCleared !== null, true);
+
+      // --- failure: a blocked ready path leaves no link, temp or lock behind ---
+      const failedReady = settingsReadyPath(configDir, GLOBAL_SETTINGS_CODE);
+      await mkdir(failedReady, { recursive: true });
+      const failedRun = runCli(binary, ['settings-link', '--global'], env);
+      t.eq('global settings-link fails when the ready path is blocked', failedRun.status, 1);
+      t.includes(
+        'blocked global ready path reports the early child exit',
+        failedRun.stderr,
+        '全局设置页进程已退出',
+      );
+      t.eq('blocked global ready path leaves no link file', existsSync(linkFile), false);
+      t.eq(
+        'blocked global ready path leaves no ready temp file',
+        existsSync(join(configDir, 'run', 'global-settings.settings.toml.tmp')),
+        false,
+      );
+      t.eq('blocked global ready path removes the process lock', existsSync(processLock), false);
+      t.eq('blocked global ready path removes the stop file', existsSync(stopFile), false);
+      t.eq('blocked global ready path keeps the blocking directory', (await stat(failedReady)).isDirectory(), true);
+      await rm(failedReady, { recursive: true, force: true });
     } finally {
       if (unitServer) await unitServer.stop().catch(() => {});
       // Best-effort stop in case an assertion aborted the scenario mid-run.

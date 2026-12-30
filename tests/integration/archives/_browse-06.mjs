@@ -173,7 +173,7 @@ export async function arc06(t, ctx) {
       const node = nodes.find((candidate) => candidate.name === archive);
       t.eq(`nav archive node ${archive} is a real binary leaf`, [node?.type, node?.path, node?.href, node?.file_kind, node?.loading_scene], ['file', archive, `/${archive}`, 'binary', 'extract']);
     }
-    for (const archiveOnly of ['inner.zip', 'deep.zip', 'deepest.zip', 'note.md', 'inside.md', 'manifest.mf', 'secret.md', 'classes.dex']) {
+    for (const archiveOnly of ['inner.zip', 'deep.zip', 'deepest.zip', 'note.md', 'inside.md', 'manifest.mf', 'secret.md', 'page.xht']) {
       t.eq(`nav never contains archive-only entry ${archiveOnly}`, nodes.some((node) => node.name === archiveOnly), false);
     }
     t.eq('nav has no virtual archive paths', nodes.some((node) => String(node.path || '').includes('.zip/')), false);
@@ -222,7 +222,7 @@ export async function arc06(t, ctx) {
     }
     t.includes('deep nested entry renders content', deepEntry.text, 'Nested B');
     const linkNotices = await rawFetch(`${server.url}/trusted-links.tar.gz/`);
-    t.eq('archive with out-of-root links shows one skip notice and no link hint', [linkNotices.text.includes('data-archive-notices'), linkNotices.text.includes('已跳过 5 个无法处理的文件（链接文件 2、特殊文件 3）'), linkNotices.text.includes('archive-link-notice'), linkNotices.text.includes('archive-notices-count" aria-hidden="true">1<')], [true, true, false, true]);
+    t.eq('archive with out-of-root links shows one skip notice and no link hint', [linkNotices.text.includes('data-archive-notices'), linkNotices.text.includes('已跳过 6 个无法处理的文件（链接文件 3、特殊文件 3）'), linkNotices.text.includes('archive-link-notice'), linkNotices.text.includes('archive-notices-count" aria-hidden="true">1<')], [true, true, false, true]);
     const cleanArchive = await rawFetch(`${server.url}/sample.zip/`);
     t.eq('clean archive renders no notice marker', cleanArchive.text.includes('data-archive-notices'), false);
 

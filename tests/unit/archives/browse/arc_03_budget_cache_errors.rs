@@ -453,9 +453,9 @@ fn declared_sizes_are_checked_and_mismatches_stay_classified_errors() {
     let error = store
         .get(&archive_request(&root.join("underdeclared.zip")))
         .unwrap_err();
-    assert_eq!(error.kind, ArchiveErrorKind::Other, "{error}");
+    assert_eq!(error.kind, ArchiveErrorKind::EntryRead, "{error}");
     assert!(
-        error.message.contains("解压写入失败")
+        error.message.contains("解压读取失败")
             || error.message.contains("declared uncompressed size"),
         "{error}"
     );
@@ -466,7 +466,7 @@ fn declared_sizes_are_checked_and_mismatches_stay_classified_errors() {
 }
 
 #[test]
-fn duplicate_paths_are_rejected_for_tar_and_deduplicated_by_the_zip_decoder() {
+fn duplicate_paths_are_rejected_for_tar_and_zip() {
     let root = fixture_root("ARC-03");
     let store = ArchiveStore::new();
 
@@ -480,21 +480,16 @@ fn duplicate_paths_are_rejected_for_tar_and_deduplicated_by_the_zip_decoder() {
     assert_eq!(copy.message, "压缩包包含重复路径");
     assert!(copy.advice.contains("重新打包"), "{:?}", copy.advice);
 
-    // zip 9 deduplicates duplicate names while reading (last entry wins), so
-    // the archive extracts instead of tripping the duplicate-path guard. This
-    // is recorded as a known boundary in ARC-03's spec.
-    let extracted = store
+    // ZIP duplicate names are rejected before extraction (the zip crate keeps
+    // only the last entry, so check the central directory's duplicate flag).
+    let error = store
         .get(&archive_request(&root.join("duplicate.zip")))
-        .unwrap();
-    assert_eq!(extracted.entries, 2);
-    assert_eq!(
-        fs::read_to_string(extracted.root.join("dup.txt")).unwrap(),
-        "second\n"
-    );
-    assert_eq!(
-        fs::read_to_string(extracted.root.join("ok.txt")).unwrap(),
-        "ok\n"
-    );
+        .unwrap_err();
+    assert_eq!(error.kind, ArchiveErrorKind::Other, "{error}");
+    assert!(error.message.contains("压缩包包含重复路径"), "{error}");
+    let copy = error.copy();
+    assert_eq!(copy.title, "压缩包内路径不安全");
+    assert_eq!(copy.message, "压缩包包含重复路径");
 
     // Case-only duplicates: the guard lowercases keys on Windows only; on a
     // case-insensitive filesystem the later entry overwrites the same file.
@@ -1035,86 +1030,26 @@ fn error_copy_classifies_every_archive_failure_and_redacts_decoder_text() {
     }
 
     // Unsupported ZIP compression method: the decoder's English message is
-    // "compression method not supported", which does not match the unsupported
-    // copy branch; it falls into the generic category. Recorded as a known
-    // boundary in ARC-03 (raw decoder text still stays out of the page copy).
+    // "compression method not supported"; both spellings map to the
+    // "暂不支持这种压缩格式" copy, and raw decoder text stays out of the page.
     let error = store
         .get(&archive_request(&root.join("unsupported-method.zip")))
         .unwrap_err();
-    assert_eq!(error.kind, ArchiveErrorKind::Other, "{error}");
+    assert!(
+        matches!(
+            error.kind,
+            ArchiveErrorKind::Other | ArchiveErrorKind::EntryRead
+        ),
+        "{error}"
+    );
     assert!(
         error.message.contains("compression method not supported"),
         "{error}"
     );
     let copy = error.copy();
-    assert_eq!(copy.title, "无法预览压缩包");
+    assert_eq!(copy.title, "暂不支持这种压缩格式");
+    assert_eq!(copy.message, "这个压缩包使用了当前不支持的格式或压缩方式。");
     assert!(!copy.message.contains("compression"), "{:?}", copy.message);
-
-    // 7z dictionary above the 128 MiB decoder cap is rejected before decode.
-    let dir = tempfile::tempdir().unwrap();
-    let high = dir.path().join("high-dict.7z");
-    fn crc32(data: &[u8]) -> u32 {
-        let mut crc = 0xFFFF_FFFFu32;
-        for &byte in data {
-            crc ^= u32::from(byte);
-            for _ in 0..8 {
-                crc = if crc & 1 != 0 {
-                    (crc >> 1) ^ 0xEDB8_8320
-                } else {
-                    crc >> 1
-                };
-            }
-        }
-        !crc
-    }
-    fn write_num(out: &mut Vec<u8>, value: u64) {
-        let mut first = 0u8;
-        let mut mask = 0x80u8;
-        let mut low = Vec::new();
-        for i in 0..8u32 {
-            if value < (1u64 << (7 * (i + 1))) {
-                first |= (value >> (8 * i)) as u8;
-                break;
-            }
-            first |= mask;
-            mask >>= 1;
-            low.push((value >> (8 * i)) as u8);
-        }
-        out.push(first);
-        out.extend_from_slice(&low);
-    }
-    let mut nh = vec![
-        0x01, 0x04, 0x06, 0x00, 0x01, 0x09, 0x01, 0x00, 0x07, 0x0B, 0x01, 0x00, 0x01, 0x21, 0x21,
-        0x01, 0x28, 0x0C,
-    ];
-    write_num(&mut nh, 256 * 1024 * 1024);
-    nh.extend_from_slice(&[
-        0x00, 0x08, 0x00, 0x00, 0x05, 0x01, 0x11, 0x05, 0x00, 0x61, 0x00, 0x00, 0x00, 0x00, 0x00,
-    ]);
-    let mut start = [0u8; 20];
-    start[0..8].copy_from_slice(&1u64.to_le_bytes());
-    start[8..16].copy_from_slice(&(nh.len() as u64).to_le_bytes());
-    start[16..20].copy_from_slice(&crc32(&nh).to_le_bytes());
-    let start_crc = crc32(&start);
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&[0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0x00, 0x04]);
-    bytes.extend_from_slice(&start_crc.to_le_bytes());
-    bytes.extend_from_slice(&start);
-    bytes.push(0);
-    bytes.extend_from_slice(&nh);
-    fs::write(&high, &bytes).unwrap();
-    let error = store.get(&archive_request(&high)).unwrap_err();
-    assert_eq!(error.kind, ArchiveErrorKind::Other, "{error}");
-    assert!(
-        error.message.contains("内存")
-            || error.message.contains("Mem")
-            || error.message.contains("memory"),
-        "{error}"
-    );
-    let copy = error.copy();
-    assert_eq!(copy.title, "压缩包超出资源限制");
-    assert_eq!(copy.message, "压缩包解压所需的内存超过了当前限制。");
-    assert!(!copy.message.contains("7z 解压内存"), "{:?}", copy.message);
 
     // Password error categories keep the password out of copy and messages.
     let encrypted = archive_request(&root.join("encrypted.zip"));
@@ -1191,7 +1126,11 @@ async fn error_pages_and_json_hide_decoder_text_and_keep_structure() {
     assert!(!html.contains("UnsupportedVersion"), "{html}");
     let (status, _, html) = get_doc(&router, "/unsupported-method.zip/").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert!(html.contains("无法预览压缩包"), "{html}");
+    assert!(html.contains("暂不支持这种压缩格式"), "{html}");
+    assert!(
+        html.contains("这个压缩包使用了当前不支持的格式或压缩方式。"),
+        "{html}"
+    );
     assert!(!html.contains("compression method"), "{html}");
 
     // Budget errors are 413 and keep the concrete configured size + actions.

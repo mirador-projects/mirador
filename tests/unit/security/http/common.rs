@@ -1,24 +1,26 @@
 //! Shared helpers for the SEC-06..SEC-09 unit modules.
 
-use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use clap::Parser as _;
 use mirador::cli::Cli;
-use mirador::instance::{InstanceLocation, RuntimeContext};
-use mirador::server::{AppState, RunningState, RuntimeSettings, RuntimeSnapshot, settings_app};
+use mirador::server::{AppState, settings_app};
 use mirador::settings::EffectiveSettings;
 use mirador::settings_link;
 use tower::ServiceExt as _;
 
 #[path = "../../../support/plugin_host.rs"]
 mod plugin_host;
+#[path = "../../../support/runtime_fixture.rs"]
+mod runtime_fixture;
 pub(super) use plugin_host::formatters_disabled;
+
+/// Exact sandbox CSP carried by every `image/svg+xml` response.
+pub(super) const SVG_SANDBOX_CSP: &str = "sandbox allow-top-navigation-by-user-activation";
 
 pub(super) fn write_files(root: &Path, files: &[(&str, &str)]) {
     for (name, content) in files {
@@ -190,36 +192,18 @@ pub(super) fn settings_test_app(root: &Path, config_dir: &Path, tls: bool) -> (R
     let cli = Cli::try_parse_from(["mirador", "--host", "127.0.0.1", "--port", "8000"]).unwrap();
     let effective = EffectiveSettings::from_cli(&cli, root);
     let instance_dir = config_dir.join("instances").join("unit");
-    let location = InstanceLocation {
-        config_id: "unit".to_string(),
-        config_dir: instance_dir.clone(),
-        name: "unit".to_string(),
-    };
+    let location = runtime_fixture::location("unit", instance_dir.clone(), "unit");
     let generated = settings_link::generate_in_dir(&instance_dir).unwrap();
-    let context = Arc::new(RuntimeContext::new(
+    let roots = mirador::roots::RootSet::single_default(root.to_path_buf());
+    let context = runtime_fixture::runtime_context(
         config_dir.to_path_buf(),
-        mirador::roots::RootSet::single_default(root.to_path_buf()),
-        "unitcode".to_string(),
+        roots.clone(),
+        "unitcode",
         config_dir.join("run").join("locks").join("unit.lock"),
         location,
-    ));
-    let runtime = Arc::new(RuntimeSettings {
-        snapshot: Arc::new(Mutex::new(RuntimeSnapshot {
-            startup: effective.clone(),
-            effective,
-            running: RunningState {
-                roots: mirador::roots::RootSet::single_default(root.to_path_buf()),
-                main_port: 8000,
-            },
-            listening_tls: tls,
-            default_root: None,
-        })),
-        csrf: "unit-csrf".to_string(),
-        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
-        restart: Arc::new(tokio::sync::Notify::new()),
-        instance: context,
-        save_lock: Arc::new(tokio::sync::Mutex::new(())),
-    });
+    );
+    let snapshot = runtime_fixture::snapshot(effective, roots, 8000, tls);
+    let runtime = runtime_fixture::runtime_settings(snapshot, context, "unit-csrf");
     // The settings process only binds loopback and always serves plain HTTP;
     // `tls` describes the main listener reported in the editor status.
     let state = AppState::new(root.to_path_buf(), 0).with_runtime(runtime);

@@ -2,8 +2,17 @@
 // opener wiring, gestures and fullscreen. Extracted from media.tsx for #226.
 
 import { useEffect, useRef, useState } from "preact/hooks";
+import { prefersReducedMotion } from "../utils";
+import {
+  collectMediaEntries,
+  isMediaEntryIgnoredTarget,
+  mediaEntryFocusTarget,
+  readMediaEntry,
+  MEDIA_ENTRY_SELECTOR,
+  type MediaKind,
+} from "./media-contract";
 
-export type MediaKind = "image" | "video" | "audio";
+export type { MediaKind } from "./media-contract";
 
 export interface MediaItem {
   src: string;
@@ -107,7 +116,15 @@ export function useMediaPlaylist(
   resetView: () => void,
 ) {
   const [playlist, setPlaylist] = useState<MediaItem[] | null>(null);
-  const [index, setIndex] = useState(0);
+  const [index, setIndexState] = useState(0);
+  // Synchronous mirror of `index`: rapid PageDown/PageUp events can arrive
+  // before React re-renders and re-attaches the key listener, so `go()` must
+  // read the latest index instead of its render closure's stale value.
+  const indexRef = useRef(0);
+  function setIndex(value: number): void {
+    indexRef.current = value;
+    setIndexState(value);
+  }
   const item =
     playlist && playlist.length > 0 ? (playlist[index] ?? null) : null;
   const dragRef = useRef<{
@@ -138,7 +155,7 @@ export function useMediaPlaylist(
 
   function go(delta: number): void {
     if (!playlist || playlist.length < 2) return;
-    const next = index + delta;
+    const next = indexRef.current + delta;
     if (next < 0 || next >= playlist.length) return;
     const media = dialogRef.current?.querySelectorAll<HTMLMediaElement>(
       ".media-video, .media-audio",
@@ -199,34 +216,27 @@ export function useMediaOpeners(
       const target = event.target as Element | null;
       if (!target) return;
 
-      const row = target.closest<HTMLElement>(".dir-row[data-media]");
+      // Media entries (directory rows and any media list) carry the explicit
+      // opener protocol from media-contract.ts; no row/action class guessing.
+      const row = target.closest<HTMLElement>(MEDIA_ENTRY_SELECTOR);
       if (row) {
-        if (target.closest(".dl, .row-more, .more-panel, .more-btn")) return;
+        const clicked = readMediaEntry(row);
+        if (!clicked) return;
+        if (isMediaEntryIgnoredTarget(row, target)) return;
         if (!canShowModal()) return;
         event.preventDefault();
-        const kind = row.dataset.media as MediaKind | undefined;
-        const src = row.dataset.mediaSrc;
-        if (!kind || !src) return;
-        const rows = Array.from(
-          document.querySelectorAll<HTMLElement>(".dir-row[data-media]"),
+        const entries = collectMediaEntries();
+        const startIndex = entries.findIndex(
+          (entry) => entry.element === clicked.element,
         );
-        const entries: MediaItem[] = [];
-        let startIndex = 0;
-        for (const candidate of rows) {
-          const candidateKind = candidate.dataset.media as
-            MediaKind | undefined;
-          const candidateSrc = candidate.dataset.mediaSrc;
-          if (!candidateKind || !candidateSrc) continue;
-          if (candidate === row) startIndex = entries.length;
-          entries.push({
-            src: candidateSrc,
-            name: candidate.dataset.mediaName || candidate.dataset.file || "",
-            kind: candidateKind,
-            lastFocus: candidate.querySelector<HTMLElement>(".nm") ?? candidate,
-          });
-        }
-        if (entries.length === 0) return;
-        open(entries[startIndex], entries, startIndex);
+        if (startIndex < 0) return;
+        const items: MediaItem[] = entries.map((entry) => ({
+          src: entry.src,
+          name: entry.name,
+          kind: entry.kind,
+          lastFocus: mediaEntryFocusTarget(entry),
+        }));
+        open(items[startIndex], items, startIndex);
         return;
       }
 
@@ -283,10 +293,7 @@ export function useMediaDialog(
           return;
         }
         dialog.showModal();
-        if (
-          typeof dialog.animate === "function" &&
-          !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ) {
+        if (typeof dialog.animate === "function" && !prefersReducedMotion()) {
           // 只对 dialog 做位移/缩放，透明淡入交给内容层：
           // 给带 backdrop-filter 的祖先做 opacity 动画会让 Chrome 推迟合成，
           // 现象就是动画结束后才“加载”模糊。

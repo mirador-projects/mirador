@@ -3,7 +3,7 @@
 //!
 //! 只负责 `<head>`；`<html>` 的 class、body 结构与响应头/CSP 仍由各自外壳决定。
 
-use super::*;
+use crate::html_escape::escape_html;
 
 /// 页面 `<head>` 预载的字体文件（资产名只在此时维护一份）。
 const FONT_PRELOADS: &[&str] = &[
@@ -13,10 +13,9 @@ const FONT_PRELOADS: &[&str] = &[
     "material-symbols-rounded-ui.woff2",
 ];
 
-/// 内部资产 URL（带 `__mirador=asset` 标记与版本号），head 与路由约定共享。
-pub(super) fn asset_href(name: &str, version: &str) -> String {
-    format!("/_assets/{name}?__mirador=asset&v={version}")
-}
+/// 内部资产 URL（带 `__mirador=asset` 标记与版本号），head 与路由约定共享；
+/// 实现在 `url.rs` 的单一 URL 构造层。
+pub(super) use super::url::asset_href;
 
 /// 字体预载 `<link>`，由两套页面外壳共用。
 pub(super) fn font_preloads(version: &str) -> String {

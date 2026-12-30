@@ -4,7 +4,6 @@ import {
   click,
   press,
   mouseClick,
-  sleep,
   installDownloadCapture,
   resetDownloadCapture,
   waitForDownload,
@@ -194,12 +193,31 @@ async function issuesDialogAndCopy(t, ctx, server) {
     t.eq('not-directory group reports the normalized directory path', dialog.groups[7].paths, ['/plain/']);
 
     const trap = [];
-    for (let index = 0; index < 3; index += 1) {
+    for (let index = 0; index < 12; index += 1) {
       await press(page, 'Tab');
-      await sleep(30);
       trap.push(await page.evaluate(`document.activeElement?.id || ''`));
     }
-    t.eq('Tab moves from cancel to continue then through the help triggers and stays trapped', [trap, await page.evaluate(`Boolean(document.activeElement?.closest('.export-confirm'))`)], [['export-confirm-continue', 'export-confirm-info-0', 'export-confirm-info-1'], true]);
+    t.eq('Tab cycles through every focusable control in the dialog and wraps back to continue', trap, [
+      'export-confirm-continue',
+      'export-confirm-info-0',
+      'export-confirm-info-1',
+      'export-confirm-info-2',
+      'export-confirm-info-3',
+      'export-confirm-info-4',
+      'export-confirm-info-5',
+      'export-confirm-info-6',
+      'export-confirm-info-7',
+      'export-confirm-copy',
+      'export-confirm-cancel',
+      'export-confirm-continue',
+    ]);
+    t.eq('Tab trap never lands on background rows or links', trap.every((id) => id.startsWith('export-confirm-')), true);
+    await page.evaluate(`document.getElementById('export-confirm-info-0')?.focus()`);
+    await press(page, 'Tab', { shift: true });
+    const shiftWrap = await page.evaluate(`document.activeElement?.id || ''`);
+    t.eq('Shift+Tab from the first focusable wraps to the last dialog control', shiftWrap, 'export-confirm-continue');
+    await press(page, 'Tab');
+    t.eq('Tab from the last control wraps back to the first focusable', await page.evaluate(`document.activeElement?.id || ''`), 'export-confirm-info-0');
 
     const titlePoint = await page.evaluate(`(() => { const rect = document.querySelector('.export-confirm-title').getBoundingClientRect(); return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) }; })()`);
     await mouseClick(page, titlePoint.x, titlePoint.y);
@@ -411,6 +429,8 @@ async function failureAndCancelStates(t, ctx, server) {
     const failed = await page.waitFor(`document.getElementById('export-confirm-copy')?.dataset.copyState === 'failed' && document.querySelector('#export-confirm-copy .copy-label')?.textContent === '复制失败'`, 3000);
     const failedState = await page.evaluate(`(() => { const button = document.getElementById('export-confirm-copy'); return { label: button?.querySelector('.copy-label')?.textContent, aria: button?.getAttribute('aria-label'), icon: button?.querySelector('.icon')?.dataset.icon, toast: document.getElementById('mirador-toast')?.textContent }; })()`);
     t.eq('failed copy feedback marks the button and shows the toast', [failed, failedState.label, failedState.aria, failedState.icon, failedState.toast], [true, '复制失败', '复制失败', 'close', '复制失败，请重试']);
+    const failedRecovered = await page.waitFor(`document.getElementById('export-confirm-copy')?.dataset.copyState === 'idle' && document.querySelector('#export-confirm-copy .copy-label')?.textContent === '复制反馈信息' && document.getElementById('export-confirm-copy')?.getAttribute('aria-label') === '复制反馈信息'`, 5000);
+    t.eq('failed copy feedback returns to idle after its timer', failedRecovered, true);
     await click(page, '#export-confirm-cancel');
     t.eq('cancel closes the dialog without downloading and restores focus', [await page.waitFor(`document.querySelector('.export-confirm') === null`, 2000), await page.waitFor(`document.activeElement?.id === 'export-html'`, 2000), await page.evaluate(`window.__downloads.length`)], [true, true, 0]);
     await page.evaluate(`document.getElementById('mirador-toast')?.remove()`);

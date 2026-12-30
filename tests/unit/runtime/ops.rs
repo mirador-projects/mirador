@@ -1,31 +1,27 @@
 //! RUN-10: `mirador instances` rendering contract.
 
+use std::path::Path;
+
 use mirador::instance::RuntimeRecord;
 use mirador::instances_cli::{OutputOptions, render_instances};
 use mirador::roots::RootSet;
 
-const TTY_HEADERS: [&str; 5] = ["运行单元", "主地址", "设置页地址", "根目录", "配置目录"];
+use crate::shared::{RecordSpec, TTY_HEADERS, display_width, parse_stacked, parse_table_cells};
+
 const TSV_HEADER: &str = "运行单元\t根目录\t主地址\t设置页地址\t配置目录";
 
 fn record(unit: &str, root: &str, config_dir: &str, settings_origin: &str) -> RuntimeRecord {
-    RuntimeRecord {
-        code: "wxyz6789".to_string(),
-        profile: Some(unit.to_string()),
-        pid: 4242,
-        started_unix: 1,
-        version: "test".to_string(),
-        roots: RootSet::single_default(root.into()),
-        default_root: None,
-        config_id: Some(unit.to_string()),
-        config_dir: Some(config_dir.to_string()),
-        settings_path: Some(format!("{config_dir}/settings.toml")),
-        lock_path: "/tmp/run/locks/test.lock".to_string(),
-        main_origin: "http://127.0.0.1:8000".to_string(),
-        main_port: 8000,
-        settings_origin: settings_origin.to_string(),
-        settings_port: None,
-        effective: None,
-    }
+    RecordSpec::new(
+        "wxyz6789",
+        unit,
+        Path::new(config_dir),
+        Path::new("/tmp/run/locks/test.lock"),
+        1,
+    )
+    .roots(RootSet::single_default(root.into()))
+    .settings_origin(settings_origin)
+    .main_origin("http://127.0.0.1:8000", 8000)
+    .build()
 }
 
 fn short_record(unit: &str, settings_origin: &str) -> RuntimeRecord {
@@ -35,110 +31,6 @@ fn short_record(unit: &str, settings_origin: &str) -> RuntimeRecord {
         &format!("/tmp/config/{unit}"),
         settings_origin,
     )
-}
-
-fn is_wide(code: u32) -> bool {
-    matches!(
-        code,
-        0x1100..=0x115f
-            | 0x2e80..=0x303e
-            | 0x3041..=0x33ff
-            | 0x3400..=0x4dbf
-            | 0x4e00..=0x9fff
-            | 0xa000..=0xa4cf
-            | 0xac00..=0xd7a3
-            | 0xf900..=0xfaff
-            | 0xfe30..=0xfe4f
-            | 0xff00..=0xff60
-            | 0xffe0..=0xffe6
-            | 0x1f300..=0x1faff
-            | 0x20000..=0x3fffd
-    )
-}
-
-fn char_width(ch: char) -> usize {
-    let code = ch as u32;
-    if code < 0x20 || (0x7f..0xa0).contains(&code) {
-        0
-    } else if is_wide(code) {
-        2
-    } else {
-        1
-    }
-}
-
-fn display_width(text: &str) -> usize {
-    text.chars().map(char_width).sum()
-}
-
-fn byte_at_col(line: &str, target: usize) -> usize {
-    let mut col = 0usize;
-    for (index, ch) in line.char_indices() {
-        if col >= target {
-            return index;
-        }
-        col += char_width(ch);
-    }
-    line.len()
-}
-
-fn slice_columns(line: &str, start: usize, end: usize) -> String {
-    let start_byte = byte_at_col(line, start);
-    let end_byte = byte_at_col(line, end);
-    line[start_byte..end_byte].trim_end().to_string()
-}
-
-fn header_starts(header_line: &str) -> [usize; 5] {
-    TTY_HEADERS.map(|header| {
-        let byte = header_line
-            .find(header)
-            .unwrap_or_else(|| panic!("header {header} missing from {header_line:?}"));
-        display_width(&header_line[..byte])
-    })
-}
-
-fn parse_table_cells(text: &str) -> ([String; 5], Vec<String>) {
-    let mut lines = text.lines();
-    let header = lines.next().expect("header line");
-    let starts = header_starts(header);
-    let mut cells: [String; 5] = std::array::from_fn(|_| String::new());
-    let remaining: Vec<String> = lines.map(str::to_string).collect();
-    for line in &remaining {
-        for (column, start) in starts.iter().enumerate() {
-            let end = if column + 1 < starts.len() {
-                starts[column + 1] - 2
-            } else {
-                display_width(line)
-            };
-            cells[column].push_str(&slice_columns(line, *start, end));
-        }
-    }
-    (cells, remaining)
-}
-
-fn parse_stacked(text: &str) -> [String; 5] {
-    let label_width = TTY_HEADERS
-        .iter()
-        .map(|header| display_width(header))
-        .max()
-        .unwrap_or(0);
-    let value_start = label_width + 2;
-    let mut values: [String; 5] = std::array::from_fn(|_| String::new());
-    let mut current: Option<usize> = None;
-    for line in text.lines() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let label = slice_columns(line, 0, label_width);
-        if !label.is_empty() {
-            current = TTY_HEADERS.iter().position(|header| *header == label);
-        }
-        let value = slice_columns(line, value_start, display_width(line));
-        if let Some(index) = current {
-            values[index].push_str(&value);
-        }
-    }
-    values
 }
 
 mod run_10_instances_output {
@@ -224,29 +116,53 @@ mod run_10_instances_output {
     fn ultra_narrow_terminal_stacks_the_same_five_fields() {
         let long_root = "/Users/someone/very/deep/workspace/with/a/long/project/root";
         let row = record("team-alpha", long_root, "/tmp/config/team-alpha", "");
-        let text = render_instances(&[row], OutputOptions::tty(40));
-        let values = parse_stacked(&text);
-        assert_eq!(
-            values,
-            [
-                "team-alpha".to_string(),
-                "http://127.0.0.1:8000".to_string(),
-                "未启动".to_string(),
-                long_root.to_string(),
-                "/tmp/config/team-alpha".to_string(),
-            ]
-        );
-        for header in TTY_HEADERS {
+        for width in 40usize..=45 {
+            let text = render_instances(std::slice::from_ref(&row), OutputOptions::tty(width));
+            let values = parse_stacked(&text);
+            assert_eq!(
+                values,
+                [
+                    "team-alpha".to_string(),
+                    "http://127.0.0.1:8000".to_string(),
+                    "未启动".to_string(),
+                    long_root.to_string(),
+                    "/tmp/config/team-alpha".to_string(),
+                ],
+                "width {width} must keep the five stacked fields"
+            );
+            for header in TTY_HEADERS {
+                assert!(
+                    text.lines().any(|line| line.starts_with(header)),
+                    "stacked output at width {width} should label {header}"
+                );
+            }
+            for forbidden in [
+                "运行码",
+                "类型",
+                "提示",
+                "下一步",
+                "设置页未启动",
+                "…",
+                "...",
+            ] {
+                assert!(!text.contains(forbidden), "width {width}: {forbidden}");
+            }
             assert!(
-                text.lines().any(|line| line.starts_with(header)),
-                "stacked output should label {header}"
+                text.lines().all(|line| display_width(line) <= width),
+                "stacked line exceeds width {width}"
             );
         }
-        for forbidden in ["运行码", "类型", "提示", "下一步", "设置页未启动", "…"]
-        {
-            assert!(!text.contains(forbidden));
-        }
-        assert!(text.lines().all(|line| display_width(line) <= 40));
+
+        // 46 columns is the exact table/stacked boundary.
+        let table = render_instances(std::slice::from_ref(&row), OutputOptions::tty(46));
+        assert!(
+            table.lines().next().unwrap().contains("主地址"),
+            "46 columns must keep the five-column table header"
+        );
+        let (cells, _) = parse_table_cells(&table);
+        assert_eq!(cells[0], "team-alpha");
+        assert_eq!(cells[4], "/tmp/config/team-alpha");
+        assert!(table.lines().all(|line| display_width(line) <= 46));
     }
 
     #[test]

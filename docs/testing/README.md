@@ -10,7 +10,11 @@
 | 功能集成 | `tests/integration/<category>/<subcategory>.mjs` | 真实二进制、真实配置目录、真实 PTY/HTTP/浏览器、真实 Worker/行定位/导出等 |
 | 工程门禁 | `tests/run-all.sh` 与 CI | typecheck、fmt、clippy、cargo test、功能追踪、文档链接、CSS/JS 基线、代码规模、依赖审计、基线探针、性能、产物冒烟 |
 
+跨层静态契约集中在 [`tests/check-source-contracts.mjs`](../../tests/check-source-contracts.mjs)（Wave 4.6 A7 收敛后 **67 项检查**）：只保留行为测试难以稳定观察的真实计时/尺寸常量、安全/CSP 与内部标记边界、资源嵌入/构建接线与样式表级联顺序、旧内核回退（`@supports`/打印）、单一来源委托、服务端模块依赖门禁（ARCH）与少量行为测试覆盖不到的固定文案。行为可观测的页面 DOM/HTTP/导出/文案改由 Rust 行为测试、Node 纯函数行为断言（`tests/integration/export/_web-pure.mjs`、`tests/integration/plugins/_format-09-pure.mjs`）与真实 Chrome 集成覆盖；私有签名、实现表达式、压缩产物匹配与重复覆盖原则上不再进入契约；剩余少量跨层接线/公式断言（MED-02 host、`app.ts` 共享运行时、PLG-08 超时公式、SRC-04 防抖、EXP-03 表格运行时、UI-10 运行时装配）与 `ui_12_shell_contract.rs` 源码级契约已在 [`tests/README.md`](../../tests/README.md) 逐项登记为 accepted-boundary。UI shell 的 authored CSS 规则断言（`tests/unit/ui/shell/`）与 `app_css()` 压缩规则断言（`ui_06`/`ui_09`/`ui_10`/`ui_12`）作为 accepted-boundary 保留，边界与理由见 [`tests/README.md`](../../tests/README.md)；集成 harness 的 `instances --json`/运行记录/settings-link/停止文件协议边界同样见该文件「测试支持与协议边界」。
+
 每个功能点必须有：规范 `docs/features/<category>/<subcategory>/<ID>.md`、夹具 `tests/fixtures/<category>/<subcategory>/<ID>/`、单元模块、集成场景。`node tests/check-feature-map.mjs` 会校验四者一一对应并生成功能目录。
+
+`check-feature-map.mjs` 同时是分支矩阵的真实性门禁：每个规范的分支矩阵必须有 4 列表头（末列 `自动化`），每个数据行 4 列且自动化单元格非空（单元格内字面量 `|` 写成 `\|`）；自动化列只接受受控词 `单元`、`集成`、`浏览器`、`HTTP`、`跨层契约脚本`、`静态`、`CI`、`纯函数`、`真实运行`、`启动失败`、`播放条件`、`手动探针`（允许括号限定，声明之间用 `+`、`/` 或 `、` 分隔；`源码契约`/`静态检查`/`浏览器集成` 等同义写法归一；括号外不得写自由文本，跨功能点覆盖写入括号交叉引用）。门禁核对可验证映射：`单元` → 功能点单元模块存在且至少含一个 `#[test]`/`#[tokio::test]`；`集成` → 集成场景存在；`浏览器` → 场景 `browser !== false`；`跨层契约脚本` → `tests/check-source-contracts.mjs` 含该功能点 ID 检查分组。`HTTP`/`静态`/`CI`/`纯函数`/`真实运行`/`启动失败`/`播放条件`/`手动探针` 仅做词表与结构校验（`手动探针` 表示未纳入自动化），门禁不假装执行 CI、静态检查或手动探测。完整规则与示例见 [`tests/README.md`](../../tests/README.md) 的「分支矩阵与自动化列规则」。
 
 ## 运行
 
@@ -19,7 +23,8 @@ node tests/run-feature.mjs --list        # 查看全部功能点
 node tests/run-feature.mjs RUN-10        # 单个功能
 node tests/run-feature.mjs runtime/ops   # 单个小类
 cargo test --test unit_runtime           # 单一大类单元测试
-node tests/check-feature-map.mjs         # 功能追踪
+node tests/check-feature-map.mjs         # 功能追踪（含分支矩阵自动化列门禁）
+node tests/support/harness-selftest.mjs  # harness 兼容/协议解析与布局规则离线自测
 bash tests/run-all.sh                    # 本地全量验收
 node tests/visual-story.mjs --out docs/testing/evidence/<YYYY-MM-DD>/<主题>  # 代表性页面/终端截图证据
 ```
@@ -170,6 +175,36 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 
 - 报告：[`reports/2026-12-29-format-validation-and-running-info.md`](reports/2026-12-29-format-validation-and-running-info.md)
 - 证据：[`evidence/2026-12-29/format-validation-and-running-info/`](evidence/2026-12-29/format-validation-and-running-info/)（9 格流式进度、3 错多列表、行内错误、运行信息 1440/390、实测 JSON 与复现要点）
+
+2026-12-29 全量审计整改 Wave 1（测试基础设施可信化 + 两条 flaky 根因修复 + 架构并行第一刀；断言诊断参数不再丢失、严格等待、停止协议改轮询、BRW-08/UI-03 真实就绪等待、`HOVER_DELAY=150` 契约、`format_source` 拆到 `format_route.rs` 打断 `routing↔content` 循环；`ALL LOCAL CHECKS PASSED` ×2、flaky 10 次复跑全过；其余 164 条审计 finding 按计划 Wave 2–5 继续，最终以独立复审清零为准）：
+
+- 报告：[`reports/2026-12-29-remediation-wave1.md`](reports/2026-12-29-remediation-wave1.md)
+- 证据：[`evidence/2026-12-29/remediation-wave1/`](evidence/2026-12-29/remediation-wave1/)（全量摘要、定向日志、flaky 10 次记录、诊断参数自测、diff 统计）
+
+2026-12-29 全量审计整改 Wave 2（6 功能域测试/夹具/规范真实化 + 架构并行第一批：A1 服务端边界/三组循环拆除、A2 配置 overlay 单一来源与全字段测试、A3a path_policy、A5a 格式化器清单/环境、A6a settings-session 拆分、A6b island 事件常量、A6c 导航判定；`ALL LOCAL CHECKS PASSED`；93 features / 10211 assertions；Rust 598/1 ignored；源码契约 471；分支行 1594；其余 Wave 3–5 继续，最终以独立复审清零为准）：
+
+- 报告：[`reports/2026-12-29-remediation-wave2.md`](reports/2026-12-29-remediation-wave2.md)
+- 证据：[`evidence/2026-12-29/remediation-wave2/`](evidence/2026-12-29/remediation-wave2/)（合流全量摘要、6 域修复记录、7 份架构日志）
+
+2026-12-29 全量审计整改 Wave 3（已知缺陷修复：SET-04 取消/校验失败后离开锁定、SET-10 stored TLS 权威与托管文件清理、MED-01 文本样音视频强制二进制、ARC-03 ZIP 重复路径/不支持方法分类、EXP-03 导出媒体绝对化、UI-04 minimap 色板重绘、空目录不挂载 dirrows、ARC-03 真实 7z 高字典；设置进程 ready 失败清理与探测预算 5s；`ALL LOCAL CHECKS PASSED`；93 features / 10240 assertions；Rust 604/1 ignored；源码契约 471；分支行 1595；其余 Wave 4/5 继续，最终以独立复审清零为准）：
+
+- 报告：[`reports/2026-12-29-remediation-wave3.md`](reports/2026-12-29-remediation-wave3.md)
+- 证据：[`evidence/2026-12-29/remediation-wave3/`](evidence/2026-12-29/remediation-wave3/)（全量摘要、定向摘要、前后端执行日志）
+
+2026-12-29 全量审计整改 Wave 4（后端/前端/测试基础设施架构收口：A2b settings_ui 显式导入/解环/AppState、A3b 路径与扩展表单源、F1 错误页唯一真源、F2 chrome 契约、F4 媒体 opener 协议、F8 CSS 分层与死规则清理、UI-A2/A3/A5/A6、D13 删 `[plugins]` 死覆盖、PLG Blocked/Failed 行为测试、A-03 错误字段定位、F-06/F-07/F-08/F-09/F-10、A7 契约 475→64（A7 后补 CSS 顺序/安全区、探测预算契约后为 67）、harness 拆分与自动化列门禁；`ALL LOCAL CHECKS PASSED`；93 features / 10370 assertions；Rust 620/1 ignored；源码契约 64；分支行 1604；最终独立复审后为 67/1605，见最终验收报告）：
+
+- 报告：[`reports/2026-12-29-remediation-wave4.md`](reports/2026-12-29-remediation-wave4.md)
+- 证据：[`evidence/2026-12-29/remediation-wave4/`](evidence/2026-12-29/remediation-wave4/)（全量/定向摘要、12 份工作流日志、15 对 UI 像素证据与 CSS 统计）
+
+2026-12-30 全量审计整改最终验收（Wave 5：8 名全新独立复审员按原 8 域 + 后端/前端架构复核 168 条 finding 并完成第二轮复核，8/8 域无 P0/P1/P2；复审新发现 14 条 P2 全部修复并回归/负例验证；6 项故障注入全部按预期失败并恢复；`BRW-08+UI-03` 10/10、`SET-02+SET-06` 5/5；连续两轮全量 `ALL LOCAL CHECKS PASSED`；Rust 621/1 ignored；93 features / 10401 assertions；源码契约 67；分支行 1605；文档链接 2540；生产 194/测试 289/函数 2375，超限 0）：
+
+- 报告：[`reports/2026-12-30-remediation-final.md`](reports/2026-12-30-remediation-final.md)
+- 证据：[`evidence/2026-12-30/final-acceptance/`](evidence/2026-12-30/final-acceptance/)（两轮全量摘要、flaky 10+5 次复跑摘要、8 份独立复审报告、故障注入记录、SRC-04 连续复跑日志）
+
+2026-12-30 后续调整（旧共享 `plugins.toml [plugins]` 表改为静默忽略：按用户要求移除 Wave 4 D13 的忽略诊断与专门检测，旧表与未知顶层键一样被忽略、不产生诊断、不参与宿主组合，下次全局保存清理；运行单元 `settings.toml [plugins]` 仍是唯一生效开关来源；`ALL LOCAL CHECKS PASSED`；Rust 621/1 ignored；93 features / 10401 assertions；源码契约 67；分支行 1605；文档链接 2547；生产 194/测试 289/函数 2375，超限 0）：
+
+- 报告：[`reports/2026-12-30-legacy-plugins-silent-ignore.md`](reports/2026-12-30-legacy-plugins-silent-ignore.md)
+- 证据：[`evidence/2026-12-30/legacy-plugins-silent-ignore/`](evidence/2026-12-30/legacy-plugins-silent-ignore/)（单元/集成定向日志、全量摘要、本地启动输出）
 
 ## 旧文档与旧测试
 

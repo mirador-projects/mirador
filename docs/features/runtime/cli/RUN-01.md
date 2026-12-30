@@ -29,7 +29,7 @@ integration: tests/integration/runtime/cli.mjs
 | 未知命令/参数 | `mirador bogus`、`mirador run x --bogus`、根级 `--port` | clap 退出 2，错误说明未知子命令/参数 | 单元 + 集成 |
 | help/version | `--help`、`--version`、`run --help`、`instances --help`、`settings-link --help` | 只列公开命令；`run` 帮助含默认值与后果说明；隐藏命令不出现；不创建配置目录 | 单元 + 集成 |
 | 子命令隔离 | `instances --port`、`instances --root`、`settings-link u --port`、`settings-link --global --json` | 解析失败退出 2；`instances --json` 可解析 | 单元 + 集成 |
-| `--from` 归属 | `instances --from x`、`settings-link u --from y`、`run u --from base` | 前两者解析失败；`run` 接受并记录 from | 单元 + 集成 |
+| `--from` 归属 | `instances --from x`、`settings-link u --from y`、`run u --from base` | 前两者解析失败；`run` 接受 `--from` 并进入复制源运行单元流程（见 RUN-04） | 单元 + 集成 |
 | 默认值集合 | 默认 `Cli` 与一次最小 `run` 落盘的 `settings.toml` | host/port/预览/导出/8 项限制/深度/开关与文档一致 | 单元 + 集成 |
 | `--root` 多值形态 | `--root a --root b`、`--root a b`、单值 `--root /tmp/docs` | 解析为保序 `Vec<String>`（重复与多值等价）；默认空列表；取值语义见 RUN-11 | 单元 + 集成 |
 | 帮助与后果说明 | `run --help` | 含 `无认证，所有根目录可读`、`--root` 单/多根语法与 `./foo:bar` 提示、TLS 成对说明；不含已移除选项 | 单元 + 集成 |
@@ -45,8 +45,8 @@ integration: tests/integration/runtime/cli.mjs
 
 - 夹具：[`tests/fixtures/runtime/cli/RUN-01/README.md`](../../../../tests/fixtures/runtime/cli/RUN-01/README.md)。
 - 单元测试：`tests/unit_runtime.rs::cli::run_01_cli_topology`（`tests/unit/runtime/cli/run_01_cli_topology.rs`），覆盖根命令拓扑、隐藏命令、帮助文本（含 `--host`/`--root` 新文案与已移除选项不出现）、全部默认值（含 `--root` 空列表）、`--root` 多值解析、大小解析边界、8 项限制与范围校验、已移除选项拒绝、TLS 成对、`explicit_flags`（仍识别 `root`）。
-- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-01`，经真实二进制验证退出码、stderr/stdout、配置副作用、默认值与限制落盘。
-- 实现入口：[`src/cli.rs`](../../../../src/cli.rs)（`RootCli`、`Commands`、`Cli`、`parse_size_for`、`tls_files`）、[`src/limits.rs`](../../../../src/limits.rs)（`Limits::validate`）、[`src/main.rs`](../../../../src/main.rs)（参数分发与错误边界）。
+- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-01`，经真实二进制验证退出码、stderr/stdout、配置副作用、默认值与限制落盘、格式化并发 16 边界成功启动与夹具 `notes.txt` 读取。
+- 实现入口：[`src/cli.rs`](../../../../src/cli.rs)（`RootCli`、`Commands`、`Cli`、`tls_files`，`parse_size_for` 兼容重导出）、[`src/limits.rs`](../../../../src/limits.rs)（`parse_size_for`、`Limits::validate`）、[`src/main.rs`](../../../../src/main.rs)（参数分发与错误边界）。
 
 ## 已知边界
 

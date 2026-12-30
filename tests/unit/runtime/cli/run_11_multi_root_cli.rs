@@ -19,6 +19,7 @@ use mirador::settings::{
 };
 
 use super::support::{parse_cli, raw_args, run_options, touch, try_root_cli};
+use crate::shared::RecordSpec;
 
 fn make_dir(parent: &Path, name: &str) -> PathBuf {
     let dir = parent.join(name);
@@ -1288,25 +1289,18 @@ fn load_stored_checked_warns_and_drops_invalid_non_root_fields() {
 // --- Runtime records ---------------------------------------------------------
 
 pub(super) fn instance_record(unit: &str, roots: RootSet, settings_origin: &str) -> RuntimeRecord {
-    let config_dir = format!("/tmp/config/instances/{unit}");
-    RuntimeRecord {
-        code: "abcd2345".to_string(),
-        profile: Some(unit.to_string()),
-        pid: 4242,
-        started_unix: 1,
-        version: "test".to_string(),
-        roots,
-        default_root: None,
-        config_id: Some(unit.to_string()),
-        config_dir: Some(config_dir.clone()),
-        settings_path: Some(format!("{config_dir}/settings.toml")),
-        lock_path: "/tmp/run/locks/abcd2345.lock".to_string(),
-        main_origin: "http://127.0.0.1:8000".to_string(),
-        main_port: 8000,
-        settings_origin: settings_origin.to_string(),
-        settings_port: None,
-        effective: None,
-    }
+    let config_dir = PathBuf::from(format!("/tmp/config/instances/{unit}"));
+    RecordSpec::new(
+        "abcd2345",
+        unit,
+        &config_dir,
+        Path::new("/tmp/run/locks/abcd2345.lock"),
+        1,
+    )
+    .roots(roots)
+    .settings_origin(settings_origin)
+    .main_origin("http://127.0.0.1:8000", 8000)
+    .build()
 }
 
 #[test]
@@ -1316,9 +1310,14 @@ fn runtime_record_roundtrips_ordered_roots_and_rejects_legacy_records() {
         entry("设计", "/srv/design"),
     ])
     .unwrap();
-    let record = instance_record("team", roots.clone(), "");
+    let mut record = instance_record("team", roots.clone(), "");
+    record.effective = Some(EffectiveSettings::from_cli_roots(
+        &parse_cli(&["--port", "0"]),
+        roots.clone(),
+    ));
     let text = toml::to_string_pretty(&record).unwrap();
     assert_eq!(text.matches("[[roots]]").count(), 2, "{text}");
+    assert_eq!(text.matches("[[effective.roots]]").count(), 2, "{text}");
     assert!(
         !text
             .lines()
@@ -1337,6 +1336,9 @@ fn runtime_record_roundtrips_ordered_roots_and_rejects_legacy_records() {
     assert_eq!(back.roots, roots);
     assert_eq!(root_names(&back.roots), vec!["文档", "设计"]);
     assert_eq!(back.roots.entries()[0].path, Path::new("/srv/docs"));
+    let effective = back.effective.expect("effective snapshot must round-trip");
+    assert_eq!(effective.roots, roots);
+    assert_eq!(root_names(&effective.roots), vec!["文档", "设计"]);
 
     let single = instance_record(
         "solo",

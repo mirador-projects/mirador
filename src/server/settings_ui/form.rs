@@ -1,4 +1,18 @@
-use super::*;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use crate::fsutil;
+use crate::limits::{
+    TEXT_ARCHIVE_CACHE_BYTES, TEXT_ARCHIVE_MAX_BYTES, TEXT_ARCHIVE_MAX_ENTRY_BYTES,
+    TEXT_ARCHIVE_MAX_EXTRACTED_BYTES, TEXT_FOLDER_ZIP_MAX_BYTES, TEXT_FORMAT_MAX_OUTPUT_BYTES,
+};
+use crate::roots::RootSet;
+use crate::settings::StoredSettings;
+
+use super::super::AppState;
+use super::super::addr::format_addr;
+use super::super::tls::load_tls;
+use super::roots::{SettingsFormError, roots_from_form};
 
 pub(super) fn form_checkbox(form: &HashMap<String, String>, name: &str) -> bool {
     form.get(name)
@@ -29,20 +43,35 @@ pub(super) fn form_size_value(
     flag: &str,
     missing_default: Option<&str>,
 ) -> Result<String, String> {
+    form_size_value_field(form, field, flag, missing_default).map_err(|error| error.message)
+}
+
+/// Field-aware size parsing for the run-unit form: every parse/format failure
+/// points at the visible `{field}_value` input instead of relying on a
+/// message lookup. The shared `form_size_value` wrapper keeps its string
+/// result for callers outside this form (the global page).
+fn form_size_value_field(
+    form: &HashMap<String, String>,
+    field: &str,
+    flag: &str,
+    missing_default: Option<&str>,
+) -> Result<String, SettingsFormError> {
+    let value_field = format!("{field}_value");
+    let fail = |message: String| SettingsFormError::field(message, value_field.clone());
     if let Some(raw_value) = form.get(&format!("{field}_value")) {
         let number = raw_value.trim();
         if number.is_empty() {
-            return Err(format!("{flag} 不能为空"));
+            return Err(fail(format!("{flag} 不能为空")));
         }
         if !number.chars().all(|ch| ch.is_ascii_digit()) {
-            return Err(format!("{flag} 必须是 0 或正整数"));
+            return Err(fail(format!("{flag} 必须是 0 或正整数")));
         }
         let unit = form
             .get(&format!("{field}_unit"))
             .map(|value| value.trim().to_ascii_uppercase())
             .unwrap_or_else(|| "B".to_string());
         if !matches!(unit.as_str(), "B" | "K" | "M" | "G") {
-            return Err(format!("{flag} 单位必须是 B/K/M/G"));
+            return Err(fail(format!("{flag} 单位必须是 B/K/M/G")));
         }
         let combined = if number == "0" {
             "0".to_string()
@@ -51,11 +80,11 @@ pub(super) fn form_size_value(
         } else {
             format!("{number}{unit}")
         };
-        crate::cli::parse_size_for(&combined, flag).map_err(|err| err.to_string())?;
+        crate::limits::parse_size_for(&combined, flag).map_err(|err| fail(err.to_string()))?;
         Ok(combined)
     } else if form.contains_key(field) {
         let raw = form.get(field).map(|value| value.trim()).unwrap_or("");
-        crate::cli::parse_size_for(raw, flag).map_err(|err| err.to_string())?;
+        crate::limits::parse_size_for(raw, flag).map_err(|err| fail(err.to_string()))?;
         Ok(raw.to_string())
     } else if let Some(default) = missing_default {
         // Older/partial forms predate the resource-limit fields. Keep them
@@ -63,7 +92,7 @@ pub(super) fn form_size_value(
         // empty or malformed value is still rejected.
         Ok(default.to_string())
     } else {
-        Err(format!("{flag} 不能为空"))
+        Err(fail(format!("{flag} 不能为空")))
     }
 }
 
@@ -82,18 +111,18 @@ pub(super) struct LimitFields {
 /// partial form remains compatible; explicit zero/out-of-range values fail.
 pub(super) fn resource_limits_from_form(
     form: &HashMap<String, String>,
-) -> Result<LimitFields, String> {
+) -> Result<LimitFields, SettingsFormError> {
     let default_limits = crate::limits::Limits::default();
-    let size = |field: &str, flag: &str, default: &str| -> Result<String, String> {
-        form_size_value(form, field, flag, Some(default))
+    let size = |field: &str, flag: &str, default: &str| -> Result<String, SettingsFormError> {
+        form_size_value_field(form, field, flag, Some(default))
     };
-    let count = |name: &str, label: &str, default: usize| -> Result<usize, String> {
+    let count = |name: &str, label: &str, default: usize| -> Result<usize, SettingsFormError> {
         match form.get(name).map(|value| value.trim()) {
             None => Ok(default),
-            Some("") => Err(format!("{label}不能为空")),
+            Some("") => Err(SettingsFormError::field(format!("{label}不能为空"), name)),
             Some(raw) => raw
                 .parse::<usize>()
-                .map_err(|_| format!("{label}必须是正整数")),
+                .map_err(|_| SettingsFormError::field(format!("{label}必须是正整数"), name)),
         }
     };
     Ok(LimitFields {
@@ -157,34 +186,34 @@ pub(crate) fn settings_from_form(
     };
     let host = text("host");
     if host.is_empty() || host.chars().any(char::is_whitespace) {
-        return Err(SettingsFormError::plain(
+        return Err(SettingsFormError::field(
             "监听地址不能为空，也不能包含空白字符",
+            "host",
         ));
     }
     let port: u16 = text("port")
         .parse()
-        .map_err(|_| SettingsFormError::plain("端口必须是 0–65535 的整数"))?;
+        .map_err(|_| SettingsFormError::field("端口必须是 0–65535 的整数", "port"))?;
     let roots = roots_from_form(form)?;
-    let max_preview = form_size_value(form, "max_preview", "--max-preview", None)
-        .map_err(SettingsFormError::plain)?;
-    let export_max_bytes = form_size_value(form, "export_max_bytes", "--export-max-bytes", None)
-        .map_err(SettingsFormError::plain)?;
+    let max_preview = form_size_value_field(form, "max_preview", "--max-preview", None)?;
+    let export_max_bytes =
+        form_size_value_field(form, "export_max_bytes", "--export-max-bytes", None)?;
     let export_max_pages: u32 = text("export_max_pages")
         .parse()
-        .map_err(|_| SettingsFormError::plain("导出最大页数必须是整数"))?;
+        .map_err(|_| SettingsFormError::field("导出最大页数必须是整数", "export_max_pages"))?;
     let export_max_depth: u32 = text("export_max_depth")
         .parse()
-        .map_err(|_| SettingsFormError::plain("导出最大深度必须是整数"))?;
-    let limits = resource_limits_from_form(form).map_err(SettingsFormError::plain)?;
+        .map_err(|_| SettingsFormError::field("导出最大深度必须是整数", "export_max_depth"))?;
+    let limits = resource_limits_from_form(form)?;
     let archive_max_depth = match form.get("archive_max_depth") {
         Some(raw) => {
-            let value: u32 = raw
-                .trim()
-                .parse()
-                .map_err(|_| SettingsFormError::plain("压缩包最大嵌套深度必须是 1–5 的整数"))?;
+            let value: u32 = raw.trim().parse().map_err(|_| {
+                SettingsFormError::field("压缩包最大嵌套深度必须是 1–5 的整数", "archive_max_depth")
+            })?;
             if !(1..=5).contains(&value) {
-                return Err(SettingsFormError::plain(
+                return Err(SettingsFormError::field(
                     "压缩包最大嵌套深度必须是 1–5 的整数",
+                    "archive_max_depth",
                 ));
             }
             value
@@ -214,26 +243,94 @@ pub(crate) fn settings_from_form(
         tls_key: None,
         verbose: Some(form_checkbox(form, "verbose")),
     };
-    stored.limits().map_err(SettingsFormError::plain)?;
+    if let Err(message) = stored.limits() {
+        let field = limits_error_field(&stored);
+        return Err(match field {
+            Some(field) => SettingsFormError::field(message, field),
+            None => SettingsFormError::plain(message),
+        });
+    }
     Ok(ParsedSettings {
         stored,
         roots: roots.set,
     })
 }
 
+/// Map the cross-field limit errors produced by [`StoredSettings::limits`]
+/// back to the visible input that caused them. The order mirrors
+/// `Limits::validate` so the field matches the first error message. Parse
+/// failures never reach here: each field is parsed and field-tagged before
+/// this check.
+fn limits_error_field(stored: &StoredSettings) -> Option<&'static str> {
+    let is_zero = |raw: Option<&str>, flag: &str| -> bool {
+        raw.and_then(|raw| crate::limits::parse_size_for(raw, flag).ok()) == Some(0)
+    };
+    if is_zero(stored.archive_max_bytes.as_deref(), "--archive-max-bytes") {
+        return Some("archive_max_bytes_value");
+    }
+    if is_zero(
+        stored.archive_max_extracted_bytes.as_deref(),
+        "--archive-max-extracted-bytes",
+    ) {
+        return Some("archive_max_extracted_bytes_value");
+    }
+    if stored.archive_max_entries == Some(0) {
+        return Some("archive_max_entries");
+    }
+    if is_zero(
+        stored.archive_max_entry_bytes.as_deref(),
+        "--archive-max-entry-bytes",
+    ) {
+        return Some("archive_max_entry_bytes_value");
+    }
+    if is_zero(
+        stored.archive_cache_bytes.as_deref(),
+        "--archive-cache-bytes",
+    ) {
+        return Some("archive_cache_bytes_value");
+    }
+    if is_zero(
+        stored.folder_zip_max_bytes.as_deref(),
+        "--folder-zip-max-bytes",
+    ) {
+        return Some("folder_zip_max_bytes_value");
+    }
+    if is_zero(
+        stored.format_max_output_bytes.as_deref(),
+        "--format-max-output-bytes",
+    ) {
+        return Some("format_max_output_bytes_value");
+    }
+    if stored
+        .format_max_concurrency
+        .is_some_and(|value| value == 0 || value > crate::limits::MAX_FORMAT_CONCURRENCY)
+    {
+        return Some("format_max_concurrency");
+    }
+    None
+}
+
 pub(super) async fn validate_listen_preflight(
     state: &AppState,
     stored: &StoredSettings,
-) -> Result<(), String> {
+) -> Result<(), SettingsFormError> {
     let host = stored.host.as_deref().unwrap_or("127.0.0.1");
     let port = stored.port.unwrap_or(state.main_port.unwrap_or(8000));
     if tokio::net::lookup_host((host, port)).await.is_err() {
-        return Err(format!("监听地址无法解析：{host}"));
+        return Err(SettingsFormError::field(
+            format!("监听地址无法解析：{host}"),
+            "host",
+        ));
     }
     if port != 0 && state.main_port != Some(port) {
         match tokio::net::TcpListener::bind(format_addr(host, port)).await {
             Ok(listener) => drop(listener),
-            Err(_) => return Err(format!("无法监听 {host}:{port}，端口可能被占用")),
+            Err(_) => {
+                return Err(SettingsFormError::field(
+                    format!("无法监听 {host}:{port}，端口可能被占用"),
+                    "port",
+                ));
+            }
         }
     }
     Ok(())
@@ -306,7 +403,7 @@ pub(super) fn parse_tls_path_field(
     form: &HashMap<String, String>,
     name: &str,
     label: &str,
-) -> Result<Option<Option<PathBuf>>, String> {
+) -> Result<Option<Option<PathBuf>>, SettingsFormError> {
     let Some(raw) = form.get(name) else {
         return Ok(None);
     };
@@ -315,14 +412,61 @@ pub(super) fn parse_tls_path_field(
         return Ok(Some(None));
     }
     if !Path::new(trimmed).is_absolute() {
-        return Err(format!("{label}必须是服务器上的绝对路径"));
+        return Err(SettingsFormError::field(
+            format!("{label}必须是服务器上的绝对路径"),
+            name,
+        ));
     }
     Ok(Some(Some(PathBuf::from(trimmed))))
 }
 
-pub(crate) fn remove_managed_tls_files(dir: &Path) {
-    for name in ["cert.pem", "key.pem", "cert.pem.tmp", "key.pem.tmp"] {
-        let _ = std::fs::remove_file(dir.join(name));
+/// Remove managed TLS files that the saved profile no longer references.
+///
+/// Only files inside the instance-managed `tls` directory are touched; paths
+/// outside it are never deleted. A managed `cert.pem`/`key.pem` is kept only
+/// when the final saved `tls_cert`/`tls_key` still points at it, stale atomic
+/// temp files are always cleared, and the directory itself is removed only
+/// when it becomes empty (so external files placed there by the user survive).
+pub(crate) fn prune_managed_tls_files(dir: &Path, cert: Option<&str>, key: Option<&str>) {
+    // A saved path may spell the managed file differently: a symlink alias,
+    // `..` segments, a canonicalized temp path (`/var` vs `/private/var`), or
+    // case-only differences on a case-insensitive volume. Compare file identity
+    // (canonical path, and dev/inode on Unix) so aliases never delete the file
+    // the settings still reference.
+    let same_file = |candidate: &Path, managed: &Path| -> bool {
+        if candidate == managed {
+            return true;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if let (Ok(left), Ok(right)) =
+                (std::fs::metadata(candidate), std::fs::metadata(managed))
+                && left.dev() == right.dev()
+                && left.ino() == right.ino()
+            {
+                return true;
+            }
+        }
+        match (
+            std::fs::canonicalize(candidate),
+            std::fs::canonicalize(managed),
+        ) {
+            (Ok(left), Ok(right)) => left == right,
+            _ => false,
+        }
+    };
+    let keeps = |value: Option<&str>, name: &str| {
+        value.is_some_and(|path| same_file(Path::new(path), &dir.join(name)))
+    };
+    for (name, keep) in [
+        ("cert.pem", keeps(cert, "cert.pem")),
+        ("key.pem", keeps(key, "key.pem")),
+    ] {
+        let _ = std::fs::remove_file(dir.join(format!("{name}.tmp")));
+        if !keep {
+            let _ = std::fs::remove_file(dir.join(name));
+        }
     }
     let _ = std::fs::remove_dir(dir);
 }
@@ -347,11 +491,14 @@ pub(super) fn resolve_tls_settings(
     key_upload: Option<&[u8]>,
     current: &(Option<PathBuf>, Option<PathBuf>),
     tls_dir: &Path,
-) -> Result<ResolvedTls, String> {
+) -> Result<ResolvedTls, SettingsFormError> {
     let clear = form_checkbox(form, "tls_clear");
     if clear {
         if cert_upload.is_some() || key_upload.is_some() {
-            return Err("不要同时选择 TLS 文件和移除配置".to_string());
+            return Err(SettingsFormError::field(
+                "不要同时选择 TLS 文件和移除配置",
+                "tls_cert_path",
+            ));
         }
         return Ok(ResolvedTls {
             cert: None,
@@ -369,41 +516,42 @@ pub(super) fn resolve_tls_settings(
         None => current.1.clone(),
         Some(value) => value.clone(),
     };
-    for (label, submitted, current_value, uploading) in [
-        ("TLS 证书", &cert_field, &current.0, cert_upload.is_some()),
-        ("TLS 私钥", &key_field, &current.1, key_upload.is_some()),
-    ] {
-        if !uploading {
-            continue;
-        }
-        if let Some(Some(path)) = submitted
-            && current_value.as_deref() != Some(path.as_path())
-        {
-            return Err(format!("{label}不能既填路径又上传文件，请刷新页面后重试。"));
-        }
-    }
+    ensure_single_tls_value(
+        &cert_field,
+        cert_upload.is_some(),
+        &current.0,
+        "TLS 证书",
+        "tls_cert_path",
+    )?;
+    ensure_single_tls_value(
+        &key_field,
+        key_upload.is_some(),
+        &current.1,
+        "TLS 私钥",
+        "tls_key_path",
+    )?;
     if cert_upload.is_none() && key_upload.is_none() {
-        if manual_cert.is_none() && manual_key.is_none() {
-            return Ok(ResolvedTls {
-                cert: None,
-                key: None,
-                uploaded: Vec::new(),
-            });
-        }
-        let (Some(cert), Some(key)) = (&manual_cert, &manual_key) else {
-            return Err("启用 TLS 需要同时提供证书和私钥".to_string());
-        };
-        if let Err(error) = load_tls(cert, key) {
-            return Err(format!("TLS 配置无效：{error}"));
-        }
-        return Ok(ResolvedTls {
-            cert: Some(cert.to_string_lossy().to_string()),
-            key: Some(key.to_string_lossy().to_string()),
-            uploaded: Vec::new(),
-        });
+        return resolve_manual_tls(manual_cert, manual_key);
     }
-    std::fs::create_dir_all(tls_dir)
-        .map_err(|error| format!("无法创建 TLS 配置目录 {}：{error}", tls_dir.display()))?;
+    resolve_uploaded_tls(cert_upload, key_upload, manual_cert, manual_key, tls_dir)
+}
+
+/// Resolve an upload branch: write the temporary files, validate the resulting
+/// pair, then move the uploaded slots into place. Temporary files are removed
+/// on every failure path.
+fn resolve_uploaded_tls(
+    cert_upload: Option<&[u8]>,
+    key_upload: Option<&[u8]>,
+    manual_cert: Option<PathBuf>,
+    manual_key: Option<PathBuf>,
+    tls_dir: &Path,
+) -> Result<ResolvedTls, SettingsFormError> {
+    std::fs::create_dir_all(tls_dir).map_err(|error| {
+        SettingsFormError::field(
+            format!("无法创建 TLS 配置目录 {}：{error}", tls_dir.display()),
+            "tls_cert_path",
+        )
+    })?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -418,15 +566,23 @@ pub(super) fn resolve_tls_settings(
         let _ = std::fs::remove_file(&key_tmp);
     };
     if let Some(bytes) = cert_upload
-        && let Err(error) = fsutil::write_private(&cert_tmp, bytes)
-            .map_err(|error| format!("无法写入 {}：{error}", cert_tmp.display()))
+        && let Err(error) = fsutil::write_private(&cert_tmp, bytes).map_err(|error| {
+            SettingsFormError::field(
+                format!("无法写入 {}：{error}", cert_tmp.display()),
+                "tls_cert_path",
+            )
+        })
     {
         cleanup();
         return Err(error);
     }
     if let Some(bytes) = key_upload
-        && let Err(error) = fsutil::write_private(&key_tmp, bytes)
-            .map_err(|error| format!("无法写入 {}：{error}", key_tmp.display()))
+        && let Err(error) = fsutil::write_private(&key_tmp, bytes).map_err(|error| {
+            SettingsFormError::field(
+                format!("无法写入 {}：{error}", key_tmp.display()),
+                "tls_key_path",
+            )
+        })
     {
         cleanup();
         return Err(error);
@@ -437,7 +593,10 @@ pub(super) fn resolve_tls_settings(
         existing.clone()
     } else {
         cleanup();
-        return Err("启用 TLS 需要同时提供证书和私钥".to_string());
+        return Err(SettingsFormError::field(
+            "启用 TLS 需要同时提供证书和私钥",
+            "tls_cert_path",
+        ));
     };
     let key_check = if key_upload.is_some() {
         key_tmp.clone()
@@ -445,24 +604,32 @@ pub(super) fn resolve_tls_settings(
         existing.clone()
     } else {
         cleanup();
-        return Err("启用 TLS 需要同时提供证书和私钥".to_string());
+        return Err(SettingsFormError::field(
+            "启用 TLS 需要同时提供证书和私钥",
+            "tls_cert_path",
+        ));
     };
     if let Err(error) = load_tls(&cert_check, &key_check) {
         cleanup();
-        return Err(format!("TLS 配置无效：{error}"));
+        return Err(SettingsFormError::field(
+            format!("TLS 配置无效：{error}"),
+            "tls_cert_path",
+        ));
     }
     let final_cert = if cert_upload.is_some() {
         let _ = std::fs::remove_file(&cert_final);
-        std::fs::rename(&cert_tmp, &cert_final)
-            .map_err(|error| format!("无法保存 TLS 证书：{error}"))?;
+        std::fs::rename(&cert_tmp, &cert_final).map_err(|error| {
+            SettingsFormError::field(format!("无法保存 TLS 证书：{error}"), "tls_cert_path")
+        })?;
         cert_final.clone()
     } else {
         manual_cert.unwrap_or_else(|| cert_final.clone())
     };
     let final_key = if key_upload.is_some() {
         let _ = std::fs::remove_file(&key_final);
-        std::fs::rename(&key_tmp, &key_final)
-            .map_err(|error| format!("无法保存 TLS 私钥：{error}"))?;
+        std::fs::rename(&key_tmp, &key_final).map_err(|error| {
+            SettingsFormError::field(format!("无法保存 TLS 私钥：{error}"), "tls_key_path")
+        })?;
         key_final.clone()
     } else {
         manual_key.unwrap_or_else(|| key_final.clone())
@@ -481,6 +648,61 @@ pub(super) fn resolve_tls_settings(
         cert: Some(cert_text),
         key: Some(key_text),
         uploaded,
+    })
+}
+
+/// A slot holds one value: a submitted path that differs from the currently
+/// saved value while a new file is also present is rejected instead of picking
+/// one silently. A path equal to the current value is the old-page echo of the
+/// stored managed path, so the upload replaces it.
+fn ensure_single_tls_value(
+    submitted: &Option<Option<PathBuf>>,
+    uploading: bool,
+    current_value: &Option<PathBuf>,
+    label: &str,
+    field: &str,
+) -> Result<(), SettingsFormError> {
+    if uploading
+        && let Some(Some(path)) = submitted
+        && current_value.as_deref() != Some(path.as_path())
+    {
+        return Err(SettingsFormError::field(
+            format!("{label}不能既填路径又上传文件，请刷新页面后重试。"),
+            field,
+        ));
+    }
+    Ok(())
+}
+
+/// Resolve the no-upload branch: kept paths must be complete and form a valid
+/// certificate/key pair; empty means TLS is off.
+fn resolve_manual_tls(
+    manual_cert: Option<PathBuf>,
+    manual_key: Option<PathBuf>,
+) -> Result<ResolvedTls, SettingsFormError> {
+    if manual_cert.is_none() && manual_key.is_none() {
+        return Ok(ResolvedTls {
+            cert: None,
+            key: None,
+            uploaded: Vec::new(),
+        });
+    }
+    let (Some(cert), Some(key)) = (&manual_cert, &manual_key) else {
+        return Err(SettingsFormError::field(
+            "启用 TLS 需要同时提供证书和私钥",
+            "tls_cert_path",
+        ));
+    };
+    if let Err(error) = load_tls(cert, key) {
+        return Err(SettingsFormError::field(
+            format!("TLS 配置无效：{error}"),
+            "tls_cert_path",
+        ));
+    }
+    Ok(ResolvedTls {
+        cert: Some(cert.to_string_lossy().to_string()),
+        key: Some(key.to_string_lossy().to_string()),
+        uploaded: Vec::new(),
     })
 }
 

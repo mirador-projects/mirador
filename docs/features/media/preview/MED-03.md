@@ -29,7 +29,7 @@ integration: tests/integration/media/preview.mjs
 | 全局查看器首屏 | 目录页加载完成 | `.media-viewer-host` 与 `dialog.media-viewer` 各 1；未挂载 `media` 岛；页面清单为 `appearance nav dirrows dirzip more totop scrollbar` | 集成 |
 | 适应窗口/1:1 | `0`、适应按钮、`1`、1:1 按钮 | fit 精确等于舞台 fit；1:1 为 100%、1200×900、偏移 0 | 集成 |
 | 按钮/键盘缩放 | `in/out`、`+/-/=/_` | 每次 ×/÷1.25；中心不变；百分比同步 | 集成 |
-| 工具条图标 | 图片模式打开查看器 | 适应窗口 `fit_screen`、旋转 `refresh`、网页全屏 `open_in_full`、原生全屏 `fullscreen`；网页全屏不再与适应窗口共用图标；子集包含 `open_in_full` | 集成 + 单元 |
+| 工具条图标 | 图片模式打开查看器 | 适应窗口 `fit_screen`、旋转 `refresh`、网页全屏 `open_in_full`、原生全屏 `fullscreen`；网页全屏不再与适应窗口共用图标；子集包含 `open_in_full` | 集成 |
 | 缩放上下限 | 连续放大/缩小 | 夹在 8×（800%）与 0.1×（10%），继续按不越界 | 集成 |
 | 旋转 | 旋转按钮、`r` | 每次 +90° 并清偏移；包围盒宽高互换、中心不变；循环回 0 | 集成 |
 | 方向键平移 | 方向键/Shift+方向键 | 20px/60px；每次覆盖两轴（只动对应轴） | 集成 |
@@ -50,17 +50,17 @@ integration: tests/integration/media/preview.mjs
 | 关闭动画 | 正常动效关闭 | 同步出现 `.is-closing`、140ms 动画运行、backdrop 0.14s；结束后清理 | 集成 |
 | 关闭兜底 | `animate()` 永不 resolve | 仍由 200ms 定时器关闭（实测 ≥150ms 且有限时间内完成） | 集成 |
 | Esc/背景/关闭按钮 | 三种关闭入口 | Esc 回焦当前行；背景/按钮回 body；背景点击关闭不导航 | 集成 |
-| 减动效 | `prefers-reduced-motion: reduce` | 无入场/关闭/遮罩动画；关闭同步且无 `.is-closing`；Esc 仍关闭并回焦 | 集成 + 单元静态 |
+| 减动效 | `prefers-reduced-motion: reduce` | 无入场/关闭/遮罩动画；关闭同步且无 `.is-closing`；Esc 仍关闭并回焦 | 浏览器 |
 | 模态 Tab | 连续 Tab 14 次 | 焦点只在 dialog 内或 body；不落到背景目录行/链接；可回到关闭/下一个媒体按钮 | 集成 |
 | 图片空格防滚动 | 图片模式按空格 | 不滚动内容卡/窗口、变换不变、`defaultPrevented=true` | 集成 |
 | 快速关闭重开 | 关闭后立即点另一行 | 旧关闭不生效，新条目保持打开 450ms 后仍显示新图 | 集成 |
 | 快速翻页 | 连按 3 次 PageDown | 最终条目与计数一致（4 / 11） | 集成 |
-| 静态契约 | app.js/app.css | 键名、控件 data-media、aria-modal/live/pressed、preload/playsinline/controls、140ms/200ms、reduced-motion CSS、touch-action、焦点样式 | 单元 |
+| 控制协议窄契约 | 嵌入 app.js | 10 个 `data-media` 动作名与 12 个可访问标签键（其余按钮/焦点/打印/动效行为由浏览器场景断言） | 单元（窄控制协议） |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/media/preview/MED-03/README.md`](../../../../tests/fixtures/media/preview/MED-03/README.md)（真实尺寸 PNG：1200×900、300×1200、32×32、1600×10、20000×10；真实 WebM/MP4/WAV/MP3；无效 `.mp4` 与坏 `.png`；另有只读 `readme.md` 非媒体行）。
-- 单元测试：[`tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs`](../../../../tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs)，校验内嵌 CSS 的全屏/减动效/触摸/焦点/图标选择器契约与内嵌 JS 的键名、控件、ARIA 标签、图标映射、140ms/200ms 关闭兜底、指针捕获与媒体属性。
+- 单元测试：[`tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs`](../../../../tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs)，只保留内嵌产物中稳定的控制协议窄契约：10 个 `data-media` 动作名与 12 个可访问按钮标签（含「预览 」前缀与 `1:1` 文本）。Wave 4.6 A7 删除了压缩 `app.js`/`app.css` 的键名、计时器、CSS 规则与媒体属性字面量匹配：键盘别名/空格/PageUp-PageDown、全屏两种模式、140ms/200ms 关闭兜底、减动效、打印隐藏、触摸手势、图标映射与 ARIA 动态状态全部由集成浏览器场景（`_preview-med03.mjs`、`_interaction-09.mjs`）断言；工具条焦点环与对话框无 outline 由 `_preview-med03.mjs` 的 Tab 焦点检查补充覆盖。
 - 集成测试：[`tests/integration/media/preview.mjs`](../../../../tests/integration/media/preview.mjs) 的 `MED-03`（实现于 `_preview-med03.mjs`），用真实 Chrome 的 CDP 指针/滚轮/触摸/键盘与 Fullscreen API 断言几何、变换、播放、焦点、工具条图标、全屏、关闭时序与减动效；音视频播放断言仅在浏览器 `canPlayType`/元数据可用时执行，否则仍断言原生元素与结构。
 - 实现入口：[`web/src/islands/media.tsx`](../../../../web/src/islands/media.tsx)（图片变换/工具条/舞台/dialog）、[`web/src/islands/media-hooks.ts`](../../../../web/src/islands/media-hooks.ts)（`useMediaTransform`、`useMediaGestures`、`useMediaKeys`、`useMediaClose`、`useFullscreen`、`useImageRefit`）、[`web/src/styles/base.css`](../../../../web/src/styles/base.css) 与 [`web/src/styles/m3.css`](../../../../web/src/styles/m3.css)（全屏/减动效/焦点/手势样式）。
 
@@ -72,8 +72,10 @@ integration: tests/integration/media/preview.mjs
 - **Esc 与原生全屏**：原生全屏中的第一次 Esc 由浏览器消费为退出全屏，不触发 dialog 的 cancel；对话框保持打开并在窗口模式重 fit；第二次 Esc 才关闭并回当前行焦点。
 - **空格交给原生控件**：焦点在媒体元素本身时，媒体查看器的 keydown 直接返回，不调用 `play/pause`；实际播放/暂停由 Chrome 原生控件决定（本机实测会切换）。测试只断言「媒体查看器未调用 JS play/pause 且焦点仍在媒体上」，避免绑定不同平台的原生空格行为。
 - **方向键不是累加**：方向键每次把对应轴设为步长并将另一轴归零；Shift 步长为 60px。若期望连续拖动式多轴累积需改产品行为与测试。
+- **快速连按 PageDown 的索引稳定**：播放列表索引在 hook 内维护同步 ref，`go()` 读取最新索引而非渲染闭包值；同一任务内连续 3 次 PageDown 不会被合并成一次（集成以同一任务内连续键盘事件验证快速翻页，其余单页/翻页仍用真实 CDP 按键）。
 - **Tab 的中间 body 停靠点**：模态 dialog 的 Tab 循环在最后一个按钮与第一个按钮之间会有一站 `document.body`；背景目录行/链接始终不可聚焦。这是浏览器对 `showModal` 的实测行为，测试允许 `BODY` 但不允许背景控件。
 - **全屏 API 需要用户手势**：无手势调用会被浏览器拒绝；集成通过真实指针/键盘点击触发，`requestFullscreen` 被拒或不存在时静默忽略，标签保持「全屏」。
-- **播放条件性**：音视频解码取决于浏览器（本机 Chrome 支持 WebM、MP4/H.264、WAV、MP3、M4A、FLAC、Opus）。测试只有在 `canPlayType` 与元数据加载成功时才断言真实播放、ended 重置与切换归零；否则记录边界并只断言原生元素与结构，避免跨平台误报。
-- **错误媒体源**：无效 MP4 的 `.mp4` 若内容全为无 NUL 文本会先被文本嗅探为源码页（见 MED-01），本夹具使用含 NUL 的无效二进制容器，确保进入 `video/mp4` 后由原生元素报解码错误；坏图片使用图片扩展强制二进制后的无效 PNG 字节，原生 `<img>` 报错但查看器不崩溃。
+- **播放条件性**：音视频解码取决于浏览器（本机 Chrome 支持 WebM、MP4/H.264、WAV、MP3、M4A、FLAC、Opus）。测试只有在 `canPlayType` 与元数据加载成功时才断言真实播放、ended 重置与切换归零；否则在日志输出可检索的 `SKIP` 行并只断言原生元素与结构，避免跨平台误报（不改 runner 计数）。
+- **错误媒体源**：D3 后音频/视频扩展始终按二进制原字节返回（即使字节为无 NUL 文本也不会再被嗅探为源码页，见 MED-01），无效 `.mp4` 会进入 `video/mp4` 由原生元素报解码错误；本夹具仍使用含 NUL 的无效二进制容器以贴近真实损坏文件，坏图片使用图片扩展强制二进制后的无效 PNG 字节，原生 `<img>` 报错但查看器不崩溃。
+- **静态契约在 A7 收敛后的边界**：键位处理、关闭动画时序、`preload`/`playsinline`/`controls`、图标映射、打印/减动效 CSS 与 `aria-modal`/`aria-live`/`aria-pressed` 均已由真实 Chrome 行为断言覆盖，不再用压缩产物字符串重复锁定；仅保留 `data-media` 动作名与按钮可访问标签这一跨 CSS/浏览器/辅助技术的协议。
 - **自动化前台提示**：关闭模态 `<dialog>` 后 headless 页面会落入后台，后续鼠标移动延迟约 5 秒并节流媒体元数据；测试辅助在真实指针/滚轮/触摸/键盘前调用 `Page.bringToFront`。这是测试环境行为，不是产品行为。

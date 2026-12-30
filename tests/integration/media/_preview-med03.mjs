@@ -3,13 +3,14 @@
 // Real binary + real Chrome. Images have known natural sizes; A/V samples are
 // real WAV/WebM/MP4 and playback assertions run only when the browser decodes
 // them (structural/native-element assertions always run).
-import { sleep, withServer } from '../../support/harness.mjs';
+import { withServer } from '../../support/harness.mjs';
 import {
   blockExternalPageImage, canPlay, clickControl, clickPoint, doubleClick, dragMouse,
   expectedFit, installKeyRecorder, lastKey, navigate, openRow, parseComputedMatrix,
   parseInlineTransform, pressEscape, pressKey, pressSpace, realClick, setReducedMotion,
-  setTouch, touchDrag, VIEWPORT, viewerState, waitClosed, waitFullscreen, waitInlineTransform,
-  waitMediaMounted, waitMetadata, waitOpen, waitSettled, waitStageWidth, waitUntil, wheel,
+  setTouch, settle, skipNote, touchDrag, VIEWPORT, viewerState, waitClosed, waitFullscreen,
+  waitInlineTransform, waitMediaMounted, waitMetadata, waitOpen, waitSettled, waitStageWidth,
+  waitUntil, wheel,
 } from './_preview-helpers.mjs';
 
 async function openAt(page, src) {
@@ -127,19 +128,24 @@ export async function runMed03(t, ctx) {
       await pressKey(page, '-', 'Minus', 189);
       await waitInlineTransform(page, { scale: 1, x: 0, y: 0, rotation: 0 });
       t.eq('MED-03 +/- keys zoom by the 1.25 step', (await viewerState(page)).scaleText === '100%', true);
+      await pressKey(page, '=', 'Equal', 187);
+      await waitInlineTransform(page, { scale: 1.25, x: 0, y: 0, rotation: 0 });
+      await pressKey(page, '_', 'Minus', 189, { shift: true });
+      await waitInlineTransform(page, { scale: 1, x: 0, y: 0, rotation: 0 });
+      t.eq('MED-03 = and _ alias keys zoom with the same 1.25 step', (await viewerState(page)).scaleText === '100%', true);
 
       // Max clamp 8 (800%).
       for (let press = 0; press < 16; press += 1) await pressKey(page, '+', 'Equal', 187);
       await waitInlineTransform(page, { scale: 8 }, { scale: 0.001 });
       await pressKey(page, '+', 'Equal', 187);
-      await sleep(80);
+      await settle(page);
       let clampedHigh = await viewerState(page);
       t.eq('MED-03 zoom clamps at 8x / 800%', parseInlineTransform(clampedHigh.image.inline).scale === 8 && clampedHigh.scaleText === '800%', true);
       // Min clamp 0.1 (10%).
       for (let press = 0; press < 34; press += 1) await pressKey(page, '-', 'Minus', 189);
       await waitInlineTransform(page, { scale: 0.1 }, { scale: 0.001 });
       await pressKey(page, '-', 'Minus', 189);
-      await sleep(80);
+      await settle(page);
       let clampedLow = await viewerState(page);
       t.eq('MED-03 zoom clamps at 0.1x / 10%', parseInlineTransform(clampedLow.image.inline).scale === 0.1 && clampedLow.scaleText === '10%', true);
 
@@ -164,6 +170,9 @@ export async function runMed03(t, ctx) {
       await pressKey(page, 'r', 'KeyR', 82);
       await waitInlineTransform(page, { rotation: 0 });
       t.eq('MED-03 r key cycles 90° rotations back to zero', (await currentTransform(page)).rotation, 0);
+      await pressKey(page, 'R', 'KeyR', 82, { shift: true });
+      await waitInlineTransform(page, { rotation: 90 });
+      t.eq('MED-03 uppercase R alias rotates 90°', (await currentTransform(page)).rotation, 90);
 
       // Arrow keys with Shift (60px) and without (20px).
       await pressKey(page, '0', 'Digit0', 48);
@@ -235,7 +244,7 @@ export async function runMed03(t, ctx) {
       const touchStyle = await page.evaluate(`(() => { const s = getComputedStyle(document.querySelector('.media-stage')); return { touchAction: s.touchAction, cursor: s.cursor }; })()`);
       t.eq('MED-03 media stage blocks native touch scrolling and shows grab cursor', touchStyle.touchAction === 'none' && touchStyle.cursor === 'grab', true);
       await setTouch(page, true);
-      await sleep(120);
+      await settle(page);
       await touchDrag(page, stageCenter.x, stageCenter.y, stageCenter.x + 70, stageCenter.y + 30);
       await waitInlineTransform(page, { scale: fit0, x: 70, y: 30, rotation: 0 });
       let touched = await viewerState(page);
@@ -337,12 +346,13 @@ export async function runMed03(t, ctx) {
           const tAfter = await page.evaluate(`document.querySelector('dialog.media-viewer video').currentTime`);
           t.eq('MED-03 Space on an ended video resets to 0 and plays again', restarted && tAfter < 0.45, true);
         } else {
+          skipNote('MED-03 ended-video restart', 'ended state was not reached before the timeout');
           t('MED-03 ended-video restart unavailable in this Chrome; structural path asserted', true);
         }
         // Focus on the media element itself hands Space to native controls.
         await page.evaluate(`(() => { const v = document.querySelector('dialog.media-viewer video'); v.pause(); v.focus(); window.__calls = []; })()`);
         await pressSpace(page);
-        await sleep(220);
+        await settle(page);
         const mediaFocus = await page.evaluate(`(() => { const v = document.querySelector('dialog.media-viewer video'); return { paused: v.paused, calls: window.__calls, active: document.activeElement?.tagName }; })()`);
         t.eq('MED-03 Space with focus on the media itself is left to native controls', mediaFocus.calls.length === 0 && mediaFocus.active === 'VIDEO', true);
         // Focus on a toolbar button activates that button, never the media.
@@ -364,6 +374,7 @@ export async function runMed03(t, ctx) {
         // the contract is paused+currentTime=0 on the new src, not detachment.
         t.eq('MED-03 PageDown pauses the old video and resets its currentTime', oldVideo.paused === true && oldVideo.t <= 0.01 && oldVideo.src === '/c-clip.mp4', true);
       } else {
+        skipNote('MED-03 video playback', 'WebM decode unavailable in this Chrome');
         t('MED-03 WebM decode unavailable in this Chrome; native element/attrs asserted', true);
         await pressKey(page, 'PageDown', 'PageDown', 34);
         await page.waitFor(`document.querySelector('dialog.media-viewer .media-name')?.textContent === 'c-clip.mp4'`, 3000);
@@ -393,6 +404,7 @@ export async function runMed03(t, ctx) {
         // Audio→audio switches reuse the <audio> node with a new src.
         t.eq('MED-03 PageDown pauses the old audio and resets its currentTime', oldAudio.paused === true && oldAudio.t <= 0.01 && oldAudio.src === '/j-tone.mp3', true);
       } else {
+        skipNote('MED-03 audio playback', 'WAV decode unavailable in this Chrome');
         t('MED-03 WAV decode unavailable in this Chrome; native element/attrs asserted', true);
       }
       await closeViaButton(page);
@@ -453,6 +465,11 @@ export async function runMed03(t, ctx) {
       await pressEscape(page);
       t.eq('MED-03 Esc in fullscreen exits fullscreen but keeps the dialog open', await waitFullscreen(page, false) && (await viewerState(page)).open === true, true);
       t.eq('MED-03 after Esc exit the fullscreen label returns to 全屏', await page.evaluate(`document.querySelector('[data-media="fullscreen"]')?.getAttribute('aria-label')`), '全屏');
+      await focusedDialog(page);
+      await pressKey(page, 'F', 'KeyF', 70, { shift: true });
+      t.eq('MED-03 uppercase F alias enters fullscreen', await waitFullscreen(page, true), true);
+      await pressEscape(page);
+      t.eq('MED-03 Esc after uppercase F exits fullscreen and keeps the dialog open', await waitFullscreen(page, false) && (await viewerState(page)).open === true, true);
       await pressEscape(page);
       t.eq('MED-03 second Esc closes the dialog and restores row focus', await waitClosed(page) && await focusHref(page, '/f-large.png'), true);
 
@@ -483,16 +500,22 @@ export async function runMed03(t, ctx) {
       await waitInlineTransform(page, { scale: webBeforeFit, x: 0, y: 0, rotation: 0 }, { scale: 0.006 });
       t.eq('MED-03 w toggles web fullscreen off and refits to the window',
         (await page.evaluate(`document.querySelector('[data-media="webfull"]').getAttribute('aria-pressed')`)) === 'false', true);
+      await focusedDialog(page);
+      await pressKey(page, 'W', 'KeyW', 87, { shift: true });
+      await page.waitFor(`document.querySelector('dialog.media-viewer')?.classList.contains('is-web-full') === true`, 3000);
+      t.eq('MED-03 uppercase W alias toggles web fullscreen on', await page.evaluate(`document.querySelector('[data-media="webfull"]').getAttribute('aria-pressed')`), 'true');
+      await pressKey(page, 'w', 'KeyW', 87);
+      await page.waitFor(`document.querySelector('dialog.media-viewer')?.classList.contains('is-web-full') === false`, 3000);
 
       // Rejected and unsupported Fullscreen API stay harmless.
       await page.evaluate(`(() => { window.__origRequestFullscreen = Element.prototype.requestFullscreen; Element.prototype.requestFullscreen = function () { return Promise.reject(new Error('denied')); }; })()`);
       await clickControl(page, 'fullscreen');
-      await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 150))`);
+      await settle(page);
       const rejectState = await page.evaluate(`(() => { const d = document.querySelector('dialog.media-viewer'); return { fullscreen: document.fullscreenElement, label: d.querySelector('[data-media="fullscreen"]').getAttribute('aria-label'), open: d.open }; })()`);
       t.eq('MED-03 rejected Fullscreen API keeps the window state without errors', rejectState.fullscreen === null && rejectState.label === '全屏' && rejectState.open === true, true);
       await page.evaluate(`(() => { Element.prototype.requestFullscreen = undefined; })()`);
       await clickControl(page, 'fullscreen');
-      await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 150))`);
+      await settle(page);
       const unsupportedState = await page.evaluate(`(() => { const d = document.querySelector('dialog.media-viewer'); return { fullscreen: document.fullscreenElement, label: d.querySelector('[data-media="fullscreen"]').getAttribute('aria-label'), open: d.open }; })()`);
       t.eq('MED-03 unsupported Fullscreen API keeps the window state without errors', unsupportedState.fullscreen === null && unsupportedState.label === '全屏' && unsupportedState.open === true, true);
       await page.evaluate(`(() => { Element.prototype.requestFullscreen = window.__origRequestFullscreen; })()`);
@@ -590,20 +613,26 @@ export async function runMed03(t, ctx) {
       const tabStops = [];
       for (let step = 0; step < 14; step += 1) {
         await pressKey(page, 'Tab', 'Tab', 9);
-        tabStops.push(await page.evaluate(`(() => { const a = document.activeElement; return { tag: a?.tagName || '', inside: !!a?.closest('dialog.media-viewer'), background: !!a?.closest('.dir-row, a.zoom'), label: a?.getAttribute?.('aria-label') || '' }; })()`));
+        tabStops.push(await page.evaluate(`(() => { const a = document.activeElement; const cs = a ? getComputedStyle(a) : null; return { tag: a?.tagName || '', inside: !!a?.closest('dialog.media-viewer'), background: !!a?.closest('.dir-row, a.zoom'), label: a?.getAttribute?.('aria-label') || '', mediaBtn: !!a?.closest('.media-btn'), visible: !!a?.matches?.(':focus-visible'), outlineStyle: cs?.outlineStyle || '', outlineWidth: cs ? parseFloat(cs.outlineWidth) : 0, outlineOffset: cs?.outlineOffset || '' }; })()`));
       }
       t.eq('MED-03 Tab stays inside the modal dialog (body between wraps, never a row/link)',
         tabStops.every((stop) => stop.background === false && (stop.inside || stop.tag === 'BODY'))
         && tabStops.some((stop) => stop.inside && stop.label === '关闭')
         && tabStops.some((stop) => stop.inside && stop.label === '下一个媒体'), true);
+      t.eq('MED-03 toolbar buttons get the visible focus ring while the focused dialog has no outline', [
+        tabStops.some((stop) => stop.mediaBtn && stop.visible && stop.outlineStyle === 'solid' && stop.outlineWidth >= 2 && stop.outlineOffset === '2px'),
+        tabStops.filter((stop) => stop.inside && stop.tag === 'BUTTON').every((stop) => stop.outlineStyle === 'solid' && stop.outlineWidth >= 2),
+      ], [true, true]);
       await focusedDialog(page);
+      t.eq('MED-03 focused media dialog suppresses its own outline', await page.evaluate(`getComputedStyle(document.querySelector('dialog.media-viewer')).outlineStyle`), 'none');
       await page.evaluate(`(() => { const card = document.querySelector('.content-card'); if (card) card.scrollTop = 24; window.__scrollBefore = { card: card?.scrollTop ?? 0, window: window.scrollY }; })()`);
+      const beforeSpace = await viewerState(page);
       await installKeyRecorder(page);
       await pressSpace(page);
-      await sleep(120);
+      await page.waitFor(`window.__mediaKeys?.length > 0 && window.__mediaKeys[window.__mediaKeys.length - 1].defaultPrevented === true`, 1500);
       const spaceOnImage = await page.evaluate(`(() => { const d = document.querySelector('dialog.media-viewer'); const card = document.querySelector('.content-card'); return { open: d.open, transform: d.querySelector('.media-image')?.style.transform, scrollCard: card?.scrollTop ?? 0, scrollWindow: window.scrollY, before: window.__scrollBefore, last: window.__mediaKeys?.[window.__mediaKeys.length - 1] ?? null }; })()`);
       t.eq('MED-03 Space on an image does not scroll or change the transform',
-        spaceOnImage.open === true && spaceOnImage.transform === (await viewerState(page)).image.inline
+        spaceOnImage.open === true && spaceOnImage.transform === beforeSpace.image.inline
         && spaceOnImage.scrollCard === spaceOnImage.before.card && spaceOnImage.scrollWindow === spaceOnImage.before.window
         && spaceOnImage.last?.key === ' ' && spaceOnImage.last?.defaultPrevented === true, true);
       await closeViaButton(page);
@@ -616,6 +645,8 @@ export async function runMed03(t, ctx) {
         document.querySelector('.dir-row[data-media-src="/g-tall.png"] a.nm').click();
         return { open: d.open, name: d.querySelector('.media-name')?.textContent };
       })()`);
+      // Real timer semantics: the stale close fallback is 200ms; prove the
+      // reopened viewer is still open after 450ms.
       await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 450))`);
       const raceAfter = await viewerState(page);
       t.eq('MED-03 close followed immediately by reopen keeps the new viewer open',
@@ -623,9 +654,16 @@ export async function runMed03(t, ctx) {
       await closeViaButton(page);
 
       // Rapid repeated PageDown: final index is stable and matches the playlist.
+      // Dispatch the three presses in one task so React cannot re-render or
+      // re-attach the key listener between them; stale closures would collapse
+      // the burst into a single step (CI caught this race).
       await openAt(page, '/a-broken.mp4');
       await focusedDialog(page);
-      for (let press = 0; press < 3; press += 1) await pressKey(page, 'PageDown', 'PageDown', 34);
+      await page.evaluate(`(() => {
+        for (let press = 0; press < 3; press += 1) {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', code: 'PageDown', bubbles: true, cancelable: true }));
+        }
+      })()`);
       t.eq('MED-03 rapid PageDown reaches the expected item/count without stale state',
         await page.waitFor(`document.querySelector('dialog.media-viewer .media-name')?.textContent === 'd-extreme.png'`, 3000)
         && (await viewerState(page)).count === '4 / 11', true);

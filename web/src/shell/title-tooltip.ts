@@ -13,6 +13,7 @@
  */
 import type { IslandCleanup } from '../types';
 import { FloatingTooltip } from '../ui/tooltip';
+import { ROUTE_CHANGE_EVENT } from '../islands/island-events';
 
 const TITLE_TOOLTIP_QUERY = '(hover: hover) and (min-width: 901px)';
 const TITLE_TOOLTIP_GAP = 8;
@@ -51,8 +52,8 @@ export function mountTitleTooltip(): IslandCleanup {
   window.addEventListener('scroll', tooltip.onScroll, { capture: true, passive: true, signal });
   window.addEventListener('resize', tooltip.onScroll, { signal });
   window.addEventListener('blur', tooltip.onScroll, { signal });
-  // Route changes replace the breadcrumb/title; never leave a stale bubble.
-  document.addEventListener('mirador:route-change', tooltip.onScroll, { signal });
+  // Route changes (`mirador:route-change`) replace the breadcrumb/title; never leave a stale bubble.
+  document.addEventListener(ROUTE_CHANGE_EVENT, tooltip.onScroll, { signal });
 
   document.addEventListener(
     'pointerover',

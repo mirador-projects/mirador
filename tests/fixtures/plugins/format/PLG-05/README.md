@@ -5,8 +5,7 @@
 
 ## 夹具内容
 
-`root/` 提供多候选目标：`data.json`、`data.json5`、`clean.ts`、`Sample.java`、`page.xhtml`、`notes.md`、`config.yaml`、
-`plain.txt`。可执行假工具与 manifest 在临时目录生成，用于观察 System(300)/Prettier(200)/Manifest(100)
+`root/` 提供多候选目标：`data.json`、`data.json5`、`Sample.java`、`page.xhtml`、`notes.md`、`plain.txt`。可执行假工具与 manifest 在临时目录生成，用于观察 System(300)/Prettier(200)/Manifest(100)
 的候选链和禁用后的候选变化。
 
 ## 覆盖分支

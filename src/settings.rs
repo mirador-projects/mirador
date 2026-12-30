@@ -5,7 +5,6 @@
 //! that saved file as the source of truth.
 
 use std::collections::{BTreeMap, HashSet};
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -16,46 +15,103 @@ use crate::fsutil::{self, AtomicFallback, LockMode, WriteMode};
 use crate::limits::{ArchiveLimits, FolderZipLimits, FormatLimits, Limits};
 use crate::roots::{RootEntry, RootMap, RootName, RootSet};
 
-/// Resolve the base configuration directory from an explicit
-/// `MIRADOR_CONFIG_DIR` value, falling back to the per-user project
-/// directories when the override is absent or blank.
+/// Single field table for ordinary scalar settings whose `Cli` field,
+/// `EffectiveSettings` field and `StoredSettings` field share a name and type.
 ///
-/// An existing directory is canonicalized so lock/instance/run identities do
-/// not split across symlinked path spellings; a missing directory keeps the
-/// caller's spelling so [`prepare_config_dir_from`] can create it.
-pub fn config_dir_from(raw: Option<&OsStr>) -> Option<PathBuf> {
-    let raw = match raw {
-        Some(value) if !value.to_string_lossy().trim().is_empty() => PathBuf::from(value),
-        _ => directories::ProjectDirs::from("", "", "mirador")?
-            .config_dir()
-            .to_path_buf(),
+/// The list drives `from_cli_roots`, `to_stored`, `explicit_flags` and the
+/// generic per-field part of `apply_stored`, so a new ordinary scalar setting
+/// only needs its two struct fields, its CLI field and one line here (plus the
+/// form/UI field if it is editable). Special fields with a different type or
+/// merge rule (`roots`, `plugins`, TLS `PathBuf`↔`String`, and the 1–5
+/// validated `archive_max_depth`) stay explicit next to the generated code.
+///
+/// `clone` lists `String` fields; `copy` lists integer/boolean fields so the
+/// generated code does not clone `Copy` values.
+macro_rules! scalar_settings {
+    (
+        clone: $($field:ident => $flag:literal),+ $(,)?;
+        copy: $($copy:ident => $copy_flag:literal),+ $(,)?
+    ) => {
+        impl EffectiveSettings {
+            pub fn from_cli_roots(cli: &Cli, roots: RootSet) -> Self {
+                Self {
+                    $($field: cli.$field.clone(),)+
+                    $($copy: cli.$copy,)+
+                    archive_max_depth: cli.archive_max_depth,
+                    plugins: BTreeMap::new(),
+                    roots,
+                    tls_cert: cli.tls_cert.clone(),
+                    tls_key: cli.tls_key.clone(),
+                }
+            }
+
+            pub fn to_stored(&self) -> StoredSettings {
+                StoredSettings {
+                    $($field: Some(self.$field.clone()),)+
+                    $($copy: Some(self.$copy),)+
+                    archive_max_depth: Some(self.archive_max_depth),
+                    plugins: self.plugins.clone(),
+                    roots: Some(self.roots.to_map()),
+                    tls_cert: self
+                        .tls_cert
+                        .as_ref()
+                        .map(|path| path.to_string_lossy().to_string()),
+                    tls_key: self
+                        .tls_key
+                        .as_ref()
+                        .map(|path| path.to_string_lossy().to_string()),
+                }
+            }
+        }
+
+        /// Command-line flag names present in the invocation (canonical clap field ids).
+        pub fn explicit_flags(args: &[String]) -> HashSet<&'static str> {
+            let mut flags = HashSet::new();
+            for raw in args.iter().skip(1) {
+                let name = raw.split('=').next().unwrap_or(raw);
+                let field = match name {
+                    "--root" => "root",
+                    $($flag => stringify!($field),)+
+                    $($copy_flag => stringify!($copy),)+
+                    "--archive-max-depth" => "archive_max_depth",
+                    "--tls-cert" => "tls_cert",
+                    "--tls-key" => "tls_key",
+                    _ => continue,
+                };
+                flags.insert(field);
+            }
+            flags
+        }
+
+        fn apply_stored_scalar_fields(
+            cli: &mut Cli,
+            stored: &StoredSettings,
+            explicit: &HashSet<&'static str>,
+        ) {
+            $(
+                if !explicit.contains(stringify!($field))
+                    && let Some(value) = stored.$field.clone()
+                {
+                    cli.$field = value;
+                }
+            )+
+            $(
+                if !explicit.contains(stringify!($copy))
+                    && let Some(value) = stored.$copy
+                {
+                    cli.$copy = value;
+                }
+            )+
+        }
     };
-    if raw.is_dir() {
-        std::fs::canonicalize(&raw).ok().or(Some(raw))
-    } else {
-        Some(raw)
-    }
 }
 
-pub fn config_dir() -> Option<PathBuf> {
-    let raw = std::env::var_os("MIRADOR_CONFIG_DIR");
-    config_dir_from(raw.as_deref())
-}
-
-/// Ensure the base config directory exists and return its canonical path so
-/// lock/instance/run identities do not split across symlinked path spellings.
-pub fn prepare_config_dir_from(raw: Option<&OsStr>) -> Option<PathBuf> {
-    let raw = config_dir_from(raw)?;
-    if std::fs::create_dir_all(&raw).is_err() {
-        return Some(raw);
-    }
-    std::fs::canonicalize(&raw).ok().or(Some(raw))
-}
-
-pub fn prepare_config_dir() -> Option<PathBuf> {
-    let raw = std::env::var_os("MIRADOR_CONFIG_DIR");
-    prepare_config_dir_from(raw.as_deref())
-}
+// The base config directory helpers live in the neutral `config_dir` module
+// so the plugin host can resolve the shared config dir without depending on
+// `settings`. Re-exported here to keep the existing public settings API.
+pub use crate::config_dir::{
+    config_dir, config_dir_from, prepare_config_dir, prepare_config_dir_from,
+};
 
 /// Display path of the shared `plugins.toml` inside an explicit config dir.
 pub fn plugins_path_display_in(dir: Option<&Path>) -> String {
@@ -158,89 +214,71 @@ impl EffectiveSettings {
     pub fn from_cli(cli: &Cli, root: &Path) -> Self {
         Self::from_cli_roots(cli, RootSet::single_default(root.to_path_buf()))
     }
+}
 
-    pub fn from_cli_roots(cli: &Cli, roots: RootSet) -> Self {
-        Self {
-            host: cli.host.clone(),
-            port: cli.port,
-            plugins: BTreeMap::new(),
-            roots,
-            max_preview: cli.max_preview.clone(),
-            export_max_bytes: cli.export_max_bytes.clone(),
-            export_max_pages: cli.export_max_pages,
-            export_max_depth: cli.export_max_depth,
-            archive_max_bytes: cli.archive_max_bytes.clone(),
-            archive_max_extracted_bytes: cli.archive_max_extracted_bytes.clone(),
-            archive_max_entries: cli.archive_max_entries,
-            archive_max_entry_bytes: cli.archive_max_entry_bytes.clone(),
-            archive_cache_bytes: cli.archive_cache_bytes.clone(),
-            folder_zip_max_bytes: cli.folder_zip_max_bytes.clone(),
-            format_max_output_bytes: cli.format_max_output_bytes.clone(),
-            format_max_concurrency: cli.format_max_concurrency,
-            archive_max_depth: cli.archive_max_depth,
-            tls_cert: cli.tls_cert.clone(),
-            tls_key: cli.tls_key.clone(),
-            verbose: cli.verbose,
-        }
-    }
+scalar_settings! {
+    clone:
+        host => "--host",
+        max_preview => "--max-preview",
+        export_max_bytes => "--export-max-bytes",
+        archive_max_bytes => "--archive-max-bytes",
+        archive_max_extracted_bytes => "--archive-max-extracted-bytes",
+        archive_max_entry_bytes => "--archive-max-entry-bytes",
+        archive_cache_bytes => "--archive-cache-bytes",
+        folder_zip_max_bytes => "--folder-zip-max-bytes",
+        format_max_output_bytes => "--format-max-output-bytes";
+    copy:
+        port => "--port",
+        export_max_pages => "--export-max-pages",
+        export_max_depth => "--export-max-depth",
+        archive_max_entries => "--archive-max-entries",
+        format_max_concurrency => "--format-max-concurrency",
+        verbose => "--verbose",
+}
 
-    pub fn to_stored(&self) -> StoredSettings {
-        StoredSettings {
-            host: Some(self.host.clone()),
-            port: Some(self.port),
-            plugins: self.plugins.clone(),
-            roots: Some(self.roots.to_map()),
-            max_preview: Some(self.max_preview.clone()),
-            export_max_bytes: Some(self.export_max_bytes.clone()),
-            export_max_pages: Some(self.export_max_pages),
-            export_max_depth: Some(self.export_max_depth),
-            archive_max_bytes: Some(self.archive_max_bytes.clone()),
-            archive_max_extracted_bytes: Some(self.archive_max_extracted_bytes.clone()),
-            archive_max_entries: Some(self.archive_max_entries),
-            archive_max_entry_bytes: Some(self.archive_max_entry_bytes.clone()),
-            archive_cache_bytes: Some(self.archive_cache_bytes.clone()),
-            folder_zip_max_bytes: Some(self.folder_zip_max_bytes.clone()),
-            format_max_output_bytes: Some(self.format_max_output_bytes.clone()),
-            format_max_concurrency: Some(self.format_max_concurrency),
-            archive_max_depth: Some(self.archive_max_depth),
-            tls_cert: self
-                .tls_cert
-                .as_ref()
-                .map(|path| path.to_string_lossy().to_string()),
-            tls_key: self
-                .tls_key
-                .as_ref()
-                .map(|path| path.to_string_lossy().to_string()),
-            verbose: Some(self.verbose),
+/// Overlay every scalar field that is present in `stored` onto `base`.
+///
+/// `skip` names fields whose merge rule is caller-specific (`roots`, and for
+/// the save-only snapshot also `plugins` / `tls_cert` / `tls_key`). Fields
+/// omitted from the serialized `stored` (None/empty) keep the base value.
+/// Shared by [`effective_from_stored`] and
+/// [`EffectiveSettings::overlay_stored`] so scalar overlay rules have one
+/// implementation.
+fn overlay_scalar_fields(
+    base: &EffectiveSettings,
+    stored: &StoredSettings,
+    skip: &[&str],
+) -> Option<EffectiveSettings> {
+    let mut value = serde_json::to_value(base).ok()?;
+    let saved = serde_json::to_value(stored).ok()?;
+    let target = value.as_object_mut()?;
+    for (key, item) in saved.as_object()? {
+        if skip.contains(&key.as_str()) || item.is_null() {
+            continue;
         }
+        target.insert(key.clone(), item.clone());
     }
+    serde_json::from_value(value).ok()
 }
 
 /// Rebuild the settings-page edit snapshot from `settings.toml` on disk,
 /// keeping the defaults for keys the file does not set. Used when a settings
 /// page is opened after another writer changed the file.
+///
+/// This is the settings-page edit rule (omitted plugins/TLS keep defaults;
+/// valid stored roots replace the ordered root list). The save-only snapshot
+/// uses [`EffectiveSettings::overlay_stored`] instead; the two intentionally
+/// differ for TLS clearing: `editor_setup` explicitly overlays stored TLS
+/// (including `None`) for the settings page (SET-10/D2 resolved).
 pub fn effective_from_stored(
     stored: &StoredSettings,
     defaults: &EffectiveSettings,
 ) -> EffectiveSettings {
-    let Ok(mut value) = serde_json::to_value(defaults) else {
-        return defaults.clone();
-    };
-    let Ok(saved) = serde_json::to_value(stored) else {
-        return defaults.clone();
-    };
-    if let (Some(target), Some(saved)) = (value.as_object_mut(), saved.as_object()) {
-        for (key, item) in saved {
-            // Roots are validated and ordered separately from the generic
-            // scalar overlay: stored `[roots]` is a name → path map while the
-            // effective snapshot uses an ordered root list.
-            if key == "roots" || key == "root" || item.is_null() {
-                continue;
-            }
-            target.insert(key.clone(), item.clone());
-        }
-    }
-    let mut effective = serde_json::from_value(value).unwrap_or_else(|_| defaults.clone());
+    // Roots are validated and ordered separately from the generic scalar
+    // overlay: stored `[roots]` is a name → path map while the effective
+    // snapshot uses an ordered root list.
+    let mut effective = overlay_scalar_fields(defaults, stored, &["roots", "root"])
+        .unwrap_or_else(|| defaults.clone());
     if let Some(map) = &stored.roots
         && let Some(roots) = root_set_from_map(map)
     {
@@ -262,6 +300,35 @@ pub fn root_set_from_map(map: &RootMap) -> Option<RootSet> {
 }
 
 impl EffectiveSettings {
+    /// Overlay a saved profile onto a running snapshot for a save-only edit.
+    ///
+    /// - Every scalar field set in `stored` wins; an unset scalar keeps this
+    ///   snapshot's current value.
+    /// - `plugins` always comes from `stored`, including an empty map (the form
+    ///   carries the complete effective plugin map, so an empty map replaces
+    ///   the snapshot rather than falling back).
+    /// - `tls_cert` / `tls_key` always come from `stored`, including `None`
+    ///   (clearing TLS on save-only removes it from the pending snapshot even
+    ///   before a restart; the settings page takes stored TLS as authoritative
+    ///   (SET-10/D2 resolved in `editor_setup`).
+    /// - `roots` comes from the caller's validated root set (the form's root
+    ///   list), not from `stored.roots` directly.
+    ///
+    /// This is deliberately distinct from [`effective_from_stored`]: that is
+    /// the settings-page edit snapshot (omitted plugins/TLS keep defaults).
+    pub fn overlay_stored(&self, stored: &StoredSettings, roots: RootSet) -> EffectiveSettings {
+        let mut effective =
+            overlay_scalar_fields(self, stored, &["roots", "plugins", "tls_cert", "tls_key"])
+                .unwrap_or_else(|| self.clone());
+        effective.plugins = stored.plugins.clone();
+        effective.roots = roots;
+        effective.tls_cert = stored.tls_cert.as_ref().map(PathBuf::from);
+        effective.tls_key = stored.tls_key.as_ref().map(PathBuf::from);
+        effective
+    }
+}
+
+impl EffectiveSettings {
     /// Parse and validate this profile's resource limits. Used by the main
     /// process and the on-demand settings process so both share one effective
     /// configuration; invalid persisted values fail loudly instead of being
@@ -272,6 +339,47 @@ impl EffectiveSettings {
 }
 
 impl StoredSettings {
+    /// Fill every unset scalar field from `defaults`; this is the settings
+    /// baseline merge used by the page editor. Caller-specific fields keep
+    /// their stored value unchanged:
+    ///
+    /// - `roots`: the editor substitutes the saved root list, else the running
+    ///   roots, else a single default root when it needs a baseline;
+    /// - `plugins`: stored overrides (including none) are shown as saved;
+    /// - `tls_cert` / `tls_key`: a cleared TLS state stays cleared and is not
+    ///   refilled from defaults (stored TLS is authoritative on the settings page,
+    ///   SET-10/D2 resolved in `editor_setup`).
+    ///
+    /// `host`, `port`, preview/export limits, archive/format limits,
+    /// `archive_max_depth` and `verbose` fall back to `defaults` when unset.
+    pub fn with_defaults(&self, defaults: &StoredSettings) -> StoredSettings {
+        let Ok(mut value) = serde_json::to_value(self) else {
+            return self.clone();
+        };
+        let Ok(default_values) = serde_json::to_value(defaults) else {
+            return self.clone();
+        };
+        if let (Some(current), Some(defaults_obj)) =
+            (value.as_object_mut(), default_values.as_object())
+        {
+            for (key, item) in defaults_obj {
+                if matches!(key.as_str(), "roots" | "plugins" | "tls_cert" | "tls_key") {
+                    continue;
+                }
+                if !current.contains_key(key) {
+                    current.insert(key.clone(), item.clone());
+                }
+            }
+        }
+        let mut filled = serde_json::from_value(value).unwrap_or_else(|_| self.clone());
+        // Special fields are never defaulted here; callers handle them.
+        filled.plugins = self.plugins.clone();
+        filled.roots = self.roots.clone();
+        filled.tls_cert = self.tls_cert.clone();
+        filled.tls_key = self.tls_key.clone();
+        filled
+    }
+
     /// Parse and validate the resource-limit fields. Missing fields fall back
     /// to the built-in defaults (older `settings.toml` files keep working);
     /// explicit zero or malformed values are rejected.
@@ -280,7 +388,7 @@ impl StoredSettings {
         let size = |raw: &Option<String>, flag: &str, fallback: u64| -> Result<u64, String> {
             match raw.as_deref() {
                 Some(raw) => {
-                    crate::cli::parse_size_for(raw, flag).map_err(|error| error.to_string())
+                    crate::limits::parse_size_for(raw, flag).map_err(|error| error.to_string())
                 }
                 None => Ok(fallback),
             }
@@ -578,115 +686,14 @@ pub fn save_stored_to_if_revision(
     lock.write(path, settings)
 }
 
-/// Command-line flag names present in the invocation (canonical clap field ids).
-pub fn explicit_flags(args: &[String]) -> HashSet<&'static str> {
-    let mut flags = HashSet::new();
-    for raw in args.iter().skip(1) {
-        let name = raw.split('=').next().unwrap_or(raw);
-        let field = match name {
-            "--host" => "host",
-            "--port" => "port",
-            "--root" => "root",
-            "--max-preview" => "max_preview",
-            "--export-max-bytes" => "export_max_bytes",
-            "--export-max-pages" => "export_max_pages",
-            "--export-max-depth" => "export_max_depth",
-            "--archive-max-bytes" => "archive_max_bytes",
-            "--archive-max-extracted-bytes" => "archive_max_extracted_bytes",
-            "--archive-max-entries" => "archive_max_entries",
-            "--archive-max-entry-bytes" => "archive_max_entry_bytes",
-            "--archive-cache-bytes" => "archive_cache_bytes",
-            "--folder-zip-max-bytes" => "folder_zip_max_bytes",
-            "--format-max-output-bytes" => "format_max_output_bytes",
-            "--format-max-concurrency" => "format_max_concurrency",
-            "--archive-max-depth" => "archive_max_depth",
-            "--tls-cert" => "tls_cert",
-            "--tls-key" => "tls_key",
-            "--verbose" => "verbose",
-            _ => continue,
-        };
-        flags.insert(field);
-    }
-    flags
-}
-
-/// Apply stored service and preview values only where the current invocation
-/// did not pass the flag.
-fn apply_stored_service(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&'static str>) {
-    if !explicit.contains("host")
-        && let Some(host) = &stored.host
-    {
-        cli.host = host.clone();
-    }
-    if !explicit.contains("port")
-        && let Some(port) = stored.port
-    {
-        cli.port = port;
-    }
-    if !explicit.contains("max_preview")
-        && let Some(max_preview) = &stored.max_preview
-    {
-        cli.max_preview = max_preview.clone();
-    }
-    if !explicit.contains("export_max_bytes")
-        && let Some(export_max_bytes) = &stored.export_max_bytes
-    {
-        cli.export_max_bytes = export_max_bytes.clone();
-    }
-    if !explicit.contains("export_max_pages")
-        && let Some(export_max_pages) = stored.export_max_pages
-    {
-        cli.export_max_pages = export_max_pages;
-    }
-    if !explicit.contains("export_max_depth")
-        && let Some(export_max_depth) = stored.export_max_depth
-    {
-        cli.export_max_depth = export_max_depth;
-    }
-}
-
-/// Apply stored resource limits, TLS and runtime flags.
-fn apply_stored_limits(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&'static str>) {
-    if !explicit.contains("archive_max_bytes")
-        && let Some(value) = &stored.archive_max_bytes
-    {
-        cli.archive_max_bytes = value.clone();
-    }
-    if !explicit.contains("archive_max_extracted_bytes")
-        && let Some(value) = &stored.archive_max_extracted_bytes
-    {
-        cli.archive_max_extracted_bytes = value.clone();
-    }
-    if !explicit.contains("archive_max_entries")
-        && let Some(value) = stored.archive_max_entries
-    {
-        cli.archive_max_entries = value;
-    }
-    if !explicit.contains("archive_max_entry_bytes")
-        && let Some(value) = &stored.archive_max_entry_bytes
-    {
-        cli.archive_max_entry_bytes = value.clone();
-    }
-    if !explicit.contains("archive_cache_bytes")
-        && let Some(value) = &stored.archive_cache_bytes
-    {
-        cli.archive_cache_bytes = value.clone();
-    }
-    if !explicit.contains("folder_zip_max_bytes")
-        && let Some(value) = &stored.folder_zip_max_bytes
-    {
-        cli.folder_zip_max_bytes = value.clone();
-    }
-    if !explicit.contains("format_max_output_bytes")
-        && let Some(value) = &stored.format_max_output_bytes
-    {
-        cli.format_max_output_bytes = value.clone();
-    }
-    if !explicit.contains("format_max_concurrency")
-        && let Some(value) = stored.format_max_concurrency
-    {
-        cli.format_max_concurrency = value;
-    }
+/// Apply stored values only where the current invocation did not pass the flag.
+///
+/// Ordinary scalar fields are handled by the generated
+/// `apply_stored_scalar_fields` from the single [`scalar_settings!`] table;
+/// the validated archive depth and TLS path conversion keep their explicit
+/// rules below.
+pub fn apply_stored(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&'static str>) {
+    apply_stored_scalar_fields(cli, stored, explicit);
     if !explicit.contains("archive_max_depth")
         && let Some(archive_max_depth) = stored.archive_max_depth
         && (1..=5).contains(&archive_max_depth)
@@ -703,17 +710,6 @@ fn apply_stored_limits(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSe
     {
         cli.tls_key = Some(PathBuf::from(key));
     }
-    if !explicit.contains("verbose")
-        && let Some(verbose) = stored.verbose
-    {
-        cli.verbose = verbose;
-    }
-}
-
-/// Apply stored values only where the current invocation did not pass the flag.
-pub fn apply_stored(cli: &mut Cli, stored: &StoredSettings, explicit: &HashSet<&'static str>) {
-    apply_stored_service(cli, stored, explicit);
-    apply_stored_limits(cli, stored, explicit);
 }
 
 /// Decide this run's ordered root set.

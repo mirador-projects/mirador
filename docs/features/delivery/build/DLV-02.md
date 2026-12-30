@@ -19,11 +19,11 @@ Release（`.github/workflows/release.yml`）由 `v*` tag 触发，构建 4 个�
 
 | 分支 | 条件 | 期望 | 自动化 |
 |---|---|---|---|
-| 版本固定 | 仓库文件/CI/Release | rust-toolchain、CI、Release 都为 1.101.0；Node 由 `.node-version` 提供 | 单元静态 + 集成（rustc） |
+| 版本固定 | 仓库文件/CI/Release | rust-toolchain、CI、Release 都为 1.101.0；Node 由 `.node-version` 提供 | 单元 + 静态 + 集成（rustc） |
 | MSRV | msrv job | 1.93.0 单独安装；`cargo +1.93.0 check --locked --all-targets` | 静态 + CI |
 | PR 矩阵 | pull_request | Ubuntu + Windows；Linux 才跑 fmt/clippy/集成/PTY/perf/smoke | 静态 |
 | docs-only | 只改 docs/ 或根 Markdown | 只跑文档链接 job，代码 job 跳过 | 静态 |
-| 发布目标 | tag `v*` | 4 个目标均构建、smoke、打包、上传 | 静态/CI Release |
+| 发布目标 | tag `v*` | 4 个目标均构建、smoke、打包、上传 | 静态 + CI |
 | 发布校验 | tag 与 Cargo 版本不一致 | publish 步骤失败 | 静态 |
 | 产物冒烟 | release 二进制 | 目录、Markdown、资产、下载、CSP、nosniff 检查 | 集成（smoke-artifact.sh） |
 
@@ -31,11 +31,12 @@ Release（`.github/workflows/release.yml`）由 `v*` tag 触发，构建 4 个�
 
 - 夹具：[`tests/fixtures/delivery/build/DLV-02/README.md`](../../../../tests/fixtures/delivery/build/DLV-02/README.md)。
 - 单元测试：`tests/unit_delivery.rs::build::dlv_02_toolchain_and_ci`（解析 Cargo/rust-toolchain/.node-version/CI/Release）。
-- 集成测试：`tests/integration/delivery/build.mjs` 的 `DLV-02`（真实 rustc 版本、工作流固定版本、`smoke-artifact.sh` 运行）。
+- 集成测试：`tests/integration/delivery/build.mjs` 的 `DLV-02`（真实 rustc 版本、工作流固定版本、显式对 `target/release/mirador` 运行 `smoke-artifact.sh`）。
 - 实现入口：[`rust-toolchain.toml`](../../../../rust-toolchain.toml)、[`.node-version`](../../../../.node-version)、[`Cargo.toml`](../../../../Cargo.toml)、[`.github/workflows/ci.yml`](../../../../.github/workflows/ci.yml)、[`.github/workflows/release.yml`](../../../../.github/workflows/release.yml)、[`tests/smoke-artifact.sh`](../../../../tests/smoke-artifact.sh)。
 
 ## 已知边界
 
 - macOS 测试仍不在 PR CI 矩阵中（runner 容量限制）；macOS 由本地开发与 Release 构建覆盖。
+- 产物冒烟场景显式使用 `target/release/mirador`（不回退 debug）；`run-all.sh` 在功能集成前构建 release，单独运行 DLV-02 需先 `cargo build --release --locked`，缺失即失败。
 - Release 的 notes 由 GitHub 生成；不再从旧文档目录读取固定版本的发布说明。
 - 本地开发机若用 fnm 等工具自动读取 `.node-version`，需自行切换；核心固定的是 Rust 工具链与 CI 安装的 Node 版本。

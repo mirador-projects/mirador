@@ -1,57 +1,39 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::ffi::OsStr;
-use std::fmt::Write as _;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
-use anyhow::Context as _;
-use axum::Json;
 use axum::Router;
-use axum::body::Body;
-use axum::extract::{Multipart, Query, Request, State};
-use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
+use axum::extract::{Request, State};
+use axum::http::{Uri, header};
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::routing::{any, get};
-use axum::serve::Listener;
-use clap::Parser as _;
-use percent_encoding::{
-    AsciiSet, CONTROLS, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode,
-};
-use rustls::pki_types::pem::PemObject;
-use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio_util::io::ReaderStream;
 use tower_http::compression::CompressionLayer;
-use walkdir::WalkDir;
 
-use crate::archive::{self, ArchiveRequest, ArchiveStore, Extracted};
-use crate::assets::{APP_CSS, APP_JS, HIGHLIGHT_CSS, MARKDOWN_CSS};
-use crate::cli::Cli;
-use crate::encoding;
-use crate::file_icons;
-use crate::html_escape::{escape_html, escape_html_into};
-use crate::instance::{self, RuntimeContext};
+use crate::archive::{self, ArchiveStore};
+use crate::instance::RuntimeContext;
 use crate::limits::Limits;
-use crate::plugin::{self, FormatEngine, PluginHost};
-use crate::render::render_markdown_mounted;
-use crate::roots::{RootEntry, RootSet};
-use crate::server::html_files::{self as html_plugin, FetchKind, fetch_kind};
-use crate::server::media_files as media_plugin;
-use crate::settings::{self, EffectiveSettings, StoredSettings};
-use crate::settings_link;
+use crate::plugin::PluginHost;
+use crate::roots::RootSet;
+use crate::settings::{EffectiveSettings, StoredSettings};
 use crate::util::random_hex;
 
+mod addr;
 mod app_shell;
+mod archive_access;
 mod archive_unlock;
+mod archive_walk;
 mod asset_routes;
 mod boot;
 mod browse;
 mod content;
 mod dirzip;
 mod document;
+mod export_route;
+mod file_service;
+mod format_route;
 mod html_files;
 mod http;
 mod media_files;
@@ -66,52 +48,19 @@ mod settings_help;
 mod settings_runtime;
 mod settings_ui;
 mod source;
+mod state;
 mod tls;
 mod url;
 pub use boot::run;
-use boot::{format_addr, shutdown_signal};
-use browse::{handle_archive, list_dir};
-use content::{format_source, html_document, offline_package, render_page, serve_file, serve_raw};
-use dirzip::{directory_zip, serve_dir_zip_token};
-use mime::*;
+use format_route::format_source;
 use nav::nav;
-use page::{
-    Page, PageAction, PageHead, PageKind, PageMeta, PagePayload, error_page, error_page_titled,
-    gap_crumb_html, html_page, icon, instance_info_html, island_head_html, page_crumbs,
-    topbar_html,
-};
-use paths::*;
-use routing::{handle, handle_file};
+use routing::handle;
 pub use settings_ui::{
     GLOBAL_SETTINGS_CODE, global_settings_app, run_global_settings_process, run_settings_process,
     settings_app,
 };
-use source::source_page;
-use tls::TlsListener;
 pub use tls::load_tls;
-use url::*;
-
-use http::{
-    empty_response, file_response, html_response, json_response, plain_error, redirect, see_other,
-    see_other_with_headers, text_response,
-};
-
-const IMAGE_EXT: &[&str] = &[
-    "png", "jpg", "jpeg", "gif", "svg", "webp", "bmp", "ico", "avif",
-];
-const PATH_SEGMENT_SET: &AsciiSet = &CONTROLS
-    .add(b' ')
-    .add(b'"')
-    .add(b'#')
-    .add(b'<')
-    .add(b'>')
-    .add(b'?')
-    .add(b'`')
-    .add(b'{')
-    .add(b'}')
-    .add(b'%')
-    .add(b'/')
-    .add(b'\\');
+pub use url::{encode_path, encode_segment};
 
 /// Source pages above this size are still rendered in full, but split into
 /// fixed-height chunks so `content-visibility: auto` can skip offscreen layout
@@ -206,38 +155,8 @@ pub struct AppState {
     pub archives: ArchiveStore,
     /// Cookie-scoped in-memory unlock grants for encrypted archives (#215).
     pub archive_unlocks: archive::ArchiveUnlocks,
-    zip_tokens: Arc<Mutex<HashMap<String, ZipToken>>>,
-    /// Rendered Markdown cache. The key includes the root name so two roots
-    /// that mount the same physical directory never share prefixed HTML.
-    cache: Arc<Mutex<HashMap<(String, PathBuf), CacheEntry>>>,
-}
-
-/// A folder zip that has been built into the system temp directory and waits
-/// for the browser to fetch it. Dropping the entry deletes the temp file.
-struct ZipToken {
-    /// Name of the root that created this token; one-time tokens never cross
-    /// roots even when two roots share the same relative path.
-    root: String,
-    rel: String,
-    name: String,
-    path: tempfile::TempPath,
-    expires: Instant,
-    created: Instant,
-    size: u64,
-}
-
-const ZIP_TOKEN_TTL: Duration = Duration::from_secs(600);
-const MAX_ZIP_TOKENS: usize = 8;
-
-#[derive(Debug, Clone)]
-struct CacheEntry {
-    mtime: SystemTime,
-    size: u64,
-    rel: String,
-    encoding: String,
-    charset: String,
-    lines: usize,
-    html: String,
+    zip_tokens: state::ZipTokenPool,
+    cache: state::MarkdownCache,
 }
 
 impl AppState {
@@ -261,8 +180,8 @@ impl AppState {
             tls: false,
             archives: ArchiveStore::new(),
             archive_unlocks: archive::ArchiveUnlocks::new(),
-            zip_tokens: Arc::new(Mutex::new(HashMap::new())),
-            cache: Arc::new(Mutex::new(HashMap::new())),
+            zip_tokens: state::ZipTokenPool::new(),
+            cache: state::MarkdownCache::new(),
         }
     }
 
@@ -315,49 +234,6 @@ impl AppState {
     pub fn with_plugins(mut self, plugins: Arc<PluginHost>) -> Self {
         self.plugins = plugins;
         self
-    }
-
-    fn store_zip_token(
-        &self,
-        root: &str,
-        rel: &str,
-        name: String,
-        path: tempfile::TempPath,
-        size: u64,
-    ) -> Option<String> {
-        let max_bytes = self.limits.folder_zip.max_bytes;
-        if size > max_bytes {
-            return None;
-        }
-        let token = random_nonce();
-        let now = Instant::now();
-        let mut tokens = self.zip_tokens.lock().unwrap();
-        tokens.retain(|_, entry| entry.expires > now);
-        while tokens.len() >= MAX_ZIP_TOKENS
-            || tokens.values().map(|entry| entry.size).sum::<u64>() + size > max_bytes
-        {
-            let Some(oldest) = tokens
-                .iter()
-                .min_by_key(|(_, entry)| entry.created)
-                .map(|(key, _)| key.clone())
-            else {
-                break;
-            };
-            tokens.remove(&oldest);
-        }
-        tokens.insert(
-            token.clone(),
-            ZipToken {
-                root: root.to_string(),
-                rel: rel.to_string(),
-                name,
-                path,
-                expires: now + ZIP_TOKEN_TTL,
-                created: now,
-                size,
-            },
-        );
-        Some(token)
     }
 }
 
@@ -462,10 +338,8 @@ fn loggable_uri(uri: &Uri) -> String {
     format!("{}?{}", uri.path(), redacted)
 }
 
-const INTERNAL_QUERY_KEY: &str = "__mirador";
-
 fn internal_marker(query: &HashMap<String, String>) -> Option<&str> {
-    query.get(INTERNAL_QUERY_KEY).map(String::as_str)
+    query.get(url::INTERNAL_QUERY_KEY).map(String::as_str)
 }
 
 /// Strict Content-Security-Policy shared by every mirador page shell: script

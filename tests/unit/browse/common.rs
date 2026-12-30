@@ -89,6 +89,9 @@ pub fn app_state(root: &Path) -> AppState {
     AppState::new(canonical(root), 0)
 }
 
+/// Exact sandbox CSP carried by every `image/svg+xml` response.
+pub const SVG_SANDBOX_CSP: &str = "sandbox allow-top-navigation-by-user-activation";
+
 pub fn with_max_preview(root: &Path, max_preview: u64) -> AppState {
     AppState::new(canonical(root), max_preview)
 }

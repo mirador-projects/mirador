@@ -573,6 +573,9 @@ async fn file_icon_inventory_and_icon_markup_contract() {
         (".gitignore", "settings"),
         (".gitmodules", "settings"),
         (".gitattributes", "settings"),
+        (".editorconfig", "settings"),
+        (".npmrc", "settings"),
+        (".nvmrc", "settings"),
         ("Cargo.lock", "toml"),
     ] {
         let row = dir
@@ -631,6 +634,19 @@ async fn ui_icon_spans_keep_buttons_text_clean_and_use_data_icon() {
         doc.contains("data-icon=\"info\" aria-hidden=\"true\"></span>"),
         "{doc}"
     );
+    // Old icon keys never leak into rendered markup; they map to Symbols names.
+    for old in [
+        "data-icon=\"panel\"",
+        "data-icon=\"copy\"",
+        "data-icon=\"more\"",
+        "data-icon=\"book\"",
+        "data-icon=\"open-in-full\"",
+    ] {
+        assert!(
+            !doc.contains(old),
+            "old icon key leaked into doc markup: {old}"
+        );
+    }
     // Icon spans contain no ligature text; the glyph name lives in data-icon.
     let mut cursor = 0usize;
     let mut checked = 0usize;
@@ -648,9 +664,24 @@ async fn ui_icon_spans_keep_buttons_text_clean_and_use_data_icon() {
     }
     assert!(checked > 5, "expected icon spans, got {checked}");
 
+    // Directory rows use the old `more` key rendered as more_vert.
+    let (_, raw_markdown) = html(app.clone(), "/doc-plain.md?raw=1").await;
+    assert!(
+        raw_markdown.contains("data-icon=\"visibility\""),
+        "old book key renders as visibility: {raw_markdown}"
+    );
+    assert!(
+        !raw_markdown.contains("data-icon=\"book\""),
+        "{raw_markdown}"
+    );
     // Directory toolbar reuses the same data-icon span contract for swap_vert
     // and keeps the 排序 label as its text.
     let (_, dir) = html(app, "/").await;
+    assert!(
+        dir.contains("data-icon=\"more_vert\""),
+        "old more key renders as more_vert: {dir}"
+    );
+    assert!(!dir.contains("data-icon=\"more\""), "{dir}");
     assert!(
         dir.contains(
             "class=\"dir-sort-open\" type=\"button\" aria-haspopup=\"dialog\" aria-controls=\"dir-sort-sheet\" aria-expanded=\"false\" disabled><span class=\"icon material-symbols-rounded\" data-icon=\"swap_vert\" aria-hidden=\"true\"></span><span>排序</span>"

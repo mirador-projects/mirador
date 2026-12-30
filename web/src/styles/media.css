@@ -1,0 +1,8 @@
+/* Media viewer: playlist navigation and toolbar controls. */
+.media-nav { display: flex; align-items: center; gap: 4px; }
+.media-count { min-width: 42px; text-align: center; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-medium); font-variant-numeric: tabular-nums; }
+.media-btn:disabled { opacity: 0.38; cursor: default; }
+
+/* Markdown image zoom wrapper and the media stage keep their own layers
+   (base.css / m3.css / m3-components.css); this file owns the playlist
+   controls that sit above the stage. */

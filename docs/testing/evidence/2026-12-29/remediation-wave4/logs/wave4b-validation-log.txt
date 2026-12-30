@@ -1,0 +1,127 @@
+# Wave 4b 设置校验收尾日志（settings-plugins / task-35）
+
+- 任务：`task-35`（A-03 收尾：服务端错误字段映射补齐 + 结构化 `field`；SET-06/07 与集成断言同步）
+- 目标：让可定位的服务端表单错误 400/413 返回正确 `field`，不再依赖脆弱文案；行为/文案/前端先验规则不变。
+- 约束：未 commit/push；未跑 release/全量；未改 `global.rs`/`global/**`/`global_tx.rs`/`main.rs`、`save_form.rs`、`tests/support/**`、`tests/run-feature.mjs`、`tests/check-*.mjs`、`tests/README.md`、`docs/testing/README.md`。
+- 协调：arch-settings 已把 `global.rs` 拆为 `global/{app,commit,page,process,save,stream}.rs`；`settings_error_field` 改为 `Option<String>` 与其两处调用兼容（arch-settings 确认，无其它 `'static` 用法）。test-harness 正在改 `tests/unit/settings/page/harness.rs` 等，未触碰。
+
+## 1. 结论
+
+- 运行单元表单的可定位错误全部由 `form.rs`/`save.rs` 的 `SettingsFormError { message, field }` **结构化携带字段**，经 `page_form::SaveFailure::respond_field`/`save_json_error_field` 输出，不再依赖文案匹配：host、port、监听预检、根列表动态字段、9 个大小字段、计数/并发/深度字段、TLS 路径/双值/成对/材料/配置无效/写入/保存错误。
+- 资源限制 6 个大小零值错误（`stored.limits()` 报出）经 `limits_error_field` 按 `Limits::validate` 的同一顺序回填到 `*_value`；数量零值/并发 0 或 >16 同样回填 `archive_max_entries`/`format_max_concurrency`。解析/空值/单位错误由字段感知的 `form_size_value_field` 直接在 `{field}_value` 上携带字段。
+- 全局页 formatter 路径/双值/上传上限消息此前 `field:null`，现由 `page_form::settings_error_field`（改为 `Option<String>`）的**精确前缀/后缀模式**映射到 `formatter_path_<command>` / `format_max_upload_bytes_value`；`formatter_path_<command>` 仅接受 `[A-Za-z0-9_-]` 命令名再回显（拒绝任意字段名注入 `data-confirm-field`/JSON）。身份校验失败仍为既有结构化 `errors:[{field,message}]`。
+- 文案逐字不变；HTTP JSON 形状不变（原非 null 字段保持、原 null 字段补齐为具体字段）；前端未改。
+
+## 2. 字段映射前后表
+
+| 错误/字段 | 之前 `field` | 之后 `field` | 触发/来源（改后） |
+|---|---|---|---|
+| `host`（空/空白/无法解析） | `host`（`settings_error_field` 文案匹配） | `host`（结构化 `SettingsFormError`） | `form.rs` host 检查 + `validate_listen_preflight`（`SettingsFormError::field`，`save.rs` respond_field） |
+| `port`（非整数/越界/被占用） | `port`（文案匹配） | `port`（结构化） | `form.rs` port 解析 + `validate_listen_preflight` bind 失败（结构化） |
+| 根列表 `root_name_{id}`/`root_path_{id}`/`root_rows` | 已结构化 | 不变（结构化） | `roots.rs`（既有） |
+| `max_preview_value` | `max_preview_value`（`--max-preview` 文案匹配） | `max_preview_value`（结构化） | `form_size_value_field`（空/非数字/单位/解析） |
+| `export_max_bytes_value` | `export_max_bytes_value`（`--export-max-bytes` 文案匹配） | `export_max_bytes_value`（结构化） | `form_size_value_field` |
+| `archive_max_bytes_value` | 解析错误靠 `--archive-max-bytes` 文案有值；**零值错误 `null`** | `archive_max_bytes_value`（解析结构化；零值经 `limits_error_field`） | `form_size_value_field` / `stored.limits()` + `limits_error_field` |
+| `archive_max_extracted_bytes_value` | 解析错误有值；**零值 `null`** | `archive_max_extracted_bytes_value`（同上） | 同上 |
+| `archive_max_entry_bytes_value` | 解析错误有值；**零值 `null`** | `archive_max_entry_bytes_value`（同上） | 同上 |
+| `archive_cache_bytes_value` | 解析错误有值；**零值 `null`** | `archive_cache_bytes_value`（同上） | 同上 |
+| `folder_zip_max_bytes_value` | 解析错误有值；**零值 `null`** | `folder_zip_max_bytes_value`（同上） | 同上 |
+| `format_max_output_bytes_value` | 解析错误有值；**零值 `null`** | `format_max_output_bytes_value`（同上） | 同上 |
+| `archive_max_entries` | `archive_max_entries`（`压缩包最多条目数` 文案匹配） | `archive_max_entries`（结构化：空/非整数/零） | `resource_limits_from_form` count + `limits_error_field` |
+| `format_max_concurrency` | `format_max_concurrency`（`格式化并发数` 文案匹配） | `format_max_concurrency`（结构化：空/非整数/0/>16） | `resource_limits_from_form` count + `limits_error_field` |
+| `export_max_pages` | `export_max_pages`（文案匹配） | `export_max_pages`（结构化） | `form.rs` 解析 |
+| `export_max_depth` | `export_max_depth`（文案匹配） | `export_max_depth`（结构化） | `form.rs` 解析 |
+| `archive_max_depth` | `archive_max_depth`（文案匹配） | `archive_max_depth`（结构化：非整数/非 1–5） | `form.rs` 解析/范围 |
+| TLS 路径绝对性（证书/私钥） | `tls_cert_path`/`tls_key_path`（文案匹配） | 同字段（结构化） | `parse_tls_path_field` 按表单 name 设字段 |
+| TLS 双值（证书/私钥） | `tls_cert_path`/`tls_key_path`（文案匹配） | 同字段（结构化） | `ensure_single_tls_value` |
+| TLS 成对（仅证书/仅私钥）、配置无效、创建目录失败、写入临时文件失败、保存证书/私钥失败 | 多数有值；**无法写入临时文件等为 `null`** | `tls_cert_path`/`tls_key_path`（按证书/私钥；全部结构化） | `resolve_manual_tls`/`resolve_uploaded_tls` |
+| `format_max_upload_bytes_value`（全局上传上限：解析/空/零值） | `format_max_upload_bytes_value`（`格式化器上传上限` 文案匹配） | 同字段（仍为 `settings_error_field` 静态映射；测试加强；结构化改造 hunk 见 §5） | `global/commit.rs::global_upload_limit_from_form` 消息 |
+| `formatter_path_<command>`（未知工具、相对路径、换行/格式错误、双值 400） | **`null`** | `formatter_path_<command>`（`settings_error_field` 精确前缀/后缀模式；命令名限安全字符） | `plugins.rs::formatter_paths_from_form` / `global/save.rs` 双值分支消息 |
+| 格式化器上传超限 413（`可执行文件超过上传上限（N 字节）`） | **`null`** | `format_max_upload_bytes_value`（`settings_error_field` 精确模式；语义映射见 §5 替代方案） | `global/commit.rs::validate_formatter_upload_sizes` 消息 |
+| 格式化器身份校验失败 400 | 结构化 `errors` + 首个 `formatter_path_<command>` | 不变（结构化） | `formatter_validate.rs` / `formatter_validation_error_payload` |
+| 认证/CSRF/Origin/会话过期、revision 冲突、缺 `settings_revision`、保存/锁/重启失败 | `null` | 不变（非字段错误） | `save.rs`/`global_tx.rs` 等 |
+| 早期 multipart 错误：`不支持的格式化工具上传`、`TLS 文件不能超过 1 MB`、`表单格式不正确`、`无法读取上传文件` | `null` | 不变（`save_form.rs` 不在本次写范围；见 §6 残留） | `save_form.rs` 早期错误 |
+
+## 3. 改动文件
+
+**生产（本任务只动了协调允许的文件）**
+- `src/server/settings_ui/form.rs`
+  - 新增私有 `form_size_value_field`（错误带 `{field}_value`）；保留 `form_size_value -> Result<String, String>` 签名不变（`global/commit.rs` 仍在用），内部委托字段感知版本；解析改用 `crate::limits::parse_size_for`（同实现同文案）。
+  - `resource_limits_from_form` 返回 `Result<LimitFields, SettingsFormError>`；size 走字段感知包装，count 错误带 `archive_max_entries`/`format_max_concurrency`。
+  - `settings_from_form`：host/port/export pages/depth/archive depth 全部 `SettingsFormError::field`；`stored.limits()` 错误经 `limits_error_field` 回填字段（顺序同 `Limits::validate`：archive bytes → extracted → entries → entry bytes → cache → folder zip → format output → concurrency）。
+  - `validate_listen_preflight` 返回 `Result<(), SettingsFormError>`（host/port）。
+  - `parse_tls_path_field`、`resolve_tls_settings` 返回 `Result<_, SettingsFormError>`，全部 TLS 错误带 `tls_cert_path`/`tls_key_path`；为满足 150 行函数阈值，将 `resolve_tls_settings` 拆为 `resolve_tls_settings`（主流程）+ `resolve_uploaded_tls`（临时文件/校验/落盘）+ `ensure_single_tls_value`（双值规则）+ `resolve_manual_tls`（无上传分支），行为等价。
+- `src/server/settings_ui/page_form.rs`
+  - `settings_error_field` 返回类型由 `Option<&'static str>` 改为 `Option<String>`：保留 `格式化器上传上限` 静态映射；新增 `formatter_error_field`：`不支持的格式化工具：<c>`、`<c> 的路径格式不正确`、`<c> 的路径必须是服务器上的绝对路径`、`格式化器 <c> 不能既填路径又上传文件，请刷新页面后重试。` → `formatter_path_<c>`；`可执行文件超过上传上限` → `format_max_upload_bytes_value`。动态命令名仅允许 ASCII 字母数字/`_`/`-`，否则返回 `None`（不把任意表单键回显进 HTML 属性/JSON）。
+  - 删除原先覆盖 host/port/TLS/大小/计数/深度的文案匹配表（这些路径已结构化，测试可证明不是靠旧文案表通过）。
+  - `respond_field`/`save_json_error`/confirm `data-confirm-field` 调用点适配 `Option<String>`。
+- `src/server/settings_ui/form_helpers.rs`：`size_values_equal` 的 `crate::cli::parse_size_for` → `crate::limits::parse_size_for`（task-32 的调用点收尾，行为不变）。
+- `src/server/settings_ui/save.rs`
+  - `parse_stored_form` 的监听预检错误改用 `failure.respond_field(&error.message, error.field.as_deref(), ...)`。
+  - `apply_tls_uploads` 的 `resolve_tls_settings` 错误改用 `failure.respond_field(...)`。
+
+**测试**
+- `tests/unit/settings/page/set07.rs`：表驱动 `cases` 扩展（+6 个非法用例：archive bytes malformed、archive extracted/entry/cache zero、concurrency zero、entries zero）；把 archive bytes/folder zip/format output 的零值 `None` 期望改为具体字段；现覆盖全部资源限制大小/计数/并发/导出页深度/嵌套深度字段。
+- `tests/unit/settings/page/set06.rs`：双值冲突 `field` 由 `null` 改为 `formatter_path_biome`；新增未知工具（`formatter_path_nope`）、换行路径（`formatter_path_biome`）字段断言；相对路径与上传超限（`format_max_upload_bytes_value`）字段断言。
+- `tests/integration/settings/_page-set07.mjs`：`invalidCases` 中 `null` 模式全部替换为具体字段正则；新增 7 个非法用例（`export_max_bytes_value` 解析错误、`archive_max_bytes_value` 解析错误、archive extracted/entry/cache/folder/format_output 零值、`format_max_concurrency=0`）；循环不再有 `field===null` 分支。
+- `tests/integration/settings/_page-set06.mjs`：未知工具/相对/换行/非数字上传上限/上传超限断言补 `field`；双值冲突 `field` 改 `formatter_path_biome`。
+- 未改 `harness.rs`、`tests/support/**`、`tests/run-feature.mjs`、`tests/check-*.mjs`（test-harness/test-infra 负责）。
+
+**文档**
+- `docs/features/settings/page/SET-07.md`：行为段改为“字段由解析/校验现场结构化携带”，列明字段；删除“字段映射缺口（实测）/field 为 null”已知边界；双值/TLS 绝对性改为平台权威接受边界；新增“客户端/服务端校验双份（接受边界）”“全局 formatter 字段映射为文案模式兜底（接受边界）”；分支矩阵更新资源限制行并新增“服务端错误字段定位”行；实现入口注明兜底映射与 `respond_field`。
+- `docs/features/settings/page/SET-06.md`：双值/路径/上传上限错误字段说明；删除“无 settings_error_field 映射”与“只在确认弹窗显示、无定位”旧边界；矩阵更新双值/无效文件/工具上传行；新增“客户端/服务端校验双份（接受边界）”；记录全局 formatter 字段映射为文案兜底。
+- `docs/features/settings/config/SET-03.md`：相对路径/双值 400 现带 `formatter_path_<command>`，补充 Windows 盘符平台权威边界；`SET-02.md`：全局保存错误字段说明同步。
+- `docs/architecture.md`：设置页段追加表单错误字段映射单句（`SettingsFormError` 结构化 + `respond_field`；`settings_error_field` 返回 `Option<String>` 精确模式兜底）。该文件 arch-settings 也在编辑，已按当前内容小 hunk 合入。
+- `SET-10.md:150` 的“TLS 文件超过 1 MB 的 413 `field:null`”仍准确（早期 multipart 错误，见 §6），未改。
+
+## 4. 验证命令与结果（2026-12-30 00:29–00:37，工作树含并行改动）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --test unit_settings --test unit_plugins` | **exit 0**；`unit_settings` **78 passed / 0 failed / 1 ignored**；`unit_plugins` **70 passed / 0 failed** |
+| `cargo clippy --all-targets --locked -- -D warnings` | **exit 0**（通过） |
+| `cargo build --locked`（debug） | 成功（未跑 release，按任务约束） |
+| `MIRADOR_BIN="$PWD/target/debug/mirador" node tests/run-feature.mjs SET-05 SET-06 SET-07 SET-08 SET-10 SET-11 PLG-04 --jobs 1` | **exit 0**；SET-05 **PASS=118 FAIL=0**、SET-06 **PASS=128 FAIL=0**、SET-07 **PASS=61 FAIL=0**、SET-08 **PASS=75 FAIL=0**、SET-10 **PASS=112 FAIL=0**、SET-11 **PASS=66 FAIL=0**、PLG-04 **PASS=78 FAIL=0**；7 features / **638 assertions passed, 0 failed**；Elapsed 63.9s |
+| `node tests/check-source-contracts.mjs` | `source contracts OK (64 checks)` |
+| `node tests/check-feature-map.mjs` | OK：13 categories, 21 subcategories, 93 features, **1604 branch rows**（本任务 SET-07 新增 1 行；其余并行），93 integration scenarios |
+| `node tests/check-doc-links.mjs` | `ok (2492 checked)` |
+| `node tests/check-code-standards.mjs` | `ok`（生产文件 194、测试文件 289、生产函数 2373；超限文件 0、超限函数 0，与基线一致）。期间曾报 `form.rs::resolve_tls_settings` 197 行（新增字段上下文后）→ 拆出 `resolve_uploaded_tls`/`ensure_single_tls_value`/`resolve_manual_tls` 后通过 |
+| `cargo fmt --all --check` | 当前 **exit 1，仅 test-harness 并行文件**：`tests/unit/runtime/ops/support.rs`、`tests/unit/settings/page/harness.rs`；本任务修改的 6 个 Rust 文件 `rustfmt --edition 2024 --check` 通过。稍早本任务刚格式化后曾全绿，随后这两处被并行改动引入 Diff |
+
+未运行：release 构建、`tests/run-all.sh`、浏览器全量集成、`baseline-probe`、性能/产物冒烟（按任务约束由 lead 统一执行）。
+
+## 5. 全局侧结构性 hunk 建议（交给 lead/arch-settings；本轮未改 global/formatter 文件）
+
+当前全局 formatter 路径/双值/上传超限字段是 `settings_error_field` 的精确文案模式兜底；若要把“来源携带字段”贯彻到全局侧，可按下列最小顺序改（行为/文案不变；改完可删除 `page_form::formatter_error_field` 与静态 `格式化器上传上限` 项）：
+
+1. `src/server/settings_ui/plugins.rs::formatter_paths_from_form`（当前 `:320`）：返回类型 `Result<BTreeMap<String, String>, SettingsFormError>`（`use super::roots::SettingsFormError;`）。三处错误改为：
+   - 未知工具：`SettingsFormError::field(format!("不支持的格式化工具：{command}"), format!("formatter_path_{command}"))`
+   - 格式错误：`SettingsFormError::field(format!("{command} 的路径格式不正确"), format!("formatter_path_{command}"))`
+   - 非绝对路径：`SettingsFormError::field(format!("{command} 的路径必须是服务器上的绝对路径"), format!("formatter_path_{command}"))`
+2. `src/server/settings_ui/global/save.rs`（当前 `:92-106`、`:125-129`）：
+   - `formatter_paths_from_form` 的 `Err(error)` → `failure.response_field(&error.message, error.field.as_deref(), StatusCode::BAD_REQUEST).await`
+   - 双值冲突分支 → `failure.response_field(&format!("格式化器 {command} 不能既填路径又上传文件，请刷新页面后重试。"), Some(&format!("formatter_path_{command}")), StatusCode::BAD_REQUEST).await`
+3. `src/server/settings_ui/global/commit.rs`：
+   - `global_upload_limit_from_form`（`:62`）返回 `Result<(Option<String>, u64), SettingsFormError>`，all 错误带 `format_max_upload_bytes_value`；调用方 `global/save.rs:92-96` 改 `response_field`。
+   - `validate_formatter_upload_sizes`（`:83`）返回带字段的错误：若要指向具体文件，取 `uploads` 中第一个超限 command 的 `formatter_file_{command}`（BTreeMap 顺序稳定）；若沿用上限语义则 `format_max_upload_bytes_value`（与本轮测试一致）。调用方 `global/save.rs:104-106` 改 `response_field`（并同步 SET-06/集成期望字段）。
+4. `src/server/settings_ui/global/page.rs`：
+   - `GlobalSaveFailure`（`:227`）增加 `response_field(&self, message: &str, field: Option<&str>, status)`；`global_error_response`（`:36`）与 `render_global_settings_page`/`global_confirm_dialog`（`:154`）增加可选显式字段，优先它、再回退 `settings_error_field`（否则 HTML 非 JSON 分支仍只靠消息）。
+5. `src/server/settings_ui/global/stream.rs`：`global_error_payload(message)`（`:54`）改为可接收 `Option<&str>` 字段（NDJSON 流内错误仍携带结构化字段）；调用点在 `global/save.rs`/`stream` 内按来源传字段。
+6. 删除 `page_form::formatter_error_field` 与 `settings_error_field` 的 `格式化器上传上限` 静态项（如无其它调用）；保留 `Option<String>` 或改回 `Option<&str>` 视有无动态字段而定。
+
+## 6. 接受边界与残留
+
+- **Windows 盘符差异（平台权威，接受边界）**：客户端 `isAbsPath` 接受 `C:\...`/`C:/...`；Unix 服务端 `Path::is_absolute` 只接受 `/...`，提交盘符会 400 并定位到 `tls_cert_path`/`tls_key_path`（TLS）或 `formatter_path_<command>`（全局）；Windows 服务端按平台接受盘符。不做跨平台路径规范化；已在 SET-06/07 与测试中固定。
+- **客户端/服务端校验双份（接受边界）**：客户端预校验负责输入体验与提交前定位，服务端权威；除共享 roots 规则外未合并规则引擎；由 SET-07 单元（服务端矩阵）与集成（客户端矩阵）parity 断言保护，新增字段需同时改两端。已在 SET-06/07 规范登记。
+- **全局 formatter 字段映射为文案模式兜底（接受边界）**：`settings_error_field` 对 formatter 路径/双值/上传超限目前基于精确前缀/后缀模式（全局保存错误仅以消息串传递）；行为已由 SET-06 单元/集成锁定，结构性改进 hunk 见 §5。动态 `formatter_path_<command>` 仅接受 `[A-Za-z0-9_-]`，否则不回显字段（防属性/JSON 注入）。
+- **上传超限字段语义**：本轮 413 映射到 `format_max_upload_bytes_value`（用户可提高上限）；更精确的 `formatter_file_<command>` 需改 `validate_formatter_upload_sizes`（§5 第 3 项），如 lead 采纳需同步更新 SET-06 与 `_page-set06.mjs`/`set06.rs` 期望。
+- **早期 multipart 错误 `field` 仍为 null（未改，`save_form.rs` 不在本轮写范围）**：`不支持的格式化工具上传`、`TLS 文件不能超过 1 MB`、`表单格式不正确`、`无法读取上传文件` 在读取 multipart 时即返回，尚无字段上下文；SET-10:150 仍记录 TLS 1MB 的 `field:null`。改进方向：`save_form.rs` 对这些错误返回带 `formatter_file_<command>`/`tls_cert_file`/`tls_key_file` 的字段（或统一 early-error 结构）。
+- **非字段错误保持 `null`**：CSRF/Origin/会话过期、settings_revision 缺失、revision 冲突、写锁/保存/重启失败等；不属可定位字段错误。
+- **`settings_error_field` 签名变更**：`Option<&'static str>` → `Option<String>`；`global/page.rs:154`、`global/stream.rs:58` 已确认兼容编译；若后续其他模块按 `'static` 使用需适配。
+- **`resolve_tls_settings` 拆分**：为满足 150 行函数阈值拆为 4 个函数，行为与错误字段不变；`SettingsFormError` 定义仍在 `roots.rs` 未改。
+- **未改全局/测试基础设施文件**：`global.rs`/`global/**`/`global_tx.rs`/`main.rs`、`save_form.rs`、`plugins.rs`、`formatter_validate.rs`、`tests/support/**`、`tests/run-feature.mjs`、`tests/check-*.mjs`、`tests/README.md`、`docs/testing/README.md`。
+- **待 lead 复跑**：release 构建后复跑 `SET-05 SET-06 SET-07 SET-08 SET-10 SET-11 PLG-04`（以及全量验收）；`cargo fmt --all --check` 待 test-harness 完成 `tests/unit/runtime/ops/support.rs`/`tests/unit/settings/page/harness.rs` 后复跑；本日志集成结果来自 debug 二进制（`target/debug/mirador` 00:35 构建，含本任务生产改动）。
+
+## 7. 一句话摘要
+
+运行单元表单错误字段改为 `SettingsFormError` 结构化携带（资源限制 6 个零值经 `limits_error_field` 回填，TLS/监听/计数/深度全部带字段）；全局 formatter 路径/双值/上传超限经 `settings_error_field` 精确模式补 `formatter_path_<command>`/`format_max_upload_bytes_value`；文案不变，SET-06/07、单测与集成断言同步（638 断言 debug 集成全绿，unit_settings 78/unit_plugins 70、clippy/静态门禁通过）；全局侧结构性透传 hunk 与 Windows 盘符/双份校验边界已列于日志。

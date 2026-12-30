@@ -7,7 +7,83 @@
 //! `/<name>/_archive`). Origin-level assets and formatter endpoints
 //! (`/_assets`, `/_format`) never carry a root prefix.
 
-use super::*;
+use std::path::Path;
+
+use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_encode};
+
+use crate::roots::{RootEntry, RootSet};
+
+/// Query key for internal-origin markers (`?__mirador=...`).
+pub(super) const INTERNAL_QUERY_KEY: &str = "__mirador";
+/// Settings-origin page path.
+pub(super) const SETTINGS_PATH: &str = "/settings";
+/// Settings-origin lock endpoint.
+pub(super) const SETTINGS_LOCK_PATH: &str = "/settings/lock";
+/// Clean settings page URL (the marker query used by forms and redirects).
+pub(super) const SETTINGS_CLEAN_URL: &str = "/settings?__mirador=settings";
+
+/// Encoding set for one server path segment. Keeps `:` literal (routing
+/// segments may contain it and never form a scheme in this position) while
+/// encoding spaces, `%`, separators (`/`, `\`), control bytes and the HTML /
+/// query delimiters. Non-ASCII UTF-8 bytes are percent-encoded as well.
+///
+/// This is the single server URL path encoder: Markdown links use the
+/// distinct `path_policy::LINK_SEGMENT_SET` (which also encodes `:`) and the
+/// offline packager keeps its own literal-non-ASCII encoder for package-local
+/// relative URLs; all three preserve their historic bytes.
+const PATH_SEGMENT_SET: &AsciiSet = &CONTROLS
+    .add(b' ')
+    .add(b'"')
+    .add(b'#')
+    .add(b'<')
+    .add(b'>')
+    .add(b'?')
+    .add(b'`')
+    .add(b'{')
+    .add(b'}')
+    .add(b'%')
+    .add(b'/')
+    .add(b'\\');
+
+/// Encode one server URL path segment.
+pub fn encode_segment(value: &str) -> String {
+    utf8_percent_encode(value, PATH_SEGMENT_SET).to_string()
+}
+
+/// Encode a root-relative path (`/` separates segments and stays literal).
+pub fn encode_path(value: &str) -> String {
+    value
+        .split('/')
+        .map(encode_segment)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Root selection card href for one configured root (`/<encoded-name>/`).
+pub(super) fn root_selector_href(name: &str) -> String {
+    format!("/{}/", encode_path(name))
+}
+
+/// Root-relative request path for an already-decoded archive target
+/// (`/<encoded-target>`); used when re-entering the archive walker.
+pub(super) fn archive_target_path(target_rel: &str) -> String {
+    format!("/{}", encode_path(target_rel))
+}
+
+/// Asset route path (`/_assets/<name>`).
+pub(super) fn asset_route_path(name: &str) -> String {
+    format!("/_assets/{name}")
+}
+
+/// Internal asset URL with the asset marker and version query
+/// (`/_assets/<name>?__mirador=asset&v=<version>`).
+pub(super) fn asset_href(name: &str, version: &str) -> String {
+    format!(
+        "{}?{}=asset&v={version}",
+        asset_route_path(name),
+        INTERNAL_QUERY_KEY
+    )
+}
 
 /// URL generator for one request's root. All page, redirect and action URLs
 /// for that request go through this type so a root prefix cannot be forgotten.
@@ -27,7 +103,7 @@ impl UrlSpace {
         // `/<encoded-root>/<root-relative-path>`. `prefix` always starts and
         // ends with `/` so page/dir construction stays a plain concatenation.
         let prefix = if multi {
-            format!("/{}/", encode_path(entry.name.as_str()))
+            root_selector_href(entry.name.as_str())
         } else {
             "/".to_string()
         };

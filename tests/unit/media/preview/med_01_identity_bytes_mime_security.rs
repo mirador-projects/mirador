@@ -144,29 +144,30 @@ async fn media_extension_forces_raw_bytes_even_when_content_looks_like_text() {
 }
 
 #[tokio::test]
-async fn plain_text_in_audio_video_extension_falls_through_to_source_page_current_boundary() {
-    // Known boundary (recorded, not fixed): audio/video extensions are not
-    // forced binary. A file whose bytes contain no NUL is sniffed as text, so
-    // the directory still marks it as a media row while a direct request serves
-    // the text source page instead of raw video/audio bytes. Real binary media
-    // (NUL bytes) take the raw path tested above.
+async fn plain_text_in_audio_video_extensions_is_served_as_raw_media() {
+    // Audio/video extensions are forced binary by extension: text-looking bytes
+    // must be served as raw media bytes with the media MIME, matching the
+    // directory row's media marker (no source page / sniffing).
     let fixture = Fixture::new("root");
-    fixture.write_bytes("textlike.mp4", b"plain text pretending to be video\n");
-    fixture.write_bytes("textlike.wav", b"plain text pretending to be audio\n");
+    let mp4_bytes = b"plain text pretending to be video\n";
+    let wav_bytes = b"plain text pretending to be audio\n";
+    fixture.write_bytes("textlike.mp4", mp4_bytes);
+    fixture.write_bytes("textlike.wav", wav_bytes);
     let router = router(state(fixture.root()));
     let dir = page(&router, "/").await;
     for file in ["textlike.mp4", "textlike.wav"] {
         assert!(media_row(&dir.text(), file).is_some(), "{file}");
     }
-    let mp4 = nav_page(&router, "/textlike.mp4").await;
-    assert_eq!(mp4.status, StatusCode::OK);
-    assert_eq!(mp4.content_type(), "text/html; charset=utf-8");
-    assert!(mp4.text().contains("source-wrap"));
-    assert!(!mp4.text().contains("video/mp4"));
-    let wav = nav_page(&router, "/textlike.wav").await;
-    assert_eq!(wav.status, StatusCode::OK);
-    assert_eq!(wav.content_type(), "text/html; charset=utf-8");
-    assert!(wav.text().contains("source-wrap"));
+    for (file, mime, bytes) in [
+        ("textlike.mp4", "video/mp4", mp4_bytes.as_slice()),
+        ("textlike.wav", "audio/wav", wav_bytes.as_slice()),
+    ] {
+        let reply = nav_page(&router, &format!("/{file}")).await;
+        assert_eq!(reply.status, StatusCode::OK, "{file}");
+        assert_eq!(reply.content_type(), mime, "{file}");
+        assert_eq!(reply.body, bytes, "{file}");
+        assert!(!reply.text().contains("source-wrap"), "{file}");
+    }
 }
 
 #[tokio::test]
@@ -558,4 +559,293 @@ async fn media_viewer_is_a_global_service_and_never_a_page_island() {
             islands(&reply.text())
         );
     }
+}
+
+#[tokio::test]
+async fn registered_extensions_agree_across_registry_mime_media_and_nav() {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    use mirador::archive::ArchiveKind;
+    use mirador::file_types::{FileClass, class_for_name, entries};
+
+    let media_mime: BTreeMap<&str, &str> = MEDIA_TABLE
+        .iter()
+        .map(|(ext, _, mime)| (*ext, *mime))
+        .collect();
+    let media_name = |class: FileClass| match class {
+        FileClass::Image => Some("image"),
+        FileClass::Video => Some("video"),
+        FileClass::Audio => Some("audio"),
+        _ => None,
+    };
+
+    // One probe per registered extension; content is chosen so only the
+    // registry class can decide the response (text-like bytes for media to
+    // keep D3 pinned, NUL bytes for unclassified binary types).
+    let fixture = Fixture::new("root");
+    let mut probes: Vec<(String, String, FileClass, Vec<u8>)> = Vec::new();
+    for entry in entries() {
+        for ext in entry.extensions {
+            let file = format!("probe.{ext}");
+            let class = class_for_name(&file);
+            assert_eq!(
+                class_for_name(&file.to_ascii_uppercase()),
+                class,
+                "{file}: class is case-insensitive"
+            );
+            let bytes = match class {
+                FileClass::Markdown => b"# Probe\n\nprobe_markdown_marker\n".to_vec(),
+                FileClass::Html => {
+                    b"<!doctype html><html><body>probe_html_marker</body></html>\n".to_vec()
+                }
+                FileClass::Xhtml => {
+                    b"<html xmlns=\"http://www.w3.org/1999/xhtml\"><body>probe_xhtml_marker</body></html>\n"
+                        .to_vec()
+                }
+                FileClass::Image | FileClass::Video | FileClass::Audio => {
+                    format!("plain text media probe {ext}\n").into_bytes()
+                }
+                FileClass::Pdf => b"%PDF-1.4\n\0probe_pdf_marker".to_vec(),
+                FileClass::Text => format!("probe_text_marker_{ext}\n").into_bytes(),
+                FileClass::Binary => {
+                    let mut data = format!("\0probe-binary-{ext}").into_bytes();
+                    data.extend([1, 2, 255]);
+                    data
+                }
+            };
+            fixture.write_bytes(&file, &bytes);
+            probes.push((file, ext.to_string(), class, bytes));
+        }
+    }
+    fixture.write_bytes("probe.unknownext", b"plain text unknown\n");
+    fixture.write_bytes("probe.binaryunknown", b"\x00\x01\x02binary");
+    fixture.write_bytes(".env.clip.mp4", b"plain text media prefix\n");
+    let router = router(state(fixture.root()));
+
+    let listing = page(&router, "/").await;
+    assert_eq!(listing.status, StatusCode::OK);
+    let chunks = row_chunks(&listing.text());
+    let nav_reply = get(&router, "/_nav?__mirador=nav").await;
+    assert_eq!(nav_reply.status, StatusCode::OK);
+    let nav: serde_json::Value = serde_json::from_str(&nav_reply.text()).expect("nav JSON");
+    let nodes = nav["tree"].as_array().expect("nav tree");
+    let node_for = |file: &str| {
+        nodes
+            .iter()
+            .find(|node| node["name"] == file)
+            .unwrap_or_else(|| panic!("nav missing {file}"))
+    };
+
+    for (file, ext, class, bytes) in &probes {
+        // Directory row: only media classes get `data-media`; only main-origin
+        // HTML/XHTML rows expose the `?raw=1` source entry.
+        let row = row_for(&chunks, file).unwrap_or_else(|| panic!("listing missing {file}"));
+        let expected_media = media_name(*class);
+        assert_eq!(
+            attr(row, "data-media").as_deref(),
+            expected_media,
+            "{file}: row data-media"
+        );
+        assert_eq!(
+            row.contains("?raw=1"),
+            matches!(class, FileClass::Html | FileClass::Xhtml),
+            "{file}: row source entry"
+        );
+
+        // Navigation: file_kind, media and loading_scene all follow the same
+        // registry class (archives keep their extract scene).
+        let node = node_for(file);
+        let expected_kind = match class {
+            FileClass::Markdown => "doc",
+            FileClass::Image => "image",
+            FileClass::Pdf => "pdf",
+            FileClass::Html | FileClass::Xhtml | FileClass::Text => "text",
+            FileClass::Video | FileClass::Audio | FileClass::Binary => "binary",
+        };
+        assert_eq!(node["file_kind"], expected_kind, "{file}: nav file_kind");
+        match expected_media {
+            Some(kind) => assert_eq!(node["media"], kind, "{file}: nav media"),
+            None => assert!(
+                node.get("media").is_none(),
+                "{file}: nav media must be absent"
+            ),
+        }
+        let archive = ArchiveKind::detect(Path::new(file)).is_some();
+        let expected_scene = if archive {
+            Some("extract")
+        } else if matches!(class, FileClass::Binary) {
+            None
+        } else {
+            Some("preview")
+        };
+        match expected_scene {
+            Some(scene) => assert_eq!(node["loading_scene"], scene, "{file}: nav scene"),
+            None => assert!(
+                node.get("loading_scene").is_none(),
+                "{file}: nav scene must be absent"
+            ),
+        }
+
+        // Direct responses: class -> rendered/raw behavior and MIME.
+        if archive {
+            // Invalid archive bytes take the archive error path, covered by
+            // the archive suites; only the registry/nav/row facts apply here.
+            continue;
+        }
+        let reply = nav_page(&router, &format!("/{file}")).await;
+        assert_eq!(reply.status, StatusCode::OK, "{file}");
+        match class {
+            FileClass::Markdown => {
+                assert!(
+                    reply.content_type().starts_with("text/html"),
+                    "{file}: {}",
+                    reply.content_type()
+                );
+                let body = reply.text();
+                assert!(
+                    body.contains("probe_markdown_marker") && body.contains("markdown-body"),
+                    "{file}: markdown must render"
+                );
+                assert!(!body.contains("source-wrap"), "{file}");
+            }
+            FileClass::Html | FileClass::Xhtml => {
+                let expected_mime = if *class == FileClass::Html {
+                    "text/html"
+                } else {
+                    "application/xhtml+xml"
+                };
+                assert_eq!(reply.content_type(), expected_mime, "{file}");
+                assert_eq!(&reply.body, bytes, "{file}: raw bytes");
+                assert!(!reply.text().contains("source-wrap"), "{file}");
+            }
+            FileClass::Image | FileClass::Video | FileClass::Audio => {
+                let expected_mime = media_mime
+                    .get(ext.as_str())
+                    .unwrap_or_else(|| panic!("{file}: media extension missing from MEDIA_TABLE"));
+                assert_eq!(reply.content_type(), *expected_mime, "{file}: media MIME");
+                assert!(!reply.content_type().contains("charset"), "{file}");
+                assert_eq!(&reply.body, bytes, "{file}: forced raw media bytes");
+                assert!(!reply.text().contains("source-wrap"), "{file}");
+            }
+            FileClass::Pdf => {
+                assert_eq!(reply.content_type(), "application/pdf", "{file}");
+                assert_eq!(&reply.body, bytes, "{file}");
+            }
+            FileClass::Text => {
+                let base = match ext.as_str() {
+                    "json" => "application/json",
+                    "xml" => "application/xml",
+                    _ => "text/plain",
+                };
+                assert!(
+                    reply.content_type().starts_with("text/html"),
+                    "{file}: {}",
+                    reply.content_type()
+                );
+                let body = reply.text();
+                assert!(
+                    body.contains("source-wrap")
+                        && body.contains(&format!("probe_text_marker_{ext}")),
+                    "{file}: text source page"
+                );
+                // Explicit downloads expose the classify MIME (the navigation
+                // response above is the HTML source page).
+                let download = get(&router, &format!("/{file}?download=1")).await;
+                assert_eq!(download.status, StatusCode::OK, "{file}");
+                assert!(
+                    download.content_type().starts_with(base),
+                    "{file}: {}",
+                    download.content_type()
+                );
+                assert_eq!(&download.body, bytes, "{file}: download bytes");
+            }
+            FileClass::Binary => {
+                assert_eq!(&reply.body, bytes, "{file}: binary bytes");
+                assert!(
+                    !reply.content_type().contains("charset"),
+                    "{file}: {}",
+                    reply.content_type()
+                );
+                assert!(!reply.text().contains("source-wrap"), "{file}");
+            }
+        }
+        if matches!(
+            class,
+            FileClass::Markdown
+                | FileClass::Html
+                | FileClass::Xhtml
+                | FileClass::Pdf
+                | FileClass::Image
+                | FileClass::Video
+                | FileClass::Audio
+        ) {
+            // The download MIME is the classification MIME for every typed
+            // class (HTML/XHTML never gain a charset; media never changes).
+            let download = get(&router, &format!("/{file}?download=1")).await;
+            assert_eq!(download.status, StatusCode::OK, "{file}: download");
+            assert!(
+                download.disposition().starts_with("attachment;"),
+                "{file}: {}",
+                download.disposition()
+            );
+            assert_eq!(&download.body, bytes, "{file}: download bytes");
+            let expected_mime = match class {
+                FileClass::Markdown => "text/markdown; charset=utf-8",
+                FileClass::Html => "text/html",
+                FileClass::Xhtml => "application/xhtml+xml",
+                FileClass::Pdf => "application/pdf",
+                FileClass::Image | FileClass::Video | FileClass::Audio => media_mime[ext.as_str()],
+                _ => "",
+            };
+            assert_eq!(
+                download.content_type(),
+                expected_mime,
+                "{file}: download MIME"
+            );
+        }
+    }
+
+    // Unknown extensions keep the historical fallbacks: unclassified names are
+    // `Binary` in the registry, nav has no media/scene, and content sniffing
+    // still decides between a text source page and raw binary bytes.
+    assert_eq!(class_for_name("probe.unknownext"), FileClass::Binary);
+    assert_eq!(class_for_name("probe.binaryunknown"), FileClass::Binary);
+    for file in ["probe.unknownext", "probe.binaryunknown"] {
+        assert!(media_row(&listing.text(), file).is_none(), "{file}");
+        let node = node_for(file);
+        assert_eq!(node["file_kind"], "binary", "{file}: {node}");
+        assert!(node.get("media").is_none(), "{file}: {node}");
+        assert!(node.get("loading_scene").is_none(), "{file}: {node}");
+    }
+    let sniffed = nav_page(&router, "/probe.unknownext").await;
+    assert_eq!(sniffed.status, StatusCode::OK);
+    assert!(
+        sniffed.content_type().starts_with("text/html"),
+        "{}",
+        sniffed.content_type()
+    );
+    assert!(sniffed.text().contains("source-wrap"));
+    assert!(sniffed.text().contains("plain text unknown"));
+    let sniffed_download = get(&router, "/probe.unknownext?download=1").await;
+    assert_eq!(sniffed_download.content_type(), "text/plain; charset=utf-8");
+    assert_eq!(sniffed_download.body, b"plain text unknown\n");
+    let raw_binary = nav_page(&router, "/probe.binaryunknown").await;
+    assert_eq!(raw_binary.status, StatusCode::OK);
+    assert_eq!(raw_binary.body, b"\x00\x01\x02binary");
+
+    // Text-prefixed names carrying a classified media extension follow the
+    // extension class everywhere (row, nav file_kind/media, direct MIME): the
+    // registry query is the single source, so nav never reports `text` for a
+    // row that the media viewer and MIME layer treat as video.
+    assert_eq!(class_for_name(".env.clip.mp4"), FileClass::Video);
+    let prefix_row = media_row(&listing.text(), ".env.clip.mp4").expect("prefix media row");
+    assert_eq!(prefix_row.kind, "video");
+    let prefix_node = node_for(".env.clip.mp4");
+    assert_eq!(prefix_node["file_kind"], "binary", "{prefix_node}");
+    assert_eq!(prefix_node["media"], "video", "{prefix_node}");
+    let prefix_reply = nav_page(&router, "/.env.clip.mp4").await;
+    assert_eq!(prefix_reply.status, StatusCode::OK);
+    assert_eq!(prefix_reply.content_type(), "video/mp4");
+    assert_eq!(prefix_reply.body, b"plain text media prefix\n");
 }

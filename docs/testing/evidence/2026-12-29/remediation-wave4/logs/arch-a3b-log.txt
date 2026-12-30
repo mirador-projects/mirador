@@ -1,0 +1,225 @@
+# 架构 Wave 4.3 执行日志：A3b 文档相对链接规则收敛 + F-05 扩展/类型/MIME 单一登记表
+
+- 任务：`task-27`（Wave 4.3，agent `arch-paths`）
+- 时间：2026-12-29
+- 范围：`src/path_policy.rs`、`src/render.rs`、`src/offline.rs`、`src/offline/rewrite.rs`、`src/file_types.rs`、`src/server/{mime,html_files,media_files,nav}.rs`、`src/server.rs`（仅删 `IMAGE_EXT` 常量 3 行）、`tests/unit/{markdown,export,source,media}/**`、`docs/architecture.md`、`docs/features/{markdown/render/MD-03,export/web/EXP-05,media/preview/MED-01,source/view/SRC-01}.md`、`AGENTS.md`（最小描述同步）。
+- 未改：`src/server/settings_ui/**`、`src/server/page.rs`、`src/server/app_shell.rs`、`web/src/styles/**`、`tests/check-source-contracts.mjs`、`CHANGELOG.md`、`docs/testing/**`；未 commit/push；未跑 release 构建/全量 run-all/浏览器集成。
+- 并行工作树说明：`src/server.rs` 的导入/模块/AppState 改动来自 `arch-backend`（task-24）；前端 `web/**` 改动来自 `arch-frontend`（task-25）与 `ui-domain`（task-26）；本日志只记录本任务改动与归因。
+
+## 1. 根因
+
+### A3b（arch-backend F-04 残留）
+
+`src/render.rs::rewrite_target` 与 `src/offline.rs::normalize_relative` + `src/offline/rewrite.rs::rewrite_url` 各自实现了一套“文档相对链接”解析：
+
+- 目标分类（空、`#` 开头、`//` 协议相对、外部 scheme）；
+- 首个 `?`/`#` 的 suffix 拆分；
+- 百分号解码（渲染器两次严格 UTF-8；离线包一次有损 UTF-8）；
+- 反斜杠语义（渲染器视为字面字符并编码 `%5C`；离线包替换为段分隔符）；
+- `.`/空段/`..` 折叠、越根处理、前导 `/` 的根相对语义；
+- 输出编码（渲染器把段编码一次拼 `link_prefix`；离线包把目标映射到包内路径再编码相对 URL）。
+
+A3a 只收口了“已解码根内 rel 的路径安全/containment”（`normalize_rel`/`resolve_under`/`archive_entry_path`/`is_contained`），链接规则仍是两份实现，且两处差异是隐式的（解码次数、反斜杠、path trim、空结果、NUL、解码后绝对路径）。
+
+### F-05（arch-backend）
+
+扩展/类型/MIME 判定分散在多张表：
+
+1. `src/server.rs::IMAGE_EXT`（9 个图片扩展）；
+2. `src/server/media_files.rs::media_kind`（9 image + 5 video + 8 audio）；
+3. `src/file_types.rs` 的图片/音视频/HTML 图标登记条目（图片图标 13 扩展含 `tif/tiff/heic/heif/jfif`，音视频图标含 `m4b/wma/aif/aiff/mid/midi`、`avi/mkv/wmv/flv/mpg/mpeg/mpe/3gp` 等非媒体查看器扩展）；
+4. `src/server/mime.rs` 的 `image_mime` 表、`classify` 的 md/html/IMAGE_EXT/音视频/PDF 分支、`raw_mime` 的 HTML 扩展分支；
+5. `src/server/html_files.rs` 的 `is_html_path`/`is_xhtml_path`（`html/htm/xhtml/xht`）；
+6. `src/server/nav.rs` 的 `nav_file_kind`（md、IMAGE_EXT、pdf、text、binary）与 `nav_link_scene`。
+
+后果：新增/修改一个媒体/HTML 扩展需要同步 4–6 处；`IMAGE_EXT` 与 `file_types` 图片条目列表不一致；文本前缀文件名（如 `.env.clip.mp4`）在导航里 `file_kind=text` 而行/媒体/MIME 视为 `video`；`image_mime` 表与 `mime_guess` 对 9 个图片扩展实际上重复。
+
+## 2. A3b：共享规则与逐条行为对照
+
+### 2.1 `src/path_policy.rs` 新增（公开 API）
+
+- `LinkDecode::{TwiceStrict, OnceLossy}`；
+- `LinkRules { decode, reject_nul, backslash_separates, trim_path, reject_decoded_absolute }`，预设 `LinkRules::MARKDOWN` / `LinkRules::OFFLINE`；
+- `LinkResolution::{Verbatim, CurrentDoc { suffix }, InRoot { segments, suffix }}`；
+- `resolve_doc_link(raw, doc_rel, rules)`：唯一的目标分类/后缀拆分/解码/折叠/根相对实现；
+- `split_link_suffix`、`has_scheme`（从 `render.rs` 迁入）；
+- `LINK_SEGMENT_SET`、`encode_link_segments`、`encode_doc_path`（渲染器“折叠后只编码一次”的编码集与函数，从 `render.rs` 迁入）；
+- 模块文档改为三层：词法策略 / containment / document links。
+
+### 2.2 规则对照（旧实现 → 共享实现）
+
+| # | 规则 | 旧 `render.rs::rewrite_target` | 旧 `offline.rs::normalize_relative`/`rewrite_url` | 共享实现与参数化 | 行为 |
+|---|---|---|---|---|---|
+| 1 | 整体 trim | `target.trim()` | `raw.trim()`；另对拆出的 path 再 `.trim()` | 共享整体 trim；offline `trim_path=true` 额外 trim path | 保持（`a.md ?x`：渲染器段 `a.md `→`a.md%20`，离线 `a.md`） |
+| 2 | 空/`#`/`//` | 原样返回 | `None`（保持原 target） | `Verbatim` | 保持 |
+| 3 | 外部 scheme | `has_scheme(target)`（整串） | 对 path part 判 `^[A-Za-z][A-Za-z0-9+.-]*:` | `has_scheme(path)`（`?`/`#` 会终止 scheme 扫描，二者等价） | 保持；离线旧 `rewrite_url` 的 `data:/blob:/mailto:/javascript:/http:/https:` 特判是 scheme 的子集，`custom+scheme:` 原由 normalize 的 scheme 检查拦截，统一后同样 `Verbatim` |
+| 4 | suffix 拆分 | 首个 `?` 或 `#`，suffix 原样 | 先 `#` 再 `?`，`query+hash` 原样 | `split_link_suffix`（首个 `?`/`#`），suffix 原样 | 等价；`a.md?x#y` 与 `a.md#y?x` 均保持原 suffix |
+| 5 | path 为空 | 保留当前文档路径（`doc_rel` 段编码）；`doc_rel` 为空则原样 | `None`（保持原 target） | `CurrentDoc { suffix }`；渲染器用 `encode_doc_path`，离线保持原 target | 保持 |
+| 6 | 解码 | `percent_decode` 两次，严格 UTF-8，失败→原样 | `percent_decode` 一次，有损 UTF-8 | `LinkDecode::TwiceStrict` / `OnceLossy` | 保持（`%FF.md`：渲染器 `Verbatim`；离线得到 `\u{FFFD}.md` 再按包内映射失败保持原样） |
+| 7 | 反斜杠 | 字面段字符，编码为 `%5C` | 替换为 `/` 段分隔 | `backslash_separates=false/true` | 保持；Markdown 链接 `sub\child.md` 渲染成 `/sub%5Cchild.md`，离线再解码一次→反斜杠变分隔→`sub/child.md` |
+| 8 | NUL | 不拒绝，`CONTROLS` 编码为 `%00` | 解码后含 NUL→`None` | `reject_nul=false/true` | 保持 |
+| 9 | 解码后绝对路径 | 不拒绝（前导 `/` 即根相对，`//` 折叠为空段） | `Path::components` 拒绝 RootDir/Prefix：`//x` 或 Windows 盘符前缀→`None` | `reject_decoded_absolute=true`（offline）：消费一个前导 `/` 后仍以 `/` 开头或 Windows 盘符前缀→`Verbatim` | 保持（`%2F%2Fx`、`/%2Fx`：渲染器根相对、离线原样） |
+| 10 | 前导 `/` | 根相对（从空段开始） | `strip_prefix('/')` 后 `Path` 组件 | `decoded.starts_with('/')` → 根相对 | 保持 |
+| 11 | `.`/空段/`..` | 跳过空段与 `.`，`..` 弹出一段；根上再 `..`→原 target | `Path::components`：Normal 入、CurDir 跳过、ParentDir 弹出，空则 `None` | 共享循环；越根→`Verbatim`；尾斜杠天然丢弃 | 保持（`sub/`→`sub`；`..` 在根上越界则原样；`a/../b`→`b`） |
+| 12 | 空结果 | `InRoot` 空段→`link_prefix+suffix` | 空 parts→`None`（保持原 target） | `LinkResolution::InRoot { segments: [] }`；渲染器输出 `prefix+suffix`，离线 `segments.is_empty()`→保持原 target | 保持（渲染器 `[a](.)`/`[a](/)`→`/`；离线 `.`/`/` 保持原样） |
+| 13 | 基准目录 | `doc_rel` 父目录段 | `Path::parent` | `doc_link_parent_segments(doc_rel)`（内部 rel 均为 `/` 分隔、无前导 `/`，与 `Path::parent` 等价） | 保持 |
+| 14 | 输出编码 | 每段用 `URL_SEGMENT_SET` 编码一次，`link_prefix + encoded + suffix` | 目标→包内路径，`relative_url` 后 `encode_relative_url` 编码一次 | 渲染器：`encode_link_segments` + `link_prefix`；离线：保留原 `relative_url`/`encode_relative_url`/`encode_url_segment` | 保持：两套编码集合本就不同（渲染器保留 `&+ ,;=@~()`、编码 `: \\ 反斜杠/非 ASCII`；离线保留非 ASCII、额外编码 `& ' |`），未合并，避免改变输出字节 |
+
+“URL 编码一次”落点：渲染器在路径折叠完成后用 `encode_link_segments`/`encode_doc_path` 编码一次；离线在目标映射为包内路径后由 `encode_relative_url` 编码一次；`resolve_doc_link` 本身不做输出编码。suffix 在任何实现中都不重新编码。
+
+### 2.3 新测试（先写测试并在 HEAD 基线工作树验证旧行为，再迁移生产）
+
+- `tests/unit/markdown/render/md_03_links_images_autolinks.rs`
+  - `link_resolution_keeps_shared_path_policy_edge_rules`：尾斜杠、`/`、`.`、`..`、`%2F` 前导/编码分隔、`%252e%252e` 双解码、越根、反斜杠字面编码。
+  - `shared_document_link_policy_parameterizes_markdown_and_offline_rules`：直接表驱动 `resolve_doc_link` 的 `MARKDOWN`/`OFFLINE` 差异（单/双解码、有损/严格、反斜杠、path trim、NUL、解码后绝对路径、空结果、CurrentDoc）与 `split_link_suffix`/`has_scheme`/`encode_*`。
+  - 注：在 `/tmp/mirador-baseline`（HEAD + 新测试）先跑通两条 MD-03 测试，确认断言锁定的是旧行为；迁移后原样通过。
+- `tests/unit/export/web/exp_05_offline_package_tokens_security.rs`
+  - `offline_link_rewrites_follow_shared_document_link_rules`：真实 `build_zip` 包：Markdown→离线二次管线（反斜杠、编码分隔、根 `/`、query-only、越根、`%252e%252e`、外部 scheme/`//`/`ftp://`），HTML 原生链接（`sub\`、`sub/`、`%2F`、`.`、`/`、`?raw=1#h`、`../`、`%2e%2e`、`%252e%252e`、external/proto/ftp）与子目录相对链接；断言外部内容不入包。同样先在 HEAD 基线验证通过。
+
+## 3. F-05：单一查询来源
+
+### 3.1 `src/file_types.rs` 新增（唯一查询来源）
+
+```rust
+pub enum FileClass { Markdown, Html, Xhtml, Image, Video, Audio, Pdf, Text, Binary }
+const CLASSIFIED: &[(&[&str], FileClass)];
+pub fn class_for_name(file_name: &str) -> FileClass; // 扩展优先，其次登记表 text 判定
+pub fn media_kind(path: &Path) -> Option<&'static str>; // image/video/audio
+pub fn is_image_extension(ext: &str) -> bool;
+pub fn is_html_extension(ext: &str) -> bool;
+pub fn html_mime_for_ext(ext: &str) -> Option<&'static str>; // text/html | application/xhtml+xml
+```
+
+`CLASSIFIED`（与 MED-01/SEC-06 规范表逐一对应）：
+
+| class | 扩展 | 来源 |
+|---|---|---|
+| Markdown | `md, markdown` | MD-01 / mime 旧 md 分支 |
+| Html | `html, htm` | SEC-06 |
+| Xhtml | `xhtml, xht` | SEC-06 |
+| Pdf | `pdf` | MED-01 / 旧 `ext == "pdf"` |
+| Image | `png, jpg, jpeg, gif, webp, avif, bmp, ico, svg` | MED-01 image / 旧 `IMAGE_EXT` |
+| Video | `mp4, m4v, webm, ogv, mov` | MED-01 video |
+| Audio | `mp3, wav, ogg, oga, flac, m4a, aac, opus` | MED-01 audio |
+| Text | 其余 `text=true` 登记条目（含 `mdx/shtml/mf/mdown/mkd/txt/...`） | 旧 `is_text_ext`/`is_text_name` |
+| Binary | 其余 `text=false` 登记条目（归档、办公、字体、数据库、`tif/tiff/heic/heif/jfif`、`m4b/wma/...`、`avi/mkv/...`） | 旧嗅探/回退路径 |
+
+说明：`FileType::icon` 是显示元数据，不再间接决定媒体类型；5 个图片图标额外扩展、6 个音频图标额外扩展、8 个视频图标额外扩展保持 `Binary` + `mime_guess` 回退（不是媒体行、`media_kind=None`、无媒体查看器场景），由测试锁定。
+
+### 3.2 旧判定 → 新查询（消费者迁移）
+
+| 旧位置 | 旧行为 | 新实现 | 行为差异 |
+|---|---|---|---|
+| `src/server.rs::IMAGE_EXT` | 9 扩展常量 | 删除；`class_for_name` 的 `Image` 类 | 无（同一 9 扩展） |
+| `src/server/media_files.rs::media_kind` | 本地 match 22 扩展 | 薄封装 `crate::file_types::media_kind` | 无（同一 22 扩展，MED-01 表） |
+| `src/file_types.rs` 图片/音视频/HTML 条目 | 仅 label/highlight/icon/text | 条目不变；媒体/HTML/MD/PDF 分类由 `CLASSIFIED` 显式列出并与 `TYPES` 由测试互相锁定 | 无（图标类非媒体扩展仍 Binary） |
+| `src/server/mime.rs::image_mime` | 9 扩展→图片 MIME 表 | 删除；`Image/Video/Audio` 统一 `guess_binary_mime(&ext)`（`mime_guess` 2.0.5 对 22 个扩展返回值与 MED-01 表逐一相同：`wav→audio/wav`、`m4a→audio/m4a`、`opus→audio/ogg`、`ico→image/x-icon` 等） | 无（MED-01 22 项单元测试逐一验证） |
+| `src/server/mime.rs::classify` | md/html/IMAGE_EXT/音视频/pdf 分支 + 文本候选 + 归档 + 嗅探 | `class = file_types::class_for_name(name)`；`Markdown/Html/Xhtml/Image/Video/Audio/Pdf/Text/Binary` 分派 | 见下 3 条精确保留/对齐说明 |
+| `src/server/mime.rs::raw_mime` | match 含 `html/htm/xhtml/xht => html_plugin::html_mime(path)` | 入口提前 `file_types::html_mime_for_ext(&ext)` 返回；其余 raw 子资源表不变 | 无（SEC-07 矩阵由单元覆盖） |
+| `src/server/html_files.rs::is_html_path`/`html_mime` | 本地扩展比较 + `is_xhtml_path` | 委托 `file_types::is_html_extension`/`html_mime_for_ext`；删除私有 `is_xhtml_path` | 无（`html/htm`→text/html，`xhtml/xht`→application/xhtml+xml；`.shtml` 仍不是 HTML 文档） |
+| `src/server/nav.rs::nav_file_kind` | md/IMAGE_EXT/pdf/is_text_ext/is_text_name | `class_for_name`：Markdown→doc、Image→image、Pdf→pdf、Html/Xhtml/Text→text、Video/Audio/Binary→binary | 仅“文本前缀 + 媒体扩展”的极端名字（如 `.env.clip.mp4`）由旧 `text` 对齐为 `binary`（旧行/媒体/MIME 已是 video；新测试锁定）；其余登记扩展逐一相同 |
+| `src/server/nav.rs::nav_link_scene`/`media` | `html_plugin`/`media_plugin` | 不变（两者已是登记表薄封装） | 无 |
+
+精确保留的两处 `mime.rs` 旧边界（避免“单一分类”吞掉旧行为）：
+
+1. **UTF-32 预检仍按旧文本候选**：`(is_text_ext(&ext) || is_text_name(name))`（旧代码的 `ext == md/markdown/html/htm || is_text_ext || is_text_name` 中前四项本就被 `is_text_ext` 覆盖），因此 `dockerfile.png` 这类“文本前缀 + 媒体扩展”名字的 UTF-32 BOM 预检与旧行为一致。
+2. **归档检测仍先于 Text 返回**：`FileClass::Text` 分支先做 `archive::ArchiveKind::detect(path)`，所以 `dockerfile.zip`/`.env.tar.gz` 这类“文本前缀 + 归档扩展”仍按归档二进制处理（旧 `classify` 在 text 分支前先检测归档）；`nav_file_kind` 旧/新都为 `text`（旧 nav 不检测归档），保持不变。
+
+未迁移的相邻扩展表（接受项，见 §6）：`src/server/file_service.rs::browser_displays_mime`（按 classify MIME 判断）、`src/server/app_shell.rs`（md 后缀/文本/html 判定）、`src/offline.rs::doc_kind`（包级后缀规则）、`html_files.rs::LEGACY_SUBRESOURCE_EXTENSIONS`（SEC-07 子资源白名单）、`mime.rs::raw_mime` 的 css/js/json/... 子资源 MIME 表。
+
+### 3.3 表驱动单测
+
+- `tests/unit/source/view/src_01_source_page_entry_head_actions_line_anchors.rs::file_class_queries_match_registry_entries_and_spec_tables`
+  - 遍历 `entries()` 全部扩展：`class_for_name`（含大写）与规范表一致；`is_text_ext`/`is_image_extension`/`is_html_extension`/`html_mime_for_ext`/`media_kind` 与 class 一致；`text` 与 class 文本族一致；非文本条目的 icon 与 class 自洽；扩展唯一；`file_names`/`file_prefixes` 解析为 Text。
+  - 图标类非媒体扩展（`tif/tiff/heic/heif/jfif/m4b/wma/avi/mkv`）为 Binary、非媒体；`.shtml` 为 Text、`HTML`/`XHTML`/`MD` 大小写；`.md` 隐藏名；未知扩展回退；`is_image_extension(".SVG")`、`is_html_extension("HTM")`、`media_kind("CLIP.MP4")`。
+- `tests/unit/media/preview/med_01_identity_bytes_mime_security.rs::registered_extensions_agree_across_registry_mime_media_and_nav`
+  - 为每个登记扩展生成 `probe.<ext>`（媒体扩展用“文本样字节”锁定 D3 强制二进制；Binary 用含 NUL 字节；HTML/Markdown/Text 用可识别内容），经真实 Router 校验：
+    - 目录行：`data-media` 仅媒体类；`?raw=1` 仅 Html/Xhtml；
+    - `/_nav`：`file_kind`、`media`、`loading_scene`（archive→extract，其余非 Binary→preview，Binary→无）；
+    - 直接导航响应：Markdown 渲染页、HTML/XHTML 原字节+MIME、媒体原字节+MIME（D3）、PDF、文本源码页；`?download=1` 的 classify MIME 与字节（Markdown/HTML/XHTML/媒体/PDF/Text）；
+    - 未知扩展回退：`probe.unknownext` 嗅探为文本源码页、`probe.binaryunknown` 原字节二进制、两者 nav 无 media/scene；
+    - 文本前缀媒体名 `.env.clip.mp4`：行/导航/媒体/MIME 一致为 video 类（nav `file_kind=binary`+`media=video`）。
+  - 归档扩展的无效归档字节不进入直接 GET 分支（走归档错误路径，由归档测试覆盖），只校验登记/行/导航一致与跳过理由在注释中。
+
+### 3.4 文件规模
+
+`src/file_types.rs` 942 → **996 行**（≤1000；把模块文档、`lookup`、`is_text_ext` 做了等价紧凑化以容纳分类 API；新增 `#[rustfmt::skip]` 仅用于枚举/分类表/`class_for_name` 以控制行数并保持表驱动可读性）。
+
+## 4. 改动清单
+
+| 文件 | 改动 |
+|---|---|
+| `src/path_policy.rs` | 新增 document-link 层（`LinkDecode`/`LinkRules`/`LinkResolution`/`resolve_doc_link`/`split_link_suffix`/`has_scheme`/`LINK_SEGMENT_SET`/`encode_link_segments`/`encode_doc_path`）；模块文档补第三层；334→590 行（新增文件本身为 Wave 4 未跟踪文件） |
+| `src/render.rs` | `rewrite_target` 仅调用 `resolve_doc_link(..., LinkRules::MARKDOWN)` + `encode_doc_path`/`encode_link_segments` + `link_prefix`；删除 `split_suffix`/`decode_twice`/`parent_segments`/`has_scheme`/`URL_SEGMENT_SET`；525→428 行 |
+| `src/offline.rs` | 删除 `normalize_relative` 与 `Component` 导入；新增 `package_link_target`（`LinkRules::OFFLINE` → InRoot 非空段 join）；两处调用切换；937→898 行 |
+| `src/offline/rewrite.rs` | `rewrite_url` 删除本地 scheme 列表/`#`/`?` 拆分/`normalize_relative`，改为 `resolve_doc_link(trimmed, current_rel, LinkRules::OFFLINE)` + 原 suffix；`relative_url`/`encode_url_segment`/`encode_relative_url` 不变；222→212 行 |
+| `src/file_types.rs` | 新增 `FileClass`、`CLASSIFIED`、`class_for_name`、`media_kind`、`is_image_extension`、`is_html_extension`、`html_mime_for_ext`；模块/字段文档更新；等价紧凑化 `lookup`/`is_text_ext`；942→996 行 |
+| `src/server/mime.rs` | `classify` 改 `class_for_name` 分派并保留 UTF-32 旧文本候选与归档先于 Text 的两处边界；删除 `image_mime`；`Image/Video/Audio` 走 `guess_binary_mime`；`raw_mime` 的 HTML 扩展改 `file_types::html_mime_for_ext`；`is_text_ext`/`is_text_name` 委托包装保留 |
+| `src/server/html_files.rs` | `is_html_path`/`html_mime` 委托 `file_types`；删除 `is_xhtml_path`；fetch Metadata/legacy 子资源策略不变 |
+| `src/server/media_files.rs` | 改为 `crate::file_types::media_kind` 的薄封装 |
+| `src/server/nav.rs` | `nav_file_kind` 改 `file_types::class_for_name` 映射；移除 `IMAGE_EXT` 与 `mime::{is_text_ext,is_text_name}` 导入；`nav_link_scene`/`media` 不变 |
+| `src/server.rs` | 仅删除 `const IMAGE_EXT` 3 行（apply_patch 最小行级；保留 arch-backend 的导入/模块/AppState 改动） |
+| `tests/unit/markdown/render/md_03_links_images_autolinks.rs` | +2 链接规则测试（渲染边界 + 共享策略表驱动） |
+| `tests/unit/export/web/exp_05_offline_package_tokens_security.rs` | +1 离线链接规则测试（真实 `build_zip` 包） |
+| `tests/unit/source/view/src_01_source_page_entry_head_actions_line_anchors.rs` | +1 登记表/分类表一致性表驱动测试；扩充 `file_types` 导入 |
+| `tests/unit/media/preview/med_01_identity_bytes_mime_security.rs` | +1 全登记扩展 × 行/导航/MIME/下载一致性测试（含 D3、未知回退、文本前缀媒体名对齐） |
+| `docs/architecture.md` | 资源分类（file_types 单一查询）、path_policy 文档链接入口、Markdown 重写、媒体与导出离线链接说明更新（与 arch-backend/arch-frontend 共享文件；改动前已重读当前内容，仅替换上述句子，未动 settings_ui/前端段落） |
+| `docs/features/markdown/render/MD-03.md` | 行为入口/`rewrite_target` 共享规则说明、新增“尾斜杠/反斜杠/根边界”矩阵行、测试与实现入口更新（`render.rs` 移除 4 个本地 helper，新增 `path_policy` 入口） |
+| `docs/features/export/web/EXP-05.md` | 链接重写与 `safe_file`/`safe_dir` 描述更新（`resolve_doc_link`/`LinkRules::OFFLINE`、`normalize_rel`+`is_contained`）、新增“链接规则边界”矩阵行、测试与实现入口更新 |
+| `docs/features/media/preview/MED-01.md` | 媒体扩展唯一来源 `file_types`、MIME 由 `guess_binary_mime` 统一、新增“登记扩展一致性”矩阵行、测试与实现入口更新（移除已不存在的 `image_mime`/`join_href` 描述） |
+| `docs/features/source/view/SRC-01.md` | 语言标签段补分类查询、单元/实现入口补新 API、已知边界“登记表不接管 HTTP/文档分类”改为“分类边界”（准确说明登记表接管扩展分类，归档/嗅探/回退/离线文档提升边界） |
+| `AGENTS.md` | 最小描述同步：代码地图 source 行、URL 重写硬约束、资源与图标硬约束；未动全局计数 |
+
+## 5. 测试与验证（实际命令与结果，2026-12-29 23:5x）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --locked --test unit_markdown` | **76 passed / 0 failed**（含新增 2 条 MD-03 测试；`md_03` 过滤 16 passed） |
+| `cargo test --locked --test unit_export` | **17 passed / 0 failed**（含新增 EXP-05 链接规则测试） |
+| `cargo test --locked --test unit_source` | **17 passed / 0 failed**（含新增登记表分类测试） |
+| `cargo test --locked --test unit_security` | **30 passed / 0 failed** |
+| `cargo test --locked --test unit_archives` | **53 passed / 0 failed** |
+| `cargo test --locked --test unit_browse` | **56 passed / 0 failed**（nav 改动回归：BRW-07/08 等） |
+| `cargo test --locked --test unit_media` | **23 passed / 1 failed**：新增 `med_01::registered_extensions_agree...` 通过；唯一失败为既有 `med_03::embedded_css_hides_media_viewer_for_print_and_keeps_focus_visible_outline`（`app.css` 的 `@media print` 规则里暂未含 `.media-viewer`），归因 `ui-domain`（task-26）正在迁移 `web/src/styles/**`（`web/src/styles/media.css`/`archive.css` 新增、`shell.css`/`m3.css` 等修改中，`med_03` 期望 `app.css` 首个 print 块前 700 字符含 `.media-viewer`）；本任务未改 `web/**`，待 CSS 合流后复跑。**本任务新增/相关测试全部通过** |
+| `cargo clippy --all-targets --locked -- -D warnings` | **Finished（通过）**（最后一次在 mime 边界补丁后运行） |
+| `rustfmt --edition 2024 --check`（本任务改动的 13 个 rs 文件） | **通过（exit 0）** |
+| `cargo fmt --all --check` | 仍有 diff，但全部在并行代理文件：初次检查为 `src/server/page.rs`、`src/server/page/error.rs`、`src/server/settings_ui.rs`、`src/server/settings_ui/{editor,form,global,page_form,plugins,roots,save}.rs`；收尾复查只剩 `tests/unit/ui/interaction/ui_12_shell_contract.rs`（并行代理仍在改）；本任务文件始终不在 diff 中，待各自合流/lead 最终统一 |
+| `node tests/check-source-contracts.mjs` | 并行前端代理持续合流，两次观测：① **464 passed / 9 failed**（总 473；基线 471，并行新增 2 项）；② 收尾复查 **470 passed / 4 failed**（总 474）。失败项全部属并行前端改动：EXP-02（3 项 `web/src/styles/shell.css` print 规则）、EXP-04（1 项 `web/src/islands/export/assets.ts`），其余（EXP-03/MED-02/UI-10 等）已由并行代理修复。**没有任何失败项落在本任务的 path_policy / MD-03 / EXP-05 / SRC-01 / MED-01 契约与断言上**；`SRC-01`、`PLG-08`、`MED-01` 相关契约通过。未新增契约项（脚本不在本任务写入范围且被并行代理修改，见 §7 建议） |
+| `node tests/check-feature-map.mjs` | **OK**：13 categories / 21 subcategories / 93 features / **1599 branch rows** / 93 scenarios（基线 1595；本任务新增 3 行：MD-03、EXP-05、MED-01；另有并行代理 +1 行） |
+| `node tests/check-doc-links.mjs` | **ok（2465 checked）**（基线 2458；含本任务文档新增链接） |
+| `node tests/check-code-standards.mjs` | **ok**：生产文件 178 个 / 测试文件 271 个 / 生产函数 2316 个；超限文件 0、超限函数 0，与基线一致（并行代理增加生产文件；本任务 `file_types.rs` 996 行、`path_policy.rs` 590 行，测试文件最大 `src_01` 1429 行，均未超限） |
+| 旧行为基线复核 | 在 `/tmp/mirador-baseline`（`git worktree` at HEAD + 新增 MD-03/EXP-05 测试；`MIRADOR_WEB_PREBUILT` 指向当前 `web/dist`）跑 `link_resolution_keeps_shared_path_policy_edge_rules` 与 `offline_link_rewrites_follow_shared_document_link_rules`：均 **ok**，确认新测试锁定的是旧行为而非新实现 |
+| AppState 封装合流后复验（`arch-backend` 完成 `src/server/state.rs` 后） | `unit_markdown` 76、`unit_export` 17、`unit_source` 17、`unit_security` 30、`unit_archives` 53、`unit_browse` 56 全绿；`unit_media` 仍 23 passed / 1 failed（仅 `med_03` CSS print 规则，归 `ui-domain`；本任务 `med_01` 新测试通过）。`src/server.rs` 的 `IMAGE_EXT` 删除保持、未被并行改动恢复 |
+
+未运行（按要求）：`cargo build --release --locked`、`bash tests/run-all.sh`、任何浏览器/HTTP 集成（`node tests/run-feature.mjs`）、`cargo audit/deny`、`baseline-probe`、`perf-source`、产物冒烟。
+
+## 6. 残留 / 接受项
+
+1. **`src/offline.rs::doc_kind` 未并入登记表**：离线包提升为可渲染文档的是后缀规则 `.md/.markdown` → Markdown、`.html/.htm` → HTML；`.xhtml/.xht`、`.shtml`、`.mdx` 在包内按资源复制（与 HTTP/MIME 分类不同）。刻意保持：登记表的扩展匹配要求点前 stem 非空（`.md` 隐藏名在 HTTP 是未知扩展），而离线旧后缀规则把字面 `.md`/`.html` 也当文档；若改走 `class_for_name` 会改变该边界。已在 `docs/architecture.md`、SRC-01、EXP-05 说明这是打包规则；若 lead 希望严格统一，需单独决策该边界（属行为变化）。
+2. **两套输出编码器保留**：`path_policy::LINK_SEGMENT_SET`/`encode_link_segments`（Markdown href 编码）与 `offline/rewrite.rs::encode_url_segment`/`encode_relative_url`（包内相对 URL 编码）语义不同（非 ASCII、`& ' |`、`+`、`:` 等），按“不要改变输出编码”保留；`resolve_doc_link` 不编码，编码阶段各一次。
+3. **`nav_file_kind` 文本前缀 + 媒体扩展名字对齐**（`.env.clip.mp4` 旧 nav `text`、新 `binary`，行/导航 media/MIME 现一致为 video）：属 F-05 目标内的有意一致性修复，已由 MED-01 新测试锁定；若审查认为必须保留旧 nav `text`，需把“文本前缀优先”作为显式规则加回 nav（会重新制造三处不一致）。
+4. **`file_service.rs::file_link_scene` 与 `nav_link_scene` 仍有差异**：`file_link_scene` 基于 `classify` + `browser_displays_mime`（如 `.tif` 是 `image/tiff` → `preview`），`nav_link_scene` 基于登记分类（`.tif` 为 Binary 且 `media_kind=None` → 无 loading scene）。`file_service.rs` 不在本任务写入范围；本轮未改，差异为既有边界，记录供后续 F-05 收尾或接受。
+5. **`app_shell.rs::archive_entry_skeleton`** 仍用 `ends_with(".md"/".markdown")` + `is_text_ext`/`is_html_path`（`app_shell.rs` 属 task-25，未改）；其 md 后缀规则与 `mime.rs`/`nav.rs` 的扩展规则在隐藏 `.md` 等极端名字上不同，属既有边界；本次只保证其委托的 `is_text_ext`/`is_html_path` 仍来自登记表。
+6. **`mime.rs::raw_mime` 的 CSS/JS/JSON/MAP/WEBMANIFEST/XML/MD/TXT/WASM 显式表** 是子资源（SEC-07）策略，不是媒体/HTML 扩展登记；仅 HTML 家族分支改为登记表查询。未合并其余项以免改变 SEC-07 输出。
+7. **归档优先于 Text 的保留**（`dockerfile.zip` 等文本前缀 + 归档扩展）：`class_for_name` 为 Text（nav 仍 text），`mime.rs::classify` 在 Text 分支先检测归档→Binary，保持旧下载/分类行为；这使“分类”与“归档层”各管一段，已在 `mime.rs` 注释说明。
+8. **未新增 `tests/check-source-contracts.mjs` 契约项**：该脚本不在本任务写入范围并被 `arch-backend`/`settings-plugins` 并行修改（当前 473 项）；建议 lead 合流后补以下不变量（只锁架构不锁私有实现）：
+   - `src/file_types.rs`：`pub fn class_for_name(file_name: &str) -> FileClass`、`pub fn media_kind(path: &Path)`、`pub fn is_image_extension(ext: &str)`、`pub fn is_html_extension(ext: &str)`、`pub fn html_mime_for_ext(ext: &str)`；
+   - `src/server/mime.rs`：`file_types::class_for_name(name)`、`file_types::html_mime_for_ext(&ext)`；`excludes`：`fn image_mime`、`IMAGE_EXT`；
+   - `src/server/html_files.rs`：`file_types::is_html_extension`、`file_types::html_mime_for_ext`；`excludes`：`fn is_xhtml_path`；
+   - `src/server/media_files.rs`：`crate::file_types::media_kind(path)`；
+   - `src/server/nav.rs`：`file_types::class_for_name(name)`；`excludes`：`IMAGE_EXT`；
+   - `src/server.rs`：`excludes` `const IMAGE_EXT`；
+   - `src/render.rs`：`resolve_doc_link(target, doc_rel, LinkRules::MARKDOWN)`；`excludes` `fn split_suffix`/`fn decode_twice`/`fn parent_segments`/`fn has_scheme`；
+   - `src/offline/rewrite.rs`：`resolve_doc_link(trimmed, current_rel, LinkRules::OFFLINE)`；`src/offline.rs`：`excludes` `fn normalize_relative`；
+   - `src/path_policy.rs`：`pub fn resolve_doc_link`、`LinkRules::MARKDOWN`、`LinkRules::OFFLINE`。
+   （新增项会改变契约总数，需 lead 与 CHANGELOG/报告数字统一。）
+9. **`unit_media` 当前 1 项失败**（`med_03` print 规则）归因 `ui-domain` 正在进行的 CSS 分层；待其合流后由 lead 复跑确认。本任务新增的 `med_01` 表驱动测试 24 项中通过。
+
+## 7. 待 lead 复跑/集成验证
+
+本任务未构建 release，也未跑集成；请 lead 统一构建后至少复跑：
+
+- `cargo build --release --locked`（集成使用新二进制）。
+- 集成场景：**MD-03**（链接/图片重写、zoom、自动链接、`data:` 白名单）、**EXP-03**、**EXP-05**（离线包链接/资源/安全）、**SEC-04**（路径归一化，确认无回归）、**SEC-06/SEC-07**（HTML 家族 MIME 与 raw 子资源）、**MED-01**（媒体行/MIME/D3/SVG/归档）、**BRW-02**（行操作/source 入口）、**BRW-06**（路由 MIME/下载）、**BRW-07/BRW-08**（导航 kind/media/scene）、**ARC-06**（归档离线包）。
+- 静态与全量：`cargo fmt --all --check`（等 `page*`/`settings_ui*`/`ui_12_shell_contract.rs` 格式化）、`cargo clippy --all-targets --locked -- -D warnings`、`node tests/check-source-contracts.mjs`（等前端代理清零剩余 4 项：EXP-02 3 项、EXP-04 1 项）、`node tests/check-feature-map.mjs`、`node tests/check-doc-links.mjs`、`node tests/check-code-standards.mjs`、`cargo test --locked`（尤其 `unit_media` med_03 与 `unit_ui`）、`tests/run-all.sh`。
+- 总数同步（lead）：本任务使分支矩阵 +3（MD-03/EXP-05/MED-01；实际 `check-feature-map` 当前 1599，含并行 +1）、文档链接当前 2465、Rust 单元测试 +5 个测试函数（md_03 +2、exp_05 +1、src_01 +1、med_01 +1；unit_markdown 74→76、unit_export 16→17、unit_source 16→17、unit_media 23→24），`CHANGELOG`/报告/证据数字由 lead 统一核对。

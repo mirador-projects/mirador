@@ -1,5 +1,5 @@
-//! SEC-09: TLS loader validation, HTTPS main-origin documents and Secure
-//! settings cookies.
+//! SEC-09: TLS loader validation, HTTPS main-origin documents and settings
+//! loopback-HTTP sessions whose cookie is never `Secure`.
 //!
 //! Raw TCP 308 formatting (`https_redirect_response`) and the real TLS listener
 //! are private to `src/server/tls.rs`, so the byte-level redirect matrix and
@@ -179,7 +179,22 @@ async fn settings_session_cookie_is_never_secure_even_with_tls_main_origin() {
     assert!(set_cookie.contains("HttpOnly"), "{set_cookie}");
     assert!(set_cookie.contains("SameSite=Strict"), "{set_cookie}");
     assert!(!set_cookie.contains("; Secure"), "{set_cookie}");
-    assert!(!set_cookie.contains("tls"), "{set_cookie}");
+    assert!(
+        set_cookie.starts_with("mirador_settings_session_"),
+        "{set_cookie}"
+    );
+    let cookie_token = set_cookie
+        .split(';')
+        .next()
+        .and_then(|pair| pair.split_once('='))
+        .map(|(_, value)| value)
+        .unwrap_or("");
+    assert_eq!(cookie_token.len(), 64, "{set_cookie}");
+    assert!(
+        cookie_token.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "{set_cookie}"
+    );
+    assert!(!set_cookie.contains("unit-csrf"), "{set_cookie}");
     let cookie = set_cookie.split(';').next().unwrap().to_string();
 
     let (status, headers, body) = get_with(

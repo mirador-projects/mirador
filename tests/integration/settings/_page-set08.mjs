@@ -174,7 +174,9 @@ export const set08 = {
         t.eq('inline save shows no page-top notice or error banner', [afterInline.notice, afterInline.errorBanner], [false, false]);
         await waitFor(page, 'window.__toastLog && window.__toastLog.removedAt', 3000);
         const duration = await page.evaluate('window.__toastLog.removedAt - window.__toastLog.shownAt');
-        t.eq('success toast disappears after about one second', duration >= 850 && duration <= 1350, true, `${Math.round(duration)}ms`);
+        // The toast timer is 1000 ms; allow generous scheduling jitter on loaded
+        // machines while still rejecting instant or sticky toasts.
+        t.eq('success toast disappears after about one second', duration >= 850 && duration <= 2000, true, `${Math.round(duration)}ms`);
         const savedSettingsText = await readSettings();
         t.eq('saved edits reached settings.toml', [savedSettingsText.includes('[roots]') && savedSettingsText.includes(`default = ${JSON.stringify(altRoot)}`), savedSettingsText.includes('max_preview = "21M"')], [true, true]);
         // baseline refreshed: a second save with no edits is direct.

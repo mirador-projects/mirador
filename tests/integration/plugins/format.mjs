@@ -25,7 +25,6 @@ import {
   runCli,
   sourceFormatAttrs,
   stripSpace,
-  tempDir,
   waitForFile,
   waitFormatted,
   waitUntil,
@@ -36,6 +35,7 @@ import {
   writeUnitSettings,
 } from './_support.mjs';
 import { runLargeFormatScenario } from './_format-06-large.mjs';
+import { assertContentFamilyMatrix, assertFormatPolicyMatrix } from './_format-09-pure.mjs';
 
 const NAV = {
   accept: 'text/html',
@@ -147,7 +147,7 @@ export const features = [
     title: '格式化提供者、优先级与候选链',
     browser: false,
     async run(t, ctx) {
-      const tmp = await tempDir('mirador-plg05-');
+      const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg05-work'));
       const root = ctx.fixtureRoot;
       const configDir = join(tmp, 'config');
       const bin = join(tmp, 'bin');
@@ -241,7 +241,7 @@ export const features = [
     title: '源码页格式化入口与临时格式化 UI',
     browser: true,
     async run(t, ctx) {
-      const tmp = await tempDir('mirador-plg06-');
+      const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg06-work'));
       const root = ctx.fixtureRoot;
       const configDir = join(tmp, 'config');
       const bin = join(tmp, 'bin');
@@ -459,7 +459,7 @@ esac`,
     title: '/_format 契约、系统格式化与错误分类',
     browser: false,
     async run(t, ctx) {
-      const tmp = await tempDir('mirador-plg07-');
+      const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg07-work'));
       const root = ctx.fixtureRoot;
       const configDir = join(tmp, 'config');
       const bin = join(tmp, 'bin');
@@ -640,7 +640,7 @@ printf 'FALLBACK:'
     title: 'Prettier Worker、Java 与语言覆盖',
     browser: true,
     async run(t, ctx) {
-      const tmp = await tempDir('mirador-plg08-');
+      const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg08-work'));
       const root = ctx.fixtureRoot;
       const emptyBin = join(tmp, 'empty-bin');
       await makeDir(emptyBin);
@@ -755,7 +755,6 @@ printf 'FALLBACK:'
           // No built-in provider: silent pages.
           for (const name of ['deploy.sh', 'legacy.dtd', 'script.bat', 'plain.txt']) {
             await page.goto(`${server.url}/format/${name}`);
-            await page.waitFor("document.body !== null", 4000);
             t.eq(`${name} has no format toggle`, await page.evaluate("document.getElementById('format-toggle') === null"), true);
             t.eq(`${name} shows no missing-formatter notice`, await page.evaluate("document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器')"), true);
             const attrs = sourceFormatAttrs(await page.html());
@@ -846,13 +845,15 @@ printf 'FALLBACK:'
     title: '内容保持门、保守兜底与失败恢复',
     browser: true,
     async run(t, ctx) {
-      const tmp = await tempDir('mirador-plg09-');
+      const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg09-work'));
       const root = ctx.fixtureRoot;
       // Use the real repository build script as a mixed trailing-comma sample:
       // it must format through Prettier, not fall back to conservative layout.
       const buildSource = await readFile(join(REPO, 'web/build.mjs'), 'utf8');
       await writeFile(join(root, 'build.mjs'), buildSource);
       const pure = await loadFormatPure(tmp);
+      assertContentFamilyMatrix(t, pure);
+      assertFormatPolicyMatrix(t, pure);
       // Content-preservation gate: whitespace-only candidates pass.
       const accepted = [
         ['const x = 1\n', 'const   x  =  1\n', 'babel'],
@@ -1177,7 +1178,7 @@ fi`,
             })()`);
             t.eq('shell failure omits conservative action', shellDialog.conservative, false);
             t.eq('shell failure focuses keep', shellDialog.focused, 'keep');
-            t.includes('shell failure keeps original', [shellDialog.originalVisible, shellDialog.view], [true, false]);
+            t.eq('shell failure keeps original', [shellDialog.originalVisible, shellDialog.view], [true, false]);
             t.excludes('shell failure hides raw stderr', shellDialog.text, 'SECRET-TOKEN');
             await page.evaluate("document.querySelector('[data-format-failure=\"keep\"]').click()");
             await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
@@ -1239,7 +1240,7 @@ fi`,
     title: '格式化输出、并发、超时与上传限制',
     browser: true,
     async run(t, ctx) {
-      const tmp = await tempDir('mirador-plg10-');
+      const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg10-work'));
       const root = ctx.fixtureRoot;
       const binary = ctx.binary;
       const baseEnv = { MIRADOR_CONFIG_DIR: join(tmp, 'cli-config') };
@@ -1254,6 +1255,7 @@ fi`,
         const result = runCli(binary, ['run', 'invalid', '--root', root, '--port', '0', ...args], { env: baseEnv });
         t.eq(`CLI rejects ${args.join(' ')}`, result.status !== 0 && `${result.stderr || ''}${result.stdout || ''}`.includes(expected), true);
       }
+      t.eq('rejected CLI limits start no run unit or service', await readRuntimeRecords(baseEnv.MIRADOR_CONFIG_DIR), []);
 
       // CLI limits drive output cap, preview cap, concurrency and timeout.
       const marker = join(tmp, 'biome-hold');
@@ -1394,7 +1396,7 @@ esac`,
       );
 
       // Global upload cap: default 256 MB, >0, oversize 413, same-save raise.
-      const uploadConfigDir = await tempDir('mirador-plg10-upload-');
+      const uploadConfigDir = await makeDir(join(ctx.fixtureTempDir, 'plg10-upload'));
       await withServer(
         { root, configDir: uploadConfigDir, env: { PATH: join(tmp, 'empty') }, unitName: 'upload' },
         async (server) => {
@@ -1422,7 +1424,7 @@ esac`,
             conflict.status, conflictBody.error, conflictBody.field,
             await stat(join(uploadConfigDir, 'tools')).then(() => true).catch(() => false),
             await stat(join(uploadConfigDir, 'plugins.toml')).then(() => true).catch(() => false),
-          ], [400, '格式化器 biome 不能既填路径又上传文件，请刷新页面后重试。', null, false, false]);
+          ], [400, '格式化器 biome 不能既填路径又上传文件，请刷新页面后重试。', 'formatter_path_biome', false, false]);
           const postGlobal = async (limitValue, withFile) => {
             const form = new FormData();
             form.append('csrf', csrf);
@@ -1446,6 +1448,10 @@ esac`,
           const tools = await readdir(join(uploadConfigDir, 'tools'));
           t.eq('uploaded tool is written with a content hash', tools.length === 1 && tools[0].startsWith('biome-'), true);
           t.eq('uploaded tool keeps the uploaded bytes', await readTextFile(join(uploadConfigDir, 'tools', tools[0])), uploadBytes);
+          if (process.platform !== 'win32') {
+            t.eq('tools directory is 0755', (await stat(join(uploadConfigDir, 'tools'))).mode & 0o777, 0o755);
+          }
+          t.eq('global save keeps plugins.lock', await stat(join(uploadConfigDir, 'plugins.lock')).then(() => true).catch(() => false), true);
         },
       );
 

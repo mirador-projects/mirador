@@ -1,4 +1,9 @@
-use super::*;
+use std::path::{Path, PathBuf};
+
+use axum::http::StatusCode;
+use percent_encoding::percent_decode_str;
+
+use crate::path_policy::{ResolveError, resolve_under_async};
 
 /// Whether the raw request path ends in `/` after percent-decoding. This also
 /// catches `%2f`, which the router keeps distinct from a literal slash.
@@ -10,32 +15,10 @@ pub(super) fn decoded_path_ends_with_slash(raw_path: &str) -> bool {
 }
 
 pub(super) async fn resolve_path(root: &Path, rel: &str) -> Result<PathBuf, StatusCode> {
-    if rel.is_empty() {
-        return Ok(root.to_path_buf());
-    }
-    let mut path = root.to_path_buf();
-    let mut depth = 0usize;
-    for segment in rel.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                if depth == 0 {
-                    return Err(StatusCode::FORBIDDEN);
-                }
-                path.pop();
-                depth -= 1;
-            }
-            _ => {
-                path.push(segment);
-                depth += 1;
-            }
-        }
-    }
-    let canonical = tokio::fs::canonicalize(&path)
+    resolve_under_async(root, rel)
         .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-    if !canonical.starts_with(root) {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    Ok(canonical)
+        .map_err(|error| match error {
+            ResolveError::Escape | ResolveError::Outside => StatusCode::FORBIDDEN,
+            ResolveError::NotFound => StatusCode::NOT_FOUND,
+        })
 }

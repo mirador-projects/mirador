@@ -5,7 +5,7 @@
 #[cfg(unix)]
 use super::*;
 #[cfg(unix)]
-use mirador::plugin::load_plugin_config_in;
+use mirador::plugin::{load_plugin_config_in, plugin_config_revision_in, update_plugin_config_in};
 use mirador::settings::{StoredSettings, load_stored_from, save_stored_to};
 
 #[test]
@@ -85,24 +85,55 @@ fn shared_plugins_table_is_not_consumed_by_host() {
         &env.config.join("plugins.toml"),
         "[plugins]\nformat-prettier = false\n",
     );
-    // Reading the shared config only prepares explicit overrides; the load and
-    // revision/update contract itself belongs to SET-02/03.
-    let (config, _diagnostics) = load_plugin_config_in(Some(&env.config));
+    // Reading a legacy shared config ignores the table silently; it does not
+    // expose overrides any more (the load/revision/update contract itself
+    // belongs to SET-02/03).
+    let (_config, diagnostics) = load_plugin_config_in(Some(&env.config));
+    assert!(
+        diagnostics.is_empty(),
+        "legacy shared [plugins] table is ignored silently: {diagnostics:?}"
+    );
 
-    // Current behavior: the host is composed from the run unit's overrides;
-    // `[plugins]` in the shared plugins.toml is loaded/round-tripped but has
-    // no effect on composition.
+    // The host is composed from the run unit's overrides; the legacy shared
+    // `[plugins]` table has no effect on composition and produces no
+    // diagnostic.
     let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     assert_eq!(
         record(&host, "format-prettier").status,
         PluginStatus::Active
     );
     assert!(host.format_provider(Path::new("data.json")).is_some());
-    let explicit = PluginHost::load_with_env(&env.host_env(), &config.overrides);
+    assert!(
+        host.diagnostics.is_empty(),
+        "legacy shared [plugins] table is ignored silently: {:?}",
+        host.diagnostics
+    );
+
+    // Explicit run-unit overrides (the supported source of plugin switches)
+    // still take effect.
+    let explicit =
+        PluginHost::load_with_env(&env.host_env(), &overrides(&[("format-prettier", false)]));
     assert_eq!(
         record(&explicit, "format-prettier").status,
         PluginStatus::Disabled
     );
+
+    // The next shared save writes the canonical shape without the legacy
+    // `[plugins]` table, so a later read has nothing to ignore or diagnose.
+    let revision = plugin_config_revision_in(&env.config);
+    update_plugin_config_in(&env.config, &revision, |config| {
+        config
+            .formatter_paths
+            .insert("biome".to_string(), "/opt/biome".to_string());
+        Ok(())
+    })
+    .unwrap();
+    let rewritten = std::fs::read_to_string(env.config.join("plugins.toml")).unwrap();
+    assert!(!rewritten.contains("[plugins]"), "{rewritten}");
+    assert!(!rewritten.contains("format-prettier"), "{rewritten}");
+    assert!(rewritten.contains("biome = \"/opt/biome\""), "{rewritten}");
+    let (_, after) = load_plugin_config_in(Some(&env.config));
+    assert!(after.is_empty(), "{after:?}");
 }
 
 #[cfg(unix)]

@@ -1,10 +1,21 @@
-use super::*;
-use crate::roots::{DEFAULT_ROOT_NAME, RootMap};
+use std::collections::HashMap;
+use std::path::Path;
+
+use clap::Parser as _;
+
+use super::super::page::icon;
+use super::super::settings_help;
+use super::form::{settings_field_value, split_size_display};
+use super::page_form::selected;
+use crate::cli::Cli;
+use crate::html_escape::escape_html;
+use crate::roots::{DEFAULT_ROOT_NAME, RootMap, RootSet};
+use crate::settings::{EffectiveSettings, StoredSettings};
 
 pub(super) fn size_values_equal(left: &str, right: &str) -> bool {
     match (
-        crate::cli::parse_size_for(left, "size"),
-        crate::cli::parse_size_for(right, "size"),
+        crate::limits::parse_size_for(left, "size"),
+        crate::limits::parse_size_for(right, "size"),
     ) {
         (Ok(left), Ok(right)) => left == right,
         _ => left == right,
@@ -132,75 +143,38 @@ pub(super) fn path_picker_html(input: &PathPickerInput<'_>) -> String {
 }
 /// The value each setting would have without this run's explicit CLI flags:
 /// the profile's saved value, otherwise the built-in default.
+///
+/// The per-field defaults merge lives in [`StoredSettings::with_defaults`]
+/// (settings.rs). Only the roots baseline stays caller-specific: use the saved
+/// root list when present; otherwise echo the running roots or the single
+/// default/effective root so a missing profile never loses multi-root names or
+/// order.
 pub(super) fn settings_baseline(
     stored: &crate::settings::StoredSettings,
     default_root: Option<&str>,
     effective_root: &str,
     running_roots: &RootSet,
 ) -> crate::settings::StoredSettings {
-    let defaults = Cli::try_parse_from(["mirador"]).expect("built-in CLI defaults must parse");
-    crate::settings::StoredSettings {
-        host: stored.host.clone().or(Some(defaults.host)),
-        port: stored.port.or(Some(defaults.port)),
-        plugins: stored.plugins.clone(),
-        // Older runtime records predate `default_root`; fall back to the
-        // effective root so we never invent an override.
-        roots: Some(match stored.roots.as_ref() {
-            Some(map) if !map.is_empty() => map.clone(),
-            // A missing profile cannot lose the names/order of a multi-root
-            // run: echo what the process is actually serving.
-            _ if !running_roots.is_empty() => running_roots.to_map(),
-            _ => {
-                let path = default_root
-                    .map(str::to_string)
-                    .unwrap_or_else(|| effective_root.to_string());
-                RootMap::single(DEFAULT_ROOT_NAME, path)
-            }
-        }),
-        max_preview: stored.max_preview.clone().or(Some(defaults.max_preview)),
-        export_max_bytes: stored
-            .export_max_bytes
-            .clone()
-            .or(Some(defaults.export_max_bytes)),
-        export_max_pages: stored.export_max_pages.or(Some(defaults.export_max_pages)),
-        export_max_depth: stored.export_max_depth.or(Some(defaults.export_max_depth)),
-        archive_max_bytes: stored
-            .archive_max_bytes
-            .clone()
-            .or(Some(defaults.archive_max_bytes)),
-        archive_max_extracted_bytes: stored
-            .archive_max_extracted_bytes
-            .clone()
-            .or(Some(defaults.archive_max_extracted_bytes)),
-        archive_max_entries: stored
-            .archive_max_entries
-            .or(Some(defaults.archive_max_entries)),
-        archive_max_entry_bytes: stored
-            .archive_max_entry_bytes
-            .clone()
-            .or(Some(defaults.archive_max_entry_bytes)),
-        archive_cache_bytes: stored
-            .archive_cache_bytes
-            .clone()
-            .or(Some(defaults.archive_cache_bytes)),
-        folder_zip_max_bytes: stored
-            .folder_zip_max_bytes
-            .clone()
-            .or(Some(defaults.folder_zip_max_bytes)),
-        format_max_output_bytes: stored
-            .format_max_output_bytes
-            .clone()
-            .or(Some(defaults.format_max_output_bytes)),
-        format_max_concurrency: stored
-            .format_max_concurrency
-            .or(Some(defaults.format_max_concurrency)),
-        archive_max_depth: stored
-            .archive_max_depth
-            .or(Some(defaults.archive_max_depth)),
-        tls_cert: stored.tls_cert.clone(),
-        tls_key: stored.tls_key.clone(),
-        verbose: stored.verbose.or(Some(defaults.verbose)),
-    }
+    let default_cli = Cli::try_parse_from(["mirador"]).expect("built-in CLI defaults must parse");
+    let defaults =
+        crate::settings::EffectiveSettings::from_cli(&default_cli, Path::new(effective_root))
+            .to_stored();
+    let mut baseline = stored.with_defaults(&defaults);
+    // Older runtime records predate `default_root`; fall back to the effective
+    // root so we never invent an override.
+    baseline.roots = Some(match stored.roots.as_ref() {
+        Some(map) if !map.is_empty() => map.clone(),
+        // A missing profile cannot lose the names/order of a multi-root run:
+        // echo what the process is actually serving.
+        _ if !running_roots.is_empty() => running_roots.to_map(),
+        _ => {
+            let path = default_root
+                .map(str::to_string)
+                .unwrap_or_else(|| effective_root.to_string());
+            RootMap::single(DEFAULT_ROOT_NAME, path)
+        }
+    });
+    baseline
 }
 
 #[allow(clippy::too_many_arguments)]

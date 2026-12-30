@@ -1,3 +1,6 @@
+/* ---- Source formatting: active format button ---- */
+.action.is-active { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+
 /* ---- Temporary formatting failure dialog (#233) ---- */
 .format-failure-dialog {
   width: min(440px, calc(100vw - 32px));

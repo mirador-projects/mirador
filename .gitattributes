@@ -28,12 +28,14 @@
 *.ipa binary
 *.aab binary
 *.kmz binary
-tests/fixtures/encoding/root/gbk.md binary
-tests/fixtures/encoding/root/gbk.txt binary
-tests/fixtures/encoding/root/gbk.css binary
-tests/fixtures/encoding/root/utf16le.txt binary
-tests/fixtures/encoding/root/utf16.md binary
-tests/fixtures/encoding/root/utf32le.txt binary
+tests/fixtures/encoding/detect/*/root/* binary
+tests/fixtures/source/view/SRC-03/root/gbk-lite.txt binary
+tests/fixtures/source/view/SRC-04/root/gbk.txt binary
+tests/fixtures/source/view/SRC-04/root/utf16le.txt binary
+tests/fixtures/markdown/render/MD-01/root/crlf.md -text
+tests/fixtures/markdown/render/MD-01/root/frontmatter-crlf.md -text
+tests/fixtures/markdown/render/MD-04/root/frontmatter-crlf.md -text
+tests/fixtures/markdown/render/MD-01/root/nul-char.md binary
 *.elf binary
 *.macho binary
 

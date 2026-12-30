@@ -1,9 +1,8 @@
-// Shared helpers for the SET-04..SET-10 settings page scenarios.
+// Shared helpers for the SET-04..SET-11 settings page scenarios.
 // Files starting with `_` are ignored by the feature runner and feature-map gate.
 import { createHash } from 'node:crypto';
 import { request as nodeHttpsRequest } from 'node:https';
-import { readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { readFile, realpath } from 'node:fs/promises';
 import {
   fetchText,
   newGlobalSettingsLink as harnessNewGlobalSettingsLink,
@@ -16,11 +15,8 @@ export {
   fetchText,
   openSettingsLink,
   readFile,
-  readdir,
   realpath,
   sleep,
-  stat,
-  writeFile,
 };
 
 /** Block briefly without a busy loop while a settings process finishes stopping. */
@@ -152,17 +148,11 @@ export async function postJson(clean, cookie, values, options) {
   return { status: response.status, body, text, response };
 }
 
-export async function openRunSession(server, viaBrowser = false) {
+export async function openRunSession(server) {
   const link = newSettingsLink(server);
   const opened = await openSettingsLink(link);
   const clean = cleanUrl(new URL(link).origin);
   return { link, clean, ...opened };
-}
-
-export async function openRunPageHtml(server, viaBrowser = false) {
-  const session = await openRunSession(server, viaBrowser);
-  const page = await fetchText(session.clean, { headers: { cookie: session.cookie } });
-  return { ...session, html: page.text, headers: page.headers };
 }
 
 export async function openGlobalSession(server) {
@@ -248,15 +238,6 @@ export async function checkBox(page, selector, checked = true) {
   })()`);
 }
 
-export async function jsClick(page, selector) {
-  return page.evaluate(`(() => {
-    const element = document.querySelector(${JSON.stringify(selector)});
-    if (!element) return false;
-    element.click();
-    return true;
-  })()`);
-}
-
 export async function openGroup(page, title) {
   return page.evaluate(`(() => {
     const group = [...document.querySelectorAll('details.settings-group')]
@@ -301,23 +282,4 @@ export function sha256Hex(text) {
 
 export function toolDigest(text) {
   return sha256Hex(text).slice(0, 12);
-}
-
-export async function readTomlLines(path, filter) {
-  const text = await readFile(path, 'utf8');
-  return text.split('\n').filter((line) => line.includes(filter));
-}
-
-export async function listFiles(dir) {
-  try { return await readdir(dir); } catch { return []; }
-}
-
-export function joinPath(...parts) {
-  return join(...parts);
-}
-
-/** Build a session for a new run-unit settings process and return its clean URL. */
-export async function newRunLink(server) {
-  const link = newSettingsLink(server);
-  return { link, origin: new URL(link).origin, clean: cleanUrl(new URL(link).origin) };
 }

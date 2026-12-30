@@ -11,6 +11,12 @@
  * existing island-head mount (#233).
  */
 import type { IslandCleanup } from '../types';
+import {
+  readActionMenu,
+  revealActionMenuBody,
+  setActionMenuOpen,
+  type ActionMenu,
+} from './action-menu';
 
 function mountArchiveNotices(head: HTMLElement): IslandCleanup {
   const details = head.querySelector<HTMLDetailsElement>('.archive-notices');
@@ -88,15 +94,19 @@ export function mountIslandHead(): IslandCleanup {
   const actions = head.querySelector<HTMLElement>('.island-actions');
   const more = head.querySelector<HTMLElement>('.island-more');
   const meta = head.querySelector<HTMLElement>('.island-meta');
-  const panel = more?.querySelector<HTMLElement>('.page-actions');
-  const morePanel = more?.querySelector<HTMLElement>('.more-panel');
-  const button = more?.querySelector<HTMLElement>('.more-btn');
-  if (!actions || !more || !meta || !panel || !morePanel) return archiveCleanup;
-  const metaMenu = head.querySelector<HTMLElement>('.island-meta-menu');
-  const metaPanel = metaMenu?.querySelector<HTMLElement>('.meta-panel');
-  const metaPanelBody = metaMenu?.querySelector<HTMLElement>('.meta-panel-body');
-  const metaButton = metaMenu?.querySelector<HTMLElement>('.more-btn');
-  if (!metaMenu || !metaPanel || !metaPanelBody || !metaButton) return archiveCleanup;
+  const metaMenuWrap = head.querySelector<HTMLElement>('.island-meta-menu');
+  const moreMenu = more ? readActionMenu(more) : null;
+  const metaMenu = metaMenuWrap ? readActionMenu(metaMenuWrap) : null;
+  if (
+    !actions ||
+    !more ||
+    !meta ||
+    !metaMenuWrap ||
+    !moreMenu?.body ||
+    !metaMenu?.body
+  ) {
+    return archiveCleanup;
+  }
 
   const narrow = window.matchMedia('(max-width: 900px)');
   const inlineNodes = Array.from(actions.children);
@@ -107,37 +117,36 @@ export function mountIslandHead(): IslandCleanup {
   function expand(): void {
     if (!collapsed) return;
     for (const node of inlineNodes) actions!.appendChild(node);
-    // `panel` is only the action slot inside the popup; the outer
-    // `.more-panel` is what more.ts opens and closes. Hiding the slot here
-    // used to leave an opened menu empty after any resize that rebinds the
-    // collapsed/expanded state.
-    morePanel!.hidden = true;
-    button?.setAttribute('aria-expanded', 'false');
+    // The menu state is owned by the shared action-menu protocol; expanding
+    // only returns the items and closes the popup if it was open.
+    setActionMenuOpen(moreMenu!, false);
     head!.classList.remove('is-collapsed');
     collapsed = false;
   }
 
   function collapse(): void {
     if (collapsed) return;
-    for (const node of Array.from(actions!.children)) panel!.appendChild(node);
+    revealActionMenuBody(moreMenu!);
+    for (const node of Array.from(actions!.children)) {
+      moreMenu!.body!.appendChild(node);
+    }
     head!.classList.add('is-collapsed');
     collapsed = true;
   }
 
   function expandMeta(): void {
     if (!metaCollapsed) return;
-    head!.insertBefore(meta!, metaMenu!);
-    metaPanel!.hidden = true;
-    metaButton!.setAttribute('aria-expanded', 'false');
+    head!.insertBefore(meta!, metaMenuWrap!);
+    setActionMenuOpen(metaMenu!, false);
     head!.classList.remove('is-meta-collapsed');
     metaCollapsed = false;
   }
 
   function collapseMeta(): void {
     if (metaCollapsed) return;
-    metaPanelBody!.appendChild(meta!);
-    metaPanel!.hidden = true;
-    metaButton!.setAttribute('aria-expanded', 'false');
+    revealActionMenuBody(metaMenu!);
+    metaMenu!.body!.appendChild(meta!);
+    setActionMenuOpen(metaMenu!, false);
     head!.classList.add('is-meta-collapsed');
     metaCollapsed = true;
   }
@@ -185,9 +194,7 @@ export function mountIslandHead(): IslandCleanup {
     expand();
     expandMeta();
     head.classList.remove('is-collapsed', 'is-meta-collapsed');
-    morePanel.hidden = true;
-    button?.setAttribute('aria-expanded', 'false');
-    metaPanel.hidden = true;
-    metaButton.setAttribute('aria-expanded', 'false');
+    setActionMenuOpen(moreMenu!, false);
+    setActionMenuOpen(metaMenu!, false);
   };
 }

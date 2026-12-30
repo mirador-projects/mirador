@@ -7,9 +7,17 @@
 //! hue, tilt, bleed and colour family derive deterministically from the root
 //! name (never from directory contents or requests).
 
+use axum::http::StatusCode;
+use axum::response::Response;
+
+use crate::html_escape::escape_html;
+use crate::roots::RootEntry;
+
 use super::document::{DocumentHead, document_head};
+use super::http::html_response;
 use super::page::appearance_pop_html;
-use super::*;
+use super::url::root_selector_href;
+use super::{AppState, csp_header, random_nonce};
 
 /// Colour families a root may draw its tonal surface and folder from. The CSS
 /// mixes these with `surface` / `primary` inside `@supports` and keeps a solid
@@ -70,7 +78,7 @@ impl RootVisual {
 /// root name, and the folder glyph plus "进入目录" pill are hidden from AT.
 fn card_html(entry: &RootEntry, index: usize) -> String {
     let name = entry.name.as_str();
-    let href = format!("/{}/", encode_path(name));
+    let href = root_selector_href(name);
     let visual = RootVisual::for_name(name);
     format!(
         "<li class=\"roots-item\">\

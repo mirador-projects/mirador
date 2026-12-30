@@ -1,6 +1,6 @@
 // ARC-03: budgets, cache configuration and archive error classification.
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { freePort, withServer } from '../../support/harness.mjs';
@@ -71,22 +71,22 @@ export async function arc03(t, ctx) {
     const duplicateTar = await rawFetch(`${server.url}/duplicate.tar/`);
     t.eq('duplicate tar is rejected', duplicateTar.status, 400);
     t.includes('duplicate tar explains the duplicate path', duplicateTar.text, '压缩包包含重复路径');
-    // zip 9 deduplicates duplicate names (last entry wins); recorded boundary.
+    // ZIP duplicates are rejected before extraction (central-directory duplicate flag).
     const duplicateZip = await rawFetch(`${server.url}/duplicate.zip/`);
-    t.eq('duplicate zip extracts because the decoder deduplicates names', duplicateZip.status, 200);
-    t.includes('duplicate zip lists the deduplicated name', duplicateZip.text, 'dup.txt');
-    const dupEntry = await rawFetch(`${server.url}/duplicate.zip/dup.txt`);
-    t.includes('duplicate zip keeps the last entry content', dupEntry.text, 'second');
+    t.eq('duplicate zip is rejected like tar', duplicateZip.status, 400);
+    t.includes('duplicate zip explains the duplicate path', duplicateZip.text, '压缩包包含重复路径');
+    t.includes('duplicate zip path-safety title', duplicateZip.text, '<h1>压缩包内路径不安全</h1>');
 
     const unsupportedVersion = await rawFetch(`${server.url}/unsupported-version.7z/`);
     t.eq('unsupported 7z version status', unsupportedVersion.status, 400);
     t.includes('unsupported 7z version title', unsupportedVersion.text, '<h1>暂不支持这种压缩格式</h1>');
     t.excludes('unsupported 7z version hides raw error', unsupportedVersion.text, 'UnsupportedVersion');
-    // ZIP unsupported compression method currently falls into the generic copy
-    // (known boundary reported in ARC-03); raw decoder text is still hidden.
+    // ZIP unsupported compression method maps to the explicit unsupported-format copy;
+    // raw decoder text stays hidden.
     const unsupportedMethod = await rawFetch(`${server.url}/unsupported-method.zip/`);
     t.eq('unsupported zip method status', unsupportedMethod.status, 400);
-    t.includes('unsupported zip method generic title', unsupportedMethod.text, '<h1>无法预览压缩包</h1>');
+    t.includes('unsupported zip method title', unsupportedMethod.text, '<h1>暂不支持这种压缩格式</h1>');
+    t.includes('unsupported zip method explains unsupported compression', unsupportedMethod.text, '这个压缩包使用了当前不支持的格式或压缩方式。');
     t.excludes('unsupported zip method hides raw decoder text', unsupportedMethod.text, 'compression method');
     const garbage = await rawFetch(`${server.url}/garbage.7z/`);
     t.eq('garbage 7z status', garbage.status, 400);
@@ -251,4 +251,122 @@ export async function arc03(t, ctx) {
     t.eq('tiny cache still serves a real 1.75 MiB tar.gz entry', [tarEntry.status, tarEntry.buffer.equals(tarA), tarEntry.headers.get('content-length'), String(tarA.length)], [200, true, String(tarA.length), String(tarA.length)]);
     t.eq('tiny cache still lists the real large archives', [(await rawFetch(`${server.url}/big.zip/`)).status, (await rawFetch(`${server.url}/big.tar.gz/`)).status], [200, 200]);
   });
+  // Real high-dictionary 7z: generated at runtime with the real 7z binary so
+  // the 128 MiB decoder memory cap is exercised by a genuine archive, not a
+  // hand-crafted header. Missing 7z is an explicit failure (no silent skip).
+  const sevenZip = spawnSync('7z', ['i'], { encoding: 'utf8' });
+  if (sevenZip.error || sevenZip.status !== 0) {
+    throw new Error(`7z is required for ARC-03 real high-dictionary coverage: ${sevenZip.error?.message || sevenZip.stdout || sevenZip.stderr}`);
+  }
+  const highDictDir = join(ctx.fixtureTempDir, 'high-dict-7z');
+  await mkdir(highDictDir, { recursive: true });
+  // 7z shrinks LZMA2's dictionary to fit the input: a small payload even with
+  // -md=256m lands at LZMA2:12 (~4 KiB). A real 200 MiB text payload keeps the
+  // requested 256 MiB dictionary (LZMA2:28), above the 128 MiB decoder cap.
+  // Repeated lines plus an end marker compress in under a second (~30 KiB
+  // archive); the payload is removed before the server starts.
+  const payload = join(highDictDir, 'payload.txt');
+  const endMarker = 'HIGH-DICT-7Z-END-MARKER\n';
+  const line = Buffer.from('HIGH-DICT-7Z real payload line: mirador archive memory budget coverage.\n');
+  const block = Buffer.concat(Array.from({ length: 1024 }, () => line));
+  const payloadSize = 200 * MIB;
+  const handle = await open(payload, 'w');
+  try {
+    let written = 0;
+    while (written + block.length <= payloadSize - endMarker.length) {
+      await handle.write(block);
+      written += block.length;
+    }
+    await handle.write(Buffer.from(endMarker));
+  } finally {
+    await handle.close();
+  }
+  const built = spawnSync(
+    '7z',
+    ['a', '-t7z', '-m0=lzma2:d=256m', '-mx=1', join(highDictDir, 'high-dict.7z'), payload],
+    { encoding: 'utf8', timeout: 60000 },
+  );
+  if (built.status !== 0) {
+    throw new Error(`7z high-dictionary generation failed: ${built.error?.message || built.stdout || built.stderr}`);
+  }
+  // Verify the generated archive itself is valid (real tool, no hand-crafted
+  // header); this also proves the end marker payload survived encoding.
+  const verified = spawnSync('7z', ['t', join(highDictDir, 'high-dict.7z')], { encoding: 'utf8', timeout: 60000 });
+  if (verified.status !== 0) {
+    throw new Error(`7z high-dictionary archive failed its own test: ${verified.error?.message || verified.stdout || verified.stderr}`);
+  }
+  await rm(payload, { force: true });
+  const header = spawnSync('7z', ['l', '-slt', join(highDictDir, 'high-dict.7z')], { encoding: 'utf8', timeout: 30000 });
+  const method = /^Method = (LZMA2:[^\n]+)$/m.exec(header.stdout)?.[1] ?? '';
+  const dictMatch = /^LZMA2:(\d+)([mkg]?)$/i.exec(method);
+  const dictBytes = dictMatch
+    ? dictMatch[2]
+      ? Number(dictMatch[1]) * (dictMatch[2].toLowerCase() === 'm' ? MIB : dictMatch[2].toLowerCase() === 'k' ? KIB : 1024 * MIB)
+      : 2 ** Number(dictMatch[1])
+    : 0;
+  t.eq('real high-dictionary 7z actually uses a dictionary above the 128 MiB cap', dictBytes >= 128 * MIB, true);
+  await withServer({ root: highDictDir, noSettings: true }, async (server) => {
+    const high = await rawFetch(`${server.url}/high-dict.7z/`);
+    t.eq('real high-dictionary 7z status', high.status, 400);
+    t.includes('real high-dictionary 7z memory title', high.text, '<h1>压缩包超出资源限制</h1>');
+    t.includes('real high-dictionary 7z memory copy', high.text, '压缩包解压所需的内存超过了当前限制。');
+    t.eq('real high-dictionary 7z memory advice mentions resource limit', high.text.includes('资源限制'), true);
+  });
+
+  // Encrypted archives must not report path-safety/file-conflict failures as a
+  // wrong password: only payload-read failures are mapped to BadPassword.
+  // A crafted 7z entry name containing "超过"/"上限" must not be mistaken for a
+  // budget error or leak the decoder's raw text/temp path.
+  const encRoot = join(ctx.fixtureTempDir, 'encrypted-path-errors');
+  const stageA = join(encRoot, 'stage-a');
+  const stageB = join(encRoot, 'stage-b');
+  const stageC = join(encRoot, 'stage-c');
+  const stageD = join(encRoot, 'stage-d');
+  await mkdir(stageA, { recursive: true });
+  await mkdir(join(stageB, 'block'), { recursive: true });
+  await mkdir(join(stageC, 'docs'), { recursive: true });
+  await mkdir(join(stageD, '超过上限'), { recursive: true });
+  await writeFile(join(stageD, '超过上限', 'evil.txt'), 'must not escape\n');
+  await writeFile(join(stageA, 'block'), 'file occupying a directory name\n');
+  await writeFile(join(stageB, 'block', 'evil.txt'), 'must not escape\n');
+  await writeFile(join(stageC, 'docs', 'a.md'), '# docs\n');
+  const canSymlink = process.platform !== 'win32';
+  if (canSymlink) await symlink('docs', join(stageC, '超过上限'));
+  const run7z = (args, cwd) => {
+    const result = spawnSync('7z', args, { cwd, encoding: 'utf8', timeout: 30000 });
+    if (result.status !== 0) {
+      throw new Error(`7z ${args.join(' ')} failed: ${result.error?.message || result.stdout || result.stderr}`);
+    }
+  };
+  run7z(['a', '-tzip', '-psecret', '-mem=ZipCrypto', join(encRoot, 'enc-conflict.zip'), 'block'], stageA);
+  run7z(['a', '-tzip', '-psecret', '-mem=ZipCrypto', join(encRoot, 'enc-conflict.zip'), 'block/evil.txt'], stageB);
+  run7z(['a', '-t7z', '-psecret', join(encRoot, 'enc-conflict.7z'), 'block'], stageA);
+  run7z(['a', '-t7z', '-psecret', join(encRoot, 'enc-conflict.7z'), 'block/evil.txt'], stageB);
+  if (canSymlink) {
+    run7z(['a', '-t7z', '-snl', join(encRoot, 'leak.7z'), '超过上限'], stageC);
+    run7z(['a', '-t7z', '-snl', join(encRoot, 'leak.7z'), '超过上限/evil.txt'], stageD);
+  }
+
+  await withServer({ root: encRoot, noSettings: true }, async (server) => {
+    for (const target of ['enc-conflict.zip/', 'enc-conflict.7z/']) {
+      const res = await unlockArchive(server.url, target, 'secret');
+      t.eq(`encrypted path conflict ${target} is a 400 error, not a password prompt`, [res.status, res.json?.status], [400, 'error']);
+      t.excludes(`encrypted path conflict ${target} does not blame the password`, res.text, '密码不正确');
+      t.excludes(`encrypted path conflict ${target} hides decoder text`, res.text, '7z 解压失败');
+      t.excludes(`encrypted path conflict ${target} hides entry content`, res.text, 'must not escape');
+      t.eq(`encrypted path conflict ${target} keeps a structured title`, Boolean(res.json?.title), true);
+    }
+    if (canSymlink) {
+      const leak = await rawFetch(`${server.url}/leak.7z/`);
+      t.eq('crafted 7z entry name is a 400 error, not a resource-limit page', leak.status, 400);
+      t.excludes('crafted 7z entry name does not become a resource-limit copy', leak.text, '压缩包超出资源限制');
+      t.excludes('crafted 7z entry name hides raw decoder text', leak.text, 'entry path contains a link');
+      t.excludes('crafted 7z entry name hides the 7z wrapper', leak.text, '7z 解压失败');
+      t.excludes('crafted 7z entry name hides the extraction temp path', leak.text, 'mirador-archive-');
+      t.excludes('crafted 7z entry name hides the entry name in copy', leak.text, '超过上限');
+    } else {
+      t('crafted 7z symlink fixture is skipped on Windows (no symlink privilege; CI Windows does not run integration)', true);
+    }
+  });
+
 }

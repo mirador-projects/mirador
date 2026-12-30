@@ -1,6 +1,6 @@
 // BRW-04: breadcrumbs and return-to-row positioning (real Chrome history).
 import { join } from 'node:path';
-import { withServer, sleep } from '../../support/harness.mjs';
+import { withServer } from '../../support/harness.mjs';
 import {
   realClick,
   waitForMounted,
@@ -10,6 +10,7 @@ import {
   readStorage,
   writeStorage,
   clearStorage,
+  settle,
 } from './_helpers.mjs';
 
 const STORAGE_KEY = 'mirador:dir-return';
@@ -48,10 +49,6 @@ async function waitForReturnCleared(page, selector) {
 
 async function waitPath(page, pathname, timeout = 5000) {
   return page.waitFor(`location.pathname === ${JSON.stringify(pathname)} && document.readyState === 'complete'`, timeout);
-}
-
-async function waitBack(page, timeout = 5000) {
-  return page.waitFor(`document.readyState === 'complete'`, timeout);
 }
 
 export async function runBrw04(t, ctx) {
@@ -118,7 +115,7 @@ export async function runBrw04(t, ctx) {
       await page.evaluate(`history.back()`);
       t.eq('BRW-04 second back returns to the directory', await waitPath(page, '/'), true);
       await waitForMounted(page, 'dirrows');
-      await sleep(250);
+      await settle(page);
       t.eq('BRW-04 consumed return record is not applied again on a second back', await page.evaluate(`({ highlights: document.querySelectorAll('.dir-row.is-return').length, storage: sessionStorage.getItem('mirador:dir-return') })`), { highlights: 0, storage: null });
 
       // ---- 2. Directory row -> back; encoded directory; nested isolation ----
@@ -224,7 +221,7 @@ export async function runBrw04(t, ctx) {
 
       await clearStorage(page, STORAGE_KEY);
       await realClick(page, '.dir-row[data-file="home.md"] .dl[href*="download=1"]');
-      await sleep(200);
+      await settle(page);
       t.eq('BRW-04 download action writes no return record and stays on the page', { storage: await readStorage(page, STORAGE_KEY), path: await page.evaluate(`location.pathname`) }, { storage: null, path: '/' });
 
       await clearStorage(page, STORAGE_KEY);
@@ -235,12 +232,12 @@ export async function runBrw04(t, ctx) {
 
       await clearStorage(page, STORAGE_KEY);
       await realClick(page, '.dir-row[data-file="home.md"] .meta-size', { modifiers: 4 });
-      await sleep(120);
+      await settle(page);
       t.eq('BRW-04 modified click writes no record and does not navigate', { storage: await readStorage(page, STORAGE_KEY), path: await page.evaluate(`location.pathname`) }, { storage: null, path: '/' });
       const middle = await page.evaluate(`(() => { const r = document.querySelector('.dir-row[data-file="home.md"] .meta-size').getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
       await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: middle.x, y: middle.y, button: 'middle', buttons: 4, clickCount: 1 });
       await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: middle.x, y: middle.y, button: 'middle', buttons: 0, clickCount: 1 });
-      await sleep(120);
+      await settle(page);
       t.eq('BRW-04 middle click writes no record', await readStorage(page, STORAGE_KEY), null);
 
       // ---- 7. Storage format: legacy object, corrupt, expired, missing row, max 24, cleanup ----

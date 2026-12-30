@@ -339,6 +339,247 @@ if (firstLight && rootBlock && defaultSystemBlock && defaultManualBlock) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Style layering contract (Wave 4 F8 / UI-A5):
+// - roots.css must stay the last stylesheet (it overrides fixed-shell scrolling);
+// - each component stylesheet owns its own rules: settings.css carries settings
+//   only, format.css owns source formatting, media.css owns playlist controls,
+//   archive.css owns the encrypted-archive prompt;
+// - the cross-layer override count may only go down. The count covers authored
+//   declarations that a later stylesheet (or a later rule in the same file)
+//   overwrites for the same selector, context and property; media-query and
+//   print overrides with their own context are counted separately, so this is a
+//   dead/duplicate-rule budget, not a ban on responsive overrides.
+// ---------------------------------------------------------------------------
+const styleRels = styleOrder.map((file) => relative(ROOT, file).replaceAll('\\', '/'));
+const styleText = (name) => stripComments(readFileSync(join(ROOT, 'web/src/styles', name), 'utf8'));
+if (styleRels.at(-1) !== 'web/src/styles/roots.css') {
+  violations.push({
+    file: 'web/src/app.ts',
+    line: 1,
+    message: `roots.css must stay the last ./styles import (got ${styleRels.at(-1) || 'none'})`,
+  });
+}
+const ownership = [
+  ['settings.css', ['.media-nav', '.media-count', '.media-btn', '.archive-lock', '.format-failure', '.action.is-active']],
+  ['format.css', ['.archive-lock', '.media-nav', '.media-count', '.settings-']],
+  ['media.css', ['.archive-lock', '.format-failure', '.action.is-active', '.settings-']],
+  ['archive.css', ['.format-failure', '.media-nav', '.media-count', '.settings-']],
+];
+for (const [file, forbidden] of ownership) {
+  const text = styleText(file);
+  for (const needle of forbidden) {
+    if (text.includes(needle)) {
+      violations.push({
+        file: `web/src/styles/${file}`,
+        line: 1,
+        message: `layer ownership: ${file} must not define ${JSON.stringify(needle)}`,
+      });
+    }
+  }
+}
+const requiredOwnership = [
+  ['format.css', ['.action.is-active', '.format-failure-dialog']],
+  ['media.css', ['.media-nav', '.media-count', '.media-btn:disabled']],
+  ['archive.css', ['.archive-lock-page', '.archive-lock-dialog']],
+];
+for (const [file, required] of requiredOwnership) {
+  const text = styleText(file);
+  for (const needle of required) {
+    if (!text.includes(needle)) {
+      violations.push({
+        file: `web/src/styles/${file}`,
+        line: 1,
+        message: `layer ownership: ${file} must own ${JSON.stringify(needle)}`,
+      });
+    }
+  }
+}
+
+// Count declarations overridden later with the same selector/context/property.
+function layerRules(text) {
+  const clean = stripComments(text);
+  const rules = [];
+  let i = 0;
+  let quote = '';
+  const skipWs = () => {
+    while (i < clean.length && /\s/.test(clean[i])) i += 1;
+  };
+  const readPrelude = () => {
+    const start = i;
+    let q = '';
+    while (i < clean.length) {
+      const ch = clean[i];
+      if (q) {
+        if (ch === '\\') {
+          i += 2;
+          continue;
+        }
+        if (ch === q) q = '';
+        i += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        q = ch;
+        i += 1;
+        continue;
+      }
+      if (ch === '{' || ch === ';' || ch === '}') break;
+      i += 1;
+    }
+    return clean.slice(start, i).trim();
+  };
+  const readBody = () => {
+    let depth = 1;
+    let j = i + 1;
+    let q = '';
+    let buf = '';
+    const decls = [];
+    while (j < clean.length && depth > 0) {
+      const ch = clean[j];
+      if (q) {
+        if (ch === '\\') {
+          j += 2;
+          continue;
+        }
+        if (ch === q) q = '';
+        j += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        q = ch;
+        buf += ch;
+        j += 1;
+        continue;
+      }
+      if (ch === '{') {
+        depth += 1;
+        buf += ch;
+        j += 1;
+        continue;
+      }
+      if (ch === '}') {
+        depth -= 1;
+        j += 1;
+        continue;
+      }
+      if (ch === ';' && depth === 1) {
+        const stmt = buf.trim();
+        buf = '';
+        const colon = stmt.indexOf(':');
+        if (colon > 0) {
+          let value = stmt.slice(colon + 1).trim();
+          const important = /!important\s*$/.test(value);
+          value = value.replace(/\s*!important\s*$/, '');
+          decls.push({ prop: stmt.slice(0, colon).trim().toLowerCase(), value, important });
+        }
+        j += 1;
+        continue;
+      }
+      buf += ch;
+      j += 1;
+    }
+    i = j;
+    return decls;
+  };
+  const walk = (context) => {
+    while (i < clean.length) {
+      skipWs();
+      if (i >= clean.length) break;
+      if (clean[i] === '}') {
+        i += 1;
+        return;
+      }
+      const prelude = readPrelude();
+      if (i >= clean.length) break;
+      if (clean[i] === '{') {
+        i += 1;
+        if (prelude.startsWith('@')) {
+          const at = prelude.replace(/\s+/g, ' ');
+          if (/^@(-webkit-)?keyframes/.test(at)) {
+            let depth = 1;
+            let j = i;
+            let q = '';
+            while (j < clean.length && depth > 0) {
+              const ch = clean[j];
+              if (q) {
+                if (ch === '\\') {
+                  j += 2;
+                  continue;
+                }
+                if (ch === q) q = '';
+                j += 1;
+                continue;
+              }
+              if (ch === '"' || ch === "'") {
+                q = ch;
+                j += 1;
+                continue;
+              }
+              if (ch === '{') depth += 1;
+              else if (ch === '}') depth -= 1;
+              j += 1;
+            }
+            i = j;
+            continue;
+          }
+          if (at === '@font-face' || at === '@page' || at === '@property') {
+            readBody();
+            continue;
+          }
+          walk([...context, at]);
+          continue;
+        }
+        const decls = readBody();
+        rules.push({
+          context: context.join('|'),
+          selectors: prelude
+            .split(',')
+            .map((sel) => sel.trim().replace(/\s*([>+~])\s*/g, '$1').replace(/\s+/g, ' '))
+            .filter(Boolean),
+          decls,
+        });
+        continue;
+      }
+      i += 1;
+    }
+  };
+  walk([]);
+  return rules;
+}
+const layerOverrides = (() => {
+  const groups = new Map();
+  for (const file of styleRels) {
+    for (const rule of layerRules(readFileSync(join(ROOT, file), 'utf8'))) {
+      for (const selector of rule.selectors) {
+        for (const decl of rule.decls) {
+          const key = `${rule.context}||${selector}||${decl.prop}`;
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(decl);
+        }
+      }
+    }
+  }
+  let overridden = 0;
+  for (const list of groups.values()) {
+    let winner = null;
+    for (const decl of list) {
+      if (winner && winner.important && !decl.important) continue;
+      winner = decl;
+    }
+    overridden += list.filter((decl) => decl !== winner).length;
+  }
+  return overridden;
+})();
+const LAYER_OVERRIDE_BUDGET = 594;
+if (layerOverrides > LAYER_OVERRIDE_BUDGET) {
+  violations.push({
+    file: 'web/src/styles',
+    line: 1,
+    message: `cross-layer overrides grew: ${layerOverrides} > budget ${LAYER_OVERRIDE_BUDGET}; remove dead/duplicate rules or lower the budget deliberately`,
+  });
+}
+
 if (violations.length) {
   console.error(`css baseline: ${violations.length} problem(s), target Chromium ${BASELINE}+`);
   for (const item of violations) {
@@ -347,4 +588,4 @@ if (violations.length) {
   process.exit(1);
 }
 
-console.log(`css baseline: ok (${styleFiles().length} stylesheets, Chromium ${BASELINE}+)`);
+console.log(`css baseline: ok (${styleFiles().length} stylesheets, Chromium ${BASELINE}+; ${layerOverrides} cross-layer overrides within budget ${LAYER_OVERRIDE_BUDGET})`);

@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { parseSettingsLinkOutput } from '../../support/runtime-contract.mjs';
 import {
   existsSync,
   httpsRequest,
@@ -37,12 +38,8 @@ export function sha256Hex(text) {
 }
 
 export function parseLinkOutput(stdout) {
-  const link = /设置页链接：(\S+)/.exec(stdout);
-  const expiry = /有效期至：(.+)/.exec(stdout);
-  return {
-    link: link ? link[1] : '',
-    expiryLine: expiry ? expiry[1].trim() : '',
-  };
+  const parsed = parseSettingsLinkOutput(stdout, { command: 'mirador settings-link' });
+  return { link: parsed.link, expiryLine: parsed.expiryLine };
 }
 
 export function cleanUrl(origin) {

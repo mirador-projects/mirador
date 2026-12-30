@@ -1,6 +1,9 @@
 //! Archive directory notice indicator and merged bubble (#233).
 
-use super::*;
+use crate::html_escape::escape_html;
+
+use super::super::page::icon;
+use super::ArchiveView;
 
 /// Archive-page notices live in one top-right reminder marker in the island
 /// head. Several notices (skipped entries, depth limit) merge into the same

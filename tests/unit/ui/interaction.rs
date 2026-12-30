@@ -20,3 +20,6 @@ mod ui_11_copy;
 
 #[path = "interaction/ui_12_app_shell.rs"]
 mod ui_12_app_shell;
+
+#[path = "interaction/ui_12_shell_contract.rs"]
+mod ui_12_shell_contract;

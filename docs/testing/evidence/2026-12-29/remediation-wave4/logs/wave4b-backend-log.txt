@@ -1,0 +1,166 @@
+# Wave 4b 后端收尾执行日志（task-31）
+
+- 任务：`task-31` — F-06 URL 编码/构建与 `url.rs` 单出口；F-10 typed revision conflict
+- 工作树：`/Users/hpy/dev/PROJECTS/vibes/md-preview`（Wave 4b 并行工作树，未 commit）
+- 约束：不改用户可见文案/布局；不跑 `cargo build --release`、`tests/run-all.sh`、浏览器/功能集成；不主动改 `tests/check-source-contracts.mjs`（test-infra 正在瘦身；本轮未改该文件）
+- 协调：`src/plugin/config.rs` 与 settings-plugins（task-32）分段编辑——其先完成 6 处 `config_dir`/`parse_size_for` 替换并确认不再改该文件，我再做 typed error（`parse_size_for`/`config_dir` 行原样保留）；`global_tx.rs` revision 分支与 `global.rs` 错误映射由我负责；`src/server.rs` 仅做 PATH_SEGMENT_SET/INTERNAL_QUERY_KEY 相关行级删除/导入，未碰 `IMAGE_EXT` 常量。
+
+## 0. 结论摘要
+
+| 项 | 关闭情况 |
+|---|---|
+| F-06 服务端 URL 编码两套 | **关闭**：`PATH_SEGMENT_SET` + `encode_segment`/`encode_path` 从 `server.rs`/`mime.rs` 迁入 `src/server/url.rs` 单一实现；`server.rs` 公开 re-export `encode_path`/`encode_segment`；全仓唯一服务端编码器（Markdown `path_policy::LINK_SEGMENT_SET` 与离线包 encoder 按设计保留各自字节契约） |
+| F-06 散落 URL 构建/设置字面量 | **关闭（枚举范围）**：`root_page`/`archive_unlock`/`document`/`asset_routes` 改走 `url.rs` helpers；settings 10 处 `/settings?__mirador=settings` 与路由 `/settings`、`/settings/lock` 集中为 `SETTINGS_CLEAN_URL`/`SETTINGS_PATH`/`SETTINGS_LOCK_PATH`；`INTERNAL_QUERY_KEY` 迁入 `url.rs`；`UrlSpace::new` 与根选择页共用 `root_selector_href` |
+| F-06 scheme/后缀残留 | **核对关闭**：`render.rs`/`offline.rs`/`offline/rewrite.rs` 的链接目标分类、后缀拆分、解码与 `.`/`..` 折叠全部走 `path_policy::resolve_doc_link`；`render.rs::is_safe_link`（安全协议策略）、`is_autolink`/`trim_autolink_tails`（自动链接归一化）不属于链接目标分类；离线 encoder 沿用 A3b 决策保留 |
+| F-10 typed revision conflict | **关闭**：`PluginConfigError::{RevisionConflict, Other}` + `is_revision_conflict()`；`prepare_plugin_config_update*`/`update_plugin_config*`/`PreparedPluginConfigUpdate::{write,commit}` 返回 typed error；`global.rs`/`global_tx.rs` 按变体映射 409/500；文案逐字保留；无 `contains("已被其他实例修改")` 判型残留；补 typed 分支测试 |
+| F-10 其余（错误 envelope 统一、`这个文件不存在` 常量） | **接受边界**（可选未做）：12 处文案常量分布在 `routing/content/source/nav/file_service/archive_unlock`（多数不在本轮范围/并行编辑），5 种响应 envelope 仍由各端点/客户端适配；见 §3.3 |
+
+## 1. F-06 URL 编码与 URL 构建收敛
+
+### 1.1 旧 URL 输出记录（先记录、后迁移）
+
+- 迁移前在旧实现（`server.rs::PATH_SEGMENT_SET` + `mime.rs::encode_segment/encode_path`）上运行新增表驱动测试；先纠正一处预期：`percent_encoding` **会**把非 ASCII 按 UTF-8 字节百分号编码（`中文` → `%E4%B8%AD%E6%96%87`），不是保留字面；同时 `:` 不在 `PATH_SEGMENT_SET` 中保持字面。记录到的旧输出已在迁移后逐字节复现。
+- 测试文件：`tests/unit/security/http/url_encoding.rs`（注册于 `tests/unit/security/http.rs`，2 个测试）。
+  - `encode_segment_matches_legacy_output`：空格 `%20`、`:` 字面、`&` 字面、`%`→`%25`、`/`→`%2F`、`\`→`%5C`、`? # < > \` { } "` 全编码、中文/`café`/emoji 按 UTF-8 百分号编码、`+ , ; = @ ~ ( ) | '` 字面、`\t`/`\x01` 控制字节编码。
+  - `encode_path_matches_legacy_output`：`/` 作为分隔符保留、空段保留（`a//b`、`/leading/`）、每段独立编码、`root:name/目录/file&x.md` → `root:name/%E7%9B%AE%E5%BD%95/file&x.md`。
+- 约定：`encode_path` 的 `:` 字面与非 ASCII UTF-8 编码是跨层行为（路由/页面链接/搜索/导出等），测试锁定；Markdown `LINK_SEGMENT_SET` 额外编码 `:`、离线 encoder 保留非 ASCII 字面是另外两套有意的字节契约（A3b 日志已记录），本轮不合并以免改输出。
+
+### 1.2 编码器收敛
+
+- `src/server/url.rs`：新增 `PATH_SEGMENT_SET`、`pub fn encode_segment`、`pub fn encode_path`（从 `server.rs`/`mime.rs` 原样迁移实现与 set；服务端 URL 编码唯一实现）。
+- `src/server.rs`：删除旧 `PATH_SEGMENT_SET` 与 `use percent_encoding::{AsciiSet, CONTROLS}`；`pub use url::{encode_path, encode_segment};`（测试与跨层使用公开入口）；`INTERNAL_QUERY_KEY` 定义迁入 `url.rs`，`server.rs::internal_marker` 改用 `url::INTERNAL_QUERY_KEY`。
+- `src/server/mime.rs`：删除 `encode_segment`/`encode_path` 与 `PATH_SEGMENT_SET` 导入；保留 `content_disposition` 的 `NON_ALPHANUMERIC` 编码（不同用途）。
+- 原唯一调用方 `src/server/url.rs`（`UrlSpace`）直接使用本地 `encode_path`。
+
+### 1.3 内部 URL 构造集中（`url.rs` helpers/常量）
+
+`src/server/url.rs` 新增：
+
+| helper/常量 | 输出（逐字节保持旧值） | 迁移调用点 |
+|---|---|---|
+| `root_selector_href(name)` | `/<encode_path(name)>/` | `root_page.rs::card_html`（原 `format!("/{}/", encode_path(name))`）；`UrlSpace::new` 的 multi-root prefix 也改用它（与选择页共用） |
+| `archive_target_path(target_rel)` | `/<encode_path(target_rel)>` | `archive_unlock.rs::unlock_attempt`（原 `format!("/{}", encode_path(target_rel))`） |
+| `asset_route_path(name)` | `/_assets/<name>` | `asset_routes.rs::with_main_assets`/`with_settings_assets` 路由注册（原两处 `format!("/_assets/{}", spec.name)`） |
+| `asset_href(name, version)` | `/_assets/<name>?__mirador=asset&v=<version>` | `document.rs` 原本地函数迁入，`document.rs` 保留 `pub(super) use super::url::asset_href` 以保持 `page.rs` 既有导入；`document.rs`/`page.rs` 继续走同一实现 |
+| `SETTINGS_PATH` | `/settings` | `process.rs`/`global.rs` 的 settings 页面路由 |
+| `SETTINGS_LOCK_PATH` | `/settings/lock` | `process.rs`/`global.rs` 的 lock 路由 |
+| `SETTINGS_CLEAN_URL` | `/settings?__mirador=settings` | settings_ui 10 处字面量：`page_form.rs` 表单 action（改 `{settings_action}` 参数）、`global.rs` 4（access 303、表单 action、JSON redirect、普通 see_other）、`save.rs` 4（save/restart JSON redirect 与 see_other）、`editor.rs` 1（access 303） |
+| `INTERNAL_QUERY_KEY` | `__mirador` | `server.rs::internal_marker` 与 `url.rs::asset_href` 的单一来源；`SETTINGS_CLEAN_URL` 因 `concat!` 不能引用 const 仍是 `url.rs` 内的唯一完整字面常量 |
+
+- `settings_ui` 中 `/settings?__mirador=settings` 与 `/settings/lock` 字面量已清零（grep 仅剩 `url.rs` 常量定义）。
+- 未改行为：所有 helper 生成字符串与旧字面/格式完全相同；`global.rs` 表单 `form_start` 改用预先构造的 `format!` 并传入外层 `format!`（避免 clippy `format_in_format_args`），输出 HTML 字节一致。
+- `UrlSpace` 仍是根作用域页面/目录/重定向/导航/归档端点的单出口；选择页（`root_selector_href`）、设置页（`SETTINGS_*`）、资产（`asset_*`）、归档内部目标（`archive_target_path`）等不适用根前缀的 URL 走集中 helper/常量。
+
+### 1.4 scheme/后缀残留核对
+
+- `src/render.rs::rewrite_target`：仅调用 `path_policy::resolve_doc_link(..., LinkRules::MARKDOWN)` + `encode_doc_path`/`encode_link_segments`；无本地 scheme/后缀/折叠实现。
+- `src/offline.rs` + `src/offline/rewrite.rs`：`rewrite_url` 仅调用 `resolve_doc_link(..., LinkRules::OFFLINE)`；本地 `relative_url`/`encode_url_segment`/`encode_relative_url` 是离线包相对 URL 的独立编码字节契约（非 ASCII 字面、编码 `& ' |` 等），按 A3b 决策保留，避免改导出字节。
+- `src/render.rs::is_safe_link` 是 Markdown 协议安全策略（`javascript:/vbscript:/file:/vscode:/data:image/*`），`is_autolink`/`trim_autolink_tails` 处理 `http(s)://`/`www.` 自动链接归一化与中文标点裁剪，均不是「链接目标是否外链/如何重写」的分类实现，保留。
+- 结论：F-06 的独立 scheme/后缀/解码/折叠残留已在 A3b 收敛；本轮核对并记录，无新增重复实现。
+
+### 1.5 接受边界（F-06）
+
+- `src/settings_link.rs:43` 仍手拼 `"{origin}/settings?__mirador=settings&access={token}"`（不在本次 10 处 settings_ui 范围，且跨 crate 根模块；若要统一可由 lead 在后续用 `url::SETTINGS_PATH` 公开常量或共享常量迁移）。
+- `src/server/archive_access.rs:424` 的 `format!("{}?__mirador=archive", archive_api())` 与 `src/server/content.rs:130` 的 `format!("{page_url}?__mirador=offline")` 仍是内部 marker 字面量拼接（已有 `UrlSpace` 路径 + 查询；不属于枚举的 10 处；`INTERNAL_QUERY_KEY` 已集中在 `url.rs` 供后续迁移）。
+- `src/server/tls.rs` 的 `format!("/{}", &rest[index..])` / `format!("/{target}")` 是从请求 URI 生成重定向，不是页面/资产/设置 URL 构造，保留。
+- 离线包 encoder 与 `path_policy::LINK_SEGMENT_SET` 保持独立（见 1.4/A3b 日志）。
+- 未改 `tests/check-source-contracts.mjs`（lead 要求本轮避免，test-infra 在瘦身）；当前脚本 64 checks 全绿，未新增 URL 形状契约。`url_encoding` 表驱动单测锁定编码函数；现有 HTTP/DOM 单测覆盖路由/页面形状；建议 lead 在合流时决定是否把 `SETTINGS_*`/`asset_route_path` 等跨层 URL 形状写入精简后的契约脚本。
+
+## 2. F-10 typed revision conflict
+
+### 2.1 改动
+
+- `src/plugin/config.rs` 新增：
+  - `#[derive(Debug, Clone, PartialEq, Eq)] pub enum PluginConfigError { RevisionConflict, Other(String) }`；
+  - `impl PluginConfigError { pub fn is_revision_conflict(&self) -> bool { matches!(self, Self::RevisionConflict) } }`（明确不检查文案）；
+  - `Display`：`RevisionConflict` → 逐字保留 `插件配置已被其他实例修改，请刷新设置页后重试`；`Other(message)` → 原 message；
+  - `std::error::Error`、`From<String>`（`Other`）便于既有 `?`/锁/闭包字符串错误接入。
+  - `PreparedPluginConfigUpdate::write`/`commit` → `Result<(), PluginConfigError>`；
+  - `prepare_plugin_config_update`/`prepare_plugin_config_update_in` → `Result<PreparedPluginConfigUpdate, PluginConfigError>`（revision 不匹配返回 `RevisionConflict`；缺配置目录/锁/闭包/序列化错误为 `Other`）；
+  - `update_plugin_config`/`update_plugin_config_in` → `Result<(), PluginConfigError>`；
+  - `lock_plugin_config_dir` 仍返回 `Result<File, String>`，在 prepare 内 `?` 转为 `Other`（内部 helper 保持最小改动）。
+- `src/plugin.rs`：`pub use config::{PluginConfigError, ...}` 暴露新类型。
+- `src/server/settings_ui/global_tx.rs::commit_global_updates`：`error.contains("已被其他实例修改")` → `error.is_revision_conflict()`；`Other` → 500；错误前缀 `保存全局设置失败：{error}` 与回滚顺序不变。
+- `src/server/settings_ui/global.rs::prepare_global_plugins`：`.map_err(|error| ...)` 用 `error.is_revision_conflict()` 映射 `StatusCode::CONFLICT`/`INTERNAL_SERVER_ERROR`；返回文案仍为 `保存全局设置失败：插件配置已被其他实例修改，请刷新设置页后重试`（逐字不变）。
+- 已 grep 确认 `src` 中无 `contains("已被其他实例修改")` 判型残留；`src/settings.rs` 的 `配置已被其他实例修改` 是 run-unit settings 写锁的独立错误路径（F-10 另一处，未在本任务改）。
+
+### 2.2 测试适配与新增
+
+- `tests/unit/settings/config/set_02_global_save_transaction.rs`：
+  - 并发/直接 stale prepare 断言改为 `assert_eq!(stale, PluginConfigError::RevisionConflict)`，并保留 Display 文案断言；
+  - `prepared.write()` 失败改为 `error.to_string().contains("无法写入")`（`Other`）。
+- `tests/unit/settings/config/set_03_plugins_shared_diagnostics_and_revision.rs`：
+  - stale 断言改为 typed 变体 + 文案；闭包失败断言改为 `PluginConfigError::Other("boom")` + Display；
+  - 直接 stale update 改为 `RevisionConflict`；
+  - 新增 `revision_conflict_is_typed_and_status_mapping_does_not_read_copy`：
+    1. `RevisionConflict.is_revision_conflict()` 为 true，Display 文案逐字保留；
+    2. 相同文案包在 `Other(...)` 时 `is_revision_conflict()` 为 false（证明不会因文案含「已被其他实例修改」而误判 409）；
+    3. 真实 stale `prepare_plugin_config_update_in` 返回 `RevisionConflict` 且不运行 update 闭包。
+  - HTTP 层 `409`/文案与回滚由既有 `set06.rs`/`set08.rs` 单测（全局页 stale revision）与集成 `SET-02/SET-03` 覆盖；本次 `unit_settings` 78 passed / 1 ignored 包含这些用例。
+- `tests/unit/plugins/host/plg_04...` 仅 `.unwrap()`/正常路径，无需改（已全绿）。
+
+### 2.3 接受边界（F-10 可选部分）
+
+- 未提取 `这个文件不存在，或已被移动` 共享常量：当前 12 处仍分布在 `file_service.rs`、`source.rs`、`archive_unlock.rs`（2）、`routing.rs`（4）、`nav.rs`、`content.rs`（3）；提取需触碰 `routing/content/source/nav/file_service`（部分不在本轮范围、与其他并行编辑重叠），收益小、冲突风险高，本轮不做。
+- 未统一错误响应 envelope（`{kind,message,hint}` / `{error}` / `{status,message}` / `PageApiResponse` / settings `save_json_error*`）与客户端解析；沿用现有形状，相关单测/集成断言未改；属更大改造（建议后续 `AppError` 工作流）。
+- `settings_ui/global_tx.rs` 的 `Other` 仍映射 500；typed 分类只覆盖插件配置 revision。run-unit settings 写 revision 冲突在 `settings.rs::SettingsWriteLock::check_revision` 返回 anyhow 错误，`save.rs::commit_saved_settings` 直接按该调用结果映射 409（不依赖文案匹配），因此无需 typed 化，未改。
+
+## 3. 文档同步
+
+- 已改 `docs/architecture.md`（局部 hunk）：
+  - 服务器装配段：`url.rs` 成为服务端 URL 编码与内部 URL 构造单点（`encode_segment`/`encode_path` 字节约定、`root_selector_href`/`archive_target_path`/`asset_route_path`/`asset_href`、`SETTINGS_*` 常量、scheme/offline encoder 边界）；
+  - 设置页段：`PluginConfigError::{RevisionConflict, Other}`/`is_revision_conflict()`、409/500 typed 映射、文案独立于状态码；并登记 F-10 接受边界（envelope/文件不存在常量未统一）。
+- 未改 `docs/features/**`（task-31 writeScopes 仅 `docs/architecture.md`）；需 lead 合流同步的实现入口/规范项：
+  - `docs/features/browse/directory/BRW-09.md:76`：实现入口仍写 `src/server/mime.rs`（`encode_path`）→ 应为 `src/server/url.rs`（`encode_path`/`UrlSpace` 等；`mime.rs` 仅 MIME/编码/content-disposition）。
+  - `docs/features/settings/config/SET-03.md:48-54,105,122`：`prepare_plugin_config_update*`/`update_plugin_config*`/`PreparedPluginConfigUpdate::{write,commit}` 现返回 `PluginConfigError`（`RevisionConflict`/`Other`），revision 冲突为 typed 变体；文案不变；实现入口补 `PluginConfigError`。
+  - `docs/features/settings/config/SET-02.md:46,75,115`：全局保存 409 由 typed 变体映射（文案保持）；实现入口补 `PluginConfigError`/typed mapping。
+  - `docs/features/plugins/host/PLG-04.md:18`、`docs/features/plugins/format/PLG-10.md:60`：提及 `PluginConfigError`/typed revision 可补（行为/文案未变，非必须）。
+  - `SET-08.md:41` 的 409 文案描述仍正确，无需改。
+- `docs/architecture.md` 中其它新描述（`url.rs` helper 名称、常量名）为新增实现事实，规范文本不锁私有函数，故无其他必须同步项。
+
+## 4. 验证记录
+
+- `cargo check --all-targets --locked`：通过（0 error；当前工作树其他测试文件的既有 warning 非本次改动）。
+- `cargo clippy --all-targets --locked -- -D warnings`：通过（最终状态）。
+- `cargo fmt --all --check`：通过（最终全仓无 diff）。
+- 单测（最终状态，均 debug）：
+  - `unit_settings`：**78 passed / 0 failed / 1 ignored**（79 项；含 set_02/set_03 适配 + 新 typed 测试；stale revision 409 与文案由 set06/set08 覆盖）。
+  - `unit_security`：**32 passed**（含新增 `url_encoding` 2 测试）。
+  - `unit_export`：17 passed；`unit_markdown`：76 passed；`unit_browse`：56 passed；`unit_archives`：53 passed；`unit_plugins`：70 passed；`unit_runtime`：85 passed。
+- `node tests/check-source-contracts.mjs`：**source contracts OK (64 checks)**（test-infra 瘦身后的当前版本；本轮未改该文件；ARCH/PLG-10 等全绿）。
+- `node tests/check-code-standards.mjs`：ok（当前生产文件 185、测试文件 276、生产函数 2362，超限 0）。
+- `node tests/check-feature-map.mjs`：OK（13/21/93、1603 branch rows、93 scenarios）。
+- `node tests/check-doc-links.mjs`：OK（2489 checked）。
+- 未运行（按要求）：release 构建、`run-all.sh`、任何功能集成/浏览器场景。
+
+## 5. 待复跑功能点（lead 统一 release 构建后）
+
+- 设置全局保存/回滚：`SET-02`、`SET-03`、`SET-06`（stale revision 409 与文案、身份校验顺序、上传/回滚、NDJSON 流）；`SET-08`（设置页确认/409 反馈）。
+- 设置页 URL/重定向：`SET-05`、`SET-10`、`SET-11`（settings 表单 action、access 303、save/restart redirect、lock 路由）；`RUN-07`/`RUN-08`（settings-link URL/进程，本任务仅改 `SETTINGS_*` 常量，`settings_link.rs` 未动）。
+- URL 编码/构建：`BRW-01`/`BRW-02`/`BRW-06`/`BRW-07`/`BRW-09`/`UI-13`（根选择页 href/多根前缀/目录/导航/资产 URL/非 ASCII 与特殊字符）、`SEC-04`/`SEC-10`（路径/尾斜杠/非 ASCII）、`ARC-03`/`ARC-04`/`ARC-05`（归档 unlock 跳转 `archive_target_path`/归档链接）、`MD-03`/`EXP-03`/`EXP-05`（文档链接与离线包编码/字节）。
+- `PLG-04`/`PLG-10`（插件配置诊断/上传上限/revision 行为，本任务仅 typed error；`plugin/config.rs` 同时含 task-32 的 `config_dir`/`parse_size_for` 中性模块迁移）。
+
+## 6. 本次改动文件
+
+生产：
+- `src/server/url.rs`（编码器/URL helpers/常量/INTERNAL_QUERY_KEY）
+- `src/server/mime.rs`（移除编码器）
+- `src/server.rs`（移除 PATH_SEGMENT_SET/INTERNAL_QUERY_KEY 定义，公开 re-export `url::{encode_path,encode_segment}`，internal_marker 用 url 常量）
+- `src/server/root_page.rs`（`root_selector_href`）
+- `src/server/archive_unlock.rs`（`archive_target_path`）
+- `src/server/document.rs`（`asset_href` 改为 `url` 实现 re-export）
+- `src/server/asset_routes.rs`（`asset_route_path`）
+- `src/server/settings_ui/process.rs`、`global.rs`（`SETTINGS_*` 路由/URL + typed error 映射 + form_start 拆分）、`save.rs`、`editor.rs`、`page_form.rs`（`SETTINGS_CLEAN_URL`）
+- `src/server/settings_ui/global_tx.rs`（typed error 映射）
+- `src/plugin/config.rs`（`PluginConfigError` + typed signatures + revision variant）
+- `src/plugin.rs`（re-export）
+
+测试：
+- 新增 `tests/unit/security/http/url_encoding.rs`（2 表驱动测试）
+- `tests/unit/security/http.rs`（注册 module）
+- `tests/unit/settings/config/set_02_global_save_transaction.rs`（typed 断言）
+- `tests/unit/settings/config/set_03_plugins_shared_diagnostics_and_revision.rs`（typed 断言 + typed/文案独立测试）
+
+文档/日志：
+- `docs/architecture.md`（局部 hunk）
+- 本日志 `.logs/audit/wave4b-backend-log.md`

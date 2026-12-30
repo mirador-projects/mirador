@@ -7,7 +7,7 @@
 - 运行单元名裁剪、字符集、长度（64 字节）、`.`/`..`/尾点、系统保留名（CON/PRN/AUX/NUL/COM1–9/LPT1–9）与边界名。
 - `instances/<名字>/` 布局、`settings.toml`/`run.lock`/`tls/` 路径。
 - 首次运行写入默认值，之后 stored 值与显式 CLI 参数的优先级、`--flag=value` 形式。
-- `[plugins]` 格式化器开关保留、未知字段与旧 `safe`/`html_port`/`no_search`/`search_*` 键忽略并在下次写回时丢失、损坏 TOML 的警告与回退；不产生也不改写 `trust.toml`。
+- `[plugins]` 格式化器开关保留、未知字段与旧 `safe`/`html_port`/`no_search`/`search_*` 键忽略并在下次写回时丢失；整份损坏 TOML、旧顶层 `root` 与 `[roots]` 结构错误按严格加载失败并保持原文件不变，只有非根字段类型非法才告警丢弃并备份 `.bak`；不产生也不改写 `trust.toml`。
 - 无效的已存资源限制阻断启动；越界的已存 `archive_max_depth` 回落默认值。
 - `MIRADOR_CONFIG_DIR` 显式指定、符号链接规范化、空环境变量回退到平台配置目录（临时 HOME）。
 - 根目录解析：默认当前目录、相对 `--root`、符号链接根目录、缺失/非目录根目录。

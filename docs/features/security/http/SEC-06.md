@@ -35,16 +35,16 @@ integration: tests/integration/security/http.mjs
 | 加密归档 | `/locked.zip/`、`/locked.zip/secret.txt` | 200 同源密码弹窗、不泄露 payload、无 302 | 单元 + 集成 |
 | `.epub` 非阅读器 | `/reader.epub`、`/reader.epub/OEBPS/chapter1.xhtml` | 301 到归档列表；章节按 `application/xhtml+xml` 与 HTML 规则处理；无阅读器 UI | 单元 + 集成 |
 | `.mf` 仅源码 | `/manifest.mf` | 200 源码页、无预览入口、目录无 `?raw=1` | 单元 + 集成 |
-| 无第二 origin | 运行记录；`--html-port`/`--trust`/`--untrusted`/`--safe` | 无 `html_port` 字段；旧 CLI 参数已删除；不再有 302 或静态镜像 | 单元 + 集成 |
+| 无第二 origin | 运行记录；`--html-port`/`--trust`/`--untrusted`/`--safe` | 无 `html_port` 字段；旧 CLI 参数已删除；不再有 302 或静态镜像 | 集成（运行记录/无 302；旧 CLI 参数跨功能点见 RUN-01/SET-01） |
 | 目录源码入口 | 根列表 | 目录含 `?raw=1` 源码入口 | 单元 + 集成 |
 | 无 open 门禁 | `/doc.md?open=deadbeef`、`/index.html?open=deadbeef` | Markdown 正常渲染、HTML 正常原字节；无拦截面/令牌 | 单元 + 集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/security/http/SEC-06/README.md`](../../../../tests/fixtures/security/http/SEC-06/README.md)。`root/` 含 HTML/XHTML、探针脚本与样式、`bundle.zip`、`reader.epub`、`locked.zip` 与 `.hidden/inside.txt`；`.git/config`、`node_modules/pkg.js`、`__pycache__/cached.pyc`、`visible/nested.txt` 由集成场景在临时副本生成。
-- 单元：`tests/unit/security/http/sec_06_html_documents_source_download.rs`（`tests/unit_security.rs::http::sec_06_html_documents_source_download`）覆盖原字节顶层、源码页、下载、`.mf`/`.epub`/归档、加密弹窗、格式化器全关不改变 HTML 交付与隐藏路径可读。
+- 单元：`tests/unit/security/http/sec_06_html_documents_source_download.rs`（`tests/unit_security.rs::http::sec_06_html_documents_source_download`）覆盖原字节顶层、源码页、下载、`.mf`/`.epub`/归档、加密弹窗、格式化器全关不改变 HTML 交付、隐藏路径可读与 `?open=` 不再拦截。
 - 集成：`tests/integration/security/http.mjs` 的 `SEC-06`（实现于 `_http-06.mjs`）通过真实二进制、真实 HTTP 与 headless Chrome 覆盖模块脚本、`localStorage`、同源 fetch、XHTML 经典脚本、`<img>`/legacy 脚本；确认运行记录无 `html_port`、无 302、`?open=` 不再拦截。
-- 实现入口：[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_file`、`serve_by_kind`、`handle_special_queries`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`html_document`、`serve_file`、`serve_raw`）、[`src/server/source.rs`](../../../../src/server/source.rs)（`source_preview_href`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（归档虚拟路径）、[`src/server/html_files.rs`](../../../../src/server/html_files.rs)（`is_html_path`、`html_mime`）。
+- 实现入口：[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_file`、`serve_by_kind`、`handle_special_queries`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`html_document`、`serve_file`、`serve_raw`）、[`src/server/source.rs`](../../../../src/server/source.rs)（`source_preview_href`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（归档虚拟路径）、[`src/server/html_files.rs`](../../../../src/server/html_files.rs)（`is_html_path`、`html_mime`）。
 
 ## 已知边界
 

@@ -1,8 +1,10 @@
 // BRW-03: empty directory states, filtered counts and read boundaries.
+import { spawnSync } from 'node:child_process';
 import { chmod, stat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withServer, fetchText } from '../../support/harness.mjs';
 import {
+  emptySection,
   realClick,
   waitForMounted,
   seedTree,
@@ -10,11 +12,6 @@ import {
   writeZipFile,
   encodePath,
 } from './_helpers.mjs';
-
-function emptySection(html) {
-  const match = /<section class="empty-state[\s\S]*?<\/section>/.exec(html);
-  return match ? match[0] : '';
-}
 
 function attr(section, name) {
   const match = new RegExp(`${name}="([^"]*)"`).exec(section);
@@ -67,6 +64,7 @@ export async function runBrw03(t, ctx) {
   const lockedRoot = join(ctx.fixtureTempDir, 'root-locked');
 
   await seedEmptyDirs(root, ['empty', 'parent/child-empty', '中文 目录/空']);
+  await seedEmptyDirs(root, ['only-dirs/nested', 'only-dirs/nested/deeper']);
   await seedTree(root, {
     'ds-store-only/.DS_Store': 'junk\n',
     'ds-hidden/.DS_Store': 'junk\n',
@@ -97,6 +95,7 @@ export async function runBrw03(t, ctx) {
   // Permission bits that must be restored before the runner cleans up.
   await chmod(nostatsDir, 0o444);
   await chmod(lockedDir, 0o000);
+  await chmod(lockedRoot, 0o000);
   const metadataRestricted = await stat(join(nostatsDir, 'a.txt')).then(() => false, () => true);
   const readRestricted = await readdir(lockedDir).then(() => false, () => true);
 
@@ -289,26 +288,61 @@ export async function runBrw03(t, ctx) {
           empty: reply.text.includes('class="empty-state"'),
         }, { status: 200, row: true, empty: false });
       });
+      // The real binary validates the root before serving: an unreadable root
+      // fails startup (same contract as BRW-07 / RUN-02), it never reaches
+      // the 403 error page. The in-process unit test still covers that 403
+      // branch; see D11.
       const rootRestricted = await readdir(lockedRoot).then(() => false, () => true);
       if (rootRestricted) {
-        await withServer({ root: lockedRoot, noSettings: true }, async (lockedServer) => {
-          const reply = await fetchText(`${lockedServer.url}/`);
-          t.eq('BRW-03 unreadable root directory also returns the 403 error page', {
-            status: reply.status,
-            message: reply.text.includes('目录加载失败，请稍后重试'),
-            errorPage: reply.text.includes('data-error-page="1"'),
-            dirHead: reply.text.includes('class="dir-head"'),
-          }, { status: 403, message: true, errorPage: true, dirHead: false });
-        });
+        const lockedCfg = join(ctx.fixtureTempDir, 'cfg-brw03-locked');
+        const locked = spawnSync(
+          ctx.binary,
+          ['run', 'brw03-locked-root', '--root', lockedRoot, '--port', '0'],
+          {
+            env: { ...process.env, MIRADOR_CONFIG_DIR: lockedCfg },
+            encoding: 'utf8',
+            timeout: 15000,
+          },
+        );
+        t.eq('BRW-03 unreadable root fails CLI startup', locked.status !== 0, true, `${locked.stderr || ''}${locked.stdout || ''}`);
+        t.includes(
+          'BRW-03 unreadable root reports the permission error',
+          `${locked.stderr || ''}`,
+          '根目录无法读取（权限不足）',
+        );
       } else {
-        t('BRW-03 unreadable-root page skipped (process can read mode-000 root as root)', true);
+        t('BRW-03 unreadable-root startup check skipped (process can read mode-000 root as root)', true);
       }
 
       // ---------- Browser geometry: top alignment, icon centering, responsive actions ----------
       await ctx.withPage(async (page) => {
         await page.setViewport(1440, 900);
         await page.goto(`${server.url}/parent/child-empty/`);
+        await page.waitFor("document.querySelector('.empty-state') !== null", 3000);
+        await page.evaluate(`sessionStorage.setItem('mirador:dir-return', JSON.stringify([{ dir: '/parent/child-empty/', at: Date.now(), y: 80 }]))`);
+        await page.goto(`${server.url}/parent/child-empty/`);
+        await page.waitFor("document.querySelector('.empty-state') !== null", 3000);
+        t.eq('BRW-03 empty directory does not mount dirrows or consume its return record', await page.evaluate(`({
+          mounted: window.__miradorIslands?.mounted.includes('dirrows') === true,
+          kept: sessionStorage.getItem('mirador:dir-return') !== null,
+          islands: document.body.dataset.islands,
+        })`), { mounted: false, kept: true, islands: 'appearance nav totop scrollbar' });
+
+        // Only-subdirectory directories have dirrows/dirzip but no file-row
+        // `.more-menu` root; listing `more` would report a missing island root.
+        await page.goto(`${server.url}/only-dirs/`);
         await waitForMounted(page, 'dirrows');
+        t.eq('BRW-03 directory with only subdirectories omits the more island without errors', await page.evaluate(`({
+          mounted: window.__miradorIslands?.mounted.includes('more') === true,
+          errors: window.__miradorIslands?.errors || [],
+          islands: document.body.dataset.islands,
+        })`), {
+          mounted: false,
+          errors: [],
+          islands: 'appearance nav dirrows dirzip totop scrollbar',
+        });
+        await page.goto(`${server.url}/parent/child-empty/`);
+        await page.waitFor("document.querySelector('.empty-state') !== null", 3000);
         const geometry = await page.evaluate(`(() => {
           const state = document.querySelector('.empty-state');
           const circle = state.querySelector('.empty-icon');
@@ -374,7 +408,7 @@ export async function runBrw03(t, ctx) {
 
         // Archive empty directory top-aligns directly under the island head.
         await page.goto(`${server.url}/arch.zip/empty/`);
-        await waitForMounted(page, 'dirrows');
+        await page.waitFor("document.querySelector('.empty-state') !== null", 3000);
         t.eq('BRW-03 archive empty state top-aligns under the island head', await page.evaluate(`(() => {
           const state = document.querySelector('.empty-state');
           const head = document.querySelector('.island-head');
@@ -387,7 +421,7 @@ export async function runBrw03(t, ctx) {
 
         // Archive root shallow empty state shows only the parent action.
         await page.goto(`${server.url}/void.zip/`);
-        await waitForMounted(page, 'dirrows');
+        await page.waitFor("document.querySelector('.empty-state') !== null", 3000);
         t.eq('BRW-03 empty archive root keeps only the parent action under its island head', await page.evaluate(`({
           head: document.querySelector('.island-head') !== null,
           parent: document.querySelector('[data-empty-action="parent"]')?.getAttribute('href'),
@@ -398,7 +432,7 @@ export async function runBrw03(t, ctx) {
         // Narrow layout: 390px stack, 64px icon, full-width primary.
         await page.setViewport(390, 844);
         await page.goto(`${server.url}/parent/child-empty/`);
-        await waitForMounted(page, 'dirrows');
+        await page.waitFor("document.querySelector('.empty-state') !== null", 3000);
         const mobile = await page.evaluate(`(() => {
           const state = document.querySelector('.empty-state');
           const circle = state.querySelector('.empty-icon');
@@ -436,7 +470,7 @@ export async function runBrw03(t, ctx) {
 
         await page.setViewport(320, 720);
         await page.goto(`${server.url}/parent/child-empty/`);
-        await waitForMounted(page, 'dirrows');
+        await page.waitFor("document.querySelector('.empty-state') !== null", 3000);
         t.eq('BRW-03 320 keeps both actions visible without horizontal overflow', await page.evaluate(`(() => {
           const state = document.querySelector('.empty-state');
           const actions = Array.from(document.querySelectorAll('[data-empty-action]'));

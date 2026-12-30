@@ -54,7 +54,7 @@ integration: tests/integration/browse/directory.mjs
 - 夹具：[`tests/fixtures/browse/directory/BRW-05/README.md`](../../../../tests/fixtures/browse/directory/BRW-05/README.md)（隐藏/`.git`/`node_modules`/空目录/符号链接/FIFO/归档在临时副本生成）。
 - 单元测试：`tests/unit_browse.rs::directory::brw_05_folder_zip_tokens`，覆盖内容/跳过/前缀、prepare/token 语义、规范化、池与上限、HEAD、始终可用、归档虚拟根与嵌套；Unix 下用 `libc::mkfifo` 创建 FIFO 并显式断言返回 0，创建失败即测试失败，不再忽略 `mkfifo` 结果。
 - 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-05`（`browser:false`），真实二进制 HTTP 验证 `--folder-zip-max-bytes`、共享池、归档虚拟路径与服务端直出链接；浏览器遮罩/取消/超时见 UI-07 与归档类。
-- 实现入口：[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（`directory_zip`、`prepare_dir_zip`、`serve_dir_zip_token`、`stream_temp_zip`、`build_dir_zip`、`folder_zip_name`、`normalize_dir_rel`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`serve_archive_directory`、`handle_archive_root`）、[`src/server.rs`](../../../../src/server.rs)（`store_zip_token`、`ZIP_TOKEN_TTL`、`MAX_ZIP_TOKENS`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`offline_package`）。
+- 实现入口：[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（`directory_zip`、`prepare_dir_zip`、`serve_dir_zip_token`、`stream_temp_zip`、`build_dir_zip`、`folder_zip_name`、`normalize_dir_rel`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`serve_archive_directory`、`handle_archive_root`）、[`src/server/state.rs`](../../../../src/server/state.rs)（`ZipTokenPool`/`AppState::store_zip_token`）、[`src/server/export_route.rs`](../../../../src/server/export_route.rs)（`offline_package`）。
 
 ## 已知边界
 

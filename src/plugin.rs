@@ -489,6 +489,24 @@ impl PluginHost {
         )
     }
 
+    /// Narrow test seam for the composition state machine.
+    ///
+    /// Runs the production `compose` logic (dependency check, `check()`,
+    /// `activate()` and snapshot rollback) over an explicit plugin list and
+    /// override map, without probing the host machine or reading config/plugin
+    /// directories. Production code never calls this; it exists so unit tests
+    /// can exercise the defensive `Blocked`/`Failed` branches with small custom
+    /// [`Plugin`] implementations that the built-in composition cannot reach.
+    /// It is not part of the supported public API and may change with the
+    /// internal composition contract.
+    #[doc(hidden)]
+    pub fn compose_for_test(
+        plugins: Vec<Box<dyn Plugin>>,
+        overrides: &BTreeMap<String, bool>,
+    ) -> Self {
+        compose(plugins, Vec::new(), Vec::new(), Vec::new(), overrides)
+    }
+
     /// Full startup composition for the binary: built-ins + optional system
     /// tools in PATH + external manifests from `plugins/` directories.
     /// Snapshots the current process environment once and delegates to
@@ -577,13 +595,15 @@ mod discovery;
 mod format;
 mod identity;
 pub use config::{
-    PreparedPluginConfigUpdate, format_max_upload_limit, format_max_upload_limit_in,
-    load_plugin_config, load_plugin_config_in, plugin_config_revision, plugin_config_revision_in,
-    prepare_plugin_config_update, prepare_plugin_config_update_in, update_plugin_config,
-    update_plugin_config_in,
+    PluginConfigError, PreparedPluginConfigUpdate, format_max_upload_limit,
+    format_max_upload_limit_in, load_plugin_config, load_plugin_config_in, plugin_config_revision,
+    plugin_config_revision_in, prepare_plugin_config_update, prepare_plugin_config_update_in,
+    update_plugin_config, update_plugin_config_in,
 };
 use discovery::*;
 pub use discovery::{PluginHostEnv, is_supported_system_tool};
 use format::FormatterProcessEnv;
 pub use format::{FormatFailure, execute_format_provider};
-pub use identity::{formatter_probe_marker, verify_formatter_identity};
+pub use identity::{
+    formatter_probe_marker, verify_formatter_identity, verify_formatter_identity_with_env,
+};

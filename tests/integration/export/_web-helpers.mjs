@@ -1,6 +1,5 @@
 // Shared helpers for the export integration scenarios (EXP-01..EXP-05).
 // Underscore prefix keeps this file out of the runner/feature-map discovery.
-import http from 'node:http';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,7 +24,7 @@ export async function click(page, selector) {
 }
 
 /** Press a single key through CDP so native activation and capture listeners run. */
-export async function press(page, key) {
+export async function press(page, key, { shift = false } = {}) {
   const codes = {
     Enter: { code: 'Enter', vk: 13, text: '\r' },
     ' ': { code: 'Space', vk: 32, text: ' ' },
@@ -35,13 +34,14 @@ export async function press(page, key) {
     ArrowUp: { code: 'ArrowUp', vk: 38 },
   };
   const entry = codes[key] || { code: key, vk: 0 };
+  const modifiers = shift ? 8 : 0;
   if (entry.text) {
-    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: entry.code, text: entry.text, windowsVirtualKeyCode: entry.vk, nativeVirtualKeyCode: entry.vk });
-    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: entry.code, windowsVirtualKeyCode: entry.vk, nativeVirtualKeyCode: entry.vk });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: entry.code, text: entry.text, windowsVirtualKeyCode: entry.vk, nativeVirtualKeyCode: entry.vk, modifiers });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: entry.code, windowsVirtualKeyCode: entry.vk, nativeVirtualKeyCode: entry.vk, modifiers });
     return;
   }
-  await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: entry.code, windowsVirtualKeyCode: entry.vk, nativeVirtualKeyCode: entry.vk });
-  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: entry.code, windowsVirtualKeyCode: entry.vk, nativeVirtualKeyCode: entry.vk });
+  await page.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code: entry.code, windowsVirtualKeyCode: entry.vk, nativeVirtualKeyCode: entry.vk, modifiers });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: entry.code, windowsVirtualKeyCode: entry.vk, nativeVirtualKeyCode: entry.vk, modifiers });
 }
 
 /** Real pointer click through CDP at viewport coordinates. */
@@ -363,31 +363,6 @@ export function readZip(buffer) {
     cursor += 46 + nameLength + extraLength + commentLength;
   }
   return entries;
-}
-
-/** Tiny cross-origin image server: /ok.png has CORS, /nocors.png does not. */
-export function startImageOrigin(imageBytes) {
-  return new Promise((resolve) => {
-    const server = http.createServer((req, res) => {
-      const ok = req.url === '/ok.png';
-      if (!ok && req.url !== '/nocors.png') {
-        res.writeHead(404, { connection: 'close' });
-        res.end('missing');
-        return;
-      }
-      const headers = { 'content-type': 'image/png', 'content-length': imageBytes.length, connection: 'close' };
-      if (ok) headers['access-control-allow-origin'] = '*';
-      res.writeHead(200, headers);
-      res.end(imageBytes);
-    });
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      resolve({
-        origin: `http://127.0.0.1:${port}`,
-        close: () => new Promise((done) => { server.closeAllConnections?.(); server.close(done); }),
-      });
-    });
-  });
 }
 
 export async function fixtureBytes(ctx, name) {

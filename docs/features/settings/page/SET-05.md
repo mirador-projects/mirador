@@ -40,7 +40,8 @@ integration: tests/integration/settings/page.mjs
 服务摘要为「监听地址、端口与根目录」，内容与预览摘要为「预览上限与压缩包嵌套深度」。
 页面输出「实例信息」卡（运行单元、配置目录、共享配置的插件与格式化器路径及复制按钮，无
 Trust 行）、「运行状态」卡（实际监听端口与根目录，无 HTML 第二 origin 行）与条件性的「已保存
-待重启」卡（根目录、监听端口；无 HTML 端口）。表单初值按“当前运行值 + 已保存 profile”回显。
+待重启」卡（根目录、监听端口；无 HTML 端口）。表单初值按“当前运行值 + 已保存 profile”回显；
+TLS 证书/私钥与基线以已保存 profile 为准（含清除待移除，见 SET-10），运行记录只提供「当前监听」协议。
 `#settings-unit-baseline` 输出硬编码 HTML 转义的 JSON 基线（不含 `html_port`/`safe`、已移除的搜索键
 与根列表）；根列表单独输出有序的 `#settings-roots-baseline`（`[{name,path}]`，见 SET-11），
 用于确认清单判断是否真的改动。普通表单保存走 303 + 一次性 flash「设置已保存。」；JSON 保存不写

@@ -105,7 +105,7 @@ pub(super) fn commit_global_updates(
     created_tools: &[PathBuf],
 ) -> Result<(), (String, StatusCode)> {
     if let Err(error) = prepared_plugins.write() {
-        let status = if error.contains("已被其他实例修改") {
+        let status = if error.is_revision_conflict() {
             StatusCode::CONFLICT
         } else {
             StatusCode::INTERNAL_SERVER_ERROR

@@ -1,4 +1,6 @@
 // UI-04: theme manifest, appearance overlay, six palettes and dark/print tokens.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { withServer } from '../../support/harness.mjs';
 import {
   pressEscape, realClick, seedStorage, waitIsland, waitUntil,
@@ -57,6 +59,9 @@ async function appearanceState(page) {
 
 export async function runUi04(t, ctx) {
   const root = ctx.fixtureRoot;
+  // Plain-text source whose line color follows the palette; generated in the
+  // temporary fixture copy so palette-only minimap repaints are observable.
+  await writeFile(join(root, 'minimap.txt'), `${Array.from({ length: 300 }, (_, index) => `plain minimap line ${index + 1}`).join('\n')}\n`);
 
   await withServer({ root, noSettings: true }, async (server) => {
     await ctx.withPage(async (page) => {
@@ -267,8 +272,11 @@ export async function runUi04(t, ctx) {
       await realClick(page, '#nav-toggle');
       t.eq('UI-04 opening navigation dismisses appearance',
         await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'false' && document.getElementById('appearance-pop')?.hidden === true`, 3000), true);
+      await realClick(page, '#appearance-toggle');
+      t.eq('UI-04 opening appearance dismisses navigation',
+        await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false && document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true'`, 2000), true);
       await pressEscape(page);
-      await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true'`, 2000);
+      await page.waitFor(`document.getElementById('appearance-pop')?.hidden === true`, 1500);
       await realClick(page, '#appearance-toggle');
       await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false`, 1500);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 400, button: 'none' });
@@ -362,38 +370,60 @@ export async function runUi04(t, ctx) {
       await page.send('Emulation.setEmulatedMedia', { media: 'screen', features: [{ name: 'prefers-color-scheme', value: 'light' }] });
       await page.evaluate(`(() => { const root = document.documentElement; root.dataset.palette = 'tide'; root.dataset.theme = 'system'; root.dataset.themeMode = 'system'; localStorage.setItem('mirador-theme', 'system'); localStorage.setItem('mirador-palette', 'tide'); })()`);
 
-      // ---------- minimap: palette-only switch does not repaint (known boundary) ----------
+      // ---------- minimap: dark and palette-only switches repaint ----------
       await page.goto(`${server.url}/code.js`);
       await waitIsland(page, 'minimap');
       await waitIsland(page, 'appearance');
-      await page.waitFor(`document.querySelector('.minimap')?.dataset.lines`, 5000);
-      await page.waitFor(`document.querySelector('.minimap canvas')?.width > 0`, 2000);
-      await page.waitFor(
-        `document.querySelector('.source-wrap code')?.classList.contains('hljs') || document.querySelector('.source-wrap code')?.dataset.highlightSkipped === '1'`,
-        5000,
-      );
+      // Wait for the real minimap model (not the initial "0" placeholder) plus
+      // source highlight before sampling the canvas baseline.
+      await page.mustWaitFor(`(() => {
+        const mm = document.querySelector('.minimap');
+        const code = document.querySelector('.source-wrap code');
+        return Boolean(mm) && mm.dataset.fit === 'proportional' && Number(mm.dataset.lines) >= 300
+          && document.querySelector('.minimap canvas')?.width > 0
+          && (code?.classList.contains('hljs') || code?.dataset.highlightSkipped === '1');
+      })()`, 8000, 'minimap model and source highlight settled');
       await twoFrames(page);
       await realClick(page, '#appearance-toggle');
       await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false`, 1500);
       await twoFrames(page);
-      const canvasBefore = await stableCanvasData(page);
-      await realClick(page, '[data-palette-opt="moss"]');
-      await twoFrames(page);
-      const afterPalette = {
-        data: await stableCanvasData(page),
-        palette: await page.evaluate(`document.documentElement.dataset.palette`),
-      };
-      t.eq('UI-04 current boundary: switching only the palette leaves the minimap canvas unchanged',
-        afterPalette.palette === 'moss' && afterPalette.data === canvasBefore, true,
-        `palette=${afterPalette.palette} changed=${afterPalette.data !== canvasBefore}`);
+      const highlightedCanvasBefore = await stableCanvasData(page);
       await realClick(page, '[data-theme-opt="dark"]');
       const darkRepainted = await waitUntil(
         page,
-        `document.querySelector('.minimap canvas').toDataURL() !== ${JSON.stringify(canvasBefore)}`,
+        `document.querySelector('.minimap canvas').toDataURL() !== ${JSON.stringify(highlightedCanvasBefore)}`,
         { timeout: 3000 },
       );
-      t.eq('UI-04 current boundary: switching to dark mode does repaint the minimap canvas',
+      t.eq('UI-04 switching to dark mode repaints the highlighted-source minimap canvas',
         darkRepainted && await page.evaluate(`document.documentElement.dataset.theme === 'dark'`), true);
+      await pressEscape(page);
+
+      // Plain-text source colors come from the palette (`--md-sys-color-on-surface`),
+      // so a palette-only switch is visible on the canvas. A direct data-palette
+      // attribute change proves the observer watches the palette without the
+      // appearance UI also touching data-theme-mode.
+      await seedStorage(page, { 'mirador-theme': 'system', 'mirador-palette': 'tide' });
+      await page.goto(`${server.url}/minimap.txt`);
+      await waitIsland(page, 'minimap');
+      await waitIsland(page, 'appearance');
+      await page.mustWaitFor(`(() => {
+        const mm = document.querySelector('.minimap');
+        return Boolean(mm) && mm.dataset.fit === 'proportional' && Number(mm.dataset.lines) >= 300
+          && document.querySelector('.minimap canvas')?.width > 0;
+      })()`, 8000, 'plain-text minimap model settled');
+      await twoFrames(page);
+      const plainCanvasBefore = await stableCanvasData(page);
+      await page.evaluate(`document.documentElement.dataset.palette = 'moss'`);
+      t.eq('UI-04 a palette-only attribute change repaints the plain-text minimap canvas',
+        await waitUntil(page, `document.querySelector('.minimap canvas').toDataURL() !== ${JSON.stringify(plainCanvasBefore)}`, { timeout: 3000 })
+          && await page.evaluate(`document.documentElement.dataset.palette === 'moss'`), true);
+      const paletteData = await page.evaluate(`document.querySelector('.minimap canvas').toDataURL()`);
+      await realClick(page, '#appearance-toggle');
+      await page.waitFor(`document.getElementById('appearance-pop')?.hidden === false`, 1500);
+      await realClick(page, '[data-palette-opt="clay"]');
+      t.eq('UI-04 switching the palette through appearance also repaints the plain-text minimap canvas',
+        await waitUntil(page, `document.querySelector('.minimap canvas').toDataURL() !== ${JSON.stringify(paletteData)}`, { timeout: 3000 })
+          && await page.evaluate(`document.documentElement.dataset.palette === 'clay'`), true);
       await pressEscape(page);
       await seedStorage(page, { 'mirador-theme': 'system', 'mirador-palette': 'tide' });
       await page.reload();
@@ -424,6 +454,32 @@ export async function runUi04(t, ctx) {
           && boot.ready === null && boot.appearance !== 'none' && !boot.tocIsland && !boot.scrollbar && !boot.totop, true, JSON.stringify(boot));
       } finally {
         await blocked.close();
+      }
+      // ---------- boot script survives a throwing localStorage read ----------
+      // Storage still holds dark+dusk from the previous assertion; when getItem
+      // throws, the boot script must silently keep the server defaults.
+      const denied = await ctx.browser.openPage();
+      try {
+        await denied.send('Page.enable');
+        await denied.send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(Storage.prototype, 'getItem', { configurable: true, value() { throw new Error('storage denied'); } });` });
+        await denied.send('Network.enable');
+        await denied.send('Network.setBlockedURLs', { urls: ['*/_assets/app.js*'] });
+        await denied.setViewport(1440, 900);
+        await denied.goto(`${server.url}/doc.md`);
+        await waitUntil(denied, `document.documentElement.classList.contains('js')`, { timeout: 2500 });
+        const deniedState = await denied.evaluate(`({
+          html: document.documentElement.className,
+          theme: document.documentElement.dataset.theme || null,
+          mode: document.documentElement.dataset.themeMode || null,
+          palette: document.documentElement.dataset.palette,
+          ready: document.documentElement.dataset.islandsReady || null,
+          appearance: getComputedStyle(document.getElementById('appearance-toggle')).display,
+        })`);
+        t.eq('UI-04 localStorage read failure is caught by the boot script and keeps server defaults',
+          [deniedState.html, deniedState.theme, deniedState.mode, deniedState.palette, deniedState.ready, deniedState.appearance !== 'none'],
+          ['js', null, null, 'tide', null, true], JSON.stringify(deniedState));
+      } finally {
+        await denied.close();
       }
       await seedStorage(page, { 'mirador-theme': 'system', 'mirador-palette': 'tide' });
     }, { width: 1440, height: 900 });

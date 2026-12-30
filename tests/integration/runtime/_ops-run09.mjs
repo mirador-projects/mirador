@@ -2,6 +2,12 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fetchText, newSettingsLink, startServer, waitHttp } from '../../support/harness.mjs';
 import {
+  instanceLockPath,
+  restartRequestPath,
+  runtimeRecordPath,
+  settingsProcessLockPath,
+} from '../../support/runtime-contract.mjs';
+import {
   cleanUrl,
   existsSync,
   fieldValue,
@@ -180,8 +186,31 @@ export const feature = {
 
       // --- external restart request, then old-code request boundary ---
       const codeAfterRestart = newRecord.code;
-      const restartRequest = join(configDir, 'run', `${codeAfterRestart}.restart.toml`);
-      await writeFile(restartRequest, `profile = "${unit}"\n`);
+      const restartRequest = restartRequestPath(configDir, codeAfterRestart);
+      const liveBeforeRestart = await waitForUnitRecord(configDir, unit);
+      const livePid = liveBeforeRestart.pid;
+      // Pause the main process so `instances` (which runs cleanup_stale_runtime)
+      // can be observed while the live code has a pending restart request;
+      // without the pause the main loop may consume the request first.
+      process.kill(livePid, 'SIGSTOP');
+      let instancesWhilePending;
+      try {
+        await writeFile(restartRequest, `profile = "${unit}"\n`);
+        instancesWhilePending = runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: configDir });
+      } finally {
+        process.kill(livePid, 'SIGCONT');
+      }
+      t.eq('instances runs while a live restart request is pending', instancesWhilePending.status, 0);
+      t.eq(
+        'instances cleanup preserves a pending restart request for the live code',
+        existsSync(restartRequest),
+        true,
+      );
+      t.eq(
+        'instances still lists the live unit while its restart request is pending',
+        JSON.parse(instancesWhilePending.stdout).map((row) => row.unit),
+        [unit],
+      );
       const externalRecord = await waitForCodeChange(configDir, unit, codeAfterRestart, { timeout: 12000 });
       t.eq('external restart request starts a new process', Boolean(externalRecord), true);
       t.eq('external restart rotates the runtime code', externalRecord?.code !== codeAfterRestart, true);
@@ -189,8 +218,12 @@ export const feature = {
       t.eq('external restart request file is consumed', existsSync(restartRequest), false);
       t.eq('server answers after external restart', (await fetch(`${server.url}/`)).status, 200);
 
-      const staleRequest = join(configDir, 'run', `${codeAfterRestart}.restart.toml`);
+      const staleRequest = restartRequestPath(configDir, codeAfterRestart);
       await writeFile(staleRequest, `profile = "${unit}"\n`);
+      // Negative timing guard: the restarted main process polls every 100ms.
+      // If it wrongly watched any `*.restart.toml` instead of its own code, it
+      // would rotate within a few poll cycles; 350ms gives that a real window.
+      // Positive state is still asserted by polling above/below.
       await sleep(350);
       t.eq(
         'old-code restart request does not restart the new process',
@@ -225,11 +258,80 @@ export const feature = {
       t.eq('main exit removes the settings link file', finalLinkRemoved !== null, true);
       const recordsGone = await waitFor(async () => (await readRecords(configDir)).length === 0, { timeout: 5000 });
       t.eq('main exit removes the runtime record', recordsGone !== null, true);
-      t.eq('main exit removes the runtime record file', existsSync(join(configDir, 'run', `${finalCode}.toml`)), false);
-      t.eq('main exit removes the instance lock', existsSync(join(configDir, 'run', 'locks', `${finalCode}.lock`)), false);
-      const settingsLockGone = await waitFor(async () => !existsSync(join(configDir, 'run', 'locks', `settings-${finalCode}.lock`)), { timeout: 4000 });
+      t.eq('main exit removes the runtime record file', existsSync(runtimeRecordPath(configDir, finalCode)), false);
+      t.eq('main exit removes the instance lock', existsSync(instanceLockPath(configDir, finalCode)), false);
+      const settingsLockGone = await waitFor(async () => !existsSync(settingsProcessLockPath(configDir, finalCode)), { timeout: 4000 });
       t.eq('settings process lock is removed after main exit', settingsLockGone !== null, true);
       t.eq('instances is empty after main exit', JSON.parse(runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: configDir }).stdout), []);
+
+      // --- main instance lock loss WITHOUT a stop file: settings process self-exits ---
+      // `server.stop({ writeStopFile: false })` sends SIGTERM without writing
+      // run/<code>.settings.stop, so the settings process can only notice the
+      // main instance lock being released and exit on its own 3-tick window.
+      const lockMissConfig = join(ctx.fixtureTempDir, 'config-lock-miss');
+      const lockMissServer = await startServer({
+        root: ctx.fixtureRoot,
+        unitName: 'lock-miss',
+        configDir: lockMissConfig,
+      });
+      const lockMissRecord = await waitForUnitRecord(lockMissConfig, 'lock-miss');
+      const lockMissCode = lockMissRecord.code;
+      const lockMissOrigin = lockMissServer.settingsUrl;
+      const lockMissLinkFile = linkFileForUnit(lockMissConfig, 'lock-miss');
+      t.eq('lock-miss setup writes the settings link', existsSync(lockMissLinkFile), true);
+      await lockMissServer.stop({ writeStopFile: false, waitForSettingsExit: false });
+      t.eq('lock-miss leaves the runtime record removed by graceful main exit', existsSync(runtimeRecordPath(lockMissConfig, lockMissCode)), false);
+      t.eq('lock-miss keeps run.lock as an unlocked file', existsSync(join(lockMissConfig, 'instances', 'lock-miss', 'run.lock')), true);
+      t.eq('lock-miss removes the instance lock file', existsSync(instanceLockPath(lockMissConfig, lockMissCode)), false);
+      const lockMissSettingsGone = await waitFor(
+        async () => String(await statusOnly(cleanUrl(lockMissOrigin))).startsWith('ERR'),
+        { timeout: 6000 },
+      );
+      t.eq('settings process exits when the main instance lock is lost without a stop file', lockMissSettingsGone !== null, true);
+      const lockMissLinkGone = await waitFor(async () => !existsSync(lockMissLinkFile), { timeout: 5000 });
+      t.eq('main lock loss revokes the settings link, not only the stop file path', lockMissLinkGone !== null, true);
+      const lockMissSettingsLockGone = await waitFor(
+        async () => !existsSync(settingsProcessLockPath(lockMissConfig, lockMissCode)),
+        { timeout: 4000 },
+      );
+      t.eq('settings process lock is removed when the main lock is lost', lockMissSettingsLockGone !== null, true);
+
+      // --- SIGKILL: stale runtime files stay, settings process still exits via the lock check ---
+      const killConfig = join(ctx.fixtureTempDir, 'config-sigkill');
+      const killServer = await startServer({
+        root: ctx.fixtureRoot,
+        unitName: 'kill-unit',
+        configDir: killConfig,
+      });
+      const killRecord = await waitForUnitRecord(killConfig, 'kill-unit');
+      const killCode = killRecord.code;
+      const killOrigin = killServer.settingsUrl;
+      const killLinkFile = linkFileForUnit(killConfig, 'kill-unit');
+      t.eq('SIGKILL setup writes the settings link', existsSync(killLinkFile), true);
+      process.kill(killRecord.pid, 'SIGKILL');
+      const killMainGone = await waitFor(
+        async () => String(await statusOnly(killServer.url)).startsWith('ERR'),
+        { timeout: 6000 },
+      );
+      t.eq('SIGKILL takes the main listener down', killMainGone !== null, true);
+      t.eq('SIGKILL leaves the runtime record behind', existsSync(runtimeRecordPath(killConfig, killCode)), true);
+      t.eq('SIGKILL leaves the instance lock file behind', existsSync(instanceLockPath(killConfig, killCode)), true);
+      const killSettingsGone = await waitFor(
+        async () => String(await statusOnly(cleanUrl(killOrigin))).startsWith('ERR'),
+        { timeout: 6000 },
+      );
+      t.eq('settings process exits after the main instance lock is lost by SIGKILL', killSettingsGone !== null, true);
+      const killLinkGone = await waitFor(async () => !existsSync(killLinkFile), { timeout: 5000 });
+      t.eq('SIGKILL main lock loss revokes the settings link', killLinkGone !== null, true);
+      const killSettingsLockGone = await waitFor(
+        async () => !existsSync(settingsProcessLockPath(killConfig, killCode)),
+        { timeout: 4000 },
+      );
+      t.eq('SIGKILL settings process lock is removed', killSettingsLockGone !== null, true);
+      const afterKill = runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: killConfig });
+      t.eq('instances after SIGKILL cleans the stale runtime', JSON.parse(afterKill.stdout), []);
+      t.eq('instances after SIGKILL removes the stale record', existsSync(runtimeRecordPath(killConfig, killCode)), false);
+      t.eq('instances after SIGKILL removes the stale instance lock', existsSync(instanceLockPath(killConfig, killCode)), false);
     } finally {
       if (server) await server.stop().catch(() => {});
     }

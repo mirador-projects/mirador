@@ -47,7 +47,7 @@ HTML 预览页里的相对 CSS/JS/JSON 等需要真实 MIME 与原字节，而�
 | `--max-preview` | `--max-preview 8` + 大 CSS/JS/JSON/图片 | 子资源/图片仍完整 raw、无附件；直接导航为轻量源码页 | 单元 + 集成 |
 | MIME 矩阵 | CSS/JS/MJS/CJS/JSON/MAP/WEBMANIFEST/XML/WASM/PNG/SVG/TXT/MD/MF 大小写（子资源） | 真实扩展名 MIME 与检测 charset；超过预览上限仍完整 raw | 单元 + 集成 |
 | SVG 直开/图片 | 主 origin `/evil.svg`、Dest=image、`?download=1` | `image/svg+xml`、精确 sandbox CSP、脚本不执行；`<img>` 正常加载 | 单元 + 集成 + 浏览器 |
-| SVG 各路径 | 主 origin 直开、图片子资源、下载、归档内 SVG | 均带 sandbox CSP | 单元 + 集成 |
+| SVG 各路径 | 主 origin 直开、图片子资源、下载（归档内 SVG 见 SEC-06） | 均带 sandbox CSP | 单元 + 集成 |
 | 主页面头 | `/` | strict nonce-only CSP、无 XFO、`no-store`+`nosniff`、长度精确；始终输出 CSP | 单元 + 集成 |
 | 下载/子资源头 | `?download=1`、Dest=style | 无 CSP、`no-store`+`nosniff`、附件仅下载 | 单元 + 集成 |
 | JSON/纯文本头 | `/_nav?__mirador=nav`、`GET /_format?__mirador=format` | JSON：`no-store`、无 nosniff/CSP；纯文本：`no-store`+`nosniff`、无 CSP | 单元 + 集成 |
@@ -56,9 +56,9 @@ HTML 预览页里的相对 CSS/JS/JSON 等需要真实 MIME 与原字节，而�
 ## 验证映射
 
 - 夹具：[`tests/fixtures/security/http/SEC-07/README.md`](../../../../tests/fixtures/security/http/SEC-07/README.md)（旧式与现代扩展名、大小写、`.md`/`.txt` 边界、大文件、`image.png`、`data.wasm`、`evil.svg`、`svg-host.html` 与主 origin 探针）。
-- 单元：`tests/unit/security/http/sec_07_subresources_svg_and_headers.rs`（`tests/unit_security.rs::http::sec_07_subresources_svg_and_headers`）覆盖 `fetch_kind` 全优先级、MIME 矩阵、HTML 子资源排除、SVG 各路径、响应头矩阵与设置 origin 头。
+- 单元：`tests/unit/security/http/sec_07_subresources_svg_and_headers.rs`（`tests/unit_security.rs::http::sec_07_subresources_svg_and_headers`）覆盖 `fetch_kind` 全优先级、MIME 矩阵、HTML 子资源排除、SVG 直开/图片/下载、响应头矩阵与设置 origin 头；归档内 SVG 的 sandbox CSP 由 SEC-06 的单元与集成覆盖。
 - 集成：`tests/integration/security/http.mjs` 的 `SEC-07`（实现于 `_http-07.mjs`）用真实 HTTP 与 headless Chrome 验证子资源 MIME、HTML 顶层文档、SVG 脚本不执行与 `<img>` 正常嵌入、设置页头。
-- 实现入口：[`src/server/html_files.rs`](../../../../src/server/html_files.rs)（`fetch_kind`、`is_legacy_subresource_path`）、[`src/server/mime.rs`](../../../../src/server/mime.rs)（`raw_mime`、`content_type_with_charset`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_file` 子资源分支）、[`src/server/content.rs`](../../../../src/server/content.rs)（`serve_file` 的 SVG CSP、`serve_raw`）、[`src/server/http.rs`](../../../../src/server/http.rs)（响应头构造）、[`src/server/settings_ui/`](../../../../src/server/settings_ui/)（设置页 CSP/XFO）。
+- 实现入口：[`src/server/html_files.rs`](../../../../src/server/html_files.rs)（`fetch_kind`、`is_legacy_subresource_path`）、[`src/server/mime.rs`](../../../../src/server/mime.rs)（`raw_mime`、`content_type_with_charset`）、[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_file` 子资源分支）、[`src/server/content.rs`](../../../../src/server/content.rs)（`serve_file` 的 SVG CSP、`serve_raw`）、[`src/server/http.rs`](../../../../src/server/http.rs)（响应头构造）、[`src/server/settings_ui/`](../../../../src/server/settings_ui/)（设置页 CSP/XFO）。
 
 ## 已知边界
 

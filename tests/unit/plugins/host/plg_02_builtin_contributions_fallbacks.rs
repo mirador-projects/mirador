@@ -335,3 +335,106 @@ fn core_overrides_cannot_disable_records_or_capabilities() {
     assert!(host.capabilities.contains("format:format-prettier"));
     assert!(host.capabilities.contains("format:format-prettier-java"));
 }
+
+// ---------------------------------------------------------------------------
+// Dependency gating for contributor plugins. The public built-in composition
+// always provides core capabilities, so this drives the production `compose`
+// state machine through `PluginHost::compose_for_test` with small custom
+// plugins: a formatter dependency is Blocked until the required capability is
+// provided, active when the provider is present in order, and Blocked again
+// when the provider is disabled by an explicit override.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn formatter_dependencies_are_gated_by_required_capabilities() {
+    let capability_plugin = || {
+        TestPlugin::new(
+            test_descriptor(
+                "test-capability",
+                PluginKind::Builtin,
+                &["assets"],
+                &["test.cap"],
+            ),
+            |ctx| {
+                ctx.register_capability("test.cap");
+                Ok(Effect::empty())
+            },
+        )
+    };
+    let formatter_plugin = || {
+        TestPlugin::new(
+            test_descriptor(
+                "test-formatter",
+                PluginKind::Builtin,
+                &["test.cap"],
+                &["format"],
+            ),
+            |ctx| {
+                Ok(ctx.register_format_provider(provider(
+                    "test-formatter-json",
+                    "plugin.test-formatter",
+                    &["testfmt"],
+                    140,
+                )))
+            },
+        )
+    };
+
+    // Without a provider for `test.cap`, the dependent formatter is Blocked and
+    // contributes no provider.
+    let blocked = PluginHost::compose_for_test(
+        vec![Box::new(formatter_plugin()) as Box<dyn Plugin>],
+        &BTreeMap::new(),
+    );
+    assert_eq!(
+        record(&blocked, "test-formatter").status,
+        PluginStatus::Blocked
+    );
+    assert_eq!(
+        record(&blocked, "test-formatter").reason.as_deref(),
+        Some("缺少依赖: test.cap")
+    );
+    assert!(blocked.providers.is_empty());
+    assert!(blocked.format_provider(Path::new("x.testfmt")).is_none());
+    assert!(!blocked.capabilities.contains("format"));
+
+    // With the capability provider first, the dependent formatter activates and
+    // its provider participates in the normal priority chain.
+    let host = PluginHost::compose_for_test(
+        vec![
+            Box::new(capability_plugin()) as Box<dyn Plugin>,
+            Box::new(formatter_plugin()) as Box<dyn Plugin>,
+        ],
+        &BTreeMap::new(),
+    );
+    assert_eq!(
+        record(&host, "test-capability").status,
+        PluginStatus::Active
+    );
+    assert_eq!(record(&host, "test-formatter").status, PluginStatus::Active);
+    assert_eq!(
+        host.format_provider(Path::new("x.testfmt"))
+            .map(|provider| provider.id.as_str()),
+        Some("test-formatter-json")
+    );
+    assert!(host.capabilities.contains("format:plugin.test-formatter"));
+
+    // Disabling the capability provider through run-unit overrides blocks the
+    // dependent formatter instead of leaving a dangling provider.
+    let disabled = PluginHost::compose_for_test(
+        vec![
+            Box::new(capability_plugin()) as Box<dyn Plugin>,
+            Box::new(formatter_plugin()) as Box<dyn Plugin>,
+        ],
+        &overrides(&[("test-capability", false)]),
+    );
+    assert_eq!(
+        record(&disabled, "test-capability").status,
+        PluginStatus::Disabled
+    );
+    assert_eq!(
+        record(&disabled, "test-formatter").status,
+        PluginStatus::Blocked
+    );
+    assert!(disabled.format_provider(Path::new("x.testfmt")).is_none());
+}

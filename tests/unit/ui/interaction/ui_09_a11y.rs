@@ -44,7 +44,7 @@ fn css_contract_for_focus_ring_reduced_motion_and_print() {
         "body[data-has-toc=\"1\"] .shell.has-toc:not(.no-toc) .toc-island{animation:none}",
         "@media(prefers-reduced-motion:reduce){.loading-overlay,.loading-overlay *{animation:none!important;transition:none!important}",
         "@media(prefers-reduced-motion:reduce){.media-viewer::backdrop,.media-viewer.is-closing::backdrop{animation:none}}",
-        "@media print{html{color-scheme:light}html,body{background:#fff!important;color:var(--fg)!important}",
+        "@media print{html{color-scheme:light}html,body{background:#fff!important;color:var(--fg)!important",
         ".topbar,.nav-panel,.nav-scrim,.page-head,.doc-head,.island-head,.gap-crumb,.find-panel,.toc-rail,.toc-inline,.media-viewer,.totop,.code-bar,.card-scrollbar{display:none!important}",
         ".toc-rail,.toc-island,.toc-inline,.media-viewer,.totop,.code-bar,.card-scrollbar{display:none!important}",
         ".markdown-body .table-scroll{overflow:visible!important;background:transparent!important}",

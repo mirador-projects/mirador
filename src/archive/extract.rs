@@ -1,6 +1,7 @@
 use super::*;
-#[cfg(unix)]
-use std::path::Component;
+
+use crate::path_policy::{self, ArchiveEntryError};
+use std::io::Write;
 
 pub(super) fn extract_archive(
     request: &ArchiveRequest,
@@ -25,23 +26,11 @@ pub(super) fn extract_archive(
 }
 
 pub fn safe_entry_path(name: &str) -> Result<PathBuf, ArchiveError> {
-    if name.is_empty() || name.contains('\0') || name.starts_with('/') || name.starts_with('\\') {
-        return Err(ArchiveError::new("压缩包包含非法路径"));
+    match path_policy::archive_entry_path(name, false) {
+        Ok(Some(path)) => Ok(path),
+        Ok(None) => Err(ArchiveError::new("压缩包包含空路径")),
+        Err(error) => Err(archive_entry_error(error)),
     }
-    let mut path = PathBuf::new();
-    for part in name.split('/') {
-        if part.is_empty() || part == "." {
-            continue;
-        }
-        if part == ".." || part.contains('\\') || part.contains(':') {
-            return Err(ArchiveError::new("压缩包包含越界路径"));
-        }
-        path.push(part);
-    }
-    if path.as_os_str().is_empty() {
-        return Err(ArchiveError::new("压缩包包含空路径"));
-    }
-    Ok(path)
 }
 
 /// Resolve an archive entry name for extraction. A root directory entry such
@@ -51,26 +40,16 @@ pub(super) fn entry_relative_path(
     name: &str,
     is_dir: bool,
 ) -> Result<Option<PathBuf>, ArchiveError> {
-    if name.is_empty() || name.contains('\0') || name.starts_with('/') || name.starts_with('\\') {
-        return Err(ArchiveError::new("压缩包包含非法路径"));
-    }
-    let mut path = PathBuf::new();
-    for part in name.split('/') {
-        if part.is_empty() || part == "." {
-            continue;
-        }
-        if part == ".." || part.contains('\\') || part.contains(':') {
-            return Err(ArchiveError::new("压缩包包含越界路径"));
-        }
-        path.push(part);
-    }
-    if path.as_os_str().is_empty() {
-        if is_dir && name.split('/').all(|part| part.is_empty() || part == ".") {
-            return Ok(None);
-        }
-        return Err(ArchiveError::new("压缩包包含空路径"));
-    }
-    Ok(Some(path))
+    path_policy::archive_entry_path(name, is_dir).map_err(archive_entry_error)
+}
+
+/// Map the shared lexical policy errors onto the archive's existing copy.
+fn archive_entry_error(error: ArchiveEntryError) -> ArchiveError {
+    ArchiveError::new(match error {
+        ArchiveEntryError::IllegalPath => "压缩包包含非法路径",
+        ArchiveEntryError::OutsidePath => "压缩包包含越界路径",
+        ArchiveEntryError::EmptyPath => "压缩包包含空路径",
+    })
 }
 
 /// Ensure every existing parent component of `rel` under `root` is a real
@@ -142,8 +121,23 @@ pub(super) fn write_file(
     let mut file = fs::File::create(&target)
         .map_err(|error| ArchiveError::new(format!("无法写入解压文件: {error}")))?;
     let mut limited = reader.take(budget.limits.max_entry_bytes.saturating_add(1));
-    let written = io::copy(&mut limited, &mut file)
-        .map_err(|error| ArchiveError::new(format!("解压写入失败: {error}")))?;
+    // Read failures (corrupt/underdeclared streams, or encrypted data decoded
+    // with a wrong password) are distinguished from path/write failures so an
+    // encrypted archive only maps genuine payload-read errors to a rejected
+    // password; path-safety and file-conflict errors keep their own copy.
+    let mut buffer = [0u8; 64 * 1024];
+    let mut written = 0u64;
+    loop {
+        let read = limited
+            .read(&mut buffer)
+            .map_err(|error| ArchiveError::entry_read(format!("解压读取失败: {error}")))?;
+        if read == 0 {
+            break;
+        }
+        file.write_all(&buffer[..read])
+            .map_err(|error| ArchiveError::new(format!("解压写入失败: {error}")))?;
+        written = written.saturating_add(read as u64);
+    }
     if written > budget.limits.max_entry_bytes {
         return Err(ArchiveError::too_large(format!(
             "压缩包单个条目超过 {} 上限",
@@ -201,7 +195,7 @@ pub(super) fn write_symlink(root: &Path, rel: &Path, target: &[u8]) -> bool {
         return false;
     }
     let target_path = Path::new(OsStr::from_bytes(target));
-    if target_path.is_absolute() || !symlink_target_in_root(rel, target_path) {
+    if target_path.is_absolute() || !path_policy::symlink_target_within_root(rel, target_path) {
         return false;
     }
     if !matches!(ensure_real_parent(root, rel), Ok(true)) {
@@ -209,29 +203,6 @@ pub(super) fn write_symlink(root: &Path, rel: &Path, target: &[u8]) -> bool {
     }
     let path = root.join(rel);
     std::os::unix::fs::symlink(OsStr::from_bytes(target), &path).is_ok()
-}
-
-/// Lexically resolve `target` relative to the parent of `rel` and report
-/// whether the result stays under the archive root. Absolute targets and too
-/// many `..` components are rejected so an archive cannot turn extraction into
-/// a host link.
-#[cfg(unix)]
-fn symlink_target_in_root(rel: &Path, target: &Path) -> bool {
-    let mut depth = rel.parent().map_or(0, |parent| parent.components().count());
-    for component in target.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if depth == 0 {
-                    return false;
-                }
-                depth -= 1;
-            }
-            Component::Normal(_) => depth += 1,
-            Component::RootDir | Component::Prefix(_) => return false,
-        }
-    }
-    true
 }
 
 #[cfg(not(unix))]
@@ -252,7 +223,7 @@ pub(super) fn write_hardlink(root: &Path, rel: &Path, target: &Path) -> bool {
     let Ok(target_canon) = fs::canonicalize(root.join(target)) else {
         return false;
     };
-    if !target_canon.starts_with(&root_canon) {
+    if !path_policy::is_contained(&target_canon, &root_canon) {
         return false;
     }
     let Ok(metadata) = fs::symlink_metadata(&target_canon) else {
@@ -357,6 +328,12 @@ pub(super) fn extract_zip(
         .map_err(|error| ArchiveError::new(format!("无法打开 ZIP: {error}")))?;
     let mut archive = zip::ZipArchive::new(file)
         .map_err(|error| ArchiveError::new(format!("ZIP 格式错误: {error}")))?;
+    // `zip` 9 keeps the last entry when the central directory repeats a name;
+    // reject duplicate names before extraction so two entries cannot silently
+    // collapse into one (matches tar's duplicate-path guard).
+    if archive.has_duplicate_names() {
+        return Err(ArchiveError::new("压缩包包含重复路径"));
+    }
     // Inspect the encryption flags before writing anything: a mixed ZIP
     // (some plain entries, some encrypted) must not expose the plain entries
     // to a request that never supplied a password.
@@ -415,7 +392,7 @@ pub(super) fn extract_zip(
             // ZipCrypto has no authentication and AES checks its HMAC at EOF;
             // either way a read failure on an encrypted entry is best reported
             // as a rejected password rather than a generic write error.
-            Err(error) if encrypted && error.kind == ArchiveErrorKind::Other => {
+            Err(error) if encrypted && error.kind == ArchiveErrorKind::EntryRead => {
                 return Err(ArchiveError::bad_password());
             }
             Err(error) => return Err(error),
@@ -561,6 +538,21 @@ pub(super) fn extract_tar_reader<R: Read>(
 pub(super) fn seven_z_error(error: sevenz_rust2::Error, password_supplied: bool) -> ArchiveError {
     match error {
         sevenz_rust2::Error::PasswordRequired => ArchiveError::password_required(),
+        // The library wraps I/O errors from its own path-safety join as
+        // `MaybeBadPassword` when a password was supplied. Filesystem errors
+        // such as `NotADirectory` (file/directory conflict) are not password
+        // failures; keep them as ordinary path/write errors.
+        sevenz_rust2::Error::MaybeBadPassword(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotADirectory
+                    | io::ErrorKind::IsADirectory
+                    | io::ErrorKind::AlreadyExists
+                    | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            ArchiveError::new("无法写入解压文件: 路径不可写")
+        }
         sevenz_rust2::Error::MaybeBadPassword(_) => ArchiveError::bad_password(),
         // Wrong passwords for header-encrypted archives usually surface as a
         // CRC/next-header check failure before any entry is decoded. Without a
@@ -578,7 +570,10 @@ pub(super) fn seven_z_error(error: sevenz_rust2::Error, password_supplied: bool)
             ArchiveError::too_large(format!("压缩包解压后超过 {} 上限", size_label(max)))
         }
         sevenz_rust2::Error::MaxMemLimited { .. } => ArchiveError::new("7z 解压内存超过上限"),
-        other => ArchiveError::new(format!("7z 解压失败: {other}")),
+        // Raw decoder failures are kept for diagnostics behind the
+        // `raw_decoder` flag; `copy()` classifies them without echoing their
+        // text (which can include absolute temp paths and crafted entry names).
+        other => ArchiveError::decoder(format!("7z 解压失败: {other}")),
     }
 }
 
@@ -660,7 +655,7 @@ pub(super) fn extract_7z(
                 // Data-only 7z encryption fails while decoding the stream; a
                 // write error under a supplied password is a rejected password
                 // (budget errors stay budget errors).
-                Err(error) if password.is_some() && error.kind == ArchiveErrorKind::Other => {
+                Err(error) if password.is_some() && error.kind == ArchiveErrorKind::EntryRead => {
                     return Err(sevenz_rust2::Error::MaybeBadPassword(io::Error::new(
                         io::ErrorKind::InvalidData,
                         error.message,

@@ -287,6 +287,11 @@ export const feature = {
       t.eq('multi record root is null for instances', multi.record.root, null);
       t.eq('multi record writes two [[roots]] blocks', (multi.record.__text.match(/\[\[roots\]\]/g) || []).length, 2);
       t.eq('multi record has no legacy root field', /^\s*root\s*=/m.test(multi.record.__text), false);
+      t.eq('multi record default_root is the startup cwd', multi.record.default_root, temp);
+      t.eq('multi record effective roots keep declaration order', multi.record.effectiveRoots, [
+        { name: '文档', path: docs },
+        { name: '设计', path: design },
+      ]);
       t.eq(
         'multi-root / stays reachable before the selection page lands',
         (await fetch(`http://127.0.0.1:${multi.record.main_port}/`)).status,

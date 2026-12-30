@@ -19,7 +19,7 @@ export async function arc02(t, ctx) {
   // Depth flag is range-checked by the CLI before any server starts.
   const cliConfig = await mkdtemp(join(tmpdir(), 'mirador-arc02-cli-'));
   try {
-    for (const bad of ['0', '6']) {
+    for (const bad of ['0', '6', 'abc']) {
       const run = spawnSync(
         binary,
         ['run', 'bad-depth', '--root', root, '--host', '127.0.0.1', '--port', String(await freePort()), '--archive-max-depth', bad],
@@ -164,7 +164,8 @@ export async function arc02(t, ctx) {
     const plainInner = await rawFetch(`${server.url}/plain-outer-encrypted.zip/inner.zip/`);
     t.includes('encrypted inner layer prompts only when entered', plainInner.text, 'id="archive-unlock-layer">inner.zip<');
     t.includes('encrypted inner prompt cancels to the outer root', plainInner.text, 'data-archive-cancel="/plain-outer-encrypted.zip/"');
-    t.excludes('encrypted inner prompt leaks no entries', plainInner.text, 'inner.md');
+    t.excludes('encrypted inner prompt leaks no entries', plainInner.text, 'secret.md');
+    t.excludes('encrypted inner prompt leaks no content', plainInner.text, 'AES ZIP 秘密');
     t.eq('plain outer root still needs no password', (await rawFetch(`${server.url}/plain-outer-encrypted.zip/`)).status, 200);
 
     // Browser: nested navigation, depth notice and relative image rendering.

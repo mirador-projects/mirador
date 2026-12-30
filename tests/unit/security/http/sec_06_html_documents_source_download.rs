@@ -51,6 +51,19 @@ async fn html_xhtml_are_raw_with_source_preview_and_download() {
     assert_eq!(header(&headers, "content-type"), Some("text/html"));
     assert!(body_text(&body).starts_with("<!doctype html>"));
 
+    // `?open=` is no longer a gate: Markdown renders and HTML stays raw with
+    // no token page, CSP or redirect.
+    let (status, headers, body) = get(&app, "/index.html?open=deadbeef").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(header(&headers, "content-type"), Some("text/html"));
+    assert_eq!(header(&headers, "content-security-policy"), None);
+    assert_eq!(body, std::fs::read(root.join("index.html")).unwrap());
+    let (status, _, body) = get(&app, "/guide.md?open=deadbeef").await;
+    assert_eq!(status, StatusCode::OK);
+    let markdown = body_text(&body);
+    assert!(markdown.contains("class=\"markdown-body\""), "{markdown}");
+    assert!(markdown.contains("htmlneedle in markdown"), "{markdown}");
+
     // `?raw=1` is always the main-origin source page, linking preview back
     // to the same-origin document.
     let (status, headers, body) = get(&app, "/index.html?raw=1").await;

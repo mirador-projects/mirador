@@ -15,7 +15,7 @@
 
 ## 覆盖分支
 
-目录行名称/图标/元信息/行顶部空白打开；`.dl` 与 `.row-more`/`.more-btn`/`.more-panel` 排除；播放列表由 DOM 顺序组成与起始索引；首尾禁用与 PageUp/PageDown 不循环；单媒体无导航；客户端名称排序改变顺序；切换时旧音视频暂停/归零、图片状态重置；原生音视频控件与不自动播放；`a.zoom` 名称/源、空 alt、data URI、外部 URL、原始 `<img>`、badge 链接不打开；打开前 blur 与焦点在 dialog；Esc 回当前行/锚点 vs 关闭按钮/背景回 body；`showModal` 缺失回退导航；媒体行不写返回定位；全站导航点媒体文件（所有主站页面复用全局查看器、单条无播放列表、修饰键不拦截、`showModal` 缺失回退原文件导航）；页面清单不含 `media` 且主站全局 `.media-viewer-host` 启动后存在（含源码/错误/无媒体行目录页），设置页无 host。
+目录行名称/图标/大小（`.meta-size`）/时间（`.meta-time`）/行顶部空白打开；`.dl` 与 `.row-more`/`.more-btn`/`.more-panel` 排除（后三者为事件级合成点击校验，面板展开交互由更多菜单/UI 功能点覆盖）；**显式 opener 协议**：每个媒体行文件名链接带 `data-media-trigger`、`.row-actions` 带 `data-media-ignore`，点击声明忽略区（含操作区空白）不打开查看器/不导航；注入的非 `.dir-row` 媒体列表用同一组属性复用查看器（加入播放列表、按 DOM 位置起播、忽略控件不打开、Esc 回 trigger 焦点）；播放列表由 DOM 顺序组成与起始索引；首尾禁用与 PageUp/PageDown 不循环；单媒体无导航；客户端名称排序改变顺序；切换时旧音视频暂停/归零、图片状态重置；原生音视频控件与不自动播放；`a.zoom` 名称/源、空 alt、data URI、外部 URL、原始 `<img>`、badge 链接不打开；打开前 blur 与焦点在 dialog；Esc 回当前行/锚点 vs 关闭按钮/背景回 body；`showModal` 缺失回退导航；媒体行不写返回定位；全站导航点媒体文件（所有主站页面复用全局查看器、单条无播放列表、Ctrl/Cmd/Shift/Alt 修饰键在导航与目录行均不拦截、`showModal` 缺失回退原文件导航）；页面清单不含 `media` 且主站全局 `.media-viewer-host` 启动后存在（含源码/错误/无媒体行目录页），设置页无 host。播放条件不满足时在日志输出可检索的 `SKIP` 行。
 
 ## 运行与清理
 

@@ -75,7 +75,7 @@ export async function runMd03(t, ctx) {
     t.includes('MD-03 rejected link with emphasis keeps inline markup', bh, '带强调 <strong data-sourcepos="7:');
     t.includes('MD-03 rejected link emphasis keeps its label', bh, '标签</strong>');
     t.includes('MD-03 rejected image keeps alt text', bh, '脚本图');
-    t.includes('MD-03 rejected image with emphasis keeps alt markup', bh, '带强调 alt');
+    t.includes('MD-03 rejected image with emphasis keeps alt text', bh, '带强调 alt');
     t.includes('MD-03 data image svg passes through', bh, 'href="data:image/svg+xml;base64,AAAA"');
     t.includes('MD-03 data image png passes as image', bh, '<img src="data:image/png;base64,iVBORw0KGgo=" alt="registered" />');
     t.includes('MD-03 data image png passes as link', bh, 'href="data:image/png;base64,AAAA"');
@@ -108,6 +108,53 @@ export async function runMd03(t, ctx) {
     t.includes('MD-03 angle-looking inline HTML stays literal (accepted deviation)', ah, '<a b.md>');
     t.excludes('MD-03 angle-looking inline HTML gets no href', ah, '<a b.md href=');
     t.includes('MD-03 entity stops the autolink', ah, '<a href="https://e.com/entity">https://e.com/entity</a>© 结束。');
+
+    // --- remaining rewrite/data/autolink branches --------------------------
+    const extra = articleOf((await fetchText(`${server.url}/extra-links.md`)).text);
+    t.includes('MD-03 empty destination stays empty', extra, '<a href="">');
+    t.includes('MD-03 empty destination keeps its label', extra, '空</a>');
+    t.includes('MD-03 whitespace destination trims to empty', extra, '<a href="">空白</a>');
+    t.includes('MD-03 angle destination with spaces is trimmed', extra, '<a href="/a">尖角</a>');
+    for (const [label, text, uri] of [
+      ['gif', '数据 gif', 'data:image/gif;base64,AAAA'],
+      ['webp', '数据 webp', 'data:image/webp;base64,AAAA'],
+      ['avif', '数据 avif', 'data:image/avif;base64,AAAA'],
+      ['params', '数据参数', 'data:image/svg+xml;charset=utf-8;base64,PHN2Zy8+'],
+    ]) {
+      t.includes(`MD-03 data ${label} link href is preserved`, extra, `href="${uri}"`);
+      t.includes(`MD-03 data ${label} link keeps its label`, extra, `${text}</a>`);
+    }
+    for (const [label, alt, uri] of [
+      ['gif', 'gif', 'data:image/gif;base64,AAAA'],
+      ['jpeg', 'jpeg', 'data:image/jpeg;base64,AAAA'],
+      ['bmp', 'bmp', 'data:image/bmp;base64,AAAA'],
+      ['x-icon', 'xicon', 'data:image/x-icon;base64,AAAA'],
+    ]) {
+      t.includes(
+        `MD-03 data ${label} image is allowed`,
+        extra,
+        `<a class="zoom" href="${uri}"><img src="${uri}" alt="${alt}" /></a>`,
+      );
+    }
+    t.includes('MD-03 registered data image without payload is allowed', extra, '<img src="data:image/webp;base64" alt="noPayload" />');
+    t.includes('MD-03 uppercase registered data image is allowed', extra, '<img src="DATA:IMAGE/PNG;BASE64,AAAA" alt="upperPng" />');
+    t.excludes('MD-03 uppercase unregistered data image is rejected', extra, '<img src="DATA:IMAGE/SVG+XML');
+    t.includes('MD-03 uppercase unregistered data image keeps alt', extra, 'upperSvg');
+    t.excludes('MD-03 leading-space javascript never yields a scheme href', extra, 'href="javascript:');
+    t.excludes('MD-03 leading-space javascript never yields a spaced href', extra, 'href="  javascript:');
+    t.includes('MD-03 leading-space javascript keeps its label', extra, '前导空格');
+    t.includes('MD-03 uppercase autolink scheme is preserved', extra, '<a href="HTTPS://EXAMPLE.COM/A">HTTPS://EXAMPLE.COM/A</a>');
+    for (const [index, ch] of ['。', '，', '、', '；', '：', '！', '？'].entries()) {
+      const n = index + 1;
+      t.includes(
+        `MD-03 full-width punctuation ${ch} ends the autolink`,
+        extra,
+        `<a href="https://e.com/p${n}">https://e.com/p${n}</a>${ch}结束`,
+      );
+    }
+    t.includes('MD-03 trailing ASCII period ends the autolink', extra, '<a href="https://e.com/ascii">https://e.com/ascii</a>. 结束');
+    t.excludes('MD-03 fenced code is not linkified', extra, 'href="https://e.com/fence"');
+    t.includes('MD-03 fenced code keeps its URL literal', extra, 'https://e.com/fence');
 
     // --- zoom wrappers ------------------------------------------------------
     const zoom = articleOf((await fetchText(`${server.url}/zoom.md`)).text);

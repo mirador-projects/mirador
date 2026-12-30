@@ -40,7 +40,7 @@ integration: tests/integration/archives/browse.mjs
 - 夹具：[`tests/fixtures/archives/browse/ARC-01/README.md`](../../../../tests/fixtures/archives/browse/ARC-01/README.md)（旧二进制样例会审后复制 + 新增 `types.zip`/`sample.apk`/`folders.zip`；真实目录 `real.zip/`、`docs/`；不引用旧路径）。
 - 单元测试：`tests/unit_archives.rs::browse::arc_01_format_paths`，覆盖识别矩阵与标签、tar 别名顺序、第一个真实归档段、虚拟路径/重定向/文件分发（含同源 HTML/XHTML）与 HTTP 路由。
 - 集成测试：[`tests/integration/archives/browse.mjs`](../../../../tests/integration/archives/browse.mjs) 的 `ARC-01`，真实二进制验证所有格式虚拟根、目录/文件分发、容器/条目/文件夹下载、真实目录优先、同源 HTML 原字节与脚本在浏览器内运行；Chrome 验证归档目录导航、Markdown 图片与真实下载。
-- 实现入口：[`src/archive.rs`](../../../../src/archive.rs)（`ArchiveKind`、`detect`、`label_for`）；[`src/server/browse.rs`](../../../../src/server/browse.rs)（`handle_archive`、`handle_archive_root`、`walk_archive`、`serve_archive_directory`、目录行与岛头）；[`src/server/routing.rs`](../../../../src/server/routing.rs)（归档检测与文件分发）；[`src/server/mime.rs`](../../../../src/server/mime.rs)（分类/MIME/附件名）；[`src/server.rs`](../../../../src/server.rs)（`handle` 路由入口）。
+- 实现入口：[`src/archive.rs`](../../../../src/archive.rs)（`ArchiveKind`、`detect`、`label_for`）；[`src/server/browse.rs`](../../../../src/server/browse.rs)（`handle_archive`、`handle_archive_root`、`serve_archive_directory`、目录行与岛头）、[`src/server/archive_walk.rs`](../../../../src/server/archive_walk.rs)（`walk_archive` 层遍历）、[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（逐文件分发）；[`src/server/mime.rs`](../../../../src/server/mime.rs)（分类/MIME/附件名）；[`src/server.rs`](../../../../src/server.rs)（`handle` 路由入口）。
 
 ## 已知边界
 

@@ -135,3 +135,8 @@ export function loadingSceneSvg(scene: LoadingScene): string {
 export function isLoadingScene(value: string | null | undefined): value is LoadingScene {
   return value != null && (LOADING_SCENES as readonly string[]).includes(value);
 }
+
+/** Resolve an untrusted scene token to a known scene, defaulting to generic. */
+export function resolveLoadingScene(value: string | null | undefined): LoadingScene {
+  return isLoadingScene(value) ? value : 'generic';
+}

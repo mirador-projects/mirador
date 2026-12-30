@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { copyFile, cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { REPO } from '../../support/harness.mjs';
 
@@ -84,7 +85,7 @@ export const features = [
     id: 'DLV-05',
     title: '性能预算与测试基础设施',
     browser: false,
-    async run(t) {
+    async run(t, ctx) {
       const taxonomy = JSON.parse(await readFile(join(REPO, 'tests/feature-taxonomy.json'), 'utf8'));
       const ids = taxonomy.categories.flatMap((category) => category.subcategories.flatMap((subcategory) => subcategory.features.map((feature) => feature.id)));
       const listed = run(process.execPath, ['tests/run-feature.mjs', '--list']);
@@ -108,6 +109,145 @@ export const features = [
       t.includes('tests README is the functional test guide', readme, 'tests/feature-taxonomy.json');
       t.includes('tests README documents the runner', readme, 'tests/run-feature.mjs');
       t.includes('tests README documents fixture isolation', readme, 'copyFixture');
+
+      // --- behavioural checks of the runner on a copied runner + synthetic tree ---
+      // The real tests/run-feature.mjs is copied into a temp tree so its
+      // discovery, failure handling, filtering and fixture isolation can be
+      // exercised without touching the repository's integration suites.
+      const probeRoot = join(ctx.fixtureTempDir, 'runner-probe');
+      const runnerPath = join(probeRoot, 'run-feature.mjs');
+      await mkdir(probeRoot, { recursive: true });
+      await copyFile(join(REPO, 'tests/run-feature.mjs'), runnerPath);
+      // The copied runner imports its layout/harness modules from ./support;
+      // mirror the whole support tree so the split harness stays self-contained.
+      await cp(join(REPO, 'tests/support'), join(probeRoot, 'support'), { recursive: true });
+      const probeModule = [
+        'import { writeFile } from "node:fs/promises";',
+        '',
+        'export const features = [',
+        '  { id: "PRB-01", title: "zero assertions", browser: false, async run() {} },',
+        '  { id: "PRB-02", title: "crash", browser: false, async run() { throw new Error("probe crash"); } },',
+        '  { id: "PRB-03", title: "exit without summary", browser: false, async run() { process.exit(0); } },',
+        '  {',
+        '    id: "PRB-04",',
+        '    title: "mutate fixture copy",',
+        '    browser: false,',
+        '    async run(t, ctx) {',
+        '      await writeFile(`${ctx.fixtureRoot}/mutated.txt`, "mutated");',
+        '      await writeFile(process.env.MIRADOR_RUNNER_PROBE_FILE, ctx.fixtureTempDir);',
+        '      t.eq("fixture root is a temp copy", ctx.fixtureRoot !== ctx.fixtureDir && ctx.fixtureRoot.startsWith(ctx.fixtureTempDir), true);',
+        '    },',
+        '  },',
+        '  { id: "PRB-06", title: "needs browser", async run(t) { t.eq("browser feature ran", true, true); } },',
+        '];',
+        '',
+      ].join('\n');
+      const otherModule = [
+        'export const features = [',
+        '  { id: "PRB-05", title: "other module", browser: false, async run(t) { t.eq("other module assertion", 1, 1); } },',
+        '];',
+        '',
+      ].join('\n');
+      for (const [subcategory, id] of [
+        ['probe', 'PRB-01'],
+        ['probe', 'PRB-02'],
+        ['probe', 'PRB-03'],
+        ['probe', 'PRB-04'],
+        ['probe', 'PRB-06'],
+        ['other', 'PRB-05'],
+      ]) {
+        const fixtureDir = join(probeRoot, 'fixtures', 'probe', subcategory, id);
+        await mkdir(join(fixtureDir, 'root'), { recursive: true });
+        await writeFile(join(fixtureDir, 'README.md'), `probe fixture ${id}\n`);
+        await writeFile(join(fixtureDir, 'root', 'note.txt'), `note for ${id}\n`);
+      }
+      await mkdir(join(probeRoot, 'integration', 'probe'), { recursive: true });
+      await writeFile(join(probeRoot, 'integration', 'probe', 'probe.mjs'), probeModule);
+      await writeFile(join(probeRoot, 'integration', 'probe', 'other.mjs'), otherModule);
+      const runnerEnv = { MIRADOR_BIN: ctx.binary };
+
+      const probeListed = run(process.execPath, [runnerPath, '--list'], { env: runnerEnv });
+      t.eq('copied runner --list exits 0', probeListed.status, 0, probeListed.stderr);
+      t.includes('copied runner lists the first module', probeListed.stdout, 'PRB-01\tprobe/probe');
+      t.includes('copied runner lists the second module', probeListed.stdout, 'PRB-05\tprobe/other');
+      t.includes('copied runner counts features and modules', probeListed.stdout, '6 feature(s), 2 module(s)');
+
+      const categoryList = run(process.execPath, [runnerPath, '--list', 'probe'], { env: runnerEnv });
+      t.eq('copied runner category filter exits 0', categoryList.status, 0, categoryList.stderr);
+      t.includes('category filter selects every feature in the category', categoryList.stdout, '6 feature(s), 2 module(s)');
+      t.includes('category filter keeps other subcategories', categoryList.stdout, 'PRB-05');
+      const subcategoryList = run(process.execPath, [runnerPath, '--list', 'probe/other'], { env: runnerEnv });
+      t.eq('copied runner subcategory filter exits 0', subcategoryList.status, 0, subcategoryList.stderr);
+      t.includes('subcategory filter selects only that module', subcategoryList.stdout, '1 feature(s), 2 module(s)');
+      t.includes('subcategory filter lists the matching feature', subcategoryList.stdout, 'PRB-05');
+
+      const zero = run(process.execPath, [runnerPath, 'PRB-01'], { env: runnerEnv });
+      t.eq('runner fails a zero-assertion feature', zero.status, 1);
+      t.includes('runner reports zero assertions', zero.stdout, '1 with zero assertions');
+
+      const crash = run(process.execPath, [runnerPath, 'PRB-02'], { env: runnerEnv });
+      t.eq('runner fails a crashing feature', crash.status, 1);
+      t.includes('crashing feature is reported', crash.stdout, 'feature scenario completed');
+      t.includes('crashing feature keeps its error detail', crash.stdout, 'probe crash');
+
+      const missing = run(process.execPath, [runnerPath, 'PRB-03'], { env: runnerEnv });
+      t.eq('runner fails a feature process that exits without a summary', missing.status, 1);
+      t.includes('missing feature summary is reported', missing.stderr, 'missing feature result summary');
+
+      const probeFile = join(ctx.fixtureTempDir, 'runner-probe-fixture-temp.txt');
+      const isolation = run(
+        process.execPath,
+        [runnerPath, 'PRB-04', 'PRB-05', '--jobs', '2'],
+        { env: { ...runnerEnv, MIRADOR_RUNNER_PROBE_FILE: probeFile } },
+      );
+      t.eq('copied runner passes filtered features across modules', isolation.status, 0, isolation.stderr);
+      t.includes(
+        'copied runner summary counts both modules',
+        isolation.stdout,
+        'assertions: 2 passed, 0 failed, 0 with zero assertions, 0 failed',
+      );
+      const tempCopyDir = (await readFile(probeFile, 'utf8')).trim();
+      t.eq(
+        'scenario received a temp fixture directory outside the source tree',
+        tempCopyDir.length > 0 && tempCopyDir.includes('mirador-fx-PRB-04-'),
+        true,
+      );
+      t.eq('fixture copy is cleaned after the scenario', existsSync(tempCopyDir), false);
+      const sourceFiles = (await readdir(join(probeRoot, 'fixtures', 'probe', 'probe', 'PRB-04', 'root'))).sort();
+      t.eq('source fixture is not mutated by the scenario', sourceFiles, ['note.txt']);
+      t.eq(
+        'source fixture content is unchanged',
+        await readFile(join(probeRoot, 'fixtures', 'probe', 'probe', 'PRB-04', 'root', 'note.txt'), 'utf8'),
+        'note for PRB-04\n',
+      );
+
+      const browserMissing = run(
+        process.execPath,
+        [runnerPath, 'PRB-06'],
+        { env: { ...runnerEnv, CHROME: join(ctx.fixtureTempDir, 'missing-chrome') } },
+      );
+      t.eq('runner fails a browser scenario when Chrome is missing', browserMissing.status, 1);
+      // The harness reports the spawn failure explicitly (Chrome failed to
+      // start: spawn … ENOENT); the runner exits non-zero instead of skipping.
+      t.includes(
+        'missing Chrome is reported instead of skipped',
+        `${browserMissing.stdout}${browserMissing.stderr}`,
+        'missing-chrome',
+      );
+
+      const emptyPath = join(ctx.fixtureTempDir, 'empty-path');
+      await mkdir(emptyPath, { recursive: true });
+      const expectMissing = run(
+        process.execPath,
+        [join(REPO, 'tests/run-feature.mjs'), 'RUN-10'],
+        { env: { ...runnerEnv, PATH: emptyPath } },
+      );
+      t.eq('runner fails a PTY scenario when Expect is missing', expectMissing.status, 1);
+      t.includes(
+        'missing Expect fails TTY assertions instead of skipping them',
+        expectMissing.stdout,
+        'TTY at 160 columns exits 0',
+      );
     },
   },
 ];

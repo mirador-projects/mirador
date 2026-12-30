@@ -17,4 +17,4 @@
 
 ## 动态生成
 
-无。`notes.md`、`page.html`、`page.xhtml`、`data.json`、`demo.rs` 等小样例复用旧 `tests/fixtures/source/root/` 与 `tests/fixtures/encoding/` 的审计后内容；`.env`、`.env.local`、`.gitignore`、`.gitattributes`、`.gitmodules`、`.editorconfig`、`.npmrc`、`.nvmrc`、`.dockerignore`、`Cargo.lock`、`Cargo.toml`、`Dockerfile.dev`、`Makefile.dev`、`docker-compose.yml`、`go.sum`、`Gemfile`、`build.gradle`、`sample.mts`、`sample.vue`、`data.json5`、`data.jsonc`、`events.jsonl`、`config.toml`、`config.repo`、`app.properties`、`notes.rst`、`page.shtml`、`page.dtd`、`sample.sass`、`sample.lock` 为 SRC-01 本地小样例（单元测试临时夹具同步生成）；归档路径与大文件等由单元/集成在临时目录生成。
+仓库内不生成夹具；集成直接启动本夹具 `root/`。单元测试在临时目录生成与 `root/` 语义一致的样例（`demo.rs`、`notes.md`、`page.html`、`page.xhtml`、`data.json`、`.env`、`.env.local`、`.gitignore`、`.gitattributes`、`.gitmodules`、`.editorconfig`、`.npmrc`、`.nvmrc`、`.dockerignore`、`Cargo.lock`、`Cargo.toml`、`Dockerfile.dev`、`Makefile.dev`、`docker-compose.yml`、`go.sum`、`Gemfile`、`build.gradle`、`sample.mts`、`sample.vue`、`data.json5`、`data.jsonc`、`events.jsonl`、`config.toml`、`config.repo`、`app.properties`、`notes.rst`、`page.shtml`、`page.dtd`、`sample.sass`、`sample.lock` 以及超长行/GBK/UTF-16/归档样例）；这些样例为本夹具自包含副本，不引用旧夹具目录。

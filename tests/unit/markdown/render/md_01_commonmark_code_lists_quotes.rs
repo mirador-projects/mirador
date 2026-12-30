@@ -412,14 +412,30 @@ async fn render_cache_clears_after_more_than_128_entries() {
         "cache hit before clear: {cached}"
     );
 
-    // Each newly rendered document is inserted; the 129th insert observes
-    // len > 128 and clears the whole map before inserting itself.
-    for index in 0..129 {
+    // Each newly rendered document is inserted. After 128 fillers the cache
+    // holds 129 entries (target + 128 fillers), so the target is still cached.
+    for index in 0..128 {
         let uri = format!("/o{index:03}.md");
         let (status, _, body) = get(&app, &uri).await;
         assert_eq!(status, 200, "{uri}");
         assert!(body.contains(&format!("id=\"other-{index}\"")), "{uri}");
     }
+    let (_, _, still_cached) = get(&app, "/target.md").await;
+    assert!(
+        still_cached.contains("id=\"old\""),
+        "target must still be cached after 128 fillers: {still_cached}"
+    );
+    assert!(
+        !still_cached.contains("id=\"new\""),
+        "target edit must stay hidden before the clear: {still_cached}"
+    );
+
+    // The 129th insert observes len > 128 and clears the whole map before
+    // inserting itself, evicting the warmed target.
+    let uri = "/o128.md";
+    let (status, _, body) = get(&app, uri).await;
+    assert_eq!(status, 200, "{uri}");
+    assert!(body.contains("id=\"other-128\""), "{uri}");
 
     let (_, _, refreshed) = get(&app, "/target.md").await;
     assert!(refreshed.contains("id=\"new\""), "{refreshed}");

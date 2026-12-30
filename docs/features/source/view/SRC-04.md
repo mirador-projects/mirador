@@ -13,7 +13,7 @@ integration: tests/integration/source/view.mjs
 - **复制（页头 `copy-file`）**：点击后进入 busy（`data-copy-state="busy"`、`aria-busy="true"`、文案「读取中…」），fetch 同源 `?download=1`，优先使用响应头 `charset`，无则用按钮 `data-charset`，再无则 `utf-8`；用 `TextDecoder` 解码，构造失败回退 UTF-8；写入剪贴板后进入 copied（图标 check、文案/标题/aria/tip「已复制」）；失败进入 failed（图标 close、文案「复制失败」）并弹出「复制失败：请允许剪贴板权限，或使用下载」toast。copied/failed 均约 3 秒后恢复 idle 的图标、文案、aria 与 tip；busy 状态下重复点击被忽略。
 - **下载**：普通源码页不渲染下载动作，但 `/rel?download=1` 始终返回原字节附件；轻量源码页渲染「下载」动作并链接到该地址。下载不设 CSP；文本下载带检测 charset，HTML 下载不带强制 charset。
 - **轻量与分块**：轻量源码页不挂 `source`/`minimap` 岛、无 `L` 锚点，且无查找面板/按钮与格式化控件，动作只有复制与下载（HTML 轻量源码页保留预览，见 SRC-03）；分块源码页服务端不输出 `L` 锚点，由 `source` 岛按邻近块懒生成 gutter，`filetools`/`source`/`minimap` 岛照常挂载。
-- **minimap 与滚动条**：非轻量源码页在 ≥901px 由 `minimap` 岛在 `.main` 内创建 `.minimap`（`aria-hidden="true"`、title「缩略图：点击或拖动定位」、`<canvas class="minimap-canvas">`、`.minimap-view`）与 `.card-scrollbar`（`aria-hidden="true"`），并给 `body` 加 `has-card-scrollbar`；`--minimap-reserve` 预留 156px（120 + 8 + 28）。绘制模型按 1024 行一块缓存 `canvas` tile（最多 8 块，超过淘汰最旧）。点击缩略图/拖动视口滑块/在缩略图上滚轮都按比例驱动 `.content-card.scrollTop`；轨道点击、滑块拖动、轨道滚轮同样定位卡片。滚动时 `.minimap`/`.card-scrollbar` 加 `is-scrolling`，约 900ms 无滚动后移除；`.minimap-view` 随之淡出（过渡 120ms）。`ResizeObserver` 监听卡片与源码容器，窗口缩放时重算几何；≤900px 时 minimap 隐藏、reserve 归零，由 `scrollbar` 岛接管轨道；回到宽屏恢复由 minimap 管辖。仅直接改 `data-palette` 属性不触发重绘（观察器只监听 `data-theme`/`data-theme-mode`）；主题变化、`.code` 子树高亮改写与 `mirador:source-format-change` 都会重建模型/tile 并重绘。
+- **minimap 与滚动条**：非轻量源码页在 ≥901px 由 `minimap` 岛在 `.main` 内创建 `.minimap`（`aria-hidden="true"`、title「缩略图：点击或拖动定位」、`<canvas class="minimap-canvas">`、`.minimap-view`）与 `.card-scrollbar`（`aria-hidden="true"`），并给 `body` 加 `has-card-scrollbar`；`--minimap-reserve` 预留 156px（120 + 8 + 28）。绘制模型按 1024 行一块缓存 `canvas` tile（最多 8 块，超过淘汰最旧）。点击缩略图/拖动视口滑块/在缩略图上滚轮都按比例驱动 `.content-card.scrollTop`；轨道点击、滑块拖动、轨道滚轮同样定位卡片。滚动时 `.minimap`/`.card-scrollbar` 加 `is-scrolling`，约 900ms 无滚动后移除；`.minimap-view` 随之淡出（过渡 120ms）。`ResizeObserver` 监听卡片与源码容器，窗口缩放时重算几何；≤900px 时 minimap 隐藏、reserve 归零，由 `scrollbar` 岛接管轨道；回到宽屏恢复由 minimap 管辖。观察器监听 `data-theme`、`data-theme-mode` 与 `data-palette`：直接改 `data-palette`、通过外观 UI 切主题/色板、`.code` 子树高亮改写与 `mirador:source-format-change` 都会重建模型/tile 并重绘（纯文本行色跟随色板；高亮 token 颜色来自固定 `--hl-*` 变量，仅随明暗变化）。
 - **无 canvas context**：若 `canvas.getContext("2d")` 返回 `null`，`mountMinimap` 创建宿主后立即 `host.remove()` 并返回；不创建 minimap 轨道，桌面源码页也不会有通用轨道。
 - **行定位**：小源码锚点由服务端 `<a id="L<n>">` 提供；`#L<n>` 通过 `hashchange` 与 `mirador:source-format-change` 应用。当前行加 `.target`，在 `.source` 内插入单个 `.source-target-line` 覆盖层（top/height 与锚点对齐）；普通行以 `block:"center"` 居中（实测目标中心比卡片中心低约 40px），高度超过视口的高软换行行改用 `block:"start"`（实测锚点顶部距卡片顶部约 74px）。分块源码按 `(n-1)/chunkSize` 选中块、懒生成该块 gutter 后定位，覆盖层挂在目标块内；只生成目标块与邻近块的锚点。越界（`line > total`）或非数字 hash 清除目标与覆盖层。格式化切换时原视图的 `id="L…"` 被移除、新视图重建锚点，覆盖层随 `mirador:source-format-change` 重新应用；切回原文恢复。
 - **格式化视图联动（与 PLG 交叉）**：格式化后 `.source-wrap` 隐藏，新的 `.source-format-view` 成为可见根；minimap 切换到新根并重建行模型，查找在新视图重跑且不会标记隐藏根，目标行定位在新视图生效；关闭格式化后回到原视图。
@@ -33,7 +33,7 @@ integration: tests/integration/source/view.mjs
 | 单文本节点 | 高亮后 `pub fn` / `add` | 跨 span 短语 0；节点内 `add` 命中 2 次 | 集成 |
 | 高亮事件重跑 | 输入变更后触发 `mirador:highlighted` | 重跑当前输入并更新标记 | 集成 |
 | 2000 上限 | 高亮后 2100 行 `many.rs` 查询 `needle` | `1/2000`、2000 标记，关闭清空 | 集成 |
-| 复制 GBK | `gbk.txt`（fetch 延迟 300ms） | busy「读取中…」→ copied「已复制」→ idle，约 3s；clipboard 为解码中文 | 集成 |
+| 复制 GBK | `gbk.txt`（fetch 延迟 600ms） | busy「读取中…」→ copied「已复制」→ idle，约 3s；clipboard 为解码中文 | 集成 |
 | 复制 UTF-16LE/UTF-8 | `utf16le.txt`、`utf8.txt` | 按检测 charset 解码；UTF-16LE BOM 文本正确 | 集成 |
 | 无 charset 复制 | HTML 源码页（下载头无 charset） | 先回退按钮 `data-charset= UTF-8`；移除按钮 charset 后回退 UTF-8 | 集成 |
 | 复制失败 | 剪贴板写入与 legacy execCommand 都失败 | failed 状态 + toast；约 3s 恢复 idle、toast 移除 | 集成 |
@@ -47,12 +47,12 @@ integration: tests/integration/source/view.mjs
 | 轨道交互 | 点击 70%、轨道滚轮 | 卡片按比例跳转/滚动 | 集成 |
 | 淡出 | 停止滚动、指针移开 | `is-scrolling` 约 900ms 后移除（实测约 902ms），`minimap-view` opacity→0 | 集成 |
 | 缩放 | 1440→1100→800→1440 | 1100 重排；800 隐藏 minimap 并改由通用轨道接管（源码右距 0）；1440 恢复 | 集成 |
-| 主题/色板 | 直接改 `data-palette`；UI 切色板；切深色；深色下再切色板 | 仅直接改属性不重绘；UI 色板/深色均触发重建（当前行为）；行模型保持 2501 | 集成 |
+| 主题/色板 | 直接改 `data-palette`；UI 切色板；切深色；深色下再切色板 | 直接改属性与 UI 切色板/深色均触发重建并重绘（纯文本颜色随色板；高亮 token 固定 `--hl-*`）；行模型保持 2501 | 集成 |
 | 无 canvas context | `getContext("2d")` 返回 null | 无 `.minimap`、无轨道、无 `has-card-scrollbar`；mounted 仍含 minimap、无错误；源码可读 | 集成 |
 | 高亮重绘 | 延迟 Worker 的 `highlight-big.rs` | 高亮前已有首 tile；高亮完成后 canvas 数据变化、行模型不变 | 集成 |
-| 小源码定位 | `long.rs#L350`、`#L500` | 目标激活、居中、覆盖层对齐；hashchange 移动且仅 1 覆盖层 | 集成 + 单元 |
+| 小源码定位 | `long.rs#L350`、`#L500` | 目标激活、居中、覆盖层对齐；hashchange 移动且仅 1 覆盖层 | 集成（目标行为）+ 单元（锚点标记） |
 | 高行定位 | `tall.txt#L1` | 锚点/覆盖层等高；顶部对齐、不居中；scrollTop=0 | 集成 |
-| 分块定位 | `chunk.txt#L750` | 第 2 块 gutter 懒生成；覆盖层对齐、滚入视口；仅前后块有锚点 | 集成 + 单元 |
+| 分块定位 | `chunk.txt#L750` | 第 2 块 gutter 懒生成；覆盖层对齐、滚入视口；仅前后块有锚点 | 集成（目标行为）+ 单元（分块标记） |
 | 无效 hash | `#L99999`、`#Lfoo` | 清除目标与覆盖层 | 集成 |
 | 格式化联动 | `format.json#L2` + find `name` | 格式化视图获得目标/覆盖层/标记；minimap 行数切换；原文隐藏锚点移除；切回恢复 | 集成 |
 
@@ -60,13 +60,14 @@ integration: tests/integration/source/view.mjs
 
 - 夹具：[`tests/fixtures/source/view/SRC-04/README.md`](../../../../tests/fixtures/source/view/SRC-04/README.md)（`find.txt`、`demo.rs`、`gbk.txt`、`utf16le.txt`、`utf8.txt`、`page.html`、`format.json`；长源码/分块/Worker/大标记文件由集成在临时副本生成）。
 - 单元测试：[`tests/unit/source/view/src_04_copy_download_minimap_scroll_and_line_target.rs`](../../../../tests/unit/source/view/src_04_copy_download_minimap_scroll_and_line_target.rs)（`cargo test --test unit_source view::src_04`），覆盖复制 charset/下载策略、轻量/普通页的查找与岛屿标记、分块/轻量页的锚点与岛屿行为。
-- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定查找标记上限 `2000`、输入防抖 `120ms`、复制反馈 `3000ms`、toast 默认 `2400ms`、minimap 几何/缓存/淡出常量（120/1024/8/24/900/80）与 minimap 布局 CSS（900px 隐藏、轻量不预留列）。
-- 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-04`（`node tests/run-feature.mjs SRC-04`），真实 Chrome 验证查找基础/防抖/循环/上限、复制 busy/copied/failed 与编码、minimap 几何/缓存/交互/淡出/缩放/主题/高亮/格式化、无 context、小/高/分块目标与格式化联动。
-- 实现入口：[`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)、[`web/src/islands/minimap.ts`](../../../../web/src/islands/minimap.ts)、[`web/src/islands/cardscroll.ts`](../../../../web/src/islands/cardscroll.ts)、[`web/src/islands/source.ts`](../../../../web/src/islands/source.ts)、[`web/src/copy-feedback.ts`](../../../../web/src/copy-feedback.ts)、[`web/src/utils.ts`](../../../../web/src/utils.ts)、[`web/src/styles/base.css`](../../../../web/src/styles/base.css)、[`src/server/source.rs`](../../../../src/server/source.rs)。
+- 长文件查找：`long.rs` 上查找远端命中 `value_690` 后，激活 mark 滚入卡片视口并居中（中心偏差 ≤35% 卡片高、`scrollTop>100`），另验证 hash 目标居中/对齐。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定不可稳定观测的计时/缓存常量：输入防抖 `120ms`、复制反馈 `3000ms`、toast 默认 `2400ms`、minimap 分块 `1024` 行与最多 `8` 块缓存；查找上限 `2000`、复制反馈/wheel 淡出行为、minimap 宽度/900ms 淡出/900px 隐藏/轻量不预留列与滚动交互由本页集成观测（不再重复源码断言）。
+- 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-04`（`node tests/run-feature.mjs SRC-04`），真实 Chrome 验证查找基础/防抖/循环/上限/文档页查找/输入 trim、复制 busy 重复点击抑制/copied/failed 与编码、minimap 几何/缓存/交互/淡出/缩放/主题/高亮/格式化、轨道滑块拖动、无 context、小/高/分块目标与格式化联动；补充的 `find-doc.md` 在临时副本生成。
+- 实现入口：[`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)（事件名经 `island-events.ts`）、[`web/src/islands/island-events.ts`](../../../../web/src/islands/island-events.ts)、[`web/src/islands/minimap.ts`](../../../../web/src/islands/minimap.ts)、[`web/src/islands/cardscroll.ts`](../../../../web/src/islands/cardscroll.ts)、[`web/src/islands/source.ts`](../../../../web/src/islands/source.ts)、[`web/src/copy-feedback.ts`](../../../../web/src/copy-feedback.ts)、[`web/src/utils.ts`](../../../../web/src/utils.ts)、[`web/src/styles/base.css`](../../../../web/src/styles/base.css)、[`src/server/source.rs`](../../../../src/server/source.rs)。
 
 ## 已知边界
 
-- **色板重绘的实测行为与旧说法不同**：`minimap.ts` 的 `themeObserver` 只监听 `data-theme` 与 `data-theme-mode`。**仅直接修改** `document.documentElement.dataset.palette` 时观察器不触发、canvas 不重绘（测试断言）。但通过外观 UI 点选色板时，`appearance.ts` 的 `syncChoices()` 会重新调用 `applyThemeMode()`，即使值未变也会产生 `data-theme-mode` 属性变更记录，从而触发 `themeObserver` 重建模型/tile；在纯文本源码上（行色取 `--md-sys-color-on-surface`）canvas 像素随色板变化，因此在 `minimap.txt` 上 UI 切色板**会重绘**。高亮源码的 token 颜色可能与色板无关，重建后像素可能保持相同。集成测试分别固定“直接改属性不重绘”与“UI 切色板/切主题会重绘”，未修改生产代码。
+- **色板重绘**：`minimap.ts` 的 `themeObserver` 监听 `data-theme`、`data-theme-mode` 与 `data-palette`；直接修改 `data-palette` 或通过外观 UI 切色板都会重建模型/tile 并重绘纯文本颜色。高亮源码的 token 颜色来自固定 `--hl-*` 变量（仅随明暗变化），因此其像素不随色板改变；集成在动态生成的纯文本 `minimap.txt` 上断言重绘，并以高亮源码验证切暗色重绘。
 - **minimap 行数模型与可选块**：轻量源码不挂 minimap；无 `2d` context 时宿主被移除但 `window.__miradorIslands.mounted` 仍包含 `minimap`、无错误记录，桌面源码也没有通用轨道接管，原生滚动条可见。tile 缓存为 1024 行/块、最多 8 块；测试只验证 2500 行（3 块）的创建计数与复用，未覆盖超过 8 块的淘汰路径。
 - **查找 2000 上限性能**：在**未高亮**的纯文本源码上，一个代码文本节点内 2100 个匹配标记 2000 个 `mark.find-hit` 实测非常慢（headless Chrome 约 24s 完成标记、关闭清理约 49s）；高亮后的多节点源码（`many.rs`）完成同样上限只需约 0.5s。集成使用高亮后的多节点文件验证上限；这是当前实现的性能边界，建议后续优化标记/清理算法（本轮不改生产代码）。
 - **查找语义**：只在单个文本节点内匹配，跨高亮 span/多节点的短语不命中；查询先 `trim()`；输入框的防抖固定 120ms；标记上限是全局 2000（计数显示为 `当前/2000`，不反映被截断的总匹配数）；对 `.markdown-body` 的查找同样受这些规则约束。

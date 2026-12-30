@@ -30,7 +30,7 @@ integration: tests/integration/plugins/host.mjs
 | 白名单与顺序 | 全部系统工具 | 9 个 command 顺序固定；10 个 provider 规格扩展名正确；`biome-json` 复用 `biome` 并带 `--expand=always`；未知名称（black/taplo/ktfmt 等）不接受 | 单元 |
 | 路径优先 | PATH 有 `rustfmt`，`plugins.toml` 指定另一个绝对可执行 | 使用配置路径；配置为相对路径/不存在/不可执行时回退 PATH；都没有则 Unavailable | 单元 + 集成 |
 | 缺失工具 | 空 PATH | 9 个系统工具 Unavailable；原因为「找不到可执行文件: `<command>`（可在路径配置中指定）」；缺失列表按顺序；内置 Prettier 仍可用 | 单元 + 集成 |
-| 插件目录 | 可执行文件同级 + 配置目录 | 顺序固定、去重；配置目录的 manifest 被发现；`.TOML` 大写扩展被接受 | 单元 + 集成 |
+| 插件目录 | 可执行文件同级 + 配置目录 | 顺序固定、去重；配置目录的 manifest 被发现；`.TOML` 大写扩展被接受 | 单元（PLG-01 覆盖可执行文件同级目录/去重）+ 集成（配置目录 manifest 与 `.TOML`） |
 | 清单校验 | 坏 TOML、api_version 不符、非法 id、重复 id、空扩展 | 各写一条诊断并跳过；`UP.TOML` 按路径排序先于小写文件；先出现 id 生效 | 单元（诊断、规范化、重复覆盖各自独立）+ 集成 |
 | 规范化与 clamp | 扩展含 `.`/空格/大小写、`timeout_ms=10/999999/缺省` | 扩展 trim/去点/小写；`timeout_ms` clamp 为 100/60000/5000；`file_names` trim；name/description 缺省 | 单元 + 集成（超时可观察） |
 | 相对命令 | `command = "bin/relfmt"` / 裸命令 / 绝对路径 | 相对 manifest 目录优先于 PATH；裸命令回退 PATH；子路径缺失不回退；`{filename}` 仅 basename | 单元（PLG-03 命令解析；`{filename}` 契约归 PLG-07）+ 集成（含 manifest `{filename}`） |
@@ -39,10 +39,10 @@ integration: tests/integration/plugins/host.mjs
 
 ## 验证映射
 
-- 夹具：[`tests/fixtures/plugins/host/PLG-03/README.md`](../../../../tests/fixtures/plugins/host/PLG-03/README.md)（`demo.rs`/`data.json`/`deploy.sh`/`demo.fake`/`demo.rel` 等目标文件；工具与 manifest 均在临时目录生成，PATH 受控）。
+- 夹具：[`tests/fixtures/plugins/host/PLG-03/README.md`](../../../../tests/fixtures/plugins/host/PLG-03/README.md)（`demo.rs`/`data.json`/`demo.fake`/`demo.rel` 等目标文件；工具与 manifest 均在临时目录生成，PATH 受控）。
 - 单元测试：`tests/unit_plugins.rs::host::plg_03_system_tools_manifests_dirs`（`tests/unit/plugins/host/plg_03_system_tools_manifests_dirs.rs`），覆盖允许列表；系统工具记录顺序、provider 规格（扩展名/标签/优先级/候选）与参数/工具 env/回退契约分别独立断言；配置/PATH 优先级；manifest 诊断、规范化与重复 id 覆盖各自独立断言；manifest 命令解析与参数透传；内置 tombi env 与 rustfmt 2021 回退。通用执行环境（临时 cwd、env 白名单、`{filename}` basename 与空文件名回退）的单元契约归 PLG-07；manifest `{filename}` 的端到端断言保留在集成场景。
 - 集成测试：`tests/integration/plugins/host.mjs` 的 `PLG-03`，以真实二进制验证配置路径、PATH 探测、相对命令 manifest、`.TOML` 大小写、超时、缺失工具卡片与设置页诊断。
-- 实现入口：[`src/plugin/discovery.rs`](../../../../src/plugin/discovery.rs)（`SYSTEM_TOOLS`、`plugin_dirs`、`load_manifest_plugins`、`resolve_*`）、[`src/plugin.rs`](../../../../src/plugin.rs)（`load` 探测与 `SystemToolPlugin`）、[`src/plugin/format.rs`](../../../../src/plugin/format.rs)（进程环境与 cwd）。
+- 实现入口：[`src/plugin/discovery.rs`](../../../../src/plugin/discovery.rs)（`SYSTEM_TOOLS`、`plugin_dirs`、`load_manifest_plugins`、`resolve_*`）、[`src/plugin.rs`](../../../../src/plugin.rs)（`load` 探测与 `SystemToolPlugin`）、[`src/plugin/format.rs`](../../../../src/plugin/format.rs)（`apply_formatter_env` 共享子进程环境与 cwd）、[`src/plugin/identity.rs`](../../../../src/plugin/identity.rs)（`formatter_probe_marker` 由 `SYSTEM_TOOLS.probe_marker` 派生、`verify_formatter_identity_with_env` 显式环境探针）。
 
 ## 实现入口
 

@@ -73,7 +73,7 @@ integration: tests/integration/settings/config.mjs
 | `archive_max_depth` 越界 | stored 为 `0`/`6`/`99`/`u32::MAX` | 忽略并保留默认 2；`1..=5` 正常应用 | 单元 + 集成（9） |
 | 非法资源限制 | stored `archive_max_bytes = "0"`；`format_max_concurrency = 17` | 启动/`limits()` 报具体错误，写回前失败，settings 文件不变 | 单元 + 集成（0） |
 | TLS 混合来源 | stored 仅证书 + 显式 `--tls-key`；stored 两侧齐全；显式仅一侧 | 成对后启动 HTTPS 并写回两侧；只有单侧报 `TLS 启动信息不完整` 且不改写 | 单元 + 集成 |
-| TLS 不匹配 | stored 证书/私钥与显式替换的一侧不匹配 | `load_tls` 失败，启动退出，settings 保持原值 | 手动探针（未纳入套件；`load_tls` 由 TLS 场景覆盖） |
+| TLS 不匹配 | stored 证书/私钥与显式替换的一侧不匹配 | `load_tls` 失败，启动退出，settings 保持原值 | 手动探针（未纳入自动化；`load_tls` 由 TLS 场景覆盖） |
 | 规范写回 | 启动成功 | 所有标量字段齐全；表区为先 `[roots]`、后非空 `plugins`（如有）且无 `root`；未设 TLS 省略；空 `plugins` 省略 | 单元 + 集成 |
 | 落盘权限 | 首次保存及已有 0644 文件再次保存 | Unix 下目标文件权限为 0600（Private）；非 Unix 平台默认 | 单元 + 集成 |
 | 备份命名 | 同一路径连续两次损坏后保存（写路径） | 第一次保存原字节到 `.bak`；第二次保留 `.bak` 并写 `.bak.1`，不覆盖旧备份 | 单元 |
@@ -95,11 +95,12 @@ integration: tests/integration/settings/config.mjs
 
 ## 实现入口
 
-- [`src/settings.rs`](../../../../src/settings.rs)：`config_dir`/`config_dir_from`、`prepare_config_dir`/`prepare_config_dir_from`、`plugins_path_display`/`plugins_path_display_in`、`StoredSettings`（`roots: Option<RootMap>`）、`EffectiveSettings::{from_cli,from_cli_roots,to_stored}`、`effective_from_stored`、`root_set_from_map`、`StoredSettings::limits`、`load_stored_checked`、`analyze_stored_text`、`load_stored_from`、`resolve_run_roots`、`settings_revision`、`save_stored_to`、`save_stored_to_if_revision`、`SettingsWriteLock`、`explicit_flags`、`apply_stored`。
+- [`src/config_dir.rs`](../../../../src/config_dir.rs)：`config_dir`/`config_dir_from`、`prepare_config_dir`/`prepare_config_dir_from`（`src/settings.rs` 保留兼容重导出）；
+- [`src/settings.rs`](../../../../src/settings.rs)：`plugins_path_display`/`plugins_path_display_in`、`StoredSettings`（`roots: Option<RootMap>`）、`EffectiveSettings::{from_cli,from_cli_roots,to_stored}`、`effective_from_stored`、`root_set_from_map`、`StoredSettings::limits`、`load_stored_checked`、`analyze_stored_text`、`load_stored_from`、`resolve_run_roots`、`settings_revision`、`save_stored_to`、`save_stored_to_if_revision`、`SettingsWriteLock`、`explicit_flags`、`apply_stored`。
 - [`src/roots.rs`](../../../../src/roots.rs)：`RootMap`、`RootSet`、根名/路径校验与 `[roots]` 反序列化。
 - [`src/fsutil.rs`](../../../../src/fsutil.rs)：`WriteMode`、`AtomicFallback`、`WriteError`、`atomic_temp_path`、`write_file`/`write_private`/`write_atomic`、`publish_temp_file`、`LockMode`、`open_lock`/`acquire_lock`/`retry_lock`。
 - [`src/main.rs`](../../../../src/main.rs)：`run` 的配置目录准备、stored 加载、`apply_stored`、根目录/限制/TLS 解析与写回顺序。
-- [`src/cli.rs`](../../../../src/cli.rs)：flag 定义、`parse_size_for`、`Cli::limits`、`Cli::tls_files`。
+- [`src/limits.rs`](../../../../src/limits.rs)：`parse_size_for`（大小语法解析，`src/cli.rs` 保留兼容重导出）；[`src/cli.rs`](../../../../src/cli.rs)：flag 定义、`Cli::limits`、`Cli::tls_files`。
 - [`src/server/settings_ui/save.rs`](../../../../src/server/settings_ui/save.rs)：设置页保存复用 `SettingsWriteLock` 做 revision 校验与锁内写入（字段解析见 SET-07，冲突反馈见 SET-08，TLS 上传见 SET-10）。
 
 ## 已知边界

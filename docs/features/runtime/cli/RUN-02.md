@@ -32,13 +32,13 @@ integration: tests/integration/runtime/cli.mjs
 | 已存优先级 | 先存 `max_preview=7K`、`[roots]` 等，再不带参数运行；cwd 与已存 root 不同 | 已存 `[roots]` 与值保留；未显式参数不覆盖 | 单元 + 集成 |
 | 显式覆盖 | 再以 `--root sub --max-preview 9K --archive-max-depth 5 ...` 运行 | 显式值写回（`--root sub` 整体替换为单根 `default`）；其余已存值保留；结果不含 `safe`/`html_port`/`no_search`/`search_*` | 单元 + 集成 |
 | 格式化器插件保留 | `settings.toml` 含 `[plugins] format-prettier = false` | 重跑后插件表仍在；写回不丢 | 单元 + 集成 |
-| 未知字段与旧键 | 顶层附加未知键，含旧版 `safe = true`、`html_port = 4444`、`no_search = true`、`search_max_groups = 25` | 启动忽略且不报损坏；写回落盘后全部丢失；`[roots]` 与其余已存值保留 | 单元 + 集成 |
-| `[roots]` 写回与顺序 | 首次单根/多根 `--root` 成功启动；多根按非字母序声明 | 只写 `[roots]`（无顶层 `root`），顺序与声明一致；标量后先 `[roots]`、再接非空 `[plugins]`（如有）；非 ASCII 根名加引号 | 单元 + 集成 |
-| 损坏 TOML | `not = [valid`、非 UTF-8、顶层非表 | 退出非 0；stderr 报「运行单元配置无法解析：…请修复该文件后重试」；原文件字节不变、无 `.bak`、无运行记录 | 单元 + 集成 |
-| 旧 `root` 字段 | `settings.toml` 顶层含 `root = "..."` | 退出非 0；stderr 提示把 `root` 改为 `[roots]` 表；原文件不变、不写运行记录；须手动改写后重试 | 单元 + 集成 |
-| `[roots]` 结构/空表 | `roots = "x"`、`[roots]` 值为整数、空 `[roots]` 且无显式 `--root` | 报「根目录配置无效：[roots] 必须是名称到路径的映射。」/「至少保留一个根目录。」；不写回 | 单元 + 集成 |
-| 非根字段容错 | `port = "x"`、`archive_max_depth = "abc"`、`[plugins]` 个别非布尔，根合法 | 告警并只丢弃非法字段/插件项；合法字段与 `[roots]` 保留；写回前把原字节备份为 `.bak`，再写回规范形状 | 单元 + 集成 |
-| 已存根非法 | `[roots]` 根名超长/保留名/重名/路径不存在/不可读；无显式 `--root` | 启动失败并报对应名称/路径错误；不改写文件；显式合法 `--root` 可覆盖恢复 | 单元 + 集成 |
+| 未知字段与旧键 | 顶层附加未知键，含旧版 `safe = true`、`html_port = 4444`、`no_search = true`、`search_max_groups = 25` | 启动忽略且不报损坏；写回落盘后全部丢失；`[roots]` 与其余已存值保留 | 单元 + 集成（旧键完整矩阵见 RUN-11） |
+| `[roots]` 写回与顺序 | 首次单根/多根 `--root` 成功启动；多根按非字母序声明 | 只写 `[roots]`（无顶层 `root`），顺序与声明一致；标量后先 `[roots]`、再接非空 `[plugins]`（如有）；非 ASCII 根名加引号 | 单元 + 集成（RUN-11） |
+| 损坏 TOML | `not = [valid`、非 UTF-8、顶层非表 | 退出非 0；stderr 报「运行单元配置无法解析：…请修复该文件后重试」；原文件字节不变、无 `.bak`、无运行记录 | 单元（RUN-11）+ 集成 |
+| 旧 `root` 字段 | `settings.toml` 顶层含 `root = "..."` | 退出非 0；stderr 提示把 `root` 改为 `[roots]` 表；原文件不变、不写运行记录；须手动改写后重试 | 单元 + 集成（RUN-11） |
+| `[roots]` 结构/空表 | `roots = "x"`、`[roots]` 值为整数、空 `[roots]` 且无显式 `--root` | 报「根目录配置无效：[roots] 必须是名称到路径的映射。」/「至少保留一个根目录。」；不写回 | 单元 + 集成（RUN-11） |
+| 非根字段容错 | `port = "x"`、`archive_max_depth = "abc"`、`[plugins]` 个别非布尔，根合法 | 告警并只丢弃非法字段/插件项；合法字段与 `[roots]` 保留；写回前把原字节备份为 `.bak`，再写回规范形状 | 单元 + 集成（RUN-11） |
+| 已存根非法 | `[roots]` 根名超长/保留名/重名/路径不存在/不可读；无显式 `--root` | 启动失败并报对应名称/路径错误；不改写文件；显式合法 `--root` 可覆盖恢复 | 单元 + 集成（RUN-11） |
 | 已存非法值 | 已存限制 `0`；已存 `archive_max_depth=9` | 前者启动失败并报「必须大于 0」；后者回落 2 并写回 | 单元 + 集成 |
 | 配置目录来源 | 显式 `MIRADOR_CONFIG_DIR`、符号链接路径、空环境变量 + 临时 HOME | 显式目录生效；符号链接被 canonicalize；空值回退平台配置目录 | 单元 + 集成 |
 | 根解析 | 默认 cwd、单根裸路径/`name:path`、多根 `name:path`（见 RUN-11）、相对 `--root`、符号链接 root、缺失/文件/不可读 root | canonical 路径按序写入 `[roots]`/运行记录；错误不写 settings，不产生 `trust.toml`，保留 `run.lock` | 单元 + 集成 |
@@ -46,9 +46,9 @@ integration: tests/integration/runtime/cli.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/runtime/cli/RUN-02/README.md`](../../../../tests/fixtures/runtime/cli/RUN-02/README.md)。
-- 单元测试：`tests/unit_runtime.rs::cli::run_02_run_unit_config`（`tests/unit/runtime/cli/run_02_run_unit_config.rs`），覆盖名字规则矩阵、`InstanceLocation`/`RuntimeContext`（含 `roots`）路径、`StoredSettings`/`[roots]` 往返与顺序、未知字段与旧 `safe`/`html_port`/`no_search`/`search_*` 键丢弃、严格加载（旧 `root`、损坏 TOML、`[roots]` 结构、非根字段容错）、`apply_stored` 与 `explicit_flags` 的逐字段优先级（含 `root`）、`stored.limits()` 校验、`effective_from_stored` 与根 canonicalize/覆盖。
-- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-02`，经真实二进制验证目录布局、name 矩阵、stored/显式优先级、插件保留、`[roots]` 写回与顺序、旧 `root`/损坏配置失败副作用、非根字段容错与备份、非法值、临时 HOME 回退、符号链接配置目录与根解析。
-- 实现入口：[`src/instance.rs`](../../../../src/instance.rs)（`location_for_run_unit`、`validate_run_unit_name`、`InstanceLocation`、`RuntimeContext`）、[`src/settings.rs`](../../../../src/settings.rs)（`StoredSettings`、`EffectiveSettings`、`load_stored_checked`、`analyze_stored_text`、`resolve_run_roots`、`apply_stored`、`explicit_flags`、`save_stored_to`、`config_dir`/`prepare_config_dir`）、[`src/roots.rs`](../../../../src/roots.rs)（`RootMap`、`RootSet`、`resolve_root_path`）、[`src/cli.rs`](../../../../src/cli.rs)（`resolve_roots`）。
+- 单元测试：`tests/unit_runtime.rs::cli::run_02_run_unit_config`（`tests/unit/runtime/cli/run_02_run_unit_config.rs`），覆盖名字规则矩阵、`InstanceLocation`/`RuntimeContext`（含 `roots`）路径、`StoredSettings` 单根 `[roots]` 往返、未知字段与旧 `safe`/`html_port`/`no_search`/`search_*` 键忽略并在写回时丢弃、宽松读取（供设置页）的损坏回退、`apply_stored` 与 `explicit_flags` 的逐字段优先级（含 `root`）、`stored.limits()` 校验、`effective_from_stored` 与根 canonicalize/覆盖。多根 `[roots]` 顺序、严格加载（旧 `root`、损坏 TOML、`[roots]` 结构、非根字段容错）与额外根名规则由 RUN-11 单元覆盖。
+- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-02`，经真实二进制验证目录布局、name 矩阵、stored/显式优先级、插件保留、单根 `[roots]` 写回、损坏 TOML 失败副作用、已存非法限制阻断与 `archive_max_depth` 回落、临时 HOME 回退、符号链接配置目录与根解析。旧 `root`/`[roots]` 结构错误、多根顺序、非根字段容错与 `.bak`、已存根非法的集成矩阵见 RUN-11。
+- 实现入口：[`src/instance.rs`](../../../../src/instance.rs)（`location_for_run_unit`、`validate_run_unit_name`、`InstanceLocation`、`RuntimeContext`）、[`src/settings.rs`](../../../../src/settings.rs)（`StoredSettings`、`EffectiveSettings`、`load_stored_checked`、`analyze_stored_text`、`resolve_run_roots`、`apply_stored`、`explicit_flags`、`save_stored_to`；`config_dir`/`prepare_config_dir` 来自 [`src/config_dir.rs`](../../../../src/config_dir.rs) 并兼容重导出）、[`src/roots.rs`](../../../../src/roots.rs)（`RootMap`、`RootSet`、`resolve_root_path`）、[`src/cli.rs`](../../../../src/cli.rs)（`resolve_roots`）。
 
 ## 已知边界
 

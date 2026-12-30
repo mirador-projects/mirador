@@ -30,7 +30,8 @@ function rootNameOf(card: HTMLAnchorElement): string {
 export function mountRoots(): IslandCleanup {
   const grid = document.querySelector<HTMLElement>('[data-roots-grid]');
   if (!grid) return () => {};
-  // The island is a singleton; guard a double mount so only one portal exists.
+  // The roots island is page-scoped (not a singleton); guard a double mount
+  // so only one portal exists.
   if (document.querySelector('[data-roots-tooltip]')) return () => {};
   const cards = Array.from(grid.querySelectorAll<HTMLAnchorElement>('[data-root-card]'));
   if (cards.length === 0) return () => {};

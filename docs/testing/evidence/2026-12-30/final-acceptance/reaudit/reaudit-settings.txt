@@ -1,0 +1,343 @@
+# mirador 独立复审报告：settings + plugins 域（SET-01..11、PLG-01..10）
+
+- 复审员：audit2-settings（独立身份，不沿用原审查/修复代理结论）
+- 仓库：`/Users/hpy/dev/PROJECTS/vibes/md-preview`，以当前工作树（Wave 1–4 全部未提交改动）为准
+- 范围：`docs/features/settings/**`（SET-01..SET-11，11 个）与 `docs/features/plugins/**`（PLG-01..PLG-10，10 个）；原审计 `settings-plugins.md` 的 F-01..F-12、A-01..A-05，及 Wave 3/4 追加项（D13、W2-SET02-TIMING、W2-READY-FAIL、typed revision、`compose_for_test` seam、A-03 字段映射、A-05 `global.rs` 拆分）
+- 方式：只读复审（除本文件外未修改任何仓库文件；未 commit/push；未跑全量 `tests/run-all.sh`）。逐条读当前源码/规范/夹具/单测/集成 + 本地定向运行 + 两个一次性临时脚本用真实 release 二进制复现新问题
+- 环境：release 二进制 `target/release/mirador`（mtime 2026-12-30 00:41，晚于所有 `src/**`、`web/src/**` 改动，未见陈旧）；Node 22.22.3
+- 日期：2026-12-30
+
+## 0. 结论速览
+
+**总体结论：PASS-with-minor（不建议直接清零）。**
+
+- 原审计 settings-plugins 17 条（F-01..F-12 = 12，A-01..A-05 = 5）：
+  - **fixed+verified：14 条**（F-01、F-02、F-03、F-04、F-05、F-06、F-07、F-08、F-09、F-11、F-12、A-01、A-04、A-05）
+  - **fixed+verified，保留已记录残留/接受边界：3 条**（F-10、A-02、A-03）
+  - **仍 open / 回归：0 条**
+- 新发现：**P2 两条**（N-01 测试 harness 停止竞态泄漏全局设置进程；N-02 TLS 托管文件清理按词法路径比较，路径别名导致**误删仍被引用的 cert.pem/key.pem**，已用真实二进制复现）；**P3 六条**（5s 探测预算无固定、A-03 早期 multipart 错误仍 `field:null`、architecture 中 stream 状态码描述不实、Wave 3 注释陈旧、两处文档/README 未同步、SET-11 legacy root 集成末条断言偏弱）。无 P0/P1，未发现安全边界绕过。
+- 清零建议：原 17 条可按“已关闭（F-10/A-02/A-03 记残留）”登记；但 **N-02 是本轮修复引入的真实产品边界缺陷（P2）**，建议修掉并补测试后再宣称“问题清零”；N-01 属共享 harness（另一并发复审也在复现 `reaudit-race-*` 同类进程），需在 harness/运行时侧统一处理；P3 可作为后续小项或登记 accepted-boundary。
+
+| 编号 | 原级别 | 复审判定 | 独立证据（摘要） |
+|---|---|---|---|
+| F-01 | 高 | fixed+verified | `settings-controller.ts:76-139,167`（keepUnlocked 仅 submit 置位，取消/校验失败/服务端错误复位）；`_page-set04.mjs:192-274` 三条离开锁定场景；`SET-04.md:31-33,49-52` |
+| F-02 | 高 | fixed+verified（残留见 N-02） | `editor.rs:216-231` stored TLS 权威；`_page-set10.mjs:421-530` 新进程待移除+重启回 HTTP；`set10.rs:84-158`；`form.rs:430-444` 托管文件清理 |
+| F-03 | 中 | fixed+verified | `config.mjs:740-775` 旧 revision+错文件 400、缺 revision+错文件 400；`set06.rs:665-735` 同顺序断言 |
+| F-04 | 中 | fixed+verified | `plugin.rs:492-507` `compose_for_test`；`plg_01...rs:651,690,756,855`、`plg_02...rs:349` 真实 `compose` 触发 Blocked/Failed/回滚；规范/README 同步 |
+| F-05 | 中 | fixed+verified | `set07.rs:59-95`、`_page-set07.mjs:276-300` 真实携带 10 个已删除键 POST，断言 200 且不写回 |
+| F-06 | 中 | fixed+verified | `_format-09-pure.mjs:4-52` 17 家族行为矩阵+端到端 gate；`format.mjs:855-856` 调用；源码契约不再锁定 switch 字面量 |
+| F-07 | 中 | fixed+verified | 见 §2.7：SET-06 单元 409/400、SET-11 帮助/零根/legacy 集成、PLG-06 单元 `demo.rs`、PLG-10 并发与“不启动服务”、PLG-03/PLG-02 声称收窄 |
+| F-08 | 低 | fixed+verified | SET-07 README、PLG-07 README“立即拒绝”、PLG-03 README `demo.rel`、PLG-04 键名、SET-11 图标数字 64/56,532、PLG-02 README |
+| F-09 | 低 | fixed+verified | `_support.mjs` 删 `tempDir`；`format.mjs`/`host.mjs`/`_format-06-large.mjs` 全部 `ctx.fixtureTempDir`；`run-feature.mjs:126-147` finally 清理；无插件测试再用 `mkdtemp(tmpdir)` |
+| F-10 | 低 | fixed+verified（残留已记录） | Toast 上界 1300/1350→2000（`_page-set06.mjs:202`、`_page-set08.mjs:177`）；SET-09 README 改为“少量受控 sleep”；`_page-set06-validate` 无用 sleep/helper 删除；SET-04 固定 sleep 与 150ms 窗口仍在，已在 `SET-04.md:83-86` 明示 |
+| F-11 | 低 | fixed+verified | `format.mjs:1181` `t.includes`→`t.eq`；删恒真 `document.body !== null` 等待；删 `has_input` 自测；删 `_page-helpers` 死 helper 与 `_page-set06-validate` 死函数；`rustPath` 去重；SET-05 标签改读 settings.toml；注释 SET-04..11 |
+| F-12 | 低 | fixed+verified | `config.mjs:536-537,830-831`、`format.mjs:1451-1454`（tools 目录 0755 + plugins.lock 保留）；`set_02...rs:57,135`、`set_03...rs:181,236` 单元断言 |
+| A-01 | 中 | fixed+verified（D13） | `config.rs:3-60,100-125,260-275`：`PluginConfig.overrides` 删除、旧 `[plugins]` 只读诊断、保存不再写回；见 §3.1 |
+| A-02 | 中 | fixed+verified（运行/保存拆分保留接受边界） | `editor.rs:216-231`；`overlay_roundtrip.rs`、`field_completeness.rs` 守卫；`SET-10.md` 状态文案与已知边界；见 §5 R-02 |
+| A-03 | 中 | fixed+verified（残留见 N-04） | `SettingsFormError` + `respond_field` 覆盖 host/port/根行/9 大小/计数/深度/TLS；`_page-set07.mjs:196-220` 无 `field=null`；SET-06 全局 formatter 字段补齐；早期 multipart 4 类仍 null |
+| A-04 | 低 | fixed+verified | `discovery.rs:7-11,134-151` 单一 `SYSTEM_TOOLS` 派生 probe marker/tool env；`format.rs:38-59` `apply_formatter_env`；`identity.rs:26-110` 显式 `PluginHostEnv` + 5s 预算 |
+| A-05 | 中 | fixed+verified | `settings_ui.rs` 无 `pub use super::*`；`src/server/**` glob=0（ARCH 契约）；`global.rs` 31 行 facade + `global/{app,commit,page,process,save,stream}.rs`；旧/新关键函数逐段 diff 等价（见 §3.4） |
+
+## 1. 独立验证命令与结果（均在本工作树、release 二进制上实跑）
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --test unit_settings --test unit_plugins --locked` | **exit 0**；`unit_settings` **78 passed / 0 failed / 1 ignored**；`unit_plugins` **70 passed / 0 failed**（日志 `/tmp/reaudit-settings-unit.log`） |
+| `node tests/run-feature.mjs SET-03 SET-04 SET-06 SET-07 SET-08 SET-10 SET-11 PLG-01 PLG-02 PLG-04 PLG-09 PLG-10 --jobs 1` | **exit 0**；12 features / **1113 assertions passed, 0 failed**，Elapsed 80.1s。分项：SET-03 60、SET-04 65、SET-06 128、SET-07 61、SET-08 75、SET-10 112、SET-11 66、PLG-01 40、PLG-02 57、PLG-04 78、PLG-09 319、PLG-10 52 |
+| `node tests/run-feature.mjs SET-06 --jobs 1`（为复现 N-01 单跑） | **exit 0**；PASS=128 FAIL=0；运行后新增 1 个孤儿 `__settings-serve-global`（PID 95002，见 N-01） |
+| `node tests/check-feature-map.mjs` | `feature map OK: 13 categories, 21 subcategories, 93 features, 1604 branch rows, 93 integration scenarios` |
+| `node tests/check-source-contracts.mjs` | `source contracts OK (64 checks)`（含 ARCH 4 项） |
+| `node tests/check-code-standards.mjs` | `ok`（生产 194 / 测试 289 / 函数 2373；超限 0） |
+| `node tests/check-doc-links.mjs` | `ok (2510 checked)` |
+| 临时脚本（真实 release 二进制 + 测试 harness，未写入仓库） | 复现 N-02（见 §4.2 输出）；N-01 见 §4.1 |
+
+未运行：全量 `tests/run-all.sh`、`cargo clippy`、浏览器/PTY 全量（按任务要求只做本域定向验证；Lead 已记录全量通过）。
+
+## 2. 原发现逐条核对
+
+### 2.1 F-01（高）SET-04 keepUnlocked 缺陷 —— fixed+verified
+
+- 生产：`web/src/islands/settings-controller.ts:76-139`，`keepUnlocked = true` 只在 `submitSettings()` 开头（:83）；`outcome` 为空（:126）、服务端拒绝（:138）、保存成功 `afterSaveSuccess`（:167）均复位；`bindSubmit()`（:302-325）不再在打开确认弹窗/校验前置位。`settings-session.ts:90-96` 的 `isSuppressed` 仍读该字段。
+- 测试：`tests/integration/settings/_page-set04.mjs:192-274` 新增“取消确认→离开锁定”“客户端校验失败→离开锁定”“服务端保存错误→离开锁定”三条；`waitForLockedPage`（:21-37）轮询 `?ping=1` 到 404 后再看结束页，避免固定 sleep 等待删除。
+- 规范：`docs/features/settings/page/SET-04.md:31-33,49-52` 删除“疑似缺陷/observed boundary”，矩阵区分保存成功 vs 取消/校验失败/服务端错误；夹具 README:11-13 同步。
+- 结论：缺陷修复且被正确方向的测试锁定。
+
+### 2.2 F-02（高）SET-10 新设置进程重播 TLS / 托管文件清理 —— fixed+verified（但引入新缺陷 N-02）
+
+- stored TLS 权威：`src/server/settings_ui/editor.rs:216-231` 在 `effective_from_stored` 后用 `stored_profile.tls_cert/tls_key`（含 `None`）强制覆盖 `snapshot.effective`；`listening_tls` 仍只描述运行协议。`settings_baseline` 以 stored TLS 为基线（`form_helpers.rs` + `with_defaults` 跳过 tls 字段）。
+- 测试：`tests/unit/settings/page/set10.rs:84-158`（新进程待移除状态、基线、`snapshot.effective` 为空且 `listening_tls` 为真）；`tests/integration/settings/_page-set10.mjs:421-530`（新设置进程仍显示“TLS 配置已保存为移除…”，直接重启后主 origin 回 HTTP、不写回 TLS；再建立 HTTPS 并同进程清除的回归；原 observed boundary 断言已删除）。
+- 托管文件清理：`form.rs:430-444` `prune_managed_tls_files` 按最终 `tls_cert/tls_key` 保留被引用的 `cert.pem`/`key.pem`、清理 `.tmp`，仅空时删目录；`save.rs:309-322` 每次保存调用。测试 `_page-set10.mjs:252-275`（切手动删旧托管+空目录、混合只留被引用）、`set10.rs:139-160`（外部文件即使在 tls/ 内也保留）、`set10.rs:312-370`。
+- 规范：`SET-10.md:40-48,92-106,128-142` 同步状态模型、托管清理、已知边界；`SET-04/06` 相关引用一致。
+- **但**：清理比较见 N-02（路径别名误删），属该修复引入的新边界缺陷，不影响 F-02 原缺陷判定。
+
+### 2.3 F-03（中）错文件 + 旧/缺 revision 顺序 —— fixed+verified
+
+- `tests/integration/settings/config.mjs:740-775`：旧 revision + 错文件上传 → 400、`有 1 个格式化器未通过校验。`、`上传的文件不是 Biome 格式化器`、配置字节与 `tools/` 均未变；缺 revision + 错文件 → 400 `全局设置页缺少配置版本`。另保留“旧 revision + 有效路径 → 409”。
+- `tests/unit/settings/page/set06.rs:665-735` 同顺序单测（旧 revision+错上传 400 + `errors:[{field,message}]`；缺 revision+错上传先 400；旧 revision+有效路径 409）。
+- 规范：`SET-03.md:86` 与 `SET-06.md:143-144,180` 已改为实际层级与真实行为。
+
+### 2.4 F-04（中）PLG-01/02 Blocked/Failed/依赖门控 —— fixed+verified
+
+- seam：`src/plugin.rs:492-507` `#[doc(hidden)] pub fn compose_for_test(...)` 只把显式插件列表/覆盖交给生产私有 `compose`；全仓 `grep compose_for_test src` 仅定义，生产不调用。
+- 真实触发：`tests/unit/plugins/host/plg_01_host_composition_effects_state.rs:651-876` 4 个测试：
+  - 缺 `requires` 能力 → `Blocked`/原因、激活闭包 `panic!` 守护不激活、无 provider/诊断；显式 `true` 不解除；
+  - `activate` 先注册 provider/能力/诊断再返回 `Err("boom")` → `Failed`，provider/能力/诊断全部被快照回滚，后续依赖者 `Blocked`；
+  - 依赖顺序：提供者在前均 Active 且 provider 可查；顺序颠倒/显式关闭提供者 → 依赖者 Blocked；核心 `false` 覆盖诊断。
+- `plg_02_builtin_contributions_fallbacks.rs:349-440` 用 seam 验证自定义格式化器依赖门控（缺提供者/提供者在前/关闭提供者）。
+- `PluginStatus` 五态 snake_case 序列化补了测试；规范 `PLG-01.md:34-36,48,55-56`、`PLG-02.md:19,31,46,55-56` 与夹具 README 已明确“真实组合不可达、由 seam 驱动”，不再声称设置页展示 Blocked 或“缺失核心能力单元构造”。
+
+### 2.5 F-05（中）SET-07 已删除字段忽略且不写回 —— fixed+verified
+
+- 单测 `tests/unit/settings/page/set07.rs:59-95` 与集成 `tests/integration/settings/_page-set07.mjs:276-300` 都在有效提交上真实携带 `html_port/safe/trusted/security_level/no_search/search_*`，断言 200、`ok:true`、`settings.toml` 不含任何 `key = `；SET-05 集成标签也已改为读 `settings.toml`（`_page-set05.mjs:184-190`）。
+- `SET-07.md:18-19,66,103-105` 与夹具 README 同步“真实 POST 携带”。
+
+### 2.6 F-06（中）PLG-09 contentFamily 行为 —— fixed+verified
+
+- 新增 `tests/integration/plugins/_format-09-pure.mjs`：`assertContentFamilyMatrix` 用 esbuild 加载真实 `web/src/format` 模块，逐项断言 52 个 token → 17 家族（含大小写归一/generic 回退），并断言 `contentFamily` 导出、家族集合完整、`preservesContent(sample, result, 'yml')`/`'jsonc'` 端到端；`assertFormatPolicyMatrix` 覆盖 17 家族的 `conservativeFormat` 内容保持/幂等与 `prettierOptionCandidates` 候选数/基础选项/特例。
+- `format.mjs:855-856` 在 PLG-09 场景调用；`web/build.mjs` 真实样本仍在。
+- `PLG-09.md:45-46,69` 与 `check-source-contracts.mjs:560-562` 已把静态字符串契约改为行为矩阵说明，契约组移除有据。
+
+### 2.7 F-07（中）自动化列过度声称 —— fixed+verified
+
+| 原声称 | 实际处理 |
+|---|---|
+| SET-11 帮助文案 单元+集成 | `_page-set11.mjs:171-179` 新增 5 条根帮助/监听范围帮助断言（真实浏览器文本） |
+| SET-06 revision 冲突/缺失 单元+集成 | `set06.rs:665-735` 新增 409/400 两类单元覆盖；规范行改为“单元覆盖两类，集成在 SET-02/03” |
+| SET-11 旧 root/零根 单元+集成 | `_page-set11.mjs:425-442` 新增零根 `root_rows`、legacy 错路径 `root_path_0`、legacy 成功保存；单元矩阵仍覆盖细节 |
+| PLG-02 内置功能常开 单元+集成 | 规范行改为“单元（核心/格式化贡献）+ 集成（页面/island 清单；导航/主题交叉覆盖）”，不再声称本功能点直接验证主题/导航 |
+| PLG-06 入口与候选 demo.rs/rustfmt 单元 | `plg_06_source_format_entry_contract.rs:38-66` 新增 `system-rustfmt` 候选与 `demo.rs` 仅此候选断言（合成 provider）；集成仍用真实 demo.rs/rustfmt |
+| PLG-10 并发门槛/不启动服务 | `plg_10_limits_upload_scope.rs:103-145` 新增真实并发 busy（marker 同步、无固定 sleep）；`format.mjs:1258` 断言 CLI 拒绝后 `readRuntimeRecords` 为空 |
+| PLG-03 可执行文件同级目录 单元+集成 | 规范行改为“单元（PLG-01 覆盖可执行文件同级目录/去重）+ 集成（配置目录 manifest 与 `.TOML`）” |
+
+未发现新的明显过度声称；feature-map 自动化列门禁通过。
+
+### 2.8 F-08（低）夹具 README / 规范漂移 —— fixed+verified
+
+- SET-07 README:3-5 改为 `doc.md` 与 `sub/alt.md`（`sub/alt.md` 被集成用作“根指向文件”用例，`_page-set07.mjs:225-226`）；`small.txt` 不再声称。
+- PLG-07 README:16 改为“立即拒绝（无 5ms 等待/重试）”，与 `PLG-07.md:70` 一致。
+- PLG-03 README:8 补 `demo.rel`，实际 root 一致。
+- PLG-04 键名改为 `format_max_upload_bytes`（`PLG-04.md:14`），分支 :31 措辞改为“无状态 chip/原因”。
+- SET-11 图标数字改为“64 个图标 56,532 字节”，删除“待 lead 更新”（`SET-11.md:166-171`），与 `UI-10.md:14`、`ui_10_assets.rs` 一致。
+- PLG-02 README 说明 `pixel.png` 只断言 `data-media` 行；Blocked 说明改 defensive seam 口径。
+- 未用夹具文件已删（PLG-05 `clean.ts`/`config.yaml`、PLG-01/02/03/04/09/10 `plain.txt`/`deploy.sh`），所有夹具 README 与 root 清单逐项核对一致（PLG-01..10、SET-01..11）。
+
+### 2.9 F-09（低）PLG 临时目录泄漏 —— fixed+verified
+
+- `_support.mjs` 删除 `tempDir`；`format.mjs:150,244,462,643,848,1243,1399` 与 `host.mjs:101,226,341,500`、`_format-06-large.mjs:84` 全部落在 `ctx.fixtureTempDir` 下；`run-feature.mjs:126-147` 在 `finally` 清理夹具副本；插件测试无 `mkdtemp(tmpdir)`（仅 SET 的 `config.mjs`/`_page-set06-validate` 保留并各自 `finally rm`）。运行后无 `mirador-fx-PLG-*`/`mirador-plg*` 残留。
+
+### 2.10 F-10（低）固定 sleep / 窗口 / Toast / README —— fixed+verified，残留已记录
+
+- Toast 上界放宽到 2000ms：`_page-set06.mjs:200-204`、`_page-set08.mjs:174-178`（由 1300/1350 放宽，注释说明 1000ms 定时器+调度余量）。
+- SET-09 README:18-22 不再声称“不使用固定 sleep”，改为“少量受控 sleep 仅用于必须等待时间流逝的场景”；实际 `_page-set09.mjs:62,185,205,221,291` 与描述一致。
+- `_page-set06-validate.mjs` 删除全部 `sleep(250/120)` 与未用 helper；进度/焦点改为 MutationObserver 记录。
+- SET-04 仍保留 `sleepFor(420)`（:155）与三处 `sleepFor(200)`（:222,244,264）用于越过 150ms 节流；首次 lock 直接紧跟链接交换、删除额外 ping 与 180ms sleep、300ms 延迟删除改为轮询。`SET-04.md:83-86` 明确“极端卡顿机器仍依赖往返 <150ms，属真实窗口固有限制”。属已记录残留（见 R-01），不再作为 open。
+
+### 2.11 F-11（低）测试卫生 —— fixed+verified
+
+- `tests/integration/plugins/format.mjs:1181` `t.includes(数组)` → `t.eq`；`format.mjs:758` 恒真 `document.body !== null` 等待删除。
+- `tests/unit/settings/page/set05.rs:294-303` 只测 harness 的 `has_input` 自测已删除（`has_input` 仍被其它真实断言使用）。
+- `_page-helpers.mjs` 删除未用 `openRunPageHtml`/`jsClick`/`readTomlLines`/`listFiles`/`joinPath`/`newRunLink`，`openRunSession` 去 `viaBrowser`；`_page-set06-validate.mjs` 删 `openGlobal`/`openConfirmAndSubmit`。
+- `config.mjs` 删重复 `rustPath`；SET-05 标签与断言改为真实 `settings.toml`；`config.mjs:762` 的 `[formatter_paths]\n\n` 断言替换为规范形状断言（`:800-807`）；`SET-04..SET-10` 注释更新为 `SET-04..SET-11`（`page.rs:1`、`harness.rs:1`、`_page-helpers.mjs:1`）。
+
+### 2.12 F-12（低）tools 目录 0755 / plugins.lock 保留 —— fixed+verified
+
+- 集成：`config.mjs:536-537`（SET-02）、`:830-831`（SET-03）、`format.mjs:1451-1454`（PLG-10，Unix 门控）断言 `tools/` 0755 与 `plugins.lock` 成功后存在。
+- 单元：`set_02_global_save_transaction.rs:57-58,135`、`set_03_plugins_shared_diagnostics_and_revision.rs:181-182,236`。
+
+### 2.13 A-01（中）`[plugins]` 双重来源 —— fixed+verified（D13）
+
+- `src/plugin/config.rs`：`PluginConfigFile.plugins: Option<BTreeMap<String,bool>>` + `#[serde(skip_serializing)]`（:4-14）；`PluginConfig` 删除 `overrides`（:19-24）；`load_plugin_config_in` 在未知路径/上传上限诊断之后追加忽略诊断（:115-125）；`prepare_plugin_config_update_in` 写 `plugins: None`、标量在前（:260-275）。
+- 新文案逐字一致（源码、SET-03/PLG-04 规范、夹具 README、单测/集成）：`共享配置 plugins.toml 的 [plugins] 表已不再生效，已忽略；请在运行单元设置中调整插件开关`。
+- 测试：`set_03...rs:20-120`（旧文件诊断、纯旧表、重写无 `[plugins]`）、`:280-345`（整体重写/清空）、`plg_04_switches_scope_cards.rs:85-140`（宿主只消费显式 overrides、忽略诊断、保存后旧表消失、`formatter_paths` 生效）；集成 `config.mjs:694-699,780-807`（运行单元设置页诊断、运行不重写、下次全局保存清理）、`host.mjs:512-575`（PLG-04 诊断展示与运行不重写）。
+- 残留：全局设置页仍丢弃插件配置诊断（`SET-03.md:116` 明确“疑似 UX/可观测性缺口，已记录未修复”，`config.mjs:682` 固定不展示）；属于已记录接受边界（R-03）。
+
+### 2.14 A-02（中）设置页状态模型 —— fixed+verified（运行/保存拆分保留接受边界）
+
+- TLS 在 `editor_setup` 强制 stored 权威（`editor.rs:216-231`），基线以 stored 为准；`apply_saved_snapshot` 改走 `EffectiveSettings::overlay_stored`（`save.rs:95-116`，`settings.rs:305-324`），与旧手写字段表逐字段等价。
+- 守卫：`tests/unit/settings/config/overlay_roundtrip.rs`（20 字段 TOML/effective/overlay/baseline 往返、稀疏 profile、TLS 清除/单侧、根回退）、`tests/unit/settings/page/field_completeness.rs`（20 字段表单/基线/overlay/with_defaults 完整性，序列化结构键集合必须等于 FIELD_COVERAGE）；`settings_baseline_map` 补 `archive_max_depth`（`editor.rs:174-180`）。
+- 接受边界：`effective_from_stored` 本身仍保留“stored 缺失 TLS 时沿用 defaults”的旧语义，由 `editor_setup` 覆盖补偿，测试 `overlay_roundtrip.rs:375-392` 故意锁定；运行/保存模型未彻底拆成两个类型（`architecture.md:43` 记录）。见 R-02。
+
+### 2.15 A-03（中）服务端/客户端字段映射 —— fixed+verified，残留见 N-04
+
+- 运行单元：`form.rs` 为 host/port/监听预检/大小 `_value`/计数/深度/嵌套深度/TLS 路径/成对/材料/双值/写入错误全部现场构造 `SettingsFormError { message, field }`；`limits_error_field` 按 `Limits::validate` 顺序回填 6 个大小零值与计数/并发（`form.rs:264-326`）；`save.rs:250-300,335-350` 用 `respond_field`；`page_form.rs:59-77,131-147` 输出字段。旧文案映射表中的 host/port/TLS/大小/计数/深度项已移除。
+- 全局：`formatter_paths_from_form` 的未知/相对/换行/双值、上传上限解析/零值、上传超限均由 `settings_error_field` → `formatter_path_<command>`/`format_max_upload_bytes_value`（`page_form.rs:172-209`；命令名仅 `[A-Za-z0-9_-]`）；身份校验失败结构化 `errors`（`global/stream.rs:63-74`）。
+- 测试：`_page-set07.mjs:196-220` 30+ 非法输入全部断言具体字段（含 6 类零值、并发 0/17、archive depth、root 文件）；`set07.rs:210-330` 表驱动；`_page-set06.mjs:371-430` 双值/未知/相对/换行/上传上限/413/超限字段；`set06.rs:265-317,665-735`。
+- 残留：见 N-04（4 类早期 multipart 错误仍 null，`set10.rs:182` 仍锁定 null）；全局 formatter 字段仍由消息模式兜底（`SET-06.md:198`、`SET-07.md:118-121` 已登记接受边界）。
+- 备注：`formatter_error_field` 精确前缀/后缀映射与客户端 `fieldElementForName`（`settings-validation.ts:151-171`）可正确定位 `formatter_path_*`/`format_max_upload_bytes_value`；HTML `data-confirm-field` 由 `settings_dialogs_html` 生成，命令名白名单防属性注入。
+
+### 2.16 A-04（低）identity 探针与执行重复 —— fixed+verified
+
+- `SYSTEM_TOOLS` 增加 `probe_marker`（`discovery.rs:7-11` 等），`probe_marker`/`tool_env_for_command` 由单一表派生（:134-151）；`identity.rs` 不再手写 command match，使用 `probe_marker`、`apply_formatter_env`、`verify_formatter_identity_with_env(command, path, env)`（:45-110）；`format.rs` 执行侧改用共享 `apply_formatter_env`（:38-59,190-205）。探针预算 5s（:26-31）并写入 SET-06/PLG-10/architecture；`set06.rs:495-548` 防漂移遍历 9 个 command。`verify_formatter_identity` 兼容包装保留（一次进程环境快照），生产调用方使用显式 env。
+- 残留：5s 预算无固定测试（N-03）。
+
+### 2.17 A-05（中）扁平常量/`global.rs` 拆分 —— fixed+verified
+
+- `src/server/settings_ui.rs` 只声明模块树/窄导出；`grep -rn 'use super::\*' src/server src/server.rs` 为 0；`settings_ui` 各子模块显式 `use super::super::...`/super 兄弟；ARCH 契约 4 项通过。
+- `global.rs` 31 行 facade（`GLOBAL_SETTINGS_CODE`/`GLOBAL_DIR`/re-export），`global/{app,commit,page,process,save,stream}.rs` 按职责拆分。逐段对比旧 `global.rs`：路由（`/settings`、`/settings/lock`、fallback、CompressionLayer 相同）、`global_paths_section`/`global_formatters_section`/`global_confirm_dialog`/`render_global_settings_page`（diff 无差异）、`global_settings_page`（等价，改用共享 session/shell）、`global_error_response`（等价）、保存/流式/提交（逻辑等价，仅模块化）；`run_global_settings_process` 改为复用 `SettingsStartupCleanup`，旧代码 serve 后清理等价，且 bind 失败/ready 失败时也会撤销链接（改进）。
+- `global/session` 共享 `complete_link_access`/`resolve_page_session`/`expired_link_message`（global 显示名 `--global` 经 `unit_name()` 得到）；`shell` 文档头/标题/CSP/302 文案等价（`global_settings_document` diff 仅参数化标题）。无行为回归证据；集成 SET-06/09/10、PLG-04 全绿。
+
+## 3. 追加核验项（Wave 3/4 及任务点名项）
+
+### 3.1 D13 新文案 + 写回形状
+
+- 已在 2.13 核验：忽略诊断只在运行单元设置页 `ul.plugin-diagnostics` 展示（`plugins.rs:378-392`，HTML 转义）；全局保存写 `format_max_upload_bytes` 标量在前、`[formatter_paths]`（空省略），无 `[plugins]`；运行/打开不重写共享文件；旧文件下次保存清理。全局页不展示诊断有明确记录与断言。
+
+### 3.2 `compose_for_test` seam 与 PLG-01/02 断言真实性
+
+- 测试确实走生产 `compose`（`plugin.rs:340-446`）：Blocked 断言“激活闭包 panic”确保未进 `activate`；Failed 测试在 `activate` 内真实注册能力/provider/诊断后返回错误，`compose` 用 `ctx.clone()` 快照回滚，断言 `host.providers` 为空、能力不存在、诊断不含；后续依赖者 Blocked；依赖顺序/显式关闭/核心覆盖均真实。非空壳/非只测 helper。
+
+### 3.3 SET-02/03 revision typed error
+
+- `PluginConfigError::{RevisionConflict, Other}`（`config.rs:28-59`）由 `prepare_plugin_config_update*` 返回；`global/commit.rs:39-59` 与 `global_tx.rs:105-116` 只按 `is_revision_conflict()` 映射 409/500，不再 `message.contains`；`set_02...rs:129-147,180-183`、`set_03...rs:255-335,488-520` 断言枚举变体与文案独立（`Other` 同文案不误判）；集成 409/400 通过。`global/stream.rs` 流式路径仍以 200 事件返回业务错误（既有约定，见 N-05 文档描述偏差）。
+
+### 3.4 设置进程 ready 清理 / 5s 探测预算
+
+- `SettingsStartupCleanup`（`process.rs:54-109`）在 link 生成后创建，覆盖 `write_ready_file` 失败与正常退出：删 ready/`.toml.tmp`/stop、按 hash 撤销 link、清空 runtime `settings_origin/settings_port`；`write_ready_error` 也删原子 temp（`main.rs:316-329`）。单元 `process_ready_cleanup.rs` 4 个测试（run-unit/global 直接调用 + 真实二进制 `__settings-serve`/`__settings-serve-global` 子进程）通过。
+- 5s 探测预算：`identity.rs:31` 为 5s，`SET-06.md:64,185-189`、`PLG-10.md:24,67`、`architecture.md:43` 同步；但无测试/契约固定（N-03）。
+
+### 3.5 SET-04 / SET-10 已知缺陷完整回归
+
+- SET-04：见 2.1；原“observed boundary”删除，三条新场景实跑通过（`_page-set04.mjs` 65 assertions）。
+- SET-10：见 2.2；stored TLS 权威 + 托管清理 + 新进程待移除 + 重启回 HTTP + 外部文件保留均实跑通过（112 assertions）；但清理引入 N-02 路径别名缺陷。
+
+## 4. 新发现
+
+### N-01 [P2，测试 harness/清理竞态，跨域] `noSettings:true` 场景停止时泄漏全局设置进程，持续到 10 分钟链接 TTL
+
+**证据**
+- `tests/support/harness/proc.mjs:148` `settingsChildStarted` 只在 `startServer` 自己执行 `settings-link <unit>` 时置真（:187）；停止逻辑 :193-213 写入 `run/<code>.settings.stop` 与 `run/global-settings.settings.stop`，杀主进程后仅 `if (settingsChildStarted) await waitForSettingsProcessesGone`（:209-211），随即 `cleanupConfig` 删除临时配置目录。
+- SET-06/09/10 使用 `noSettings:true`（如 `_page-set06.mjs:29`），随后由场景调用 `newGlobalSettingsLink`/`openGlobalSession` 启动全局设置进程（`_page-set06.mjs:33,361,366`；`_page-set06-validate.mjs:54,157`；`_page-set09.mjs:322`；`_page-set10.mjs:374`）。此时 `settingsChildStarted=false`，`stop()` 不等全局设置进程锁释放；`cleanupConfig` 立即连 stop 文件一起删除。全局设置进程的停机循环每 150ms 轮询 stop 文件（`process.rs:253-261`），若在删除前未命中，stop 文件已随目录消失，只能等启动时写入的 `expires_unix`，即 `LINK_TTL = 10 分钟`（`settings_link.rs:18`）。
+- 独立复现：先跑 12 个场景的定向集成（通过）后出现新孤儿 PID 89655（00:59:35 启动，config 目录 `mirador-config-lyvTh3` 已被删）；再单独执行 `node tests/run-feature.mjs SET-06 --jobs 1`（PASS=128 FAIL=0），新增孤儿 PID 95002（01:00:54 启动，`--ready-file .../mirador-config-uAUXiY/run/global-settings.settings.ready`，目录已删除）。此前已有 4 个同类孤儿（PID 72845/73065/76360/76581，00:51/00:55 启动），另有并发复审产生的 `reaudit-race-*` 同类进程；`pgrep -f '__settings-serve-global'` 在复现期间长期有 5–14 个孤儿。
+- 进程仍监听回环端口并持有 `settings-global-settings.lock`；未持有用户链接文件（配置目录已删），不构成安全暴露；但每次 SET-06/09/10 运行遗留一个存活服务进程/内存/端口直到 10 分钟，违背 AGENTS“场景自己清理临时目录/进程”的精神，反复/并行运行会累积。
+
+**影响**：测试稳定性和资源泄漏（CI/本地）；不使现有断言失败，故 Lead 全量两次仍通过。属 harness 公共代码（`proc.mjs`/`settings.mjs`）与 settings 场景交互的缺陷，运行时/架构复审也应有对应项。
+
+**修复方向**：`stop()` 不再只依赖 `settingsChildStarted`：记录本 server 是否曾启动/暴露过 run-unit 或全局设置链接（或在 `newGlobalSettingsLink`/`newSettingsLink` 中登记），或在删除配置目录前**总是**等待 `waitForSettingsProcessesGone`（或至少轮询 `global-settings.settings.stop` 被进程消费/锁文件消失，短超时）；更彻底的做法是 harness 记录 settings 子进程 PID 并在 stop 时终止/等待。回归测试：`withServer({noSettings:true})` 内调用 `newGlobalSettingsLink`，stop 后断言全局锁/进程不存在、配置目录可删且无孤儿。
+
+### N-02 [P2，真实回归/数据丢失] `prune_managed_tls_files` 按词法路径判断“被引用”，TLS 路径别名（symlink/大小写/`..`）导致仍被引用的 cert.pem/key.pem 被删除
+
+**证据**
+- `src/server/settings_ui/form.rs:430-444`：
+  ```rust
+  let keeps = |value: Option<&str>, name: &str| {
+      value.is_some_and(|path| Path::new(path) == dir.join(name))
+  };
+  ```
+  仅做**字符串/词法**相等判断，不规范化/不比较文件身份；`key` 同理；不保留即 `remove_file`，最后 `remove_dir`。
+- `src/server/settings_ui/save.rs:315-319` 在**每次保存**（`apply_tls_uploads` 成功分支）都调用该清理；而 TLS 路径按规范“不做 canonicalize，按用户输入的绝对路径字符串保存与回显”（`SET-10.md:155`），客户端只校验绝对路径（`settings-validation.ts`），服务端 `resolve_manual_tls` 只 `load_tls` 可读/匹配。因此任何指向同一托管文件的别名拼写（symlink、macOS `/var`↔`/private/var`、大小写不敏感卷的大小写差异、`..` 段）都与 `dir.join("cert.pem")` 不相等，被当作“不再被引用”删除；保存仍返回 200，`settings.toml` 写入别名路径。
+- 真实二进制复现（临时脚本，经 `tests/support/harness.mjs` 启动 release 二进制，未写仓库）：
+  1. `openRunSession` → 以 `tls_cert_file`/`tls_key_file` 上传自签证书与私钥 → `200`；`tls/` 含 `cert.pem`,`key.pem`。
+  2. 重新取表单（同一会话），把 `tls_cert_path`/`tls_key_path` 改为指向实例目录的 symlink 别名 `<alias>/inst/tls/cert.pem`、`key.pem`（等价于用户在路径输入框键入一个绝对别名路径；页面仅做绝对路径校验）→ 提交 `action=save` → **200**。
+  3. 观察：`tls/` 目录被整体删除（`MISSING:ENOENT`）；`settings.toml` 写入别名路径；`cert.pem` 不存在。
+  4. 下一次任意保存（改 `max_preview`）→ `400 TLS 配置无效：无法读取 TLS 证书: <alias>/tls/cert.pem`。即保存返回成功却把刚引用的托管文件删掉，之后 TLS 保存/重启都失败。
+- 输出摘要：
+  ```
+  managed upload status 200; managed files [ 'cert.pem', 'key.pem' ]
+  manual alias save status 200
+  managed files after alias save MISSING:ENOENT; cert present false
+  stored tls lines tls_cert = ".../reaudit-n02b-alias-.../inst/tls/cert.pem" | tls_key = ".../inst/tls/key.pem"
+  next save status 400 TLS 配置无效：无法读取 TLS 证书: .../inst/tls/cert.pem
+  ```
+- 相关顺序问题（同一函数）：`save.rs:315` 的删除发生在 `write_lock.write(&path, stored)`（`save.rs:419`）之前；若 settings.toml 写入失败（磁盘/权限等），旧配置仍指向旧托管文件，但文件已被删除/覆盖，无回滚。旧代码只在“清除 TLS（cert/key 均 None）”时删文件，本轮把删除扩展到手动/混合切换（F-02 托管清理）后窗口扩大，且无对应测试/已知边界说明。
+
+**影响**：P2（用户可见数据丢失与 TLS 失效，触发需要以别名拼写输入托管文件路径；macOS 大小写不敏感卷/符号链接项目/配置目录经 symlink 或 `/tmp`、`/var` 别名进入较易触发）。与 `SET-10.md:152` “任何保存都只删除实例 `tls/` 下**不再被引用**的托管文件，外部路径证书/私钥始终保留”矛盾；现有测试只覆盖无别名路径（`set10.rs:139-160` 用 `ext-cert.pem` 等非托管名）。
+
+**修复方向**：删除前对候选路径做身份比较（如 `fs::canonicalize(value)` 与 `fs::canonicalize(dir.join(name))` 比较，或在文件存在时比较 `(dev, ino)`；Windows 用规范化路径/文件 ID），或仅当 `cert/key` 均不解析到该托管文件时才删；至少不要因拼写差异删除。另将 `prune_managed_tls_files` 移到 `write_lock.write` 成功之后，或在写失败时保留/恢复旧托管文件；补测试：symlink 别名/大小写别名保存后文件仍在、保存仍可用；settings 写失败后旧托管文件仍在。
+
+### N-03 [P3，测试缺口] 5s 探测预算只改常量+文档，无单测/源码契约固定
+
+- 证据：`src/plugin/identity.rs:26-31` `PROBE_BUDGET = Duration::from_secs(5)`；W2-SET02-TIMING 是为解决并行高负载下 2s 预算误判而调大。现有探针测试（`set06.rs:495-548` good/wrong 脚本、`_page-set06-validate.mjs` 0.14s 延迟脚本、SET-02/03 fast probe）都在 2s 内完成，`tests/check-source-contracts.mjs` 固定了 `HOVER_DELAY`、`NAVIGATION_TIMEOUT`、`ZIP_TIMEOUT`、`WORKER_TIMEOUT`、`FORMAT_TIMEOUT` 等定时器（:182-200,279,536），但无 `PROBE_BUDGET` 项；把常量改回 2s 不会让任何测试红灯，只会重新引入高负载偶发。
+- 影响：低（flake 防护退化的漏检）。
+- 修复方向：加一个慢探针单测（如脚本在 `--version` 休眠 2.2s 后输出工具名，断言通过；会多 ~2.2s 单测时长）或源码契约固定 `PROBE_BUDGET = 5s`（并在 SET-06/架构同步）。
+
+### N-04 [P3，A-03 残留] 4 类早期 multipart 错误仍 `field:null`，且 SET-10 单测继续锁定该错误
+
+- 证据：`src/server/settings_ui/save_form.rs:33-37,50-55,61-66,82-86,94-98,113-117` 在 multipart 解析阶段直接 `settings_save_early_error(...)`，不经字段映射：`表单格式不正确`、`无法读取上传文件`、`TLS 文件不能超过 1 MB`（此时已知 `name` 为 `tls_cert_file`/`tls_key_file`）、`不支持的格式化工具上传`（已知 command）。`tests/unit/settings/page/set10.rs:182` 仍断言 `payload["field"] == null`；`_page-set06.mjs:463` 只断言状态/文案不查 `field`；`SET-10.md:150` 记录 TLS 1MB `field:null`，但 `SET-07.md:33-45` 的“字段由解析/校验现场结构化携带/每个可定位错误”未标注这 4 类早期异常；`SET-06.md` 的错误字段列表也未提。
+- 影响：低；用户从弹窗文案可理解，但无“定位”按钮；与 A-03 的“所有字段错误都有 field、不依赖文案”目标仍有缺口（全局 formatter 字段仍是消息模式兜底，已在规范登记；这 4 类是未登记到 SET-06/07 的残留）。
+- 修复方向：`read_save_form` 的 `TLS 文件不能超过 1 MB` 映射 `tls_cert_path`/`tls_key_path`（或 `tls_cert_file`/`tls_key_file`）、`不支持的格式化工具上传` 映射 `formatter_file_<command>`/`formatter_path_<command>`，并更新 `set10.rs:182`；或在 SET-06/07 已知边界明确列出这 4 类 field:null 及原因。
+
+### N-05 [P3，文档] `architecture.md` 称 `global/stream.rs` 按变体映射 409/500，实际流式路径丢弃状态码
+
+- 证据：`docs/architecture.md:43`：“`global/commit.rs`/`global/stream.rs`/`global_tx.rs` 按变体映射 409/500”。实际 `global/stream.rs:117-154` 调 `prepare_global_plugins`/`write_global_settings` 时 `Err((message, _status))` 丢弃 status，经 `ndjson_response`（HTTP 200）发送 `global_error_payload`；`grep is_revision_conflict src` 仅 `global/commit.rs:53`、`global_tx.rs:108`。流式保存的业务错误 200 事件是既有约定（`SET-06.md:195-196` 明示），非新产品问题；仅 architecture 句子不准确。
+- 影响：低（文档误导）。
+- 修复方向：改为“`prepare_global_plugins` 计算 409/500；JSON 保存由 `global/commit.rs` 返回对应状态，NDJSON 流式路径按既有约定在 200 流内发错误事件”。
+
+### N-06 [P3，注释陈旧] `effective_from_stored` / overlay 测试仍写“Wave 3 修改 D2”，Wave 3/4 已完成
+
+- 证据：`src/settings.rs:271` “tracked for Wave 3”、`:311`/`:348` “SET-10/D2 semantics stay as-is for Wave 3”；`tests/unit/settings/config/overlay_roundtrip.rs:14-17` “Wave 3 changes D2”、`:379` “locked until Wave 3”。实际 Wave 3 已在 `editor_setup` 强制 stored TLS 权威并改测试/规范；`effective_from_stored` 仍保留旧语义由 editor 覆盖补偿（R-02）。注释会误导维护者以为 D2 未修。
+- 修复方向：改为“editor_setup 对 TLS 强制 stored 覆盖；effective_from_stored 本身保留默认语义，直接调用者需注意”。
+
+### N-07 [P3，文档/README 同步] SET-10 夹具 README 未记录新覆盖分支；SET-04 规范“不再用固定 sleep 等待”表述偏宽
+
+- 证据：`tests/fixtures/settings/page/SET-10/README.md:8-16` 仍只写“手动/上传/混合/清除”，未提本轮新增的“切换手动/混合时删除不再引用的旧托管文件”“新设置进程保持待移除并重启回 HTTP”；而 `SET-10.md:95-96,106,137-142` 与测试已覆盖。`docs/features/settings/page/SET-04.md:83-86` 写“不再用固定 sleep 等待”，实际 `_page-set04.mjs:155,222,244,264` 仍用 `sleepFor(420/200)` 越过 150ms 节流（300ms 延迟删除本身确实已改轮询）；表述易被读成“本场景完全无固定 sleep”。
+- 影响：低（维护/验收阅读误差）。
+- 修复方向：SET-10 README 补两条覆盖分支；SET-04 句改为“延迟删除不再用固定 sleep 等待；150ms 节流窗口仍用受控 sleep 越过后再验证”。
+
+### N-08 [P3，弱断言] SET-11 新增 legacy root 集成末条只断言 `settings.toml` 含 `default`（保存前已为真）
+
+- 证据：`tests/integration/settings/_page-set11.mjs:438-442`：`loc=legacy root` 使用与当前默认根相同的 `root`（`ctx.fixtureRoot`），断言仅 `legacy.status=200`、`ok=true`、`settings.toml.includes('default')`；初始配置文件已含 `default`，无法区分“legacy root 被映射”与“回退到旧根/未改路径”。同块 `legacyBad`（:435-438，不同缺失路径→`root_path_0`）与单元 `set11.rs` 仍证明 legacy 解析与映射，故只是集成末条弱化。
+- 修复方向：用不同的有效目录（如 `alt`/`second`）作为 legacy `root` 提交，并断言 `settings.toml` 的 `[roots] default = <新路径>`（或重启后根变化）。
+
+## 5. 接受边界 / 已记录残留（不计为新问题）
+
+- **R-01（F-10 残留）**：SET-04 的 150ms 节流断言仍依赖“交换→首次 lock”往返 <150ms（`_page-set04.mjs:142-158`），并有 420ms/200ms 受控 sleep；已写入 `SET-04.md:83-86`。属真实时间窗口固有限制，不阻断。
+- **R-02（A-02 残留）**：`effective_from_stored` 仍保留“stored 缺失 TLS 时沿用 defaults”的旧合并规则，由 `editor_setup` 在渲染/保存前补偿；运行/保存模型未类型级拆分。`overlay_roundtrip.rs` 与 `field_completeness.rs` 锁定现状；`architecture.md:43` 记录“UI 可见字段映射逐字段/运行保存拆分”为已知架构残留。
+- **R-03（D13 残留）**：全局设置页读取插件配置时丢弃诊断（`SET-03.md:116` 记“疑似 UX/可观测性缺口，已记录未修复”）；运行单元设置页正常展示新忽略诊断；`config.mjs:682` 固定全局页不出现 `plugin-diagnostics`。
+- **R-04（A-03 残留）**：全局 formatter 路径/双值/上传上限字段仍由 `settings_error_field` 的精确前缀/后缀模式从消息推导（`SET-06.md:59,198`、`SET-07.md:118-121` 已登记接受边界）；行为由 SET-06 单测/集成锁定，改文案会由测试红灯（不属静默漂移）。
+- **R-05（既有边界）**：TLS 绝对性 Windows 盘符差异（平台权威，SET-07 已记）；客户端/服务端校验双份（接受边界，SET-06/07 已记）；SET-08 重启 500 时配置已提交（`SET-08.md`/`_page-set08.mjs:324` 明示边界）；`SettingsStartupCleanup` 对 SIGKILL 无法清理（代码注释/RUN-07 README 已记）；`--from` 外部 TLS 路径共享、不复制外部文件（SET-10 已记）。
+- **R-06（既有）**：PLG-01/02 的 Blocked/Failed 真实组合不可达，seam 仅在测试使用（规范已明确）；全局流式保存业务错误以 200 NDJSON 事件返回（`SET-06.md:195-196`）。
+
+## 6. 总体结论与清零建议
+
+1. **原 settings-plugins 17 条**：14 条完全 fixed+verified；3 条（F-10、A-02、A-03）主项已修、保留已记录残留/接受边界；**0 条仍 open 或回归**。原审计 F-01/F-02 的两个高优先级“缺陷被测试固化”已彻底反转：生产修复 + 测试改为断言正确行为 + 规范删除疑似缺陷段。
+2. **新发现 N-02 是本轮工作树中的真实产品回归（P2）**：TLS 托管清理在路径别名下误删仍被引用的 cert/key，保存返回 200、后续 TLS 保存/重启失败；建议在最终签收前修复（`form.rs:430-444` 规范化/身份比较 + 移后清理 + 单测/集成）。这是本轮唯一直接涉及产品数据/配置完整性的新问题（未发现安全边界绕过）。
+3. **N-01（P2）是共享 harness 的停止竞态**：SET-06/09/10 用 `noSettings:true` 时 `stop()` 不等全局设置进程；本复审独立复现（SET-06 单跑即留 1 个孤儿），并发复审也有同类进程。建议 harness/运行时侧统一修复（或至少在设置类场景登记并加 stop 后锁消失断言），不阻断原 17 条结论，但属于“清零”应处理项。
+4. **P3 项**（N-03..N-08）为测试固定/文档同步/弱断言，可一并收尾或登记 accepted-boundary；其中 N-04（早期 multipart field:null）与 A-03 的“所有字段错误都有 field”目标相关，若严格按 A-03 原文验收，A-03 应记“有残留”而非完全关闭。
+5. **是否建议清零**：**原 17 条可以清零**（建议 F-10/A-02/A-03 以“fixed+residual”标注）。但对外宣称“问题清零”前，建议至少修复 **N-02**（P2，产品缺陷）并处理 **N-01**（P2，测试进程泄漏）；N-03/N-04 最好同批补掉（各数行~数十行）。若 Lead 以“原 finding 全部解决”为口径，则结论为 **PASS-with-minor**；若以“无任何新 P2”为清零门槛，则当前不应宣称零。
+
+## 7. 核对方法、覆盖与限制
+
+- 已读：原审计 `.logs/audit/settings-plugins.md`、`REMEDIATION-PLAN.md`、`BACKLOG.md`、Wave 3/4 设置/校验/插件/进程/harness 日志；当前 21 份规范、21 份夹具 README 与 root 清单、`tests/unit/settings/**`、`tests/unit/plugins/**`、`tests/integration/settings/**`、`tests/integration/plugins/**` 的改动与关键断言；生产入口 `settings_ui/**`、`plugin.rs`/`plugin/{config,discovery,format,identity}.rs`、`settings.rs`、`main.rs`、`web/src/islands/settings*.ts`、`settings-transport.ts`、`settings-validation.ts` 等。
+- 静态门禁实跑：feature-map、source-contracts（64）、code-standards、doc-links（2510）。
+- 运行时实跑：unit_settings 78/1 ignored、unit_plugins 70；12 个核心场景 1113 assertions 全绿；SET-06 单跑复现 N-01；N-02 用真实 release 二进制 + 临时脚本复现（脚本未入库）。
+- 未覆盖/限制：未跑全量 `tests/run-all.sh`、未跑未选中的 SET-01/02/05/09 与 PLG-03/05/06/07/08 集成（它们在同一次 12 场景外；Lead 全量日志已过）；未做 Chrome 视觉/性能；N-01 只复现 SET-06 路径，SET-09/10 推断同类；N-02 只验证了 symlink 别名与 settings 写前删除的代码顺序，未逐一枚举大小写/`..` 变体；未修改仓库任何文件（仅本报告），未 commit/push。
+
+---
+
+## 8. 复核轮：N-01..N-08 修复复核与最终结论（2026-12-30 01:32–01:37）
+
+Lead 已修复/登记首轮 N-01..N-08；本轮以当前工作树（release 二进制 mtime 01:29:53，晚于全部 `src/**`/`web/src/**` 改动）独立复核，仅改本报告。
+
+### 8.1 逐项复核
+
+| 项 | 首轮判定 | 本轮复核 | 独立证据 |
+|---|---|---|---|
+| N-01 harness 停止竞态泄漏全局设置进程 | P2 | **fixed+verified** | `tests/support/harness/settings.mjs:63,103` 在 `newSettingsLink`/`newGlobalSettingsLink` 置 `server.unitSettingsActive`/`globalSettingsActive`；`proc.mjs:199-233` `stop()` 默认 `writeStopFile=false`，对 active global 写 global stop，按 `unit/global` 分锁调用 `waitForSettingsProcessesGone`（超时 5s）；`settings.mjs:36-52` 支持分锁。实测 `SET-06 SET-09 SET-10 SET-11 --jobs 1`：353 assertions 0 failed，结束后无任何实际 `target/release/mirador __settings-serve*` 残留（全局 0）；另跑 `PLG-10`（52/0，含 global 链接）后同样 0 残留。运行结束瞬间快照到的唯一新 PID 29244 在数秒后退出、其 config 目录随并发测试清理消失（非本场景配置残留，也未留孤儿） |
+| N-02 TLS 别名清理误删 | P2 | **fixed+verified** | `form.rs:430-472` `same_file`：词法相等→Unix `metadata` dev/ino→`canonicalize` 双回退，`keeps` 按身份比较；`save.rs:411-431` prune 移到 `write_lock.write` 成功之后。新增 `set10.rs:391-459` 覆盖 `..` + symlink 别名、后续保存 200、切外部后仅删不再引用的托管 pair；`unit_settings` 79 passed/1 ignored、SET-10 112/0。真实二进制独立复现（临时脚本未入库）：托管上传 200 → 别名路径保存 200 且 `cert.pem`/`key.pem` 保留 → 再次保存 200 → 切外部 200 且 `tls/` 删除、外部文件保留（首轮同脚本曾复现 200 后文件被删、下次 400，已消除） |
+| N-03 PROBE_BUDGET 未固定 | P3 | **fixed+verified** | `tests/check-source-contracts.mjs:580-586` 新增 `SET-06 — formatter identity probe budget`，固定 `const PROBE_BUDGET: Duration = Duration::from_secs(5);`；实跑 `check-source-contracts` **67 checks** OK；`tests/README.md:91` 同步 67 项 |
+| N-04 早期 multipart field:null | P3 | **closed as accepted-boundary** | `docs/features/settings/page/SET-07.md:121` 新增“请求级错误不带字段（接受边界）”，列明早期 multipart（不支持工具上传/TLS>1MB/表单格式/无法读取）、TLS 1MB 413、CSRF/Origin/会话/revision/保存/锁/重启等 `field:null`；`SET-10.md:150` 保留 TLS 1MB 说明；`set10.rs:182` 继续锁定 null 与登记一致。不再作为未登记缺口 |
+| N-05 architecture 流式状态码描述 | P3 | **fixed+verified** | `docs/architecture.md:43` 改为“`global/commit.rs`/`global_tx.rs` 按变体映射 409/500；`global/stream.rs` 的流式 NDJSON 保存用事件体表达失败（HTTP 200，事件 `{ok:false,...}`）”，与 `global/stream.rs:117-154` 实现一致 |
+| N-06 Wave 3 陈旧注释 | P3 | **fixed+verified** | `src/settings.rs:272,313,351` 改为“SET-10/D2 resolved / resolved in `editor_setup`”；`tests/unit/settings/config/overlay_roundtrip.rs:13-18,379` 改为“intentional + editor_setup overlays stored TLS explicitly”，无 Wave 3 残留 |
+| N-07 README/措辞未同步 | P3 | **fixed+verified** | `tests/fixtures/settings/page/SET-10/README.md:19` 补“清除后新设置进程保持待移除不回写 TLS；切手动/混合/清除只清理不再被引用的托管 cert/key/.tmp，外部（含 symlink/`..` 别名仍被引用）保留”；`docs/features/settings/page/SET-04.md:83-86` 改为“为越过 150ms 节流窗口仍使用带注释的短 sleep（200/420ms），但不以 sleep 代替状态轮询” |
+| N-08 SET-11 legacy root 弱断言 | P3 | **部分修复（保留 P3 残留）** | Lead 将 1→2 重启持久化断言升级为精确解析 `[roots]` 块内路径/顺序（`tests/integration/settings/_page-set11.mjs:743-760`，含 `defaultPath`/`secondPath` 与 `realpath`），SET-11 66/0 通过；但首轮 N-08 具体指向的 legacy root 成功路径集成断言（`:438-442`）**仍为** `legacy.status=200`/`ok=true`/`settings.toml.includes('default')`，且 `root` 仍是与当前默认根相同的 `realpath(ctx.fixtureRoot)`（`:156`），无法区分“legacy root 正确映射”与“回退到旧根”。同块 `legacyBad`（`:432-437`，不同缺失路径→`root_path_0`）与单元 `set11.rs` 仍覆盖 legacy 解析/映射，故仅 P3 弱断言、非阻断 |
+
+### 8.2 本轮独立验证命令与结果
+
+| 命令 | 结果 |
+|---|---|
+| `cargo test --test unit_settings --test unit_plugins --locked` | **exit 0**；`unit_plugins` **70 passed**；`unit_settings` **79 passed / 0 failed / 1 ignored** |
+| `node tests/run-feature.mjs SET-06 SET-09 SET-10 SET-11 --jobs 1` | **exit 0**；SET-06 128、SET-09 47、SET-10 112、SET-11 66，**353 assertions passed, 0 failed**，Elapsed 51.1s；结束后实际 `__settings-serve*` 0 个、全局 0 个 |
+| `node tests/run-feature.mjs PLG-10 --jobs 1` | **exit 0**；PLG-10 52/0；结束后实际 settings 进程 0 个（验证 N-01 的 global 链接路径） |
+| `node tests/check-source-contracts.mjs` | `source contracts OK (67 checks)` |
+| `node tests/check-feature-map.mjs` | `93 features, 1605 branch rows, 93 integration scenarios` |
+| `node tests/check-code-standards.mjs` | `ok`（生产 194 / 测试 289 / 函数 2375；超限 0） |
+| `node tests/check-doc-links.mjs` | `ok (2512 checked)` |
+| `node tests/support/harness-selftest.mjs` | `PASS=74 FAIL=0` |
+| 临时脚本（真实 release 二进制，未入库） | N-02 别名保存/后续保存/切外部清理全部符合预期（见 8.1） |
+
+### 8.3 未登记项/残留与最终结论
+
+- **P0/P1/P2：0 条**。首轮两条 P2（N-01、N-02）均已独立验证修复，且修复代码/测试/文档互相一致；未发现这些修改引入的新 P0/P1/P2。
+- **未登记项：无**。N-03、N-05、N-06、N-07 已闭环；N-04 已登记为 accepted-boundary；N-08 的 legacy 集成末条仍是首轮已报告的 P3 弱断言（Lead 的修复命中了同一文件的 1→2 重启持久化断言，未改该条），非新问题、非未登记项。
+- **最终结论：PASS**（原 settings-plugins 17 条 + 首轮 N-01..N-07 均关闭；仅剩 N-08 一条 P3 弱断言残留，不影响行为覆盖——`legacyBad` 与单元测试仍证明 legacy 解析/映射）。
+- **清零建议：建议清零**。可选收尾：若希望 N-08 也完全闭合，把 `_page-set11.mjs:438-442` 的 legacy 成功断言改为提交一个**不同**的有效目录（如 `altRoot`/`secondRoot`）并精确解析 `[roots]` 中 `default = <该路径>`；不阻断本轮签收。全量口径与 Lead 一致（Rust 621/1 ignored、93 features/10401 assertions、contracts 67、branch 1605、doc links 2512）；本轮未跑全量 `tests/run-all.sh`，以定向实跑 + 静态门禁 + Lead 全量日志交叉核对为准。

@@ -1,0 +1,162 @@
+# Wave 4.5 前端共享事实/页面外壳/错误页/岛协议日志（task-25）
+
+- 任务：task-25（arch-frontend F1/F2/F3/F5/F6 + UI-A4/UI-A6 + F14）。
+- 仓库：`/Users/hpy/dev/PROJECTS/vibes/md-preview`。
+- 约束：行为/文案/现有元素 class 与属性不变；不新增用户可见文案；先改/补测试再改生产；不 commit/push；不跑全量 run-all。经 Lead 授权扩展：`tests/check-source-contracts.mjs` 仅小 hunk（错误页清单/共享阈值/共享资产 URL 断言）、`web/src/islands/settings-roots.ts` 顶部校验迁移、`docs/features/ui/interaction/UI-10.md`、`UI-12.md`、`docs/features/ui/shell/UI-01.md`、`docs/features/export/web/EXP-03.md` 小 hunk、`cargo build --release --locked` 与定向浏览器回归。
+- 总览：A(F1)、B(F2)、D(F5)、E(F6)、F(UI-A6) 已修复并验证；C(F3) 按子项分别“已修复/接受边界”；UI-A4 错误页/岛清单部分关闭（场景枚举跨语言保留边界）；F14 文档已同步。新测试：Rust 单元 +8（`ui_12_shell_contract.rs`）、浏览器断言 UI-12 +5、UI-10 +4。
+
+## 逐项关闭表
+
+| 项 | 结论 | 摘要 | 验证 |
+|---|---|---|---|
+| A F1 错误页漂移 | **已修复** | 服务端 `page/error.rs` 唯一提供标题表/错误页正文/网络失败文案/岛清单；外壳下发 `data-error-*` 与惰性 `<template>`；客户端删除 `ERROR_PAGE_ISLANDS`/本地模板/标题映射/网络文案，`error-page.ts` 克隆模板+服务端标题表 | 单元（模板=服务端错误页正文置空标题/消息，多根 href）；UI-12 失败导航/错误信封/恢复 |
+| B F2 页面外壳三处维护 | **已修复（保留 body dataset 映射边界）** | `page/chrome.rs` 共享 page_class/根属性/nav chrome/topbar title/面包屑/app/shell class；外壳下发 `data-shell-chrome`（选择器/创建规格/状态类），`shell/chrome.ts` 消费；直出页与外壳 topbar/面包屑/共享 body 属性/多根参数逐项相等 | 单元（直出 vs 外壳 + 多根）；UI-01/05/10/12/13、BRW-08 |
+| C F3 跨语言规则双份 | **部分修复 + 逐项接受边界** | roots 收敛到 `web/src/roots-validation.ts`（服务端仍权威）；导出默认 3 常量 + 导出高亮阈值 `ui/limits.ts::HIGHLIGHT_SKIP_CHARS` 命名化并加 parity 测试；错误页/岛清单/加载文案分别见 A/下 | 单元 parity；SET-11（客户端校验文案/保留名/长度）、EXP-03 |
+| D F5 岛注册表 | **已修复（root 选择器来源保留边界）** | `root()` 返回 null → 诊断 `island root is missing` 并跳过（不再回退 body）；单例返回 cleanup 报契约错误；`roots` 改非单例；`pagehide` 清理页面级监听；root 选择器与服务器标记加结构测试 | 单元（运行时语义/18 root 标记/服务端 token）；UI-10 缺根诊断 + 注册表全页无错误；UI-13 |
+| E F6 URL/资产 URL | **已修复（范围外站点接受边界）** | 新增 `web/src/ui/asset-url.ts`（`ASSET_PATH_PREFIX`/`INTERNAL_QUERY`/`ASSET_MARKER`/`INTERNAL_QUERY_MARKERS`/`assetUrl`/`assetVersion`/`withInternalMarker`/`isAssetPath`）；迁移 app-shell（版本+高亮资产+插入点）、export standalone/embed/run、navigation-intent | 单元静态契约 + 服务端排除标记 parity；UI-07/12、EXP-03 |
+| F UI-A4 | **部分关闭** | 错误页清单/模板/标题/网络文案双份真源消除；加载文案/场景在 A6c 已收敛为 `loadingSceneMessage`/`resolveLoadingScene`；服务端场景字面量仍为跨语言边界 | 单元 + UI-07/12 |
+| F UI-A6 | **已修复（保留 legacy 导航加载）** | `app.ts` 拆 `bootStandalone` 供 settings/roots：仅 ripple + legacy 导航加载 + 挂岛；不再安装 table-layout/history-back；主站 `bootLegacy`/`bootShell` 不变 | 单元结构断言；SET-05/08/11、UI-13、UI-07 |
+| G F14 文档 | **已修复** | `docs/architecture.md` 导出子模块/app.ts 三分支/chrome/错误页/岛运行时/URL helper/roots 校验；`tests/README.md` 增加跨层契约说明；UI-10/UI-12/UI-01/EXP-03 同步 | doc links 2480 |
+
+## 关键根因与改动
+
+### A F1 错误页漂移
+- 根因：`app-shell.ts` 维护 `ERROR_PAGE_ISLANDS`、状态码→标题映射、错误页 DOM（缺 advice、图标/按钮结构另写）与网络失败文案；服务端 `page.rs::error_page_titled` 是另一份；无根错误页的岛清单由 `page_islands(show_nav=false)` 派生，客户端恒含 `nav`，因 `root()` null 静默回退 body 被掩盖。
+- 服务端：
+  - 新建 `src/server/page/error.rs`（从 `page.rs` 拆出，page.rs 由约 1000 行降至 765 行，满足 ≤1000）：`ERROR_NETWORK_MESSAGE`、`ERROR_TITLES`/`error_title`（400/403/404/405/413/5xx/默认）、`error_page_titles_json`、`error_page_body`（唯一错误卡模板，含 advice/图标/返回操作/`data-history-*`）、`error_page_template(home_href)`、`error_page_islands(show_nav)`（内部构造 `PageKind::Other` 页并调用 `page_islands`）、`error_page`/`error_page_titled`。`page.rs` 重导出保持既有调用方不变；`error_page` 改用 `error_title(status.as_u16())`。
+  - `src/server/app_shell.rs` `shell_response`：body 增加 `data-error-islands`（`error_page_islands(true)`，外壳恒有当前根）、`data-error-titles`（JSON 经 `escape_html`）、`data-error-network-message`，并在 `</body>` 前放入 `<template id="error-page-template">…</template>`（服务端错误页正文置空 `<h1></h1><p></p>`，返回链接指向当前根首页）。
+- 客户端：
+  - 新建 `web/src/shell/error-page.ts`：严格读取/校验 `data-error-islands`、`data-error-titles`、`data-error-network-message` 与模板；`errorPageTitle(status, titles)`（精确→5xx `serverError`→`default`）；`renderErrorPageBody` 克隆模板并 `textContent` 填 h1/p。
+  - `app-shell.ts`：删除 `ERROR_PAGE_ISLANDS`、状态码映射、错误页 DOM 模板、`escapeHtml`、网络失败字面量；`fallbackPayload(contract, status, message, url)` 使用服务端契约；`renderFallbackError` 捕获契约缺失并 `markError('shell', …)`；网络/解析失败用 `contract.networkMessage`，`kind:"error"` 用信封 status/message。
+- 保持：错误页标题/正文/图标/按钮/`data-history-back`/`data-loading-scene`/岛顺序（appearance/nav/totop/scrollbar）与原有直出错误页逐字同源；带 advice 的服务端错误页（归档分类错误）仍走页面载荷，不经过兜底模板。
+
+### B F2 页面外壳
+- 新建 `src/server/page/chrome.rs`：`topbar_title_html`、`gap_crumb_wrap`、`app_class`、`shell_class`、`RootAttrs`/`root_attrs`、`nav_chrome_html`、`shell_chrome_json` 与常量表（10 个选择器、title/crumbs/toc 创建规格、`has-gap-crumb`/`has-toc` 状态类）。
+- `page.rs::html_page` 与 `app_shell.rs::shell_response` 改用同一批构造器：页面类型映射 `page_class` 公开、`SkeletonKind::page_kind()` 映射到 `PageKind`；根属性仅 `root_attrs` 一处构造；nav chrome/topbar title/面包屑/app/shell class 共用；`escaped` 属性值逐项一致。
+- `app_shell.rs` body 下发 `data-shell-chrome`（JSON 经 `escape_html`；`data-shell-chrome` 的 JSON 内引号在原始属性中为 `&quot;`）。
+- 新建 `web/src/shell/chrome.ts`：`shellChrome()` 严格解析/缓存契约；`setTopbarTitle`/`setCrumbs`/`setTocRail` 只按 `chrome.selectors.*`、`chrome.create.*`、`chrome.states.*` 操作，新节点按服务端 tag/class/id/aria-label 创建；不再硬编码 `.topbar`/`.app`/`.gap-crumb`/`#shell`/`#toc-rail`/`.main`/`.content-card`。
+- `app-shell.ts` `applyPage` 从 `chrome.selectors.main/card` 取目标，但 `body.dataset.*` 仍按页面载荷字段写入（payload 字段名本身即结构化契约；见接受边界）。
+- 说明：未给既有元素加任何 class/属性/`data-*`，避免 `ui_01`/`ui_12`/`_view-src01` 等精确标记断言大面积改动；chrome 契约放在 body 属性与惰性 template 上。
+
+### C F3 跨语言规则
+1) **roots 校验（部分修复/接受边界）**：
+   - 新建 `web/src/roots-validation.ts`：`MAX_ROOT_NAME_CHARS=24`、`RESERVED_ROOT_NAMES`、`validateRootName`（6 条既有文案）、`validateRootPath`；`web/src/islands/settings-roots.ts` 改为 `import { validateRootName, validateRootPath } from "../roots-validation"`，删除本地常量/文案副本。
+   - 服务端 `src/roots.rs` 仍为权威；跨语言双份保留为 accepted-boundary：两端常量/保留名/6 条文案由 `ui_12_shell_contract::roots_validation_shares_client_module_and_matches_server` 锁定，客户端行为由 SET-11 真实浏览器断言（保留名、超长、非法字符、空值）覆盖；彻底单源需服务端向设置页下发规则（需改 `settings_ui`，属 arch-backend/后续）。
+2) **导出默认上限（已修复常量 + 测试）**：
+   - `export/embed.ts` 新增 `DEFAULT_EXPORT_MAX_PAGES = 200`、`DEFAULT_EXPORT_MAX_DEPTH = 16`，与既有 `DEFAULT_EXPORT_MAX_BYTES = 50 * 1024 * 1024` 一起供 `readExportMax*` 兜底；实时页由 `content.rs` 的 `data-export-max-*` 权威覆盖。
+   - accepted-boundary：`src/server.rs` 与 `embed.ts` 跨语言常量保留；`ui_12_shell_contract::export_defaults_and_highlight_threshold_match_server` 同时断言服务端来源与客户端三个常量/兜底返回值 + `content.rs` 下发属性；离线/嵌入文档无按钮时仍需客户端默认值。
+3) **256K 阈值（导出已收敛；其余接受边界/交接）**：
+   - 新建 `web/src/ui/limits.ts::HIGHLIGHT_SKIP_CHARS = 256 * 1024`；`export/embed.ts`（prepareCodeBlocks）与 `export/assets.ts`（highlightMarkdownCode）改用该常量，删除两处私有 `256 * 1024`；contracts 两条断言同步改为 `HIGHLIGHT_SKIP_CHARS`。
+   - 仍存在：`web/src/islands/source.ts`（`MAX_HIGHLIGHT_CHARS`、`FORMAT_LARGE_CHARS`、分块 math）、`web/src/islands/code.tsx`（`MAX_HIGHLIGHT_CHARS`）——属 task-26/ui-domain 范围；`src/offline.rs` 内联脚本阈值、`src/server.rs::CHUNKED_SOURCE_THRESHOLD`（文件分块字节阈值，语义不同）、`src/limits.rs` 的 256 MiB（不同规则）。已在消息中告知 ui-domain，可后续 import `HIGHLIGHT_SKIP_CHARS`（需同步 contracts 约 :240/:813）；本任务登记 accepted-boundary/交接。
+4) **format 家族（接受边界/交接）**：`FORMAT_FAMILIES` 17 项硬编码在 `tests/check-source-contracts.mjs`，`content.ts`/`conservative.ts`/`prettier-options.ts` 的 switch 由该清单字符串检查；`equivalence.ts` 已用 `Record<FormatFamily>` 穷尽。文件属 ui-domain（`web/src/format/**`）与契约脚本，跨本任务范围未动；建议后续在 `conservative.ts`/`prettier-options.ts` 增加 `Record<FormatFamily,…>`/`satisfies` 穷尽并让清单由 `FormatFamily` 派生。
+5) **loading 文案/场景（已由 A6c 收敛；场景枚举保留边界）**：客户端 `LoadingScene` 联合 + `LOADING_SCENES`（`ui/loading-scenes.ts`）+ `loadingSceneMessage`（`ui/loading.ts`）单源，`resolveLoadingScene` 校验；`app-shell.ts` 不再有第二份 switch（A6c 已移除）。服务端 `scene: "generic"/"extract"/"preview"` 等仍为 Rust 字面量（页面构造器分散于 content/source/browse 等，非本任务范围）；accepted-boundary，现有 UI-07 契约/集成覆盖。
+6) **岛清单/错误页**：错误页清单由 `page_islands` 派生并经 `data-error-islands` 下发，见 A；页面岛清单仍由服务端 `page_islands` 唯一生成，客户端注册表只负责实现，不维护页面清单。
+
+### D F5 岛注册表/运行时
+- `web/src/shell/island-runtime.ts`：
+  - 新增 `MISSING_ROOT_MESSAGE = 'island root is missing'`；`const root = island.root ? island.root() : document.body; if (!root) { this.report(name, new Error(MISSING_ROOT_MESSAGE)); continue; }`（无 root 函数的岛才默认 body；所有 18 个岛均声明 root）。修复前 `island.root?.() ?? document.body` 在声明根缺失时挂到 body，既掩盖服务端标记改名，也与 D8 空目录 `dirrows`（不挂岛）语义不一致；现在缺失根在 idle/visible 调度前就报错并跳过，后续岛继续挂载。
+  - 新增 `SINGLETON_CLEANUP_MESSAGE = 'singleton islands must not return a cleanup'`；singleton 挂载返回 cleanup 时写入诊断（契约错误），不再静默丢弃。非单例 cleanup 仍在换页逆序执行。
+  - 语义：singleton 为文档生命周期服务，不得返回页面级 cleanup；页面级 cleanup 归非单例岛。
+- `web/src/islands.ts`：`roots` 移除 `singleton: true`（`mountRoots` 返回 tooltip cleanup，改为普通页面岛；`mountRoots` 自身仍有 `[data-roots-tooltip]` 防重入）；其余 singleton 仍为 appearance/dirzip/totop（3 个）。
+- `web/src/app.ts`：`start()` 注册 `pagehide`（`!event.persisted` 时 `runtime.cleanupPage()`），bfcache 恢复不清理；页面级监听（含 roots tooltip）在文档卸载时释放。
+- root 选择器来源：仍集中在 `web/src/islands.ts`（服务端挂载点由 page/content/source/browse/archive_access/settings_ui/root_page 多个模块生成，含 task-26/arch-backend 范围）；**接受边界（部分修复）**：未改为服务端下发选择器，但 (a) 缺根不再静默/回退 body 而是诊断；(b) `_island-runtime.mjs` 新增缺根注入回归（errors=`['dirrows: island root is missing']`、不 mounted、后续 `toc/nav/export` 继续挂载）；(c) `ui_12_shell_contract::island_runtime_root_and_singleton_semantics` 断言 18 个岛均声明 root、每个 root 标记仍存在于服务端源码，且现有注册表全页清单测试（6 类页面 errors=[]）现在真正覆盖“清单岛 root 必须存在”。若后续引入 `data-island-roots` 下发，需要所有挂载点构造器同步。
+- 浏览器回归：UI-10 PASS=98（含新增 4 条缺根断言 + 原注册表/取消/懒调度）、UI-13 PASS=75、UI-12 PASS=42。
+
+### E F6 URL/资产 URL
+- 新建 `web/src/ui/asset-url.ts`：
+  - 常量 `ASSET_PATH_PREFIX="/_assets/"`、`INTERNAL_QUERY="__mirador"`、`ASSET_MARKER="asset"`、`INTERNAL_MARKERS={asset,export,offline}`、`INTERNAL_QUERY_MARKERS=["__mirador","download","prepare","token"]`、`DOWNLOAD_QUERY="download"`。
+  - `assetUrl(name, version="")`（标记必带，版本非空才加 `&v=`）、`assetVersion()`（`body[data-asset-version]` → `script[src*="/_assets/app.js"]` 的 `v` → 带 marker 的 link）、`withInternalMarker(url, marker)`、`isAssetPath(pathname)`。
+- 迁移：
+  - `shell/app-shell.ts`：删除本地 `assetVersion`/`assetHref`；`ensureHighlight` 使用 `assetUrl('highlight.css'|'highlight.js', version)`；插入点由 `link[href*="app.css"]` 改为“最后一个 stylesheet link”（保持 highlight 位于 markdown.css 与 app.css 之间，避免依赖资产文件名）。
+  - `islands/export/standalone.ts::loadTableLayoutRuntime`：改用 `assetUrl('tablelayout.js', assetVersion())`，删除 app.js script 解析与 URL 拼接。
+  - `islands/export/embed.ts::loadExportFontData`：改用 `assetUrl(name)`。
+  - `islands/export/run.ts`：离线包 prepare/target 两处 `__mirador=offline` 改为 `withInternalMarker(url, INTERNAL_MARKERS.offline)`。
+  - `ui/navigation-intent.ts`：`/_assets/` 判定改 `isAssetPath`、排除标记改 `INTERNAL_QUERY_MARKERS`、`download` 改 `DOWNLOAD_QUERY`（行为不变，UI-07 通过）。
+  - 保留：`export/assets.ts` 的 `isInternalDocQuery`/`fetchLinkedDoc` 的 `__mirador` 字面量与 `searchParams.set('__mirador','export')` 未迁（EXP-04 契约逐字锁定，为最小化契约改动保留）；`media*/settings*/nav/archive/worker-highlight/worker-java/format*` 的 URL 构造属其他 owner（其中 nav/archive/settings 端点已主要由服务端 `data-*` 下发；worker URL 仍由 `script[src*="/_assets/app.js"]` 替换，contract :923 锁定），登记 accepted-boundary/交接。
+- 服务端/客户端内部标记一致性：`ui_12_shell_contract` 断言 `INTERNAL_QUERY_MARKERS` 的 4 个标记在 `app_shell.rs` 中仍对应 `query.contains_key(...)`（防止 shell 排除清单漏项）。
+
+### F UI-A4 / UI-A6
+- UI-A4：错误页岛清单/模板/标题/网络文案双份真源消除（A）；加载文案/场景客户端单源由 A6c 完成；服务端场景枚举保留 accepted-boundary（见 C-5）。
+- UI-A6：`web/src/app.ts` 新增 `bootStandalone(runtime)`（settings/roots 使用）：保留 `installNavigationLoading()`（UI-07 集成在真实多根选择页上验证 legacy 标记链接 180ms 计时/排除项，不能撤）与 `initRipple()`（appearance/设置按钮）；不再安装 `installTableLayout()` 与 `initHistoryBack()`（两页无 markdown 表格、无 `data-history-back` 链接，原先为空转监听）。主站 `bootShell`/直出 `bootLegacy` 不变。验证：`ui_12_shell_contract::standalone_boot_skips_shell_infrastructure` + SET-05/08/11、UI-13、UI-07 浏览器回归。
+- 保留“legacy 导航加载”的理由写入代码注释与日志；若未来移除，需同步 UI-07 测试/规范与 `loading.ts`。
+
+### G F14 文档
+- `docs/architecture.md`：line 42 补全 `export/embed.ts`/`assets.ts`/`run.ts` 职责与 `HIGHLIGHT_SKIP_CHARS`；line 44 补 `page/chrome.rs`/`page/error.rs`/`data-shell-chrome`/错误页契约/`chrome.ts`/`error-page.ts`/`app.ts` 三分支/`pagehide`/岛运行时语义/`asset-url.ts`/`limits.ts`/`roots-validation.ts`。
+- `tests/README.md`：UI-10 分组描述“错误页契约”；新增 `ui_12_shell_contract.rs` 覆盖说明（含浏览器对应 `_interaction-12`/`_island-runtime`）。
+- `docs/features/ui/interaction/UI-10.md`：root()/单例/cleanup/error 契约行为、矩阵（共享运行时更新 + 新增缺根岛/单例清理边界两行）、跨层契约与实现入口。
+- `docs/features/ui/interaction/UI-12.md`：失败兜底行为、矩阵新增失败兜底行、验证映射/实现入口。
+- `docs/features/ui/shell/UI-01.md`：新增页面外壳契约（直出/外壳/客户端）行为段、单元/实现入口。
+- `docs/features/export/web/EXP-03.md`：256K 阈值命名、实现入口。
+- 同步给 Lead 的未改文档/计数：`tests/README.md` 中“471 项检查”需按最终 contracts 数更新；`AGENTS.md`/`CHANGELOG`/报告/证据的全量数字需 Lead 统一重算（见下）。
+
+## 新增/修改测试
+
+### Rust 单元（`tests/unit/ui/interaction/ui_12_shell_contract.rs`，新文件 778 行；`interaction.rs` 注册）
+8 个测试：
+1. `shell_publishes_server_error_page_contract`：外壳 `data-error-islands`/`data-error-titles` JSON/`data-error-network-message`；模板与服务端 404 错误页正文置空 h1/p 后逐字相等；模板含图标/返回操作/无 advice；payload 岛清单=外壳清单；直出错误页 `<main>` 正文=payload body。
+2. `shell_and_direct_pages_share_chrome_contract`：`data-shell-chrome` HTML 转义/JSON 解析；10 个选择器在直出页命中、外壳除 `#toc-rail` 外命中；创建规格/状态类；直出 vs 外壳 topbar/gap-crumb/app class/8 个共享 body 属性相等；目录路由同样一致且无 TOC。
+3. `multi_root_shell_keeps_chrome_contract_and_escapes_json`：多根 `/docs/home.md` 直出 vs 外壳共享属性/topbar/面包屑相等；`data-root-prefix=/docs/`、`data-multi-root=1`、`data-nav-api=/docs/_nav`、roots-back；错误模板返回当前根首页 `/docs/`。
+4. `client_shell_consumes_server_contracts_and_url_helpers`：app-shell/chrome/error-page/asset-url 的契约消费与禁止本地副本；导出模块迁移；`navigation-intent` 迁移；双向内部标记列表。
+5. `island_runtime_root_and_singleton_semantics`：缺根诊断/单例 cleanup 诊断/禁止 `?? document.body`；roots 非 singleton、3 个 singleton；18 个 root 声明；15 个服务端标记仍存在；pagehide 清理。
+6. `standalone_boot_skips_shell_infrastructure`：bootStandalone vs bootLegacy 安装集合；settings/roots 两处调用；主站一处。
+7. `export_defaults_and_highlight_threshold_match_server`：server/content/embed/limits 默认值与阈值 parity；导出两文件无私有 `256 * 1024`。
+8. `roots_validation_shares_client_module_and_matches_server`：TS/Rust 常量、保留名、6 条文案；`settings-roots.ts` 已 import 且无本地副本。
+- `unit_ui`：**86 passed / 0 failed**（新增 8 个 + 既有 78）；`unit_browse`：**56 passed / 0 failed**。
+
+### 浏览器集成
+- `tests/integration/ui/_interaction-12.mjs`（+5 条 `t.eq`，当前 42）：`errorPageFallback` —— fetch 拦截 page API（`?__probe=offline` reject；`?__probe=envelope` 返回 `{kind:"error",status:503,message:"服务暂时不可用"}`）：网络失败显示标题「请求无法处理」/文案「页面加载失败，请稍后重试」/error+arrow_back+home 图标/返回操作 href+fallback/无 advice/岛 `appearance nav totop scrollbar`/无诊断错误/保持 JS 上下文；错误信封显示「服务异常」+信封消息；回到 `/` 后错误页清理、恢复目录。
+- `tests/integration/ui/_island-runtime.mjs`（+4 条 `t.eq`，当前 32）：在 `islandRuntimeDiagnostics` 追加缺根注入页（`dirrows` 列入文档页载荷）：errors=`['dirrows: island root is missing']`、不 mounted、后续 `toc/nav/export` 继续挂载、清单保留该岛。
+
+### 契约（`tests/check-source-contracts.mjs`，仅小 hunk）
+- EXP-03：`tablelayout` 断言 → `assetUrl('tablelayout.js', assetVersion())`；embed/assets 两处 256K 断言 → `HIGHLIGHT_SKIP_CHARS`。
+- MED-02：`ERROR_PAGE_ISLANDS` 包含断言 → `islands: contract.islands`，并新增 excludes `ERROR_PAGE_ISLANDS`。
+- UI-10：`ERROR_PAGE_ISLANDS` 断言 → `errorPageContract()`。
+- 当前 contracts 结果：**472 通过 / 3 失败**；3 项均为 ui-domain 样式迁移中的 `EXP-02`（`web/src/styles/shell.css` `@media print` 块），非本任务引入，待 ui-domain/Lead 更新对应断言或样式位置。
+
+## 验证记录（实际输出）
+
+- `npm --prefix web run typecheck`：通过（tsc 无输出）。
+- `npm --prefix web run build:web`：通过；`dist/app.js 289.8kb`、`dist/app.css 210.3kb`、tablelayout.js/formatworker-core/formatworker-java 构建完成。
+- `cargo build --release --locked`：通过；构建区间 **2026-12-29 23:53:46 → 23:54:53**（`target/release/mirador` 21,198,352 字节，含本次 web 构建与 Rust 改动）。
+- `cargo clippy --locked --lib -- -D warnings`：通过。
+- `cargo fmt --all --check`：仅剩 `tests/unit/ui/shell/ui_13_roots_page.rs:387`（ui-domain 在改文件）；本任务文件已 rustfmt。
+- `cargo test --locked --test unit_ui`：**86 passed / 0 failed**（23:57 复跑）。
+- `cargo test --locked --test unit_browse`：**56 passed / 0 failed**。
+- 定向浏览器（release 23:54:53，`--jobs 1`）：
+  - `UI-12`：PASS=42 FAIL=0（9.1s）。
+  - `UI-01 UI-05 UI-07 UI-10 UI-13 SET-05 SET-08 EXP-03`：**593 passed / 0 failed**（57.4s）；分项：UI-01 70、UI-05 44、UI-07 68、UI-10 98、UI-13 75、SET-05 118、SET-08 75、EXP-03 45。
+  - `UI-03 UI-04 SRC-04 BRW-08`：**233 passed / 0 failed**（36.2s）；UI-03 28、UI-04 35、SRC-04 108、BRW-08 62。
+  - `SET-11`：PASS=66 FAIL=0（8.7s）。
+  - 合计定向浏览器：**934 断言通过 / 0 失败**（15 个功能点）。
+- 静态门禁（23:55–23:57 工作树）：
+  - `check-source-contracts`：472 通过 / 3 失败（仅 EXP-02 CSS，见上）。
+  - `check-doc-links`：ok（2480 checked）。
+  - `check-feature-map`：OK（13 categories / 21 subcategories / 93 features / **1603** branch rows / 93 scenarios；本任务 UI-10 +3 行；1602→1603 的末次变化来自并行代理的文档修改，以最终全量为准）。
+  - `check-code-standards`：ok（生产文件 180、测试文件 273、生产函数 2327；超限文件 0、超限函数 0，与基线一致；`page.rs` 765 行、新 `page/chrome.rs` 196、`page/error.rs` 176）。
+  - `check-js-baseline`：ok（target chrome111）。
+  - `node --check`：`_interaction-12.mjs`、`_island-runtime.mjs` 通过；`npm build` 通过。
+
+## 需 Lead/其他 owner 同步的项
+
+1. **EXP-02 契约 3 项**（ui-domain 样式迁移中）：`tests/check-source-contracts.mjs` 仍断言 `web/src/styles/shell.css` 的 `@media print` 块；需按新样式归属更新断言（本任务未动，当前 contract 非全绿）。
+2. **计数台账**（Lead 统一重算）：`tests/README.md` 中“471 项检查”→ 最终 contracts 总数；`AGENTS.md` 基线（604 tests / 10240 assertions / 1595 rows / 2458 links / 471 contracts / 170 prod files / 271 test files / 2278 funcs）需按最终全量更新；CHANGELOG/报告/证据同步新数字：本任务新增 Rust 测试 8 个、集成断言 UI-12 +5 / UI-10 +4、branch rows +3（UI-10）、doc links 当前 2480、contracts 当前 475 项（472 过 + 3 EXP-02 待修）、生产文件 +?（新增 `page/chrome.rs`、`page/error.rs`、`web/src/shell/chrome.ts`、`error-page.ts`、`web/src/ui/asset-url.ts`、`limits.ts`、`roots-validation.ts` 等，以 `check-code-standards` 输出为准）。
+3. **ui-domain 交接**：`source.ts`/`code.tsx` 内 256K 可改为 import `web/src/ui/limits.ts::HIGHLIGHT_SKIP_CHARS` 并同步 contracts :240/:813；`format` 家族穷尽检查；`ui_01_page_shell.rs` 等 CSS 断言随样式迁移调整（当前已全绿）。
+4. **A7/契约分层**：`ui_12_shell_contract.rs` 中客户端源码级契约（禁止本地副本/消费服务端契约/boot 分支/roots 校验 parity）目前放在 Rust 单元，行为部分由 HTTP 断言与浏览器回归覆盖；后续若按 `tests/README.md` 的静态契约分层迁移，可把纯源码断言移到 `check-source-contracts.mjs` 对应组，保留 HTTP/浏览器断言。
+5. **文档**：`docs/features/ui/interaction/UI-10.md` 的“18 个 immediate 岛均同步返回 cleanup”旧句未改（实际部分岛返回 void；属既有描述，可顺手校正）；`docs/testing` 报告/证据按流程由 Lead 汇总。
+6. **已知外部失败**：`unit_media` med_03 print 断言（ui-domain CSS 迁移）按 Lead 指示等待恢复；若持续不复跑请提醒 Lead。
+
+## 风险与接受边界
+
+- `data-shell-chrome`、错误页模板与错误标题/网络文案写入每个 shell 响应（少量响应体增量：约 10 个选择器 JSON + 1 个错误卡模板）；页面 `no-store`，无缓存兼容问题；CSP nonce/脚本语义未变（模板惰性、无脚本）。
+- `assetUrl` 在版本为空时不再输出 `&v=`（原 app-shell 恒拼 `&v=`）；shell/直出页版本均来自 `asset-version`/app.js，实际路径不变；`assetVersion` 保留 app.js/带 marker link 回退以覆盖离线/导出上下文。
+- roots 选择器来源仍在客户端（见 D 接受边界）；服务端标记改名会以缺根诊断/注册表测试失败显式暴露，不再静默。
+- 单例 cleanup 现在报诊断但不执行；如未来有 singleton 返回 cleanup，测试会在 errors 非空处捕获（当前仅 roots 曾如此，已改非单例）。
+- `bootStandalone` 保留 `installNavigationLoading()` 以兼容 UI-07 在真实选择页上的 legacy overlay 覆盖；移除该安装会改变 UI-07 语义，需单独决策与测试迁移。
+- 未动 `web/src/styles/**`、`media*/settings*/nav/archive/worker*/format*`、`src/server/settings_ui/**` 及其他域规范/统计/CHANGELOG；工作树含大量并行未提交改动，无 commit。
+
+## 改动文件清单
+- 生产（Rust）：`src/server/page.rs`、`src/server/page/chrome.rs`（新）、`src/server/page/error.rs`（新）、`src/server/app_shell.rs`。
+- 生产（TS）：`web/src/app.ts`、`web/src/islands.ts`、`web/src/shell/app-shell.ts`、`web/src/shell/chrome.ts`（新）、`web/src/shell/error-page.ts`（新）、`web/src/shell/island-runtime.ts`、`web/src/ui/asset-url.ts`（新）、`web/src/ui/limits.ts`（新）、`web/src/ui/navigation-intent.ts`（改）、`web/src/islands/settings-roots.ts`、`web/src/islands/export/{standalone,embed,run,assets}.ts`、`web/src/roots-validation.ts`（新）。
+- 测试：`tests/unit/ui/interaction.rs`、`tests/unit/ui/interaction/ui_12_shell_contract.rs`（新）、`tests/integration/ui/_interaction-12.mjs`、`tests/integration/ui/_island-runtime.mjs`、`tests/check-source-contracts.mjs`。
+- 文档：`docs/architecture.md`、`tests/README.md`、`docs/features/ui/interaction/UI-10.md`、`docs/features/ui/interaction/UI-12.md`、`docs/features/ui/shell/UI-01.md`、`docs/features/export/web/EXP-03.md`。
+- 日志：本文件。

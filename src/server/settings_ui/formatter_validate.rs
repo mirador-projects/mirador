@@ -5,8 +5,9 @@
 //! behaviour. All failures are collected so the confirmation dialog can list
 //! every broken field at once.
 
-use super::*;
-use crate::plugin::verify_formatter_identity;
+use std::collections::BTreeMap;
+
+use crate::plugin::{PluginHostEnv, verify_formatter_identity_with_env};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -103,12 +104,17 @@ where
     }
     on_progress(FormatterProgress { done: 0, total });
     let semaphore = Arc::new(Semaphore::new(FORMATTER_PROBE_CONCURRENCY));
+    // Snapshot the environment once per validation batch and share it with
+    // every probe, instead of each identity probe reading the process
+    // environment on its own.
+    let probe_env = Arc::new(PluginHostEnv::from_process());
     let mut set = JoinSet::new();
     for (index, target) in targets.into_iter().enumerate() {
         let permit = semaphore.clone();
+        let probe_env = probe_env.clone();
         set.spawn(async move {
             let _permit = permit.acquire_owned().await;
-            (index, validate_one(&target).await)
+            (index, validate_one(&target, &probe_env).await)
         });
     }
     let mut issues: Vec<Option<FormatterIssue>> = (0..total).map(|_| None).collect();
@@ -126,14 +132,21 @@ where
     issues.into_iter().flatten().collect()
 }
 
-async fn validate_one(target: &FormatterTarget) -> Option<FormatterIssue> {
+async fn validate_one(
+    target: &FormatterTarget,
+    probe_env: &PluginHostEnv,
+) -> Option<FormatterIssue> {
     let uploaded = matches!(
         target.location,
         ProbeLocation::Temp(_) | ProbeLocation::Invalid
     );
     let valid = match &target.location {
-        ProbeLocation::Temp(path) => verify_formatter_identity(&target.command, path).await,
-        ProbeLocation::Path(path) => verify_formatter_identity(&target.command, path).await,
+        ProbeLocation::Temp(path) => {
+            verify_formatter_identity_with_env(&target.command, path, probe_env).await
+        }
+        ProbeLocation::Path(path) => {
+            verify_formatter_identity_with_env(&target.command, path, probe_env).await
+        }
         ProbeLocation::Invalid => false,
     };
     if valid {

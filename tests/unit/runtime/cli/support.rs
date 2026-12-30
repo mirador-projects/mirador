@@ -1,9 +1,9 @@
 #![allow(dead_code)]
 
-use std::path::{Path, PathBuf};
-
 use clap::Parser;
 use mirador::cli::{Cli, Commands, RootCli};
+
+pub use crate::shared::{minimal_root, record, touch};
 
 pub fn try_cli(args: &[&str]) -> Result<Cli, clap::Error> {
     let mut argv = vec!["mirador"];
@@ -36,18 +36,4 @@ pub fn raw_args(args: &[&str]) -> Vec<String> {
     let mut out = vec!["mirador".to_string()];
     out.extend(args.iter().map(|arg| (*arg).to_string()));
     out
-}
-
-pub fn touch(path: &Path, text: &str) {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).unwrap();
-    }
-    std::fs::write(path, text).unwrap();
-}
-
-pub fn minimal_root(dir: &Path) -> PathBuf {
-    let root = dir.join("root");
-    std::fs::create_dir_all(&root).unwrap();
-    touch(&root.join("hello.md"), "# Hello\n");
-    root
 }

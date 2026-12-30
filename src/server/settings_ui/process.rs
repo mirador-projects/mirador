@@ -1,5 +1,29 @@
-use super::*;
-use crate::plugin::PluginHostEnv;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::Router;
+use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::middleware;
+use axum::response::Response;
+use axum::routing::{any, get};
+use tower_http::compression::CompressionLayer;
+
+use crate::fsutil::{self, LockMode};
+use crate::instance::{self, RuntimeContext};
+use crate::plugin::{PluginHost, PluginHostEnv};
+use crate::settings_link;
+
+use super::super::asset_routes::with_settings_assets;
+use super::super::boot::shutdown_signal;
+use super::super::http::plain_error;
+use super::super::url::{SETTINGS_LOCK_PATH, SETTINGS_PATH};
+use super::super::{
+    AppState, RunningState, RuntimeSettings, RuntimeSnapshot, log_request, random_nonce,
+};
+use super::editor::settings_page;
+use super::save::{settings_lock, settings_save};
 
 pub(super) struct SettingsProcessLock {
     path: PathBuf,
@@ -25,6 +49,60 @@ impl Drop for SettingsProcessLock {
     fn drop(&mut self) {
         self.file.take();
         let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Rollback guard for the artifacts a settings process publishes between
+/// generating its link and serving.
+///
+/// The guard is created right after the link is generated and dropped on every
+/// exit path that unwinds from the runner, including an early return when the
+/// ready file cannot be written. Dropping it removes the ready/stop files and
+/// the atomic ready temp file, revokes the link only if it still belongs to
+/// this process, and clears the runtime record's settings origin so `instances`
+/// stops reporting the settings process as started. A process killed without
+/// unwinding (for example a crash) cannot run this cleanup.
+pub(super) struct SettingsStartupCleanup {
+    ready_file: PathBuf,
+    stop_path: PathBuf,
+    link_path: PathBuf,
+    expected_hash: Option<String>,
+    origin: Option<(PathBuf, String)>,
+}
+
+impl SettingsStartupCleanup {
+    pub(super) fn new(
+        ready_file: PathBuf,
+        stop_path: PathBuf,
+        link_path: PathBuf,
+        expected_hash: Option<String>,
+    ) -> Self {
+        Self {
+            ready_file,
+            stop_path,
+            link_path,
+            expected_hash,
+            origin: None,
+        }
+    }
+
+    pub(super) fn with_origin(mut self, base_dir: PathBuf, code: String) -> Self {
+        self.origin = Some((base_dir, code));
+        self
+    }
+}
+
+impl Drop for SettingsStartupCleanup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.ready_file);
+        let _ = std::fs::remove_file(fsutil::atomic_temp_path(&self.ready_file));
+        let _ = std::fs::remove_file(&self.stop_path);
+        if let Some(expected_hash) = self.expected_hash.as_deref() {
+            let _ = settings_link::revoke_if_hash(&self.link_path, expected_hash);
+        }
+        if let Some((base_dir, code)) = &self.origin {
+            let _ = instance::update_runtime_settings_origin(base_dir, code, "", None);
+        }
     }
 }
 
@@ -162,12 +240,14 @@ pub(super) fn write_ready_file(
     Ok(())
 }
 
-/// Stop serving when the link expires, a restart is requested, the stop file
-/// appears, or the main instance has been gone for three ticks.
-pub(super) async fn settings_shutdown(
-    restart: Arc<tokio::sync::Notify>,
+/// Stop serving when the link expires, the stop file appears and — for run-unit
+/// settings — a restart is requested or the main instance lock has been gone
+/// for three ticks. The global settings process passes `None` for both and
+/// therefore only watches the stop file and its link expiry.
+async fn settings_shutdown_loop(
+    restart: Option<Arc<tokio::sync::Notify>>,
     stop_path: PathBuf,
-    main_lock: PathBuf,
+    main_lock: Option<PathBuf>,
     expires_unix: u64,
 ) {
     let mut tick = tokio::time::interval(Duration::from_millis(150));
@@ -175,22 +255,48 @@ pub(super) async fn settings_shutdown(
     loop {
         tokio::select! {
             _ = shutdown_signal() => break,
-            _ = restart.notified() => break,
+            _ = wait_for_restart(&restart) => break,
             _ = tick.tick() => {
                 if stop_path.exists() || settings_link::now_unix() >= expires_unix {
                     break;
                 }
-                if instance::runtime_lock_held(&main_lock) {
-                    main_lock_misses = 0;
-                } else {
-                    main_lock_misses += 1;
-                    if main_lock_misses >= 3 {
-                        break;
+                if let Some(main_lock) = &main_lock {
+                    if instance::runtime_lock_held(main_lock) {
+                        main_lock_misses = 0;
+                    } else {
+                        main_lock_misses += 1;
+                        if main_lock_misses >= 3 {
+                            break;
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/// Wait for an optional restart signal; without one the branch never fires.
+async fn wait_for_restart(restart: &Option<Arc<tokio::sync::Notify>>) {
+    match restart {
+        Some(notify) => notify.notified().await,
+        None => std::future::pending::<()>().await,
+    }
+}
+
+/// Run-unit settings process shutdown: restart request, stop file, link expiry
+/// or a gone main instance (three ticks).
+pub(super) async fn settings_shutdown(
+    restart: Arc<tokio::sync::Notify>,
+    stop_path: PathBuf,
+    main_lock: PathBuf,
+    expires_unix: u64,
+) {
+    settings_shutdown_loop(Some(restart), stop_path, Some(main_lock), expires_unix).await;
+}
+
+/// Global settings process shutdown: signal, stop file or link expiry only.
+pub(super) async fn global_settings_shutdown(stop_path: PathBuf, expires_unix: u64) {
+    settings_shutdown_loop(None, stop_path, None, expires_unix).await;
 }
 
 pub async fn run_settings_process(
@@ -202,37 +308,31 @@ pub async fn run_settings_process(
     let _process_lock = SettingsProcessLock::acquire(&lock_path)?;
     let prepared = prepare_settings_run(&base_dir, &record).await?;
     let link_path = prepared.runtime_ctx.link_path();
-    let cleanup_ctx = prepared.runtime_ctx.clone();
     let generated = settings_link::generate_at_path(&link_path)?;
     let generated_hash = settings_link::load_active(&link_path).map(|record| record.hash);
+    let stop_path = instance::settings_stop_path(&base_dir, &record.code);
+    let ready_path = ready_file.clone();
+    let _cleanup =
+        SettingsStartupCleanup::new(ready_file, stop_path.clone(), link_path, generated_hash)
+            .with_origin(base_dir.clone(), record.code.clone());
     let _ = instance::update_runtime_settings_origin(
         &base_dir,
         &record.code,
         &prepared.settings_origin,
         Some(prepared.settings_port),
     );
-    write_ready_file(&ready_file, &prepared.settings_origin, &generated)?;
+    write_ready_file(&ready_path, &prepared.settings_origin, &generated)?;
 
     let app = settings_app(prepared.state);
     let shutdown = settings_shutdown(
         prepared.runtime.restart.clone(),
-        instance::settings_stop_path(&base_dir, &record.code),
+        stop_path,
         PathBuf::from(&record.lock_path),
         generated.expires_unix,
     );
     let result = axum::serve(prepared.listener, app)
         .with_graceful_shutdown(shutdown)
         .await;
-    let _ = std::fs::remove_file(&ready_file);
-    let _ = std::fs::remove_file(instance::settings_stop_path(&base_dir, &record.code));
-    if let Some(expected_hash) = generated_hash.as_deref() {
-        let _ = settings_link::revoke_if_hash(&link_path, expected_hash);
-        let current_link = cleanup_ctx.link_path();
-        if current_link != link_path {
-            let _ = settings_link::revoke_if_hash(&current_link, expected_hash);
-        }
-    }
-    let _ = instance::update_runtime_settings_origin(&base_dir, &record.code, "", None);
     result?;
     Ok(())
 }
@@ -250,8 +350,8 @@ pub(super) async fn bind_settings() -> Option<(tokio::net::TcpListener, u16)> {
 /// routes and cannot share DOM/script access with this origin.
 pub fn settings_app(state: AppState) -> Router {
     let router = Router::new()
-        .route("/settings", get(settings_page).post(settings_save))
-        .route("/settings/lock", any(settings_lock));
+        .route(SETTINGS_PATH, get(settings_page).post(settings_save))
+        .route(SETTINGS_LOCK_PATH, any(settings_lock));
     with_settings_assets(router)
         .fallback(settings_not_found)
         .with_state(state.clone())

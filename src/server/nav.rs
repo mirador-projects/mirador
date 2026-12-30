@@ -4,7 +4,26 @@
 //! Moved out of `server.rs` as part of #170 (nav subdomain). Behaviour,
 //! routes and payload fields are unchanged.
 
-use super::*;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
+use axum::Json;
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
+
+use crate::archive;
+use crate::file_types::{self, FileClass};
+use crate::path_policy::{RelRules, is_contained, normalize_rel_with};
+
+use super::html_files as html_plugin;
+use super::media_files as media_plugin;
+use super::page::error_page;
+use super::routing::handle;
+use super::url::{RouteTarget, UrlSpace, resolve_route};
+use super::{AppState, internal_marker};
 
 /// How many directory levels the initial navigation response contains. The
 /// root's direct children are level 1; a level-3 directory is a placeholder
@@ -59,21 +78,12 @@ struct NavEntry {
 
 fn nav_file_kind(path: &Path) -> &'static str {
     let name = path.file_name().and_then(OsStr::to_str).unwrap_or("");
-    let ext = path
-        .extension()
-        .and_then(OsStr::to_str)
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if ext == "md" || ext == "markdown" {
-        "doc"
-    } else if IMAGE_EXT.contains(&ext.as_str()) {
-        "image"
-    } else if ext == "pdf" {
-        "pdf"
-    } else if is_text_ext(&ext) || is_text_name(name) {
-        "text"
-    } else {
-        "binary"
+    match file_types::class_for_name(name) {
+        FileClass::Markdown => "doc",
+        FileClass::Image => "image",
+        FileClass::Pdf => "pdf",
+        FileClass::Html | FileClass::Xhtml | FileClass::Text => "text",
+        FileClass::Video | FileClass::Audio | FileClass::Binary => "binary",
     }
 }
 
@@ -102,26 +112,10 @@ fn nav_rel_path(root: &Path, path: &Path) -> String {
 /// Split an internal nav path into safe components. Hidden names are ordinary
 /// entries; only traversal and malformed forms are rejected.
 pub(super) fn nav_path_parts(raw: &str) -> Option<Vec<String>> {
-    if raw.is_empty() || raw.len() > NAV_PATH_MAX_LEN {
+    if raw.len() > NAV_PATH_MAX_LEN {
         return None;
     }
-    if raw.contains('\0') || raw.contains('\\') || raw.starts_with('/') {
-        return None;
-    }
-    let mut parts = Vec::new();
-    for segment in raw.split('/') {
-        match segment {
-            "" | "." => continue,
-            ".." => return None,
-            _ => {
-                if cfg!(windows) && segment.contains(':') {
-                    return None;
-                }
-                parts.push(segment.to_string());
-            }
-        }
-    }
-    if parts.is_empty() { None } else { Some(parts) }
+    normalize_rel_with(raw, RelRules::NAVIGATION).ok()
 }
 
 fn nav_active_spine(raw: &str) -> Option<HashSet<String>> {
@@ -287,7 +281,7 @@ fn nav_dir_payload(
         }
     }
     let canonical = std::fs::canonicalize(&path).map_err(|_| StatusCode::NOT_FOUND)?;
-    if !canonical.starts_with(root) {
+    if !is_contained(&canonical, root) {
         return Err(StatusCode::FORBIDDEN);
     }
     let mut partial = false;
@@ -327,7 +321,7 @@ pub(super) async fn nav(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let route = url::resolve_route(&state.roots, uri.path());
+    let route = resolve_route(&state.roots, uri.path());
     let matched = internal_marker(&query) == Some("nav")
         && matches!(
             &route.target,

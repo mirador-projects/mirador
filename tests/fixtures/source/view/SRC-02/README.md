@@ -15,8 +15,6 @@
 
 ## 夹具文件
 
-- `small.rs`：普通源码/高亮基线。
 - `soft.rs`：首行 >4096 字符且含跨行块注释，用于软换行拆行与 hljs span 闭合重开。
 - `emphasis.md`：按行高亮 Markdown 的对照样例。
-- `longline.txt`：简单超长行。
 - 测试期临时生成：`chunk.txt`、`exact500.txt`、`lines499.txt`、`lines500-nonl.txt`、`large450.txt`、`smallmany.txt`、`exact256k.txt`、`exact256k-plus.txt`、`idle-big.rs`、`worker-big.rs`、`tall.txt` 等。

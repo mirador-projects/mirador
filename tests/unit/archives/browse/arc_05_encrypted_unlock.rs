@@ -658,6 +658,88 @@ async fn unlock_endpoint_json_contract_validation_and_route_order() {
 }
 
 #[tokio::test]
+async fn unlock_field_length_boundaries_and_native_empty_password() {
+    let root = fixture_root("ARC-05");
+    let router = app(state(&root));
+    let endpoint = "/_archive?__mirador=archive";
+
+    // `path` up to 8192 bytes passes field validation and then misses as a
+    // normal target; 8193 bytes is rejected as a malformed archive path.
+    let path_at_limit = format!("{}.zip/", "a".repeat(8187));
+    assert_eq!(path_at_limit.len(), 8192);
+    let (status, _, body) = post_form(
+        &router,
+        endpoint,
+        &form_body(&path_at_limit, "secret"),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&body).unwrap()["message"],
+        "压缩包不存在或已移动"
+    );
+    let path_over = format!("{}.zip/", "a".repeat(8188));
+    assert_eq!(path_over.len(), 8193);
+    let (status, _, body) =
+        post_form(&router, endpoint, &form_body(&path_over, "secret"), true).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&body).unwrap()["message"],
+        "压缩包路径不正确"
+    );
+
+    // `query` is limited to 4096 printable ASCII bytes; the exact limit reaches
+    // unlock and is preserved in the redirect, one byte over or non-ASCII is
+    // rejected as a bad address.
+    let query_at_limit = format!("q={}", "a".repeat(4094));
+    assert_eq!(query_at_limit.len(), 4096);
+    let (status, _, body) = post_form(
+        &router,
+        endpoint,
+        &form_body_with_query("encrypted.zip/", &query_at_limit, "secret"),
+        true,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let value: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(value["status"], "ready", "{body}");
+    assert_eq!(
+        value["redirect"],
+        format!("/encrypted.zip/?{query_at_limit}"),
+        "{body}"
+    );
+    let query_over = format!("q={}", "a".repeat(4095));
+    assert_eq!(query_over.len(), 4097);
+    for bad_query in [query_over.as_str(), "q=中文"] {
+        let (status, _, body) = post_form(
+            &router,
+            endpoint,
+            &form_body_with_query("encrypted.zip/", bad_query, "secret"),
+            true,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad_query}: {body}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap()["message"],
+            "地址格式不正确",
+            "{bad_query}: {body}"
+        );
+    }
+
+    // Native HTML form with an empty password re-renders the prompt in place
+    // with the validation message, sets no cookie and leaks no entry content.
+    let (status, headers, html) =
+        post_form(&router, endpoint, &form_body("encrypted.zip/", ""), false).await;
+    assert_eq!(status, StatusCode::OK, "{html}");
+    assert!(header(&headers, "content-type").starts_with("text/html"));
+    assert!(html.contains("archive-unlock-dialog"), "{html}");
+    assert!(html.contains("请输入密码"), "{html}");
+    assert!(!html.contains("secret payload"), "{html}");
+    assert_eq!(header_values(&headers, "set-cookie").len(), 0);
+}
+
+#[tokio::test]
 async fn unlock_pass_referer_refresh_and_direct_reentry_control_reuse() {
     let root = fixture_root("ARC-05");
     let router = app(state(&root));

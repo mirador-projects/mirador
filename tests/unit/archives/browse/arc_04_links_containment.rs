@@ -304,6 +304,49 @@ fn non_unix_skips_symlinks_but_keeps_in_root_hardlinks() {
     }
 }
 
+#[cfg(not(unix))]
+#[test]
+fn non_unix_skip_counts_cover_zip_and_7z() {
+    // The Windows integration branch cannot run in CI (Windows job only runs
+    // cargo test); assert the same ZIP/7z skip counters in the unit target.
+    let root = fixture_root("ARC-04");
+    let store = ArchiveStore::new();
+    for (name, skipped, entries) in [
+        (
+            "trusted-links.zip",
+            SkippedEntries {
+                symlinks: 4,
+                hardlinks: 0,
+                special: 4,
+            },
+            12,
+        ),
+        (
+            "trusted-links.7z",
+            SkippedEntries {
+                symlinks: 4,
+                hardlinks: 0,
+                special: 1,
+            },
+            10,
+        ),
+    ] {
+        let extracted = store.get(&archive_request(&root.join(name))).unwrap();
+        assert_eq!(extracted.entries, entries, "{name}");
+        assert_eq!(extracted.skipped, skipped, "{name}");
+        assert!(
+            fs::symlink_metadata(extracted.root.join("alias.md")).is_err(),
+            "{name}: in-root symlink is skipped"
+        );
+        assert!(
+            fs::read_to_string(extracted.root.join("docs/ok.md"))
+                .unwrap()
+                .contains("Safe entry"),
+            "{name}: regular files survive"
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn tar_symlinks_are_relative_to_the_entry_parent_and_stay_in_root() {
@@ -808,8 +851,8 @@ fn writes_refuse_to_traverse_or_overwrite_materialized_symlinks() {
 
     // Case alias of an existing symlink: on a case-insensitive filesystem the
     // guard refuses to write through the link; on a case-sensitive filesystem
-    // the names are distinct entries and extraction succeeds; Windows rejects
-    // the duplicate key before any write.
+    // the names are distinct entries and extraction succeeds. Windows is
+    // covered by ARC-03's case-only duplicate-path unit case.
     let probe = dir.path().join("case-probe");
     fs::write(&probe, "x").unwrap();
     let case_insensitive = probe.with_file_name("CASE-PROBE").exists();
@@ -837,13 +880,7 @@ fn writes_refuse_to_traverse_or_overwrite_materialized_symlinks() {
             }
         });
         let request = archive_request(&archive);
-        if cfg!(windows) {
-            let error = store.get(&request).unwrap_err();
-            assert!(
-                error.message.contains("重复路径"),
-                "windows {variant}: {error}"
-            );
-        } else if case_insensitive {
+        if case_insensitive {
             let error = store.get(&request).unwrap_err();
             assert!(
                 error.message.contains("经过软链接"),

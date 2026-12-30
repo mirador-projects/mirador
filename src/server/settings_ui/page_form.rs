@@ -1,4 +1,23 @@
-use super::*;
+use std::collections::HashMap;
+use std::path::Path;
+
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::Response;
+
+use crate::html_escape::escape_html;
+use crate::instance;
+use crate::settings;
+
+use super::super::http::json_response;
+use super::super::page::{error_page, icon};
+use super::super::settings_help;
+use super::super::url::SETTINGS_CLEAN_URL;
+use super::super::{AppState, RuntimeSettings};
+use super::editor::{EditorValues, render_settings_page};
+use super::form::{settings_checked, settings_field_value};
+use super::form_helpers::{PathPickerInput, is_uploaded_tls_path, path_picker_html};
+use super::plugins::plugin_summary_html;
+use super::roots::{is_root_error_field, roots_editor_html};
 
 /// The confirmation dialog a failed settings save belongs to.
 #[derive(Clone, Copy)]
@@ -46,7 +65,7 @@ impl SaveFailure<'_> {
     ) -> Response {
         let resolved = field
             .map(str::to_string)
-            .or_else(|| settings_error_field(message).map(str::to_string));
+            .or_else(|| settings_error_field(message));
         if self.json {
             return save_json_error_field(message, resolved.as_deref(), dialog, status);
         }
@@ -103,7 +122,8 @@ pub(super) fn save_json_error(
     dialog: SaveErrorDialog,
     status: StatusCode,
 ) -> Response {
-    save_json_error_field(message, settings_error_field(message), dialog, status)
+    let field = settings_error_field(message);
+    save_json_error_field(message, field.as_deref(), dialog, status)
 }
 
 /// JSON save failure with an explicit field (structured root-list errors keep
@@ -141,47 +161,51 @@ pub(super) async fn settings_save_early_error(
 
 /// Map a server-side settings error back to the form field that caused it, so
 /// the page can mark, reveal and focus that field from inside the open dialog.
-/// The form owns validation for most values; these mappings cover the checks
-/// that only the server can perform (ports, TLS, plugin revision) and the
-/// server-side echoes of client checks. Root-list errors carry their own
-/// dynamic `root_name_{id}` / `root_path_{id}` / `root_rows` field instead.
-pub(super) fn settings_error_field(message: &str) -> Option<&'static str> {
-    const FIELDS: &[(&str, &str)] = &[
-        ("TLS 证书不能既填", "tls_cert_path"),
-        ("TLS 私钥不能既填", "tls_key_path"),
-        ("TLS 证书路径", "tls_cert_path"),
-        ("TLS 私钥路径", "tls_key_path"),
-        ("不要同时选择 TLS", "tls_cert_path"),
-        ("启用 TLS", "tls_cert_path"),
-        ("TLS 配置无效", "tls_cert_path"),
-        ("无法创建 TLS", "tls_cert_path"),
-        ("无法保存 TLS 证书", "tls_cert_path"),
-        ("无法保存 TLS 私钥", "tls_key_path"),
-        ("监听地址", "host"),
-        ("端口必须", "port"),
-        ("无法监听", "port"),
-        ("--max-preview", "max_preview_value"),
-        ("--export-max-bytes", "export_max_bytes_value"),
-        ("--archive-max-bytes", "archive_max_bytes_value"),
-        (
-            "--archive-max-extracted-bytes",
-            "archive_max_extracted_bytes_value",
-        ),
-        ("--archive-max-entry-bytes", "archive_max_entry_bytes_value"),
-        ("--archive-cache-bytes", "archive_cache_bytes_value"),
-        ("--folder-zip-max-bytes", "folder_zip_max_bytes_value"),
-        ("--format-max-output-bytes", "format_max_output_bytes_value"),
-        ("格式化器上传上限", "format_max_upload_bytes_value"),
-        ("压缩包最多条目数", "archive_max_entries"),
-        ("格式化并发数", "format_max_concurrency"),
-        ("导出最大页数", "export_max_pages"),
-        ("导出最大深度", "export_max_depth"),
-        ("压缩包最大嵌套深度", "archive_max_depth"),
-    ];
+///
+/// Run-unit form errors carry their field structurally through
+/// [`super::roots::SettingsFormError`] (and dynamic root fields through the
+/// same type); this lookup is only the fallback for messages that arrive
+/// without structured context. Today that is mainly the global formatter
+/// save, whose messages reach `global_error_payload` as plain strings. The
+/// formatter patterns below are exact prefix/suffix matches, and only
+/// `[A-Za-z0-9_-]` command names are echoed into a field name.
+pub(super) fn settings_error_field(message: &str) -> Option<String> {
+    if let Some(field) = formatter_error_field(message) {
+        return Some(field);
+    }
+    const FIELDS: &[(&str, &str)] = &[("格式化器上传上限", "format_max_upload_bytes_value")];
     FIELDS
         .iter()
         .find(|(needle, _)| message.contains(needle))
-        .map(|(_, field)| *field)
+        .map(|(_, field)| (*field).to_string())
+}
+
+/// Formatter-save messages that currently reach the UI without a structured
+/// field. Structured propagation from `formatter_paths_from_form` and
+/// `validate_formatter_upload_sizes` is the follow-up; these prefixes/suffixes
+/// derive `formatter_path_<command>` (or the upload-limit input) so the
+/// confirmation dialog can already link to the right row.
+fn formatter_error_field(message: &str) -> Option<String> {
+    if message.starts_with("可执行文件超过上传上限") {
+        return Some("format_max_upload_bytes_value".to_string());
+    }
+    let command = message
+        .strip_prefix("不支持的格式化工具：")
+        .or_else(|| message.strip_suffix(" 的路径格式不正确"))
+        .or_else(|| message.strip_suffix(" 的路径必须是服务器上的绝对路径"))
+        .or_else(|| {
+            message
+                .strip_prefix("格式化器 ")
+                .and_then(|rest| rest.strip_suffix(" 不能既填路径又上传文件，请刷新页面后重试。"))
+        })?;
+    if command.is_empty()
+        || !command
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    {
+        return None;
+    }
+    Some(format!("formatter_path_{command}"))
 }
 
 fn normalize_display_path(path: &Path) -> String {
@@ -243,7 +267,7 @@ pub(super) fn settings_dialogs_html(
         .and_then(|(message, field)| {
             field
                 .map(str::to_string)
-                .or_else(|| settings_error_field(message).map(str::to_string))
+                .or_else(|| settings_error_field(message))
         })
         .map(|field| format!(" data-confirm-field=\"{field}\""))
         .unwrap_or_default();
@@ -550,7 +574,7 @@ pub(super) fn settings_tls_section(input: &SettingsFormInput<'_>) -> String {
 
 pub(super) fn settings_form_html(input: &SettingsFormInput<'_>) -> String {
     format!(
-        "<form class=\"settings-form\" method=\"post\" enctype=\"multipart/form-data\" action=\"/settings?__mirador=settings\">{csrf}\
+        "<form class=\"settings-form\" method=\"post\" enctype=\"multipart/form-data\" action=\"{settings_action}\">{csrf}\
          {service}\
          {content}\
          {export}\
@@ -565,6 +589,7 @@ pub(super) fn settings_form_html(input: &SettingsFormInput<'_>) -> String {
          <button class=\"action\" type=\"submit\" name=\"action\" value=\"save\">保存</button>\
          <button class=\"action primary\" type=\"submit\" name=\"action\" value=\"restart\">保存并重启</button></div></form>",
         csrf = input.csrf,
+        settings_action = SETTINGS_CLEAN_URL,
         service = settings_service_section(input),
         content = settings_content_section(input),
         export = settings_export_section(input),

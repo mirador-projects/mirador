@@ -113,6 +113,24 @@ export const feature = {
         ].join('\n'),
       );
       await writeFile(join(canonicalCfg, 'run', 'corrupt.toml'), 'not = [valid');
+      const legacyRecordPath = join(canonicalCfg, 'run', 'oldroot1.toml');
+      await writeFile(
+        legacyRecordPath,
+        [
+          'code = "oldroot1"',
+          'profile = "oldroot"',
+          'pid = 999998',
+          'started_unix = 1',
+          'version = "test"',
+          `root = ${JSON.stringify(root)}`,
+          `lock_path = ${JSON.stringify(join(canonicalCfg, 'run', 'locks', 'oldroot1.lock'))}`,
+          'main_origin = "http://127.0.0.1:1"',
+          'main_port = 1',
+          'settings_origin = ""',
+          '',
+        ].join('\n'),
+      );
+      await writeFile(join(canonicalCfg, 'run', 'locks', 'oldroot1.lock'), '');
       await writeFile(join(canonicalCfg, 'run', 'leftover.toml.tmp'), 'partial');
       await writeFile(join(canonicalCfg, 'run', 'orphan.link.toml'), 'orphan');
       await writeFile(join(canonicalCfg, 'run', 'orphan.link.lock'), 'orphan');
@@ -126,12 +144,13 @@ export const feature = {
       t.eq('dead runtime record is removed', existsSync(join(canonicalCfg, 'run', 'dead2345.toml')), false);
       t.eq('dead runtime lock is removed', existsSync(deadLock), false);
       t.eq('corrupt runtime TOML is removed', existsSync(join(canonicalCfg, 'run', 'corrupt.toml')), false);
+      t.eq('legacy single-root runtime record is removed', existsSync(legacyRecordPath), false);
       t.eq('run temp file is removed', existsSync(join(canonicalCfg, 'run', 'leftover.toml.tmp')), false);
       t.eq('orphan legacy link is removed', existsSync(join(canonicalCfg, 'run', 'orphan.link.toml')), false);
       t.eq('orphan link sibling lock is removed', existsSync(join(canonicalCfg, 'run', 'orphan.link.lock')), false);
       t.eq('orphan plain lock is kept', existsSync(join(canonicalCfg, 'run', 'orphan.lock')), true);
       t.eq('unrelated run file is kept', existsSync(join(canonicalCfg, 'run', 'orphan-note.txt')), true);
-      t.eq('old-code restart request is removed as a malformed TOML', existsSync(join(canonicalCfg, 'run', 'dead2345.restart.toml')), false);
+      t.eq('dead-code restart request is removed even though its TOML is valid', existsSync(join(canonicalCfg, 'run', 'dead2345.restart.toml')), false);
       t.eq('live runtime record is kept', existsSync(join(canonicalCfg, 'run', `${liveCode}.toml`)), true);
       t.eq('live legacy link is kept', existsSync(join(canonicalCfg, 'run', `${liveCode}.link.toml`)), true);
       t.eq('live legacy link lock is kept', existsSync(join(canonicalCfg, 'run', `${liveCode}.link.lock`)), true);

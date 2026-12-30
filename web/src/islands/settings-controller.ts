@@ -1,5 +1,4 @@
 import {
-  SaveErrorPayload,
   SaveSuccessOutcome,
   showSessionEnded,
   SaveOutcome,
@@ -123,7 +122,10 @@ export class SettingsController extends SettingsSession {
         cancelButton.disabled = false;
       if (gotoButton) gotoButton.disabled = false;
     }
-    if (!outcome) return;
+    if (!outcome) {
+      this.keepUnlocked = false;
+      return;
+    }
     if (outcome.ok) {
       if (action === "save") {
         this.afterSaveSuccess(outcome);
@@ -132,6 +134,8 @@ export class SettingsController extends SettingsSession {
       window.location.assign(outcome.redirect);
       return;
     }
+    // A rejected save must not keep the page from locking when the user leaves.
+    this.keepUnlocked = false;
     this.handleServerError(outcome.payload);
   }
 
@@ -302,7 +306,6 @@ export class SettingsController extends SettingsSession {
   bindSubmit(): void {
     this.form?.addEventListener("submit", (event) => {
       event.preventDefault();
-      this.keepUnlocked = true;
       if (!this.form || this.saving) return;
       this.syncSizeInputs();
       if (this.validateAll()) return;

@@ -25,13 +25,13 @@ integration: tests/integration/delivery/build.mjs
 | JS 基线 | 构建 target/前端 API | target 固定 chrome111；超出 111 的 API 被拦截 | 静态门禁 |
 | 色板一致性 | 六套色板 × 系统/手动深色 | 两套深色逐项一致；打印回落浅色；无旧 `data-style` | 静态门禁 |
 | 111 探测 | 真实 Chrome + probe.html | 111 profile 全部硬检查通过 | 集成（真实浏览器） |
-| 109/105 回退 | 固定旧 Chromium（CI） | 缺少 color-mix/dvh 时回退值仍正确 | CI baseline job |
+| 109/105 回退 | 固定旧 Chromium（CI） | 缺少 color-mix/dvh 时回退值仍正确 | CI（baseline job） |
 | 扫描范围 | 样式/TS/构建配置 | 修改样式或脚本后门禁能捕获回归 | 静态 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/delivery/build/DLV-03/README.md`](../../../../tests/fixtures/delivery/build/DLV-03/README.md) 与 `root/probe.html`。
-- 单元测试：`tests/unit_delivery.rs::build::dlv_03_baseline_gates`（门禁脚本、profile、target、CI/run-all 接线、旧路径不存在）。
+- 单元测试：`tests/unit_delivery.rs::build::dlv_03_baseline_gates`（门禁脚本、profile、target、CI/run-all 接线、旧路径不存在：脚本不引用且文件系统不存在）。
 - 集成测试：`tests/integration/delivery/build.mjs` 的 `DLV-03`（真实运行 CSS/JS 门禁与 111 探针）。
 - 实现入口：[`web/build.mjs`](../../../../web/build.mjs)、[`tests/check-css-baseline.mjs`](../../../../tests/check-css-baseline.mjs)、[`tests/check-js-baseline.mjs`](../../../../tests/check-js-baseline.mjs)、[`tests/baseline-probe.mjs`](../../../../tests/baseline-probe.mjs)、[`.github/workflows/ci.yml`](../../../../.github/workflows/ci.yml)。
 

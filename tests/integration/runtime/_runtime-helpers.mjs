@@ -8,42 +8,17 @@ import { join } from 'node:path';
 import net from 'node:net';
 import https from 'node:https';
 import { sleep } from '../../support/harness.mjs';
+import {
+  parseArrayTableSection,
+  parseRootBlocks,
+  parseTomlFlat,
+  parseTomlValue,
+  runtimeDir,
+  runtimeRecordPath,
+} from '../../support/runtime-contract.mjs';
 
 export { sleep };
-
-export function parseTomlValue(raw) {
-  if (raw.startsWith('"') && raw.endsWith('"')) {
-    try {
-      return JSON.parse(raw);
-    } catch {
-      return raw.slice(1, -1);
-    }
-  }
-  if (raw === 'true') return true;
-  if (raw === 'false') return false;
-  if (/^-?\d+$/.test(raw)) return Number(raw);
-  return raw;
-}
-
-/** Parse top-level `key = value` pairs; nested tables are skipped. */
-export function parseTomlFlat(text) {
-  const out = {};
-  let section = '';
-  for (const rawLine of String(text).split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const table = /^\[(.+)\]$/.exec(line);
-    if (table) {
-      section = table[1];
-      continue;
-    }
-    if (section) continue;
-    const match = /^([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(line);
-    if (!match) continue;
-    out[match[1]] = parseTomlValue(match[2].trim());
-  }
-  return out;
-}
+export { parseTomlFlat, parseTomlValue };
 
 export function runCli(binary, args, env = {}) {
   return spawnSync(binary, args, {
@@ -106,48 +81,12 @@ export async function waitFor(probe, { timeout = 8000, interval = 50 } = {}) {
   return null;
 }
 
-/** Parse ordered roots from either `[roots]` (settings) or `[[roots]]` (runtime records). */
-export function parseRootBlocks(text) {
-  const roots = [];
-  let mode = null;
-  let current = null;
-  for (const rawLine of String(text).split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    if (/^\[\[roots\]\]$/.test(line)) {
-      mode = 'array';
-      current = {};
-      roots.push(current);
-      continue;
-    }
-    const table = /^\[([^\[\]]+)\]$/.exec(line);
-    if (table) {
-      mode = table[1] === 'roots' ? 'map' : null;
-      current = null;
-      continue;
-    }
-    if (mode === 'array' && current) {
-      const match = /^([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(line);
-      if (match) current[match[1]] = parseTomlValue(match[2].trim());
-    } else if (mode === 'map') {
-      const match = /^(.*?)\s*=\s*(.*)$/.exec(line);
-      if (!match) continue;
-      let name = match[1].trim();
-      if (name.startsWith('"') && name.endsWith('"')) {
-        try { name = JSON.parse(name); } catch { name = name.slice(1, -1); }
-      } else if (name.startsWith("'") && name.endsWith("'")) {
-        name = name.slice(1, -1);
-      }
-      roots.push({ name, path: parseTomlValue(match[2].trim()) });
-    }
-  }
-  return roots;
-}
+export { parseRootBlocks, parseArrayTableSection } from '../../support/runtime-contract.mjs';
 
 export async function readRecords(configDir) {
   let names = [];
   try {
-    names = (await readdir(join(configDir, 'run'))).filter(
+    names = (await readdir(runtimeDir(configDir))).filter(
       (name) => name.endsWith('.toml') && !name.endsWith('.link.toml') && !name.endsWith('.restart.toml'),
     );
   } catch {
@@ -156,11 +95,12 @@ export async function readRecords(configDir) {
   const records = [];
   for (const name of names) {
     try {
-      const text = await readFile(join(configDir, 'run', name), 'utf8');
+      const text = await readFile(join(runtimeDir(configDir), name), 'utf8');
       const record = parseTomlFlat(text);
       if (record.code) {
         const roots = parseRootBlocks(text);
         record.roots = roots;
+        record.effectiveRoots = parseArrayTableSection(text, 'effective.roots');
         record.root = roots.length === 1 ? roots[0].path : null;
         record.__file = name;
         record.__text = text;
@@ -173,10 +113,11 @@ export async function readRecords(configDir) {
 
 export async function readRecord(configDir, code) {
   try {
-    const text = await readFile(join(configDir, 'run', `${code}.toml`), 'utf8');
+    const text = await readFile(runtimeRecordPath(configDir, code), 'utf8');
     const record = parseTomlFlat(text);
     const roots = parseRootBlocks(text);
     record.roots = roots;
+    record.effectiveRoots = parseArrayTableSection(text, 'effective.roots');
     record.root = roots.length === 1 ? roots[0].path : null;
     record.__text = text;
     return record;

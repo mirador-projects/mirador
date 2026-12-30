@@ -1,15 +1,15 @@
 import { pushLayer } from '../ui/layers';
 import type { IslandCleanup } from '../types';
+import {
+  actionMenus,
+  isActionMenuOpen,
+  revealActionMenuBody,
+  setActionMenuOpen,
+  type ActionMenu,
+} from './action-menu';
 
-function closeMenu(button: HTMLElement, panel: HTMLElement): void {
-  panel.hidden = true;
-  button.setAttribute('aria-expanded', 'false');
-}
-
-function mountMenu(wrap: HTMLElement, id: string): IslandCleanup {
-  const button = wrap.querySelector<HTMLElement>('.more-btn');
-  const panel = wrap.querySelector<HTMLElement>('.more-panel');
-  if (!button || !panel) return () => {};
+function mountMenu(menu: ActionMenu, id: string): IslandCleanup {
+  const { wrap, button, panel } = menu;
 
   let closeTimer = 0;
   let offLayer: (() => void) | null = null;
@@ -17,15 +17,13 @@ function mountMenu(wrap: HTMLElement, id: string): IslandCleanup {
     window.clearTimeout(closeTimer);
     offLayer?.();
     offLayer = null;
-    closeMenu(button!, panel!);
+    setActionMenuOpen(menu, false);
   }
   function open(): void {
-    // The action slot inside the popup must never stay hidden from a stale
-    // collapsed/expanded rebind; opening the menu always reveals it.
-    const slot = panel!.querySelector<HTMLElement>('.page-actions');
-    if (slot) slot.hidden = false;
-    panel!.hidden = false;
-    button!.setAttribute('aria-expanded', 'true');
+    // Content owners move items into the menu body; opening only flips the
+    // explicit menu state (panel hidden / aria-expanded / data-menu-open).
+    revealActionMenuBody(menu);
+    setActionMenuOpen(menu, true);
     offLayer = pushLayer({
       id,
       contains: (target) => wrap.contains(target),
@@ -35,7 +33,7 @@ function mountMenu(wrap: HTMLElement, id: string): IslandCleanup {
 
   const onButtonClick = (): void => {
     window.clearTimeout(closeTimer);
-    if (panel!.hidden) open();
+    if (!isActionMenuOpen(menu)) open();
     else close();
   };
 
@@ -56,6 +54,7 @@ function mountMenu(wrap: HTMLElement, id: string): IslandCleanup {
   };
   button.addEventListener('click', onButtonClick);
   panel.addEventListener('click', onPanelClick);
+  setActionMenuOpen(menu, false);
 
   let disposed = false;
   return () => {
@@ -71,8 +70,8 @@ function mountMenu(wrap: HTMLElement, id: string): IslandCleanup {
 /// action menus in directory listings.
 export function mountMore(): IslandCleanup {
   const cleanups: IslandCleanup[] = [];
-  document.querySelectorAll<HTMLElement>('.more-menu').forEach((wrap, index) => {
-    cleanups.push(mountMenu(wrap, `more-${index}`));
+  actionMenus(document).forEach((menu, index) => {
+    cleanups.push(mountMenu(menu, `more-${index}`));
   });
   let disposed = false;
   return () => {

@@ -1,0 +1,37 @@
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 53 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.33s
+test result: ok. 56 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.89s
+test result: ok. 74 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.19s
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.46s
+test result: ok. 85 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+test result: ok. 68 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 5.54s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+test result: ok. 78 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+feature map OK: 13 categories, 21 subcategories, 93 features, 1594 branch rows, 93 integration scenarios
+source contracts OK (471 checks)
+doc links: ok (2436 checked)
+code standards: ok（生产文件170个、测试文件270个、生产函数2275个；超限文件0项、超限函数0项，与基线一致）
+  ok   BRW-03 metadata failures: empty state present
+  ok   BRW-03 metadata failures: state attributes
+  ok   BRW-03 metadata failures: copy contains <h1 id="empty-title">目录内容未显示</h1>
+  ok   BRW-03 metadata failures: copy contains <p class="empty-desc">暂无可显示的内容。</p>
+  ok   BRW-03 metadata failures: copy contains <span>2 项未显示</span>
+  ok   BRW-03 metadata failures: copy contains data-icon="info"
+  ok   BRW-03 metadata failures: folder icon (never the error red icon)
+  ok   BRW-03 metadata failures: empty state replaces table header/list
+  ok   BRW-03 metadata failures: parent action
+  ok   BRW-03 metadata failures: parent scene
+  ok   BRW-03 metadata failures: no home action
+  ok   performance budgets passed
+Features: 93  assertions: 10211 passed, 0 failed, 0 with zero assertions, 0 failed
+performance budgets passed
+PASS=7 FAIL=0
+ALL LOCAL CHECKS PASSED
+EXIT:0

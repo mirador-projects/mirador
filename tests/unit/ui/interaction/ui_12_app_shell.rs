@@ -445,3 +445,29 @@ fn page_islands(html: &str) -> Vec<&str> {
         .split_whitespace()
         .collect()
 }
+
+#[test]
+fn no_js_feature_artifacts_are_removed() {
+    // The removed no-JS degradation feature (UI-08) must not leave a spec,
+    // fixture, unit module or integration helper behind in the feature tree.
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let taxonomy = std::fs::read_to_string(repo.join("tests/feature-taxonomy.json"))
+        .expect("feature taxonomy");
+    assert!(
+        !taxonomy.contains("UI-08"),
+        "UI-08 still registered in taxonomy"
+    );
+    for path in [
+        "docs/features/ui/shell/UI-08.md",
+        "docs/features/ui/interaction/UI-08.md",
+        "tests/fixtures/ui/shell/UI-08",
+        "tests/fixtures/ui/interaction/UI-08",
+        "tests/integration/ui/_interaction-08.mjs",
+        "tests/unit/ui/shell/ui_08_no_js.rs",
+    ] {
+        assert!(
+            !repo.join(path).exists(),
+            "removed no-JS feature artifact still exists: {path}"
+        );
+    }
+}

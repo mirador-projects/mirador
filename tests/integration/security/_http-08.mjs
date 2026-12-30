@@ -12,9 +12,8 @@ import {
   head,
   header,
   httpRequest,
+  SVG_SANDBOX_CSP,
 } from './_http-helpers.mjs';
-
-const SVG_CSP = 'sandbox allow-top-navigation-by-user-activation';
 
 export async function runSec08(t, ctx) {
   const root = ctx.fixtureRoot;
@@ -342,7 +341,7 @@ export async function runSec08(t, ctx) {
     t.eq('SEC-08 image no CSP', hasHeader(subImage.headers, 'content-security-policy'), false);
     const svg = await get(main.port, '/evil.svg', { headers: { Accept: 'text/html' } });
     t.eq('SEC-08 svg MIME', header(svg.headers, 'content-type'), 'image/svg+xml');
-    t.eq('SEC-08 svg CSP', header(svg.headers, 'content-security-policy'), SVG_CSP);
+    t.eq('SEC-08 svg CSP', header(svg.headers, 'content-security-policy'), SVG_SANDBOX_CSP);
     t.eq('SEC-08 svg exact length', header(svg.headers, 'content-length'), String(svg.body.length));
     t.eq('SEC-08 svg no-store', header(svg.headers, 'cache-control'), 'no-store');
     t.eq('SEC-08 svg nosniff', header(svg.headers, 'x-content-type-options'), 'nosniff');

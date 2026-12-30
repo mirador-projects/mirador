@@ -11,6 +11,7 @@ import {
   openGroup,
   openPage,
   openRunSession,
+  postJson,
   realpath,
   setValue,
   waitFor,
@@ -167,6 +168,15 @@ export const set11 = {
         try {
           t.eq('settings island mounts for SET-11', await waitMounted(page), true);
           await openGroup(page, '服务');
+          const helpCopy = await page.evaluate(`(() => ({
+            root: document.getElementById('settings-help-root')?.textContent || '',
+            host: document.getElementById('settings-help-host')?.textContent || '',
+          }))()`);
+          t.includes('root help explains multi-root selection', helpCopy.root, '有多个根时，先选择目录再进入');
+          t.includes('root help keeps the default root name', helpCopy.root, '启动时所在目录（名称 default）');
+          t.includes('root help recommends a per-root read-only directory', helpCopy.root, '每个根使用单独的只读资料目录');
+          t.includes('root help lists name rules and the 24 character limit', helpCopy.root, '长度不超过 24 个字符');
+          t.includes('listening-scope help covers all roots', helpCopy.host, '局域网设备可读取所有根目录（含隐藏文件与 .git）');
           const initial = await rootState(page);
           t.eq('single-root editor renders one row, headers, placeholders, disabled delete and add button', {
             editor: initial.editor,
@@ -404,6 +414,36 @@ export const set11 = {
         } finally {
           await closePage(page);
         }
+
+        // Legacy/empty root forms over the JSON HTTP path: the server is the
+        // authority for zero rows, old `root` compatibility and its field map.
+        const formsSession = await openRunSession(server);
+        const formsClean = formsSession.clean;
+        const formsCookie = formsSession.cookie;
+        const formsHtml = (await fetchText(formsClean, { headers: { cookie: formsCookie } })).text;
+        const baseValues = formValues(formsHtml);
+        for (const key of Object.keys(baseValues)) {
+          if (key.startsWith('root_name_') || key.startsWith('root_path_')) delete baseValues[key];
+        }
+        const zero = await postJson(formsClean, formsCookie, { ...baseValues, action: 'save' });
+        t.eq('zero root rows are rejected with the group-level root_rows error', [
+          zero.status, zero.body?.ok, zero.body?.error, zero.body?.field,
+        ], [400, false, '至少保留一个根目录。', 'root_rows']);
+        const legacyBad = await postJson(formsClean, formsCookie, {
+          ...baseValues, action: 'save', root: join(ctx.fixtureTempDir, 'set-11-missing-legacy'),
+        });
+        t.eq('legacy root path error maps to root_path_0', [
+          legacyBad.status, legacyBad.body?.field, (legacyBad.body?.error || '').includes('根目录不存在或无法访问'),
+        ], [400, 'root_path_0', true]);
+        // Use a distinct valid directory so the assertion proves the legacy
+        // field's path was mapped (not merely that some `default` key exists).
+        const legacy = await postJson(formsClean, formsCookie, { ...baseValues, action: 'save', root: altRoot });
+        const legacyToml = await readSettings();
+        const legacyBlock = (legacyToml.match(/\[roots\]([\s\S]*?)(?:\n\[|$)/) || ['', ''])[1];
+        const legacyDefault = (legacyBlock.match(/^"?default"?\s*=\s*"([^"]*)"/m) || [])[1] || null;
+        t.eq('legacy single root form saves as the default root', [
+          legacy.status, legacy.body?.ok, legacyDefault,
+        ], [200, true, altRoot]);
       },
     );
 
@@ -705,11 +745,24 @@ export const set11 = {
         }, { timeout: 10000, interval: 120 });
         t.eq('1→2 restart serves both prefixed roots and retires the old unprefixed URL', applied, true);
         const toml = await readSettings();
+        const rootsBlock = (toml.match(/\[roots\]([\s\S]*?)(?:\n\[|$)/) || ['', ''])[1];
+        const rootEntry = (name) => {
+          const match = rootsBlock.match(new RegExp(`^"?${name}"?\\s*=\\s*"([^"]*)"`, 'm'));
+          return match ? match[1] : null;
+        };
         t.eq('restart persisted two ordered roots under [roots] only', {
           hasRoots: toml.includes('[roots]'),
-          order: toml.indexOf('default') !== -1 && toml.indexOf('default') < toml.indexOf('second'),
+          order: rootsBlock.indexOf('default') !== -1 && rootsBlock.indexOf('default') < rootsBlock.indexOf('second'),
+          defaultPath: rootEntry('default'),
+          secondPath: rootEntry('second'),
           hasLegacy: /\nroot\s*=/.test(toml),
-        }, { hasRoots: true, order: true, hasLegacy: false });
+        }, {
+          hasRoots: true,
+          order: true,
+          defaultPath: await realpath(ctx.fixtureRoot),
+          secondPath: await realpath(secondRoot),
+          hasLegacy: false,
+        });
         const after = await openRunSession(server);
         const afterHtml = (await fetchText(after.clean, { headers: { cookie: after.cookie } })).text;
         t.eq('restarted multi-root page shows both running roots and no pending restart', {

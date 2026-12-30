@@ -6,6 +6,8 @@ import './styles/m3-components.css';
 import './styles/tables.css';
 import './styles/settings.css';
 import './styles/format.css';
+import './styles/media.css';
+import './styles/archive.css';
 import './styles/palettes-dark.css';
 import './styles/loading.css';
 import './styles/skeleton.css';
@@ -23,6 +25,10 @@ import { bootShell } from './shell/app-shell';
 import { initHistoryBack, initRipple } from './shell/page-ui';
 import { mountTitleTooltip } from './shell/title-tooltip';
 
+/**
+ * Direct (non-shell) pages keep the full legacy page behaviour: navigation
+ * loading overlay, table layout runtime, ripple and error-page history back.
+ */
 function bootLegacy(runtime: IslandRuntime): void {
   installNavigationLoading();
   installTableLayout();
@@ -33,19 +39,41 @@ function bootLegacy(runtime: IslandRuntime): void {
   });
 }
 
+/**
+ * Standalone documents (settings and the multi-root selection page) mount only
+ * their own islands plus the shared infrastructure they actually use:
+ * ripple for their controls and the legacy navigation overlay (UI-07 exercises
+ * marked links on the selection page). They have no shell topbar, no
+ * history-back links and no Markdown tables, so the table layout runtime and
+ * history-back handler are not installed on them (UI-A6).
+ */
+function bootStandalone(runtime: IslandRuntime): void {
+  installNavigationLoading();
+  initRipple();
+  void runtime.mountManifest(document.body.dataset.islands || '').then(() => {
+    document.documentElement.dataset.islandsReady = 'ready';
+  });
+}
+
 function start(): void {
   document.documentElement.classList.add('js');
   const diagnostics: IslandDiagnostics = { mounted: [], errors: [], registry: [] };
   window.__miradorIslands = diagnostics;
   const runtime = createIslandRuntime({ registry: islands, diagnostics });
+  // Release per-page listeners when the document is discarded. bfcache
+  // restores keep the page alive, so their cleanups are deferred until a real
+  // unload (singleton document services remain for the document lifetime).
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) runtime.cleanupPage();
+  });
   if (document.body.dataset.page === 'settings') {
-    bootLegacy(runtime);
+    bootStandalone(runtime);
     return;
   }
   // The root selection page is a standalone document: it has no application
   // shell, topbar, navigation tree or media rows. Only its own islands mount.
   if (document.body.dataset.page === 'roots') {
-    bootLegacy(runtime);
+    bootStandalone(runtime);
     return;
   }
   // The media viewer is a document-level service shared by directory rows,

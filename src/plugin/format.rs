@@ -1,6 +1,6 @@
 //! System formatter execution and user-facing failure classification.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 
 use super::*;
 
@@ -24,6 +24,43 @@ impl FormatterProcessEnv {
             home: env.home.clone(),
             system_root: env.system_root.clone(),
         }
+    }
+}
+
+/// Configure the sandboxed environment for a formatter child process.
+///
+/// This is the single place that defines what a formatter child may see:
+/// a cleared environment, the explicitly snapshotted `PATH`/`HOME`/
+/// `SystemRoot` (never read from the process here), the fixed color/locale
+/// overrides, and then the per-tool overrides from `tool_env`. System
+/// formatter execution and identity probes both call this helper, so their
+/// child environments cannot drift apart.
+pub(super) fn apply_formatter_env<I, K, V>(
+    command: &mut Command,
+    formatter_env: &FormatterProcessEnv,
+    tool_env: I,
+) where
+    I: IntoIterator<Item = (K, V)>,
+    K: AsRef<OsStr>,
+    V: AsRef<OsStr>,
+{
+    command.env_clear();
+    if let Some(path) = &formatter_env.path {
+        command.env("PATH", path);
+    }
+    if let Some(home) = &formatter_env.home {
+        command.env("HOME", home);
+    }
+    #[cfg(windows)]
+    if let Some(root) = &formatter_env.system_root {
+        command.env("SystemRoot", root);
+    }
+    command
+        .env("NO_COLOR", "1")
+        .env("TERM", "dumb")
+        .env("CLICOLOR", "0");
+    for (key, value) in tool_env {
+        command.env(key, value);
     }
 }
 
@@ -153,28 +190,16 @@ async fn run_system_formatter(
     command
         .args(args)
         .current_dir(cwd)
-        .env_clear()
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
-    if let Some(path) = &formatter_env.path {
-        command.env("PATH", path);
-    }
-    if let Some(home) = &formatter_env.home {
-        command.env("HOME", home);
-    }
-    #[cfg(windows)]
-    if let Some(root) = &formatter_env.system_root {
-        command.env("SystemRoot", root);
-    }
-    command
-        .env("NO_COLOR", "1")
-        .env("TERM", "dumb")
-        .env("CLICOLOR", "0");
-    for (key, value) in env {
-        command.env(key, value);
-    }
+    apply_formatter_env(
+        &mut command,
+        formatter_env,
+        env.iter()
+            .map(|(key, value)| (key.as_str(), value.as_str())),
+    );
     // A formatter executable can be transiently busy while another thread or
     // process still holds it open for writing (Linux returns ETXTBSY for a
     // freshly written script, for example). Retry only those transient spawn

@@ -17,7 +17,7 @@ integration: tests/integration/export/web.mjs
 - 链接：同源文档（`.md/.markdown/.html/.htm` 与目录）重写为 `#pN`/`#pN-anchor`；同源 `?raw=1`、`?download=1`、`?view=1`、`?__mirador=`、根 `/`、非文档扩展名、跨源链接都保留/转为绝对 URL，不抓取。
 - 正文：原有 `<s>`、`<table>`、引用块、标题 id 等语义原样保留；服务端渲染出的 `src-line`/标题锚点也保留。
 - 表格：导出页内嵌与预览同一份共享 `tablelayout.js` 运行时；导出的根文档保留当前列宽，`file://` 打开后缩放窗口或切换链接文档时重新计算列宽（96px 保底、320px 换行阈值、长列分剩余宽度、实际总宽超正文才横向滚动）。
-- 代码：`highlightMarkdownCode` 对每块 `pre > code` 在 Worker 中高亮（单块文本 >256K 字符时跳过并标记 `data-highlight-skipped="1"`）；`prepareCodeBlocks` 为每块补 `.code-block`/`.code-bar`（语言名，跳过时追加「高亮已关闭」）与 `.copy-btn`（复制图标与 `复制` 文案）。复制由内联脚本处理，兼容 Clipboard API 与旧式 `execCommand`，更新 `data-copy-state`、`.copy-label`、`aria-label` 与 SVG 图标，3 秒后恢复。
+- 代码：`highlightMarkdownCode` 对每块 `pre > code` 在 Worker 中高亮（单块文本超过导出共享阈值 `web/src/ui/limits.ts::HIGHLIGHT_SKIP_CHARS`（256K 字符）时跳过并标记 `data-highlight-skipped="1"`）；`prepareCodeBlocks` 为每块补 `.code-block`/`.code-bar`（语言名，跳过时追加「高亮已关闭」）与 `.copy-btn`（复制图标与 `复制` 文案）。复制由内联脚本处理，兼容 Clipboard API 与旧式 `execCommand`，更新 `data-copy-state`、`.copy-label`、`aria-label` 与 SVG 图标，3 秒后恢复。
 - 字体：只内嵌 Roboto 正体（始终）、Roboto 斜体（正文含 `em/i/cite/var/dfn`）与 Roboto Mono（含 `code/pre/kbd/samp`），`@font-face` 改写为 woff2 data URI；不内嵌 Material Symbols。`plain.md` 只得到 1 个字体面；含斜体与代码的 `doc.md` 得到 3 个。
 - 主题/色板：`collectExportCss` 按当前主题/色板裁剪屏幕样式，跳过非当前主题的深色规则与其他色板规则（`:root` 浅色基础 token 始终保留），保留 `@data-copy-state` 复制反馈规则与表格运行时选择器（`[data-table-*]`）。`@media print` 规则整段复用站点样式（含共享表格打印规则），不再在导出侧手写表格兜底；导出额外补上导出页专用项：隐藏 `.code-bar/.copy-btn`、`@page` 边距与 `.doc-prose` 间距。浅色/tide 导出不含 moss/rose 与 `[data-theme="dark"]`；深色/moss 导出包含 `[data-palette="moss"]` 与 `[data-theme="dark"]`。
 - 滚动：导出文档是 standalone 文档，不继承应用的固定外壳视口锁（只有含 `.app` 的页面才锁 html/body 并让主岛内部滚动）；任何宽度下都是原生页面滚动，≤900px 也能滚到文档底部，窄屏不会出现“内容被裁住、没有滚动条”。导出仍携带站点样式，但固定外壳根规则通过 `:has(.app)` 只作用于应用页面。
@@ -27,19 +27,19 @@ HTML 页资源（`html-doc.md` 链接的 `page.html`）由递归导出收集后�
 
 - `<link rel="stylesheet">` 被取回并转成 `<style>`，CSS 内 `@import url(...)` 会递归内联（带媒体条件），`url(...)` 资源转 data URI；`style` 属性里的 `url(...)` 同样内嵌。`@import` 与 `url()` 的改写沿用 `rewriteCssText`。
 - classic `<script src>` 被取回后内联执行（`integrity/crossorigin` 移除）；`type="module"` 与非 JS 类型（如 `application/json`）保留外部绝对 `src` 并计入 `issues.scripts`；取回失败也保留绝对 URL 并计数。
-- `audio/video/source/track/iframe/frame/embed/object/video[poster]/link/area` 的 `src/href/data` 绝对化；图片仍按图片规则内嵌。
+- 链接 HTML 页与根 Markdown 原始 HTML 中的 `audio/video/source/track/iframe/frame/embed/object/video[poster]`（链接页另含 `link/area`）的 `src/href/data` 绝对化；图片仍按图片规则内嵌；被绝对化的媒体仍计入 `issues.media` 并在部分导出确认中提示。
 - 切到 HTML 页时运行时替换 `<html>`/`<body>` 属性、`<head>` 与 `<body>` 子节点并重新挂载脚本，标题、样式、body class 与脚本状态都恢复；切回 Markdown 页时恢复导出时的 head/body。
 
 ## 分支矩阵
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
-| 干净单文件导出 | light+tide 的 `doc.md` | `lang=zh-CN`、`no-export-js`、light/tide、只留正文、无外壳/按钮/外部资源 | 浏览器 + 跨层契约脚本 |
+| 干净单文件导出 | light+tide 的 `doc.md` | `lang=zh-CN`、`no-export-js`、light/tide、只留正文、无外壳/按钮/外部资源 | 浏览器 |
 | 原生页面滚动 | 390×420 打开导出的单文件 HTML | `html/body` overflow-y 非 hidden；`scrollHeight > clientHeight`；设置 `scrollTop` 后可滚动到文档底部 | 浏览器 |
 | 资源内嵌 | PNG/JPEG/GIF/SVG/WebP、data URI、`picture/source/srcset` | data URI 字节与夹具原字节一致；srcset 改写；data URI 保留 | 浏览器 |
 | 主题/色板裁剪 | light+tide 与 dark+moss | 仅当前色板/主题规则；离线后 `--md-sys-color-primary` 分别为 moss 浅/深值 | 浏览器 |
 | 字体按需 | `plain.md` vs `doc.md` | 1 个 vs 3 个 Roboto `@font-face`（正/斜/Mono）；无 Material Symbols | 浏览器 + 跨层契约脚本 |
-| 代码块 | 普通代码 vs 生成 300K 字符代码 | 普通块补 `.code-bar`/复制按钮并高亮；超 256K 跳过高亮且标「高亮已关闭」，导出不阻塞 | 浏览器 + 跨层契约脚本 |
+| 代码块 | 普通代码 vs 生成 300K 字符代码 | 普通块补 `.code-bar`/复制按钮并高亮；超共享 256K 阈值跳过高亮且标「高亮已关闭」，导出不阻塞 | 浏览器 + 跨层契约脚本 |
 | HTML 页样式/脚本 | `html-doc.md` → `page.html` | CSS/@import/url/style 属性内嵌；classic 脚本内联；module+json 外链保留并计数；media/iframe 绝对化 | 浏览器 |
 | 切到 HTML 页 | `file://` 导出文件 | 标题/body class/CSS/脚本恢复；HTML → Markdown 链接回 `#pN` | 浏览器 |
 | 原始 HTML 行为 | `raw.md` | 内联脚本与 onclick 在 `file://` 仍执行；复制运行时保留 | 浏览器 |
@@ -55,17 +55,16 @@ HTML 页资源（`html-doc.md` 链接的 `page.html`）由递归导出收集后�
 - 夹具：[`tests/fixtures/export/web/EXP-03/README.md`](../../../../tests/fixtures/export/web/EXP-03/README.md)，含 `doc.md`（裸表与长网址表）、`guide.md`、`sub/`、`plain.md`、`raw.md`、`html-doc.md`、`page.html` 与 `assets/`、`missing-media.md`、`image-only.md` 及小图片。
 - 动态输入：`huge-code.md`（约 300K 字符代码块）与不可达外链在集成场景生成/注入；不写入仓库。
 - 单元：`tests/unit_export.rs::web::exp_03_standalone_html_embedding`，覆盖 theme manifest 参数化（色板/主题归一化）、夹具 Markdown 原始 HTML/目录/HTML 页服务端标记，以及字体与 Worker 资产的真实路由（MIME、非空字节）。
-- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定导出壳（`zh-CN`/`no-export-js`/theme+palette/`.doc-prose`/`data-mirador-markdown`）、脚本 JSON 的 `<`/U+2028/U+2029 转义、运行时脚本标记、Roboto 三种字体与「不含 Material Symbols」、图片 MIME 嗅探（webp/svg/gif）、data URI/绝对 URL 回退、`DEFAULT_EXPORT_MAX_BYTES = 50 MiB`、代码高亮 256K 阈值与「高亮已关闭」、链接 HTML 的 module/非 JS 脚本保留与媒体选择器绝对化、导出打印兜底和共享 `tablelayout.js` 运行时接入。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定共享 `assetUrl` 表格运行时接入、共享 `HIGHLIGHT_SKIP_CHARS` 256K 阈值复用，以及导出嵌入 Roboto 三字体且不含图标字体。导出壳（`zh-CN`/`no-export-js`/theme+palette）、脚本 JSON 转义、图片 MIME 嗅探/data URI/绝对 URL 回退/CORS 成功与失败分支、`DEFAULT_EXPORT_MAX_BYTES/PAGES/DEPTH`、内嵌字节、字体族、huge code「高亮已关闭」、链接 HTML 脚本/媒体重写、打印兜底与离线零请求由 EXP-03 浏览器场景与 `tests/integration/export/_web-pure.mjs` 对真实 TS 纯函数的 Node 行为断言覆盖（脚本转义与图片嵌入不再用源码字符串锁定）。
 - 集成：`tests/integration/export/web.mjs` 的 `EXP-03`（`_web-03.mjs`），真实 Chrome 的 Blob 导出、字节比对、`file://` 打开与零外部请求、字体加载、复制反馈、离线表格布局与缩放重排、HTML 页切换、`@import`/style/媒体改写、超预算与超大代码。
-- 实现入口：[`web/src/islands/export/standalone.ts`](../../../../web/src/islands/export/standalone.ts)（`buildStandaloneHtml`、`exportDocumentHtml`、`loadTableLayoutRuntime`、`exportExtraCss`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（`collectExportCss`、`paletteFor`、`embeddedExportFontFaces`、`rewriteImageUrl`、`prepareCodeBlocks`、运行时脚本）、[`web/src/islands/export/assets.ts`](../../../../web/src/islands/export/assets.ts)（`rewriteCssText`、`embedStylesheets`、`embedScripts`、`rewriteStyleAttributes`、`absolutizeAttributes`、`highlightMarkdownCode`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)、[`src/theme.rs`](../../../../src/theme.rs)。
+- 实现入口：[`web/src/islands/export/standalone.ts`](../../../../web/src/islands/export/standalone.ts)（`buildStandaloneHtml`、`exportDocumentHtml`、`loadTableLayoutRuntime`、`exportExtraCss`）、[`web/src/islands/export/embed.ts`](../../../../web/src/islands/export/embed.ts)（`collectExportCss`、`paletteFor`、`embeddedExportFontFaces`、`rewriteImageUrl`、`prepareCodeBlocks`、运行时脚本）、[`web/src/islands/export/assets.ts`](../../../../web/src/islands/export/assets.ts)（`rewriteCssText`、`embedStylesheets`、`embedScripts`、`rewriteStyleAttributes`、`absolutizeAttributes`、`highlightMarkdownCode`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)、[`src/theme.rs`](../../../../src/theme.rs)、[`web/src/ui/limits.ts`](../../../../web/src/ui/limits.ts)、[`web/src/ui/asset-url.ts`](../../../../web/src/ui/asset-url.ts)。
 
 ## 已知边界
 
-- 外链图片的 CORS 成功分支未能在当前无头 Chrome 159 环境验证：从 `http://127.0.0.1:<port>` 页面对另一源的 `fetch`（即使响应带 `Access-Control-Allow-Origin: *`）以及 `Fetch.fulfillRequest` 均报 `Failed to fetch`，跨源图片也不加载；因此集成用不可达外链验证失败保留绝对 URL 的路径，CORS 成功嵌入由 `tests/check-source-contracts.mjs` 固定：`fetchImageAsDataUri` 以 `credentials: 'same-origin'` 请求任意解析后的 URL、成功字节经 `blobToDataUrl` 返回 data URI，`rewriteImageUrl` 对每个解析后的 http(s) URL 都先尝试内嵌、失败才回落 `embedded ?? resolved`。这是测试环境边界，不改变产品逻辑。
-- 根 Markdown 中直接写的 `<video>/<audio>/<iframe>` 不会被绝对化或内嵌：`absolutizeAttributes` 只作用于链接的 HTML 页；实测 `missing-media.md` 导出后视频仍是 `src="anim.gif"`（相对），在 `file://` 下无法找到资源。它会计入 `issues.media` 并在确认弹窗提示。记录为待改进的产品边界。
+- 外链图片的 CORS 成功分支未能在当前无头 Chrome 159 环境验证：从 `http://127.0.0.1:<port>` 页面对另一源的 `fetch`（即使响应带 `Access-Control-Allow-Origin: *`）以及 `Fetch.fulfillRequest` 均报 `Failed to fetch`，跨源图片也不加载；因此集成用不可达外链验证失败保留绝对 URL 的路径，CORS 成功/失败、`credentials: 'same-origin'` 与 abort signal、data URI/绝对 URL 回退、MIME 嗅探由 `tests/integration/export/_web-pure.mjs` 在 Node 中加载真实 `embed.ts` 模块、只桩掉网络边界做行为断言（成功响应返回 data URI、HTTP/网络失败/非图片/超预算回落解析后的绝对 URL 并报告 missing）；`exportRuntimeScript` 的 `<`/U+2028/U+2029 转义与 `safeName` 文件名净化同样由该行为断言覆盖。这是测试环境边界，不改变产品逻辑。
 - 图片放大链接 `<a class="zoom" href="/pic.png">` 在导出文件中保留服务器绝对 URL；图片本身是 data URI，离线不加载，但点击放大在离线会访问原服务器。属于链接绝对化策略而非资源外链。
 - 导出 CSS 不是逐字节裁剪：为保留命中正文的规则，少数分组选择器（如 `.toc-rail`）文本仍会出现在样式表中；导出的 HTML 标记不含这些外壳节点。
 - `@font-face` 只内嵌正文用到的 Roboto 字体；复制反馈规则中会保留 `.material-symbols-rounded` 选择器文本（用于图标类名），但没有任何 Material Symbols 字体数据或 `/_assets/` 引用。
 - 导出的 `<title>` 取导出词干而不是文档 H1；`<html lang>` 固定 `zh-CN`。
-- HTML 页中保留的外部 module/非 JS 脚本以及绝对化后的音视频/iframe 在离线打开时会按原地址访问服务器；这是「保留原行为/计 issues」的设计结果，不包含在离线零请求断言中。
+- HTML 页/根 Markdown 中保留的外部 module/非 JS 脚本以及绝对化后的音视频/iframe 在离线打开时会按原地址访问服务器；这是「保留原行为/计 issues」的设计结果，不包含在离线零请求断言中。根 Markdown 的缺失媒体导出后 src 为服务器绝对 URL（不再保留相对路径）。
 - 导出 CSS 裁剪函数内部（`collectExportCss`/`keepExportRule`/`rootSelectorAllowed` 等实现细节）、运行时页切换内部函数与分支字面量不再逐字断言；主题/色板裁剪、字体数量、HTML 页切换与离线零请求由真实 `file://` 导出集成覆盖，跨层壳/转义/嵌入不变量由脚本固定。

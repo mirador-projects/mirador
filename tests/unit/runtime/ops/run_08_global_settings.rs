@@ -9,7 +9,7 @@ use mirador::instance::{
 };
 use mirador::plugin::PluginHost;
 use mirador::server::{AppState, GLOBAL_SETTINGS_CODE, global_settings_app};
-use mirador::settings_link::{generate_at_path, link_path_in};
+use mirador::settings_link::{LinkRecord, generate_at_path, link_path_in, load_active};
 use tower::ServiceExt;
 
 use super::support::{runtime_settings, touch};
@@ -331,6 +331,52 @@ async fn global_link_replacement_invalidates_old_tokens_and_sessions() {
         Method::GET,
         "/settings?__mirador=settings",
         Some(&second_cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn expired_global_link_is_rejected_and_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path();
+    let (app, link_path) = global_app(base);
+    let generated = generate_at_path(&link_path).unwrap();
+    let access_uri = format!("/settings?__mirador=settings&access={}", generated.token);
+    let (status, headers, _) = request(&app, Method::GET, &access_uri, None).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let cookie = cookie_from(&headers);
+    let fresh = load_active(&link_path).expect("fresh link must be active");
+    touch(
+        &link_path,
+        &toml::to_string(&LinkRecord {
+            hash: fresh.hash,
+            expires_unix: 1,
+        })
+        .unwrap(),
+    );
+
+    let (status, _, body) = request(&app, Method::GET, &access_uri, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(body.contains("设置链接已失效"), "{body}");
+    assert!(body.contains("mirador settings-link --global"), "{body}");
+    assert!(
+        !link_path.exists(),
+        "an expired global link file is removed during validation"
+    );
+    let (status, _, _) = request(
+        &app,
+        Method::GET,
+        "/settings?__mirador=settings",
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = request(
+        &app,
+        Method::GET,
+        "/settings?__mirador=settings&ping=1",
+        Some(&cookie),
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);

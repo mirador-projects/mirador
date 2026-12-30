@@ -11,43 +11,37 @@
 // Integration modules live at tests/integration/<category>/<subcategory>.mjs
 // and export `features = [{ id, title, browser?, run }]`. Each feature has its
 // own fixture at tests/fixtures/<category>/<subcategory>/<id>/{README.md,root/}.
-import { existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { createChecker, findBinary, copyFixture, launchBrowser, withPage } from './support/harness.mjs';
+import {
+  fixtureDirFor as fixtureDirForFeature,
+  importFeatureModule,
+  isValidFeatureId,
+  missingFixtureParts,
+  moduleRelPath,
+  parseModuleRel,
+  walkModuleFiles,
+} from './support/layout.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const INTEGRATION_DIR = join(HERE, 'integration');
 const FIXTURES_DIR = join(HERE, 'fixtures');
-const FEATURE_ID = /^[A-Z][A-Z0-9]*-\d{2,}$/;
-
-function walkModules(dir) {
-  if (!existsSync(dir)) return [];
-  const out = [];
-  for (const name of readdirSync(dir).sort()) {
-    if (name.startsWith('_')) continue;
-    const full = join(dir, name);
-    const stat = statSync(full);
-    if (stat.isDirectory()) out.push(...walkModules(full));
-    else if (name.endsWith('.mjs')) out.push(full);
-  }
-  return out;
-}
 
 async function discoverModules() {
-  const files = walkModules(INTEGRATION_DIR);
+  const files = walkModuleFiles(INTEGRATION_DIR);
   const modules = [];
   const seenIds = new Map();
   for (const file of files) {
-    const rel = relative(INTEGRATION_DIR, file).split(sep).join('/');
-    const parts = rel.replace(/\.mjs$/, '').split('/');
-    if (parts.length !== 2) {
+    const rel = moduleRelPath(INTEGRATION_DIR, file);
+    const parts = parseModuleRel(rel);
+    if (!parts) {
       throw new Error(`integration module must be tests/integration/<category>/<subcategory>.mjs: ${rel}`);
     }
-    const [category, subcategory] = parts;
-    const loaded = await import(pathToFileURL(file).href);
+    const { category, subcategory } = parts;
+    const loaded = await importFeatureModule(file);
     if (!Array.isArray(loaded.features)) {
       throw new Error(`${rel} must export const features = [...]`);
     }
@@ -55,7 +49,7 @@ async function discoverModules() {
       if (!feature || typeof feature.run !== 'function') {
         throw new Error(`${rel} has a feature without a run function`);
       }
-      if (!FEATURE_ID.test(feature.id || '')) {
+      if (!isValidFeatureId(feature.id)) {
         throw new Error(`${rel} has an invalid feature id: ${feature.id}`);
       }
       if (seenIds.has(feature.id)) {
@@ -69,16 +63,16 @@ async function discoverModules() {
 }
 
 export function fixtureDirFor(module, featureId) {
-  return join(FIXTURES_DIR, module.category, module.subcategory, featureId);
+  return fixtureDirForFeature(FIXTURES_DIR, {
+    category: module.category,
+    subcategory: module.subcategory,
+    id: featureId,
+  });
 }
 
 function checkFixture(module, feature) {
   const dir = fixtureDirFor(module, feature.id);
-  const root = join(dir, 'root');
-  const readme = join(dir, 'README.md');
-  const missing = [];
-  if (!existsSync(root) || !statSync(root).isDirectory()) missing.push('root/');
-  if (!existsSync(readme)) missing.push('README.md');
+  const missing = missingFixtureParts(dir);
   if (missing.length) {
     throw new Error(`fixture missing for ${feature.id}: tests/fixtures/${module.category}/${module.subcategory}/${feature.id} (${missing.join(', ')})`);
   }

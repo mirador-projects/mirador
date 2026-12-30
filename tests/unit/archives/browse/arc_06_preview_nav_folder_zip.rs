@@ -261,7 +261,7 @@ async fn nav_lists_archive_files_and_never_exposes_virtual_entries() {
         "inside.md",
         "manifest.mf",
         "secret.md",
-        "classes.dex",
+        "page.xht",
     ] {
         assert!(
             !nodes.iter().any(|node| node["name"] == archive_only),
@@ -664,9 +664,9 @@ async fn archive_empty_state_breadcrumbs_and_notices_stay_shared_with_directorie
     assert!(html.contains("data-archive-notices"), "{html}");
     // Windows cannot materialize the in-root symlinks, so they are counted too.
     let expected_notice = if cfg!(windows) {
-        "已跳过 8 个无法处理的文件（链接文件 5、特殊文件 3）；其余内容可正常预览。"
+        "已跳过 9 个无法处理的文件（链接文件 6、特殊文件 3）；其余内容可正常预览。"
     } else {
-        "已跳过 5 个无法处理的文件（链接文件 2、特殊文件 3）；其余内容可正常预览。"
+        "已跳过 6 个无法处理的文件（链接文件 3、特殊文件 3）；其余内容可正常预览。"
     };
     assert!(html.contains(expected_notice), "{html}");
     assert!(!html.contains("archive-link-notice"), "{html}");

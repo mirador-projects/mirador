@@ -83,6 +83,7 @@ export async function runSrc04(t, ctx) {
     'tall.txt': `${'x'.repeat(30000)}\nsecond line\nthird line\n`,
     'chunk.txt': numberedLines(1200, (index) => `chunk line ${String(index).padStart(4, '0')} ${'c'.repeat(280)}`),
     'highlight-big.rs': `${highlightLines.join('\n')}\n`,
+    'find-doc.md': '# 文档页查找\n\nfind me in doc\n\nfind me second\n',
   });
 
   await withServer(
@@ -166,6 +167,10 @@ export async function runSrc04(t, ctx) {
         state = await markState(page);
         t.eq('SRC-04 İ match preserves original text', state.texts, ['İstanbul']);
 
+        await page.evaluate(`(() => { const input = document.getElementById('find-input'); input.value = '  find me  '; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        t.eq('SRC-04 find trims surrounding whitespace from the query', await page.waitFor(`document.getElementById('find-count')?.textContent === '1/3'`, 3000), true);
+        t.eq('SRC-04 trimmed query marks all three matches', (await markState(page)).texts, ['find me', 'find me', 'find me']);
+
         await page.evaluate(`document.getElementById('find-input').focus()`);
         await pressEscape(page);
         t.eq('SRC-04 Esc closes find and clears marks', await page.waitFor(`document.getElementById('find-panel')?.hidden === true && document.querySelectorAll('mark.find-hit').length === 0`, 2500), true);
@@ -202,6 +207,19 @@ export async function runSrc04(t, ctx) {
         t.eq('SRC-04 closing clears the 2000 marks', await page.waitFor(`document.querySelectorAll('mark.find-hit').length === 0`, 3000), true);
       });
 
+      // Document pages search the rendered prose (.markdown-body), not a
+      // missing source wrapper.
+      await ctx.withPage(async (page) => {
+        await page.setViewport(1440, 900);
+        await page.goto(`${server.url}/find-doc.md`);
+        await waitIsland(page, 'filetools');
+        await openFind(page, 'find me');
+        t.eq('SRC-04 document find matches rendered prose', await page.waitFor(`document.getElementById('find-count')?.textContent === '1/2'`, 3000), true);
+        const state = await markState(page);
+        t.eq('SRC-04 document find renders both marks in prose', [state.marks, state.active, state.texts], [2, 0, ['find me', 'find me']]);
+        t.eq('SRC-04 document find marks only inside .markdown-body', await page.evaluate(`Array.from(document.querySelectorAll('mark.find-hit')).every((mark) => mark.closest('.markdown-body') !== null)`), true);
+      });
+
       // ---------- copy: busy/copied/idle, charset decoding and failure toast ----------
       await ctx.withPage(async (page) => {
         await page.setViewport(1440, 900);
@@ -211,7 +229,7 @@ export async function runSrc04(t, ctx) {
           const realFetch = window.fetch.bind(window);
           window.fetch = async (url, options) => {
             const response = await realFetch(url, options);
-            if (String(url).includes('?download=1')) await new Promise((resolve) => setTimeout(resolve, 300));
+            if (String(url).includes('?download=1')) await new Promise((resolve) => setTimeout(resolve, 600));
             return response;
           };
           const button = document.getElementById('copy-file');
@@ -224,8 +242,12 @@ export async function runSrc04(t, ctx) {
         })()`);
         await realClick(page, '#copy-file');
         t.eq('SRC-04 copy enters busy state while reading', await page.waitFor(`(() => { const b = document.getElementById('copy-file'); return b?.dataset.copyState === 'busy' && b.querySelector('span:not(.icon)')?.textContent === '读取中…' && b.getAttribute('aria-busy') === 'true'; })()`, 2500), true);
+        t.eq('SRC-04 copy is still busy before the repeat click', await page.evaluate(`document.getElementById('copy-file')?.dataset.copyState`), 'busy');
+        await realClick(page, '#copy-file');
+        t.eq('SRC-04 repeat click while busy keeps the busy state', await page.evaluate(`document.getElementById('copy-file')?.dataset.copyState`), 'busy');
         t.eq('SRC-04 GBK copy decodes to text and enters copied state', await page.waitFor(`(() => { const b = document.getElementById('copy-file'); return b?.dataset.copyState === 'copied' && b.querySelector('.icon')?.dataset.icon === 'check' && b.querySelector('span:not(.icon)')?.textContent === '已复制' && b.getAttribute('aria-label') === '已复制' && b.dataset.tip === '已复制'; })()`, 4000), true);
         t.eq('SRC-04 GBK copy text is decoded', await page.evaluate(`window.__copied`), '编码测试 GBK 文本\n');
+        t.eq('SRC-04 repeat click while busy writes the clipboard only once', await page.evaluate(`window.__clipboardCalls`), 1);
         t.eq('SRC-04 copy returns to idle after ~3s', await page.waitFor(`document.getElementById('copy-file')?.dataset.copyState === 'idle'`, 5000), true);
         const copyStates = await page.evaluate(`({ times: window.__copyTimes, icon: document.querySelector('#copy-file .icon')?.dataset.icon, label: document.querySelector('#copy-file span:not(.icon)')?.textContent, aria: document.getElementById('copy-file')?.getAttribute('aria-label'), tip: document.getElementById('copy-file')?.dataset.tip })`);
         t.eq('SRC-04 idle state restores icon/label/aria/tip', [copyStates.icon, copyStates.label, copyStates.aria, copyStates.tip], ['content_copy', '复制', '复制全文', '复制']);
@@ -385,6 +407,25 @@ export async function runSrc04(t, ctx) {
         await wheel(page, railX, railY, 400);
         t.eq('SRC-04 wheel over the card rail scrolls the card', await page.waitFor(`document.querySelector('.content-card').scrollTop >= 350`, 2500), true);
 
+        // Dragging the rail thumb moves the card proportionally.
+        await page.evaluate(`document.querySelector('.content-card').scrollTop = 0`);
+        await waitUntil(page, `document.querySelector('.content-card').scrollTop === 0`, { timeout: 2000 });
+        const dragRail = await boxOf(page, '.card-scrollbar');
+        const thumb = await boxOf(page, '.card-scrollbar-thumb');
+        const thumbTarget = {
+          x: Math.round(dragRail.left + dragRail.width / 2),
+          y: Math.round(dragRail.top + dragRail.height * 0.7),
+        };
+        await dragFromTo(
+          page,
+          { x: Math.round(thumb.left + thumb.width / 2), y: Math.round(thumb.top + thumb.height / 2) },
+          thumbTarget,
+          5,
+        );
+        await waitUntil(page, `document.querySelector('.content-card').scrollTop > 5000`, { timeout: 3000 });
+        const thumbRatio = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return card.scrollTop / Math.max(1, card.scrollHeight - card.clientHeight); })()`);
+        t.eq('SRC-04 dragging the card rail thumb scrolls the card proportionally', thumbRatio > 0.5 && thumbRatio < 0.95, true);
+
         // ~900ms fade: wait for the rail-wheel fade first, then record a fresh
         // scrolling class lifetime on the minimap host.
         await waitUntil(page, `!document.querySelector('.minimap').classList.contains('is-scrolling') && !document.querySelector('.card-scrollbar').classList.contains('is-scrolling')`, { timeout: 3000 });
@@ -424,11 +465,10 @@ export async function runSrc04(t, ctx) {
         })()`, 4000), true);
         await page.waitFor(`document.querySelector('.minimap')?.dataset.lines === '2501'`, 3000);
 
-        // Palette/theme redraw. Only a direct data-palette attribute change is
-        // "palette only": the observer watches data-theme/data-theme-mode, so it
-        // stays untouched. The appearance UI re-applies data-theme-mode on every
-        // palette click, which does trigger the observer and redraws plain-text
-        // colors; record the measured behavior instead of the old assumption.
+        // Palette/theme redraw. The observer watches data-theme, data-theme-mode
+        // and data-palette, so a direct palette attribute change redraws the
+        // minimap (plain-text colors follow the palette; highlighted tokens keep
+        // fixed --hl-* colors).
         const canvasData = () => page.evaluate(`document.querySelector('.minimap-canvas')?.toDataURL() || ''`);
         await page.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
         const baseData = await canvasData();
@@ -438,7 +478,7 @@ export async function runSrc04(t, ctx) {
         await page.evaluate(`new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`);
         const directPaletteData = await canvasData();
         const createdAfterDirect = await page.evaluate(`window.__canvasCreated`);
-        t.eq('SRC-04 direct palette-attribute-only change does not redraw the minimap (attributeFilter boundary)', [directPaletteData === baseData, createdAfterDirect === createdBefore], [true, true]);
+        t.eq('SRC-04 direct palette-attribute change redraws the minimap', [directPaletteData !== baseData, createdAfterDirect > createdBefore], [true, true]);
         await page.evaluate(`document.documentElement.dataset.palette = 'tide'`);
         await page.waitFor(`document.documentElement.dataset.palette === 'tide'`, 2000);
 
@@ -496,14 +536,6 @@ export async function runSrc04(t, ctx) {
         await page.setViewport(1440, 900);
         await page.goto(`${server.url}/long.rs#L350`);
         t.eq('SRC-04 ordinary target activates', await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L350' && document.querySelector('.source-target-line') !== null`, 5000), true);
-        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L350').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom; })()`, 3000);
-        const center = await page.evaluate(`(() => {
-          const card = document.querySelector('.content-card').getBoundingClientRect();
-          const anchor = document.getElementById('L350').getBoundingClientRect();
-          const overlay = document.querySelector('.source-target-line').getBoundingClientRect();
-          return { offset: Math.abs((anchor.top + anchor.height / 2) - (card.top + card.height / 2)), overlay: Math.abs(overlay.top - anchor.top) <= 1 && Math.abs(overlay.height - anchor.height) <= 1, scrollTop: document.querySelector('.content-card').scrollTop };
-        })()`);
-        t.eq('SRC-04 ordinary target is centered with an aligned overlay', [center.offset <= 90, center.overlay, center.scrollTop > 0], [true, true, true]);
         await page.evaluate(`location.hash = '#L500'`);
         t.eq('SRC-04 hashchange moves the target', await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L500' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
         await page.evaluate(`location.hash = '#L99999'`);
@@ -512,6 +544,57 @@ export async function runSrc04(t, ctx) {
         await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L1'`, 3000);
         await page.evaluate(`location.hash = '#Lfoo'`);
         t.eq('SRC-04 non-numeric hash clears target/overlay', await page.waitFor(`document.querySelector('.gutter a.target') === null && document.querySelectorAll('.source-target-line').length === 0`, 3000), true);
+
+        // Return to the ordinary target and verify centering/overlay.
+        await page.evaluate(`location.hash = '#L350'`);
+        t.eq('SRC-04 ordinary target re-activates after hash tests', await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L350' && document.querySelector('.source-target-line') !== null`, 4000), true);
+        // Target centering can settle a frame after target activation; wait for
+        // the observable centered/aligned state, then assert it (no fixed sleep).
+        t.eq('SRC-04 ordinary target reaches a centered observable state', await page.waitFor(`(() => {
+          const card = document.querySelector('.content-card');
+          const anchor = document.getElementById('L350');
+          const overlay = document.querySelector('.source-target-line');
+          if (!card || !anchor || !overlay) return false;
+          const c = card.getBoundingClientRect();
+          const a = anchor.getBoundingClientRect();
+          const o = overlay.getBoundingClientRect();
+          return Math.abs((a.top + a.height / 2) - (c.top + c.height / 2)) <= 90
+            && Math.abs(o.top - a.top) <= 1 && Math.abs(o.height - a.height) <= 1
+            && card.scrollTop > 0;
+        })()`, 4000), true);
+        const center = await page.evaluate(`(() => {
+          const card = document.querySelector('.content-card').getBoundingClientRect();
+          const anchor = document.getElementById('L350').getBoundingClientRect();
+          const overlay = document.querySelector('.source-target-line').getBoundingClientRect();
+          return { offset: Math.abs((anchor.top + anchor.height / 2) - (card.top + card.height / 2)), overlay: Math.abs(overlay.top - anchor.top) <= 1 && Math.abs(overlay.height - anchor.height) <= 1, scrollTop: document.querySelector('.content-card').scrollTop };
+        })()`);
+        t.eq('SRC-04 ordinary target is centered with an aligned overlay', [center.offset <= 90, center.overlay, center.scrollTop > 0], [true, true, true]);
+
+        // Find navigation must scroll the active match into the card viewport
+        // (centered by `scrollIntoView({block:'center'})`), not only toggle the
+        // `is-active` class.
+        await waitIsland(page, 'filetools');
+        await openFind(page, 'value_690');
+        t.eq('SRC-04 long-file find activates a far match', await page.waitFor(`document.getElementById('find-count')?.textContent === '1/1'`, 3000), true);
+        const findCentered = await page.evaluate(`(() => {
+          const card = document.querySelector('.content-card');
+          const mark = document.querySelector('mark.find-hit.is-active');
+          if (!card || !mark) return null;
+          const c = card.getBoundingClientRect();
+          const m = mark.getBoundingClientRect();
+          return {
+            visible: m.top >= c.top - 1 && m.bottom <= c.bottom + 1,
+            offset: Math.abs((m.top + m.bottom) / 2 - (c.top + c.bottom) / 2),
+            cardHeight: c.height,
+            scrollTop: card.scrollTop,
+          };
+        })()`);
+        t.eq('SRC-04 active find match scrolls into view and is centered in the card', [
+          findCentered.visible,
+          findCentered.offset <= findCentered.cardHeight * 0.35,
+          findCentered.scrollTop > 100,
+        ], [true, true, true]);
+        await realClick(page, '.find-close');
       });
 
       await ctx.withPage(async (page) => {

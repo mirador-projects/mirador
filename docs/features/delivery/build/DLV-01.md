@@ -17,21 +17,22 @@ esbuild 主入口 `web/src/app.ts` 输出 IIFE `app.js` + `app.css`，target 固
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
-| 默认构建 | `web/node_modules` 存在，未设置预构建 | build.rs 调 npm，OUT_DIR 得到 9 个非空产物 | 构建/静态检查 |
-| 预构建模式 | `MIRADOR_WEB_PREBUILT` 指向完整目录 | 不执行 npm，复制 9 个文件；缺任一/为空则构建失败 | 静态/CI 发布 |
-| 缺依赖 | 无 `web/node_modules` 且无预构建 | 构建报错并提示 `npm ci` | 静态检查 |
-| 构建产物 | `npm run build:web` 到临时目录 | 9 个文件均生成且非空；target `chrome111`；Worker/WASM 存在 | 集成（真实 npm） |
-| 运行期嵌入 | 启动 release/debug 二进制 | 页面 CSS/JS/字体/Worker 均从本站加载，无外部 URL | 集成 + 浏览器 |
-| 变更跟踪 | 修改 web 源码/配置 | build.rs 重新运行 Web 构建 | 静态检查 |
+| 默认构建 | `web/node_modules` 存在，未设置预构建 | build.rs 调 npm，OUT_DIR 得到 10 个非空产物（含 `tablelayout.js`） | 静态（构建脚本与产物清单） |
+| 预构建模式 | `MIRADOR_WEB_PREBUILT` 指向完整目录 | 不执行 npm，复制 10 个文件；缺任一/为空则构建失败 | 静态 + CI |
+| 缺依赖 | 无 `web/node_modules` 且无预构建 | 构建报错并提示 `npm ci` | 静态检查（断言校验分支与 `npm ci` 文案） |
+| 构建产物 | `npm run build:web` 到临时目录 | 10 个文件均生成且非空；target `chrome111`；Worker/WASM 存在 | 集成（真实 npm） |
+| 运行期嵌入 | 启动 release/debug 二进制 | 页面 CSS/JS/字体/Worker 均从本站加载，无外部 URL | 集成（资产接口与无外链页面；浏览器交互由 UI 域场景覆盖） |
+| 变更跟踪 | 修改 web 源码/配置 | build.rs 重新运行 Web 构建 | 静态断言（`cargo:rerun-if-changed` 覆盖 `web/src`、`theme.json`、构建脚本/配置、vendor CSS/JS；`cargo:rerun-if-env-changed` 覆盖预构建/输出目录变量） |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/delivery/build/DLV-01/README.md`](../../../../tests/fixtures/delivery/build/DLV-01/README.md)。
-- 单元测试：`tests/unit_delivery.rs::build::dlv_01_build_and_assets`（构建脚本、产物清单、target、预构建分支与嵌入清单一致性）。
-- 集成测试：`tests/integration/delivery/build.mjs` 的 `DLV-01`（真实 `npm run build:web` 到临时目录、真实二进制资产请求、零外链页面）。
+- 单元测试：`tests/unit_delivery.rs::build::dlv_01_build_and_assets`（10 项产物清单、构建脚本、target、预构建分支校验、变更跟踪列表、`npm ci` 文案、嵌入清单一致性）。
+- 集成测试：`tests/integration/delivery/build.mjs` 的 `DLV-01`（真实 `npm run build:web` 到临时目录的 10 项产物、真实二进制 10 项资产请求、零外链页面、构建脚本产物/跟踪断言）。
 - 实现入口：[`build.rs`](../../../../build.rs)、[`web/build.mjs`](../../../../web/build.mjs)、[`src/assets.rs`](../../../../src/assets.rs)、[`src/server/asset_routes.rs`](../../../../src/server/asset_routes.rs)。
 
 ## 已知边界
 
 - 预构建目录不校验版本/哈希新鲜度；CI 的 Release 流程总是在构建前重新运行 `npm run build:web`。
+- 预构建缺文件/空文件与缺 `web/node_modules` 的失败分支不在单元/集成中真实触发构建（成本高），由 `build.rs` 自身校验、Release/CI 流程与静态断言（`is_file`/空检查/`npm ci` 文案）共同覆盖。
 - 本地 `target/` 与 `web/dist/` 是构建副产物，不作为交付物；交付物只有单个 `mirador` 可执行文件。

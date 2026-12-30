@@ -31,6 +31,12 @@
 | 2026-12-28 | 用户测试反馈第一批修复（移动导出父子菜单、导出原生滚动、设置链接 HTTP、`.repo` INI 高亮、主岛阴影统一） | [2026-12-28-tester-feedback-batch1.md](2026-12-28-tester-feedback-batch1.md) | [evidence/2026-12-28/tester-feedback-batch1/](../evidence/2026-12-28/tester-feedback-batch1/) |
 | 2026-12-28 | 用户测试反馈第二批修复（顶栏文件名/手机完整名、手机目录排序、上传组件一格一值互斥、压缩包提示与缓存帮助；2026-12-29 实测修正：更多菜单重绑后可见、排序改为点「完成」生效） | [2026-12-28-tester-feedback-batch2.md](2026-12-28-tester-feedback-batch2.md) | [evidence/2026-12-28/tester-feedback-batch2/](../evidence/2026-12-28/tester-feedback-batch2/) |
 | 2026-12-29 | 顶栏「运行信息」+ 全局设置保存时格式化器身份校验（9 格全验、流式进度、多错误列表与定位、保存中焦点） | [2026-12-29-format-validation-and-running-info.md](2026-12-29-format-validation-and-running-info.md) | [evidence/2026-12-29/format-validation-and-running-info/](../evidence/2026-12-29/format-validation-and-running-info/) |
+| 2026-12-29 | 全量审计整改 Wave 1：断言诊断参数、等待/停止协议、BRW-08+UI-03 flaky、HOVER_DELAY 契约、format_route 拆出（routing↔content 解环） | [2026-12-29-remediation-wave1.md](2026-12-29-remediation-wave1.md) | [evidence/2026-12-29/remediation-wave1/](../evidence/2026-12-29/remediation-wave1/) |
+| 2026-12-29 | 全量审计整改 Wave 2：6 域测试/夹具/规范真实化（+609 断言）+ 架构并行 A1/A2/A3a/A5a/A6a/A6b/A6c | [2026-12-29-remediation-wave2.md](2026-12-29-remediation-wave2.md) | [evidence/2026-12-29/remediation-wave2/](../evidence/2026-12-29/remediation-wave2/) |
+| 2026-12-29 | 全量审计整改 Wave 3：已知缺陷 D1–D8/D12 修复 + 设置进程失败清理 + 探测预算 5s（Rust 604；10240 断言；契约 471；分支行 1595） | [2026-12-29-remediation-wave3.md](2026-12-29-remediation-wave3.md) | [evidence/2026-12-29/remediation-wave3/](../evidence/2026-12-29/remediation-wave3/) |
+| 2026-12-29 | 全量审计整改 Wave 4：后端/前端/测试基础设施架构收口 + D13/A-03 + 自动化列门禁（Rust 620；10370 断言；契约 64；分支行 1604） | [2026-12-29-remediation-wave4.md](2026-12-29-remediation-wave4.md) | [evidence/2026-12-29/remediation-wave4/](../evidence/2026-12-29/remediation-wave4/) |
+| 2026-12-30 | 全量审计整改最终验收：8 域独立复审闭环 + 复审 14 条新 P2 修复 + 故障注入 + 连续两轮全量（Rust 621；10401 断言；契约 67；分支行 1605；文档链接 2540） | [2026-12-30-remediation-final.md](2026-12-30-remediation-final.md) | [evidence/2026-12-30/final-acceptance/](../evidence/2026-12-30/final-acceptance/) |
+| 2026-12-30 | 旧共享 `plugins.toml [plugins]` 表改为静默忽略（移除 D13 忽略诊断与专门检测；旧表不生效、不写回、下次保存清理；Rust 621；10401 断言；契约 67；分支行 1605） | [2026-12-30-legacy-plugins-silent-ignore.md](2026-12-30-legacy-plugins-silent-ignore.md) | [evidence/2026-12-30/legacy-plugins-silent-ignore/](../evidence/2026-12-30/legacy-plugins-silent-ignore/) |
 
 ## 报告格式
 

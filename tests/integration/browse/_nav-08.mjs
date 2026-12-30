@@ -10,6 +10,7 @@ import {
   installNavProbe,
   setNavControl,
   readNavLog,
+  readNavTimeLog,
   clearNavLog,
   touchStart,
   touchEnd,
@@ -22,6 +23,16 @@ async function waitForLog(page, predicate, timeout = 4000) {
   while (Date.now() < deadline) {
     const log = await readNavLog(page);
     if (predicate(log)) return log;
+    await sleep(25);
+  }
+  return null;
+}
+
+async function waitForTimes(page, predicate, timeout = 4000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    const times = await readNavTimeLog(page);
+    if (predicate(times)) return times;
     await sleep(25);
   }
   return null;
@@ -245,26 +256,37 @@ export async function runBrw08(t, ctx) {
         await setNavControl(page, {});
 
         // ---------- Desktop hover preheat (150ms, hover:hover only) ----------
+        // Timing is asserted from browser-side performance.now() records (not Node
+        // sleeps): the preheat request must not be dispatched before the threshold.
+        // The real HOVER_DELAY constant is pinned by check-source-contracts.
         await page.goto(`${base}/root.md`);
         await waitForMounted(page, 'nav');
         t.eq('BRW-08 desktop reports hover:hover', await page.evaluate(`matchMedia('(hover: hover)').matches`), true);
-        await clearNavLog(page);
         await openNav(page);
         await clickNav(page, 'other1');
         await clickNav(page, 'other2');
         const hoverPoint = await navRowPoint(page, 'other3');
-        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y });
-        await sleep(80);
-        t.eq('BRW-08 hovering less than 150ms does not preheat', (await readNavLog(page)).some((url) => url.includes('dir=other1%2Fother2%2Fother3')), false);
+        // Clear any hover/click-induced request before timing the hover subcases.
         await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
         await sleep(250);
-        t.eq('BRW-08 leaving before 150ms cancels the hover preheat', (await readNavLog(page)).some((url) => url.includes('dir=other1%2Fother2%2Fother3')), false);
-        const hoverStart = Date.now();
+        await clearNavLog(page);
+
+        // Enter and leave immediately: the pending preheat must be cancelled.
         await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y });
-        const hoverLog = await waitForLog(page, (log) => log.some((url) => url.includes('dir=other1%2Fother2%2Fother3')), 2500);
-        const hoverElapsed = Date.now() - hoverStart;
-        t.eq('BRW-08 hovering 150ms preheats the placeholder children', Boolean(hoverLog && hoverLog.some((url) => url.includes('dir=other1%2Fother2%2Fother3'))), true);
-        t.eq('BRW-08 hover preheat waits about 150ms', hoverElapsed >= 110 && hoverElapsed <= 1000, true, `${hoverElapsed}ms`);
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
+        await sleep(350);
+        t.eq('BRW-08 leaving before the hover threshold cancels the preheat',
+          (await readNavTimeLog(page)).some((entry) => entry.url.includes('dir=other1%2Fother2%2Fother3')), false);
+
+        // Enter and stay: preheat must fire, and only after the real 150ms threshold.
+        await clearNavLog(page);
+        const hoverEnteredAt = await page.evaluate('performance.now()');
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hoverPoint.x, y: hoverPoint.y });
+        const hoverTimes = await waitForTimes(page, (times) => times.some((entry) => entry.url.includes('dir=other1%2Fother2%2Fother3')), 3000);
+        const preheat = hoverTimes ? hoverTimes.find((entry) => entry.url.includes('dir=other1%2Fother2%2Fother3')) : null;
+        const preheatDelay = preheat ? preheat.t - hoverEnteredAt : -1;
+        t.eq('BRW-08 hovering past 150ms preheats the placeholder children', Boolean(preheat), true, JSON.stringify({ hoverTimes }));
+        t.eq('BRW-08 hover preheat is not dispatched before the 150ms threshold', preheatDelay >= 120 && preheatDelay <= 1500, true, JSON.stringify({ preheatDelay, hoverEnteredAt, preheat }));
         await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
 
         // ---------- Touch: no hover preheat, tap expands normally ----------

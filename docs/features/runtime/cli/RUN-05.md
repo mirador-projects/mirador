@@ -30,22 +30,22 @@ integration: tests/integration/runtime/cli.mjs
 |---|---|---|---|
 | 运行单元锁互斥 | 同一单元第二次获取 `RunUnitLock` | 报「运行单元 x 已在运行」；释放后可重获取；`run.lock` 保留 | 单元 + 集成 |
 | 实例锁互斥 | 同一 code 第二次获取 `InstanceLock` | 报锁占用；释放删除锁文件；可重获取 | 单元 |
-| 双进程同名单实例 | 两个进程同时 `run` 同一单元 | 仅一个存活，另一个退出 0 提示或锁错误；只有一个 live 记录 | 集成 |
+| 双进程同名单实例 | 两个进程同时 `run` 同一单元 | 仅一个存活，另一个退出 0 提示或锁错误；只有一个 live 记录 | 集成（RUN-03） |
 | 外部持锁 | 另一进程持有 `run.lock` 且无 live 记录 | `run` 退出 1 并报单元已在运行；配置不变 | 集成 |
 | 记录格式与锁 | 有效 code + 持锁；无效长度/大写/符号 code；文件名与记录 code 不一致；锁未持有 | 仅有效且持锁时返回记录；无效 code 返回 None；不一致返回 None；死记录被删除 | 单元 |
 | 旧记录字段 | 旧 `run/<code>.toml` 含 `html_port`/`trusted`/`security_level` 且仍有 `[[roots]]` | 仍可解析为记录，未知键忽略；按锁判定 live | 单元 |
-| 旧单根记录 | `run/<code>.toml` 只有旧 `root` 字段、无 `roots` | 解析失败，被当作无效记录删除；不参与 live 判定与 `instances` 列表；新实例启动重建新记录 | 单元 + 集成 |
+| 旧单根记录 | `run/<code>.toml` 只有旧 `root` 字段、无 `roots` | 解析失败，被当作无效记录删除；不参与 live 判定与 `instances` 列表；新实例启动重建新记录 | 单元（RUN-11）+ 集成（RUN-05/RUN-03） |
 | 崩溃恢复 | SIGKILL 后记录与锁文件残留 | 下次 `run` 清理旧记录/旧锁并生成新 code 启动；`instances` 不列出死记录 | 单元 + 集成 |
 | 陈旧清理 | 死记录、坏 TOML、`.tmp`、孤儿 `.link.toml` + `.link.lock`、live 记录 + live link | 前者全部删除；live 记录与 live link 保留；无配对 link 的孤儿 `.lock` 保留 | 单元 + 集成 |
 | 排序与发现 | 多条 live 记录不同 `started_unix`/code；`find_live_run_unit` | 按启动时间再 code 排序；按 canonical config_dir 匹配；无效名字返回 None | 单元 |
 | 运行码格式 | 多进程运行 | 8 位且字符集无 `i/l/o/0/1`；与现有 `run/<code>.toml` 不冲突；不同单元不同 code | 单元 + 集成 |
-| 重启请求清理 | live code 与 dead code 各自的 `run/<code>.restart.toml`，随后调用清理或 `instances` | live code 的请求保留到主进程消费；dead/旧 code 的请求删除；code 停止 live 后其请求被清理 | 单元 + 集成 |
+| 重启请求清理 | live code 与 dead code 各自的 `run/<code>.restart.toml`，随后调用清理或 `instances` | live code 的请求保留到主进程消费；dead/旧 code 的请求删除；code 停止 live 后其请求被清理 | 单元 + 集成（dead/旧 code 清理见 RUN-05；live 保留与消费见 RUN-09） |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/runtime/cli/RUN-05/README.md`](../../../../tests/fixtures/runtime/cli/RUN-05/README.md)。
-- 单元测试：`tests/unit_runtime.rs::cli::run_05_runtime_locks`（`tests/unit/runtime/cli/run_05_runtime_locks.rs`），覆盖两类锁、记录读取与清理（含 `[[roots]]` 记录与旧 `root` 记录清理）、排序/发现、运行码字符集、重启请求往返与 live/dead 清理。
-- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-05`，经真实进程验证同名单实例、崩溃恢复、外部持锁、陈旧文件清理与运行码格式。
+- 单元测试：`tests/unit_runtime.rs::cli::run_05_runtime_locks`（`tests/unit/runtime/cli/run_05_runtime_locks.rs`），覆盖两类锁、`[[roots]]` 记录读取与清理、排序/发现、运行码字符集、重启请求往返与 live/dead 清理；旧 `root` 记录拒绝与清理由 RUN-11 单元覆盖。
+- 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-05`，经真实进程验证同名单实例、崩溃恢复、外部持锁、陈旧文件清理（含旧单根运行记录）与运行码格式；旧 `html_port`/`trusted`/`security_level` 记录的兼容读取由 RUN-03 单元覆盖，双进程竞态见 RUN-03。
 - 实现入口：[`src/instance.rs`](../../../../src/instance.rs)（`RunUnitLock`、`InstanceLock`、`cleanup_stale_runtime`、`read_runtime_record`、`list_live_instances`、`generate_code`、`find_live_run_unit`）、[`src/fsutil.rs`](../../../../src/fsutil.rs)（锁与原子写）。
 
 ## 已知边界

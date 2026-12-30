@@ -14,6 +14,7 @@ import {
 } from '../../support/harness.mjs';
 import { IS_WINDOWS, rawRequest } from './_boundary-helpers.mjs';
 import { runSec10 } from './_boundary-10.mjs';
+import { SVG_SANDBOX_CSP } from './_http-helpers.mjs';
 
 function nonceOf(csp) {
   const match = /script-src 'nonce-([0-9a-f]+)'/.exec(csp || '');
@@ -99,7 +100,7 @@ export const features = [
 
         // SVG direct navigation still carries the sandbox CSP.
         const svg = await rawRequest(server.port, '/pic.svg');
-        t.eq('SVG keeps the sandbox CSP', svg.headers['content-security-policy'], 'sandbox allow-top-navigation-by-user-activation');
+        t.eq('SVG keeps the sandbox CSP', svg.headers['content-security-policy'], SVG_SANDBOX_CSP);
 
         // There is no safe allowlist and no second origin: previously blocked
         // types are ordinary files now, and .html/.xhtml are not source-only.
@@ -216,7 +217,8 @@ export const features = [
           if (!IS_WINDOWS) {
             const devnull = await rawRequest(server.port, '/devnull');
             t.eq('device symlink is forbidden', devnull.status, 403);
-            t.excludes('device symlink leaks no bytes', devnull.text, 'devnull');
+            t.includes('device symlink renders the 403 error page', devnull.text, '<h1>无法访问</h1>');
+            t.excludes('device symlink does not leak the resolved target path', devnull.text, '/dev/null');
           }
 
           for (const [path, marker] of [

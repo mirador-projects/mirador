@@ -1,7 +1,8 @@
 //! Shared HTTP response constructors.
 //!
-//! All `Response::builder()` calls in the server live here so cache and
-//! security headers stay consistent across the main and settings origins.
+//! Shared response constructors live here so cache and security headers stay
+//! consistent across the main and settings origins. The streaming NDJSON save
+//! path (`settings_ui/global/stream.rs`) builds its own streaming response.
 //! Policy differences that are intentional (301 without Cache-Control, 303
 //! settings redirects, immutable assets, no-store pages) stay explicit at the
 //! corresponding constructor instead of being averaged away.

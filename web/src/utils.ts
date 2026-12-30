@@ -1,3 +1,10 @@
+/** Escape text for HTML text/attribute contexts (shared by the export shell). */
+export function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[ch] as string));
+}
+
 export function readPref(key: string, fallback: string): string {
   try {
     return localStorage.getItem(key) || fallback;
@@ -56,6 +63,48 @@ export function abortAfter(ms: number): { signal: AbortSignal; cancel: () => voi
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), ms);
   return { signal: controller.signal, cancel: () => window.clearTimeout(timer) };
+}
+
+export interface RequestControl {
+  /** Signal to pass to `fetch`; aborts on caller cancellation or timeout. */
+  signal: AbortSignal;
+  /** True only when the timeout fired (not when the caller cancelled). */
+  timedOut: () => boolean;
+  /** Clear the timer and detach from the caller signal (call in `finally`). */
+  cancel: () => void;
+}
+
+/**
+ * One abort signal for a fetch that needs an optional caller cancellation and
+ * an optional timeout. Replaces per-module AbortController + setTimeout pairs;
+ * callers map `timedOut()` to their product copy. The timer goes through
+ * `window.setTimeout` so tests can shorten real constants in one place.
+ */
+export function requestControl(options: { timeoutMs?: number; signal?: AbortSignal } = {}): RequestControl {
+  const controller = new AbortController();
+  let timer = 0;
+  let timedOut = false;
+  const external = options.signal;
+  const onExternalAbort = (): void => controller.abort();
+  if (external) {
+    if (external.aborted) controller.abort();
+    else external.addEventListener('abort', onExternalAbort, { once: true });
+  }
+  if (options.timeoutMs && options.timeoutMs > 0) {
+    timer = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, options.timeoutMs);
+  }
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    cancel: () => {
+      if (timer) window.clearTimeout(timer);
+      timer = 0;
+      external?.removeEventListener('abort', onExternalAbort);
+    },
+  };
 }
 
 export function showToast(message: string, duration = 2400): void {

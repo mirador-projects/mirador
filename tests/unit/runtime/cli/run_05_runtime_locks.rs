@@ -1,41 +1,13 @@
 use std::path::Path;
 
+use super::support::{minimal_root, record, touch};
 use mirador::instance::{
     InstanceLock, RunUnitLock, RuntimeRecord, cleanup_stale_runtime, find_live_run_unit,
     generate_code, list_live_instances, location_for_run_unit, lock_path_for_code,
     read_runtime_record, read_runtime_record_unchecked, request_restart, restart_request_path,
     restart_request_pending, run_dir, runtime_lock_held, settings_process_lock_path,
-    settings_ready_path, settings_stop_path, take_restart_request, write_runtime,
+    settings_ready_path, settings_stop_path, write_runtime,
 };
-use mirador::roots::RootSet;
-
-use super::support::{minimal_root, touch};
-
-fn record(code: &str, config_dir: &Path, lock_path: &Path, started: u64) -> RuntimeRecord {
-    RuntimeRecord {
-        code: code.to_string(),
-        profile: Some("unit".to_string()),
-        pid: 4242,
-        started_unix: started,
-        version: "test".to_string(),
-        roots: RootSet::single_default("/tmp/root".into()),
-        default_root: None,
-        config_id: Some("unit".to_string()),
-        config_dir: Some(config_dir.to_string_lossy().to_string()),
-        settings_path: Some(
-            config_dir
-                .join("settings.toml")
-                .to_string_lossy()
-                .to_string(),
-        ),
-        lock_path: lock_path.to_string_lossy().to_string(),
-        main_origin: "http://127.0.0.1:9000".to_string(),
-        main_port: 9000,
-        settings_origin: String::new(),
-        settings_port: None,
-        effective: None,
-    }
-}
 
 fn write_record_file(base: &Path, rec: &RuntimeRecord) -> std::path::PathBuf {
     let path = run_dir(base).join(format!("{}.toml", rec.code));
@@ -306,64 +278,12 @@ fn generate_code_uses_the_short_unambiguous_alphabet() {
 
 #[test]
 fn restart_request_round_trip_and_take_removes_the_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let base = dir.path();
-    std::fs::create_dir_all(run_dir(base)).unwrap();
-    let path = restart_request_path(base, "abcd2345");
-    assert_eq!(path, base.join("run/abcd2345.restart.toml"));
-    assert!(!restart_request_pending(base, "abcd2345"));
-    assert!(take_restart_request(base, "abcd2345").is_none());
-
-    request_restart(base, "abcd2345", Some("unit")).unwrap();
-    assert!(restart_request_pending(base, "abcd2345"));
-    assert!(path.is_file());
-    assert_eq!(
-        take_restart_request(base, "abcd2345"),
-        Some(Some("unit".to_string()))
-    );
-    assert!(!restart_request_pending(base, "abcd2345"));
-    assert!(!path.exists());
-    assert!(take_restart_request(base, "abcd2345").is_none());
-
-    request_restart(base, "abcd2345", None).unwrap();
-    assert_eq!(take_restart_request(base, "abcd2345"), Some(None));
-
-    // Corrupt request files still trigger a request with the default profile.
-    touch(&path, "not = [valid");
-    assert!(restart_request_pending(base, "abcd2345"));
-    assert_eq!(take_restart_request(base, "abcd2345"), Some(None));
-    assert!(!path.exists());
+    crate::shared::assert_restart_request_round_trip();
 }
 
 #[test]
 fn cleanup_preserves_live_restart_requests_and_removes_dead_ones() {
-    let dir = tempfile::tempdir().unwrap();
-    let base = dir.path();
-    let config = base.join("instances/live");
-    std::fs::create_dir_all(&config).unwrap();
-    let lock = InstanceLock::acquire_code(base, "abcd2345").unwrap();
-    let rec = record("abcd2345", &config, lock.path(), 10);
-    let guard = write_runtime(base, &rec).unwrap();
-    request_restart(base, "abcd2345", Some("unit")).unwrap();
-    request_restart(base, "dead2345", Some("dead")).unwrap();
-    let live_request = restart_request_path(base, "abcd2345");
-    let dead_request = restart_request_path(base, "dead2345");
-    cleanup_stale_runtime(base);
-    assert!(
-        live_request.is_file() && restart_request_pending(base, "abcd2345"),
-        "a live code keeps its pending restart request through cleanup"
-    );
-    assert!(
-        !dead_request.exists(),
-        "a restart request for a dead code is cleaned up"
-    );
-    drop(guard);
-    drop(lock);
-    cleanup_stale_runtime(base);
-    assert!(
-        !live_request.exists(),
-        "the request is removed after its code stops being live"
-    );
+    crate::shared::assert_cleanup_preserves_live_restart_request();
 }
 
 #[test]

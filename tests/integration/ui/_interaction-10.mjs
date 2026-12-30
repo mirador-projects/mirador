@@ -119,7 +119,7 @@ async function highlightAndIcons(t, ctx, server) {
       return { file: row.dataset.file || 'folder', kind: row.dataset.kind, svgClass: svg?.getAttribute('class') || null, svgColor: svg ? svg.outerHTML.includes('fill="currentColor"') : false, glyph: glyph?.dataset.icon || null, bg: style?.backgroundColor || '', size: wrap ? [Math.round(wrap.getBoundingClientRect().width), Math.round(wrap.getBoundingClientRect().height)] : null, script: svg ? /<script|href="http/.test(svg.outerHTML) : false };
     }))()`);
     const byFile = Object.fromEntries(icons.map((icon) => [icon.file, icon]));
-    t.eq('known extensions and names map to embedded SVG file icons', [['a.md', 'markdown'], ['b.json', 'json'], ['c.js', 'javascript'], ['d.rs', 'rust'], ['e.css', 'css'], ['Dockerfile', 'docker'], ['Makefile', 'makefile'], ['.env', 'settings']].every(([file, icon]) => byFile[file]?.svgClass === `file-type-icon file-type-icon-${icon}` && byFile[file]?.svgColor), true);
+    t.eq('known extensions and names map to embedded SVG file icons', [['a.md', 'markdown'], ['b.json', 'json'], ['c.js', 'javascript'], ['d.rs', 'rust'], ['e.css', 'css'], ['Dockerfile', 'docker'], ['Makefile', 'makefile'], ['.env', 'settings'], ['.gitignore', 'settings'], ['.gitmodules', 'settings'], ['.gitattributes', 'settings'], ['.editorconfig', 'settings'], ['.npmrc', 'settings'], ['.nvmrc', 'settings'], ['Cargo.lock', 'toml']].every(([file, icon]) => byFile[file]?.svgClass === `file-type-icon file-type-icon-${icon}` && byFile[file]?.svgColor), true);
     t.eq('unknown file types fall back to the draft Material Symbols glyph', [byFile['unknown.xyz']?.svgClass, byFile['unknown.xyz']?.glyph], [null, 'draft']);
     t.eq('folders use the folder Material Symbols glyph inside the same 40px block', [byFile.folder?.glyph, byFile.folder?.size, byFile.folder?.bg, byFile['a.md']?.bg, byFile.folder?.bg === byFile['a.md']?.bg], ['folder', [40, 40], byFile['a.md']?.bg, byFile['a.md']?.bg, true]);
     t.eq('every file icon block is 40px on the shared neutral background', icons.every((icon) => icon.size?.[0] === 40 && icon.size?.[1] === 40 && icon.bg === icons[0].bg), true);
@@ -206,10 +206,38 @@ async function highlightAndIcons(t, ctx, server) {
 
 async function liteAndAlwaysOn(t, ctx, server) {
   // Lightweight source mode: no source/minimap islands and no highlight assets.
-  await writeFile(join(ctx.fixtureRoot, 'big.txt'), 'line\n'.repeat(60));
+  const bigLines = [...Array.from({ length: 59 }, (_, index) => `line ${index + 1}`), 'END-OF-BIG-FILE'];
+  await writeFile(join(ctx.fixtureRoot, 'big.txt'), `${bigLines.join('\n')}\n`);
   await withServer({ root: ctx.fixtureRoot, noSettings: true, extraArgs: ['--max-preview', '150'] }, async (lite) => {
     const { text } = await fetchText(`${lite.url}/big.txt`);
-    t.eq('oversized text source switches to lightweight mode without source/minimap islands', [/data-source-lite="1"/.test(text), islandsOf(text), text.includes('/_assets/highlight.js'), text.includes('line\nline')], [true, 'appearance nav islandhead more totop scrollbar filetools', false, true]);
+    t.eq('oversized text source switches to lightweight mode without source/minimap islands', [/data-source-lite="1"/.test(text), islandsOf(text), text.includes('/_assets/highlight.js'), text.includes('END-OF-BIG-FILE')], [true, 'appearance nav islandhead more totop scrollbar filetools', false, true]);
+    await withPage(ctx.browser, async (page) => {
+      const reqs = await captureRequests(page);
+      await page.goto(`${lite.url}/big.txt`);
+      await page.mustWaitFor(`document.body.dataset.sourceLite === '1' && Boolean(document.querySelector('.source-wrap pre.code'))`, 5000, 'lightweight source page');
+      const state = await page.evaluate(`(() => {
+        const code = document.querySelector('.source-wrap pre.code');
+        const text = code?.textContent || '';
+        return {
+          lite: document.body.dataset.sourceLite || '',
+          text,
+          lines: text.split('\\n').filter((line) => line.length > 0).length,
+          startsAtFirst: text.startsWith('line 1'),
+          hasLastNumbered: text.includes('line 59'),
+          hasEndMarker: text.includes('END-OF-BIG-FILE'),
+          actions: Array.from(document.querySelectorAll('.island-head .action')).map((el) => el.textContent.trim()),
+          findOpen: Boolean(document.getElementById('find-open')),
+          formatToggle: Boolean(document.getElementById('format-toggle')),
+          minimap: Boolean(document.querySelector('.minimap')),
+          sourceWrap: Boolean(document.querySelector('.source-wrap')),
+        };
+      })()`);
+      const requests = assetsRequested(reqs, lite);
+      t.eq('UI-10 lightweight source renders every generated line in the browser with copy/download actions only',
+        [state.lite, state.startsAtFirst, state.hasLastNumbered, state.hasEndMarker, state.lines, state.actions.join('|'),
+          state.findOpen, state.formatToggle, state.minimap, state.sourceWrap, requests.some((url) => url.includes('highlight'))],
+        ['1', true, true, true, 60, '复制|下载', false, false, false, true, false], JSON.stringify(state));
+    });
   });
 }
 

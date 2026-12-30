@@ -1,0 +1,16 @@
+ AGENTS.md                                 |  4 +-
+ docs/architecture.md                      |  2 +
+ docs/features/plugins/format/PLG-07.md    |  2 +-
+ docs/features/security/boundary/SEC-03.md |  2 +-
+ docs/features/security/boundary/SEC-05.md |  2 +-
+ docs/features/security/http/SEC-08.md     |  2 +-
+ src/server.rs                             |  8 ++--
+ src/server/content.rs                     | 68 -------------------------------
+ tests/README.md                           |  2 +-
+ tests/check-source-contracts.mjs          |  9 +++-
+ tests/integration/browse/_helpers.mjs     |  9 +++-
+ tests/integration/browse/_nav-08.mjs      | 42 ++++++++++++++-----
+ tests/integration/ui/_shell-03.mjs        | 23 ++++++++---
+ tests/support/harness.mjs                 | 59 ++++++++++++++++++++-------
+ 14 files changed, 123 insertions(+), 111 deletions(-)
+new file: src/server/format_route.rs

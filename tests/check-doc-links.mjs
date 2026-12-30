@@ -6,7 +6,11 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 const ROOT = process.cwd();
-const SKIP_DIRS = new Set(['.git', '.zcode', 'node_modules', 'target', 'web/dist']);
+// `.logs` is the local-only audit ledger (gitignored) and `format-tools` is a
+// separate submodule (checked out only locally); neither is part of this
+// repository's documentation, and docs must never link into `.logs`. Skipping
+// them keeps local and clean-checkout (CI) link counts identical.
+const SKIP_DIRS = new Set(['.git', '.zcode', '.logs', 'format-tools', 'node_modules', 'target', 'web/dist']);
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {

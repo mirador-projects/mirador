@@ -193,10 +193,14 @@ async fn virtual_paths_redirect_and_render_archive_directories() {
     assert_eq!(header(&headers, "location"), "/sample.zip/?view=1");
 
     // Container download is the original archive bytes, never a virtual page.
+    let sample_archive_bytes = fs::read(root.join("sample.zip")).unwrap();
     let (status, headers, body) = get(&router, "/sample.zip?download=1").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, "content-type"), "application/zip");
-    assert!(body.starts_with(b"PK"), "container bytes");
+    assert_eq!(
+        body, sample_archive_bytes,
+        "container download is byte-identical to sample.zip"
+    );
     assert!(
         header(&headers, "content-disposition").contains("filename=\"sample.zip\""),
         "{}",
@@ -431,19 +435,27 @@ async fn virtual_file_dispatch_covers_every_preview_kind() {
     }
 
     // Images and audio/video are streamed inline; no attachment unless asked.
+    let types_archive_bytes = fs::read(root.join("types.zip")).unwrap();
     for (rel, mime, magic) in [
         ("pic.png", "image/png", &b"\x89PNG"[..]),
         ("clip.mp3", "audio/mpeg", &b"ID3"[..]),
         ("clip.mp4", "video/mp4", &b"\x00\x00\x00\x18ftyp"[..]),
     ] {
+        let expected = zip_entry_bytes(&types_archive_bytes, rel);
         let (status, headers, body) = get(&router, &format!("/types.zip/{rel}")).await;
         assert_eq!(status, StatusCode::OK, "{rel}");
         assert_eq!(header(&headers, "content-type"), mime, "{rel}");
         assert!(body.starts_with(magic), "{rel} bytes");
+        assert_eq!(body, expected, "{rel} inline bytes match the ZIP entry");
         assert_eq!(header(&headers, "content-disposition"), "", "{rel} inline");
-        let (status, headers, _) = get(&router, &format!("/types.zip/{rel}?download=1")).await;
+        let (status, headers, download) =
+            get(&router, &format!("/types.zip/{rel}?download=1")).await;
         assert_eq!(status, StatusCode::OK, "{rel} download");
         assert!(header(&headers, "content-disposition").contains("attachment"));
+        assert_eq!(
+            download, expected,
+            "{rel} download bytes match the ZIP entry"
+        );
     }
 
     // Unknown binaries stay octet-stream inline and never become a source page.

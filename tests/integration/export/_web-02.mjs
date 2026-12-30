@@ -1,12 +1,12 @@
 // EXP-02: PNG/PDF export, loading dock, scaling degradation and print CSS.
 import { writeFile } from 'node:fs/promises';
+import { loadExportPure, assertExportRenderPure } from './_web-pure.mjs';
 import { join } from 'node:path';
-import { withServer, sleep } from '../../support/harness.mjs';
+import { withServer } from '../../support/harness.mjs';
 import {
   click,
   press,
   installDownloadCapture,
-  resetDownloadCapture,
   waitForDownload,
   downloadMeta,
   inspectPng,
@@ -116,6 +116,20 @@ async function pngSlowImageDockAndPrint(t, page, server) {
   await page.send('Fetch.enable', { patterns: [{ urlPattern: '*slow.png*', requestStage: 'Request' }] });
   page.cdp.on('Fetch.requestPaused', (params) => { held = params.requestId; });
   await page.evaluate(`(() => { const img = document.createElement('img'); img.id = 'slow-img'; img.src = '/slow.png'; img.alt = 'slow'; document.querySelector('.markdown-body').appendChild(img); })()`);
+  await page.evaluate(`(() => {
+    window.__dockSamples = [];
+    const record = () => {
+      const overlay = document.querySelector('.loading-overlay');
+      if (!overlay) return;
+      const bar = overlay.querySelector('.loading-progress');
+      const detail = overlay.querySelector('.loading-detail')?.textContent || '';
+      const now = bar?.getAttribute('aria-valuenow');
+      window.__dockSamples.push({ detail, value: now === null ? null : Number(now) });
+    };
+    record();
+    window.__dockObserver = new MutationObserver(record);
+    window.__dockObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-valuenow', 'class', 'style'] });
+  })()`);
   const started = Date.now();
   await click(page, '#export-png');
   const dock = await page.waitFor(`(() => {
@@ -131,6 +145,17 @@ async function pngSlowImageDockAndPrint(t, page, server) {
   t.eq('print media hides the export loading dock', await page.evaluate(`getComputedStyle(document.querySelector('.loading-overlay')).display`), 'none');
   await page.send('Emulation.setEmulatedMedia', { media: '' });
   await waitForDownload(page, 1, 10000);
+  const dockSamples = await page.evaluate(`(() => { window.__dockObserver?.disconnect(); return window.__dockSamples || []; })()`);
+  const dockDetails = [...new Set(dockSamples.map((sample) => sample.detail).filter(Boolean))];
+  const dockValues = dockSamples.map((sample) => sample.value).filter((value) => typeof value === 'number');
+  const dockMonotonic = dockValues.every((value, index) => index === 0 || value >= dockValues[index - 1]);
+  t.eq('PNG loading dock walks through stages with monotonic progress', [
+    dockDetails.includes('等待图片'),
+    dockDetails.includes('编码图片'),
+    dockMonotonic,
+    dockValues.includes(4),
+    dockValues.some((value) => value >= 50),
+  ], [true, true, true, true, true]);
   const elapsed = Date.now() - started;
   t.eq('image wait is capped at 3 seconds before PNG completes', [elapsed >= 2800 && elapsed <= 9000, (await downloadMeta(page, 0)).name], [true, 'doc.png']);
   if (held) await page.send('Fetch.failRequest', { requestId: held, errorReason: 'Failed' }).catch(() => {});
@@ -345,6 +370,7 @@ async function printPdf(t, page, server) {
 }
 
 export async function run(t, ctx) {
+  assertExportRenderPure(t, await loadExportPure(ctx.fixtureTempDir));
   await writeLongDocs(ctx.fixtureRoot);
   await withServer({ root: ctx.fixtureRoot, }, async (server) => {
     await ctx.withPage(async (page) => {

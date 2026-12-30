@@ -812,7 +812,7 @@ async fn cache_and_download_header_matrix() {
     assert_eq!(header(&headers, "content-type"), Some("image/svg+xml"));
     assert_eq!(
         header(&headers, "content-security-policy"),
-        Some("sandbox allow-top-navigation-by-user-activation")
+        Some(SVG_SANDBOX_CSP)
     );
     assert_eq!(header(&headers, "cache-control"), Some("no-store"));
     assert_eq!(header(&headers, "x-content-type-options"), Some("nosniff"));
@@ -996,7 +996,7 @@ async fn compression_negotiation_vary_and_head() {
     assert_eq!(header(&headers, "content-length"), None);
     assert_eq!(
         header(&headers, "content-security-policy"),
-        Some("sandbox allow-top-navigation-by-user-activation")
+        Some(SVG_SANDBOX_CSP)
     );
     assert!(decode_gzip(&body).contains("<svg"));
 

@@ -2,40 +2,16 @@
  * Page-level interaction helpers shared by the client shell and legacy pages
  * (the independent settings page still boots its own islands).
  */
-const RIPPLE_SELECTOR = [
-  '.icon-btn', '.action', '.nav-row', '.dir-sort', '.appearance-opt', '.export-choice',
-  '.copy-btn', '.media-btn', '.toc-link', '.toc-top', '.toc-rail-btn', '.toc-close',
-  '.dir-row .dl', '.totop',
-].join(',');
-
-export function initRipple(): void {
-  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  document.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) return;
-    const host = (event.target as Element | null)?.closest<HTMLElement>(RIPPLE_SELECTOR);
-    if (!host || (host as HTMLButtonElement).disabled) return;
-    const rect = host.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-    const size = Math.max(rect.width, rect.height) * 2.1;
-    const ripple = document.createElement('span');
-    ripple.className = 'md-ripple';
-    ripple.style.width = `${size}px`;
-    ripple.style.height = `${size}px`;
-    ripple.style.left = `${event.clientX - rect.left - size / 2}px`;
-    ripple.style.top = `${event.clientY - rect.top - size / 2}px`;
-    host.classList.add('is-rippling');
-    host.appendChild(ripple);
-    let cleaned = false;
-    const cleanup = (): void => {
-      if (cleaned) return;
-      cleaned = true;
-      ripple.remove();
-      host.classList.remove('is-rippling');
-    };
-    ripple.addEventListener('animationend', cleanup);
-    window.setTimeout(cleanup, 650);
-  });
-}
+/**
+ * Page-level interaction helpers shared by the client shell and legacy pages
+ * (the independent settings page still boots its own islands).
+ *
+ * Ripple targets and the ripple implementation live in `web/src/ripple.ts`
+ * (F15: one explicit target list plus `[data-ripple]` opt-in); this module keeps
+ * the `initRipple` export so `app.ts` and the legacy bootstrap keep one import
+ * path.
+ */
+export { initRipple } from '../ripple';
 
 interface HistoryBackNavigation {
   canGoBack?: boolean;

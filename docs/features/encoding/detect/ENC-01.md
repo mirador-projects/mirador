@@ -63,7 +63,7 @@ integration: tests/integration/encoding/detect.mjs
 | UTF-32 回退 | `/utf32le.md`、`?download=1` | 顶层 `application/octet-stream`、原字节、无 `Content-Disposition`；下载才加 attachment | 单元 + 集成 |
 | 渲染缓存 | 同 size 改 mtime；同 mtime 改 size；symlink 别名 | mtime 或 size 变化都重新检测并更新标签/HTML；别名按 `rel` 重写图片链接 | 单元 + 集成 |
 | Markdown 超限轻量 | `--max-preview 8`，`/gbk.md`、`?raw=1`、`?download=1` | 轻量源码、无 `markdown-body`、标签 GBK、完整行数、无高亮；下载原字节 `text/markdown; charset=gbk` + attachment | 单元 + 集成 |
-| 归档内文本 | `/bundle.zip/gbk.md`、`/gbk.txt`、`/gbk.html`、`?raw=1`、`?download=1` | Markdown/文本解码并标注 GBK；HTML 条目顶层原字节、源码解码；下载 charset 正确、HTML 无 charset | 单元 |
+| 归档内文本 | `/bundle.zip/gbk.md`、`/gbk.txt`、`/gbk.html`、`?raw=1`、`?download=1` | Markdown/文本解码并标注 GBK；HTML 条目顶层原字节、源码解码；下载 charset 正确、HTML 无 charset | 单元 + 集成（bundle.zip 样例） |
 | 离线导出 | GBK 入口/链接 Markdown、链接 HTML、CSS | 离线包内文本已解码为 UTF-8，无 U+FFFD；链接文档进入包 | 单元 + 集成 |
 | 文案与覆盖 | 文档/源码页 | 仅“检测编码：…”提示；无手动编码覆盖控件 | 单元 + 集成 + 浏览器 |
 
@@ -71,8 +71,8 @@ integration: tests/integration/encoding/detect.mjs
 
 - 夹具：[`tests/fixtures/encoding/detect/ENC-01/README.md`](../../../../tests/fixtures/encoding/detect/ENC-01/README.md)。`root/` 提供可直接启动的 GBK/Shift_JIS/UTF-16/UTF-32/替换字符/`.mdx`/`.mf`/归档/离线入口样例；64 KiB 大文件、缓存改写与离线 zip 在临时副本/运行期生成，不写入仓库。
 - 单元测试：`tests/unit_encoding.rs::detect::enc_01_detection_and_consumption`（`cargo test --test unit_encoding`），覆盖检测顺序、BOM/启发式阈值/采样窗口/前缀裁剪、标签与 charset、预览/源码/缓存/超限/归档/离线。
-- 集成测试：`tests/integration/encoding/detect.mjs` 的 `ENC-01`（实现于 `_detect-01.mjs`），用真实二进制、真实 HTTP 与 headless Chrome 验证标签、复制、HTML 顶层原文与源码页、下载、缓存、超限与离线包。
-- 实现入口：[`src/encoding.rs`](../../../../src/encoding.rs)（`detect`、`decode`、`detect_prefix`、`detection_sample`、`utf16_without_bom`、`Detected`、`Decoded`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`load_rendered_doc`、`doc_page_head`、`serve_file`）、[`src/server/source.rs`](../../../../src/server/source.rs)（`source_page`、`source_page_head`）、[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`、`sniff_text`）；归档 `/bundle.zip/*` 走 [`src/server/routing.rs`](../../../../src/server/routing.rs) 的 `handle_file` 与 [`src/server/browse.rs`](../../../../src/server/browse.rs)，离线读取在 [`src/offline.rs`](../../../../src/offline.rs)（`read_decoded`、`build_page_entries`），复制在 [`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)（`mountCopy`、`headerCharset`、`decodeCopiedBytes`）。
+- 集成测试：`tests/integration/encoding/detect.mjs` 的 `ENC-01`（实现于 `_detect-01.mjs`），用真实二进制、真实 HTTP 与 headless Chrome 验证标签、复制、HTML/XHTML 顶层原文与源码页、下载、缓存/symlink、BOM-only/空文件、剩余编码样例矩阵、bundle.zip 归档样例、超限与离线包。
+- 实现入口：[`src/encoding.rs`](../../../../src/encoding.rs)（`detect`、`decode`、`detect_prefix`、`detection_sample`、`utf16_without_bom`、`Detected`、`Decoded`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`load_rendered_doc`、`doc_page_head`、`serve_file`）、[`src/server/source.rs`](../../../../src/server/source.rs)（`source_page`、`source_page_head`）、[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`、`sniff_text`）；归档 `/bundle.zip/*` 走 [`src/server/file_service.rs`](../../../../src/server/file_service.rs) 的 `handle_file` 与 [`src/server/browse.rs`](../../../../src/server/browse.rs)，离线读取在 [`src/offline.rs`](../../../../src/offline.rs)（`read_decoded`、`build_page_entries`），复制在 [`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)（`mountCopy`、`headerCharset`、`decodeCopiedBytes`）。
 - 前端：`web/src/islands/filetools.ts` 的复制逻辑只消费 HTTP charset/`data-charset`，不单独推断编码。
 
 ## 实现入口

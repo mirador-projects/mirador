@@ -23,10 +23,11 @@ integration: tests/integration/runtime/ops.mjs
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
-| 主进程退出 | 主进程 SIGTERM/停止后轮询 | 设置进程约 450ms 内退出；链接文件、运行记录、设置进程锁清理；原设置 origin 不再响应 | 单元 + 集成 |
+| 主进程退出 | 主进程 SIGTERM/停止后轮询 | 设置进程约 450ms 内退出；链接文件、运行记录、设置进程锁清理；原设置 origin 不再响应 | 集成 |
+| 主实例锁失效自退出 | 主进程停止但不写 `run/<code>.settings.stop`（SIGTERM 与等价 SIGKILL 场景） | 设置进程依据主实例锁连续 3 tick 失效自行退出；撤销链接、删除设置进程锁；SIGTERM 路径运行记录/实例锁已清，SIGKILL 路径陈旧文件保留到下次 `instances` 清理 | 集成 |
 | 会话结束页 | `/settings/lock` 后旧 Cookie 访问 | 404 会话结束页含「设置链接已失效」与 `settings-link <name>`；无设置表单；链接可重新打开 | 集成 + 浏览器 |
-| lock 竞态保护 | 页面刚加载 <150ms 即 POST lock | lock 被忽略；会话仍有效 | 单元（实现）+ 集成 |
-| ping | 有效会话 / 无会话 `?ping=1` | 200 `ok` / 404 | 单元 + 集成 |
+| lock 竞态保护 | 页面刚加载 <150ms 即 POST lock | lock 被忽略；会话仍有效 | 集成（>150ms 生效；<150ms 忽略由设置页单元覆盖） |
+| ping | 有效会话 / 无会话 `?ping=1` | 200 `ok` / 404 | 集成（ping 实现另由设置页/全局设置单元覆盖） |
 | 普通保存 | `action=save` 改 `max_preview` | 303；写 settings；链接保留；会话仍 200；保存提示出现；主服务行为在重启前不变 | 集成 |
 | 保存并重启 | `action=restart` | 303；写 settings/restart 请求；撤销链接清会话；主进程换发新运行码后同端口服务；新配置生效；旧链接/旧会话失效；新链接显示保存值 | 集成 |
 | 外部重启请求 | 写 `run/<code>.restart.toml` | 请求被消费；运行码更新；服务恢复；请求文件删除 | 集成 |
@@ -37,14 +38,14 @@ integration: tests/integration/runtime/ops.mjs
 
 - 夹具：[`tests/fixtures/runtime/ops/RUN-09/README.md`](../../../../tests/fixtures/runtime/ops/RUN-09/README.md)。
 - 单元测试：`tests/unit_runtime.rs::ops::run_09_settings_lifecycle`（`tests/unit/runtime/ops/run_09_settings_lifecycle.rs`），覆盖重启请求往返/损坏回落/live 保留与 dead 清理、`revoke_if_hash` 保护新链接、重启时清空 `settings_origin` 的序列与链接撤销。
-- 集成测试：`tests/integration/runtime/ops.mjs` 的 `RUN-09`，经真实运行单元、真实设置进程、真实 HTTP、真实进程重启与浏览器验证主进程退出清理、会话结束页、普通保存、保存并重启、外部/旧运行码重启请求边界。
+- 集成测试：`tests/integration/runtime/ops.mjs` 的 `RUN-09`，经真实运行单元、真实设置进程、真实 HTTP、真实进程重启与浏览器验证主进程退出清理、不写 stop 文件的主锁失效自退出、SIGKILL 后设置进程自退出与陈旧文件清理、会话结束页、普通保存、保存并重启、外部/旧运行码重启请求边界，以及主进程暂停期间 `instances` 保留 live code 待处理重启请求。
 - 实现入口：[`src/server/settings_ui/save.rs`](../../../../src/server/settings_ui/save.rs)（`settings_save`、`finish_save_only`、`finish_restart`、`revoke_and_notify_restart`、`settings_lock`）、[`src/server/settings_ui/process.rs`](../../../../src/server/settings_ui/process.rs)（`run_settings_process`、`settings_shutdown`）、[`src/server/boot.rs`](../../../../src/server/boot.rs)（重启轮询、`take_restart_request`、`RunOutcome`）、[`src/main.rs`](../../../../src/main.rs)（`restart_process`）、[`src/instance.rs`](../../../../src/instance.rs)（重启请求与 `cleanup_stale_runtime`）。
 
 ## 已知边界
 
-- **重启请求的 live 判定**：待处理重启请求随运行记录/实例锁是否为 live 处理；当前主进程正常运行时清理不会删除其请求。若运行记录缺失、损坏或锁已失效，其请求会被当陈旧文件清理。
+- **重启请求的 live 判定**：待处理重启请求随运行记录/实例锁是否为 live 处理；当前主进程正常运行时清理不会删除其请求（RUN-09 集成在主进程暂停期间调用 `instances` 验证保留）。若运行记录缺失、损坏或锁已失效，其请求会被当陈旧文件清理。
 - 外部写入格式损坏的 `run/<code>.restart.toml` 仍会触发重启（文件存在即触发，解析失败回落 `None` profile，重启当前运行单元）；正常的“保存并重启”总会写入当前运行单元名。
 - Unix 上保存并重启通过 `exec` 复用 PID，因此新旧运行记录 `pid` 相同但 `code` 不同；非 Unix 平台改写为 `spawn` 新进程并让旧进程退出。重启瞬间旧设置 origin 可能先重置连接；旧链接文件会被立即撤销，旧设置进程随后退出。
 - 会话 lock 依赖会话 `last_seen` 与 ≥150ms 的静默窗口；直接 POST lock 后立刻（<300ms）访问旧 Cookie 仍可能有效，且窗口内的 GET 会刷新 `last_seen` 并取消待移除状态。集成在 lock 后等待超过 300ms 的移除窗口再断言，期间不轮询，避免测试 GET 自己取消会话移除。
 - 链接 TTL 与设置进程关闭定时器使用启动时捕获的过期时间；外部改写链接文件过期时间只影响验证，不会提前结束已运行设置进程（RUN-07 边界）。
-- 主进程被 SIGKILL 时无法执行 `RuntimeFileGuard`/实例锁 Drop：OS 释放锁后设置进程会因主实例锁失效退出并撤销链接，但 `run/<code>.toml` 与 `run/locks/<code>.lock` 文件保留到下一次 `run`/`instances` 清理（RUN-05）。
+- 主进程被 SIGKILL 时无法执行 `RuntimeFileGuard`/实例锁 Drop：OS 释放锁后设置进程会因主实例锁失效退出并撤销链接，但 `run/<code>.toml` 与 `run/locks/<code>.lock` 文件保留到下一次 `run`/`instances` 清理（RUN-05；SIGKILL 路径的退出、撤销与 `instances` 清理由 RUN-09 集成覆盖）。

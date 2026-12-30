@@ -5,10 +5,10 @@
 ## 覆盖内容
 
 - `index.md`：front matter、强调/嵌套/相邻分隔符、下划线规则、CJK 词内、转义与代码 span、实体、图片 alt 纯文本、紧/松列表、有序起始号、嵌套/任务列表、嵌套引用、setext 标题、水平线、围栏/缩进/语言类/未知语言/无语言、`style="text-align"` 表格。
-- `frontmatter*.md`：正常/空/未闭合/CRLF front matter；`boundary.md`：front matter 与 setext/水平线/正文中 YAML 的边界。
-- `crlf.md`、`nul-char.md`：CRLF 归一化与 NUL 替换字符。
-- `cache.md`、`sub/pic.md`、`sub/pic.png`：集成场景在临时副本里改写文件、恢复 mtime、生成 symlink 与 129 份文档，覆盖 `(rel,mtime,size)` 缓存键、插入前 `len > 128` 清空与 symlink alias 的 rel 隔离。
-- `img.png`、`guide.md`：复用旧 `tests/fixtures/markdown/root/` 的图片与链接目标；`index.md` 为按新分支重写，不复用旧断言。
+- `frontmatter*.md`：正常/空/未闭合/CRLF/BOM front matter；`boundary.md`、`triple-dash.md`：front matter 与 setext/水平线/正文中 YAML/三连 `---` 的边界。
+- `crlf.md`、`frontmatter-crlf.md`：以真实 CRLF 字节保存（`.gitattributes` 设 `-text`），集成请求前断言字节含 `\r\n`；`nul-char.md`：NUL 替换字符。
+- `cache.md`、`sub/pic.md`、`sub/pic.png`：集成场景在临时副本里改写文件、恢复 mtime、生成 symlink 与 128/129 份文档；缓存清空测试使用独立 server 从空缓存验证 128 份填充仍命中、第 129 份触发 `len > 128` 清空。
+- `img.png`、`guide.md`：本夹具自带的图片与链接目标；`index.md` 为按新分支重写，不复用旧断言。
 
 ## 运行
 
