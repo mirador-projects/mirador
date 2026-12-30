@@ -21,6 +21,11 @@
    - 合并时机：最终 head 全绿后立即 squash 合并；本仓库未开启 auto-merge（`enablePullRequestAutoMerge`），需要自行等绿，但不要在 PR 上追加无关的纯文档 commit。若代码已合并后确实只需补文档，另开 docs-only PR（`changes` job 只对相对 base 的完整 diff 判断，同一 PR 追加文档仍会跑全量；docs-only PR 则只跑文档链接检查）。
    - 不要用跳过/禁用必需检查（如 `[skip ci]`）、绕过门禁或单纯重试来“省时间”；失败根因必须修复并留记录。
 
+9. **Goal 模式与人工审核门禁（DSH 运行约定）**：人工审核门禁（第 2 条原型图/文案审核，以及任何需要用户确认才能继续的节点）与 goal 自动续跑互斥。
+   - 只要任务可能触发人工审核/确认，**默认不创建 goal**，除非用户明确要求（强制开启）；开启前先识别是否存在这类门禁并说明风险。
+   - goal 处于 active 时，**不要提出或停在需要人工审核/确认才能继续的问题上**（包括 `ask_user_question`、把审核清单留给自动续跑）；不要让 goal 在等待用户期间保持 active。
+   - 若用户强制在带审核门禁的任务上开启 goal，或执行中不可避免遇到人工审核节点：先暂停 goal（`paused`/disarmed，或按用户要求退出 goal），再提交审核并等待用户明确回复；得到回复前不得继续自动执行或恢复 goal。
+
 提交信息与文档用中文，提交前缀 `feat:`/`fix:`/`docs:`/`refactor:`/`style:`/`test:`/`chore:`。
 
 ## 索引辅助开发（本地可选，见 `tools/arch-index/README.md`）
