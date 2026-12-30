@@ -5,7 +5,6 @@
 //! script helpers are Unix-only; the portable provider/record contracts keep
 //! compiling on Windows through the remaining helpers.
 
-#[cfg(unix)]
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::ffi::{OsStr, OsString};
@@ -113,7 +112,6 @@ pub(crate) fn script(body: &str) -> String {
     format!("#!/bin/sh\n{body}\n")
 }
 
-#[cfg(unix)]
 pub(crate) fn overrides(pairs: &[(&str, bool)]) -> BTreeMap<String, bool> {
     pairs
         .iter()

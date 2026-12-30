@@ -87,23 +87,27 @@ jobs:
         run: node tests/check-source-contracts.mjs
       - name: Test harness selftest
         run: node tests/support/harness-selftest.mjs
-      - name: Install expect and 7z (Linux)
+      # UI integration asserts CJK long-name wrapping/clamping geometry; without
+      # a CJK font Linux renders narrower missing-glyph boxes and those layout
+      # assertions become environment-dependent.
+      - name: Install expect, 7z and CJK fonts (Linux)
         if: runner.os == 'Linux'
         run: |
-          if command -v expect >/dev/null 2>&1 && command -v 7z >/dev/null 2>&1; then
-            echo "expect and 7z already installed"
+          has_cjk_font() { fc-list 2>/dev/null | grep -qi 'Noto Sans CJK'; }
+          if command -v expect >/dev/null 2>&1 && command -v 7z >/dev/null 2>&1 && has_cjk_font; then
+            echo "expect, 7z and Noto CJK fonts already installed"
             exit 0
           fi
           for attempt in 1 2; do
-            timeout 45 sudo apt-get update -o Acquire::Retries=1 || true
-            if timeout 45 sudo apt-get install -y expect p7zip-full; then
-              echo "expect and 7z installed"
+            timeout 60 sudo apt-get update -o Acquire::Retries=1 || true
+            if timeout 120 sudo apt-get install -y expect p7zip-full fonts-noto-cjk; then
+              echo "expect, 7z and Noto CJK fonts installed"
               exit 0
             fi
             echo "apt attempt ${attempt} failed; retrying in 10s"
             sleep 10
           done
-          echo "expect/7z unavailable; TTY/high-dictionary tests will fail on this runner"
+          echo "expect/7z/CJK fonts unavailable; TTY/high-dictionary/CJK layout tests will fail on this runner"
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
