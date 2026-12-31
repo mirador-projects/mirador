@@ -31,10 +31,14 @@ export interface SearchResponse {
   tookMs: number;
 }
 
+export type SearchScope = 'name' | 'content';
+
 export interface SearchShell {
   overlay: HTMLDivElement;
   dialog: HTMLDivElement;
   input: HTMLInputElement;
+  tabs: HTMLDivElement;
+  scopeButtons: Record<SearchScope, HTMLButtonElement>;
   results: HTMLDivElement;
   foot: HTMLDivElement;
 }
@@ -49,6 +53,8 @@ export interface ResultsView {
   moreWrap: HTMLDivElement;
   moreStatus: HTMLSpanElement;
   retryButton: HTMLButtonElement;
+  /** Scope this page was rendered for; summary copy and sectioning depend on it. */
+  scope: SearchScope;
   /** Next id for an option; hidden lines also consume ids so DOM order stays sequential. */
   nextOptionId: number;
 }
@@ -61,22 +67,34 @@ export type LoadMoreState = 'more' | 'loading' | 'error' | 'none';
 export const SEARCH_COPY = {
   title: '搜索',
   close: '关闭搜索',
-  input: '搜索文件名、目录名和内容',
-  scope: '当前目录 · 含隐藏/生成目录 · 文件名、目录名与文本内容',
-  empty: '输入关键词，搜索文件名、目录名和文件内容。',
+  tabsLabel: '搜索范围',
+  scopeLabel: { name: '名称', content: '内容' },
+  name: {
+    input: '搜索文件名或目录名',
+    empty: '输入关键词，搜索文件名或目录名。',
+    noResults: '没有找到匹配的文件或目录。',
+    foot: '↑↓ 选择 · Enter 定位 · Esc 关闭',
+    summaryFound: (count: number) => `找到 ${count} 个结果`,
+    summaryShowing: (count: number) => `已显示 ${count} 个结果`,
+    summaryAll: (count: number) => `已显示全部 ${count} 个结果`,
+  },
+  content: {
+    input: '搜索文件内容',
+    empty: '输入关键词，搜索文件内容。',
+    noResults: '没有找到匹配的内容。',
+    foot: '↑↓ 选择 · Enter 打开 · Esc 关闭',
+    summaryFound: (count: number) => `找到 ${count} 个文件`,
+    summaryShowing: (count: number) => `已显示 ${count} 个文件`,
+    summaryAll: (count: number) => `已显示全部 ${count} 个文件`,
+  },
   loading: '正在搜索…',
   loadingMore: '正在加载更多…',
-  noResults: '没有找到匹配的文件、目录或内容。',
   failure: '搜索失败，请重试。',
   retry: '重试',
   loadMoreError: '加载更多失败，请重试',
   expand: '展开全部',
   collapse: '收起',
   linesCapped: (count: number) => `仅显示前 ${count} 行`,
-  keyboardHint: '↑↓ 选择 · Enter 打开 · Esc 关闭',
-  summaryFound: (count: number) => `找到 ${count} 个结果`,
-  summaryShowing: (count: number) => `已显示 ${count} 个结果`,
-  summaryAll: (count: number) => `已显示全部 ${count} 个结果`,
 } as const;
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -192,8 +210,8 @@ export function createSearchShell(): SearchShell {
   input.id = 'gs-input';
   input.type = 'search';
   input.setAttribute('role', 'combobox');
-  input.setAttribute('aria-label', SEARCH_COPY.input);
-  input.setAttribute('placeholder', SEARCH_COPY.input);
+  input.setAttribute('aria-label', SEARCH_COPY.name.input);
+  input.setAttribute('placeholder', SEARCH_COPY.name.input);
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-controls', 'gs-results');
   input.setAttribute('aria-expanded', 'false');
@@ -202,15 +220,54 @@ export function createSearchShell(): SearchShell {
   input.setAttribute('maxlength', '100');
   field.appendChild(input);
   dialog.appendChild(field);
-  dialog.appendChild(el('p', 'gs-scope', SEARCH_COPY.scope));
+
+  // Scope tabs sit directly under the input; there is no scope hint line.
+  // They are real tabs: clickable, arrow keys move between them while focus
+  // is on the tablist, and switching returns focus to the combobox.
+  const tabs = el('div', 'gs-tabs');
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', SEARCH_COPY.tabsLabel);
+  const makeTab = (scope: SearchScope): HTMLButtonElement => {
+    const button = el('button', 'gs-tab');
+    button.type = 'button';
+    button.id = `gs-tab-${scope}`;
+    button.setAttribute('role', 'tab');
+    button.setAttribute('aria-controls', 'gs-results');
+    button.setAttribute('data-gs-scope', scope);
+    button.textContent = SEARCH_COPY.scopeLabel[scope];
+    tabs.appendChild(button);
+    return button;
+  };
+  const scopeButtons: Record<SearchScope, HTMLButtonElement> = {
+    name: makeTab('name'),
+    content: makeTab('content'),
+  };
+  dialog.appendChild(tabs);
 
   const results = el('div', 'gs-results');
   dialog.appendChild(results);
-  const foot = el('div', 'gs-foot', SEARCH_COPY.keyboardHint);
+  const foot = el('div', 'gs-foot', SEARCH_COPY.name.foot);
   foot.hidden = true;
   dialog.appendChild(foot);
   overlay.appendChild(dialog);
-  return { overlay, dialog, input, results, foot };
+  const shell: SearchShell = { overlay, dialog, input, tabs, scopeButtons, results, foot };
+  applyScope(shell, 'name');
+  return shell;
+}
+
+/** Reflect the active scope in tabs, combobox copy and the footer hint. */
+export function applyScope(shell: SearchShell, scope: SearchScope): void {
+  for (const key of ['name', 'content'] as const) {
+    const button = shell.scopeButtons[key];
+    const active = key === scope;
+    button.setAttribute('aria-selected', active ? 'true' : 'false');
+    button.classList.toggle('is-active', active);
+    button.tabIndex = active ? 0 : -1;
+  }
+  const copy = SEARCH_COPY[scope];
+  shell.input.setAttribute('aria-label', copy.input);
+  shell.input.setAttribute('placeholder', copy.input);
+  shell.foot.textContent = copy.foot;
 }
 
 function resetState(shell: SearchShell, kind: string): { body: HTMLDivElement; state: HTMLDivElement } {
@@ -235,10 +292,10 @@ function stateIcon(name: string): HTMLSpanElement {
   return wrap;
 }
 
-export function renderEmpty(shell: SearchShell): void {
+export function renderEmpty(shell: SearchShell, scope: SearchScope): void {
   const { state } = resetState(shell, 'empty');
   state.appendChild(stateIcon('search'));
-  state.appendChild(el('p', 'gs-state-text', SEARCH_COPY.empty));
+  state.appendChild(el('p', 'gs-state-text', SEARCH_COPY[scope].empty));
 }
 
 export function renderLoading(shell: SearchShell): void {
@@ -252,11 +309,11 @@ export function renderLoading(shell: SearchShell): void {
   state.appendChild(el('p', 'gs-state-text', SEARCH_COPY.loading));
 }
 
-export function renderNoResults(shell: SearchShell): void {
+export function renderNoResults(shell: SearchShell, scope: SearchScope): void {
   const { state } = resetState(shell, 'no-results');
   state.setAttribute('role', 'status');
   state.appendChild(stateIcon('search'));
-  state.appendChild(el('p', 'gs-state-text', SEARCH_COPY.noResults));
+  state.appendChild(el('p', 'gs-state-text', SEARCH_COPY[scope].noResults));
 }
 
 export function renderFailure(shell: SearchShell): void {
@@ -272,9 +329,15 @@ export function renderFailure(shell: SearchShell): void {
   state.appendChild(retry);
 }
 
-function summaryText(hasMore: boolean, totalLoaded: number, paginated: boolean): string {
-  if (hasMore) return SEARCH_COPY.summaryShowing(totalLoaded);
-  return paginated ? SEARCH_COPY.summaryAll(totalLoaded) : SEARCH_COPY.summaryFound(totalLoaded);
+function summaryText(
+  scope: SearchScope,
+  hasMore: boolean,
+  totalLoaded: number,
+  paginated: boolean,
+): string {
+  const copy = SEARCH_COPY[scope];
+  if (hasMore) return copy.summaryShowing(totalLoaded);
+  return paginated ? copy.summaryAll(totalLoaded) : copy.summaryFound(totalLoaded);
 }
 
 function makeOption(
@@ -379,18 +442,31 @@ function buildDirectoryRow(view: ResultsView, item: SearchItem, queryLower: stri
   return row;
 }
 
-/** Append one page's results (path matches first, then content matches). */
-function appendSections(view: ResultsView, items: SearchItem[], queryLower: string): void {
-  const pathItems = items.filter((item) => item.pathMatch);
-  const contentItems = items.filter((item) => !item.pathMatch);
-  for (const sectionItems of [pathItems, contentItems]) {
+/**
+ * Append one page's results. `name` pages are a single path section of file and
+ * directory rows (ranked globally by the server; files carry no content lines);
+ * `content` pages are a single content section of file groups; `all` pages are
+ * the legacy split (path matches first, then content-only matches).
+ */
+function appendSections(view: ResultsView, items: SearchItem[], queryLower: string, scope: SearchScope): void {
+  const sections: Array<{ kind: 'path' | 'content'; items: SearchItem[] }> = [];
+  if (scope === 'name') {
+    sections.push({ kind: 'path', items });
+  } else if (scope === 'content') {
+    sections.push({ kind: 'content', items });
+  } else {
+    const pathItems = items.filter((item) => item.pathMatch);
+    const contentItems = items.filter((item) => !item.pathMatch);
+    if (pathItems.length > 0) sections.push({ kind: 'path', items: pathItems });
+    if (contentItems.length > 0) sections.push({ kind: 'content', items: contentItems });
+  }
+  for (const { kind, items: sectionItems } of sections) {
     if (sectionItems.length === 0) continue;
     const section = el('div', 'gs-section');
     section.setAttribute('role', 'presentation');
-    // Pages are appended whole (path section, then content section) so DOM
-    // order and option IDs stay in page order; the kind lets CSS avoid a
-    // duplicate divider between same-kind sections of adjacent pages.
-    section.setAttribute('data-gs-section', sectionItems === pathItems ? 'path' : 'content');
+    // Pages are appended whole so DOM order and option IDs stay in page order;
+    // the kind lets CSS avoid a duplicate divider between same-kind sections.
+    section.setAttribute('data-gs-section', kind);
     for (const item of sectionItems) {
       section.appendChild(
         item.kind === 'dir' ? buildDirectoryRow(view, item, queryLower) : buildGroup(view, item, queryLower),
@@ -441,14 +517,15 @@ export function renderResults(
   shell: SearchShell,
   items: SearchItem[],
   query: string,
-  options: { hasMore: boolean; totalLoaded: number },
+  options: { scope: SearchScope; hasMore: boolean; totalLoaded: number },
 ): ResultsView {
   const queryLower = query.toLowerCase();
+  applyScope(shell, options.scope);
   shell.results.replaceChildren();
   shell.results.removeAttribute('aria-busy');
   shell.results.setAttribute('data-state', 'results');
   const status = el('div', 'gs-status');
-  const summary = el('p', 'gs-summary', summaryText(options.hasMore, options.totalLoaded, false));
+  const summary = el('p', 'gs-summary', summaryText(options.scope, options.hasMore, options.totalLoaded, false));
   summary.setAttribute('role', 'status');
   summary.setAttribute('aria-live', 'polite');
   status.appendChild(summary);
@@ -478,8 +555,18 @@ export function renderResults(
   moreWrap.appendChild(retryButton);
   shell.results.appendChild(moreWrap);
 
-  const view: ResultsView = { options: [], nextOptionId: 1, body, list, summary, moreWrap, moreStatus, retryButton };
-  appendSections(view, items, queryLower);
+  const view: ResultsView = {
+    options: [],
+    nextOptionId: 1,
+    body,
+    list,
+    summary,
+    moreWrap,
+    moreStatus,
+    retryButton,
+    scope: options.scope,
+  };
+  appendSections(view, items, queryLower, options.scope);
   setLoadMoreState(view, options.hasMore ? 'more' : 'none');
   shell.foot.hidden = false;
   shell.input.setAttribute('aria-expanded', 'true');
@@ -496,8 +583,8 @@ export function appendResults(
   query: string,
   options: { hasMore: boolean; paginated: boolean; totalLoaded: number },
 ): void {
-  if (items.length > 0) appendSections(view, items, query.toLowerCase());
-  view.summary.textContent = summaryText(options.hasMore, options.totalLoaded, options.paginated);
+  if (items.length > 0) appendSections(view, items, query.toLowerCase(), view.scope);
+  view.summary.textContent = summaryText(view.scope, options.hasMore, options.totalLoaded, options.paginated);
 }
 
 /**

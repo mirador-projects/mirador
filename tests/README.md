@@ -145,7 +145,7 @@ integration: tests/integration/runtime/ops.mjs
 - `tests/check-feature-map.mjs`（功能、规范、夹具、单元、集成追踪；并校验分支矩阵 4 列结构、自动化列受控词表与 `单元`/`集成`/`浏览器`/`跨层契约脚本` 的可验证映射）
 - `tests/check-source-contracts.mjs`（跨层源码契约：真实常量、回退/资源嵌入/安全不变量与固定文案；跨平台，CI Ubuntu + Windows）
 - `tests/perf-source.mjs`、`tests/smoke-artifact.sh`、`tests/baseline-probe.mjs`
-- `tests/perf-search.mjs`：BRW-10/BRW-11 全局搜索的独立性能/预算基准（真实 release 二进制 + 1,000+ 文件完整扫描（含隐藏/生成目录与目录命中）、5,200 文件预算与 120 文件分页的临时根；不接入 `run-all.sh`/CI，按需运行并把结果写入验收报告）
+- `tests/perf-search.mjs`：BRW-10/11/12 全局搜索的独立性能/预算基准（真实 release 二进制 + 1,000+ 文件完整扫描（含隐藏/生成目录与目录命中）、5,200 文件预算与 120 文件分页的临时根；覆盖名称范围全局排序/偏移分页、内容范围仅内容命中/walk 分页、`all` 兼容与 scope 游标；不接入 `run-all.sh`/CI，按需运行并把结果写入验收报告）
 - 依赖审计：`cargo audit` / `cargo deny check advisories licenses bans sources`
 
 历史测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）在本轮新套件通过后删除；不在这里维护旧编号或旧链接。

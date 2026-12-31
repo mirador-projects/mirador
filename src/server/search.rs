@@ -1,13 +1,15 @@
 //! Root-scoped global search endpoint (`/_search`, multi-root `/<root>/_search`).
 //!
-//! One request scans one page (up to 50 matching entries: files or directories)
-//! of the current root on the blocking pool and returns a bounded JSON result.
-//! A `cursor` returned by
-//! the previous page resumes after it; cursors are stateless and bound to the
-//! query and current root. Only the internal marker `__mirador=search` selects
-//! this handler; otherwise the request falls through to ordinary file
-//! handling, so a real `_search` file or directory keeps its normal behavior.
-//! Query text, snippets and low-level errors are never logged.
+//! One request scans one page (up to 50 matching entries) of the current root
+//! on the blocking pool and returns a bounded JSON result. The optional `scope`
+//! selects `all` (default, legacy mixed list), `name` (files and directories
+//! ranked by name/path, no content) or `content` (only files with matched
+//! content lines). A `cursor` returned by the previous page resumes after it;
+//! cursors are stateless and bound to the scope, query and current root. Only
+//! the internal marker `__mirador=search` selects this handler; otherwise the
+//! request falls through to ordinary file handling, so a real `_search` file or
+//! directory keeps its normal behavior. Query text, snippets and low-level
+//! errors are never logged.
 
 mod cursor;
 mod query;
@@ -28,9 +30,10 @@ use super::url::{RouteTarget, UrlSpace, resolve_route};
 use super::{AppState, internal_marker};
 
 pub use cursor::{decode_cursor, encode_cursor};
-pub use query::{SearchQueryError, parse_cursor, parse_query};
+pub use query::{SearchQueryError, SearchScope, parse_cursor, parse_query, parse_scope};
 pub use scan::{
-    HitKind, ScanHit, ScanLine, ScanOutcome, SearchBudget, StopReason, scan_root, scan_root_page,
+    HitKind, NameOutcome, ScanHit, ScanLine, ScanOutcome, SearchBudget, StopReason,
+    scan_content_page, scan_names_page, scan_root, scan_root_page,
 };
 
 /// Maximum query length in Unicode scalar values after trimming.
@@ -84,15 +87,19 @@ pub(super) async fn search(
         Ok(text) => text,
         Err(error) => return search_error(is_head, error),
     };
+    let scope = match parse_scope(uri.query()) {
+        Ok(scope) => scope,
+        Err(error) => return search_error(is_head, error),
+    };
     let cursor_token = match parse_cursor(uri.query()) {
         Ok(token) => token,
         Err(error) => return search_error(is_head, error),
     };
     let root_prefix = root.urls.mount_prefix().to_string();
-    let resume_entries = match cursor_token {
+    let resume_position = match cursor_token {
         None => 0,
-        Some(token) => match decode_cursor(&token, &query_text, &root_prefix) {
-            Some(skip) => skip,
+        Some(token) => match decode_cursor(&token, scope, &query_text, &root_prefix) {
+            Some(position) => position,
             None => return search_error(is_head, SearchQueryError::InvalidCursor),
         },
     };
@@ -103,12 +110,29 @@ pub(super) async fn search(
     let urls = root.urls.clone();
     let budget = SearchBudget::default();
     let scan_query = query_text.clone();
-    match tokio::task::spawn_blocking(move || {
-        scan_root_page(&root_path, &scan_query, &budget, resume_entries)
+    match tokio::task::spawn_blocking(move || match scope {
+        SearchScope::Name => PageData::from(scan_names_page(
+            &root_path,
+            &scan_query,
+            &budget,
+            resume_position,
+        )),
+        SearchScope::Content => PageData::from(scan_content_page(
+            &root_path,
+            &scan_query,
+            &budget,
+            resume_position,
+        )),
+        SearchScope::All => PageData::from(scan_root_page(
+            &root_path,
+            &scan_query,
+            &budget,
+            resume_position,
+        )),
     })
     .await
     {
-        Ok(outcome) => search_response(outcome, &urls, &query_text, &root_prefix),
+        Ok(page) => search_response(scope, page, &urls, &query_text, &root_prefix),
         Err(_) => {
             // Never log the query, matched content or the join error text.
             eprintln!("search: 扫描任务失败");
@@ -129,14 +153,52 @@ fn search_error(is_head: bool, error: SearchQueryError) -> Response {
     }
 }
 
+/// One page of hits regardless of scope, with the scope-specific resume
+/// position (walk skip for `all`/`content`, rank offset for `name`).
+struct PageData {
+    items: Vec<ScanHit>,
+    partial: bool,
+    stop: StopReason,
+    next: Option<usize>,
+    scanned_files: usize,
+    took_ms: u64,
+}
+
+impl From<ScanOutcome> for PageData {
+    fn from(outcome: ScanOutcome) -> Self {
+        Self {
+            items: outcome.items,
+            partial: outcome.partial,
+            stop: outcome.stop,
+            next: outcome.next_skip,
+            scanned_files: outcome.scanned_files,
+            took_ms: outcome.took_ms,
+        }
+    }
+}
+
+impl From<NameOutcome> for PageData {
+    fn from(outcome: NameOutcome) -> Self {
+        Self {
+            items: outcome.items,
+            partial: outcome.partial,
+            stop: outcome.stop,
+            next: outcome.next_offset,
+            scanned_files: outcome.scanned_files,
+            took_ms: outcome.took_ms,
+        }
+    }
+}
+
 fn search_response(
-    outcome: ScanOutcome,
+    scope: SearchScope,
+    page: PageData,
     urls: &UrlSpace,
     query: &str,
     root_prefix: &str,
 ) -> Response {
     let mut items = Vec::new();
-    for hit in outcome.items {
+    for hit in page.items {
         // Results come from real files/directories under the current root;
         // validate the relative path and generated href before returning them.
         if !safe_rel_path(&hit.path) {
@@ -147,8 +209,9 @@ fn search_response(
             continue;
         }
         // A file header (and a directory hit) links to the parent directory
-        // page, locating that row in its directory listing. A directory hit
-        // has no content lines and never opens the directory itself.
+        // page, locating that row in its directory listing. In the `name`
+        // scope both file and directory rows are locate-only; a directory hit
+        // never opens the directory itself.
         let parent = hit.path.rsplit_once('/').map_or("", |(dir, _)| dir);
         let dir_href = urls.dir(parent);
         if !dir_href.starts_with(urls.mount_prefix()) {
@@ -164,7 +227,7 @@ fn search_response(
             hit.class,
             FileClass::Html | FileClass::Xhtml | FileClass::Markdown
         );
-        let lines = if is_dir {
+        let lines = if is_dir || scope == SearchScope::Name {
             Vec::new()
         } else {
             hit.lines
@@ -192,19 +255,19 @@ fn search_response(
             "lines": lines,
         }));
     }
-    let next_cursor = outcome
-        .next_skip
-        .map(|skip| encode_cursor(query, root_prefix, skip));
+    let next_cursor = page
+        .next
+        .map(|position| encode_cursor(scope, query, root_prefix, position));
     json_response(
         StatusCode::OK,
         json!({
             "items": items,
-            "partial": outcome.partial,
-            "stop": outcome.stop.as_str(),
+            "partial": page.partial,
+            "stop": page.stop.as_str(),
             "hasMore": next_cursor.is_some(),
             "nextCursor": next_cursor,
-            "scannedFiles": outcome.scanned_files,
-            "tookMs": outcome.took_ms,
+            "scannedFiles": page.scanned_files,
+            "tookMs": page.took_ms,
         }),
     )
 }

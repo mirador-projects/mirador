@@ -393,7 +393,9 @@ export async function runBrw10Http(t, ctx) {
       ['empty', ''],
       ['malformed', 'not-a-cursor'],
       ['wrong checksum', 'v1.1.deadbeefdeadbeef'],
-      ['tampered skip', cursor.replace('v1.51.', 'v1.52.')],
+      ['legacy version', cursor.replace('v2.all.', 'v1.')],
+      ['tampered skip', cursor.replace('v2.all.51.', 'v2.all.52.')],
+      ['tampered scope', cursor.replace('v2.all.', 'v2.content.')],
     ]) {
       const res = await rawRequest(server, `${searchPath('预算命中')}&cursor=${enc(bad)}`);
       t.eq(`BRW-10 ${label} cursor is a JSON invalid_cursor`, [res.status, res.header('content-type'), parseJson(res)], [400, JSON_TYPE, { error: 'invalid_cursor' }]);

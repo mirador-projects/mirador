@@ -256,6 +256,10 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 
 - 报告：[`reports/2026-12-31-global-search-scope.md`](reports/2026-12-31-global-search-scope.md)
 - 证据：[`evidence/2026-12-31/global-search-scope/`](evidence/2026-12-31/global-search-scope/)（6 张真实 Chrome 截图 / 11 项检查、文案清单、全量摘要；分页批 `final/` 标为历史存档）
+2026-12-31 搜索双范围（JetBrains 式「名称 / 内容」，BRW-12；默认名称、无范围提示行、文件/目录都只定位、名称全局排序 + `v2.name` 偏移分页、内容仅内容命中 + `v2.content` walk 分页、`scope=all` 兼容、`v2` scope 游标；原型 9 张已批准 + 实现后 8 张/10 项检查；`ALL LOCAL CHECKS PASSED`；Rust 661 passed / 0 failed / 1 ignored；96 features / 10,735 assertions；源码契约 69；分支行 1686；文档链接 2993；生产 205/测试 302/函数 2509；全量 299s/3 jobs）：
+
+- 报告：[`reports/2026-12-31-global-search-scopes.md`](reports/2026-12-31-global-search-scopes.md)
+- 证据：[`evidence/2026-12-31/global-search-scopes/`](evidence/2026-12-31/global-search-scopes/)（已批准原型 9 张 + 实现后 8 张 / 10 项检查、文案清单、全量摘要、性能日志）
 ## 旧文档与旧测试
 
 本轮的旧文档（历史 ADR、研究、发布说明、旧手册/参考/报告/证据）与旧测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）已在新规范、新夹具、新单元测试与新集成测试全部通过后删除；Git 历史保留追溯。当前仓库只保留新功能台账与工程门禁所需的文档；不再维护旧编号和旧测试命令。

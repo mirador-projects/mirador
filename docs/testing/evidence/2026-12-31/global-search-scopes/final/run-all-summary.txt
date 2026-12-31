@@ -1,0 +1,50 @@
+搜索双范围（BRW-12）全量验收摘要（真实命令输出，2026-12-31）
+
+命令：MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh
+完整日志：.logs/run-all-scopes2.log（本地，未入库）；本文件由该日志清理 ANSI 后摘录。
+
+== 结论 ==
+ALL LOCAL CHECKS PASSED
+total time: 299s
+
+== Rust 测试（cargo test --locked）==
+Rust tests: 661 passed / 0 failed / 1 ignored（16 条 `test result` 输出合计，含空 target 与 doc-tests 0）
+unit_browse: 89 passed / 0 failed（BRW-10 旧 79 + BRW-11 4 + BRW-12 6）
+
+== 过程 ==
+首跑 `rust clippy` 停在新增 `tests/unit/browse/_search_scopes.rs` 的 2 个 lint（`needless_lifetimes`、`comparison_to_empty`）；修正后 clippy 通过，全量复跑 299s 全绿（无其他失败）。
+
+== 门禁 ==
+feature map OK: 13 categories, 22 subcategories, 96 features, 1686 branch rows, 96 integration scenarios
+source contracts OK (69 checks)
+doc links: ok (2991 checked；归档证据后最终 2993，见 final/README.md)
+css baseline: ok (18 stylesheets, Chromium 111+; 596 cross-layer overrides within budget 596)
+js baseline: ok (target chrome111, API baseline 111+)
+code standards: ok（生产文件205个、测试文件302个、生产函数2509个；超限文件0项、超限函数0项，与基线一致）
+baseline-probe: PASS (profile 111)
+performance budgets passed
+
+== 功能集成 ==
+Features: 96  assertions: 10735 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 178.0s
+
+== 源码性能（run-all 内）==
+  ok   100 KB text: 179 ms (budget 1500 ms)
+  ok   1 MB text: 144 ms (budget 1500 ms)
+  ok   10 MB text: 204 ms (budget 3000 ms)
+  ok   1 MB Rust: 130 ms (budget 1500 ms)
+
+== 产物冒烟 ==
+PASS=7 FAIL=0
+
+== 定向（另跑记录，见 final/README.md 与报告）==
+- cargo test --test unit_browse --locked → 89 passed / 0 failed
+- node tests/run-feature.mjs BRW-10 --jobs 1 → 130 passed / 0 failed
+- node tests/run-feature.mjs BRW-11 --jobs 1 → 39 passed / 0 failed
+- node tests/run-feature.mjs BRW-12 --jobs 1 → 39 passed / 0 failed
+- MIRADOR_PERF_NO_BUILD=1 node tests/perf-search.mjs → search performance budgets passed（见 perf-search.log）
+- node docs/testing/evidence/2026-12-31/global-search-scopes/final/build.mjs → 10/10 checks, 8 screenshots
+
+== 代码规模 ==
+code standards: ok（生产文件 205、测试文件 302、生产函数 2509；超限 0）
+CSS baseline: 18 stylesheets / 596 cross-layer overrides（预算 596）

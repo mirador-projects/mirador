@@ -109,16 +109,18 @@ async function main() {
   };
   try {
     if (!(await waitHttp(`${base}/`))) throw new Error('server did not start');
-    const search = async (rootName, q) => {
+    const search = async (rootName, q, scope) => {
       const started = Date.now();
-      const response = await fetch(`${base}/${rootName}/_search?__mirador=search&q=${encodeURIComponent(q)}`);
+      const scopeParam = scope ? `&scope=${scope}` : '';
+      const response = await fetch(`${base}/${rootName}/_search?__mirador=search&q=${encodeURIComponent(q)}${scopeParam}`);
       const elapsed = Date.now() - started;
       const body = await response.json();
       return { response, body, elapsed };
     };
-    const searchCursor = async (rootName, q, cursor) => {
+    const searchCursor = async (rootName, q, cursor, scope) => {
       const started = Date.now();
-      const response = await fetch(`${base}/${rootName}/_search?__mirador=search&q=${encodeURIComponent(q)}&cursor=${encodeURIComponent(cursor)}`);
+      const scopeParam = scope ? `&scope=${scope}` : '';
+      const response = await fetch(`${base}/${rootName}/_search?__mirador=search&q=${encodeURIComponent(q)}${scopeParam}&cursor=${encodeURIComponent(cursor)}`);
       const elapsed = Date.now() - started;
       const body = await response.json();
       return { response, body, elapsed };
@@ -139,11 +141,21 @@ async function main() {
     check('path-only 2 MiB+ file skips content', (() => { const item = warm.body.items.find((x) => x.path === 'huge-needle-token-file.txt'); return item && item.pathMatch === true && item.lineCount === 0 && item.lines.length === 0; })(), JSON.stringify(warm.body.items.find((x) => x.path === 'huge-needle-token-file.txt') || null));
     check('path matches sort before content-only', (() => { const firstContent = warm.body.items.findIndex((x) => !x.pathMatch); const lastPath = warm.body.items.map((x) => x.pathMatch).lastIndexOf(true); return firstContent === -1 || lastPath < firstContent; })(), `pathMatch=${warm.body.items.filter((x) => x.pathMatch).length}, contentOnly=${warm.body.items.filter((x) => !x.pathMatch).length}`);
 
+    // 1b) Scope benchmarks: name scope walks paths only and ranks globally; content scope
+    // returns only files with matched content lines.
+    const nameHits = await search('small', 'node_modules', 'name');
+    check('name scope ranks the directory first with parent hrefs and no content lines', nameHits.body.items.length === 2 && nameHits.body.items[0].kind === 'dir' && nameHits.body.items[0].path === 'node_modules' && nameHits.body.items[0].href === '/small/' && nameHits.body.items[0].lineCount === 0 && nameHits.body.items[0].lines.length === 0 && nameHits.body.items[1].kind === 'file' && nameHits.body.items[1].path === 'node_modules/dep.txt' && nameHits.body.items[1].href === '/small/node_modules/', `items=${nameHits.body.items.map((item) => `${item.kind}:${item.path}->${item.href}`).join(' ')}`);
+    const nameOnly = await search('small', 'needle-token', 'name');
+    check('name scope excludes content-only files and path-only content lines', nameOnly.body.items.length === 1 && nameOnly.body.items[0].path === 'huge-needle-token-file.txt' && nameOnly.body.items[0].kind === 'file' && nameOnly.body.items[0].lineCount === 0 && nameOnly.body.items[0].lines.length === 0 && nameOnly.body.stop === 'complete', `items=${nameOnly.body.items.map((item) => item.path).join(',')}`);
+    const contentOnly = await search('small', 'needle-token', 'content');
+    check('content scope returns only content hits (no directory rows, no path-only huge file)', contentOnly.body.items.length === 6 && contentOnly.body.items.every((item) => item.kind === 'file' && item.lineCount > 0 && item.lines.length > 0) && !contentOnly.body.items.some((item) => item.path === 'huge-needle-token-file.txt') && contentOnly.body.scannedFiles === 1004, `items=${contentOnly.body.items.map((item) => item.path).join(',')} scanned=${contentOnly.body.scannedFiles}`);
+    check('name scope latency on 1,004 files is bounded (<= 3000ms)', nameHits.elapsed <= 3000 && nameHits.body.tookMs <= 3000, `elapsed=${nameHits.elapsed}ms tookMs=${nameHits.body.tookMs}`);
+
     // 2) 5,000-file budget under many/: no match, so it must stop before traversing all 5,200 files.
     const manyRes = await search('many', 'unlikely-needle-zzz');
     check('5000-file budget marks partial', manyRes.response.status === 200 && manyRes.body.partial === true && (manyRes.body.stop === 'files' || manyRes.body.stop === 'time'), `stop=${manyRes.body.stop} partial=${manyRes.body.partial} scanned=${manyRes.body.scannedFiles} elapsed=${manyRes.elapsed}ms`);
     check('budget scan bounded by ~3s', manyRes.elapsed <= 4500, `${manyRes.elapsed}ms`);
-    check('budget page one returns a cursor', manyRes.body.hasMore === true && typeof manyRes.body.nextCursor === 'string' && manyRes.body.nextCursor.startsWith('v1.5001.'), `hasMore=${manyRes.body.hasMore} cursor=${String(manyRes.body.nextCursor).slice(0, 12)}…`);
+    check('budget page one returns a cursor', manyRes.body.hasMore === true && typeof manyRes.body.nextCursor === 'string' && manyRes.body.nextCursor.startsWith('v2.all.5001.'), `hasMore=${manyRes.body.hasMore} cursor=${String(manyRes.body.nextCursor).slice(0, 12)}…`);
     const manyPage2 = await searchCursor('many', 'unlikely-needle-zzz', manyRes.body.nextCursor);
     check('budget page two resumes after the skipped prefix without re-counting it', manyPage2.response.status === 200 && manyPage2.body.partial === false && manyPage2.body.stop === 'complete' && manyPage2.body.scannedFiles === 200 && manyPage2.body.hasMore === false && manyPage2.body.nextCursor === null, `status=${manyPage2.response.status} stop=${manyPage2.body.stop} partial=${manyPage2.body.partial} scanned=${manyPage2.body.scannedFiles} items=${manyPage2.body.items.length} elapsed=${manyPage2.elapsed}ms`);
     check('budget page two latency bounded (<= 3000ms)', manyPage2.elapsed <= 3000 && manyPage2.body.tookMs <= 3000, `${manyPage2.elapsed}ms tookMs=${manyPage2.body.tookMs}`);
@@ -155,6 +167,21 @@ async function main() {
     check('pagination page two holds 50 fresh files with a cursor', pageTwo.response.status === 200 && pageTwo.body.items.length === 50 && pageTwo.body.hasMore === true && pageTwo.body.partial === false && pageTwo.body.items[0].path === 'p-050.txt', `items=${pageTwo.body.items.length} first=${pageTwo.body.items[0]?.path} hasMore=${pageTwo.body.hasMore} elapsed=${pageTwo.elapsed}ms`);
     const pageThree = await searchCursor('pages', 'page-needle', pageTwo.body.nextCursor);
     check('pagination page three completes with 20 files and no cursor', pageThree.response.status === 200 && pageThree.body.items.length === 20 && pageThree.body.hasMore === false && pageThree.body.nextCursor === null && pageThree.body.stop === 'complete' && pageThree.body.partial === false && pageThree.body.items[19].path === 'p-119.txt', `items=${pageThree.body.items.length} stop=${pageThree.body.stop} hasMore=${pageThree.body.hasMore} elapsed=${pageThree.elapsed}ms`);
+
+    // 2c) Scope pagination on the 120-file root: name offset pages and content walk pages.
+    const namePageOne = await search('pages', 'p-', 'name');
+    const nameCursor1 = namePageOne.body.nextCursor;
+    check('name scope page one holds 50 ranked files with a v2.name offset cursor', namePageOne.body.items.length === 50 && namePageOne.body.stop === 'results' && namePageOne.body.hasMore === true && typeof nameCursor1 === 'string' && nameCursor1.startsWith('v2.name.50.') && namePageOne.body.items[0].path === 'p-000.txt' && namePageOne.body.items.every((item) => item.kind === 'file' && item.lineCount === 0), `items=${namePageOne.body.items.length} cursor=${String(nameCursor1).slice(0, 14)}…`);
+    const namePageTwo = await searchCursor('pages', 'p-', nameCursor1, 'name');
+    const namePageThree = await searchCursor('pages', 'p-', namePageTwo.body.nextCursor, 'name');
+    check('name scope offset pagination covers 120 files as 50/50/20 without gaps', namePageOne.body.items.length === 50 && namePageTwo.body.items.length === 50 && namePageThree.body.items.length === 20 && namePageThree.body.stop === 'complete' && namePageThree.body.nextCursor === null && namePageThree.body.items[19].path === 'p-119.txt', `pages=${namePageOne.body.items.length}/${namePageTwo.body.items.length}/${namePageThree.body.items.length} last=${namePageThree.body.items[19]?.path}`);
+    check('name scope page latency bounded (<= 3000ms)', [namePageOne, namePageTwo, namePageThree].every((page) => page.elapsed <= 3000), `${namePageOne.elapsed}/${namePageTwo.elapsed}/${namePageThree.elapsed}ms`);
+    const contentPageOne = await search('pages', 'page-needle', 'content');
+    const contentCursor1 = contentPageOne.body.nextCursor;
+    check('content scope page one holds 50 content files with a v2.content walk cursor', contentPageOne.body.items.length === 50 && contentPageOne.body.stop === 'results' && contentPageOne.body.hasMore === true && typeof contentCursor1 === 'string' && contentCursor1.startsWith('v2.content.51.') && contentPageOne.body.items.every((item) => item.kind === 'file' && item.lineCount > 0 && item.lines.length > 0), `items=${contentPageOne.body.items.length} cursor=${String(contentCursor1).slice(0, 14)}…`);
+    const contentPageTwo = await searchCursor('pages', 'page-needle', contentCursor1, 'content');
+    const contentPageThree = await searchCursor('pages', 'page-needle', contentPageTwo.body.nextCursor, 'content');
+    check('content scope walk pagination covers 120 files as 50/50/20 without gaps', contentPageOne.body.items.length === 50 && contentPageTwo.body.items.length === 50 && contentPageThree.body.items.length === 20 && contentPageThree.body.stop === 'complete' && contentPageThree.body.nextCursor === null && contentPageThree.body.items[19].path === 'p-119.txt', `pages=${contentPageOne.body.items.length}/${contentPageTwo.body.items.length}/${contentPageThree.body.items.length} last=${contentPageThree.body.items[19]?.path}`);
     const seen = [...pageOne.body.items, ...pageTwo.body.items, ...pageThree.body.items].map((item) => item.path);
     check('pagination pages cover all 120 files exactly once', seen.length === 120 && new Set(seen).size === 120, `seen=${seen.length} unique=${new Set(seen).size}`);
     check('pagination page latency bounded (<= 3000ms)', [pageOne, pageTwo, pageThree].every((page) => page.elapsed <= 3000 && page.body.tookMs <= 3000), `${pageOne.elapsed}/${pageTwo.elapsed}/${pageThree.elapsed}ms tookMs=${pageOne.body.tookMs}/${pageTwo.body.tookMs}/${pageThree.body.tookMs}`);
@@ -166,7 +193,7 @@ async function main() {
     const emptyBody = await empty.json();
     check('empty query JSON 400', empty.status === 400 && emptyBody.error === 'empty_query', `HTTP ${empty.status} body=${JSON.stringify(emptyBody)}`);
 
-    console.log(`\nsummary: complete cold=${cold.elapsed}ms warm=${warm.elapsed}ms tookMs=${warm.body.tookMs} scanned=${warm.body.scannedFiles}; budget stop=${manyRes.body.stop} scanned=${manyRes.body.scannedFiles} elapsed=${manyRes.elapsed}ms, page2 scanned=${manyPage2.body.scannedFiles} elapsed=${manyPage2.elapsed}ms; pagination pages=${pageOne.body.items.length}/${pageTwo.body.items.length}/${pageThree.body.items.length} elapsed=${pageOne.elapsed}/${pageTwo.elapsed}/${pageThree.elapsed}ms`);
+    console.log(`\nsummary: complete cold=${cold.elapsed}ms warm=${warm.elapsed}ms tookMs=${warm.body.tookMs} scanned=${warm.body.scannedFiles}; name=${nameHits.elapsed}ms/${nameHits.body.tookMs}ms content=${contentOnly.elapsed}ms/${contentOnly.body.tookMs}ms; budget stop=${manyRes.body.stop} scanned=${manyRes.body.scannedFiles} elapsed=${manyRes.elapsed}ms, page2 scanned=${manyPage2.body.scannedFiles} elapsed=${manyPage2.elapsed}ms; pagination all=${pageOne.body.items.length}/${pageTwo.body.items.length}/${pageThree.body.items.length} elapsed=${pageOne.elapsed}/${pageTwo.elapsed}/${pageThree.elapsed}ms; name=${namePageOne.elapsed}/${namePageTwo.elapsed}/${namePageThree.elapsed}ms; content=${contentPageOne.elapsed}/${contentPageTwo.elapsed}/${contentPageThree.elapsed}ms`);
   } finally {
     server.kill('SIGKILL');
     await sleep(200);

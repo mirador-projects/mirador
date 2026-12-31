@@ -10,7 +10,7 @@ mod brw_10_global_search {
     use mirador::roots::{RESERVED_ROOT_NAMES, RootEntry, RootName, RootSet};
     use mirador::server::search::{
         HitKind, MAX_FILE_BYTES, MAX_FILES_SCANNED, MAX_LINES_PER_FILE, MAX_QUERY_CHARS,
-        MAX_RESULT_FILES, SNIPPET_CHARS, SearchBudget, SearchQueryError, StopReason,
+        MAX_RESULT_FILES, SNIPPET_CHARS, SearchBudget, SearchQueryError, SearchScope, StopReason,
         TIME_BUDGET_MS, decode_cursor, encode_cursor, parse_cursor, parse_query, scan_root,
         scan_root_page,
     };
@@ -1347,3 +1347,6 @@ mod brw_10_global_search {
 
 #[path = "_search_dir_hits.rs"]
 mod brw_11_directory_hits;
+
+#[path = "_search_scopes.rs"]
+mod brw_12_search_scopes;

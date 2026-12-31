@@ -15,8 +15,40 @@ pub enum SearchQueryError {
     QueryTooLong,
     InvalidQuery,
     /// A supplied `cursor` is empty, malformed, or does not match the
-    /// current query/root.
+    /// current query/root/scope.
     InvalidCursor,
+    /// A supplied `scope` is not one of `all`, `name`, `content`.
+    InvalidScope,
+}
+
+/// Search scope selected by the optional `scope` parameter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SearchScope {
+    /// Default: legacy mixed list (path hits first, then content hits).
+    All,
+    /// Name scope: files and directories ranked by name/path, no content.
+    Name,
+    /// Content scope: only files with matched content lines, no directories.
+    Content,
+}
+
+impl SearchScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Name => "name",
+            Self::Content => "content",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "all" => Some(Self::All),
+            "name" => Some(Self::Name),
+            "content" => Some(Self::Content),
+            _ => None,
+        }
+    }
 }
 
 impl SearchQueryError {
@@ -26,6 +58,7 @@ impl SearchQueryError {
             Self::QueryTooLong => "query_too_long",
             Self::InvalidQuery => "invalid_query",
             Self::InvalidCursor => "invalid_cursor",
+            Self::InvalidScope => "invalid_scope",
         }
     }
 }
@@ -71,6 +104,23 @@ pub fn parse_cursor(raw: Option<&str>) -> Result<Option<String>, SearchQueryErro
         None => Ok(None),
         Some("") => Err(SearchQueryError::InvalidCursor),
         Some(token) => Ok(Some(token.to_string())),
+    }
+}
+
+/// Parse the optional `scope` parameter: absent means `all`; a present value
+/// must be `all`, `name` or `content`. Empty or unknown values are
+/// `invalid_scope`; duplicate `scope` keeps the last one. URL-level encoding
+/// problems in any parameter stay `invalid_query`.
+pub fn parse_scope(raw: Option<&str>) -> Result<SearchScope, SearchQueryError> {
+    let pairs = parse_pairs(raw, true).map_err(|_| SearchQueryError::InvalidQuery)?;
+    let value = pairs
+        .iter()
+        .rev()
+        .find(|(name, _)| name == "scope")
+        .map(|(_, value)| value.as_str());
+    match value {
+        None => Ok(SearchScope::All),
+        Some(value) => SearchScope::parse(value).ok_or(SearchQueryError::InvalidScope),
     }
 }
 

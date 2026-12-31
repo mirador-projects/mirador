@@ -15,6 +15,7 @@ import { hasOpenLayer } from '../ui/layers';
 import { openModal, type ModalHandle } from '../ui/modal';
 import {
   appendResults,
+  applyScope,
   createSearchShell,
   isSearchResponse,
   renderEmpty,
@@ -26,6 +27,7 @@ import {
   toggleExpanded,
   type ResultsView,
   type SearchResponse,
+  type SearchScope,
   type SearchShell,
 } from './view';
 
@@ -39,6 +41,8 @@ interface SearchSession {
   shell: SearchShell;
   handle: ModalHandle | null;
   prefix: string;
+  /** Active result scope; switching cancels and restarts the request. */
+  scope: SearchScope;
   controller: AbortController | null;
   timer: number | null;
   seq: number;
@@ -147,9 +151,10 @@ async function fetchPage(
   query: string,
   cursor: string | null,
   controller: AbortController,
+  scope: SearchScope,
 ): Promise<SearchResponse> {
   const cursorParam = cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`;
-  const url = `${session.prefix}_search?__mirador=search&q=${encodeURIComponent(query)}${cursorParam}`;
+  const url = `${session.prefix}_search?__mirador=search&q=${encodeURIComponent(query)}&scope=${scope}${cursorParam}`;
   const response = await fetch(url, {
     method: 'GET',
     credentials: 'same-origin',
@@ -179,15 +184,16 @@ async function nextPageWithItems(
   query: string,
   firstCursor: string | null,
   controller: AbortController,
+  scope: SearchScope,
 ): Promise<SearchResponse> {
   let cursor = firstCursor;
-  let payload = await fetchPage(session, query, cursor, controller);
+  let payload = await fetchPage(session, query, cursor, controller, scope);
   while (payload.items.length === 0 && payload.hasMore) {
     // isSearchResponse guarantees a non-empty nextCursor whenever hasMore.
     const next = payload.nextCursor;
     if (next === null || next === cursor) throw new Error('non-advancing search cursor');
     cursor = next;
-    payload = await fetchPage(session, query, cursor, controller);
+    payload = await fetchPage(session, query, cursor, controller, scope);
   }
   return payload;
 }
@@ -218,11 +224,12 @@ async function runSearch(session: SearchSession, query: string, seq: number): Pr
   const controller = new AbortController();
   session.controller = controller;
   try {
-    const payload = await nextPageWithItems(session, query, null, controller);
-    if (isStale(session, seq, controller)) return;
+    const scope = session.scope;
+    const payload = await nextPageWithItems(session, query, null, controller, scope);
+    if (isStale(session, seq, controller) || session.scope !== scope) return;
     if (payload.items.length === 0) {
       cancelRequest(session);
-      renderNoResults(session.shell);
+      renderNoResults(session.shell, scope);
       return;
     }
     session.selected = -1;
@@ -234,6 +241,7 @@ async function runSearch(session: SearchSession, query: string, seq: number): Pr
     session.loadingMore = false;
     session.loadError = false;
     const view = renderResults(session.shell, payload.items, query, {
+      scope,
       hasMore: payload.hasMore,
       totalLoaded: payload.items.length,
     });
@@ -270,7 +278,7 @@ async function loadMore(session: SearchSession): Promise<void> {
   if (hadFocus) session.shell.input.focus();
   setLoadMoreState(view, 'loading');
   try {
-    const payload = await nextPageWithItems(session, session.query, session.nextCursor, controller);
+    const payload = await nextPageWithItems(session, session.query, session.nextCursor, controller, session.scope);
     if (isStale(session, seq, controller)) return;
     session.loadingMore = false;
     session.loaded += payload.items.length;
@@ -311,7 +319,7 @@ function retrySearch(session: SearchSession): void {
   const query = session.shell.input.value.trim();
   if (!query) {
     cancelRequest(session);
-    renderEmpty(session.shell);
+    renderEmpty(session.shell, session.scope);
     return;
   }
   startRequest(session, query, true);
@@ -321,7 +329,7 @@ function onInput(session: SearchSession): void {
   const query = session.shell.input.value.trim();
   if (!query) {
     cancelRequest(session);
-    renderEmpty(session.shell);
+    renderEmpty(session.shell, session.scope);
     return;
   }
   startRequest(session, query, false);
@@ -388,18 +396,41 @@ function rememberDirectoryTarget(link: HTMLAnchorElement): void {
   saveReturnTarget({ dir, file });
 }
 
+function switchScope(session: SearchSession, scope: SearchScope): void {
+  if (session.closed || active !== session) return;
+  if (session.scope === scope) {
+    session.shell.input.focus();
+    return;
+  }
+  session.scope = scope;
+  applyScope(session.shell, scope);
+  const query = session.shell.input.value.trim();
+  // Switching keeps the query, cancels any in-flight page, resets selection /
+  // scroll / expanded state and returns focus to the combobox so typing (and
+  // arrow selection once results arrive) continues without another click.
+  if (!query) {
+    cancelRequest(session);
+    renderEmpty(session.shell, scope);
+    session.shell.input.focus();
+    return;
+  }
+  startRequest(session, query, true);
+  session.shell.input.focus();
+}
+
 function openSearch(): void {
   if (active || hasOpenNativeDialog()) return;
   const trigger = triggerElement();
   if (!trigger) return;
   const shell = createSearchShell();
   document.body.appendChild(shell.overlay);
-  renderEmpty(shell);
+  renderEmpty(shell, 'name');
   trigger.setAttribute('aria-expanded', 'true');
   const session: SearchSession = {
     shell,
     handle: null,
     prefix: document.body.dataset.rootPrefix || '/',
+    scope: 'name',
     controller: null,
     timer: null,
     seq: 0,
@@ -425,6 +456,15 @@ function openSearch(): void {
   active = session;
   shell.input.addEventListener('input', () => onInput(session));
   shell.input.addEventListener('keydown', (event) => onInputKeydown(session, event));
+  for (const scope of ['name', 'content'] as const) {
+    const button = shell.scopeButtons[scope];
+    button.addEventListener('click', () => switchScope(session, scope));
+    button.addEventListener('keydown', (event) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      switchScope(session, scope === 'name' ? 'content' : 'name');
+    });
+  }
   shell.dialog.addEventListener('click', (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;

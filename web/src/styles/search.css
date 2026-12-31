@@ -114,13 +114,40 @@
 .gs-input::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: 1; }
 .gs-input::-webkit-gs-cancel-button,
 .gs-input::-webkit-gs-decoration { display: none; -webkit-appearance: none; }
-.gs-scope {
+
+/* ---- 搜索范围标签（名称 / 内容）：输入框下方，无范围提示行 ---- */
+.gs-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   flex: 0 0 auto;
-  margin: 0;
-  padding: 8px 22px 14px;
+  margin: 8px 20px 0;
+}
+.gs-tab {
+  appearance: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 8px 8px 0 0;
+  min-height: 36px;
+  margin-bottom: -1px;
+  padding: 8px 12px 9px;
+  background: transparent;
   color: var(--md-sys-color-on-surface-variant);
-  font: var(--md-sys-typescale-body-small);
-  line-height: 18px;
+  font: var(--md-sys-typescale-label-medium);
+  font-weight: 500;
+  cursor: pointer;
+}
+.gs-tab.is-active {
+  color: var(--md-sys-color-primary);
+  border-bottom-color: var(--md-sys-color-primary);
+  font-weight: 600;
+}
+.gs-tab:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: -2px; }
+@media (hover: hover) {
+  .gs-tab:hover:not(.is-active) {
+    background: var(--md-sys-color-surface-container-highest);
+    color: var(--md-sys-color-on-surface);
+  }
 }
 
 /* ---- 结果区：摘要固定，列表滚动 ---- */
@@ -399,7 +426,8 @@
   .gs-close { width: 44px; height: 44px; }
   .gs-close .icon.material-symbols-rounded { width: 24px; height: 24px; font-size: 24px; }
   .gs-field { margin: 6px 12px 0; }
-  .gs-scope { padding: 8px 16px 12px; }
+  .gs-tabs { margin: 8px 12px 0; }
+  .gs-tab { min-height: 44px; padding: 10px 12px; }
   .gs-status { padding: 12px 16px 6px; }
   .gs-list { padding: 2px 4px 12px; }
   .gs-line { grid-template-columns: 32px minmax(0, 1fr); gap: 8px; padding: 5px 10px 5px 36px; }

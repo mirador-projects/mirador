@@ -81,7 +81,7 @@ export async function runBrw11Http(t, ctx) {
   await writeFile(join(pageRoot, 'zz.txt'), 'unrelated\n');
   await withServer({ root: pageRoot, noSettings: true }, async (server) => {
     const first = parse(await rawRequest(server, searchPath('m-')));
-    t.eq('BRW-11 directory hits fill a 50-entry page with a cursor and no scanned files', [first.items.length, first.stop, first.partial, first.hasMore, typeof first.nextCursor, String(first.nextCursor).startsWith('v1.51.'), first.scannedFiles, first.items.every((item) => item.kind === 'dir' && item.pathMatch === true && item.lineCount === 0 && item.lines.length === 0)], [50, 'results', false, true, 'string', true, 0, true]);
+    t.eq('BRW-11 directory hits fill a 50-entry page with a cursor and no scanned files', [first.items.length, first.stop, first.partial, first.hasMore, typeof first.nextCursor, String(first.nextCursor).startsWith('v2.all.51.'), first.scannedFiles, first.items.every((item) => item.kind === 'dir' && item.pathMatch === true && item.lineCount === 0 && item.lines.length === 0)], [50, 'results', false, true, 'string', true, 0, true]);
     const second = parse(await rawRequest(server, `${searchPath('m-')}&cursor=${enc(first.nextCursor)}`));
     t.eq('BRW-11 the cursor resumes directory hits without duplicates or gaps', [pathsOf(second), second.stop, second.hasMore, second.nextCursor, second.scannedFiles], [Array.from({ length: 5 }, (_, index) => `m-${50 + index}`), 'complete', false, null, 1]);
   });

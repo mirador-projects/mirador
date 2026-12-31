@@ -28,7 +28,7 @@
             .as_str()
             .expect("page one must return a cursor")
             .to_string();
-        assert!(cursor.starts_with("v1.51."));
+        assert!(cursor.starts_with("v2.all.51."));
         let first_paths = item_paths(&first_json);
         assert_eq!(first_paths.len(), 50);
         assert_eq!(first_paths.first().expect("first"), "doc.md");
@@ -67,8 +67,8 @@
             "v1".to_string(),
             "not-a-cursor".to_string(),
             "v1.1.deadbeefdeadbeef".to_string(),
-            cursor.replace("v1.51.", "v1.52."),
-            "v1.51.0000000000000000".to_string(),
+            cursor.replace("v2.all.51.", "v2.all.52."),
+            "v2.all.51.0000000000000000".to_string(),
         ];
         for bad in &invalid_tokens {
             let uri = search_uri_with_cursor("needle_body", bad);
@@ -274,60 +274,106 @@
     }
 
     #[test]
-    fn cursor_tokens_are_opaque_and_bound_to_query_and_root() {
-        let token = encode_cursor("needle", "/", 51);
-        assert!(token.starts_with("v1.51."));
+    fn cursor_tokens_are_opaque_and_bound_to_query_scope_and_root() {
+        let token = encode_cursor(SearchScope::All, "needle", "/", 51);
+        assert!(token.starts_with("v2.all.51."));
         assert!(!token.contains("needle"));
-        assert_eq!(decode_cursor(&token, "needle", "/"), Some(51));
-        assert_eq!(decode_cursor(&token, "other", "/"), None);
-        assert_eq!(decode_cursor(&token, "needle", "/alpha/"), None);
-        // Tampering with the skip invalidates the checksum.
+        assert_eq!(decode_cursor(&token, SearchScope::All, "needle", "/"), Some(51));
+        assert_eq!(decode_cursor(&token, SearchScope::All, "other", "/"), None);
+        assert_eq!(decode_cursor(&token, SearchScope::All, "needle", "/alpha/"), None);
+        // The scope is part of the checksum binding: a token from one scope is
+        // rejected by every other scope (even with the same query and root).
+        assert_eq!(decode_cursor(&token, SearchScope::Name, "needle", "/"), None);
+        assert_eq!(decode_cursor(&token, SearchScope::Content, "needle", "/"), None);
+        let name = encode_cursor(SearchScope::Name, "needle", "/", 50);
+        assert!(name.starts_with("v2.name.50."));
+        assert_eq!(decode_cursor(&name, SearchScope::Name, "needle", "/"), Some(50));
+        assert_eq!(decode_cursor(&name, SearchScope::All, "needle", "/"), None);
+        let content = encode_cursor(SearchScope::Content, "needle", "/", 7);
+        assert!(content.starts_with("v2.content.7."));
         assert_eq!(
-            decode_cursor(&token.replace("v1.51.", "v1.52."), "needle", "/"),
-            None
-        );
-        assert_eq!(
-            decode_cursor(&token.replace("v1.51.", "v1.1."), "needle", "/"),
-            None
-        );
-        // Different skips and parameters produce different tokens; queries with
-        // characters that could confuse naive delimiters stay distinct.
-        assert_ne!(
-            encode_cursor("needle", "/", 51),
-            encode_cursor("needle", "/", 52)
-        );
-        assert_ne!(encode_cursor("a\0b", "/", 51), encode_cursor("a", "/b", 51));
-        assert_eq!(
-            decode_cursor(&encode_cursor("a\0b", "/", 7), "a\0b", "/"),
+            decode_cursor(&content, SearchScope::Content, "needle", "/"),
             Some(7)
         );
+        // Tampering with the scope, position or checksum invalidates the token.
+        assert_eq!(
+            decode_cursor(
+                &token.replace("v2.all.51.", "v2.all.52."),
+                SearchScope::All,
+                "needle",
+                "/"
+            ),
+            None
+        );
+        assert_eq!(
+            decode_cursor(
+                &token.replace("v2.all.51.", "v2.all.1."),
+                SearchScope::All,
+                "needle",
+                "/"
+            ),
+            None
+        );
+        assert_eq!(
+            decode_cursor(
+                &token.replace("v2.all.", "v2.content."),
+                SearchScope::Content,
+                "needle",
+                "/"
+            ),
+            None
+        );
+        // Legacy v1 tokens (without scope) are rejected.
         let sum = token.rsplit_once('.').expect("checksum").1;
-        let forged = format!("v2.51.{sum}");
+        let legacy = format!("v1.51.{sum}");
         for malformed in [
             String::new(),
             "v1".to_string(),
-            "v1.".to_string(),
-            "v1.51".to_string(),
-            "v1.51.".to_string(),
-            "v1..abcdef0123456789".to_string(),
-            "v1.0.0000000000000000".to_string(),
-            "v1.051.0000000000000000".to_string(),
-            "v1.-1.0000000000000000".to_string(),
-            "v1.+1.0000000000000000".to_string(),
-            "v1.51.ABCDEF0123456789".to_string(),
-            "v1.51.abcdef012345678".to_string(),
-            "v1.51.abcdef01234567890".to_string(),
-            "v1.51.zzzzzzzzzzzzzzzz".to_string(),
-            "v1.99999999999999999999999999999999999999.0000000000000000".to_string(),
-            " v1.51.abcdef0123456789".to_string(),
-            "v1.51.abcdef0123456789 ".to_string(),
-            "v1.51.abcdef0123456789.extra".to_string(),
-            forged,
+            "v2".to_string(),
+            "v2.all".to_string(),
+            "v2.all.51".to_string(),
+            "v2.all.51.".to_string(),
+            "v2..51.abcdef0123456789".to_string(),
+            "v2.all.0.0000000000000000".to_string(),
+            "v2.all.051.0000000000000000".to_string(),
+            "v2.all.-1.0000000000000000".to_string(),
+            "v2.all.+1.0000000000000000".to_string(),
+            "v2.all.51.ABCDEF0123456789".to_string(),
+            "v2.all.51.abcdef012345678".to_string(),
+            "v2.all.51.abcdef01234567890".to_string(),
+            "v2.all.51.zzzzzzzzzzzzzzzz".to_string(),
+            "v2.all.99999999999999999999999999999999999999.0000000000000000".to_string(),
+            " v2.all.51.abcdef0123456789".to_string(),
+            "v2.all.51.abcdef0123456789 ".to_string(),
+            "v2.all.51.abcdef0123456789.extra".to_string(),
+            "v2.unknown.51.abcdef0123456789".to_string(),
+            legacy,
         ] {
             assert_eq!(
-                decode_cursor(&malformed, "needle", "/"),
+                decode_cursor(&malformed, SearchScope::All, "needle", "/"),
                 None,
                 "{malformed}"
             );
         }
+        assert_ne!(
+            encode_cursor(SearchScope::All, "needle", "/", 51),
+            encode_cursor(SearchScope::All, "needle", "/", 52)
+        );
+        assert_ne!(
+            encode_cursor(SearchScope::Name, "needle", "/", 51),
+            encode_cursor(SearchScope::Content, "needle", "/", 51)
+        );
+        assert_ne!(
+            encode_cursor(SearchScope::All, "a\0b", "/", 51),
+            encode_cursor(SearchScope::All, "a", "/b", 51)
+        );
+        assert_eq!(
+            decode_cursor(
+                &encode_cursor(SearchScope::All, "a\0b", "/", 7),
+                SearchScope::All,
+                "a\0b",
+                "/"
+            ),
+            Some(7)
+        );
     }
