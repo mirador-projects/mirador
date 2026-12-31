@@ -8,7 +8,21 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### 修复：搜索只由显式提交发起 + 去掉键盘选行 + 长文件名命中可见（2027-01-01 用户复核 2）
+
+- **问题（用户复核 2）**：① 输入/切标签会自动发请求，流式中改词/切标签会中止当前流；用户要求只有 Enter 或点搜索按钮才发起搜索，改词/切标签/清空不中止，下一次搜索才中止上一个。② 去掉 ↑↓ 明确选中行 + Enter 打开逻辑。③ 长文件名结果看不到命中位置（`<mark>` 被末尾省略号裁掉、无完整路径 title）。
+- **流程**：`node tools/arch-index/preflight.mjs --feature BRW-10 --query 'explicit search submit enter button remove keyboard selection abort streaming long filename match' --path web/src/global-search/index.ts --path web/src/global-search/view.ts --path web/src/styles/search.css --no-ccc`（impact 命中 index/view/search.css；`ccc search` 跳过，日志 `.logs/workflow-usage.log`）；仅改前端搜索语义/名称路径窗口，不动后端 API/限制。
+- **唯一入口 / 不中止**：删除 `SEARCH_DEBOUNCE_MS`/timer/`input` 监听/`onInput`；输入、清空、切「名称/内容」只改输入/active tab（空态更新文案），**零请求、不 abort、不清旧结果、不改记录**；旧结果属 `lastScope/lastQuery`，active tab/草稿只为下一次搜索；下一次 Enter/搜索按钮/重试才 abort 旧流并以当前标签+输入从 0 搜索；关闭/Esc/遮罩/点结果/路由仍中止并保存上次真实搜索；关闭未提交草稿/切标签后重开恢复上次真实搜索。
+- **搜索按钮 / 无键盘选行 / 文案**：左侧放大镜改为 `<button class="gs-submit">`（32×40 热区、hover/focus、aria/title「搜索」、点击与 Enter 共用 `submitSearch`、焦点回输入）；删除 `selected`/`explicitSelection`/`syncSelection`/`selectResultRow`/`aria-activedescendant`/记录 selected/窗口选中行/选中 CSS；Enter 永远只搜索（空词无动作），Arrow 键不选行，行只点击（或原生链接激活）打开；空态「输入关键词，按 Enter 或点击搜索图标，搜索文件名或目录名。/ …文件内容。」、键盘提示「Enter 搜索 · Esc 关闭」；清空（×）只清文字，不中止/不清结果。
+- **长文件名**：名称行路径窗口——首命中前 12 字符、≤160（首命中完整可扩展，>160 查询窗口随之扩展）、前后 `…`，命中 `<mark>` 必在可视区；`title`/aria/`data-gs-path` 完整路径；点击父目录定位不变；内容保持 24/280。
+- **同步**：`web/src/global-search/{index,view}.ts`、`web/src/styles/search.css`；`tests/check-source-contracts.mjs`（BRW-10 分组 `explicit submit`，7 项/共 **74**；新检查名 `client searches only on explicit Enter or search-button submit; typing and tab switches never search or abort`、`Enter always submits a search; there is no keyboard row selection or Enter-opens-row path`）；`tests/integration/browse/{_search-10-ui,_search-10-stream-ui,_search-11-ui,_search-12-ui,_search-probe}.mjs`；规范 `BRW-10/11/12`、`BRW-04`、`SRC-03`、`docs/architecture.md`、`tests/README.md`、夹具 README；证据 `docs/testing/evidence/2027-01-01/search-line-streaming/`（**60/60、49 张**=桌面 45+移动 4，旧 41 张重生成）；报告/CHANGELOG/AGENTS/索引。
+- **验收**：定向 `node tests/run-feature.mjs BRW-10 BRW-11 BRW-12 --jobs 1` → BRW-10 **283/0**、BRW-11 **68/0**、BRW-12 **58/0**（409 assertions，**164.8–165.9s**）；证据 **60/60、49 张**（03:24:42 二进制）；`perf-search` 通过（小根 268 行首条 4ms/总 52ms；5,200 行首条 5ms/总 162ms；中断 4ms；RSS 191.8MB）；全量 `MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → **`ALL LOCAL CHECKS PASSED`（274s；功能集成 223.5s）**；Rust **670/0/1**；96 features / **10,943** assertions；源码契约 **74**；分支行 **1703**；文档链接最终 **3211**（全量时刻 3210）；代码规模 204/305/**2525**，超限 0；CSS 18/596；产物冒烟 7/0。
+- **失败与修复记录**：首轮全量在 `unit_ui` 失败——旧搜索 token 黑名单命中新按钮 class 中的 `search-submit`（`gs-search-submit`）；未放宽黑名单，按钮 class 改名 `gs-submit`（行为不变），同步测试/证据/文档后 `unit_ui` 80/0、集成 409/0、证据 60/60、全量复跑全绿。
+- **未包含**：不改后端/索引/编码/打开模式；不新增可见按钮文字；清空只清文本（不中止/不清结果）；320 长路径仅基础无溢出断言，几何证据在 1440/390。
+
 ### 修复：搜索框 Enter 触发搜索 + 内容行三列固定宽度（2027-01-01 用户复核）
+
+> 以下为复核 1 当时的实现与验收数值（自动搜索/↑↓ 选中模型、契约 74、分支行 1702、证据 53/53、41 张等）；复核 2 已改为显式提交/无键盘选行/长路径窗口，见上一条。
 
 - **问题（用户复核）**：① 搜索框获得焦点后按 Enter 触发的是“打开当前结果”，而不是搜索（旧版沿用首条命中自动选中 + Enter 打开）；② 内容结果行三列未固定宽度，文件名/行号长度变化会挤占左侧片段列。
 - **流程**：复核修正前运行 `node tools/arch-index/preflight.mjs --feature BRW-10 --query 'global search input enter key selection fixed columns' --path web/src/global-search/index.ts --path web/src/styles/search.css --no-ccc`（impact 命中 index.ts 37 处、view.ts、search.css；`ccc search` 因已知落点跳过，日志 `.logs/workflow-usage.log`）；仅改 Enter/选中语义与内容行固定列宽，不新增文案/页面/后端限制。

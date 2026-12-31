@@ -1,4 +1,4 @@
-(node:59533) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(node:78627) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
 (Use `node --trace-warnings ...` to show where the warning was created)
   ok   small content stream contract: hits=268 scanned=1006 events=271 progress=[500,1000]
   ok   small content line hits in walk order (hidden/generated dirs, >2 MiB files, 260-line file): hits=268 first=.hidden/secret.txt:1 last=node_modules/dep.txt:1
@@ -7,7 +7,7 @@
   ok   a match after 2 MiB of earlier content is found on line 2 (no truncation): {"href":"/small/late-needle-token.txt#L2C1-12","kind":"line","line":2,"locate":true,"path":"late-needle-token.txt","text":"needle-token late line"}
   ok   260-line file is not truncated (all 260 line hits, full text, ascending, source anchors): count=260 first=1 last=260
   ok   small content stream is chunked without content-length: content-length=null transfer-encoding=chunked content-encoding=gzip
-  ok   small content first hit and total latency (<= 3000ms / <= 5000ms): firstHit=3ms total=50ms tookMs=44
+  ok   small content first hit and total latency (<= 3000ms / <= 5000ms): firstHit=4ms total=52ms tookMs=46
   ok   small name stream contract: hits=3 scanned=1006 events=6 progress=[500,1000]
   ok   small name ranks the three name matches after heartbeats: paths=huge-needle-token-file.txt,late-needle-token.txt,multiline-needle-token.txt
   ok   small name scope item shape is unchanged (pathMatch, lineCount 0, empty lines, parent href): {"href":"/small/","kind":"file","lineCount":0,"lines":[],"path":"huge-needle-token-file.txt","pathMatch":true}
@@ -20,18 +20,18 @@
   ok   many content emits every file's line in walk order: first=n-00000.txt last=n-05199.txt
   ok   many content line items keep full text and first-match href: checked=5200
   ok   many content heartbeat fires after counting the 500th file, before its line hit: each progress event precedes the hit of its file
-  ok   many content progress timing curve is monotonic and inside the stream: progressMs=[33,44,64,78,91,102,124,138,149,163] total=170ms
-  ok   many content first hit and total latency (<= 3000ms / <= 15000ms): firstHit=6ms total=170ms tookMs=168
+  ok   many content progress timing curve is monotonic and inside the stream: progressMs=[20,37,53,67,80,94,110,127,141,156] total=162ms
+  ok   many content first hit and total latency (<= 3000ms / <= 15000ms): firstHit=5ms total=162ms tookMs=160
   ok   many name completes without a 5,000-file stop: hits=5200 scanned=5200 events=5211 progress=[500,1000,1500,2000,2500,3000,3500,4000,4500,5000]
   ok   many name ranks all 5,200 matches and emits heartbeats first: events=5211 first=n-00000.txt last=n-05199.txt
-  ok   many name first hit and total latency (<= 10000ms / <= 15000ms): firstHit=5ms total=32ms tookMs=13
-  ok   client abort after 5 line hits drops the stream without a done event: hits=5 abortAfter=3ms done=none total=5ms
+  ok   many name first hit and total latency (<= 10000ms / <= 15000ms): firstHit=6ms total=32ms tookMs=11
+  ok   client abort after 5 line hits drops the stream without a done event: hits=5 abortAfter=4ms done=none total=5ms
   ok   server still serves a complete stream after the client abort: hits=268 scanned=1006 events=271 progress=[500,1000]
-  ok   server RSS stays bounded while streaming (<= 2048 MB) or is unmeasured: baseline=18.5MB after=191.4MB nodeRss=100MB
+  ok   server RSS stays bounded while streaming (<= 2048 MB) or is unmeasured: baseline=18.5MB after=191.8MB nodeRss=99MB
   ok   empty query JSON 400: HTTP 400 body={"error":"empty_query"}
   ok   removed scope=all is JSON 400 invalid_scope: HTTP 400 body={"error":"invalid_scope"}
   ok   queries longer than 100 chars stream normally (no query_too_long): HTTP 200 events=3
 
-summary: small content hits=268 (huge>2MiB=true lateAfter2MiB=true multilineLines=260) scanned=1006 events=271 firstHit=3ms total=50ms tookMs=44; small name hits=3 firstHit=2ms total=2ms; dirs=2 contentDirs=0; many content hits=5200 scanned=5200 events=5211 firstHit=6ms total=170ms tookMs=168 progressMs=[33,44,64,78,91,102,124,138,149,163]; many name hits=5200 firstHit=5ms total=32ms; abort hits=5 abortAfter=3ms healthHits=268; longQueryEvents=3; rss=191.4MB nodeRss=100MB
+summary: small content hits=268 (huge>2MiB=true lateAfter2MiB=true multilineLines=260) scanned=1006 events=271 firstHit=4ms total=52ms tookMs=46; small name hits=3 firstHit=2ms total=2ms; dirs=2 contentDirs=0; many content hits=5200 scanned=5200 events=5211 firstHit=5ms total=162ms tookMs=160 progressMs=[20,37,53,67,80,94,110,127,141,156]; many name hits=5200 firstHit=6ms total=32ms; abort hits=5 abortAfter=4ms healthHits=268; longQueryEvents=3; rss=191.8MB nodeRss=99MB
 
 search streaming benchmarks passed

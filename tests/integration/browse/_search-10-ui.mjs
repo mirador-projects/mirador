@@ -1,38 +1,48 @@
-// BRW-10: global search base UI in real Chrome — flat line-level content rows,
-// windowed name rows, full-line snippet window, counts, keyboard, source jump,
-// guards, mobile row heights and theme. Streaming/recovery/retry coverage lives
-// in _search-10-stream-ui.mjs.
-import { writeFile } from 'node:fs/promises';
+// BRW-10: global search base UI in real Chrome — explicit submit only (Enter or
+// the magnifier .gs-submit button), draft/tab switches never search or
+// abort, no keyboard row selection, flat line-level content rows, windowed name
+// rows, new copy, search-button geometry/focus, long name-path window (12/160),
+// content snippet window (24/280), source jump, guards, mobile and theme.
+// Streaming/recovery/retry/window details live in _search-10-stream-ui.mjs.
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withServer } from '../../support/harness.mjs';
 import { settle } from './_helpers.mjs';
 import { runBrw10Stream } from './_search-10-stream-ui.mjs';
 import {
+  clickSearchButton,
   installSearchProbe,
   overlayClosed,
   overlayOpen,
+  pressEnter,
   pressEscape,
   readSearchProbe,
   realClick,
   resetProbeConfig,
   resultsStateIs,
   rowsSnapshot,
+  searchWithButton,
+  searchWithEnter,
   sendKey,
   setProbeConfig,
+  submitSearchEnter,
   typeSearchQuery,
   viewSnapshot,
+  waitDialogSettled,
+  waitWindowStable,
   windowCheck,
 } from './_search-probe.mjs';
 
 const isMac = process.platform === 'darwin';
 const TIP = isMac ? '搜索（⌘K）' : '搜索（Ctrl K）';
+const NAME_EMPTY = '输入关键词，按 Enter 或点击搜索图标，搜索文件名或目录名。';
+const CONTENT_EMPTY = '输入关键词，按 Enter 或点击搜索图标，搜索文件内容。';
+const FOOT = 'Enter 搜索 · Esc 关闭';
 
-const arrowDown = (page) => sendKey(page, 'ArrowDown', 'ArrowDown', 40);
-const arrowUp = (page) => sendKey(page, 'ArrowUp', 'ArrowUp', 38);
 const focusId = (page) => page.evaluate(`document.activeElement?.id || document.activeElement?.tagName || ''`);
-const activeId = (page) => page.evaluate(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') || ''`);
 const waitSummary = (page, text, timeout = 5000) => page.waitFor(`document.querySelector('.gs-summary')?.textContent === ${JSON.stringify(text)}`, timeout);
 const waitRows = (page, selector, count, timeout = 5000) => page.waitFor(`document.querySelectorAll(${JSON.stringify(selector)}).length === ${count}`, timeout);
+const noSelection = (view, rows, win) => [view.selectedId, view.selectedLabel, view.active, view.ariaActiveDescendant, rows.every((row) => row.selected === 'false'), win.selectedIndex, win.hasSelectedRow];
 
 const CONTENT_ROWS = [
   ['.env', 1, 'SAMPLE_SEARCH=星舟', '/.env#L1C15-16'],
@@ -64,21 +74,22 @@ const firstMatchHref = (base, line, text, query) => {
 async function openWithTrigger(page) {
   await page.waitFor(`document.documentElement.dataset.appReady === '1' && Boolean(document.getElementById('gs-trigger'))`, 6000);
   await realClick(page, '#gs-trigger');
-  return overlayOpen(page) && await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
+  const opened = await overlayOpen(page);
+  const focused = await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
+  await waitDialogSettled(page);
+  return opened && focused;
 }
 async function openWithShortcut(page) {
   await page.evaluate(`document.activeElement?.blur?.();`);
   await sendKey(page, 'k', 'KeyK', 75, isMac ? 4 : 2);
-  return overlayOpen(page) && await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
+  const opened = await overlayOpen(page);
+  const focused = await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
+  await waitDialogSettled(page);
+  return opened && focused;
 }
 async function switchScope(page, scope) {
   await realClick(page, `.gs-tab[data-gs-scope='${scope}']`);
   await page.waitFor(`document.querySelector('.gs-tab.is-active')?.getAttribute('data-gs-scope') === ${JSON.stringify(scope)} && document.activeElement?.id === 'gs-input'`, 3000);
-}
-async function contentScopeResults(page, query, summary) {
-  await switchScope(page, 'content');
-  await resultsStateIs(page, 'results');
-  await waitSummary(page, summary, 8000);
 }
 
 async function mainFixture(t, ctx) {
@@ -97,10 +108,16 @@ async function mainFixture(t, ctx) {
       t.eq('BRW-10 topbar trigger is labelled 搜索 with the platform shortcut tooltip and sits first', [chrome.label, chrome.tip, chrome.icon, chrome.expanded, chrome.popup, chrome.order.indexOf('gs-trigger') < chrome.order.indexOf('appearance-wrap')], ['搜索', TIP, 'search', 'false', 'dialog', true]);
       t.eq('BRW-10 root page exposes the current root prefix for the search endpoint', [chrome.rootName.length > 0, chrome.rootPrefix.startsWith('/')], [true, true]);
 
-      // ---------- Empty state, tabs, trigger focus, Escape focus restoration ----------
+      // ---------- Empty state, tabs, search button, trigger focus, Escape restoration ----------
       t.eq('BRW-10 clicking the trigger opens the modal and focuses the combobox', await openWithTrigger(page), true);
-      const empty = await page.evaluate(`(() => ({ state: document.querySelector('.gs-results')?.dataset.state, title: document.getElementById('gs-title')?.textContent, dialog: [document.getElementById('gs-dialog')?.getAttribute('role'), document.getElementById('gs-dialog')?.getAttribute('aria-modal'), document.getElementById('gs-dialog')?.getAttribute('aria-labelledby')], close: document.querySelector('[data-gs-close]')?.getAttribute('aria-label'), input: [document.getElementById('gs-input')?.getAttribute('role'), document.getElementById('gs-input')?.getAttribute('placeholder'), document.getElementById('gs-input')?.getAttribute('aria-label'), document.getElementById('gs-input')?.getAttribute('aria-controls'), document.getElementById('gs-input')?.getAttribute('aria-expanded'), document.getElementById('gs-input')?.getAttribute('type'), document.getElementById('gs-input')?.hasAttribute('maxlength')], tabs: { role: document.querySelector('.gs-tabs')?.getAttribute('role'), label: document.querySelector('.gs-tabs')?.getAttribute('aria-label'), items: Array.from(document.querySelectorAll('.gs-tab')).map((b) => [b.textContent, b.getAttribute('role'), b.getAttribute('aria-selected'), b.getAttribute('aria-controls'), b.tabIndex]) }, scopeHint: Boolean(document.querySelector('.gs-scope')), text: document.querySelector('.gs-state-text')?.textContent, footHidden: document.querySelector('.gs-foot')?.hidden, expanded: document.getElementById('gs-trigger')?.getAttribute('aria-expanded'), oldTokens: ['search-pop', 'search-open', 'search-input', 'search-form', 'search-page-form', 'search-wrap', 'search-submit', 'search-more', 'search-head', 'result-group', 'data-search-state', 'gs-group', 'gs-expand', 'gs-cap'].filter((name) => document.documentElement.outerHTML.includes(name)), loadingScene: [...document.querySelectorAll('[data-loading-scene="search"]')].length }))()`);
-      t.eq('BRW-10 empty state: name scope default, tabs, combobox without maxlength, close and empty copy with no scope hint or old markup', [empty.state, empty.title, empty.dialog, empty.close, empty.input, empty.tabs, empty.scopeHint, empty.text, empty.footHidden, empty.expanded, empty.oldTokens, empty.loadingScene], ['empty', '搜索', ['dialog', 'true', 'gs-title'], '关闭搜索', ['combobox', '搜索文件名或目录名', '搜索文件名或目录名', 'gs-results', 'false', 'search', false], { role: 'tablist', label: '搜索范围', items: [['名称', 'tab', 'true', 'gs-results', 0], ['内容', 'tab', 'false', 'gs-results', -1]] }, false, '输入关键词，搜索文件名或目录名。', true, 'true', [], 0]);
+      const empty = await page.evaluate(`(() => ({ state: document.querySelector('.gs-results')?.dataset.state, title: document.getElementById('gs-title')?.textContent, dialog: [document.getElementById('gs-dialog')?.getAttribute('role'), document.getElementById('gs-dialog')?.getAttribute('aria-modal'), document.getElementById('gs-dialog')?.getAttribute('aria-labelledby')], close: document.querySelector('[data-gs-close]')?.getAttribute('aria-label'), input: [document.getElementById('gs-input')?.getAttribute('role'), document.getElementById('gs-input')?.getAttribute('placeholder'), document.getElementById('gs-input')?.getAttribute('aria-label'), document.getElementById('gs-input')?.getAttribute('aria-controls'), document.getElementById('gs-input')?.getAttribute('aria-expanded'), document.getElementById('gs-input')?.getAttribute('type'), document.getElementById('gs-input')?.hasAttribute('maxlength'), document.getElementById('gs-input')?.getAttribute('aria-activedescendant')], tabs: { role: document.querySelector('.gs-tabs')?.getAttribute('role'), label: document.querySelector('.gs-tabs')?.getAttribute('aria-label'), items: Array.from(document.querySelectorAll('.gs-tab')).map((b) => [b.textContent, b.getAttribute('role'), b.getAttribute('aria-selected'), b.getAttribute('aria-controls'), b.tabIndex]) }, scopeHint: Boolean(document.querySelector('.gs-scope')), text: document.querySelector('.gs-state-text')?.textContent, footHidden: document.querySelector('.gs-foot')?.hidden, expanded: document.getElementById('gs-trigger')?.getAttribute('aria-expanded'), oldTokens: ['search-pop', 'search-open', 'search-input', 'search-form', 'search-page-form', 'search-wrap', 'search-more', 'search-head', 'result-group', 'data-search-state', 'gs-group', 'gs-expand', 'gs-cap', 'gs-line', 'gs-section', 'data-gs-expand', 'data-gs-cap'].filter((name) => document.documentElement.outerHTML.includes(name)), loadingScene: [...document.querySelectorAll('[data-loading-scene="search"]')].length }))()`);
+      t.eq('BRW-10 empty state: name scope default, tabs, combobox without maxlength, close and the new Enter/icon empty copy with no old markup', [empty.state, empty.title, empty.dialog, empty.close, empty.input, empty.tabs, empty.scopeHint, empty.text, empty.footHidden, empty.expanded, empty.oldTokens, empty.loadingScene], ['empty', '搜索', ['dialog', 'true', 'gs-title'], '关闭搜索', ['combobox', '搜索文件名或目录名', '搜索文件名或目录名', 'gs-results', 'false', 'search', false, null], { role: 'tablist', label: '搜索范围', items: [['名称', 'tab', 'true', 'gs-results', 0], ['内容', 'tab', 'false', 'gs-results', -1]] }, false, NAME_EMPTY, true, 'true', [], 0]);
+      const button = await viewSnapshot(page);
+      t.eq('BRW-10 the leading magnifier is a 32×40 search submit button inside the field (type=button, aria-label/title 搜索, search icon)', [
+        button.searchButton, button.searchButtonInField, button.fieldFirstChildClass, button.searchButtonTag, button.searchButtonType,
+        button.searchButtonLabel, button.searchButtonTitle, button.searchButtonIcon,
+        await page.evaluate(`(() => { const b = document.querySelector('.gs-submit').getBoundingClientRect(); const f = document.querySelector('.gs-field').getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), inside: b.left >= f.left - 0.5 && b.right <= f.right + 0.5 && b.top >= f.top - 0.5 && b.bottom <= f.bottom + 0.5, visible: b.width > 0 && b.height > 0 }; })()`),
+      ], [true, true, 'gs-submit', 'BUTTON', 'button', '搜索', '搜索', 'search', { w: 32, h: 40, inside: true, visible: true }]);
       await pressEscape(page);
       t.eq('BRW-10 Escape closes the modal and restores focus to the trigger', await overlayClosed(page) && await page.waitFor(`document.activeElement?.id === 'gs-trigger' && document.getElementById('gs-trigger')?.getAttribute('aria-expanded') === 'false'`, 2000), true);
       t.eq('BRW-10 primary shortcut opens the modal with the input focused', await openWithShortcut(page), true);
@@ -110,51 +127,114 @@ async function mainFixture(t, ctx) {
       await settle(page);
       t.eq('BRW-10 slash does not open global search or steal focus', await page.evaluate(`!document.querySelector('[data-gs-overlay]') && document.activeElement?.id !== 'gs-input'`), true);
 
-      // ---------- Debounce, streaming shell before any request, stale abort; name rows ----------
+      // ---------- Explicit submit only: typing/clearing/tab switches/empty Enter|button never request ----------
       await openWithTrigger(page);
-      await setProbeConfig(page, { delayMs: 900 });
-      const loadingNow = await page.evaluate(`(() => { const input = document.getElementById('gs-input'); input.value = '星'; input.dispatchEvent(new Event('input', { bubbles: true })); const wrap = document.querySelector('.gs-more-wrap'); return { state: document.querySelector('.gs-results')?.dataset.state, summary: document.querySelector('.gs-summary')?.textContent, wrapHidden: wrap?.hidden, statusText: document.querySelector('[data-gs-more-status]')?.textContent, spinner: Boolean(wrap?.querySelector('.gs-spinner')), wholeLoading: Boolean(document.querySelector('.gs-state-loading')), stateCount: document.querySelectorAll('.gs-state').length, stopButtons: Array.from(document.querySelectorAll('.gs-results button')).filter((b) => !b.hidden && b.textContent.includes('停止')).length, calls: window.__searchProbe.calls.length, value: input.value, activeTab: document.querySelector('.gs-tab.is-active')?.textContent, rows: document.querySelectorAll('.gs-list [role=option]').length, footHidden: document.querySelector('.gs-foot')?.hidden }; })()`);
-      const firstCall = await page.waitFor(`window.__searchProbe.calls.length === 1`, 2000);
-      await resetProbeConfig(page);
       await typeSearchQuery(page, '星舟');
-      await waitSummary(page, '找到 1 个结果', 6000);
-      const probe = await readSearchProbe(page);
-      t.eq('BRW-10 typing shows the streaming shell (已找到 0 个结果 + loading row) before the 300ms debounce sends anything', [loadingNow.state, loadingNow.summary, loadingNow.wrapHidden, loadingNow.statusText, loadingNow.spinner, loadingNow.wholeLoading, loadingNow.stateCount, loadingNow.stopButtons, loadingNow.calls, loadingNow.value, loadingNow.activeTab, loadingNow.rows, loadingNow.footHidden], ['results', '已找到 0 个结果', false, '正在搜索…', true, false, 0, 0, 0, '星', '名称', 0, false]);
-      t.eq('BRW-10 a new query during the delayed request aborts the stale stream and renders the latest name result', [firstCall, probe.calls.length, probe.calls[0].q, probe.calls[1].q, probe.aborts >= 1, probe.calls.every((call) => new URL(call.url, server.url).searchParams.get('scope') === 'name')], [true, 2, '星', '星舟', true, true]);
+      await settle(page);
+      const draftOnly = await viewSnapshot(page);
+      const draftProbe = await readSearchProbe(page);
+      t.eq('BRW-10 typing a query sends no request, keeps the empty state and shows the new name empty copy', [
+        draftOnly.state, draftOnly.summary, draftOnly.value, draftOnly.activeTab, draftOnly.inputPlaceholder, draftOnly.stateText,
+        draftProbe.calls.length, draftProbe.aborts, Boolean(await page.evaluate(`document.querySelector('.gs-results')?.querySelector('.gs-state')`)),
+      ], ['empty', null, '星舟', '名称', '搜索文件名或目录名', NAME_EMPTY, 0, 0, true]);
+      await typeSearchQuery(page, '');
+      await settle(page);
+      t.eq('BRW-10 clearing the input sends no request and keeps the empty name state', [(await viewSnapshot(page)).state, (await viewSnapshot(page)).value, (await viewSnapshot(page)).stateText, (await readSearchProbe(page)).calls.length], ['empty', '', NAME_EMPTY, 0]);
+      await switchScope(page, 'content');
+      const emptyContent = await viewSnapshot(page);
+      t.eq('BRW-10 switching to 内容 with an empty query only updates the active tab/placeholder and content empty copy (no request)', [
+        emptyContent.activeTab, emptyContent.inputPlaceholder, emptyContent.inputLabel, emptyContent.stateText, emptyContent.state,
+        (await readSearchProbe(page)).calls.length,
+      ], ['内容', '搜索文件内容', '搜索文件内容', CONTENT_EMPTY, 'empty', 0]);
+      await switchScope(page, 'name');
+      t.eq('BRW-10 switching back to 名称 with an empty query restores the name empty copy (no request)', [(await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).stateText, (await readSearchProbe(page)).calls.length], ['名称', NAME_EMPTY, 0]);
+      await pressEnter(page);
+      await clickSearchButton(page);
+      await settle(page);
+      const emptySubmit = await viewSnapshot(page);
+      t.eq('BRW-10 Enter and the search button on an empty query do nothing (no request, focus stays in the input, no navigation)', [
+        emptySubmit.state, emptySubmit.stateText, emptySubmit.value, emptySubmit.focus, (await readSearchProbe(page)).calls.length,
+        await page.evaluate(`location.pathname`), await page.evaluate(`Boolean(document.querySelector('[data-gs-overlay]'))`),
+      ], ['empty', NAME_EMPTY, '', 'gs-input', 0, '/docs/guide.md', true]);
+
+      // ---------- Search button submits, returns focus to the input, no auto-selection ----------
+      await typeSearchQuery(page, '星舟');
+      await realClick(page, '.gs-submit');
+      await waitSummary(page, '找到 1 个结果');
+      await waitRows(page, '.gs-name-row', 1, 3000);
+      await page.waitFor(`document.querySelector('.gs-more-wrap')?.hidden === true`, 3000);
+      await settle(page);
+      await waitWindowStable(page);
       const nameView = await viewSnapshot(page);
       const nameRows = await rowsSnapshot(page);
       const nameWindow = await windowCheck(page);
-      t.eq('BRW-10 name scope renders one windowed flat-list row: icon + path, no group/section wrapper, summary 找到 1 个结果', [
-        nameView.summary, nameView.state, nameView.activeTab, nameView.rowH, nameView.listHeight, nameView.listInlineHeight,
-        nameView.optionCount, nameView.nameRows, nameView.fileRows, nameView.dirRows, nameView.flatRows, nameView.groups,
-        nameView.sections, nameView.lines, nameView.expands, nameView.caps, nameView.extras, nameView.footHidden, nameView.footText,
-      ], ['找到 1 个结果', 'results', '名称', 44, 44, '44px', 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, false, '↑↓ 选择 · Enter 定位 · Esc 关闭']);
-      t.eq('BRW-10 the name row keeps id/href/aria-label/data-gs-path/icon/highlight and starts unselected (hits never auto-select)', [nameRows[0], nameView.selectedId, nameView.selectedLabel, nameView.active, nameView.listPosition, nameView.overflowAnchorBody, nameView.overflowAnchorList], [{
-        id: 'gs-opt-1', label: '打开 星舟-笔记.txt 所在目录', title: null, href: '/', className: 'gs-item gs-name-row gs-file', selected: 'false', top: '0px', rectTop: nameRows[0].rectTop, height: 44, snippetText: null, snippetMarkup: null, marks: [], fileName: null, lineNumber: null, pathText: '星舟-笔记.txt', icon: 'draft', dataGsPath: '星舟-笔记.txt', children: ['icon material-symbols-rounded gs-file-icon', 'gs-file-path'],
-      }, '', '', '', 'relative', 'none', 'none']);
-      t.eq('BRW-10 a small name result renders the full window at top with no selected row and no active option', [nameWindow.matches, nameWindow.total, nameWindow.actual, nameWindow.selectedIndex, nameWindow.selectedInDom, nameWindow.selectedOutside, await page.evaluate(`Boolean(document.querySelector('.gs-list [aria-selected="true"]'))`)], [true, 1, [0], -1, false, false, false]);
-      t.eq('BRW-10 the name row highlights the matched name part', await page.evaluate(`Array.from(document.querySelectorAll('.gs-name-row .gs-file-path mark')).map((m) => m.textContent)`), ['星舟']);
+      const probeAfterButton = await readSearchProbe(page);
+      t.eq('BRW-10 clicking the search button submits the draft query (name scope), returns focus to the input and renders one name row', [
+        nameView.summary, nameView.state, nameView.activeTab, nameView.value, nameView.focus,
+        probeAfterButton.calls.length, probeAfterButton.calls[0].q, probeAfterButton.calls[0].scope,
+        await page.evaluate(`location.pathname`), await page.evaluate(`Boolean(document.querySelector('[data-gs-overlay]'))`),
+      ], ['找到 1 个结果', 'results', '名称', '星舟', 'gs-input', 1, '星舟', 'name', '/docs/guide.md', true]);
+      t.eq('BRW-10 name scope renders one windowed row (no group/section wrapper) with the new keyboard hint and no selected row', [
+        nameView.rowH, nameView.listHeight, nameView.listInlineHeight, nameView.optionCount, nameView.nameRows, nameView.fileRows,
+        nameView.dirRows, nameView.flatRows, nameView.groups, nameView.sections, nameView.lines, nameView.expands, nameView.caps,
+        nameView.footHidden, nameView.footText, nameView.selectedId, nameView.active, nameView.ariaActiveDescendant,
+        nameWindow.matches, nameWindow.total, nameWindow.actual, nameWindow.selectedIndex, nameWindow.hasSelectedRow,
+      ], [44, 44, '44px', 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, false, FOOT, '', '', null, true, 1, [0], -1, false]);
+      t.eq('BRW-10 the name row keeps id/href/aria-label/data-gs-path/icon/highlight, gains title=full path and is unselected', [nameRows[0], ...noSelection(nameView, nameRows, nameWindow), await page.evaluate(`Array.from(document.querySelectorAll('.gs-name-row .gs-file-path mark')).map((m) => m.textContent)`)], [{
+        id: 'gs-opt-1', label: '打开 星舟-笔记.txt 所在目录', title: '星舟-笔记.txt', href: '/', className: 'gs-item gs-name-row gs-file', selected: 'false', top: '0px', rectTop: nameRows[0].rectTop, height: 44, snippetText: null, snippetMarkup: null, marks: [], fileName: null, lineNumber: null, pathText: '星舟-笔记.txt', pathMarks: ['星舟'], icon: 'draft', dataGsPath: '星舟-笔记.txt', children: ['icon material-symbols-rounded gs-file-icon', 'gs-file-path'],
+      }, '', '', '', null, true, -1, false, ['星舟']]);
+      await page.evaluate(`document.getElementById('gs-input').focus()`);
+      await sendKey(page, 'ArrowDown', 'ArrowDown', 40);
+      await sendKey(page, 'ArrowUp', 'ArrowUp', 38);
+      await settle(page);
+      const arrowsName = await viewSnapshot(page);
+      const arrowsProbe = await readSearchProbe(page);
+      t.eq('BRW-10 ArrowDown/ArrowUp do not select a name row, set aria-activedescendant or send a request', [
+        arrowsName.summary, arrowsName.selectedId, arrowsName.active, arrowsName.ariaActiveDescendant,
+        (await rowsSnapshot(page)).every((row) => row.selected === 'false'), (await windowCheck(page)).hasSelectedRow,
+        arrowsProbe.calls.length, arrowsProbe.aborts, arrowsName.focus,
+      ], ['找到 1 个结果', '', '', null, true, false, 1, 0, 'gs-input']);
 
-      // ---------- Content scope: flat line-level rows ----------
-      await contentScopeResults(page, '星舟', '找到 10 条匹配');
-      await waitRows(page, '.gs-flat-row', 10, 5000);
+      // ---------- Tab switch with old results: no request/abort, old results stay (active tab != lastScope) ----------
+      await switchScope(page, 'content');
+      await settle(page);
+      const mismatch = await viewSnapshot(page);
+      const mismatchRows = await rowsSnapshot(page);
+      const mismatchProbe = await readSearchProbe(page);
+      t.eq('BRW-10 switching tabs with existing results only changes the active tab/placeholder/foot: old name results stay, no request or abort', [
+        mismatch.activeTab, mismatch.inputPlaceholder, mismatch.footText, mismatch.summary, mismatch.state,
+        mismatch.nameRows, mismatch.fileRows, mismatch.flatRows, mismatchRows.map((row) => row.label),
+        mismatchProbe.calls.length, mismatchProbe.aborts, mismatchProbe.streams.length,
+        mismatch.selectedId, mismatch.active, mismatch.ariaActiveDescendant,
+      ], ['内容', '搜索文件内容', FOOT, '找到 1 个结果', 'results', 1, 1, 0, ['打开 星舟-笔记.txt 所在目录'], 1, 0, 1, '', '', null]);
+
+      // ---------- Enter submits using the active tab + current draft: content scope replaces old name rows ----------
+      await pressEnter(page);
+      await waitSummary(page, '找到 10 条匹配');
+      await waitRows(page, '.gs-flat-row', 10, 4000);
+      await page.waitFor(`document.querySelector('.gs-more-wrap')?.hidden === true`, 3000);
+      await settle(page);
+      await waitWindowStable(page);
       const contentView = await viewSnapshot(page);
       const contentRows = await rowsSnapshot(page);
       const contentWindow = await windowCheck(page);
-      t.eq('BRW-10 content scope is a flat windowed lines list: 10 matched lines, no groups/headers/expand/cap/sections', [
-        contentView.summary, contentView.activeTab, contentView.inputPlaceholder, contentView.inputLabel, contentView.value, contentView.focus,
+      const contentProbe = await readSearchProbe(page);
+      t.eq('BRW-10 Enter submits the draft in the active content scope, replaces old name rows and shows 10 flat line rows with no selection', [
+        contentProbe.calls.length, contentProbe.calls[1].q, contentProbe.calls[1].scope,
+        contentView.summary, contentView.activeTab, contentView.inputPlaceholder, contentView.value, contentView.focus,
         contentView.rowH, contentView.listHeight, contentView.listInlineHeight, contentView.optionCount, contentView.flatRows,
         contentView.groups, contentView.sections, contentView.lines, contentView.expands, contentView.caps, contentView.extras,
-        contentView.nameRows, contentView.fileRows, contentView.dirRows, contentView.selectedId, contentView.selectedLabel,
-        contentView.active, contentView.footText, contentView.wrapHidden,
-      ], ['找到 10 条匹配', '内容', '搜索文件内容', '搜索文件内容', '星舟', 'gs-input', 44, 440, '440px', 10, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, '', '', '', '↑↓ 选择 · Enter 打开 · Esc 关闭', true]);
-      t.eq('BRW-10 content rows carry full-line hrefs, aria-label/title and the right-side file name + line number', [
-        contentRows.map((row) => [row.id, row.className, row.label, row.title, row.href]),
+        contentView.nameRows, contentView.fileRows, contentView.dirRows, contentView.footText, contentView.wrapHidden,
+        contentView.selectedId, contentView.active, contentView.ariaActiveDescendant,
+        contentWindow.matches, contentWindow.total, contentWindow.actual, contentWindow.selectedIndex, contentWindow.hasSelectedRow,
+      ], [2, '星舟', 'content', '找到 10 条匹配', '内容', '搜索文件内容', '星舟', 'gs-input', 44, 440, '440px', 10, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, FOOT, true, '', '', null, true, 10, Array.from({ length: 10 }, (_, i) => i), -1, false]);
+      t.eq('BRW-10 content rows carry full-line hrefs, aria-label/title and the right-side file name + line number, unselected', [
+        contentRows.map((row) => [row.id, row.className, row.label, row.title, row.href, row.selected]),
         contentRows.map((row) => [row.fileName, row.lineNumber]),
         contentRows.map((row) => row.top),
         contentRows.every((row) => row.children.length === 2 && row.children[0] === 'gs-snippet' && row.children[1] === 'gs-meta' && row.icon === null && row.dataGsPath === null),
       ], [
-        CONTENT_ROWS.map((row, index) => [`gs-opt-${index + 1}`, 'gs-item gs-flat-row', row.label, row.path, row.href]),
+        CONTENT_ROWS.map((row, index) => [`gs-opt-${index + 1}`, 'gs-item gs-flat-row', row.label, row.path, row.href, 'false']),
         CONTENT_ROWS.map((row) => [row.fileName, String(row.line)]),
         CONTENT_ROWS.map((row, index) => `${index * 44}px`),
         true,
@@ -168,87 +248,100 @@ async function mainFixture(t, ctx) {
         CONTENT_ROWS.map((row) => (row.path === 'page.html' ? ['星舟', '星舟'] : ['星舟'])),
         '<html><head><title><mark>星舟</mark></title></head><body><p><mark>星舟</mark> HTML 示例</p></body></html>',
       ]);
-      t.eq('BRW-10 the 10-line content window matches the viewport ±6 formula with no selected row, and the list is the only scroller', [contentWindow.matches, contentWindow.total, contentWindow.selectedIndex, contentWindow.selectedInDom, contentWindow.ascending, contentView.listPosition, contentView.bodyOverflowY, contentView.overflowAnchorBody, contentView.overflowAnchorList], [true, 10, -1, false, true, 'relative', 'auto', 'none', 'none']);
 
-      // ---------- Display window: long line starts 24 chars before the first match and ends with … ----------
+      // ---------- Display window (24/280), multi-match line and 5-line file (all via Enter submit) ----------
       await typeSearchQuery(page, 'ui-long-marker');
+      await settle(page);
+      t.eq('BRW-10 typing a new query after results sends no request and leaves the old 10 content rows untouched', [(await readSearchProbe(page)).calls.length, (await viewSnapshot(page)).summary, (await viewSnapshot(page)).flatRows, (await readSearchProbe(page)).aborts], [2, '找到 10 条匹配', 10, 0]);
+      await pressEnter(page);
       await waitSummary(page, '找到 1 条匹配');
-      await waitRows(page, '.gs-flat-row', 1, 3000);
+      await waitRows(page, '.gs-flat-row', 1, 4000);
+      await settle(page);
       const longRows = await rowsSnapshot(page);
       const longExpected = `…${longText.slice(77, 357)}…`;
-      t.eq('BRW-10 a long line is shown through a ~280-char display window starting 24 chars before the first match, with full-line href range', [
-        longRows[0].snippetText,
-        longRows[0].snippetText === longExpected,
-        longRows[0].snippetText.length,
-        longRows[0].snippetText.startsWith('…'),
-        longRows[0].snippetText.endsWith('…'),
-        longRows[0].marks,
-        longRows[0].snippetMarkup.includes('<mark>ui-long-marker</mark>'),
-        longRows[0].href,
-        longRows[0].label,
-        longRows[0].title,
-        longRows[0].fileName,
-        longRows[0].lineNumber,
+      t.eq('BRW-10 a long content line keeps the 24/280 display window starting before the first match and uses the full-line href range', [
+        longRows[0].snippetText, longRows[0].snippetText === longExpected, longRows[0].snippetText.length,
+        longRows[0].snippetText.startsWith('…'), longRows[0].snippetText.endsWith('…'), longRows[0].marks,
+        longRows[0].snippetMarkup.includes('<mark>ui-long-marker</mark>'), longRows[0].href,
+        longRows[0].label, longRows[0].title, longRows[0].fileName, longRows[0].lineNumber,
       ], [longExpected, true, longExpected.length, true, true, ['ui-long-marker'], true, firstMatchHref('/ui-long-line.txt', 1, longText, 'ui-long-marker'), '打开 ui-long-line.txt 第 1 行', 'ui-long-line.txt', 'ui-long-line.txt', '1']);
       t.eq('BRW-10 the long-line href uses the full physical line match span (not the display window)', longRows[0].href, '/ui-long-line.txt#L1C102-115');
-
-      // Multiple matches on one line: all marked in the snippet, href uses the first match.
       await typeSearchQuery(page, 'ui-multi-marker');
+      await pressEnter(page);
       await waitSummary(page, '找到 1 条匹配');
       await waitRows(page, '.gs-flat-row', 1, 3000);
       const multiRows = await rowsSnapshot(page);
-      t.eq('BRW-10 a line with two matches is one result; both occurrences are marked and the href uses the first span', [
-        multiRows.length, multiRows[0].snippetText, multiRows[0].marks, multiRows[0].href,
-      ], [1, multiText, ['ui-multi-marker', 'ui-multi-marker'], '/ui-multi-marker.txt#L1C1-15']);
-
-      // Five matching lines in one file are five flat rows (no group / expand / 3-line default).
+      t.eq('BRW-10 a line with two matches is one result; both occurrences are marked and the href uses the first span', [multiRows.length, multiRows[0].snippetText, multiRows[0].marks, multiRows[0].href], [1, multiText, ['ui-multi-marker', 'ui-multi-marker'], '/ui-multi-marker.txt#L1C1-15']);
       await typeSearchQuery(page, 'ui-many-marker');
+      await pressEnter(page);
       await waitSummary(page, '找到 5 条匹配');
       await waitRows(page, '.gs-flat-row', 5, 3000);
       const manyView = await viewSnapshot(page);
       const manyRows = await rowsSnapshot(page);
-      t.eq('BRW-10 a file with 5 matching lines yields 5 flat line rows with line numbers 1..5 and no expand button', [
+      t.eq('BRW-10 a file with 5 matching lines yields 5 flat line rows with line numbers 1..5 and no expand/group/cap markup', [
         manyRows.length, manyRows.map((row) => row.fileName), manyRows.map((row) => row.lineNumber),
         manyRows.map((row) => row.label), manyRows.map((row) => row.snippetText),
         manyView.groups, manyView.expands, manyView.caps, manyView.extras, manyView.lines,
       ], [5, Array(5).fill('ui-many-lines.txt'), ['1', '2', '3', '4', '5'], Array.from({ length: 5 }, (_, i) => `打开 ui-many-lines.txt 第 ${i + 1} 行`), Array.from({ length: 5 }, (_, i) => `line ${i + 1} ui-many-marker`), 0, 0, 0, 0, 0]);
       t.eq('BRW-10 each of the 5 line rows links to its own #L range', manyRows.map((row) => row.href), Array.from({ length: 5 }, (_, i) => `/ui-many-lines.txt#L${i + 1}C8-21`));
 
-      // ---------- The same query in name scope has no matches ----------
+      // ---------- Switch to 名称 keeps the content rows (no search); Enter then runs the name query ----------
       await switchScope(page, 'name');
-      await resultsStateIs(page, 'no-results');
+      await settle(page);
+      const nameMismatch = await viewSnapshot(page);
+      t.eq('BRW-10 switching to 名称 with content results keeps the 5 content rows and sends no request until Enter', [
+        nameMismatch.activeTab, nameMismatch.inputPlaceholder, nameMismatch.summary, nameMismatch.flatRows, nameMismatch.nameRows,
+        nameMismatch.footText, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts,
+      ], ['名称', '搜索文件名或目录名', '找到 5 条匹配', 5, 0, FOOT, 5, 0]);
+      await pressEnter(page);
+      await resultsStateIs(page, 'no-results', 4000);
       const nameNoResults = await viewSnapshot(page);
-      t.eq('BRW-10 名称 does not return content-only matches and uses the name no-results copy', [nameNoResults.state, nameNoResults.stateText, nameNoResults.footHidden, nameNoResults.inputAriaExpanded, nameNoResults.inputPlaceholder], ['no-results', '没有找到匹配的文件或目录。', true, 'false', '搜索文件名或目录名']);
-      await switchScope(page, 'content');
-      await waitSummary(page, '找到 5 条匹配');
-      await waitRows(page, '.gs-flat-row', 5, 3000);
-      t.eq('BRW-10 switching back to 内容 reruns the kept query and finds the 5 line hits', await page.evaluate(`document.getElementById('gs-input')?.value === 'ui-many-marker' && document.querySelectorAll('.gs-flat-row').length === 5`), true);
+      t.eq('BRW-10 名称 does not return content-only matches and uses the name no-results copy', [nameNoResults.activeTab, nameNoResults.state, nameNoResults.stateText, nameNoResults.footHidden, nameNoResults.inputAriaExpanded, nameNoResults.inputPlaceholder, (await readSearchProbe(page)).calls.length], ['名称', 'no-results', '没有找到匹配的文件或目录。', true, 'false', '搜索文件名或目录名', 6]);
 
-      // ---------- Failure + retry (network boundary probe), keeping the query ----------
+      // ---------- Content no-results: tab switch keeps old copy; next explicit search uses content copy ----------
+      await switchScope(page, 'content');
+      await settle(page);
+      const noResultsMismatch = await viewSnapshot(page);
+      t.eq('BRW-10 switching to 内容 while name no-results is shown keeps the old copy/state and sends no request', [noResultsMismatch.activeTab, noResultsMismatch.state, noResultsMismatch.stateText, noResultsMismatch.inputPlaceholder, (await readSearchProbe(page)).calls.length], ['内容', 'no-results', '没有找到匹配的文件或目录。', '搜索文件内容', 6]);
+      await typeSearchQuery(page, '不存在的内容zz');
+      await pressEnter(page);
+      await resultsStateIs(page, 'no-results', 4000);
+      const contentNone = await viewSnapshot(page);
+      t.eq('BRW-10 content no-results uses the content copy and hides the footer', [contentNone.stateText, contentNone.footHidden, contentNone.inputAriaExpanded, contentNone.state, contentNone.activeTab], ['没有找到匹配的内容。', true, 'false', 'no-results', '内容']);
+
+      // ---------- Failure + retry (network boundary probe), keeping the query, no selection ----------
       await setProbeConfig(page, { reject: true });
       await typeSearchQuery(page, '星舟');
+      await pressEnter(page);
       await resultsStateIs(page, 'failure', 4000);
       const failedBlock = await viewSnapshot(page);
-      t.eq('BRW-10 failure state announces 搜索失败，请重试。 with role=alert, keeps the query and offers 重试', [failedBlock.state, failedBlock.failureBlock, failedBlock.stateText, failedBlock.bodyRetry, failedBlock.value, await page.evaluate(`document.querySelector('.gs-state-error')?.getAttribute('role')`), failedBlock.visibleButtons], ['failure', true, '搜索失败，请重试。', true, '星舟', 'alert', ['重试']]);
+      const failedProbe = await readSearchProbe(page);
+      t.eq('BRW-10 failure state announces 搜索失败，请重试。 with role=alert, keeps the query and offers 重试 (no selection)', [
+        failedBlock.state, failedBlock.failureBlock, failedBlock.stateText, failedBlock.bodyRetry, failedBlock.value, failedBlock.activeTab,
+        await page.evaluate(`document.querySelector('.gs-state-error')?.getAttribute('role')`), failedBlock.visibleButtons,
+        failedBlock.selectedId, failedBlock.active, failedBlock.ariaActiveDescendant, failedProbe.calls.length, failedProbe.calls[7].q, failedProbe.calls[7].scope,
+      ], ['failure', true, '搜索失败，请重试。', true, '星舟', '内容', 'alert', ['重试'], '', '', null, 8, '星舟', 'content']);
       await resetProbeConfig(page);
       await realClick(page, '[data-gs-retry]');
       await waitSummary(page, '找到 10 条匹配', 6000);
       await waitRows(page, '.gs-flat-row', 10, 4000);
-      t.eq('BRW-10 retry reuses the kept query and recovers to the 10 line results with focus in the combobox and no selected row', [await page.evaluate(`document.getElementById('gs-input')?.value`), await focusId(page), await activeId(page), (await viewSnapshot(page)).selectedId, (await rowsSnapshot(page)).every((row) => row.selected === 'false')], ['星舟', 'gs-input', '', '', true]);
-
-      // ---------- Keyboard selection: arrows move aria-activedescendant, wrap and keep focus in the input ----------
+      await settle(page);
+      const retryView = await viewSnapshot(page);
+      const retryRows = await rowsSnapshot(page);
+      const retryWindow = await windowCheck(page);
+      t.eq('BRW-10 retry reuses the kept query in the active scope, recovers to the 10 line results with focus in the combobox and no selection', [
+        (await readSearchProbe(page)).calls.length, retryView.value, retryView.focus, retryView.summary,
+        retryRows.map((row) => row.label), ...noSelection(retryView, retryRows, retryWindow),
+      ], [9, '星舟', 'gs-input', '找到 10 条匹配', CONTENT_ROWS.map((row) => row.label), '', '', '', null, true, -1, false]);
       await page.evaluate(`document.getElementById('gs-input').focus()`);
-      const beforeDown = await activeId(page);
-      await arrowDown(page);
-      const afterDown = await page.evaluate(`(() => ({ active: document.getElementById('gs-input')?.getAttribute('aria-activedescendant'), selected: document.querySelector('.gs-list [aria-selected="true"]')?.id, label: document.querySelector('.gs-list [aria-selected="true"]')?.getAttribute('aria-label') }))()`);
-      await arrowDown(page);
-      const secondDown = await page.evaluate(`(() => ({ active: document.getElementById('gs-input')?.getAttribute('aria-activedescendant'), selected: document.querySelector('.gs-list [aria-selected="true"]')?.id, label: document.querySelector('.gs-list [aria-selected="true"]')?.getAttribute('aria-label') }))()`);
-      await arrowUp(page);
-      await arrowUp(page);
-      const wrappedUp = await page.evaluate(`(() => ({ active: document.getElementById('gs-input')?.getAttribute('aria-activedescendant'), selected: document.querySelector('.gs-list [aria-selected="true"]')?.getAttribute('aria-label'), focus: document.activeElement?.id || '' }))()`);
-      const wrapWindow = await windowCheck(page);
-      await arrowDown(page);
-      t.eq('BRW-10 ArrowDown from no selection selects row 0, arrows move aria-activedescendant while focus stays in the input and wrap at both ends', [beforeDown, afterDown.active, afterDown.selected, afterDown.label, secondDown.active, secondDown.selected, secondDown.label, wrappedUp.active, wrappedUp.selected, wrappedUp.focus, wrapWindow.matches, wrapWindow.selectedInDom, await activeId(page), await focusId(page)], ['', 'gs-opt-1', 'gs-opt-1', '打开 .env 第 1 行', 'gs-opt-2', 'gs-opt-2', '打开 .hidden/secret.md 第 3 行', 'gs-opt-10', '打开 中文 目录/说明.md 第 3 行', 'gs-input', true, true, 'gs-opt-1', 'gs-input']);
+      await sendKey(page, 'ArrowDown', 'ArrowDown', 40);
+      await sendKey(page, 'ArrowUp', 'ArrowUp', 38);
+      await settle(page);
+      t.eq('BRW-10 ArrowDown/ArrowUp after content results do not select a row, set aria-activedescendant or send a request', [
+        (await viewSnapshot(page)).selectedId, (await viewSnapshot(page)).active, (await viewSnapshot(page)).ariaActiveDescendant,
+        (await rowsSnapshot(page)).every((row) => row.selected === 'false'), (await windowCheck(page)).hasSelectedRow,
+        (await readSearchProbe(page)).calls.length, (await viewSnapshot(page)).focus,
+      ], ['', '', null, true, false, 9, 'gs-input']);
 
       // ---------- Click a content row: opens the source page at the matched line and highlights it ----------
       await realClick(page, 'a.gs-flat-row[aria-label="打开 docs/guide.md 第 5 行"]');
@@ -284,6 +377,7 @@ async function mainFixture(t, ctx) {
       await page.evaluate(`document.activeElement?.blur?.();`);
       await openWithShortcut(page);
       await typeSearchQuery(page, '星舟');
+      await pressEnter(page);
       await waitSummary(page, '找到 1 个结果', 5000);
       await page.evaluate(`document.dispatchEvent(new CustomEvent('mirador:route-change', { detail: { url: location.href, pathname: location.pathname, search: '', hash: '' } }))`);
       t.eq('BRW-10 mirador:route-change closes the modal', await overlayClosed(page), true);
@@ -291,7 +385,7 @@ async function mainFixture(t, ctx) {
       t.eq('BRW-10 search requests are same-origin with scope, URL unchanged, no query state or pending dir-return record', [audit.url.includes('__mirador=search'), audit.searchEntries.length > 0, audit.searchEntries.every((u) => u.startsWith(server.url) && new URL(u).searchParams.get('scope') !== null), audit.storageKeys, audit.dirReturn], [false, true, true, [], null]);
     });
 
-    // ---------- Mobile full-screen sheet at 390 and 320: 48px rows, flat meta inside, no overflow ----------
+    // ---------- Mobile full-screen sheet at 390 and 320: search button, 48px rows, no overflow ----------
     await ctx.withPage(async (page) => {
       await page.setViewport(390, 844);
       await page.goto(`${server.url}/docs/guide.md`);
@@ -299,37 +393,43 @@ async function mainFixture(t, ctx) {
       await installSearchProbe(page);
       await realClick(page, '#gs-trigger');
       await overlayOpen(page);
-      const mobile390 = await page.evaluate(`(() => { const overlay = document.querySelector('.gs-overlay').getBoundingClientRect(); const dialog = document.querySelector('.gs-dialog').getBoundingClientRect(); const close = document.querySelector('[data-gs-close]').getBoundingClientRect(); const input = getComputedStyle(document.getElementById('gs-input')); const tabs = Array.from(document.querySelectorAll('.gs-tab')).map((b) => Math.round(b.getBoundingClientRect().height)); return { overlay: [Math.round(overlay.width), Math.round(overlay.height)], dialog: [Math.round(dialog.width), Math.round(dialog.height)], close: [close.width, close.height], inputFont: input.fontSize, foot: getComputedStyle(document.querySelector('.gs-foot')).display, tabs }; })()`);
-      t.eq('BRW-10 390px opens a full-screen sheet with 44px close, 16px input, 44px tabs and no keyboard hint', [mobile390.overlay, mobile390.dialog, mobile390.close, mobile390.inputFont, mobile390.foot, mobile390.tabs.every((h) => h >= 44)], [[390, 844], [390, 844], [44, 44], '16px', 'none', true]);
+      await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
+      await waitDialogSettled(page);
+      const mobile390 = await page.evaluate(`(() => { const overlay = document.querySelector('.gs-overlay').getBoundingClientRect(); const dialog = document.querySelector('.gs-dialog').getBoundingClientRect(); const close = document.querySelector('[data-gs-close]').getBoundingClientRect(); const input = getComputedStyle(document.getElementById('gs-input')); const tabs = Array.from(document.querySelectorAll('.gs-tab')).map((b) => Math.round(b.getBoundingClientRect().height)); const submit = document.querySelector('.gs-submit').getBoundingClientRect(); const field = document.querySelector('.gs-field').getBoundingClientRect(); return { overlay: [Math.round(overlay.width), Math.round(overlay.height)], dialog: [Math.round(dialog.width), Math.round(dialog.height)], close: [close.width, close.height], inputFont: input.fontSize, foot: getComputedStyle(document.querySelector('.gs-foot')).display, tabs, submit: [Math.round(submit.width), Math.round(submit.height)], submitInside: submit.left >= field.left - 0.5 && submit.right <= field.right + 0.5 && submit.width > 0 }; })()`);
+      t.eq('BRW-10 390px opens a full-screen sheet with 44px close, 16px input, 44px tabs, no keyboard hint and the 32×40 search button inside the field', [mobile390.overlay, mobile390.dialog, mobile390.close, mobile390.inputFont, mobile390.foot, mobile390.tabs.every((h) => h >= 44), mobile390.submit, mobile390.submitInside], [[390, 844], [390, 844], [44, 44], '16px', 'none', true, [32, 40], true]);
       await typeSearchQuery(page, '星舟');
+      await pressEnter(page);
       await waitSummary(page, '找到 1 个结果', 5000);
       await waitRows(page, '.gs-name-row', 1, 3000);
+      await settle(page);
       const mobileName = await viewSnapshot(page);
       const mobileNameRows = await rowsSnapshot(page);
-      t.eq('BRW-10 at 390px the windowed name row uses the 48px mobile row height (list height 48)', [mobileName.rowH, mobileName.listHeight, mobileName.listInlineHeight, mobileNameRows.length, mobileNameRows[0].height, mobileNameRows[0].className], [48, 48, '48px', 1, 48, 'gs-item gs-name-row gs-file']);
-      await realClick(page, ".gs-tab[data-gs-scope='content']");
+      t.eq('BRW-10 at 390px the windowed name row uses the 48px mobile row height and has no selected row', [mobileName.rowH, mobileName.listHeight, mobileName.listInlineHeight, mobileNameRows.length, mobileNameRows[0].height, mobileNameRows[0].className, mobileName.selectedId, mobileName.active, mobileName.ariaActiveDescendant], [48, 48, '48px', 1, 48, 'gs-item gs-name-row gs-file', '', '', null]);
+      await switchScope(page, 'content');
+      await pressEnter(page);
       await waitSummary(page, '找到 10 条匹配', 6000);
       await waitRows(page, '.gs-flat-row', 10, 4000);
       await settle(page);
+      await waitWindowStable(page);
       const mobileContent = await viewSnapshot(page);
       const mobileRows = await rowsSnapshot(page);
       const mobileWindow = await windowCheck(page);
       const mobileOverflow = await page.evaluate(`(() => { const body = document.querySelector('.gs-body'); const row = document.querySelector('.gs-flat-row'); const rect = row?.getBoundingClientRect(); return { scrollWidth: document.documentElement.scrollWidth, innerWidth, bodyOverflow: body.scrollWidth > body.clientWidth + 1, rowInside: Boolean(rect && rect.left >= 0 && rect.right <= innerWidth + 0.5), metaInside: Boolean((() => { const m = row?.querySelector('.gs-meta')?.getBoundingClientRect(); return m && m.right <= innerWidth + 0.5; })()), snippetH: Math.round(row?.querySelector('.gs-snippet')?.getBoundingClientRect().height || 0) }; })()`);
-      t.eq('BRW-10 at 390px content rows use the 48px mobile row height, list height = total × 48 and stay inside the sheet without overflow', [
+      t.eq('BRW-10 at 390px content rows use the 48px mobile row height, list height = total × 48, stay inside the sheet and have no selected row', [
         mobileContent.rowH, mobileContent.listHeight, mobileContent.listInlineHeight, mobileContent.flatRows,
         mobileRows.every((row) => row.height === 48), mobileWindow.matches, mobileWindow.total,
+        mobileContent.selectedId, mobileContent.active, mobileContent.ariaActiveDescendant,
         mobileOverflow.scrollWidth, mobileOverflow.innerWidth, mobileOverflow.bodyOverflow, mobileOverflow.rowInside, mobileOverflow.metaInside, mobileOverflow.snippetH,
-      ], [48, 480, '480px', 10, true, true, 10, 390, 390, false, true, true, 20]);
+      ], [48, 480, '480px', 10, true, true, 10, '', '', null, 390, 390, false, true, true, 20]);
       await page.setViewport(320, 720);
       await page.waitFor(`innerWidth === 320`, 2000);
       await settle(page);
       const mobile320 = await viewSnapshot(page);
-      const narrow = await page.evaluate(`(() => { const overlay = document.querySelector('.gs-overlay').getBoundingClientRect(); const dialog = document.querySelector('.gs-dialog').getBoundingClientRect(); const body = document.querySelector('.gs-body'); const row = document.querySelector('.gs-flat-row'); const rect = row?.getBoundingClientRect(); return { overlay: [Math.round(overlay.width), Math.round(overlay.height)], dialog: [Math.round(dialog.width), Math.round(dialog.height)], scrollWidth: document.documentElement.scrollWidth, innerWidth, bodyOverflow: body.scrollWidth > body.clientWidth + 1, rowInside: Boolean(rect && rect.left >= 0 && rect.right <= innerWidth + 0.5), tabsOverflow: Array.from(document.querySelectorAll('.gs-tab')).some((b) => b.getBoundingClientRect().right > innerWidth + 0.5) }; })()`);
-      t.eq('BRW-10 at 320px content results and tabs stay inside the full-screen sheet without horizontal overflow (48px rows)', [narrow.overlay, narrow.dialog, narrow.scrollWidth, narrow.innerWidth, narrow.bodyOverflow, narrow.rowInside, narrow.tabsOverflow, mobile320.rowH, mobile320.flatRows], [[320, 720], [320, 720], 320, 320, false, true, false, 48, 10]);
+      const narrow = await page.evaluate(`(() => { const overlay = document.querySelector('.gs-overlay').getBoundingClientRect(); const dialog = document.querySelector('.gs-dialog').getBoundingClientRect(); const body = document.querySelector('.gs-body'); const row = document.querySelector('.gs-flat-row'); const rect = row?.getBoundingClientRect(); const submit = document.querySelector('.gs-submit').getBoundingClientRect(); const field = document.querySelector('.gs-field').getBoundingClientRect(); return { overlay: [Math.round(overlay.width), Math.round(overlay.height)], dialog: [Math.round(dialog.width), Math.round(dialog.height)], scrollWidth: document.documentElement.scrollWidth, innerWidth, bodyOverflow: body.scrollWidth > body.clientWidth + 1, rowInside: Boolean(rect && rect.left >= 0 && rect.right <= innerWidth + 0.5), tabsOverflow: Array.from(document.querySelectorAll('.gs-tab')).some((b) => b.getBoundingClientRect().right > innerWidth + 0.5), submitInside: submit.left >= field.left - 0.5 && submit.right <= field.right + 0.5 }; })()`);
+      t.eq('BRW-10 at 320px content results/tabs/search button stay inside the full-screen sheet without horizontal overflow (48px rows)', [narrow.overlay, narrow.dialog, narrow.scrollWidth, narrow.innerWidth, narrow.bodyOverflow, narrow.rowInside, narrow.tabsOverflow, narrow.submitInside, mobile320.rowH, mobile320.flatRows], [[320, 720], [320, 720], 320, 320, false, true, false, true, 48, 10]);
       await realClick(page, '[data-gs-close]');
       t.eq('BRW-10 mobile close button dismisses the sheet', await overlayClosed(page), true);
     }, { width: 390, height: 844 });
-
     // ---------- Dark theme, print, reduced motion ----------
     await ctx.withPage(async (page) => {
       await page.goto(`${server.url}/docs/guide.md`);
@@ -337,6 +437,7 @@ async function mainFixture(t, ctx) {
       await page.evaluate(`document.documentElement.dataset.theme = 'dark'`);
       await openWithTrigger(page);
       await typeSearchQuery(page, '星舟');
+      await pressEnter(page);
       await waitSummary(page, '找到 1 个结果', 5000);
       await page.send('Emulation.setEmulatedMedia', { media: 'print' });
       const printHidden = await page.evaluate(`getComputedStyle(document.querySelector('.gs-overlay')).display === 'none'`);
@@ -350,7 +451,150 @@ async function mainFixture(t, ctx) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Long name-path window: 12 chars before the first match, at most 160 chars
+// (first match kept whole and may extend the window), leading/trailing …, mark
+// visible, row title/aria/data keep the full path, and parent-directory locate
+// still works on desktop 1440 and mobile 390.
+// ---------------------------------------------------------------------------
+async function namePathWindow(t, ctx) {
+  const root = join(ctx.fixtureTempDir, 'brw10-name-window');
+  await mkdir(root, { recursive: true });
+  const longDir = `very-long-directory-name-that-pushes-the-match-far-to-the-right-${'z'.repeat(120)}`;
+  await mkdir(join(root, longDir), { recursive: true });
+  const earlyName = `needle-${'y'.repeat(200)}.txt`;
+  const nestedName = 'target-needle-file.txt';
+  const nestedPath = `${longDir}/${nestedName}`;
+  const longQuery = 'q'.repeat(170);
+  const longQueryName = `${longQuery}.txt`;
+  await writeFile(join(root, earlyName), 'content\n');
+  await writeFile(join(root, nestedPath), 'content\n');
+  await writeFile(join(root, longQueryName), 'content\n');
+  const expectedEarly = `${earlyName.slice(0, 160)}…`;
+  const matchIndex = nestedPath.indexOf('needle');
+  const windowStart = matchIndex - 12;
+  const expectedNested = `…${nestedPath.slice(windowStart)}`;
+  const expectedLongQuery = `${longQuery}…`;
+  const parentPath = `/${encodeURIComponent(longDir)}/`;
+  const nameMetrics = (page) => page.evaluate(`(() => {
+    const rect = (el) => { const r = el.getBoundingClientRect(); return { left: +r.left.toFixed(2), right: +r.right.toFixed(2), top: +r.top.toFixed(2), bottom: +r.bottom.toFixed(2), width: +r.width.toFixed(2), height: +r.height.toFixed(2) }; };
+    return Array.from(document.querySelectorAll('.gs-name-row')).map((row) => {
+      const path = row.querySelector('.gs-file-path');
+      const style = getComputedStyle(path);
+      const marks = Array.from(row.querySelectorAll('.gs-file-path mark'));
+      const rowRect = rect(row);
+      return {
+        id: row.id, label: row.getAttribute('aria-label'), title: row.getAttribute('title'), href: row.getAttribute('href'),
+        dataGsPath: row.getAttribute('data-gs-path'), className: row.className, selected: row.getAttribute('aria-selected'),
+        row: rowRect, path: rect(path), pathText: path.textContent,
+        pathMarks: marks.map((m) => m.textContent), markRects: marks.map((m) => rect(m)),
+        pathOverflow: style.overflow, pathEllipsis: style.textOverflow, pathWhiteSpace: style.whiteSpace,
+        pathScrollWidth: path.scrollWidth, pathClientWidth: path.clientWidth,
+        visible: rowRect.bottom > 0 && rowRect.top < innerHeight,
+      };
+    });
+  })()`);
+  await withServer({ root, unitName: 'brw10-name-window' }, async (server) => {
+    await ctx.withPage(async (page) => {
+      await page.goto(`${server.url}/`);
+      await page.waitFor(`document.documentElement.dataset.appReady === '1' && Boolean(document.getElementById('gs-trigger'))`, 8000);
+      await installSearchProbe(page);
+      await openWithTrigger(page);
+      await typeSearchQuery(page, 'needle');
+      await pressEnter(page);
+      await waitSummary(page, '找到 2 个结果', 6000);
+      await waitRows(page, '.gs-name-row', 2, 4000);
+      await settle(page);
+      await waitWindowStable(page);
+      const rows = await nameMetrics(page);
+      t.eq('BRW-10 desktop long name paths show a 12/160 window with leading/trailing ellipsis, visible marks and full title/aria/data', [
+        rows.length,
+        rows[0].pathText, rows[0].pathText === expectedEarly, rows[0].pathText.startsWith('needle'), rows[0].pathText.endsWith('…'),
+        rows[0].pathMarks, rows[0].title, rows[0].label, rows[0].dataGsPath, rows[0].href, rows[0].className,
+        rows[1].pathText, rows[1].pathText === expectedNested, rows[1].pathText.startsWith('…'), rows[1].pathText.endsWith('-file.txt'),
+        rows[1].pathMarks, rows[1].title, rows[1].label, rows[1].dataGsPath, rows[1].href,
+      ], [
+        2,
+        expectedEarly, true, true, true,
+        ['needle'], earlyName, `打开 ${earlyName} 所在目录`, earlyName, '/', 'gs-item gs-name-row gs-file',
+        expectedNested, true, true, true,
+        ['needle'], nestedPath, `打开 ${nestedPath} 所在目录`, nestedPath, parentPath,
+      ]);
+      t.eq('BRW-10 the name-path window keeps the match position (12 chars before needle) and mark rects visible inside the path/row/desktop viewport', [
+        rows[0].markRects.length, rows[1].markRects.length,
+        rows.every((row) => row.markRects.every((mark) => mark.left >= row.path.left - 0.5 && mark.left < row.path.right && mark.right > row.path.left && mark.width > 0 && mark.top >= row.row.top - 0.5 && mark.bottom <= row.row.bottom + 0.5 && mark.bottom <= 900)),
+        rows.every((row) => row.visible),
+        rows[0].pathOverflow, rows[0].pathEllipsis, rows[0].pathWhiteSpace,
+        rows[0].pathScrollWidth > rows[0].pathClientWidth,
+        rows[1].pathText.indexOf('needle') >= 0,
+        rows[0].pathText.length, rows[1].pathText.length,
+      ], [
+        1, 1, true, true,
+        'hidden', 'ellipsis', 'nowrap', true, true,
+        expectedEarly.length, expectedNested.length,
+      ]);
+      await realClick(page, `a.gs-name-row[data-gs-path="${nestedPath}"]`);
+      await overlayClosed(page);
+      const nestedLocate = await page.waitFor(`location.pathname === ${JSON.stringify(parentPath)} && document.documentElement.dataset.appReady === '1' && (() => { const row = Array.from(document.querySelectorAll('.dir-row.is-return')).find((r) => (r.dataset.file || r.dataset.name) === ${JSON.stringify(nestedName)}); if (!row) return false; const rect = row.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight; })()`, 8000);
+      t.eq('BRW-10 clicking a long-path name row still opens its parent directory and centers + highlights the file row', [
+        nestedLocate, await page.evaluate(`sessionStorage.getItem('mirador:dir-return')`), await page.evaluate(`Boolean(document.querySelector('.source-wrap'))`),
+      ], [true, null, false]);
+
+      // Long query (>160 chars): the first match stays whole and visible at the window start.
+      await page.goto(`${server.url}/`);
+      await page.waitFor(`document.documentElement.dataset.appReady === '1' && Boolean(document.getElementById('gs-trigger'))`, 8000);
+      await installSearchProbe(page);
+      await openWithTrigger(page);
+      await typeSearchQuery(page, longQuery);
+      await pressEnter(page);
+      await waitSummary(page, '找到 1 个结果', 6000);
+      await waitRows(page, '.gs-name-row', 1, 4000);
+      await settle(page);
+      const longRows = await nameMetrics(page);
+      t.eq('BRW-10 a >160-character query keeps the whole first match in the name-path window (mark text = query, visible at the row start, trailing …)', [
+        longRows.length, longRows[0].pathText, longRows[0].pathText === expectedLongQuery,
+        longRows[0].pathMarks, longRows[0].pathMarks[0] === longQuery, longRows[0].pathMarks[0].length,
+        longRows[0].markRects.length, longRows[0].markRects[0].left >= longRows[0].row.left - 0.5,
+        longRows[0].markRects[0].left < longRows[0].row.right, longRows[0].markRects[0].width > 0,
+        longRows[0].title, longRows[0].label, longRows[0].pathText.endsWith('…'),
+      ], [1, expectedLongQuery, true, [longQuery], true, 170, 1, true, true, true, longQueryName, `打开 ${longQueryName} 所在目录`, true]);
+    });
+
+    await ctx.withPage(async (page) => {
+      await page.setViewport(390, 844);
+      await page.goto(`${server.url}/`);
+      await page.waitFor(`document.documentElement.dataset.appReady === '1' && Boolean(document.getElementById('gs-trigger'))`, 8000);
+      await installSearchProbe(page);
+      await openWithTrigger(page);
+      await typeSearchQuery(page, 'needle');
+      await pressEnter(page);
+      await waitSummary(page, '找到 2 个结果', 6000);
+      await waitRows(page, '.gs-name-row', 2, 4000);
+      await settle(page);
+      await waitWindowStable(page);
+      const rows = await nameMetrics(page);
+      const mobileLayout = await page.evaluate(`(() => { const list = document.querySelector('.gs-list'); const body = document.querySelector('.gs-body'); return { scrollWidth: document.documentElement.scrollWidth, innerWidth, bodyOverflow: body.scrollWidth > body.clientWidth + 1, rowH: Number.parseFloat(getComputedStyle(list).getPropertyValue('--gs-flat-row-h')) }; })()`);
+      t.eq('BRW-10 at 390px long name-path rows keep the 12/160 window and marks visible inside the row/sheet with 48px rows and no horizontal overflow', [
+        mobileLayout.scrollWidth, mobileLayout.innerWidth, mobileLayout.bodyOverflow, mobileLayout.rowH,
+        rows[0].row.height, rows[1].row.height, rows[0].pathText === expectedEarly, rows[1].pathText === expectedNested,
+        rows.every((row) => row.markRects.length === 1),
+        rows.every((row) => row.markRects.every((mark) => mark.left >= row.row.left - 0.5 && mark.left < row.row.right && mark.right > row.row.left && mark.width > 0 && mark.top >= row.row.top - 0.5 && mark.bottom <= row.row.bottom + 0.5 && mark.left >= 0 && mark.right <= 390)),
+        rows.map((row) => row.title), rows.map((row) => row.label),
+      ], [
+        390, 390, false, 48,
+        48, 48, true, true, true, true,
+        [earlyName, nestedPath], [`打开 ${earlyName} 所在目录`, `打开 ${nestedPath} 所在目录`],
+      ]);
+      await realClick(page, `a.gs-name-row[data-gs-path="${earlyName}"]`);
+      await overlayClosed(page);
+      const mobileLocate = await page.waitFor(`location.pathname === '/' && document.documentElement.dataset.appReady === '1' && (() => { const row = Array.from(document.querySelectorAll('.dir-row.is-return')).find((r) => (r.dataset.file || r.dataset.name) === ${JSON.stringify(earlyName)}); if (!row) return false; const rect = row.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight; })()`, 8000);
+      t.eq('BRW-10 clicking a long-name row on mobile still locates and highlights it in its parent directory', [mobileLocate, await page.evaluate(`sessionStorage.getItem('mirador:dir-return')`)], [true, null]);
+    }, { width: 390, height: 844 });
+  });
+}
+
 export async function runBrw10Ui(t, ctx) {
   await mainFixture(t, ctx);
+  await namePathWindow(t, ctx);
   await runBrw10Stream(t, ctx);
 }

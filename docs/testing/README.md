@@ -265,10 +265,10 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 
 - 报告：[`reports/2027-01-01-search-jump-and-switch.md`](reports/2027-01-01-search-jump-and-switch.md)
 - 证据：[`evidence/2027-01-01/search-jump-and-switch/`](evidence/2027-01-01/search-jump-and-switch/)（已批准原型 2 套 + 实现后 7 张 / 8 项检查、文案清单、全量摘要、性能日志）
-2027-01-01 行级流式搜索 + JetBrains 行布局 + 搜索记录保留（含用户复核修正：Enter=搜索、无默认选中、固定三列）（单一 NDJSON 流式 API；内容=行级 hit（完整物理行、`locate`、walk/行升序、无限长/2MiB/200 行/240 片段/query_too_long 全删、大文本分块解码）；超 `--max-preview` 行 `locate:false` 打开普通文件页不定位、轻量页保持现状；名称范围不变；两范围窗口化（flat 行/`gs-name-row`、行高 44/48、视口±6+选中行、DOM 恒定、`overflow-anchor:none`、rAF 合并、数据快照恢复不重搜）；无默认选中、Enter 无显式选中立即重搜（防抖期间也触发、不跳页）、仅本次 ↑↓ 显式选中后 Enter 打开、恢复记录历史选中行仅显示；内容行固定三列（桌面 1fr/220/56 + gap 16，移动 1fr/104/40 + gap 8，`.gs-meta display:contents`，长名省略/title 完整、行号 tabular）；无遮罩/无停止按钮、点结果即中断、部分失败保留+重试整体重来；`ALL LOCAL CHECKS PASSED`；Rust 670 passed / 0 failed / 1 ignored；96 features / 10,887 assertions；源码契约 74；分支行 1702；文档链接 3201（最终；全量时刻 3201）；生产 204/测试 305/函数 2527；全量 276s/3 jobs；证据 53 项检查 / 41 张（桌面 39 + 移动 2））：
+2027-01-01 行级流式搜索 + JetBrains 行布局 + 搜索记录保留（含用户复核 1/2：显式搜索、无键盘选行、长文件名命中窗口、固定三列）（单一 NDJSON 流式 API；内容=行级 hit（完整物理行、`locate`、walk/行升序、无限长/2MiB/200 行/240 片段/query_too_long 全删、大文本分块解码）；超 `--max-preview` 行 `locate:false` 打开轻量文件页不定位；名称长路径按命中窗口 12/160 + 完整 title/aria；两范围窗口化（flat 行/`gs-name-row`、行高 44/48、视口±6 无选中行、DOM 恒定、`overflow-anchor:none`、rAF 合并、数据快照恢复不重搜）；**搜索只由 Enter/点击搜索图标 `.gs-submit`（及失败重试）发起**：输入/清空/切标签零请求、不中止当前流、不清旧结果、不改记录；旧结果属 lastScope/lastQuery，下一次显式搜索才 abort 并替换；关闭未提交草稿/切标签后重开恢复上次真实搜索；无 300ms 防抖/无 input 监听；**无 ↑↓ 选中/Enter 打开/selected/aria-activedescendant**（Enter 永远只搜索；行只点击/原生激活打开；恢复无选中）；内容行固定三列（桌面 1fr/220/56 + gap 16，移动 1fr/104/40 + gap 8，`.gs-meta display:contents`，长名省略/title 完整、行号 tabular）；空态/键盘提示改显式提交文案；无遮罩/无停止按钮、点结果即中断、部分失败保留+重试整体重来；`ALL LOCAL CHECKS PASSED`；Rust 670 passed / 0 failed / 1 ignored；96 features / 10,943 assertions；源码契约 74；分支行 1703；文档链接 3211（最终；全量时刻 3210）；生产 204/测试 305/函数 2525；全量 274s/3 jobs（功能集成 223.5s）；证据 60 项检查 / 49 张（桌面 45 + 移动 4））：
 
 - 报告：[`reports/2027-01-01-search-line-streaming.md`](reports/2027-01-01-search-line-streaming.md)
-- 证据：[`evidence/2027-01-01/search-line-streaming/`](evidence/2027-01-01/search-line-streaming/)（已批准原型 9 张 + 实现后 41 张 / 53 项检查（桌面 39 + 移动 2；新增 35–41 固定列宽/Enter）、文案清单、压测日志、全量摘要）
+- 证据：[`evidence/2027-01-01/search-line-streaming/`](evidence/2027-01-01/search-line-streaming/)（已批准原型 9 张 + 实现后 49 张 / 60 项检查（桌面 45 + 移动 4）、9 项文案对照、压测日志、全量摘要）
 
 ## 旧文档与旧测试
 

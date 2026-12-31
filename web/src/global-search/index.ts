@@ -2,11 +2,12 @@
  * BRW-10 document-level global search service (not a page island).
  *
  * Owns the topbar trigger, Ctrl/Cmd+K, the modal request lifecycle and the
- * single NDJSON search stream (300 ms debounce, aborted/stale streams, hits
- * appended as they arrive, fixed bottom loading row, failure retry), keyboard
- * selection/focus rules and the in-memory record of the latest search session
- * (query, scope, received rows/items, selection, scroll position), restored
- * when the overlay is reopened without re-running the stream. Both scopes
+ * single NDJSON search stream (explicit Enter/search-button submit only:
+ * typing and tab switches never search or abort; hits appended as they arrive,
+ * fixed bottom loading row, failure retry), focus rules and the in-memory
+ * record of the last explicitly started search (query, scope, received
+ * rows/items, scroll position), restored when the overlay is reopened without
+ * re-running the stream. Both scopes
  * render a windowed list (content lines and name rows); records are data
  * snapshots rebuilt by the window renderer, never innerHTML. Mounted once by
  * app.ts on main-site pages; standalone settings/roots pages never mount it.
@@ -30,7 +31,6 @@ import {
   renderNameRestore,
   renderNoResults,
   renderStreaming,
-  selectResultRow,
   type FlatRow,
   type ResultsView,
   type SearchNameItem,
@@ -38,8 +38,6 @@ import {
   type SearchShell,
 } from './view';
 
-/** Client-side input debounce; locked by the BRW-10 cross-layer contract. */
-export const SEARCH_DEBOUNCE_MS = 300;
 const TRIGGER_SELECTOR = '[data-gs-trigger]';
 
 type SessionState = 'empty' | 'streaming' | 'done' | 'failed' | 'restored';
@@ -51,7 +49,6 @@ interface SavedSearchBase {
   query: string;
   scope: SearchScope;
   total: number;
-  selected: number;
   scrollTop: number;
   phase: ResultPhase;
 }
@@ -75,17 +72,15 @@ interface SearchSession {
   shell: SearchShell;
   handle: ModalHandle | null;
   prefix: string;
-  /** Active result scope; switching cancels the stream and starts a new one. */
+  /** Active tab / scope of the next explicit search; switching never starts or aborts one. */
   scope: SearchScope;
   controller: AbortController | null;
-  timer: number | null;
   seq: number;
   view: ResultsView | null;
-  selected: number;
-  /** True only after ↑/↓: Enter opens a row only when the user deliberately chose one. */
-  explicitSelection: boolean;
   closed: boolean;
-  /** Trimmed query of the current stream / rendered results. */
+  /** Scope of the last explicitly started search (the displayed stream/results). */
+  lastScope: SearchScope;
+  /** Trimmed query of the last explicitly started search (not the input draft). */
   query: string;
   /** Hits received by the current stream (the summary count). */
   received: number;
@@ -96,7 +91,7 @@ interface SearchSession {
 
 let active: SearchSession | null = null;
 let mounted = false;
-/** Most recent search record; replaced by a new/cleared query, a scope switch or 重试. */
+/** Most recent search record; replaced only by a new explicit search (Enter/search button) or 重试. */
 let lastSnapshot: SavedSearch | null = null;
 
 function triggerElement(): HTMLElement | null {
@@ -136,30 +131,23 @@ function releaseView(session: SearchSession): void {
   }
 }
 
-/** Abort the in-flight stream/debounce and drop the rendered view (not the saved record). */
+/** Abort the in-flight stream and drop the rendered view (not the saved record). */
 function cancelRequest(session: SearchSession): void {
   session.controller?.abort();
   session.controller = null;
-  if (session.timer !== null) {
-    window.clearTimeout(session.timer);
-    session.timer = null;
-  }
   session.seq += 1;
   releaseView(session);
-  session.selected = -1;
-  session.explicitSelection = false;
   session.query = '';
   session.received = 0;
   session.state = 'empty';
   session.phase = null;
   session.shell.results.style.minHeight = '';
-  session.shell.input.removeAttribute('aria-activedescendant');
 }
 
 /**
  * Close and interrupt the current stream. The session is saved first: a stream
  * interrupted by a result click/Esc/close/route change keeps its query, scope,
- * received data, selection and scroll position for the next open. An unfinished
+ * received data and scroll position for the next open. An unfinished
  * stream with no hits or an empty query is not kept.
  */
 function closeSearch(session: SearchSession, restoreFocus: boolean): void {
@@ -174,29 +162,12 @@ function closeSearch(session: SearchSession, restoreFocus: boolean): void {
   session.shell.overlay.remove();
 }
 
-function syncSelection(session: SearchSession, next: number): void {
-  const view = session.view;
-  const input = session.shell.input;
-  if (!view || view.total === 0) {
-    session.selected = -1;
-    session.explicitSelection = false;
-    input.removeAttribute('aria-activedescendant');
-    return;
-  }
-  const count = view.total;
-  const index = ((next % count) + count) % count;
-  const selected = selectResultRow(view, index);
-  session.selected = index;
-  if (selected) input.setAttribute('aria-activedescendant', selected.id);
-  else input.removeAttribute('aria-activedescendant');
-}
-
 /**
  * Run one NDJSON stream: read the body incrementally, parse one event per line
  * and append each hit immediately (the count grows as hits arrive). `done`
  * settles the list; an `error` event, a malformed line or a stream that ends
  * without `done` is a failure (received hits are kept). Aborts caused by a new
- * query/scope/retry/close are silent: the caller already reset or closed.
+ * explicit search/retry/close or clicking a result are silent.
  */
 async function runStream(session: SearchSession, query: string, seq: number): Promise<void> {
   const controller = new AbortController();
@@ -227,9 +198,9 @@ async function runStream(session: SearchSession, query: string, seq: number): Pr
         }
         session.received += 1;
         appendStreamHit(view, event.item, session.received);
-        // Hits never auto-select: the list starts with no active option and
-        // Enter runs the search. Only ↑/↓ moves the selection (and sets
-        // explicitSelection), after which Enter opens the chosen row.
+        // Hits never auto-select and there is no keyboard row selection: the
+        // displayed rows stay passive until the user clicks one or submits a
+        // new search. Editing the input or switching tabs never touches them.
         return;
       }
       if (event.type === 'error') throw new Error('search stream failed');
@@ -274,9 +245,8 @@ function settleSuccess(session: SearchSession, query: string): void {
     // Only a stream that finished with zero hits shows the no-results copy;
     // while it is running the list simply shows 已找到 0 … + the bottom row.
     releaseView(session);
-    session.selected = -1;
     session.state = 'done';
-    renderNoResults(session.shell, session.scope);
+    renderNoResults(session.shell, session.lastScope);
     return;
   }
   session.state = 'done';
@@ -286,13 +256,11 @@ function settleSuccess(session: SearchSession, query: string): void {
 function settleFailure(session: SearchSession): void {
   session.controller = null;
   session.shell.results.style.minHeight = '';
-  session.query = session.shell.input.value.trim();
   session.phase = 'failed';
   const view = session.view;
   if (!view || session.received === 0) {
     // Zero received hits: the whole-block failure state (with 重试).
     releaseView(session);
-    session.selected = -1;
     session.state = 'failed';
     renderFailure(session.shell);
     return;
@@ -304,16 +272,18 @@ function settleFailure(session: SearchSession): void {
 }
 
 /**
- * Start a new stream for `query` in the current scope. Any previous stream is
- * aborted, the saved record is replaced, and the results area switches to a
- * fresh list (已找到 0 …) with the fixed bottom loading row. The dialog height
- * is kept through the reset so switching scopes or starting a new search does
- * not collapse the panel; done/no-results/failure clear the temporary height.
+ * Start a new explicit search for `query` in the active scope. Only Enter, the
+ * search button and Retry call this. Any previous stream is aborted, the saved
+ * record is replaced, and the results area switches to a fresh list
+ * (已找到 0 …) with the fixed bottom loading row. Editing the input or
+ * switching tabs never comes here. The dialog height is kept through the reset
+ * so starting a new search does not collapse the panel.
  */
-function startRequest(session: SearchSession, query: string, immediate: boolean): void {
+function startRequest(session: SearchSession, query: string): void {
   const keepHeight = session.shell.dialog.getBoundingClientRect().height;
   cancelRequest(session);
   lastSnapshot = null;
+  session.lastScope = session.scope;
   session.state = 'streaming';
   session.query = query;
   session.phase = 'interrupted';
@@ -325,13 +295,7 @@ function startRequest(session: SearchSession, query: string, immediate: boolean)
     if (grow > 0) results.style.minHeight = `${Math.ceil(results.getBoundingClientRect().height + grow)}px`;
   }
   const seq = session.seq;
-  const fire = (): void => {
-    session.timer = null;
-    if (session.closed || active !== session || session.seq !== seq) return;
-    void runStream(session, query, seq);
-  };
-  if (immediate) fire();
-  else session.timer = window.setTimeout(fire, SEARCH_DEBOUNCE_MS);
+  void runStream(session, query, seq);
 }
 
 /**
@@ -347,57 +311,25 @@ function retrySearch(session: SearchSession): void {
     renderEmpty(session.shell, session.scope);
     return;
   }
-  startRequest(session, query, true);
-  // The 重试 button is replaced by the new stream; keep typing/selection in the combobox.
+  startRequest(session, query);
+  // The 重试 button is replaced by the new stream; keep focus in the combobox.
   session.shell.input.focus();
 }
 
-function onInput(session: SearchSession): void {
-  // A new or cleared query replaces the saved record.
-  lastSnapshot = null;
+function submitSearch(session: SearchSession): void {
   const query = session.shell.input.value.trim();
-  if (!query) {
-    cancelRequest(session);
-    renderEmpty(session.shell, session.scope);
-    return;
-  }
-  startRequest(session, query, false);
+  session.shell.input.focus();
+  if (!query) return;
+  startRequest(session, query);
 }
 
 function onInputKeydown(session: SearchSession, event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-  if (event.key === 'Enter') {
-    // Enter is the search action. It opens a result only when the user has
-    // explicitly chosen one with ↑/↓ (the chosen row is kept in the DOM even
-    // outside the visible slice). Without an explicit selection it starts the
-    // current query immediately, even while the debounce timer is pending.
-    const current = session.view;
-    const option = current && session.explicitSelection && session.selected >= 0
-      ? current.rowNodes.get(session.selected) ?? null
-      : null;
-    if (option) {
-      event.preventDefault();
-      option.click();
-      return;
-    }
-    const query = session.shell.input.value.trim();
-    if (query) {
-      event.preventDefault();
-      startRequest(session, query, true);
-    }
-    return;
-  }
-  const view = session.view;
-  if (!view || view.total === 0) return;
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-    event.preventDefault();
-    const down = event.key === 'ArrowDown';
-    const next = session.selected < 0
-      ? (down ? 0 : view.total - 1)
-      : session.selected + (down ? 1 : -1);
-    session.explicitSelection = true;
-    syncSelection(session, next);
-  }
+  if (event.key !== 'Enter') return;
+  const query = session.shell.input.value.trim();
+  if (!query) return;
+  event.preventDefault();
+  startRequest(session, query);
 }
 
 /**
@@ -405,8 +337,8 @@ function onInputKeydown(session: SearchSession, event: KeyboardEvent): void {
  * to its parent directory page. This uses the existing BRW-04 dir-return record
  * ({dir, file}) so the directory scrolls the row into view and briefly
  * highlights it. Content rows open the file itself and record nothing. A plain
- * left click / Enter only (modifier clicks are left to the browser and must not
- * leave a pending highlight for a page not opened here).
+ * left click / native link activation only (modifier clicks are left to the
+ * browser and must not leave a pending highlight for a page not opened here).
  */
 function rememberDirectoryTarget(link: HTMLAnchorElement): void {
   const path = link.getAttribute('data-gs-path');
@@ -424,35 +356,30 @@ function switchScope(session: SearchSession, scope: SearchScope): void {
     session.shell.input.focus();
     return;
   }
-  // Switching scope replaces the saved record and starts a new stream; the
-  // previous stream is aborted by startRequest.
-  lastSnapshot = null;
+  // Switching tabs only selects the scope of the next explicit search. Any
+  // running stream and the displayed results belong to lastScope and stay
+  // untouched until Enter / the search button starts a new search.
   session.scope = scope;
   applyScope(session.shell, scope);
-  const query = session.shell.input.value.trim();
-  if (!query) {
-    cancelRequest(session);
-    renderEmpty(session.shell, scope);
-    session.shell.input.focus();
-    return;
-  }
-  startRequest(session, query, true);
+  if (session.state === 'empty') renderEmpty(session.shell, scope);
   session.shell.input.focus();
 }
 
 /**
- * Save the current search as the next session's record. Both scopes store
- * data snapshots (full rows for content, full items for name) plus total,
- * selection, scrollTop and phase: the windowed list has only a few DOM rows,
- * so its markup cannot rebuild the result. A streaming record with zero hits
- * is not kept; a settled 0-hit record keeps its no-results/failure phase.
+ * Save the last explicitly started search as the next session's record. Both
+ * scopes store data snapshots (full rows for content, full items for name) plus
+ * total, scrollTop and phase: the windowed list has only a few DOM rows, so
+ * its markup cannot rebuild the result. Input drafts and tab switches never
+ * replace this record. A streaming record with zero hits is not kept; a
+ * settled 0-hit record keeps its no-results/failure phase.
  */
 function snapshotResults(session: SearchSession): SavedSearch | null {
-  const query = session.query || session.shell.input.value.trim();
+  const query = session.query;
   if (!query) return null;
   const view = session.view;
   const phase = session.phase ?? 'done';
-  if (session.scope === 'content') {
+  const scope = session.lastScope;
+  if (scope === 'content') {
     const rows = view && view.scope === 'content' ? view.rows.map((row) => ({ ...row })) : [];
     if (phase === 'interrupted' && rows.length === 0) return null;
     return {
@@ -460,7 +387,6 @@ function snapshotResults(session: SearchSession): SavedSearch | null {
       scope: 'content',
       rows,
       total: rows.length,
-      selected: view ? view.selected : -1,
       scrollTop: view ? view.body.scrollTop : 0,
       phase,
     };
@@ -474,7 +400,6 @@ function snapshotResults(session: SearchSession): SavedSearch | null {
     scope: 'name',
     items,
     total: items.length,
-    selected: view ? view.selected : -1,
     scrollTop: view ? view.body.scrollTop : 0,
     phase,
   };
@@ -486,17 +411,15 @@ function saveSnapshot(session: SearchSession): void {
 
 /**
  * Restore the last session without re-running the search: query, scope, full
- * data, selection, scroll position and the completed/interrupted/failed phase.
- * 0-hit records restore the no-results copy or whole-block failure. Focus
- * stays in the combobox so the user can keep choosing results or start a new
- * query.
+ * data, scroll position and the completed/interrupted/failed phase. 0-hit
+ * records restore the no-results copy or whole-block failure. Focus stays in
+ * the combobox; the restored results are passive (click opens a row, Enter
+ * starts a new explicit search).
  */
 function restoreSearch(session: SearchSession, saved: SavedSearch): void {
   const { shell } = session;
-  // A restored highlight is history, not a fresh choice: Enter searches until
-  // the user moves the selection with ↑/↓ in this session.
-  session.explicitSelection = false;
   session.scope = saved.scope;
+  session.lastScope = saved.scope;
   applyScope(shell, saved.scope);
   shell.input.value = saved.query;
   session.query = saved.query;
@@ -506,27 +429,19 @@ function restoreSearch(session: SearchSession, saved: SavedSearch): void {
   const count = saved.scope === 'content' ? saved.rows.length : saved.items.length;
   if (saved.total === 0 || count === 0) {
     session.view = null;
-    session.selected = -1;
     shell.foot.hidden = true;
     shell.input.setAttribute('aria-expanded', 'false');
-    shell.input.removeAttribute('aria-activedescendant');
     if (saved.phase === 'failed') renderFailure(shell);
     else renderNoResults(shell, saved.scope);
     session.state = 'restored';
     return;
   }
   const view = saved.scope === 'content'
-    ? renderContentRestore(shell, saved.query, saved.rows, saved.total, saved.selected, saved.scrollTop, saved.phase)
-    : renderNameRestore(shell, saved.query, saved.items, saved.selected, saved.scrollTop, saved.phase);
+    ? renderContentRestore(shell, saved.query, saved.rows, saved.total, saved.scrollTop, saved.phase)
+    : renderNameRestore(shell, saved.query, saved.items, saved.scrollTop, saved.phase);
   session.view = view;
-  session.selected = view.selected;
   shell.foot.hidden = false;
   shell.input.setAttribute('aria-expanded', 'true');
-  // Restore selection without scrolling: the saved scrollTop stays untouched
-  // and the selected row is rendered even when it is outside the viewport.
-  const selected = view.selected >= 0 ? view.rowNodes.get(view.selected) ?? null : null;
-  if (selected) shell.input.setAttribute('aria-activedescendant', selected.id);
-  else shell.input.removeAttribute('aria-activedescendant');
   session.state = 'restored';
 }
 
@@ -543,12 +458,10 @@ function openSearch(): void {
     handle: null,
     prefix: document.body.dataset.rootPrefix || '/',
     scope: saved?.scope ?? 'name',
+    lastScope: saved?.scope ?? 'name',
     controller: null,
-    timer: null,
     seq: 0,
     view: null,
-    selected: -1,
-    explicitSelection: false,
     closed: false,
     query: '',
     received: 0,
@@ -563,7 +476,8 @@ function openSearch(): void {
     onDismiss: () => closeSearch(session, true),
   });
   active = session;
-  shell.input.addEventListener('input', () => onInput(session));
+  shell.searchButton.addEventListener('mousedown', (event) => event.preventDefault());
+  shell.searchButton.addEventListener('click', () => submitSearch(session));
   shell.input.addEventListener('keydown', (event) => onInputKeydown(session, event));
   for (const scope of ['name', 'content'] as const) {
     const button = shell.scopeButtons[scope];
@@ -603,7 +517,7 @@ function openSearch(): void {
     }
   });
   if (saved) restoreSearch(session, saved);
-  else renderEmpty(shell, 'name');
+  else renderEmpty(shell, session.scope);
 }
 
 function onDocumentClick(event: MouseEvent): void {

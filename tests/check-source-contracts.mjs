@@ -301,7 +301,7 @@ includes('BRW-08', 'web/src/islands/nav.tsx', [
 // 前端落地后收尾（这里只保留通用流式与负向断言）。
 // ---------------------------------------------------------------------------
 
-group('BRW-10 — single streaming search contract and client debounce');
+group('BRW-10 — single streaming search contract and explicit submit');
 check('BRW-10', 'search has no query/file/line/snippet limits, streams NDJSON with progress every 500 files and a bounded channel', () => {
   const search = read('src/server/search.rs');
   for (const needle of [
@@ -402,12 +402,46 @@ check('BRW-10', 'pagination, cursors, file/time budgets, query_too_long and the 
   expect(query.includes('InvalidScope => "invalid_scope"'), 'scope 错误码必须保持 invalid_scope');
   expect(!query.includes('query_too_long'), 'query_too_long 必须保持删除');
 });
-check('BRW-10', 'client search debounce is 300ms and is not shortened at runtime', () => {
+check('BRW-10', 'client searches only on explicit Enter or search-button submit; typing and tab switches never search or abort', () => {
   const client = read('web/src/global-search/index.ts');
-  expect(client.includes('export const SEARCH_DEBOUNCE_MS = 300;'), 'web/src/global-search/index.ts 缺少 SEARCH_DEBOUNCE_MS = 300');
-  expect(!/SEARCH_DEBOUNCE_MS\s*=\s*(?:process\.env|window\.|globalThis\.)/.test(client), 'debounce cannot be overridden at runtime');
-  // 前端 flat 行布局/窗口化/文案由 lead 在前端落地后收尾；旧的
-  // SEARCH_INITIAL_LINES=3 与「已找到 N 个文件」断言随行级流式删除。
+  const view = read('web/src/global-search/view.ts');
+  const css = read('web/src/styles/search.css');
+  for (const removed of [
+    'SEARCH_DEBOUNCE_MS',
+    "addEventListener('input'",
+    'session.timer',
+    'window.setTimeout',
+    'explicitSelection',
+    'session.selected',
+    'selectResultRow',
+    'syncSelection',
+    'aria-activedescendant',
+  ]) {
+    expect(!client.includes(removed), `web/src/global-search/index.ts 仍包含自动搜索/键盘选中残留 ${removed}`);
+  }
+  expect(!view.includes('aria-activedescendant') && !view.includes('selectResultRow') && !view.includes('view.selected'), 'view.ts 仍包含选中行/aria-activedescendant 残留');
+  for (const needle of [
+    'function submitSearch(',
+    "shell.searchButton.addEventListener('click'",
+    "shell.input.addEventListener('keydown'",
+    "if (event.key !== 'Enter') return;",
+    'startRequest(session, query);',
+  ]) {
+    expect(client.includes(needle), `web/src/global-search/index.ts 缺少显式搜索入口 ${needle}`);
+  }
+  const sw = client.match(/function switchScope\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  expect(sw.length > 0, 'switchScope missing');
+  for (const bad of ['startRequest(', 'cancelRequest(', 'lastSnapshot']) {
+    expect(!sw.includes(bad), `switchScope 不得搜索/中止/清记录：${bad}`);
+  }
+  expect(sw.includes('applyScope(session.shell, scope);'), 'switchScope 必须仍切换标签与文案');
+  expect(view.includes('data-gs-search') && view.includes("searchButton.setAttribute('aria-label', SEARCH_COPY.title)"), 'view.ts 缺少可点击搜索按钮/无障碍名');
+  expect(view.includes("foot: 'Enter 搜索 · Esc 关闭'"), '键盘提示必须改为 Enter 搜索 · Esc 关闭');
+  expect(!view.includes('↑↓') && !view.includes('Enter 打开') && !view.includes('Enter 定位'), 'view.ts 仍包含 ↑↓/Enter 打开提示');
+  expect(view.includes('按 Enter 或点击搜索图标'), '空态文案需说明按 Enter 或点击搜索图标');
+  for (const needle of ['.gs-submit {', '.gs-submit:focus-visible', '.gs-submit .icon.material-symbols-rounded']) {
+    expect(css.includes(needle), `web/src/styles/search.css 缺少搜索按钮样式 ${needle}`);
+  }
 });
 check('BRW-10', 'client reads one NDJSON stream incrementally, appends below existing rows and disables scroll anchoring', () => {
   const client = read('web/src/global-search/index.ts');
@@ -471,6 +505,9 @@ check('BRW-10', 'client windows both scopes with fixed 44px/48px rows, data snap
     'SEARCH_FLAT_BUFFER = 6',
     'SEARCH_SNIPPET_BEFORE = 24',
     'SEARCH_SNIPPET_CHARS = 280',
+    'SEARCH_NAME_BEFORE = 12',
+    'SEARCH_NAME_CHARS = 160',
+    'appendNamePath',
     'readRowHeight',
     'visibleIndices',
     'renderWindow',
@@ -496,6 +533,7 @@ check('BRW-10', 'client windows both scopes with fixed 44px/48px rows, data snap
   expect(!view.includes('SEARCH_INITIAL_LINES') && !view.includes('pendingLines') && !view.includes('linesCapped'), 'view.ts 仍包含展开/200 行残留');
   expect(!view.includes('展开全部') && !view.includes('收起') && !view.includes('仅显示前'), 'view.ts 仍包含展开/200 行文案');
   expect(!view.includes('gs-group') && !view.includes('data-gs-expand'), 'view.ts 仍包含文件组/展开 DOM');
+  expect(view.includes("row.setAttribute('title', dir ?"), '名称行必须带完整路径 title（长文件名省略时仍可查看）');
   expect(!client.includes('maxlength') && !view.includes('maxlength'), '搜索输入框不得再限制查询长度（maxlength）');
   // Both scopes restore from data snapshots (windowed DOM cannot rebuild innerHTML).
   expect(client.includes('rows:') && client.includes('items:') && client.includes('scrollTop:') && client.includes('phase'), 'index.ts 缺少数据快照（rows/items/scrollTop/phase）');
@@ -519,22 +557,18 @@ check('BRW-10', 'content rows keep three fixed table-like columns (snippet flexi
   expect(meta.includes('display: contents;'), '.gs-flat-row .gs-meta 必须 display: contents，让文件名与行号各自占固定网格列');
   expect(css.includes('.gs-flat-row .gs-file-name {') && css.includes('text-overflow: ellipsis;'), '文件名必须在固定列内省略，不得挤占片段列');
 });
-check('BRW-10', 'Enter submits the current query unless ↑/↓ explicitly selected a row; hits never auto-select', () => {
+check('BRW-10', 'Enter always submits a search; there is no keyboard row selection or Enter-opens-row path', () => {
   const client = read('web/src/global-search/index.ts');
-  for (const needle of [
-    'explicitSelection: boolean;',
-    'session.explicitSelection = true;',
-    'session.explicitSelection = false;',
-    'const option = current && session.explicitSelection && session.selected >= 0',
-  ]) {
-    expect(client.includes(needle), `web/src/global-search/index.ts 缺少显式选中/Enter 语义 ${needle}`);
-  }
-  expect(!client.includes('if (session.selected < 0) syncSelection(session, 0);'), 'hit 到达不得自动选中首条，否则 Enter 会跳页而不是搜索');
   const enter = client.match(/function onInputKeydown\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
-  expect(enter.includes("if (event.key === 'Enter')"), '输入框 Enter 分支必须位于方向键/空结果提前返回之前');
-  expect(enter.indexOf("if (event.key === 'Enter')") < enter.indexOf('if (!view || view.total === 0) return;'), 'Enter 必须在无结果/防抖期间也能触发搜索');
-  expect(enter.includes('startRequest(session, query, true);'), '无显式选中时 Enter 必须立即触发当前查询的搜索');
-  expect(enter.includes("event.key === 'ArrowDown' || event.key === 'ArrowUp'") && enter.indexOf("session.explicitSelection = true;") > enter.indexOf("event.key === 'ArrowDown' || event.key === 'ArrowUp'"), '只有 ↑/↓ 才能设置显式选中');
+  expect(enter.length > 0, 'onInputKeydown missing');
+  expect(enter.includes("if (event.key !== 'Enter') return;"), '输入框只处理 Enter');
+  expect(enter.includes('startRequest(session, query);'), 'Enter 必须触发搜索');
+  expect(!enter.includes('ArrowDown') && !enter.includes('ArrowUp') && !enter.includes('option.click()'), '输入框不得再用 ↑/↓ 选中或用 Enter 打开行');
+  expect(!client.includes('explicitSelection') && !client.includes('syncSelection') && !client.includes('option.click()'), 'index.ts 仍包含键盘选中/Enter 打开逻辑');
+  expect(client.includes('function submitSearch(') && client.includes("shell.searchButton.addEventListener('click'"), '点搜索按钮必须与 Enter 共用 submitSearch');
+  expect(!client.match(/selected:\s*view/), '记录不得再保存/恢复选中行');
+  const restore = client.match(/function restoreSearch\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  expect(restore.length > 0 && !restore.includes('selected'), 'restoreSearch 不得恢复选中行');
 });
 
 // ---------------------------------------------------------------------------

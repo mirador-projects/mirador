@@ -381,6 +381,15 @@ export const SEARCH_SNAPSHOT = `(() => {
     bodyOverflowY: body ? getComputedStyle(body).overflowY : '',
     inputPlaceholder: input?.getAttribute('placeholder') ?? '',
     inputLabel: input?.getAttribute('aria-label') ?? '',
+    searchButton: Boolean(document.querySelector('.gs-submit')),
+    searchButtonLabel: document.querySelector('.gs-submit')?.getAttribute('aria-label') ?? null,
+    searchButtonTitle: document.querySelector('.gs-submit')?.getAttribute('title') ?? null,
+    searchButtonIcon: document.querySelector('.gs-submit .icon')?.getAttribute('data-icon') ?? null,
+    searchButtonType: document.querySelector('.gs-submit')?.getAttribute('type') ?? null,
+    searchButtonTag: document.querySelector('.gs-submit')?.tagName ?? null,
+    searchButtonInField: Boolean(document.querySelector('.gs-field > .gs-submit')),
+    fieldFirstChildClass: document.querySelector('.gs-field')?.firstElementChild?.className ?? null,
+    ariaActiveDescendant: input?.getAttribute('aria-activedescendant') ?? null,
   };
 })()`;
 
@@ -404,6 +413,7 @@ export const ROWS_SNAPSHOT = `(() => Array.from(document.querySelectorAll('.gs-l
     fileName: row.querySelector('.gs-file-name')?.textContent ?? null,
     lineNumber: row.querySelector('.gs-line-number')?.textContent ?? null,
     pathText: row.querySelector('.gs-file-path')?.textContent ?? null,
+    pathMarks: row.querySelector('.gs-file-path') ? Array.from(row.querySelectorAll('.gs-file-path mark')).map((mark) => mark.textContent) : [],
     icon: row.querySelector('.gs-file-icon')?.getAttribute('data-icon') ?? null,
     dataGsPath: row.getAttribute('data-gs-path'),
     children: Array.from(row.children).map((child) => child.className),
@@ -411,10 +421,11 @@ export const ROWS_SNAPSHOT = `(() => Array.from(document.querySelectorAll('.gs-l
 }))()`;
 
 /**
- * Compare the rendered window with the contract formula: viewport slice
- * [floor(scrollTop/rowH)-6, ceil((scrollTop+clientHeight)/rowH)+6) plus the
- * selected row (always rendered, DOM ascending by index). total and rowH come
- * from the list's height and CSS variable.
+ * Compare the rendered window with the contract formula: the viewport slice
+ * [floor(scrollTop/rowH)-6, ceil((scrollTop+clientHeight)/rowH)+6) only (there
+ * is no selected row). total and rowH come from the list's height and CSS
+ * variable. A stray aria-selected row or active descendant is surfaced for
+ * assertions instead of being folded into the expected window.
  */
 export const WINDOW_CHECK = `(() => {
   const body = document.querySelector('.gs-body');
@@ -432,16 +443,13 @@ export const WINDOW_CHECK = `(() => {
   const end = Math.min(total, Math.ceil((scrollTop + height) / rowH) + 6);
   const expected = [];
   for (let index = start; index < end; index += 1) expected.push(index);
-  const selectedOutside = selectedIndex >= 0 && (selectedIndex < start || selectedIndex >= end);
-  if (selectedOutside) expected.push(selectedIndex);
-  expected.sort((a, b) => a - b);
   return {
     rowH,
     total,
     actual,
     expected,
     selectedIndex,
-    selectedOutside,
+    selectedOutside: false,
     scrollTop,
     height,
     listHeight: +list.getBoundingClientRect().height.toFixed(2),
@@ -449,6 +457,8 @@ export const WINDOW_CHECK = `(() => {
     matches: JSON.stringify(actual) === JSON.stringify(expected),
     ascending: actual.every((value, index) => index === 0 || value > actual[index - 1]),
     selectedInDom: selectedIndex >= 0 && actual.includes(selectedIndex),
+    hasSelectedRow: rows.some((row) => row.getAttribute('aria-selected') === 'true'),
+    activeDescendant: document.getElementById('gs-input')?.getAttribute('aria-activedescendant') || '',
     count: actual.length,
     min: actual.length ? actual[0] : -1,
     max: actual.length ? actual[actual.length - 1] : -1,
@@ -469,7 +479,30 @@ export async function waitDialogSettled(page, timeout = 3000) {
   await page.waitFor(`(() => { const d = document.querySelector('.gs-dialog'); if (!d) return true; const anims = d.getAnimations ? d.getAnimations() : []; return anims.every((a) => a.playState === 'finished' || a.playState === 'idle'); })()`, timeout);
   await settleFrames(page);
 }
-/** Wait until the rendered window matches the viewport ±6 + selected formula. */
+/** Wait until the rendered window matches the viewport ±6 formula. */
 export async function waitWindowStable(page, timeout = 3000) {
   return page.waitFor(`(() => { const check = ${WINDOW_CHECK}; return Boolean(check) && check.matches === true; })()`, timeout);
+}
+
+/** Focus the combobox, then press Enter (explicit search submit). */
+export async function submitSearchEnter(page) {
+  await page.evaluate(`document.getElementById('gs-input')?.focus()`);
+  await pressEnter(page);
+}
+
+/** Type a draft query and submit it with Enter. */
+export async function searchWithEnter(page, value) {
+  await typeSearchQuery(page, value);
+  await submitSearchEnter(page);
+}
+
+/** Type a draft query and submit it by clicking the magnifier search button. */
+export async function searchWithButton(page, value) {
+  await typeSearchQuery(page, value);
+  await realClick(page, '.gs-submit');
+}
+
+/** Click the magnifier search button without changing the input draft. */
+export async function clickSearchButton(page) {
+  await realClick(page, '.gs-submit');
 }

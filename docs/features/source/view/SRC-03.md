@@ -15,7 +15,7 @@ integration: tests/integration/source/view.mjs
 - **高亮与岛屿**：轻量模式不加载 `/_assets/highlight.js` 与 `highlight.css`，`data-islands` 为 `appearance nav islandhead more totop scrollbar filetools`，不挂 `source`/`minimap` 岛；无 `find-open`/`find-panel`/`format-toggle`。
 - **同时分块**：若文件同时满足 `>256 KiB` 且 `>500` 行，仍按 SRC-02 的分块规则输出完整文本（每块纯数字 gutter、`source-chunked`），并同时带 `data-source-lite="1"`；提示同时包含轻量通知与「文件较大（…）」分块说明，但无锚点、语言类、高亮或格式化。
 - **按文件类型**：超限 Markdown 直开直接进入轻量源码页，不渲染 `.markdown-body`、不显示「预览」/导出；`?raw=1` 相同。超限 HTML 直开仍是原始 HTML 文档（无 mirador 外壳、无 CSP、原字节）；`?raw=1` 源码页为轻量。图片/音视频不受 `--max-preview` 限制，始终原字节内联，只有显式 `?download=1` 才是附件；目录行仍保留媒体标记。
-- **搜索侧打开（不改轻量页能力）**：全局搜索的内容行在文件超过 `--max-preview` 时给出普通文件页 `href`（无 `?raw=1`、无 `#L`）与 `locate:false`，点击只打开文件（文本/源码进入轻量源码页顶部、Markdown 渲染预览、HTML 渲染），不尝试行定位；轻量源码页保持现状（无 `L` 锚点、无 source 岛、无页内搜索/高亮），不新增“返回不支持”提示。`--max-preview=0` 视为不限制，源码页非轻量，搜索行仍 `locate:true` 精确定位。
+- **搜索侧打开（不改轻量页能力）**：全局搜索的内容行在文件超过 `--max-preview` 时给出普通文件页 `href`（无 `?raw=1`、无 `#L`）与 `locate:false`，点击只打开文件（Markdown/文本/源码进入轻量源码页顶部、不渲染 `.markdown-body`；HTML/XHTML 按原字节文档打开），不尝试行定位；轻量源码页保持现状（无 `L` 锚点、无 source 岛、无页内搜索/高亮），不新增“返回不支持”提示。`--max-preview=0` 视为不限制，源码页非轻量，搜索行仍 `locate:true` 精确定位。
 - **下载与编码**：`?download=1` 永远返回原字节附件，不受轻量模式影响；非 HTML 文本的下载 `Content-Type` 带检测 charset（如 GBK → `text/plain; charset=gbk`），轻量页编码徽标与复制 `data-charset` 同为检测结果。HTML 下载保持 `text/html` 且不强制 charset。
 - **无 JS 降级**：已移除；禁用脚本不再承诺轻量页可读、分块或 `#L` 定位。
 
@@ -34,7 +34,7 @@ integration: tests/integration/source/view.mjs
 | 未超限 Markdown | `guide.md` | 正常渲染文档，非轻量 | 单元 + 集成 |
 | 超限 HTML | `page.html` 与 `?raw=1` | 直开原字节 HTML；源码页轻量且保留预览动作 | 单元 + 集成 |
 | 媒体不受限 | 40–42 B PNG/MP4/WAV 配 1 B/32 B 上限 | 原字节内联、无附件头、目录保留媒体标记；仅 `?download=1` 附件 | 单元 + 集成 |
-| 搜索超限行打开 | `--max-preview` 小于文件大小的内容命中行 | 搜索 `locate:false` + 普通文件页 href（无 `?raw=1/#L`）；点击打开轻量源码页顶部、不定位；轻量页无锚点/无 source 岛不变；`--max-preview=0` 仍 `locate:true` | 单元 + 集成 + 浏览器 |
+| 搜索超限行打开 | `--max-preview` 小于文件大小的内容命中行 | 搜索 `locate:false` + 普通文件页 href（无 `?raw=1/#L`）；点击打开普通文件页（Markdown/文本/源码为轻量源码页顶部、不渲染 `.markdown-body`；HTML/XHTML 为原始文档）不定位；轻量页无锚点/无 source 岛不变；`--max-preview=0` 仍 `locate:true` | 单元 + 集成 + 浏览器 |
 | 下载/编码 | `gbk-lite.txt`、`big.md`、`page.html` | 原字节附件；文本下载带检测 charset；HTML 不强制 charset | 单元 + 集成 |
 
 ## 验证映射

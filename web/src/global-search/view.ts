@@ -6,7 +6,7 @@
  *
  * Both scopes use the same windowed list: fixed-height rows are absolutely
  * positioned inside a list whose height is total × row height, and only the
- * viewport slice (±6 rows) plus the selected row stays in the DOM. Content
+ * viewport slice (±6 rows) stays in the DOM. Content
  * rows show a match snippet + file name/line number; name rows keep the
  * file/directory icon + path layout. Streamed hits append data per hit and
  * coalesce summary/window updates into one animation frame.
@@ -52,6 +52,8 @@ export interface SearchShell {
   scopeButtons: Record<SearchScope, HTMLButtonElement>;
   results: HTMLDivElement;
   foot: HTMLDivElement;
+  /** Leading magnifier button; clicking it submits the current query. */
+  searchButton: HTMLButtonElement;
 }
 
 /** One content-scope row: the full physical line is kept for restore/search. */
@@ -82,11 +84,9 @@ export interface ResultsView {
   rows: FlatRow[];
   /** Number of received results (items.length / rows.length). */
   total: number;
-  /** Selected row index, or -1. */
-  selected: number;
   /** Fixed row height read from the `--gs-flat-row-h` CSS variable. */
   rowHeight: number;
-  /** Rendered row nodes keyed by row index (window + selected row). */
+  /** Rendered row nodes keyed by row index (current window). */
   rowNodes: Map<number, HTMLAnchorElement>;
   /** Pending animation frame coalescing summary/window updates. */
   raf: number | null;
@@ -98,12 +98,16 @@ export interface ResultsView {
   dispose: (() => void) | null;
 }
 
-/** Rows rendered beyond the viewport on each side (plus the selected row). */
+/** Rows rendered beyond the viewport on each side. */
 export const SEARCH_FLAT_BUFFER = 6;
 /** Display window starts this many characters before the first match. */
 export const SEARCH_SNIPPET_BEFORE = 24;
 /** Display window shows at most about this many characters of the full line. */
 export const SEARCH_SNIPPET_CHARS = 280;
+/** Name-row path window starts this many characters before the first match. */
+export const SEARCH_NAME_BEFORE = 12;
+/** Name-row path window shows at most about this many characters. */
+export const SEARCH_NAME_CHARS = 160;
 /** Fallback row height when `--gs-flat-row-h` cannot be read (matches base CSS). */
 export const SEARCH_FLAT_ROW_FALLBACK = 44;
 
@@ -117,17 +121,17 @@ export const SEARCH_COPY = {
   scopeLabel: { name: '名称', content: '内容' },
   name: {
     input: '搜索文件名或目录名',
-    empty: '输入关键词，搜索文件名或目录名。',
+    empty: '输入关键词，按 Enter 或点击搜索图标，搜索文件名或目录名。',
     noResults: '没有找到匹配的文件或目录。',
-    foot: '↑↓ 选择 · Enter 定位 · Esc 关闭',
+    foot: 'Enter 搜索 · Esc 关闭',
     summaryFound: (count: number) => `找到 ${count} 个结果`,
     summaryStreaming: (count: number) => `已找到 ${count} 个结果`,
   },
   content: {
     input: '搜索文件内容',
-    empty: '输入关键词，搜索文件内容。',
+    empty: '输入关键词，按 Enter 或点击搜索图标，搜索文件内容。',
     noResults: '没有找到匹配的内容。',
-    foot: '↑↓ 选择 · Enter 打开 · Esc 关闭',
+    foot: 'Enter 搜索 · Esc 关闭',
     summaryFound: (count: number) => `找到 ${count} 条匹配`,
     summaryStreaming: (count: number) => `已找到 ${count} 条匹配`,
   },
@@ -209,18 +213,6 @@ function matchSpans(text: string, queryLower: string): Array<[number, number]> {
   return spans;
 }
 
-function appendHighlighted(parent: HTMLElement, text: string, queryLower: string): void {
-  let cursor = 0;
-  for (const [start, end] of matchSpans(text, queryLower)) {
-    if (start > cursor) parent.appendChild(document.createTextNode(text.slice(cursor, start)));
-    const mark = document.createElement('mark');
-    mark.textContent = text.slice(start, end);
-    parent.appendChild(mark);
-    cursor = end;
-  }
-  if (cursor < text.length) parent.appendChild(document.createTextNode(text.slice(cursor)));
-}
-
 function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
 }
@@ -230,28 +222,31 @@ function isLowSurrogate(code: number): boolean {
 }
 
 /**
- * Build the single-line display window for a full physical line. The first
- * match is kept in view by starting up to 24 characters before it, the window
- * stops after about 280 characters (never inside a match), and `…` marks the
- * omitted text on either side. Only the display is trimmed: the full line stays
- * in the row data and opens in the source page. Empty lines / lines without a
- * match fall back to the start of the line.
+ * Build the single-line display window for a full physical line or a name
+ * path. The first match is kept in view by starting up to `before` characters
+ * before it, the window stops after about `chars` characters (never inside a
+ * match), and `…` marks omitted text on either side. Only the display is
+ * trimmed: the full line/path stays in the data and in the row title/aria.
+ * Lines/paths without a match fall back to their start.
  */
-function appendFlatSnippet(parent: HTMLElement, text: string, queryLower: string): void {
+function appendMatchWindow(parent: HTMLElement, text: string, queryLower: string, before: number, chars: number): void {
   const spans = matchSpans(text, queryLower);
   const firstStart = spans.length > 0 ? spans[0][0] : 0;
-  let start = firstStart > SEARCH_SNIPPET_BEFORE ? firstStart - SEARCH_SNIPPET_BEFORE : 0;
+  let start = firstStart > before ? firstStart - before : 0;
   if (start > 0 && isLowSurrogate(text.charCodeAt(start))) start -= 1;
-  let end = Math.min(text.length, start + SEARCH_SNIPPET_CHARS);
+  let end = Math.min(text.length, start + chars);
   if (end < text.length) {
+    let firstVisible = true;
     for (const [spanStart, spanEnd] of spans) {
+      if (spanEnd <= start) continue;
       if (spanStart >= end) break;
       if (spanEnd > end) {
-        // Keep the first match whole even when the query itself is long;
-        // otherwise stop before the match that would be cut in half.
-        end = spanStart <= start ? Math.min(text.length, spanEnd) : spanStart;
+        // Always keep the first visible match whole, even when the query is
+        // longer than the window; later matches stop before being cut.
+        end = firstVisible ? Math.min(text.length, spanEnd) : spanStart;
         break;
       }
+      firstVisible = false;
     }
   }
   if (end < text.length && end > start && isHighSurrogate(text.charCodeAt(end - 1))) end -= 1;
@@ -270,6 +265,16 @@ function appendFlatSnippet(parent: HTMLElement, text: string, queryLower: string
   }
   if (cursor < end) parent.appendChild(document.createTextNode(text.slice(cursor, end)));
   if (end < text.length) parent.appendChild(document.createTextNode('…'));
+}
+
+/** Content snippet window: up to 24 chars before the first match, ~280 chars. */
+function appendFlatSnippet(parent: HTMLElement, text: string, queryLower: string): void {
+  appendMatchWindow(parent, text, queryLower, SEARCH_SNIPPET_BEFORE, SEARCH_SNIPPET_CHARS);
+}
+
+/** Name path window: keeps the matched path position visible on long names. */
+function appendNamePath(parent: HTMLElement, text: string, queryLower: string): void {
+  appendMatchWindow(parent, text, queryLower, SEARCH_NAME_BEFORE, SEARCH_NAME_CHARS);
 }
 
 export function createSearchShell(): SearchShell {
@@ -295,7 +300,13 @@ export function createSearchShell(): SearchShell {
   dialog.appendChild(head);
 
   const field = el('div', 'gs-field');
-  field.appendChild(icon('search'));
+  const searchButton = el('button', 'gs-submit');
+  searchButton.type = 'button';
+  searchButton.setAttribute('aria-label', SEARCH_COPY.title);
+  searchButton.setAttribute('title', SEARCH_COPY.title);
+  searchButton.setAttribute('data-gs-search', '');
+  searchButton.appendChild(icon('search'));
+  field.appendChild(searchButton);
   const input = el('input', 'gs-input');
   input.id = 'gs-input';
   input.type = 'search';
@@ -339,7 +350,7 @@ export function createSearchShell(): SearchShell {
   foot.hidden = true;
   dialog.appendChild(foot);
   overlay.appendChild(dialog);
-  const shell: SearchShell = { overlay, dialog, input, tabs, scopeButtons, results, foot };
+  const shell: SearchShell = { overlay, dialog, input, tabs, scopeButtons, results, foot, searchButton };
   applyScope(shell, 'name');
   return shell;
 }
@@ -368,7 +379,6 @@ function resetState(shell: SearchShell, kind: string): { body: HTMLDivElement; s
   shell.results.setAttribute('data-state', kind);
   shell.foot.hidden = true;
   shell.input.setAttribute('aria-expanded', 'false');
-  shell.input.removeAttribute('aria-activedescendant');
   const body = el('div', 'gs-body');
   body.id = 'gs-results';
   const state = el('div', `gs-state gs-state-${kind === 'failure' ? 'error' : kind}`);
@@ -498,7 +508,6 @@ function buildResultsFrame(shell: SearchShell, scope: SearchScope, query: string
     items: [],
     rows: [],
     total: 0,
-    selected: -1,
     rowHeight: readRowHeight(list),
     rowNodes: new Map(),
     raf: null,
@@ -518,7 +527,8 @@ function buildNameRow(view: ResultsView, index: number, item: SearchNameItem): H
   row.setAttribute('role', 'option');
   row.setAttribute('href', item.href);
   row.setAttribute('aria-label', dir ? `打开 ${item.path} 的上级目录` : `打开 ${item.path} 所在目录`);
-  row.setAttribute('aria-selected', index === view.selected ? 'true' : 'false');
+  row.setAttribute('title', dir ? `${item.path}/` : item.path);
+  row.setAttribute('aria-selected', 'false');
   row.setAttribute('data-loading-scene', 'generic');
   // Carries the root-relative path so the click handler can record which row
   // the destination directory page should center + highlight (BRW-04 record).
@@ -526,7 +536,7 @@ function buildNameRow(view: ResultsView, index: number, item: SearchNameItem): H
   row.style.top = `${index * view.rowHeight}px`;
   row.appendChild(icon(dir ? 'folder' : 'draft', 'gs-file-icon'));
   const path = el('span', 'gs-file-path');
-  appendHighlighted(path, dir ? `${item.path}/` : item.path, view.queryLower);
+  appendNamePath(path, dir ? `${item.path}/` : item.path, view.queryLower);
   row.appendChild(path);
   return row;
 }
@@ -542,7 +552,7 @@ function buildFlatRow(view: ResultsView, index: number, row: FlatRow): HTMLAncho
     row.locate ? `打开 ${row.path} 第 ${row.line} 行` : `打开 ${row.path}（仅打开文件）`,
   );
   link.setAttribute('title', row.locate ? row.path : `${row.path}（文件过大，仅打开文件）`);
-  link.setAttribute('aria-selected', index === view.selected ? 'true' : 'false');
+  link.setAttribute('aria-selected', 'false');
   link.setAttribute('data-loading-scene', 'generic');
   link.style.top = `${index * view.rowHeight}px`;
   const snippet = el('span', 'gs-snippet');
@@ -561,7 +571,7 @@ function buildRow(view: ResultsView, index: number): HTMLAnchorElement {
     : buildNameRow(view, index, view.items[index]);
 }
 
-/** Rows currently worth rendering: the viewport slice ±6, plus the selected row. */
+/** Rows currently worth rendering: the viewport slice ±6. */
 function visibleIndices(view: ResultsView): number[] {
   if (view.total === 0) return [];
   const { rowHeight, body } = view;
@@ -571,14 +581,6 @@ function visibleIndices(view: ResultsView): number[] {
   const end = Math.min(view.total, Math.ceil((scrollTop + height) / rowHeight) + SEARCH_FLAT_BUFFER);
   const indices: number[] = [];
   for (let index = start; index < end; index += 1) indices.push(index);
-  if (
-    view.selected >= 0 &&
-    view.selected < view.total &&
-    (view.selected < start || view.selected >= end)
-  ) {
-    indices.push(view.selected);
-    indices.sort((a, b) => a - b);
-  }
   return indices;
 }
 
@@ -619,15 +621,14 @@ function renderWindow(view: ResultsView): void {
     rowNodes.set(index, node);
   }
   for (const [index, node] of rowNodes) {
-    node.setAttribute('aria-selected', index === view.selected ? 'true' : 'false');
     node.style.top = `${index * rowHeight}px`;
   }
 }
 
 /**
  * Apply any coalesced streamed update now: write the latest count to the
- * summary and sync the window. Used on selection, finish, restore, scroll and
- * resize so observable state is always consistent with the data arrays.
+ * summary and sync the window. Used on finish, restore, scroll and resize so
+ * observable state is always consistent with the data arrays.
  */
 function flushPending(view: ResultsView): void {
   if (view.raf !== null) {
@@ -689,31 +690,6 @@ export function disposeResultsView(view: ResultsView | null): void {
 }
 
 /**
- * Select one row: wrap into range, scroll it into the viewport if needed (only
- * the scroll container moves), flush pending stream updates and return its DOM
- * node so its id can drive aria-activedescendant. The selected row is always
- * rendered even when it is outside the visible slice.
- */
-export function selectResultRow(view: ResultsView, index: number): HTMLAnchorElement | null {
-  if (view.disposed) return null;
-  if (view.total === 0) {
-    view.selected = -1;
-    renderWindow(view);
-    return null;
-  }
-  const selected = ((index % view.total) + view.total) % view.total;
-  view.selected = selected;
-  const top = selected * view.rowHeight;
-  const bottom = top + view.rowHeight;
-  const viewTop = view.body.scrollTop;
-  const viewBottom = viewTop + view.body.clientHeight;
-  if (top < viewTop) view.body.scrollTop = top;
-  else if (bottom > viewBottom) view.body.scrollTop = Math.max(0, bottom - view.body.clientHeight);
-  flushPending(view);
-  return view.rowNodes.get(selected) ?? null;
-}
-
-/**
  * Render the streaming results shell before the first hit: summary 已找到 0 …, an
  * empty list and the fixed bottom loading row. No overlay and no whole-block
  * loading state: the results area stays a normal list whose count grows as hits
@@ -742,7 +718,6 @@ function restoreWindow(
   items: SearchNameItem[],
   rows: FlatRow[],
   total: number,
-  selected: number,
   scrollTop: number,
   phase: 'done' | 'interrupted' | 'failed',
 ): ResultsView {
@@ -752,7 +727,6 @@ function restoreWindow(
   view.items = items;
   view.rows = rows;
   view.total = total;
-  view.selected = selected >= 0 && selected < total ? selected : -1;
   // 0) settle the fixed bottom row first so the viewport height is final;
   // 1) total + list height, 2) scrollTop, 3) render the window.
   setStreamRow(view, phase === 'failed' ? 'failed' : 'none');
@@ -773,12 +747,11 @@ export function renderNameRestore(
   shell: SearchShell,
   query: string,
   items: SearchNameItem[],
-  selected: number,
   scrollTop: number,
   phase: 'done' | 'interrupted' | 'failed',
 ): ResultsView {
   const copy = items.map((item) => ({ ...item, lines: [...item.lines] }));
-  return restoreWindow(shell, 'name', query, copy, [], copy.length, selected, scrollTop, phase);
+  return restoreWindow(shell, 'name', query, copy, [], copy.length, scrollTop, phase);
 }
 
 /** Restore a content-scope record (matched lines) without re-running the search. */
@@ -787,11 +760,10 @@ export function renderContentRestore(
   query: string,
   rows: FlatRow[],
   total: number,
-  selected: number,
   scrollTop: number,
   phase: 'done' | 'interrupted' | 'failed',
 ): ResultsView {
-  return restoreWindow(shell, 'content', query, [], rows.map((row) => ({ ...row })), total, selected, scrollTop, phase);
+  return restoreWindow(shell, 'content', query, [], rows.map((row) => ({ ...row })), total, scrollTop, phase);
 }
 
 /**

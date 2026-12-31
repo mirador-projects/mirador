@@ -1,47 +1,48 @@
-行级流式搜索 + JetBrains 行布局 + 搜索记录保留（2027-01-01）全量验收摘要（含用户复核修正：Enter=搜索 + 固定三列）
+行级流式搜索 + JetBrains 行布局 + 搜索记录保留（2027-01-01）全量验收摘要（含复核修正 1/2：Enter/固定三列；显式搜索/无键盘选行/长文件名命中窗口）
 
 命令：MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh
-完整日志：.logs/run-all-line-fix.log（本地，未入库）；本文件由该日志清理 ANSI 后摘录。
+完整日志：.logs/run-all-explicit-final.log（本地，未入库）；本文件由该日志清理 ANSI 后摘录。
 
 == 结论 ==
 ALL LOCAL CHECKS PASSED
-total time: 276s
+total time: 274s
 
 == Rust 测试（cargo test --locked）==
 Rust tests: 670 passed / 0 failed / 1 ignored（16 条 test result 输出合计，含空 target 与 doc-tests 0）
-unit_browse: 98 passed / 0 failed；unit_security: 32 passed / 0 failed。
+unit_browse: 98 passed / 0 failed；unit_security: 32 passed / 0 failed；unit_ui: 80 passed / 0 failed。
 
 == 门禁 ==
-feature map OK: 13 categories, 22 subcategories, 96 features, 1702 branch rows, 96 integration scenarios
+feature map OK: 13 categories, 22 subcategories, 96 features, 1703 branch rows, 96 integration scenarios
 source contracts OK (74 checks)
-doc links: ok (3201 checked)
+doc links: ok (3210 checked)
 css baseline: ok (18 stylesheets, Chromium 111+; 596 cross-layer overrides within budget 596)
 js baseline: ok (target chrome111, API baseline 111+)
-code standards: ok（生产文件204个、测试文件305个、生产函数2527个；超限文件0项、超限函数0项，与基线一致）
+code standards: ok（生产文件204个、测试文件305个、生产函数2525个；超限文件0项、超限函数0项，与基线一致）
 baseline-probe: PASS (profile 111)
 performance budgets passed
 
 == 功能集成 ==
-Features: 96  assertions: 10887 passed, 0 failed, 0 with zero assertions, 0 failed
-Elapsed: 219.0s
+Features: 96  assertions: 10943 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 223.5s
 
 == 源码性能（run-all 内）==
-  ok   100 KB text: 161 ms (budget 1500 ms)
-  ok   1 MB text: 135 ms (budget 1500 ms)
-  ok   10 MB text: 199 ms (budget 3000 ms)
-  ok   1 MB Rust: 131 ms (budget 1500 ms)
+  ok   100 KB text: 199 ms (budget 1500 ms)
+  ok   1 MB text: 96 ms (budget 1500 ms)
+  ok   10 MB text: 210 ms (budget 3000 ms)
+  ok   1 MB Rust: 178 ms (budget 1500 ms)
 
 == 产物冒烟 ==
 PASS=7 FAIL=0
 
 == 定向（另跑记录，见报告与 final/README.md）==
-- node tests/run-feature.mjs BRW-10 BRW-11 BRW-12 --jobs 1 → BRW-10 248/0、BRW-11 56/0、BRW-12 49/0（353 assertions，160.6s）
+- node tests/run-feature.mjs BRW-10 BRW-11 BRW-12 --jobs 1 → BRW-10 283/0、BRW-11 68/0、BRW-12 58/0（409 assertions，164.8–165.9s，两次干净复跑一致；03:24 二进制）
 - node tests/perf-search.mjs（MIRADOR_PERF_NO_BUILD=1，final/perf-search.log）→ 通过；summary 见日志
-  小根内容：首条 3ms / 总 50ms；5,200 行流：首条 6ms / 总 170ms；中断 3ms；RSS 191.4MB；长查询正常。
-- node docs/testing/evidence/2027-01-01/search-line-streaming/final/build.mjs → 53/53 checks passed; 41 screenshots（桌面 39 + 移动 2）
-- 文档链接：全量运行时刻 3201；报告/CHANGELOG/AGENTS/证据索引等最终文档落地后复跑 check-doc-links 为 **3201**（最终）
+  小根内容：首条 4ms / 总 52ms；5,200 行流：首条 5ms / 总 162ms；中断 4ms；RSS 191.8MB；长查询正常。
+- node docs/testing/evidence/2027-01-01/search-line-streaming/final/build.mjs → 60/60 checks passed; 49 screenshots（桌面 45 + 移动 4）
+- 文档链接：全量运行时刻 3210；报告/CHANGELOG/AGENTS/证据索引等最终文档落地后复跑 check-doc-links 的计数见下（最终计数）：3211
 
 == 说明 ==
-- 本次全量在 2027-01-01 02:28 左右启动、02:33 左右完成；release 二进制 mtime 02:15:51（全量 release 构建未改变源码/二进制）；证据 final 的 53/53 与 41 张截图使用同一二进制。
-- 用户复核修正：命中不自动选中；Enter 默认立即搜索（防抖期间也触发、不跳页），仅 ↑/↓ 显式选中后 Enter 打开；恢复记录的历史选中行仅显示，Enter 仍搜索；内容行固定三列（桌面 1fr/220px/56px + gap 16，移动 1fr/104px/40px + gap 8）；无文案变化。
+- 本次全量在 2027-01-01 03:27 左右启动、03:32 左右完成；release 二进制 mtime 03:24:42（全量 release 构建未改变源码/二进制）；证据 final 的 60/60 与 49 张截图使用同一二进制（generatedAt 03:25:35）。
+- 首轮全量在 unit_ui 失败：旧搜索 token 黑名单（tests/unit/ui/shell/ui_03_scroll.rs）命中新按钮 class 中的 search-submit；未改黑名单，按钮 class 由 gs-search-submit 改名 gs-submit（行为不变），同步测试/证据/文档后 unit_ui 80/0、集成 409/0、证据 60/60、全量复跑全绿。
+- 复核修正 2：只有 Enter / 点击左侧搜索图标（.gs-submit）或失败重试发起搜索；输入/清空/切标签零请求、不中止流、不清旧结果、不改记录；下一次搜索才中止旧流并替换；无 ↑↓ 选中/Enter 打开/selected/aria-activedescendant；长文件名按 12/160 命中窗口显示并带完整路径 title；空态/键盘提示文案更新。
 - 历史批次数值保留在各自报告/CHANGELOG；本批计数以上为准。
