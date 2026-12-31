@@ -45,12 +45,14 @@
 命令：`MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh`（与 CI 新并行度一致）。
 
 - 结果（最终复跑）：**`ALL LOCAL CHECKS PASSED`**，总耗时 **191s**（功能集成 **165.1s / 94 features / 3 jobs**；cargo test 14s）。
-- Rust **645 passed / 0 failed / 1 ignored**；**94 features / 10,621 assertions**（0 failed、0 zero-assertion）；分支行 **1659**；源码契约 **69**；文档链接 **2776**（最终全量；首次全量时刻为 2734，报告/索引/证据登记后复跑为 2776）；代码规模 生产 **204** / 测试 **294** / 生产函数 **2460**，超限 0；CSS 18 stylesheets / 596；feature map 94。
+- Rust **645 passed / 0 failed / 1 ignored**；**94 features / 10,621 assertions**（0 failed、0 zero-assertion）；分支行 **1659**；源码契约 **69**；文档链接 **2776**（最终全量时刻；索引工作流复盘/新证据登记后为 **2782**，见 `check-doc-links.mjs`）；代码规模 生产 **204** / 测试 **294** / 生产函数 **2460**，超限 0；CSS 18 stylesheets / 596；feature map 94。
 - 对比：前端实现前两次全量 187s（4 jobs，94/10593）/199s（3 jobs，94/10593）；本次断言 +28（BRW-10 66→94），分支行 +7，契约 +2，文档链接随文档/证据增加。
 - 三次全量：首次 212s 全绿（文档链接 2734）；随后登记报告/证据/索引/CHANGELOG 并再次全量，暴露既有 SET-07 焦点时序偶发（见 4.4）；根因修复后最终复跑 **191s** 全绿（文档链接 2776，即本报告；详见 4.4 与 `implementation/run-all-summary.txt`）。
 - 全量日志（本地、不入库）：`.logs/run-all.log`；摘要固化于 [`implementation/run-all-summary.txt`](../evidence/2026-12-30/global-search/implementation/run-all-summary.txt)。
 
 ### 4.3 索引与开发流程验证
+
+> **2026-12-31 晚复盘修正**：本节记录的是工具机械验证与事后查询；实现前的 `arch-impact-284.md` 是**人工直接阅读**完成的分析，并未使用 CocoIndex/SCIP。原「索引驱动工作流已落地并验证」的表述不准确，详见第 7 节。
 
 - 刷新（2026-12-31 00:28–00:30）：`ccc index` **2s**；Rust SCIP **15s**；TS SCIP **4s**；`node tools/arch-index/build.mjs` **1s** → **94 功能点 / 470 产物 / 714 文件 / 7,434 符号 / 39,571 引用 / 1,629 文件引用边 / 0 警告**；`scip-cli reindex` 15s + `health.mjs` 生成健康快照。
 - 查询：`query.mjs feature BRW-10` 返回规范/夹具/单元/集成与 **23 个规范提及源文件**，5 项产物检查全部 OK；`impact web/src/global-search/index.ts` 反向依赖仅 `web/src/app.ts`，出向 `view.ts`(37)/`modal.ts`(12)/`island-events.ts`(3)/`layers.ts`(3)；`impact src/server/search.rs` 反向为单元测试、4 个子模块与 `server.rs`。输出见 [`architecture-index/`](../evidence/2026-12-30/global-search/architecture-index/README.md)。
@@ -87,3 +89,14 @@
 - 跨层契约只固定预算/防抖常量与不可运行时覆盖；DOM/文案由浏览器集成与 UI 单元断言覆盖。`.gs-*` 命名与旧 `search-*` 负向断言兼容；CSS 跨层覆盖预算 596（含 2 处 `100vh→100dvh` 回退）。
 - 工作流：架构健康快照是静态线索（Rust 3 组文件环等待核对），不是本次修复范围；`workflow-analysis.md` 的 B2（重模块拆分/更细并行）、B3（去固定等待）、B7（计数单一来源回填）等未落地；CI `--jobs 3` 与 Linux/Windows 行为尚未在 GitHub 实际运行（未 push）。
 - 本批次未 push、未开 PR；无发布/版本号变更。后续如需交付 GitHub，按 `AGENTS.md` 第 8 条一次推齐并观察最终 head 一轮 CI。
+
+## 7. 复盘修正：索引工作流实际使用与范围（2026-12-31 晚）
+
+用户复核时指出「`ccc search` 搜出来大多是文档/测试」。核对后确认这不是误用，而是当时索引配置与表述的问题：
+
+- **原任务实际使用情况**：`arch-impact-284.md` 自述基于 `gh issue`、架构文档、规范、源码/测试定点核对，全文无 CocoIndex/SCIP/`query.mjs` 引用；`workflow-analysis.md` 来自 `.logs/run-all*.log` 与 GitHub Actions API，索引只作为后台负载出现；留痕的 `feature`/`impact`/健康快照查询是**实现完成后**（00:28–00:30）补的证据。没有一次索引查询用于实现前的落点/影响面决策。
+- **索引构成**：旧 CocoIndex 索引 713 文件 / 11,590 chunks 中测试 6,946（60.0%）、文档 1,782（15.4%）、生产代码仅 2,654（22.9%）；默认搜索被文档/测试占据。
+- **语言**：全局 embedding 为英文模型 `Snowflake/snowflake-arctic-embed-xs`；中文查询即使 `--path 'src/**'` 也退化到 `settings_help.rs` 的中文帮助文案，不可用。
+- **已修正**：[`tools/arch-index/cocoindex.settings.yml`](../../../tools/arch-index/cocoindex.settings.yml) 改为只索引生产/工具代码（`src/**/*.rs`、`build.rs`、`web/src/**/*.{ts,tsx,css}`、`web/build.mjs`、`scripts/**`、`tools/**/*.{mjs,py,sh}`）→ **212 文件 / 2,736 chunks**；不改模型，固定用英文/代码关键词查询；`tools/arch-index/README.md`、`build.mjs` 覆盖说明与 AGENTS 的索引辅助开发规则同步；查询验证记录见 [`architecture-index/code-search-pilot.txt`](../evidence/2026-12-30/global-search/architecture-index/code-search-pilot.txt)（10 组英文查询 top-5 全为生产代码；中文负对照；#284 集成点回放；`feature`/`impact`/`rdeps`；单次查询约 200ms）。
+- **未验证/后续**：这套流程在下一个真实改动中的端到端收益（是否真的减少通读/grep、是否漏影响面）。下一次真实改动按 `tools/arch-index/README.md` 的“推荐开发循环”使用并记录；若无增益则降级/移除 CocoIndex，保留 SCIP + 功能关系库 + `rg`。
+- **结论**：原目标中「验证 CocoIndex + SCIP 驱动流程」这一项**未完成**，之前把“工具能运行”写成“流程已验证”不准确；`dev-fast`、`run-all` 计时/并行度、CI `--jobs 3`、`perf-search` 等开发流程提速来自日志/CI 数据分析，已实际计时验证，不受此影响。

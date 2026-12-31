@@ -43,7 +43,7 @@
 | 2026-12-30 | 运行单元设置页动态状态与文件唯一来源（停止态可打开/只保存；设置进程不监听主锁；`restart_code` 防误重启；TLS「当前监听」状态行移除；Rust 628 passed / 0 failed / 1 ignored；10517 断言；契约 67；分支行 1628） | [2026-12-30-settings-offline-lifecycle.md](2026-12-30-settings-offline-lifecycle.md) | [evidence/2026-12-30/settings-offline-lifecycle/](../evidence/2026-12-30/settings-offline-lifecycle/) |
 | 2026-12-30 | 设置页字体层级重设计（方案 B：24/22/18/14/13/12；卡片/分组标题 18/600、卡片行标签 14、路径 13 等宽、帮助正文/事实值 14、次要信息 12；SET-05 新增真实浏览器字号断言；Rust 628 passed / 0 failed / 1 ignored；10520 断言；契约 67；分支行 1629） | [2026-12-30-settings-typography.md](2026-12-30-settings-typography.md) | [evidence/2026-12-30/settings-typography/](../evidence/2026-12-30/settings-typography/) |
 | 2026-12-30 | PR #288 CI 修复：PLG-09 失败根因为 `source` 岛 `when: visible` 异步挂载、`clickFormat` 早于处理器绑定；`clickFormat` 先等 `window.__miradorIslands.mounted.includes('source')`（plugins 910/0；CI 重跑全绿；Rust 628；10520 断言；分支行 1629） | [2026-12-30-pr-ci-fixes.md](2026-12-30-pr-ci-fixes.md) | [evidence/2026-12-30/pr-ci-fixes/](../evidence/2026-12-30/pr-ci-fixes/) |
-| 2026-12-31 | 全局搜索 Issue #284（BRW-10 服务端+前端+浏览器集成）+ 索引驱动工作流与开发流程提速（Rust 645/1 ignored；94 features / 10621 assertions；契约 69；分支行 1659；文档链接 2776；全量 191s/3 jobs（最终复跑）） | [2026-12-31-global-search.md](2026-12-31-global-search.md) | [evidence/2026-12-30/global-search/](../evidence/2026-12-30/global-search/) |
+| 2026-12-31 | 全局搜索 Issue #284（BRW-10 服务端+前端+浏览器集成）+ 索引工具链与开发流程提速（Rust 645/1 ignored；94 features / 10621 assertions；契约 69；分支行 1659；文档链接 2782；全量 191s/3 jobs（最终复跑）；索引流程复盘修正见报告第 7 节） | [2026-12-31-global-search.md](2026-12-31-global-search.md) | [evidence/2026-12-30/global-search/](../evidence/2026-12-30/global-search/) |
 
 ## 报告格式
 

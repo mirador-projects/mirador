@@ -1,18 +1,26 @@
 # 架构索引与影响分析工具（arch-index）
 
-这是一套本地可复现的“索引驱动开发”工作流，用于在 mirador 这种多模块仓库里**少读代码、快速定位、精确看影响面**。所有生成物都在 `.cocoindex_code/`（已 gitignore），不会改变应用构建、CI 或交付产物；本目录只保存可入库的配置模板、脚本与说明。
+这是一套本地可复现的“索引辅助开发”工作流，用于在 mirador 这种多模块仓库里**少读代码、快速定位、精确看影响面**。CocoIndex 只做生产代码的候选召回，精确影响面靠 SCIP/关系库，文档与测试靠功能关系表与 `rg`。所有生成物都在 `.cocoindex_code/`（已 gitignore），不会改变应用构建、CI 或交付产物；本目录只保存可入库的配置模板、脚本与说明。
 
 ## 三层索引
 
 | 层 | 位置 | 作用 | 刷新 |
 |---|---|---|---|
-| CocoIndex（语义检索） | `.cocoindex_code/settings.yml` + `target_sqlite.db` | 口语化/概念 → 候选代码块；覆盖 Rust、TS/TSX、CSS、JS、文档、测试、夹具 README | `ccc index`（增量，秒级） |
+| CocoIndex（语义检索） | `.cocoindex_code/settings.yml` + `target_sqlite.db` | 英文/代码关键词 → **生产代码候选**（`src/`、`web/src/`、`build.rs`、`web/build.mjs`、`scripts/`、`tools/`；**不含文档、测试、夹具**） | `ccc index`（增量，秒级） |
 | SCIP（精确符号） | `.cocoindex_code/rust.scip` + `.cocoindex_code/web.scip` | Rust 与 TS/TSX 的定义、引用、实现、文件依赖；由 `build.mjs` 合并进关系库 | 见“刷新” |
 | 功能关系库（确定性） | `.cocoindex_code/architecture/architecture.db` + `features.jsonl` + `ARCHITECTURE_INDEX.md` | 功能点 ↔ 规范/夹具/单元/集成；文件 ↔ 符号/引用/依赖；规范提到的源文件 | `node tools/arch-index/build.mjs` |
 
 **AI 阅读入口**：每次刷新后先读 `.cocoindex_code/architecture/ARCHITECTURE_INDEX.md`（短小、含覆盖边界与查询配方）；需要细节时用 `query.mjs` 查 SQLite，不要把整库内容塞进上下文。`features.jsonl` 每行一个功能点，适合 `grep`/逐行读取。
 
-关系表**不靠语义猜测**：功能点→夹具/单测/集成来自 `tests/feature-taxonomy.json` + 规范 frontmatter + 集成模块导出的 `features` + `tests/support/layout.mjs`（与 `tests/check-feature-map.mjs` 同一套规则）；夹具 `root/` 数据不进语义索引，按关系表路径直接读；夹具 README 会进语义索引。
+关系表**不靠语义猜测**：功能点→夹具/单测/集成来自 `tests/feature-taxonomy.json` + 规范 frontmatter + 集成模块导出的 `features` + `tests/support/layout.mjs`（与 `tests/check-feature-map.mjs` 同一套规则）；夹具 `root/` 数据、夹具 README、规范与测试**都不进语义索引**，按关系表路径直接读。
+
+## 2026-12-31 复核修正（重要）
+
+- **旧配置的问题**：最初 CocoIndex 把 `**/*.md`、`tests/**`、夹具 README 也纳入，索引 713 文件 / 11,590 chunks 中测试占 6,946（60.0%）、文档占 1,782（15.4%）、生产代码仅 2,654（22.9%）；且全局 embedding 是英文模型（`Snowflake/snowflake-arctic-embed-xs`），中文查询会退化到中文帮助文案/文档。结果默认 `ccc search` 大多是文档/测试，中文查询基本不可用。
+- **#284 实际使用情况**：实现前的 [`arch-impact-284.md`](../../docs/testing/evidence/2026-12-30/global-search/architecture-index/arch-impact-284.md) 是**直接阅读源码/规范**完成的人工分析，没有使用 CocoIndex/SCIP；索引查询（`feature`/`impact`/健康快照）是完成后补的证据。此前“索引工作流已落地并验证”的表述过度：只验证了工具能建/能查（机械验证），没有验证流程真的驱动了开发。
+- **修正**：`cocoindex.settings.yml` 收窄为**只索引生产/工具代码**（`src/**/*.rs`、`build.rs`、`web/src/**/*.{ts,tsx,css}`、`web/build.mjs`、`scripts/**`、`tools/**/*.{mjs,py,sh}`）→ **212 文件 / 2,736 chunks**；不改 embedding 模型，**查询固定用英文/代码关键词**（中文查询不用；不需要用户参与）。
+- **验证**：10 组英文查询（search/scan、settings save rollback、topbar tooltip、root validation、media viewer、archive unlock、island runtime、dirzip、format route、highlight css）top-5 全部是生产代码且相关；中文负对照（全局搜索/设置 保存 回滚/顶栏 提示）退化到无关文件，故固定英文查询；#284 集成点回放能命中 `modal.ts`/`layers.ts`、`app.ts`、`page.rs`、`url.rs`、`global-search/index.ts` 等（路由/符号类需配合 `query.mjs`/`rg`）。原始输出见 [`code-search-pilot.txt`](../../docs/testing/evidence/2026-12-30/global-search/architecture-index/code-search-pilot.txt)。
+- **仍然待验证**：这套流程在下一个真实改动中的端到端效果（是否真的减少通读/grep、是否漏影响面）。下一次真实改动按下面“推荐开发循环”使用并记录；若语义搜索仍无增益，就降级/移除 CocoIndex，保留 SCIP + 功能关系库 + `rg`。
 
 ## 前置条件
 
@@ -26,7 +34,7 @@
 ## 已验证环境
 
 - macOS arm64（Apple Silicon）；Node 22.22.3；Rust 1.101.0 + rust-analyzer 1.101.0。
-- cocoindex-code 0.2.45（cocoindex 1.4.1，本地 embedding `Snowflake/snowflake-arctic-embed-xs`）；scip-typescript 0.6.2（命令固定版本）；scip CLI 0.8.1（由 scip-cli 自动下载）；scip-cli 3.4.1。
+- cocoindex-code 0.2.45（cocoindex 1.4.1，本地 embedding `Snowflake/snowflake-arctic-embed-xs`——英文模型，**查询用英文/代码关键词**）；scip-typescript 0.6.2（命令固定版本）；scip CLI 0.8.1（由 scip-cli 自动下载）；scip-cli 3.4.1。
 - `setup.sh` 以 Node 22+ 的 `node:sqlite` 建关系库；Linux/Windows 同样只需替换 `scip` 二进制。
 
 ## 快速开始（另一台机器）
@@ -41,6 +49,8 @@ bash tools/arch-index/setup.sh
 ```
 
 `setup.sh --quick` 跳过 SCIP 重新生成，只做增量 CocoIndex 与关系库重建（已有 `.scip` 时用）。
+
+已有旧范围 `.cocoindex_code/settings.yml`（含文档/测试）的机器：`FORCE_CONFIG=1 bash tools/arch-index/setup.sh --quick`（或手动 `cp tools/arch-index/cocoindex.settings.yml .cocoindex_code/settings.yml && ccc index`）；`ccc index` 会移除旧文档/测试 chunks。
 
 ## 手动步骤（与 setup.sh 等价）
 
@@ -64,16 +74,28 @@ node tools/arch-index/build.mjs
 
 | 改动类型 | 建议命令 | 说明 |
 |---|---|---|
-| 改代码/文档/测试 | `ccc index` + `node tools/arch-index/build.mjs` | CocoIndex 增量秒级；关系库约 2–4s，但符号/引用沿用上次 SCIP（新增/改名符号需重生成 SCIP） |
+| 改生产/工具代码 | `ccc index` + `node tools/arch-index/build.mjs` | CocoIndex 只索引生产/工具代码，增量秒级；关系库约 1–4s，符号/引用沿用上次 SCIP（新增/改名符号需重生成 SCIP） |
+| 只改文档/测试/规范 | 无需 `ccc index`（不在语义索引）；必要时 `node tools/arch-index/build.mjs` | 文档/测试通过功能关系表、`query.mjs feature/impact`、`rg` 定位；改规范 frontmatter/夹具/集成导出时重建关系库 |
 | 改结构、符号、增删文件 | 先重生成 Rust/TS SCIP，再 `node tools/arch-index/build.mjs` | Rust ~37s，TS ~2s；建议在开始架构影响分析/提交前做 |
 | 改功能树/规范 frontmatter/夹具/集成模块 | `node tools/arch-index/build.mjs` + `node tests/check-feature-map.mjs` | 关系地图与门禁同源；`build.mjs` 会把不一致写入警告并展示在入口 |
 | 只查问题 | `node tools/arch-index/query.mjs ...` | 不修改任何文件 |
 
+## 推荐开发循环（AI 自用）
+
+1. **需求 → 功能点**：`node tools/arch-index/query.mjs feature <ID>`，直接拿到规范、夹具、单测、集成与规范提及源文件，不凭记忆猜。
+2. **不知道落在哪个文件 → 语义候选**：`ccc search "<英文/代码关键词>" --limit 5`（只返回生产代码；当前英文模型，中文查询不可用；已知范围时加 `--path`/`--lang`）。
+3. **已知文件/符号 → 精确影响面**：`query.mjs impact <path|symbol>`、`rdeps`、`refs`、`symbol`、`symbols`（SCIP + 功能关系，含测试与规范关联）。
+4. **精确字面量 / 旧 token / 文档与测试文本**：用 `rg`；规范先 `query.mjs feature` 定位再读，语义搜索不负责精确。
+5. **只读候选文件**，与规范/测试对照，不通读全仓。
+6. **改完刷新**：`ccc index`（增量）+ `build.mjs`；改符号/结构时重生成 SCIP；跑局部与全量门禁。
+7. **诚实记录**：在真实任务里记录“索引是否找到候选、是否漏、耗时”；无效的工具项降级或移除，不写“已验证”。
+
 ## 查询配方
 
 ```bash
-# 1. 口语化/概念 → 候选（语义）
-ccc search "设置页保存并重启" --limit 5
+# 1. 英文/代码关键词 → 生产代码候选（语义；当前英文模型，中文查询不可用）
+ccc search "settings save rollback" --limit 5
+ccc search "topbar title tooltip" --path 'web/src/**' --limit 5
 
 # 2. 文件影响面（正/反向引用、定义符号、相关功能点）
 node tools/arch-index/query.mjs impact src/server/url.rs
@@ -93,6 +115,9 @@ node tools/arch-index/query.mjs artifact tests/integration/browse/search.mjs
 # 5. 任意 SQL / JSON 输出
 node tools/arch-index/query.mjs sql "SELECT id,title FROM features WHERE category='browse'"
 node tools/arch-index/query.mjs impact src/server/url.rs --json
+
+# 6. 文档/测试文本与精确字面量（CocoIndex 不含文档/测试）
+rg -n "根保留名|_search" docs/features tests | head
 ```
 
 架构健康/冗余扫描（SCIP 静态线索，需按输出提醒逐条人工核对；Rust 在仓库根运行，TS 在 `web/` 运行）：
@@ -107,8 +132,9 @@ scip-cli analyze --limit 40 --per-check-limit 5
 
 ## 覆盖与已知边界
 
-- SCIP 覆盖 Rust（含单元测试目标）与 `web/` TS/TSX；**CSS/HTML/Markdown/JSON 没有符号图**；`tests/integration/*.mjs` 不在 SCIP 中，由 CocoIndex + 功能关系表关联。
-- CocoIndex 范围排除了夹具 `root/` 数据、`docs/testing/evidence|reports`、`assets/`、`examples/`、`format-tools/`、`CHANGELOG.md` 等噪声；夹具 README、规范、测试代码在内。
+- SCIP 覆盖 Rust（含单元测试目标）与 `web/` TS/TSX；**CSS/HTML/Markdown/JSON 没有符号图**；`tests/integration/*.mjs` 不在 SCIP 中，由功能关系表关联。
+- CocoIndex **只覆盖生产/工具代码**（`src/`、`web/src/`、`build.rs`、`web/build.mjs`、`scripts/`、`tools/`）；文档（`docs/**`、`**/*.md`）、测试（`tests/**`）、夹具 README 一律不进语义索引，由功能关系表 + `query.mjs feature/impact` + `rg` 覆盖。
+- 语义搜索只负责“候选”；精确符号/引用/影响面走 SCIP（`query.mjs`），精确字面量与文档/测试文本走 `rg`。中文查询在当前英文 embedding 下不可用，固定用英文/代码关键词。
 - 文件引用边只统计“本地定义符号”的跨文件引用；不含外部 crate/std、动态调用、宏展开不到的路径。Rust SCIP 生成日志里可能出现匿名定义告警但退出码为 0，关键结论仍要用源码/测试核对。
 - 关系库的“规范提到的源文件”来自规范正文中的路径正则，属于提示性线索，不保证完备；权威关系是规范 frontmatter/集成模块/夹具布局与 `check-feature-map`。
 - CocoIndex 模型与 SCIP 均在本机运行；`.cocoindex_code/` 不含业务密钥，但包含索引数据，因此不入库；换机按本文重建即可。
@@ -117,4 +143,5 @@ scip-cli analyze --limit 40 --per-check-limit 5
 ## 与仓库规则的关系
 
 - 遵循 `AGENTS.md`：功能变化仍更新四件套（规范/夹具/单元/集成）、运行局部与全量验收。
-- 本工具用于在动手前快速做架构影响分析（找落点、影响面、相关夹具/测试），以及在大改动后快速重建索引地图；不会自动修改代码。
+- 本工具用于在动手前找落点、影响面与相关夹具/测试，以及在大改动后重建索引地图；不会自动修改代码。
+- 2026-12-31 复核后：不再把“工具能运行”写成“流程已验证”；CocoIndex 代码专用范围与英文查询已实测，端到端开发流程收益待下一个真实改动检验（见“2026-12-31 复核修正”）。

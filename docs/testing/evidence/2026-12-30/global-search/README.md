@@ -12,7 +12,7 @@
 - [`implementation/layout-check.json`](implementation/layout-check.json)：195 项检查（全部通过）与 28 条实测记录。
 - [`implementation/run-all-summary.txt`](implementation/run-all-summary.txt)：2026-12-31 全量验收关键行摘要（最终复跑 191s / 3 jobs / 94 features / 10,621 assertions）。
 - [`implementation/perf-search.log`](implementation/perf-search.log)：`tests/perf-search.mjs` 基准输出（1,002 文件 28ms/20ms；5,000 文件预算 96ms）。
-- [`architecture-index/README.md`](architecture-index/README.md)：CocoIndex + SCIP 架构影响分析、开发流程耗时分析、索引刷新记录、查询输出与健康快照（`arch-impact-284.md`、`workflow-analysis.md`、`health-snapshot.md`、`feature-brw10.txt`、`impact-*.txt`）。
+- [`architecture-index/README.md`](architecture-index/README.md)：架构影响分析、开发流程耗时分析、索引刷新记录、查询输出、健康快照与 2026-12-31 晚索引工作流复核修正（`arch-impact-284.md`、`workflow-analysis.md`、`health-snapshot.md`、`feature-brw10.txt`、`impact-*.txt`、`code-search-pilot.txt`）。
 
 ### 原型与文案文件
 
@@ -30,7 +30,7 @@
 ## 实现后证据（2026-12-31）
 
 - 命令：`node docs/testing/evidence/2026-12-30/global-search/implementation/build.mjs` → **25 张 PNG、195 项检查全部通过**（`implementation/layout-check.json`）。
-- 全量验收：`MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`（最终复跑 191s）；Rust 645 passed / 1 ignored；94 features / 10,621 assertions；契约 69；分支行 1659；文档链接 2776；实现后证据与报告见 [`implementation/README.md`](implementation/README.md) 与 [`reports/2026-12-31-global-search.md`](../../../reports/2026-12-31-global-search.md)。
+- 全量验收：`MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`（最终复跑 191s）；Rust 645 passed / 1 ignored；94 features / 10,621 assertions；契约 69；分支行 1659；文档链接 2776（全量时刻；索引工作流复盘后 2782）；实现后证据与报告见 [`implementation/README.md`](implementation/README.md) 与 [`reports/2026-12-31-global-search.md`](../../../reports/2026-12-31-global-search.md)。
 - 覆盖状态：桌面入口 tooltip/空/加载/结果/键盘选择/无结果/失败+重试/深色/部分结果；移动 390 入口/空/加载/结果/键盘选择/无结果/失败/深色/部分结果；移动 320 入口/空/加载/结果/无结果/失败/部分结果。
 - 实测布局：桌面对话框 720px 宽、顶 80px、最大高 780px；移动全屏；关闭按钮桌面 40×40、移动 44×44；移动输入框 16px；无横向溢出；`Esc`/关闭按钮恢复焦点到触发按钮；部分结果 50 文件（55 命中）且无重试。
 - 实现与原型差异仅在类名 `search-*`→`gs-*` 与范围说明按审核保留「当前目录」；视觉、DOM 语义与文案一致。

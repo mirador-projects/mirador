@@ -232,7 +232,7 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 
 - 报告：[`reports/2026-12-30-pr-ci-fixes.md`](reports/2026-12-30-pr-ci-fixes.md)
 - 证据：[`evidence/2026-12-30/pr-ci-fixes/`](evidence/2026-12-30/pr-ci-fixes/)（首轮失败摘录、本地复跑日志、CI 重跑结果）
-2026-12-31 全局搜索 Issue #284 与索引驱动开发工作流（BRW-10 服务端 `/_search` + 顶栏入口/搜索浮层/`search.css`/键盘/无障碍/移动端 + 浏览器级集成；CocoIndex+SCIP 三层索引、影响分析、`dev-fast`、`run-all` 计时/并行度、CI `--jobs 3`、`perf-search`；`ALL LOCAL CHECKS PASSED`；Rust 645 passed / 0 failed / 1 ignored；94 features / 10621 assertions；源码契约 69；分支行 1659；文档链接 2776；生产 204/测试 294/函数 2460；全量 191s/3 jobs（最终复跑））：
+2026-12-31 全局搜索 Issue #284 与索引工具链/开发流程提速（BRW-10 服务端 `/_search` + 顶栏入口/搜索浮层/`search.css`/键盘/无障碍/移动端 + 浏览器级集成；CocoIndex+SCIP+功能关系三层索引（CocoIndex 已收窄为只索引生产代码；流程使用复盘修正见报告）、影响分析、`dev-fast`、`run-all` 计时/并行度、CI `--jobs 3`、`perf-search`；`ALL LOCAL CHECKS PASSED`；Rust 645 passed / 0 failed / 1 ignored；94 features / 10621 assertions；源码契约 69；分支行 1659；文档链接 2782；生产 204/测试 294/函数 2460；全量 191s/3 jobs（最终复跑））：
 
 - 报告：[`reports/2026-12-31-global-search.md`](reports/2026-12-31-global-search.md)
 - 证据：[`evidence/2026-12-30/global-search/`](evidence/2026-12-30/global-search/)（实现前原型 21 张 + 文案清单与审核结论、实现后 25 张真实浏览器截图/195 项检查、架构影响与开发流程分析、索引查询与健康快照、perf-search 与全量摘要）

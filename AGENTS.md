@@ -28,11 +28,13 @@
 
 提交信息与文档用中文，提交前缀 `feat:`/`fix:`/`docs:`/`refactor:`/`style:`/`test:`/`chore:`。
 
-## 索引辅助开发（本地可选，见 `tools/arch-index/README.md`）
+## 索引辅助开发（本地自用工作流，见 `tools/arch-index/README.md`）
 
+- 三层分工：CocoIndex（**只索引生产/工具代码**，英文/代码关键词 → 候选文件）→ SCIP/关系库（精确定义、引用、影响面，含测试）→ 功能关系表（功能点 ↔ 规范/夹具/单测/集成）。`docs/`、`tests/`、夹具 README **不进 CocoIndex**。
 - 本地持久化：`.cocoindex_code/`（已 gitignore）保存 CocoIndex 语义索引、`rust.scip`/`web.scip` 与 `architecture.db`；生成物不入库，工具与配置模板在 `tools/arch-index/`。
-- 开始改动前：`ccc search "<口语化问题>" --limit 5` 找候选，再用 `node tools/arch-index/query.mjs impact <文件/符号>`、`feature <ID>`、`fixture <路径>` 查影响面与夹具/测试关系；不要凭记忆猜文件。
-- 改动后：`ccc index`（增量）；结构/符号变化重生成 SCIP（命令见 `tools/arch-index/README.md`）；`node tools/arch-index/query.mjs refresh` 重建关系库。功能点/夹具关系以 `tests/check-feature-map.mjs` 为准。
+- 开始改动前（不要凭记忆猜、不要先通读全仓）：需求 → `node tools/arch-index/query.mjs feature <ID>` 拿规范/夹具/测试/源文件；不知道落点时 `ccc search "<英文/代码关键词>" --limit 5`（当前英文 embedding，**中文查询不可用**；必要时 `--path`/`--lang`）；已知文件/符号 → `query.mjs impact|rdeps|refs|symbol`；精确字面量/文档/测试文本 → `rg`。只读候选文件。
+- 改动后：`ccc index`（增量，只处理生产/工具代码）；结构/符号变化重生成 SCIP（命令见 `tools/arch-index/README.md`）；`node tools/arch-index/build.mjs` 重建关系库。功能点/夹具关系以 `tests/check-feature-map.mjs` 为准。
+- 真实任务中记录索引是否找到候选/漏项/耗时；无增益的工具项降级或移除，不把“工具能跑”写成“流程已验证”（背景见 `tools/arch-index/README.md` 的 2026-12-31 复核修正）。
 - 新机器：`bash tools/arch-index/setup.sh`。索引是本地辅助，不替代四件套、规范与 `tests/run-all.sh` 门禁。
 
 ## 功能树与测试产物（唯一口径）
@@ -67,7 +69,7 @@
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
-- **当前基线（截至 2026-12-31 BRW-10 全局搜索实现（服务端 + 前端 + 浏览器集成）+ 索引驱动工作流全量）**：Rust **645 passed / 0 failed / 1 ignored**；**94 features / 10621 assertions**；**1659** 分支行；**2776** 文档链接（`node tests/check-doc-links.mjs`；全量运行时刻 2734，报告/索引/证据登记后为 2776）；源码契约 **69** 项；代码规模 生产 **204** 文件 / 测试 **294** 文件 / 生产函数 **2460**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 191s，功能集成 165s；前端实现前 4 并发 187s；本批次另有 212s 首次全绿与 1 次 SET-07 偶发失败后修复复跑，见报告）。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **当前基线（截至 2026-12-31 BRW-10 全局搜索实现（服务端 + 前端 + 浏览器集成）+ 索引工具链（CocoIndex 只索引生产代码）与开发流程提速；全量验收；索引流程复盘修正见报告第 7 节）**：Rust **645 passed / 0 failed / 1 ignored**；**94 features / 10621 assertions**；**1659** 分支行；**2782** 文档链接（`node tests/check-doc-links.mjs`；全量运行时刻 2776，索引工作流复盘/证据更新后为 2782）；源码契约 **69** 项；代码规模 生产 **204** 文件 / 测试 **294** 文件 / 生产函数 **2460**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 191s，功能集成 165s；前端实现前 4 并发 187s；本批次另有 212s 首次全绿与 1 次 SET-07 偶发失败后修复复跑，见报告）。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 
