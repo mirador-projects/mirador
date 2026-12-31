@@ -1,0 +1,4 @@
+2026-12-31 全局搜索分页 并行稳定性复跑（BRW-10 + UI-01 UI-02 UI-09 UI-13 DLV-05，--jobs 3）
+trial1: BRW-10 + UI-01 UI-02 UI-09 UI-13 DLV-05 --jobs 3 → EXIT 0; [BRW-10] PASS=129 FAIL=0; Features: 6  assertions: 403 passed, 0 failed, 0 with zero assertions, 0 failed; Elapsed: 24.6s
+trial2: BRW-10 + UI-01 UI-02 UI-09 UI-13 DLV-05 --jobs 3 → EXIT 0; [BRW-10] PASS=129 FAIL=0; Features: 6  assertions: 403 passed, 0 failed, 0 with zero assertions, 0 failed; Elapsed: 26.3s
+trial3: BRW-10 + UI-01 UI-02 UI-09 UI-13 DLV-05 --jobs 3 → EXIT 0; [BRW-10] PASS=129 FAIL=0; Features: 6  assertions: 403 passed, 0 failed, 0 with zero assertions, 0 failed; Elapsed: 26.4s

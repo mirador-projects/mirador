@@ -1,0 +1,94 @@
+{
+  "generatedAt": "2026-12-31T13:25:34.604Z",
+  "query": "pagehitneedle",
+  "total": 15,
+  "failed": 0,
+  "screenshots": [
+    "desktop-01-default-3-lines.png",
+    "desktop-02-expanded-all.png",
+    "desktop-03-loading.png",
+    "desktop-04-end.png",
+    "desktop-05-error-retry.png",
+    "desktop-06-directory-listing.png",
+    "desktop-07-dark.png",
+    "mobile-390-01-page1.png",
+    "mobile-320-01-end.png"
+  ],
+  "checks": [
+    {
+      "name": "first page: 50 files, 已显示 50 个文件",
+      "ok": true,
+      "detail": "{\"summary\":\"已显示 50 个文件\",\"files\":50}"
+    },
+    {
+      "name": "no load-more button / no pagination row in the idle state",
+      "ok": true,
+      "detail": "{\"loadMoreButtons\":0,\"wrapHidden\":true}"
+    },
+    {
+      "name": "no line-count badge (N 行) anywhere",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "default 3 matched lines with 展开全部 after line 3 and 3 collapsed extras (6 matches)",
+      "ok": true,
+      "detail": "{\"visible\":3,\"hidden\":3,\"expand\":\"展开全部\"}"
+    },
+    {
+      "name": "file header links to parent directory (/) and is labelled 所在目录; content line keeps source #L",
+      "ok": true,
+      "detail": "{\"label\":\"打开 m-00.txt 所在目录\",\"href\":\"/\",\"line\":\"/m-00.txt#L1\"}"
+    },
+    {
+      "name": "105 DOM options / 102 selectable / 3 hidden; first selected",
+      "ok": true,
+      "detail": "{\"options\":105,\"visible\":102,\"hidden\":3}"
+    },
+    {
+      "name": "展开全部 shows all 6 matched lines with 收起 at the end of the group, 105 selectable, aria-activedescendant kept",
+      "ok": true,
+      "detail": "{\"visible\":6,\"expand\":\"收起\",\"visibleOptions\":105,\"active\":\"gs-opt-1\"}"
+    },
+    {
+      "name": "loading: transient spinner + 正在加载更多…, aria-busy, no button, retry hidden, 50 files kept",
+      "ok": true,
+      "detail": "{\"status\":\"正在加载更多…\",\"busy\":\"true\",\"buttons\":0,\"files\":50}"
+    },
+    {
+      "name": "scroll auto-load: 55 files, 已显示全部 55 个文件, status row hidden, no button",
+      "ok": true,
+      "detail": "{\"summary\":\"已显示全部 55 个文件\",\"files\":55,\"wrapHidden\":true}"
+    },
+    {
+      "name": "failed auto-load: keeps 50 files, shows 加载更多失败，请重试 + 重试, no button, focus stays in input",
+      "ok": true,
+      "detail": "{\"files\":50,\"retry\":\"重试\",\"focus\":\"gs-input\",\"busy\":\"\"}"
+    },
+    {
+      "name": "重试 recovers to 55 files and hides the error row",
+      "ok": true,
+      "detail": "{\"files\":55,\"wrapHidden\":true}"
+    },
+    {
+      "name": "file header opens the parent directory, scrolls the far-down file row into view and highlights it (not the file)",
+      "ok": true,
+      "detail": "{\"path\":\"/\",\"hasSource\":false,\"overlay\":false,\"highlighted\":true,\"visible\":true,\"scrollTop\":2592,\"record\":null}"
+    },
+    {
+      "name": "the directory return highlight clears after its flash window",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mobile 390: 44px 展开全部, no load-more button, no horizontal overflow",
+      "ok": true,
+      "detail": "{\"expandHeight\":44,\"buttons\":0,\"overflow\":false}"
+    },
+    {
+      "name": "mobile 320: scroll auto-load to 55 files, status row hidden, no overflow",
+      "ok": true,
+      "detail": "{\"files\":55,\"wrapHidden\":true,\"buttons\":0,\"width\":320,\"innerWidth\":320}"
+    }
+  ]
+}

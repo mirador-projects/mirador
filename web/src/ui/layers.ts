@@ -114,6 +114,11 @@ export function closeTopLayer(reason: DismissReason = 'escape'): boolean {
   return true;
 }
 
+/** Whether any floating layer (popover, menu or custom modal) is open. */
+export function hasOpenLayer(): boolean {
+  return layers.length > 0;
+}
+
 /** Id of the topmost open layer whose trigger/panel contains `target`. */
 export function layerIdContaining(target: Node): string | undefined {
   for (let index = layers.length - 1; index >= 0; index -= 1) {

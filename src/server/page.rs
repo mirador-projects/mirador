@@ -652,6 +652,17 @@ pub(super) fn topbar_html(
     let home_href = root
         .map(|root| root.urls.root_home())
         .unwrap_or_else(|| "/");
+    // Document-level global search entry (BRW-10). Rootless site-level pages
+    // have no topbar search; the service is mounted by app.ts on main pages.
+    let search = if root.is_some() {
+        format!(
+            "<button class=\"icon-btn gs-trigger\" id=\"gs-trigger\" type=\"button\" data-gs-trigger \
+             aria-label=\"搜索\" data-tip=\"搜索\" aria-haspopup=\"dialog\" aria-expanded=\"false\">{}</button>",
+            icon("search")
+        )
+    } else {
+        String::new()
+    };
     let appearance = appearance_pop_html(palette_options);
     format!(
         "<header class=\"topbar\">\
@@ -659,12 +670,13 @@ pub(super) fn topbar_html(
          <a class=\"icon-btn brand\" href=\"{home_href}\" aria-label=\"返回首页\" data-tip=\"返回首页\" data-loading-scene=\"generic\">{home}</a>\
          {nav}\
          {topbar_title}\
-         <div class=\"topbar-actions\">{appearance}{instance_info}</div>\
+         <div class=\"topbar-actions\">{search}{appearance}{instance_info}</div>\
          </header>",
         roots_back = roots_back,
         home_href = escape_html(home_href),
         home = icon("house"),
         nav = nav,
+        search = search,
         appearance = appearance,
     )
 }

@@ -44,6 +44,7 @@ mod page_icon;
 mod paths;
 mod root_page;
 mod routing;
+pub mod search;
 mod settings_help;
 mod settings_runtime;
 mod settings_ui;
@@ -55,6 +56,7 @@ pub use boot::run;
 use format_route::format_source;
 use nav::nav;
 use routing::handle;
+use search::search;
 pub use settings_ui::{
     GLOBAL_SETTINGS_CODE, global_settings_app, run_global_settings_process, run_settings_process,
     settings_app,
@@ -255,15 +257,19 @@ pub fn app(state: AppState) -> Router {
     let mut routes = Router::new()
         .route("/_format", any(format_source))
         .route("/_nav", get(nav))
+        .route("/_search", get(search))
         .route("/_archive", any(archive_unlock::archive_unlock_route));
     if !state.roots.is_single() {
         // Root-scoped internal endpoints exist only for multi-root profiles;
         // single-root routing keeps exactly the origin-level paths above (a
         // real `/<dir>/_nav` keeps its previous ordinary file/directory path).
-        routes = routes.route("/{root}/_nav", get(nav)).route(
-            "/{root}/_archive",
-            any(archive_unlock::archive_unlock_route),
-        );
+        routes = routes
+            .route("/{root}/_nav", get(nav))
+            .route("/{root}/_search", get(search))
+            .route(
+                "/{root}/_archive",
+                any(archive_unlock::archive_unlock_route),
+            );
     }
     asset_routes::with_main_assets(routes)
         .fallback(handle)
@@ -324,7 +330,16 @@ fn loggable_uri(uri: &Uri) -> String {
             Some((name, value)) => (name, Some(value)),
             None => (part, None),
         };
-        if name.eq_ignore_ascii_case("token") || name.eq_ignore_ascii_case("access") {
+        // Match decoded parameter names so an encoded name such as `%71`
+        // (query `q`) cannot bypass redaction. Search queries, archive tokens
+        // and access tokens always log their value as `***`.
+        let decoded_name = percent_encoding::percent_decode_str(&name.replace('+', " "))
+            .decode_utf8_lossy()
+            .to_string();
+        let sensitive = ["q", "token", "access"]
+            .iter()
+            .any(|key| decoded_name.eq_ignore_ascii_case(key));
+        if sensitive {
             redacted.push_str(name);
             redacted.push_str("=***");
         } else if let Some(value) = value {

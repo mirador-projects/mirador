@@ -156,12 +156,12 @@ check('CSS', 'app.ts imports every web/src/styles/*.css', () => {
   );
   expect(missing.length === 0, `web/src/app.ts 未导入：${missing.join(', ')}`);
 });
-check('CSS', 'app.ts imports the 15 stylesheets in the documented cascade order', () => {
+check('CSS', 'app.ts imports the 16 stylesheets in the documented cascade order', () => {
   const app = read('web/src/app.ts');
   const order = [...app.matchAll(/import\s+['"]\.\/styles\/([^'"]+)['"]/g)].map((match) => match[1]);
   const expected = [
     'tokens.css', 'base.css', 'shell.css', 'm3.css', 'm3-components.css', 'tables.css',
-    'settings.css', 'format.css', 'media.css', 'archive.css', 'palettes-dark.css',
+    'settings.css', 'format.css', 'media.css', 'archive.css', 'search.css', 'palettes-dark.css',
     'loading.css', 'skeleton.css', 'settings-help.css', 'roots.css',
   ];
   expect(
@@ -292,6 +292,301 @@ group('BRW-08 — hover preheat threshold');
 includes('BRW-08', 'web/src/islands/nav.tsx', [
   ['hover preheat delay is 150ms', 'const HOVER_DELAY = 150;'],
 ]);
+
+// ---------------------------------------------------------------------------
+// BRW-10：单一流式搜索（NDJSON）的已移除限制/分页/游标/预算/all 兼容、行级
+// item 契约、大文件分块流式读取标记与前端 300ms 防抖/增量读取/禁止滚动锚定
+// 跨层不能漂移；匹配、排序、进度/断开、文案、窗口化、恢复与重试行为由单元、
+// HTTP 与真实 Chrome 集成覆盖。前端 flat 行布局/窗口化/文案断言由 lead 在
+// 前端落地后收尾（这里只保留通用流式与负向断言）。
+// ---------------------------------------------------------------------------
+
+group('BRW-10 — single streaming search contract and explicit submit');
+check('BRW-10', 'search has no query/file/line/snippet limits, streams NDJSON with progress every 500 files and a bounded channel', () => {
+  const search = read('src/server/search.rs');
+  for (const needle of [
+    'pub const PROGRESS_EVERY_FILES: usize = 500;',
+    'const STREAM_BUFFER: usize = 16;',
+    'application/x-ndjson; charset=utf-8',
+    'Body::from_stream',
+    'tx.is_closed()',
+    '"kind": "line"',
+    '"locate": hit.locate',
+    '?raw=1#L',
+  ]) {
+    expect(search.includes(needle), `src/server/search.rs 缺少 ${needle}`);
+  }
+  for (const removed of ['MAX_QUERY_CHARS', 'MAX_FILE_BYTES', 'MAX_LINES_PER_FILE', 'SNIPPET_CHARS', 'QueryTooLong', 'query_too_long']) {
+    expect(!search.includes(removed), `src/server/search.rs 仍包含已移除的搜索限制 ${removed}`);
+  }
+  const scan = read('src/server/search/scan.rs');
+  for (const needle of [
+    'pub enum StreamHit',
+    'Entry(ScanHit)',
+    'Line(LineHit)',
+    'pub struct LineHit',
+    'pub locate: bool',
+    'fn hit(&mut self, hit: &StreamHit) -> bool',
+    'snippet::first_match',
+    'PROGRESS_EVERY_FILES',
+    'text::stream_lines',
+  ]) {
+    expect(scan.includes(needle), `src/server/search/scan.rs 缺少 ${needle}`);
+  }
+  const snippet = read('src/server/search/snippet.rs');
+  expect(snippet.includes('pub(super) fn first_match'), 'src/server/search/snippet.rs 缺少完整显示行首命中 span 的 first_match');
+  for (const removed of ['SNIPPET_CHARS', 'take_chars', '…']) {
+    expect(!snippet.includes(removed), `src/server/search/snippet.rs 仍包含已移除的 240 字符片段逻辑 ${removed}`);
+  }
+  const text = read('src/server/search/text.rs');
+  for (const needle of [
+    'encoding::detect_prefix',
+    'new_decoder_with_bom_removal',
+    'decode_to_string',
+    'CoderResult::InputEmpty',
+    'drain_lines',
+    'const READ_CHUNK: usize = encoding::DETECT_WINDOW;',
+  ]) {
+    expect(text.includes(needle), `src/server/search/text.rs 缺少分块流式读取标记 ${needle}`);
+  }
+  expect(text.includes('file.take(limit as u64).read_to_end(&mut buffer)'), 'src/server/search/text.rs 嗅探前缀读取必须保持有界');
+  for (const removed of ['MAX_FILE_BYTES', 'read_bounded']) {
+    expect(!text.includes(removed), `src/server/search/text.rs 仍包含整读/大小上限逻辑 ${removed}`);
+  }
+});
+check('BRW-10', 'pagination, cursors, file/time budgets, query_too_long and the legacy all scope stay removed', () => {
+  const files = {
+    'src/server/search.rs': read('src/server/search.rs'),
+    'src/server/search/query.rs': read('src/server/search/query.rs'),
+    'src/server/search/scan.rs': read('src/server/search/scan.rs'),
+    'src/server/search/text.rs': read('src/server/search/text.rs'),
+    'src/server/search/snippet.rs': read('src/server/search/snippet.rs'),
+  };
+  let cursorModuleExists = true;
+  try {
+    read('src/server/search/cursor.rs');
+  } catch {
+    cursorModuleExists = false;
+  }
+  expect(!cursorModuleExists, 'src/server/search/cursor.rs 必须保持删除');
+  for (const [file, source] of Object.entries(files)) {
+    for (const needle of [
+      'MAX_FILES_SCANNED',
+      'TIME_BUDGET_MS',
+      'MAX_RESULT_FILES',
+      'SearchBudget',
+      'StopReason',
+      'hasMore',
+      'nextCursor',
+      'encode_cursor',
+      'decode_cursor',
+      'parse_cursor',
+      'InvalidCursor',
+      'invalid_cursor',
+      'SearchScope::All',
+      'all' + '" =>',
+      'MAX_QUERY_CHARS',
+      'MAX_FILE_BYTES',
+      'MAX_LINES_PER_FILE',
+      'SNIPPET_CHARS',
+      'QueryTooLong',
+      'query_too_long',
+    ]) {
+      expect(!source.includes(needle), `${file} 仍包含已移除的限制/分页/预算/游标/all 符号 ${needle}`);
+    }
+  }
+  const query = files['src/server/search/query.rs'];
+  expect(query.includes('None => Ok(SearchScope::Name)'), '缺省 scope 必须是 name');
+  expect(query.includes('"name" => Some(Self::Name)'), 'name scope 缺失');
+  expect(query.includes('"content" => Some(Self::Content)'), 'content scope 缺失');
+  expect(query.includes('InvalidScope => "invalid_scope"'), 'scope 错误码必须保持 invalid_scope');
+  expect(!query.includes('query_too_long'), 'query_too_long 必须保持删除');
+});
+check('BRW-10', 'client searches only on explicit Enter/search-button submit; typing never searches; tab switches abort and keep received pages; both tabs survive close/reopen', () => {
+  const client = read('web/src/global-search/index.ts');
+  const view = read('web/src/global-search/view.ts');
+  const css = read('web/src/styles/search.css');
+  for (const removed of [
+    'SEARCH_DEBOUNCE_MS',
+    "addEventListener('input'",
+    'session.timer',
+    'window.setTimeout',
+    'explicitSelection',
+    'session.selected',
+    'selectResultRow',
+    'syncSelection',
+    'aria-activedescendant',
+    'lastSnapshot',
+    'saveSnapshot',
+  ]) {
+    expect(!client.includes(removed), `web/src/global-search/index.ts 仍包含自动搜索/键盘选中残留 ${removed}`);
+  }
+  expect(!view.includes('aria-activedescendant') && !view.includes('selectResultRow') && !view.includes('view.selected'), 'view.ts 仍包含选中行/aria-activedescendant 残留');
+  for (const needle of [
+    'function submitSearch(',
+    "shell.searchButton.addEventListener('click'",
+    "shell.searchTextButton.addEventListener('click'",
+    "shell.input.addEventListener('keydown'",
+    "if (event.key !== 'Enter') return;",
+    'startRequest(session, query);',
+    'pages: Partial<Record<SearchScope, SavedSearch>>;',
+    'delete session.pages[session.scope];',
+    'const savedPages: Partial<Record<SearchScope, SavedSearch>> = {};',
+    'let restoreScope: SearchScope | null = null;',
+    'persistForReopen(session);',
+    'function persistForReopen(',
+    'savedPages[session.scope] = saved;',
+    'delete savedPages[session.scope];',
+    'pages: { ...savedPages },',
+    'restoreScope && savedPages[restoreScope]',
+  ]) {
+    expect(client.includes(needle), `web/src/global-search/index.ts 缺少显式搜索/分页缓存入口 ${needle}`);
+  }
+  const sw = client.match(/function switchScope\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  expect(sw.length > 0, 'switchScope missing');
+  for (const needle of ['cancelRequest(session);', 'snapshotResults(session)', 'session.pages[previous] = saved;', 'savedPages[previous] = saved;', 'cached.query === query', 'restoreSearch(session, cached);', 'renderEmpty(session.shell, scope);']) {
+    expect(sw.includes(needle), `switchScope 必须中止当前搜索并按标签分开结果：缺少 ${needle}`);
+  }
+  expect(!sw.includes('startRequest('), 'switchScope 不得自动发起搜索');
+  const reopen = client.match(/function persistForReopen\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  expect(reopen.includes('savedPages[session.scope] = saved;') && reopen.includes('restoreScope = savedPages[session.scope]'), 'persistForReopen 必须保存活跃页并在活跃页为空时回退到另一页');
+  expect(!reopen.includes('delete savedPages'), '关闭/重开不得清空另一标签页的结果页');
+  expect(view.includes('data-gs-search') && view.includes("searchButton.setAttribute('aria-label', SEARCH_COPY.title)"), 'view.ts 缺少可点击搜索图标按钮/无障碍名');
+  expect(view.includes('action primary gs-submit-text') && view.includes("searchTextButton.textContent = SEARCH_COPY.title") && view.includes("searchTextButton.setAttribute('data-gs-submit-text'"), 'view.ts 缺少右侧可见「搜索」文字按钮');
+  expect(view.includes("foot: 'Enter 搜索 · Esc 关闭'"), '键盘提示必须改为 Enter 搜索 · Esc 关闭');
+  expect(!view.includes('↑↓') && !view.includes('Enter 打开') && !view.includes('Enter 定位'), 'view.ts 仍包含 ↑↓/Enter 打开提示');
+  expect(view.includes('按 Enter 或点击搜索，'), '空态文案需说明按 Enter 或点击搜索');
+  for (const needle of ['.gs-submit {', '.gs-submit:focus-visible', '.gs-submit .icon.material-symbols-rounded', '.gs-field .gs-submit-text {']) {
+    expect(css.includes(needle), `web/src/styles/search.css 缺少搜索按钮样式 ${needle}`);
+  }
+});
+check('BRW-10', 'client reads one NDJSON stream incrementally, appends below existing rows and disables scroll anchoring', () => {
+  const client = read('web/src/global-search/index.ts');
+  const view = read('web/src/global-search/view.ts');
+  const css = read('web/src/styles/search.css');
+  for (const needle of ['response.body.getReader()', 'new TextDecoder()', 'parseSearchEvent(', 'appendStreamHit(', 'finishStream(']) {
+    expect(client.includes(needle), `web/src/global-search/index.ts 缺少增量流式读取 ${needle}`);
+  }
+  for (const needle of [
+    'summaryStreaming: (count: number) => `已找到 ${count} 个结果`',
+    'summaryFound: (count: number) => `找到 ${count} 个结果`',
+    'summaryStreaming: (count: number) => `已找到 ${count} 条匹配`',
+    'summaryFound: (count: number) => `找到 ${count} 条匹配`',
+    'gs-flat-row',
+    'gs-name-row',
+    'gs-flat-list',
+    'buildFlatRow',
+    'buildNameRow',
+    '正在搜索',
+    'parseSearchEvent',
+  ]) {
+    expect(view.includes(needle), `web/src/global-search/view.ts 缺少流式文案/解析/行布局 ${needle}`);
+  }
+  for (const [file, source] of [['web/src/global-search/index.ts', client], ['web/src/global-search/view.ts', view]]) {
+    for (const needle of [
+      'hasMore',
+      'nextCursor',
+      'loadMore',
+      'summaryShowing',
+      'summaryAll',
+      'loadingMore',
+      'loadMoreError',
+      'AUTO_LOAD_THRESHOLD_PX',
+      'renderLoading',
+      '正在加载更多',
+      '加载更多失败',
+      '已显示全部',
+      '已显示 ',
+      'data-gs-stop',
+      'SEARCH_INITIAL_LINES',
+      'pendingLines',
+      'linesCapped',
+      '展开全部',
+      '收起',
+      '仅显示前',
+      '个文件',
+      'maxlength',
+      'data-gs-expand',
+      'gs-group',
+    ]) {
+      expect(!source.includes(needle), `${file} 仍包含分页/整块加载/停止按钮残留 ${needle}`);
+    }
+  }
+  expect((css.match(/overflow-anchor: none;/g) || []).length >= 2, 'search list/body must disable scroll anchoring for streamed appends');
+});
+check('BRW-10', 'client windows both scopes with fixed 44px/48px rows, data snapshots and the expanded-group UI removed', () => {
+  const client = read('web/src/global-search/index.ts');
+  const view = read('web/src/global-search/view.ts');
+  const css = read('web/src/styles/search.css');
+  for (const needle of [
+    'SEARCH_FLAT_BUFFER = 6',
+    'SEARCH_SNIPPET_BEFORE = 24',
+    'SEARCH_SNIPPET_CHARS = 280',
+    'SEARCH_NAME_BEFORE = 12',
+    'SEARCH_NAME_CHARS = 160',
+    'appendNamePath',
+    'readRowHeight',
+    'visibleIndices',
+    'renderWindow',
+    'requestAnimationFrame',
+    '--gs-flat-row-h',
+    'gs-opt-',
+  ]) {
+    expect(view.includes(needle), `web/src/global-search/view.ts 缺少窗口化/行高事实 ${needle}`);
+  }
+  for (const needle of [
+    '--gs-flat-row-h: 44px;',
+    '--gs-flat-row-h: 48px;',
+    '.gs-flat-row {',
+    '.gs-name-row {',
+    'flex: 0 0 auto',
+    'border-bottom: 1px solid var(--md-sys-color-outline-variant)',
+    'font-family: var(--md-ref-typeface-plain);',
+    'overflow-anchor: none;',
+  ]) {
+    expect(css.includes(needle), `web/src/styles/search.css 缺少窗口化/行样式 ${needle}`);
+  }
+  expect(!css.includes('.gs-state-loading'), 'search.css 仍包含整块加载态样式');
+  expect(!view.includes('SEARCH_INITIAL_LINES') && !view.includes('pendingLines') && !view.includes('linesCapped'), 'view.ts 仍包含展开/200 行残留');
+  expect(!view.includes('展开全部') && !view.includes('收起') && !view.includes('仅显示前'), 'view.ts 仍包含展开/200 行文案');
+  expect(!view.includes('gs-group') && !view.includes('data-gs-expand'), 'view.ts 仍包含文件组/展开 DOM');
+  expect(view.includes("row.setAttribute('title', dir ?"), '名称行必须带完整路径 title（长文件名省略时仍可查看）');
+  expect(!client.includes('maxlength') && !view.includes('maxlength'), '搜索输入框不得再限制查询长度（maxlength）');
+  // Both scopes restore from data snapshots (windowed DOM cannot rebuild innerHTML).
+  expect(client.includes('rows:') && client.includes('items:') && client.includes('scrollTop:') && client.includes('phase'), 'index.ts 缺少数据快照（rows/items/scrollTop/phase）');
+  expect(!/\.innerHTML\s*=/.test(client + view), '搜索记录/行渲染不得依赖 innerHTML 赋值（窗口化 DOM 由数据快照重建）');
+});
+check('BRW-10', 'content rows keep three fixed table-like columns (snippet flexible, filename/line fixed on desktop and mobile)', () => {
+  const css = read('web/src/styles/search.css');
+  for (const needle of [
+    '--gs-flat-file-col: 220px;',
+    '--gs-flat-line-col: 56px;',
+    '--gs-flat-col-gap: 16px;',
+    '--gs-flat-file-col: 104px;',
+    '--gs-flat-line-col: 40px;',
+    '--gs-flat-col-gap: 8px;',
+    'grid-template-columns: minmax(0, 1fr) var(--gs-flat-file-col) var(--gs-flat-line-col);',
+    'column-gap: var(--gs-flat-col-gap);',
+  ]) {
+    expect(css.includes(needle), `web/src/styles/search.css 缺少固定三列布局 ${needle}`);
+  }
+  const meta = css.match(/\.gs-flat-row \.gs-meta \{([^}]*)\}/)?.[1] ?? '';
+  expect(meta.includes('display: contents;'), '.gs-flat-row .gs-meta 必须 display: contents，让文件名与行号各自占固定网格列');
+  expect(css.includes('.gs-flat-row .gs-file-name {') && css.includes('text-overflow: ellipsis;'), '文件名必须在固定列内省略，不得挤占片段列');
+});
+check('BRW-10', 'Enter always submits a search; there is no keyboard row selection or Enter-opens-row path', () => {
+  const client = read('web/src/global-search/index.ts');
+  const enter = client.match(/function onInputKeydown\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  expect(enter.length > 0, 'onInputKeydown missing');
+  expect(enter.includes("if (event.key !== 'Enter') return;"), '输入框只处理 Enter');
+  expect(enter.includes('startRequest(session, query);'), 'Enter 必须触发搜索');
+  expect(!enter.includes('ArrowDown') && !enter.includes('ArrowUp') && !enter.includes('option.click()'), '输入框不得再用 ↑/↓ 选中或用 Enter 打开行');
+  expect(!client.includes('explicitSelection') && !client.includes('syncSelection') && !client.includes('option.click()'), 'index.ts 仍包含键盘选中/Enter 打开逻辑');
+  expect(client.includes('function submitSearch(') && client.includes("shell.searchButton.addEventListener('click'") && client.includes("shell.searchTextButton.addEventListener('click'"), '搜索图标与右侧「搜索」按钮必须与 Enter 共用 submitSearch');
+  expect(!client.match(/selected:\s*view/), '记录不得再保存/恢复选中行');
+  const restore = client.match(/function restoreSearch\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  expect(restore.length > 0 && !restore.includes('selected'), 'restoreSearch 不得恢复选中行');
+});
 
 // ---------------------------------------------------------------------------
 // EXP-02：PNG 缩放、等待/完成锁定与文件名安全由 EXP-02 集成与导出纯函数行为

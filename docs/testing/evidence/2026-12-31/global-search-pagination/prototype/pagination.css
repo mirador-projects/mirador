@@ -1,0 +1,72 @@
+/* BRW-10 全局搜索分页加载区（实现前原型样式，不是已上线代码）。
+   拟议落到 web/src/styles/search.css 的 .gs-* 段；只新增 .gs-more-* 规则，
+   复用现有 M3 token、.action 按钮、.gs-spinner、.gs-more-icon 与 900px 断点。 */
+
+/* 加载区是 .gs-results 的固定 footer：在 .gs-body（role=listbox 的滚动容器）之后，
+   不进入 listbox、不随列表滚动；摘要固定在上方，桌面键盘提示固定在下方。 */
+.gs-more-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 10px;
+  flex: 0 0 auto;
+  padding: 10px 22px 12px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+.gs-more-wrap[hidden] { display: none; }
+
+/* 状态文字是 role=status 的 live region；「更多」与「到底」时隐藏。
+   按钮放在 live region 之外，避免把按钮语义嵌进 status 或整块被原子朗读。 */
+.gs-more-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-body-small);
+  line-height: 18px;
+}
+.gs-more-status[hidden] { display: none; }
+.gs-more-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  color: var(--md-sys-color-error);
+}
+.gs-more-spinner { flex: 0 0 auto; }
+.gs-more-text { min-width: 0; overflow-wrap: anywhere; }
+
+/* 复用 .action 药丸按钮；加载中按钮可见但禁用（不是移除），到底时随 footer 隐藏。 */
+.gs-more-btn {
+  flex: 0 0 auto;
+  min-width: 96px;
+  padding: 0 20px;
+}
+.gs-more-btn[hidden] { display: none; }
+.gs-more-btn:disabled,
+.gs-more-btn[aria-disabled="true"] {
+  border-color: var(--md-sys-color-outline-variant);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  opacity: 0.64;
+  cursor: default;
+}
+@media (hover: hover) {
+  .gs-more-btn:disabled:hover,
+  .gs-more-btn[aria-disabled="true"]:hover {
+    border-color: var(--md-sys-color-outline-variant);
+    background: transparent;
+    color: var(--md-sys-color-on-surface-variant);
+    box-shadow: none;
+  }
+}
+
+@media screen and (max-width: 900px) {
+  .gs-more-wrap {
+    padding: 8px 12px;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .gs-more-btn { height: 44px; min-height: 44px; }
+}

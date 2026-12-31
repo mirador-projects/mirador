@@ -106,7 +106,7 @@ fn print_and_component_boundaries_css() {
 }
 
 #[test]
-fn search_runtime_tokens_are_absent_and_find_runtime_is_kept_in_the_bundle() {
+fn old_search_tokens_are_absent_new_gs_runtime_is_bundled_and_find_runtime_is_kept() {
     let js = String::from_utf8_lossy(mirador::assets::APP_JS);
     for gone in [
         "search-pop",
@@ -117,13 +117,22 @@ fn search_runtime_tokens_are_absent_and_find_runtime_is_kept_in_the_bundle() {
         "search-page-form",
         "search-wrap",
         "search-submit",
-        "正在搜索",
-        "全局搜索",
-        "搜索文件名和内容",
     ] {
         assert!(
             !js.contains(gone),
             "removed search runtime token still bundled: {gone}"
+        );
+    }
+    for added in [
+        "gs-trigger",
+        "gs-overlay",
+        "gs-input",
+        "gs-results",
+        "gs-opt-",
+    ] {
+        assert!(
+            js.contains(added),
+            "new global search runtime missing: {added}"
         );
     }
     for kept in [

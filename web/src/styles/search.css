@@ -1,0 +1,483 @@
+/* BRW-10 全局搜索浮层（正式样式；由 app.ts 导入，roots.css 保持最后）。
+   全部使用现有 M3 token，跟随六套色板、系统/显式深浅色；
+   全部使用现有 M3 token；仅新增 .gs-* 选择器，不覆盖既有样式。 */
+
+/* ---- 桌面：顶栏下方居中的模态浮层 ---- */
+.gs-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 80px 24px 24px;
+  background: rgba(0, 0, 0, 0.42);
+  animation: gs-scrim-in 160ms ease-out;
+}
+@keyframes gs-scrim-in { from { opacity: 0; } }
+
+.gs-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  max-height: min(780px, calc(100vh - 104px));
+  max-height: min(780px, calc(100dvh - 104px));
+  overflow: hidden;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 20px;
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  box-shadow: var(--md-sys-elevation-3);
+  animation: m3-pop-in var(--md-sys-motion-duration-medium-1) var(--md-sys-motion-easing-emphasized-decelerate);
+}
+
+/* ---- 标题行与关闭按钮 ---- */
+.gs-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 12px 12px 2px 22px;
+}
+.gs-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-title-medium);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.gs-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  cursor: pointer;
+}
+.gs-close .icon.material-symbols-rounded { width: 22px; height: 22px; font-size: 22px; }
+.gs-close:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 1px; }
+@media (hover: hover) {
+  .gs-close:hover { background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface); }
+}
+
+/* ---- 输入框与范围说明 ---- */
+.gs-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  min-height: 50px;
+  margin: 6px 20px 0;
+  padding: 0 14px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 14px;
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+}
+.gs-field:focus-within {
+  border-color: transparent;
+  outline: 2px solid var(--md-sys-color-focus-ring);
+  outline-offset: 1px;
+}
+.gs-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 40px;
+  margin: 0 -6px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  cursor: pointer;
+}
+.gs-submit .icon.material-symbols-rounded {
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+}
+.gs-submit:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: -2px; }
+@media (hover: hover) {
+  .gs-submit:hover { background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface); }
+}
+.gs-field .gs-submit-text {
+  flex: 0 0 auto;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 18px;
+}
+.gs-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 48px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  font: var(--md-sys-typescale-body-large);
+  line-height: 24px;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.gs-input:focus-visible { outline: none; }
+.gs-input::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: 1; }
+.gs-input::-webkit-gs-cancel-button,
+.gs-input::-webkit-gs-decoration { display: none; -webkit-appearance: none; }
+
+/* ---- 搜索范围标签（名称 / 内容）：输入框下方，无范围提示行 ---- */
+.gs-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  margin: 8px 20px 0;
+}
+.gs-tab {
+  appearance: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 8px 8px 0 0;
+  min-height: 36px;
+  margin-bottom: -1px;
+  padding: 8px 12px 9px;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-medium);
+  font-weight: 500;
+  cursor: pointer;
+}
+.gs-tab.is-active {
+  color: var(--md-sys-color-primary);
+  border-bottom-color: var(--md-sys-color-primary);
+  font-weight: 600;
+}
+.gs-tab:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: -2px; }
+@media (hover: hover) {
+  .gs-tab:hover:not(.is-active) {
+    background: var(--md-sys-color-surface-container-highest);
+    color: var(--md-sys-color-on-surface);
+  }
+}
+
+/* ---- 结果区：摘要固定，列表滚动 ---- */
+.gs-results {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+.gs-status {
+  display: grid;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 12px 22px 6px;
+}
+.gs-summary {
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-label-medium);
+}
+.gs-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Streamed hits are only appended below the existing rows; browser scroll
+     anchoring must never shift the rows the user is reading. */
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--md-sys-color-outline-variant) transparent;
+}
+
+/* ---- 窗口化列表：内容与名称两个范围共用固定行高、绝对定位行与列表高度 ---- */
+.gs-list {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  padding: 0;
+  overflow-anchor: none;
+}
+.gs-flat-list {
+  --gs-flat-row-h: 44px;
+  /* Three fixed table-like columns: snippet takes the rest, filename/line never reflow. */
+  --gs-flat-file-col: 220px;
+  --gs-flat-line-col: 56px;
+  --gs-flat-col-gap: 16px;
+}
+.gs-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  color: var(--md-sys-color-on-surface);
+  text-decoration: none;
+}
+.gs-item:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: -2px; }
+@media (hover: hover) {
+  .gs-item:hover { background: var(--md-sys-color-surface-container-highest); }
+}
+.gs-file-icon {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+.gs-file-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--md-ref-typeface-code);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* ---- 名称范围行（窗口化）：图标 + 路径，无右侧列；hover 沿用 .gs-item ---- */
+.gs-name-row {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: var(--gs-flat-row-h);
+  padding: 0 10px;
+}
+.gs-name-row .gs-file-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- 内容范围行（窗口化）：左侧片段 + 右侧文件名/行号 ---- */
+.gs-flat-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--gs-flat-row-h);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--gs-flat-file-col) var(--gs-flat-line-col);
+  align-items: center;
+  column-gap: var(--gs-flat-col-gap);
+  padding: 0 16px 0 18px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  color: var(--md-sys-color-on-surface);
+  text-decoration: none;
+}
+.gs-flat-row .gs-snippet {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--md-ref-typeface-plain);
+  font-size: 13px;
+  line-height: 20px;
+}
+.gs-flat-row .gs-meta {
+  /* Keep the span wrapper for DOM/ARIA structure; its children are the two
+     fixed grid columns so neither can squeeze the snippet column. */
+  display: contents;
+}
+.gs-flat-row .gs-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-body-small);
+  line-height: 18px;
+  font-weight: 500;
+}
+.gs-flat-row .gs-line-number {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: right;
+  font: var(--md-sys-typescale-body-small);
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+  color: var(--md-sys-color-outline);
+}
+.gs-item mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: var(--md-sys-color-warning-container);
+  color: var(--md-sys-color-on-warning-container);
+}
+.gs-flat-row mark { font-weight: 500; }
+@media (max-width: 600px) {
+  .gs-flat-list {
+    --gs-flat-row-h: 48px;
+    --gs-flat-file-col: 104px;
+    --gs-flat-line-col: 40px;
+    --gs-flat-col-gap: 8px;
+  }
+  .gs-flat-row { padding: 0 10px 0 12px; }
+  .gs-flat-row .gs-file-name,
+  .gs-flat-row .gs-line-number { font-size: 11px; }
+  .gs-field .gs-submit-text { height: 44px; min-height: 44px; padding: 0 16px; }
+}
+
+/* ---- 固定底部状态行：流式搜索中显示 spinner +「正在搜索…」，失败时显示
+   「搜索失败，请重试。」+「重试」，自然结束/中断后整行隐藏。行位于列表滚动区
+   之外（不进入 listbox），不随列表滚动、不被新条目顶走，也不提供停止按钮。 ---- */
+.gs-more-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  flex: 0 0 auto;
+  padding: 8px 22px 10px;
+}
+.gs-more-wrap[hidden] { display: none; }
+.gs-more-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-body-small);
+  line-height: 18px;
+}
+.gs-more-status[hidden] { display: none; }
+.gs-more-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  color: var(--md-sys-color-error);
+}
+/* 失败重试：状态行唯一的按钮（仅失败态可见）；搜索中/完成后无任何按钮。 */
+.gs-more-retry {
+  flex: 0 0 auto;
+  min-width: 72px;
+  padding: 0 18px;
+}
+.gs-more-retry[hidden] { display: none; }
+
+/* ---- 空输入 / 加载 / 无结果 / 失败 ---- */
+.gs-state {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 36px 24px 40px;
+  text-align: center;
+}
+.gs-state-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 56px;
+  height: 56px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface-variant);
+}
+.gs-state-icon .icon.material-symbols-rounded { width: 26px; height: 26px; font-size: 26px; }
+.gs-state-empty .gs-state-icon { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+.gs-state-error .gs-state-icon { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
+.gs-state-text {
+  max-width: 32em;
+  margin: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-body-medium);
+  line-height: 22px;
+}
+.gs-state-error .gs-state-text { color: var(--md-sys-color-on-surface); }
+.gs-retry { min-height: 40px; margin-top: 2px; }
+.gs-spinner {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--md-sys-color-outline-variant);
+  border-top-color: var(--md-sys-color-primary);
+  border-radius: 50%;
+  animation: gs-spin 0.8s linear infinite;
+}
+@keyframes gs-spin { to { transform: rotate(360deg); } }
+
+/* ---- 桌面键盘提示 ---- */
+.gs-foot {
+  flex: 0 0 auto;
+  padding: 9px 22px 11px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-body-small);
+  line-height: 18px;
+}
+
+/* ---- 移动端（≤900px）：全屏 sheet，无 hover 依赖，44px 关闭按钮 ---- */
+@media screen and (max-width: 900px) {
+  .gs-overlay {
+    align-items: stretch;
+    padding: 0;
+    background: var(--md-sys-color-surface);
+    animation: none;
+  }
+  .gs-dialog {
+    width: 100%;
+    max-width: none;
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: var(--md-sys-color-surface);
+    box-shadow: none;
+    animation: none;
+  }
+  .gs-head {
+    padding: 8px 10px 2px 16px;
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+  .gs-close { width: 44px; height: 44px; }
+  .gs-close .icon.material-symbols-rounded { width: 24px; height: 24px; font-size: 24px; }
+  .gs-field { margin: 6px 12px 0; }
+  .gs-tabs { margin: 8px 12px 0; }
+  .gs-tab { min-height: 44px; padding: 10px 12px; }
+  .gs-status { padding: 12px 16px 6px; }
+  .gs-name-row { left: 4px; right: 4px; }
+  .gs-more-wrap {
+    padding: 8px 12px;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .gs-more-retry { height: 44px; min-height: 44px; }
+  .gs-foot { display: none; }
+  .gs-state { padding: 40px 20px 48px; }
+  .gs-retry { min-height: 44px; }
+}
+
+@media print {
+  .gs-overlay { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gs-overlay, .gs-dialog { animation: none; }
+  .gs-spinner { animation: none; opacity: 0.7; }
+}
+
+.gs-foot[hidden] { display: none; }

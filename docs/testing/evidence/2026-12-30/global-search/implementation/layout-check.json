@@ -1,0 +1,2052 @@
+{
+  "generatedAt": "2026-12-30T16:23:49.964Z",
+  "query": "搜索",
+  "checks": [
+    {
+      "name": "desktop trigger is first topbar action, before appearance",
+      "pass": true,
+      "detail": "[\"gs-trigger\",\"appearance-wrap\",\"instance-wrap\"]"
+    },
+    {
+      "name": "desktop trigger aria/icon contract",
+      "pass": true,
+      "detail": "{\"order\":[\"gs-trigger\",\"appearance-wrap\",\"instance-wrap\"],\"label\":\"搜索\",\"tip\":\"搜索（⌘K）\",\"expanded\":\"false\",\"haspopup\":\"dialog\",\"icon\":\"search\",\"rect\":{\"x\":1286,\"y\":20,\"width\":40,\"height\":40}}"
+    },
+    {
+      "name": "desktop trigger tip includes platform shortcut",
+      "pass": true,
+      "detail": "搜索（⌘K）"
+    },
+    {
+      "name": "desktop topbar tooltip visible",
+      "pass": true,
+      "detail": "{\"opacity\":\"1\",\"content\":\"\\\"搜索（⌘K）\\\"\"}"
+    },
+    {
+      "name": "desktop-02-empty.png state is empty",
+      "pass": true,
+      "detail": "empty"
+    },
+    {
+      "name": "desktop-02-empty.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop-02-empty.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "desktop-02-empty.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":319,\"right\":1080,\"bottom\":399}"
+    },
+    {
+      "name": "desktop-02-empty.png desktop dialog width 720",
+      "pass": true,
+      "detail": 720
+    },
+    {
+      "name": "desktop-02-empty.png keyboard hint hidden without results",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "empty copy and scope",
+      "pass": true,
+      "detail": "输入关键词，搜索文件名和文件内容。"
+    },
+    {
+      "name": "empty aria collapsed",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop-03-loading.png state is loading",
+      "pass": true,
+      "detail": "loading"
+    },
+    {
+      "name": "desktop-03-loading.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop-03-loading.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "desktop-03-loading.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":219,\"right\":1080,\"bottom\":299}"
+    },
+    {
+      "name": "desktop-03-loading.png desktop dialog width 720",
+      "pass": true,
+      "detail": 720
+    },
+    {
+      "name": "desktop-03-loading.png keyboard hint hidden without results",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "loading copy and busy",
+      "pass": true,
+      "detail": "正在搜索…"
+    },
+    {
+      "name": "desktop-04-results.png state is results",
+      "pass": true,
+      "detail": "results"
+    },
+    {
+      "name": "desktop-04-results.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop-04-results.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "desktop-04-results.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop-04-results.png desktop dialog width 720",
+      "pass": true,
+      "detail": 720
+    },
+    {
+      "name": "desktop-04-results.png keyboard hint visible with results",
+      "pass": true,
+      "detail": "block/false"
+    },
+    {
+      "name": "results copy: summary, scope, keyboard hint",
+      "pass": true,
+      "detail": "找到 5 个文件"
+    },
+    {
+      "name": "results default selection is first option",
+      "pass": true,
+      "detail": "gs-opt-1 / 打开 docs/搜索使用说明.md / 14"
+    },
+    {
+      "name": "results keyboard hint only in results (foot hidden false)",
+      "pass": true,
+      "detail": "false"
+    },
+    {
+      "name": "arrow down moves aria-activedescendant, focus stays in input",
+      "pass": true,
+      "detail": "{\"activeId\":\"gs-opt-3\",\"selected\":\"gs-opt-3\",\"selectedLabel\":\"打开 docs/搜索使用说明.md 第 13 行\",\"focus\":\"gs-input\"}"
+    },
+    {
+      "name": "keyboard selection screenshot shows selected option",
+      "pass": true,
+      "detail": "打开 docs/搜索使用说明.md 第 13 行"
+    },
+    {
+      "name": "desktop-06-no-results.png state is no-results",
+      "pass": true,
+      "detail": "no-results"
+    },
+    {
+      "name": "desktop-06-no-results.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop-06-no-results.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "desktop-06-no-results.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":319,\"right\":1080,\"bottom\":399}"
+    },
+    {
+      "name": "desktop-06-no-results.png desktop dialog width 720",
+      "pass": true,
+      "detail": 720
+    },
+    {
+      "name": "desktop-06-no-results.png keyboard hint hidden without results",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "no-results copy",
+      "pass": true,
+      "detail": "没有找到匹配的文件或内容。"
+    },
+    {
+      "name": "desktop-07-failure.png state is failure",
+      "pass": true,
+      "detail": "failure"
+    },
+    {
+      "name": "desktop-07-failure.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop-07-failure.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "desktop-07-failure.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":373,\"right\":1080,\"bottom\":453}"
+    },
+    {
+      "name": "desktop-07-failure.png desktop dialog width 720",
+      "pass": true,
+      "detail": 720
+    },
+    {
+      "name": "desktop-07-failure.png keyboard hint hidden without results",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "failure copy, alert role, query kept and retry button",
+      "pass": true,
+      "detail": "搜索失败，请重试。"
+    },
+    {
+      "name": "retry recovers to real results",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop-08-results-dark.png state is results",
+      "pass": true,
+      "detail": "results"
+    },
+    {
+      "name": "desktop-08-results-dark.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop-08-results-dark.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "desktop-08-results-dark.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop-08-results-dark.png desktop dialog width 720",
+      "pass": true,
+      "detail": 720
+    },
+    {
+      "name": "desktop-08-results-dark.png keyboard hint visible with results",
+      "pass": true,
+      "detail": "block/false"
+    },
+    {
+      "name": "dark dialog uses dark surface token",
+      "pass": true,
+      "detail": "{\"color\":\"rgb(38, 42, 46)\",\"rgb\":[38,42,46]}"
+    },
+    {
+      "name": "copy: results summary",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "copy: more label after >3 hits",
+      "pass": true,
+      "detail": "1:仅显示前 3 行"
+    },
+    {
+      "name": "copy: file badge and path-only no zero badge",
+      "pass": true,
+      "detail": "[\"docs/搜索使用说明.md 2 行\",\"产品/全局搜索方案.md 5 行\",\"产品/搜索笔记.md\",\"docs/guide.md 1 行\",\"web/src/styles/search.css 3 行\"]"
+    },
+    {
+      "name": "aria: link names",
+      "pass": true,
+      "detail": "[\"打开 docs/搜索使用说明.md\",\"打开 docs/搜索使用说明.md 第 3 行\",\"打开 docs/搜索使用说明.md 第 13 行\",\"打开 产品/全局搜索方案.md\"]"
+    },
+    {
+      "name": "aria: combobox/listbox/status",
+      "pass": true,
+      "detail": "{\"input\":\"combobox\",\"results\":\"listbox\",\"summary\":\"status\"}"
+    },
+    {
+      "name": "aria: active descendant matches selection",
+      "pass": true,
+      "detail": "gs-opt-1 / 打开 docs/搜索使用说明.md"
+    },
+    {
+      "name": "aria: group labels are relative paths",
+      "pass": true,
+      "detail": "[\"docs/搜索使用说明.md\",\"产品/全局搜索方案.md\",\"产品/搜索笔记.md\",\"docs/guide.md\",\"web/src/styles/search.css\"]"
+    },
+    {
+      "name": "highlight: marks rendered only for query literal",
+      "pass": true,
+      "detail": "[\"搜索\",\"搜索\",\"搜索\",\"搜索\",\"搜索\"]"
+    },
+    {
+      "name": "icons: only existing subset icons",
+      "pass": true,
+      "detail": "[\"close\",\"search\",\"draft\"]"
+    },
+    {
+      "name": "hrefs: line links carry #L<n>, HTML raw links covered by BRW-10 integration",
+      "pass": true,
+      "detail": "[\"/demo/docs/%E6%90%9C%E7%B4%A2%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.md#L3\",\"/demo/docs/%E6%90%9C%E7%B4%A2%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.md#L13\",\"/demo/%E4%BA%A7%E5%93%81/%E5%85%A8%E5%B1%80%E6%90%9C%E7%B4%A2%E6%96%B9%E6%A1%88.md#L3\"]"
+    },
+    {
+      "name": "loading scene generic on result links",
+      "pass": true,
+      "detail": "[\"generic\"]"
+    },
+    {
+      "name": "Escape closes overlay and restores focus to trigger",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop-09-partial-results.png state is partial",
+      "pass": true,
+      "detail": "partial"
+    },
+    {
+      "name": "desktop-09-partial-results.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop-09-partial-results.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "desktop-09-partial-results.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop-09-partial-results.png desktop dialog width 720",
+      "pass": true,
+      "detail": 720
+    },
+    {
+      "name": "desktop-09-partial-results.png keyboard hint visible with results",
+      "pass": true,
+      "detail": "block/false"
+    },
+    {
+      "name": "partial copy: summary, notice, no retry button",
+      "pass": true,
+      "detail": "显示 50 个文件，结果可能不完整"
+    },
+    {
+      "name": "mobile-390 trigger before appearance",
+      "pass": true,
+      "detail": "[\"gs-trigger\",\"appearance-wrap\",\"instance-wrap\"]"
+    },
+    {
+      "name": "mobile-390 topbar entry no page overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "mobile-390-02-empty.png state is empty",
+      "pass": true,
+      "detail": "empty"
+    },
+    {
+      "name": "mobile-390-02-empty.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=390"
+    },
+    {
+      "name": "mobile-390-02-empty.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-390-02-empty.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-02-empty.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-02-empty.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-390-02-empty.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-390-02-empty.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-390 empty copy",
+      "pass": true,
+      "detail": "输入关键词，搜索文件名和文件内容。"
+    },
+    {
+      "name": "mobile-390-03-loading.png state is loading",
+      "pass": true,
+      "detail": "loading"
+    },
+    {
+      "name": "mobile-390-03-loading.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=390"
+    },
+    {
+      "name": "mobile-390-03-loading.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-390-03-loading.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-03-loading.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-03-loading.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-390-03-loading.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-390-03-loading.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-390-04-results.png state is results",
+      "pass": true,
+      "detail": "results"
+    },
+    {
+      "name": "mobile-390-04-results.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=390"
+    },
+    {
+      "name": "mobile-390-04-results.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-390-04-results.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-04-results.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-04-results.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-390-04-results.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-390-04-results.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-390 results summary 5 files and scope copy",
+      "pass": true,
+      "detail": "找到 5 个文件"
+    },
+    {
+      "name": "mobile-390 results default selection + combobox expanded",
+      "pass": true,
+      "detail": "gs-opt-1 / 打开 docs/搜索使用说明.md"
+    },
+    {
+      "name": "mobile-390 keyboard selection moves to the next option (first content line)",
+      "pass": true,
+      "detail": "打开 docs/搜索使用说明.md 第 3 行 / gs-opt-2"
+    },
+    {
+      "name": "mobile-390-06-no-results.png state is no-results",
+      "pass": true,
+      "detail": "no-results"
+    },
+    {
+      "name": "mobile-390-06-no-results.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=390"
+    },
+    {
+      "name": "mobile-390-06-no-results.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-390-06-no-results.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-06-no-results.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-06-no-results.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-390-06-no-results.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-390-06-no-results.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-390 no-results copy",
+      "pass": true,
+      "detail": "没有找到匹配的文件或内容。"
+    },
+    {
+      "name": "mobile-390-07-failure.png state is failure",
+      "pass": true,
+      "detail": "failure"
+    },
+    {
+      "name": "mobile-390-07-failure.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=390"
+    },
+    {
+      "name": "mobile-390-07-failure.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-390-07-failure.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-07-failure.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-07-failure.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-390-07-failure.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-390-07-failure.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-390 failure copy + alert",
+      "pass": true,
+      "detail": "搜索失败，请重试。"
+    },
+    {
+      "name": "mobile-390-08-results-dark.png state is results",
+      "pass": true,
+      "detail": "results"
+    },
+    {
+      "name": "mobile-390-08-results-dark.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=390"
+    },
+    {
+      "name": "mobile-390-08-results-dark.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-390-08-results-dark.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-08-results-dark.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-08-results-dark.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-390-08-results-dark.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-390-08-results-dark.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-390 dark dialog uses dark surface token",
+      "pass": true,
+      "detail": "{\"color\":\"rgb(16, 20, 23)\",\"rgb\":[16,20,23]}"
+    },
+    {
+      "name": "mobile-390 close button dismisses and restores focus",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "mobile-390-09-partial.png state is partial",
+      "pass": true,
+      "detail": "partial"
+    },
+    {
+      "name": "mobile-390-09-partial.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=390"
+    },
+    {
+      "name": "mobile-390-09-partial.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-390-09-partial.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-09-partial.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390-09-partial.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-390-09-partial.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-390-09-partial.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-390 partial summary/notice/no retry",
+      "pass": true,
+      "detail": "显示 50 个文件，结果可能不完整"
+    },
+    {
+      "name": "mobile-320 trigger before appearance",
+      "pass": true,
+      "detail": "[\"gs-trigger\",\"appearance-wrap\",\"instance-wrap\"]"
+    },
+    {
+      "name": "mobile-320 topbar entry no page overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "mobile-320-02-empty.png state is empty",
+      "pass": true,
+      "detail": "empty"
+    },
+    {
+      "name": "mobile-320-02-empty.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=320"
+    },
+    {
+      "name": "mobile-320-02-empty.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-320-02-empty.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-02-empty.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-02-empty.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-320-02-empty.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-320-02-empty.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-320 empty copy",
+      "pass": true,
+      "detail": "输入关键词，搜索文件名和文件内容。"
+    },
+    {
+      "name": "mobile-320-03-loading.png state is loading",
+      "pass": true,
+      "detail": "loading"
+    },
+    {
+      "name": "mobile-320-03-loading.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=320"
+    },
+    {
+      "name": "mobile-320-03-loading.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-320-03-loading.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-03-loading.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-03-loading.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-320-03-loading.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-320-03-loading.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-320-04-results.png state is results",
+      "pass": true,
+      "detail": "results"
+    },
+    {
+      "name": "mobile-320-04-results.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=320"
+    },
+    {
+      "name": "mobile-320-04-results.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-320-04-results.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-04-results.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-04-results.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-320-04-results.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-320-04-results.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-320 results summary 5 files and scope copy",
+      "pass": true,
+      "detail": "找到 5 个文件"
+    },
+    {
+      "name": "mobile-320 results default selection + combobox expanded",
+      "pass": true,
+      "detail": "gs-opt-1 / 打开 docs/搜索使用说明.md"
+    },
+    {
+      "name": "mobile-320-06-no-results.png state is no-results",
+      "pass": true,
+      "detail": "no-results"
+    },
+    {
+      "name": "mobile-320-06-no-results.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=320"
+    },
+    {
+      "name": "mobile-320-06-no-results.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-320-06-no-results.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-06-no-results.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-06-no-results.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-320-06-no-results.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-320-06-no-results.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-320 no-results copy",
+      "pass": true,
+      "detail": "没有找到匹配的文件或内容。"
+    },
+    {
+      "name": "mobile-320-07-failure.png state is failure",
+      "pass": true,
+      "detail": "failure"
+    },
+    {
+      "name": "mobile-320-07-failure.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=320"
+    },
+    {
+      "name": "mobile-320-07-failure.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-320-07-failure.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-07-failure.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-07-failure.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-320-07-failure.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-320-07-failure.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-320 failure copy + alert",
+      "pass": true,
+      "detail": "搜索失败，请重试。"
+    },
+    {
+      "name": "mobile-320 close button dismisses and restores focus",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "mobile-320-08-partial.png state is partial",
+      "pass": true,
+      "detail": "partial"
+    },
+    {
+      "name": "mobile-320-08-partial.png no page overflow",
+      "pass": true,
+      "detail": "scrollWidth=320"
+    },
+    {
+      "name": "mobile-320-08-partial.png no dialog/body/list overflow",
+      "pass": true,
+      "detail": "{\"dialog\":false,\"body\":false,\"list\":false}"
+    },
+    {
+      "name": "mobile-320-08-partial.png dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-08-partial.png mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320-08-partial.png touch close target 44x44",
+      "pass": true,
+      "detail": "{\"width\":44,\"height\":44}"
+    },
+    {
+      "name": "mobile-320-08-partial.png input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-320-08-partial.png keyboard hint hidden on mobile",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-320 partial summary/notice/no retry",
+      "pass": true,
+      "detail": "显示 50 个文件，结果可能不完整"
+    }
+  ],
+  "records": [
+    {
+      "file": "desktop-01-entry-tooltip.png",
+      "viewportName": "desktop",
+      "state": "entry",
+      "topbarButton": {
+        "order": [
+          "gs-trigger",
+          "appearance-wrap",
+          "instance-wrap"
+        ],
+        "label": "搜索",
+        "tip": "搜索（⌘K）",
+        "expanded": "false",
+        "haspopup": "dialog",
+        "icon": "search",
+        "rect": {
+          "x": 1286,
+          "y": 20,
+          "width": 40,
+          "height": 40
+        }
+      },
+      "tooltip": {
+        "opacity": "1",
+        "content": "\"搜索（⌘K）\""
+      },
+      "pageOverflowX": false
+    },
+    {
+      "state": "empty",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 319,
+        "right": 1080,
+        "bottom": 399
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 399,
+      "close": {
+        "width": 40,
+        "height": 40
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "stateText": "输入关键词，搜索文件名和文件内容。",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n输入关键词，搜索文件名和文件内容。",
+      "file": "desktop-02-empty.png",
+      "viewportName": "desktop",
+      "expectedState": "empty"
+    },
+    {
+      "state": "loading",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 219,
+        "right": 1080,
+        "bottom": 299
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 299,
+      "close": {
+        "width": 40,
+        "height": 40
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "stateText": "正在搜索…",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n正在搜索…",
+      "file": "desktop-03-loading.png",
+      "viewportName": "desktop",
+      "expectedState": "loading"
+    },
+    {
+      "state": "results",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": 822,
+      "dialogBottom": 860,
+      "close": {
+        "width": 40,
+        "height": 40
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "block",
+      "footHidden": false,
+      "activeId": "gs-opt-1",
+      "selectedText": "打开 docs/搜索使用说明.md",
+      "optionCount": 14,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "stateText": "",
+      "summaryText": "找到 5 个文件",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n找到 5 个文件\n\ndocs/搜索使用说明.md\n2 行\n3\n全局搜索只扫描当前根目录，不跨根，也不进入压缩包内部。\n13\n搜索会跳过隐藏目录、生成目录、二进制、超大文件与压缩包内部。\n产品/全局搜索方案.md\n5 行\n3\n在顶栏放置统一的搜索入口：桌面悬停显示快捷键，移动端直接打开全屏搜索浮层；按 Ctrl/Cmd+K 也能发起搜索。\n8\n- 一个输入框：同时搜索文件名、路径和文件内容。\n13\n- 输入停顿 300 毫秒后发起搜索，按 Esc 关闭搜索。\n\n仅显示前 3 行\n\n产品/搜索笔记.md\ndocs/guide.md\n1 行\n3\n在目录页点击放大镜，或者按快捷键，打开全局搜索。\nweb/src/styles/search.css\n3 行\n1\n/* 全局搜索浮层：使用 M3 token，跟随六套色板与深色模式。 */\n8\n/* 搜索浮层在移动端（≤900px）改为全屏 sheet，顶部保留关闭按钮。 */\n13\n/* 搜索结果里的查询高亮复用 warning-container 色对。 */\n↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "file": "desktop-04-results.png",
+      "viewportName": "desktop",
+      "expectedState": "results"
+    },
+    {
+      "state": "results",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": 822,
+      "dialogBottom": 860,
+      "close": {
+        "width": 40,
+        "height": 40
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "block",
+      "footHidden": false,
+      "activeId": "gs-opt-3",
+      "selectedText": "打开 docs/搜索使用说明.md 第 13 行",
+      "optionCount": 14,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "stateText": "",
+      "summaryText": "找到 5 个文件",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n找到 5 个文件\n\ndocs/搜索使用说明.md\n2 行\n3\n全局搜索只扫描当前根目录，不跨根，也不进入压缩包内部。\n13\n搜索会跳过隐藏目录、生成目录、二进制、超大文件与压缩包内部。\n产品/全局搜索方案.md\n5 行\n3\n在顶栏放置统一的搜索入口：桌面悬停显示快捷键，移动端直接打开全屏搜索浮层；按 Ctrl/Cmd+K 也能发起搜索。\n8\n- 一个输入框：同时搜索文件名、路径和文件内容。\n13\n- 输入停顿 300 毫秒后发起搜索，按 Esc 关闭搜索。\n\n仅显示前 3 行\n\n产品/搜索笔记.md\ndocs/guide.md\n1 行\n3\n在目录页点击放大镜，或者按快捷键，打开全局搜索。\nweb/src/styles/search.css\n3 行\n1\n/* 全局搜索浮层：使用 M3 token，跟随六套色板与深色模式。 */\n8\n/* 搜索浮层在移动端（≤900px）改为全屏 sheet，顶部保留关闭按钮。 */\n13\n/* 搜索结果里的查询高亮复用 warning-container 色对。 */\n↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "file": "desktop-05-results-keyboard.png",
+      "viewportName": "desktop",
+      "expectedState": "results"
+    },
+    {
+      "state": "no-results",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 319,
+        "right": 1080,
+        "bottom": 399
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 399,
+      "close": {
+        "width": 40,
+        "height": 40
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "stateText": "没有找到匹配的文件或内容。",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n没有找到匹配的文件或内容。",
+      "file": "desktop-06-no-results.png",
+      "viewportName": "desktop",
+      "expectedState": "no-results"
+    },
+    {
+      "state": "failure",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 373,
+        "right": 1080,
+        "bottom": 453
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 453,
+      "close": {
+        "width": 40,
+        "height": 40
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "stateText": "搜索失败，请重试。",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n搜索失败，请重试。\n\n重试",
+      "file": "desktop-07-failure.png",
+      "viewportName": "desktop",
+      "expectedState": "failure"
+    },
+    {
+      "state": "results",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": 822,
+      "dialogBottom": 860,
+      "close": {
+        "width": 40,
+        "height": 40
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "block",
+      "footHidden": false,
+      "activeId": "gs-opt-1",
+      "selectedText": "打开 docs/搜索使用说明.md",
+      "optionCount": 14,
+      "dialogBackground": "rgb(38, 42, 46)",
+      "stateText": "",
+      "summaryText": "找到 5 个文件",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n找到 5 个文件\n\ndocs/搜索使用说明.md\n2 行\n3\n全局搜索只扫描当前根目录，不跨根，也不进入压缩包内部。\n13\n搜索会跳过隐藏目录、生成目录、二进制、超大文件与压缩包内部。\n产品/全局搜索方案.md\n5 行\n3\n在顶栏放置统一的搜索入口：桌面悬停显示快捷键，移动端直接打开全屏搜索浮层；按 Ctrl/Cmd+K 也能发起搜索。\n8\n- 一个输入框：同时搜索文件名、路径和文件内容。\n13\n- 输入停顿 300 毫秒后发起搜索，按 Esc 关闭搜索。\n\n仅显示前 3 行\n\n产品/搜索笔记.md\ndocs/guide.md\n1 行\n3\n在目录页点击放大镜，或者按快捷键，打开全局搜索。\nweb/src/styles/search.css\n3 行\n1\n/* 全局搜索浮层：使用 M3 token，跟随六套色板与深色模式。 */\n8\n/* 搜索浮层在移动端（≤900px）改为全屏 sheet，顶部保留关闭按钮。 */\n13\n/* 搜索结果里的查询高亮复用 warning-container 色对。 */\n↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "file": "desktop-08-results-dark.png",
+      "viewportName": "desktop",
+      "expectedState": "results"
+    },
+    {
+      "viewportName": "desktop",
+      "state": "dark-assertion",
+      "darkBackground": {
+        "color": "rgb(38, 42, 46)",
+        "rgb": [
+          38,
+          42,
+          46
+        ]
+      }
+    },
+    {
+      "viewportName": "desktop",
+      "state": "copy-assertions",
+      "textChecks": {
+        "results": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n找到 5 个文件\n\ndocs/搜索使用说明.md\n2 行\n3\n全局搜索只扫描当前根目录，不跨根，也不进入压缩包内部。\n13\n搜索会跳过隐藏目录、生成目录、二进制、超大文件与压缩包内部。\n产品/全局搜索方案.md\n5 行\n3\n在顶栏放置统一的搜索入口：桌面悬停显示快捷键，移动端直接打开全屏搜索浮层；按 Ctrl/Cmd+K 也能发起搜索。\n8\n- 一个输入框：同时搜索文件名、路径和文件内容。\n13\n- 输入停顿 300 毫秒后发起搜索，按 Esc 关闭搜索。\n\n仅显示前 3 行\n\n产品/搜索笔记.md\ndocs/guide.md\n1 行\n3\n在目录页点击放大镜，或者按快捷键，打开全局搜索。\nweb/src/styles/search.css\n3 行\n1\n/* 全局搜索浮层：使用 M3 token，跟随六套色板与深色模式。 */\n8\n/* 搜索浮层在移动端（≤900px）改为全屏 sheet，顶部保留关闭按钮。 */\n13\n/* 搜索结果里的查询高亮复用 warning-container 色对。 */\n↑↓ 选择 · Enter 打开 · Esc 关闭",
+        "ariaLabels": [
+          "打开 docs/搜索使用说明.md",
+          "打开 docs/搜索使用说明.md 第 3 行",
+          "打开 docs/搜索使用说明.md 第 13 行",
+          "打开 产品/全局搜索方案.md",
+          "打开 产品/全局搜索方案.md 第 3 行",
+          "打开 产品/全局搜索方案.md 第 8 行",
+          "打开 产品/全局搜索方案.md 第 13 行",
+          "打开 产品/搜索笔记.md",
+          "打开 docs/guide.md",
+          "打开 docs/guide.md 第 3 行",
+          "打开 web/src/styles/search.css",
+          "打开 web/src/styles/search.css 第 1 行",
+          "打开 web/src/styles/search.css 第 8 行",
+          "打开 web/src/styles/search.css 第 13 行"
+        ],
+        "marks": [
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索",
+          "搜索"
+        ],
+        "active": "gs-opt-1",
+        "selected": "打开 docs/搜索使用说明.md",
+        "roles": {
+          "input": "combobox",
+          "results": "listbox",
+          "summary": "status"
+        },
+        "live": "polite",
+        "icons": [
+          "close",
+          "search",
+          "draft",
+          "draft",
+          "draft",
+          "draft",
+          "draft"
+        ],
+        "groupLabels": [
+          "docs/搜索使用说明.md",
+          "产品/全局搜索方案.md",
+          "产品/搜索笔记.md",
+          "docs/guide.md",
+          "web/src/styles/search.css"
+        ],
+        "lineHrefs": [
+          "/demo/docs/%E6%90%9C%E7%B4%A2%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.md#L3",
+          "/demo/docs/%E6%90%9C%E7%B4%A2%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E.md#L13",
+          "/demo/%E4%BA%A7%E5%93%81/%E5%85%A8%E5%B1%80%E6%90%9C%E7%B4%A2%E6%96%B9%E6%A1%88.md#L3",
+          "/demo/%E4%BA%A7%E5%93%81/%E5%85%A8%E5%B1%80%E6%90%9C%E7%B4%A2%E6%96%B9%E6%A1%88.md#L8",
+          "/demo/%E4%BA%A7%E5%93%81/%E5%85%A8%E5%B1%80%E6%90%9C%E7%B4%A2%E6%96%B9%E6%A1%88.md#L13",
+          "/demo/docs/guide.md#L3",
+          "/demo/web/src/styles/search.css#L1",
+          "/demo/web/src/styles/search.css#L8",
+          "/demo/web/src/styles/search.css#L13"
+        ],
+        "loadingScene": [
+          "generic",
+          "generic",
+          "generic",
+          "generic",
+          "generic",
+          "generic",
+          "generic",
+          "generic",
+          "generic",
+          "generic",
+          "generic",
+          "generic",
+          "generic",
+          "generic"
+        ],
+        "files": [
+          "docs/搜索使用说明.md 2 行",
+          "产品/全局搜索方案.md 5 行",
+          "产品/搜索笔记.md",
+          "docs/guide.md 1 行",
+          "web/src/styles/search.css 3 行"
+        ],
+        "moreCount": 1,
+        "moreText": "仅显示前 3 行"
+      }
+    },
+    {
+      "state": "partial",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": 4022,
+      "dialogBottom": 860,
+      "close": {
+        "width": 40,
+        "height": 40
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "block",
+      "footHidden": false,
+      "activeId": "gs-opt-1",
+      "selectedText": "打开 docs/记录-01.md",
+      "optionCount": 100,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "stateText": "",
+      "summaryText": "显示 50 个文件，结果可能不完整",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n显示 50 个文件，结果可能不完整\n\n搜索范围较大。请换一个更具体的关键词。\n\ndocs/记录-01.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-02.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-03.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-04.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-05.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-06.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-07.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-08.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-09.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-10.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-11.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-12.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-13.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-14.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-15.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-16.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-17.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-18.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-19.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-20.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-21.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-22.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-23.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-24.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-25.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-26.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-27.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-28.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-29.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-30.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-31.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-32.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-33.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-34.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-35.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-36.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-37.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-38.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-39.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-40.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-41.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-42.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-43.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-44.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-45.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-46.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-47.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-48.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-49.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-50.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\n↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "file": "desktop-09-partial-results.png",
+      "viewportName": "desktop",
+      "expectedState": "partial"
+    },
+    {
+      "viewportName": "desktop",
+      "state": "partial-server-facts",
+      "summary": "显示 50 个文件，结果可能不完整",
+      "groups": 50,
+      "manyFiles": 55
+    },
+    {
+      "file": "mobile-390-01-topbar-entry.png",
+      "viewportName": "mobile-390",
+      "state": "entry",
+      "topbarButton": {
+        "order": [
+          "gs-trigger",
+          "appearance-wrap",
+          "instance-wrap"
+        ],
+        "label": "搜索",
+        "tip": "搜索（⌘K）",
+        "rect": {
+          "x": 242,
+          "y": 18,
+          "width": 40,
+          "height": 40
+        }
+      },
+      "pageOverflowX": false
+    },
+    {
+      "state": "empty",
+      "viewport": [
+        390,
+        844
+      ],
+      "pageScrollWidth": 390,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "right": 390,
+        "bottom": 844
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 844,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "输入关键词，搜索文件名和文件内容。",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n输入关键词，搜索文件名和文件内容。",
+      "file": "mobile-390-02-empty.png",
+      "viewportName": "mobile-390",
+      "expectedState": "empty"
+    },
+    {
+      "state": "loading",
+      "viewport": [
+        390,
+        844
+      ],
+      "pageScrollWidth": 390,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "right": 390,
+        "bottom": 844
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 844,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "正在搜索…",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n正在搜索…",
+      "file": "mobile-390-03-loading.png",
+      "viewportName": "mobile-390",
+      "expectedState": "loading"
+    },
+    {
+      "state": "results",
+      "viewport": [
+        390,
+        844
+      ],
+      "pageScrollWidth": 390,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "right": 390,
+        "bottom": 844
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": 921,
+      "dialogBottom": 844,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": false,
+      "activeId": "gs-opt-1",
+      "selectedText": "打开 docs/搜索使用说明.md",
+      "optionCount": 14,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "",
+      "summaryText": "找到 5 个文件",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n找到 5 个文件\n\ndocs/搜索使用说明.md\n2 行\n3\n全局搜索只扫描当前根目录，不跨根，也不进入压缩包内部。\n13\n搜索会跳过隐藏目录、生成目录、二进制、超大文件与压缩包内部。\n产品/全局搜索方案.md\n5 行\n3\n在顶栏放置统一的搜索入口：桌面悬停显示快捷键，移动端直接打开全屏搜索浮层；按 Ctrl/Cmd+K 也能发起搜索。\n8\n- 一个输入框：同时搜索文件名、路径和文件内容。\n13\n- 输入停顿 300 毫秒后发起搜索，按 Esc 关闭搜索。\n\n仅显示前 3 行\n\n产品/搜索笔记.md\ndocs/guide.md\n1 行\n3\n在目录页点击放大镜，或者按快捷键，打开全局搜索。\nweb/src/styles/search.css\n3 行\n1\n/* 全局搜索浮层：使用 M3 token，跟随六套色板与深色模式。 */\n8\n/* 搜索浮层在移动端（≤900px）改为全屏 sheet，顶部保留关闭按钮。 */\n13\n/* 搜索结果里的查询高亮复用 warning-container 色对。 */",
+      "file": "mobile-390-04-results.png",
+      "viewportName": "mobile-390",
+      "expectedState": "results"
+    },
+    {
+      "state": "results",
+      "viewport": [
+        390,
+        844
+      ],
+      "pageScrollWidth": 390,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "right": 390,
+        "bottom": 844
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": 921,
+      "dialogBottom": 844,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": false,
+      "activeId": "gs-opt-2",
+      "selectedText": "打开 docs/搜索使用说明.md 第 3 行",
+      "optionCount": 14,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "",
+      "summaryText": "找到 5 个文件",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n找到 5 个文件\n\ndocs/搜索使用说明.md\n2 行\n3\n全局搜索只扫描当前根目录，不跨根，也不进入压缩包内部。\n13\n搜索会跳过隐藏目录、生成目录、二进制、超大文件与压缩包内部。\n产品/全局搜索方案.md\n5 行\n3\n在顶栏放置统一的搜索入口：桌面悬停显示快捷键，移动端直接打开全屏搜索浮层；按 Ctrl/Cmd+K 也能发起搜索。\n8\n- 一个输入框：同时搜索文件名、路径和文件内容。\n13\n- 输入停顿 300 毫秒后发起搜索，按 Esc 关闭搜索。\n\n仅显示前 3 行\n\n产品/搜索笔记.md\ndocs/guide.md\n1 行\n3\n在目录页点击放大镜，或者按快捷键，打开全局搜索。\nweb/src/styles/search.css\n3 行\n1\n/* 全局搜索浮层：使用 M3 token，跟随六套色板与深色模式。 */\n8\n/* 搜索浮层在移动端（≤900px）改为全屏 sheet，顶部保留关闭按钮。 */\n13\n/* 搜索结果里的查询高亮复用 warning-container 色对。 */",
+      "file": "mobile-390-05-results-keyboard.png",
+      "viewportName": "mobile-390",
+      "expectedState": "results"
+    },
+    {
+      "state": "no-results",
+      "viewport": [
+        390,
+        844
+      ],
+      "pageScrollWidth": 390,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "right": 390,
+        "bottom": 844
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 844,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "没有找到匹配的文件或内容。",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n没有找到匹配的文件或内容。",
+      "file": "mobile-390-06-no-results.png",
+      "viewportName": "mobile-390",
+      "expectedState": "no-results"
+    },
+    {
+      "state": "failure",
+      "viewport": [
+        390,
+        844
+      ],
+      "pageScrollWidth": 390,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "right": 390,
+        "bottom": 844
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 844,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "搜索失败，请重试。",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n搜索失败，请重试。\n\n重试",
+      "file": "mobile-390-07-failure.png",
+      "viewportName": "mobile-390",
+      "expectedState": "failure"
+    },
+    {
+      "state": "results",
+      "viewport": [
+        390,
+        844
+      ],
+      "pageScrollWidth": 390,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "right": 390,
+        "bottom": 844
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": 921,
+      "dialogBottom": 844,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": false,
+      "activeId": "gs-opt-1",
+      "selectedText": "打开 docs/搜索使用说明.md",
+      "optionCount": 14,
+      "dialogBackground": "rgb(16, 20, 23)",
+      "stateText": "",
+      "summaryText": "找到 5 个文件",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n找到 5 个文件\n\ndocs/搜索使用说明.md\n2 行\n3\n全局搜索只扫描当前根目录，不跨根，也不进入压缩包内部。\n13\n搜索会跳过隐藏目录、生成目录、二进制、超大文件与压缩包内部。\n产品/全局搜索方案.md\n5 行\n3\n在顶栏放置统一的搜索入口：桌面悬停显示快捷键，移动端直接打开全屏搜索浮层；按 Ctrl/Cmd+K 也能发起搜索。\n8\n- 一个输入框：同时搜索文件名、路径和文件内容。\n13\n- 输入停顿 300 毫秒后发起搜索，按 Esc 关闭搜索。\n\n仅显示前 3 行\n\n产品/搜索笔记.md\ndocs/guide.md\n1 行\n3\n在目录页点击放大镜，或者按快捷键，打开全局搜索。\nweb/src/styles/search.css\n3 行\n1\n/* 全局搜索浮层：使用 M3 token，跟随六套色板与深色模式。 */\n8\n/* 搜索浮层在移动端（≤900px）改为全屏 sheet，顶部保留关闭按钮。 */\n13\n/* 搜索结果里的查询高亮复用 warning-container 色对。 */",
+      "file": "mobile-390-08-results-dark.png",
+      "viewportName": "mobile-390",
+      "expectedState": "results"
+    },
+    {
+      "state": "partial",
+      "viewport": [
+        390,
+        844
+      ],
+      "pageScrollWidth": 390,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "right": 390,
+        "bottom": 844
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": 4043,
+      "dialogBottom": 844,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": false,
+      "activeId": "gs-opt-1",
+      "selectedText": "打开 docs/记录-01.md",
+      "optionCount": 100,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "",
+      "summaryText": "显示 50 个文件，结果可能不完整",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n显示 50 个文件，结果可能不完整\n\n搜索范围较大。请换一个更具体的关键词。\n\ndocs/记录-01.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-02.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-03.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-04.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-05.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-06.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-07.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-08.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-09.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-10.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-11.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-12.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-13.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-14.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-15.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-16.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-17.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-18.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-19.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-20.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-21.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-22.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-23.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-24.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-25.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-26.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-27.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-28.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-29.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-30.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-31.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-32.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-33.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-34.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-35.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-36.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-37.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-38.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-39.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-40.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-41.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-42.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-43.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-44.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-45.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-46.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-47.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-48.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-49.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-50.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。",
+      "file": "mobile-390-09-partial.png",
+      "viewportName": "mobile-390",
+      "expectedState": "partial"
+    },
+    {
+      "file": "mobile-320-01-topbar-entry.png",
+      "viewportName": "mobile-320",
+      "state": "entry",
+      "topbarButton": {
+        "order": [
+          "gs-trigger",
+          "appearance-wrap",
+          "instance-wrap"
+        ],
+        "label": "搜索",
+        "tip": "搜索（⌘K）",
+        "rect": {
+          "x": 172,
+          "y": 18,
+          "width": 40,
+          "height": 40
+        }
+      },
+      "pageOverflowX": false
+    },
+    {
+      "state": "empty",
+      "viewport": [
+        320,
+        720
+      ],
+      "pageScrollWidth": 320,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 720,
+        "right": 320,
+        "bottom": 720
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 720,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "输入关键词，搜索文件名和文件内容。",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n输入关键词，搜索文件名和文件内容。",
+      "file": "mobile-320-02-empty.png",
+      "viewportName": "mobile-320",
+      "expectedState": "empty"
+    },
+    {
+      "state": "loading",
+      "viewport": [
+        320,
+        720
+      ],
+      "pageScrollWidth": 320,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 720,
+        "right": 320,
+        "bottom": 720
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 720,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "正在搜索…",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n正在搜索…",
+      "file": "mobile-320-03-loading.png",
+      "viewportName": "mobile-320",
+      "expectedState": "loading"
+    },
+    {
+      "state": "results",
+      "viewport": [
+        320,
+        720
+      ],
+      "pageScrollWidth": 320,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 720,
+        "right": 320,
+        "bottom": 720
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": 959,
+      "dialogBottom": 720,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": false,
+      "activeId": "gs-opt-1",
+      "selectedText": "打开 docs/搜索使用说明.md",
+      "optionCount": 14,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "",
+      "summaryText": "找到 5 个文件",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n找到 5 个文件\n\ndocs/搜索使用说明.md\n2 行\n3\n全局搜索只扫描当前根目录，不跨根，也不进入压缩包内部。\n13\n搜索会跳过隐藏目录、生成目录、二进制、超大文件与压缩包内部。\n产品/全局搜索方案.md\n5 行\n3\n在顶栏放置统一的搜索入口：桌面悬停显示快捷键，移动端直接打开全屏搜索浮层；按 Ctrl/Cmd+K 也能发起搜索。\n8\n- 一个输入框：同时搜索文件名、路径和文件内容。\n13\n- 输入停顿 300 毫秒后发起搜索，按 Esc 关闭搜索。\n\n仅显示前 3 行\n\n产品/搜索笔记.md\ndocs/guide.md\n1 行\n3\n在目录页点击放大镜，或者按快捷键，打开全局搜索。\nweb/src/styles/search.css\n3 行\n1\n/* 全局搜索浮层：使用 M3 token，跟随六套色板与深色模式。 */\n8\n/* 搜索浮层在移动端（≤900px）改为全屏 sheet，顶部保留关闭按钮。 */\n13\n/* 搜索结果里的查询高亮复用 warning-container 色对。 */",
+      "file": "mobile-320-04-results.png",
+      "viewportName": "mobile-320",
+      "expectedState": "results"
+    },
+    {
+      "state": "no-results",
+      "viewport": [
+        320,
+        720
+      ],
+      "pageScrollWidth": 320,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 720,
+        "right": 320,
+        "bottom": 720
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 720,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "没有找到匹配的文件或内容。",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n没有找到匹配的文件或内容。",
+      "file": "mobile-320-06-no-results.png",
+      "viewportName": "mobile-320",
+      "expectedState": "no-results"
+    },
+    {
+      "state": "failure",
+      "viewport": [
+        320,
+        720
+      ],
+      "pageScrollWidth": 320,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 720,
+        "right": 320,
+        "bottom": 720
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": null,
+      "dialogBottom": 720,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": true,
+      "activeId": null,
+      "selectedText": null,
+      "optionCount": 0,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "搜索失败，请重试。",
+      "summaryText": "",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n搜索失败，请重试。\n\n重试",
+      "file": "mobile-320-07-failure.png",
+      "viewportName": "mobile-320",
+      "expectedState": "failure"
+    },
+    {
+      "state": "partial",
+      "viewport": [
+        320,
+        720
+      ],
+      "pageScrollWidth": 320,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 720,
+        "right": 320,
+        "bottom": 720
+      },
+      "dialogOverflowX": false,
+      "bodyOverflowX": false,
+      "listOverflowX": false,
+      "listBottom": 4061,
+      "dialogBottom": 720,
+      "close": {
+        "width": 44,
+        "height": 44
+      },
+      "closeLabel": "关闭搜索",
+      "inputFontSize": "16px",
+      "footerDisplay": "none",
+      "footHidden": false,
+      "activeId": "gs-opt-1",
+      "selectedText": "打开 docs/记录-01.md",
+      "optionCount": 100,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "stateText": "",
+      "summaryText": "显示 50 个文件，结果可能不完整",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n显示 50 个文件，结果可能不完整\n\n搜索范围较大。请换一个更具体的关键词。\n\ndocs/记录-01.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-02.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-03.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-04.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-05.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-06.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-07.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-08.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-09.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-10.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-11.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-12.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-13.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-14.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-15.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-16.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-17.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-18.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-19.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-20.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-21.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-22.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-23.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-24.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-25.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-26.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-27.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-28.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-29.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-30.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-31.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-32.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-33.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-34.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-35.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-36.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-37.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-38.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-39.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-40.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-41.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-42.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-43.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-44.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-45.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-46.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-47.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-48.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-49.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。\ndocs/记录-50.md\n1 行\n3\n- 搜索只返回当前根目录内的文件。",
+      "file": "mobile-320-08-partial.png",
+      "viewportName": "mobile-320",
+      "expectedState": "partial"
+    }
+  ]
+}

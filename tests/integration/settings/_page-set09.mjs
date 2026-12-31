@@ -150,7 +150,7 @@ export const set09 = {
         t.includes('root help keeps the default name hint', rootHelp, '启动时所在目录（名称 default）');
         t.includes('root help advises one read-only directory per root', rootHelp, '每个根使用单独的只读资料目录');
         t.includes('root help note mentions the selector page and restart', rootHelp, '重启后按新的根目录列表生效；根数大于 1 时，首页先进入目录选择页。');
-        t.includes('root help note lists reserved names and the 24-character limit', rootHelp, '不能使用 _assets、_format、_nav、_archive 这些保留名称，也不能重名；长度不超过 24 个字符。');
+        t.includes('root help note lists reserved names and the 24-character limit', rootHelp, '不能使用 _assets、_format、_nav、_archive、_search 这些保留名称，也不能重名；长度不超过 24 个字符。');
         t.includes('port help states its default', inventory.portCopy, '8000');
         t.includes('archive help keeps the 2 GB advice', inventory.archiveCopy, '可提高到 2 GB');
         t.includes('TLS help explains the single-slot rule', inventory.tlsCopy, '填服务器上的路径，或上传本机文件，只留一种');

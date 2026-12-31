@@ -9,7 +9,7 @@ mirador 是一个**单文件、离线、零外部请求**的只读目录/工作�
 - **安全与边界**：路径夹紧、per-response nonce 的严格 CSP、归档根内链接边界、SVG sandbox、TLS 与同端口 HTTP 308。设置页由按需进程在临时端口提供，运行单元与全局配置分离。
 - **导出与主题**：PNG/PDF、单文件 HTML（资源/字体/主题/递归链接内嵌、部分导出确认）、离线包；Material 3 单一视觉、六套色板、系统/浅色/深色、响应式与可访问性。
 
-完整功能目录（13 个大类、93 个功能点）见 [`docs/features/README.md`](docs/features/README.md)；当前代码结构见 [`docs/architecture.md`](docs/architecture.md)；测试与验收方式见 [`tests/README.md`](tests/README.md) 和 [`docs/testing/README.md`](docs/testing/README.md)。
+完整功能目录（13 个大类、96 个功能点）见 [`docs/features/README.md`](docs/features/README.md)；当前代码结构见 [`docs/architecture.md`](docs/architecture.md)；测试与验收方式见 [`tests/README.md`](tests/README.md) 和 [`docs/testing/README.md`](docs/testing/README.md)。
 
 ## 编译与运行
 

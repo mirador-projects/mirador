@@ -43,3 +43,5 @@ env/
 
 # 本地测试运行日志（tests/run-all.sh 默认写入 .logs/run-all.log，不入库）
 /.logs/
+# CocoIndex Code (ccc)
+/.cocoindex_code/

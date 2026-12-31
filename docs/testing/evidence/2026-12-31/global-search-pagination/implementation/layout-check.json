@@ -1,0 +1,3589 @@
+{
+  "generatedAt": "2026-12-31T12:26:26.200Z",
+  "kind": "implementation-evidence",
+  "feature": "BRW-10 global search pagination",
+  "note": "Post-implementation real-browser evidence: current target/release/mirador + real Chrome; real cursor/hasMore pagination; loading/error states captured via in-page fetch probe (one delayed cursor request / one failed cursor request); no prototype layer or CSS injection.",
+  "query": "pagehitneedle",
+  "pageSize": 50,
+  "totalFiles": 55,
+  "copy": {
+    "summaryShowing": "已显示 50 个文件",
+    "summaryAll": "已显示全部 55 个文件",
+    "loadMore": "加载更多",
+    "loadingMore": "正在加载更多…",
+    "loadError": "加载更多失败，请重试",
+    "retry": "重试",
+    "moreLine": "仅显示前 3 行",
+    "keyboardHint": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+    "noResults": "没有找到匹配的文件或内容。"
+  },
+  "data": {
+    "demoFiles": [
+      "m-00.txt",
+      "m-01.txt",
+      "m-02.txt",
+      "m-03.txt",
+      "m-04.txt",
+      "m-05.txt",
+      "m-06.txt",
+      "m-07.txt",
+      "m-08.txt",
+      "m-09.txt",
+      "m-10.txt",
+      "m-11.txt",
+      "m-12.txt",
+      "m-13.txt",
+      "m-14.txt",
+      "m-15.txt",
+      "m-16.txt",
+      "m-17.txt",
+      "m-18.txt",
+      "m-19.txt",
+      "m-20.txt",
+      "m-21.txt",
+      "m-22.txt",
+      "m-23.txt",
+      "m-24.txt",
+      "m-25.txt",
+      "m-26.txt",
+      "m-27.txt",
+      "m-28.txt",
+      "m-29.txt",
+      "m-30.txt",
+      "m-31.txt",
+      "m-32.txt",
+      "m-33.txt",
+      "m-34.txt",
+      "m-35.txt",
+      "m-36.txt",
+      "m-37.txt",
+      "m-38.txt",
+      "m-39.txt",
+      "m-40.txt",
+      "m-41.txt",
+      "m-42.txt",
+      "m-43.txt",
+      "m-44.txt",
+      "m-45.txt",
+      "m-46.txt",
+      "m-47.txt",
+      "m-48.txt",
+      "m-49.txt",
+      "m-50.txt",
+      "m-51.txt",
+      "m-52.txt",
+      "m-53.txt",
+      "m-54.txt"
+    ],
+    "page1": {
+      "items": 50,
+      "stop": "results",
+      "partial": false,
+      "hasMore": true,
+      "hasNextCursor": true,
+      "scannedFiles": 51,
+      "first": "m-00.txt",
+      "last": "m-49.txt"
+    },
+    "page2": {
+      "items": 5,
+      "hasMore": false,
+      "nextCursor": null,
+      "paths": [
+        "m-50.txt",
+        "m-51.txt",
+        "m-52.txt",
+        "m-53.txt",
+        "m-54.txt"
+      ]
+    }
+  },
+  "screenshots": [
+    {
+      "file": "desktop-01-more.png",
+      "viewport": "desktop",
+      "state": "more",
+      "viewportSize": [
+        1440,
+        900
+      ],
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "list": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 3793,
+        "right": 1079,
+        "bottom": 4061
+      },
+      "loadArea": {
+        "hidden": false,
+        "rect": {
+          "x": 361,
+          "y": 757,
+          "width": 718,
+          "height": 63,
+          "right": 1079,
+          "bottom": 820
+        },
+        "statusText": "",
+        "insideBody": false,
+        "afterListbox": true
+      },
+      "button": {
+        "text": "加载更多",
+        "visible": true,
+        "hidden": false,
+        "disabled": false,
+        "width": 98,
+        "height": 40
+      },
+      "bodyScroll": {
+        "top": 0,
+        "clientHeight": 489,
+        "scrollHeight": 3793,
+        "distanceToBottom": 3304
+      },
+      "summary": "已显示 50 个文件",
+      "pageOverflowX": false
+    },
+    {
+      "file": "desktop-02-loading-more.png",
+      "viewport": "desktop",
+      "state": "loading-more",
+      "viewportSize": [
+        1440,
+        900
+      ],
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "list": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 3793,
+        "right": 1079,
+        "bottom": 4061
+      },
+      "loadArea": {
+        "hidden": false,
+        "rect": {
+          "x": 361,
+          "y": 757,
+          "width": 718,
+          "height": 63,
+          "right": 1079,
+          "bottom": 820
+        },
+        "statusText": "正在加载更多…",
+        "insideBody": false,
+        "afterListbox": true
+      },
+      "button": {
+        "text": "加载更多",
+        "visible": true,
+        "hidden": false,
+        "disabled": true,
+        "width": 98,
+        "height": 40
+      },
+      "bodyScroll": {
+        "top": 0,
+        "clientHeight": 489,
+        "scrollHeight": 3793,
+        "distanceToBottom": 3304
+      },
+      "summary": "已显示 50 个文件",
+      "pageOverflowX": false
+    },
+    {
+      "file": "desktop-03-load-error.png",
+      "viewport": "desktop",
+      "state": "load-error",
+      "viewportSize": [
+        1440,
+        900
+      ],
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "list": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 3793,
+        "right": 1079,
+        "bottom": 4061
+      },
+      "loadArea": {
+        "hidden": false,
+        "rect": {
+          "x": 361,
+          "y": 757,
+          "width": 718,
+          "height": 63,
+          "right": 1079,
+          "bottom": 820
+        },
+        "statusText": "加载更多失败，请重试",
+        "insideBody": false,
+        "afterListbox": true
+      },
+      "button": {
+        "text": "重试",
+        "visible": true,
+        "hidden": false,
+        "disabled": false,
+        "width": 96,
+        "height": 40
+      },
+      "bodyScroll": {
+        "top": 0,
+        "clientHeight": 489,
+        "scrollHeight": 3793,
+        "distanceToBottom": 3304
+      },
+      "summary": "已显示 50 个文件",
+      "pageOverflowX": false
+    },
+    {
+      "file": "desktop-04-end.png",
+      "viewport": "desktop",
+      "state": "end-after-retry",
+      "viewportSize": [
+        1440,
+        900
+      ],
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "list": {
+        "x": 361,
+        "y": -3343,
+        "width": 718,
+        "height": 4163,
+        "right": 1079,
+        "bottom": 820
+      },
+      "loadArea": {
+        "hidden": true,
+        "rect": null,
+        "statusText": "",
+        "insideBody": false,
+        "afterListbox": true
+      },
+      "button": {
+        "text": "加载更多",
+        "visible": false,
+        "hidden": true,
+        "disabled": false,
+        "width": 0,
+        "height": 0
+      },
+      "bodyScroll": {
+        "top": 3611,
+        "clientHeight": 552,
+        "scrollHeight": 4163,
+        "distanceToBottom": 0
+      },
+      "summary": "已显示全部 55 个文件",
+      "pageOverflowX": false
+    },
+    {
+      "file": "desktop-05-end-auto.png",
+      "viewport": "desktop",
+      "state": "end-after-auto-load",
+      "viewportSize": [
+        1440,
+        900
+      ],
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "list": {
+        "x": 361,
+        "y": -3343,
+        "width": 718,
+        "height": 4163,
+        "right": 1079,
+        "bottom": 820
+      },
+      "loadArea": {
+        "hidden": true,
+        "rect": null,
+        "statusText": "",
+        "insideBody": false,
+        "afterListbox": true
+      },
+      "button": {
+        "text": "加载更多",
+        "visible": false,
+        "hidden": true,
+        "disabled": false,
+        "width": 0,
+        "height": 0
+      },
+      "bodyScroll": {
+        "top": 3611,
+        "clientHeight": 552,
+        "scrollHeight": 4163,
+        "distanceToBottom": 0
+      },
+      "summary": "已显示全部 55 个文件",
+      "pageOverflowX": false
+    },
+    {
+      "file": "desktop-06-more-dark.png",
+      "viewport": "desktop",
+      "state": "more-dark",
+      "viewportSize": [
+        1440,
+        900
+      ],
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "list": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 3793,
+        "right": 1079,
+        "bottom": 4061
+      },
+      "loadArea": {
+        "hidden": false,
+        "rect": {
+          "x": 361,
+          "y": 757,
+          "width": 718,
+          "height": 63,
+          "right": 1079,
+          "bottom": 820
+        },
+        "statusText": "",
+        "insideBody": false,
+        "afterListbox": true
+      },
+      "button": {
+        "text": "加载更多",
+        "visible": true,
+        "hidden": false,
+        "disabled": false,
+        "width": 98,
+        "height": 40
+      },
+      "bodyScroll": {
+        "top": 0,
+        "clientHeight": 489,
+        "scrollHeight": 3793,
+        "distanceToBottom": 3304
+      },
+      "summary": "已显示 50 个文件",
+      "pageOverflowX": false
+    },
+    {
+      "file": "mobile-390-01-more.png",
+      "viewport": "mobile-390",
+      "state": "more",
+      "viewportSize": [
+        390,
+        844
+      ],
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "right": 390,
+        "bottom": 844
+      },
+      "list": {
+        "x": 0,
+        "y": 185,
+        "width": 390,
+        "height": 3901,
+        "right": 390,
+        "bottom": 4086
+      },
+      "loadArea": {
+        "hidden": false,
+        "rect": {
+          "x": 0,
+          "y": 781,
+          "width": 390,
+          "height": 63,
+          "right": 390,
+          "bottom": 844
+        },
+        "statusText": "",
+        "insideBody": false,
+        "afterListbox": true
+      },
+      "button": {
+        "text": "加载更多",
+        "visible": true,
+        "hidden": false,
+        "disabled": false,
+        "width": 98,
+        "height": 44
+      },
+      "bodyScroll": {
+        "top": 0,
+        "clientHeight": 596,
+        "scrollHeight": 3901,
+        "distanceToBottom": 3305
+      },
+      "summary": "已显示 50 个文件",
+      "pageOverflowX": false
+    },
+    {
+      "file": "mobile-320-01-end.png",
+      "viewport": "mobile-320",
+      "state": "end-after-auto-load",
+      "viewportSize": [
+        320,
+        720
+      ],
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 720,
+        "right": 320,
+        "bottom": 720
+      },
+      "list": {
+        "x": 0,
+        "y": -3561,
+        "width": 320,
+        "height": 4281,
+        "right": 320,
+        "bottom": 720
+      },
+      "loadArea": {
+        "hidden": true,
+        "rect": null,
+        "statusText": "",
+        "insideBody": false,
+        "afterListbox": true
+      },
+      "button": {
+        "text": "加载更多",
+        "visible": false,
+        "hidden": true,
+        "disabled": false,
+        "width": 0,
+        "height": 0
+      },
+      "bodyScroll": {
+        "top": 3764,
+        "clientHeight": 517,
+        "scrollHeight": 4281,
+        "distanceToBottom": 0
+      },
+      "summary": "已显示全部 55 个文件",
+      "pageOverflowX": false
+    }
+  ],
+  "checks": [
+    {
+      "name": "api: first page returns 50 items, hasMore=true with nextCursor, stop=results, partial=false",
+      "pass": true,
+      "detail": "{\"items\":50,\"hasMore\":true,\"hasCursor\":true,\"stop\":\"results\",\"partial\":false}"
+    },
+    {
+      "name": "api: first page is m-00..m-49 in order; m-00 has 5 line hits, 3 shown",
+      "pass": true,
+      "detail": "{\"first\":\"m-00.txt\",\"last\":\"m-49.txt\",\"lineCount\":5,\"shown\":3}"
+    },
+    {
+      "name": "api: cursor page returns the 5 remaining files, hasMore=false, nextCursor=null",
+      "pass": true,
+      "detail": "{\"n\":5,\"paths\":[\"m-50.txt\",\"m-51.txt\",\"m-52.txt\",\"m-53.txt\",\"m-54.txt\"],\"hasMore\":false}"
+    },
+    {
+      "name": "api: page 1 + page 2 cover m-00..m-54 exactly once",
+      "pass": true,
+      "detail": "unique=55"
+    },
+    {
+      "name": "desktop first page: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop first page: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop first page: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "desktop first page: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop first page: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "desktop first page: desktop dialog width 720",
+      "pass": true,
+      "detail": "720"
+    },
+    {
+      "name": "desktop first page: desktop keyboard hint visible",
+      "pass": true,
+      "detail": "display=block"
+    },
+    {
+      "name": "desktop first page: summary 已显示 50 个文件 (role=status polite)",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示 50 个文件\",\"role\":\"status\",\"live\":\"polite\"}"
+    },
+    {
+      "name": "desktop first page: 50 files, m-00..m-49 present, m-50 absent, single content section",
+      "pass": true,
+      "detail": "{\"groups\":50,\"files\":50,\"hasM50\":false,\"options\":102,\"sections\":[{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"}]}"
+    },
+    {
+      "name": "desktop first page: m-00 shows 5 行, 3 lines and 仅显示前 3 行",
+      "pass": true,
+      "detail": "{\"lines\":3,\"count\":\"5 行\",\"more\":\"仅显示前 3 行\"}"
+    },
+    {
+      "name": "desktop first page: footer fixed after listbox, outside scroll body/listbox",
+      "pass": true,
+      "detail": "{\"insideResults\":true,\"afterListbox\":true,\"insideBody\":false,\"insideListbox\":false}"
+    },
+    {
+      "name": "desktop first page: footer visible in dialog, above desktop keyboard hint",
+      "pass": true,
+      "detail": "{\"visible\":true,\"inDialog\":true,\"above\":true}"
+    },
+    {
+      "name": "desktop first page: status role=status aria-live=polite, hidden while idle",
+      "pass": true,
+      "detail": "{\"role\":\"status\",\"live\":\"polite\",\"hidden\":true}"
+    },
+    {
+      "name": "desktop first page: load button 加载更多 visible + enabled, outside listbox/live region",
+      "pass": true,
+      "detail": "{\"text\":\"加载更多\",\"disabled\":false,\"hidden\":false,\"insideListbox\":false,\"insideLiveRegion\":false}"
+    },
+    {
+      "name": "desktop first page: load button touch target >= 40",
+      "pass": true,
+      "detail": "{\"width\":98,\"height\":40}"
+    },
+    {
+      "name": "desktop first page: listbox not busy on idle results",
+      "pass": true,
+      "detail": "{\"busy\":null,\"listbox\":{\"id\":\"gs-results\",\"role\":\"listbox\",\"ariaLabelledby\":\"gs-title\",\"ariaBusy\":null,\"containsList\":true,\"containsWrap\":false}}"
+    },
+    {
+      "name": "desktop first page: input focused, first option selected, aria-controls resolves",
+      "pass": true,
+      "detail": "{\"focused\":true,\"activeId\":\"gs-opt-1\",\"selected\":\"打开 m-00.txt\",\"controls\":\"gs-results\"}"
+    },
+    {
+      "name": "desktop first page: real first request uses page query with no cursor",
+      "pass": true,
+      "detail": "[\"/_search?__mirador=search&q=pagehitneedle\"]"
+    },
+    {
+      "name": "desktop more: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop more: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop more: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "desktop more: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop more: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "desktop more: desktop dialog width 720",
+      "pass": true,
+      "detail": "720"
+    },
+    {
+      "name": "desktop more: desktop keyboard hint visible",
+      "pass": true,
+      "detail": "display=block"
+    },
+    {
+      "name": "desktop more: summary 已显示 50 个文件, footer visible, button 加载更多",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示 50 个文件\",\"button\":{\"text\":\"加载更多\",\"disabled\":false}}"
+    },
+    {
+      "name": "desktop more: at top of list (no auto-load triggered yet), footer still visible",
+      "pass": true,
+      "detail": "{\"scroll\":{\"top\":0,\"clientHeight\":489,\"scrollHeight\":3793,\"distanceToBottom\":3304},\"groups\":50}"
+    },
+    {
+      "name": "desktop loading: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop loading: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop loading: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "desktop loading: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop loading: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "desktop loading: desktop dialog width 720",
+      "pass": true,
+      "detail": "720"
+    },
+    {
+      "name": "desktop loading: desktop keyboard hint visible",
+      "pass": true,
+      "detail": "display=block"
+    },
+    {
+      "name": "desktop loading: summary stays 已显示 50 个文件",
+      "pass": true,
+      "detail": "已显示 50 个文件"
+    },
+    {
+      "name": "desktop loading: status visible: spinner + 正在加载更多… (role=status polite)",
+      "pass": true,
+      "detail": "{\"visible\":true,\"text\":\"正在加载更多…\",\"spinner\":true,\"role\":\"status\"}"
+    },
+    {
+      "name": "desktop loading: button stays visible, text 加载更多, native disabled",
+      "pass": true,
+      "detail": "{\"visible\":true,\"hidden\":false,\"text\":\"加载更多\",\"disabled\":true}"
+    },
+    {
+      "name": "desktop loading: focus moved off the disabled button to the input",
+      "pass": true,
+      "detail": "{\"inputFocused\":true,\"buttonFocused\":false,\"activeElement\":\"gs-input\"}"
+    },
+    {
+      "name": "desktop loading: listbox aria-busy=true during load-more",
+      "pass": true,
+      "detail": "{\"body\":\"true\",\"listbox\":\"true\"}"
+    },
+    {
+      "name": "desktop loading: disabled button is visually dimmed (opacity < 0.8, default cursor)",
+      "pass": true,
+      "detail": "{\"opacity\":\"0.64\",\"cursor\":\"default\",\"color\":\"rgb(65, 72, 77)\",\"border\":\"rgb(193, 199, 206)\"}"
+    },
+    {
+      "name": "desktop loading: 50 files and selection preserved while loading",
+      "pass": true,
+      "detail": "{\"groups\":50,\"activeId\":\"gs-opt-1\"}"
+    },
+    {
+      "name": "desktop loading: footer still fixed after listbox and visible",
+      "pass": true,
+      "detail": "{\"afterListbox\":true,\"insideBody\":false}"
+    },
+    {
+      "name": "desktop after delayed load: summary 已显示全部 55 个文件, 55 files, footer hidden",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示全部 55 个文件\",\"groups\":55,\"wrapHidden\":true,\"buttonHidden\":true}"
+    },
+    {
+      "name": "desktop after delayed load: listbox busy cleared, option IDs unique, no duplicate divider between page-1/page-2 content sections",
+      "pass": true,
+      "detail": "{\"busy\":null,\"unique\":true,\"options\":112,\"sections\":[{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"},{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"}]}"
+    },
+    {
+      "name": "desktop after delayed load: focus back on input, selection preserved",
+      "pass": true,
+      "detail": "{\"focused\":true,\"activeId\":\"gs-opt-1\"}"
+    },
+    {
+      "name": "desktop after delayed load: real cursor request was sent exactly once, no aborts",
+      "pass": true,
+      "detail": "{\"urls\":[\"/_search?__mirador=search&q=pagehitneedle\",\"/_search?__mirador=search&q=pagehitneedle&cursor=v1.51.10af5e8671730416\"],\"aborts\":0}"
+    },
+    {
+      "name": "desktop first page: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop first page: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop first page: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "desktop first page: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop first page: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "desktop first page: desktop dialog width 720",
+      "pass": true,
+      "detail": "720"
+    },
+    {
+      "name": "desktop first page: desktop keyboard hint visible",
+      "pass": true,
+      "detail": "display=block"
+    },
+    {
+      "name": "desktop first page: summary 已显示 50 个文件 (role=status polite)",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示 50 个文件\",\"role\":\"status\",\"live\":\"polite\"}"
+    },
+    {
+      "name": "desktop first page: 50 files, m-00..m-49 present, m-50 absent, single content section",
+      "pass": true,
+      "detail": "{\"groups\":50,\"files\":50,\"hasM50\":false,\"options\":102,\"sections\":[{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"}]}"
+    },
+    {
+      "name": "desktop first page: m-00 shows 5 行, 3 lines and 仅显示前 3 行",
+      "pass": true,
+      "detail": "{\"lines\":3,\"count\":\"5 行\",\"more\":\"仅显示前 3 行\"}"
+    },
+    {
+      "name": "desktop first page: footer fixed after listbox, outside scroll body/listbox",
+      "pass": true,
+      "detail": "{\"insideResults\":true,\"afterListbox\":true,\"insideBody\":false,\"insideListbox\":false}"
+    },
+    {
+      "name": "desktop first page: footer visible in dialog, above desktop keyboard hint",
+      "pass": true,
+      "detail": "{\"visible\":true,\"inDialog\":true,\"above\":true}"
+    },
+    {
+      "name": "desktop first page: status role=status aria-live=polite, hidden while idle",
+      "pass": true,
+      "detail": "{\"role\":\"status\",\"live\":\"polite\",\"hidden\":true}"
+    },
+    {
+      "name": "desktop first page: load button 加载更多 visible + enabled, outside listbox/live region",
+      "pass": true,
+      "detail": "{\"text\":\"加载更多\",\"disabled\":false,\"hidden\":false,\"insideListbox\":false,\"insideLiveRegion\":false}"
+    },
+    {
+      "name": "desktop first page: load button touch target >= 40",
+      "pass": true,
+      "detail": "{\"width\":98,\"height\":40}"
+    },
+    {
+      "name": "desktop first page: listbox not busy on idle results",
+      "pass": true,
+      "detail": "{\"busy\":null,\"listbox\":{\"id\":\"gs-results\",\"role\":\"listbox\",\"ariaLabelledby\":\"gs-title\",\"ariaBusy\":null,\"containsList\":true,\"containsWrap\":false}}"
+    },
+    {
+      "name": "desktop first page: input focused, first option selected, aria-controls resolves",
+      "pass": true,
+      "detail": "{\"focused\":true,\"activeId\":\"gs-opt-1\",\"selected\":\"打开 m-00.txt\",\"controls\":\"gs-results\"}"
+    },
+    {
+      "name": "desktop first page: real first request uses page query with no cursor",
+      "pass": true,
+      "detail": "[\"/_search?__mirador=search&q=pagehitneedle\"]"
+    },
+    {
+      "name": "desktop error: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop error: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop error: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "desktop error: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop error: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "desktop error: desktop dialog width 720",
+      "pass": true,
+      "detail": "720"
+    },
+    {
+      "name": "desktop error: desktop keyboard hint visible",
+      "pass": true,
+      "detail": "display=block"
+    },
+    {
+      "name": "desktop error: summary stays 已显示 50 个文件, 50 files kept",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示 50 个文件\",\"groups\":50}"
+    },
+    {
+      "name": "desktop error: status visible: error icon + 加载更多失败，请重试 (role=status polite)",
+      "pass": true,
+      "detail": "{\"visible\":true,\"text\":\"加载更多失败，请重试\",\"icon\":true}"
+    },
+    {
+      "name": "desktop error: error icon uses the error token color",
+      "pass": true,
+      "detail": "{\"icon\":\"rgb(179, 38, 30)\",\"token\":\"rgb(179, 38, 30)\"}"
+    },
+    {
+      "name": "desktop error: retry button visible, labelled 重试, enabled",
+      "pass": true,
+      "detail": "{\"text\":\"重试\",\"disabled\":false,\"visible\":true}"
+    },
+    {
+      "name": "desktop error: focus moves to the 重试 button after keyboard-triggered failure",
+      "pass": true,
+      "detail": "{\"focused\":true}"
+    },
+    {
+      "name": "desktop error: listbox aria-busy cleared after failure",
+      "pass": true,
+      "detail": "null"
+    },
+    {
+      "name": "desktop error: 50 files, selection and footer position preserved",
+      "pass": true,
+      "detail": "{\"groups\":50,\"activeId\":\"gs-opt-1\"}"
+    },
+    {
+      "name": "desktop error: retry button touch target >=40 and visible in dialog",
+      "pass": true,
+      "detail": "{\"width\":96,\"height\":40}"
+    },
+    {
+      "name": "desktop error: failed cursor request recorded once (2 requests total), no aborts",
+      "pass": true,
+      "detail": "{\"urls\":[\"/_search?__mirador=search&q=pagehitneedle\",\"/_search?__mirador=search&q=pagehitneedle&cursor=v1.51.10af5e8671730416\"],\"aborts\":0}"
+    },
+    {
+      "name": "desktop end (after retry): no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop end (after retry): no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop end (after retry): no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "desktop end (after retry): dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop end (after retry): old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "desktop end (after retry): desktop dialog width 720",
+      "pass": true,
+      "detail": "720"
+    },
+    {
+      "name": "desktop end (after retry): desktop keyboard hint visible",
+      "pass": true,
+      "detail": "display=block"
+    },
+    {
+      "name": "desktop end (after retry): summary 已显示全部 55 个文件, 55 files",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示全部 55 个文件\",\"groups\":55,\"hasM50\":true,\"hasM54\":true}"
+    },
+    {
+      "name": "desktop end (after retry): whole load area hidden (wrap + button hidden, no 加载更多/重试 visible)",
+      "pass": true,
+      "detail": "{\"wrapHidden\":true,\"buttonHidden\":true}"
+    },
+    {
+      "name": "desktop end (after retry): no end-of-list copy; no old partial copy; keyed summary carries the fact",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop end (after retry): 55 files, option IDs unique (112), no duplicate divider between page-1/page-2 content sections, marks only pagehitneedle, m-50..m-54 rendered",
+      "pass": true,
+      "detail": "{\"unique\":true,\"options\":112,\"sections\":[{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"},{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"}],\"marks\":57}"
+    },
+    {
+      "name": "desktop end (after retry): input focused, selection preserved (gs-opt-1), listbox not busy",
+      "pass": true,
+      "detail": "{\"focused\":true,\"activeId\":\"gs-opt-1\",\"busy\":null}"
+    },
+    {
+      "name": "desktop end (after retry): retry sent a second cursor request and recovered (3 requests total, no aborts)",
+      "pass": true,
+      "detail": "{\"urls\":[\"/_search?__mirador=search&q=pagehitneedle\",\"/_search?__mirador=search&q=pagehitneedle&cursor=v1.51.10af5e8671730416\",\"/_search?__mirador=search&q=pagehitneedle&cursor=v1.51.10af5e8671730416\"],\"aborts\":0}"
+    },
+    {
+      "name": "desktop end (after retry): scrolled to bottom, keyboard hint visible, no overflow",
+      "pass": true,
+      "detail": "{\"top\":3611,\"clientHeight\":552,\"scrollHeight\":4163,\"distanceToBottom\":0}"
+    },
+    {
+      "name": "desktop first page: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop first page: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop first page: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "desktop first page: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop first page: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "desktop first page: desktop dialog width 720",
+      "pass": true,
+      "detail": "720"
+    },
+    {
+      "name": "desktop first page: desktop keyboard hint visible",
+      "pass": true,
+      "detail": "display=block"
+    },
+    {
+      "name": "desktop first page: summary 已显示 50 个文件 (role=status polite)",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示 50 个文件\",\"role\":\"status\",\"live\":\"polite\"}"
+    },
+    {
+      "name": "desktop first page: 50 files, m-00..m-49 present, m-50 absent, single content section",
+      "pass": true,
+      "detail": "{\"groups\":50,\"files\":50,\"hasM50\":false,\"options\":102,\"sections\":[{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"}]}"
+    },
+    {
+      "name": "desktop first page: m-00 shows 5 行, 3 lines and 仅显示前 3 行",
+      "pass": true,
+      "detail": "{\"lines\":3,\"count\":\"5 行\",\"more\":\"仅显示前 3 行\"}"
+    },
+    {
+      "name": "desktop first page: footer fixed after listbox, outside scroll body/listbox",
+      "pass": true,
+      "detail": "{\"insideResults\":true,\"afterListbox\":true,\"insideBody\":false,\"insideListbox\":false}"
+    },
+    {
+      "name": "desktop first page: footer visible in dialog, above desktop keyboard hint",
+      "pass": true,
+      "detail": "{\"visible\":true,\"inDialog\":true,\"above\":true}"
+    },
+    {
+      "name": "desktop first page: status role=status aria-live=polite, hidden while idle",
+      "pass": true,
+      "detail": "{\"role\":\"status\",\"live\":\"polite\",\"hidden\":true}"
+    },
+    {
+      "name": "desktop first page: load button 加载更多 visible + enabled, outside listbox/live region",
+      "pass": true,
+      "detail": "{\"text\":\"加载更多\",\"disabled\":false,\"hidden\":false,\"insideListbox\":false,\"insideLiveRegion\":false}"
+    },
+    {
+      "name": "desktop first page: load button touch target >= 40",
+      "pass": true,
+      "detail": "{\"width\":98,\"height\":40}"
+    },
+    {
+      "name": "desktop first page: listbox not busy on idle results",
+      "pass": true,
+      "detail": "{\"busy\":null,\"listbox\":{\"id\":\"gs-results\",\"role\":\"listbox\",\"ariaLabelledby\":\"gs-title\",\"ariaBusy\":null,\"containsList\":true,\"containsWrap\":false}}"
+    },
+    {
+      "name": "desktop first page: input focused, first option selected, aria-controls resolves",
+      "pass": true,
+      "detail": "{\"focused\":true,\"activeId\":\"gs-opt-1\",\"selected\":\"打开 m-00.txt\",\"controls\":\"gs-results\"}"
+    },
+    {
+      "name": "desktop first page: real first request uses page query with no cursor",
+      "pass": true,
+      "detail": "[\"/_search?__mirador=search&q=pagehitneedle\"]"
+    },
+    {
+      "name": "desktop auto-load: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop auto-load: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop auto-load: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "desktop auto-load: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop auto-load: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "desktop auto-load: desktop dialog width 720",
+      "pass": true,
+      "detail": "720"
+    },
+    {
+      "name": "desktop auto-load: desktop keyboard hint visible",
+      "pass": true,
+      "detail": "display=block"
+    },
+    {
+      "name": "desktop auto-load: summary 已显示全部 55 个文件, 55 files, footer hidden",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示全部 55 个文件\",\"groups\":55,\"wrapHidden\":true}"
+    },
+    {
+      "name": "desktop auto-load: auto-load kept scroll position (no jump to top; not at new bottom)",
+      "pass": true,
+      "detail": "{\"scrollAtBottom\":3304,\"after\":{\"top\":3304,\"clientHeight\":552,\"scrollHeight\":4163,\"distanceToBottom\":307}}"
+    },
+    {
+      "name": "desktop auto-load: selection/active descendant preserved, option IDs unique (112), no duplicate divider between page-1/page-2 content sections",
+      "pass": true,
+      "detail": "{\"activeId\":\"gs-opt-1\",\"options\":112,\"sections\":[{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"},{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"}]}"
+    },
+    {
+      "name": "desktop auto-load: exactly two real requests (no cursor then cursor), no aborts",
+      "pass": true,
+      "detail": "{\"urls\":[\"/_search?__mirador=search&q=pagehitneedle\",\"/_search?__mirador=search&q=pagehitneedle&cursor=v1.51.10af5e8671730416\"],\"aborts\":0}"
+    },
+    {
+      "name": "desktop auto-load: focus stays in input during auto-load/end",
+      "pass": true,
+      "detail": "{\"focused\":true,\"busy\":null}"
+    },
+    {
+      "name": "desktop end (auto-load): no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop end (auto-load): no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop end (auto-load): no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "desktop end (auto-load): dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop end (auto-load): old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "desktop end (auto-load): desktop dialog width 720",
+      "pass": true,
+      "detail": "720"
+    },
+    {
+      "name": "desktop end (auto-load): desktop keyboard hint visible",
+      "pass": true,
+      "detail": "display=block"
+    },
+    {
+      "name": "desktop end (auto-load): summary 已显示全部 55 个文件, 55 files, load area hidden; scrolled to show m-50..m-54",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示全部 55 个文件\",\"groups\":55}"
+    },
+    {
+      "name": "desktop end (auto-load): m-50..m-54 rendered with marks, no duplicate page divider; keyboard hint visible",
+      "pass": true,
+      "detail": "{\"marks\":57,\"sections\":[{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"},{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"}]}"
+    },
+    {
+      "name": "desktop first page: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop first page: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop first page: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "desktop first page: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop first page: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "desktop first page: desktop dialog width 720",
+      "pass": true,
+      "detail": "720"
+    },
+    {
+      "name": "desktop first page: desktop keyboard hint visible",
+      "pass": true,
+      "detail": "display=block"
+    },
+    {
+      "name": "desktop first page: summary 已显示 50 个文件 (role=status polite)",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示 50 个文件\",\"role\":\"status\",\"live\":\"polite\"}"
+    },
+    {
+      "name": "desktop first page: 50 files, m-00..m-49 present, m-50 absent, single content section",
+      "pass": true,
+      "detail": "{\"groups\":50,\"files\":50,\"hasM50\":false,\"options\":102,\"sections\":[{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"}]}"
+    },
+    {
+      "name": "desktop first page: m-00 shows 5 行, 3 lines and 仅显示前 3 行",
+      "pass": true,
+      "detail": "{\"lines\":3,\"count\":\"5 行\",\"more\":\"仅显示前 3 行\"}"
+    },
+    {
+      "name": "desktop first page: footer fixed after listbox, outside scroll body/listbox",
+      "pass": true,
+      "detail": "{\"insideResults\":true,\"afterListbox\":true,\"insideBody\":false,\"insideListbox\":false}"
+    },
+    {
+      "name": "desktop first page: footer visible in dialog, above desktop keyboard hint",
+      "pass": true,
+      "detail": "{\"visible\":true,\"inDialog\":true,\"above\":true}"
+    },
+    {
+      "name": "desktop first page: status role=status aria-live=polite, hidden while idle",
+      "pass": true,
+      "detail": "{\"role\":\"status\",\"live\":\"polite\",\"hidden\":true}"
+    },
+    {
+      "name": "desktop first page: load button 加载更多 visible + enabled, outside listbox/live region",
+      "pass": true,
+      "detail": "{\"text\":\"加载更多\",\"disabled\":false,\"hidden\":false,\"insideListbox\":false,\"insideLiveRegion\":false}"
+    },
+    {
+      "name": "desktop first page: load button touch target >= 40",
+      "pass": true,
+      "detail": "{\"width\":98,\"height\":40}"
+    },
+    {
+      "name": "desktop first page: listbox not busy on idle results",
+      "pass": true,
+      "detail": "{\"busy\":null,\"listbox\":{\"id\":\"gs-results\",\"role\":\"listbox\",\"ariaLabelledby\":\"gs-title\",\"ariaBusy\":null,\"containsList\":true,\"containsWrap\":false}}"
+    },
+    {
+      "name": "desktop first page: input focused, first option selected, aria-controls resolves",
+      "pass": true,
+      "detail": "{\"focused\":true,\"activeId\":\"gs-opt-1\",\"selected\":\"打开 m-00.txt\",\"controls\":\"gs-results\"}"
+    },
+    {
+      "name": "desktop first page: real first request uses page query with no cursor",
+      "pass": true,
+      "detail": "[\"/_search?__mirador=search&q=pagehitneedle\"]"
+    },
+    {
+      "name": "desktop dark more: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=1440"
+    },
+    {
+      "name": "desktop dark more: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "desktop dark more: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "desktop dark more: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":360,\"y\":80,\"width\":720,\"height\":780,\"right\":1080,\"bottom\":860}"
+    },
+    {
+      "name": "desktop dark more: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "desktop dark more: desktop dialog width 720",
+      "pass": true,
+      "detail": "720"
+    },
+    {
+      "name": "desktop dark more: desktop keyboard hint visible",
+      "pass": true,
+      "detail": "display=block"
+    },
+    {
+      "name": "desktop dark more: summary 已显示 50 个文件, button 加载更多 enabled, footer visible",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示 50 个文件\",\"button\":\"加载更多\"}"
+    },
+    {
+      "name": "desktop dark more: dark dialog background differs from light token",
+      "pass": true,
+      "detail": "{\"light\":\"rgb(229, 232, 237)\",\"dark\":\"rgb(38, 42, 46)\"}"
+    },
+    {
+      "name": "desktop dark more: 50 files, m-00 shape and selection preserved in dark",
+      "pass": true,
+      "detail": "{\"groups\":50,\"activeId\":\"gs-opt-1\"}"
+    },
+    {
+      "name": "mobile-390 first page: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=390"
+    },
+    {
+      "name": "mobile-390 first page: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "mobile-390 first page: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "mobile-390 first page: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390 first page: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "mobile-390 first page: mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390 first page: mobile close target >=44",
+      "pass": true,
+      "detail": "{\"x\":336,\"y\":8,\"width\":44,\"height\":44,\"right\":380,\"bottom\":52}"
+    },
+    {
+      "name": "mobile-390 first page: mobile input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-390 first page: mobile keyboard hint hidden",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-390 first page: summary 已显示 50 个文件 (role=status polite)",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示 50 个文件\",\"role\":\"status\",\"live\":\"polite\"}"
+    },
+    {
+      "name": "mobile-390 first page: 50 files, m-00..m-49 present, m-50 absent, single content section",
+      "pass": true,
+      "detail": "{\"groups\":50,\"files\":50,\"hasM50\":false,\"options\":102,\"sections\":[{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"}]}"
+    },
+    {
+      "name": "mobile-390 first page: m-00 shows 5 行, 3 lines and 仅显示前 3 行",
+      "pass": true,
+      "detail": "{\"lines\":3,\"count\":\"5 行\",\"more\":\"仅显示前 3 行\"}"
+    },
+    {
+      "name": "mobile-390 first page: footer fixed after listbox, outside scroll body/listbox",
+      "pass": true,
+      "detail": "{\"insideResults\":true,\"afterListbox\":true,\"insideBody\":false,\"insideListbox\":false}"
+    },
+    {
+      "name": "mobile-390 first page: footer visible in dialog, above desktop keyboard hint",
+      "pass": true,
+      "detail": "{\"visible\":true,\"inDialog\":true,\"above\":null}"
+    },
+    {
+      "name": "mobile-390 first page: status role=status aria-live=polite, hidden while idle",
+      "pass": true,
+      "detail": "{\"role\":\"status\",\"live\":\"polite\",\"hidden\":true}"
+    },
+    {
+      "name": "mobile-390 first page: load button 加载更多 visible + enabled, outside listbox/live region",
+      "pass": true,
+      "detail": "{\"text\":\"加载更多\",\"disabled\":false,\"hidden\":false,\"insideListbox\":false,\"insideLiveRegion\":false}"
+    },
+    {
+      "name": "mobile-390 first page: load button touch target >= 44",
+      "pass": true,
+      "detail": "{\"width\":98,\"height\":44}"
+    },
+    {
+      "name": "mobile-390 first page: listbox not busy on idle results",
+      "pass": true,
+      "detail": "{\"busy\":null,\"listbox\":{\"id\":\"gs-results\",\"role\":\"listbox\",\"ariaLabelledby\":\"gs-title\",\"ariaBusy\":null,\"containsList\":true,\"containsWrap\":false}}"
+    },
+    {
+      "name": "mobile-390 first page: input focused, first option selected, aria-controls resolves",
+      "pass": true,
+      "detail": "{\"focused\":true,\"activeId\":\"gs-opt-1\",\"selected\":\"打开 m-00.txt\",\"controls\":\"gs-results\"}"
+    },
+    {
+      "name": "mobile-390 first page: real first request uses page query with no cursor",
+      "pass": true,
+      "detail": "[\"/_search?__mirador=search&q=pagehitneedle\"]"
+    },
+    {
+      "name": "mobile-390 more: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=390"
+    },
+    {
+      "name": "mobile-390 more: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "mobile-390 more: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "mobile-390 more: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390 more: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "mobile-390 more: mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":390,\"height\":844,\"right\":390,\"bottom\":844}"
+    },
+    {
+      "name": "mobile-390 more: mobile close target >=44",
+      "pass": true,
+      "detail": "{\"x\":336,\"y\":8,\"width\":44,\"height\":44,\"right\":380,\"bottom\":52}"
+    },
+    {
+      "name": "mobile-390 more: mobile input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-390 more: mobile keyboard hint hidden",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-390 more: summary 已显示 50 个文件, footer visible, button 加载更多 44px",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示 50 个文件\",\"button\":{\"text\":\"加载更多\",\"width\":98,\"height\":44}}"
+    },
+    {
+      "name": "mobile-390 more: footer outside scroll body, after listbox, no keyboard hint",
+      "pass": true,
+      "detail": "{\"afterListbox\":true,\"insideBody\":false}"
+    },
+    {
+      "name": "mobile-390 more: 50 files, first option selected, input focused",
+      "pass": true,
+      "detail": "{\"groups\":50,\"activeId\":\"gs-opt-1\"}"
+    },
+    {
+      "name": "mobile-320 first page: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=320"
+    },
+    {
+      "name": "mobile-320 first page: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "mobile-320 first page: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "mobile-320 first page: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320 first page: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "mobile-320 first page: mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320 first page: mobile close target >=44",
+      "pass": true,
+      "detail": "{\"x\":266,\"y\":8,\"width\":44,\"height\":44,\"right\":310,\"bottom\":52}"
+    },
+    {
+      "name": "mobile-320 first page: mobile input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-320 first page: mobile keyboard hint hidden",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-320 first page: summary 已显示 50 个文件 (role=status polite)",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示 50 个文件\",\"role\":\"status\",\"live\":\"polite\"}"
+    },
+    {
+      "name": "mobile-320 first page: 50 files, m-00..m-49 present, m-50 absent, single content section",
+      "pass": true,
+      "detail": "{\"groups\":50,\"files\":50,\"hasM50\":false,\"options\":102,\"sections\":[{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"}]}"
+    },
+    {
+      "name": "mobile-320 first page: m-00 shows 5 行, 3 lines and 仅显示前 3 行",
+      "pass": true,
+      "detail": "{\"lines\":3,\"count\":\"5 行\",\"more\":\"仅显示前 3 行\"}"
+    },
+    {
+      "name": "mobile-320 first page: footer fixed after listbox, outside scroll body/listbox",
+      "pass": true,
+      "detail": "{\"insideResults\":true,\"afterListbox\":true,\"insideBody\":false,\"insideListbox\":false}"
+    },
+    {
+      "name": "mobile-320 first page: footer visible in dialog, above desktop keyboard hint",
+      "pass": true,
+      "detail": "{\"visible\":true,\"inDialog\":true,\"above\":null}"
+    },
+    {
+      "name": "mobile-320 first page: status role=status aria-live=polite, hidden while idle",
+      "pass": true,
+      "detail": "{\"role\":\"status\",\"live\":\"polite\",\"hidden\":true}"
+    },
+    {
+      "name": "mobile-320 first page: load button 加载更多 visible + enabled, outside listbox/live region",
+      "pass": true,
+      "detail": "{\"text\":\"加载更多\",\"disabled\":false,\"hidden\":false,\"insideListbox\":false,\"insideLiveRegion\":false}"
+    },
+    {
+      "name": "mobile-320 first page: load button touch target >= 44",
+      "pass": true,
+      "detail": "{\"width\":98,\"height\":44}"
+    },
+    {
+      "name": "mobile-320 first page: listbox not busy on idle results",
+      "pass": true,
+      "detail": "{\"busy\":null,\"listbox\":{\"id\":\"gs-results\",\"role\":\"listbox\",\"ariaLabelledby\":\"gs-title\",\"ariaBusy\":null,\"containsList\":true,\"containsWrap\":false}}"
+    },
+    {
+      "name": "mobile-320 first page: input focused, first option selected, aria-controls resolves",
+      "pass": true,
+      "detail": "{\"focused\":true,\"activeId\":\"gs-opt-1\",\"selected\":\"打开 m-00.txt\",\"controls\":\"gs-results\"}"
+    },
+    {
+      "name": "mobile-320 first page: real first request uses page query with no cursor",
+      "pass": true,
+      "detail": "[\"/_search?__mirador=search&q=pagehitneedle\"]"
+    },
+    {
+      "name": "mobile-320 end: no page horizontal overflow",
+      "pass": true,
+      "detail": "scrollWidth=320"
+    },
+    {
+      "name": "mobile-320 end: no dialog horizontal overflow",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "mobile-320 end: no body/list/load-area horizontal overflow",
+      "pass": true,
+      "detail": "{\"body\":false,\"list\":false,\"loadArea\":false}"
+    },
+    {
+      "name": "mobile-320 end: dialog inside viewport",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320 end: old partial summary/notice copy absent",
+      "pass": true,
+      "detail": "noticeCount=0"
+    },
+    {
+      "name": "mobile-320 end: mobile fullscreen sheet",
+      "pass": true,
+      "detail": "{\"x\":0,\"y\":0,\"width\":320,\"height\":720,\"right\":320,\"bottom\":720}"
+    },
+    {
+      "name": "mobile-320 end: mobile close target >=44",
+      "pass": true,
+      "detail": "{\"x\":266,\"y\":8,\"width\":44,\"height\":44,\"right\":310,\"bottom\":52}"
+    },
+    {
+      "name": "mobile-320 end: mobile input font 16px",
+      "pass": true,
+      "detail": "16px"
+    },
+    {
+      "name": "mobile-320 end: mobile keyboard hint hidden",
+      "pass": true,
+      "detail": "none"
+    },
+    {
+      "name": "mobile-320 end: summary 已显示全部 55 个文件, 55 files, load area hidden",
+      "pass": true,
+      "detail": "{\"summary\":\"已显示全部 55 个文件\",\"groups\":55,\"wrapHidden\":true}"
+    },
+    {
+      "name": "mobile-320 end: 320px width: page scrollWidth 320, no list/listbox overflow",
+      "pass": true,
+      "detail": "{\"page\":320,\"list\":false,\"body\":false}"
+    },
+    {
+      "name": "mobile-320 end: 55-file option IDs unique (112), no duplicate page divider, selection preserved, input focused",
+      "pass": true,
+      "detail": "{\"options\":112,\"sections\":[{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"},{\"kind\":\"content\",\"borderTopWidth\":\"0px\",\"marginTop\":\"0px\",\"paddingTop\":\"0px\"}],\"activeId\":\"gs-opt-1\"}"
+    },
+    {
+      "name": "mobile-320 end: scrolled to bottom showing m-50..m-54, no end copy, no overflow at bottom",
+      "pass": true,
+      "detail": "{\"top\":3764,\"clientHeight\":517,\"scrollHeight\":4281,\"distanceToBottom\":0}"
+    }
+  ],
+  "records": [
+    {
+      "viewportName": "desktop",
+      "stateName": "first-page-assertions",
+      "summary": "已显示 50 个文件",
+      "groupCount": 50,
+      "optionCount": 102,
+      "footer": {
+        "x": 361,
+        "y": 757,
+        "width": 718,
+        "height": 63,
+        "right": 1079,
+        "bottom": 820
+      },
+      "button": {
+        "text": "加载更多",
+        "width": 98,
+        "height": 40
+      },
+      "probe": {
+        "urls": [
+          "/_search?__mirador=search&q=pagehitneedle"
+        ],
+        "aborts": 0
+      }
+    },
+    {
+      "dataState": "results",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "dialogOverflowX": false,
+      "dialogOverflowY": false,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "dialogColor": "rgb(24, 28, 32)",
+      "close": {
+        "x": 1027,
+        "y": 93,
+        "width": 40,
+        "height": 40,
+        "right": 1067,
+        "bottom": 133
+      },
+      "inputFontSize": "16px",
+      "inputAriaControls": "gs-results",
+      "inputAriaExpanded": "true",
+      "inputActiveId": "gs-opt-1",
+      "inputFocused": true,
+      "bodyId": "gs-results",
+      "bodyRole": "listbox",
+      "body": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 489,
+        "right": 1079,
+        "bottom": 757
+      },
+      "bodyOverflowX": false,
+      "bodyBusy": null,
+      "bodyScroll": {
+        "top": 0,
+        "clientHeight": 489,
+        "scrollHeight": 3793,
+        "distanceToBottom": 3304
+      },
+      "list": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 3793,
+        "right": 1079,
+        "bottom": 4061
+      },
+      "listOverflowX": false,
+      "listbox": {
+        "id": "gs-results",
+        "role": "listbox",
+        "ariaLabelledby": "gs-title",
+        "ariaBusy": null,
+        "containsList": true,
+        "containsWrap": false
+      },
+      "loadArea": {
+        "present": true,
+        "hidden": false,
+        "visible": true,
+        "rect": {
+          "x": 361,
+          "y": 757,
+          "width": 718,
+          "height": 63,
+          "right": 1079,
+          "bottom": 820
+        },
+        "insideResults": true,
+        "insideBody": false,
+        "insideListbox": false,
+        "afterListbox": true,
+        "visibleInDialog": true,
+        "aboveKeyboardHint": true,
+        "overflowX": false,
+        "statusHidden": true,
+        "statusVisible": false,
+        "statusRole": "status",
+        "statusLive": "polite",
+        "statusText": "",
+        "statusHasSpinner": false,
+        "spinnerHidden": null,
+        "statusHasErrorIcon": false,
+        "errorIconColor": null,
+        "statusInsideListbox": false,
+        "buttonInsideStatus": false
+      },
+      "button": {
+        "tag": "BUTTON",
+        "text": "加载更多",
+        "hidden": false,
+        "visible": true,
+        "disabled": false,
+        "ariaDisabled": null,
+        "tabIndex": 0,
+        "accessibleName": "加载更多",
+        "rect": {
+          "x": 671,
+          "y": 768,
+          "width": 98,
+          "height": 40,
+          "right": 769,
+          "bottom": 808
+        },
+        "width": 98,
+        "height": 40,
+        "insideListbox": false,
+        "insideLiveRegion": false,
+        "focused": false,
+        "icons": [],
+        "cursor": "pointer",
+        "opacity": "1",
+        "borderColor": "rgb(113, 120, 126)",
+        "color": "rgb(35, 100, 136)"
+      },
+      "activeElement": "gs-input",
+      "summary": "已显示 50 个文件",
+      "summaryRole": "status",
+      "summaryLive": "polite",
+      "selectedId": "gs-opt-1",
+      "selectedLabel": "打开 m-00.txt",
+      "selectedCount": 1,
+      "optionCount": 102,
+      "optionIdsUnique": true,
+      "duplicateIds": [],
+      "groupCount": 50,
+      "fileCount": 50,
+      "sectionCount": 1,
+      "sections": [
+        {
+          "kind": "content",
+          "borderTopWidth": "0px",
+          "marginTop": "0px",
+          "paddingTop": "0px"
+        }
+      ],
+      "hasM50": false,
+      "hasM54": false,
+      "firstFileShape": {
+        "lines": 3,
+        "count": "5 行",
+        "more": "仅显示前 3 行"
+      },
+      "noticeCount": 0,
+      "noResultsCount": 0,
+      "marks": [
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle"
+      ],
+      "errorColorProbe": "rgb(179, 38, 30)",
+      "keyboardHint": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "keyboardHintDisplay": "block",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n已显示 50 个文件\n\nm-00.txt\n5 行\n1\nline 1 pagehitneedle\n2\nline 2 pagehitneedle\n3\nline 3 pagehitneedle\n\n仅显示前 3 行\n\nm-01.txt\n1 行\n1\npagehitneedle file 1\nm-02.txt\n1 行\n1\npagehitneedle file 2\nm-03.txt\n1 行\n1\npagehitneedle file 3\nm-04.txt\n1 行\n1\npagehitneedle file 4\nm-05.txt\n1 行\n1\npagehitneedle file 5\nm-06.txt\n1 行\n1\npagehitneedle file 6\nm-07.txt\n1 行\n1\npagehitneedle file 7\nm-08.txt\n1 行\n1\npagehitneedle file 8\nm-09.txt\n1 行\n1\npagehitneedle file 9\nm-10.txt\n1 行\n1\npagehitneedle file 10\nm-11.txt\n1 行\n1\npagehitneedle file 11\nm-12.txt\n1 行\n1\npagehitneedle file 12\nm-13.txt\n1 行\n1\npagehitneedle file 13\nm-14.txt\n1 行\n1\npagehitneedle file 14\nm-15.txt\n1 行\n1\npagehitneedle file 15\nm-16.txt\n1 行\n1\npagehitneedle file 16\nm-17.txt\n1 行\n1\npagehitneedle file 17\nm-18.txt\n1 行\n1\npagehitneedle file 18\nm-19.txt\n1 行\n1\npagehitneedle file 19\nm-20.txt\n1 行\n1\npagehitneedle file 20\nm-21.txt\n1 行\n1\npagehitneedle file 21\nm-22.txt\n1 行\n1\npagehitneedle file 22\nm-23.txt\n1 行\n1\npagehitneedle file 23\nm-24.txt\n1 行\n1\npagehitneedle file 24\nm-25.txt\n1 行\n1\npagehitneedle file 25\nm-26.txt\n1 行\n1\npagehitneedle file 26\nm-27.txt\n1 行\n1\npagehitneedle file 27\nm-28.txt\n1 行\n1\npagehitneedle file 28\nm-29.txt\n1 行\n1\npagehitneedle file 29\nm-30.txt\n1 行\n1\npagehitneedle file 30\nm-31.txt\n1 行\n1\npagehitneedle file 31\nm-32.txt\n1 行\n1\npagehitneedle file 32\nm-33.txt\n1 行\n1\npagehitneedle file 33\nm-34.txt\n1 行\n1\npagehitneedle file 34\nm-35.txt\n1 行\n1\npagehitneedle file 35\nm-36.txt\n1 行\n1\npagehitneedle file 36\nm-37.txt\n1 行\n1\npagehitneedle file 37\nm-38.txt\n1 行\n1\npagehitneedle file 38\nm-39.txt\n1 行\n1\npagehitneedle file 39\nm-40.txt\n1 行\n1\npagehitneedle file 40\nm-41.txt\n1 行\n1\npagehitneedle file 41\nm-42.txt\n1 行\n1\npagehitneedle file 42\nm-43.txt\n1 行\n1\npagehitneedle file 43\nm-44.txt\n1 行\n1\npagehitneedle file 44\nm-45.txt\n1 行\n1\npagehitneedle file 45\nm-46.txt\n1 行\n1\npagehitneedle file 46\nm-47.txt\n1 行\n1\npagehitneedle file 47\nm-48.txt\n1 行\n1\npagehitneedle file 48\nm-49.txt\n1 行\n1\npagehitneedle file 49\n加载更多\n↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "file": "desktop-01-more.png",
+      "viewportName": "desktop",
+      "stateName": "more"
+    },
+    {
+      "dataState": "results",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "dialogOverflowX": false,
+      "dialogOverflowY": false,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "dialogColor": "rgb(24, 28, 32)",
+      "close": {
+        "x": 1027,
+        "y": 93,
+        "width": 40,
+        "height": 40,
+        "right": 1067,
+        "bottom": 133
+      },
+      "inputFontSize": "16px",
+      "inputAriaControls": "gs-results",
+      "inputAriaExpanded": "true",
+      "inputActiveId": "gs-opt-1",
+      "inputFocused": true,
+      "bodyId": "gs-results",
+      "bodyRole": "listbox",
+      "body": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 489,
+        "right": 1079,
+        "bottom": 757
+      },
+      "bodyOverflowX": false,
+      "bodyBusy": "true",
+      "bodyScroll": {
+        "top": 0,
+        "clientHeight": 489,
+        "scrollHeight": 3793,
+        "distanceToBottom": 3304
+      },
+      "list": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 3793,
+        "right": 1079,
+        "bottom": 4061
+      },
+      "listOverflowX": false,
+      "listbox": {
+        "id": "gs-results",
+        "role": "listbox",
+        "ariaLabelledby": "gs-title",
+        "ariaBusy": "true",
+        "containsList": true,
+        "containsWrap": false
+      },
+      "loadArea": {
+        "present": true,
+        "hidden": false,
+        "visible": true,
+        "rect": {
+          "x": 361,
+          "y": 757,
+          "width": 718,
+          "height": 63,
+          "right": 1079,
+          "bottom": 820
+        },
+        "insideResults": true,
+        "insideBody": false,
+        "insideListbox": false,
+        "afterListbox": true,
+        "visibleInDialog": true,
+        "aboveKeyboardHint": true,
+        "overflowX": false,
+        "statusHidden": false,
+        "statusVisible": true,
+        "statusRole": "status",
+        "statusLive": "polite",
+        "statusText": "正在加载更多…",
+        "statusHasSpinner": true,
+        "spinnerHidden": true,
+        "statusHasErrorIcon": false,
+        "errorIconColor": null,
+        "statusInsideListbox": false,
+        "buttonInsideStatus": false
+      },
+      "button": {
+        "tag": "BUTTON",
+        "text": "加载更多",
+        "hidden": false,
+        "visible": true,
+        "disabled": true,
+        "ariaDisabled": null,
+        "tabIndex": 0,
+        "accessibleName": "加载更多",
+        "rect": {
+          "x": 728,
+          "y": 768,
+          "width": 98,
+          "height": 40,
+          "right": 826,
+          "bottom": 808
+        },
+        "width": 98,
+        "height": 40,
+        "insideListbox": false,
+        "insideLiveRegion": false,
+        "focused": false,
+        "icons": [],
+        "cursor": "default",
+        "opacity": "0.64",
+        "borderColor": "rgb(193, 199, 206)",
+        "color": "rgb(65, 72, 77)"
+      },
+      "activeElement": "gs-input",
+      "summary": "已显示 50 个文件",
+      "summaryRole": "status",
+      "summaryLive": "polite",
+      "selectedId": "gs-opt-1",
+      "selectedLabel": "打开 m-00.txt",
+      "selectedCount": 1,
+      "optionCount": 102,
+      "optionIdsUnique": true,
+      "duplicateIds": [],
+      "groupCount": 50,
+      "fileCount": 50,
+      "sectionCount": 1,
+      "sections": [
+        {
+          "kind": "content",
+          "borderTopWidth": "0px",
+          "marginTop": "0px",
+          "paddingTop": "0px"
+        }
+      ],
+      "hasM50": false,
+      "hasM54": false,
+      "firstFileShape": {
+        "lines": 3,
+        "count": "5 行",
+        "more": "仅显示前 3 行"
+      },
+      "noticeCount": 0,
+      "noResultsCount": 0,
+      "marks": [
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle"
+      ],
+      "errorColorProbe": "rgb(179, 38, 30)",
+      "keyboardHint": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "keyboardHintDisplay": "block",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n已显示 50 个文件\n\nm-00.txt\n5 行\n1\nline 1 pagehitneedle\n2\nline 2 pagehitneedle\n3\nline 3 pagehitneedle\n\n仅显示前 3 行\n\nm-01.txt\n1 行\n1\npagehitneedle file 1\nm-02.txt\n1 行\n1\npagehitneedle file 2\nm-03.txt\n1 行\n1\npagehitneedle file 3\nm-04.txt\n1 行\n1\npagehitneedle file 4\nm-05.txt\n1 行\n1\npagehitneedle file 5\nm-06.txt\n1 行\n1\npagehitneedle file 6\nm-07.txt\n1 行\n1\npagehitneedle file 7\nm-08.txt\n1 行\n1\npagehitneedle file 8\nm-09.txt\n1 行\n1\npagehitneedle file 9\nm-10.txt\n1 行\n1\npagehitneedle file 10\nm-11.txt\n1 行\n1\npagehitneedle file 11\nm-12.txt\n1 行\n1\npagehitneedle file 12\nm-13.txt\n1 行\n1\npagehitneedle file 13\nm-14.txt\n1 行\n1\npagehitneedle file 14\nm-15.txt\n1 行\n1\npagehitneedle file 15\nm-16.txt\n1 行\n1\npagehitneedle file 16\nm-17.txt\n1 行\n1\npagehitneedle file 17\nm-18.txt\n1 行\n1\npagehitneedle file 18\nm-19.txt\n1 行\n1\npagehitneedle file 19\nm-20.txt\n1 行\n1\npagehitneedle file 20\nm-21.txt\n1 行\n1\npagehitneedle file 21\nm-22.txt\n1 行\n1\npagehitneedle file 22\nm-23.txt\n1 行\n1\npagehitneedle file 23\nm-24.txt\n1 行\n1\npagehitneedle file 24\nm-25.txt\n1 行\n1\npagehitneedle file 25\nm-26.txt\n1 行\n1\npagehitneedle file 26\nm-27.txt\n1 行\n1\npagehitneedle file 27\nm-28.txt\n1 行\n1\npagehitneedle file 28\nm-29.txt\n1 行\n1\npagehitneedle file 29\nm-30.txt\n1 行\n1\npagehitneedle file 30\nm-31.txt\n1 行\n1\npagehitneedle file 31\nm-32.txt\n1 行\n1\npagehitneedle file 32\nm-33.txt\n1 行\n1\npagehitneedle file 33\nm-34.txt\n1 行\n1\npagehitneedle file 34\nm-35.txt\n1 行\n1\npagehitneedle file 35\nm-36.txt\n1 行\n1\npagehitneedle file 36\nm-37.txt\n1 行\n1\npagehitneedle file 37\nm-38.txt\n1 行\n1\npagehitneedle file 38\nm-39.txt\n1 行\n1\npagehitneedle file 39\nm-40.txt\n1 行\n1\npagehitneedle file 40\nm-41.txt\n1 行\n1\npagehitneedle file 41\nm-42.txt\n1 行\n1\npagehitneedle file 42\nm-43.txt\n1 行\n1\npagehitneedle file 43\nm-44.txt\n1 行\n1\npagehitneedle file 44\nm-45.txt\n1 行\n1\npagehitneedle file 45\nm-46.txt\n1 行\n1\npagehitneedle file 46\nm-47.txt\n1 行\n1\npagehitneedle file 47\nm-48.txt\n1 行\n1\npagehitneedle file 48\nm-49.txt\n1 行\n1\npagehitneedle file 49\n正在加载更多…\n加载更多\n↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "file": "desktop-02-loading-more.png",
+      "viewportName": "desktop",
+      "stateName": "loading-more"
+    },
+    {
+      "viewportName": "desktop",
+      "stateName": "after-delayed-load",
+      "summary": "已显示全部 55 个文件",
+      "groupCount": 55,
+      "optionCount": 112,
+      "bodyScroll": {
+        "top": 0,
+        "clientHeight": 552,
+        "scrollHeight": 4163,
+        "distanceToBottom": 3611
+      },
+      "wrapHidden": true
+    },
+    {
+      "viewportName": "desktop",
+      "stateName": "first-page-assertions",
+      "summary": "已显示 50 个文件",
+      "groupCount": 50,
+      "optionCount": 102,
+      "footer": {
+        "x": 361,
+        "y": 757,
+        "width": 718,
+        "height": 63,
+        "right": 1079,
+        "bottom": 820
+      },
+      "button": {
+        "text": "加载更多",
+        "width": 98,
+        "height": 40
+      },
+      "probe": {
+        "urls": [
+          "/_search?__mirador=search&q=pagehitneedle"
+        ],
+        "aborts": 0
+      }
+    },
+    {
+      "dataState": "results",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "dialogOverflowX": false,
+      "dialogOverflowY": false,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "dialogColor": "rgb(24, 28, 32)",
+      "close": {
+        "x": 1027,
+        "y": 93,
+        "width": 40,
+        "height": 40,
+        "right": 1067,
+        "bottom": 133
+      },
+      "inputFontSize": "16px",
+      "inputAriaControls": "gs-results",
+      "inputAriaExpanded": "true",
+      "inputActiveId": "gs-opt-1",
+      "inputFocused": false,
+      "bodyId": "gs-results",
+      "bodyRole": "listbox",
+      "body": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 489,
+        "right": 1079,
+        "bottom": 757
+      },
+      "bodyOverflowX": false,
+      "bodyBusy": null,
+      "bodyScroll": {
+        "top": 0,
+        "clientHeight": 489,
+        "scrollHeight": 3793,
+        "distanceToBottom": 3304
+      },
+      "list": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 3793,
+        "right": 1079,
+        "bottom": 4061
+      },
+      "listOverflowX": false,
+      "listbox": {
+        "id": "gs-results",
+        "role": "listbox",
+        "ariaLabelledby": "gs-title",
+        "ariaBusy": null,
+        "containsList": true,
+        "containsWrap": false
+      },
+      "loadArea": {
+        "present": true,
+        "hidden": false,
+        "visible": true,
+        "rect": {
+          "x": 361,
+          "y": 757,
+          "width": 718,
+          "height": 63,
+          "right": 1079,
+          "bottom": 820
+        },
+        "insideResults": true,
+        "insideBody": false,
+        "insideListbox": false,
+        "afterListbox": true,
+        "visibleInDialog": true,
+        "aboveKeyboardHint": true,
+        "overflowX": false,
+        "statusHidden": false,
+        "statusVisible": true,
+        "statusRole": "status",
+        "statusLive": "polite",
+        "statusText": "加载更多失败，请重试",
+        "statusHasSpinner": false,
+        "spinnerHidden": null,
+        "statusHasErrorIcon": true,
+        "errorIconColor": "rgb(179, 38, 30)",
+        "statusInsideListbox": false,
+        "buttonInsideStatus": false
+      },
+      "button": {
+        "tag": "BUTTON",
+        "text": "重试",
+        "hidden": false,
+        "visible": true,
+        "disabled": false,
+        "ariaDisabled": null,
+        "tabIndex": 0,
+        "accessibleName": "重试",
+        "rect": {
+          "x": 749,
+          "y": 768,
+          "width": 96,
+          "height": 40,
+          "right": 845,
+          "bottom": 808
+        },
+        "width": 96,
+        "height": 40,
+        "insideListbox": false,
+        "insideLiveRegion": false,
+        "focused": true,
+        "icons": [],
+        "cursor": "pointer",
+        "opacity": "1",
+        "borderColor": "rgb(113, 120, 126)",
+        "color": "rgb(35, 100, 136)"
+      },
+      "activeElement": "BUTTON",
+      "summary": "已显示 50 个文件",
+      "summaryRole": "status",
+      "summaryLive": "polite",
+      "selectedId": "gs-opt-1",
+      "selectedLabel": "打开 m-00.txt",
+      "selectedCount": 1,
+      "optionCount": 102,
+      "optionIdsUnique": true,
+      "duplicateIds": [],
+      "groupCount": 50,
+      "fileCount": 50,
+      "sectionCount": 1,
+      "sections": [
+        {
+          "kind": "content",
+          "borderTopWidth": "0px",
+          "marginTop": "0px",
+          "paddingTop": "0px"
+        }
+      ],
+      "hasM50": false,
+      "hasM54": false,
+      "firstFileShape": {
+        "lines": 3,
+        "count": "5 行",
+        "more": "仅显示前 3 行"
+      },
+      "noticeCount": 0,
+      "noResultsCount": 0,
+      "marks": [
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle"
+      ],
+      "errorColorProbe": "rgb(179, 38, 30)",
+      "keyboardHint": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "keyboardHintDisplay": "block",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n已显示 50 个文件\n\nm-00.txt\n5 行\n1\nline 1 pagehitneedle\n2\nline 2 pagehitneedle\n3\nline 3 pagehitneedle\n\n仅显示前 3 行\n\nm-01.txt\n1 行\n1\npagehitneedle file 1\nm-02.txt\n1 行\n1\npagehitneedle file 2\nm-03.txt\n1 行\n1\npagehitneedle file 3\nm-04.txt\n1 行\n1\npagehitneedle file 4\nm-05.txt\n1 行\n1\npagehitneedle file 5\nm-06.txt\n1 行\n1\npagehitneedle file 6\nm-07.txt\n1 行\n1\npagehitneedle file 7\nm-08.txt\n1 行\n1\npagehitneedle file 8\nm-09.txt\n1 行\n1\npagehitneedle file 9\nm-10.txt\n1 行\n1\npagehitneedle file 10\nm-11.txt\n1 行\n1\npagehitneedle file 11\nm-12.txt\n1 行\n1\npagehitneedle file 12\nm-13.txt\n1 行\n1\npagehitneedle file 13\nm-14.txt\n1 行\n1\npagehitneedle file 14\nm-15.txt\n1 行\n1\npagehitneedle file 15\nm-16.txt\n1 行\n1\npagehitneedle file 16\nm-17.txt\n1 行\n1\npagehitneedle file 17\nm-18.txt\n1 行\n1\npagehitneedle file 18\nm-19.txt\n1 行\n1\npagehitneedle file 19\nm-20.txt\n1 行\n1\npagehitneedle file 20\nm-21.txt\n1 行\n1\npagehitneedle file 21\nm-22.txt\n1 行\n1\npagehitneedle file 22\nm-23.txt\n1 行\n1\npagehitneedle file 23\nm-24.txt\n1 行\n1\npagehitneedle file 24\nm-25.txt\n1 行\n1\npagehitneedle file 25\nm-26.txt\n1 行\n1\npagehitneedle file 26\nm-27.txt\n1 行\n1\npagehitneedle file 27\nm-28.txt\n1 行\n1\npagehitneedle file 28\nm-29.txt\n1 行\n1\npagehitneedle file 29\nm-30.txt\n1 行\n1\npagehitneedle file 30\nm-31.txt\n1 行\n1\npagehitneedle file 31\nm-32.txt\n1 行\n1\npagehitneedle file 32\nm-33.txt\n1 行\n1\npagehitneedle file 33\nm-34.txt\n1 行\n1\npagehitneedle file 34\nm-35.txt\n1 行\n1\npagehitneedle file 35\nm-36.txt\n1 行\n1\npagehitneedle file 36\nm-37.txt\n1 行\n1\npagehitneedle file 37\nm-38.txt\n1 行\n1\npagehitneedle file 38\nm-39.txt\n1 行\n1\npagehitneedle file 39\nm-40.txt\n1 行\n1\npagehitneedle file 40\nm-41.txt\n1 行\n1\npagehitneedle file 41\nm-42.txt\n1 行\n1\npagehitneedle file 42\nm-43.txt\n1 行\n1\npagehitneedle file 43\nm-44.txt\n1 行\n1\npagehitneedle file 44\nm-45.txt\n1 行\n1\npagehitneedle file 45\nm-46.txt\n1 行\n1\npagehitneedle file 46\nm-47.txt\n1 行\n1\npagehitneedle file 47\nm-48.txt\n1 行\n1\npagehitneedle file 48\nm-49.txt\n1 行\n1\npagehitneedle file 49\n加载更多失败，请重试\n重试\n↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "file": "desktop-03-load-error.png",
+      "viewportName": "desktop",
+      "stateName": "load-error"
+    },
+    {
+      "dataState": "results",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "dialogOverflowX": false,
+      "dialogOverflowY": false,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "dialogColor": "rgb(24, 28, 32)",
+      "close": {
+        "x": 1027,
+        "y": 93,
+        "width": 40,
+        "height": 40,
+        "right": 1067,
+        "bottom": 133
+      },
+      "inputFontSize": "16px",
+      "inputAriaControls": "gs-results",
+      "inputAriaExpanded": "true",
+      "inputActiveId": "gs-opt-1",
+      "inputFocused": true,
+      "bodyId": "gs-results",
+      "bodyRole": "listbox",
+      "body": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 552,
+        "right": 1079,
+        "bottom": 820
+      },
+      "bodyOverflowX": false,
+      "bodyBusy": null,
+      "bodyScroll": {
+        "top": 3611,
+        "clientHeight": 552,
+        "scrollHeight": 4163,
+        "distanceToBottom": 0
+      },
+      "list": {
+        "x": 361,
+        "y": -3343,
+        "width": 718,
+        "height": 4163,
+        "right": 1079,
+        "bottom": 820
+      },
+      "listOverflowX": false,
+      "listbox": {
+        "id": "gs-results",
+        "role": "listbox",
+        "ariaLabelledby": "gs-title",
+        "ariaBusy": null,
+        "containsList": true,
+        "containsWrap": false
+      },
+      "loadArea": {
+        "present": true,
+        "hidden": true,
+        "visible": false,
+        "rect": null,
+        "insideResults": true,
+        "insideBody": false,
+        "insideListbox": false,
+        "afterListbox": true,
+        "visibleInDialog": false,
+        "aboveKeyboardHint": false,
+        "overflowX": false,
+        "statusHidden": true,
+        "statusVisible": false,
+        "statusRole": "status",
+        "statusLive": "polite",
+        "statusText": "",
+        "statusHasSpinner": false,
+        "spinnerHidden": null,
+        "statusHasErrorIcon": false,
+        "errorIconColor": null,
+        "statusInsideListbox": false,
+        "buttonInsideStatus": false
+      },
+      "button": {
+        "tag": "BUTTON",
+        "text": "加载更多",
+        "hidden": true,
+        "visible": false,
+        "disabled": false,
+        "ariaDisabled": null,
+        "tabIndex": 0,
+        "accessibleName": "加载更多",
+        "rect": null,
+        "width": 0,
+        "height": 0,
+        "insideListbox": false,
+        "insideLiveRegion": false,
+        "focused": false,
+        "icons": [],
+        "cursor": null,
+        "opacity": null,
+        "borderColor": null,
+        "color": null
+      },
+      "activeElement": "gs-input",
+      "summary": "已显示全部 55 个文件",
+      "summaryRole": "status",
+      "summaryLive": "polite",
+      "selectedId": "gs-opt-1",
+      "selectedLabel": "打开 m-00.txt",
+      "selectedCount": 1,
+      "optionCount": 112,
+      "optionIdsUnique": true,
+      "duplicateIds": [],
+      "groupCount": 55,
+      "fileCount": 55,
+      "sectionCount": 2,
+      "sections": [
+        {
+          "kind": "content",
+          "borderTopWidth": "0px",
+          "marginTop": "0px",
+          "paddingTop": "0px"
+        },
+        {
+          "kind": "content",
+          "borderTopWidth": "0px",
+          "marginTop": "0px",
+          "paddingTop": "0px"
+        }
+      ],
+      "hasM50": true,
+      "hasM54": true,
+      "firstFileShape": {
+        "lines": 3,
+        "count": "5 行",
+        "more": "仅显示前 3 行"
+      },
+      "noticeCount": 0,
+      "noResultsCount": 0,
+      "marks": [
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle"
+      ],
+      "errorColorProbe": "rgb(179, 38, 30)",
+      "keyboardHint": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "keyboardHintDisplay": "block",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n已显示全部 55 个文件\n\nm-00.txt\n5 行\n1\nline 1 pagehitneedle\n2\nline 2 pagehitneedle\n3\nline 3 pagehitneedle\n\n仅显示前 3 行\n\nm-01.txt\n1 行\n1\npagehitneedle file 1\nm-02.txt\n1 行\n1\npagehitneedle file 2\nm-03.txt\n1 行\n1\npagehitneedle file 3\nm-04.txt\n1 行\n1\npagehitneedle file 4\nm-05.txt\n1 行\n1\npagehitneedle file 5\nm-06.txt\n1 行\n1\npagehitneedle file 6\nm-07.txt\n1 行\n1\npagehitneedle file 7\nm-08.txt\n1 行\n1\npagehitneedle file 8\nm-09.txt\n1 行\n1\npagehitneedle file 9\nm-10.txt\n1 行\n1\npagehitneedle file 10\nm-11.txt\n1 行\n1\npagehitneedle file 11\nm-12.txt\n1 行\n1\npagehitneedle file 12\nm-13.txt\n1 行\n1\npagehitneedle file 13\nm-14.txt\n1 行\n1\npagehitneedle file 14\nm-15.txt\n1 行\n1\npagehitneedle file 15\nm-16.txt\n1 行\n1\npagehitneedle file 16\nm-17.txt\n1 行\n1\npagehitneedle file 17\nm-18.txt\n1 行\n1\npagehitneedle file 18\nm-19.txt\n1 行\n1\npagehitneedle file 19\nm-20.txt\n1 行\n1\npagehitneedle file 20\nm-21.txt\n1 行\n1\npagehitneedle file 21\nm-22.txt\n1 行\n1\npagehitneedle file 22\nm-23.txt\n1 行\n1\npagehitneedle file 23\nm-24.txt\n1 行\n1\npagehitneedle file 24\nm-25.txt\n1 行\n1\npagehitneedle file 25\nm-26.txt\n1 行\n1\npagehitneedle file 26\nm-27.txt\n1 行\n1\npagehitneedle file 27\nm-28.txt\n1 行\n1\npagehitneedle file 28\nm-29.txt\n1 行\n1\npagehitneedle file 29\nm-30.txt\n1 行\n1\npagehitneedle file 30\nm-31.txt\n1 行\n1\npagehitneedle file 31\nm-32.txt\n1 行\n1\npagehitneedle file 32\nm-33.txt\n1 行\n1\npagehitneedle file 33\nm-34.txt\n1 行\n1\npagehitneedle file 34\nm-35.txt\n1 行\n1\npagehitneedle file 35\nm-36.txt\n1 行\n1\npagehitneedle file 36\nm-37.txt\n1 行\n1\npagehitneedle file 37\nm-38.txt\n1 行\n1\npagehitneedle file 38\nm-39.txt\n1 行\n1\npagehitneedle file 39\nm-40.txt\n1 行\n1\npagehitneedle file 40\nm-41.txt\n1 行\n1\npagehitneedle file 41\nm-42.txt\n1 行\n1\npagehitneedle file 42\nm-43.txt\n1 行\n1\npagehitneedle file 43\nm-44.txt\n1 行\n1\npagehitneedle file 44\nm-45.txt\n1 行\n1\npagehitneedle file 45\nm-46.txt\n1 行\n1\npagehitneedle file 46\nm-47.txt\n1 行\n1\npagehitneedle file 47\nm-48.txt\n1 行\n1\npagehitneedle file 48\nm-49.txt\n1 行\n1\npagehitneedle file 49\nm-50.txt\n1 行\n1\npagehitneedle file 50\nm-51.txt\n1 行\n1\npagehitneedle file 51\nm-52.txt\n1 行\n1\npagehitneedle file 52\nm-53.txt\n1 行\n1\npagehitneedle file 53\nm-54.txt\n1 行\n1\npagehitneedle file 54\n↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "file": "desktop-04-end.png",
+      "viewportName": "desktop",
+      "stateName": "end-after-retry"
+    },
+    {
+      "viewportName": "desktop",
+      "stateName": "first-page-assertions",
+      "summary": "已显示 50 个文件",
+      "groupCount": 50,
+      "optionCount": 102,
+      "footer": {
+        "x": 361,
+        "y": 757,
+        "width": 718,
+        "height": 63,
+        "right": 1079,
+        "bottom": 820
+      },
+      "button": {
+        "text": "加载更多",
+        "width": 98,
+        "height": 40
+      },
+      "probe": {
+        "urls": [
+          "/_search?__mirador=search&q=pagehitneedle"
+        ],
+        "aborts": 0
+      }
+    },
+    {
+      "dataState": "results",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "dialogOverflowX": false,
+      "dialogOverflowY": false,
+      "dialogBackground": "rgb(229, 232, 237)",
+      "dialogColor": "rgb(24, 28, 32)",
+      "close": {
+        "x": 1027,
+        "y": 93,
+        "width": 40,
+        "height": 40,
+        "right": 1067,
+        "bottom": 133
+      },
+      "inputFontSize": "16px",
+      "inputAriaControls": "gs-results",
+      "inputAriaExpanded": "true",
+      "inputActiveId": "gs-opt-1",
+      "inputFocused": true,
+      "bodyId": "gs-results",
+      "bodyRole": "listbox",
+      "body": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 552,
+        "right": 1079,
+        "bottom": 820
+      },
+      "bodyOverflowX": false,
+      "bodyBusy": null,
+      "bodyScroll": {
+        "top": 3611,
+        "clientHeight": 552,
+        "scrollHeight": 4163,
+        "distanceToBottom": 0
+      },
+      "list": {
+        "x": 361,
+        "y": -3343,
+        "width": 718,
+        "height": 4163,
+        "right": 1079,
+        "bottom": 820
+      },
+      "listOverflowX": false,
+      "listbox": {
+        "id": "gs-results",
+        "role": "listbox",
+        "ariaLabelledby": "gs-title",
+        "ariaBusy": null,
+        "containsList": true,
+        "containsWrap": false
+      },
+      "loadArea": {
+        "present": true,
+        "hidden": true,
+        "visible": false,
+        "rect": null,
+        "insideResults": true,
+        "insideBody": false,
+        "insideListbox": false,
+        "afterListbox": true,
+        "visibleInDialog": false,
+        "aboveKeyboardHint": false,
+        "overflowX": false,
+        "statusHidden": true,
+        "statusVisible": false,
+        "statusRole": "status",
+        "statusLive": "polite",
+        "statusText": "",
+        "statusHasSpinner": false,
+        "spinnerHidden": null,
+        "statusHasErrorIcon": false,
+        "errorIconColor": null,
+        "statusInsideListbox": false,
+        "buttonInsideStatus": false
+      },
+      "button": {
+        "tag": "BUTTON",
+        "text": "加载更多",
+        "hidden": true,
+        "visible": false,
+        "disabled": false,
+        "ariaDisabled": null,
+        "tabIndex": 0,
+        "accessibleName": "加载更多",
+        "rect": null,
+        "width": 0,
+        "height": 0,
+        "insideListbox": false,
+        "insideLiveRegion": false,
+        "focused": false,
+        "icons": [],
+        "cursor": null,
+        "opacity": null,
+        "borderColor": null,
+        "color": null
+      },
+      "activeElement": "gs-input",
+      "summary": "已显示全部 55 个文件",
+      "summaryRole": "status",
+      "summaryLive": "polite",
+      "selectedId": "gs-opt-1",
+      "selectedLabel": "打开 m-00.txt",
+      "selectedCount": 1,
+      "optionCount": 112,
+      "optionIdsUnique": true,
+      "duplicateIds": [],
+      "groupCount": 55,
+      "fileCount": 55,
+      "sectionCount": 2,
+      "sections": [
+        {
+          "kind": "content",
+          "borderTopWidth": "0px",
+          "marginTop": "0px",
+          "paddingTop": "0px"
+        },
+        {
+          "kind": "content",
+          "borderTopWidth": "0px",
+          "marginTop": "0px",
+          "paddingTop": "0px"
+        }
+      ],
+      "hasM50": true,
+      "hasM54": true,
+      "firstFileShape": {
+        "lines": 3,
+        "count": "5 行",
+        "more": "仅显示前 3 行"
+      },
+      "noticeCount": 0,
+      "noResultsCount": 0,
+      "marks": [
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle"
+      ],
+      "errorColorProbe": "rgb(179, 38, 30)",
+      "keyboardHint": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "keyboardHintDisplay": "block",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n已显示全部 55 个文件\n\nm-00.txt\n5 行\n1\nline 1 pagehitneedle\n2\nline 2 pagehitneedle\n3\nline 3 pagehitneedle\n\n仅显示前 3 行\n\nm-01.txt\n1 行\n1\npagehitneedle file 1\nm-02.txt\n1 行\n1\npagehitneedle file 2\nm-03.txt\n1 行\n1\npagehitneedle file 3\nm-04.txt\n1 行\n1\npagehitneedle file 4\nm-05.txt\n1 行\n1\npagehitneedle file 5\nm-06.txt\n1 行\n1\npagehitneedle file 6\nm-07.txt\n1 行\n1\npagehitneedle file 7\nm-08.txt\n1 行\n1\npagehitneedle file 8\nm-09.txt\n1 行\n1\npagehitneedle file 9\nm-10.txt\n1 行\n1\npagehitneedle file 10\nm-11.txt\n1 行\n1\npagehitneedle file 11\nm-12.txt\n1 行\n1\npagehitneedle file 12\nm-13.txt\n1 行\n1\npagehitneedle file 13\nm-14.txt\n1 行\n1\npagehitneedle file 14\nm-15.txt\n1 行\n1\npagehitneedle file 15\nm-16.txt\n1 行\n1\npagehitneedle file 16\nm-17.txt\n1 行\n1\npagehitneedle file 17\nm-18.txt\n1 行\n1\npagehitneedle file 18\nm-19.txt\n1 行\n1\npagehitneedle file 19\nm-20.txt\n1 行\n1\npagehitneedle file 20\nm-21.txt\n1 行\n1\npagehitneedle file 21\nm-22.txt\n1 行\n1\npagehitneedle file 22\nm-23.txt\n1 行\n1\npagehitneedle file 23\nm-24.txt\n1 行\n1\npagehitneedle file 24\nm-25.txt\n1 行\n1\npagehitneedle file 25\nm-26.txt\n1 行\n1\npagehitneedle file 26\nm-27.txt\n1 行\n1\npagehitneedle file 27\nm-28.txt\n1 行\n1\npagehitneedle file 28\nm-29.txt\n1 行\n1\npagehitneedle file 29\nm-30.txt\n1 行\n1\npagehitneedle file 30\nm-31.txt\n1 行\n1\npagehitneedle file 31\nm-32.txt\n1 行\n1\npagehitneedle file 32\nm-33.txt\n1 行\n1\npagehitneedle file 33\nm-34.txt\n1 行\n1\npagehitneedle file 34\nm-35.txt\n1 行\n1\npagehitneedle file 35\nm-36.txt\n1 行\n1\npagehitneedle file 36\nm-37.txt\n1 行\n1\npagehitneedle file 37\nm-38.txt\n1 行\n1\npagehitneedle file 38\nm-39.txt\n1 行\n1\npagehitneedle file 39\nm-40.txt\n1 行\n1\npagehitneedle file 40\nm-41.txt\n1 行\n1\npagehitneedle file 41\nm-42.txt\n1 行\n1\npagehitneedle file 42\nm-43.txt\n1 行\n1\npagehitneedle file 43\nm-44.txt\n1 行\n1\npagehitneedle file 44\nm-45.txt\n1 行\n1\npagehitneedle file 45\nm-46.txt\n1 行\n1\npagehitneedle file 46\nm-47.txt\n1 行\n1\npagehitneedle file 47\nm-48.txt\n1 行\n1\npagehitneedle file 48\nm-49.txt\n1 行\n1\npagehitneedle file 49\nm-50.txt\n1 行\n1\npagehitneedle file 50\nm-51.txt\n1 行\n1\npagehitneedle file 51\nm-52.txt\n1 行\n1\npagehitneedle file 52\nm-53.txt\n1 行\n1\npagehitneedle file 53\nm-54.txt\n1 行\n1\npagehitneedle file 54\n↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "file": "desktop-05-end-auto.png",
+      "viewportName": "desktop",
+      "stateName": "end-after-auto-load"
+    },
+    {
+      "viewportName": "desktop",
+      "stateName": "first-page-assertions",
+      "summary": "已显示 50 个文件",
+      "groupCount": 50,
+      "optionCount": 102,
+      "footer": {
+        "x": 361,
+        "y": 757,
+        "width": 718,
+        "height": 63,
+        "right": 1079,
+        "bottom": 820
+      },
+      "button": {
+        "text": "加载更多",
+        "width": 98,
+        "height": 40
+      },
+      "probe": {
+        "urls": [
+          "/_search?__mirador=search&q=pagehitneedle"
+        ],
+        "aborts": 0
+      }
+    },
+    {
+      "dataState": "results",
+      "viewport": [
+        1440,
+        900
+      ],
+      "pageScrollWidth": 1440,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 360,
+        "y": 80,
+        "width": 720,
+        "height": 780,
+        "right": 1080,
+        "bottom": 860
+      },
+      "dialogOverflowX": false,
+      "dialogOverflowY": false,
+      "dialogBackground": "rgb(38, 42, 46)",
+      "dialogColor": "rgb(223, 227, 231)",
+      "close": {
+        "x": 1027,
+        "y": 93,
+        "width": 40,
+        "height": 40,
+        "right": 1067,
+        "bottom": 133
+      },
+      "inputFontSize": "16px",
+      "inputAriaControls": "gs-results",
+      "inputAriaExpanded": "true",
+      "inputActiveId": "gs-opt-1",
+      "inputFocused": true,
+      "bodyId": "gs-results",
+      "bodyRole": "listbox",
+      "body": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 489,
+        "right": 1079,
+        "bottom": 757
+      },
+      "bodyOverflowX": false,
+      "bodyBusy": null,
+      "bodyScroll": {
+        "top": 0,
+        "clientHeight": 489,
+        "scrollHeight": 3793,
+        "distanceToBottom": 3304
+      },
+      "list": {
+        "x": 361,
+        "y": 268,
+        "width": 718,
+        "height": 3793,
+        "right": 1079,
+        "bottom": 4061
+      },
+      "listOverflowX": false,
+      "listbox": {
+        "id": "gs-results",
+        "role": "listbox",
+        "ariaLabelledby": "gs-title",
+        "ariaBusy": null,
+        "containsList": true,
+        "containsWrap": false
+      },
+      "loadArea": {
+        "present": true,
+        "hidden": false,
+        "visible": true,
+        "rect": {
+          "x": 361,
+          "y": 757,
+          "width": 718,
+          "height": 63,
+          "right": 1079,
+          "bottom": 820
+        },
+        "insideResults": true,
+        "insideBody": false,
+        "insideListbox": false,
+        "afterListbox": true,
+        "visibleInDialog": true,
+        "aboveKeyboardHint": true,
+        "overflowX": false,
+        "statusHidden": true,
+        "statusVisible": false,
+        "statusRole": "status",
+        "statusLive": "polite",
+        "statusText": "",
+        "statusHasSpinner": false,
+        "spinnerHidden": null,
+        "statusHasErrorIcon": false,
+        "errorIconColor": null,
+        "statusInsideListbox": false,
+        "buttonInsideStatus": false
+      },
+      "button": {
+        "tag": "BUTTON",
+        "text": "加载更多",
+        "hidden": false,
+        "visible": true,
+        "disabled": false,
+        "ariaDisabled": null,
+        "tabIndex": 0,
+        "accessibleName": "加载更多",
+        "rect": {
+          "x": 671,
+          "y": 768,
+          "width": 98,
+          "height": 40,
+          "right": 769,
+          "bottom": 808
+        },
+        "width": 98,
+        "height": 40,
+        "insideListbox": false,
+        "insideLiveRegion": false,
+        "focused": false,
+        "icons": [],
+        "cursor": "pointer",
+        "opacity": "1",
+        "borderColor": "rgb(139, 145, 152)",
+        "color": "rgb(147, 205, 246)"
+      },
+      "activeElement": "gs-input",
+      "summary": "已显示 50 个文件",
+      "summaryRole": "status",
+      "summaryLive": "polite",
+      "selectedId": "gs-opt-1",
+      "selectedLabel": "打开 m-00.txt",
+      "selectedCount": 1,
+      "optionCount": 102,
+      "optionIdsUnique": true,
+      "duplicateIds": [],
+      "groupCount": 50,
+      "fileCount": 50,
+      "sectionCount": 1,
+      "sections": [
+        {
+          "kind": "content",
+          "borderTopWidth": "0px",
+          "marginTop": "0px",
+          "paddingTop": "0px"
+        }
+      ],
+      "hasM50": false,
+      "hasM54": false,
+      "firstFileShape": {
+        "lines": 3,
+        "count": "5 行",
+        "more": "仅显示前 3 行"
+      },
+      "noticeCount": 0,
+      "noResultsCount": 0,
+      "marks": [
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle"
+      ],
+      "errorColorProbe": "rgb(242, 184, 181)",
+      "keyboardHint": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "keyboardHintDisplay": "block",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n已显示 50 个文件\n\nm-00.txt\n5 行\n1\nline 1 pagehitneedle\n2\nline 2 pagehitneedle\n3\nline 3 pagehitneedle\n\n仅显示前 3 行\n\nm-01.txt\n1 行\n1\npagehitneedle file 1\nm-02.txt\n1 行\n1\npagehitneedle file 2\nm-03.txt\n1 行\n1\npagehitneedle file 3\nm-04.txt\n1 行\n1\npagehitneedle file 4\nm-05.txt\n1 行\n1\npagehitneedle file 5\nm-06.txt\n1 行\n1\npagehitneedle file 6\nm-07.txt\n1 行\n1\npagehitneedle file 7\nm-08.txt\n1 行\n1\npagehitneedle file 8\nm-09.txt\n1 行\n1\npagehitneedle file 9\nm-10.txt\n1 行\n1\npagehitneedle file 10\nm-11.txt\n1 行\n1\npagehitneedle file 11\nm-12.txt\n1 行\n1\npagehitneedle file 12\nm-13.txt\n1 行\n1\npagehitneedle file 13\nm-14.txt\n1 行\n1\npagehitneedle file 14\nm-15.txt\n1 行\n1\npagehitneedle file 15\nm-16.txt\n1 行\n1\npagehitneedle file 16\nm-17.txt\n1 行\n1\npagehitneedle file 17\nm-18.txt\n1 行\n1\npagehitneedle file 18\nm-19.txt\n1 行\n1\npagehitneedle file 19\nm-20.txt\n1 行\n1\npagehitneedle file 20\nm-21.txt\n1 行\n1\npagehitneedle file 21\nm-22.txt\n1 行\n1\npagehitneedle file 22\nm-23.txt\n1 行\n1\npagehitneedle file 23\nm-24.txt\n1 行\n1\npagehitneedle file 24\nm-25.txt\n1 行\n1\npagehitneedle file 25\nm-26.txt\n1 行\n1\npagehitneedle file 26\nm-27.txt\n1 行\n1\npagehitneedle file 27\nm-28.txt\n1 行\n1\npagehitneedle file 28\nm-29.txt\n1 行\n1\npagehitneedle file 29\nm-30.txt\n1 行\n1\npagehitneedle file 30\nm-31.txt\n1 行\n1\npagehitneedle file 31\nm-32.txt\n1 行\n1\npagehitneedle file 32\nm-33.txt\n1 行\n1\npagehitneedle file 33\nm-34.txt\n1 行\n1\npagehitneedle file 34\nm-35.txt\n1 行\n1\npagehitneedle file 35\nm-36.txt\n1 行\n1\npagehitneedle file 36\nm-37.txt\n1 行\n1\npagehitneedle file 37\nm-38.txt\n1 行\n1\npagehitneedle file 38\nm-39.txt\n1 行\n1\npagehitneedle file 39\nm-40.txt\n1 行\n1\npagehitneedle file 40\nm-41.txt\n1 行\n1\npagehitneedle file 41\nm-42.txt\n1 行\n1\npagehitneedle file 42\nm-43.txt\n1 行\n1\npagehitneedle file 43\nm-44.txt\n1 行\n1\npagehitneedle file 44\nm-45.txt\n1 行\n1\npagehitneedle file 45\nm-46.txt\n1 行\n1\npagehitneedle file 46\nm-47.txt\n1 行\n1\npagehitneedle file 47\nm-48.txt\n1 行\n1\npagehitneedle file 48\nm-49.txt\n1 行\n1\npagehitneedle file 49\n加载更多\n↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "file": "desktop-06-more-dark.png",
+      "viewportName": "desktop",
+      "stateName": "more-dark"
+    },
+    {
+      "viewportName": "mobile-390",
+      "stateName": "first-page-assertions",
+      "summary": "已显示 50 个文件",
+      "groupCount": 50,
+      "optionCount": 102,
+      "footer": {
+        "x": 0,
+        "y": 781,
+        "width": 390,
+        "height": 63,
+        "right": 390,
+        "bottom": 844
+      },
+      "button": {
+        "text": "加载更多",
+        "width": 98,
+        "height": 44
+      },
+      "probe": {
+        "urls": [
+          "/_search?__mirador=search&q=pagehitneedle"
+        ],
+        "aborts": 0
+      }
+    },
+    {
+      "dataState": "results",
+      "viewport": [
+        390,
+        844
+      ],
+      "pageScrollWidth": 390,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 390,
+        "height": 844,
+        "right": 390,
+        "bottom": 844
+      },
+      "dialogOverflowX": false,
+      "dialogOverflowY": false,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "dialogColor": "rgb(24, 28, 32)",
+      "close": {
+        "x": 336,
+        "y": 8,
+        "width": 44,
+        "height": 44,
+        "right": 380,
+        "bottom": 52
+      },
+      "inputFontSize": "16px",
+      "inputAriaControls": "gs-results",
+      "inputAriaExpanded": "true",
+      "inputActiveId": "gs-opt-1",
+      "inputFocused": true,
+      "bodyId": "gs-results",
+      "bodyRole": "listbox",
+      "body": {
+        "x": 0,
+        "y": 185,
+        "width": 390,
+        "height": 596,
+        "right": 390,
+        "bottom": 781
+      },
+      "bodyOverflowX": false,
+      "bodyBusy": null,
+      "bodyScroll": {
+        "top": 0,
+        "clientHeight": 596,
+        "scrollHeight": 3901,
+        "distanceToBottom": 3305
+      },
+      "list": {
+        "x": 0,
+        "y": 185,
+        "width": 390,
+        "height": 3901,
+        "right": 390,
+        "bottom": 4086
+      },
+      "listOverflowX": false,
+      "listbox": {
+        "id": "gs-results",
+        "role": "listbox",
+        "ariaLabelledby": "gs-title",
+        "ariaBusy": null,
+        "containsList": true,
+        "containsWrap": false
+      },
+      "loadArea": {
+        "present": true,
+        "hidden": false,
+        "visible": true,
+        "rect": {
+          "x": 0,
+          "y": 781,
+          "width": 390,
+          "height": 63,
+          "right": 390,
+          "bottom": 844
+        },
+        "insideResults": true,
+        "insideBody": false,
+        "insideListbox": false,
+        "afterListbox": true,
+        "visibleInDialog": true,
+        "aboveKeyboardHint": null,
+        "overflowX": false,
+        "statusHidden": true,
+        "statusVisible": false,
+        "statusRole": "status",
+        "statusLive": "polite",
+        "statusText": "",
+        "statusHasSpinner": false,
+        "spinnerHidden": null,
+        "statusHasErrorIcon": false,
+        "errorIconColor": null,
+        "statusInsideListbox": false,
+        "buttonInsideStatus": false
+      },
+      "button": {
+        "tag": "BUTTON",
+        "text": "加载更多",
+        "hidden": false,
+        "visible": true,
+        "disabled": false,
+        "ariaDisabled": null,
+        "tabIndex": 0,
+        "accessibleName": "加载更多",
+        "rect": {
+          "x": 146,
+          "y": 790,
+          "width": 98,
+          "height": 44,
+          "right": 244,
+          "bottom": 834
+        },
+        "width": 98,
+        "height": 44,
+        "insideListbox": false,
+        "insideLiveRegion": false,
+        "focused": false,
+        "icons": [],
+        "cursor": "pointer",
+        "opacity": "1",
+        "borderColor": "rgb(113, 120, 126)",
+        "color": "rgb(35, 100, 136)"
+      },
+      "activeElement": "gs-input",
+      "summary": "已显示 50 个文件",
+      "summaryRole": "status",
+      "summaryLive": "polite",
+      "selectedId": "gs-opt-1",
+      "selectedLabel": "打开 m-00.txt",
+      "selectedCount": 1,
+      "optionCount": 102,
+      "optionIdsUnique": true,
+      "duplicateIds": [],
+      "groupCount": 50,
+      "fileCount": 50,
+      "sectionCount": 1,
+      "sections": [
+        {
+          "kind": "content",
+          "borderTopWidth": "0px",
+          "marginTop": "0px",
+          "paddingTop": "0px"
+        }
+      ],
+      "hasM50": false,
+      "hasM54": false,
+      "firstFileShape": {
+        "lines": 3,
+        "count": "5 行",
+        "more": "仅显示前 3 行"
+      },
+      "noticeCount": 0,
+      "noResultsCount": 0,
+      "marks": [
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle"
+      ],
+      "errorColorProbe": "rgb(179, 38, 30)",
+      "keyboardHint": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "keyboardHintDisplay": "none",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n已显示 50 个文件\n\nm-00.txt\n5 行\n1\nline 1 pagehitneedle\n2\nline 2 pagehitneedle\n3\nline 3 pagehitneedle\n\n仅显示前 3 行\n\nm-01.txt\n1 行\n1\npagehitneedle file 1\nm-02.txt\n1 行\n1\npagehitneedle file 2\nm-03.txt\n1 行\n1\npagehitneedle file 3\nm-04.txt\n1 行\n1\npagehitneedle file 4\nm-05.txt\n1 行\n1\npagehitneedle file 5\nm-06.txt\n1 行\n1\npagehitneedle file 6\nm-07.txt\n1 行\n1\npagehitneedle file 7\nm-08.txt\n1 行\n1\npagehitneedle file 8\nm-09.txt\n1 行\n1\npagehitneedle file 9\nm-10.txt\n1 行\n1\npagehitneedle file 10\nm-11.txt\n1 行\n1\npagehitneedle file 11\nm-12.txt\n1 行\n1\npagehitneedle file 12\nm-13.txt\n1 行\n1\npagehitneedle file 13\nm-14.txt\n1 行\n1\npagehitneedle file 14\nm-15.txt\n1 行\n1\npagehitneedle file 15\nm-16.txt\n1 行\n1\npagehitneedle file 16\nm-17.txt\n1 行\n1\npagehitneedle file 17\nm-18.txt\n1 行\n1\npagehitneedle file 18\nm-19.txt\n1 行\n1\npagehitneedle file 19\nm-20.txt\n1 行\n1\npagehitneedle file 20\nm-21.txt\n1 行\n1\npagehitneedle file 21\nm-22.txt\n1 行\n1\npagehitneedle file 22\nm-23.txt\n1 行\n1\npagehitneedle file 23\nm-24.txt\n1 行\n1\npagehitneedle file 24\nm-25.txt\n1 行\n1\npagehitneedle file 25\nm-26.txt\n1 行\n1\npagehitneedle file 26\nm-27.txt\n1 行\n1\npagehitneedle file 27\nm-28.txt\n1 行\n1\npagehitneedle file 28\nm-29.txt\n1 行\n1\npagehitneedle file 29\nm-30.txt\n1 行\n1\npagehitneedle file 30\nm-31.txt\n1 行\n1\npagehitneedle file 31\nm-32.txt\n1 行\n1\npagehitneedle file 32\nm-33.txt\n1 行\n1\npagehitneedle file 33\nm-34.txt\n1 行\n1\npagehitneedle file 34\nm-35.txt\n1 行\n1\npagehitneedle file 35\nm-36.txt\n1 行\n1\npagehitneedle file 36\nm-37.txt\n1 行\n1\npagehitneedle file 37\nm-38.txt\n1 行\n1\npagehitneedle file 38\nm-39.txt\n1 行\n1\npagehitneedle file 39\nm-40.txt\n1 行\n1\npagehitneedle file 40\nm-41.txt\n1 行\n1\npagehitneedle file 41\nm-42.txt\n1 行\n1\npagehitneedle file 42\nm-43.txt\n1 行\n1\npagehitneedle file 43\nm-44.txt\n1 行\n1\npagehitneedle file 44\nm-45.txt\n1 行\n1\npagehitneedle file 45\nm-46.txt\n1 行\n1\npagehitneedle file 46\nm-47.txt\n1 行\n1\npagehitneedle file 47\nm-48.txt\n1 行\n1\npagehitneedle file 48\nm-49.txt\n1 行\n1\npagehitneedle file 49\n加载更多",
+      "file": "mobile-390-01-more.png",
+      "viewportName": "mobile-390",
+      "stateName": "more"
+    },
+    {
+      "viewportName": "mobile-320",
+      "stateName": "first-page-assertions",
+      "summary": "已显示 50 个文件",
+      "groupCount": 50,
+      "optionCount": 102,
+      "footer": {
+        "x": 0,
+        "y": 657,
+        "width": 320,
+        "height": 63,
+        "right": 320,
+        "bottom": 720
+      },
+      "button": {
+        "text": "加载更多",
+        "width": 98,
+        "height": 44
+      },
+      "probe": {
+        "urls": [
+          "/_search?__mirador=search&q=pagehitneedle"
+        ],
+        "aborts": 0
+      }
+    },
+    {
+      "dataState": "results",
+      "viewport": [
+        320,
+        720
+      ],
+      "pageScrollWidth": 320,
+      "pageOverflowX": false,
+      "dialog": {
+        "x": 0,
+        "y": 0,
+        "width": 320,
+        "height": 720,
+        "right": 320,
+        "bottom": 720
+      },
+      "dialogOverflowX": false,
+      "dialogOverflowY": false,
+      "dialogBackground": "rgb(246, 250, 254)",
+      "dialogColor": "rgb(24, 28, 32)",
+      "close": {
+        "x": 266,
+        "y": 8,
+        "width": 44,
+        "height": 44,
+        "right": 310,
+        "bottom": 52
+      },
+      "inputFontSize": "16px",
+      "inputAriaControls": "gs-results",
+      "inputAriaExpanded": "true",
+      "inputActiveId": "gs-opt-1",
+      "inputFocused": true,
+      "bodyId": "gs-results",
+      "bodyRole": "listbox",
+      "body": {
+        "x": 0,
+        "y": 203,
+        "width": 320,
+        "height": 517,
+        "right": 320,
+        "bottom": 720
+      },
+      "bodyOverflowX": false,
+      "bodyBusy": null,
+      "bodyScroll": {
+        "top": 3764,
+        "clientHeight": 517,
+        "scrollHeight": 4281,
+        "distanceToBottom": 0
+      },
+      "list": {
+        "x": 0,
+        "y": -3561,
+        "width": 320,
+        "height": 4281,
+        "right": 320,
+        "bottom": 720
+      },
+      "listOverflowX": false,
+      "listbox": {
+        "id": "gs-results",
+        "role": "listbox",
+        "ariaLabelledby": "gs-title",
+        "ariaBusy": null,
+        "containsList": true,
+        "containsWrap": false
+      },
+      "loadArea": {
+        "present": true,
+        "hidden": true,
+        "visible": false,
+        "rect": null,
+        "insideResults": true,
+        "insideBody": false,
+        "insideListbox": false,
+        "afterListbox": true,
+        "visibleInDialog": false,
+        "aboveKeyboardHint": null,
+        "overflowX": false,
+        "statusHidden": true,
+        "statusVisible": false,
+        "statusRole": "status",
+        "statusLive": "polite",
+        "statusText": "",
+        "statusHasSpinner": false,
+        "spinnerHidden": null,
+        "statusHasErrorIcon": false,
+        "errorIconColor": null,
+        "statusInsideListbox": false,
+        "buttonInsideStatus": false
+      },
+      "button": {
+        "tag": "BUTTON",
+        "text": "加载更多",
+        "hidden": true,
+        "visible": false,
+        "disabled": false,
+        "ariaDisabled": null,
+        "tabIndex": 0,
+        "accessibleName": "加载更多",
+        "rect": null,
+        "width": 0,
+        "height": 0,
+        "insideListbox": false,
+        "insideLiveRegion": false,
+        "focused": false,
+        "icons": [],
+        "cursor": null,
+        "opacity": null,
+        "borderColor": null,
+        "color": null
+      },
+      "activeElement": "gs-input",
+      "summary": "已显示全部 55 个文件",
+      "summaryRole": "status",
+      "summaryLive": "polite",
+      "selectedId": "gs-opt-1",
+      "selectedLabel": "打开 m-00.txt",
+      "selectedCount": 1,
+      "optionCount": 112,
+      "optionIdsUnique": true,
+      "duplicateIds": [],
+      "groupCount": 55,
+      "fileCount": 55,
+      "sectionCount": 2,
+      "sections": [
+        {
+          "kind": "content",
+          "borderTopWidth": "0px",
+          "marginTop": "0px",
+          "paddingTop": "0px"
+        },
+        {
+          "kind": "content",
+          "borderTopWidth": "0px",
+          "marginTop": "0px",
+          "paddingTop": "0px"
+        }
+      ],
+      "hasM50": true,
+      "hasM54": true,
+      "firstFileShape": {
+        "lines": 3,
+        "count": "5 行",
+        "more": "仅显示前 3 行"
+      },
+      "noticeCount": 0,
+      "noResultsCount": 0,
+      "marks": [
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle",
+        "pagehitneedle"
+      ],
+      "errorColorProbe": "rgb(179, 38, 30)",
+      "keyboardHint": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "keyboardHintDisplay": "none",
+      "text": "搜索\n\n当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部\n\n已显示全部 55 个文件\n\nm-00.txt\n5 行\n1\nline 1 pagehitneedle\n2\nline 2 pagehitneedle\n3\nline 3 pagehitneedle\n\n仅显示前 3 行\n\nm-01.txt\n1 行\n1\npagehitneedle file 1\nm-02.txt\n1 行\n1\npagehitneedle file 2\nm-03.txt\n1 行\n1\npagehitneedle file 3\nm-04.txt\n1 行\n1\npagehitneedle file 4\nm-05.txt\n1 行\n1\npagehitneedle file 5\nm-06.txt\n1 行\n1\npagehitneedle file 6\nm-07.txt\n1 行\n1\npagehitneedle file 7\nm-08.txt\n1 行\n1\npagehitneedle file 8\nm-09.txt\n1 行\n1\npagehitneedle file 9\nm-10.txt\n1 行\n1\npagehitneedle file 10\nm-11.txt\n1 行\n1\npagehitneedle file 11\nm-12.txt\n1 行\n1\npagehitneedle file 12\nm-13.txt\n1 行\n1\npagehitneedle file 13\nm-14.txt\n1 行\n1\npagehitneedle file 14\nm-15.txt\n1 行\n1\npagehitneedle file 15\nm-16.txt\n1 行\n1\npagehitneedle file 16\nm-17.txt\n1 行\n1\npagehitneedle file 17\nm-18.txt\n1 行\n1\npagehitneedle file 18\nm-19.txt\n1 行\n1\npagehitneedle file 19\nm-20.txt\n1 行\n1\npagehitneedle file 20\nm-21.txt\n1 行\n1\npagehitneedle file 21\nm-22.txt\n1 行\n1\npagehitneedle file 22\nm-23.txt\n1 行\n1\npagehitneedle file 23\nm-24.txt\n1 行\n1\npagehitneedle file 24\nm-25.txt\n1 行\n1\npagehitneedle file 25\nm-26.txt\n1 行\n1\npagehitneedle file 26\nm-27.txt\n1 行\n1\npagehitneedle file 27\nm-28.txt\n1 行\n1\npagehitneedle file 28\nm-29.txt\n1 行\n1\npagehitneedle file 29\nm-30.txt\n1 行\n1\npagehitneedle file 30\nm-31.txt\n1 行\n1\npagehitneedle file 31\nm-32.txt\n1 行\n1\npagehitneedle file 32\nm-33.txt\n1 行\n1\npagehitneedle file 33\nm-34.txt\n1 行\n1\npagehitneedle file 34\nm-35.txt\n1 行\n1\npagehitneedle file 35\nm-36.txt\n1 行\n1\npagehitneedle file 36\nm-37.txt\n1 行\n1\npagehitneedle file 37\nm-38.txt\n1 行\n1\npagehitneedle file 38\nm-39.txt\n1 行\n1\npagehitneedle file 39\nm-40.txt\n1 行\n1\npagehitneedle file 40\nm-41.txt\n1 行\n1\npagehitneedle file 41\nm-42.txt\n1 行\n1\npagehitneedle file 42\nm-43.txt\n1 行\n1\npagehitneedle file 43\nm-44.txt\n1 行\n1\npagehitneedle file 44\nm-45.txt\n1 行\n1\npagehitneedle file 45\nm-46.txt\n1 行\n1\npagehitneedle file 46\nm-47.txt\n1 行\n1\npagehitneedle file 47\nm-48.txt\n1 行\n1\npagehitneedle file 48\nm-49.txt\n1 行\n1\npagehitneedle file 49\nm-50.txt\n1 行\n1\npagehitneedle file 50\nm-51.txt\n1 行\n1\npagehitneedle file 51\nm-52.txt\n1 行\n1\npagehitneedle file 52\nm-53.txt\n1 行\n1\npagehitneedle file 53\nm-54.txt\n1 行\n1\npagehitneedle file 54",
+      "file": "mobile-320-01-end.png",
+      "viewportName": "mobile-320",
+      "stateName": "end-after-auto-load"
+    }
+  ]
+}

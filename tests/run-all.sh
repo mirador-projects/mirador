@@ -12,6 +12,7 @@ LOG_FILE="${MIRADOR_RUN_ALL_LOG:-$ROOT/.logs/run-all.log}"
 mkdir -p "$(dirname "$LOG_FILE")"
 exec > >(tee "$LOG_FILE") 2>&1
 printf 'log: %s\n' "$LOG_FILE"
+STARTED_AT=$(date +%s)
 
 section() {
   local now
@@ -64,7 +65,11 @@ section "build release binary"
 cargo build --release --locked --quiet
 
 section "feature integration suites"
-node tests/run-feature.mjs
+if [ -n "${MIRADOR_FEATURE_JOBS:-}" ]; then
+  node tests/run-feature.mjs --jobs "$MIRADOR_FEATURE_JOBS"
+else
+  node tests/run-feature.mjs
+fi
 
 section "baseline probe 111"
 node tests/baseline-probe.mjs --profile=111
@@ -75,4 +80,8 @@ node tests/perf-source.mjs
 section "artifact smoke"
 bash tests/smoke-artifact.sh target/release/mirador
 
+if [ -n "${LAST_SECTION_START:-}" ]; then
+  printf '  (%ss)\n' "$(( $(date +%s) - LAST_SECTION_START ))"
+fi
+printf '\ntotal time: %ss\n' "$(( $(date +%s) - STARTED_AT ))"
 printf '\nALL LOCAL CHECKS PASSED\n'

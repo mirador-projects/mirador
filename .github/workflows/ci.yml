@@ -122,7 +122,7 @@ jobs:
         run: bash tests/smoke-artifact.sh target/release/mirador
       - name: Feature integration suites
         if: runner.os != 'Windows'
-        run: node tests/run-feature.mjs
+        run: node tests/run-feature.mjs --jobs 3
       - name: Source page performance
         if: runner.os == 'Linux'
         run: node tests/perf-source.mjs

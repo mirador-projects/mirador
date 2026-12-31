@@ -1,0 +1,258 @@
+{
+  "checks": [
+    {
+      "name": "desktop-01-name-empty",
+      "tabs": [
+        "名称",
+        "内容"
+      ],
+      "activeTab": "名称",
+      "scope": "",
+      "placeholder": "搜索文件名或目录名",
+      "state": "empty",
+      "summary": "",
+      "stateText": "输入关键词，搜索文件名或目录名。",
+      "dirs": 0,
+      "groups": 0,
+      "fileRows": 0,
+      "lines": 0,
+      "expands": [],
+      "firstLabel": "",
+      "selected": "",
+      "foot": "",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "listOverflow": false
+    },
+    {
+      "name": "desktop-02-name-results",
+      "tabs": [
+        "名称",
+        "内容"
+      ],
+      "activeTab": "名称",
+      "scope": "",
+      "placeholder": "搜索文件名或目录名",
+      "state": "results",
+      "summary": "已显示 50 个结果",
+      "stateText": "",
+      "dirs": 39,
+      "groups": 0,
+      "fileRows": 11,
+      "lines": 0,
+      "expands": [],
+      "firstLabel": "打开 tests/fixtures 的上级目录",
+      "selected": "打开 tests/fixtures 的上级目录",
+      "foot": "↑↓ 选择 · Enter 定位 · Esc 关闭",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "listOverflow": false,
+      "totalHits": 1370,
+      "top": [
+        "dir:tests/fixtures/",
+        "file:.logs/update-fixtures.py",
+        "file:tests/support/runtime_fixture.rs",
+        "file:.logs/triage/ui/issue1-multi-fixture-1440.png",
+        "file:.logs/triage/ui/issue1-multi-fixture-320.png"
+      ]
+    },
+    {
+      "name": "desktop-03-name-locate",
+      "path": "/tests/",
+      "label": "fixtures—2026-12-27 16:33下载",
+      "highlighted": true,
+      "visible": true,
+      "scrollTop": 0
+    },
+    {
+      "name": "desktop-04-content-results",
+      "tabs": [
+        "名称",
+        "内容"
+      ],
+      "activeTab": "内容",
+      "scope": "",
+      "placeholder": "搜索文件内容",
+      "state": "results",
+      "summary": "找到 1 个文件",
+      "stateText": "",
+      "dirs": 0,
+      "groups": 1,
+      "fileRows": 0,
+      "lines": 4,
+      "expands": [
+        "展开全部"
+      ],
+      "firstLabel": "打开 CHANGELOG.md 所在目录",
+      "selected": "打开 CHANGELOG.md 所在目录",
+      "foot": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "listOverflow": false,
+      "contentFiles": [
+        [
+          "CHANGELOG.md",
+          4
+        ]
+      ]
+    },
+    {
+      "name": "desktop-05-content-expanded",
+      "tabs": [
+        "名称",
+        "内容"
+      ],
+      "activeTab": "内容",
+      "scope": "",
+      "placeholder": "搜索文件内容",
+      "state": "results",
+      "summary": "找到 1 个文件",
+      "stateText": "",
+      "dirs": 0,
+      "groups": 1,
+      "fileRows": 0,
+      "lines": 4,
+      "expands": [
+        "收起"
+      ],
+      "firstLabel": "打开 CHANGELOG.md 所在目录",
+      "selected": "打开 CHANGELOG.md 所在目录",
+      "foot": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "listOverflow": false
+    },
+    {
+      "name": "desktop-06-content-no-results",
+      "tabs": [
+        "名称",
+        "内容"
+      ],
+      "activeTab": "内容",
+      "scope": "",
+      "placeholder": "搜索文件内容",
+      "state": "no-results",
+      "summary": "",
+      "stateText": "没有找到匹配的内容。",
+      "dirs": 0,
+      "groups": 0,
+      "fileRows": 0,
+      "lines": 0,
+      "expands": [],
+      "firstLabel": "",
+      "selected": "",
+      "foot": "",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "listOverflow": false
+    },
+    {
+      "name": "desktop-07-dark-name",
+      "tabs": [
+        "名称",
+        "内容"
+      ],
+      "activeTab": "名称",
+      "scope": "",
+      "placeholder": "搜索文件名或目录名",
+      "state": "results",
+      "summary": "已显示 50 个结果",
+      "stateText": "",
+      "dirs": 39,
+      "groups": 0,
+      "fileRows": 11,
+      "lines": 0,
+      "expands": [],
+      "firstLabel": "打开 tests/fixtures 的上级目录",
+      "selected": "打开 tests/fixtures 的上级目录",
+      "foot": "↑↓ 选择 · Enter 定位 · Esc 关闭",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "listOverflow": false
+    },
+    {
+      "name": "mobile-390-name-results",
+      "tabs": [
+        "名称",
+        "内容"
+      ],
+      "activeTab": "名称",
+      "scope": "",
+      "placeholder": "搜索文件名或目录名",
+      "state": "results",
+      "summary": "已显示 50 个结果",
+      "stateText": "",
+      "dirs": 39,
+      "groups": 0,
+      "fileRows": 11,
+      "lines": 0,
+      "expands": [],
+      "firstLabel": "打开 tests/fixtures 的上级目录",
+      "selected": "打开 tests/fixtures 的上级目录",
+      "foot": "↑↓ 选择 · Enter 定位 · Esc 关闭",
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "listOverflow": false
+    },
+    {
+      "name": "mobile-320-content-results",
+      "tabs": [
+        "名称",
+        "内容"
+      ],
+      "activeTab": "内容",
+      "scope": "",
+      "placeholder": "搜索文件内容",
+      "state": "results",
+      "summary": "找到 1 个文件",
+      "stateText": "",
+      "dirs": 0,
+      "groups": 1,
+      "fileRows": 0,
+      "lines": 4,
+      "expands": [
+        "展开全部"
+      ],
+      "firstLabel": "打开 CHANGELOG.md 所在目录",
+      "selected": "打开 CHANGELOG.md 所在目录",
+      "foot": "↑↓ 选择 · Enter 打开 · Esc 关闭",
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "listOverflow": false
+    }
+  ],
+  "copy": {
+    "name": {
+      "tab": "名称",
+      "placeholder": "搜索文件名或目录名",
+      "label": "搜索文件名或目录名",
+      "hint": "当前目录 · 按文件名/目录名匹配 · 含隐藏/生成目录与空目录",
+      "empty": "输入关键词，搜索文件名或目录名。",
+      "noResults": "没有找到匹配的文件或目录。",
+      "foot": "↑↓ 选择 · Enter 定位 · Esc 关闭"
+    },
+    "content": {
+      "tab": "内容",
+      "placeholder": "搜索文件内容",
+      "label": "搜索文件内容",
+      "hint": "当前目录 · 按文件内容匹配 · 文本文件 ≤ 2 MiB",
+      "empty": "输入关键词，搜索文件内容。",
+      "noResults": "没有找到匹配的内容。",
+      "foot": "↑↓ 选择 · Enter 打开 · Esc 关闭"
+    },
+    "tabs": [
+      "名称",
+      "内容"
+    ]
+  },
+  "nameQuery": "fixture",
+  "nameTotal": 1370,
+  "contentQuery": "搜索范围",
+  "contentFiles": [
+    [
+      "CHANGELOG.md",
+      4
+    ]
+  ],
+  "generatedAt": "2026-12-31T14:50:01.852Z"
+}

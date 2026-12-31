@@ -8,6 +8,7 @@ import './styles/settings.css';
 import './styles/format.css';
 import './styles/media.css';
 import './styles/archive.css';
+import './styles/search.css';
 import './styles/palettes-dark.css';
 import './styles/loading.css';
 import './styles/skeleton.css';
@@ -17,6 +18,7 @@ import './styles/settings-help.css';
 import './styles/roots.css';
 import { islands } from './islands';
 import { mountMediaViewer } from './islands/media';
+import { mountGlobalSearch } from './global-search';
 import { installTableLayout } from './table-layout';
 import { createIslandRuntime, type IslandRuntime } from './shell/island-runtime';
 import type { IslandDiagnostics } from './types';
@@ -79,6 +81,9 @@ function start(): void {
   // The media viewer is a document-level service shared by directory rows,
   // Markdown images and the site navigation; it is not a page island.
   mountMediaViewer();
+  // Global search is a document-level service (not a page island), shared by
+  // the topbar trigger, Ctrl/Cmd+K and client-side navigation.
+  mountGlobalSearch();
   // Desktop topbar title tooltip: shared body-level portal, no page island.
   mountTitleTooltip();
   if (document.body.dataset.appShell === '1') {

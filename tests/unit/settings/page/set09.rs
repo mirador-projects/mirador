@@ -149,7 +149,7 @@ async fn help_copy_is_single_source_and_dependency_tooltip_is_markup() {
     );
     assert!(
         root.contains(
-            "根名支持中文、字母、数字、空格与 - _ .，不能是 . 或 ..，不能包含 /、\\、: 或控制字符，不能使用 _assets、_format、_nav、_archive 这些保留名称，也不能重名；长度不超过 24 个字符。"
+            "根名支持中文、字母、数字、空格与 - _ .，不能是 . 或 ..，不能包含 /、\\、: 或控制字符，不能使用 _assets、_format、_nav、_archive、_search 这些保留名称，也不能重名；长度不超过 24 个字符。"
         ),
         "{root}"
     );

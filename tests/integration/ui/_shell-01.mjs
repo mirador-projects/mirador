@@ -109,9 +109,12 @@ export async function runUi01(t, ctx) {
           titleText: title.querySelector('h1')?.textContent || '',
           titleCenter: (titleRect.left + titleRect.right) / 2,
           children,
-          searchEntry: Boolean(document.getElementById('search-open')),
-          searchPopover: Boolean(document.getElementById('search-pop')),
-          searchForm: Boolean(document.getElementById('search-form')),
+          searchTrigger: (() => {
+            const b = document.getElementById('gs-trigger');
+            const actions = document.querySelector('.topbar-actions');
+            const order = actions ? Array.from(actions.children).map((el) => el.id || el.className) : [];
+            return b ? { label: b.getAttribute('aria-label'), tip: b.getAttribute('data-tip'), icon: b.querySelector('.icon')?.dataset.icon || '', expanded: b.getAttribute('aria-expanded'), order } : null;
+          })(),
           appearanceControls: toggle?.getAttribute('aria-controls') || '',
           appearanceExpanded: toggle?.getAttribute('aria-expanded'),
           appearancePaletteOpts: document.querySelectorAll('[data-palette-opt]').length,
@@ -132,8 +135,11 @@ export async function runUi01(t, ctx) {
         && topbar.favicon === 'data:,', true);
       t.eq('UI-01 topbar is sticky at 12px and spans the app width',
         topbar.position === 'sticky' && near(topbar.left, 16, 1) && near(topbar.right, 1584, 1) && near(topbar.top, 12, 1), true);
-      t.eq('UI-01 topbar has no search entry or popover; appearance controls remain',
-        topbar.searchEntry === false && topbar.searchPopover === false && topbar.searchForm === false
+      t.eq('UI-01 topbar exposes the global search trigger before appearance and keeps appearance controls',
+        topbar.searchTrigger?.label === '搜索' && topbar.searchTrigger?.icon === 'search'
+        && topbar.searchTrigger?.expanded === 'false'
+        && topbar.searchTrigger?.order[0] === 'gs-trigger'
+        && topbar.searchTrigger.order.indexOf('gs-trigger') < topbar.searchTrigger.order.indexOf('appearance-wrap')
         && topbar.appearanceControls === 'appearance-pop'
         && topbar.appearanceExpanded === 'false', true);
       t.eq('UI-01 instance info renders runtime unit when available', topbar.instancePresent, true);
@@ -348,7 +354,7 @@ export async function runUi01(t, ctx) {
           findPanelHidden: document.getElementById('find-panel')?.hidden,
           findPanelRole: document.getElementById('find-panel')?.getAttribute('role'),
           findOpen: Boolean(document.getElementById('find-open')),
-          searchEntry: Boolean(document.getElementById('search-open')),
+          searchTrigger: Boolean(document.getElementById('gs-trigger')),
           copyCharset: document.getElementById('copy-file')?.getAttribute('data-charset'),
           exportOffline: document.getElementById('export-html')?.getAttribute('data-export-offline-url'),
           exportFollow: document.getElementById('export-html')?.getAttribute('data-export-follow-links'),
@@ -364,7 +370,7 @@ export async function runUi01(t, ctx) {
         head.position === 'sticky' && near(head.top, head.cardTop, 1) && head.className === 'island-head'
         && head.actionsLeft <= head.metaLeft && head.metaRight <= head.cardRight - 16
         && head.findOpen === true && head.findPanelHidden === true && head.findPanelRole === 'search'
-        && head.searchEntry === false
+        && head.searchTrigger === true
         && head.copyCharset === 'UTF-8' && head.exportOffline === '/plain.md?__mirador=offline'
         && head.exportFollow === '1', true);
 

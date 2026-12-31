@@ -143,9 +143,14 @@ export const set07 = {
           errorText: '', errorHidden: null, invalid: null,
         });
         await clickHostRadio('127.0.0.1');
+        // Hiding the focused custom input makes Chrome blur it, and the blur
+        // (focusout) validation writes aria-invalid="false". Poll for that
+        // settled state instead of racing the browser's focus change: under
+        // load the blur can land before this assertion, otherwise after it.
+        await waitFor(page, "document.activeElement !== document.querySelector('input[name=\"host\"]')", 2000);
         t.eq('choosing local again restores the preset value', await hostState(page), {
-          radio: '127.0.0.1', host: '127.0.0.1', customHidden: true, customDisplay: 'none', focused: true,
-          errorText: '', errorHidden: null, invalid: null,
+          radio: '127.0.0.1', host: '127.0.0.1', customHidden: true, customDisplay: 'none', focused: false,
+          errorText: '', errorHidden: null, invalid: 'false',
         });
         await page.evaluate("document.querySelector('button[value=\"save\"]').click()");
         t.eq('switching back to local opens the confirmation dialog', await waitFor(page, "document.getElementById('settings-confirm-dialog')?.open === true", 3000), true);

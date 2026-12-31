@@ -10,7 +10,7 @@
 | 功能集成 | `tests/integration/<category>/<subcategory>.mjs` | 真实二进制、真实配置目录、真实 PTY/HTTP/浏览器、真实 Worker/行定位/导出等 |
 | 工程门禁 | `tests/run-all.sh` 与 CI | typecheck、fmt、clippy、cargo test、功能追踪、文档链接、CSS/JS 基线、代码规模、依赖审计、基线探针、性能、产物冒烟 |
 
-跨层静态契约集中在 [`tests/check-source-contracts.mjs`](../../tests/check-source-contracts.mjs)（Wave 4.6 A7 收敛后 **67 项检查**）：只保留行为测试难以稳定观察的真实计时/尺寸常量、安全/CSP 与内部标记边界、资源嵌入/构建接线与样式表级联顺序、旧内核回退（`@supports`/打印）、单一来源委托、服务端模块依赖门禁（ARCH）与少量行为测试覆盖不到的固定文案。行为可观测的页面 DOM/HTTP/导出/文案改由 Rust 行为测试、Node 纯函数行为断言（`tests/integration/export/_web-pure.mjs`、`tests/integration/plugins/_format-09-pure.mjs`）与真实 Chrome 集成覆盖；私有签名、实现表达式、压缩产物匹配与重复覆盖原则上不再进入契约；剩余少量跨层接线/公式断言（MED-02 host、`app.ts` 共享运行时、PLG-08 超时公式、SRC-04 防抖、EXP-03 表格运行时、UI-10 运行时装配）与 `ui_12_shell_contract.rs` 源码级契约已在 [`tests/README.md`](../../tests/README.md) 逐项登记为 accepted-boundary。UI shell 的 authored CSS 规则断言（`tests/unit/ui/shell/`）与 `app_css()` 压缩规则断言（`ui_06`/`ui_09`/`ui_10`/`ui_12`）作为 accepted-boundary 保留，边界与理由见 [`tests/README.md`](../../tests/README.md)；集成 harness 的 `instances --json`/运行记录/settings-link/停止文件协议边界同样见该文件「测试支持与协议边界」。
+跨层静态契约集中在 [`tests/check-source-contracts.mjs`](../../tests/check-source-contracts.mjs)（Wave 4.6 A7 收敛后 **74 项检查**）：只保留行为测试难以稳定观察的真实计时/尺寸常量、安全/CSP 与内部标记边界、资源嵌入/构建接线与样式表级联顺序、旧内核回退（`@supports`/打印）、单一来源委托、服务端模块依赖门禁（ARCH）与少量行为测试覆盖不到的固定文案。行为可观测的页面 DOM/HTTP/导出/文案改由 Rust 行为测试、Node 纯函数行为断言（`tests/integration/export/_web-pure.mjs`、`tests/integration/plugins/_format-09-pure.mjs`）与真实 Chrome 集成覆盖；私有签名、实现表达式、压缩产物匹配与重复覆盖原则上不再进入契约；剩余少量跨层接线/公式断言（MED-02 host、`app.ts` 共享运行时、PLG-08 超时公式、SRC-04 防抖、EXP-03 表格运行时、UI-10 运行时装配）与 `ui_12_shell_contract.rs` 源码级契约已在 [`tests/README.md`](../../tests/README.md) 逐项登记为 accepted-boundary。UI shell 的 authored CSS 规则断言（`tests/unit/ui/shell/`）与 `app_css()` 压缩规则断言（`ui_06`/`ui_09`/`ui_10`/`ui_12`）作为 accepted-boundary 保留，边界与理由见 [`tests/README.md`](../../tests/README.md)；集成 harness 的 `instances --json`/运行记录/settings-link/停止文件协议边界同样见该文件「测试支持与协议边界」。
 
 每个功能点必须有：规范 `docs/features/<category>/<subcategory>/<ID>.md`、夹具 `tests/fixtures/<category>/<subcategory>/<ID>/`、单元模块、集成场景。`node tests/check-feature-map.mjs` 会校验四者一一对应并生成功能目录。
 
@@ -232,6 +232,43 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 
 - 报告：[`reports/2026-12-30-pr-ci-fixes.md`](reports/2026-12-30-pr-ci-fixes.md)
 - 证据：[`evidence/2026-12-30/pr-ci-fixes/`](evidence/2026-12-30/pr-ci-fixes/)（首轮失败摘录、本地复跑日志、CI 重跑结果）
+2026-12-31 全局搜索 Issue #284 与索引工具链/开发流程提速（BRW-10 服务端 `/_search` + 顶栏入口/搜索浮层/`search.css`/键盘/无障碍/移动端 + 浏览器级集成；CocoIndex+SCIP+功能关系三层索引（CocoIndex 已收窄为只索引生产代码；流程使用复盘修正见报告）、影响分析、`dev-fast`、`run-all` 计时/并行度、CI `--jobs 3`、`perf-search`；Markdown 内容命中定位到源码页（`?raw=1#L<n>`）；`ALL LOCAL CHECKS PASSED`；Rust 645 passed / 0 failed / 1 ignored；94 features / 10621 assertions；源码契约 69；分支行 1660；文档链接 2782；生产 204/测试 294/函数 2460；全量 198s/3 jobs（Markdown 定位调整后最终复跑；首轮 191s））：
+
+- 报告：[`reports/2026-12-31-global-search.md`](reports/2026-12-31-global-search.md)
+- 证据：[`evidence/2026-12-30/global-search/`](evidence/2026-12-30/global-search/)（实现前原型 21 张 + 文案清单与审核结论、实现后 25 张真实浏览器截图/195 项检查、架构影响与开发流程分析、索引查询与健康快照、perf-search 与全量摘要）
+
+2026-12-31 全局搜索分页（BRW-10 每页 50 个命中文件；无状态不透明游标 `hasMore`/`nextCursor`、`invalid_cursor`、每页独立 5000 文件/3000ms 预算续扫；前端滚到底自动加载 + 固定 footer「加载更多」、加载中/失败重试/到底与摘要三态、焦点/选择/滚动保持、0 条+hasMore 续取；旧 partial 文案退休；`perf-search` 分页基准；`run-feature.mjs` 退出刷写修复与 `preflight --no-ccc`；`ALL LOCAL CHECKS PASSED`；Rust 650 passed / 0 failed / 1 ignored；94 features / 10656 assertions；源码契约 69；分支行 1663；文档链接 2870；生产 205/测试 295/函数 2484；全量 200s/3 jobs）：
+
+- 报告：[`reports/2026-12-31-global-search-pagination.md`](reports/2026-12-31-global-search-pagination.md)
+- 证据：[`evidence/2026-12-31/global-search-pagination/`](evidence/2026-12-31/global-search-pagination/)（实现前原型 14 张 + 文案清单 32 项 / 327 项检查；实现后 8 张真实 Chrome 截图 / 230 项检查；全量摘要、分页性能基准与 3 轮并行复跑记录）
+
+2026-12-31 全局搜索分页交互调整（用户复核：去掉「加载更多」按钮只靠滚动加载、去掉「N 行」徽标、匹配行默认 3 行 +「展开全部/收起」（后端最多 200 行）、文件头→父目录页/内容行→源码页行；最终 `final/` 证据 9 张/14 检查；`RUN-09` 暂停窗口断言竞态修复；`ALL LOCAL CHECKS PASSED`；Rust 651 passed / 0 failed / 1 ignored；94 features / 10,660 assertions；源码契约 69；分支行 1663；文档链接 2895；生产 205/测试 295/函数 2489；全量 192s/3 jobs）：
+
+- 报告：[`reports/2026-12-31-global-search-pagination.md`](reports/2026-12-31-global-search-pagination.md)（§7 最终调整）
+- 证据：[`evidence/2026-12-31/global-search-pagination/final/`](evidence/2026-12-31/global-search-pagination/final/)（9 张真实 Chrome 截图 / 14 项检查；首版 `prototype/`、`implementation/` 保留作历史存档）
+
+2026-12-31 搜索分页复核补充（点击/Enter 文件头进入目录页后把文件行滚动居中并短暂高亮约 2.2s（BRW-04 `mirador:dir-return`，消费即删）；展开后「收起」位于展开内容末尾；证据 `final/` 15/15 共 9 张；BRW-04 新增分支行、分支行 1663→1664；`ALL LOCAL CHECKS PASSED`；Rust 651 passed / 0 failed / 1 ignored；94 features / 10,662 assertions；源码契约 69；文档链接 2900；生产 205/测试 295/函数 2490；全量 220s/3 jobs）：
+
+- 报告：[`reports/2026-12-31-global-search-pagination.md`](reports/2026-12-31-global-search-pagination.md)（§7.7 复核补充）
+- 证据：[`evidence/2026-12-31/global-search-pagination/final/`](evidence/2026-12-31/global-search-pagination/final/)（15/15 项检查、9 张真实截图；含展开末尾「收起」与目录页高亮文件行）
+
+2026-12-31 搜索范围对齐目录页 + 目录名命中（BRW-10 范围/规则与目录页一致：隐藏/生成目录纳入、符号链接/特殊/归档/二进制/媒体/PDF/超大文件仅路径命中、非标准名仍排除、排序不变；BRW-11 新功能：目录名可命中、空目录可搜、目录结果行与点击/Enter 定位父目录高亮、55 目录分页；文案「个结果」；证据 6 张/11 项检查；`ALL LOCAL CHECKS PASSED`；Rust 655 passed / 0 failed / 1 ignored；95 features / 10,700 assertions；源码契约 69；分支行 1673；文档链接 2944；生产 205/测试 298/函数 2491；全量 294s/3 jobs）：
+
+- 报告：[`reports/2026-12-31-global-search-scope.md`](reports/2026-12-31-global-search-scope.md)
+- 证据：[`evidence/2026-12-31/global-search-scope/`](evidence/2026-12-31/global-search-scope/)（6 张真实 Chrome 截图 / 11 项检查、文案清单、全量摘要；分页批 `final/` 标为历史存档）
+2026-12-31 搜索双范围（JetBrains 式「名称 / 内容」，BRW-12；默认名称、无范围提示行、文件/目录都只定位、名称全局排序 + `v2.name` 偏移分页、内容仅内容命中 + `v2.content` walk 分页、`scope=all` 兼容、`v2` scope 游标；原型 9 张已批准 + 实现后 8 张/10 项检查；`ALL LOCAL CHECKS PASSED`；Rust 661 passed / 0 failed / 1 ignored；96 features / 10,735 assertions；源码契约 69；分支行 1686；文档链接 2993；生产 205/测试 302/函数 2509；全量 299s/3 jobs）：
+
+- 报告：[`reports/2026-12-31-global-search-scopes.md`](reports/2026-12-31-global-search-scopes.md)
+- 证据：[`evidence/2026-12-31/global-search-scopes/`](evidence/2026-12-31/global-search-scopes/)（已批准原型 9 张 + 实现后 8 张 / 10 项检查、文案清单、全量摘要、性能日志）
+
+2027-01-01 搜索命中精确跳转 + 切换范围稳定性（统一命中范围：内容行 `#L<n>C<start>-<end>` → 源码页 240 字符蓝带 + 命中黄底 + 滚到命中；短行整行蓝 + 命中黄；直接 `#L` 超高行只亮 21px 行号小条；切换标签鼠标按下不抢焦点 + 加载态保持弹窗高度；零文案变更；`ALL LOCAL CHECKS PASSED`；Rust 662 passed / 0 failed / 1 ignored；96 features / 10,745 assertions；源码契约 69；分支行 1689；文档链接 3039；生产 205/测试 302/函数 2521；全量 228s/3 jobs）：
+
+- 报告：[`reports/2027-01-01-search-jump-and-switch.md`](reports/2027-01-01-search-jump-and-switch.md)
+- 证据：[`evidence/2027-01-01/search-jump-and-switch/`](evidence/2027-01-01/search-jump-and-switch/)（已批准原型 2 套 + 实现后 7 张 / 8 项检查、文案清单、全量摘要、性能日志）
+2027-01-01 行级流式搜索 + JetBrains 行布局 + 搜索记录保留（含用户复核 1/2/3/4：显式搜索、无键盘选行、长文件名命中窗口、固定三列、右侧「搜索」按钮、标签页独立结果/切换中止、切标签保留已收结果与两页结果跨关闭/跳转保留）（单一 NDJSON 流式 API；内容=行级 hit（完整物理行、`locate`、walk/行升序、无限长/2MiB/200 行/240 片段/query_too_long 全删、大文本分块解码）；超 `--max-preview` 行 `locate:false` 打开轻量文件页不定位；名称长路径按命中窗口 12/160 + 完整 title/aria；两范围窗口化（flat 行/`gs-name-row`、行高 44/48、视口±6 无选中行、DOM 恒定、`overflow-anchor:none`、rAF 合并、数据快照恢复不重搜）；**搜索入口：Enter、左侧图标 `.gs-submit`、右侧可见「搜索」按钮 `.gs-submit-text`（action primary，40/44px）、失败重试**；输入/清空零请求、不中止当前流、不清当前结果；**「名称/内容」为独立结果页，切标签立即中止当前搜索并保留已收结果**（流式中先缓存已收 partial 再 abort，切回同 query 恢复「已找到 N…」无 loading 不自动续搜；settled 页同样缓存；仅当缓存 query===当前输入时恢复、否则目标空态；两页结果不混；新搜索/带查询重试只清当前页并替换，另一页跨关闭保留；空查询重试只清当前页；**两页结果页跨关闭/跳转/路由保留**（savedPages/restoreScope/persistForReopen；重开恢复离开时活跃页，活跃页无页则回退另一页，都无则默认名称空态；整页刷新清空）；共享输入框）；无 300ms 防抖/无 input 监听；**无 ↑↓ 选中/Enter 打开/selected/aria-activedescendant**（Enter 永远只搜索；行只点击/原生激活打开；恢复无选中）；内容行固定三列（桌面 1fr/220/56 + gap 16，移动 1fr/104/40 + gap 8，`.gs-meta display:contents`，长名省略/title 完整、行号 tabular）；空态「输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。/ …文件内容。」、键盘提示「Enter 搜索 · Esc 关闭」；无遮罩/无停止按钮、点结果即中断、部分失败保留+重试整体重来；`ALL LOCAL CHECKS PASSED`；Rust 670 passed / 0 failed / 1 ignored；96 features / 10,987 assertions；源码契约 74；分支行 1703；文档链接 3269（最终；全量时刻 3269）；生产 204/测试 306/函数 2527；全量 284s/3 jobs（功能集成 228.3s）；证据 85 项检查 / 74 张（桌面 69 + 移动 5））：
+
+- 报告：[`reports/2027-01-01-search-line-streaming.md`](reports/2027-01-01-search-line-streaming.md)
+- 证据：[`evidence/2027-01-01/search-line-streaming/`](evidence/2027-01-01/search-line-streaming/)（已批准原型 9 张 + 实现后 61 张 / 70 项检查（桌面 56 + 移动 5）、复核 3 文案对照、压测日志、全量摘要）
 
 ## 旧文档与旧测试
 

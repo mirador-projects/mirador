@@ -712,6 +712,12 @@ body[data-page="dir"] .content-card > .island-head + .dir-toolbar {
 }
 .source-line:target, .source .gutter a:target { background: var(--md-sys-color-primary-container); }
 .source-target-line { background: var(--md-sys-color-primary-container); }
+/* 内容命中的精确范围（BRW-10/SRC-01）：命中文字黄底（与搜索 <mark> 同色），
+   #L<n>C<a>-<b> 的 240 字符上下文带复用 .source-target-line，按 21px 行盒对齐并
+   覆盖行号列（带范围时不加 .gutter a.target）；超长行直接 #L 的降级只点亮行号
+   第一行（21px），不画整行。 */
+.source-target-match { position: absolute; background: var(--md-sys-color-warning-container); border-radius: 2px; pointer-events: none; z-index: 0; }
+.source .gutter a.target-start, .source-chunk .gutter a.target-start { background: linear-gradient(var(--md-sys-color-primary-container) 0 0) top / 100% 21px no-repeat; color: var(--md-sys-color-on-primary-container); }
 .source-note { border-top: 1px solid var(--md-sys-color-outline-variant); background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-medium); }
 .source-notice { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); border-bottom: 0; }
 .minimap { background: transparent; border: 0; }

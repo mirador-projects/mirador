@@ -1,0 +1,32 @@
+ok   complete scan status/contract: HTTP 200 stop=complete partial=false
+  ok   complete scan latency budget (<= 3000ms): cold 29ms / warm 27ms, tookMs=26/25
+  ok   matches 3 bulk dirs + hidden root file: items=7
+  ok   hidden/generated dirs searched like the directory listing: items=7 scanned=1004 hidden=.hidden/secret.txt,node_modules/dep.txt
+  ok   directory names are results with parent-directory hrefs: items=dir:node_modules->/small/ file:node_modules/dep.txt->/small/node_modules/
+  ok   path-only 2 MiB+ file skips content: {"href":"/small/","kind":"file","lineCount":0,"lines":[],"path":"huge-needle-token-file.txt","pathMatch":true}
+  ok   path matches sort before content-only: pathMatch=1, contentOnly=6
+  ok   name scope ranks the directory first with parent hrefs and no content lines: items=dir:node_modules->/small/ file:node_modules/dep.txt->/small/node_modules/
+  ok   name scope excludes content-only files and path-only content lines: items=huge-needle-token-file.txt
+  ok   content scope returns only content hits (no directory rows, no path-only huge file): items=.hidden/secret.txt,bulk/dir-00/file-005.txt,bulk/dir-01/file-005.txt,bulk/dir-02/file-005.txt,hidden-ok.txt,node_modules/dep.txt scanned=1004
+  ok   name scope latency on 1,004 files is bounded (<= 3000ms): elapsed=2ms tookMs=1
+  ok   5000-file budget marks partial: stop=files partial=true scanned=5000 elapsed=104ms
+  ok   budget scan bounded by ~3s: 104ms
+  ok   budget page one returns a cursor: hasMore=true cursor=v2.all.5001.…
+  ok   budget page two resumes after the skipped prefix without re-counting it: status=200 stop=complete partial=false scanned=200 items=0 elapsed=11ms
+  ok   budget page two latency bounded (<= 3000ms): 11ms tookMs=8
+  ok   pagination page one holds 50 files with a cursor: items=50 stop=results partial=false hasMore=true elapsed=2ms
+  ok   pagination page two holds 50 fresh files with a cursor: items=50 first=p-050.txt hasMore=true elapsed=2ms
+  ok   pagination page three completes with 20 files and no cursor: items=20 stop=complete hasMore=false elapsed=1ms
+  ok   name scope page one holds 50 ranked files with a v2.name offset cursor: items=50 cursor=v2.name.50.d4e…
+  ok   name scope offset pagination covers 120 files as 50/50/20 without gaps: pages=50/50/20 last=p-119.txt
+  ok   name scope page latency bounded (<= 3000ms): 1/0/0ms
+  ok   content scope page one holds 50 content files with a v2.content walk cursor: items=50 cursor=v2.content.51.…
+  ok   content scope walk pagination covers 120 files as 50/50/20 without gaps: pages=50/50/20 last=p-119.txt
+  ok   pagination pages cover all 120 files exactly once: seen=120 unique=120
+  ok   pagination page latency bounded (<= 3000ms): 2/2/1ms tookMs=1/1/0
+  ok   cursor bound to its query (400 invalid_cursor): HTTP 400
+  ok   empty query JSON 400: HTTP 400 body={"error":"empty_query"}
+
+summary: complete cold=29ms warm=27ms tookMs=25 scanned=1004; name=2ms/1ms content=25ms/24ms; budget stop=files scanned=5000 elapsed=104ms, page2 scanned=200 elapsed=11ms; pagination all=50/50/20 elapsed=2/2/1ms; name=1/0/0ms; content=2/3/1ms
+
+search performance budgets passed

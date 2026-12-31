@@ -407,6 +407,11 @@ async fn root_name_validation_matrix_and_duplicates_use_structured_fields() {
             "_archive".to_string(),
             "根名「_archive」是保留名称，请换一个名称。",
         ),
+        (
+            "reserved search",
+            "_search".to_string(),
+            "根名「_search」是保留名称，请换一个名称。",
+        ),
     ];
     for (label, name, message) in cases {
         let mut form = h.valid_form();

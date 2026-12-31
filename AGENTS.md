@@ -11,7 +11,7 @@
    - 凡是界面文案（新增/改写/删除/统一措辞，含页面、弹窗、按钮、提示、CLI/TTY 文案）都先提交逐项清单（位置、原文、新文或删除项）给用户审核，通过前不落代码；文案用产品语言、短句、主动语态，同一事实只说一次。
    - 凡是新增页面或改动页面组件（布局、区块、控件、交互、样式等前端内容），动手前先生成原型图（含关键状态）交用户审核；不得用实现后的截图代替原型审核。两项同时触发时一起提交原型与文案清单。
 3. **Git 与交付权限**：未经用户明确指令，不 commit、不 push、不开 PR、不打 tag、不发 Release；改动留在工作树并报告状态。用户明确要求走 GitHub 流程时：需求先建 Issue，从 `main` 拉分支（`feat/`、`fix/`、`docs/`、`refactor/`、`style/`、`test/`、`chore/`、`release/`），不在 `main` 直接开发；PR 描述写 `Closes #N`、受影响功能点与测试映射；CI 全绿、required checks 通过后按 squash 合并。
-4. **按功能点开发**：先读 [`docs/features/README.md`](docs/features/README.md) 找到相关 `<ID>` 的规范、夹具、单元与集成；任何行为变化都必须同步更新这四份产物。新增功能点先更新 `tests/feature-taxonomy.json`，再补规范、夹具、单元测试、集成场景，运行 `node tests/check-feature-map.mjs --write` 重建功能目录。
+4. **按功能点开发**：先按第 10 条运行索引预检（`preflight.mjs`），再读 [`docs/features/README.md`](docs/features/README.md) 找到相关 `<ID>` 的规范、夹具、单元与集成；任何行为变化都必须同步更新这四份产物。新增功能点先更新 `tests/feature-taxonomy.json`，再补规范、夹具、单元测试、集成场景，运行 `node tests/check-feature-map.mjs --write` 重建功能目录。
 5. **局部验证**：只跑与本轮直接相关的 `cargo test --test unit_<category>` 和 `node tests/run-feature.mjs <ID...>`；复现行为或偶发问题用 `--jobs 1`；改生产代码后先 `cargo build --release --locked`（集成场景使用 `target/release/mirador`）。没有对应测试时先构建并启动服务给用户看效果；局部调试/预览阶段不跑全量测试。
 6. **全量验收与报告证据**：大/跨功能改动、准备交付或用户要求时运行 `bash tests/run-all.sh`；纯文档改动只跑相关文档检查。全量失败必须先区分本次改动与既有偶发：本次导致的直接修；既有偶发记录复现、单独复跑、修根因、再复跑，不得只靠重试或放宽断言过关。全绿后按改动类型留证据：界面/交互/样式改动用真实浏览器或 `node tests/visual-story.mjs --out docs/testing/evidence/<YYYY-MM-DD>/<主题>` 截图（动效 GIF）；后端/测试/文档改动用真实命令输出、断言日志、稳定性复跑记录或 diff。报告写 `docs/testing/reports/<YYYY-MM-DD>-<主题>.md`，在 `docs/testing/reports/README.md` 登记并在 `docs/testing/README.md` 加索引；报告写清范围、改动/测试映射、环境、命令结果、证据、已知边界与未覆盖项。改动测试断言或文档链接后，同步更新全量总数（功能点/断言/Rust 测试/分支行/文档链接）到 CHANGELOG、报告和证据；历史批次保留当时数值并注明后续总数。
 7. **发布按需批量**：累计一组 feature/fix 后发 release PR，更新版本号、`CHANGELOG.md`；合并后打 annotated tag（必须与 `Cargo.toml` 版本一致）；Release workflow 构建 4 个目标（`aarch64-apple-darwin`、`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-musl`、`x86_64-pc-windows-msvc`）、生成 `SHA256SUMS` 并用 GitHub 生成式 release notes 发布。
@@ -21,11 +21,28 @@
    - 合并时机：最终 head 全绿后立即 squash 合并；本仓库未开启 auto-merge（`enablePullRequestAutoMerge`），需要自行等绿，但不要在 PR 上追加无关的纯文档 commit。若代码已合并后确实只需补文档，另开 docs-only PR（`changes` job 只对相对 base 的完整 diff 判断，同一 PR 追加文档仍会跑全量；docs-only PR 则只跑文档链接检查）。
    - 不要用跳过/禁用必需检查（如 `[skip ci]`）、绕过门禁或单纯重试来“省时间”；失败根因必须修复并留记录。
 
+9. **Goal 模式与人工审核门禁（DSH 运行约定）**：人工审核门禁（第 2 条原型图/文案审核，以及任何需要用户确认才能继续的节点）与 goal 自动续跑互斥。
+   - 只要任务可能触发人工审核/确认，**默认不创建 goal**，除非用户明确要求（强制开启）；开启前先识别是否存在这类门禁并说明风险。
+   - goal 处于 active 时，**不要提出或停在需要人工审核/确认才能继续的问题上**（包括 `ask_user_question`、把审核清单留给自动续跑）；不要让 goal 在等待用户期间保持 active。
+   - 若用户强制在带审核门禁的任务上开启 goal，或执行中不可避免遇到人工审核节点：先暂停 goal（`paused`/disarmed，或按用户要求退出 goal），再提交审核并等待用户明确回复；得到回复前不得继续自动执行或恢复 goal。
+
+10. **索引预检（开发/调查前必须，不可跳过）**：任何代码/测试/规范改动或行为调查前，先运行 `node tools/arch-index/preflight.mjs --feature <ID> --query "<英文/代码关键词>" --path <已知文件/符号>`（见下「索引辅助开发」，`--path` 可重复）；它依次跑 `query.mjs feature`、`ccc search`、`query.mjs impact` 并把使用记录写入 `.logs/workflow-usage.log`。然后只读候选文件；精确影响面用 `query.mjs impact|rdeps|refs|symbol`；精确字面量/文档/测试文本用 `rg`。**不得跳过预检直接用 grep/通读全仓**；`ccc search` 只做候选召回（当前英文 embedding，中文查询不可用），不要求每次命中；feature/impact 已给出候选或 ccc 噪声大时加 `--no-ccc` 跳过（日志记录 skipped，不静默跳过）。报告/CHANGELOG 的「流程」必须写明本次 feature/query/impact 查询及结论（或 preflight 日志），未记录视为未按流程完成。`dev-fast.sh`/`run-all.sh` 只做验证，不替代预检。若再出现“没触发”，优先把预检接入本地脚本/钩子强制，而不是靠提醒。
+
 提交信息与文档用中文，提交前缀 `feat:`/`fix:`/`docs:`/`refactor:`/`style:`/`test:`/`chore:`。
+
+## 索引辅助开发（改动/调查前必须预检，见 `tools/arch-index/README.md`）
+
+- **开工第一条命令**：`node tools/arch-index/preflight.mjs --feature <ID> --query "<英文/代码关键词>" --path <已知文件|符号>`（`--path` 可重复）；它自动跑 `feature` + `ccc search` + `impact` 并写入 `.logs/workflow-usage.log`；已知落点或 feature/impact 已给候选时可加 `--no-ccc`（日志记录 skipped）。不确定落点时至少先 `--query` 或 `feature`/`impact`，不要先 grep/通读。
+- 三层分工：CocoIndex（**只索引生产/工具代码**，英文/代码关键词 → 候选文件）→ SCIP/关系库（精确定义、引用、影响面，含测试）→ 功能关系表（功能点 ↔ 规范/夹具/单测/集成）。`docs/`、`tests/`、夹具 README **不进 CocoIndex**。
+- 本地持久化：`.cocoindex_code/`（已 gitignore）保存 CocoIndex 语义索引、`rust.scip`/`web.scip` 与 `architecture.db`；生成物不入库，工具与配置模板在 `tools/arch-index/`。
+- 开始改动前（不要凭记忆猜、不要先通读全仓）：需求 → `node tools/arch-index/query.mjs feature <ID>` 拿规范/夹具/测试/源文件；不知道落点时 `ccc search "<英文/代码关键词>" --limit 5`（当前英文 embedding，**中文查询不可用**；必要时 `--path`/`--lang`）；已知文件/符号 → `query.mjs impact|rdeps|refs|symbol`；精确字面量/文档/测试文本 → `rg`（ripgrep，本机已装；缺失时用 `grep -rn`）。只读候选文件。
+- 改动后：`ccc index`（增量，只处理生产/工具代码）；结构/符号变化重生成 SCIP（命令见 `tools/arch-index/README.md`）；`node tools/arch-index/build.mjs` 重建关系库。功能点/夹具关系以 `tests/check-feature-map.mjs` 为准。
+- 真实任务中记录索引是否找到候选/漏项/耗时（`.logs/workflow-usage.log` + 报告「流程」小节）；无增益的工具项降级或移除，不把“工具能跑”写成“流程已验证”（背景见 `tools/arch-index/README.md` 的 2026-12-31 复核修正）。
+- 新机器：`bash tools/arch-index/setup.sh`。索引是本地辅助，不替代四件套、规范与 `tests/run-all.sh` 门禁。
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、21 个小类、93 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1629 分支行、93 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、96 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1703 分支行、96 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -49,13 +66,13 @@
 
 ## 验收与 CI（当前）
 
-- **本地全量**：运行 [`tests/run-all.sh`](tests/run-all.sh)（`bash tests/run-all.sh`）依次执行 web typecheck → rust fmt → clippy → `cargo test --locked` → 功能追踪 → 源码契约 → 文档链接 → CSS/JS 基线 → 代码规模 → `cargo audit` + `cargo deny` → release 构建 → 功能集成 → `baseline-probe --profile=111` → 源码性能 → 产物冒烟；全绿输出 `ALL LOCAL CHECKS PASSED`（本地约 2 分钟）。
+- **本地全量**：运行 [`tests/run-all.sh`](tests/run-all.sh)（`bash tests/run-all.sh`）依次执行 web typecheck → rust fmt → clippy → `cargo test --locked` → 功能追踪 → 源码契约 → 文档链接 → CSS/JS 基线 → 代码规模 → `cargo audit` + `cargo deny` → release 构建 → 功能集成 → `baseline-probe --profile=111` → 源码性能 → 产物冒烟；全绿输出 `ALL LOCAL CHECKS PASSED`（本地约 3 分钟；可用 `MIRADOR_FEATURE_JOBS` 调整功能集成并行度）。
 - **CI**（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）：`pull_request` 与 `workflow_dispatch` 触发，`main` 合并后不重复跑。仅改动 `docs/` 与根级 `*.md` 的文档 PR 只跑文档链接检查；`tests/`、`fixtures/`、workflow 改动按代码 PR 跑完整 CI。
   - `test`（Ubuntu 24.04 + Windows）：typecheck、文档链接、源码契约、CSS/JS 基线、代码规模、功能追踪、clippy、`cargo test`、release 构建；Linux 另跑 fmt、产物冒烟、功能集成与源码性能；Windows 不跑功能集成。
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
-- **当前基线（截至 2026-12-30 PR #288 全量：设置页动态状态/字体层级 + PLG-09 CI 修复）**：Rust **628 passed / 0 failed / 1 ignored**；**93 features / 10520 assertions**；**1629** 分支行；**2672** 文档链接；源码契约 **67** 项；代码规模 生产 **196** 文件 / 测试 **289** 文件 / 生产函数 **2390**，超限 0，`tests/code-size-baseline.json` 为空。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **当前基线（截至 2027-01-01 行级流式搜索 + JetBrains 行布局 + 搜索记录保留 + 右侧搜索按钮/标签页独立结果/切换中止/两页结果保留复核修正（单一 NDJSON 流式 API；内容行级 hit/完整行、去 2MiB/200 行/100 字符/240 片段/`query_too_long`、大文本分块、超 `--max-preview` 行打开模式不定位；名称不变；两范围窗口化 44/48 行高、视口±6（无选中行）、数据快照恢复不重搜；显式提交（Enter/左侧图标/右侧「搜索」按钮）、输入/清空零请求不中止、切标签中止并保留已收结果、两页结果页跨关闭/跳转保留、无键盘选行/Enter 打开、长文件名命中窗口 12/160、内容行固定三列 220/56 与 104/40；无遮罩/无停止、点结果中断、重试整体重来；此前：2027-01-01 命中精确跳转 + 切换范围稳定性（统一命中范围 `#L<n>C<a>-<b>`：240 字符蓝带 + 命中黄底 + 滚到命中；短行整行蓝 + 命中黄；直接 `#L` 超高行只亮行号小条；标签 mousedown 不抢焦点 + 加载态保持面板高度）；2026-12-31 搜索双范围（JetBrains 式「名称 / 内容」；BRW-12：默认名称、无范围提示行、文件/目录都只定位、名称全局排序+偏移分页、内容仅内容命中、v2 scope 游标、all 兼容；此前：搜索范围对齐目录页 + BRW-11 目录名命中、分页交互调整、文件头进目录高亮与展开末尾收起、分页首版、全局搜索与 Markdown 定位、索引复盘见 `docs/testing/reports/2026-12-31-global-search-scopes.md`、`2026-12-31-global-search-scope.md`、`2026-12-31-global-search-pagination.md` §7、§7.7 与 `2026-12-31-global-search.md` 第 7–8 节）与流程/工具链改进；全量验收）**：Rust **670 passed / 0 failed / 1 ignored**；**96 features / 10,987 assertions**；**1703** 分支行；**96** 集成场景；**3269** 文档链接（`node tests/check-doc-links.mjs`；最终计数；全量运行时刻 3269）；源码契约 **74** 项；代码规模 生产 **204** 文件 / 测试 **306** 文件 / 生产函数 **2527**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 **284s**（右侧「搜索」按钮/标签页独立结果/切换中止保留/两页结果跨关闭跳转保留复核 4 批次；功能集成 228.3s）；此前 2027-01-01 右侧搜索按钮/标签页独立结果/切换中止复核 3 277s（功能集成 223.1s）、显式搜索/无键盘选行/长文件名命中复核 2 274s（功能集成 223.5s）、复核 1（Enter/固定列宽）276s（功能集成 219.0s）、行级流式 + 搜索记录保留 274s（功能集成 214.9s）、行盒对齐复核 231s（功能集成 177.7s）、初版 228s（180.7s）、2026-12-31 搜索双范围 299s（178.0s）、搜索范围对齐+目录名命中 294s、分页复核补充 220s、分页交互调整 192s、首版 200s、198s、191s；分页批次另有首跑 222s 日志尾部截断与中间 609s 慢退出验证，见分页报告 §4.4、§7、§7.7）；证据 85/85、74 张（桌面 69+移动 5））。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 
@@ -65,7 +82,7 @@
 | 设置页与配置 `settings` | `docs/features/settings/` | `src/settings.rs`、`src/server/settings_ui/`、`src/server/settings_runtime.rs`、`web/src/islands/settings*.ts` |
 | 插件与格式化 `plugins` | `docs/features/plugins/` | `src/plugin.rs`、`src/plugin/`、`src/plugins/`、`src/server/format_route.rs::format_source`、`web/src/format/`、`web/src/format.ts` |
 | 安全、HTTP 与 HTML `security` | `docs/features/security/` | `src/server.rs`、`src/server/{routing,paths,content,http,mime,tls,boot,archive_unlock}.rs` |
-| 目录与导航 `browse` | `docs/features/browse/` | `src/server/{browse.rs,browse/,nav.rs,dirzip.rs}`、`web/src/islands/{dirrows,dirzip,nav}.*` |
+| 目录与导航 `browse` | `docs/features/browse/` | `src/server/{browse.rs,browse/,nav.rs,dirzip.rs,search.rs}`、`web/src/islands/{dirrows,dirzip,nav}.*` |
 | Markdown `markdown` | `docs/features/markdown/` | `src/render.rs`、`src/server/document.rs`、`web/src/islands/{toc,code,linetarget}.*` |
 | 源码与文本 `source` | `docs/features/source/` | `src/file_types.rs`（文件类型与扩展分类单一登记表）、`src/server/source.rs`、`src/file_icons.rs`、`web/src/islands/{source,minimap,filetools,cardscroll}.*`、`web/src/worker-highlight.ts` |
 | 编码 `encoding` | `docs/features/encoding/` | `src/encoding.rs`、`src/server/content.rs::streaming_charset` |
@@ -82,8 +99,8 @@
 - **URL 重写只有 `rewrite_target` 一条路**（MD-03）；文档相对链接的目标分类、两次解码、`.`/`..` 折叠与根相对判定统一走 `src/path_policy.rs::resolve_doc_link`（`LinkRules::MARKDOWN`/`OFFLINE`），渲染器只把段编码一次、离线包只做包内映射；服务端路由只解码一次（SEC-04）。不要在各入口重复实现。
 - **同源只读边界**：不设 Trust、安全模式或 HTML 第二 origin；HTML/XHTML 与主站同源，脚本可正常运行并调用只读接口。root 与归档根是访问边界：普通文件、软链接、硬链接、归档内链接最终都不能读取边界外的宿主路径。设置页仍使用独立 origin 与会话。详见 SEC-03、SEC-04、SEC-06、SEC-07。
 - **HTML/XHTML**：主 origin 原字节、无外壳/CSP/强制 charset；`?raw=1` 是源码页；`?download=1` 是原字节附件；`?view=1` 无独立语义；归档内同规则；`.mf` 是源码，`.epub` 不是阅读器；SVG 直开始终 sandbox CSP。详见 SEC-06、SEC-07。
-- **内部 URL**：`/settings?__mirador=settings`、`/_format?__mirador=format`、`/_nav?__mirador=nav`、`/_archive?__mirador=archive`、`/_assets/<name>?__mirador=asset`；无标记/错误标记是普通文件路径，真实文件/目录优先，缺失 404。详见 SEC-05。
-- **目录**：始终列目录，不自动找 `index.html`；缺尾斜杠 301，文件带尾斜杠 404；`rel` 带尾斜杠的约定；固定五列/排序/行操作/空态/返回定位见 BRW-01..06。目录列表与导航树默认显示全部条目（不按隐藏名、`SKIP_DIRS`、`.DS_Store` 过滤；符号链接/FIFO/socket 在列表与导航中按文件行/文件节点显示，导航不展开链接目录；懒加载 `dir=` 只展开真实目录）。
+- **内部 URL**：`/settings?__mirador=settings`、`/_format?__mirador=format`、`/_nav?__mirador=nav`、`/_search?__mirador=search`、`/_archive?__mirador=archive`、`/_assets/<name>?__mirador=asset`；无标记/错误标记是普通文件路径，真实文件/目录优先，缺失 404。详见 SEC-05、BRW-10。
+- **目录**：始终列目录，不自动找 `index.html`；缺尾斜杠 301，文件带尾斜杠 404；`rel` 带尾斜杠的约定；固定五列/排序/行操作/空态/返回定位见 BRW-01..06。目录列表与导航树默认显示全部条目（不按隐藏名、`SKIP_DIRS`、`.DS_Store` 过滤；符号链接/FIFO/socket 在列表与导航中按文件行/文件节点显示，导航不展开链接目录；懒加载 `dir=` 只展开真实目录）。全局搜索范围与目录列表一致：隐藏/生成目录纳入；符号链接、特殊条目、归档容器、二进制/媒体/PDF 仅按路径命中、不读内容（文本文件不限大小均读内容；超过 `--max-preview` 只影响能否定位、不影响是否被搜索）；目录名本身也可命中并定位到父目录列表（BRW-10、BRW-11）。搜索是单一 NDJSON 流式 API（`GET /_search?__mirador=search&q=…&scope=name|content`，缺省 name、`all`→`invalid_scope`；事件 hit/progress/done/error；无分页/游标/`scope=all`/文件时间预算/自动停；客户端断开→`is_closed()` 停止；内容=行级 hit（`kind:line,path,line,text` 完整物理行/`href`/`locate`，walk 顺序、文件内行号升序、命中即发；无 2MiB/200 行/100 字符/240 片段/`query_too_long`，大文本分块流式解码）；名称=全树只读元数据后按全局排名连续发（item 不变）；每 500 普通文件 progress；超 `--max-preview` 的行 `locate:false`、href 为普通文件页（无 `?raw=1/#L`，打开文件不定位；轻量源码页保持现状），未超限仍 `#L<n>C<start>-<end>`（Markdown/HTML/XHTML `?raw=1`）精确跳转 + 范围高亮。前端（BRW-12）按「名称 / 内容」双范围：名称文件/目录行不变（父目录定位；长路径按命中窗口 12/160 显示 + 完整路径 title/aria）；内容 flat 行（左片段 / 右文件名+行号；固定三列网格 `minmax(0,1fr) var(--gs-flat-file-col) var(--gs-flat-line-col)`：桌面 file 220px/line 56px/gap 16px（行 padding 18/16）、≤600px 104/40/8（padding 12/10），`.gs-meta display:contents`，文件名右对齐列内省略（title 完整路径）、行号右对齐 tabular，片段 1fr 跨行等宽；命中 `<mark>` 沿用 warning-container、1px 分隔线 outline-variant（无行选中态）；正文字体 13/20；行高 44/48）；**两范围都窗口化**（`.gs-list.gs-flat-list`，只渲染视口±6 行（无选中行），高度 total×行高、`overflow-anchor:none`，追加只增末尾/不重建/不滚底，rAF 合并）；**搜索只由显式提交发起**（输入框 Enter、左侧放大镜按钮 `.gs-submit`、右侧可见「搜索」文字按钮 `.gs-submit-text`；失败时「重试」仍保留）；输入/清空零请求、不中止当前流、不清当前结果；**「名称 / 内容」是独立结果页，切标签立即中止当前搜索**（流式中先缓存已收到 partial 再 abort，切回同 query 恢复「已找到 N…」无 loading 不自动续搜；settled 页同样缓存；仅当缓存 query===当前输入时恢复，否则目标空态保留草稿；切换不自动搜索、两页结果不混）；**两页结果页跨关闭/跳转/路由保留**（模块级 `savedPages` + `restoreScope` + `persistForReopen`；重开恢复离开时活跃页，活跃页无页则回退另一页，都无则默认名称空态；整页刷新清空）；新搜索/带查询重试只清当前页 `savedPages`/`session.pages` 并替换，另一页跨关闭保留；空查询重试只清当前页；无 `lastSnapshot`/`saveSnapshot`；共享输入框（不做每页独立输入）；无 300ms 防抖/无 input 监听；**无 ↑↓ 选中与 Enter 打开**（无 `selected`/`aria-activedescendant`/记录 selected/选中行/选中 CSS；Enter 永远只搜索，Arrow 键不选行；行只点击或原生链接激活打开；恢复无选中）；底部固定 loading 行、无遮罩/无停止按钮、点结果即中断、失败部分保留+重试整体重来、两标签页各自结果页仅内存保留（两范围数据快照 rows/items+total+scrollTop+phase，恢复不重搜；草稿不入记录）、输入框无 maxlength；空态「输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。/ …文件内容。」、键盘提示「Enter 搜索 · Esc 关闭」；搜索按钮桌面 40px/移动 44px、位于输入右侧；范围切换时鼠标按下标签不抢焦点、流式/加载态保持面板高度。
 - **源码/大文件**：>256 KB 且 >500 行才按 500 行分块；`--max-preview` 超限只给轻量源码（Markdown 直接源码、HTML 正常渲染而源码页轻量）；高亮每轮空闲只处理一个块、单块 >256K 字符交 Worker（3 秒超时回落纯文本）；`content-visibility` 必须与 `contain-intrinsic-*` 放在 `@supports` 中。详见 SRC-01..04。
 - **压缩包**：虚拟路径第一个真实压缩包段是最外层，按需逐层进入，默认最多 2 层（1–5 可配）；每层独立预算；ZIP/tar/7z；加密密码只经 POST 体、不进入 URL/日志/配置/Cookie（Cookie 只存不透明会话）；相对且不越出归档根的软链接可物化浏览，绝对/越界链接与特殊条目跳过计数，硬链接只指向归档根内已解压普通文件；预算超限统一 `TooLarge`/413 并保留具体上限，内存/解码错误 400，不回显底层 decoder 文本；`.tar.xz` 与 7z 高字典有 128 MiB 解码内存限制；预算必须 >0。详见 ARC-01..06。
 - **编码**：BOM → 无 BOM UTF-16 启发式 → UTF-8 → chardetng；UTF-32 BOM 按二进制；HTML/XHTML 顶层/下载不转码、不强制 charset；非 HTML 文本 raw/下载用检测 charset；标签写“检测编码”。详见 ENC-01..02。
@@ -107,6 +124,8 @@ node tests/run-feature.mjs --list
 node tests/run-feature.mjs RUN-10       # 单个功能
 node tests/run-feature.mjs runtime      # 单个大类
 node tests/run-feature.mjs PLG-06 ARC-03 ARC-06 --jobs 1
+node tools/arch-index/preflight.mjs --feature BRW-10 --query "english keywords" --path src/server/search.rs  # 开工预检（必须）
+bash scripts/dev-fast.sh BRW-10         # 本地快速循环：静态门禁 + 受影响单测/集成（不替代全量）
 node tests/check-feature-map.mjs        # 校验追踪
 node tests/check-feature-map.mjs --write
 node tests/check-source-contracts.mjs   # 跨层源码契约（跨平台）
@@ -117,6 +136,7 @@ node tests/check-code-standards.mjs
 node tests/check-code-standards.mjs --update   # 只收紧基线
 node tests/baseline-probe.mjs --profile=111
 node tests/perf-source.mjs
+node tests/perf-search.mjs              # BRW-10 流式搜索压测（小根/5,200 文件全量流、首条延迟/耗时/中断/内存；独立脚本，不接入全量门禁）
 node tests/visual-story.mjs --out docs/testing/evidence/<YYYY-MM-DD>/<主题>
 bash tests/smoke-artifact.sh target/release/mirador
 cargo audit

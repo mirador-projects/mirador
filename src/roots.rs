@@ -20,8 +20,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 pub const MAX_ROOT_NAME_CHARS: usize = 24;
 /// Root name used for a bare single-root path and legacy deleted `root` data.
 pub const DEFAULT_ROOT_NAME: &str = "default";
-/// Names reserved for origin-level internal paths; a root may not use them.
-pub const RESERVED_ROOT_NAMES: [&str; 4] = ["_assets", "_format", "_nav", "_archive"];
+/// Names reserved for internal paths; a root may not use them.
+pub const RESERVED_ROOT_NAMES: [&str; 5] = ["_assets", "_format", "_nav", "_archive", "_search"];
 /// Display fallback when a filesystem root has no usable file name.
 const FALLBACK_DISPLAY_NAME: &str = "docs";
 

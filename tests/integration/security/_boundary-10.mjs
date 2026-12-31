@@ -255,7 +255,7 @@ export async function runSec10(t, ctx) {
     }
 
     // ---------- Root-scoped endpoints vs origin services ----------
-    for (const path of ['/_nav?__mirador=nav', '/_archive?__mirador=archive', '/unknown/_nav?__mirador=nav', '/unknown/_archive?__mirador=archive']) {
+    for (const path of ['/_nav?__mirador=nav', '/_archive?__mirador=archive', '/_search?__mirador=search&q=needle', '/unknown/_nav?__mirador=nav', '/unknown/_archive?__mirador=archive', '/unknown/_search?__mirador=search&q=needle']) {
       const res = await rawRequest(server.port, path);
       t.eq(`SEC-10 origin/unknown ${path} is 404`, res.status, 404);
       t.eq(`SEC-10 origin/unknown ${path} is not a JSON payload`, res.text.includes('"tree"'), false);

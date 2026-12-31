@@ -15,7 +15,7 @@ integration: tests/integration/source/view.mjs
 - **轻量与分块**：轻量源码页不挂 `source`/`minimap` 岛、无 `L` 锚点，且无查找面板/按钮与格式化控件，动作只有复制与下载（HTML 轻量源码页保留预览，见 SRC-03）；分块源码页服务端不输出 `L` 锚点，由 `source` 岛按邻近块懒生成 gutter，`filetools`/`source`/`minimap` 岛照常挂载。
 - **minimap 与滚动条**：非轻量源码页在 ≥901px 由 `minimap` 岛在 `.main` 内创建 `.minimap`（`aria-hidden="true"`、title「缩略图：点击或拖动定位」、`<canvas class="minimap-canvas">`、`.minimap-view`）与 `.card-scrollbar`（`aria-hidden="true"`），并给 `body` 加 `has-card-scrollbar`；`--minimap-reserve` 预留 156px（120 + 8 + 28）。绘制模型按 1024 行一块缓存 `canvas` tile（最多 8 块，超过淘汰最旧）。点击缩略图/拖动视口滑块/在缩略图上滚轮都按比例驱动 `.content-card.scrollTop`；轨道点击、滑块拖动、轨道滚轮同样定位卡片。滚动时 `.minimap`/`.card-scrollbar` 加 `is-scrolling`，约 900ms 无滚动后移除；`.minimap-view` 随之淡出（过渡 120ms）。`ResizeObserver` 监听卡片与源码容器，窗口缩放时重算几何；≤900px 时 minimap 隐藏、reserve 归零，由 `scrollbar` 岛接管轨道；回到宽屏恢复由 minimap 管辖。观察器监听 `data-theme`、`data-theme-mode` 与 `data-palette`：直接改 `data-palette`、通过外观 UI 切主题/色板、`.code` 子树高亮改写与 `mirador:source-format-change` 都会重建模型/tile 并重绘（纯文本行色跟随色板；高亮 token 颜色来自固定 `--hl-*` 变量，仅随明暗变化）。
 - **无 canvas context**：若 `canvas.getContext("2d")` 返回 `null`，`mountMinimap` 创建宿主后立即 `host.remove()` 并返回；不创建 minimap 轨道，桌面源码页也不会有通用轨道。
-- **行定位**：小源码锚点由服务端 `<a id="L<n>">` 提供；`#L<n>` 通过 `hashchange` 与 `mirador:source-format-change` 应用。当前行加 `.target`，在 `.source` 内插入单个 `.source-target-line` 覆盖层（top/height 与锚点对齐）；普通行以 `block:"center"` 居中（实测目标中心比卡片中心低约 40px），高度超过视口的高软换行行改用 `block:"start"`（实测锚点顶部距卡片顶部约 74px）。分块源码按 `(n-1)/chunkSize` 选中块、懒生成该块 gutter 后定位，覆盖层挂在目标块内；只生成目标块与邻近块的锚点。越界（`line > total`）或非数字 hash 清除目标与覆盖层。格式化切换时原视图的 `id="L…"` 被移除、新视图重建锚点，覆盖层随 `mirador:source-format-change` 重新应用；切回原文恢复。
+- **行定位**（2027-01-01：命中范围 `#L<n>C<start>-<end>` 与超高行降级见 SRC-01/SRC-02；本类只验证普通行/高行/分块/无效 hash 的定位行为）：小源码锚点由服务端 `<a id="L<n>">` 提供；`#L<n>` 通过 `hashchange` 与 `mirador:source-format-change` 应用。当前行加 `.target`，在 `.source` 内插入单个 `.source-target-line` 覆盖层（top/height 与锚点对齐）；普通行以 `block:"center"` 居中（实测目标中心比卡片中心低约 40px），高度超过视口的高软换行行改用 `block:"start"`（实测锚点顶部距卡片顶部约 74px）。分块源码按 `(n-1)/chunkSize` 选中块、懒生成该块 gutter 后定位，覆盖层挂在目标块内；只生成目标块与邻近块的锚点。越界（`line > total`）或非数字 hash 清除目标与覆盖层。格式化切换时原视图的 `id="L…"` 被移除、新视图重建锚点，覆盖层随 `mirador:source-format-change` 重新应用；切回原文恢复；全局搜索内容行（未超 `--max-preview`）沿用同一范围/超高行定位规则（BRW-10）；超过 `--max-preview` 的搜索行直接打开普通文件页、不定位（见 SRC-03）。
 - **格式化视图联动（与 PLG 交叉）**：格式化后 `.source-wrap` 隐藏，新的 `.source-format-view` 成为可见根；minimap 切换到新根并重建行模型，查找在新视图重跑且不会标记隐藏根，目标行定位在新视图生效；关闭格式化后回到原视图。
 
 能力边界：页内查找与复制固定内置（无能力开关）：文档/源码页始终渲染 `#find-open`/`#copy-file` 与查找面板并挂 `filetools` 岛；源码 minimap/软换行同属固定内置能力，卡片滚动条/回顶属内置外壳，下载属文件能力。
@@ -51,7 +51,7 @@ integration: tests/integration/source/view.mjs
 | 无 canvas context | `getContext("2d")` 返回 null | 无 `.minimap`、无轨道、无 `has-card-scrollbar`；mounted 仍含 minimap、无错误；源码可读 | 集成 |
 | 高亮重绘 | 延迟 Worker 的 `highlight-big.rs` | 高亮前已有首 tile；高亮完成后 canvas 数据变化、行模型不变 | 集成 |
 | 小源码定位 | `long.rs#L350`、`#L500` | 目标激活、居中、覆盖层对齐；hashchange 移动且仅 1 覆盖层 | 集成（目标行为）+ 单元（锚点标记） |
-| 高行定位 | `tall.txt#L1` | 锚点/覆盖层等高；顶部对齐、不居中；scrollTop=0 | 集成 |
+| 高行定位 | `tall.txt#L1` | 超高行（>2 视口）直接 `#L` 不画整行覆盖层：仅 `a.target-start`（21px）行号小条、顶部对齐、scrollTop=0；范围跳转见 SRC-02 | 集成 |
 | 分块定位 | `chunk.txt#L750` | 第 2 块 gutter 懒生成；覆盖层对齐、滚入视口；仅前后块有锚点 | 集成（目标行为）+ 单元（分块标记） |
 | 无效 hash | `#L99999`、`#Lfoo` | 清除目标与覆盖层 | 集成 |
 | 格式化联动 | `format.json#L2` + find `name` | 格式化视图获得目标/覆盖层/标记；minimap 行数切换；原文隐藏锚点移除；切回恢复 | 集成 |

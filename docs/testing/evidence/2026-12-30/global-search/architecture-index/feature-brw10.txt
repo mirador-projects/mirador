@@ -1,0 +1,13 @@
+BRW-10 — 全局搜索
+  分类: browse/search  (目录与导航 / 全局搜索)
+  规范: docs/features/browse/search/BRW-10.md (97 行)
+  夹具: tests/fixtures/browse/search/BRW-10/root (9 文件)  README: tests/fixtures/browse/search/BRW-10/README.md
+  单元: tests/unit/browse/search.rs  mod brw_10_global_search  (tests/unit_browse.rs)
+  集成: tests/integration/browse/search.mjs
+  产物检查:
+    OK   fixture_readme tests/fixtures/browse/search/BRW-10/README.md
+    OK   fixture_root   tests/fixtures/browse/search/BRW-10/root
+    OK   integration    tests/integration/browse/search.mjs
+    OK   spec           docs/features/browse/search/BRW-10.md
+    OK   unit_source    tests/unit/browse/search.rs
+  规范提到的源文件/路径 (23): src/roots.rs, src/server.rs, src/server/http.rs, src/server/page.rs, src/server/search.rs, src/server/search/query.rs, src/server/search/scan.rs, src/server/search/snippet.rs, src/server/search/text.rs, src/server/settings_help.rs, src/server/url.rs, tests/check-source-contracts.mjs, tests/fixtures/browse/search/BRW-10/README.md, tests/integration/browse/search.mjs, tests/unit/browse/search.rs, tests/unit_browse.rs, web/src/app.ts, web/src/global-search/index.ts, web/src/global-search/view.ts, web/src/roots-validation.ts, web/src/styles/search.css, web/src/ui/layers.ts, web/src/ui/modal.ts
