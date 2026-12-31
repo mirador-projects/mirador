@@ -242,6 +242,11 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - 报告：[`reports/2026-12-31-global-search-pagination.md`](reports/2026-12-31-global-search-pagination.md)
 - 证据：[`evidence/2026-12-31/global-search-pagination/`](evidence/2026-12-31/global-search-pagination/)（实现前原型 14 张 + 文案清单 32 项 / 327 项检查；实现后 8 张真实 Chrome 截图 / 230 项检查；全量摘要、分页性能基准与 3 轮并行复跑记录）
 
+2026-12-31 全局搜索分页交互调整（用户复核：去掉「加载更多」按钮只靠滚动加载、去掉「N 行」徽标、匹配行默认 3 行 +「展开全部/收起」（后端最多 200 行）、文件头→父目录页/内容行→源码页行；最终 `final/` 证据 9 张/14 检查；`RUN-09` 暂停窗口断言竞态修复；`ALL LOCAL CHECKS PASSED`；Rust 651 passed / 0 failed / 1 ignored；94 features / 10,660 assertions；源码契约 69；分支行 1663；文档链接 2895；生产 205/测试 295/函数 2489；全量 192s/3 jobs）：
+
+- 报告：[`reports/2026-12-31-global-search-pagination.md`](reports/2026-12-31-global-search-pagination.md)（§7 最终调整）
+- 证据：[`evidence/2026-12-31/global-search-pagination/final/`](evidence/2026-12-31/global-search-pagination/final/)（9 张真实 Chrome 截图 / 14 项检查；首版 `prototype/`、`implementation/` 保留作历史存档）
+
 ## 旧文档与旧测试
 
 本轮的旧文档（历史 ADR、研究、发布说明、旧手册/参考/报告/证据）与旧测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）已在新规范、新夹具、新单元测试与新集成测试全部通过后删除；Git 历史保留追溯。当前仓库只保留新功能台账与工程门禁所需的文档；不再维护旧编号和旧测试命令。

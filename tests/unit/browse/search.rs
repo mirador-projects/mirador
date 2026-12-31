@@ -106,7 +106,7 @@ mod brw_10_global_search {
         assert_eq!(MAX_FILES_SCANNED, 5_000);
         assert_eq!(TIME_BUDGET_MS, 3_000);
         assert_eq!(MAX_RESULT_FILES, 50);
-        assert_eq!(MAX_LINES_PER_FILE, 3);
+        assert_eq!(MAX_LINES_PER_FILE, 200);
         assert_eq!(SNIPPET_CHARS, 240);
         let budget = SearchBudget::default();
         assert_eq!(budget.max_files_scanned, MAX_FILES_SCANNED);
@@ -361,7 +361,7 @@ mod brw_10_global_search {
         assert_eq!(reply.status, StatusCode::OK);
         let json = reply.json();
         let real = item(&json, "_search");
-        assert_eq!(real["href"], "/_search");
+        assert_eq!(real["href"], "/");
         assert_eq!(real["pathMatch"], false);
         assert_eq!(real["lines"][0]["href"], "/_search#L1");
         assert_eq!(
@@ -395,10 +395,7 @@ mod brw_10_global_search {
         assert_eq!(reply.status, StatusCode::OK);
         let json = reply.json();
         assert_eq!(item_paths(&json), vec!["_search/inside.md"]);
-        assert_eq!(
-            item(&json, "_search/inside.md")["href"],
-            "/_search/inside.md"
-        );
+        assert_eq!(item(&json, "_search/inside.md")["href"], "/_search/");
     }
 
     #[tokio::test]
@@ -456,6 +453,25 @@ mod brw_10_global_search {
         }
     }
 
+    #[test]
+    fn matched_lines_are_returned_up_to_the_cap() {
+        let fixture = Fixture::new("root");
+        let body = (1..=205)
+            .map(|index| format!("needle line {index}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        fixture.write("many.txt", &body);
+        let root = canonical(fixture.root());
+        let outcome = scan_root(&root, "needle", &SearchBudget::default());
+        let hit = outcome.items.first().expect("hit");
+        assert_eq!(hit.line_count, 205);
+        assert_eq!(hit.lines.len(), MAX_LINES_PER_FILE);
+        assert_eq!(hit.lines.len(), 200);
+        assert_eq!(hit.lines.first().expect("first").line, 1);
+        assert_eq!(hit.lines.last().expect("last").line, 200);
+    }
+
     #[tokio::test]
     async fn multi_root_scope_hrefs_and_origin_fallback() {
         let alpha = Fixture::new("alpha");
@@ -479,14 +495,14 @@ mod brw_10_global_search {
         let json = reply.json();
         assert_eq!(item_paths(&json), vec!["alpha.md"]);
         let alpha_item = item(&json, "alpha.md");
-        assert_eq!(alpha_item["href"], "/alpha/alpha.md");
+        assert_eq!(alpha_item["href"], "/alpha/");
         assert_eq!(alpha_item["lines"][0]["href"], "/alpha/alpha.md?raw=1#L3");
         assert_eq!(json["items"][0]["path"], "alpha.md");
 
         let reply = get(&router, &prefix_search_uri("/beta/", "beta_needle")).await;
         let json = reply.json();
         assert_eq!(item_paths(&json), vec!["beta.md"]);
-        assert_eq!(item(&json, "beta.md")["href"], "/beta/beta.md");
+        assert_eq!(item(&json, "beta.md")["href"], "/beta/");
 
         let root_segment = url_segment("文档 空间");
         let prefix = format!("/{root_segment}/");
@@ -495,7 +511,7 @@ mod brw_10_global_search {
         let json = reply.json();
         assert_eq!(item_paths(&json), vec!["guide/note.md"]);
         let note = item(&json, "guide/note.md");
-        assert_eq!(note["href"], format!("{prefix}guide/note.md"));
+        assert_eq!(note["href"], format!("{prefix}guide/"));
         assert_eq!(
             note["lines"][0]["href"],
             format!("{prefix}guide/note.md?raw=1#L3")
@@ -609,13 +625,17 @@ mod brw_10_global_search {
             .find(|item| item.path == "multi.txt")
             .expect("multi");
         assert_eq!(multi.line_count, 5);
+        // Every matched line is returned (up to MAX_LINES_PER_FILE = 200); the
+        // UI shows the first 3 by default and can expand to the rest.
         assert_eq!(
             multi.lines.iter().map(|line| line.line).collect::<Vec<_>>(),
-            vec![2, 4, 6]
+            vec![2, 4, 6, 8, 10]
         );
         assert_eq!(multi.lines[0].text, "needle line2");
         assert_eq!(multi.lines[1].text, "Needle line4");
         assert_eq!(multi.lines[2].text, "needle line6");
+        assert_eq!(multi.lines[3].text, "NEEDLE line8");
+        assert_eq!(multi.lines[4].text, "needle line10");
 
         let crlf = outcome
             .items
@@ -1159,7 +1179,7 @@ mod brw_10_global_search {
 
         let markdown = item(&json, "docs/Guide.md");
         assert_eq!(markdown["pathMatch"], false);
-        assert_eq!(markdown["href"], "/docs/Guide.md");
+        assert_eq!(markdown["href"], "/docs/");
         assert_eq!(markdown["lineCount"], 1);
         assert_eq!(markdown["lines"][0]["line"], 3);
         assert_eq!(markdown["lines"][0]["text"], "needle in markdown");
@@ -1185,25 +1205,25 @@ mod brw_10_global_search {
         );
 
         let html = item(&json, "page.html");
-        assert_eq!(html["href"], "/page.html");
+        assert_eq!(html["href"], "/");
         assert_eq!(html["lines"][0]["href"], "/page.html?raw=1#L2");
         let xhtml = item(&json, "page.xhtml");
-        assert_eq!(xhtml["href"], "/page.xhtml");
+        assert_eq!(xhtml["href"], "/");
         assert_eq!(xhtml["lines"][0]["href"], "/page.xhtml?raw=1#L2");
         let text = item(&json, "plain.txt");
-        assert_eq!(text["href"], "/plain.txt");
+        assert_eq!(text["href"], "/");
         assert_eq!(text["lines"][0]["href"], "/plain.txt#L1");
 
         let unicode_rel = "中文 目录/note file.txt";
         let unicode = item(&json, unicode_rel);
-        assert_eq!(unicode["href"], url_path(unicode_rel));
+        assert_eq!(unicode["href"], format!("{}/", url_path("中文 目录")));
         assert_eq!(
             unicode["lines"][0]["href"],
             format!("{}#L1", url_path(unicode_rel))
         );
         let weird_rel = "weird #%name.md";
         let weird = item(&json, weird_rel);
-        assert_eq!(weird["href"], url_path(weird_rel));
+        assert_eq!(weird["href"], "/");
         assert_eq!(
             weird["lines"][0]["href"],
             format!("{}?raw=1#L1", url_path(weird_rel))
@@ -1213,17 +1233,30 @@ mod brw_10_global_search {
 
         let many = item(&json, "many.html");
         assert_eq!(many["lineCount"], 5);
-        assert_eq!(line_numbers(many), vec![1, 3, 5]);
-        assert_eq!(many["lines"][2]["href"], "/many.html?raw=1#L5");
+        assert_eq!(line_numbers(many), vec![1, 3, 5, 7, 9]);
+        assert_eq!(many["lines"].as_array().expect("lines").len(), 5);
+        assert_eq!(many["lines"][4]["href"], "/many.html?raw=1#L9");
         for entry in json["items"].as_array().expect("items") {
             let href = entry["href"].as_str().expect("item href");
             assert!(href.starts_with('/'), "{href}");
             let path = entry["path"].as_str().expect("item path");
             assert!(!path.starts_with('/'), "{path}");
             assert!(!path.contains('\\'), "{path}");
+            // File headers link to the file's parent directory page; only
+            // content lines open the file (at the source line).
+            let expected_dir = match path.rsplit_once('/') {
+                Some((dir, _)) => format!("{}/", url_path(dir)),
+                None => "/".to_string(),
+            };
+            assert_eq!(href, expected_dir, "{path}");
+            let page = url_path(path);
             for line in entry["lines"].as_array().expect("lines") {
                 let line_href = line["href"].as_str().expect("line href");
-                assert!(line_href.starts_with(href), "{line_href} vs {href}");
+                assert!(
+                    line_href.starts_with(&format!("{page}#"))
+                        || line_href.starts_with(&format!("{page}?raw=1#")),
+                    "{line_href} vs {page}"
+                );
             }
         }
     }

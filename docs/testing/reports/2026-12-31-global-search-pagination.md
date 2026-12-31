@@ -1,5 +1,7 @@
 # 全局搜索分页（BRW-10）— 2026-12-31
 
+> 本报告 §1–§6 记录分页首版（含「加载更多」按钮、行数徽标、3 行截断、文件头打开文件）；用户 2026-12-31 晚复核后调整了交互，**最终行为、测试与计数以 §7 为准**。
+
 ## 1. 范围与用户需求
 
 - 在已实现的 BRW-10 全局搜索（Issue #284）上增加**分页**：固定每页 50 个命中文件；后端无状态不透明游标续扫；前端滚到底自动加载 + 显式可访问「加载更多」按钮，覆盖加载中、失败重试、到底与摘要三态。
@@ -89,6 +91,8 @@
 
 ## 6. 已知边界、未覆盖项与后续建议
 
+> 以下为首版分页的边界；用户复核调整后的最终边界见 §7.5（文件头→目录页、无「加载更多」按钮、可展开匹配行等以 §7 为准）。
+
 - 排序/总数：每页内 `pathMatch` 优先 + 小写路径升序；跨页按 walk 续接顺序追加，不保证全局有序；无精确总数/页码/上一页/跳页；重新搜索回第一页。
 - 非快照：翻页期间文件增删改/重命名会改变 walk 顺序，相邻页可能重复或漏掉某个文件；游标只记录已消费 walk 条目数。
 - 单页预读：满页时第 51 个命中的内容检查计入本页 `scannedFiles`（50+1），下一页重新检查并返回（同文件可能读两次）。
@@ -100,3 +104,48 @@
 - 旧 `partial` 语义退休：`partial` 仍返回作诊断（仅 `files`/`time` 为 true），UI 不读取；旧摘要/提示文案不再出现；`data-state` 无 `partial`。
 - 未覆盖：真实网络断连/DNS/代理故障；Safari/Firefox 的 IME 与滚动差异（仅 Chromium）；真实服务重启后旧游标续页、单根换根目录后旧游标、极端首条目超时只在单元/HTTP 层覆盖；0 条+hasMore 与加载更多空页用合成响应探针（真实 5,200 文件预算页 1 的 0 条+hasMore 由 `perf-search.mjs` 覆盖，真实 0 条+hasMore 的浏览器自动续取未用真实 5,000 文件根跑，避免慢用例）；未做虚拟列表/页数上限；单页「找到 N 个文件」由现有 7 文件夹具覆盖；390 加载中/失败、320 第一页/加载中、深色失败/到底由集成测试或原型覆盖，未逐张实现截图。
 - 后续建议：如真实大根分页出现滚动性能问题，再评估虚拟列表；若想消除单根换根目录后旧游标被接受，可把根物理路径纳入校验和（会改变游标绑定语义，需同步规范/测试）；若 ccc 仍无增益，考虑默认 `--no-ccc`、按需 `.logs` 记录 ccc 候选命中率。
+
+## 7. 用户复核后的交互调整（2026-12-31 晚，最终 UI）
+
+### 7.1 用户要求
+
+用户逐条明确：① 底部「加载更多」那一块不需要，只靠滚动往下加载；② 每条命中的「N 行」显示不要了，没有意义；③ 每个文件只显示前 3 行不符合语义——要全部展示，或者默认 3 行但支持展开显示全部（用户搜索就是要快速找到对应的行）；④ 点击文件头应跳转到该文件所在的**目录页**（定位到这个文件对应的目录位置），而不是打开文件；只有点击文件内部具体某一行时，才跳转到该文件的**源码页**对应行。
+
+### 7.2 实现改动
+
+| 变更点 | 实现 | 测试/证据 |
+|---|---|---|
+| 文件头 → 父目录页 | `src/server/search.rs`：文件头 `href = Urls::dir(父目录)`（`UrlSpace::dir`；根级文件 `/`、嵌套 `/docs/`、多根 `/alpha/`、`/文档 空间/guide/`）；内容行仍用 `UrlSpace::page(rel)` + `?raw=1#L<n>`/`#L<n>`；`src/server/search.rs` 构建与校验目录 href 前缀 | 单元 href 断言（`_search/inside.md`→`/_search/`、多根 `/alpha/`、`/alpha/`、`/文档 空间/guide/`，根级 `/`）、HTTP 单根/多根、浏览器点击/Enter 文件头打开 `/`、`/docs/` 目录列表；`mainFixture` 断言 header href/label 与内容行 href |
+| 匹配行全部返回（上限 200） | `MAX_LINES_PER_FILE` 3 → 200；`scan_content` 返回前 200 条匹配行、`lineCount` 仍为全部；`tests/check-source-contracts.mjs` 同步常量（仍 7 项）；前端 `SEARCH_INITIAL_LINES = 3` 并加入契约 | 单元 `matched_lines_are_returned_up_to_the_cap`（205 行→前 200、lineCount=205）、`path_and_content_ordering...`（5 行文件返回全部 5 条）、响应 shape；HTTP 同；浏览器 5/6 行展开全部 |
+| 默认 3 行 + 展开全部/收起 | `web/src/global-search/view.ts`：文件组按 `lines` 全部创建行选项；前 3 行可见并入选项，其余 `hidden` + `data-gs-extra` 且暂不入选项；第 3 行后插入 `button.gs-expand[data-gs-expand][aria-expanded]`（`展开全部`/`收起`）；展开时把隐藏行按 DOM 顺序 splice 进 `options`，收起时移除并把被选中的隐藏行回退到文件头；`index.ts` 处理 `[data-gs-expand]` 与选中索引重算；选项 id 由 `nextOptionId` 分配（隐藏行也占号，按 DOM 顺序连续，展开不重编号）；仅 `lineCount > lines.length` 时展开后显示 `data-gs-cap`「仅显示前 200 行」 | 浏览器：默认 3 行/2 折叠（`ui-many-lines` 5 行）、展开 5 行 +「收起」、方向键到 `gs-opt-6`、收起回退 `gs-opt-1`；分页夹具 m-00 6 行展开/收起与跨页 `options` 计数（105 DOM/102 可见/3 隐藏 → 展开 105）；`source contracts` 锁 `SEARCH_INITIAL_LINES=3` |
+| 去掉「N 行」徽标与「仅显示前 3 行」 | `view.ts` 不再创建 `.gs-file-count`，移除 `SEARCH_COPY.more` 固定提示；`search.css` 删除 `.gs-file-count` 相关规则；仅超 200 条时显示动态「仅显示前 200 行」 | 浏览器断言 `.gs-file-count` 数量 0、无固定提示、无「N 行」；CSS 基线仍 596 |
+| 去掉「加载更多」按钮/常驻加载区 | `view.ts` 删除 `[data-gs-more]`/`.gs-more-btn`、`loadMore` 文案与禁用逻辑；`.gs-more-wrap` 改为瞬时状态行（`more`/`none` 隐藏）；`index.ts` 仅滚动（≤120px）+ rAF 自动加载；失败时 `[data-gs-more-retry]`「重试」为唯一按钮；失败不自动重试、不抢焦点；重试时先把焦点移回输入框、失败再聚焦「重试」；`search.css` 删除按钮/禁用样式，新增 `.gs-more-retry`（移动端 44px） | 浏览器：第一页/到底无按钮与状态行、加载中 spinner+「正在加载更多…」无按钮+`aria-busy`、失败保留 50 条+「重试」+焦点留输入框、滚动不再重试、重试恢复、新查询/路由变化中止、移动端无按钮；`final/` 证据 14/14 |
+| 文件头无障碍名 | `aria-label` 由 `打开 <path>` 改为 `打开 <path> 所在目录`；内容行仍 `打开 <path> 第 <n> 行`；`Enter` 激活当前项（文件头→目录页、内容行→源码页行） | 浏览器 `firstLabel`、方向键 label、Enter 文件头打开 `/`、点击嵌套文件头打开 `/docs/` |
+| 证据与文案 | 用户叫停分页原型/证据子智能体（首版原型/截图/文案已过时）；回滚其半成品修改；新增 [`final/`](../evidence/2026-12-31/global-search-pagination/final/README.md)（`build.mjs`、9 张真实 Chrome 截图、`layout-check.json` 14/14）；`copy-checklist.md` 末尾追加「复核调整（最终 UI）」；目录 README 标明 `prototype/`/`implementation/` 为首版存档 | `final/build.mjs` 14/14；`check-doc-links` 通过；原型/实现旧目录保留历史 |
+| RUN-09 既有偶发（全量发现，顺带修根因） | 全量 `RUN-09` 1 条失败：`instances cleanup preserves a pending restart request for the live code`。测试先 SIGSTOP 主进程、跑 `instances --json`，但在 `finally` SIGCONT 之后才 `existsSync(restartRequest)`；并行负载下主循环可在 SIGCONT 与断言之间消费掉请求 → 偶发 false。修复：在仍暂停的窗口内读取 `pendingPreserved` 再 SIGCONT（不放宽断言；测试代码竞态，非产品缺陷） | 单独 `RUN-09` 3/3（103/0）；全量复跑见 §7.3 |
+
+### 7.3 验证结果（最终）
+
+- **定向**：`cargo test --test unit_browse --locked` → **79 passed / 0 failed**（+`matched_lines_are_returned_up_to_the_cap`）；`node tests/run-feature.mjs BRW-10 --jobs 1` → **PASS=133 FAIL=0**（HTTP 84 + 浏览器 49；原 129；+4 浏览器断言）；`RUN-09` 单独 → 103/0（3 次）；`MIRADOR_PERF_NO_BUILD=1 node tests/perf-search.mjs` → `passed`（1,002 文件 cold 28ms/warm 21ms；5,000 文件预算页 1 104ms、页 2 7ms 只扫 200 文件；120 文件 50/50/20 各 2/2/1ms）。
+- **静态**：typecheck 通过；`check-feature-map` 13/22/94/**1663 分支行**/94 场景；`check-source-contracts` **69**；`check-css-baseline` 18 / **596**；`check-code-standards` 生产 **205** / 测试 **295** / 生产函数 **2489**，超限 0。
+- **全量**（最终）：`MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → **`ALL LOCAL CHECKS PASSED`**，**192s**（功能集成 167.3s）；Rust **651 passed / 0 failed / 1 ignored**；**94 features / 10,660 assertions**（BRW-10 133、RUN-09 103）；分支行 1663；源码契约 69；CSS 18 / 596；代码规模 205 / 295 / 2489，超限 0；文档链接全量时刻 2893（最终登记后 2895）。
+- **证据**：`final/` 14/14 项检查（9 张真实 Chrome 截图）；真实 55 文件分页、滚动自动加载、展开/收起、加载中/失败重试、文件头→目录页、深色、390/320；运行日志 `.logs/pagination-final-evidence.log`。
+
+### 7.4 流程与体验
+
+- 按预检开工：`preflight --feature BRW-10 --query 'infinite scroll loading more status retry file line count badge' --path web/src/global-search/view.ts --path web/src/global-search/index.ts --no-ccc`（exit 0）；文件头→目录页先查 `feature BRW-04`（返回原行定位机制：目录页仅通过 sessionStorage `mirador:dir-return` 在从目录页点击文件后返回时定位；搜索结果进入目录页不写该记录，避免扩大“搜索不写存储”约定，故文件头只链接父目录页）与 `src/server/url.rs` 的 `UrlSpace::dir()`。
+- 教训：分页首版原型/文案/实现截图刚刚存档完，用户复核就改了四处交互（按钮去掉、徽标去掉、3 行改为可展开、文件头改跳目录）——这类“先做完整原型/文案/截图存档再等复核”的重流程对快速迭代不划算；用户已叫停该子智能体并同意不再折腾原型。最终改为：实现与测试稳定后，用一份精简 `final/` 脚本一次拍最终状态（9 张/14 检查），旧原型/实现证据标注为首版存档、不重拍。
+- 工具：`run-feature.mjs` 日志截断修复与 `preflight --no-ccc` 继续生效；本轮全量发现 `RUN-09` 偶发并修复根因（见 7.2）。
+
+### 7.5 最终边界（替换 §6 对应旧交互）
+
+- 排序/分页/游标/预算/快照等边界与首版相同（§6 除交互外仍适用）：每页内排序、跨页续扫、无总数/页码、非快照、每页独立 5000 文件/3000ms、游标绑定查询+根挂载前缀、0 条+hasMore 续取、重复游标判失败、DOM 随页数增长。
+- **文件头只到目录页**：根级文件 → 根首页，嵌套 → 父目录页；不打开文件，也不在目录页自动高亮/滚动到该文件行（目录页沿用 BRW-04 既有返回定位规则，搜索不写 sessionStorage）；纯路径命中没有内容行，只能进目录页；要看文件本身需在目录页再点文件。
+- **匹配行展示**：服务端每文件最多 200 条匹配行；前端默认 3 条，可「展开全部/收起」；展开状态不持久化（新查询/关闭/路由变化重置）；折叠的额外行不进入方向键可选序列，展开后按 DOM 顺序加入；选项 id 按 DOM 顺序分配（隐藏行占号）且展开不重编号；收起被选中的隐藏行时选中回退到该文件头；命中 >200 条时展开后提示「仅显示前 200 行」，普通文件无截断提示；无「N 行」徽标、无固定「仅显示前 3 行」。
+- **分页交互**：无「加载更多」按钮/常驻加载区；只靠滚动到底（≤120px）+ 内容不足一屏的自动检查加载；加载中瞬时状态行（spinner + 正在加载更多…、`aria-busy`），失败瞬时状态行（错误图标 + 加载更多失败，请重试 + 重试）；失败不自动重试、不抢焦点；重试按钮在加载中隐藏，重试触发时焦点回输入框、失败再聚焦重试；到底隐藏状态行。
+- 未覆盖/未截图：>200 条上限提示、嵌套目录文件头 `/docs/`、中文多根目录页、移动端加载中/失败、真实断网/竞态未在本轮 `final/` 截图（由 BRW-10 单元/HTTP/浏览器集成覆盖）；仅 Chromium。
+
+### 7.6 后续建议
+
+- 若真实大根下“默认 3 行”的展开操作仍嫌多，可考虑把默认条数做成 3/5 或记住展开偏好（需评估存储约定）。
+- 如希望进入目录页时高亮/滚动到来源文件行，可复用 BRW-04 的 `mirador:dir-return`（需同步“打开搜索不写存储”的规范与负向断言），本轮未做。

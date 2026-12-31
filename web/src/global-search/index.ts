@@ -3,7 +3,8 @@
  *
  * Owns the topbar trigger, Ctrl/Cmd+K, the modal request lifecycle (300 ms
  * debounce, aborted/stale responses), paginated loading (auto-load near the
- * list bottom plus an explicit 加载更多 button), keyboard selection and focus
+ * list bottom; a failed page shows 重试), expandable matched lines, keyboard
+ * selection and focus
  * rules. Mounted once by app.ts on main-site pages; standalone settings/roots
  * pages never mount it. Opened state reads the current root from the live DOM
  * so an SPA navigation cannot leave a stale endpoint behind.
@@ -21,6 +22,7 @@ import {
   renderNoResults,
   renderResults,
   setLoadMoreState,
+  toggleExpanded,
   type ResultsView,
   type SearchResponse,
   type SearchShell,
@@ -246,9 +248,9 @@ async function runSearch(session: SearchSession, query: string, seq: number): Pr
 }
 
 /**
- * Load one more page (or the retry after a failed load-more). Loaded results,
- * option IDs and selection are kept; a failure only replaces the footer state
- * with 加载更多失败，请重试 + 重试. Auto-load failures never retry by themselves.
+ * Load one more page when the list reaches the bottom (or retry after a failed
+ * page). Loaded results, option IDs and selection are kept; a failure only
+ * shows 加载更多失败，请重试 + 重试. Auto-load failures never retry by themselves.
  */
 async function loadMore(session: SearchSession): Promise<void> {
   if (session.closed || active !== session) return;
@@ -260,8 +262,9 @@ async function loadMore(session: SearchSession): Promise<void> {
   session.controller = controller;
   session.loadingMore = true;
   session.loadError = false;
-  // The button is hidden while loading: keep focus in the combobox so keyboard
-  // selection continues over the appended options (error focuses 重试 instead).
+  // The status row hides its 重试 button while loading: if focus was on it
+  // (manual retry), keep focus in the combobox so keyboard selection continues
+  // over the appended options; on failure focus returns to 重试.
   const hadFocus = view.moreWrap.contains(document.activeElement);
   if (hadFocus) session.shell.input.focus();
   setLoadMoreState(view, 'loading');
@@ -286,7 +289,7 @@ async function loadMore(session: SearchSession): Promise<void> {
     session.loadingMore = false;
     session.loadError = true;
     setLoadMoreState(view, 'error');
-    if (hadFocus) view.moreButton.focus();
+    if (hadFocus) view.retryButton.focus();
   }
 }
 
@@ -343,6 +346,28 @@ function onInputKeydown(session: SearchSession, event: KeyboardEvent): void {
   }
 }
 
+/**
+ * 展开全部/收起 one file's matched lines. Selection stays on the same option
+ * when possible (its index shifts as lines join/leave `view.options`); if the
+ * selected line was collapsed away, selection moves to the file header.
+ */
+function onExpandClick(session: SearchSession, button: HTMLButtonElement): void {
+  const view = session.view;
+  if (!view) return;
+  const selected = view.options[session.selected] ?? null;
+  toggleExpanded(view, button);
+  if (!selected) return;
+  const index = view.options.indexOf(selected);
+  if (index >= 0) {
+    session.selected = index;
+    return;
+  }
+  const group = button.closest('.gs-group');
+  const header = group?.querySelector<HTMLAnchorElement>('.gs-file') ?? null;
+  const headerIndex = header ? view.options.indexOf(header) : 0;
+  syncSelection(session, headerIndex >= 0 ? headerIndex : 0);
+}
+
 function openSearch(): void {
   if (active || hasOpenNativeDialog()) return;
   const trigger = triggerElement();
@@ -393,9 +418,15 @@ function openSearch(): void {
       retrySearch(session);
       return;
     }
-    if (target.closest('[data-gs-more]')) {
+    if (target.closest('[data-gs-more-retry]')) {
       event.preventDefault();
       void loadMore(session);
+      return;
+    }
+    const expand = target.closest('[data-gs-expand]');
+    if (expand instanceof HTMLButtonElement) {
+      event.preventDefault();
+      onExpandClick(session, expand);
       return;
     }
     if (target.closest('a[href]')) closeSearch(session, false);

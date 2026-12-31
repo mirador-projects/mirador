@@ -300,7 +300,7 @@ includes('BRW-08', 'web/src/islands/nav.tsx', [
 // ---------------------------------------------------------------------------
 
 group('BRW-10 — search budgets and client debounce');
-check('BRW-10', 'server search budgets are 100 chars / 2 MiB / 5000 files / 3000ms / 50 files / 3 lines / 240 chars', () => {
+check('BRW-10', 'server search budgets are 100 chars / 2 MiB / 5000 files / 3000ms / 50 files / 200 lines / 240 chars', () => {
   const search = read('src/server/search.rs');
   for (const needle of [
     'pub const MAX_QUERY_CHARS: usize = 100;',
@@ -308,16 +308,18 @@ check('BRW-10', 'server search budgets are 100 chars / 2 MiB / 5000 files / 3000
     'pub const MAX_FILES_SCANNED: usize = 5_000;',
     'pub const TIME_BUDGET_MS: u64 = 3_000;',
     'pub const MAX_RESULT_FILES: usize = 50;',
-    'pub const MAX_LINES_PER_FILE: usize = 3;',
+    'pub const MAX_LINES_PER_FILE: usize = 200;',
     'pub const SNIPPET_CHARS: usize = 240;',
   ]) {
     expect(search.includes(needle), `src/server/search.rs 缺少 ${needle}`);
   }
 });
-check('BRW-10', 'client search debounce is 300ms and not shortened in production', () => {
+check('BRW-10', 'client search debounce is 300ms, initial matched lines are 3, neither shortened at runtime', () => {
   const client = read('web/src/global-search/index.ts');
   expect(client.includes('export const SEARCH_DEBOUNCE_MS = 300;'), 'web/src/global-search/index.ts 缺少 SEARCH_DEBOUNCE_MS = 300');
   expect(!/SEARCH_DEBOUNCE_MS\s*=\s*(?:process\.env|window\.|globalThis\.)/.test(client), 'debounce cannot be overridden at runtime');
+  const view = read('web/src/global-search/view.ts');
+  expect(view.includes('export const SEARCH_INITIAL_LINES = 3;'), 'web/src/global-search/view.ts 缺少 SEARCH_INITIAL_LINES = 3');
 });
 
 // ---------------------------------------------------------------------------

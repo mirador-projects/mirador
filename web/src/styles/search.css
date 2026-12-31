@@ -198,8 +198,7 @@
   color: var(--md-sys-color-on-secondary-container);
 }
 .gs-item[aria-selected="true"] .gs-file-icon,
-.gs-item[aria-selected="true"] .gs-line-no,
-.gs-item[aria-selected="true"] .gs-file-count { color: var(--md-sys-color-on-secondary-container); }
+.gs-item[aria-selected="true"] .gs-line-no { color: var(--md-sys-color-on-secondary-container); }
 .gs-file { min-height: 36px; }
 .gs-file-icon {
   flex: 0 0 auto;
@@ -217,17 +216,7 @@
   line-height: 20px;
   overflow-wrap: anywhere;
 }
-.gs-file-count {
-  flex: 0 0 auto;
-  padding: 1px 7px;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: var(--md-sys-color-surface-container-highest);
-  color: var(--md-sys-color-on-surface-variant);
-  font: var(--md-sys-typescale-label-small);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.gs-item[aria-selected="true"] .gs-file-count { background: var(--md-sys-color-primary-container); }
+
 .gs-line {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
@@ -264,7 +253,26 @@
   line-height: 18px;
 }
 
-/* ---- 分页加载区：列表外（不进入 listbox），滚动到底自动加载 + 显式按钮 ---- */
+/* ---- 匹配行展开/收起：默认前 3 行；展开显示全部匹配行（服务端最多返回 200 行） ---- */
+.gs-expand {
+  align-self: flex-start;
+  margin: 2px 0 2px 78px;
+  padding: 2px 8px 2px 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--md-sys-color-primary);
+  font: var(--md-sys-typescale-label-medium);
+  line-height: 20px;
+  cursor: pointer;
+}
+.gs-expand:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 1px; }
+@media (hover: hover) {
+  .gs-expand:hover { text-decoration: underline; }
+}
+
+/* ---- 分页状态行：仅加载中/失败时出现（无「加载更多」按钮；滚动到底自动加载）
+   位于列表外（不进入 listbox），正常/到底态整行隐藏 ---- */
 .gs-more-wrap {
   display: flex;
   align-items: center;
@@ -272,8 +280,7 @@
   flex-wrap: wrap;
   gap: 8px 10px;
   flex: 0 0 auto;
-  padding: 10px 22px 12px;
-  border-top: 1px solid var(--md-sys-color-outline-variant);
+  padding: 8px 22px 10px;
 }
 .gs-more-wrap[hidden] { display: none; }
 .gs-more-status {
@@ -293,30 +300,13 @@
   font-size: 16px;
   color: var(--md-sys-color-error);
 }
-.gs-more-btn {
+/* 失败重试：加载区唯一的按钮（仅 error 状态可见）；正常/到底态无任何按钮。 */
+.gs-more-retry {
   flex: 0 0 auto;
-  min-width: 96px;
-  padding: 0 20px;
+  min-width: 72px;
+  padding: 0 18px;
 }
-.gs-more-btn[hidden] { display: none; }
-/* 加载中：保留按钮但原生 disabled，视觉降级且不响应 hover。 */
-.gs-more-btn:disabled,
-.gs-more-btn[aria-disabled="true"] {
-  border-color: var(--md-sys-color-outline-variant);
-  background: transparent;
-  color: var(--md-sys-color-on-surface-variant);
-  opacity: 0.64;
-  cursor: default;
-}
-@media (hover: hover) {
-  .gs-more-btn:disabled:hover,
-  .gs-more-btn[aria-disabled="true"]:hover {
-    border-color: var(--md-sys-color-outline-variant);
-    background: transparent;
-    color: var(--md-sys-color-on-surface-variant);
-    box-shadow: none;
-  }
-}
+.gs-more-retry[hidden] { display: none; }
 
 /* ---- 空输入 / 加载 / 无结果 / 失败 ---- */
 .gs-state {
@@ -414,11 +404,12 @@
   .gs-list { padding: 2px 4px 12px; }
   .gs-line { grid-template-columns: 32px minmax(0, 1fr); gap: 8px; padding: 5px 10px 5px 36px; }
   .gs-more { padding-left: 76px; padding-right: 10px; }
+  .gs-expand { margin-left: 76px; min-height: 44px; padding: 8px 10px 8px 0; }
   .gs-more-wrap {
     padding: 8px 12px;
     padding-bottom: max(10px, env(safe-area-inset-bottom));
   }
-  .gs-more-btn { height: 44px; min-height: 44px; }
+  .gs-more-retry { height: 44px; min-height: 44px; }
   .gs-foot { display: none; }
   .gs-state { padding: 40px 20px 48px; }
   .gs-state-loading { padding: 20px 16px 24px; }

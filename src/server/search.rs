@@ -42,8 +42,10 @@ pub const MAX_FILES_SCANNED: usize = 5_000;
 pub const TIME_BUDGET_MS: u64 = 3_000;
 /// Maximum matching files returned per page (fixed page size).
 pub const MAX_RESULT_FILES: usize = 50;
-/// Maximum matched lines returned per file.
-pub const MAX_LINES_PER_FILE: usize = 3;
+/// Maximum matched lines returned per file. The UI shows the first 3 lines by
+/// default and can expand to every returned line (up to this cap); `lineCount`
+/// still reports all matched lines.
+pub const MAX_LINES_PER_FILE: usize = 200;
 /// Maximum characters in a matched-line snippet window.
 pub const SNIPPET_CHARS: usize = 240;
 
@@ -141,11 +143,18 @@ fn search_response(
         if !base.starts_with(urls.mount_prefix()) {
             continue;
         }
-        // Content matches always land on the source view at the physical line:
-        // Markdown opens `?raw=1` so the raw source (including inline syntax
-        // such as `**bold**`) is visible and locatable; HTML/XHTML open their
-        // raw source page; the remaining classes already render as source
-        // pages. File headers keep the normal page URL.
+        // A file header links to the file's parent directory page (locating the
+        // file in its directory listing) rather than opening the file itself.
+        let parent = hit.path.rsplit_once('/').map_or("", |(dir, _)| dir);
+        let dir_href = urls.dir(parent);
+        if !dir_href.starts_with(urls.mount_prefix()) {
+            continue;
+        }
+        // Only a content line opens the file: it lands on the source view at the
+        // physical line. Markdown opens `?raw=1` so the raw source (including
+        // inline syntax such as `**bold**`) is visible and locatable; HTML/XHTML
+        // open their raw source page; the remaining classes already render as
+        // source pages.
         let source_view = matches!(
             hit.class,
             FileClass::Html | FileClass::Xhtml | FileClass::Markdown
@@ -168,7 +177,7 @@ fn search_response(
             .collect::<Vec<_>>();
         items.push(json!({
             "path": hit.path,
-            "href": base,
+            "href": dir_href,
             "pathMatch": hit.path_match,
             "lineCount": hit.line_count,
             "lines": lines,

@@ -195,16 +195,21 @@ export const feature = {
       // without the pause the main loop may consume the request first.
       process.kill(livePid, 'SIGSTOP');
       let instancesWhilePending;
+      let pendingPreserved = false;
       try {
         await writeFile(restartRequest, `profile = "${unit}"\n`);
         instancesWhilePending = runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: configDir });
+        // Observe the result while the live process is still paused: after
+        // SIGCONT the main loop may legitimately consume the pending request
+        // before the assertion below runs (a race under parallel load).
+        pendingPreserved = existsSync(restartRequest);
       } finally {
         process.kill(livePid, 'SIGCONT');
       }
       t.eq('instances runs while a live restart request is pending', instancesWhilePending.status, 0);
       t.eq(
         'instances cleanup preserves a pending restart request for the live code',
-        existsSync(restartRequest),
+        pendingPreserved,
         true,
       );
       t.eq(

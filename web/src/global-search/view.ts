@@ -46,8 +46,13 @@ export interface ResultsView {
   summary: HTMLParagraphElement;
   moreWrap: HTMLDivElement;
   moreStatus: HTMLSpanElement;
-  moreButton: HTMLButtonElement;
+  retryButton: HTMLButtonElement;
+  /** Next id for an option; hidden lines also consume ids so DOM order stays sequential. */
+  nextOptionId: number;
 }
+
+/** Matched lines shown per file before expanding the rest. */
+export const SEARCH_INITIAL_LINES = 3;
 
 export type LoadMoreState = 'more' | 'loading' | 'error' | 'none';
 
@@ -62,9 +67,10 @@ export const SEARCH_COPY = {
   noResults: '没有找到匹配的文件或内容。',
   failure: '搜索失败，请重试。',
   retry: '重试',
-  loadMore: '加载更多',
   loadMoreError: '加载更多失败，请重试',
-  more: '仅显示前 3 行',
+  expand: '展开全部',
+  collapse: '收起',
+  linesCapped: (count: number) => `仅显示前 ${count} 行`,
   keyboardHint: '↑↓ 选择 · Enter 打开 · Esc 关闭',
   summaryFound: (count: number) => `找到 ${count} 个文件`,
   summaryShowing: (count: number) => `已显示 ${count} 个文件`,
@@ -274,16 +280,21 @@ function makeOption(
   href: string,
   label: string,
   className: string,
+  { hidden = false }: { hidden?: boolean } = {},
 ): HTMLAnchorElement {
   const link = el('a', className);
-  // IDs follow the DOM/option order across appended pages and are never reused.
-  link.id = `gs-opt-${view.options.length + 1}`;
+  // IDs follow DOM order across appended pages and are never reused; a line
+  // that starts collapsed still owns its id and enters the selectable options
+  // only when its group is expanded.
+  link.id = `gs-opt-${view.nextOptionId}`;
+  view.nextOptionId += 1;
   link.setAttribute('role', 'option');
   link.setAttribute('href', href);
   link.setAttribute('aria-label', label);
   link.setAttribute('aria-selected', 'false');
   link.setAttribute('data-loading-scene', 'generic');
-  view.options.push(link);
+  if (hidden) link.hidden = true;
+  else view.options.push(link);
   return link;
 }
 
@@ -291,23 +302,22 @@ function buildGroup(view: ResultsView, item: SearchItem, queryLower: string): HT
   const group = el('div', 'gs-group');
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', item.path);
-  const header = makeOption(view, item.href, `打开 ${item.path}`, 'gs-item gs-file');
+  // File headers go to the file's directory page; only content lines open the
+  // file (at the source line). The matched-line count badge is not shown.
+  const header = makeOption(view, item.href, `打开 ${item.path} 所在目录`, 'gs-item gs-file');
   header.appendChild(icon('draft', 'gs-file-icon'));
   const path = el('span', 'gs-file-path');
   appendHighlighted(path, item.path, queryLower);
   header.appendChild(path);
-  if (item.lineCount > 0) {
-    const count = el('span', 'gs-file-count', `${item.lineCount} 行`);
-    count.setAttribute('aria-hidden', 'true');
-    header.appendChild(count);
-  }
   group.appendChild(header);
-  for (const line of item.lines) {
+
+  const appendLine = (line: SearchItem['lines'][number], hidden: boolean): HTMLAnchorElement => {
     const row = makeOption(
       view,
       line.href,
       `打开 ${item.path} 第 ${line.line} 行`,
       'gs-item gs-line',
+      { hidden },
     );
     const number = el('span', 'gs-line-no', String(line.line));
     number.setAttribute('aria-hidden', 'true');
@@ -316,8 +326,33 @@ function buildGroup(view: ResultsView, item: SearchItem, queryLower: string): HT
     appendHighlighted(text, line.text, queryLower);
     row.appendChild(text);
     group.appendChild(row);
+    return row;
+  };
+
+  // First 3 matched lines are visible; the rest are rendered hidden and only
+  // revealed by 展开全部 (they join the keyboard-selectable options on expand).
+  for (const line of item.lines.slice(0, SEARCH_INITIAL_LINES)) appendLine(line, false);
+  const rest = item.lines.slice(SEARCH_INITIAL_LINES);
+  if (rest.length > 0) {
+    const expand = el('button', 'gs-expand');
+    expand.type = 'button';
+    expand.setAttribute('data-gs-expand', '');
+    expand.setAttribute('aria-expanded', 'false');
+    expand.textContent = SEARCH_COPY.expand;
+    group.appendChild(expand);
+    for (const line of rest) {
+      const row = appendLine(line, true);
+      row.setAttribute('data-gs-extra', '');
+    }
   }
-  if (item.lineCount > 3) group.appendChild(el('p', 'gs-more', SEARCH_COPY.more));
+  // Only when a file matched more lines than the server returns (cap 200) is a
+  // truncation hint shown after expanding; ordinary files show every match.
+  if (item.lineCount > item.lines.length) {
+    const cap = el('p', 'gs-more', SEARCH_COPY.linesCapped(item.lines.length));
+    cap.setAttribute('data-gs-cap', '');
+    cap.hidden = true;
+    group.appendChild(cap);
+  }
   return group;
 }
 
@@ -339,27 +374,26 @@ function appendSections(view: ResultsView, items: SearchItem[], queryLower: stri
 }
 
 /**
- * Load-more footer state. The footer is a sibling after the listbox (never an
- * option), so the listbox keeps only options/groups; its status region
- * announces loading/failure. While loading, the button stays visible but
- * disabled; callers move focus off the footer before entering that state so
- * disabling the button cannot drop focus.
+ * Pagination status row state. The row is a sibling after the listbox (never
+ * an option), so the listbox keeps only options/groups; its status region
+ * announces loading/failure. There is no button in the idle state; only a
+ * failed page shows 重试 (callers move focus off the row before hiding it).
  */
 export function setLoadMoreState(view: ResultsView, state: LoadMoreState): void {
-  const { body, moreWrap, moreStatus, moreButton } = view;
-  moreWrap.hidden = state === 'none';
+  const { body, moreWrap, moreStatus, retryButton } = view;
+  // There is no load-more button: scrolling to the bottom loads the next page.
+  // The status row appears only while loading or after a failure (with 重试);
+  // the idle-with-more and finished states show nothing below the list.
+  moreWrap.hidden = state === 'more' || state === 'none';
   // ARIA boolean attributes need the literal value "true" (an empty
   // attribute value would read as false); remove it in every other state.
   if (state === 'loading') body.setAttribute('aria-busy', 'true');
   else body.removeAttribute('aria-busy');
   moreStatus.replaceChildren();
   moreStatus.hidden = state === 'more' || state === 'none';
-  moreButton.hidden = state === 'none';
-  moreButton.disabled = state === 'loading';
-  if (state === 'more') {
-    moreButton.textContent = SEARCH_COPY.loadMore;
-  } else if (state === 'loading') {
-    moreButton.textContent = SEARCH_COPY.loadMore;
+  retryButton.hidden = state !== 'error';
+  retryButton.disabled = false;
+  if (state === 'loading') {
     const spinner = el('span', 'gs-spinner gs-more-spinner');
     spinner.setAttribute('aria-hidden', 'true');
     moreStatus.appendChild(spinner);
@@ -367,14 +401,14 @@ export function setLoadMoreState(view: ResultsView, state: LoadMoreState): void 
   } else if (state === 'error') {
     moreStatus.appendChild(icon('error', 'gs-more-icon'));
     moreStatus.appendChild(document.createTextNode(SEARCH_COPY.loadMoreError));
-    moreButton.textContent = SEARCH_COPY.retry;
+    retryButton.textContent = SEARCH_COPY.retry;
   }
 }
 
 /**
- * Render the first page of results and the load-more footer. The summary says
- * 找到 N 个文件 when this page completes the walk and 已显示 N 个文件 while
- * more pages remain.
+ * Render the first page of results and the hidden pagination status row. The
+ * summary says 找到 N 个文件 when this page completes the walk and
+ * 已显示 N 个文件 while more pages remain (loaded by scrolling to the bottom).
  */
 export function renderResults(
   shell: SearchShell,
@@ -408,15 +442,16 @@ export function renderResults(
   moreStatus.setAttribute('role', 'status');
   moreStatus.setAttribute('aria-live', 'polite');
   moreStatus.hidden = true;
-  const moreButton = el('button', 'action gs-more-btn');
-  moreButton.type = 'button';
-  moreButton.setAttribute('data-gs-more', '');
-  moreButton.textContent = SEARCH_COPY.loadMore;
+  const retryButton = el('button', 'action gs-more-retry');
+  retryButton.type = 'button';
+  retryButton.setAttribute('data-gs-more-retry', '');
+  retryButton.hidden = true;
+  retryButton.textContent = SEARCH_COPY.retry;
   moreWrap.appendChild(moreStatus);
-  moreWrap.appendChild(moreButton);
+  moreWrap.appendChild(retryButton);
   shell.results.appendChild(moreWrap);
 
-  const view: ResultsView = { options: [], body, list, summary, moreWrap, moreStatus, moreButton };
+  const view: ResultsView = { options: [], nextOptionId: 1, body, list, summary, moreWrap, moreStatus, retryButton };
   appendSections(view, items, queryLower);
   setLoadMoreState(view, options.hasMore ? 'more' : 'none');
   shell.foot.hidden = false;
@@ -438,6 +473,39 @@ export function appendResults(
   view.summary.textContent = summaryText(options.hasMore, options.totalLoaded, options.paginated);
 }
 
+/**
+ * Toggle one file group between its first 3 matched lines and every matched
+ * line returned for the file. Extra lines keep their DOM/option ids and join or
+ * leave `view.options` in place so keyboard selection follows the visible order.
+ */
+export function toggleExpanded(view: ResultsView, button: HTMLButtonElement): void {
+  const group = button.closest('.gs-group');
+  if (!group) return;
+  const extra = Array.from(group.querySelectorAll<HTMLAnchorElement>('.gs-line[data-gs-extra]'));
+  const cap = group.querySelector<HTMLParagraphElement>('[data-gs-cap]');
+  const expanded = button.getAttribute('aria-expanded') === 'true';
+  if (!expanded) {
+    const visible = Array.from(group.querySelectorAll<HTMLAnchorElement>('.gs-line:not([hidden])'));
+    const last = visible[visible.length - 1];
+    const insertAt = last ? view.options.indexOf(last) + 1 : view.options.length;
+    extra.forEach((line, index) => {
+      line.hidden = false;
+      view.options.splice(insertAt + index, 0, line);
+    });
+    if (cap) cap.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    button.textContent = SEARCH_COPY.collapse;
+    return;
+  }
+  for (const line of extra) {
+    const at = view.options.indexOf(line);
+    if (at >= 0) view.options.splice(at, 1);
+    line.hidden = true;
+  }
+  if (cap) cap.hidden = true;
+  button.setAttribute('aria-expanded', 'false');
+  button.textContent = SEARCH_COPY.expand;
+}
 export function isSearchResponse(value: unknown): value is SearchResponse {
   if (typeof value !== 'object' || value === null) return false;
   const data = value as Record<string, unknown>;

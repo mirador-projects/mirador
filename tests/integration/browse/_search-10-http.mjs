@@ -50,9 +50,8 @@ async function waitForLog(server, predicate, timeout = 5000) {
 
 export async function runBrw10Http(t, ctx) {
   const root = ctx.fixtureRoot;
-  const guideHref = `/docs/guide.md`;
   const unicodeHref = `/${enc('中文 目录')}/${enc('说明.md')}`;
-  const pathMatchHref = `/${enc('星舟-笔记.txt')}`;
+  const unicodeDirHref = `/${enc('中文 目录')}/`;
 
   // ---------- Single-root endpoint, matching, ordering and hrefs ----------
   await withServer({ root, noSettings: true, extraArgs: ['--verbose'] }, async (server) => {
@@ -93,26 +92,26 @@ export async function runBrw10Http(t, ctx) {
       pathMatch.href,
       pathMatch.lineCount,
       pathMatch.lines.length,
-    ], [true, pathMatchHref, 0, 0]);
+    ], [true, '/', 0, 0]);
     const hiddenFile = itemOf(json, '.env');
     t.eq('BRW-10 hidden file is searchable with a line link', [
       hiddenFile.pathMatch,
       hiddenFile.href,
       hiddenFile.lineCount,
       [hiddenFile.lines[0].line, hiddenFile.lines[0].text, hiddenFile.lines[0].href],
-    ], [false, '/.env', 1, [1, 'SAMPLE_SEARCH=星舟', '/.env#L1']]);
+    ], [false, '/', 1, [1, 'SAMPLE_SEARCH=星舟', '/.env#L1']]);
     const guide = itemOf(json, 'docs/guide.md');
-    t.eq('BRW-10 markdown content line opens the raw source page at the physical line', [
+    t.eq('BRW-10 file header points at the parent directory while a markdown content line opens the raw source page', [
       guide.href,
       guide.lineCount,
       [guide.lines[0].line, guide.lines[0].text, guide.lines[0].href],
-    ], [guideHref, 1, [5, '关键词：星舟。', '/docs/guide.md?raw=1#L5']]);
+    ], ['/docs/', 1, [5, '关键词：星舟。', '/docs/guide.md?raw=1#L5']]);
     const html = itemOf(json, 'page.html');
     t.eq('BRW-10 HTML content line uses ?raw=1#L and keeps raw text unescaped', [
       html.href,
       html.lineCount,
       html.lines.map((line) => [line.line, line.text, line.href]),
-    ], ['/page.html', 1, [[2, '<html><head><title>星舟</title></head><body><p>星舟 HTML 示例</p></body></html>', '/page.html?raw=1#L2']]]);
+    ], ['/', 1, [[2, '<html><head><title>星舟</title></head><body><p>星舟 HTML 示例</p></body></html>', '/page.html?raw=1#L2']]]);
     const note = itemOf(json, 'plain/note.txt');
     t.eq('BRW-10 multiple content lines are ordered by line number', [
       note.lineCount,
@@ -127,7 +126,7 @@ export async function runBrw10Http(t, ctx) {
     t.eq('BRW-10 unicode path and line hrefs are percent-encoded', [
       unicode.href,
       unicode.lines[0].href,
-    ], [`${unicodeHref}`, `${unicodeHref}?raw=1#L3`]);
+    ], [unicodeDirHref, `${unicodeHref}?raw=1#L3`]);
 
     // Real `_search` file priority, `/search` ordinary path and markers.
     const real = await rawRequest(server, '/_search');
@@ -272,7 +271,7 @@ export async function runBrw10Http(t, ctx) {
     t.eq('BRW-10 multi-root hrefs carry the root prefix', [
       itemOf(alphaJson, 'alpha-note.md').href,
       itemOf(alphaJson, 'alpha-note.md').lines[0].href,
-    ], ['/alpha/alpha-note.md', '/alpha/alpha-note.md?raw=1#L3']);
+    ], ['/alpha/', '/alpha/alpha-note.md?raw=1#L3']);
     const beta = await rawRequest(server, rootSearchPath('beta', '多根星舟'));
     t.eq('BRW-10 second root searches its own files', pathsOf(parseJson(beta)), ['beta-note.md']);
     const unicodePrefix = `/${enc('文档 空间')}/`;
@@ -282,7 +281,7 @@ export async function runBrw10Http(t, ctx) {
       pathsOf(unicodeJson),
       itemOf(unicodeJson, 'multi-note.md').href,
       itemOf(unicodeJson, 'multi-note.md').lines[0].href,
-    ], [['multi-note.md'], `${unicodePrefix}multi-note.md`, `${unicodePrefix}multi-note.md?raw=1#L3`]);
+    ], [['multi-note.md'], unicodePrefix, `${unicodePrefix}multi-note.md?raw=1#L3`]);
     for (const path of [
       searchPath('多根星舟'),
       '/unknown/_search?__mirador=search&q=needle',
