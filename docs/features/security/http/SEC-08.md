@@ -11,7 +11,7 @@ integration: tests/integration/security/http.mjs
 
 **方法与路由**：
 
-- `/_nav`、`/_search`、`/_assets/<name>` 注册为 axum `get(...)`。GET/HEAD 进入处理器/文件回退；其它方法在 MethodRouter 层直接得到框架 405：空 body、`Allow: GET,HEAD`、`Content-Length: 0`，无 `Content-Type`、`Cache-Control`、`nosniff`、CSP。`/_nav` 处理器内的方法检查对 POST 不可达；HEAD 自动放行并保留 GET 头与长度。`/_search` 是 HEAD 例外：先做查询校验，通过后返回 200 JSON 头（`application/json; charset=utf-8`、`no-store`、`nosniff`）、`Content-Length: 0` 与空 body，不启动扫描；校验失败返回 400 JSON 头 + `Content-Length: 0` 空 body。
+- `/_nav`、`/_search`、`/_assets/<name>` 注册为 axum `get(...)`。GET/HEAD 进入处理器/文件回退；其它方法在 MethodRouter 层直接得到框架 405：空 body、`Allow: GET,HEAD`、`Content-Length: 0`，无 `Content-Type`、`Cache-Control`、`nosniff`、CSP。`/_nav` 处理器内的方法检查对 POST 不可达；HEAD 自动放行并保留 GET 头与长度。`/_search` 是 HEAD 例外：先做查询与 `scope` 校验，通过后返回 200 NDJSON 头（`application/x-ndjson; charset=utf-8`、`no-store`、`nosniff`）、`Content-Length: 0` 与空 body，不启动扫描；校验失败返回 400 JSON 头 + `Content-Length: 0` 空 body。
 - `/search` 不再注册路由，是普通文件路径：GET/HEAD 走 fallback（根目录有真实 `search` 文件时返回该文件，缺失返回 404 错误页）；非 GET/HEAD 走 fallback 返回 405 HTML 错误页。`__mirador=search` 与 `q` 等查询参数被忽略，不进入任何内部处理。
 - `/_format`、`/_archive` 注册为 `any(...)`，无标记时交给文件/fallback；带标记时处理器自己判方法：GET/HEAD 返回 `text/plain; charset=utf-8` 405「这个操作暂时不支持」（`no-store`、`nosniff`、无 CSP，27 字节）；无标记的非 GET/HEAD 走 fallback，渲染 HTML 405 错误页。
 - fallback 的非 GET/HEAD（例如 `POST /doc.md`、`POST /search`、`OPTIONS /doc.md`、`POST /_format`、`POST /_archive`）返回 405 HTML 错误页：标题「请求无法处理」、文案「这个操作暂时不支持」、带「返回上一页」「返回首页」、CSP、`no-store`、`nosniff`。
@@ -21,7 +21,7 @@ integration: tests/integration/security/http.mjs
 
 | 状态 | 代表场景 | 标题 / 文案 |
 |---|---|---|
-| 400 | 坏 UTF-8 百分号编码、NUL、反斜杠、归档路径 `..`/冒号/越界、坏解锁表单、坏 JSON/未知 provider/浏览器端 provider；`/_search` 空/超长/畸形 q（JSON `empty_query`/`query_too_long`/`invalid_query`） | 「请求无法处理」/「地址格式不正确」「压缩包路径不正确」「请求格式不正确」等；搜索为 `{error}` JSON |
+| 400 | 坏 UTF-8 百分号编码、NUL、反斜杠、归档路径 `..`/冒号/越界、坏解锁表单、坏 JSON/未知 provider/浏览器端 provider；`/_search` 空/畸形 q 或非法 scope（JSON `empty_query`/`invalid_query`/`invalid_scope`；无查询长度上限，无 `query_too_long`） | 「请求无法处理」/「地址格式不正确」「压缩包路径不正确」「请求格式不正确」等；搜索为 `{error}` JSON |
 | 401 | `POST /_archive?__mirador=archive` 且 `Accept: application/json`、密码错误 | JSON `{status:"error", title:"密码不正确", layer, message, advice}`；不设 Cookie、不泄露条目 |
 | 403 | 路径穿越（普通文件/软链接/归档路径越界） | 「无法访问」/「无法打开这个地址」 |
 | 404 | 缺失文件、文件带尾斜杠、归档条目缺失；`/_nav` 目录缺失（纯文本） | 「页面不存在」/「这个文件不存在，或已被移动」「压缩包中没有这个条目」；`/_nav` 纯文本「目录不存在」 |
@@ -39,7 +39,7 @@ integration: tests/integration/security/http.mjs
 - 下载：`no-store`、`nosniff`、附件，无 CSP；`Content-Disposition` 为 `attachment; filename="<ASCII 回退>"; filename*=UTF-8''<RFC 5987>`；引号/CR/LF/分号在回退中替换为 `_`，RFC 5987 部分百分号编码（`%0D%0A`、`%22`），不会注入头；回退为空时用 `download`。HTML/XHTML 下载不带 charset。
 - 子资源 raw：`no-store`+`nosniff`，无 CSP（SVG 例外），精确 `Content-Length`；图片无 charset。
 - `_nav?__mirador=nav` JSON：`application/json`、`no-store`、无 `nosniff`/CSP，精确长度。
-- `_search?__mirador=search` JSON（成功与 400 错误）：`application/json; charset=utf-8`、`no-store`、`nosniff`、精确长度；HEAD 同头但 `Content-Length: 0`、空 body。
+- `_search?__mirador=search`：GET 成功为 `application/x-ndjson; charset=utf-8` 单条流（`no-store`、`nosniff`、chunked 无 `Content-Length`，每行 `hit`/`progress`/`done`/`error`）；400 校验错误为 `application/json; charset=utf-8`、`no-store`、`nosniff`、精确长度（`empty_query`/`invalid_query`/`invalid_scope`）；HEAD 成功校验后为 NDJSON 头 + `Content-Length: 0` 空 body，错误为 400 JSON 头 + `Content-Length: 0` 空 body，均不扫描。
 - 内嵌资产：`Cache-Control: public, max-age=31536000, immutable`、`nosniff`、精确长度、无 CSP。
 - 301 目录：`Location`、`Content-Length: 0`、`nosniff`；无 `Cache-Control`、无 `Content-Type`、无 CSP。
 - HTML 文档：`text/html` / `application/xhtml+xml`、`no-store`、`nosniff`、无 CSP、无 `Location`、无附件（不再有 302 交接）。
@@ -66,7 +66,7 @@ integration: tests/integration/security/http.mjs
 | 413 | 解锁体 >64 KiB（HTML/JSON）、文件夹打包超限、归档预算超限 | 413 错误页/JSON/「压缩包超出资源限制」 | 单元 + 集成 |
 | 422 | 系统格式化器失败（假 `gofmt`） | 422 JSON 分类错误、`no-store`+`nosniff`、无原始 stderr | 集成（单元覆盖无系统工具的 400 分支） |
 | 500 | root 不可读时 `/_nav?__mirador=nav` | 500 纯文本「导航加载失败」、无缓存/安全头；普通页面 404 | 单元 + 集成 |
-| HEAD 语义 | 页面、错误、`/_nav`、资产、410、压缩请求；`/_search`（校验后） | 无 body；保留 `Content-Length`、`Content-Type`、CSP/下载头；不压缩；`/_search` 例外：JSON 头 + `Content-Length: 0`、不扫描 | 单元 + 集成 |
+| HEAD 语义 | 页面、错误、`/_nav`、资产、410、压缩请求；`/_search`（校验后） | 无 body；保留 `Content-Length`、`Content-Type`、CSP/下载头；不压缩；`/_search` 例外：校验后成功为 NDJSON 头、错误为 JSON 头，均为 `Content-Length: 0`、不扫描 | 单元 + 集成 |
 | 下载头注入 | 含引号/CR/LF/分号文件名、Unicode 名、空回退 | ASCII 回退 `_` 替换 + RFC 5987；无 CR/LF 注入；空回退 `download` | 单元 + 集成 |
 | 301/303 | `/docs`、settings `access` 交换 | 无缓存 301；`no-store`+`no-referrer`+Cookie 且无 nosniff 303；HTML 不再 302（原字节 200） | 单元 + 集成 |
 | 压缩协商 | gzip、br、`gzip, br`、identity、无头、`gzip;q=0` | gzip/br、优先 br；压缩移除长度并加 Vary；identity 保留长度+Vary | 单元 + 集成 |
@@ -86,7 +86,7 @@ integration: tests/integration/security/http.mjs
 
 ## 已知边界
 
-- **框架 405 与自有 405 形态不同**：`/_nav`、`/_search`、`/_assets/*` 的非 GET/HEAD 由 axum 直接返回空 body + `Allow: GET,HEAD`，没有缓存/安全头；`/_format`、`/_archive` 带标记时返回自有纯文本 405；fallback 返回 HTML 错误页。`/search` 没有路由，其非 GET/HEAD 与普通文件路径一样走 fallback HTML 405。`/_nav` 与 `/_search` 处理器中自带的方法检查对 POST 不可达（框架先拦截）。这是实测行为，未改生产代码。`/_search` 的 HEAD 是唯一不保留 GET `Content-Length` 的 JSON 端点（见 BRW-10）。
+- **框架 405 与自有 405 形态不同**：`/_nav`、`/_search`、`/_assets/*` 的非 GET/HEAD 由 axum 直接返回空 body + `Allow: GET,HEAD`，没有缓存/安全头；`/_format`、`/_archive` 带标记时返回自有纯文本 405；fallback 返回 HTML 错误页。`/search` 没有路由，其非 GET/HEAD 与普通文件路径一样走 fallback HTML 405。`/_nav` 与 `/_search` 处理器中自带的方法检查对 POST 不可达（框架先拦截）。这是实测行为，未改生产代码。`/_search` 的 HEAD 是唯一不保留 GET `Content-Length` 的内部端点（成功 NDJSON 头、错误 JSON 头；见 BRW-10）。
 - **`/_nav` 错误头不完整**：`/_nav?__mirador=nav&dir=…` 的 404「目录不存在」和 500「导航加载失败」是 `(status, text)` 纯文本，缺少 `Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff`；成功 JSON 也只有 `no-store`、没有 `nosniff`。
 - **`?download=1` 的分类 MIME**：下载走 `classify`，所以 CSS/JS 下载为 `text/plain; charset=utf-8`（而非 `text/css`/`text/javascript`）；`?download=1` 仍优先于子资源和预览分支。
 - **文件夹打包无门禁**：目录 zip 不再有 trust/safe 403；`/docs/?download=zip` 直接流式返回 `application/zip`，上限由 `--folder-zip-max-bytes` 控制（413）。

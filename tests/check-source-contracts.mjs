@@ -294,32 +294,212 @@ includes('BRW-08', 'web/src/islands/nav.tsx', [
 ]);
 
 // ---------------------------------------------------------------------------
-// BRW-10：扫描预算/片段常量与前端 300ms 防抖是行为测试只能近似观测的真实
-// 计时/尺寸事实（单元测试注入小预算、浏览器场景只按真实时间边界断言），在
-// 这里固定；匹配/href/UI 文案/键盘行为由单元、HTTP 与浏览器集成覆盖。
+// BRW-10：单一流式搜索（NDJSON）的已移除限制/分页/游标/预算/all 兼容、行级
+// item 契约、大文件分块流式读取标记与前端 300ms 防抖/增量读取/禁止滚动锚定
+// 跨层不能漂移；匹配、排序、进度/断开、文案、窗口化、恢复与重试行为由单元、
+// HTTP 与真实 Chrome 集成覆盖。前端 flat 行布局/窗口化/文案断言由 lead 在
+// 前端落地后收尾（这里只保留通用流式与负向断言）。
 // ---------------------------------------------------------------------------
 
-group('BRW-10 — search budgets and client debounce');
-check('BRW-10', 'server search budgets are 100 chars / 2 MiB / 5000 files / 3000ms / 50 files / 200 lines / 240 chars', () => {
+group('BRW-10 — single streaming search contract and client debounce');
+check('BRW-10', 'search has no query/file/line/snippet limits, streams NDJSON with progress every 500 files and a bounded channel', () => {
   const search = read('src/server/search.rs');
   for (const needle of [
-    'pub const MAX_QUERY_CHARS: usize = 100;',
-    'pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;',
-    'pub const MAX_FILES_SCANNED: usize = 5_000;',
-    'pub const TIME_BUDGET_MS: u64 = 3_000;',
-    'pub const MAX_RESULT_FILES: usize = 50;',
-    'pub const MAX_LINES_PER_FILE: usize = 200;',
-    'pub const SNIPPET_CHARS: usize = 240;',
+    'pub const PROGRESS_EVERY_FILES: usize = 500;',
+    'const STREAM_BUFFER: usize = 16;',
+    'application/x-ndjson; charset=utf-8',
+    'Body::from_stream',
+    'tx.is_closed()',
+    '"kind": "line"',
+    '"locate": hit.locate',
+    '?raw=1#L',
   ]) {
     expect(search.includes(needle), `src/server/search.rs 缺少 ${needle}`);
   }
+  for (const removed of ['MAX_QUERY_CHARS', 'MAX_FILE_BYTES', 'MAX_LINES_PER_FILE', 'SNIPPET_CHARS', 'QueryTooLong', 'query_too_long']) {
+    expect(!search.includes(removed), `src/server/search.rs 仍包含已移除的搜索限制 ${removed}`);
+  }
+  const scan = read('src/server/search/scan.rs');
+  for (const needle of [
+    'pub enum StreamHit',
+    'Entry(ScanHit)',
+    'Line(LineHit)',
+    'pub struct LineHit',
+    'pub locate: bool',
+    'fn hit(&mut self, hit: &StreamHit) -> bool',
+    'snippet::first_match',
+    'PROGRESS_EVERY_FILES',
+    'text::stream_lines',
+  ]) {
+    expect(scan.includes(needle), `src/server/search/scan.rs 缺少 ${needle}`);
+  }
+  const snippet = read('src/server/search/snippet.rs');
+  expect(snippet.includes('pub(super) fn first_match'), 'src/server/search/snippet.rs 缺少完整显示行首命中 span 的 first_match');
+  for (const removed of ['SNIPPET_CHARS', 'take_chars', '…']) {
+    expect(!snippet.includes(removed), `src/server/search/snippet.rs 仍包含已移除的 240 字符片段逻辑 ${removed}`);
+  }
+  const text = read('src/server/search/text.rs');
+  for (const needle of [
+    'encoding::detect_prefix',
+    'new_decoder_with_bom_removal',
+    'decode_to_string',
+    'CoderResult::InputEmpty',
+    'drain_lines',
+    'const READ_CHUNK: usize = encoding::DETECT_WINDOW;',
+  ]) {
+    expect(text.includes(needle), `src/server/search/text.rs 缺少分块流式读取标记 ${needle}`);
+  }
+  expect(text.includes('file.take(limit as u64).read_to_end(&mut buffer)'), 'src/server/search/text.rs 嗅探前缀读取必须保持有界');
+  for (const removed of ['MAX_FILE_BYTES', 'read_bounded']) {
+    expect(!text.includes(removed), `src/server/search/text.rs 仍包含整读/大小上限逻辑 ${removed}`);
+  }
 });
-check('BRW-10', 'client search debounce is 300ms, initial matched lines are 3, neither shortened at runtime', () => {
+check('BRW-10', 'pagination, cursors, file/time budgets, query_too_long and the legacy all scope stay removed', () => {
+  const files = {
+    'src/server/search.rs': read('src/server/search.rs'),
+    'src/server/search/query.rs': read('src/server/search/query.rs'),
+    'src/server/search/scan.rs': read('src/server/search/scan.rs'),
+    'src/server/search/text.rs': read('src/server/search/text.rs'),
+    'src/server/search/snippet.rs': read('src/server/search/snippet.rs'),
+  };
+  let cursorModuleExists = true;
+  try {
+    read('src/server/search/cursor.rs');
+  } catch {
+    cursorModuleExists = false;
+  }
+  expect(!cursorModuleExists, 'src/server/search/cursor.rs 必须保持删除');
+  for (const [file, source] of Object.entries(files)) {
+    for (const needle of [
+      'MAX_FILES_SCANNED',
+      'TIME_BUDGET_MS',
+      'MAX_RESULT_FILES',
+      'SearchBudget',
+      'StopReason',
+      'hasMore',
+      'nextCursor',
+      'encode_cursor',
+      'decode_cursor',
+      'parse_cursor',
+      'InvalidCursor',
+      'invalid_cursor',
+      'SearchScope::All',
+      'all' + '" =>',
+      'MAX_QUERY_CHARS',
+      'MAX_FILE_BYTES',
+      'MAX_LINES_PER_FILE',
+      'SNIPPET_CHARS',
+      'QueryTooLong',
+      'query_too_long',
+    ]) {
+      expect(!source.includes(needle), `${file} 仍包含已移除的限制/分页/预算/游标/all 符号 ${needle}`);
+    }
+  }
+  const query = files['src/server/search/query.rs'];
+  expect(query.includes('None => Ok(SearchScope::Name)'), '缺省 scope 必须是 name');
+  expect(query.includes('"name" => Some(Self::Name)'), 'name scope 缺失');
+  expect(query.includes('"content" => Some(Self::Content)'), 'content scope 缺失');
+  expect(query.includes('InvalidScope => "invalid_scope"'), 'scope 错误码必须保持 invalid_scope');
+  expect(!query.includes('query_too_long'), 'query_too_long 必须保持删除');
+});
+check('BRW-10', 'client search debounce is 300ms and is not shortened at runtime', () => {
   const client = read('web/src/global-search/index.ts');
   expect(client.includes('export const SEARCH_DEBOUNCE_MS = 300;'), 'web/src/global-search/index.ts 缺少 SEARCH_DEBOUNCE_MS = 300');
   expect(!/SEARCH_DEBOUNCE_MS\s*=\s*(?:process\.env|window\.|globalThis\.)/.test(client), 'debounce cannot be overridden at runtime');
+  // 前端 flat 行布局/窗口化/文案由 lead 在前端落地后收尾；旧的
+  // SEARCH_INITIAL_LINES=3 与「已找到 N 个文件」断言随行级流式删除。
+});
+check('BRW-10', 'client reads one NDJSON stream incrementally, appends below existing rows and disables scroll anchoring', () => {
+  const client = read('web/src/global-search/index.ts');
   const view = read('web/src/global-search/view.ts');
-  expect(view.includes('export const SEARCH_INITIAL_LINES = 3;'), 'web/src/global-search/view.ts 缺少 SEARCH_INITIAL_LINES = 3');
+  const css = read('web/src/styles/search.css');
+  for (const needle of ['response.body.getReader()', 'new TextDecoder()', 'parseSearchEvent(', 'appendStreamHit(', 'finishStream(']) {
+    expect(client.includes(needle), `web/src/global-search/index.ts 缺少增量流式读取 ${needle}`);
+  }
+  for (const needle of [
+    'summaryStreaming: (count: number) => `已找到 ${count} 个结果`',
+    'summaryFound: (count: number) => `找到 ${count} 个结果`',
+    'summaryStreaming: (count: number) => `已找到 ${count} 条匹配`',
+    'summaryFound: (count: number) => `找到 ${count} 条匹配`',
+    'gs-flat-row',
+    'gs-name-row',
+    'gs-flat-list',
+    'buildFlatRow',
+    'buildNameRow',
+    '正在搜索',
+    'parseSearchEvent',
+  ]) {
+    expect(view.includes(needle), `web/src/global-search/view.ts 缺少流式文案/解析/行布局 ${needle}`);
+  }
+  for (const [file, source] of [['web/src/global-search/index.ts', client], ['web/src/global-search/view.ts', view]]) {
+    for (const needle of [
+      'hasMore',
+      'nextCursor',
+      'loadMore',
+      'summaryShowing',
+      'summaryAll',
+      'loadingMore',
+      'loadMoreError',
+      'AUTO_LOAD_THRESHOLD_PX',
+      'renderLoading',
+      '正在加载更多',
+      '加载更多失败',
+      '已显示全部',
+      '已显示 ',
+      'data-gs-stop',
+      'SEARCH_INITIAL_LINES',
+      'pendingLines',
+      'linesCapped',
+      '展开全部',
+      '收起',
+      '仅显示前',
+      '个文件',
+      'maxlength',
+      'data-gs-expand',
+      'gs-group',
+    ]) {
+      expect(!source.includes(needle), `${file} 仍包含分页/整块加载/停止按钮残留 ${needle}`);
+    }
+  }
+  expect((css.match(/overflow-anchor: none;/g) || []).length >= 2, 'search list/body must disable scroll anchoring for streamed appends');
+});
+check('BRW-10', 'client windows both scopes with fixed 44px/48px rows, data snapshots and the expanded-group UI removed', () => {
+  const client = read('web/src/global-search/index.ts');
+  const view = read('web/src/global-search/view.ts');
+  const css = read('web/src/styles/search.css');
+  for (const needle of [
+    'SEARCH_FLAT_BUFFER = 6',
+    'SEARCH_SNIPPET_BEFORE = 24',
+    'SEARCH_SNIPPET_CHARS = 280',
+    'readRowHeight',
+    'visibleIndices',
+    'renderWindow',
+    'requestAnimationFrame',
+    '--gs-flat-row-h',
+    'gs-opt-',
+  ]) {
+    expect(view.includes(needle), `web/src/global-search/view.ts 缺少窗口化/行高事实 ${needle}`);
+  }
+  for (const needle of [
+    '.gs-flat-list { --gs-flat-row-h: 44px; }',
+    '.gs-flat-list { --gs-flat-row-h: 48px; }',
+    '.gs-flat-row {',
+    '.gs-name-row {',
+    'flex: 0 0 auto',
+    'border-bottom: 1px solid var(--md-sys-color-outline-variant)',
+    'font-family: var(--md-ref-typeface-plain);',
+    'overflow-anchor: none;',
+  ]) {
+    expect(css.includes(needle), `web/src/styles/search.css 缺少窗口化/行样式 ${needle}`);
+  }
+  expect(!css.includes('.gs-state-loading'), 'search.css 仍包含整块加载态样式');
+  expect(!view.includes('SEARCH_INITIAL_LINES') && !view.includes('pendingLines') && !view.includes('linesCapped'), 'view.ts 仍包含展开/200 行残留');
+  expect(!view.includes('展开全部') && !view.includes('收起') && !view.includes('仅显示前'), 'view.ts 仍包含展开/200 行文案');
+  expect(!view.includes('gs-group') && !view.includes('data-gs-expand'), 'view.ts 仍包含文件组/展开 DOM');
+  expect(!client.includes('maxlength') && !view.includes('maxlength'), '搜索输入框不得再限制查询长度（maxlength）');
+  // Both scopes restore from data snapshots (windowed DOM cannot rebuild innerHTML).
+  expect(client.includes('rows:') && client.includes('items:') && client.includes('scrollTop:') && client.includes('phase'), 'index.ts 缺少数据快照（rows/items/scrollTop/phase）');
+  expect(!/\.innerHTML\s*=/.test(client + view), '搜索记录/行渲染不得依赖 innerHTML 赋值（窗口化 DOM 由数据快照重建）');
 });
 
 // ---------------------------------------------------------------------------

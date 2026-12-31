@@ -245,7 +245,7 @@ async fn route_methods_real_file_precedence_and_405_shapes() {
         }
     }
 
-    // Search has its own HEAD contract: validation runs, then the JSON headers
+    // Search has its own HEAD contract: validation runs, then the stream headers
     // are returned with Content-Length 0 and an empty body without scanning.
     let (status, headers, body) = request(
         app.clone(),
@@ -258,12 +258,20 @@ async fn route_methods_real_file_precedence_and_405_shapes() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         header(&headers, "content-type"),
-        Some("application/json; charset=utf-8")
+        Some("application/x-ndjson; charset=utf-8")
     );
     assert_eq!(header(&headers, "cache-control"), Some("no-store"));
     assert_eq!(header(&headers, "x-content-type-options"), Some("nosniff"));
     assert_eq!(header(&headers, "content-length"), Some("0"));
     assert!(body.is_empty());
+    // Legacy mixed scope is rejected; absent scope defaults to name.
+    let (status, headers, body) = get(&app, "/_search?__mirador=search&q=needle&scope=all").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        header(&headers, "content-type"),
+        Some("application/json; charset=utf-8")
+    );
+    assert_eq!(body_text(&body), "{\"error\":\"invalid_scope\"}");
     let (status, headers, body) = get(&app, "/_search?__mirador=search").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(
@@ -273,6 +281,82 @@ async fn route_methods_real_file_precedence_and_405_shapes() {
     assert_eq!(header(&headers, "cache-control"), Some("no-store"));
     assert_eq!(header(&headers, "x-content-type-options"), Some("nosniff"));
     assert_eq!(body_text(&body), "{\"error\":\"empty_query\"}");
+
+    // Content scope emits one line item per matched physical line: kind=line,
+    // complete displayed text, first-match href and locate=true (unlimited
+    // --max-preview in this state). There are no entry-group fields.
+    let (status, headers, body) = get(
+        &app,
+        "/_search?__mirador=search&q=sec08docneedle&scope=content",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        header(&headers, "content-type"),
+        Some("application/x-ndjson; charset=utf-8")
+    );
+    let events: Vec<serde_json::Value> = body_text(&body)
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("ndjson event"))
+        .collect();
+    let line_hit = events
+        .iter()
+        .find(|event| event["type"] == "hit")
+        .unwrap_or_else(|| panic!("missing content line hit: {}", body_text(&body)));
+    let item = &line_hit["item"];
+    assert_eq!(item["kind"], "line");
+    assert_eq!(item["path"], "doc.md");
+    assert_eq!(item["line"], 3);
+    assert_eq!(item["text"], "sec08docneedle");
+    assert_eq!(item["href"], "/doc.md?raw=1#L3C1-14");
+    assert_eq!(item["locate"], true);
+    assert!(item.get("pathMatch").is_none());
+    assert!(item.get("lineCount").is_none());
+    assert!(item.get("lines").is_none());
+    assert_eq!(
+        events.last().map(|event| event["type"].clone()),
+        Some(serde_json::json!("done")),
+        "{}",
+        body_text(&body)
+    );
+
+    // The removed 100-char query limit is gone: >100-char queries validate and
+    // stream (GET and HEAD) and never answer query_too_long.
+    for length in [100usize, 101, 200] {
+        let query = "q".repeat(length);
+        let uri = format!("/_search?__mirador=search&q={query}&scope=content");
+        let (status, headers, body) = get(&app, &uri).await;
+        assert_eq!(status, StatusCode::OK, "long query {length}");
+        assert_eq!(
+            header(&headers, "content-type"),
+            Some("application/x-ndjson; charset=utf-8"),
+            "long query {length}"
+        );
+        let text = body_text(&body);
+        assert!(!text.contains("query_too_long"), "long query {length}");
+        let events: Vec<serde_json::Value> = text
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("ndjson event"))
+            .collect();
+        assert_eq!(
+            events.last().map(|event| event["type"].clone()),
+            Some(serde_json::json!("done")),
+            "long query {length}: {text}"
+        );
+        let (status, headers, body) = request(app.clone(), Method::HEAD, &uri, &[], None).await;
+        assert_eq!(status, StatusCode::OK, "long query {length} HEAD");
+        assert_eq!(
+            header(&headers, "content-type"),
+            Some("application/x-ndjson; charset=utf-8"),
+            "long query {length} HEAD"
+        );
+        assert_eq!(
+            header(&headers, "content-length"),
+            Some("0"),
+            "long query {length} HEAD"
+        );
+        assert!(body.is_empty(), "long query {length} HEAD");
+    }
 
     // `/_format` and `/_archive` use `any(...)` and implement their own 405
     // responses (plain text, no greeting shell), while unmarked requests fall

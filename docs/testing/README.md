@@ -10,7 +10,7 @@
 | 功能集成 | `tests/integration/<category>/<subcategory>.mjs` | 真实二进制、真实配置目录、真实 PTY/HTTP/浏览器、真实 Worker/行定位/导出等 |
 | 工程门禁 | `tests/run-all.sh` 与 CI | typecheck、fmt、clippy、cargo test、功能追踪、文档链接、CSS/JS 基线、代码规模、依赖审计、基线探针、性能、产物冒烟 |
 
-跨层静态契约集中在 [`tests/check-source-contracts.mjs`](../../tests/check-source-contracts.mjs)（Wave 4.6 A7 收敛后 **69 项检查**）：只保留行为测试难以稳定观察的真实计时/尺寸常量、安全/CSP 与内部标记边界、资源嵌入/构建接线与样式表级联顺序、旧内核回退（`@supports`/打印）、单一来源委托、服务端模块依赖门禁（ARCH）与少量行为测试覆盖不到的固定文案。行为可观测的页面 DOM/HTTP/导出/文案改由 Rust 行为测试、Node 纯函数行为断言（`tests/integration/export/_web-pure.mjs`、`tests/integration/plugins/_format-09-pure.mjs`）与真实 Chrome 集成覆盖；私有签名、实现表达式、压缩产物匹配与重复覆盖原则上不再进入契约；剩余少量跨层接线/公式断言（MED-02 host、`app.ts` 共享运行时、PLG-08 超时公式、SRC-04 防抖、EXP-03 表格运行时、UI-10 运行时装配）与 `ui_12_shell_contract.rs` 源码级契约已在 [`tests/README.md`](../../tests/README.md) 逐项登记为 accepted-boundary。UI shell 的 authored CSS 规则断言（`tests/unit/ui/shell/`）与 `app_css()` 压缩规则断言（`ui_06`/`ui_09`/`ui_10`/`ui_12`）作为 accepted-boundary 保留，边界与理由见 [`tests/README.md`](../../tests/README.md)；集成 harness 的 `instances --json`/运行记录/settings-link/停止文件协议边界同样见该文件「测试支持与协议边界」。
+跨层静态契约集中在 [`tests/check-source-contracts.mjs`](../../tests/check-source-contracts.mjs)（Wave 4.6 A7 收敛后 **72 项检查**）：只保留行为测试难以稳定观察的真实计时/尺寸常量、安全/CSP 与内部标记边界、资源嵌入/构建接线与样式表级联顺序、旧内核回退（`@supports`/打印）、单一来源委托、服务端模块依赖门禁（ARCH）与少量行为测试覆盖不到的固定文案。行为可观测的页面 DOM/HTTP/导出/文案改由 Rust 行为测试、Node 纯函数行为断言（`tests/integration/export/_web-pure.mjs`、`tests/integration/plugins/_format-09-pure.mjs`）与真实 Chrome 集成覆盖；私有签名、实现表达式、压缩产物匹配与重复覆盖原则上不再进入契约；剩余少量跨层接线/公式断言（MED-02 host、`app.ts` 共享运行时、PLG-08 超时公式、SRC-04 防抖、EXP-03 表格运行时、UI-10 运行时装配）与 `ui_12_shell_contract.rs` 源码级契约已在 [`tests/README.md`](../../tests/README.md) 逐项登记为 accepted-boundary。UI shell 的 authored CSS 规则断言（`tests/unit/ui/shell/`）与 `app_css()` 压缩规则断言（`ui_06`/`ui_09`/`ui_10`/`ui_12`）作为 accepted-boundary 保留，边界与理由见 [`tests/README.md`](../../tests/README.md)；集成 harness 的 `instances --json`/运行记录/settings-link/停止文件协议边界同样见该文件「测试支持与协议边界」。
 
 每个功能点必须有：规范 `docs/features/<category>/<subcategory>/<ID>.md`、夹具 `tests/fixtures/<category>/<subcategory>/<ID>/`、单元模块、集成场景。`node tests/check-feature-map.mjs` 会校验四者一一对应并生成功能目录。
 
@@ -265,6 +265,11 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 
 - 报告：[`reports/2027-01-01-search-jump-and-switch.md`](reports/2027-01-01-search-jump-and-switch.md)
 - 证据：[`evidence/2027-01-01/search-jump-and-switch/`](evidence/2027-01-01/search-jump-and-switch/)（已批准原型 2 套 + 实现后 7 张 / 8 项检查、文案清单、全量摘要、性能日志）
+2027-01-01 行级流式搜索 + JetBrains 行布局 + 搜索记录保留（单一 NDJSON 流式 API；内容=行级 hit（完整物理行、`locate`、walk/行升序、无限长/2MiB/200 行/240 片段/query_too_long 全删、大文本分块解码）；超 `--max-preview` 行 `locate:false` 打开普通文件页不定位、轻量页保持现状；名称范围不变；两范围窗口化（flat 行/`gs-name-row`、行高 44/48、视口±6+选中行、DOM 恒定、`overflow-anchor:none`、rAF 合并、数据快照恢复不重搜）；无遮罩/无停止按钮、点结果即中断、部分失败保留+重试整体重来；`ALL LOCAL CHECKS PASSED`；Rust 670 passed / 0 failed / 1 ignored；96 features / 10,867 assertions；源码契约 72；分支行 1700；文档链接 3162（最终；全量时刻 3258）；生产 204/测试 305/函数 2527；全量 274s/3 jobs；证据 45 项检查 / 34 张）：
+
+- 报告：[`reports/2027-01-01-search-line-streaming.md`](reports/2027-01-01-search-line-streaming.md)
+- 证据：[`evidence/2027-01-01/search-line-streaming/`](evidence/2027-01-01/search-line-streaming/)（已批准原型 9 张 + 实现后 34 张 / 45 项检查、文案清单、压测日志、全量摘要）
+
 ## 旧文档与旧测试
 
 本轮的旧文档（历史 ADR、研究、发布说明、旧手册/参考/报告/证据）与旧测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）已在新规范、新夹具、新单元测试与新集成测试全部通过后删除；Git 历史保留追溯。当前仓库只保留新功能台账与工程门禁所需的文档；不再维护旧编号和旧测试命令。

@@ -13,7 +13,7 @@
 - 下载：仅轻量模式显示下载动作，普通源码无下载按钮但 `?download=1` 可用。
 - 轻量与分块：轻量源码页不挂 `source`/`minimap` 岛、无 `L` 锚点、无查找面板/按钮，动作仅复制 + 下载；分块源码页无服务端锚点、由客户端懒生成 gutter，`filetools`/`source`/`minimap` 岛照常挂载。
 - minimap 与滚动条：`.minimap` canvas + `.minimap-view` + `.card-scrollbar`、tile 缓存、点击/拖动/滚轮/轨道点击与轨道滑块拖动定位 `.content-card`、900ms 淡出、ResizeObserver、主题/高亮/格式化重绑、直接改 `data-palette` 与 UI 切色板/主题均重绘（纯文本颜色随色板；高亮 token 固定 `--hl-*`）、≤900 隐藏、轻量不挂、无 canvas context 移除、aria-hidden、不与回顶/内容重叠。
-- 行定位：小源码 gutter 锚点、分块懒生成 gutter 与滚动到目标、目标高亮条、普通行居中/超高软换行行顶部对齐、hashchange、越界/非数字忽略、格式化视图切换。
+- 行定位：小源码 gutter 锚点、分块懒生成 gutter 与滚动到目标、目标高亮条、普通行居中/超高软换行行顶部对齐、hashchange、越界/非数字忽略、格式化视图切换；搜索内容行（未超 `--max-preview`）沿用同一范围/超高行定位，超限搜索行打开普通文件页、不定位（SRC-03/BRW-10）。
 
 ## 夹具文件
 

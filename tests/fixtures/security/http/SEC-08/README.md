@@ -9,7 +9,7 @@
 
 ## 覆盖分支
 
-- GET/HEAD/POST/OPTIONS 对 `/search`（普通文件路径/fallback 405）、`/_nav`、`/_search`（含 HEAD 的 `Content-Length: 0` 与 400 JSON 头）、`/_assets`、`/_format`、`/_archive` 与 fallback 的行为：框架 405（`Allow: GET,HEAD`、空 body、无安全/缓存头）与自有 405（`text/plain` + `no-store`/`nosniff`，或 HTML 错误页）差异。
+- GET/HEAD/POST/OPTIONS 对 `/search`（普通文件路径/fallback 405）、`/_nav`、`/_search`（GET 成功为 NDJSON 流：名称 `kind=file|dir`、内容行级 `kind="line"` 含 `text`/`href`/`locate`；无查询长度上限/无 `query_too_long`，400 仅 `empty_query`/`invalid_query`/`invalid_scope`；HEAD 成功为 NDJSON 头、错误为 400 JSON 头，均 `Content-Length: 0`）、`/_assets`、`/_format`、`/_archive` 与 fallback 的行为：框架 405（`Allow: GET,HEAD`、空 body、无安全/缓存头）与自有 405（`text/plain` + `no-store`/`nosniff`，或 HTML 错误页）差异。
 - 400（坏百分号编码、NUL、反斜杠、坏归档路径、表单/JSON 体）、401（错误密码 JSON）、403（路径穿越）、404（缺失、文件带尾斜杠）、405、410（目录 zip 单次 token）、413（解锁请求体过大、文件夹打包超限）、422（系统格式化器失败 JSON）、500（导航时 root 不可读）。
 - 响应头矩阵：页面/raw/下载/子资源/HTML 原字节文档/JSON/纯文本/资产 `immutable`/301 无 Cache-Control/303 设置交换/Content-Disposition ASCII+RFC5987+CRLF 与引号注入/Content-Length 与 HEAD 保留头。
 - 压缩：gzip/br/identity/Vary、<32 字节小响应、图片不压缩、SVG 压缩例外、HEAD、错误页、主 origin HTML 与设置 origin。

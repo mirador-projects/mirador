@@ -73,8 +73,8 @@ pub(super) fn json_response(status: StatusCode, body: serde_json::Value) -> Resp
 
 /// A HEAD response for a JSON endpoint: the JSON content type with the same
 /// `no-store` / `nosniff` headers, an empty body and `Content-Length: 0`.
-/// Search HEAD validates the query but must not start a scan, so it never
-/// computes the GET body length.
+/// The search endpoint uses it for its JSON error envelopes (validation
+/// failures) so HEAD mirrors what GET would return.
 pub(super) fn json_head_response(status: StatusCode) -> Response {
     Response::builder()
         .status(status)
@@ -84,6 +84,21 @@ pub(super) fn json_head_response(status: StatusCode) -> Response {
         .header(NOSNIFF_HEADER, NOSNIFF)
         .body(Body::empty())
         .expect("json head response has valid headers")
+}
+
+/// A HEAD response for the search NDJSON stream: the stream content type with
+/// `no-store` / `nosniff`, an empty body and `Content-Length: 0`. HEAD
+/// validates the query and scope but must not start a scan, so there is no
+/// content length to compute for the stream.
+pub(super) fn ndjson_head_response(status: StatusCode) -> Response {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/x-ndjson; charset=utf-8")
+        .header(header::CONTENT_LENGTH, "0")
+        .header(header::CACHE_CONTROL, NO_STORE)
+        .header(NOSNIFF_HEADER, NOSNIFF)
+        .body(Body::empty())
+        .expect("ndjson head response has valid headers")
 }
 
 /// An empty body (`204 No Content`). A 204 must not carry `Content-Length`

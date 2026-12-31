@@ -11,7 +11,7 @@ integration: tests/integration/delivery/quality.mjs
 
 源码页性能预算由 `tests/perf-source.mjs` 用真实 release 二进制、真实 Chrome 与真实大文件运行：100KB 文本、1MB 文本、10MB 文本、1MB Rust，分别记录加载/渲染时间并设宽松上界（只拦平方级/整篇同步高亮类退化）；临时大文件在系统临时目录生成，用完删除。功能与性能结果不写入仓库。
 
-全局搜索（BRW-10/11/12）的独立基准为 `tests/perf-search.mjs`（真实 release 二进制、三根临时目录：1,000+ 文件完整扫描含隐藏/生成目录与目录命中、5,200 文件触发 5,000 文件预算、120 文件三页分页；覆盖名称范围全局排序/偏移分页、内容范围仅内容命中/walk 分页与 `all` 兼容；记录冷/暖耗时、`stop`、`scannedFiles` 与路径-only 2 MiB 行为；不接入 `run-all.sh`/CI，结果写入报告）。
+全局搜索（BRW-10/11/12）的独立压测基准为 `tests/perf-search.mjs`（真实 release 二进制、临时根：`small`（1,006 普通文件、268 条内容行命中、`progress` 500/1000）含隐藏/生成目录、>2 MiB 文件命中与 2 MiB 之后命中、260 行多行文件不截断与 `node_modules` 目录命中；`many` 5,200 文件全量行级流；覆盖行级 NDJSON item/事件字段、无搜索侧限制（查询/文件/行数/片段）、无自动停（5,200 行 hit 不截断）、`progress`（每 500 普通文件）到达耗时曲线、首条延迟/总耗时、客户端中止后的中断响应与服务端恢复、内存/RSS、空查询 400 与 `scope=all`→`invalid_scope`；不接入 `run-all.sh`/CI，结果写入报告）。
 
 功能测试基础设施：
 

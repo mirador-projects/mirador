@@ -47,12 +47,12 @@ integration: tests/integration/security/boundary.mjs
 | 根内 symlink | 根内文件/目录链接 | 200 并读取当前根内目标 | 单元 + 集成（Unix） |
 | 编码分隔与非法 URL | `/文档%2Fdoc.md`、`/文档/%FF`、`/文档/sub%5Cchild.md`、`/文档/doc.md%00.png` | 前者等价 `/文档/doc.md`；其余 400「地址格式不正确」 | 单元 + 集成 |
 | 文件尾斜杠 | `/文档/doc.md/` | 404 | 单元 |
-| origin 端点多根 | `/_nav?__mirador=nav`、`/_archive?__mirador=archive`（GET/POST）、`/unknown/_nav`、`/unknown/_archive`；`/_search?__mirador=search&q=...` 与 `/unknown/_search?...` | 404（带无根错误页）；不回退默认根；`/_search` GET/HEAD 404 且无 `items`、POST 框架 405（与 origin `_nav` 一致） | 单元 + 集成 |
+| origin 端点多根 | `/_nav?__mirador=nav`、`/_archive?__mirador=archive`（GET/POST）、`/unknown/_nav`、`/unknown/_archive`；`/_search?__mirador=search&q=...` 与 `/unknown/_search?...` | 404（带无根错误页）；不回退默认根；`/_search` GET/HEAD 404 且无搜索流事件、POST 框架 405（与 origin `_nav` 一致） | 单元 + 集成 |
 | 根作用域 nav | `/文档/_nav?__mirador=nav`、`&active=sub/child.md`、`&dir=sub` | 200 JSON；`root=="文档"`；节点 `href` 带 `/文档/`、`path` 相对；active 展开脊柱；lazy `dir` 根内相对；目录节点无 `href` | 单元 + 集成 |
-| 根作用域 search | `/文档/_search?__mirador=search&q=...`；根含真实 `_search` 文件/目录 | 200 JSON，只搜当前根、`href` 带 `/文档/` 前缀；无/错 marker 与尾斜杠按普通文件/目录；正确 marker 端点优先 | 单元 + 集成 |
+| 根作用域 search | `/文档/_search?__mirador=search&q=...`；根含真实 `_search` 文件/目录 | 200 `application/x-ndjson; charset=utf-8` 单条流，只搜当前根、`href` 带 `/文档/` 前缀；无/错 marker 与尾斜杠按普通文件/目录；正确 marker 端点优先 | 单元 + 集成 |
 | nav 非法 `dir` | `/文档/_nav?__mirador=nav&dir=..`、`dir=../other`、`dir=/etc` | 404「目录不存在」；不泄漏 | 单元 + 集成 |
 | 根作用域 archive | `/<name>/_archive?__mirador=archive` GET/POST | GET 405 文本；POST 解锁 JSON/303；无/错 marker 委托普通文件 | 单元 + 集成 |
-| 真实文件优先 | 根含真实 `_nav`/`_search`/`_archive` 文件 | 无/错 marker 返回真实文件；正确 marker 命中端点（nav JSON / search JSON / archive 405/400） | 单元 + 集成 |
+| 真实文件优先 | 根含真实 `_nav`/`_search`/`_archive` 文件 | 无/错 marker 返回真实文件；正确 marker 命中端点（nav JSON / search NDJSON 流 / archive 405/400） | 单元 + 集成 |
 | 真实目录优先 | 根含真实 `_nav/`、`_archive/` 目录 | 无 marker 301 到目录并列出；`/…/_nav/`、`/…/_archive/` 忽略 marker 列目录；`/…/_nav?marker` 仍命中 nav 端点 | 单元 + 集成 |
 | origin 资产 | `/_assets/app.css?__mirador=asset`、根内 `/<name>/_assets/...` | 前者 200 CSS + immutable；后者普通路径 404；根页/选择页引用 `/_assets` 无前缀 | 单元 + 集成 |
 | origin 格式化 | `/_format?__mirador=format` GET / POST 坏 JSON；`/<name>/_format?__mirador=format` | 405 文本 / 400「请求格式不正确」；根内是普通文件路径（真实文件可返回/404） | 单元 + 集成 |
@@ -86,7 +86,7 @@ integration: tests/integration/security/boundary.mjs
 - 归档解锁隔离只按根名作用域：两个根名共享同一物理目录时授权仍彼此独立；同一根内同一物理归档的嵌套路径共享该根的授权（符合 ARC-05）。Referer 只用于会话复用/刷新判定，Cookie 会话与密码校验才是安全边界。
 - 一次性 token 的根绑定按根名与根内 `rel` 精确匹配；跨根/跨 `rel` 的不匹配请求不消耗 token（不会让合法下载失效），匹配使用后立即删除；过期与容量淘汰以 `ZIP_TOKEN_TTL`/`MAX_ZIP_TOKENS` 为准（见 BRW-05/EXP-05）。
 - `/_assets/<name>` 只对白名单资产名注册内部路由；根内同名文件（`/<name>/_assets/...`）是普通路径，不提供嵌入资产。`/_format` 同样只在 origin 级；`/<name>/_format` 上的 `__mirador=format` 被忽略。
-- 多根 origin `/_search` 与 origin `/_nav` 一样注册为 `get(...)`：GET/HEAD 未命中标记时回退普通文件/未知根 404；非 GET/HEAD 由 axum MethodRouter 直接返回 405 空 body（不是未知根 HTML 错误页）。搜索扫描/预算/编码细节见 BRW-10。
+- 多根 origin `/_search` 与 origin `/_nav` 一样注册为 `get(...)`：GET/HEAD 未命中标记时回退普通文件/未知根 404；非 GET/HEAD 由 axum MethodRouter 直接返回 405 空 body（不是未知根 HTML 错误页）。搜索流式事件/无自动停/编码细节见 BRW-10。
 - 选择页当前由 UI-13 负责最终视觉/响应式/tooltip；本规范只固定独立文档、标题、`data-page="roots"`、根链接集合与顺序、按需 origin 资产等稳定事实，不对卡片内部样式或额外 data 属性做断言。
 - 客户端壳（`applyPage` 根上下文更新、`fallbackPayload` 去前缀、`nav.tsx` 端点与展开命名空间、点击主页整页导航）由 BRW-09 的浏览器场景与 UI-12/UI-13 覆盖；本规范以服务端 HTTP 契约为主。
 - 真实 Windows 盘符单字母歧义（`a:/abs` 按盘符路径解析）属于 CLI 取值规则（RUN-11），不在本功能点的路由测试中伪造真实盘符。

@@ -1,101 +1,107 @@
-//! Deterministic scan core for global search.
+//! Deterministic streaming scan core for global search.
 //!
-//! A page walks `WalkDir::new(root).follow_links(false).sort_by_file_name()`,
-//! yields path and content hits, applies the fixed budgets and sorts the
-//! collected entries. The walk covers every real directory (no name-based
-//! skip list) and yields directory hits as well as file hits. Symbolic links,
-//! archives, binary/media/oversized files and special entries (FIFO, socket,
-//! device) match by path only and are never read. Pagination resumes by
-//! skipping walk entries, so the skipped prefix is neither re-read nor
-//! charged to the page's budgets. `content_only` pages keep the same walk and
-//! budgets but only return files with content matches (no directories and no
-//! path-only hits). The name scope instead walks the whole tree without
-//! reading file content, ranks path matches globally and pages by offset.
-//! The HTTP handler passes [`SearchBudget::default`]; unit tests inject small
-//! budgets through the same public functions.
+//! One request walks `WalkDir::new(root).follow_links(false).sort_by_file_name()`
+//! to its natural end and streams every hit through a [`StreamSink`]: there is
+//! no file/time budget, no page limit, no per-file line cap and no automatic
+//! stop. The walk covers every real directory (no name-based skip list).
+//! Symbolic links, archives, binary/media/oversized files and special entries
+//! (FIFO, socket, device) match by path only and are never read. The content
+//! scope streams one hit per matched physical line, in walk order and
+//! ascending line order within a file, as soon as each line is decoded; lines
+//! keep their complete displayed text and files of any size are decoded in
+//! chunks (see [`text`]). The name scope walks the whole tree without reading
+//! file content and emits the globally ranked entries once the walk is done
+//! (basename tier, depth, lowercased path, original path). The only stop
+//! conditions are the natural end of the walk and a sink that asks to stop
+//! (client disconnected).
 
 use std::path::{Component, Path};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use walkdir::WalkDir;
 
 use crate::file_types::{self, FileClass};
 
+use super::PROGRESS_EVERY_FILES;
 use super::snippet;
 use super::text;
-use super::{MAX_FILES_SCANNED, MAX_LINES_PER_FILE, MAX_RESULT_FILES, TIME_BUDGET_MS};
 
-/// Why a page stopped before the walk ended.
+/// Receiver of streamed scan results.
 ///
-/// `Results` means the page is full and more hits remain (the next page
-/// resumes after the last returned hit); `Files`/`Time` mean the page's own
-/// budget ran out. `Complete` means the walk reached its natural end.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StopReason {
-    Complete,
-    Results,
-    Files,
-    Time,
-}
-
-impl StopReason {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Complete => "complete",
-            Self::Results => "results",
-            Self::Files => "files",
-            Self::Time => "time",
-        }
+/// Implementations return `false` to stop the scan (the client is gone);
+/// [`StreamSink::stopped`] lets a scan notice a closed connection at every
+/// walk entry and before every emitted line even when no event is being sent.
+pub trait StreamSink {
+    /// Deliver one hit (a name entry or one content line) in scope order;
+    /// `false` stops the scan.
+    fn hit(&mut self, hit: &StreamHit) -> bool;
+    /// Heartbeat after every [`PROGRESS_EVERY_FILES`] ordinary files; `false` stops.
+    fn progress(&mut self, scanned_files: usize) -> bool;
+    /// True once the client is gone; checked at every walk entry and line.
+    fn stopped(&self) -> bool {
+        false
     }
 }
 
-/// Fixed scan budgets; [`SearchBudget::default`] uses the product constants.
+/// What one stream did before it ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SearchBudget {
-    pub max_files_scanned: usize,
-    pub time_budget: Duration,
-    pub max_result_files: usize,
+pub struct StreamSummary {
+    /// True only when the walk reached its natural end; false when the sink
+    /// or the client stopped the scan early.
+    pub complete: bool,
+    /// Ordinary files actually inspected (including binary/undecodable files
+    /// whose content was skipped); directories, links and special files are
+    /// never counted (they only contribute path matches).
+    pub scanned_files: usize,
+    pub took_ms: u64,
 }
 
-impl Default for SearchBudget {
-    fn default() -> Self {
-        Self {
-            max_files_scanned: MAX_FILES_SCANNED,
-            time_budget: Duration::from_millis(TIME_BUDGET_MS),
-            max_result_files: MAX_RESULT_FILES,
-        }
-    }
-}
-
-/// One matched content line.
+/// A hit delivered by a scan: either a name-scope file/directory row or one
+/// content-scope matched physical line.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScanLine {
-    /// Physical line number, 1-based.
-    pub line: usize,
-    pub text: String,
-    /// First match char span in the displayed physical line (0-based, end
-    /// exclusive), including whitespace trimmed from the start before matching.
-    pub match_start: usize,
-    pub match_end: usize,
+pub enum StreamHit {
+    /// A file or directory row in the name scope (`kind` = `file`/`dir`).
+    Entry(ScanHit),
+    /// One matched physical line in the content scope (`kind` = `line`).
+    Line(LineHit),
 }
 
-/// One matching file, in final response order.
+/// One matching file or directory row in the name scope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanHit {
     /// Root-relative path with `/` separators.
     pub path: String,
     /// Whether this hit is a real directory (name/path match only).
     pub kind: HitKind,
+    /// Always true: the name scope only emits entries whose path matched.
     pub path_match: bool,
-    /// File class deciding the line-link form (`Html`/`Xhtml` use `?raw=1`).
-    pub class: FileClass,
-    /// All matched content lines, including lines beyond the returned ones.
-    pub line_count: usize,
-    /// Up to [`MAX_LINES_PER_FILE`] snippets in ascending line order.
-    pub lines: Vec<ScanLine>,
 }
 
-/// Kind of a search hit: an ordinary file row or a directory row. The walk
+/// One matched content line in the content scope.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineHit {
+    /// Root-relative path with `/` separators.
+    pub path: String,
+    /// File class deciding the line-link form (`Html`/`Xhtml`/`Markdown` use
+    /// `?raw=1`).
+    pub class: FileClass,
+    /// Physical line number, 1-based.
+    pub line: usize,
+    /// Complete displayed physical line: split on `\n`, trailing `\r` removed,
+    /// leading whitespace and the full text preserved (never trimmed or
+    /// truncated).
+    pub text: String,
+    /// First match char span in the displayed line (0-based, end exclusive),
+    /// including leading whitespace.
+    pub match_start: usize,
+    pub match_end: usize,
+    /// False when the file exceeds `--max-preview` (then the line links to the
+    /// ordinary file page and does not locate); true otherwise (`--max-preview=0`
+    /// means unlimited, so always true).
+    pub locate: bool,
+}
+
+/// Kind of a name-scope hit: an ordinary file row or a directory row. The walk
 /// never enters archives, symlink targets or special files, so every hit is a
 /// real entry directly below the current root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,288 +119,135 @@ impl HitKind {
     }
 }
 
-/// Result of one scan page.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScanOutcome {
-    pub items: Vec<ScanHit>,
-    /// True only when this page stopped on the per-page file/time budget.
-    /// A full page (`stop == Results`) is not partial: the rest is reachable
-    /// through `next_skip`. Kept as a diagnostic; the UI does not use it.
-    pub partial: bool,
-    pub stop: StopReason,
-    /// Walk entries the next page must skip to continue after this page.
-    /// `None` when the walk is complete or when a stopped page consumed no
-    /// entry at all (a non-advancing cursor would loop forever).
-    pub next_skip: Option<usize>,
-    /// Ordinary files actually inspected (including binary/oversized/undecodable
-    /// files whose content was skipped); directories, links and special files
-    /// are never counted (they only contribute path matches). Only files on
-    /// this page count; the skipped prefix is free and lookahead files examined
-    /// before a full page are charged here.
-    pub scanned_files: usize,
-    pub took_ms: u64,
-}
-
-/// Scan the first page of `root` for `query` and return bounded, sorted results.
+/// Stream the content scope of `root` for `query`.
 ///
-/// `query` is trimmed defensively; the handler validates it before calling.
-/// An empty query returns an empty complete result.
-pub fn scan_root(root: &Path, query: &str, budget: &SearchBudget) -> ScanOutcome {
-    scan_root_page(root, query, budget, 0)
-}
-
-/// Scan one page of `root` for `query`, resuming after the first
-/// `resume_entries` walk entries the walker yields.
-///
-/// The skipped prefix is not read and does not consume the page's file or
-/// time budget; the page gets a fresh budget. `resume_entries` is the
-/// `next_skip` of the previous page (0 for the first page).
-pub fn scan_root_page(
+/// Emits one [`LineHit`] per matched physical line of every ordinary text file
+/// in walk order (the walk is sorted by file name at each level) and ascending
+/// line order within a file; directories, path-only hits, links and special
+/// entries are absent. Each file is decoded in chunks and hits are emitted as
+/// soon as a line matches. There is no query length, file size, line count or
+/// line length limit: `max_preview` only decides whether lines can be located
+/// (`locate = false` when `max_preview > 0 && size > max_preview`; `0` means
+/// unlimited). No budget, no page limit and no automatic stop: the scan ends
+/// at the natural end of the walk or when the sink/client stops it. `query` is
+/// trimmed defensively; an empty query emits nothing and reports a complete
+/// scan with zero scanned files.
+pub fn stream_content(
     root: &Path,
     query: &str,
-    budget: &SearchBudget,
-    resume_entries: usize,
-) -> ScanOutcome {
-    scan_walk_page(root, query, budget, resume_entries, false)
-}
-
-/// Scan one content-only page: the same walk, budgets, cursor skip and
-/// lookahead as [`scan_root_page`], but only ordinary files with at least one
-/// matched content line are returned. Directories and path-only files are
-/// skipped (they still occupy walk entries for cursor resumption), and page
-/// ordering is by lowercased path (there is no path-match section).
-pub fn scan_content_page(
-    root: &Path,
-    query: &str,
-    budget: &SearchBudget,
-    resume_entries: usize,
-) -> ScanOutcome {
-    scan_walk_page(root, query, budget, resume_entries, true)
-}
-
-fn scan_walk_page(
-    root: &Path,
-    query: &str,
-    budget: &SearchBudget,
-    resume_entries: usize,
-    content_only: bool,
-) -> ScanOutcome {
+    max_preview: u64,
+    sink: &mut dyn StreamSink,
+) -> StreamSummary {
     let started = Instant::now();
     let query_lower = query.trim().to_lowercase();
-    let mut items: Vec<ScanHit> = Vec::new();
     let mut scanned_files = 0usize;
-    let mut stop = StopReason::Complete;
-    // Entries consumed on this page (after the skipped prefix).
-    let mut page_entries = 0usize;
-    // Global entry count just after the last hit pushed on this page; the
-    // next page skips through it so the lookahead hit is returned exactly once.
-    let mut last_hit_end: Option<usize> = None;
-    if !query_lower.is_empty() {
-        let walker = WalkDir::new(root)
-            .follow_links(false)
-            .sort_by_file_name()
-            .into_iter();
-        for (index, item) in walker.enumerate() {
-            if index < resume_entries {
-                continue;
-            }
-            let Ok(entry) = item else {
-                // Walk errors still occupy an entry slot so the next page
-                // resumes at the same place.
-                page_entries += 1;
-                continue;
-            };
-            // Budgets are checked at the start of every entry on this page: a
-            // reached file or time budget stops before consuming the current
-            // entry (the next page starts there); reaching the limit on the
-            // last entry finishes natural traversal and stays `complete`.
-            if scanned_files >= budget.max_files_scanned {
-                stop = StopReason::Files;
-                break;
-            }
-            if started.elapsed() >= budget.time_budget {
-                stop = StopReason::Time;
-                break;
-            }
-            page_entries += 1;
-            // The root itself is never a hit and is not counted as a file.
-            if entry.depth() == 0 {
-                continue;
-            }
-            let file_type = entry.file_type();
-            // Only ordinary files are read and counted against the scan budget;
-            // directories, symlinks and special entries match by path only.
-            let regular = file_type.is_file();
-            if regular {
-                scanned_files += 1;
-            }
-            let Some(rel) = relative_path(root, entry.path()) else {
-                continue;
-            };
-            let name = rel.rsplit('/').next().unwrap_or("");
-            let class = file_types::class_for_name(name);
-            let path_match = rel.to_lowercase().contains(&query_lower);
-            if file_type.is_dir() {
-                // Content-scope pages never return directory rows.
-                if content_only {
-                    continue;
-                }
-                // Directories are hits by name/path only: no content, no
-                // content lines and no symlink traversal.
-                if !path_match {
-                    continue;
-                }
-                if items.len() >= budget.max_result_files {
-                    stop = StopReason::Results;
-                    break;
-                }
-                items.push(ScanHit {
-                    path: rel,
-                    kind: HitKind::Dir,
-                    path_match: true,
-                    class,
-                    line_count: 0,
-                    lines: Vec::new(),
-                });
-                last_hit_end = Some(index + 1);
-                continue;
-            }
-            let (line_count, lines) = if regular {
-                match text::read_text(entry.path(), class) {
-                    Some(content) => scan_content(&content, &query_lower),
-                    None => (0, Vec::new()),
-                }
-            } else {
-                // Symlinks (never followed) and special entries (FIFO, socket,
-                // device) are ordinary file rows on the directory page; search
-                // matches their names/paths only and never reads them.
-                (0, Vec::new())
-            };
-            if content_only {
-                // Content scope: only files with matched content lines; a
-                // symlink or special entry never has content.
-                if !regular || line_count == 0 {
-                    continue;
-                }
-            } else if !path_match && line_count == 0 {
-                continue;
-            }
-            if items.len() >= budget.max_result_files {
-                stop = StopReason::Results;
-                break;
-            }
-            items.push(ScanHit {
-                path: rel,
-                kind: HitKind::File,
-                path_match,
-                class,
-                line_count,
-                lines,
-            });
-            last_hit_end = Some(index + 1);
-        }
-    }
-    let next_skip = next_walk_skip(stop, last_hit_end, resume_entries, page_entries);
-    sort_walk_items(&mut items, content_only);
-    ScanOutcome {
-        items,
-        partial: matches!(stop, StopReason::Files | StopReason::Time),
-        stop,
-        next_skip,
-        scanned_files,
-        took_ms: started.elapsed().as_millis() as u64,
-    }
-}
-
-/// Walk position the next page resumes at, or `None` when the walk is done
-/// or already unreachable. See the caller for why a budget that expires before
-/// any entry is consumed cannot advance.
-fn next_walk_skip(
-    stop: StopReason,
-    last_hit_end: Option<usize>,
-    resume_entries: usize,
-    page_entries: usize,
-) -> Option<usize> {
-    match stop {
-        StopReason::Complete => None,
-        // Resume after the last returned hit, so the lookahead hit is returned
-        // first on the next page. With a zero result cap no hit is ever
-        // returned, so consume the lookahead entry to make progress.
-        StopReason::Results => Some(last_hit_end.unwrap_or(resume_entries + page_entries)),
-        // Resume at the first entry not processed on this page.
-        StopReason::Files | StopReason::Time => {
-            let position = resume_entries + page_entries;
-            (position > resume_entries).then_some(position)
-        }
-    }
-}
-
-/// Sort one walk page: path order only for content-only pages, otherwise path
-/// matches before content-only hits and then path order.
-fn sort_walk_items(items: &mut [ScanHit], content_only: bool) {
-    items.sort_by(|left, right| {
-        let path_order = left
-            .path
-            .to_lowercase()
-            .cmp(&right.path.to_lowercase())
-            .then_with(|| left.path.cmp(&right.path));
-        if content_only {
-            path_order
-        } else {
-            right.path_match.cmp(&left.path_match).then(path_order)
-        }
-    });
-}
-
-/// Result of one name-scope page. `next_offset` is the global rank offset the
-/// next page starts at; `None` when the walk is complete or timed out.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NameOutcome {
-    pub items: Vec<ScanHit>,
-    /// True only when the path walk hit this page's time budget before reaching
-    /// the natural end of the tree (no cursor is issued in that case).
-    pub partial: bool,
-    pub stop: StopReason,
-    pub next_offset: Option<usize>,
-    /// Ordinary files visited by the path walk (metadata only, never read).
-    pub scanned_files: usize,
-    pub took_ms: u64,
-}
-
-/// Scan one name-scope page of `root` for `query`.
-///
-/// The walk covers every real directory (same scope as the directory listing)
-/// but never reads file content. Entries whose root-relative path contains the
-/// trimmed, lowercased query are ranked globally:
-///
-/// 1. basename tier: exact match, prefix match, substring match, path-only;
-/// 2. fewer path segments first;
-/// 3. lowercased path, then original path.
-///
-/// Directories and files share one ranked list; directories match by their
-/// relative path (no trailing slash is added for matching) and never read
-/// content. The page is `offset..offset + max_result_files` of that global
-/// order; `next_offset` continues it. Unlike walk pages, there is no per-page
-/// file cap; `budget.time_budget` only guards the full-tree walk.
-pub fn scan_names_page(
-    root: &Path,
-    query: &str,
-    budget: &SearchBudget,
-    offset: usize,
-) -> NameOutcome {
-    let started = Instant::now();
-    let query_lower = query.trim().to_lowercase();
-    let mut ranked: Vec<(u8, usize, String, ScanHit)> = Vec::new();
-    let mut scanned_files = 0usize;
-    let mut timed_out = false;
+    let mut complete = true;
     if !query_lower.is_empty() {
         let walker = WalkDir::new(root)
             .follow_links(false)
             .sort_by_file_name()
             .into_iter();
         for item in walker {
-            if started.elapsed() >= budget.time_budget {
-                timed_out = true;
+            if sink.stopped() {
+                complete = false;
+                break;
+            }
+            let Ok(entry) = item else {
+                // Unreadable entries are skipped; the walk continues.
+                continue;
+            };
+            // The root itself is never a hit and is not counted as a file.
+            if entry.depth() == 0 {
+                continue;
+            }
+            // Only ordinary files are read and counted; directories, symlinks
+            // and special entries never contribute content.
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            scanned_files += 1;
+            if scanned_files.is_multiple_of(PROGRESS_EVERY_FILES) && !sink.progress(scanned_files) {
+                complete = false;
+                break;
+            }
+            let Some(rel) = relative_path(root, entry.path()) else {
+                continue;
+            };
+            let name = rel.rsplit('/').next().unwrap_or("");
+            let class = file_types::class_for_name(name);
+            // File size from the walk metadata decides the link form once for
+            // every matched line of this file; search never skips a file
+            // because of its size.
+            let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
+            let locate = max_preview == 0 || size <= max_preview;
+            let mut stopped = false;
+            text::stream_lines(entry.path(), class, &mut |line, displayed| {
+                if sink.stopped() {
+                    stopped = true;
+                    return false;
+                }
+                let Some((match_start, match_end)) = snippet::first_match(displayed, &query_lower)
+                else {
+                    return true;
+                };
+                let hit = StreamHit::Line(LineHit {
+                    path: rel.clone(),
+                    class,
+                    line,
+                    text: displayed.to_string(),
+                    match_start,
+                    match_end,
+                    locate,
+                });
+                if !sink.hit(&hit) {
+                    stopped = true;
+                    return false;
+                }
+                true
+            });
+            if stopped {
+                complete = false;
+                break;
+            }
+        }
+    }
+    StreamSummary {
+        complete,
+        scanned_files,
+        took_ms: started.elapsed().as_millis() as u64,
+    }
+}
+
+/// Stream the name scope of `root` for `query`.
+///
+/// The walk covers every real directory (same scope as the directory listing)
+/// but never reads file content. Matching entries whose root-relative path
+/// contains the trimmed, lowercased query are ranked globally and then emitted
+/// in rank order:
+///
+/// 1. basename tier: exact match, prefix match, substring match, path-only;
+/// 2. fewer path segments first;
+/// 3. lowercased path, then original path.
+///
+/// Directories and files share one ranked list; directories match by their
+/// relative path (no trailing slash is added for matching). The full ranking
+/// needs the whole tree, so hits start after the walk finishes; a client that
+/// disconnects during the walk stops at the next entry and receives nothing
+/// further. No budget, no page limit and no automatic stop.
+pub fn stream_names(root: &Path, query: &str, sink: &mut dyn StreamSink) -> StreamSummary {
+    let started = Instant::now();
+    let query_lower = query.trim().to_lowercase();
+    let mut ranked: Vec<(u8, usize, String, ScanHit)> = Vec::new();
+    let mut scanned_files = 0usize;
+    let mut complete = true;
+    if !query_lower.is_empty() {
+        let walker = WalkDir::new(root)
+            .follow_links(false)
+            .sort_by_file_name()
+            .into_iter();
+        for item in walker {
+            if sink.stopped() {
+                complete = false;
                 break;
             }
             let Ok(entry) = item else {
@@ -405,9 +258,14 @@ pub fn scan_names_page(
                 continue;
             }
             let file_type = entry.file_type();
-            let regular = file_type.is_file();
-            if regular {
+            if file_type.is_file() {
                 scanned_files += 1;
+                if scanned_files.is_multiple_of(PROGRESS_EVERY_FILES)
+                    && !sink.progress(scanned_files)
+                {
+                    complete = false;
+                    break;
+                }
             }
             let Some(rel) = relative_path(root, entry.path()) else {
                 continue;
@@ -428,7 +286,6 @@ pub fn scan_names_page(
                 3
             };
             let depth = rel.split('/').count();
-            let class = file_types::class_for_name(name);
             let kind = if file_type.is_dir() {
                 HitKind::Dir
             } else {
@@ -444,41 +301,27 @@ pub fn scan_names_page(
                     path: rel,
                     kind,
                     path_match: true,
-                    class,
-                    line_count: 0,
-                    lines: Vec::new(),
                 },
             ));
         }
     }
-    ranked.sort_by(|left, right| {
-        left.0
-            .cmp(&right.0)
-            .then_with(|| left.1.cmp(&right.1))
-            .then_with(|| left.2.cmp(&right.2))
-            .then_with(|| left.3.path.cmp(&right.3.path))
-    });
-    let total = ranked.len();
-    let start = offset.min(total);
-    let end = (start + budget.max_result_files).min(total);
-    let items: Vec<ScanHit> = ranked
-        .into_iter()
-        .skip(start)
-        .take(end - start)
-        .map(|(_, _, _, hit)| hit)
-        .collect();
-    let has_more = !timed_out && end < total;
-    NameOutcome {
-        items,
-        partial: timed_out,
-        stop: if timed_out {
-            StopReason::Time
-        } else if has_more {
-            StopReason::Results
-        } else {
-            StopReason::Complete
-        },
-        next_offset: has_more.then_some(end),
+    if complete {
+        ranked.sort_by(|left, right| {
+            left.0
+                .cmp(&right.0)
+                .then_with(|| left.1.cmp(&right.1))
+                .then_with(|| left.2.cmp(&right.2))
+                .then_with(|| left.3.path.cmp(&right.3.path))
+        });
+        for (_, _, _, hit) in ranked {
+            if sink.stopped() || !sink.hit(&StreamHit::Entry(hit)) {
+                complete = false;
+                break;
+            }
+        }
+    }
+    StreamSummary {
+        complete,
         scanned_files,
         took_ms: started.elapsed().as_millis() as u64,
     }
@@ -506,33 +349,4 @@ fn relative_path(root: &Path, path: &Path) -> Option<String> {
         return None;
     }
     Some(parts.join("/"))
-}
-
-/// Match physical lines (split on `\n`, trailing `\r` dropped) against the
-/// lowercased query. Every matched line counts toward `line_count`; only the
-/// first [`MAX_LINES_PER_FILE`] snippets are returned.
-fn scan_content(content: &str, query_lower: &str) -> (usize, Vec<ScanLine>) {
-    let mut line_count = 0usize;
-    let mut lines = Vec::new();
-    for (index, raw) in content.split('\n').enumerate() {
-        let display = raw.strip_suffix('\r').unwrap_or(raw);
-        let line = display.trim();
-        if !snippet::matches(line, query_lower) {
-            continue;
-        }
-        line_count += 1;
-        if lines.len() < MAX_LINES_PER_FILE {
-            // Offsets in the displayed line: add back whitespace trimmed from
-            // the start so a source-page highlight lands on the real match.
-            let lead = display.chars().count() - display.trim_start().chars().count();
-            let snip = snippet::snippet(line, query_lower);
-            lines.push(ScanLine {
-                line: index + 1,
-                text: snip.text,
-                match_start: lead + snip.match_start,
-                match_end: lead + snip.match_end,
-            });
-        }
-    }
-    (line_count, lines)
 }

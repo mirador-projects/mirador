@@ -8,6 +8,10 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use mirador::limits::Limits;
+use mirador::server::search::{
+    LineHit, PROGRESS_EVERY_FILES, ScanHit, StreamHit, StreamSink, StreamSummary, stream_content,
+    stream_names,
+};
 use mirador::server::{AppState, app};
 use tower::ServiceExt;
 
@@ -342,4 +346,290 @@ pub fn empty_state_html(html: &str) -> Option<&str> {
         .find("</section>")
         .map(|index| index + "</section>".len())?;
     Some(&rest[..end])
+}
+
+// ---------------------------------------------------------------------------
+// BRW-10/11/12: single streaming search helpers
+// ---------------------------------------------------------------------------
+
+/// Content type of the single streaming search response.
+pub const NDJSON_CONTENT_TYPE: &str = "application/x-ndjson; charset=utf-8";
+/// Content type of the search JSON error envelopes.
+pub const JSON_CONTENT_TYPE: &str = "application/json; charset=utf-8";
+
+/// Parse a search NDJSON reply: asserts the stream headers (no `Content-Length`
+/// because the body is chunked, `no-store`, `nosniff`), the trailing newline
+/// and one JSON object per line.
+pub fn stream_events(reply: &Reply) -> Vec<serde_json::Value> {
+    assert_eq!(reply.status, StatusCode::OK);
+    assert_eq!(
+        reply.header("content-type"),
+        NDJSON_CONTENT_TYPE,
+        "unexpected content-type: {}",
+        reply.text()
+    );
+    assert_eq!(reply.header("cache-control"), "no-store");
+    assert_eq!(reply.header("x-content-type-options"), "nosniff");
+    assert_eq!(
+        reply.header("content-length"),
+        "",
+        "the NDJSON stream is chunked and must not carry content-length"
+    );
+    let text = reply.text();
+    assert!(
+        text.ends_with('\n'),
+        "NDJSON stream must end with a newline: {text:?}"
+    );
+    text.lines()
+        .map(|line| {
+            serde_json::from_str(line)
+                .unwrap_or_else(|error| panic!("invalid NDJSON line ({error}): {line}"))
+        })
+        .collect()
+}
+
+/// The sorted key set of a JSON object (field-set contract assertions).
+pub fn sorted_keys(value: &serde_json::Value) -> Vec<String> {
+    let object = value
+        .as_object()
+        .unwrap_or_else(|| panic!("expected JSON object: {value}"));
+    let mut keys = object.keys().cloned().collect::<Vec<_>>();
+    keys.sort();
+    keys
+}
+
+/// Hit items of a search stream, in stream order.
+pub fn stream_hit_items(events: &[serde_json::Value]) -> Vec<&serde_json::Value> {
+    events
+        .iter()
+        .filter(|event| event["type"] == "hit")
+        .map(|event| &event["item"])
+        .collect()
+}
+
+/// Root-relative paths of the hit events, in stream order.
+pub fn stream_paths(events: &[serde_json::Value]) -> Vec<String> {
+    stream_hit_items(events)
+        .iter()
+        .map(|item| item["path"].as_str().expect("item path").to_string())
+        .collect()
+}
+
+/// The hit item for `path`, panicking when the stream has no such hit.
+pub fn stream_item<'a>(events: &'a [serde_json::Value], path: &str) -> &'a serde_json::Value {
+    stream_hit_items(events)
+        .into_iter()
+        .find(|item| item["path"].as_str() == Some(path))
+        .unwrap_or_else(|| panic!("missing item {path}: {events:?}"))
+}
+
+/// Every line hit item for `path` in stream order (content scope emits one item
+/// per matched physical line).
+pub fn stream_line_items<'a>(
+    events: &'a [serde_json::Value],
+    path: &str,
+) -> Vec<&'a serde_json::Value> {
+    stream_hit_items(events)
+        .into_iter()
+        .filter(|item| item["path"].as_str() == Some(path))
+        .collect()
+}
+
+/// Physical line numbers of the line hit items for `path`, in stream order.
+pub fn stream_line_numbers(events: &[serde_json::Value], path: &str) -> Vec<u64> {
+    stream_line_items(events, path)
+        .iter()
+        .map(|item| item["line"].as_u64().expect("line number"))
+        .collect()
+}
+
+/// Counts recovered from a validated search stream.
+pub struct StreamCounts {
+    pub hits: usize,
+    pub progress: Vec<u64>,
+    pub scanned_files: u64,
+    pub took_ms: u64,
+}
+
+/// Assert the single-stream event contract: only `hit` / `progress` / `done`
+/// events with the documented field sets, heartbeats on `PROGRESS_EVERY_FILES`
+/// boundaries, exactly one `done` (last) with `stop="complete"` and no
+/// pagination/result-limit fields anywhere.
+pub fn assert_stream_contract(events: &[serde_json::Value]) -> StreamCounts {
+    let mut hits = 0usize;
+    let mut progress = Vec::new();
+    let mut done_count = 0usize;
+    let mut scanned_files = 0u64;
+    let mut took_ms = 0u64;
+    for (index, event) in events.iter().enumerate() {
+        match event["type"].as_str() {
+            Some("hit") => {
+                hits += 1;
+                assert_eq!(sorted_keys(event), vec!["item", "type"]);
+                let item = &event["item"];
+                match item["kind"].as_str() {
+                    Some("line") => {
+                        assert_eq!(
+                            sorted_keys(item),
+                            vec!["href", "kind", "line", "locate", "path", "text"],
+                            "line item fields: {item}"
+                        );
+                        assert!(
+                            item["line"].as_u64().is_some_and(|line| line >= 1),
+                            "line number must be 1-based: {item}"
+                        );
+                        assert!(item["text"].is_string(), "line text: {item}");
+                        assert!(
+                            item["locate"].is_boolean(),
+                            "line locate must be a boolean: {item}"
+                        );
+                    }
+                    Some("file") | Some("dir") => {
+                        assert_eq!(
+                            sorted_keys(item),
+                            vec!["href", "kind", "lineCount", "lines", "path", "pathMatch"],
+                            "entry item fields: {item}"
+                        );
+                        assert_eq!(item["lineCount"], 0, "entry item lineCount: {item}");
+                        assert_eq!(
+                            item["lines"],
+                            serde_json::json!([]),
+                            "entry item lines: {item}"
+                        );
+                        assert_eq!(item["pathMatch"], true, "entry item pathMatch: {item}");
+                    }
+                    other => panic!("unexpected hit item kind {other:?}: {item}"),
+                }
+            }
+            Some("progress") => {
+                assert_eq!(sorted_keys(event), vec!["scannedFiles", "type"]);
+                let scanned = event["scannedFiles"]
+                    .as_u64()
+                    .expect("progress scannedFiles");
+                assert_eq!(
+                    scanned % PROGRESS_EVERY_FILES as u64,
+                    0,
+                    "progress fires every {PROGRESS_EVERY_FILES} ordinary files, got {scanned}"
+                );
+                assert_ne!(scanned, 0, "progress must not report zero files");
+                progress.push(scanned);
+            }
+            Some("done") => {
+                done_count += 1;
+                assert_eq!(
+                    sorted_keys(event),
+                    vec!["scannedFiles", "stop", "tookMs", "type"],
+                    "done fields: {event}"
+                );
+                assert_eq!(event["stop"], "complete");
+                scanned_files = event["scannedFiles"].as_u64().expect("done scannedFiles");
+                took_ms = event["tookMs"].as_u64().expect("done tookMs");
+                assert_eq!(index, events.len() - 1, "done must be the last event");
+            }
+            other => panic!("unexpected stream event type: {other:?}"),
+        }
+    }
+    assert_eq!(done_count, 1, "exactly one done event: {events:?}");
+    StreamCounts {
+        hits,
+        progress,
+        scanned_files,
+        took_ms,
+    }
+}
+
+/// In-memory sink for scan-layer streaming assertions (event order, stop
+/// conditions and progress heartbeats without HTTP buffering).
+#[derive(Default)]
+pub struct RecordingSink {
+    pub hits: Vec<StreamHit>,
+    pub progress: Vec<usize>,
+    /// Return `false` from `hit` once this many hits were recorded.
+    pub reject_hit_at: Option<usize>,
+    /// Return `false` from `progress` once this many files were reported.
+    pub reject_progress_at: Option<usize>,
+    /// Report `stopped() == true` from the start.
+    pub stopped_from_start: bool,
+    /// Report `stopped() == true` once this many hits were recorded.
+    pub stopped_after_hits: Option<usize>,
+}
+
+impl StreamSink for RecordingSink {
+    fn hit(&mut self, hit: &StreamHit) -> bool {
+        self.hits.push(hit.clone());
+        self.reject_hit_at
+            .is_none_or(|limit| self.hits.len() < limit)
+    }
+
+    fn progress(&mut self, scanned_files: usize) -> bool {
+        self.progress.push(scanned_files);
+        self.reject_progress_at
+            .is_none_or(|limit| scanned_files < limit)
+    }
+
+    fn stopped(&self) -> bool {
+        self.stopped_from_start
+            || self
+                .stopped_after_hits
+                .is_some_and(|limit| self.hits.len() >= limit)
+    }
+}
+
+/// Content line hits recorded by a sink, in emission order.
+pub fn sink_lines(sink: &RecordingSink) -> Vec<LineHit> {
+    sink.hits
+        .iter()
+        .filter_map(|hit| match hit {
+            StreamHit::Line(line) => Some(line.clone()),
+            StreamHit::Entry(_) => None,
+        })
+        .collect()
+}
+
+/// Name entry hits recorded by a sink, in emission order.
+pub fn sink_entries(sink: &RecordingSink) -> Vec<ScanHit> {
+    sink.hits
+        .iter()
+        .filter_map(|hit| match hit {
+            StreamHit::Entry(entry) => Some(entry.clone()),
+            StreamHit::Line(_) => None,
+        })
+        .collect()
+}
+
+/// Run the content scope to completion with a recording sink (`--max-preview`
+/// unlimited, i.e. `0`).
+pub fn content_scan(root: &Path, query: &str) -> (Vec<LineHit>, Vec<usize>, StreamSummary) {
+    content_scan_with_preview(root, query, 0)
+}
+
+/// Run the content scope with an explicit `--max-preview` value.
+pub fn content_scan_with_preview(
+    root: &Path,
+    query: &str,
+    max_preview: u64,
+) -> (Vec<LineHit>, Vec<usize>, StreamSummary) {
+    let mut sink = RecordingSink::default();
+    let summary = stream_content(root, query, max_preview, &mut sink);
+    let lines = sink_lines(&sink);
+    (lines, sink.progress, summary)
+}
+
+/// Run the name scope to completion with a recording sink.
+pub fn name_scan(root: &Path, query: &str) -> (Vec<ScanHit>, Vec<usize>, StreamSummary) {
+    let mut sink = RecordingSink::default();
+    let summary = stream_names(root, query, &mut sink);
+    let entries = sink_entries(&sink);
+    (entries, sink.progress, summary)
+}
+
+/// Root-relative paths of name entry hits, in emission order.
+pub fn hit_paths(hits: &[ScanHit]) -> Vec<&str> {
+    hits.iter().map(|hit| hit.path.as_str()).collect()
+}
+
+/// Root-relative paths of content line hits, in emission order (one per
+/// matched physical line).
+pub fn line_paths(hits: &[LineHit]) -> Vec<&str> {
+    hits.iter().map(|hit| hit.path.as_str()).collect()
 }

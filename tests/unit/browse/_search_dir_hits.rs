@@ -1,16 +1,19 @@
-//! BRW-11：全局搜索的目录名命中（目录结果、空目录、分页与父目录 href）。
+//! BRW-11: directory-name hits in the single streaming search API.
 //!
-//! 目录按与文件相同的相对路径小写子串规则命中，返回 `kind="dir"` 且没有内容行；
-//! `href` 指向父目录页（根级目录 → `/`，嵌套目录 → 父目录 URL），点击后由
-//! BRW-04 的目录返回定位记录滚动居中并高亮该目录行。空目录可被搜到；根目录本身
-//! 不是命中；真实目录名以 `.zip` 结尾时仍是目录命中；符号链接目录与归档容器
-//! 保持 `kind="file"` 的仅路径命中。
+//! Directories match by their root-relative path in the default `name` scope and
+//! are emitted in the global ranking together with files (`kind="dir"`, no
+//! content lines, `href` = parent directory page). Empty directories are
+//! searchable, the root itself is not a hit, real `.zip` directories stay
+//! directories, and symlink directories/archive containers remain path-only
+//! file rows. There is no 50-result page limit, no offset/cursor and no budget:
+//! every name match is streamed in one ranked list, and only ordinary files
+//! count as `scannedFiles`.
 
 use std::path::Path;
 
 use axum::Router;
 use axum::http::StatusCode;
-use mirador::server::search::{HitKind, SearchBudget, StopReason, scan_root, scan_root_page};
+use mirador::server::search::{HitKind, ScanHit};
 use mirador::server::{AppState, app};
 
 use crate::common::*;
@@ -23,30 +26,8 @@ fn search_uri(query: &str) -> String {
     format!("/_search?__mirador=search&q={}", url_segment(query))
 }
 
-fn json_paths(json: &serde_json::Value) -> Vec<&str> {
-    json["items"]
-        .as_array()
-        .expect("items array")
-        .iter()
-        .map(|item| item["path"].as_str().expect("item path"))
-        .collect()
-}
-
-fn item<'a>(json: &'a serde_json::Value, path: &str) -> &'a serde_json::Value {
-    json["items"]
-        .as_array()
-        .expect("items array")
-        .iter()
-        .find(|item| item["path"] == path)
-        .unwrap_or_else(|| panic!("missing item {path}"))
-}
-
-fn scan_paths(outcome: &mirador::server::search::ScanOutcome) -> Vec<&str> {
-    outcome.items.iter().map(|hit| hit.path.as_str()).collect()
-}
-
-fn kinds(outcome: &mirador::server::search::ScanOutcome) -> Vec<HitKind> {
-    outcome.items.iter().map(|item| item.kind).collect()
+fn kinds(hits: &[ScanHit]) -> Vec<HitKind> {
+    hits.iter().map(|hit| hit.kind).collect()
 }
 
 #[test]
@@ -61,19 +42,22 @@ fn directory_hits_match_paths_and_include_empty_directories() {
     fixture.write("NeedleDir/readme.txt", "needle inside\n");
     fixture.write("beta.txt", "needle in content\n");
     let root = canonical(fixture.root());
-    let budget = SearchBudget::default();
 
-    // Directories and files under a matching path share the path-match section
-    // and the lowercased-path order; directory hits have no content lines.
-    let docs = scan_root(&root, "docs", &budget);
+    // `docs`: the directory itself is the basename-exact hit; descendants are
+    // path-only, so the shallow `docs/guide.md` ranks before `docs/features/
+    // deep.txt` (depth 3). Directories and files share one ranked list.
+    let (docs, progress, summary) = name_scan(&root, "docs");
+    assert!(progress.is_empty());
+    assert!(summary.complete);
+    assert_eq!(summary.scanned_files, 5, "only ordinary files are counted");
     assert_eq!(
-        scan_paths(&docs),
+        hit_paths(&docs),
         vec![
             "docs",
             "docs/empty",
             "docs/features",
+            "docs/guide.md",
             "docs/features/deep.txt",
-            "docs/guide.md"
         ]
     );
     assert_eq!(
@@ -83,113 +67,111 @@ fn directory_hits_match_paths_and_include_empty_directories() {
             HitKind::Dir,
             HitKind::Dir,
             HitKind::File,
-            HitKind::File
+            HitKind::File,
         ]
     );
-    for hit in &docs.items {
+    for hit in &docs {
         assert!(hit.path_match, "{}", hit.path);
-        if hit.kind == HitKind::Dir {
-            assert_eq!(hit.line_count, 0, "{}", hit.path);
-            assert!(hit.lines.is_empty(), "{}", hit.path);
-        }
     }
 
     // Empty directories are searchable: that is the point of directory hits.
-    let empty = scan_root(&root, "empty", &budget);
-    assert_eq!(scan_paths(&empty), vec!["docs/empty", "empty-root-dir"]);
+    let (empty, _, empty_summary) = name_scan(&root, "empty");
+    assert!(empty_summary.complete);
+    assert_eq!(hit_paths(&empty), vec!["docs/empty", "empty-root-dir"]);
     assert_eq!(kinds(&empty), vec![HitKind::Dir, HitKind::Dir]);
-    assert!(
-        empty
-            .items
-            .iter()
-            .all(|hit| hit.path_match && hit.line_count == 0 && hit.lines.is_empty())
-    );
+    assert!(empty.iter().all(|hit| hit.path_match));
 
-    // Path matches (file and directory) sort by lowercased path before
-    // content-only matches. "NeedleDir/readme.txt" is both a path and content
-    // match; "beta.txt" is content-only.
-    let needle = scan_root(&root, "needle", &budget);
+    // Name scope matches paths only: `NeedleDir` (prefix tier) and its child
+    // path rank above the content-only `beta.txt`, which is absent here; the
+    // content stays unread (no content lines in name hits).
+    let (needle, _, needle_summary) = name_scan(&root, "needle");
+    assert!(needle_summary.complete);
+    assert_eq!(needle_summary.scanned_files, 5);
     assert_eq!(
-        scan_paths(&needle),
-        vec![
-            "alpha/needle.txt",
-            "NeedleDir",
-            "NeedleDir/readme.txt",
-            "beta.txt"
-        ]
+        hit_paths(&needle),
+        vec!["NeedleDir", "alpha/needle.txt", "NeedleDir/readme.txt"]
     );
     assert_eq!(
         kinds(&needle),
-        vec![HitKind::File, HitKind::Dir, HitKind::File, HitKind::File]
+        vec![HitKind::Dir, HitKind::File, HitKind::File]
     );
-    let dir = &needle.items[1];
+    let dir = &needle[0];
     assert!(dir.path_match);
-    assert_eq!(dir.line_count, 0);
-    assert!(dir.lines.is_empty());
-    assert!(!needle.items[3].path_match);
-    assert_eq!(needle.items[3].line_count, 1);
-    // 5 ordinary files inspected; the 5 directories (including the two empty
-    // ones) are not counted.
-    assert_eq!(needle.scanned_files, 5);
-    assert_eq!(needle.stop, StopReason::Complete);
+    assert!(needle.iter().all(|hit| hit.path != "beta.txt"));
 
     // The root itself has no relative path and is never a directory hit: only
     // the child directory whose name contains "root" is returned.
-    assert_eq!(
-        scan_paths(&scan_root(&root, "root", &budget)),
-        vec!["empty-root-dir"]
-    );
+    let (root_hits, _, _) = name_scan(&root, "root");
+    assert_eq!(hit_paths(&root_hits), vec!["empty-root-dir"]);
+    assert_eq!(root_hits[0].kind, HitKind::Dir);
 }
 
-#[test]
-fn directory_hits_follow_page_limit_cursor_and_do_not_count_as_scanned_files() {
+#[tokio::test]
+async fn directory_hits_stream_all_matches_without_a_page_limit_and_do_not_count_as_scanned_files()
+{
     let fixture = Fixture::new("root");
     for index in 0..55 {
         fixture.mkdir(&format!("dirhit-{index:02}"));
     }
     fixture.write("note.txt", "unrelated content\n");
     let root = canonical(fixture.root());
-    let budget = SearchBudget::default();
 
-    let first = scan_root_page(&root, "dirhit", &budget, 0);
-    assert_eq!(first.items.len(), 50);
-    assert_eq!(first.stop, StopReason::Results);
-    assert!(!first.partial);
-    // Directories never count as scanned files, so the file budget is untouched.
-    assert_eq!(first.scanned_files, 0);
-    // root + dirhit-00..dirhit-49 consumed; page two starts at dirhit-50.
-    assert_eq!(first.next_skip, Some(51));
-    assert_eq!(first.items.first().expect("first").path, "dirhit-00");
-    assert_eq!(first.items.last().expect("last").path, "dirhit-49");
-    assert!(first.items.iter().all(|hit| hit.kind == HitKind::Dir));
+    // Scan layer: all 55 matching directories in one complete ranking.
+    let (hits, progress, summary) = name_scan(&root, "dirhit");
+    assert_eq!(hits.len(), 55, "no 50-result page limit and no second page");
+    assert_eq!(kinds(&hits), vec![HitKind::Dir; 55]);
     assert!(
-        first
-            .items
-            .iter()
-            .all(|hit| hit.path_match && hit.line_count == 0 && hit.lines.is_empty())
+        progress.is_empty(),
+        "directories never count as ordinary files"
     );
-
-    let second = scan_root_page(&root, "dirhit", &budget, 51);
+    assert!(summary.complete);
     assert_eq!(
-        second
-            .items
-            .iter()
-            .map(|hit| hit.path.as_str())
-            .collect::<Vec<_>>(),
-        vec![
-            "dirhit-50",
-            "dirhit-51",
-            "dirhit-52",
-            "dirhit-53",
-            "dirhit-54"
-        ]
+        summary.scanned_files, 1,
+        "only note.txt is an ordinary file"
     );
-    assert_eq!(second.stop, StopReason::Complete);
-    assert_eq!(second.next_skip, None);
-    assert!(!second.partial);
-    // Only note.txt is an ordinary file on this page.
-    assert_eq!(second.scanned_files, 1);
-    assert!(second.items.iter().all(|hit| hit.kind == HitKind::Dir));
+    let paths: Vec<String> = hits.iter().map(|hit| hit.path.clone()).collect();
+    assert_eq!(
+        paths,
+        (0..55)
+            .map(|index| format!("dirhit-{index:02}"))
+            .collect::<Vec<_>>()
+    );
+    assert!(hits.iter().all(|hit| hit.path_match));
+
+    // HTTP: 55 hit events + done, `scannedFiles` only counts note.txt, no
+    // pagination/cursor/offset fields anywhere in the single stream.
+    let router = app_for(fixture.root());
+    let reply = get(&router, &search_uri("dirhit")).await;
+    let stream = stream_events(&reply);
+    let counts = assert_stream_contract(&stream);
+    assert_eq!(counts.hits, 55);
+    assert_eq!(counts.scanned_files, 1);
+    assert!(counts.progress.is_empty());
+    let streamed = stream_paths(&stream);
+    assert_eq!(streamed.len(), 55);
+    assert_eq!(streamed[0], "dirhit-00");
+    assert_eq!(streamed[54], "dirhit-54");
+    for hit in stream_hit_items(&stream) {
+        assert_eq!(hit["kind"], "dir");
+        assert_eq!(hit["pathMatch"], true);
+        assert_eq!(hit["lineCount"], 0);
+        assert_eq!(hit["lines"], serde_json::json!([]));
+        assert_eq!(hit["href"], "/");
+    }
+    let body = reply.text();
+    for forbidden in [
+        "hasMore",
+        "nextCursor",
+        "invalid_cursor",
+        "next_offset",
+        "\"items\"",
+        "\"partial\"",
+    ] {
+        assert!(
+            !body.contains(forbidden),
+            "directory stream must not contain {forbidden}"
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -206,40 +188,55 @@ fn symlinked_directories_and_archive_containers_stay_path_only_file_hits() {
     fixture.mkdir("folder.zip");
     fixture.write("folder.zip/plain.txt", "alpha\n");
     let root = canonical(fixture.root());
-    let budget = SearchBudget::default();
 
     // A symlinked directory is a file row, not a directory hit, and is not
     // walked: "linkdir/inside.txt" never exists as a result.
-    let link = scan_root(&root, "linkdir", &budget);
-    assert_eq!(scan_paths(&link), vec!["linkdir"]);
-    assert_eq!(link.items[0].kind, HitKind::File);
-    assert!(link.items[0].path_match);
-    assert_eq!(link.items[0].line_count, 0);
-    assert!(link.items[0].lines.is_empty());
+    let (link, _, link_summary) = name_scan(&root, "linkdir");
+    assert!(link_summary.complete);
+    assert_eq!(hit_paths(&link), vec!["linkdir"]);
+    assert_eq!(link[0].kind, HitKind::File);
+    assert!(link[0].path_match);
 
     // Archive containers are path-only file hits; their internals are never
     // scanned for names or content.
-    let archive = scan_root(&root, "bundle", &budget);
-    assert_eq!(scan_paths(&archive), vec!["bundle.zip"]);
-    assert_eq!(archive.items[0].kind, HitKind::File);
-    assert_eq!(archive.items[0].line_count, 0);
-    let content = scan_root(&root, "alpha", &budget);
+    let (archive, _, _) = name_scan(&root, "bundle");
+    assert_eq!(hit_paths(&archive), vec!["bundle.zip"]);
+    assert_eq!(archive[0].kind, HitKind::File);
+    assert!(name_scan(&root, "archinside").0.is_empty());
+    assert!(content_scan(&root, "archinside").0.is_empty());
+
+    // Content scope: only the two real text files match; the archive container,
+    // the symlinked directory and the empty real directory contribute nothing.
+    let (content, _, content_summary) = content_scan(&root, "alpha");
     assert_eq!(
-        scan_paths(&content),
+        line_paths(&content),
         vec!["folder.zip/plain.txt", "real/inside.txt"]
     );
-    assert!(content.items.iter().all(|hit| !hit.path_match));
-    assert!(scan_root(&root, "archinside", &budget).items.is_empty());
+    assert!(
+        content
+            .iter()
+            .all(|line| line.line == 1 && line.text == "alpha" && line.locate)
+    );
+    assert_eq!(content_summary.scanned_files, 3);
+    assert!(content_summary.complete);
 
     // A real directory whose name ends in .zip stays a directory (matching the
     // directory page); its child file is searchable inside it.
-    let zipped = scan_root(&root, "folder", &budget);
+    let (zipped, _, _) = name_scan(&root, "folder");
     assert_eq!(
-        scan_paths(&zipped),
+        hit_paths(&zipped),
         vec!["folder.zip", "folder.zip/plain.txt"]
     );
     assert_eq!(kinds(&zipped), vec![HitKind::Dir, HitKind::File]);
-    assert_eq!(zipped.items[0].line_count, 0);
+    let (real, _, _) = name_scan(&root, "real");
+    assert_eq!(
+        hit_paths(&real),
+        vec!["real", "empty-real", "real/inside.txt"]
+    );
+    assert_eq!(
+        kinds(&real),
+        vec![HitKind::Dir, HitKind::Dir, HitKind::File]
+    );
 }
 
 #[tokio::test]
@@ -253,63 +250,50 @@ async fn directory_hits_return_parent_directory_hrefs_and_kind_in_json() {
     fixture.write("top.md", "top\n");
     let router = app_for(fixture.root());
 
+    // Default scope is `name`; every hit is locate-only (parent directory page).
     let reply = get(&router, &search_uri("docs")).await;
-    assert_eq!(reply.status, StatusCode::OK);
-    let json = reply.json();
+    let stream = stream_events(&reply);
+    let counts = assert_stream_contract(&stream);
     assert_eq!(
-        json_paths(&json),
+        stream_paths(&stream),
         vec![
             "docs",
             "docs/empty",
             "docs/features",
+            "docs/guide.md",
             "docs/features/a.txt",
-            "docs/guide.md"
         ]
     );
-    let mut item_keys = item(&json, "docs")
-        .as_object()
-        .expect("item")
-        .keys()
-        .cloned()
-        .collect::<Vec<_>>();
-    item_keys.sort();
-    assert_eq!(
-        item_keys,
-        vec!["href", "kind", "lineCount", "lines", "path", "pathMatch"]
-    );
-
-    // Directory hits: kind=dir, path-match, no lineCount/lines, href = parent
-    // directory page (root-level directory -> "/").
-    for (path, href) in [
-        ("docs", "/"),
-        ("docs/empty", "/docs/"),
-        ("docs/features", "/docs/"),
+    assert_eq!(counts.hits, 5);
+    assert_eq!(counts.scanned_files, 4);
+    assert!(counts.progress.is_empty());
+    for (path, href, kind) in [
+        ("docs", "/", "dir"),
+        ("docs/empty", "/docs/", "dir"),
+        ("docs/features", "/docs/", "dir"),
+        ("docs/guide.md", "/docs/", "file"),
+        ("docs/features/a.txt", "/docs/features/", "file"),
     ] {
-        let dir = item(&json, path);
-        assert_eq!(dir["kind"], "dir", "{path}");
-        assert_eq!(dir["href"], href, "{path}");
-        assert_eq!(dir["pathMatch"], true, "{path}");
-        assert_eq!(dir["lineCount"], 0, "{path}");
-        assert_eq!(dir["lines"], serde_json::json!([]), "{path}");
-    }
-    // File rows keep kind=file and still link to their parent directory page.
-    for (path, href) in [
-        ("docs/features/a.txt", "/docs/features/"),
-        ("docs/guide.md", "/docs/"),
-    ] {
-        let file = item(&json, path);
-        assert_eq!(file["kind"], "file", "{path}");
-        assert_eq!(file["href"], href, "{path}");
-        assert_eq!(file["lineCount"], 0, "{path}");
-        assert_eq!(file["lines"], serde_json::json!([]), "{path}");
+        let hit = stream_item(&stream, path);
+        assert_eq!(
+            sorted_keys(hit),
+            vec!["href", "kind", "lineCount", "lines", "path", "pathMatch"],
+            "{path}"
+        );
+        assert_eq!(hit["kind"], kind, "{path}");
+        assert_eq!(hit["href"], href, "{path}");
+        assert_eq!(hit["path"], path, "{path}");
+        assert_eq!(hit["pathMatch"], true, "{path}");
+        assert_eq!(hit["lineCount"], 0, "{path}");
+        assert_eq!(hit["lines"], serde_json::json!([]), "{path}");
     }
 
-    // Nested directory hrefs are URL-encoded and point at the parent page.
-    let unicode = get(&router, &search_uri("空")).await;
-    assert_eq!(unicode.status, StatusCode::OK);
-    let unicode_json = unicode.json();
-    assert_eq!(json_paths(&unicode_json), vec!["中文 目录/空 子目录"]);
-    let dir = &unicode_json["items"][0];
+    // Nested directory hrefs are URL-encoded and point at the parent page; a
+    // directory hit never opens the directory itself.
+    let reply = get(&router, &search_uri("空")).await;
+    let stream = stream_events(&reply);
+    assert_eq!(stream_paths(&stream), vec!["中文 目录/空 子目录"]);
+    let dir = stream_item(&stream, "中文 目录/空 子目录");
     assert_eq!(dir["kind"], "dir");
     assert_eq!(dir["pathMatch"], true);
     assert_eq!(dir["lineCount"], 0);
@@ -319,4 +303,17 @@ async fn directory_hits_return_parent_directory_hrefs_and_kind_in_json() {
         format!("{}/", url_path("中文 目录")),
         "a nested directory hit links to its parent directory page"
     );
+
+    // A no-match query is an empty complete stream (one done event, no hits).
+    let reply = get(&router, &search_uri("zzz-nothing")).await;
+    let stream = stream_events(&reply);
+    let counts = assert_stream_contract(&stream);
+    assert_eq!(counts.hits, 0);
+    assert_eq!(counts.scanned_files, 4);
+    assert_eq!(
+        stream.len(),
+        1,
+        "no-match name stream is only the done event"
+    );
+    assert_eq!(reply.status, StatusCode::OK);
 }

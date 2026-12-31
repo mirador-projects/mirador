@@ -20,3 +20,5 @@
 - 测试期临时生成：`chunk.txt`、`exact500.txt`、`lines499.txt`、`lines500-nonl.txt`、`large450.txt`、`smallmany.txt`、`exact256k.txt`、`exact256k-plus.txt`、`idle-big.rs`、`worker-big.rs`、`tall.txt` 等。
 
 行目标范围/超高行降级（2027-01-01）：`_view-src02.mjs` 在临时根生成 `tall.txt`（30,000 字符行）与 `chunk-long.txt`（600 行含 30,000 字符行），验证 `#L<n>C<a>-<b>` 蓝带 + 命中黄底、直接 `#L` 超高行只亮 21px 行号小条、短行/包裹行/分块与 resize 重排。
+
+搜索侧：未超 `--max-preview` 的内容行（行级 flat 行）使用同一 `#L<n>C<a>-<b>` 形式，`_search-10-ui.mjs` 验证点击后源码页蓝带 + 命中黄底与 21px 行盒（`_search-12-ui.mjs` 覆盖 flat 行数据与 href，不重复源码页跳转）；超过 `--max-preview` 的搜索内容行改为普通文件页（无 `?raw/#L`、`locate:false`），打开轻量源码页顶部不定位（轻量页保持无锚点/无 source 岛，见 SRC-03）；搜索行级 flat 行/窗口化/记录恢复见 BRW-10；本夹具只覆盖源码页自身。

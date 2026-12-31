@@ -8,6 +8,21 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### 行级流式搜索 + JetBrains 行布局 + 搜索记录保留（2027-01-01）
+
+- **单一流式 API（不保留多版本）**：`GET /_search?__mirador=search&q=…&scope=name|content` 只返回一条 `application/x-ndjson` 流：`hit` / `progress`（每 500 普通文件）/ `done`（`stop:"complete"`、`scannedFiles`、`tookMs`）/ `error`；`scope` 缺省 `name`，`all`/空/未知 → JSON 400 `invalid_scope`；`cursor` 忽略；错误仅 `empty_query`/`invalid_query`/`invalid_scope`；HEAD 成功 NDJSON 头 + `Content-Length: 0` 不扫描、错误 JSON 400 头；方法矩阵/真实 `_search` 文件优先/多根/日志脱敏不变。删除分页 JSON、`hasMore`/`nextCursor`、`v2` 游标、`invalid_cursor`、`scope=all`、`MAX_FILES_SCANNED=5000`、`TIME_BUDGET_MS=3000`、`MAX_RESULT_FILES=50`、`partial`、`cursor.rs`。
+- **内容范围 = 行级流式**：每条匹配行一个 hit `{kind:"line",path,line,text 完整物理行,href,locate}`；`text` 去行尾 `\r`、保留缩进/空白、不 trim/不截断；walk 顺序（每层文件名字典序）、文件内行号升序、命中即发；`href` 未超 `--max-preview` 为 `#L<n>C<start>-<end>`（首次命中、Markdown/HTML/XHTML `?raw=1`），超限为普通文件页（无 `?raw=1`/无 `#L`）、`locate:false`（打开文件不定位；轻量源码页保持现状，不新增锚点/不“返回不支持”）；`--max-preview=0` 仍定位。名称范围不变（file/dir 项、全树排名后连续发）。
+- **去掉搜索侧限制**：删除查询 100 字符、单文件 2MiB、每文件 200 行、片段 240 字符、`QueryTooLong`/`query_too_long`；查询长度/文件大小/每文件行数/行文本/结果数均无上限；不再因大小跳过文件；内容候选（归档/媒体/PDF/二进制仅路径、嗅探、UTF-32 BOM 跳过）保留；大文本**分块流式解码**（首窗 64KiB 检测一次：BOM→UTF-16 启发→UTF-8→chardetng；`encoding_rs` 增量解码、`\n` 切行去 `\r`；长行/多字节/代理对/CRLF 跨块；内存=当前行+64KiB 级缓冲）。
+- **JetBrains 行布局 + 两范围窗口化**：内容 flat 行（左片段+`<mark>` 命中，右 `文件名  行号`，完整路径 title；整行点击；无文件头/展开/收起/200 行提示）；行高 44px/移动 48px（`--gs-flat-row-h`）、1px `outline-variant` 分隔线、hover/选中沿用现有 token、片段用应用正文字体 13/20（不新增字体/配色/圆角/动效）；**内容与名称两个范围统一窗口化**（`.gs-list.gs-flat-list` 只渲染视口 ±6 行 + 选中行；高度=total×行高、`flex:0 0 auto`、`overflow-anchor:none`；追加只增数据/total/高度/计数、rAF 合并摘要与窗口、不重建未变行/不移动已有行/不自动滚底；名称 `a.gs-item.gs-name-row.gs-file|gs-dir` 视觉/高亮/选中/`data-gs-path`/aria/父目录定位不变、无 group/section 包装）；选中行常驻、↑↓ 滚动可见、Enter 点击、resize 保持 scrollTop。
+- **搜索记录保留（v1 仅内存，数据快照）**：内容 `rows`/名称 `items` + total + selected + scrollTop + phase（done/interrupted/failed）；跳转、Esc、关闭按钮、遮罩、路由变化都保存；重开恢复不自动重搜（先 total/高度→scrollTop→窗口）；中断摘要「已找到 N 条匹配/个结果」无 loading；完成「找到 N 条匹配/个结果」；部分失败保留行 + 底部失败行；0 命中 done→无结果、failed→整块失败；流式中 0 命中不保存；新词/清空/切范围替换；整页刷新不保留；输入框无 `maxlength`。
+- **其余流式交互**：无遮罩/无整块「正在搜索…」/无停止按钮；底部固定 loading 行（列表滚动区外、键盘提示上）；点任意结果中断并导航；重试=整体重来（清空回 0、同查询同范围新流、不续传不合并、焦点回输入框）；300ms 防抖、首条自动选中、标签按住不抢焦点、流式期间保持面板高度、空态/无结果/失败/重试/移动端/深色/打印/减动效沿用。
+- **文案**：内容摘要「已找到 N 条匹配」→「找到 N 条匹配」；名称仍「已找到 N 个结果」→「找到 N 个结果」；右侧 `文件名  行号`；`locate:false` 行「打开 {path}（仅打开文件）」/`title`「{path}（文件过大，仅打开文件）」；删除内容范围「展开全部」「收起」「仅显示前 N 行」与文件头；其余不变（清单：`docs/testing/evidence/2027-01-01/search-line-streaming/copy-checklist.md`）。
+- **原型迭代**：按用户反馈把片段从代码字体改回应用正文字体、加 1px 行分隔线、行高 40→44/48、文件名加重/行号变淡；用户提醒文件搜索多结果也会卡 → 名称范围也接入窗口化；原型 9 张 + 文案清单已归档。
+- **压测/实测**：`perf-search`：small 1,006 文件/268 行（含 >2MiB 命中、2MiB 后行、260 行不截断）首条 3ms/总 54ms；many 5,200 文件/5,200 行 + 10 progress 首条 3ms/总 165ms；中断 4ms、之后仍完整；长查询 events=3；RSS 191.7MB。仓库根 76,076 文件：名称 0.22–0.53s；内容 `zzz` 9.33s、`mirador` 首条 28ms/总 5.30s/14,727 行命中；300ms 断开→2 行后停、后续 251ms；宽泛后 RSS≈352MB（分配器高水位）。浏览器：3000 行单文件流式 25→25→26 行、JS 堆 1.36→3.32MB；名称 304 结果 19/26/20 行；2400 行约 18 行；追加不顶（scrollTop 260→260、底部行位置不变）；记录恢复无新请求。
+- **同步**：`src/server/search.rs`、`search/{scan,text,snippet,query}.rs`（删除 `cursor.rs`）；`web/src/global-search/{index,view}.ts`、`web/src/styles/search.css`；`tests/check-source-contracts.mjs`（BRW-10 现 5 项，共 72）；单元（`unit_browse` 98/0 含新增 `_search_limits.rs`、`unit_security` 32/0）、集成（`_search-10-http/ui/stream-ui`、`_search-11-*`、`_search-12-*`、`_search-ndjson.mjs`、`_search-probe.mjs`；删除 `_search-10-pages.mjs`）、`perf-search.mjs` 重写；规范 BRW-10/11/12、SRC-01..04、SEC-05/08、DLV-05、BRW-04、架构、夹具 README、`tests/README.md`、功能目录（1700 分支行）；证据 `2027-01-01/search-line-streaming`（原型 9 张 + 实现后 34 张 / 45 项检查）、报告、CHANGELOG、AGENTS 与索引。
+- **验收**：`MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`（**274s**，功能集成 214.9s）；Rust **670 passed / 0 failed / 1 ignored**；96 features / **10,867 assertions**；源码契约 72；分支行 1700；文档链接 3162（最终；全量时刻 3258）；代码规模 204/305/2527，超限 0；CSS 18/596；产物冒烟 7/0；`perf-search` 通过；证据 45/45。定向：BRW-10 230/0、BRW-11 55/0、BRW-12 48/0（333，147.6s）；`unit_browse` 98/0；`unit_security` 32/0。
+- **未包含**：trigram 索引（用户决定暂缓，见报告 §7 估算）；内容并行扫描；`error` 事件故障注入与服务端中断耗时指标；跨刷新/跨标签记录（v1 仅内存）。
+
 ### 修复：命中范围高亮与行号行盒对齐（2027-01-01）
 
 - **问题（用户复核）**：单行/包裹行命中时，`.gutter a.target` 是 21px 行盒，而范围蓝带/命中盒按 Range 字形行高（约 18px）绘制并另加 `a.target`，行号块与色带高度对不上。

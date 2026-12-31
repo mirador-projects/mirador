@@ -20,13 +20,13 @@ integration: tests/integration/security/boundary.mjs
 | `/_archive` | `__mirador=archive` |
 | `/settings`（设置页 origin） | `__mirador=settings` |
 
-搜索页路由已删除：`/search` 不再注册内部路由，是普通文件路径。缺失同名文件时，无论带 `__mirador=search`、其它标记还是 `q`/`dir`/`cursor` 查询参数都返回 404 错误页；根目录存在真实 `search` 文件时按普通文件返回（真实文件优先），旧的 `search` 标记与搜索查询参数被忽略。`/search` 的非 GET/HEAD 请求同样走普通文件回退，返回 405 HTML 错误页。
+搜索页路由已删除：`/search` 不再注册内部路由，是普通文件路径。缺失同名文件时，无论带 `__mirador=search`、其它标记还是 `q`/`dir` 等查询参数都返回 404 错误页；根目录存在真实 `search` 文件时按普通文件返回（真实文件优先），旧的 `search` 标记与搜索查询参数被忽略。`/search` 的非 GET/HEAD 请求同样走普通文件回退，返回 405 HTML 错误页。
 
 无标记、错误标记、空标记或未知标记时，这些路径回退为普通文件路径：真实文件/真实目录优先，缺失返回 404 错误页；标记在普通路径（如 `/doc.md?__mirador=search`、`/sub/?__mirador=nav`）上被忽略，按正常页面渲染。真实 `_nav`、`_search`、`_format`、`_archive`、`settings` 文件与真实 `_assets/` 目录在**无标记**时抢占内部路径；带正确标记时内部路由优先（`/_search?__mirador=search&q=...`、`/_format?__mirador=format` 等）。`/_assets` 只对白名单资产名注册内部路由：带 `asset` 标记返回嵌入资产；未列出的名称按普通文件回退（存在真实文件则作为源码/原字节返回，否则 404）。`v=` 只是缓存键参数，不校验、不影响字节，资产仍带 `Cache-Control: public, max-age=31536000, immutable`。
 
 标记路由的请求方法/错误约定：
 
-- `POST /_nav`、`POST /_search`（无论有无标记）在路由器层返回 405，空响应、`Allow: GET,HEAD`，不进入导航/搜索，也不返回页面错误页。`GET /_search?__mirador=search` 由搜索端点处理：查询为空/超长/畸形返回 400 JSON 信封（`empty_query`/`query_too_long`/`invalid_query`，`application/json; charset=utf-8` + `no-store` + `nosniff`）；`HEAD` 校验后返回相同 JSON 头、`Content-Length: 0` 与空 body，不扫描；详见 BRW-10 与 SEC-08。`/search` 已无标记路由，`POST /search` 走普通文件回退并返回 405 HTML 错误页（见上）。
+- `POST /_nav`、`POST /_search`（无论有无标记）在路由器层返回 405，空响应、`Allow: GET,HEAD`，不进入导航/搜索，也不返回页面错误页。`GET /_search?__mirador=search` 由搜索端点处理：成功返回单条 `application/x-ndjson; charset=utf-8` 流（`hit`/`progress`/`done`/`error` 事件，内容范围为行级 `kind="line"` item，无分页字段）；查询为空/畸形或 `scope` 非 `name`/`content`（含 `all`）返回 400 JSON 信封（`empty_query`/`invalid_query`/`invalid_scope`，`application/json; charset=utf-8` + `no-store` + `nosniff`；查询长度无上限，无 `query_too_long`）；`HEAD` 校验 q/scope 后成功返回 NDJSON 头、`Content-Length: 0` 与空 body，校验失败返回 400 JSON 头 + `Content-Length: 0` 空 body，均不扫描；详见 BRW-10 与 SEC-08。`/search` 已无标记路由，`POST /search` 走普通文件回退并返回 405 HTML 错误页（见上）。
 - `/_format?__mirador=format`：`GET` 返回 405 文本「这个操作暂时不支持」；`POST` 解析 JSON（坏 JSON 400 文本「请求格式不正确」；未知 provider 400「找不到对应的格式化器」；浏览器端 provider 400「该格式化器在浏览器端运行」）。无标记时 `GET /_format` 是普通文件（真实文件或 404），`POST /_format` 经普通文件处理器返回 405 HTML 错误页，不返回真实文件内容。
 - `/_archive?__mirador=archive`：`GET` 返回 405 文本「这个操作暂时不支持」；`POST` 为空表单返回 400 错误页。无标记时 `GET` 是普通文件（真实文件或 404），`POST` 经普通文件处理器返回 405 HTML 错误页。
 - 设置页 `/settings` 只在设置页 origin 存在且必须带 `__mirador=settings` 与有效会话 Cookie；缺少标记、错误标记或没有会话均返回 404（无会话时页面提示设置链接已失效）。主 origin 没有设置页路由：`/settings` 与 `/settings?__mirador=settings` 都是普通文件路径，真实 `settings` 文件优先，缺失 404。设置页 origin 的 `/_assets/<name>?__mirador=asset` 只暴露设置页子集；无标记直接 404（没有文件回退）。
@@ -42,12 +42,12 @@ HTML 即使带 `?raw=1` 或子资源请求头（如 `Sec-Fetch-Dest: script`）�
 | 搜索页路径已移除 | `/search`、`/search?__mirador=search&q=...`、`/search?__mirador=wrong`、`/search?__mirador=`（干净根） | 404「页面不存在」，无搜索表单 | 单元 + 集成 |
 | 真实文件抢占搜索 | 根含真实 `search`；`GET /search` 及带 `__mirador=search`/`wrong`/`q` | 200 真实文件页面，无搜索表单；旧标记与参数被忽略 | 单元 + 集成 |
 | 导航标记生效 | `/_nav?__mirador=nav` | 200 `application/json`，含 `tree` | 单元 + 集成 |
-| 搜索标记生效 | `/_search?__mirador=search&q=...`（单根） | 200 `application/json`，含 `items`；无/错标记回退真实文件/404 | 单元 + 集成 |
+| 搜索标记生效 | `/_search?__mirador=search&q=...`（单根） | 200 `application/x-ndjson; charset=utf-8` 单条流（`hit`/`done` 事件，无分页字段）；无/错标记回退真实文件/404 | 单元 + 集成 |
 | 导航无/错标记 | `/_nav`、`/_nav?__mirador=wrong`（无真实文件） | 404 | 单元 + 集成 |
 | 资产标记与白名单 | `/_assets/app.css?__mirador=asset`、`app.js`、`highlight.css`、`hlworker.js`、wasm、woff2 | 200 对应 MIME；`immutable`；`v=` 字节不变 | 单元 + 集成 |
 | 未知资产名/无标记/错标记 | `/_assets/unknown.js?__mirador=asset`、`/_assets/app.css`、`?__mirador=wrong`（无真实文件） | 404 | 单元 + 集成 |
 | 真实文件抢占导航 | 根含真实 `_nav`；`GET /_nav` | 200 真实文件页面；带标记返回 JSON | 单元 + 集成 |
-| 真实文件抢占搜索端点 | 根含真实 `_search`；`GET /_search` 无/错标记与带标记 | 无/错标记 200 真实文件页面；带标记返回搜索 JSON（真实文件仍可被搜到） | 单元 + 集成 |
+| 真实文件抢占搜索端点 | 根含真实 `_search`；`GET /_search` 无/错标记与带标记 | 无/错标记 200 真实文件页面；带标记返回搜索 NDJSON 流（真实文件仍可被搜到） | 单元 + 集成 |
 | 真实文件/目录抢占资产 | 根含真实 `_assets/app.css`、`_assets/`；无标记/错标记 | 真实文件页面或目录页；带标记返回嵌入资产 | 单元 + 集成 |
 | 未列出资产回退 | 根含真实 `_assets/unknown.js?__mirador=asset` | 200 真实文件（标记忽略） | 单元 + 集成 |
 | 真实目录重定向 | `/_assets?__mirador=asset`（真实 `_assets/` 目录） | 301 `/_assets/?__mirador=asset`，随后列真实目录 | 单元 + 集成 |
@@ -71,7 +71,7 @@ HTML 即使带 `?raw=1` 或子资源请求头（如 `Sec-Fetch-Dest: script`）�
 
 ## 已知边界
 
-- `/search` 已不注册路由：`GET /search` 走普通文件路径（真实 `search` 文件或 404），`POST /search` 走 fallback 得到 HTML 405 错误页。`/_nav` 与 `/_search` 只注册 GET（含 HEAD），POST 在 axum 路由层直接得到 405（空响应），带不带标记都不会进入内部处理或普通文件处理器；`/_format` 与 `/_archive` 注册为 any 方法，带标记时由处理器自己返回 405/400，无标记时才回退到普通文件处理器。GET 的普通文件/404 语义由单元与集成断言，`POST /search` 的 HTML 405 由集成断言；`/_search` 的 HEAD 例外（不扫描、`Content-Length: 0`）见 SEC-08 与 BRW-10。
+- `/search` 已不注册路由：`GET /search` 走普通文件路径（真实 `search` 文件或 404），`POST /search` 走 fallback 得到 HTML 405 错误页。`/_nav` 与 `/_search` 只注册 GET（含 HEAD），POST 在 axum 路由层直接得到 405（空响应），带不带标记都不会进入内部处理或普通文件处理器；`/_format` 与 `/_archive` 注册为 any 方法，带标记时由处理器自己返回 405/400，无标记时才回退到普通文件处理器。GET 的普通文件/404 语义由单元与集成断言，`POST /search` 的 HTML 405 由集成断言；`/_search` 的 HEAD 例外（校验 q/scope 后返回 NDJSON 头、不扫描、`Content-Length: 0`）见 SEC-08 与 BRW-10。
 - `/_assets/<name>` 只注册白名单内的精确名称；白名单外路径不是「内部 404」而是普通文件路径，真实文件可以胜出。`v=` 不参与校验，仅作为缓存键出现在 URL 中。
 - 主 origin 没有 `/settings` 内部路由；即使带 `__mirador=settings` 也按真实文件/404 处理。设置页页面、会话交换与 CSP 细节（含 `frame-ancestors` 差异）由设置页与 HTTP 相关功能点覆盖；本规范仅断言设置页 origin 的标记/会话门槛与资产子集。
 - `?__mirador=export` / `offline` 对非 Markdown 文件（包括 HTML）返回 404，而不是回退到普通预览；这是 `handle_special_queries` 的现状。`offline` 的 `prepare=1`、zip token 复用与入口门禁在 EXP-05 中展开，本规范验证路由消歧与 prepare 基础流程。

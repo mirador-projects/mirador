@@ -15,6 +15,7 @@ integration: tests/integration/source/view.mjs
 - **高亮与岛屿**：轻量模式不加载 `/_assets/highlight.js` 与 `highlight.css`，`data-islands` 为 `appearance nav islandhead more totop scrollbar filetools`，不挂 `source`/`minimap` 岛；无 `find-open`/`find-panel`/`format-toggle`。
 - **同时分块**：若文件同时满足 `>256 KiB` 且 `>500` 行，仍按 SRC-02 的分块规则输出完整文本（每块纯数字 gutter、`source-chunked`），并同时带 `data-source-lite="1"`；提示同时包含轻量通知与「文件较大（…）」分块说明，但无锚点、语言类、高亮或格式化。
 - **按文件类型**：超限 Markdown 直开直接进入轻量源码页，不渲染 `.markdown-body`、不显示「预览」/导出；`?raw=1` 相同。超限 HTML 直开仍是原始 HTML 文档（无 mirador 外壳、无 CSP、原字节）；`?raw=1` 源码页为轻量。图片/音视频不受 `--max-preview` 限制，始终原字节内联，只有显式 `?download=1` 才是附件；目录行仍保留媒体标记。
+- **搜索侧打开（不改轻量页能力）**：全局搜索的内容行在文件超过 `--max-preview` 时给出普通文件页 `href`（无 `?raw=1`、无 `#L`）与 `locate:false`，点击只打开文件（文本/源码进入轻量源码页顶部、Markdown 渲染预览、HTML 渲染），不尝试行定位；轻量源码页保持现状（无 `L` 锚点、无 source 岛、无页内搜索/高亮），不新增“返回不支持”提示。`--max-preview=0` 视为不限制，源码页非轻量，搜索行仍 `locate:true` 精确定位。
 - **下载与编码**：`?download=1` 永远返回原字节附件，不受轻量模式影响；非 HTML 文本的下载 `Content-Type` 带检测 charset（如 GBK → `text/plain; charset=gbk`），轻量页编码徽标与复制 `data-charset` 同为检测结果。HTML 下载保持 `text/html` 且不强制 charset。
 - **无 JS 降级**：已移除；禁用脚本不再承诺轻量页可读、分块或 `#L` 定位。
 
@@ -33,13 +34,14 @@ integration: tests/integration/source/view.mjs
 | 未超限 Markdown | `guide.md` | 正常渲染文档，非轻量 | 单元 + 集成 |
 | 超限 HTML | `page.html` 与 `?raw=1` | 直开原字节 HTML；源码页轻量且保留预览动作 | 单元 + 集成 |
 | 媒体不受限 | 40–42 B PNG/MP4/WAV 配 1 B/32 B 上限 | 原字节内联、无附件头、目录保留媒体标记；仅 `?download=1` 附件 | 单元 + 集成 |
+| 搜索超限行打开 | `--max-preview` 小于文件大小的内容命中行 | 搜索 `locate:false` + 普通文件页 href（无 `?raw=1/#L`）；点击打开轻量源码页顶部、不定位；轻量页无锚点/无 source 岛不变；`--max-preview=0` 仍 `locate:true` | 单元 + 集成 + 浏览器 |
 | 下载/编码 | `gbk-lite.txt`、`big.md`、`page.html` | 原字节附件；文本下载带检测 charset；HTML 不强制 charset | 单元 + 集成 |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/source/view/SRC-03/README.md`](../../../../tests/fixtures/source/view/SRC-03/README.md)（`small.txt` 10 B、`exact.txt` 32 B、`over.txt` 33 B、`empty.txt`、`guide.md`、`big.md`、`page.html`、`img.png`/`clip.mp4`/`tone.wav`、`gbk-lite.txt`、`longline.txt`；分块轻量文件由集成临时生成）。
 - 单元测试：[`tests/unit/source/view/src_03_lightweight_source_mode.rs`](../../../../tests/unit/source/view/src_03_lightweight_source_mode.rs)（`cargo test --test unit_source view::src_03`），覆盖严格上限/0 值/空文件、轻量属性与岛屿、分块轻量、Markdown/HTML/媒体/下载/编码、轻量静态标记及夹具大小守卫。
-- 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-03`（`node tests/run-feature.mjs SRC-03`），真实 HTTP 与 Chrome 验证轻量页实际行为、分块轻量以及 `--max-preview 0` 恢复普通源码。
+- 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-03`（`node tests/run-feature.mjs SRC-03`），真实 HTTP 与 Chrome 验证轻量页实际行为、分块轻量以及 `--max-preview 0` 恢复普通源码。搜索超限行打开（`locate:false` + 普通文件页 href；点击进入轻量页顶部不定位；`--max-preview=0` 仍定位）由 BRW-10 的单元/HTTP/浏览器用例覆盖；轻量页自身仍保持无锚点/无 source 岛。
 - 实现入口：[`src/server/source.rs`](../../../../src/server/source.rs)（`source_lite`、`source_lite_notice`、`source_lines_plain`）、[`src/server/page.rs`](../../../../src/server/page.rs)（轻量岛屿剔除与 highlight 资产判断）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（Markdown 超限/HTML 分支）、[`web/src/islands/source.ts`](../../../../web/src/islands/source.ts)（轻量早退）、[`web/src/islands/minimap.ts`](../../../../web/src/islands/minimap.ts)（轻量不挂）。
 
 ## 已知边界
@@ -51,3 +53,4 @@ integration: tests/integration/source/view.mjs
 - **`--max-preview` 与格式化上传上限是两套限制**：本类只验证源码页轻量判定；格式化上传/输出限制由 PLG 负责。
 - **`data-source-lite` 的页面级检测**：`page.rs` 通过页面正文是否包含 `data-source-lite="1"` 字符串判定轻量，从而剔除 source/minimap 岛与高亮资产；没有单独的 Page 标记。该实现依赖字符串出现，不影响当前页面结构。
 - **分块轻量没有 `#L`**：与 SRC-02 相同，分块锚点只在客户端生成；轻量页无法通过 `#L` 定位，这是客户端增强边界。
+- **搜索不改变轻量页**：轻量源码页仍不支持行定位；搜索端在超 `--max-preview` 时只给普通文件页链接并 `locate:false`（打开文件、不定位），不向轻量页传锚点、不新增提示；未超限的搜索内容行仍用 `#L<n>C<start>-<end>` 精确跳转。

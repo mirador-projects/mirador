@@ -1,18 +1,23 @@
-//! BRW-10: global search endpoint, scanner, budgets, encoding and href contract.
+//! BRW-10: global search endpoint, streaming scanner, encoding and href contract.
+//!
+//! The endpoint has one response form: an application/x-ndjson stream of
+//! hit / progress / done events. There is no pagination, cursor, result
+//! limit, query length limit, file size limit, per-file line cap or file/time
+//! budget; scope selects name (default) or content. Content hits are one
+//! matched physical line each (kind = "line", complete displayed text), name
+//! hits are file/directory rows; all lines of a file are streamed without a
+//! cap.
 
 mod brw_10_global_search {
     use std::path::Path;
-    use std::time::Duration;
 
     use axum::Router;
     use axum::http::{Method, StatusCode};
     use encoding_rs::GBK;
     use mirador::roots::{RESERVED_ROOT_NAMES, RootEntry, RootName, RootSet};
     use mirador::server::search::{
-        HitKind, MAX_FILE_BYTES, MAX_FILES_SCANNED, MAX_LINES_PER_FILE, MAX_QUERY_CHARS,
-        MAX_RESULT_FILES, SNIPPET_CHARS, SearchBudget, SearchQueryError, SearchScope, StopReason,
-        TIME_BUDGET_MS, decode_cursor, encode_cursor, parse_cursor, parse_query, scan_root,
-        scan_root_page,
+        HitKind, PROGRESS_EVERY_FILES, SearchQueryError, SearchScope, parse_query, parse_scope,
+        stream_content, stream_names,
     };
     use mirador::server::{AppState, app};
 
@@ -20,6 +25,10 @@ mod brw_10_global_search {
 
     fn search_app(root: &Path) -> Router {
         app(AppState::new(canonical(root), 0))
+    }
+
+    fn search_app_with_max_preview(root: &Path, max_preview: u64) -> Router {
+        app(AppState::new(canonical(root), max_preview))
     }
 
     fn multi_app(entries: &[(&str, &Path)]) -> Router {
@@ -31,57 +40,6 @@ mod brw_10_global_search {
             .collect();
         let set = RootSet::from_entries(roots).expect("root set");
         app(AppState::with_roots(set, 0))
-    }
-
-    fn search_uri(query: &str) -> String {
-        format!("/_search?__mirador=search&q={}", url_segment(query))
-    }
-
-    fn prefix_search_uri(prefix: &str, query: &str) -> String {
-        format!("{prefix}_search?__mirador=search&q={}", url_segment(query))
-    }
-
-    fn assert_json_headers(reply: &Reply) {
-        assert_eq!(
-            reply.header("content-type"),
-            "application/json; charset=utf-8",
-            "unexpected content-type: {}",
-            reply.text()
-        );
-        assert_eq!(reply.header("cache-control"), "no-store");
-        assert_eq!(reply.header("x-content-type-options"), "nosniff");
-        assert_eq!(
-            reply.header("content-length"),
-            reply.body.len().to_string(),
-            "content-length must equal the body bytes"
-        );
-    }
-
-    fn item_paths(json: &serde_json::Value) -> Vec<String> {
-        json["items"]
-            .as_array()
-            .expect("items array")
-            .iter()
-            .map(|item| item["path"].as_str().expect("item path").to_string())
-            .collect()
-    }
-
-    fn item<'a>(json: &'a serde_json::Value, path: &str) -> &'a serde_json::Value {
-        json["items"]
-            .as_array()
-            .expect("items array")
-            .iter()
-            .find(|item| item["path"].as_str() == Some(path))
-            .unwrap_or_else(|| panic!("missing item {path}: {json}"))
-    }
-
-    fn line_numbers(item: &serde_json::Value) -> Vec<u64> {
-        item["lines"]
-            .as_array()
-            .expect("lines array")
-            .iter()
-            .map(|line| line["line"].as_u64().expect("line number"))
-            .collect()
     }
 
     fn utf16le(text: &str) -> Vec<u8> {
@@ -100,27 +58,49 @@ mod brw_10_global_search {
         bytes
     }
 
+    fn search_uri(query: &str) -> String {
+        format!("/_search?__mirador=search&q={}", url_segment(query))
+    }
+
+    fn scoped_uri(scope: &str, query: &str) -> String {
+        format!(
+            "/_search?__mirador=search&q={}&scope={}",
+            url_segment(query),
+            url_segment(scope)
+        )
+    }
+
+    fn prefix_search_uri(prefix: &str, query: &str) -> String {
+        format!("{prefix}_search?__mirador=search&q={}", url_segment(query))
+    }
+
+    fn prefix_scoped_uri(prefix: &str, scope: &str, query: &str) -> String {
+        format!(
+            "{prefix}_search?__mirador=search&q={}&scope={}",
+            url_segment(query),
+            url_segment(scope)
+        )
+    }
+
+    fn assert_json_headers(reply: &Reply) {
+        assert_eq!(
+            reply.header("content-type"),
+            JSON_CONTENT_TYPE,
+            "unexpected content-type: {}",
+            reply.text()
+        );
+        assert_eq!(reply.header("cache-control"), "no-store");
+        assert_eq!(reply.header("x-content-type-options"), "nosniff");
+        assert_eq!(
+            reply.header("content-length"),
+            reply.body.len().to_string(),
+            "content-length must equal the body bytes"
+        );
+    }
+
     #[test]
-    fn constants_and_pure_query_parser_contract() {
-        assert_eq!(MAX_QUERY_CHARS, 100);
-        assert_eq!(MAX_FILE_BYTES, 2 * 1024 * 1024);
-        assert_eq!(MAX_FILES_SCANNED, 5_000);
-        assert_eq!(TIME_BUDGET_MS, 3_000);
-        assert_eq!(MAX_RESULT_FILES, 50);
-        assert_eq!(MAX_LINES_PER_FILE, 200);
-        assert_eq!(SNIPPET_CHARS, 240);
-        let budget = SearchBudget::default();
-        assert_eq!(budget.max_files_scanned, MAX_FILES_SCANNED);
-        assert_eq!(budget.time_budget, Duration::from_millis(TIME_BUDGET_MS));
-        assert_eq!(budget.max_result_files, MAX_RESULT_FILES);
-        for (stop, text) in [
-            (StopReason::Complete, "complete"),
-            (StopReason::Results, "results"),
-            (StopReason::Files, "files"),
-            (StopReason::Time, "time"),
-        ] {
-            assert_eq!(stop.as_str(), text);
-        }
+    fn constants_and_pure_query_and_scope_parser_contract() {
+        assert_eq!(PROGRESS_EVERY_FILES, 500);
 
         assert_eq!(parse_query(None), Err(SearchQueryError::EmptyQuery));
         assert_eq!(parse_query(Some("")), Err(SearchQueryError::EmptyQuery));
@@ -155,16 +135,21 @@ mod brw_10_global_search {
         );
         assert_eq!(parse_query(Some("q=first&q=last")), Ok("last".to_string()));
         assert_eq!(parse_query(Some("q=%E4%B8%AD")), Ok("中".to_string()));
-        let hundred = "中".repeat(100);
-        let hundred_plus = "中".repeat(101);
-        assert_eq!(
-            parse_query(Some(&format!("q={}", url_segment(&hundred)))),
-            Ok(hundred)
-        );
-        assert_eq!(
-            parse_query(Some(&format!("q={}", url_segment(&hundred_plus)))),
-            Err(SearchQueryError::QueryTooLong)
-        );
+        // There is no query length cap: 100, 101 and much longer queries parse.
+        for length in [100usize, 101, 1_000] {
+            let long = "中".repeat(length);
+            assert_eq!(
+                parse_query(Some(&format!("q={}", url_segment(&long)))),
+                Ok(long),
+                "query of {length} chars"
+            );
+            let ascii = "x".repeat(length);
+            assert_eq!(
+                parse_query(Some(&format!("q={}", url_segment(&ascii)))),
+                Ok(ascii),
+                "query of {length} ascii chars"
+            );
+        }
         for malformed in [
             "q=%ZZ",
             "q=%",
@@ -179,40 +164,74 @@ mod brw_10_global_search {
                 "{malformed}"
             );
         }
+        assert_eq!(SearchQueryError::EmptyQuery.code(), "empty_query");
         assert_eq!(SearchQueryError::InvalidQuery.code(), "invalid_query");
-        assert_eq!(SearchQueryError::InvalidCursor.code(), "invalid_cursor");
+        assert_eq!(SearchQueryError::InvalidScope.code(), "invalid_scope");
 
-        // Cursor parameter parsing: absent, present, empty and duplicate.
-        assert_eq!(parse_cursor(None), Ok(None));
-        assert_eq!(parse_cursor(Some("q=x")), Ok(None));
+        // scope is optional and defaults to name; the legacy all scope is
+        // removed and rejected like any other unknown value.
+        assert_eq!(parse_scope(None), Ok(SearchScope::Name));
+        assert_eq!(parse_scope(Some("q=x")), Ok(SearchScope::Name));
+        assert_eq!(parse_scope(Some("scope=name")), Ok(SearchScope::Name));
+        assert_eq!(parse_scope(Some("scope=content")), Ok(SearchScope::Content));
         assert_eq!(
-            parse_cursor(Some("q=x&cursor=v1.51.abcdef0123456789")),
-            Ok(Some("v1.51.abcdef0123456789".to_string()))
+            parse_scope(Some("%73cope=content")),
+            Ok(SearchScope::Content)
         );
         assert_eq!(
-            parse_cursor(Some(
-                "q=x&cursor=v1.1.aaaaaaaaaaaaaaaa&cursor=v1.2.bbbbbbbbbbbbbbbb"
-            )),
-            Ok(Some("v1.2.bbbbbbbbbbbbbbbb".to_string()))
+            parse_scope(Some("scope=name&scope=content")),
+            Ok(SearchScope::Content)
         );
         assert_eq!(
-            parse_cursor(Some("q=x&cursor=")),
-            Err(SearchQueryError::InvalidCursor)
+            parse_scope(Some("scope=content&scope=name")),
+            Ok(SearchScope::Name)
+        );
+        assert_eq!(SearchScope::parse("name"), Some(SearchScope::Name));
+        assert_eq!(SearchScope::parse("content"), Some(SearchScope::Content));
+        assert_eq!(SearchScope::parse("all"), None);
+        for raw in [
+            "scope=all",
+            "scope=",
+            "scope=NAME",
+            "scope=text",
+            "scope=names",
+            "scope=all,name",
+            "scope=%61ll",
+        ] {
+            assert_eq!(
+                parse_scope(Some(raw)),
+                Err(SearchQueryError::InvalidScope),
+                "{raw}"
+            );
+        }
+        assert_eq!(
+            parse_scope(Some("scope=%ZZ")),
+            Err(SearchQueryError::InvalidQuery)
         );
         assert_eq!(
-            parse_cursor(Some("q=x&cursor=%20")),
-            // Parameter extraction keeps the value; token validation rejects
-            // whitespace as invalid_cursor in the handler.
-            Ok(Some(" ".to_string()))
+            parse_scope(Some("scope=name&other=%ZZ")),
+            Err(SearchQueryError::InvalidQuery)
+        );
+        assert_eq!(SearchScope::Name.as_str(), "name");
+        assert_eq!(SearchScope::Content.as_str(), "content");
+        // A legacy cursor parameter is ignored: it is not parsed, validated
+        // or bound to anything; only URL-level encoding damage still fails.
+        assert_eq!(
+            parse_query(Some("q=x&cursor=v2.content.51.0000000000000000")),
+            Ok("x".to_string())
         );
         assert_eq!(
-            parse_cursor(Some("q=x&cursor=%ZZ")),
+            parse_scope(Some("q=x&cursor=v2.content.51.0000000000000000")),
+            Ok(SearchScope::Name)
+        );
+        assert_eq!(
+            parse_query(Some("q=x&cursor=%ZZ")),
             Err(SearchQueryError::InvalidQuery)
         );
     }
 
     #[tokio::test]
-    async fn query_errors_are_json_with_shared_headers_and_no_echo() {
+    async fn query_and_scope_errors_are_json_with_shared_headers_and_no_echo() {
         let fixture = Fixture::new("root");
         fixture.write("doc.md", "# Doc\n\nneedle_body\n");
         let router = search_app(fixture.root());
@@ -230,24 +249,32 @@ mod brw_10_global_search {
             assert!(!reply.text().contains("needle_body"));
         }
 
-        let too_long = format!("?__mirador=search&q={}", url_segment(&"x".repeat(101)));
-        let reply = get(&router, &format!("/_search{too_long}")).await;
-        assert_eq!(reply.status, StatusCode::BAD_REQUEST);
-        assert_json_headers(&reply);
-        assert_eq!(
-            reply.json(),
-            serde_json::json!({ "error": "query_too_long" })
-        );
-        let ok_long = format!("?__mirador=search&q={}", url_segment(&"x".repeat(100)));
-        let reply = get(&router, &format!("/_search{ok_long}")).await;
-        assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(reply.json()["stop"], "complete");
+        // Queries longer than the removed 100-char limit are accepted (200
+        // NDJSON stream), for both scopes; there is no query_too_long error.
+        for length in [100usize, 101, 500] {
+            let long = "x".repeat(length);
+            for uri in [
+                format!("/_search?__mirador=search&q={}", url_segment(&long)),
+                format!(
+                    "/_search?__mirador=search&q={}&scope=content",
+                    url_segment(&long)
+                ),
+            ] {
+                let reply = get(&router, &uri).await;
+                let stream = stream_events(&reply);
+                let counts = assert_stream_contract(&stream);
+                assert_eq!(counts.hits, 0, "{uri}");
+                assert_eq!(counts.scanned_files, 1, "{uri}");
+                assert!(!reply.text().contains("query_too_long"), "{uri}");
+            }
+        }
 
         for uri in [
             "/_search?__mirador=search&q=%ZZ",
             "/_search?__mirador=search&q=%E4",
             "/_search?__mirador=search&q=%",
             "/_search?__mirador=search&q=needle&extra=%ZZ",
+            "/_search?__mirador=search&q=needle&extra=%E4",
         ] {
             let reply = get(&router, uri).await;
             assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{uri}");
@@ -256,20 +283,54 @@ mod brw_10_global_search {
                 reply.json(),
                 serde_json::json!({ "error": "invalid_query" })
             );
+            assert!(!reply.text().contains("needle_body"));
         }
 
-        // Encoded parameter names still reach `q`, and duplicate `q` keeps the
+        for uri in [
+            "/_search?__mirador=search&q=needle_body&scope=all",
+            "/_search?__mirador=search&q=needle_body&scope=",
+            "/_search?__mirador=search&q=needle_body&scope=bad",
+            "/_search?__mirador=search&q=needle_body&scope=NAME",
+        ] {
+            let reply = get(&router, uri).await;
+            assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{uri}");
+            assert_json_headers(&reply);
+            assert_eq!(
+                reply.json(),
+                serde_json::json!({ "error": "invalid_scope" })
+            );
+            assert!(!reply.text().contains("needle_body"));
+            assert_ne!(reply.content_type(), NDJSON_CONTENT_TYPE);
+        }
+
+        // Encoded parameter names still reach q, and duplicate q keeps the
         // last value (the HashMap convention of the other internal routes).
-        let reply = get(&router, "/_search?__mirador=search&%71=needle_body").await;
-        assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(item_paths(&reply.json()), vec!["doc.md"]);
-        let reply = get(&router, "/_search?%5F%5Fmirador=search&q=needle_body").await;
-        assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(item_paths(&reply.json()), vec!["doc.md"]);
-        let reply = get(&router, "/_search?__mirador=search&q=missing&q=needle_body").await;
-        assert_eq!(item_paths(&reply.json()), vec!["doc.md"]);
-        let reply = get(&router, "/_search?__mirador=search&q=needle_body&q=missing").await;
-        assert!(item_paths(&reply.json()).is_empty());
+        let reply = get(
+            &router,
+            "/_search?__mirador=search&%71=needle_body&scope=content",
+        )
+        .await;
+        assert_eq!(stream_paths(&stream_events(&reply)), vec!["doc.md"]);
+        let reply = get(
+            &router,
+            "/_search?%5F%5Fmirador=search&q=needle_body&scope=content",
+        )
+        .await;
+        assert_eq!(stream_paths(&stream_events(&reply)), vec!["doc.md"]);
+        let reply = get(
+            &router,
+            "/_search?__mirador=search&q=missing&q=needle_body&scope=content",
+        )
+        .await;
+        assert_eq!(stream_paths(&stream_events(&reply)), vec!["doc.md"]);
+        let reply = get(
+            &router,
+            "/_search?__mirador=search&q=needle_body&q=missing&scope=content",
+        )
+        .await;
+        let stream = stream_events(&reply);
+        assert!(stream_paths(&stream).is_empty());
+        assert_stream_contract(&stream);
     }
 
     #[tokio::test]
@@ -279,32 +340,54 @@ mod brw_10_global_search {
         fixture.write("doc.md", "# T\n\nneedle in doc\n");
         let router = search_app(fixture.root());
 
-        let reply = get(&router, &search_uri("  needle  ")).await;
-        assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(item_paths(&reply.json()), vec!["doc.md"]);
-        let reply = get(&router, &search_uri("needle in doc")).await;
-        assert_eq!(item_paths(&reply.json()), vec!["doc.md"]);
-        // `+` and `%20` are one space; `%2B` is a literal plus. Internal
+        let reply = get(&router, &scoped_uri("content", "  needle  ")).await;
+        let stream = stream_events(&reply);
+        assert_eq!(stream_paths(&stream), vec!["doc.md"]);
+        let hit = stream_item(&stream, "doc.md");
+        assert_eq!(hit["kind"], "line");
+        assert_eq!(hit["line"], 3);
+        assert_eq!(hit["text"], "needle in doc");
+        assert_eq!(hit["href"], "/doc.md?raw=1#L3C1-6");
+        assert_eq!(hit["locate"], true);
+        let reply = get(&router, &scoped_uri("content", "needle in doc")).await;
+        assert_eq!(stream_paths(&stream_events(&reply)), vec!["doc.md"]);
+        // + and %20 are one space; %2B is a literal plus. Internal
         // spaces participate in the literal match.
-        let reply = get(&router, "/_search?__mirador=search&q=hello+world").await;
-        let json = reply.json();
-        let space = item(&json, "space.txt");
-        assert_eq!(space["lineCount"], 1);
-        assert_eq!(space["lines"][0]["line"], 1);
-        assert_eq!(space["lines"][0]["text"], "hello world");
-        let reply = get(&router, "/_search?__mirador=search&q=hello%2Bworld").await;
-        let json = reply.json();
-        let space = item(&json, "space.txt");
-        assert_eq!(space["lines"][0]["line"], 2);
-        assert_eq!(space["lines"][0]["text"], "hello+world");
-        let reply = get(&router, "/_search?__mirador=search&q=hello%20world").await;
-        let json = reply.json();
-        assert_eq!(item(&json, "space.txt")["lines"][0]["line"], 1);
+        let reply = get(
+            &router,
+            "/_search?__mirador=search&q=hello+world&scope=content",
+        )
+        .await;
+        let stream = stream_events(&reply);
+        let space = stream_item(&stream, "space.txt");
+        assert_eq!(space["line"], 1);
+        assert_eq!(space["text"], "hello world");
+        let reply = get(
+            &router,
+            "/_search?__mirador=search&q=hello%2Bworld&scope=content",
+        )
+        .await;
+        let stream = stream_events(&reply);
+        let space = stream_item(&stream, "space.txt");
+        assert_eq!(space["line"], 2);
+        assert_eq!(space["text"], "hello+world");
+        let reply = get(
+            &router,
+            "/_search?__mirador=search&q=hello%20world&scope=content",
+        )
+        .await;
+        assert_eq!(stream_item(&stream_events(&reply), "space.txt")["line"], 1);
+        let reply = get(
+            &router,
+            "/_search?__mirador=search&q=++hello+world++&scope=content",
+        )
+        .await;
+        assert_eq!(stream_item(&stream_events(&reply), "space.txt")["line"], 1);
         // Literal matching: no regex, no multi-word splitting.
-        let reply = get(&router, &search_uri("needle doc")).await;
-        assert!(item_paths(&reply.json()).is_empty());
-        let reply = get(&router, &search_uri("n.edle")).await;
-        assert!(item_paths(&reply.json()).is_empty());
+        let reply = get(&router, &scoped_uri("content", "needle doc")).await;
+        assert!(stream_paths(&stream_events(&reply)).is_empty());
+        let reply = get(&router, &scoped_uri("content", "n.edle")).await;
+        assert!(stream_paths(&stream_events(&reply)).is_empty());
     }
 
     #[tokio::test]
@@ -321,16 +404,28 @@ mod brw_10_global_search {
         ] {
             let reply = get(&router, uri).await;
             assert_eq!(reply.status, StatusCode::NOT_FOUND, "{uri}");
-            assert_ne!(
-                reply.header("content-type"),
-                "application/json; charset=utf-8"
-            );
+            assert_ne!(reply.header("content-type"), JSON_CONTENT_TYPE);
+            assert_ne!(reply.header("content-type"), NDJSON_CONTENT_TYPE);
         }
-        let reply = get(&router, &search_uri("needle_body")).await;
-        assert_eq!(reply.status, StatusCode::OK);
-        assert_json_headers(&reply);
-        assert_eq!(item_paths(&reply.json()), vec!["doc.md"]);
-        // `/search` stays an ordinary file path; a marker on a normal page
+        let reply = get(&router, &search_uri("doc")).await;
+        let stream = stream_events(&reply);
+        assert_stream_contract(&stream);
+        assert_eq!(stream_paths(&stream), vec!["doc.md"]);
+        let hit = stream_item(&stream, "doc.md");
+        assert_eq!(hit["kind"], "file");
+        assert_eq!(hit["href"], "/");
+        assert_eq!(hit["pathMatch"], true);
+        assert_eq!(hit["lineCount"], 0);
+        assert_eq!(hit["lines"], serde_json::json!([]));
+        let reply = get(&router, &scoped_uri("content", "needle_body")).await;
+        let stream = stream_events(&reply);
+        let hit = stream_item(&stream, "doc.md");
+        assert_eq!(hit["kind"], "line");
+        assert_eq!(hit["line"], 3);
+        assert_eq!(hit["text"], "needle_body");
+        assert_eq!(hit["href"], "/doc.md?raw=1#L3C1-11");
+        assert_eq!(hit["locate"], true);
+        // /search stays an ordinary file path; a marker on a normal page
         // path is ignored.
         for uri in [
             "/search",
@@ -358,17 +453,15 @@ mod brw_10_global_search {
         }
         // The correct marker selects the endpoint even over a real file; the
         // file itself is still searchable and its line href points at it.
-        let reply = get(&router, &search_uri("needle_body")).await;
-        assert_eq!(reply.status, StatusCode::OK);
-        let json = reply.json();
-        let real = item(&json, "_search");
-        assert_eq!(real["href"], "/");
-        assert_eq!(real["pathMatch"], false);
-        assert_eq!(real["lines"][0]["href"], "/_search#L1C25-35");
-        assert_eq!(
-            reply.header("content-type"),
-            "application/json; charset=utf-8"
-        );
+        let reply = get(&router, &scoped_uri("content", "needle_body")).await;
+        let stream = stream_events(&reply);
+        let real = stream_item(&stream, "_search");
+        assert_eq!(real["kind"], "line");
+        assert_eq!(real["line"], 1);
+        assert_eq!(real["text"], "real_search_file_marker needle_body");
+        assert_eq!(real["href"], "/_search#L1C25-35");
+        assert_eq!(real["locate"], true);
+        assert_eq!(reply.header("content-type"), NDJSON_CONTENT_TYPE);
         assert!(!reply.text().contains("<h1>_search</h1>"));
         // Validation still applies over a real file.
         let reply = get(&router, "/_search?__mirador=search").await;
@@ -392,11 +485,15 @@ mod brw_10_global_search {
         assert_eq!(reply.status, StatusCode::OK);
         assert!(reply.header("content-type").starts_with("text/html"));
         assert!(reply.text().contains("inside.md"));
-        let reply = get(&dir_router, &search_uri("needle_inside")).await;
-        assert_eq!(reply.status, StatusCode::OK);
-        let json = reply.json();
-        assert_eq!(item_paths(&json), vec!["_search/inside.md"]);
-        assert_eq!(item(&json, "_search/inside.md")["href"], "/_search/");
+        let reply = get(&dir_router, &scoped_uri("content", "needle_inside")).await;
+        let stream = stream_events(&reply);
+        assert_eq!(stream_paths(&stream), vec!["_search/inside.md"]);
+        let inside = stream_item(&stream, "_search/inside.md");
+        assert_eq!(inside["kind"], "line");
+        assert_eq!(inside["line"], 3);
+        assert_eq!(inside["text"], "needle_inside");
+        assert_eq!(inside["href"], "/_search/inside.md?raw=1#L3C1-13");
+        assert_eq!(inside["locate"], true);
     }
 
     #[tokio::test]
@@ -406,7 +503,10 @@ mod brw_10_global_search {
         let router = search_app(fixture.root());
 
         for (method, uri) in [
-            (Method::POST, "/_search?__mirador=search&q=needle_body"),
+            (
+                Method::POST,
+                "/_search?__mirador=search&q=needle_body&scope=content",
+            ),
             (Method::POST, "/_search"),
             (Method::OPTIONS, "/_search?__mirador=search"),
             (Method::PUT, "/_search?__mirador=search&q=needle_body"),
@@ -424,53 +524,43 @@ mod brw_10_global_search {
             assert_eq!(reply.header("cache-control"), "", "{method} {uri}");
         }
 
-        let reply = head(&router, &search_uri("needle_body")).await;
-        assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(
-            reply.header("content-type"),
-            "application/json; charset=utf-8"
-        );
-        assert_eq!(reply.header("cache-control"), "no-store");
-        assert_eq!(reply.header("x-content-type-options"), "nosniff");
-        assert_eq!(reply.header("content-length"), "0");
-        assert!(reply.body.is_empty());
-        for uri in [
-            "/_search?__mirador=search".to_string(),
-            "/_search?__mirador=search&q=%ZZ".to_string(),
-            "/_search?__mirador=search&q=".to_string(),
-            format!("/_search?__mirador=search&q={}", "x".repeat(101)),
-        ] {
+        // HEAD mirrors the stream headers without starting a scan: NDJSON type,
+        // no-store/nosniff, Content-Length 0 and an empty body. Long queries are
+        // accepted here too (no query_too_long).
+        let mut head_ok_uris = vec![
+            "/_search?__mirador=search&q=needle_body&scope=content".to_string(),
+            search_uri("needle_body"),
+            "/_search?__mirador=search&q=needle_body&scope=name".to_string(),
+        ];
+        head_ok_uris.push(format!(
+            "/_search?__mirador=search&q={}&scope=content",
+            "x".repeat(101)
+        ));
+        head_ok_uris.push(format!("/_search?__mirador=search&q={}", "y".repeat(1_000)));
+        for uri in head_ok_uris {
             let reply = head(&router, &uri).await;
-            assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{uri}");
-            assert_eq!(
-                reply.header("content-type"),
-                "application/json; charset=utf-8",
-                "{uri}"
-            );
+            assert_eq!(reply.status, StatusCode::OK, "{uri}");
+            assert_eq!(reply.header("content-type"), NDJSON_CONTENT_TYPE, "{uri}");
             assert_eq!(reply.header("cache-control"), "no-store", "{uri}");
             assert_eq!(reply.header("x-content-type-options"), "nosniff", "{uri}");
             assert_eq!(reply.header("content-length"), "0", "{uri}");
             assert!(reply.body.is_empty(), "{uri}");
         }
-    }
-
-    #[test]
-    fn matched_lines_are_returned_up_to_the_cap() {
-        let fixture = Fixture::new("root");
-        let body = (1..=205)
-            .map(|index| format!("needle line {index}"))
-            .collect::<Vec<_>>()
-            .join("\n")
-            + "\n";
-        fixture.write("many.txt", &body);
-        let root = canonical(fixture.root());
-        let outcome = scan_root(&root, "needle", &SearchBudget::default());
-        let hit = outcome.items.first().expect("hit");
-        assert_eq!(hit.line_count, 205);
-        assert_eq!(hit.lines.len(), MAX_LINES_PER_FILE);
-        assert_eq!(hit.lines.len(), 200);
-        assert_eq!(hit.lines.first().expect("first").line, 1);
-        assert_eq!(hit.lines.last().expect("last").line, 200);
+        for uri in [
+            "/_search?__mirador=search".to_string(),
+            "/_search?__mirador=search&q=%ZZ".to_string(),
+            "/_search?__mirador=search&q=".to_string(),
+            "/_search?__mirador=search&q=needle_body&scope=all".to_string(),
+            "/_search?__mirador=search&q=needle_body&scope=".to_string(),
+        ] {
+            let reply = head(&router, &uri).await;
+            assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{uri}");
+            assert_eq!(reply.header("content-type"), JSON_CONTENT_TYPE, "{uri}");
+            assert_eq!(reply.header("cache-control"), "no-store", "{uri}");
+            assert_eq!(reply.header("x-content-type-options"), "nosniff", "{uri}");
+            assert_eq!(reply.header("content-length"), "0", "{uri}");
+            assert!(reply.body.is_empty(), "{uri}");
+        }
     }
 
     #[tokio::test]
@@ -488,71 +578,115 @@ mod brw_10_global_search {
             ("文档 空间", docs.root()),
         ]);
 
-        let reply = get(&router, &prefix_search_uri("/alpha/", "beta_needle")).await;
-        assert_eq!(reply.status, StatusCode::OK);
-        assert_json_headers(&reply);
-        assert!(item_paths(&reply.json()).is_empty());
-        let reply = get(&router, &prefix_search_uri("/alpha/", "alpha_needle")).await;
-        let json = reply.json();
-        assert_eq!(item_paths(&json), vec!["alpha.md"]);
-        let alpha_item = item(&json, "alpha.md");
-        assert_eq!(alpha_item["href"], "/alpha/");
+        let reply = get(
+            &router,
+            &prefix_scoped_uri("/alpha/", "content", "beta_needle"),
+        )
+        .await;
+        let stream = stream_events(&reply);
+        assert!(stream_paths(&stream).is_empty());
+        let counts = assert_stream_contract(&stream);
         assert_eq!(
-            alpha_item["lines"][0]["href"],
-            "/alpha/alpha.md?raw=1#L3C1-12"
+            counts.scanned_files, 2,
+            "alpha.md and the real _search file"
         );
-        assert_eq!(json["items"][0]["path"], "alpha.md");
 
-        let reply = get(&router, &prefix_search_uri("/beta/", "beta_needle")).await;
-        let json = reply.json();
-        assert_eq!(item_paths(&json), vec!["beta.md"]);
-        assert_eq!(item(&json, "beta.md")["href"], "/beta/");
+        let reply = get(
+            &router,
+            &prefix_scoped_uri("/alpha/", "content", "alpha_needle"),
+        )
+        .await;
+        let stream = stream_events(&reply);
+        assert_eq!(stream_paths(&stream), vec!["alpha.md"]);
+        let alpha_item = stream_item(&stream, "alpha.md");
+        assert_eq!(alpha_item["kind"], "line");
+        assert_eq!(alpha_item["line"], 3);
+        assert_eq!(alpha_item["text"], "alpha_needle");
+        assert_eq!(alpha_item["href"], "/alpha/alpha.md?raw=1#L3C1-12");
+        assert_eq!(alpha_item["locate"], true);
+        assert!(
+            alpha_item.get("pathMatch").is_none(),
+            "content line items never carry pathMatch: {alpha_item}"
+        );
+
+        let reply = get(
+            &router,
+            &prefix_scoped_uri("/beta/", "content", "beta_needle"),
+        )
+        .await;
+        let stream = stream_events(&reply);
+        assert_eq!(stream_paths(&stream), vec!["beta.md"]);
+        let beta_item = stream_item(&stream, "beta.md");
+        assert_eq!(beta_item["kind"], "line");
+        assert_eq!(beta_item["href"], "/beta/beta.md?raw=1#L3C1-11");
 
         let root_segment = url_segment("文档 空间");
         let prefix = format!("/{root_segment}/");
-        let reply = get(&router, &prefix_search_uri(&prefix, "needle_multi")).await;
-        assert_eq!(reply.status, StatusCode::OK);
-        let json = reply.json();
-        assert_eq!(item_paths(&json), vec!["guide/note.md"]);
-        let note = item(&json, "guide/note.md");
-        assert_eq!(note["href"], format!("{prefix}guide/"));
-        assert_eq!(
-            note["lines"][0]["href"],
-            format!("{prefix}guide/note.md?raw=1#L3C1-12")
-        );
+        let reply = get(
+            &router,
+            &prefix_scoped_uri(&prefix, "content", "needle_multi"),
+        )
+        .await;
+        let stream = stream_events(&reply);
+        assert_eq!(stream_paths(&stream), vec!["guide/note.md"]);
+        let note = stream_item(&stream, "guide/note.md");
+        assert_eq!(note["kind"], "line");
+        assert_eq!(note["line"], 3);
+        assert_eq!(note["text"], "needle_multi");
+        assert_eq!(note["href"], format!("{prefix}guide/note.md?raw=1#L3C1-12"));
+        assert_eq!(note["locate"], true);
 
-        // Origin-level `/_search` is not an endpoint in multi-root profiles.
-        let reply = get(&router, &search_uri("needle_multi")).await;
+        // Multi-root default scope is name: only the path match, no content
+        // lines and no content-only files.
+        let reply = get(&router, &prefix_search_uri("/alpha/", "alpha")).await;
+        let stream = stream_events(&reply);
+        assert_eq!(stream_paths(&stream), vec!["alpha.md"]);
+        let alpha_name = stream_item(&stream, "alpha.md");
+        assert_eq!(alpha_name["kind"], "file");
+        assert_eq!(alpha_name["href"], "/alpha/");
+        assert_eq!(alpha_name["pathMatch"], true);
+        assert_eq!(alpha_name["lineCount"], 0);
+        assert_eq!(alpha_name["lines"], serde_json::json!([]));
+
+        // Origin-level /_search is not an endpoint in multi-root profiles.
+        let reply = get(&router, &scoped_uri("content", "needle_multi")).await;
         assert_eq!(reply.status, StatusCode::NOT_FOUND);
         assert!(!reply.text().contains("needle_multi"));
-        let reply = get(&router, "/unknown/_search?__mirador=search&q=needle").await;
+        let reply = get(
+            &router,
+            "/unknown/_search?__mirador=search&q=needle&scope=content",
+        )
+        .await;
         assert_eq!(reply.status, StatusCode::NOT_FOUND);
-        // Like origin `/_nav`, the origin route is registered only for GET/HEAD:
-        // other methods get the framework 405 (empty body, Allow: GET,HEAD).
         let reply = call(&router, Method::POST, &search_uri("needle_multi")).await;
         assert_eq!(reply.status, StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(reply.header("allow"), "GET,HEAD");
         assert!(reply.body.is_empty());
+        let reply = call(
+            &router,
+            Method::POST,
+            &prefix_search_uri("/alpha/", "alpha_needle"),
+        )
+        .await;
+        assert_eq!(reply.status, StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(reply.header("allow"), "GET,HEAD");
 
-        // Real `_search` files keep their ordinary behavior without the marker
+        // Real _search files keep their ordinary behavior without the marker
         // and never leak into a response when the marker selects the endpoint.
         let reply = get(&router, "/alpha/_search").await;
         assert_eq!(reply.status, StatusCode::OK);
         assert!(reply.text().contains("real_alpha_search_marker"));
         let reply = get(&router, "/alpha/_search?__mirador=wrong").await;
         assert!(reply.text().contains("real_alpha_search_marker"));
-        let reply = get(&router, &prefix_search_uri("/alpha/", "needle")).await;
+        let reply = get(&router, &prefix_scoped_uri("/alpha/", "content", "needle")).await;
         assert_eq!(reply.status, StatusCode::OK);
         assert!(!reply.text().contains("real_alpha_search_marker"));
-        let reply = get(&router, "/alpha/_search").await;
-        assert!(reply.text().contains("real_alpha_search_marker"));
         let reply = get(
             &router,
-            "/alpha/_search?%5F%5Fmirador=search&q=alpha_needle",
+            "/alpha/_search?%5F%5Fmirador=search&q=alpha_needle&scope=content",
         )
         .await;
-        assert_eq!(reply.status, StatusCode::OK);
-        assert_eq!(item_paths(&reply.json()), vec!["alpha.md"]);
+        assert_eq!(stream_paths(&stream_events(&reply)), vec!["alpha.md"]);
     }
 
     #[test]
@@ -572,7 +706,7 @@ mod brw_10_global_search {
     }
 
     #[test]
-    fn path_and_content_ordering_case_and_physical_lines() {
+    fn content_and_name_scopes_order_case_and_physical_lines() {
         let fixture = Fixture::new("root");
         fixture.write("alpha/needle-path.txt", "no match in content\n");
         fixture.write("gamma/Needle-G.txt", "nothing here\n");
@@ -580,117 +714,139 @@ mod brw_10_global_search {
         fixture.write("beta/other.md", "# Beta\n\nneedle in beta\n");
         fixture.write("docs/Guide.md", "# Guide\n\nNeedle uppercase\n");
         fixture.write("Z-Last.md", "needle in z\n");
-        fixture.write("multi.txt", "line1\nneedle line2\nline3\nNeedle line4\nline5\nneedle line6\nline7\nNEEDLE line8\nline9\nneedle line10\n");
+        fixture.write(
+            "multi.txt",
+            "line1\nneedle line2\nline3\nNeedle line4\nline5\nneedle line6\nline7\nNEEDLE line8\nline9\nneedle line10\n",
+        );
         fixture.write("crlf.txt", "first\r\nneedle in crlf\r\nlast\r\n");
         fixture.write("needle-doc.md", "# Both\n\nneedle in content\n");
         let root = canonical(fixture.root());
-        let budget = SearchBudget::default();
 
-        let outcome = scan_root(&root, "NEEDLE", &budget);
-        assert_eq!(outcome.stop, StopReason::Complete);
-        assert!(!outcome.partial);
+        // Content scope: one line hit per matched physical line, streamed in
+        // walk order (root children sorted by name: Z-Last.md precedes alpha,
+        // beta precedes crlf.txt, ...) and ascending line order within a file.
+        let (lines, progress, summary) = content_scan(&root, "NEEDLE");
+        assert!(summary.complete);
+        assert!(progress.is_empty());
+        assert_eq!(summary.scanned_files, 9);
         assert_eq!(
-            outcome
-                .items
-                .iter()
-                .map(|item| item.path.as_str())
-                .collect::<Vec<_>>(),
+            line_paths(&lines),
             vec![
-                "alpha/needle-path.txt",
-                "gamma/Needle-G.txt",
-                "needle-doc.md",
-                "notes/needle.md",
+                "Z-Last.md",
                 "beta/other.md",
                 "crlf.txt",
                 "docs/Guide.md",
                 "multi.txt",
-                "Z-Last.md",
+                "multi.txt",
+                "multi.txt",
+                "multi.txt",
+                "multi.txt",
+                "needle-doc.md"
             ]
         );
-        let path_matches = outcome
-            .items
-            .iter()
-            .filter(|item| item.path_match)
-            .map(|item| item.path.as_str())
-            .collect::<Vec<_>>();
+        let lines_for = |path: &str| {
+            lines
+                .iter()
+                .filter(|line| line.path == path)
+                .collect::<Vec<_>>()
+        };
+        let multi = lines_for("multi.txt");
         assert_eq!(
-            path_matches,
+            multi.iter().map(|line| line.line).collect::<Vec<_>>(),
+            vec![2, 4, 6, 8, 10]
+        );
+        assert_eq!(
+            multi
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>(),
             vec![
+                "needle line2",
+                "Needle line4",
+                "needle line6",
+                "NEEDLE line8",
+                "needle line10"
+            ]
+        );
+        for line in &multi {
+            assert_eq!((line.match_start, line.match_end), (0, 6));
+            assert!(line.locate);
+        }
+        let crlf = lines_for("crlf.txt");
+        assert_eq!(crlf.len(), 1);
+        assert_eq!(crlf[0].line, 2);
+        assert_eq!(crlf[0].text, "needle in crlf");
+        assert_eq!((crlf[0].match_start, crlf[0].match_end), (0, 6));
+        let both = lines_for("needle-doc.md");
+        assert_eq!(both.len(), 1);
+        assert_eq!(both[0].line, 3);
+        assert_eq!(both[0].text, "needle in content");
+        assert_eq!((both[0].match_start, both[0].match_end), (0, 6));
+
+        // Name scope: global ranking (basename prefix tier, then depth, then
+        // lowercased path); content-only files are absent and never read.
+        let (name_hits, name_progress, name_summary) = name_scan(&root, "NEEDLE");
+        assert!(name_summary.complete);
+        assert!(name_progress.is_empty());
+        assert_eq!(name_summary.scanned_files, 9);
+        assert_eq!(
+            hit_paths(&name_hits),
+            vec![
+                "needle-doc.md",
                 "alpha/needle-path.txt",
                 "gamma/Needle-G.txt",
-                "needle-doc.md",
                 "notes/needle.md"
             ]
         );
-
-        let multi = outcome
-            .items
-            .iter()
-            .find(|item| item.path == "multi.txt")
-            .expect("multi");
-        assert_eq!(multi.line_count, 5);
-        // Every matched line is returned (up to MAX_LINES_PER_FILE = 200); the
-        // UI shows the first 3 by default and can expand to the rest.
-        assert_eq!(
-            multi.lines.iter().map(|line| line.line).collect::<Vec<_>>(),
-            vec![2, 4, 6, 8, 10]
+        assert!(
+            name_hits
+                .iter()
+                .all(|hit| hit.kind == HitKind::File && hit.path_match)
         );
-        assert_eq!(multi.lines[0].text, "needle line2");
-        assert_eq!(multi.lines[1].text, "Needle line4");
-        assert_eq!(multi.lines[2].text, "needle line6");
-        assert_eq!(multi.lines[3].text, "NEEDLE line8");
-        assert_eq!(multi.lines[4].text, "needle line10");
-
-        let crlf = outcome
-            .items
-            .iter()
-            .find(|item| item.path == "crlf.txt")
-            .expect("crlf");
-        assert_eq!(crlf.lines.len(), 1);
-        assert_eq!(crlf.lines[0].line, 2);
-        assert_eq!(crlf.lines[0].text, "needle in crlf");
-
-        let both = outcome
-            .items
-            .iter()
-            .find(|item| item.path == "needle-doc.md")
-            .expect("needle-doc");
-        assert!(both.path_match);
-        assert_eq!(both.line_count, 1);
-        assert_eq!(both.lines[0].line, 3);
 
         // Literal match: spaces stay exact, no regex, no fuzzy matching.
         let literal_fixture = Fixture::new("root");
         literal_fixture.write("literal.txt", "needle in a haystack\nneedle  double\n");
-        let root = canonical(literal_fixture.root());
-        assert_eq!(scan_root(&root, "n.e", &budget).items.len(), 0);
-        assert_eq!(scan_root(&root, "needle double", &budget).items.len(), 0);
-        let spaced = scan_root(&root, "needle  double", &budget);
-        assert_eq!(spaced.items.len(), 1);
-        assert_eq!(spaced.items[0].lines[0].line, 2);
-        let one = scan_root(&root, "needle in", &budget);
-        assert_eq!(one.items.len(), 1);
-        assert_eq!(one.items[0].line_count, 1);
+        let literal_root = canonical(literal_fixture.root());
+        assert!(content_scan(&literal_root, "n.e").0.is_empty());
+        assert!(content_scan(&literal_root, "needle double").0.is_empty());
+        let (spaced, _, _) = content_scan(&literal_root, "needle  double");
+        assert_eq!(spaced.len(), 1);
+        assert_eq!(spaced[0].line, 2);
+        assert_eq!(spaced[0].text, "needle  double");
+        assert_eq!((spaced[0].match_start, spaced[0].match_end), (0, 14));
+        let (one, _, _) = content_scan(&literal_root, "needle in");
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].line, 1);
+        assert_eq!(one[0].text, "needle in a haystack");
+        assert_eq!((one[0].match_start, one[0].match_end), (0, 9));
 
-        // Unicode lowercase mapping (not full case folding): `ÄPFEL` matches
-        // `äpfel`; `ß` is not folded to `ss`.
+        // Unicode lowercase mapping (not full case folding): ÄPFEL matches
+        // äpfel; ß is not folded to ss.
         let unicode_fixture = Fixture::new("root");
         unicode_fixture.write("ÄPFEL.txt", "ÄPFEL and straße\n");
         unicode_fixture.write("content.txt", "ÄPFEL only\n");
-        let root = canonical(unicode_fixture.root());
-        let umlaut = scan_root(&root, "äpfel", &budget);
-        let paths = umlaut
-            .items
-            .iter()
-            .map(|item| item.path.as_str())
-            .collect::<Vec<_>>();
-        assert_eq!(paths, vec!["ÄPFEL.txt", "content.txt"]);
-        assert!(umlaut.items[0].path_match);
-        assert_eq!(scan_root(&root, "STRASSE", &budget).items.len(), 0);
+        let unicode_root = canonical(unicode_fixture.root());
+        let (umlaut, _, umlaut_summary) = content_scan(&unicode_root, "äpfel");
+        assert!(umlaut_summary.complete);
+        assert_eq!(umlaut_summary.scanned_files, 2);
+        assert_eq!(
+            line_paths(&umlaut),
+            vec!["content.txt", "ÄPFEL.txt"],
+            "walk order: content.txt sorts before ÄPFEL.txt"
+        );
+        assert_eq!(umlaut[0].text, "ÄPFEL only");
+        assert_eq!(umlaut[1].text, "ÄPFEL and straße");
+        assert_eq!((umlaut[0].match_start, umlaut[0].match_end), (0, 5));
+        assert!(content_scan(&unicode_root, "STRASSE").0.is_empty());
+        let (unicode_names, _, _) = name_scan(&unicode_root, "äpfel");
+        assert_eq!(hit_paths(&unicode_names), vec!["ÄPFEL.txt"]);
+        assert!(unicode_names[0].path_match);
+        assert!(name_scan(&unicode_root, "STRASSE").0.is_empty());
     }
 
     #[test]
-    fn snippets_trim_center_on_first_match_and_handle_unicode_expansion() {
+    fn full_lines_keep_trim_unicode_and_first_match_spans() {
         let fixture = Fixture::new("root");
         fixture.write("trim.txt", "   needle trimmed   \n");
         let long_line = format!("{}NeEdLe{}\n", "a".repeat(400), "b".repeat(400));
@@ -701,196 +857,62 @@ mod brw_10_global_search {
         let greek = format!("{} ΟΣ {}\n", "a".repeat(300), "b".repeat(300));
         fixture.write("greek.txt", &greek);
         let root = canonical(fixture.root());
-        let budget = SearchBudget::default();
 
-        let outcome = scan_root(&root, "needle", &budget);
-        let trimmed = outcome
-            .items
-            .iter()
-            .find(|item| item.path == "trim.txt")
-            .expect("trim");
-        assert_eq!(trimmed.lines[0].text, "needle trimmed");
-        let long = outcome
-            .items
-            .iter()
-            .find(|item| item.path == "long.txt")
-            .expect("long");
-        let snippet = &long.lines[0].text;
-        assert_eq!(snippet.chars().count(), 242);
-        assert!(snippet.starts_with('…'));
-        assert!(snippet.ends_with('…'));
-        assert!(snippet.contains("NeEdLe"));
-        let match_at = snippet.chars().skip(118).take(6).collect::<String>();
-        assert_eq!(match_at, "NeEdLe", "snippet must center on the first match");
-        let short = outcome
-            .items
-            .iter()
-            .find(|item| item.path == "short.txt")
-            .expect("short");
-        assert_eq!(short.lines[0].text, "needle at start");
-
-        let expanded_outcome = scan_root(&root, "i\u{307}", &budget);
-        let expanded_item = expanded_outcome
-            .items
-            .iter()
-            .find(|item| item.path == "unicode-expand.txt")
-            .expect("unicode expansion match");
-        let text = &expanded_item.lines[0].text;
-        assert!(text.contains('İ'));
-        assert_eq!(text.chars().count(), 242);
-        assert!(text.starts_with('…') && text.ends_with('…'));
-
-        // Whole-string lowercase uses the Greek final-sigma rule; the snippet
-        // still centers on the match and maps back to the original characters.
-        let greek_outcome = scan_root(&root, "ος", &budget);
-        let greek_item = greek_outcome
-            .items
-            .iter()
-            .find(|item| item.path == "greek.txt")
-            .expect("greek final sigma match");
-        let greek_text = &greek_item.lines[0].text;
-        assert!(greek_text.contains("ΟΣ"), "{greek_text}");
-        assert_eq!(greek_text.chars().count(), 242);
-        assert!(greek_text.starts_with('…') && greek_text.ends_with('…'));
-    }
-
-    #[test]
-    fn result_limit_returns_fifty_and_stops_on_the_fifty_first_hit() {
-        let fixture = Fixture::new("root");
-        for index in 0..55 {
-            fixture.write(&format!("f{index:02}.txt"), "hit\n");
-        }
-        let root = canonical(fixture.root());
-        let outcome = scan_root(&root, "hit", &SearchBudget::default());
-        assert_eq!(outcome.items.len(), 50);
-        // A full page is not a budget-truncated result: the rest is reachable
-        // through the cursor returned as `next_skip`.
-        assert!(!outcome.partial);
-        assert_eq!(outcome.stop, StopReason::Results);
-        assert_eq!(outcome.scanned_files, 51);
-        // 50 returned hits + the lookahead hit; the skip count also covers the
-        // root entry so the next page starts at the 51st hit.
-        assert_eq!(outcome.next_skip, Some(51));
-        assert_eq!(outcome.items.first().expect("first").path, "f00.txt");
-        assert_eq!(outcome.items.last().expect("last").path, "f49.txt");
-        assert!(outcome.items.iter().all(|item| item.path != "f50.txt"));
-
-        let exact = Fixture::new("root");
-        for index in 0..50 {
-            exact.write(&format!("f{index:02}.txt"), "hit\n");
-        }
-        let root = canonical(exact.root());
-        let outcome = scan_root(&root, "hit", &SearchBudget::default());
-        assert_eq!(outcome.items.len(), 50);
-        assert!(!outcome.partial);
-        assert_eq!(outcome.stop, StopReason::Complete);
-        assert_eq!(outcome.scanned_files, 50);
-        assert_eq!(outcome.next_skip, None);
-    }
-
-    #[test]
-    fn injected_budgets_report_files_time_and_natural_completion() {
-        let fixture = Fixture::new("root");
-        for name in ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt"] {
-            fixture.write(name, "match\n");
-        }
-        let root = canonical(fixture.root());
-        let fast = Duration::from_secs(60);
-
-        let files_budget = SearchBudget {
-            max_files_scanned: 3,
-            time_budget: fast,
-            max_result_files: 50,
-        };
-        let outcome = scan_root(&root, "match", &files_budget);
-        assert_eq!(outcome.scanned_files, 3);
-        assert_eq!(outcome.stop, StopReason::Files);
-        assert!(outcome.partial);
-        // Root + a + b + c consumed; the next page starts at d.txt.
-        assert_eq!(outcome.next_skip, Some(4));
-        assert_eq!(
-            outcome
-                .items
+        let (lines, _, summary) = content_scan(&root, "needle");
+        assert!(summary.complete);
+        let find = |path: &str| {
+            lines
                 .iter()
-                .map(|item| item.path.as_str())
-                .collect::<Vec<_>>(),
-            vec!["a.txt", "b.txt", "c.txt"]
+                .find(|line| line.path == path)
+                .unwrap_or_else(|| panic!("missing {path}"))
+        };
+        // The complete displayed line is kept verbatim: no trimming, no
+        // truncation and no snippet ellipsis, with the span including the
+        // leading whitespace.
+        let trimmed = find("trim.txt");
+        assert_eq!(trimmed.text, "   needle trimmed   ");
+        assert_eq!((trimmed.match_start, trimmed.match_end), (3, 9));
+        assert_eq!(trimmed.line, 1);
+        let long = find("long.txt");
+        assert_eq!(
+            long.text,
+            format!("{}NeEdLe{}", "a".repeat(400), "b".repeat(400))
+        );
+        assert_eq!(long.text.chars().count(), 806);
+        assert!(!long.text.contains('…'));
+        assert_eq!((long.match_start, long.match_end), (400, 406));
+        let short = find("short.txt");
+        assert_eq!(short.text, "needle at start");
+        assert_eq!((short.match_start, short.match_end), (0, 6));
+
+        // İ lowercases to two code points; the full line stays intact and the
+        // span maps back to the original character.
+        let (expanded_hits, _, _) = content_scan(&root, "i\u{307}");
+        let expanded_line = expanded_hits
+            .iter()
+            .find(|line| line.path == "unicode-expand.txt")
+            .expect("unicode expansion match");
+        assert_eq!(
+            expanded_line.text,
+            format!("{}İ{}", "x".repeat(300), "y".repeat(300))
+        );
+        assert_eq!(
+            (expanded_line.match_start, expanded_line.match_end),
+            (300, 301)
         );
 
-        let exact_budget = Fixture::new("root");
-        for name in ["a.txt", "b.txt", "c.txt"] {
-            exact_budget.write(name, "match\n");
-        }
-        let exact_root = canonical(exact_budget.root());
-        let exact = SearchBudget {
-            max_files_scanned: 3,
-            time_budget: fast,
-            max_result_files: 50,
-        };
-        let outcome = scan_root(&exact_root, "match", &exact);
-        assert_eq!(outcome.scanned_files, 3);
-        assert_eq!(outcome.stop, StopReason::Complete);
-        assert!(!outcome.partial);
-        assert_eq!(outcome.next_skip, None);
-
-        let results_budget = SearchBudget {
-            max_files_scanned: 50,
-            time_budget: fast,
-            max_result_files: 2,
-        };
-        let outcome = scan_root(&root, "match", &results_budget);
-        assert_eq!(outcome.items.len(), 2);
-        assert_eq!(outcome.scanned_files, 3);
-        assert_eq!(outcome.stop, StopReason::Results);
-        assert!(!outcome.partial);
-        assert_eq!(outcome.next_skip, Some(3));
-        let exact_results_budget = Fixture::new("root");
-        exact_results_budget.write("a.txt", "match\n");
-        exact_results_budget.write("b.txt", "match\n");
-        let exact_results_root = canonical(exact_results_budget.root());
-        let outcome = scan_root(&exact_results_root, "match", &results_budget);
-        assert_eq!(outcome.items.len(), 2);
-        assert_eq!(outcome.stop, StopReason::Complete);
-        assert!(!outcome.partial);
-        assert_eq!(outcome.next_skip, None);
-
-        let time_budget = SearchBudget {
-            max_files_scanned: 50,
-            time_budget: Duration::ZERO,
-            max_result_files: 50,
-        };
-        let outcome = scan_root(&root, "match", &time_budget);
-        assert_eq!(outcome.stop, StopReason::Time);
-        assert!(outcome.partial);
-        assert_eq!(outcome.scanned_files, 0);
-        assert!(outcome.items.is_empty());
-        // A budget that stops before consuming any entry cannot advance; no
-        // cursor is issued (a non-advancing cursor would loop forever).
-        assert_eq!(outcome.next_skip, None);
-
-        // `files` has priority over `time` when both budgets are reached.
-        let both = SearchBudget {
-            max_files_scanned: 0,
-            time_budget: Duration::ZERO,
-            max_result_files: 50,
-        };
-        let outcome = scan_root(&root, "match", &both);
-        assert_eq!(outcome.stop, StopReason::Files);
-        assert!(outcome.partial);
-        assert_eq!(outcome.scanned_files, 0);
-        assert_eq!(outcome.next_skip, None);
-
-        // Natural traversal end is complete even at the exact limit; an empty
-        // query never starts the walk.
-        let outcome = scan_root(&root, "match", &SearchBudget::default());
-        assert_eq!(outcome.stop, StopReason::Complete);
-        assert!(!outcome.partial);
-        assert_eq!(outcome.scanned_files, 5);
-        assert_eq!(outcome.next_skip, None);
-        let outcome = scan_root(&root, "   ", &time_budget);
-        assert_eq!(outcome.stop, StopReason::Complete);
-        assert_eq!(outcome.scanned_files, 0);
-        assert_eq!(outcome.next_skip, None);
+        // Whole-string lowercase uses the Greek final-sigma rule; the full
+        // line stays intact and the span maps back to the original characters.
+        let (greek_hits, _, _) = content_scan(&root, "ος");
+        let greek_line = greek_hits
+            .iter()
+            .find(|line| line.path == "greek.txt")
+            .expect("greek final sigma match");
+        assert_eq!(
+            greek_line.text,
+            format!("{} ΟΣ {}", "a".repeat(300), "b".repeat(300))
+        );
+        assert_eq!((greek_line.match_start, greek_line.match_end), (301, 303));
     }
 
     #[test]
@@ -933,17 +955,13 @@ mod brw_10_global_search {
         };
 
         let root = canonical(fixture.root());
-        let budget = SearchBudget::default();
-        // Hidden files and hidden/generated directories are searched at every
-        // depth, matching what the directory page lists. Symlinks and special
-        // entries never contribute content; only ordinary files are counted.
-        let outcome = scan_root(&root, "needle", &budget);
+        // Content scope: hidden files and hidden/generated directories are
+        // searched at every depth, matching what the directory page lists.
+        // Symlinks and special entries never contribute content; only ordinary
+        // files are counted, and line hits follow the walk order.
+        let (lines, progress, summary) = content_scan(&root, "needle");
         assert_eq!(
-            outcome
-                .items
-                .iter()
-                .map(|item| item.path.as_str())
-                .collect::<Vec<_>>(),
+            line_paths(&lines),
             vec![
                 ".env",
                 ".hidden/secret.md",
@@ -960,55 +978,56 @@ mod brw_10_global_search {
                 "venv/lib.py",
             ]
         );
-        assert_eq!(outcome.scanned_files, 13);
-        assert!(!outcome.partial);
-        assert!(outcome.items.iter().all(|item| item.kind == HitKind::File));
-        assert!(outcome.items.iter().all(|item| item.line_count == 1));
+        assert_eq!(summary.scanned_files, 13);
+        assert!(progress.is_empty());
+        assert!(summary.complete);
+        assert!(
+            lines
+                .iter()
+                .all(|line| line.line == 1 && line.locate && line.text.starts_with("needle "))
+        );
 
-        // Generated directories and their files are path hits; a directory hit
-        // is a path-match entry with no content lines, sorted by lowercased path
-        // together with file hits.
-        let modules = scan_root(&root, "node_modules", &budget);
+        // Name scope: generated directories and their files are path hits in
+        // global rank order; directory hits carry no content lines.
+        let (modules, module_progress, module_summary) = name_scan(&root, "node_modules");
+        assert!(module_progress.is_empty());
+        assert!(module_summary.complete);
+        assert_eq!(module_summary.scanned_files, 13);
         assert_eq!(
-            item_paths_from_scan(&modules),
+            hit_paths(&modules),
             vec![
-                "a/node_modules",
-                "a/node_modules/deep.md",
                 "node_modules",
+                "a/node_modules",
                 "node_modules/pkg",
+                "a/node_modules/deep.md",
                 "node_modules/pkg/index.js",
             ]
         );
         assert_eq!(
-            modules
-                .items
-                .iter()
-                .map(|item| item.kind)
-                .collect::<Vec<_>>(),
+            modules.iter().map(|hit| hit.kind).collect::<Vec<_>>(),
             vec![
                 HitKind::Dir,
+                HitKind::Dir,
+                HitKind::Dir,
                 HitKind::File,
-                HitKind::Dir,
-                HitKind::Dir,
                 HitKind::File
             ]
         );
-        for item in &modules.items {
-            assert!(item.path_match);
-            assert_eq!(item.line_count, 0);
-            assert!(item.lines.is_empty());
+        for hit in &modules {
+            assert!(hit.path_match, "{}", hit.path);
         }
 
         // The root itself has no relative path and is never a hit.
-        assert!(scan_root(&root, "root", &budget).items.is_empty());
+        assert!(name_scan(&root, "root").0.is_empty());
 
         #[cfg(unix)]
         {
             // Symlinks stay file rows: only their own names/paths match, target
             // content is never read and a directory link is not walked.
-            let links = scan_root(&root, "link-", &budget);
+            let (links, _, link_summary) = name_scan(&root, "link-");
+            assert!(link_summary.complete);
             assert_eq!(
-                item_paths_from_scan(&links),
+                hit_paths(&links),
                 vec![
                     "link-inside.md",
                     "link-out-dir",
@@ -1016,28 +1035,25 @@ mod brw_10_global_search {
                     "link-target.md"
                 ]
             );
-            assert!(links.items.iter().all(|item| item.kind == HitKind::File));
             assert!(
                 links
-                    .items
                     .iter()
-                    .all(|item| item.line_count == 0 && item.lines.is_empty())
+                    .all(|hit| hit.kind == HitKind::File && hit.path_match)
             );
             // Neither the out-of-root symlink target nor the linked directory
-            // ("link-out-dir/secret.md") enters results or content matching.
+            // ("link-out-dir/secret.md") enters name or content results.
             assert_eq!(
-                item_paths_from_scan(&scan_root(&root, "secret", &budget)),
+                hit_paths(&name_scan(&root, "secret").0),
                 vec![".hidden/secret.md"]
             );
-            assert!(scan_root(&root, "outside", &budget).items.is_empty());
+            assert!(name_scan(&root, "outside").0.is_empty());
             // FIFO and socket are file rows matched by path only.
             for name in ["sock", "fifo"] {
-                let hit = scan_root(&root, name, &budget);
-                assert_eq!(item_paths_from_scan(&hit), vec![name]);
-                assert_eq!(hit.items[0].kind, HitKind::File);
-                assert!(hit.items[0].path_match);
-                assert_eq!(hit.items[0].line_count, 0);
-                assert!(hit.items[0].lines.is_empty());
+                let (transport, _, transport_summary) = name_scan(&root, name);
+                assert_eq!(hit_paths(&transport), vec![name]);
+                assert!(transport_summary.complete);
+                assert_eq!(transport[0].kind, HitKind::File);
+                assert!(transport[0].path_match);
             }
         }
     }
@@ -1063,18 +1079,15 @@ mod brw_10_global_search {
             ],
         );
         let root = canonical(fixture.root());
-        let budget = SearchBudget::default();
 
-        let by_content = scan_root(&root, "needle", &budget);
+        let (by_content, _, content_summary) = content_scan(&root, "needle");
         assert!(
-            by_content.items.is_empty(),
-            "binary content must not match: {:?}",
-            by_content
-                .items
-                .iter()
-                .map(|item| item.path.as_str())
-                .collect::<Vec<_>>()
+            by_content.is_empty(),
+            "binary/archive content must not match: {:?}",
+            line_paths(&by_content)
         );
+        assert_eq!(content_summary.scanned_files, 11);
+        assert!(content_summary.complete);
         for name in [
             "image.png",
             "clip.mp4",
@@ -1089,15 +1102,14 @@ mod brw_10_global_search {
             "arch.zip",
         ] {
             let path_needle = name.split('.').next().expect("stem");
-            let outcome = scan_root(&root, path_needle, &budget);
-            let hit = outcome
-                .items
+            let (hits, _, summary) = name_scan(&root, path_needle);
+            assert!(summary.complete, "{name}");
+            let hit = hits
                 .iter()
-                .find(|item| item.path == name)
+                .find(|hit| hit.path == name)
                 .unwrap_or_else(|| panic!("path hit for {name} at {path_needle}"));
+            assert!(hit.kind == HitKind::File, "{name}");
             assert!(hit.path_match, "{name}");
-            assert_eq!(hit.line_count, 0, "{name}");
-            assert!(hit.lines.is_empty(), "{name}");
         }
     }
 
@@ -1117,7 +1129,6 @@ mod brw_10_global_search {
         fixture.write_bytes("bad.txt", b"bad_needle \x80\x81\xff\n");
         fixture.write("Dockerfile", "RUN echo docker_needle\n");
         let root = canonical(fixture.root());
-        let budget = SearchBudget::default();
 
         for (query, expected) in [
             ("mystery_needle", "mystery.qqq"),
@@ -1130,15 +1141,12 @@ mod brw_10_global_search {
             ("bad_needle", "bad.txt"),
             ("docker_needle", "Dockerfile"),
         ] {
-            let outcome = scan_root(&root, query, &budget);
+            let (hits, _, summary) = content_scan(&root, query);
+            assert_eq!(summary.scanned_files, 12, "{query}");
             assert!(
-                outcome.items.iter().any(|item| item.path == expected),
+                hits.iter().any(|line| line.path == expected),
                 "{query} should match {expected}: {:?}",
-                outcome
-                    .items
-                    .iter()
-                    .map(|item| item.path.as_str())
-                    .collect::<Vec<_>>()
+                line_paths(&hits)
             );
         }
         for query in [
@@ -1147,73 +1155,19 @@ mod brw_10_global_search {
             "utf32_marker",
             "utf32_markdown_marker",
         ] {
-            let outcome = scan_root(&root, query, &budget);
+            let (hits, _, summary) = content_scan(&root, query);
+            assert_eq!(summary.scanned_files, 12, "{query}");
             assert!(
-                outcome.items.is_empty(),
+                hits.is_empty(),
                 "{query} must not match binary/UTF-32 content: {:?}",
-                outcome
-                    .items
-                    .iter()
-                    .map(|item| item.path.as_str())
-                    .collect::<Vec<_>>()
+                line_paths(&hits)
             );
         }
-        let utf32_name = scan_root(&root, "needle", &budget);
-        let hit = utf32_name
-            .items
-            .iter()
-            .find(|item| item.path == "utf32-name-needle.txt")
-            .expect("UTF-32 path hit");
-        assert!(hit.path_match);
-        assert_eq!(hit.line_count, 0);
-    }
-
-    #[test]
-    fn size_limit_reads_exactly_two_mib_and_skips_larger_files() {
-        let fixture = Fixture::new("root");
-        let mut exact = String::from("exact_limit_needle\n");
-        let pad = MAX_FILE_BYTES as usize - exact.len();
-        exact.push_str(&"x".repeat(pad));
-        assert_eq!(exact.len() as u64, MAX_FILE_BYTES);
-        fixture.write("exact.txt", &exact);
-        let mut over = String::from("over_limit_needle\n");
-        over.push_str(&"x".repeat(MAX_FILE_BYTES as usize));
-        over.push_str("\nend\n");
-        assert!(over.len() as u64 > MAX_FILE_BYTES);
-        fixture.write("over.txt", &over);
-        fixture.write("over-limit-needle.txt", &over);
-        let root = canonical(fixture.root());
-        let budget = SearchBudget::default();
-
-        let exact_hit = scan_root(&root, "exact_limit_needle", &budget);
-        assert_eq!(item_paths_from_scan(&exact_hit), vec!["exact.txt"]);
-        let over_hit = scan_root(&root, "over_limit_needle", &budget);
-        assert!(
-            over_hit.items.is_empty(),
-            "metadata above the limit skips content"
-        );
-        // Over-limit files still match by path only.
-        let by_path = scan_root(&root, "over-limit-needle", &budget);
-        let hit = by_path
-            .items
-            .iter()
-            .find(|item| item.path == "over-limit-needle.txt")
-            .expect("over-limit path hit");
-        assert!(hit.path_match);
-        assert_eq!(hit.line_count, 0);
-        assert!(hit.lines.is_empty());
-        let over_path = scan_root(&root, "over.txt", &budget);
-        assert_eq!(over_path.items.len(), 1);
-        assert!(over_path.items[0].path_match);
-        assert_eq!(over_path.items[0].line_count, 0);
-    }
-
-    fn item_paths_from_scan(outcome: &mirador::server::search::ScanOutcome) -> Vec<&str> {
-        outcome
-            .items
-            .iter()
-            .map(|item| item.path.as_str())
-            .collect()
+        // UTF-32 content is skipped but the file still matches by path in the
+        // name scope (never read).
+        let (utf32_names, _, _) = name_scan(&root, "needle");
+        assert_eq!(hit_paths(&utf32_names), vec!["utf32-name-needle.txt"]);
+        assert!(utf32_names[0].path_match);
     }
 
     #[tokio::test]
@@ -1225,25 +1179,38 @@ mod brw_10_global_search {
         let long = format!("{}needle{}", "x".repeat(5000), "y".repeat(5000));
         fixture.write("long.txt", &format!("{long}\n"));
         let router = search_app(fixture.root());
-        let reply = get(&router, &search_uri("needle")).await;
-        assert_eq!(reply.status, StatusCode::OK);
-        let json = reply.json();
+        let reply = get(&router, &scoped_uri("content", "needle")).await;
+        let stream = stream_events(&reply);
+        let counts = assert_stream_contract(&stream);
+        assert_eq!(counts.hits, 4);
+        assert_eq!(counts.scanned_files, 4);
         let href = |path: &str| {
-            item(&json, path)["lines"][0]["href"]
+            stream_item(&stream, path)["href"]
                 .as_str()
                 .expect("href")
                 .to_string()
         };
-        // 1-based inclusive char columns in the displayed line; leading
-        // whitespace counts and soft-wrap-sized lines use the same form.
+        let text = |path: &str| {
+            stream_item(&stream, path)["text"]
+                .as_str()
+                .expect("text")
+                .to_string()
+        };
+        // 1-based inclusive char columns in the complete displayed line;
+        // leading whitespace counts and long lines use the same form.
         assert_eq!(href("indented.txt"), "/indented.txt#L1C4-9");
+        assert_eq!(text("indented.txt"), "   needle starts here");
         assert_eq!(href("unicode.txt"), "/unicode.txt#L1C4-9");
+        assert_eq!(text("unicode.txt"), "前缀 needle 后缀");
         assert_eq!(href("crlf.txt"), "/crlf.txt#L1C3-8");
+        assert_eq!(text("crlf.txt"), "a needle b");
         assert_eq!(href("long.txt"), "/long.txt#L1C5001-5006");
-        assert_eq!(
-            item(&json, "indented.txt")["lines"][0]["text"],
-            "needle starts here"
-        );
+        assert_eq!(text("long.txt"), long);
+        for item in stream_hit_items(&stream) {
+            assert_eq!(item["kind"], "line");
+            assert_eq!(item["locate"], true);
+            assert_eq!(item["line"], 1);
+        }
     }
 
     #[tokio::test]
@@ -1260,122 +1227,101 @@ mod brw_10_global_search {
             "needle 1\nno\nneedle 3\nno\nneedle 5\nno\nneedle 7\nno\nneedle 9\n",
         );
         let router = search_app(fixture.root());
-        let reply = get(&router, &search_uri("needle")).await;
-        assert_eq!(reply.status, StatusCode::OK);
-        assert_json_headers(&reply);
-        let json = reply.json();
-        let mut top_keys = json
-            .as_object()
-            .expect("object")
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>();
-        top_keys.sort();
-        assert_eq!(
-            top_keys,
-            vec![
-                "hasMore",
-                "items",
-                "nextCursor",
-                "partial",
-                "scannedFiles",
-                "stop",
-                "tookMs",
-            ]
-        );
-        assert_eq!(json["partial"], false);
-        assert_eq!(json["stop"], "complete");
-        assert_eq!(json["hasMore"], false);
-        assert!(json["nextCursor"].is_null());
-        assert!(json["tookMs"].is_u64());
-        assert!(json["scannedFiles"].as_u64().expect("scanned") >= 7);
+        let reply = get(&router, &scoped_uri("content", "needle")).await;
+        let stream = stream_events(&reply);
+        let counts = assert_stream_contract(&stream);
+        assert_eq!(counts.hits, 11, "one line hit per matched physical line");
+        assert_eq!(counts.scanned_files, 7);
+        assert!(counts.progress.is_empty());
+        let body = reply.text();
+        for forbidden in [
+            "hasMore",
+            "nextCursor",
+            "invalid_cursor",
+            "\"items\"",
+            "\"partial\"",
+            "\"stop\":\"results\"",
+            "\"stop\":\"files\"",
+            "\"stop\":\"time\"",
+        ] {
+            assert!(
+                !body.contains(forbidden),
+                "stream must not contain {forbidden}"
+            );
+        }
 
-        let markdown = item(&json, "docs/Guide.md");
-        assert_eq!(markdown["pathMatch"], false);
-        assert_eq!(markdown["href"], "/docs/");
-        assert_eq!(markdown["lineCount"], 1);
-        assert_eq!(markdown["lines"][0]["line"], 3);
-        assert_eq!(markdown["lines"][0]["text"], "needle in markdown");
-        assert_eq!(markdown["lines"][0]["href"], "/docs/Guide.md?raw=1#L3C1-6");
-        let mut line_keys = markdown["lines"][0]
-            .as_object()
-            .expect("line object")
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>();
-        line_keys.sort();
-        assert_eq!(line_keys, vec!["href", "line", "text"]);
-        let mut item_keys = markdown
-            .as_object()
-            .expect("item")
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>();
-        item_keys.sort();
-        assert_eq!(
-            item_keys,
-            vec!["href", "kind", "lineCount", "lines", "path", "pathMatch"]
-        );
-        assert_eq!(markdown["kind"], "file");
+        let markdown = stream_item(&stream, "docs/Guide.md");
+        assert_eq!(markdown["kind"], "line");
+        assert_eq!(markdown["line"], 3);
+        assert_eq!(markdown["text"], "needle in markdown");
+        assert_eq!(markdown["href"], "/docs/Guide.md?raw=1#L3C1-6");
+        assert_eq!(markdown["locate"], true);
+        assert!(markdown.get("pathMatch").is_none());
+        assert!(markdown.get("lineCount").is_none());
+        assert!(markdown.get("lines").is_none());
 
-        let html = item(&json, "page.html");
-        assert_eq!(html["href"], "/");
-        assert_eq!(html["lines"][0]["href"], "/page.html?raw=1#L2C4-9");
-        let xhtml = item(&json, "page.xhtml");
-        assert_eq!(xhtml["href"], "/");
-        assert_eq!(xhtml["lines"][0]["href"], "/page.xhtml?raw=1#L2C6-11");
-        let text = item(&json, "plain.txt");
-        assert_eq!(text["href"], "/");
-        assert_eq!(text["lines"][0]["href"], "/plain.txt#L1C1-6");
+        let html = stream_item(&stream, "page.html");
+        assert_eq!(html["kind"], "line");
+        assert_eq!(html["line"], 2);
+        assert_eq!(html["text"], "<p>needle in html</p>");
+        assert_eq!(html["href"], "/page.html?raw=1#L2C4-9");
+        let xhtml = stream_item(&stream, "page.xhtml");
+        assert_eq!(xhtml["kind"], "line");
+        assert_eq!(xhtml["line"], 2);
+        assert_eq!(xhtml["text"], "body needle in xhtml");
+        assert_eq!(xhtml["href"], "/page.xhtml?raw=1#L2C6-11");
+        let text = stream_item(&stream, "plain.txt");
+        assert_eq!(text["kind"], "line");
+        assert_eq!(text["href"], "/plain.txt#L1C1-6");
 
         let unicode_rel = "中文 目录/note file.txt";
-        let unicode = item(&json, unicode_rel);
-        assert_eq!(unicode["href"], format!("{}/", url_path("中文 目录")));
-        assert_eq!(
-            unicode["lines"][0]["href"],
-            format!("{}#L1C1-6", url_path(unicode_rel))
-        );
+        let unicode = stream_item(&stream, unicode_rel);
+        assert_eq!(unicode["kind"], "line");
+        assert_eq!(unicode["href"], format!("{}#L1C1-6", url_path(unicode_rel)));
         let weird_rel = "weird #%name.md";
-        let weird = item(&json, weird_rel);
-        assert_eq!(weird["href"], "/");
+        let weird = stream_item(&stream, weird_rel);
+        assert_eq!(weird["kind"], "line");
         assert_eq!(
-            weird["lines"][0]["href"],
+            weird["href"],
             format!("{}?raw=1#L1C1-6", url_path(weird_rel))
         );
-        assert!(weird["href"].as_str().expect("href").starts_with('/'));
-        assert!(!weird["href"].as_str().expect("href").contains('#'));
 
-        let many = item(&json, "many.html");
-        assert_eq!(many["lineCount"], 5);
-        assert_eq!(line_numbers(many), vec![1, 3, 5, 7, 9]);
-        assert_eq!(many["lines"].as_array().expect("lines").len(), 5);
-        assert_eq!(many["lines"][4]["href"], "/many.html?raw=1#L9C1-6");
-        for entry in json["items"].as_array().expect("items") {
-            let href = entry["href"].as_str().expect("item href");
-            assert!(href.starts_with('/'), "{href}");
-            let path = entry["path"].as_str().expect("item path");
+        let many = stream_line_items(&stream, "many.html");
+        assert_eq!(many.len(), 5);
+        assert_eq!(
+            stream_line_numbers(&stream, "many.html"),
+            vec![1, 3, 5, 7, 9]
+        );
+        assert_eq!(
+            many.iter()
+                .map(|item| item["text"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            vec!["needle 1", "needle 3", "needle 5", "needle 7", "needle 9"]
+        );
+        assert_eq!(many[4]["href"], "/many.html?raw=1#L9C1-6");
+        for item in stream_hit_items(&stream) {
+            assert_eq!(item["kind"], "line", "{item}");
+            let path = item["path"].as_str().expect("item path");
             assert!(!path.starts_with('/'), "{path}");
             assert!(!path.contains('\\'), "{path}");
-            assert_eq!(entry["kind"], "file", "{path}");
-            // File headers link to the file's parent directory page; only
-            // content lines open the file (at the source line).
-            let expected_dir = match path.rsplit_once('/') {
-                Some((dir, _)) => format!("{}/", url_path(dir)),
-                None => "/".to_string(),
-            };
-            assert_eq!(href, expected_dir, "{path}");
             let page = url_path(path);
-            for line in entry["lines"].as_array().expect("lines") {
-                let line_href = line["href"].as_str().expect("line href");
-                assert!(
-                    line_href.starts_with(&format!("{page}#"))
-                        || line_href.starts_with(&format!("{page}?raw=1#")),
-                    "{line_href} vs {page}"
-                );
-            }
+            let href = item["href"].as_str().expect("item href");
+            assert!(
+                href.starts_with(&format!("{page}#"))
+                    || href.starts_with(&format!("{page}?raw=1#")),
+                "{href} vs {page}"
+            );
+            let locate = item["locate"].as_bool().expect("locate");
+            assert!(locate, "{href}");
+            assert!(
+                item["line"].as_u64().is_some_and(|line| line >= 1),
+                "{item}"
+            );
         }
     }
-    include!("_search_pagination.rs");
+
+    include!("_search_streaming.rs");
+    include!("_search_limits.rs");
 }
 
 #[path = "_search_dir_hits.rs"]

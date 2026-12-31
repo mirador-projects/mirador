@@ -3,33 +3,44 @@
  * every state with DOM nodes only. All file-derived text (paths, snippets) is
  * written through text nodes and highlighted with `<mark>`; no file text ever
  * goes through innerHTML.
+ *
+ * Both scopes use the same windowed list: fixed-height rows are absolutely
+ * positioned inside a list whose height is total × row height, and only the
+ * viewport slice (±6 rows) plus the selected row stays in the DOM. Content
+ * rows show a match snippet + file name/line number; name rows keep the
+ * file/directory icon + path layout. Streamed hits append data per hit and
+ * coalesce summary/window updates into one animation frame.
  */
 
-export interface SearchLine {
+/** One matched physical line from the content scope (full line text, locate flag). */
+export interface SearchLineHit {
+  kind: 'line';
+  path: string;
   line: number;
   text: string;
   href: string;
+  /** False when the file exceeds --max-preview: the link only opens the file. */
+  locate: boolean;
 }
 
-export interface SearchItem {
+/** One name-scope hit (file or directory row); name hits never carry content lines. */
+export interface SearchNameItem {
+  kind: 'file' | 'dir';
   path: string;
   href: string;
-  /** `dir` hits are single rows with no content lines; `file` hits are groups. */
-  kind: 'file' | 'dir';
   pathMatch: boolean;
   lineCount: number;
-  lines: SearchLine[];
+  lines: unknown[];
 }
 
-export interface SearchResponse {
-  items: SearchItem[];
-  partial: boolean;
-  stop: string;
-  hasMore: boolean;
-  nextCursor: string | null;
-  scannedFiles: number;
-  tookMs: number;
-}
+export type SearchItem = SearchLineHit | SearchNameItem;
+
+/** One parsed NDJSON stream event from the single search stream API. */
+export type SearchEvent =
+  | { type: 'hit'; item: SearchItem }
+  | { type: 'progress'; scannedFiles: number }
+  | { type: 'done'; stop: string; scannedFiles: number; tookMs: number }
+  | { type: 'error'; error: string };
 
 export type SearchScope = 'name' | 'content';
 
@@ -43,26 +54,61 @@ export interface SearchShell {
   foot: HTMLDivElement;
 }
 
-/** Rendered results: appended pages mutate this view in place. */
+/** One content-scope row: the full physical line is kept for restore/search. */
+export interface FlatRow {
+  path: string;
+  fileName: string;
+  line: number;
+  text: string;
+  href: string;
+  locate: boolean;
+}
+
+/** Rendered results: streamed hits append to this view in place. */
 export interface ResultsView {
-  /** Every option in DOM order; IDs are `gs-opt-<n>` and never renumbered. */
-  options: HTMLAnchorElement[];
+  /** Scope this page was rendered for; copy and row layout depend on it. */
+  scope: SearchScope;
+  /** Lowercased query used to highlight and to build each row's display window. */
+  queryLower: string;
   body: HTMLDivElement;
   list: HTMLDivElement;
   summary: HTMLParagraphElement;
   moreWrap: HTMLDivElement;
   moreStatus: HTMLSpanElement;
   retryButton: HTMLButtonElement;
-  /** Scope this page was rendered for; summary copy and sectioning depend on it. */
-  scope: SearchScope;
-  /** Next id for an option; hidden lines also consume ids so DOM order stays sequential. */
-  nextOptionId: number;
+  /** Name scope: full hit data in arrival order (never truncated). */
+  items: SearchNameItem[];
+  /** Content scope: full matched-line data in arrival order (never truncated). */
+  rows: FlatRow[];
+  /** Number of received results (items.length / rows.length). */
+  total: number;
+  /** Selected row index, or -1. */
+  selected: number;
+  /** Fixed row height read from the `--gs-flat-row-h` CSS variable. */
+  rowHeight: number;
+  /** Rendered row nodes keyed by row index (window + selected row). */
+  rowNodes: Map<number, HTMLAnchorElement>;
+  /** Pending animation frame coalescing summary/window updates. */
+  raf: number | null;
+  /** Latest streamed count waiting to be written to the summary. */
+  pendingReceived: number | null;
+  /** True once the view was disposed; no further renders happen. */
+  disposed: boolean;
+  /** Teardown for the scroll/resize listeners. */
+  dispose: (() => void) | null;
 }
 
-/** Matched lines shown per file before expanding the rest. */
-export const SEARCH_INITIAL_LINES = 3;
+/** Rows rendered beyond the viewport on each side (plus the selected row). */
+export const SEARCH_FLAT_BUFFER = 6;
+/** Display window starts this many characters before the first match. */
+export const SEARCH_SNIPPET_BEFORE = 24;
+/** Display window shows at most about this many characters of the full line. */
+export const SEARCH_SNIPPET_CHARS = 280;
+/** Fallback row height when `--gs-flat-row-h` cannot be read (matches base CSS). */
+export const SEARCH_FLAT_ROW_FALLBACK = 44;
 
-export type LoadMoreState = 'more' | 'loading' | 'error' | 'none';
+/** Fixed bottom status row: searching (spinner + 正在搜索…), failed (+ 重试) or hidden. */
+export type StreamRowState = 'searching' | 'failed' | 'none';
 
 export const SEARCH_COPY = {
   title: '搜索',
@@ -75,26 +121,19 @@ export const SEARCH_COPY = {
     noResults: '没有找到匹配的文件或目录。',
     foot: '↑↓ 选择 · Enter 定位 · Esc 关闭',
     summaryFound: (count: number) => `找到 ${count} 个结果`,
-    summaryShowing: (count: number) => `已显示 ${count} 个结果`,
-    summaryAll: (count: number) => `已显示全部 ${count} 个结果`,
+    summaryStreaming: (count: number) => `已找到 ${count} 个结果`,
   },
   content: {
     input: '搜索文件内容',
     empty: '输入关键词，搜索文件内容。',
     noResults: '没有找到匹配的内容。',
     foot: '↑↓ 选择 · Enter 打开 · Esc 关闭',
-    summaryFound: (count: number) => `找到 ${count} 个文件`,
-    summaryShowing: (count: number) => `已显示 ${count} 个文件`,
-    summaryAll: (count: number) => `已显示全部 ${count} 个文件`,
+    summaryFound: (count: number) => `找到 ${count} 条匹配`,
+    summaryStreaming: (count: number) => `已找到 ${count} 条匹配`,
   },
   loading: '正在搜索…',
-  loadingMore: '正在加载更多…',
   failure: '搜索失败，请重试。',
   retry: '重试',
-  loadMoreError: '加载更多失败，请重试',
-  expand: '展开全部',
-  collapse: '收起',
-  linesCapped: (count: number) => `仅显示前 ${count} 行`,
 } as const;
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -182,6 +221,57 @@ function appendHighlighted(parent: HTMLElement, text: string, queryLower: string
   if (cursor < text.length) parent.appendChild(document.createTextNode(text.slice(cursor)));
 }
 
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+/**
+ * Build the single-line display window for a full physical line. The first
+ * match is kept in view by starting up to 24 characters before it, the window
+ * stops after about 280 characters (never inside a match), and `…` marks the
+ * omitted text on either side. Only the display is trimmed: the full line stays
+ * in the row data and opens in the source page. Empty lines / lines without a
+ * match fall back to the start of the line.
+ */
+function appendFlatSnippet(parent: HTMLElement, text: string, queryLower: string): void {
+  const spans = matchSpans(text, queryLower);
+  const firstStart = spans.length > 0 ? spans[0][0] : 0;
+  let start = firstStart > SEARCH_SNIPPET_BEFORE ? firstStart - SEARCH_SNIPPET_BEFORE : 0;
+  if (start > 0 && isLowSurrogate(text.charCodeAt(start))) start -= 1;
+  let end = Math.min(text.length, start + SEARCH_SNIPPET_CHARS);
+  if (end < text.length) {
+    for (const [spanStart, spanEnd] of spans) {
+      if (spanStart >= end) break;
+      if (spanEnd > end) {
+        // Keep the first match whole even when the query itself is long;
+        // otherwise stop before the match that would be cut in half.
+        end = spanStart <= start ? Math.min(text.length, spanEnd) : spanStart;
+        break;
+      }
+    }
+  }
+  if (end < text.length && end > start && isHighSurrogate(text.charCodeAt(end - 1))) end -= 1;
+  if (start > 0) parent.appendChild(document.createTextNode('…'));
+  let cursor = start;
+  for (const [spanStart, spanEnd] of spans) {
+    if (spanEnd <= start) continue;
+    if (spanStart >= end) break;
+    const from = Math.max(spanStart, start);
+    if (from > cursor) parent.appendChild(document.createTextNode(text.slice(cursor, from)));
+    const to = Math.min(spanEnd, end);
+    const mark = document.createElement('mark');
+    mark.textContent = text.slice(from, to);
+    parent.appendChild(mark);
+    cursor = to;
+  }
+  if (cursor < end) parent.appendChild(document.createTextNode(text.slice(cursor, end)));
+  if (end < text.length) parent.appendChild(document.createTextNode('…'));
+}
+
 export function createSearchShell(): SearchShell {
   const overlay = el('div', 'gs-overlay');
   overlay.setAttribute('data-gs-overlay', '');
@@ -217,7 +307,6 @@ export function createSearchShell(): SearchShell {
   input.setAttribute('aria-expanded', 'false');
   input.setAttribute('autocomplete', 'off');
   input.setAttribute('spellcheck', 'false');
-  input.setAttribute('maxlength', '100');
   field.appendChild(input);
   dialog.appendChild(field);
 
@@ -271,8 +360,8 @@ export function applyScope(shell: SearchShell, scope: SearchScope): void {
 }
 
 function resetState(shell: SearchShell, kind: string): { body: HTMLDivElement; state: HTMLDivElement } {
-  // A loading state may carry a temporary min-height to keep the panel steady;
-  // every settled state (empty/no-results/failure/results) drops it again.
+  // A streaming/loading state may carry a temporary min-height to keep the panel
+  // steady; every settled state (empty/no-results/failure) drops it again.
   shell.results.style.minHeight = '';
   shell.results.replaceChildren();
   shell.results.removeAttribute('aria-busy');
@@ -301,17 +390,6 @@ export function renderEmpty(shell: SearchShell, scope: SearchScope): void {
   state.appendChild(el('p', 'gs-state-text', SEARCH_COPY[scope].empty));
 }
 
-export function renderLoading(shell: SearchShell): void {
-  const { state } = resetState(shell, 'loading');
-  shell.results.setAttribute('aria-busy', 'true');
-  state.setAttribute('role', 'status');
-  state.setAttribute('aria-live', 'polite');
-  const spinner = el('span', 'gs-spinner');
-  spinner.setAttribute('aria-hidden', 'true');
-  state.appendChild(spinner);
-  state.appendChild(el('p', 'gs-state-text', SEARCH_COPY.loading));
-}
-
 export function renderNoResults(shell: SearchShell, scope: SearchScope): void {
   const { state } = resetState(shell, 'no-results');
   state.setAttribute('role', 'status');
@@ -332,217 +410,66 @@ export function renderFailure(shell: SearchShell): void {
   state.appendChild(retry);
 }
 
-function summaryText(
-  scope: SearchScope,
-  hasMore: boolean,
-  totalLoaded: number,
-  paginated: boolean,
-): string {
-  const copy = SEARCH_COPY[scope];
-  if (hasMore) return copy.summaryShowing(totalLoaded);
-  return paginated ? copy.summaryAll(totalLoaded) : copy.summaryFound(totalLoaded);
-}
-
-function makeOption(
-  view: ResultsView,
-  href: string,
-  label: string,
-  className: string,
-  { hidden = false }: { hidden?: boolean } = {},
-): HTMLAnchorElement {
-  const link = el('a', className);
-  // IDs follow DOM order across appended pages and are never reused; a line
-  // that starts collapsed still owns its id and enters the selectable options
-  // only when its group is expanded.
-  link.id = `gs-opt-${view.nextOptionId}`;
-  view.nextOptionId += 1;
-  link.setAttribute('role', 'option');
-  link.setAttribute('href', href);
-  link.setAttribute('aria-label', label);
-  link.setAttribute('aria-selected', 'false');
-  link.setAttribute('data-loading-scene', 'generic');
-  if (hidden) link.hidden = true;
-  else view.options.push(link);
-  return link;
-}
-
-function buildGroup(view: ResultsView, item: SearchItem, queryLower: string): HTMLDivElement {
-  const group = el('div', 'gs-group');
-  group.setAttribute('role', 'group');
-  group.setAttribute('aria-label', item.path);
-  // File headers go to the file's directory page; only content lines open the
-  // file (at the source line). The matched-line count badge is not shown.
-  const header = makeOption(view, item.href, `打开 ${item.path} 所在目录`, 'gs-item gs-file');
-  // Carries the root-relative path so the click handler can record which row
-  // the destination directory page should center + highlight (BRW-04 record).
-  header.setAttribute('data-gs-path', item.path);
-  header.appendChild(icon('draft', 'gs-file-icon'));
-  const path = el('span', 'gs-file-path');
-  appendHighlighted(path, item.path, queryLower);
-  header.appendChild(path);
-  group.appendChild(header);
-
-  const appendLine = (line: SearchItem['lines'][number], hidden: boolean): HTMLAnchorElement => {
-    const row = makeOption(
-      view,
-      line.href,
-      `打开 ${item.path} 第 ${line.line} 行`,
-      'gs-item gs-line',
-      { hidden },
-    );
-    const number = el('span', 'gs-line-no', String(line.line));
-    number.setAttribute('aria-hidden', 'true');
-    row.appendChild(number);
-    const text = el('span', 'gs-line-text');
-    appendHighlighted(text, line.text, queryLower);
-    row.appendChild(text);
-    group.appendChild(row);
-    return row;
-  };
-
-  // First 3 matched lines are visible; the rest are rendered hidden and only
-  // revealed by 展开全部 (they join the keyboard-selectable options on expand).
-  for (const line of item.lines.slice(0, SEARCH_INITIAL_LINES)) appendLine(line, false);
-  const rest = item.lines.slice(SEARCH_INITIAL_LINES);
-  for (const line of rest) {
-    const row = appendLine(line, true);
-    row.setAttribute('data-gs-extra', '');
-  }
-  // Only when a file matched more lines than the server returns (cap 200) is a
-  // truncation hint shown after expanding; ordinary files show every match.
-  if (item.lineCount > item.lines.length) {
-    const cap = el('p', 'gs-more', SEARCH_COPY.linesCapped(item.lines.length));
-    cap.setAttribute('data-gs-cap', '');
-    cap.hidden = true;
-    group.appendChild(cap);
-  }
-  // The toggle sits after the matched lines: collapsed it follows the first 3
-  // visible lines; expanded (and for the cap hint) it is the end of the group.
-  if (rest.length > 0) {
-    const expand = el('button', 'gs-expand');
-    expand.type = 'button';
-    expand.setAttribute('data-gs-expand', '');
-    expand.setAttribute('aria-expanded', 'false');
-    expand.textContent = SEARCH_COPY.expand;
-    group.appendChild(expand);
-  }
-  return group;
-}
-
 /**
- * A directory hit is one option row: folder icon, path with a trailing slash,
- * no matched content lines and no 展开全部. It links to the parent directory
- * page and carries the directory path so the click handler records which
- * folder row to center + highlight; clicking never enters the directory.
+ * Fixed bottom status row state. The row is a sibling after the listbox (never
+ * an option, never inside the scroller), so it stays pinned at the bottom of
+ * the results area while the list grows above it; the listbox keeps only
+ * options. There is no stop button: only a failed stream shows 重试.
  */
-function buildDirectoryRow(view: ResultsView, item: SearchItem, queryLower: string): HTMLAnchorElement {
-  const row = makeOption(view, item.href, `打开 ${item.path} 的上级目录`, 'gs-item gs-dir');
-  row.setAttribute('data-gs-path', item.path);
-  row.appendChild(icon('folder', 'gs-file-icon'));
-  const path = el('span', 'gs-file-path');
-  appendHighlighted(path, `${item.path}/`, queryLower);
-  row.appendChild(path);
-  return row;
-}
-
-/**
- * Append one page's results. `name` pages are a single path section of file and
- * directory rows (ranked globally by the server; files carry no content lines);
- * `content` pages are a single content section of file groups; `all` pages are
- * the legacy split (path matches first, then content-only matches).
- */
-function appendSections(view: ResultsView, items: SearchItem[], queryLower: string, scope: SearchScope): void {
-  const sections: Array<{ kind: 'path' | 'content'; items: SearchItem[] }> = [];
-  if (scope === 'name') {
-    sections.push({ kind: 'path', items });
-  } else if (scope === 'content') {
-    sections.push({ kind: 'content', items });
-  } else {
-    const pathItems = items.filter((item) => item.pathMatch);
-    const contentItems = items.filter((item) => !item.pathMatch);
-    if (pathItems.length > 0) sections.push({ kind: 'path', items: pathItems });
-    if (contentItems.length > 0) sections.push({ kind: 'content', items: contentItems });
-  }
-  for (const { kind, items: sectionItems } of sections) {
-    if (sectionItems.length === 0) continue;
-    const section = el('div', 'gs-section');
-    section.setAttribute('role', 'presentation');
-    // Pages are appended whole so DOM order and option IDs stay in page order;
-    // the kind lets CSS avoid a duplicate divider between same-kind sections.
-    section.setAttribute('data-gs-section', kind);
-    for (const item of sectionItems) {
-      section.appendChild(
-        item.kind === 'dir' ? buildDirectoryRow(view, item, queryLower) : buildGroup(view, item, queryLower),
-      );
-    }
-    view.list.appendChild(section);
-  }
-}
-
-/**
- * Pagination status row state. The row is a sibling after the listbox (never
- * an option), so the listbox keeps only options/groups; its status region
- * announces loading/failure. There is no button in the idle state; only a
- * failed page shows 重试 (callers move focus off the row before hiding it).
- */
-export function setLoadMoreState(view: ResultsView, state: LoadMoreState): void {
+export function setStreamRow(view: ResultsView, state: StreamRowState): void {
   const { body, moreWrap, moreStatus, retryButton } = view;
-  // There is no load-more button: scrolling to the bottom loads the next page.
-  // The status row appears only while loading or after a failure (with 重试);
-  // the idle-with-more and finished states show nothing below the list.
-  moreWrap.hidden = state === 'more' || state === 'none';
+  moreWrap.hidden = state === 'none';
   // ARIA boolean attributes need the literal value "true" (an empty
   // attribute value would read as false); remove it in every other state.
-  if (state === 'loading') body.setAttribute('aria-busy', 'true');
+  if (state === 'searching') body.setAttribute('aria-busy', 'true');
   else body.removeAttribute('aria-busy');
   moreStatus.replaceChildren();
-  moreStatus.hidden = state === 'more' || state === 'none';
-  retryButton.hidden = state !== 'error';
+  // Searching shows the spinner + 正在搜索…, failed shows the error icon +
+  // 搜索失败，请重试。 alongside 重试; only the idle state hides the status.
+  moreStatus.hidden = state === 'none';
+  retryButton.hidden = state !== 'failed';
   retryButton.disabled = false;
-  if (state === 'loading') {
+  if (state === 'searching') {
     const spinner = el('span', 'gs-spinner gs-more-spinner');
     spinner.setAttribute('aria-hidden', 'true');
     moreStatus.appendChild(spinner);
-    moreStatus.appendChild(document.createTextNode(SEARCH_COPY.loadingMore));
-  } else if (state === 'error') {
+    moreStatus.appendChild(document.createTextNode(SEARCH_COPY.loading));
+  } else if (state === 'failed') {
     moreStatus.appendChild(icon('error', 'gs-more-icon'));
-    moreStatus.appendChild(document.createTextNode(SEARCH_COPY.loadMoreError));
+    moreStatus.appendChild(document.createTextNode(SEARCH_COPY.failure));
     retryButton.textContent = SEARCH_COPY.retry;
   }
 }
 
-/**
- * Render the first page of results and the hidden pagination status row. The
- * summary says 找到 N 个文件 when this page completes the walk and
- * 已显示 N 个文件 while more pages remain (loaded by scrolling to the bottom).
- */
-export function renderResults(
-  shell: SearchShell,
-  items: SearchItem[],
-  query: string,
-  options: { scope: SearchScope; hasMore: boolean; totalLoaded: number },
-): ResultsView {
-  const queryLower = query.toLowerCase();
-  applyScope(shell, options.scope);
-  shell.results.style.minHeight = '';
-  shell.results.replaceChildren();
-  shell.results.removeAttribute('aria-busy');
-  shell.results.setAttribute('data-state', 'results');
+function readRowHeight(list: HTMLElement): number {
+  const raw = getComputedStyle(list).getPropertyValue('--gs-flat-row-h').trim();
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : SEARCH_FLAT_ROW_FALLBACK;
+}
+
+/** Build the streaming results frame (summary + listbox + fixed bottom row). */
+function buildResultsFrame(shell: SearchShell, scope: SearchScope, query: string): ResultsView {
+  applyScope(shell, scope);
+  const results = shell.results;
+  results.replaceChildren();
+  results.setAttribute('data-state', 'results');
   const status = el('div', 'gs-status');
-  const summary = el('p', 'gs-summary', summaryText(options.scope, options.hasMore, options.totalLoaded, false));
+  const summary = el('p', 'gs-summary', SEARCH_COPY[scope].summaryStreaming(0));
   summary.setAttribute('role', 'status');
   summary.setAttribute('aria-live', 'polite');
   status.appendChild(summary);
-  shell.results.appendChild(status);
+  results.appendChild(status);
 
   const body = el('div', 'gs-body');
   body.id = 'gs-results';
   body.setAttribute('role', 'listbox');
   body.setAttribute('aria-labelledby', 'gs-title');
-  const list = el('div', 'gs-list');
+  // Both scopes share the windowed list container: its height is total × rowH
+  // and rows are absolutely positioned inside it; only the visible slice exists.
+  const list = el('div', 'gs-list gs-flat-list');
   list.setAttribute('role', 'presentation');
   body.appendChild(list);
-  shell.results.appendChild(body);
+  results.appendChild(body);
 
   const moreWrap = el('div', 'gs-more-wrap');
   const moreStatus = el('span', 'gs-more-status');
@@ -557,107 +484,421 @@ export function renderResults(
   retryButton.textContent = SEARCH_COPY.retry;
   moreWrap.appendChild(moreStatus);
   moreWrap.appendChild(retryButton);
-  shell.results.appendChild(moreWrap);
+  results.appendChild(moreWrap);
 
   const view: ResultsView = {
-    options: [],
-    nextOptionId: 1,
+    scope,
+    queryLower: query.toLowerCase(),
     body,
     list,
     summary,
     moreWrap,
     moreStatus,
     retryButton,
-    scope: options.scope,
+    items: [],
+    rows: [],
+    total: 0,
+    selected: -1,
+    rowHeight: readRowHeight(list),
+    rowNodes: new Map(),
+    raf: null,
+    pendingReceived: null,
+    disposed: false,
+    dispose: null,
   };
-  appendSections(view, items, queryLower, options.scope);
-  setLoadMoreState(view, options.hasMore ? 'more' : 'none');
+  attachWindowListeners(view);
+  return view;
+}
+
+/** One name-scope row: icon + highlighted path, linking to the parent directory. */
+function buildNameRow(view: ResultsView, index: number, item: SearchNameItem): HTMLAnchorElement {
+  const dir = item.kind === 'dir';
+  const row = el('a', dir ? 'gs-item gs-name-row gs-dir' : 'gs-item gs-name-row gs-file');
+  row.id = `gs-opt-${index + 1}`;
+  row.setAttribute('role', 'option');
+  row.setAttribute('href', item.href);
+  row.setAttribute('aria-label', dir ? `打开 ${item.path} 的上级目录` : `打开 ${item.path} 所在目录`);
+  row.setAttribute('aria-selected', index === view.selected ? 'true' : 'false');
+  row.setAttribute('data-loading-scene', 'generic');
+  // Carries the root-relative path so the click handler can record which row
+  // the destination directory page should center + highlight (BRW-04 record).
+  row.setAttribute('data-gs-path', item.path);
+  row.style.top = `${index * view.rowHeight}px`;
+  row.appendChild(icon(dir ? 'folder' : 'draft', 'gs-file-icon'));
+  const path = el('span', 'gs-file-path');
+  appendHighlighted(path, dir ? `${item.path}/` : item.path, view.queryLower);
+  row.appendChild(path);
+  return row;
+}
+
+/** One content-scope row: match snippet on the left, file name + line number right. */
+function buildFlatRow(view: ResultsView, index: number, row: FlatRow): HTMLAnchorElement {
+  const link = el('a', 'gs-item gs-flat-row');
+  link.id = `gs-opt-${index + 1}`;
+  link.setAttribute('role', 'option');
+  link.setAttribute('href', row.href);
+  link.setAttribute(
+    'aria-label',
+    row.locate ? `打开 ${row.path} 第 ${row.line} 行` : `打开 ${row.path}（仅打开文件）`,
+  );
+  link.setAttribute('title', row.locate ? row.path : `${row.path}（文件过大，仅打开文件）`);
+  link.setAttribute('aria-selected', index === view.selected ? 'true' : 'false');
+  link.setAttribute('data-loading-scene', 'generic');
+  link.style.top = `${index * view.rowHeight}px`;
+  const snippet = el('span', 'gs-snippet');
+  appendFlatSnippet(snippet, row.text, view.queryLower);
+  link.appendChild(snippet);
+  const meta = el('span', 'gs-meta');
+  meta.appendChild(el('span', 'gs-file-name', row.fileName));
+  meta.appendChild(el('span', 'gs-line-number', String(row.line)));
+  link.appendChild(meta);
+  return link;
+}
+
+function buildRow(view: ResultsView, index: number): HTMLAnchorElement {
+  return view.scope === 'content'
+    ? buildFlatRow(view, index, view.rows[index])
+    : buildNameRow(view, index, view.items[index]);
+}
+
+/** Rows currently worth rendering: the viewport slice ±6, plus the selected row. */
+function visibleIndices(view: ResultsView): number[] {
+  if (view.total === 0) return [];
+  const { rowHeight, body } = view;
+  const scrollTop = body.scrollTop;
+  const height = body.clientHeight || 500;
+  const start = Math.max(0, Math.floor(scrollTop / rowHeight) - SEARCH_FLAT_BUFFER);
+  const end = Math.min(view.total, Math.ceil((scrollTop + height) / rowHeight) + SEARCH_FLAT_BUFFER);
+  const indices: number[] = [];
+  for (let index = start; index < end; index += 1) indices.push(index);
+  if (
+    view.selected >= 0 &&
+    view.selected < view.total &&
+    (view.selected < start || view.selected >= end)
+  ) {
+    indices.push(view.selected);
+    indices.sort((a, b) => a - b);
+  }
+  return indices;
+}
+
+/**
+ * Incrementally sync the rendered window with the current scroll position.
+ * Existing row nodes in the new window are never rebuilt or moved: rows that
+ * left the window are removed, rows that entered it are added in index order,
+ * and the list height always covers every received row. Append-only streaming
+ * therefore adds rows only at the bottom and never touches scrollTop.
+ */
+function renderWindow(view: ResultsView): void {
+  if (view.disposed) return;
+  const { list, rowNodes, rowHeight } = view;
+  list.style.height = `${view.total * rowHeight}px`;
+  const desired = visibleIndices(view);
+  const keep = new Set(desired);
+  for (const [index, node] of Array.from(rowNodes)) {
+    if (!keep.has(index)) {
+      node.remove();
+      rowNodes.delete(index);
+    }
+  }
+  for (const index of desired) {
+    if (rowNodes.has(index)) continue;
+    const node = buildRow(view, index);
+    // Keep the window's DOM order ascending by inserting before the nearest
+    // rendered row with a larger index (or appending after the last one).
+    let nextNode: HTMLAnchorElement | null = null;
+    let nextIndex = Number.POSITIVE_INFINITY;
+    for (const key of rowNodes.keys()) {
+      if (key > index && key < nextIndex) {
+        nextIndex = key;
+        nextNode = rowNodes.get(key) ?? null;
+      }
+    }
+    if (nextNode) list.insertBefore(node, nextNode);
+    else list.appendChild(node);
+    rowNodes.set(index, node);
+  }
+  for (const [index, node] of rowNodes) {
+    node.setAttribute('aria-selected', index === view.selected ? 'true' : 'false');
+    node.style.top = `${index * rowHeight}px`;
+  }
+}
+
+/**
+ * Apply any coalesced streamed update now: write the latest count to the
+ * summary and sync the window. Used on selection, finish, restore, scroll and
+ * resize so observable state is always consistent with the data arrays.
+ */
+function flushPending(view: ResultsView): void {
+  if (view.raf !== null) {
+    cancelAnimationFrame(view.raf);
+    view.raf = null;
+  }
+  if (view.disposed) return;
+  if (view.pendingReceived !== null) {
+    view.summary.textContent = SEARCH_COPY[view.scope].summaryStreaming(view.pendingReceived);
+    view.pendingReceived = null;
+  }
+  renderWindow(view);
+}
+
+/**
+ * Coalesce high-rate streamed hits into one summary/window update per animation
+ * frame: each hit still pushes its data and grows total immediately, but the
+ * DOM is never laid out once per hit.
+ */
+function scheduleResultsUpdate(view: ResultsView, received: number): void {
+  view.pendingReceived = received;
+  if (view.raf !== null || view.disposed) return;
+  view.raf = requestAnimationFrame(() => {
+    view.raf = null;
+    flushPending(view);
+  });
+}
+
+function attachWindowListeners(view: ResultsView): void {
+  const onScroll = (): void => flushPending(view);
+  view.body.addEventListener('scroll', onScroll, { passive: true });
+  const onResize = (): void => {
+    view.rowHeight = readRowHeight(view.list);
+    flushPending(view);
+  };
+  window.addEventListener('resize', onResize);
+  let observer: ResizeObserver | null = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(onResize);
+    observer.observe(view.body);
+  }
+  view.dispose = () => {
+    if (view.raf !== null) {
+      cancelAnimationFrame(view.raf);
+      view.raf = null;
+    }
+    view.disposed = true;
+    view.body.removeEventListener('scroll', onScroll);
+    window.removeEventListener('resize', onResize);
+    observer?.disconnect();
+    view.rowNodes.clear();
+    view.dispose = null;
+  };
+}
+
+/** Stop listening to scroll/resize for a results view that is being replaced. */
+export function disposeResultsView(view: ResultsView | null): void {
+  view?.dispose?.();
+}
+
+/**
+ * Select one row: wrap into range, scroll it into the viewport if needed (only
+ * the scroll container moves), flush pending stream updates and return its DOM
+ * node so its id can drive aria-activedescendant. The selected row is always
+ * rendered even when it is outside the visible slice.
+ */
+export function selectResultRow(view: ResultsView, index: number): HTMLAnchorElement | null {
+  if (view.disposed) return null;
+  if (view.total === 0) {
+    view.selected = -1;
+    renderWindow(view);
+    return null;
+  }
+  const selected = ((index % view.total) + view.total) % view.total;
+  view.selected = selected;
+  const top = selected * view.rowHeight;
+  const bottom = top + view.rowHeight;
+  const viewTop = view.body.scrollTop;
+  const viewBottom = viewTop + view.body.clientHeight;
+  if (top < viewTop) view.body.scrollTop = top;
+  else if (bottom > viewBottom) view.body.scrollTop = Math.max(0, bottom - view.body.clientHeight);
+  flushPending(view);
+  return view.rowNodes.get(selected) ?? null;
+}
+
+/**
+ * Render the streaming results shell before the first hit: summary 已找到 0 …, an
+ * empty list and the fixed bottom loading row. No overlay and no whole-block
+ * loading state: the results area stays a normal list whose count grows as hits
+ * arrive. The caller may pin a temporary min-height to keep the panel steady.
+ */
+export function renderStreaming(shell: SearchShell, scope: SearchScope, query: string): ResultsView {
+  shell.results.style.minHeight = '';
+  shell.results.removeAttribute('aria-busy');
+  const view = buildResultsFrame(shell, scope, query);
+  setStreamRow(view, 'searching');
   shell.foot.hidden = false;
   shell.input.setAttribute('aria-expanded', 'true');
   return view;
 }
 
 /**
- * Append one more page in place and update the summary. Existing nodes, option
- * IDs, selection and scroll position are left untouched.
+ * Rebuild a restored record from its data without re-running the search. The
+ * list height is set from total before scrollTop so the browser cannot clamp
+ * the saved scroll position to an empty list; rows are only rendered after
+ * that. Summary and fixed bottom row reflect the saved phase.
  */
-export function appendResults(
-  view: ResultsView,
-  items: SearchItem[],
+function restoreWindow(
+  shell: SearchShell,
+  scope: SearchScope,
   query: string,
-  options: { hasMore: boolean; paginated: boolean; totalLoaded: number },
-): void {
-  if (items.length > 0) appendSections(view, items, query.toLowerCase(), view.scope);
-  view.summary.textContent = summaryText(view.scope, options.hasMore, options.totalLoaded, options.paginated);
+  items: SearchNameItem[],
+  rows: FlatRow[],
+  total: number,
+  selected: number,
+  scrollTop: number,
+  phase: 'done' | 'interrupted' | 'failed',
+): ResultsView {
+  shell.results.style.minHeight = '';
+  shell.results.removeAttribute('aria-busy');
+  const view = buildResultsFrame(shell, scope, query);
+  view.items = items;
+  view.rows = rows;
+  view.total = total;
+  view.selected = selected >= 0 && selected < total ? selected : -1;
+  // 0) settle the fixed bottom row first so the viewport height is final;
+  // 1) total + list height, 2) scrollTop, 3) render the window.
+  setStreamRow(view, phase === 'failed' ? 'failed' : 'none');
+  view.list.style.height = `${total * view.rowHeight}px`;
+  view.body.scrollTop = Math.max(0, scrollTop);
+  renderWindow(view);
+  view.summary.textContent =
+    phase === 'done'
+      ? SEARCH_COPY[scope].summaryFound(total)
+      : SEARCH_COPY[scope].summaryStreaming(total);
+  shell.foot.hidden = false;
+  shell.input.setAttribute('aria-expanded', 'true');
+  return view;
+}
+
+/** Restore a name-scope record (file/directory rows) without re-running the search. */
+export function renderNameRestore(
+  shell: SearchShell,
+  query: string,
+  items: SearchNameItem[],
+  selected: number,
+  scrollTop: number,
+  phase: 'done' | 'interrupted' | 'failed',
+): ResultsView {
+  const copy = items.map((item) => ({ ...item, lines: [...item.lines] }));
+  return restoreWindow(shell, 'name', query, copy, [], copy.length, selected, scrollTop, phase);
+}
+
+/** Restore a content-scope record (matched lines) without re-running the search. */
+export function renderContentRestore(
+  shell: SearchShell,
+  query: string,
+  rows: FlatRow[],
+  total: number,
+  selected: number,
+  scrollTop: number,
+  phase: 'done' | 'interrupted' | 'failed',
+): ResultsView {
+  return restoreWindow(shell, 'content', query, [], rows.map((row) => ({ ...row })), total, selected, scrollTop, phase);
 }
 
 /**
- * Toggle one file group between its first 3 matched lines and every matched
- * line returned for the file. Extra lines keep their DOM/option ids and join or
- * leave `view.options` in place so keyboard selection follows the visible order.
+ * Append one streamed hit and advance the running count (已找到 N 条匹配 for
+ * content, 已找到 N 个结果 for name). Data and total grow per hit; the summary
+ * text and window DOM update once per animation frame, so existing rows,
+ * option IDs, scroll position and the fixed bottom row are never touched.
  */
-export function toggleExpanded(view: ResultsView, button: HTMLButtonElement): void {
-  const group = button.closest('.gs-group');
-  if (!group) return;
-  const extra = Array.from(group.querySelectorAll<HTMLAnchorElement>('.gs-line[data-gs-extra]'));
-  const cap = group.querySelector<HTMLParagraphElement>('[data-gs-cap]');
-  const expanded = button.getAttribute('aria-expanded') === 'true';
-  if (!expanded) {
-    const visible = Array.from(group.querySelectorAll<HTMLAnchorElement>('.gs-line:not([hidden])'));
-    const last = visible[visible.length - 1];
-    const insertAt = last ? view.options.indexOf(last) + 1 : view.options.length;
-    extra.forEach((line, index) => {
-      line.hidden = false;
-      view.options.splice(insertAt + index, 0, line);
+export function appendStreamHit(view: ResultsView, item: SearchItem, received: number): void {
+  if (view.scope === 'content') {
+    if (item.kind !== 'line') throw new Error('unexpected content search hit');
+    view.rows.push({
+      path: item.path,
+      fileName: item.path.slice(item.path.lastIndexOf('/') + 1),
+      line: item.line,
+      text: item.text,
+      href: item.href,
+      locate: item.locate,
     });
-    if (cap) cap.hidden = false;
-    button.setAttribute('aria-expanded', 'true');
-    button.textContent = SEARCH_COPY.collapse;
-    return;
+    view.total = view.rows.length;
+  } else {
+    if (item.kind === 'line') throw new Error('unexpected name search hit');
+    view.items.push(item);
+    view.total = view.items.length;
   }
-  for (const line of extra) {
-    const at = view.options.indexOf(line);
-    if (at >= 0) view.options.splice(at, 1);
-    line.hidden = true;
-  }
-  if (cap) cap.hidden = true;
-  button.setAttribute('aria-expanded', 'false');
-  button.textContent = SEARCH_COPY.expand;
+  scheduleResultsUpdate(view, received);
 }
-export function isSearchResponse(value: unknown): value is SearchResponse {
-  if (typeof value !== 'object' || value === null) return false;
-  const data = value as Record<string, unknown>;
-  if (!Array.isArray(data.items) || typeof data.partial !== 'boolean') return false;
-  if (typeof data.stop !== 'string' || typeof data.scannedFiles !== 'number' || typeof data.tookMs !== 'number') {
+
+/**
+ * Settle a stream that received at least one hit. `done` freezes the count as
+ * 找到 N 条匹配 / 找到 N 个结果 and hides the bottom row; `failed` keeps the
+ * received list and count and switches the fixed bottom row to
+ * 搜索失败，请重试。+ 重试. An interrupted stream (click/close/route change) is
+ * not rendered here: the overlay closes or a new stream replaces the list.
+ */
+export function finishStream(view: ResultsView, phase: 'done' | 'failed', received: number): void {
+  flushPending(view);
+  if (phase === 'done') {
+    view.summary.textContent = SEARCH_COPY[view.scope].summaryFound(received);
+    setStreamRow(view, 'none');
+  } else {
+    view.summary.textContent = SEARCH_COPY[view.scope].summaryStreaming(received);
+    setStreamRow(view, 'failed');
+  }
+  // Showing/hiding the fixed bottom row changes the list viewport height;
+  // re-sync the window immediately (not only via ResizeObserver on the next
+  // frame) so the new bottom edge is filled/trimmed at the settled state.
+  renderWindow(view);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** Validate one hit item from the stream (line hit or name row). */
+export function isSearchItem(value: unknown): value is SearchItem {
+  if (!isRecord(value)) return false;
+  const item = value;
+  if (item.kind === 'line') {
+    return (
+      typeof item.path === 'string' &&
+      typeof item.line === 'number' &&
+      Number.isInteger(item.line) &&
+      item.line >= 1 &&
+      typeof item.text === 'string' &&
+      typeof item.href === 'string' &&
+      typeof item.locate === 'boolean'
+    );
+  }
+  if (item.kind !== 'file' && item.kind !== 'dir') return false;
+  if (typeof item.path !== 'string' || typeof item.href !== 'string' || typeof item.pathMatch !== 'boolean') {
     return false;
   }
-  // Pagination fields are mandatory: hasMore must name the next cursor, and a
-  // terminal page must carry null (a malformed response fails the search).
-  if (typeof data.hasMore !== 'boolean') return false;
-  if (data.hasMore) {
-    if (typeof data.nextCursor !== 'string' || data.nextCursor.length === 0) return false;
-  } else if (data.nextCursor !== null) {
+  if (typeof item.lineCount !== 'number' || !Array.isArray(item.lines)) return false;
+  // Directory hits are path-only: always path matches, never content lines.
+  if (item.kind === 'dir' && (item.pathMatch !== true || item.lineCount !== 0 || item.lines.length !== 0)) {
     return false;
-  }
-  for (const raw of data.items) {
-    if (typeof raw !== 'object' || raw === null) return false;
-    const item = raw as Record<string, unknown>;
-    if (item.kind !== 'file' && item.kind !== 'dir') return false;
-    if (typeof item.path !== 'string' || typeof item.href !== 'string' || typeof item.pathMatch !== 'boolean') {
-      return false;
-    }
-    if (typeof item.lineCount !== 'number' || !Array.isArray(item.lines)) return false;
-    // Directory hits are path-only: always path matches, never content lines.
-    if (item.kind === 'dir' && (item.pathMatch !== true || item.lineCount !== 0 || item.lines.length !== 0)) {
-      return false;
-    }
-    for (const rawLine of item.lines) {
-      if (typeof rawLine !== 'object' || rawLine === null) return false;
-      const line = rawLine as Record<string, unknown>;
-      if (typeof line.line !== 'number' || typeof line.text !== 'string' || typeof line.href !== 'string') {
-        return false;
-      }
-    }
   }
   return true;
+}
+
+export function parseSearchEvent(line: string): SearchEvent {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(line);
+  } catch {
+    throw new Error('malformed search event');
+  }
+  if (!isRecord(raw) || typeof raw.type !== 'string') throw new Error('malformed search event');
+  switch (raw.type) {
+    case 'hit':
+      if (!isSearchItem(raw.item)) throw new Error('malformed search hit');
+      return { type: 'hit', item: raw.item };
+    case 'progress':
+      if (typeof raw.scannedFiles !== 'number' || !Number.isFinite(raw.scannedFiles) || raw.scannedFiles < 0) {
+        throw new Error('malformed search progress');
+      }
+      return { type: 'progress', scannedFiles: raw.scannedFiles };
+    case 'done':
+      if (typeof raw.stop !== 'string' || typeof raw.scannedFiles !== 'number' || typeof raw.tookMs !== 'number') {
+        throw new Error('malformed search done');
+      }
+      return { type: 'done', stop: raw.stop, scannedFiles: raw.scannedFiles, tookMs: raw.tookMs };
+    case 'error':
+      if (typeof raw.error !== 'string') throw new Error('malformed search error');
+      return { type: 'error', error: raw.error };
+    default:
+      throw new Error('unknown search event');
+  }
 }

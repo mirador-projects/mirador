@@ -80,15 +80,63 @@ async fn clean_root_internal_routes_require_the_marker() {
     // `/_search` stays an ordinary file path.
     let (status, headers, search_body) = get_text(
         &router,
-        "/_search?__mirador=search&q=internal_route_doc_body",
+        "/_search?__mirador=search&q=internal_route_doc_body&scope=content",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(header(&headers, "content-type").starts_with("application/json"));
     assert!(
-        search_body.contains("\"items\"") && search_body.contains("doc.md"),
+        header(&headers, "content-type").starts_with("application/x-ndjson"),
+        "search is a single NDJSON stream: {search_body}"
+    );
+    let search_events: Vec<serde_json::Value> = search_body
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("ndjson event"))
+        .collect();
+    let doc_hit = search_events
+        .iter()
+        .find(|event| event["type"] == "hit" && event["item"]["path"] == "doc.md")
+        .unwrap_or_else(|| panic!("missing doc.md line hit: {search_body}"));
+    assert_eq!(doc_hit["item"]["kind"], "line", "{search_body}");
+    assert_eq!(doc_hit["item"]["line"], 3, "{search_body}");
+    assert_eq!(
+        doc_hit["item"]["text"], "internal_route_doc_body",
         "{search_body}"
     );
+    assert_eq!(
+        doc_hit["item"]["href"], "/doc.md?raw=1#L3C1-23",
+        "{search_body}"
+    );
+    assert_eq!(doc_hit["item"]["locate"], true, "{search_body}");
+    assert_eq!(
+        search_events.last().map(|event| event["type"].clone()),
+        Some(serde_json::json!("done")),
+        "{search_body}"
+    );
+    // There is no 100-char query limit and no query_too_long envelope: 100- and
+    // 150-char queries are accepted as NDJSON streams.
+    for length in [100usize, 150] {
+        let query = "q".repeat(length);
+        let (status, headers, long_body) = get_text(
+            &router,
+            &format!("/_search?__mirador=search&q={query}&scope=content"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "long query {length}");
+        assert!(
+            header(&headers, "content-type").starts_with("application/x-ndjson"),
+            "long query {length}: {long_body}"
+        );
+        assert!(!long_body.contains("query_too_long"));
+        let long_events: Vec<serde_json::Value> = long_body
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("ndjson event"))
+            .collect();
+        assert_eq!(
+            long_events.last().map(|event| event["type"].clone()),
+            Some(serde_json::json!("done")),
+            "long query {length}: {long_body}"
+        );
+    }
     for uri in [
         "/_search",
         "/_search?__mirador=wrong",
@@ -290,16 +338,37 @@ async fn real_files_and_directories_win_without_the_marker() {
     assert!(wrong_search_endpoint.contains("real_search_endpoint_file_marker"));
     let (status, headers, marked_search_endpoint) = get_text(
         &router,
-        "/_search?__mirador=search&q=real_search_endpoint_file_marker",
+        "/_search?__mirador=search&q=real_search_endpoint_file_marker&scope=content",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(header(&headers, "content-type").starts_with("application/json"));
-    let marked_json: serde_json::Value = serde_json::from_str(&marked_search_endpoint).unwrap();
     assert!(
-        marked_json["items"]
-            .as_array()
-            .is_some_and(|items| items.iter().any(|item| item["path"] == "_search")),
+        header(&headers, "content-type").starts_with("application/x-ndjson"),
+        "{marked_search_endpoint}"
+    );
+    let marked_events: Vec<serde_json::Value> = marked_search_endpoint
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("ndjson event"))
+        .collect();
+    let endpoint_hit = marked_events
+        .iter()
+        .find(|event| event["type"] == "hit" && event["item"]["path"] == "_search")
+        .unwrap_or_else(|| panic!("missing _search line hit: {marked_search_endpoint}"));
+    assert_eq!(
+        endpoint_hit["item"]["kind"], "line",
+        "{marked_search_endpoint}"
+    );
+    assert_eq!(endpoint_hit["item"]["line"], 1, "{marked_search_endpoint}");
+    assert_eq!(
+        endpoint_hit["item"]["text"], "real_search_endpoint_file_marker",
+        "{marked_search_endpoint}"
+    );
+    assert_eq!(
+        endpoint_hit["item"]["href"], "/_search#L1C1-32",
+        "{marked_search_endpoint}"
+    );
+    assert_eq!(
+        endpoint_hit["item"]["locate"], true,
         "{marked_search_endpoint}"
     );
     assert!(!marked_search_endpoint.contains("<html"));
