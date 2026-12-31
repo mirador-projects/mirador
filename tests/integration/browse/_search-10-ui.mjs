@@ -94,7 +94,7 @@ async function mainFixture(t, ctx) {
       }))()`);
       t.eq('BRW-10 empty state has the documented dialog/combobox/close/scope/empty copy and no old search markup',
         [empty.state, empty.title, empty.dialog, empty.close, empty.input, empty.scope, empty.text, empty.footHidden, empty.expanded, empty.oldTokens, empty.loadingScene],
-        ['empty', '搜索', ['dialog', 'true', 'gs-title'], '关闭搜索', ['combobox', '搜索文件名和内容', '搜索文件名和内容', 'gs-results', 'false', '100'], '当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部', '输入关键词，搜索文件名和文件内容。', true, 'true', [], 0]);
+        ['empty', '搜索', ['dialog', 'true', 'gs-title'], '关闭搜索', ['combobox', '搜索文件名、目录名和内容', '搜索文件名、目录名和内容', 'gs-results', 'false', '100'], '当前目录 · 含隐藏/生成目录 · 文件名、目录名与文本内容', '输入关键词，搜索文件名、目录名和文件内容。', true, 'true', [], 0]);
       await sendKey(page, 'Escape', 'Escape', 27);
       t.eq('BRW-10 Escape closes the modal and restores focus to the trigger', await overlayClosed(page) && await page.waitFor(`document.activeElement?.id === 'gs-trigger' && document.getElementById('gs-trigger')?.getAttribute('aria-expanded') === 'false'`, 2000), true);
 
@@ -160,7 +160,7 @@ async function mainFixture(t, ctx) {
       })()`);
       t.eq('BRW-10 results render summary, path-first ordering, selection, directory header href and content-line hrefs',
         [rendered.summary, rendered.state, rendered.sections, rendered.firstLabel, rendered.firstHref, rendered.firstSelected, rendered.active, rendered.firstId, rendered.expanded, rendered.footHidden, rendered.foot, rendered.loadingScene],
-        ['找到 7 个文件', 'results', 2, '打开 星舟-笔记.txt 所在目录', '/', 'true', 'gs-opt-1', 'gs-opt-1', 'true', false, '↑↓ 选择 · Enter 打开 · Esc 关闭', 'generic']);
+        ['找到 10 个结果', 'results', 2, '打开 星舟-笔记.txt 所在目录', '/', 'true', 'gs-opt-1', 'gs-opt-1', 'true', false, '↑↓ 选择 · Enter 打开 · Esc 关闭', 'generic']);
       t.eq('BRW-10 file headers link to their parent directory, no line-count badge is shown, and HTML/Markdown lines point at ?raw=1',
         [rendered.guideHeaderHref, rendered.envHeaderHref, rendered.badgeCount, rendered.lineHrefs.includes('/page.html?raw=1#L2'), rendered.lineHrefs.includes('/docs/guide.md?raw=1#L5'), rendered.marks.every((m) => m === '星舟')],
         ['/docs/', '/', 0, true, true, true]);
@@ -182,7 +182,7 @@ async function mainFixture(t, ctx) {
       })()`);
       t.eq('BRW-10 a complete result set shows no pagination area or load-more button and no retired partial notice',
         [completeFooter.summary, completeFooter.wrapHidden, completeFooter.retryHidden, completeFooter.loadMoreButtons, completeFooter.insideBody, completeFooter.statusRole, completeFooter.statusLive, completeFooter.oldNotice],
-        ['找到 7 个文件', true, true, 0, false, 'status', 'polite', [false, false, false]]);
+        ['找到 10 个结果', true, true, 0, false, 'status', 'polite', [false, false, false]]);
       await page.evaluate(`window.__gsRestoreFetch()`);
 
       // ---------- Default 3 matched lines + 展开全部 / 收起; no line-count badge; no-results state ----------
@@ -221,7 +221,7 @@ async function mainFixture(t, ctx) {
         [selectedExtra, collapsedMany.visible, collapsedMany.hidden, collapsedMany.expand, collapsedMany.expanded, await activeId(page), await page.evaluate(`document.querySelector('.gs-item[aria-selected="true"]')?.getAttribute('aria-label')`)],
         ['gs-opt-6', 3, 2, '展开全部', 'false', 'gs-opt-1', '打开 ui-many-lines.txt 所在目录']);
       await typeQuery(page, '不存在的关键词zz');
-      t.eq('BRW-10 no-results state keeps the query and hides results/footer', await stateIs(page, 'no-results') && await page.evaluate(`document.getElementById('gs-input')?.value === '不存在的关键词zz' && document.querySelector('.gs-state-text')?.textContent === '没有找到匹配的文件或内容。' && document.querySelector('.gs-foot')?.hidden === true && document.getElementById('gs-input')?.getAttribute('aria-expanded') === 'false'`), true);
+      t.eq('BRW-10 no-results state keeps the query and hides results/footer', await stateIs(page, 'no-results') && await page.evaluate(`document.getElementById('gs-input')?.value === '不存在的关键词zz' && document.querySelector('.gs-state-text')?.textContent === '没有找到匹配的文件、目录或内容。' && document.querySelector('.gs-foot')?.hidden === true && document.getElementById('gs-input')?.getAttribute('aria-expanded') === 'false'`), true);
 
       // ---------- Failure + retry (network boundary probe) ----------
       await page.evaluate(`(() => { const orig = window.fetch.bind(window); window.__gsRestoreFetch = () => { window.fetch = orig; }; window.fetch = (input, init) => { const url = typeof input === 'string' ? input : input.url; if (url.includes('_search')) return Promise.reject(new Error('offline probe')); return orig(input, init); }; })()`);
@@ -395,8 +395,8 @@ async function paginationResults(t, ctx) {
       badgeCount: document.querySelectorAll('.gs-file-count').length,
     };
   })()`);
-  const waitForPageOne = (page) => page.waitFor(`document.querySelector('.gs-summary')?.textContent === '已显示 50 个文件' && document.querySelectorAll('.gs-file').length === 50`, 8000);
-  const waitForAll = (page) => page.waitFor(`document.querySelector('.gs-summary')?.textContent === '已显示全部 55 个文件' && document.querySelectorAll('.gs-file').length === 55`, 8000);
+  const waitForPageOne = (page) => page.waitFor(`document.querySelector('.gs-summary')?.textContent === '已显示 50 个结果' && document.querySelectorAll('.gs-file').length === 50`, 8000);
+  const waitForAll = (page) => page.waitFor(`document.querySelector('.gs-summary')?.textContent === '已显示全部 55 个结果' && document.querySelectorAll('.gs-file').length === 55`, 8000);
   const scrollBottom = (page) => page.evaluate(`(() => { const b = document.querySelector('.gs-body'); b.scrollTop = b.scrollHeight; b.dispatchEvent(new Event('scroll')); return Math.round(b.scrollTop); })()`);
   try {
     await withServer({ root, unitName: 'brw10-pagination' }, async (server) => {
@@ -461,7 +461,7 @@ async function paginationResults(t, ctx) {
         })()`);
         t.eq('BRW-10 pagination first page loads 50 files with 已显示 copy, no load-more button and no line-count badge',
           [pageOneReady, first.state, first.summary, first.files, first.groups.includes('m-50.txt'), first.wrapHidden, first.retryHidden, first.loadMoreButtons, first.statusHidden, first.statusText, first.busy, first.badgeCount],
-          [true, 'results', '已显示 50 个文件', 50, false, true, true, 0, true, '', '', 0]);
+          [true, 'results', '已显示 50 个结果', 50, false, true, true, 0, true, '', '', 0]);
         t.eq('BRW-10 page one has 104 options (2 collapsed extras), 102 selectable, and defaults to 3 lines + 展开全部',
           [first.optionIds.length, first.optionIds.every((id, i) => id === `gs-opt-${i + 1}`), first.hiddenOptions, first.visibleOptionIds.length, first.selected, first.active, firstShape.five.visible, firstShape.five.hidden, firstShape.five.expand, firstShape.five.expanded, firstShape.five.buttonLast, firstShape.five.hint],
           [104, true, 2, 102, 'gs-opt-1', 'gs-opt-1', 3, 2, '展开全部', 'false', true, '']);
@@ -493,7 +493,7 @@ async function paginationResults(t, ctx) {
         const afterScroll = await page.evaluate('window.__gsPageProbe');
         t.eq('BRW-10 scrolling to the bottom auto-loads the next page into the same list with no button or footer',
           [autoLoaded, second.state, second.summary, second.files, second.groups.includes('m-50.txt'), second.groups.includes('m-54.txt'), second.wrapHidden, second.retryHidden, second.loadMoreButtons, second.statusHidden, second.busy, second.badgeCount, second.optionIds.length, second.optionIds.every((id, i) => id === `gs-opt-${i + 1}`), second.hiddenOptions, second.visibleOptionIds.length, second.active, second.selected, second.visibleOptionIds.slice(0, 102).join(',') === first.visibleOptionIds.join(','), Math.abs(second.scrollTop - scrollAtBottom) <= 2, second.scrollTop < second.scrollHeight - second.clientHeight],
-          [true, 'results', '已显示全部 55 个文件', 55, true, true, true, true, 0, true, '', 0, 114, true, 2, 112, 'gs-opt-1', 'gs-opt-1', true, true, true]);
+          [true, 'results', '已显示全部 55 个结果', 55, true, true, true, true, 0, true, '', 0, 114, true, 2, 112, 'gs-opt-1', 'gs-opt-1', true, true, true]);
         const autoCursor = new URL(afterScroll.urls[1], 'http://localhost').searchParams.get('cursor');
         t.eq('BRW-10 auto-load requests page two with the opaque cursor and no aborts',
           [afterScroll.urls.length, new URL(afterScroll.urls[0], 'http://localhost').searchParams.get('cursor'), /^v1\.51\.[0-9a-f]{16}$/.test(autoCursor || ''), afterScroll.aborts],
@@ -509,12 +509,12 @@ async function paginationResults(t, ctx) {
         const duringShape = await page.evaluate(`(() => ({ retryHidden: document.querySelector('[data-gs-more-retry]')?.hidden, statusHidden: document.querySelector('.gs-more-status')?.hidden, loadMoreButtons: document.querySelectorAll('[data-gs-more], .gs-more-btn').length }))()`);
         t.eq('BRW-10 auto-load shows 正在加载更多…, marks the listbox busy and shows no button while keeping loaded results',
           [loadingShown, during.state, during.summary, during.files, during.statusHidden, during.statusText, during.wrapHidden, during.retryHidden, during.loadMoreButtons, during.busy, during.selected, during.active, duringShape.retryHidden, duringShape.statusHidden, duringShape.loadMoreButtons],
-          [true, 'results', '已显示 50 个文件', 50, false, '正在加载更多…', false, true, 0, 'true', 'gs-opt-1', 'gs-opt-1', true, false, 0]);
+          [true, 'results', '已显示 50 个结果', 50, false, '正在加载更多…', false, true, 0, 'true', 'gs-opt-1', 'gs-opt-1', true, false, 0]);
         const delayedLoaded = await waitForAll(page);
         const delayed = await snapshot(page);
         t.eq('BRW-10 the delayed page appends and hides the status row at the end',
           [delayedLoaded, delayed.summary, delayed.files, delayed.wrapHidden, delayed.busy, delayed.statusHidden, delayed.loadMoreButtons],
-          [true, '已显示全部 55 个文件', 55, true, '', true, 0]);
+          [true, '已显示全部 55 个结果', 55, true, '', true, 0]);
 
         // ---------- Auto-load failure keeps 50 files; scrolling does not auto-retry; 重试 recovers ----------
         await typeQuery(page, 'pagehitneedle');
@@ -527,7 +527,7 @@ async function paginationResults(t, ctx) {
         const errorShape = await page.evaluate(`(() => ({ statusRole: document.querySelector('.gs-more-status')?.getAttribute('role'), bodyBusy: document.querySelector('.gs-body')?.getAttribute('aria-busy'), notice: Boolean(document.querySelector('.gs-notice')), state: document.querySelector('.gs-results')?.dataset.state, focus: document.activeElement?.id || '' }))()`);
         t.eq('BRW-10 a failed auto-load keeps the 50 loaded files, shows 加载更多失败，请重试 + 重试 and does not steal focus',
           [failed, error.state, error.summary, error.files, error.statusText, error.retryHidden, error.retryText, error.wrapHidden, error.loadMoreButtons, error.statusHidden, errorShape.statusRole, errorShape.bodyBusy, errorShape.notice, errorShape.focus, error.visibleOptionIds.length, error.hiddenOptions],
-          [true, 'results', '已显示 50 个文件', 50, '加载更多失败，请重试', false, '重试', false, 0, false, 'status', null, false, 'gs-input', 102, 2]);
+          [true, 'results', '已显示 50 个结果', 50, '加载更多失败，请重试', false, '重试', false, 0, false, 'status', null, false, 'gs-input', 102, 2]);
         const attemptsBefore = await page.evaluate('window.__gsPageProbe.urls.length');
         await scrollBottom(page);
         await sleep(500);
@@ -535,13 +535,13 @@ async function paginationResults(t, ctx) {
         const attemptsAfter = await page.evaluate('window.__gsPageProbe.urls.length');
         t.eq('BRW-10 a failed auto-load does not retry by itself when the list reaches the bottom again',
           [afterFailedScroll.files, afterFailedScroll.summary, afterFailedScroll.statusText, afterFailedScroll.retryHidden, attemptsAfter === attemptsBefore],
-          [50, '已显示 50 个文件', '加载更多失败，请重试', false, true]);
+          [50, '已显示 50 个结果', '加载更多失败，请重试', false, true]);
         await realClick(page, '[data-gs-more-retry]');
         const retried = await waitForAll(page);
         const afterRetry = await snapshot(page);
         t.eq('BRW-10 重试 loads the remaining page, hides the status row and returns focus to the input',
           [retried, afterRetry.summary, afterRetry.files, afterRetry.statusText, afterRetry.wrapHidden, afterRetry.retryHidden, afterRetry.busy, await focusId(page)],
-          [true, '已显示全部 55 个文件', 55, '', true, true, '', 'gs-input']);
+          [true, '已显示全部 55 个结果', 55, '', true, true, '', 'gs-input']);
 
         // ---------- A new query aborts an in-flight page and resets pagination ----------
         await typeQuery(page, 'pagehitneedle');
@@ -551,13 +551,13 @@ async function paginationResults(t, ctx) {
         await scrollBottom(page);
         await page.waitFor(`document.querySelector('.gs-body')?.getAttribute('aria-busy') === 'true'`, 1500);
         await typeQuery(page, 'm-00');
-        const resetReady = await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '找到 1 个文件' && document.querySelectorAll('.gs-file').length === 1`, 8000);
+        const resetReady = await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '找到 1 个结果' && document.querySelectorAll('.gs-file').length === 1`, 8000);
         await sleep(900);
         const afterReset = await snapshot(page);
         const abortsAfterQuery = await page.evaluate('window.__gsPageProbe.aborts');
         t.eq('BRW-10 a new query aborts the in-flight page and starts from its own first page',
           [resetReady, afterReset.state, afterReset.summary, afterReset.files, afterReset.groups.join(','), afterReset.wrapHidden, afterReset.loadMoreButtons, afterReset.groups.includes('m-50.txt') === false, abortsAfterQuery > abortsBeforeQuery, afterReset.active, afterReset.selected],
-          [true, 'results', '找到 1 个文件', 1, 'm-00.txt', true, 0, true, true, 'gs-opt-1', 'gs-opt-1']);
+          [true, 'results', '找到 1 个结果', 1, 'm-00.txt', true, 0, true, true, 'gs-opt-1', 'gs-opt-1']);
 
         // ---------- Route change closes and aborts an in-flight page ----------
         await typeQuery(page, 'pagehitneedle');
@@ -582,7 +582,7 @@ async function paginationResults(t, ctx) {
           window.__gsRestoreSynthetic = () => { window.fetch = orig; };
           window.__gsSynthProbe = { urls: [] };
           const reply = (payload) => Promise.resolve(new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } }));
-          const late = { path: 'late.txt', href: '/', pathMatch: true, lineCount: 0, lines: [] };
+          const late = { kind: 'file', path: 'late.txt', href: '/', pathMatch: true, lineCount: 0, lines: [] };
           window.fetch = (input, init) => {
             const url = typeof input === 'string' ? input : input.url;
             if (!url.includes('_search')) return orig(input, init);
@@ -593,7 +593,7 @@ async function paginationResults(t, ctx) {
           };
         })()`);
         await typeQuery(page, 'latehit');
-        const lateReady = await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '找到 1 个文件' && Boolean(document.querySelector('.gs-group[aria-label="late.txt"]'))`, 8000);
+        const lateReady = await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '找到 1 个结果' && Boolean(document.querySelector('.gs-group[aria-label="late.txt"]'))`, 8000);
         const lateState = await page.evaluate(`(() => ({ state: document.querySelector('.gs-results')?.dataset.state, noResults: Boolean(document.querySelector('.gs-state-no-results')), files: document.querySelectorAll('.gs-file').length, wrapHidden: document.querySelector('.gs-more-wrap')?.hidden, label: document.querySelector('.gs-file')?.getAttribute('aria-label'), href: document.querySelector('.gs-file')?.getAttribute('href') }))()`);
         const synthOne = await page.evaluate('window.__gsSynthProbe');
         t.eq('BRW-10 an initial zero-item page with hasMore continues loading instead of reporting no results',
@@ -605,7 +605,7 @@ async function paginationResults(t, ctx) {
           const realFetch = window.fetch;
           window.__gsSynthProbe = { urls: [] };
           const reply = (payload) => Promise.resolve(new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } }));
-          const mk = (i) => ({ path: 'p-' + String(i).padStart(2, '0') + '.txt', href: '/', pathMatch: true, lineCount: 0, lines: [] });
+          const mk = (i) => ({ kind: 'file', path: 'p-' + String(i).padStart(2, '0') + '.txt', href: '/', pathMatch: true, lineCount: 0, lines: [] });
           window.fetch = (input, init) => {
             const url = typeof input === 'string' ? input : input.url;
             if (!url.includes('_search')) return realFetch(input, init);
@@ -617,15 +617,15 @@ async function paginationResults(t, ctx) {
           };
         })()`);
         await typeQuery(page, 'needle-synthetic');
-        const synthFirst = await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '已显示 50 个文件' && document.querySelectorAll('.gs-file').length === 50`, 8000);
+        const synthFirst = await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '已显示 50 个结果' && document.querySelectorAll('.gs-file').length === 50`, 8000);
         const synthBeforeScroll = await snapshot(page);
         await scrollBottom(page);
-        const synthDone = await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '已显示全部 51 个文件' && document.querySelectorAll('.gs-file').length === 51`, 8000);
+        const synthDone = await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '已显示全部 51 个结果' && document.querySelectorAll('.gs-file').length === 51`, 8000);
         const synthEnd = await snapshot(page);
         const synthTwo = await page.evaluate('window.__gsSynthProbe');
         t.eq('BRW-10 scroll auto-load follows an empty page and appends the final page without an error state',
           [synthFirst, synthBeforeScroll.wrapHidden, synthBeforeScroll.loadMoreButtons, synthBeforeScroll.statusHidden, synthDone, synthEnd.summary, synthEnd.files, synthEnd.wrapHidden, synthEnd.loadMoreButtons, synthEnd.statusText, synthEnd.optionIds.length, synthTwo.urls.length, synthTwo.urls.map((u) => new URL(u, 'http://localhost').searchParams.get('cursor'))],
-          [true, true, 0, true, true, '已显示全部 51 个文件', 51, true, 0, '', 51, 3, [null, 'v1.51.aaaa000000000001', 'v1.52.bbbb000000000002']]);
+          [true, true, 0, true, true, '已显示全部 51 个结果', 51, true, 0, '', 51, 3, [null, 'v1.51.aaaa000000000001', 'v1.52.bbbb000000000002']]);
         await page.evaluate('window.__gsRestoreSynthetic()');
 
         // ---------- File header → directory: scrolls the file row into view and highlights it ----------

@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Performance / budget benchmark for global search (BRW-10).
 //
-// Uses a two-root server: `small` (1,000+ files for a complete scan, hidden/
-// generated dirs, a >2 MiB path-only file) and `many` (5,200 tiny files to
-// force the 5,000-file budget); `pages` adds 120 matching files for the
-// pagination benchmark (50/50/20). Measures real HTTP requests against the
-// release binary and exits 1 if a budget or contract is violated.
+// Uses a three-root server: `small` (1,000+ files for a complete scan, hidden/
+// and generated dirs searched like the directory listing, a >2 MiB path-only
+// file and directory-name hits), `many` (5,200 tiny files to force the
+// 5,000-file budget) and `pages` (120 matching files for 50/50/20 pagination).
+// Measures real HTTP requests against the release binary and exits 1 if a
+// budget or contract is violated.
 //
 // Usage: node tests/perf-search.mjs
 //        MIRADOR_BIN=target/release/mirador node tests/perf-search.mjs
@@ -73,8 +74,8 @@ async function main() {
     }
   }
   await writeFile(join(smallRoot, 'hidden-ok.txt'), 'needle-token hidden file is searchable\n');
-  await writeFile(join(smallRoot, '.hidden', 'secret.txt'), 'needle-token must be skipped\n');
-  await writeFile(join(smallRoot, 'node_modules', 'dep.txt'), 'needle-token skipped generated dir\n');
+  await writeFile(join(smallRoot, '.hidden', 'secret.txt'), 'needle-token hidden dir is searchable\n');
+  await writeFile(join(smallRoot, 'node_modules', 'dep.txt'), 'needle-token generated dir is searchable\n');
   // > 2 MiB: filename/path matching only, content not read.
   await writeFile(join(smallRoot, 'huge-needle-token-file.txt'), 'needle-token\n' + 'x'.repeat(2 * 1024 * 1024 + 64));
   // 5,200 tiny files under many/: forces the 5,000-file budget stop.
@@ -123,14 +124,18 @@ async function main() {
       return { response, body, elapsed };
     };
 
-    // 1) Complete scan in small: 1,000 bulk + hidden file + huge path-only file.
+    // 1) Complete scan in small: 1,000 bulk + hidden/generated files + huge path-only file.
     const cold = await search('small', 'needle-token');
     const warm = await search('small', 'needle-token');
     const paths = warm.body.items.map((item) => item.path);
     check('complete scan status/contract', cold.response.status === 200 && cold.body.partial === false && cold.body.stop === 'complete', `HTTP ${cold.response.status} stop=${cold.body.stop} partial=${cold.body.partial}`);
     check('complete scan latency budget (<= 3000ms)', cold.elapsed <= 3000 && warm.body.tookMs <= 3000, `cold ${cold.elapsed}ms / warm ${warm.elapsed}ms, tookMs=${cold.body.tookMs}/${warm.body.tookMs}`);
     check('matches 3 bulk dirs + hidden root file', paths.includes('bulk/dir-00/file-005.txt') && paths.includes('bulk/dir-02/file-005.txt') && paths.includes('hidden-ok.txt'), `items=${paths.length}`);
-    check('hidden/generated dirs skipped', !paths.some((p) => p.startsWith('.hidden/') || p.startsWith('node_modules/')), paths.filter((p) => p.startsWith('.hidden/') || p.startsWith('node_modules/')).join(',') || 'none');
+    check('hidden/generated dirs searched like the directory listing', paths.includes('.hidden/secret.txt') && paths.includes('node_modules/dep.txt') && paths.length === 7 && warm.body.scannedFiles === 1004, `items=${paths.length} scanned=${warm.body.scannedFiles} hidden=${paths.filter((p) => p.startsWith('.hidden/') || p.startsWith('node_modules/')).join(',') || 'none'}`);
+    // Directory names are hits too: a generated directory and its child file,
+    // with parent-directory hrefs under the current root prefix.
+    const dirHits = await search('small', 'node_modules');
+    check('directory names are results with parent-directory hrefs', dirHits.body.items.length === 2 && dirHits.body.items[0].kind === 'dir' && dirHits.body.items[0].path === 'node_modules' && dirHits.body.items[0].href === '/small/' && dirHits.body.items[0].lineCount === 0 && dirHits.body.items[0].lines.length === 0 && dirHits.body.items[1].kind === 'file' && dirHits.body.items[1].path === 'node_modules/dep.txt' && dirHits.body.items[1].href === '/small/node_modules/', `items=${dirHits.body.items.map((item) => `${item.kind}:${item.path}->${item.href}`).join(' ')}`);
     check('path-only 2 MiB+ file skips content', (() => { const item = warm.body.items.find((x) => x.path === 'huge-needle-token-file.txt'); return item && item.pathMatch === true && item.lineCount === 0 && item.lines.length === 0; })(), JSON.stringify(warm.body.items.find((x) => x.path === 'huge-needle-token-file.txt') || null));
     check('path matches sort before content-only', (() => { const firstContent = warm.body.items.findIndex((x) => !x.pathMatch); const lastPath = warm.body.items.map((x) => x.pathMatch).lastIndexOf(true); return firstContent === -1 || lastPath < firstContent; })(), `pathMatch=${warm.body.items.filter((x) => x.pathMatch).length}, contentOnly=${warm.body.items.filter((x) => !x.pathMatch).length}`);
 

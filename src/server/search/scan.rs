@@ -2,8 +2,12 @@
 //!
 //! A page walks `WalkDir::new(root).follow_links(false).sort_by_file_name()`,
 //! yields path and content hits, applies the fixed budgets and sorts the
-//! collected files. Pagination resumes by skipping walk entries, so the
-//! skipped prefix is neither re-read nor charged to the page's budgets.
+//! collected entries. The walk covers every real directory (no name-based
+//! skip list) and yields directory hits as well as file hits. Symbolic links,
+//! archives, binary/media/oversized files and special entries (FIFO, socket,
+//! device) match by path only and are never read. Pagination resumes by
+//! skipping walk entries, so the skipped prefix is neither re-read nor
+//! charged to the page's budgets.
 //! The HTTP handler passes [`SearchBudget::default`]; unit tests inject small
 //! budgets through the same public functions.
 
@@ -17,16 +21,6 @@ use crate::file_types::{self, FileClass};
 use super::snippet;
 use super::text;
 use super::{MAX_FILES_SCANNED, MAX_LINES_PER_FILE, MAX_RESULT_FILES, TIME_BUDGET_MS};
-
-/// Directories skipped at any depth (in addition to `.`-prefixed names).
-const SKIP_DIRS: [&str; 6] = [
-    "node_modules",
-    "target",
-    "dist",
-    "build",
-    "__pycache__",
-    "venv",
-];
 
 /// Why a page stopped before the walk ended.
 ///
@@ -83,6 +77,8 @@ pub struct ScanLine {
 pub struct ScanHit {
     /// Root-relative path with `/` separators.
     pub path: String,
+    /// Whether this hit is a real directory (name/path match only).
+    pub kind: HitKind,
     pub path_match: bool,
     /// File class deciding the line-link form (`Html`/`Xhtml` use `?raw=1`).
     pub class: FileClass,
@@ -90,6 +86,24 @@ pub struct ScanHit {
     pub line_count: usize,
     /// Up to [`MAX_LINES_PER_FILE`] snippets in ascending line order.
     pub lines: Vec<ScanLine>,
+}
+
+/// Kind of a search hit: an ordinary file row or a directory row. The walk
+/// never enters archives, symlink targets or special files, so every hit is a
+/// real entry directly below the current root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HitKind {
+    File,
+    Dir,
+}
+
+impl HitKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Dir => "dir",
+        }
+    }
 }
 
 /// Result of one scan page.
@@ -107,8 +121,9 @@ pub struct ScanOutcome {
     pub next_skip: Option<usize>,
     /// Ordinary files actually inspected (including binary/oversized/undecodable
     /// files whose content was skipped); directories, links and special files
-    /// are never counted. Only files on this page count; the skipped prefix is
-    /// free and lookahead files examined before a full page are charged here.
+    /// are never counted (they only contribute path matches). Only files on
+    /// this page count; the skipped prefix is free and lookahead files examined
+    /// before a full page are charged here.
     pub scanned_files: usize,
     pub took_ms: u64,
 }
@@ -147,8 +162,7 @@ pub fn scan_root_page(
         let walker = WalkDir::new(root)
             .follow_links(false)
             .sort_by_file_name()
-            .into_iter()
-            .filter_entry(skip_dir);
+            .into_iter();
         for (index, item) in walker.enumerate() {
             if index < resume_entries {
                 continue;
@@ -172,19 +186,54 @@ pub fn scan_root_page(
                 break;
             }
             page_entries += 1;
-            if !entry.file_type().is_file() {
+            // The root itself is never a hit and is not counted as a file.
+            if entry.depth() == 0 {
                 continue;
             }
-            scanned_files += 1;
+            let file_type = entry.file_type();
+            // Only ordinary files are read and counted against the scan budget;
+            // directories, symlinks and special entries match by path only.
+            let regular = file_type.is_file();
+            if regular {
+                scanned_files += 1;
+            }
             let Some(rel) = relative_path(root, entry.path()) else {
                 continue;
             };
             let name = rel.rsplit('/').next().unwrap_or("");
             let class = file_types::class_for_name(name);
             let path_match = rel.to_lowercase().contains(&query_lower);
-            let (line_count, lines) = match text::read_text(entry.path(), class) {
-                Some(content) => scan_content(&content, &query_lower),
-                None => (0, Vec::new()),
+            if file_type.is_dir() {
+                // Directories are hits by name/path only: no content, no
+                // content lines and no symlink traversal.
+                if !path_match {
+                    continue;
+                }
+                if items.len() >= budget.max_result_files {
+                    stop = StopReason::Results;
+                    break;
+                }
+                items.push(ScanHit {
+                    path: rel,
+                    kind: HitKind::Dir,
+                    path_match: true,
+                    class,
+                    line_count: 0,
+                    lines: Vec::new(),
+                });
+                last_hit_end = Some(index + 1);
+                continue;
+            }
+            let (line_count, lines) = if regular {
+                match text::read_text(entry.path(), class) {
+                    Some(content) => scan_content(&content, &query_lower),
+                    None => (0, Vec::new()),
+                }
+            } else {
+                // Symlinks (never followed) and special entries (FIFO, socket,
+                // device) are ordinary file rows on the directory page; search
+                // matches their names/paths only and never reads them.
+                (0, Vec::new())
             };
             if !path_match && line_count == 0 {
                 continue;
@@ -195,6 +244,7 @@ pub fn scan_root_page(
             }
             items.push(ScanHit {
                 path: rel,
+                kind: HitKind::File,
                 path_match,
                 class,
                 line_count,
@@ -231,14 +281,6 @@ pub fn scan_root_page(
         scanned_files,
         took_ms: started.elapsed().as_millis() as u64,
     }
-}
-
-fn skip_dir(entry: &walkdir::DirEntry) -> bool {
-    if entry.depth() == 0 || !entry.file_type().is_dir() {
-        return true;
-    }
-    let name = entry.file_name().to_string_lossy();
-    !(name.starts_with('.') || SKIP_DIRS.contains(&name.as_ref()))
 }
 
 /// Root-relative `/`-separated path; non-UTF-8 names and names containing a

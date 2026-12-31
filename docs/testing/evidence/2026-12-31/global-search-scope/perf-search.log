@@ -1,0 +1,25 @@
+(node:83782) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  [32mok[0m   complete scan status/contract: HTTP 200 stop=complete partial=false
+  [32mok[0m   complete scan latency budget (<= 3000ms): cold 28ms / warm 21ms, tookMs=25/19
+  [32mok[0m   matches 3 bulk dirs + hidden root file: items=7
+  [32mok[0m   hidden/generated dirs searched like the directory listing: items=7 scanned=1004 hidden=.hidden/secret.txt,node_modules/dep.txt
+  [32mok[0m   directory names are results with parent-directory hrefs: items=dir:node_modules->/small/ file:node_modules/dep.txt->/small/node_modules/
+  [32mok[0m   path-only 2 MiB+ file skips content: {"href":"/small/","kind":"file","lineCount":0,"lines":[],"path":"huge-needle-token-file.txt","pathMatch":true}
+  [32mok[0m   path matches sort before content-only: pathMatch=1, contentOnly=6
+  [32mok[0m   5000-file budget marks partial: stop=files partial=true scanned=5000 elapsed=105ms
+  [32mok[0m   budget scan bounded by ~3s: 105ms
+  [32mok[0m   budget page one returns a cursor: hasMore=true cursor=v1.5001.5f94…
+  [32mok[0m   budget page two resumes after the skipped prefix without re-counting it: status=200 stop=complete partial=false scanned=200 items=0 elapsed=7ms
+  [32mok[0m   budget page two latency bounded (<= 3000ms): 7ms tookMs=6
+  [32mok[0m   pagination page one holds 50 files with a cursor: items=50 stop=results partial=false hasMore=true elapsed=2ms
+  [32mok[0m   pagination page two holds 50 fresh files with a cursor: items=50 first=p-050.txt hasMore=true elapsed=3ms
+  [32mok[0m   pagination page three completes with 20 files and no cursor: items=20 stop=complete hasMore=false elapsed=2ms
+  [32mok[0m   pagination pages cover all 120 files exactly once: seen=120 unique=120
+  [32mok[0m   pagination page latency bounded (<= 3000ms): 2/3/2ms tookMs=1/1/0
+  [32mok[0m   cursor bound to its query (400 invalid_cursor): HTTP 400
+  [32mok[0m   empty query JSON 400: HTTP 400 body={"error":"empty_query"}
+
+summary: complete cold=28ms warm=21ms tookMs=19 scanned=1004; budget stop=files scanned=5000 elapsed=105ms, page2 scanned=200 elapsed=7ms; pagination pages=50/50/20 elapsed=2/3/2ms
+
+search performance budgets passed

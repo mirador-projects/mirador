@@ -14,6 +14,8 @@ export interface SearchLine {
 export interface SearchItem {
   path: string;
   href: string;
+  /** `dir` hits are single rows with no content lines; `file` hits are groups. */
+  kind: 'file' | 'dir';
   pathMatch: boolean;
   lineCount: number;
   lines: SearchLine[];
@@ -59,12 +61,12 @@ export type LoadMoreState = 'more' | 'loading' | 'error' | 'none';
 export const SEARCH_COPY = {
   title: '搜索',
   close: '关闭搜索',
-  input: '搜索文件名和内容',
-  scope: '当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部',
-  empty: '输入关键词，搜索文件名和文件内容。',
+  input: '搜索文件名、目录名和内容',
+  scope: '当前目录 · 含隐藏/生成目录 · 文件名、目录名与文本内容',
+  empty: '输入关键词，搜索文件名、目录名和文件内容。',
   loading: '正在搜索…',
   loadingMore: '正在加载更多…',
-  noResults: '没有找到匹配的文件或内容。',
+  noResults: '没有找到匹配的文件、目录或内容。',
   failure: '搜索失败，请重试。',
   retry: '重试',
   loadMoreError: '加载更多失败，请重试',
@@ -72,9 +74,9 @@ export const SEARCH_COPY = {
   collapse: '收起',
   linesCapped: (count: number) => `仅显示前 ${count} 行`,
   keyboardHint: '↑↓ 选择 · Enter 打开 · Esc 关闭',
-  summaryFound: (count: number) => `找到 ${count} 个文件`,
-  summaryShowing: (count: number) => `已显示 ${count} 个文件`,
-  summaryAll: (count: number) => `已显示全部 ${count} 个文件`,
+  summaryFound: (count: number) => `找到 ${count} 个结果`,
+  summaryShowing: (count: number) => `已显示 ${count} 个结果`,
+  summaryAll: (count: number) => `已显示全部 ${count} 个结果`,
 } as const;
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -361,7 +363,23 @@ function buildGroup(view: ResultsView, item: SearchItem, queryLower: string): HT
   return group;
 }
 
-/** Append one page's groups (path matches first, then content matches). */
+/**
+ * A directory hit is one option row: folder icon, path with a trailing slash,
+ * no matched content lines and no 展开全部. It links to the parent directory
+ * page and carries the directory path so the click handler records which
+ * folder row to center + highlight; clicking never enters the directory.
+ */
+function buildDirectoryRow(view: ResultsView, item: SearchItem, queryLower: string): HTMLAnchorElement {
+  const row = makeOption(view, item.href, `打开 ${item.path} 的上级目录`, 'gs-item gs-dir');
+  row.setAttribute('data-gs-path', item.path);
+  row.appendChild(icon('folder', 'gs-file-icon'));
+  const path = el('span', 'gs-file-path');
+  appendHighlighted(path, `${item.path}/`, queryLower);
+  row.appendChild(path);
+  return row;
+}
+
+/** Append one page's results (path matches first, then content matches). */
 function appendSections(view: ResultsView, items: SearchItem[], queryLower: string): void {
   const pathItems = items.filter((item) => item.pathMatch);
   const contentItems = items.filter((item) => !item.pathMatch);
@@ -373,7 +391,11 @@ function appendSections(view: ResultsView, items: SearchItem[], queryLower: stri
     // order and option IDs stay in page order; the kind lets CSS avoid a
     // duplicate divider between same-kind sections of adjacent pages.
     section.setAttribute('data-gs-section', sectionItems === pathItems ? 'path' : 'content');
-    for (const item of sectionItems) section.appendChild(buildGroup(view, item, queryLower));
+    for (const item of sectionItems) {
+      section.appendChild(
+        item.kind === 'dir' ? buildDirectoryRow(view, item, queryLower) : buildGroup(view, item, queryLower),
+      );
+    }
     view.list.appendChild(section);
   }
 }
@@ -529,10 +551,15 @@ export function isSearchResponse(value: unknown): value is SearchResponse {
   for (const raw of data.items) {
     if (typeof raw !== 'object' || raw === null) return false;
     const item = raw as Record<string, unknown>;
+    if (item.kind !== 'file' && item.kind !== 'dir') return false;
     if (typeof item.path !== 'string' || typeof item.href !== 'string' || typeof item.pathMatch !== 'boolean') {
       return false;
     }
     if (typeof item.lineCount !== 'number' || !Array.isArray(item.lines)) return false;
+    // Directory hits are path-only: always path matches, never content lines.
+    if (item.kind === 'dir' && (item.pathMatch !== true || item.lineCount !== 0 || item.lines.length !== 0)) {
+      return false;
+    }
     for (const rawLine of item.lines) {
       if (typeof rawLine !== 'object' || rawLine === null) return false;
       const line = rawLine as Record<string, unknown>;

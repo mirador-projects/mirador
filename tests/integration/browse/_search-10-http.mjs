@@ -72,34 +72,50 @@ export async function runBrw10Http(t, ctx) {
       nextCursor: json.nextCursor,
       scannedFiles: json.scannedFiles,
       tookMs: typeof json.tookMs,
-    }, { items: true, partial: false, stop: 'complete', hasMore: false, nextCursor: null, scannedFiles: 8, tookMs: 'number' });
+    }, { items: true, partial: false, stop: 'complete', hasMore: false, nextCursor: null, scannedFiles: 11, tookMs: 'number' });
     t.eq('BRW-10 path matches sort before content-only matches, each by lowercased path', pathsOf(json), [
       '星舟-笔记.txt',
       '.env',
+      '.hidden/secret.md',
       'docs/guide.md',
+      'node_modules/pkg/index.js',
       'page.html',
       'plain/note.txt',
       'scripts/example.rs',
+      'target/build.txt',
       '中文 目录/说明.md',
     ]);
-    t.excludes('BRW-10 hidden directories are skipped', reply.text, '.hidden');
-    t.excludes('BRW-10 node_modules is skipped', reply.text, 'node_modules');
-    t.excludes('BRW-10 target is skipped', reply.text, 'target/build.txt');
+    t.eq('BRW-10 every hit is a file row for this query (directory hits are covered by BRW-11)', json.items.every((item) => item.kind === 'file'), true);
+    // Search scope matches the directory listing: hidden and generated
+    // directories are searched at every depth instead of being skipped.
+    t.eq('BRW-10 hidden and generated directories are searched like the directory listing', [
+      [itemOf(json, '.hidden/secret.md')?.kind, itemOf(json, '.hidden/secret.md')?.lineCount, itemOf(json, '.hidden/secret.md')?.lines?.[0]?.line],
+      [itemOf(json, 'node_modules/pkg/index.js')?.kind, itemOf(json, 'node_modules/pkg/index.js')?.lines?.[0]?.text],
+      [itemOf(json, 'target/build.txt')?.kind, itemOf(json, 'target/build.txt')?.lineCount],
+      json.scannedFiles,
+    ], [
+      ['file', 1, 3],
+      ['file', '// 星舟在生成目录里也能命中'],
+      ['file', 1],
+      11,
+    ]);
 
     const pathMatch = itemOf(json, '星舟-笔记.txt');
-    t.eq('BRW-10 path-only hit has lineCount 0 and no lines', [
+    t.eq('BRW-10 path-only hit has kind=file, lineCount 0 and no lines', [
+      pathMatch.kind,
       pathMatch.pathMatch,
       pathMatch.href,
       pathMatch.lineCount,
       pathMatch.lines.length,
-    ], [true, '/', 0, 0]);
+    ], ['file', true, '/', 0, 0]);
     const hiddenFile = itemOf(json, '.env');
     t.eq('BRW-10 hidden file is searchable with a line link', [
+      hiddenFile.kind,
       hiddenFile.pathMatch,
       hiddenFile.href,
       hiddenFile.lineCount,
       [hiddenFile.lines[0].line, hiddenFile.lines[0].text, hiddenFile.lines[0].href],
-    ], [false, '/', 1, [1, 'SAMPLE_SEARCH=星舟', '/.env#L1']]);
+    ], ['file', false, '/', 1, [1, 'SAMPLE_SEARCH=星舟', '/.env#L1']]);
     const guide = itemOf(json, 'docs/guide.md');
     t.eq('BRW-10 file header points at the parent directory while a markdown content line opens the raw source page', [
       guide.href,
@@ -179,7 +195,8 @@ export async function runBrw10Http(t, ctx) {
     }
     const trimmed = await rawRequest(server, searchPath('  星舟  '));
     t.eq('BRW-10 query is trimmed before matching', pathsOf(parseJson(trimmed)), [
-      '星舟-笔记.txt', '.env', 'docs/guide.md', 'page.html', 'plain/note.txt', 'scripts/example.rs', '中文 目录/说明.md',
+      '星舟-笔记.txt', '.env', '.hidden/secret.md', 'docs/guide.md', 'node_modules/pkg/index.js', 'page.html',
+      'plain/note.txt', 'scripts/example.rs', 'target/build.txt', '中文 目录/说明.md',
     ]);
 
     // HEAD validates the query but returns headers, Content-Length 0 and no scan.

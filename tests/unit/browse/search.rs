@@ -9,9 +9,10 @@ mod brw_10_global_search {
     use encoding_rs::GBK;
     use mirador::roots::{RESERVED_ROOT_NAMES, RootEntry, RootName, RootSet};
     use mirador::server::search::{
-        MAX_FILE_BYTES, MAX_FILES_SCANNED, MAX_LINES_PER_FILE, MAX_QUERY_CHARS, MAX_RESULT_FILES,
-        SNIPPET_CHARS, SearchBudget, SearchQueryError, StopReason, TIME_BUDGET_MS, decode_cursor,
-        encode_cursor, parse_cursor, parse_query, scan_root, scan_root_page,
+        HitKind, MAX_FILE_BYTES, MAX_FILES_SCANNED, MAX_LINES_PER_FILE, MAX_QUERY_CHARS,
+        MAX_RESULT_FILES, SNIPPET_CHARS, SearchBudget, SearchQueryError, StopReason,
+        TIME_BUDGET_MS, decode_cursor, encode_cursor, parse_cursor, parse_query, scan_root,
+        scan_root_page,
     };
     use mirador::server::{AppState, app};
 
@@ -890,7 +891,7 @@ mod brw_10_global_search {
     }
 
     #[test]
-    fn skip_rules_cover_hidden_dirs_generated_dirs_links_and_special_files() {
+    fn scope_matches_directory_listing_hidden_generated_links_and_special_files() {
         let fixture = Fixture::new("root");
         fixture.write(".env", "needle hidden file\n");
         fixture.write(".hidden/secret.md", "needle hidden dir\n");
@@ -929,7 +930,11 @@ mod brw_10_global_search {
         };
 
         let root = canonical(fixture.root());
-        let outcome = scan_root(&root, "needle", &SearchBudget::default());
+        let budget = SearchBudget::default();
+        // Hidden files and hidden/generated directories are searched at every
+        // depth, matching what the directory page lists. Symlinks and special
+        // entries never contribute content; only ordinary files are counted.
+        let outcome = scan_root(&root, "needle", &budget);
         assert_eq!(
             outcome
                 .items
@@ -938,25 +943,100 @@ mod brw_10_global_search {
                 .collect::<Vec<_>>(),
             vec![
                 ".env",
+                ".hidden/secret.md",
+                "__pycache__/mod.pyc",
                 "a/.hidden-file",
+                "a/node_modules/deep.md",
+                "a/target/deep.md",
                 "a/visible/keep.md",
-                "link-target.md"
+                "build/app.js",
+                "dist/app.js",
+                "link-target.md",
+                "node_modules/pkg/index.js",
+                "target/out.txt",
+                "venv/lib.py",
             ]
         );
-        assert_eq!(outcome.scanned_files, 4);
+        assert_eq!(outcome.scanned_files, 13);
         assert!(!outcome.partial);
-        assert!(
-            outcome
+        assert!(outcome.items.iter().all(|item| item.kind == HitKind::File));
+        assert!(outcome.items.iter().all(|item| item.line_count == 1));
+
+        // Generated directories and their files are path hits; a directory hit
+        // is a path-match entry with no content lines, sorted by lowercased path
+        // together with file hits.
+        let modules = scan_root(&root, "node_modules", &budget);
+        assert_eq!(
+            item_paths_from_scan(&modules),
+            vec![
+                "a/node_modules",
+                "a/node_modules/deep.md",
+                "node_modules",
+                "node_modules/pkg",
+                "node_modules/pkg/index.js",
+            ]
+        );
+        assert_eq!(
+            modules
                 .items
                 .iter()
-                .all(|item| !item.path.contains("outside"))
+                .map(|item| item.kind)
+                .collect::<Vec<_>>(),
+            vec![
+                HitKind::Dir,
+                HitKind::File,
+                HitKind::Dir,
+                HitKind::Dir,
+                HitKind::File
+            ]
         );
-        assert!(
-            outcome
-                .items
-                .iter()
-                .all(|item| !item.path.contains("secret"))
-        );
+        for item in &modules.items {
+            assert!(item.path_match);
+            assert_eq!(item.line_count, 0);
+            assert!(item.lines.is_empty());
+        }
+
+        // The root itself has no relative path and is never a hit.
+        assert!(scan_root(&root, "root", &budget).items.is_empty());
+
+        #[cfg(unix)]
+        {
+            // Symlinks stay file rows: only their own names/paths match, target
+            // content is never read and a directory link is not walked.
+            let links = scan_root(&root, "link-", &budget);
+            assert_eq!(
+                item_paths_from_scan(&links),
+                vec![
+                    "link-inside.md",
+                    "link-out-dir",
+                    "link-out.md",
+                    "link-target.md"
+                ]
+            );
+            assert!(links.items.iter().all(|item| item.kind == HitKind::File));
+            assert!(
+                links
+                    .items
+                    .iter()
+                    .all(|item| item.line_count == 0 && item.lines.is_empty())
+            );
+            // Neither the out-of-root symlink target nor the linked directory
+            // ("link-out-dir/secret.md") enters results or content matching.
+            assert_eq!(
+                item_paths_from_scan(&scan_root(&root, "secret", &budget)),
+                vec![".hidden/secret.md"]
+            );
+            assert!(scan_root(&root, "outside", &budget).items.is_empty());
+            // FIFO and socket are file rows matched by path only.
+            for name in ["sock", "fifo"] {
+                let hit = scan_root(&root, name, &budget);
+                assert_eq!(item_paths_from_scan(&hit), vec![name]);
+                assert_eq!(hit.items[0].kind, HitKind::File);
+                assert!(hit.items[0].path_match);
+                assert_eq!(hit.items[0].line_count, 0);
+                assert!(hit.items[0].lines.is_empty());
+            }
+        }
     }
 
     #[test]
@@ -1201,8 +1281,9 @@ mod brw_10_global_search {
         item_keys.sort();
         assert_eq!(
             item_keys,
-            vec!["href", "lineCount", "lines", "path", "pathMatch"]
+            vec!["href", "kind", "lineCount", "lines", "path", "pathMatch"]
         );
+        assert_eq!(markdown["kind"], "file");
 
         let html = item(&json, "page.html");
         assert_eq!(html["href"], "/");
@@ -1242,6 +1323,7 @@ mod brw_10_global_search {
             let path = entry["path"].as_str().expect("item path");
             assert!(!path.starts_with('/'), "{path}");
             assert!(!path.contains('\\'), "{path}");
+            assert_eq!(entry["kind"], "file", "{path}");
             // File headers link to the file's parent directory page; only
             // content lines open the file (at the source line).
             let expected_dir = match path.rsplit_once('/') {
@@ -1262,3 +1344,6 @@ mod brw_10_global_search {
     }
     include!("_search_pagination.rs");
 }
+
+#[path = "_search_dir_hits.rs"]
+mod brw_11_directory_hits;

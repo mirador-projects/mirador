@@ -169,7 +169,7 @@ mod dlv_05_test_infrastructure {
         }
         assert_eq!(categories.len(), 13);
         assert_eq!(subcategory_count, 22);
-        assert_eq!(ids.len(), 94);
+        assert_eq!(ids.len(), 95);
         assert!(
             !categories
                 .iter()

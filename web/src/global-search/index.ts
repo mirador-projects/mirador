@@ -47,7 +47,7 @@ interface SearchSession {
   closed: boolean;
   /** Trimmed query of the rendered results (also used for later pages). */
   query: string;
-  /** Matching files loaded so far; one summary count per file. */
+  /** Matching entries (files and directories) loaded so far; one count each. */
   loaded: number;
   hasMore: boolean;
   nextCursor: string | null;
@@ -370,12 +370,13 @@ function onExpandClick(session: SearchSession, button: HTMLButtonElement): void 
 }
 
 /**
- * Remember the destination file row before a file header navigates to its
- * directory page. This uses the existing BRW-04 dir-return record ({dir, file})
- * so the directory scrolls the row into view and briefly highlights it. Only
- * file headers carry data-gs-path; content-line links open the file itself and
- * record nothing. A plain left click / Enter only (modifier clicks are left to
- * the browser and must not leave a pending highlight for a page not opened here).
+ * Remember the destination row before a file header or a directory hit
+ * navigates to its parent directory page. This uses the existing BRW-04
+ * dir-return record ({dir, file}) so the directory scrolls the row into view
+ * and briefly highlights it. Only file headers and directory rows carry
+ * data-gs-path; content-line links open the file itself and record nothing. A
+ * plain left click / Enter only (modifier clicks are left to the browser and
+ * must not leave a pending highlight for a page not opened here).
  */
 function rememberDirectoryTarget(link: HTMLAnchorElement): void {
   const path = link.getAttribute('data-gs-path');

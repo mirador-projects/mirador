@@ -252,6 +252,10 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - 报告：[`reports/2026-12-31-global-search-pagination.md`](reports/2026-12-31-global-search-pagination.md)（§7.7 复核补充）
 - 证据：[`evidence/2026-12-31/global-search-pagination/final/`](evidence/2026-12-31/global-search-pagination/final/)（15/15 项检查、9 张真实截图；含展开末尾「收起」与目录页高亮文件行）
 
+2026-12-31 搜索范围对齐目录页 + 目录名命中（BRW-10 范围/规则与目录页一致：隐藏/生成目录纳入、符号链接/特殊/归档/二进制/媒体/PDF/超大文件仅路径命中、非标准名仍排除、排序不变；BRW-11 新功能：目录名可命中、空目录可搜、目录结果行与点击/Enter 定位父目录高亮、55 目录分页；文案「个结果」；证据 6 张/11 项检查；`ALL LOCAL CHECKS PASSED`；Rust 655 passed / 0 failed / 1 ignored；95 features / 10,700 assertions；源码契约 69；分支行 1673；文档链接 2944；生产 205/测试 298/函数 2491；全量 294s/3 jobs）：
+
+- 报告：[`reports/2026-12-31-global-search-scope.md`](reports/2026-12-31-global-search-scope.md)
+- 证据：[`evidence/2026-12-31/global-search-scope/`](evidence/2026-12-31/global-search-scope/)（6 张真实 Chrome 截图 / 11 项检查、文案清单、全量摘要；分页批 `final/` 标为历史存档）
 ## 旧文档与旧测试
 
 本轮的旧文档（历史 ADR、研究、发布说明、旧手册/参考/报告/证据）与旧测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）已在新规范、新夹具、新单元测试与新集成测试全部通过后删除；Git 历史保留追溯。当前仓库只保留新功能台账与工程门禁所需的文档；不再维护旧编号和旧测试命令。

@@ -1,7 +1,8 @@
 //! Root-scoped global search endpoint (`/_search`, multi-root `/<root>/_search`).
 //!
-//! One request scans one page (up to 50 matching files) of the current root on
-//! the blocking pool and returns a bounded JSON result. A `cursor` returned by
+//! One request scans one page (up to 50 matching entries: files or directories)
+//! of the current root on the blocking pool and returns a bounded JSON result.
+//! A `cursor` returned by
 //! the previous page resumes after it; cursors are stateless and bound to the
 //! query and current root. Only the internal marker `__mirador=search` selects
 //! this handler; otherwise the request falls through to ordinary file
@@ -29,18 +30,20 @@ use super::{AppState, internal_marker};
 pub use cursor::{decode_cursor, encode_cursor};
 pub use query::{SearchQueryError, parse_cursor, parse_query};
 pub use scan::{
-    ScanHit, ScanLine, ScanOutcome, SearchBudget, StopReason, scan_root, scan_root_page,
+    HitKind, ScanHit, ScanLine, ScanOutcome, SearchBudget, StopReason, scan_root, scan_root_page,
 };
 
 /// Maximum query length in Unicode scalar values after trimming.
 pub const MAX_QUERY_CHARS: usize = 100;
 /// Maximum bytes of one file read for content matching (2 MiB).
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
-/// Maximum ordinary files inspected by one page.
+/// Maximum ordinary files inspected by one page (directories, links and
+/// special entries are not counted).
 pub const MAX_FILES_SCANNED: usize = 5_000;
 /// Wall-clock budget of one page in milliseconds (the skipped prefix is free).
 pub const TIME_BUDGET_MS: u64 = 3_000;
-/// Maximum matching files returned per page (fixed page size).
+/// Maximum matching entries (files or directories) returned per page (fixed
+/// page size).
 pub const MAX_RESULT_FILES: usize = 50;
 /// Maximum matched lines returned per file. The UI shows the first 3 lines by
 /// default and can expand to every returned line (up to this cap); `lineCount`
@@ -134,8 +137,8 @@ fn search_response(
 ) -> Response {
     let mut items = Vec::new();
     for hit in outcome.items {
-        // Results come from ordinary files under the current root; validate
-        // the relative path and generated href before returning them.
+        // Results come from real files/directories under the current root;
+        // validate the relative path and generated href before returning them.
         if !safe_rel_path(&hit.path) {
             continue;
         }
@@ -143,13 +146,15 @@ fn search_response(
         if !base.starts_with(urls.mount_prefix()) {
             continue;
         }
-        // A file header links to the file's parent directory page (locating the
-        // file in its directory listing) rather than opening the file itself.
+        // A file header (and a directory hit) links to the parent directory
+        // page, locating that row in its directory listing. A directory hit
+        // has no content lines and never opens the directory itself.
         let parent = hit.path.rsplit_once('/').map_or("", |(dir, _)| dir);
         let dir_href = urls.dir(parent);
         if !dir_href.starts_with(urls.mount_prefix()) {
             continue;
         }
+        let is_dir = hit.kind == HitKind::Dir;
         // Only a content line opens the file: it lands on the source view at the
         // physical line. Markdown opens `?raw=1` so the raw source (including
         // inline syntax such as `**bold**`) is visible and locatable; HTML/XHTML
@@ -159,23 +164,27 @@ fn search_response(
             hit.class,
             FileClass::Html | FileClass::Xhtml | FileClass::Markdown
         );
-        let lines = hit
-            .lines
-            .iter()
-            .map(|line| {
-                let anchor = if source_view {
-                    format!("?raw=1#L{}", line.line)
-                } else {
-                    format!("#L{}", line.line)
-                };
-                json!({
-                    "line": line.line,
-                    "text": line.text,
-                    "href": format!("{base}{anchor}"),
+        let lines = if is_dir {
+            Vec::new()
+        } else {
+            hit.lines
+                .iter()
+                .map(|line| {
+                    let anchor = if source_view {
+                        format!("?raw=1#L{}", line.line)
+                    } else {
+                        format!("#L{}", line.line)
+                    };
+                    json!({
+                        "line": line.line,
+                        "text": line.text,
+                        "href": format!("{base}{anchor}"),
+                    })
                 })
-            })
-            .collect::<Vec<_>>();
+                .collect::<Vec<_>>()
+        };
         items.push(json!({
+            "kind": hit.kind.as_str(),
             "path": hit.path,
             "href": dir_href,
             "pathMatch": hit.path_match,
@@ -202,7 +211,8 @@ fn search_response(
 
 /// A safe root-relative path: `/`-separated normal segments only, no
 /// backslash or NUL, never `.`/`..` (archive-internal/virtual paths never come
-/// from the walker, which only sees ordinary files inside the root).
+/// from the walker, which only sees real files and directories inside the
+/// root).
 fn safe_rel_path(rel: &str) -> bool {
     if rel.is_empty() || rel.contains('\\') || rel.contains('\0') {
         return false;

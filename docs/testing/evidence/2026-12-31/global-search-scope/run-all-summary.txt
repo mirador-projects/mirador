@@ -1,0 +1,21 @@
+2026-12-31 搜索范围对齐目录页 + 目录名命中（BRW-10 / BRW-11）全量验收摘要
+命令：MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh
+EXIT: 0
+
+feature map OK: 13 categories, 22 subcategories, 95 features, 1673 branch rows, 95 integration scenarios
+source contracts OK (69 checks)
+doc links: ok (2942 checked)
+css baseline: ok (18 stylesheets, Chromium 111+; 596 cross-layer overrides within budget 596)
+code standards: ok（生产文件205个、测试文件298个、生产函数2491个；超限文件0项、超限函数0项，与基线一致）
+Running 95 feature(s) across 22 module(s) with 3 job(s)
+[BRW-04] PASS=52 FAIL=0
+[BRW-10] PASS=134 FAIL=0
+[BRW-11] PASS=39 FAIL=0
+[RUN-09] PASS=103 FAIL=0
+Features: 95  assertions: 10700 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 174.0s
+total time: 294s
+ALL LOCAL CHECKS PASSED
+Rust tests: 655 passed / 0 failed / 1 ignored
+
+注：doc links 为全量运行时刻数值；最终收尾登记后以 node tests/check-doc-links.mjs 输出为准。
