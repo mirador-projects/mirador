@@ -1,8 +1,9 @@
 // BRW-10: global search base UI in real Chrome — explicit submit only (Enter,
 // the leading .gs-submit icon or the visible 搜索 .gs-submit-text button); typing
-// and clearing never request/abort/clear; tabs are separate pages (settled pages
-// are cached per tab and restored for the same draft, a streaming page is
-// aborted and discarded); no keyboard row selection, flat line-level content
+// and clearing never request/abort/clear; tabs are separate result pages
+// (switching aborts the live stream but caches what was already received;
+// pages are restored for the same draft and both survive close in memory); no
+// keyboard row selection, flat line-level content
 // rows, windowed name rows, new copy, both search buttons' geometry/focus, long
 // name-path window (12/160), content snippet window (24/280), source jump,
 // guards, mobile and theme. Streaming/recovery/retry/window details live in

@@ -2,12 +2,15 @@
 //
 // Typing/clearing never request, abort or clear; only Enter or a search button
 // (leading .gs-submit icon / visible 搜索 .gs-submit-text) starts a search.
-// Tabs are separate result pages: a settled page is cached per tab and restored
-// only when the cached query matches the current trimmed draft (no request, no
-// selection); a streaming page is aborted and its partial rows discarded (never
-// resurrected). Closing on an empty tab keeps the last real settled search;
-// other tabs' caches never survive close. 0-hit streams keep the streaming
-// shell until done. The fetch probe controls real response timing only.
+// Tabs are separate result pages: switching aborts the live stream but caches
+// the rows/items already received (phase interrupted) before switching; a page
+// is restored only when its cached query matches the current trimmed draft (no
+// request, no selection, no auto-resume); Enter on a restored partial page
+// starts a fresh search from 0. Both tabs' pages survive close/click-jump/route
+// changes (in memory only; a full page load clears them); closing on an empty
+// tab falls back to the other saved tab, and with no saved page opens the
+// default name empty state. 0-hit in-flight pages are not cached. The fetch
+// probe controls real response timing only.
 import { withServer } from '../../support/harness.mjs';
 import { settle } from './_helpers.mjs';
 import {
@@ -66,6 +69,11 @@ async function switchTab(page, scope) {
 async function enterSearch(page) {
   await page.evaluate(`document.getElementById('gs-input')?.focus()`);
   await pressEnter(page);
+}
+
+async function clickBackdrop(page) {
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 4, y: 4, button: 'left', buttons: 1, clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 4, y: 4, button: 'left', buttons: 0, clickCount: 1 });
 }
 
 export async function explicitSubmitLifecycle(t, ctx) {
@@ -205,43 +213,42 @@ export async function explicitSubmitLifecycle(t, ctx) {
       await waitRows(page, '.gs-flat-row', 1, 3000);
       await settle(page);
 
-      // ---------- Switching during a held stream aborts and discards the partial page; switching back never resurrects it ----------
+      // ---------- Switching during a held stream aborts the stream but caches the received partial page (phase interrupted); switching back restores 已找到 N with no loading/auto-resume; Enter restarts from 0 ----------
       await switchTab(page, 'name');
       await settle(page);
       const switchedHeld = await viewSnapshot(page);
       const switchedHeldProbe = await readSearchProbe(page);
-      t.eq('BRW-10 switching to 名称 during a held stream aborts the stream (aborts 2), discards the partial 1-row page and shows the name empty state with the draft kept (no request, no cache)', [
+      t.eq('BRW-10 switching to 名称 during a held stream aborts the stream (aborts 2), caches the received 1-row content page as an interrupted page and shows the name empty state with the draft kept (no request)', [
         switchedHeld.activeTab, switchedHeld.inputPlaceholder, switchedHeld.state, switchedHeld.stateText, switchedHeld.value,
         switchedHeld.summary, switchedHeld.flatRows, switchedHeld.nameRows, switchedHeld.focus, switchedHeld.footHidden,
         switchedHeldProbe.calls.length, switchedHeldProbe.aborts, switchedHeldProbe.streams[1].aborted, switchedHeldProbe.streams[1].held,
       ], ['名称', '搜索文件名或目录名', 'empty', NAME_EMPTY, '星舟', null, 0, 0, 'gs-input', true, 2, 2, true, false]);
       await releaseProbeAll(page);
       await settle(page);
-      t.eq('BRW-10 the aborted partial content stream is not resurrected: the name page stays empty after releasing it', [(await viewSnapshot(page)).state, (await viewSnapshot(page)).flatRows, (await viewSnapshot(page)).summary, (await readSearchProbe(page)).calls.length], ['empty', 0, null, 2]);
+      t.eq('BRW-10 releasing the aborted stream adds nothing to the name page (the cached partial 1-row content page is not auto-resumed)', [(await viewSnapshot(page)).state, (await viewSnapshot(page)).flatRows, (await viewSnapshot(page)).summary, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, (await readSearchProbe(page)).streams[1].aborted], ['empty', 0, null, 2, 2, true]);
       await switchTab(page, 'content');
       await settle(page);
-      const backEmpty = await viewSnapshot(page);
-      t.eq('BRW-10 switching back to 内容 after the streaming abort shows the content empty state (no cached partial, draft kept)', [backEmpty.activeTab, backEmpty.state, backEmpty.stateText, backEmpty.value, backEmpty.flatRows, backEmpty.nameRows, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'empty', CONTENT_EMPTY, '星舟', 0, 0, 2, 2]);
-      await pressEscape(page);
-      await overlayClosed(page);
-      await realClick(page, '#gs-trigger');
-      await overlayOpen(page);
-      await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
-      await waitDialogSettled(page);
-      await settle(page);
-      const afterAbortClose = await viewSnapshot(page);
-      t.eq('BRW-10 closing after a streaming tab switch has no real snapshot to save: reopening shows the default name empty state, not the aborted partial or the pre-stream record the new search cleared', [afterAbortClose.state, afterAbortClose.stateText, afterAbortClose.activeTab, afterAbortClose.value, afterAbortClose.flatRows, afterAbortClose.nameRows, afterAbortClose.summary, afterAbortClose.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['empty', NAME_EMPTY, '名称', '', 0, 0, null, 'gs-input', 2, 2]);
-
-      // ---------- Settled pages are cached per tab; the visible 搜索 text button submits; tabs stay isolated ----------
-      await switchTab(page, 'content');
-      await typeSearchQuery(page, '星舟');
-      await settle(page);
-      await resetProbeConfig(page);
-      await setProbeConfig(page, { holdAfterHits: 0 });
+      await waitWindowStable(page);
+      const restoredPartial = await viewSnapshot(page);
+      const restoredPartialRows = await rowsSnapshot(page);
+      const restoredPartialWindow = await windowCheck(page);
+      t.eq('BRW-10 switching back to 内容 restores the cached partial page (1 row, 已找到 1 条匹配, no loading row, no auto-resume, no request/abort) and the old stream stays aborted', [
+        restoredPartial.activeTab, restoredPartial.state, restoredPartial.value, restoredPartial.summary, restoredPartial.flatRows, restoredPartial.nameRows,
+        restoredPartial.wrapHidden, restoredPartial.spinner, restoredPartial.statusText, restoredPartial.busy, restoredPartial.footHidden, restoredPartial.footText,
+        restoredPartial.focus, restoredPartial.listHeight, restoredPartial.scrollTop,
+        restoredPartialWindow.matches, restoredPartialWindow.total, rowLabels(restoredPartialRows),
+        (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, (await readSearchProbe(page)).streams[1].aborted, (await readSearchProbe(page)).streams.length,
+        ...noSelection(restoredPartial, restoredPartialRows, restoredPartialWindow),
+      ], ['内容', 'results', '星舟', '已找到 1 条匹配', 1, 0, true, false, '', '', false, FOOT, 'gs-input', 44, 0, true, 1, ['打开 .env 第 1 行'], 2, 2, true, 2, '', '', '', null, true, -1, false]);
       await pressEnter(page);
       await waitStreamCount(page, 3);
       await waitLatestHeld(page, 0);
       await waitSummary(page, '已找到 0 条匹配');
+      const partialEnter = await viewSnapshot(page);
+      t.eq('BRW-10 Enter on the restored partial page starts a fresh search from 0 (old partial rows cleared, loading row back, calls 3, aborts stay 2, old stream stays aborted)', [
+        partialEnter.state, partialEnter.summary, partialEnter.flatRows, partialEnter.nameRows, partialEnter.wrapHidden, partialEnter.spinner, partialEnter.statusText,
+        partialEnter.value, partialEnter.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, (await readSearchProbe(page)).streams[1].aborted,
+      ], ['results', '已找到 0 条匹配', 0, 0, false, true, '正在搜索…', '星舟', 'gs-input', 3, 2, true]);
       await releaseProbeAll(page);
       await waitSummary(page, '找到 10 条匹配', 8000);
       await waitRows(page, '.gs-flat-row', 10, 5000);
@@ -369,7 +376,7 @@ export async function explicitSubmitLifecycle(t, ctx) {
       await resultsStateIs(page, 'no-results', 4000);
       t.eq('BRW-10 a 0-hit name stream that receives done shows the name no-results copy', [(await viewSnapshot(page)).state, (await viewSnapshot(page)).stateText, (await viewSnapshot(page)).footHidden, (await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).value], ['no-results', '没有找到匹配的文件或目录。', true, '名称', '不存在zz']);
 
-      // ---------- Close/reopen record semantics: last real settled search survives; other-tab caches do not cross close ----------
+      // ---------- Close/reopen keeps BOTH tabs' result pages: the active tab is restored, and switching to the other tab restores its own saved page ----------
       await pressEscape(page);
       await overlayClosed(page);
       await realClick(page, '#gs-trigger');
@@ -380,20 +387,96 @@ export async function explicitSubmitLifecycle(t, ctx) {
       await settle(page);
       t.eq('BRW-10 closing on the name no-results page and reopening restores that settled search (名称, 不存在zz, name copy) with no new request', [(await viewSnapshot(page)).state, (await viewSnapshot(page)).stateText, (await viewSnapshot(page)).value, (await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).focus, (await readSearchProbe(page)).calls.length], ['no-results', '没有找到匹配的文件或目录。', '不存在zz', '名称', 'gs-input', 6]);
       await switchTab(page, 'content');
+      await resultsStateIs(page, 'no-results', 4000);
       await settle(page);
-      const afterReopenContent = await viewSnapshot(page);
-      t.eq('BRW-10 after reopening, other-tab caches do not survive: switching to 内容 shows the content empty state with the draft kept (no cached content no-results, no request)', [afterReopenContent.activeTab, afterReopenContent.state, afterReopenContent.stateText, afterReopenContent.value, afterReopenContent.flatRows, afterReopenContent.nameRows, afterReopenContent.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'empty', CONTENT_EMPTY, '不存在zz', 0, 0, 'gs-input', 6, 2]);
+      const otherAfterClose = await viewSnapshot(page);
+      t.eq('BRW-10 after reopening, switching to 内容 restores its own saved no-results page (不存在zz, content copy, footer hidden) with no request or abort', [otherAfterClose.activeTab, otherAfterClose.state, otherAfterClose.stateText, otherAfterClose.value, otherAfterClose.focus, otherAfterClose.footHidden, otherAfterClose.selectedId, otherAfterClose.active, otherAfterClose.ariaActiveDescendant, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'no-results', '没有找到匹配的内容。', '不存在zz', 'gs-input', true, '', '', null, 6, 2]);
       await switchTab(page, 'name');
       await resultsStateIs(page, 'no-results', 4000);
       await settle(page);
-      const afterReopenName = await viewSnapshot(page);
-      t.eq('BRW-10 switching back to 名称 within the reopened session restores its cached no-results page (same query) with no request', [afterReopenName.activeTab, afterReopenName.state, afterReopenName.stateText, afterReopenName.value, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', 'no-results', '没有找到匹配的文件或目录。', '不存在zz', 6, 2]);
-      await typeSearchQuery(page, 'zzz-mismatch');
+      const nameAgain = await viewSnapshot(page);
+      t.eq('BRW-10 switching back to 名称 restores its saved no-results page (不存在zz, name copy) with no request or abort', [nameAgain.activeTab, nameAgain.state, nameAgain.stateText, nameAgain.value, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', 'no-results', '没有找到匹配的文件或目录。', '不存在zz', 6, 2]);
+
+      // ---------- A route change keeps both pages: reopening restores the active tab and the other tab is still available ----------
+      await page.evaluate(`document.dispatchEvent(new CustomEvent('mirador:route-change', { detail: { url: location.href, pathname: location.pathname, search: '', hash: '' } }))`);
+      await overlayClosed(page);
+      await realClick(page, '#gs-trigger');
+      await overlayOpen(page);
+      await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
+      await waitDialogSettled(page);
+      await resultsStateIs(page, 'no-results', 4000);
+      await settle(page);
+      t.eq('BRW-10 a route change closes the search and reopening restores the active 名称 no-results page (不存在zz) with no new request', [(await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).state, (await viewSnapshot(page)).stateText, (await viewSnapshot(page)).value, (await viewSnapshot(page)).focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', 'no-results', '没有找到匹配的文件或目录。', '不存在zz', 'gs-input', 6, 2]);
+      await switchTab(page, 'content');
+      await resultsStateIs(page, 'no-results', 4000);
+      await settle(page);
+      const contentAfterRoute = await viewSnapshot(page);
+      t.eq('BRW-10 after the route change and reopen, switching to 内容 still restores its saved no-results page (不存在zz, content copy) with no request', [contentAfterRoute.activeTab, contentAfterRoute.state, contentAfterRoute.stateText, contentAfterRoute.value, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'no-results', '没有找到匹配的内容。', '不存在zz', 6, 2]);
+
+      // ---------- A new search replaces only the current tab's page; the other tab's page survives close ----------
+      await switchTab(page, 'name');
+      await settle(page);
+      await resetProbeConfig(page);
+      await typeSearchQuery(page, '星舟');
+      await pressEnter(page);
+      await waitStreamCount(page, 7);
+      await waitSummary(page, '找到 1 个结果', 6000);
+      await waitRows(page, '.gs-name-row', 1, 4000);
+      await settle(page);
+      const nameReplaced = await viewSnapshot(page);
+      const nameReplacedRows = await rowsSnapshot(page);
+      t.eq('BRW-10 a new search on 名称 replaces only the name page (call 7, 1 row, 找到 1 个结果) while the content page is kept for later', [nameReplaced.activeTab, nameReplaced.state, nameReplaced.summary, nameReplaced.value, nameReplaced.nameRows, nameReplaced.flatRows, nameReplaced.focus, rowLabels(nameReplacedRows), (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).calls[6].scope, (await readSearchProbe(page)).aborts, ...noSelection(nameReplaced, nameReplacedRows, await windowCheck(page))], ['名称', 'results', '找到 1 个结果', '星舟', 1, 0, 'gs-input', ['打开 星舟-笔记.txt 所在目录'], 7, 'name', 2, '', '', '', null, true, -1, false]);
+      await realClick(page, '[data-gs-close]');
+      await overlayClosed(page);
+      await realClick(page, '#gs-trigger');
+      await overlayOpen(page);
+      await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
+      await waitDialogSettled(page);
+      await waitSummary(page, '找到 1 个结果');
+      await settle(page);
+      await waitWindowStable(page);
+      const nameAfterClose = await viewSnapshot(page);
+      t.eq('BRW-10 closing after the name re-search and reopening restores the active 名称 page (星舟, 1 row) with no request', [nameAfterClose.activeTab, nameAfterClose.summary, nameAfterClose.value, nameAfterClose.nameRows, nameAfterClose.flatRows, nameAfterClose.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', '找到 1 个结果', '星舟', 1, 0, 'gs-input', 7, 2]);
+      await typeSearchQuery(page, '不存在zz');
       await settle(page);
       await switchTab(page, 'content');
+      await resultsStateIs(page, 'no-results', 4000);
       await settle(page);
-      const mismatchBeforeClose = await viewSnapshot(page);
-      t.eq('BRW-10 switching to 内容 with a mismatched draft shows the content empty state while the settled name no-results page is cached as the last real search', [mismatchBeforeClose.activeTab, mismatchBeforeClose.state, mismatchBeforeClose.stateText, mismatchBeforeClose.value, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'empty', CONTENT_EMPTY, 'zzz-mismatch', 6, 2]);
+      const contentKept = await viewSnapshot(page);
+      t.eq('BRW-10 switching to 内容 with the draft 不存在zz restores the content page saved before the name re-search and close (不存在zz no-results) with no request or abort', [contentKept.activeTab, contentKept.state, contentKept.stateText, contentKept.value, contentKept.flatRows, contentKept.nameRows, contentKept.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'no-results', '没有找到匹配的内容。', '不存在zz', 0, 0, 'gs-input', 7, 2]);
+
+      // ---------- Empty-query retry clears only the current tab's page; closing that empty tab falls back to the other saved page ----------
+      await typeSearchQuery(page, '星舟');
+      await settle(page);
+      await switchTab(page, 'name');
+      await waitSummary(page, '找到 1 个结果', 6000);
+      await settle(page);
+      await setProbeConfig(page, { reject: true });
+      await typeSearchQuery(page, 'failzz');
+      await pressEnter(page);
+      await resultsStateIs(page, 'failure', 4000);
+      const failedName = await viewSnapshot(page);
+      t.eq('BRW-10 a rejected search on 名称 shows the whole-block failure state and replaces only the name page (the content page is still saved)', [failedName.state, failedName.stateText, failedName.bodyRetry, failedName.value, failedName.activeTab, failedName.footHidden, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).calls[7].q, (await readSearchProbe(page)).calls[7].scope, (await readSearchProbe(page)).aborts], ['failure', '搜索失败，请重试。', true, 'failzz', '名称', true, 8, 'failzz', 'name', 2]);
+      await resetProbeConfig(page);
+      await typeSearchQuery(page, '');
+      await realClick(page, '[data-gs-retry]');
+      await settle(page);
+      const retryEmpty = await viewSnapshot(page);
+      t.eq('BRW-10 重试 with an empty draft clears only the name page (name empty state, no request) and leaves the saved content page untouched', [retryEmpty.state, retryEmpty.stateText, retryEmpty.value, retryEmpty.activeTab, retryEmpty.failureBlock, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['empty', NAME_EMPTY, '', '名称', false, 8, 2]);
+      await clickBackdrop(page);
+      await overlayClosed(page);
+      await realClick(page, '#gs-trigger');
+      await overlayOpen(page);
+      await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
+      await waitDialogSettled(page);
+      await resultsStateIs(page, 'no-results', 4000);
+      await settle(page);
+      const fallbackContent = await viewSnapshot(page);
+      t.eq('BRW-10 closing on the empty name tab falls back to the other saved tab: reopening restores the content no-results page (不存在zz), which the empty retry did not clear', [fallbackContent.activeTab, fallbackContent.state, fallbackContent.stateText, fallbackContent.value, fallbackContent.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'no-results', '没有找到匹配的内容。', '不存在zz', 'gs-input', 8, 2]);
+      await switchTab(page, 'name');
+      await settle(page);
+      const clearedName = await viewSnapshot(page);
+      t.eq('BRW-10 the empty-query retry cleared the name page: switching to 名称 shows the name empty state with the draft kept (no cached name page, no request)', [clearedName.activeTab, clearedName.state, clearedName.stateText, clearedName.value, clearedName.flatRows, clearedName.nameRows, clearedName.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', 'empty', NAME_EMPTY, '不存在zz', 0, 0, 'gs-input', 8, 2]);
       await pressEscape(page);
       await overlayClosed(page);
       await realClick(page, '#gs-trigger');
@@ -402,20 +485,46 @@ export async function explicitSubmitLifecycle(t, ctx) {
       await waitDialogSettled(page);
       await resultsStateIs(page, 'no-results', 4000);
       await settle(page);
-      const keptOnEmptyClose = await viewSnapshot(page);
-      t.eq('BRW-10 closing on an empty tab page keeps the last real settled search: reopening restores the 名称 no-results page (不存在zz), not the empty content tab or the mismatched draft', [keptOnEmptyClose.activeTab, keptOnEmptyClose.state, keptOnEmptyClose.stateText, keptOnEmptyClose.value, keptOnEmptyClose.focus, (await readSearchProbe(page)).calls.length], ['名称', 'no-results', '没有找到匹配的文件或目录。', '不存在zz', 'gs-input', 6]);
+      t.eq('BRW-10 closing on the still-empty name tab again falls back to the saved content page (不存在zz) with no request', [(await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).state, (await viewSnapshot(page)).value, (await readSearchProbe(page)).calls.length], ['内容', 'no-results', '不存在zz', 8]);
+
+      // ---------- A full page load clears the in-memory saved pages; a 0-hit in-flight page is not cached and closing with nothing saved opens the default name empty state ----------
+      await page.goto(`${server.url}/docs/guide.md`);
+      await page.waitFor(`document.documentElement.dataset.appReady === '1' && Boolean(document.getElementById('gs-trigger'))`, 8000);
+      await installSearchProbe(page);
+      await realClick(page, '#gs-trigger');
+      await overlayOpen(page);
+      await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
+      await waitDialogSettled(page);
+      await settle(page);
+      const afterReload = await viewSnapshot(page);
+      t.eq('BRW-10 a full page load clears the saved pages: opening search after reload shows the default name empty state, writes no storage and sends no request', [afterReload.state, afterReload.stateText, afterReload.activeTab, afterReload.value, afterReload.flatRows, afterReload.nameRows, afterReload.focus, (await readSearchProbe(page)).calls.length, await page.evaluate(`Object.keys(localStorage).sort().join(',')`), await page.evaluate(`sessionStorage.getItem('mirador:dir-return')`)], ['empty', NAME_EMPTY, '名称', '', 0, 0, 'gs-input', 0, '', null]);
+      await switchTab(page, 'content');
+      await typeSearchQuery(page, '不存在zz');
+      await settle(page);
+      await setProbeConfig(page, { holdAfterHits: 0 });
+      await enterSearch(page);
+      await waitStreamCount(page, 1);
+      await waitLatestHeld(page, 0);
+      await waitSummary(page, '已找到 0 条匹配');
+      await switchTab(page, 'name');
+      await settle(page);
+      const zeroSwitch = await viewSnapshot(page);
+      t.eq('BRW-10 switching to 名称 during a 0-hit content stream aborts it (aborts 1) and caches nothing: the name page is empty with the draft kept (no request)', [zeroSwitch.activeTab, zeroSwitch.state, zeroSwitch.stateText, zeroSwitch.value, zeroSwitch.flatRows, zeroSwitch.nameRows, zeroSwitch.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, (await readSearchProbe(page)).streams[0].aborted], ['名称', 'empty', NAME_EMPTY, '不存在zz', 0, 0, 'gs-input', 1, 1, true]);
+      await releaseProbeAll(page);
+      await settle(page);
       await switchTab(page, 'content');
       await settle(page);
-      t.eq('BRW-10 switching to 内容 (mismatched draft) in the reopened session shows empty again with no request', [(await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).state, (await viewSnapshot(page)).stateText, (await viewSnapshot(page)).value, (await readSearchProbe(page)).calls.length], ['内容', 'empty', CONTENT_EMPTY, '不存在zz', 6]);
+      const zeroBack = await viewSnapshot(page);
+      t.eq('BRW-10 switching back to 内容 after the 0-hit abort shows the content empty state (the 0-hit in-flight page was not cached, draft kept)', [zeroBack.activeTab, zeroBack.state, zeroBack.stateText, zeroBack.value, zeroBack.flatRows, zeroBack.nameRows, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'empty', CONTENT_EMPTY, '不存在zz', 0, 0, 1, 1]);
       await pressEscape(page);
       await overlayClosed(page);
       await realClick(page, '#gs-trigger');
       await overlayOpen(page);
       await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
       await waitDialogSettled(page);
-      await resultsStateIs(page, 'no-results', 4000);
       await settle(page);
-      t.eq('BRW-10 closing on the empty content page again still restores the 名称 no-results record (lastSnapshot is only overwritten by a real settled snapshot)', [(await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).state, (await viewSnapshot(page)).value, (await readSearchProbe(page)).calls.length], ['名称', 'no-results', '不存在zz', 6]);
+      const zeroClose = await viewSnapshot(page);
+      t.eq('BRW-10 with no saved page (0-hit in-flight discarded, nothing settled in this session), closing and reopening shows the default name empty state', [zeroClose.state, zeroClose.stateText, zeroClose.activeTab, zeroClose.value, zeroClose.flatRows, zeroClose.nameRows, zeroClose.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['empty', NAME_EMPTY, '名称', '', 0, 0, 'gs-input', 1, 1]);
     });
   });
 }

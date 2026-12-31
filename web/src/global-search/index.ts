@@ -2,12 +2,13 @@
  * BRW-10 document-level global search service (not a page island).
  *
  * Owns the topbar trigger, Ctrl/Cmd+K, the modal request lifecycle and the
- * single NDJSON search stream (explicit Enter/search-button submit only:
- * typing and tab switches never search or abort; hits appended as they arrive,
- * fixed bottom loading row, failure retry), focus rules and the in-memory
- * record of the last explicitly started search (query, scope, received
- * rows/items, scroll position), restored when the overlay is reopened without
- * re-running the stream. Both scopes
+ * single NDJSON search stream (explicit Enter/search buttons submit only:
+ * typing never searches; switching tabs aborts the live stream and keeps the
+ * already-received page; hits appended as they arrive, fixed bottom loading
+ * row, failure retry), focus rules and the in-memory result page of each tab
+ * (query, scope, received rows/items, scroll position, phase), kept while
+ * switching tabs and restored when the overlay is reopened without re-running
+ * the stream. Both scopes
  * render a windowed list (content lines and name rows); records are data
  * snapshots rebuilt by the window renderer, never innerHTML. Mounted once by
  * app.ts on main-site pages; standalone settings/roots pages never mount it.
@@ -77,7 +78,7 @@ interface SearchSession {
   controller: AbortController | null;
   seq: number;
   view: ResultsView | null;
-  /** Settled results kept per tab while the dialog is open; switching swaps these. */
+  /** Result page per tab; switching swaps these and closing keeps them for the next open. */
   pages: Partial<Record<SearchScope, SavedSearch>>;
   closed: boolean;
   /** Scope of the last explicitly started search (the displayed stream/results). */
@@ -93,8 +94,14 @@ interface SearchSession {
 
 let active: SearchSession | null = null;
 let mounted = false;
-/** Most recent search record; replaced only by a new explicit search (Enter/search button) or 重试. */
-let lastSnapshot: SavedSearch | null = null;
+/**
+ * Result pages kept for the next open, one per tab. Both tabs keep their own
+ * last page (data, scroll position, phase) across closing, clicking a result,
+ * route changes and reopening. In memory only, never persisted.
+ */
+const savedPages: Partial<Record<SearchScope, SavedSearch>> = {};
+/** Tab to restore on the next open (the tab the user was on, or the other tab if it was empty). */
+let restoreScope: SearchScope | null = null;
 
 function triggerElement(): HTMLElement | null {
   return document.querySelector<HTMLElement>(TRIGGER_SELECTOR);
@@ -147,14 +154,15 @@ function cancelRequest(session: SearchSession): void {
 }
 
 /**
- * Close and interrupt the current stream. The session is saved first: a stream
- * interrupted by a result click/Esc/close/route change keeps its query, scope,
- * received data and scroll position for the next open. An unfinished
- * stream with no hits or an empty query is not kept.
+ * Close and interrupt the current stream. Both tabs' result pages are kept for
+ * the next open: the active tab's page (including a stream interrupted by a
+ * result click/Esc/close/route change, with its received data and scroll
+ * position) is refreshed here, while the other tab's page stays as it was. An
+ * unfinished stream with no hits or an empty query adds no page.
  */
 function closeSearch(session: SearchSession, restoreFocus: boolean): void {
   if (session.closed) return;
-  saveSnapshot(session);
+  persistForReopen(session);
   session.closed = true;
   cancelRequest(session);
   if (active === session) active = null;
@@ -275,8 +283,8 @@ function settleFailure(session: SearchSession): void {
 
 /**
  * Start a new explicit search for `query` in the active scope. Only Enter, the
- * search button and Retry call this. Any previous stream is aborted, the saved
- * record is replaced, and the results area switches to a fresh list
+ * search button and Retry call this. Any previous stream is aborted, this tab's
+ * saved page is replaced (the other tab's page is kept), and the results area switches to a fresh list
  * (已找到 0 …) with the fixed bottom loading row. Editing the input or
  * switching tabs never comes here. The dialog height is kept through the reset
  * so starting a new search does not collapse the panel.
@@ -284,7 +292,7 @@ function settleFailure(session: SearchSession): void {
 function startRequest(session: SearchSession, query: string): void {
   const keepHeight = session.shell.dialog.getBoundingClientRect().height;
   cancelRequest(session);
-  lastSnapshot = null;
+  delete savedPages[session.scope];
   delete session.pages[session.scope];
   session.lastScope = session.scope;
   session.state = 'streaming';
@@ -309,7 +317,8 @@ function startRequest(session: SearchSession, query: string): void {
 function retrySearch(session: SearchSession): void {
   const query = session.shell.input.value.trim();
   if (!query) {
-    lastSnapshot = null;
+    delete savedPages[session.scope];
+    delete session.pages[session.scope];
     cancelRequest(session);
     renderEmpty(session.shell, session.scope);
     return;
@@ -361,15 +370,14 @@ function switchScope(session: SearchSession, scope: SearchScope): void {
   }
   const previous = session.scope;
   const query = session.shell.input.value.trim();
-  // Tabs are separate result pages. A settled page is cached before leaving;
-  // an in-flight search is terminated and its partial rows are discarded.
-  const streaming = session.state === 'streaming' || session.controller !== null;
-  if (!streaming) {
-    const saved = snapshotResults(session);
-    if (saved) {
-      session.pages[previous] = saved;
-      lastSnapshot = saved;
-    }
+  // Tabs are separate result pages. Cache whatever was already received
+  // (completed or partial), then terminate the live stream. Switching back
+  // restores those rows as 已找到 N … (no loading, no auto-resume). A search
+  // with zero received hits has no content to keep.
+  const saved = snapshotResults(session);
+  if (saved) {
+    session.pages[previous] = saved;
+    savedPages[previous] = saved;
   }
   cancelRequest(session);
   session.scope = scope;
@@ -385,12 +393,11 @@ function switchScope(session: SearchSession, scope: SearchScope): void {
 }
 
 /**
- * Save the last explicitly started search as the next session's record. Both
- * scopes store data snapshots (full rows for content, full items for name) plus
- * total, scrollTop and phase: the windowed list has only a few DOM rows, so
- * its markup cannot rebuild the result. Input drafts and tab switches never
- * replace this record. A streaming record with zero hits is not kept; a
- * settled 0-hit record keeps its no-results/failure phase.
+ * Snapshot the active tab's result page. Both scopes store data snapshots
+ * (full rows for content, full items for name) plus total, scrollTop and phase:
+ * the windowed list has only a few DOM rows, so its markup cannot rebuild the
+ * result. Input drafts never replace a page. A streaming page with zero hits is
+ * not kept; a settled 0-hit page keeps its no-results/failure phase.
  */
 function snapshotResults(session: SearchSession): SavedSearch | null {
   const query = session.query;
@@ -424,12 +431,25 @@ function snapshotResults(session: SearchSession): SavedSearch | null {
   };
 }
 
-function saveSnapshot(session: SearchSession): void {
-  // Keep the last real search when the active tab is empty (for example after
-  // switching to a tab without cached results for the current draft); retry
-  // with an empty query clears lastSnapshot explicitly before closing.
+/**
+ * Keep the tabs' result pages for the next open. The active tab's page is
+ * refreshed from what is on screen (a finished page, or the partial rows of an
+ * interrupted stream); the other tab's page stays in `savedPages` untouched.
+ * The next open restores the tab the user was on, or the other tab when the
+ * active one has no page (for example an empty tab for the current draft).
+ */
+function persistForReopen(session: SearchSession): void {
   const saved = snapshotResults(session);
-  if (saved) lastSnapshot = saved;
+  if (saved) {
+    session.pages[session.scope] = saved;
+    savedPages[session.scope] = saved;
+  }
+  const other: SearchScope = session.scope === 'name' ? 'content' : 'name';
+  restoreScope = savedPages[session.scope]
+    ? session.scope
+    : savedPages[other]
+      ? other
+      : null;
 }
 
 /**
@@ -472,7 +492,14 @@ function openSearch(): void {
   if (active || hasOpenNativeDialog()) return;
   const trigger = triggerElement();
   if (!trigger) return;
-  const saved = lastSnapshot;
+  const restore = restoreScope && savedPages[restoreScope]
+    ? restoreScope
+    : savedPages.name
+      ? 'name'
+      : savedPages.content
+        ? 'content'
+        : null;
+  const saved = restore ? savedPages[restore] ?? null : null;
   const shell = createSearchShell();
   document.body.appendChild(shell.overlay);
   trigger.setAttribute('aria-expanded', 'true');
@@ -485,7 +512,7 @@ function openSearch(): void {
     controller: null,
     seq: 0,
     view: null,
-    pages: {},
+    pages: { ...savedPages },
     closed: false,
     query: '',
     received: 0,

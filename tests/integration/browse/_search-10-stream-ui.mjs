@@ -1,7 +1,8 @@
 // BRW-10: streaming line-level search UI — explicit submit only (Enter, the
 // leading .gs-submit icon or the visible 搜索 .gs-submit-text button); typing and
-// clearing never search/abort/clear; tabs are separate pages (settled pages are
-// cached per tab, a streaming page is aborted and its partial rows discarded);
+// clearing never search/abort/clear; tabs are separate result pages (switching
+// aborts the live stream but caches the received rows/items as an interrupted
+// page; both tabs' pages survive close/click-jump/route changes in memory);
 // no keyboard row selection, windowed flat/name lists (viewport ±6, no selected
 // row), append-not-push, data-snapshot restore, failure/retry, locate:false open
 // mode, fixed three-column geometry and mobile 48px rows in real Chrome. The
@@ -508,6 +509,42 @@ async function interruptionAndFailures(t, ctx) {
         rowName.summary, rowName.activeTab, rowName.nameRows, rowName.flatRows, (await rowsSnapshot(page))[0].label, rowName.focus,
         await page.evaluate(`location.pathname`), (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).calls[1].scope,
       ], ['找到 1 个结果', '名称', 1, 0, '打开 星舟-笔记.txt 所在目录', 'gs-input', '/.env', 2, 'name']);
+      await realClick(page, `a[aria-label='打开 星舟-笔记.txt 所在目录']`);
+      const nameJump = await page.waitFor(`location.pathname === '/' && !document.querySelector('[data-gs-overlay]') && document.documentElement.dataset.appReady === '1' && (() => { const row = Array.from(document.querySelectorAll('.dir-row.is-return')).find((r) => (r.dataset.file || r.dataset.name) === '星舟-笔记.txt'); if (!row) return false; const rect = row.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight; })()`, 8000);
+      t.eq('BRW-10 clicking the name result closes the search and opens its parent directory with the file row highlighted', [nameJump, await page.evaluate(`sessionStorage.getItem('mirador:dir-return')`)], [true, null]);
+      await reopenSearch(page);
+      await waitSummary(page, '找到 1 个结果');
+      await settle(page);
+      await waitWindowStable(page);
+      const nameAfterJump = await viewSnapshot(page);
+      const nameAfterJumpRows = await rowsSnapshot(page);
+      const nameAfterJumpWindow = await windowCheck(page);
+      t.eq('BRW-10 reopening after the name-row jump restores the active name page (1 row, 找到 1 个结果) with no request or selection', [nameAfterJump.activeTab, nameAfterJump.state, nameAfterJump.value, nameAfterJump.summary, nameAfterJump.nameRows, nameAfterJump.flatRows, nameAfterJump.focus, rowLabels(nameAfterJumpRows), nameAfterJumpWindow.matches, nameAfterJumpWindow.total, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, ...noSelection(nameAfterJump, nameAfterJumpRows, nameAfterJumpWindow)], ['名称', 'results', '星舟', '找到 1 个结果', 1, 0, 'gs-input', ['打开 星舟-笔记.txt 所在目录'], true, 1, 2, 1, '', '', '', null, true, -1, false]);
+      await switchTab(page, 'content');
+      await settle(page);
+      await waitWindowStable(page);
+      const contentAfterJump = await viewSnapshot(page);
+      const contentAfterJumpRows = await rowsSnapshot(page);
+      const contentAfterJumpWindow = await windowCheck(page);
+      t.eq('BRW-10 switching to 内容 after the name-row jump restores the other cached partial content page (2 rows, 已找到 2 条匹配, no loading) with no request or abort', [contentAfterJump.activeTab, contentAfterJump.state, contentAfterJump.value, contentAfterJump.summary, contentAfterJump.flatRows, contentAfterJump.nameRows, contentAfterJump.wrapHidden, contentAfterJump.spinner, contentAfterJump.focus, contentAfterJumpWindow.matches, contentAfterJumpWindow.total, rowLabels(contentAfterJumpRows), (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, ...noSelection(contentAfterJump, contentAfterJumpRows, contentAfterJumpWindow)], ['内容', 'results', '星舟', '已找到 2 条匹配', 2, 0, true, false, 'gs-input', true, 2, ['打开 .env 第 1 行', '打开 .hidden/secret.md 第 3 行'], 2, 1, '', '', '', null, true, -1, false]);
+      await realClick(page, `a.gs-flat-row[aria-label='打开 .env 第 1 行']`);
+      const contentJump = await page.waitFor(`location.pathname === '/.env' && location.hash === '#L1C15-16' && !document.querySelector('[data-gs-overlay]') && document.documentElement.dataset.appReady === '1'`, 8000);
+      t.eq('BRW-10 clicking a content row on the restored page closes the search and opens that line', [contentJump, await page.evaluate(`location.search`), (await readSearchProbe(page)).aborts], [true, '', 1]);
+      await reopenSearch(page);
+      await waitSummary(page, '已找到 2 条匹配');
+      await settle(page);
+      await waitWindowStable(page);
+      const contentAfterContentJump = await viewSnapshot(page);
+      const contentAfterContentJumpRows = await rowsSnapshot(page);
+      const contentAfterContentJumpWindow = await windowCheck(page);
+      t.eq('BRW-10 reopening after the content-row jump restores the active partial content page (2 rows, 已找到 2 条匹配) with no request or selection', [contentAfterContentJump.activeTab, contentAfterContentJump.state, contentAfterContentJump.value, contentAfterContentJump.summary, contentAfterContentJump.flatRows, contentAfterContentJump.nameRows, contentAfterContentJump.wrapHidden, contentAfterContentJump.focus, contentAfterContentJumpWindow.matches, contentAfterContentJumpWindow.total, rowLabels(contentAfterContentJumpRows), (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, ...noSelection(contentAfterContentJump, contentAfterContentJumpRows, contentAfterContentJumpWindow)], ['内容', 'results', '星舟', '已找到 2 条匹配', 2, 0, true, 'gs-input', true, 2, ['打开 .env 第 1 行', '打开 .hidden/secret.md 第 3 行'], 2, 1, '', '', '', null, true, -1, false]);
+      await switchTab(page, 'name');
+      await settle(page);
+      await waitWindowStable(page);
+      const nameAfterContentJump = await viewSnapshot(page);
+      const nameAfterContentJumpRows = await rowsSnapshot(page);
+      const nameAfterContentJumpWindow = await windowCheck(page);
+      t.eq('BRW-10 switching to 名称 after the content-row jump restores the other cached name page (1 row, 找到 1 个结果) with no request or abort', [nameAfterContentJump.activeTab, nameAfterContentJump.state, nameAfterContentJump.value, nameAfterContentJump.summary, nameAfterContentJump.nameRows, nameAfterContentJump.flatRows, nameAfterContentJump.focus, rowLabels(nameAfterContentJumpRows), nameAfterContentJumpWindow.matches, nameAfterContentJumpWindow.total, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, ...noSelection(nameAfterContentJump, nameAfterContentJumpRows, nameAfterContentJumpWindow)], ['名称', 'results', '星舟', '找到 1 个结果', 1, 0, 'gs-input', ['打开 星舟-笔记.txt 所在目录'], true, 1, 2, 1, '', '', '', null, true, -1, false]);
     });
 
     // ---------- Enter during a stream always searches; whole-block and partial failures + retry ----------

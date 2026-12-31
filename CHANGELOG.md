@@ -8,7 +8,20 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### 修复：切标签中止保留已搜到结果 + 两页结果跨跳转/关闭保留（2027-01-01 用户复核 4）
+
+- **问题（用户复核 4）**：① 用户反馈“点结果跳转之后，把内容页的结果清空了”，要求点跳转/关闭回来两页结果都还在；② 用户反馈“中断怎么把已经搜索到的内容给清空了”，要求切标签中止搜索时保留已找到的结果；同时明确**输入框保持共享**、不做每页独立输入。
+- **流程**：`node tools/arch-index/preflight.mjs --feature BRW-10 --query 'search tab switch keep partial results persist both tab pages across close reopen jump return savedPages persistForReopen restoreScope' --path web/src/global-search/index.ts --path web/src/global-search/view.ts --no-ccc`（impact 命中 index/view/search.css；`ccc search` 跳过，日志 `.logs/workflow-usage.log`）；仅前端搜索标签页状态，不改后端。
+- **流式中切标签保留已收结果**：`switchScope` 无论流式还是 settled 都先 `snapshotResults`（已收到的行/项，含 streaming partial，phase `interrupted`）存入 `session.pages[previous]` 与 `savedPages[previous]`，再 `cancelRequest`（abort、丢弃 DOM view 但保留缓存）。切回原标签（同 query）恢复「已找到 N …」、无 loading、不自动续搜、无选中、scrollTop 保持；按 Enter/点搜索才从 0 重搜（旧流保持 aborted）；0 命中在途无内容可留（不缓存）。
+- **两页结果页跨关闭/跳转/路由保留**：新增模块级 `savedPages`（每标签页 `{query, scope, rows|items, total, scrollTop, phase}`）与 `restoreScope`；删除 `lastSnapshot`/`saveSnapshot`。`closeSearch` → `persistForReopen` 先快照当前活跃页（含 partial、settled 0 命中/失败）写入 `session.pages`/`savedPages`，另一页原样保留；`restoreScope` = 活跃页存在则活跃 scope，否则另一页存在则另一 scope，否则 null。`openSearch` 用 `{ ...savedPages }` 初始化 `session.pages` 并恢复 `restoreScope` 页（输入框填该页 query）；无任何页则默认名称空态。于是内容页 + 名称页都有结果时，点名称结果跳转/路由/关闭再回来：活跃页恢复，切另一页也恢复其自身结果（同 query、无请求、无 loading、无选中、scrollTop 保持、两页不混）；整页刷新清空（仅内存）。
+- **只替换当前页**：`startRequest`（Enter/两按钮/带查询重试）先 `cancelRequest`、`delete savedPages[session.scope]`、`delete session.pages[session.scope]`，另一页结果页跨关闭仍在；空查询重试只清当前页的 `savedPages`/`session.pages` 并回当前标签空态。共享输入框与 query 匹配规则不变（切页仅当 `cached.query === 当前 trim 输入` 时恢复，否则目标空态保留草稿；输入/清空仍零请求、不中止、不清当前结果）。
+- **同步**：`web/src/global-search/index.ts`（仅此生产文件；`view.ts`/`search.css` 未改）；`tests/check-source-contracts.mjs`（check 3 新名 `client searches only on explicit Enter/search-button submit; typing never searches; tab switches abort and keep received pages; both tabs survive close/reopen`，新增 `savedPages`/`restoreScope`/`persistForReopen`/`pages: { ...savedPages }`/`delete savedPages[session.scope]` 断言与 `lastSnapshot`/`saveSnapshot` 移除断言；仍 **74** 项）；集成 `_search-10-stream-lifecycle.mjs`、`_search-12-ui.mjs`、`_search-11-ui.mjs`、`_search-10-ui.mjs`、`_search-10-stream-ui.mjs`、`_search-probe.mjs`；规范 BRW-10/11/12、BRW-04、architecture、tests/README、夹具 README；证据 `final/build.mjs` + 截图/README/copy-checklist；报告/AGENTS/testing 索引。
+- **验收**：`MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`（**284s**，功能集成 228.3s）；Rust **670/0/1**；96 features / **10,987** assertions；源码契约 **74**；分支行 **1703**；集成场景 96；文档链接 **3269**；代码规模 204/306/2527；CSS 18/596；冒烟 7/0。定向 BRW-10 **312/0**、BRW-11 **68/0**、BRW-12 **73/0**（**453** assertions，180.5–181.2s，三次干净复跑一致）。证据 **85/85、74 张**（桌面 69 + 移动 5；`build.mjs` 2811 行；04:29:56 二进制；generatedAt 04:49:56；复跑两次 85/85）；`perf-search` 通过（小根首条 4ms/总 54ms；5,200 行首条 3ms/总 164ms；中断 3ms；RSS 191.6MB）；真实 Chrome 复核 `review4-probe` 10/10。
+- **未包含 / 边界**：不改后端/索引/编码/打开模式；不改窗口化/固定三列/长路径窗口/双按钮/空态文案；不做每页独立输入框（共享输入框保持）；两页结果页仅内存、不跨整页刷新、不写存储；`query` 不匹配的切页规则不变。
+
 ### 修复：右侧「搜索」按钮 + 标签页独立结果/切换中止（2027-01-01 用户复核 3）
+
+> 复核 4 已修订其中“流式中切标签丢弃 partial/不复活”“其他页缓存不跨关闭”“关闭只恢复最后真实 settled 搜索/重开默认名称空态”和 `lastSnapshot` 语义（改为每标签页结果页跨关闭/跳转保留），输入框仍共享；本节保留复核 3 当时的记录，最新见上。
 
 - **问题（用户复核 3）**：① 用户反馈“没有搜索按钮，点搜索图标也没用”；② 切换「名称/内容」时未终止搜索、旧页结果留在另一标签，要求两页结果拆开、切换时终止搜索。
 - **流程**：`node tools/arch-index/preflight.mjs --feature BRW-10 --query 'search submit button per-tab results abort on tab switch switchScope pages cache' --path web/src/global-search/index.ts --path web/src/global-search/view.ts --path web/src/styles/search.css --no-ccc`（impact 命中 index/view/search.css；`ccc search` 跳过，日志 `.logs/workflow-usage.log`）；仅前端搜索入口与标签页状态，不改后端。

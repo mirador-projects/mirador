@@ -402,7 +402,7 @@ check('BRW-10', 'pagination, cursors, file/time budgets, query_too_long and the 
   expect(query.includes('InvalidScope => "invalid_scope"'), 'scope 错误码必须保持 invalid_scope');
   expect(!query.includes('query_too_long'), 'query_too_long 必须保持删除');
 });
-check('BRW-10', 'client searches only on explicit Enter/search-button submit; typing never searches; tab switches abort and keep per-tab results', () => {
+check('BRW-10', 'client searches only on explicit Enter/search-button submit; typing never searches; tab switches abort and keep received pages; both tabs survive close/reopen', () => {
   const client = read('web/src/global-search/index.ts');
   const view = read('web/src/global-search/view.ts');
   const css = read('web/src/styles/search.css');
@@ -416,6 +416,8 @@ check('BRW-10', 'client searches only on explicit Enter/search-button submit; ty
     'selectResultRow',
     'syncSelection',
     'aria-activedescendant',
+    'lastSnapshot',
+    'saveSnapshot',
   ]) {
     expect(!client.includes(removed), `web/src/global-search/index.ts 仍包含自动搜索/键盘选中残留 ${removed}`);
   }
@@ -429,15 +431,26 @@ check('BRW-10', 'client searches only on explicit Enter/search-button submit; ty
     'startRequest(session, query);',
     'pages: Partial<Record<SearchScope, SavedSearch>>;',
     'delete session.pages[session.scope];',
+    'const savedPages: Partial<Record<SearchScope, SavedSearch>> = {};',
+    'let restoreScope: SearchScope | null = null;',
+    'persistForReopen(session);',
+    'function persistForReopen(',
+    'savedPages[session.scope] = saved;',
+    'delete savedPages[session.scope];',
+    'pages: { ...savedPages },',
+    'restoreScope && savedPages[restoreScope]',
   ]) {
     expect(client.includes(needle), `web/src/global-search/index.ts 缺少显式搜索/分页缓存入口 ${needle}`);
   }
   const sw = client.match(/function switchScope\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
   expect(sw.length > 0, 'switchScope missing');
-  for (const needle of ['cancelRequest(session);', 'snapshotResults(session)', 'session.pages[previous] = saved;', 'cached.query === query', 'restoreSearch(session, cached);', 'renderEmpty(session.shell, scope);']) {
+  for (const needle of ['cancelRequest(session);', 'snapshotResults(session)', 'session.pages[previous] = saved;', 'savedPages[previous] = saved;', 'cached.query === query', 'restoreSearch(session, cached);', 'renderEmpty(session.shell, scope);']) {
     expect(sw.includes(needle), `switchScope 必须中止当前搜索并按标签分开结果：缺少 ${needle}`);
   }
   expect(!sw.includes('startRequest('), 'switchScope 不得自动发起搜索');
+  const reopen = client.match(/function persistForReopen\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  expect(reopen.includes('savedPages[session.scope] = saved;') && reopen.includes('restoreScope = savedPages[session.scope]'), 'persistForReopen 必须保存活跃页并在活跃页为空时回退到另一页');
+  expect(!reopen.includes('delete savedPages'), '关闭/重开不得清空另一标签页的结果页');
   expect(view.includes('data-gs-search') && view.includes("searchButton.setAttribute('aria-label', SEARCH_COPY.title)"), 'view.ts 缺少可点击搜索图标按钮/无障碍名');
   expect(view.includes('action primary gs-submit-text') && view.includes("searchTextButton.textContent = SEARCH_COPY.title") && view.includes("searchTextButton.setAttribute('data-gs-submit-text'"), 'view.ts 缺少右侧可见「搜索」文字按钮');
   expect(view.includes("foot: 'Enter 搜索 · Esc 关闭'"), '键盘提示必须改为 Enter 搜索 · Esc 关闭');

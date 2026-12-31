@@ -1,14 +1,19 @@
-// Final evidence (2027-01-01, review 3): visible 搜索 text button + left icon submit, per-tab result pages
-// (streaming tab switch aborts and discards partial rows; settled pages cache by tab/query; close keeps the last real
-// settled search), no keyboard row selection, long-name path window, line-level streaming windowed list, limits
-// removed + over-max-preview open mode (BRW-10/11/12, SRC-01/02).
+// Final evidence (2027-01-01, review 4): visible 搜索 text button + left icon submit, per-tab result pages
+// (a streaming tab switch aborts but KEEPS the received partial rows as that tab page; switching back restores them;
+// settled and partial pages are kept per tab across closing, result clicks, route changes and reopening; a new search
+// or a queried retry replaces only the current tab page; an empty-query retry clears only the current page; closing on
+// a tab with no saved page falls back to the other tab, and with no pages at all the search opens on the 名称 empty
+// state), no keyboard row selection, long-name path window, line-level streaming windowed list, limits removed +
+// over-max-preview open mode (BRW-10/11/12, SRC-01/02).
 // Real target/release/mirador + real Chrome via tests/support/harness.mjs; roots are real temp dirs generated here.
 // The only browser probe is final/flow-probe.js: it wraps window.fetch for /_search only, calls the real endpoint
 // and controls the delivery pace of the real NDJSON bytes (pause / advance / cut before done). It never rewrites
 // events or injects DOM; clicks, keys, wheel and text input go through CDP Input.*. Searches start ONLY through real
 // Enter key presses, real clicks on the visible 搜索 text button (.gs-submit-text) or the left magnifier
 // (.gs-submit); typing/clearing are real input and never search or abort the current stream. Tab switches are
-// real clicks: a streaming tab switch aborts + discards partial rows; settled pages are cached per tab/query.
+// real clicks: a streaming tab switch aborts and keeps the received rows/items as that tab saved page; settled
+// pages cache per tab/query; both pages survive close/jump/route changes (in memory only; a full page load clears them).
+
 
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -454,7 +459,7 @@ async function binaryFreshnessCheck() {
     },
     head: { status: head.status, contentType: head.headers.get('content-type'), contentLength: head.headers.get('content-length') },
   };
-  check('build: release binary is newer than the search sources and serves the visible-搜索 + per-tab frontend (.gs-submit-text, new copy) + NDJSON endpoint',
+  check('build: release binary is newer than the search sources and serves the visible-搜索 + per-tab page frontend (.gs-submit-text, new copy) + NDJSON endpoint',
     binaryStat.mtimeMs >= newestSource.mtimeMs
       && data.build.appJs.hasLineCopy && data.build.appJs.hasFlatRow && data.build.appJs.hasNameRow && data.build.appJs.hasLocateFalseCopy
       && data.build.appJs.hasExplicitSubmitCopy && data.build.appJs.hasFootCopy && data.build.appJs.hasSearchButton && data.build.appJs.hasSubmitTextButton && !data.build.appJs.hasOldIconEmptyCopy
@@ -693,14 +698,15 @@ async function emptyAndButtonsScenario() {
   });
 }
 
-// ---------- scenario 2 (review 3): input/clear never abort; switching tabs while streaming aborts and discards partial rows ----------
-async function streamingTabAbortScenario() {
+// ---------- scenario 2 (review 4): input/clear never abort; a streaming tab switch aborts and KEEPS the received partial rows as that tab page; switching back restores them ----------
+async function streamingPartialTabScenario() {
   await withPage(browser, async (page) => {
     await page.setViewport(1440, 900);
     await freshPage(page, serverMain);
     await openSearch(page);
     await installProbe(page);
     await clickTab(page, 'content');
+    const noSel = (s) => s.selectedId === null && s.active === null && s.hasActiveDescendant === false && s.selectedRowCount === 0 && s.activeDescendantCount === 0 && s.rows.every((row) => row.selected === 'false');
     await page.evaluate('window.__flow.set({ pauseAtHits: 5, cutAfterHits: null })');
     await typeQuery(page, 'needle');
     await pressEnter(page);
@@ -731,66 +737,165 @@ async function streamingTabAbortScenario() {
         && paused.selectedId === null && paused.active === null && paused.hasActiveDescendant === false && drafted.selectedId === null && drafted.active === null && drafted.hasActiveDescendant === false && ready.selectedId === null && ready.active === null && ready.hasActiveDescendant === false,
       { paused: { summary: paused.summary, rows: paused.rowCount, request: { paused: pausedFlow.requests[0].paused, aborted: pausedFlow.requests[0].aborted, deliveredHits: pausedFlow.requests[0].deliveredHits } }, drafted: { input: drafted.inputValue, summary: drafted.summary, rows: drafted.rowCount, requests: draftedFlow.requests.length, aborted: draftedFlow.requests[0].aborted, deliveredHits: draftedFlow.requests[0].deliveredHits }, cleared: { input: cleared.inputValue, summary: cleared.summary, rows: cleared.rowCount, requests: clearedFlow.requests.length, aborted: clearedFlow.requests[0].aborted }, ready: { input: ready.inputValue, summary: ready.summary, rows: ready.rowCount, requests: readyFlow.requests.length, allSearchCalls: readyFlow.allSearchCalls } });
 
-    // Switch to 名称 while streaming: immediate abort, partial rows discarded, target empty state with the draft kept.
+    // Switch to 名称 while streaming: abort, KEEP the 5 received rows as the content tab page, target 名称 shows its empty state with the draft kept.
     await clickTab(page, 'name');
     await settle(page, 180);
     const afterSwitch = await snap(page);
     const switchFlow = await flowBrief(page);
     await shot(page, '42-streaming-tab-switch-aborts.png');
-    check('switching tabs while a stream is running aborts it immediately, discards the partial rows and shows the target tab empty state (draft kept, no request)',
+    check('switching tabs while a stream is running aborts it immediately and keeps the received partial rows as that tab page (target 名称 empty state with the draft kept, no request)',
       switchFlow.requests.length === 1 && switchFlow.requests[0].aborted === true && switchFlow.requests[0].deliveredAtAbort === 5 && switchFlow.requests[0].readerCancelled === true && switchFlow.requests[0].done === false && switchFlow.requests[0].paused === false
         && afterSwitch.overlayOpen === true && afterSwitch.activeTab === '名称' && afterSwitch.activeTabScope === 'name' && afterSwitch.inputValue === 'result' && afterSwitch.state === 'empty'
         && afterSwitch.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。' && afterSwitch.rowCount === 0 && afterSwitch.summary === null && afterSwitch.moreHidden === null && afterSwitch.footHidden === true
-        && afterSwitch.selectedId === null && afterSwitch.active === null && afterSwitch.hasActiveDescendant === false && afterSwitch.selectedRowCount === 0 && afterSwitch.activeDescendantCount === 0 && afterSwitch.focus === 'gs-input',
+        && noSel(afterSwitch) && afterSwitch.focus === 'gs-input',
       { request: { aborted: switchFlow.requests[0].aborted, deliveredAtAbort: switchFlow.requests[0].deliveredAtAbort, readerCancelled: switchFlow.requests[0].readerCancelled, done: switchFlow.requests[0].done, paused: switchFlow.requests[0].paused }, ui: { activeTab: afterSwitch.activeTab, input: afterSwitch.inputValue, state: afterSwitch.state, text: afterSwitch.stateText, rows: afterSwitch.rowCount, summary: afterSwitch.summary, footHidden: afterSwitch.footHidden, focus: afterSwitch.focus }, requests: switchFlow.requests.length });
 
-    // Switch back to 内容: the discarded partial rows do not revive; the content tab is empty too.
+    // Switch back with a changed draft: the cached partial belongs to query needle, not to the draft result -> content empty state.
     await clickTab(page, 'content');
     await settle(page, 160);
-    const back = await snap(page);
-    const backFlow = await flowBrief(page);
-    await shot(page, '43-tab-switch-back-no-revive.png');
-    check('switching back after an aborted stream does not revive the partial rows: the content tab is empty with the draft kept, no request and no loading',
-      back.overlayOpen === true && back.activeTab === '内容' && back.activeTabScope === 'content' && back.inputValue === 'result' && back.state === 'empty'
-        && back.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件内容。' && back.rowCount === 0 && back.summary === null && back.moreHidden === null && back.footHidden === true && back.listHeight === null
-        && back.selectedId === null && back.active === null && back.hasActiveDescendant === false && back.focus === 'gs-input'
-        && backFlow.requests.length === 1 && backFlow.requests[0].aborted === true && backFlow.requests[0].deliveredHits === 5 && backFlow.requests[0].done === false && backFlow.allSearchCalls === 1,
-      { ui: { activeTab: back.activeTab, input: back.inputValue, state: back.state, text: back.stateText, rows: back.rowCount, summary: back.summary, footHidden: back.footHidden, listHeight: back.listHeight, focus: back.focus }, request: { aborted: backFlow.requests[0].aborted, deliveredHits: backFlow.requests[0].deliveredHits, done: backFlow.requests[0].done }, requests: backFlow.requests.length });
+    const mismatch = await snap(page);
+    const mismatchFlow = await flowBrief(page);
+    check('switching back with a changed draft shows the content empty state (the cached partial belongs to query needle, not the draft result); no request, no loading, no old rows',
+      mismatch.overlayOpen === true && mismatch.activeTab === '内容' && mismatch.activeTabScope === 'content' && mismatch.inputValue === 'result' && mismatch.state === 'empty'
+        && mismatch.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件内容。' && mismatch.rowCount === 0 && mismatch.summary === null && mismatch.moreHidden === null && mismatch.footHidden === true && mismatch.listHeight === null
+        && noSel(mismatch) && mismatch.focus === 'gs-input'
+        && mismatchFlow.requests.length === 1 && mismatchFlow.requests[0].aborted === true && mismatchFlow.requests[0].deliveredHits === 5 && mismatchFlow.requests[0].done === false && mismatchFlow.allSearchCalls === 1,
+      { ui: { activeTab: mismatch.activeTab, input: mismatch.inputValue, state: mismatch.state, text: mismatch.stateText, rows: mismatch.rowCount, summary: mismatch.summary, footHidden: mismatch.footHidden, listHeight: mismatch.listHeight, focus: mismatch.focus }, request: { aborted: mismatchFlow.requests[0].aborted, deliveredHits: mismatchFlow.requests[0].deliveredHits, done: mismatchFlow.requests[0].done }, requests: mismatchFlow.requests.length });
 
-    // Next explicit Enter starts a brand-new stream from zero; the old request stays aborted.
+    // Restore: type the cached query needle, switch away and back -> the content partial page is restored (no loading, no auto-resume, no new request).
     await typeQuery(page, 'needle');
+    await settle(page, 140);
+    await clickTab(page, 'name');
+    await settle(page, 140);
+    await clickTab(page, 'content');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 5 条匹配" && document.querySelectorAll(".gs-list [role=option]").length === 5', 'partial page restored on return', 6000);
+    await settle(page, 180);
+    const restoredPartial = await snap(page);
+    const restoredPartialFlow = await flowBrief(page);
+    await shot(page, '43-partial-restored-on-return.png');
+    check('switching back to the tab whose cached query matches the draft restores its received partial rows: 已找到 5 条匹配, 5 rows, no loading row, no auto-resume, no selection, old request still aborted, no new request',
+      restoredPartial.overlayOpen === true && restoredPartial.activeTab === '内容' && restoredPartial.activeTabScope === 'content' && restoredPartial.inputValue === 'needle' && restoredPartial.state === 'results' && restoredPartial.summary === '已找到 5 条匹配'
+        && restoredPartial.rowCount === 5 && restoredPartial.rows.every((row) => row.isFlat) && restoredPartial.listHeight === '220px' && restoredPartial.moreHidden === true && restoredPartial.footHidden === false && restoredPartial.footText === 'Enter 搜索 · Esc 关闭'
+        && noSel(restoredPartial) && restoredPartial.focus === 'gs-input'
+        && restoredPartialFlow.requests.length === 1 && restoredPartialFlow.requests[0].aborted === true && restoredPartialFlow.requests[0].deliveredAtAbort === 5 && restoredPartialFlow.requests[0].done === false && restoredPartialFlow.allSearchCalls === 1,
+      { ui: { activeTab: restoredPartial.activeTab, input: restoredPartial.inputValue, state: restoredPartial.state, summary: restoredPartial.summary, rows: restoredPartial.rowCount, listHeight: restoredPartial.listHeight, moreHidden: restoredPartial.moreHidden, footHidden: restoredPartial.footHidden, focus: restoredPartial.focus }, request: { aborted: restoredPartialFlow.requests[0].aborted, deliveredAtAbort: restoredPartialFlow.requests[0].deliveredAtAbort, done: restoredPartialFlow.requests[0].done }, requests: restoredPartialFlow.requests.length });
+
+    // Enter on the restored partial starts a brand-new stream from zero.
     await pressEnter(page);
-    await mustWait(page, 'window.__flow.brief().requests.length === 2 && window.__flow.brief().requests[1]?.paused === true && window.__flow.brief().requests[1]?.deliveredHits === 5', 'new search after abort paused at 5', 8000);
-    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 5 条匹配" && document.querySelectorAll(".gs-list [role=option]").length === 5', 'new search after abort 5 rows', 6000);
+    await mustWait(page, 'window.__flow.brief().requests.length === 2 && window.__flow.brief().requests[1]?.paused === true && window.__flow.brief().requests[1]?.deliveredHits === 5', 'new search after partial paused at 5', 8000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 5 条匹配" && document.querySelectorAll(".gs-list [role=option]").length === 5', 'new search after partial 5 rows', 6000);
     await settle(page, 150);
     const fresh = await snap(page);
     const freshFlow = await flowBrief(page);
-    await shot(page, '44-after-abort-new-search.png');
+    await shot(page, '44-partial-new-search-from-zero.png');
     await page.evaluate('window.__flow.releaseAll()');
-    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 60 条匹配" && window.__flow.brief().requests[1]?.done === true', 'new search after abort completes 60', 12000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 60 条匹配" && window.__flow.brief().requests[1]?.done === true', 'new search after partial completes 60', 12000);
     await settle(page, 150);
     const freshDone = await snap(page);
     const freshDoneFlow = await flowBrief(page);
-    check('after an aborted stream the next explicit Enter starts a brand-new request from zero (old request stays aborted; 5 → 60 results)',
+    check('after restoring a partial page, explicit Enter starts a brand-new stream from zero (old request stays aborted; 5 → 60) and replaces the partial page instead of merging',
       freshFlow.requests.length === 2 && freshFlow.requests[0].aborted === true && freshFlow.requests[0].deliveredAtAbort === 5 && freshFlow.requests[0].done === false
         && freshFlow.requests[1].id === 2 && freshFlow.requests[1].query === 'needle' && freshFlow.requests[1].scope === 'content' && freshFlow.requests[1].paused === true && freshFlow.requests[1].deliveredHits === 5 && freshFlow.requests[1].aborted === false
         && fresh.overlayOpen === true && fresh.activeTab === '内容' && fresh.inputValue === 'needle' && fresh.state === 'results' && fresh.summary === '已找到 5 条匹配' && fresh.rowCount === 5 && fresh.rows.every((row) => row.isFlat) && fresh.listHeight === '220px'
-        && fresh.selectedId === null && fresh.active === null && fresh.hasActiveDescendant === false && fresh.focus === 'gs-input'
+        && noSel(fresh) && fresh.focus === 'gs-input'
         && freshDone.summary === '找到 60 条匹配' && freshDone.rowCount === 19 && freshDone.moreHidden === true && freshDoneFlow.requests[1].done === true && freshDoneFlow.requests[1].deliveredHits === 60 && freshDoneFlow.requests[0].aborted === true,
       { requests: freshFlow.requests.map((req) => ({ id: req.id, query: req.query, scope: req.scope, paused: req.paused, aborted: req.aborted, deliveredHits: req.deliveredHits, deliveredAtAbort: req.deliveredAtAbort, readerCancelled: req.readerCancelled, done: req.done })), fresh: { summary: fresh.summary, rows: fresh.rowCount, activeTab: fresh.activeTab, input: fresh.inputValue }, done: { summary: freshDone.summary, rows: freshDone.rowCount, done: freshDoneFlow.requests[1].done, deliveredHits: freshDoneFlow.requests[1].deliveredHits } });
 
-    data.streamingTabAbort = {
+    // A restored partial keeps its scroll position and window: stream 40 rows, scroll to 500, switch away and back.
+    await page.evaluate('window.__flow.set({ pauseAtHits: 40, cutAfterHits: null })');
+    await pressEnter(page);
+    await mustWait(page, 'window.__flow.brief().requests.length === 3 && window.__flow.brief().requests[2]?.paused === true && window.__flow.brief().requests[2]?.deliveredHits === 40', 'streaming paused at 40', 10000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 40 条匹配" && document.querySelectorAll(".gs-list [role=option]").length >= 15', 'streaming 40 rows', 6000);
+    await settle(page, 140);
+    await setScrollTop(page, 500);
+    await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-6]"))', 'row gs-opt-6 rendered at scroll 500', 4000);
+    await settle(page, 140);
+    const beforeSwitch40 = await snap(page);
+    await clickTab(page, 'name');
+    await settle(page, 160);
+    const nameEmpty40 = await snap(page);
+    const nameEmpty40Flow = await flowBrief(page);
+    await clickTab(page, 'content');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 40 条匹配" && document.querySelectorAll(".gs-list [role=option]").length >= 20', 'partial 40 restored', 6000);
+    await settle(page, 180);
+    const restored40 = await snap(page);
+    const restored40Window = windowCheck(restored40, 40);
+    const restored40Flow = await flowBrief(page);
+    await shot(page, '62-partial-restored-scroll.png');
+    check('a restored partial page keeps its rows, scroll position and window: 已找到 40 条匹配 at scrollTop 500 (25 rows), no loading, no selection, old stream aborted at 40, no new request',
+      beforeSwitch40.summary === '已找到 40 条匹配' && Math.abs(beforeSwitch40.scrollTop - 500) <= 1 && beforeSwitch40.rowCount >= 24
+        && nameEmpty40.activeTab === '名称' && nameEmpty40.state === 'empty' && nameEmpty40.inputValue === 'needle' && nameEmpty40.rowCount === 0 && nameEmpty40Flow.requests.length === 3
+        && restored40.activeTab === '内容' && restored40.inputValue === 'needle' && restored40.state === 'results' && restored40.summary === '已找到 40 条匹配'
+        && Math.abs(restored40.scrollTop - 500) <= 1 && restored40Window.ok && restored40Window.expected.indices.length === 25 && restored40.rowCount === restored40Window.expected.indices.length
+        && restored40.listHeight === (40 * 44) + 'px' && restored40.moreHidden === true && restored40.footHidden === false && restored40.footText === 'Enter 搜索 · Esc 关闭' && restored40.focus === 'gs-input' && noSel(restored40)
+        && restored40.rows.some((row) => row.id === 'gs-opt-6') && !restored40.rows.some((row) => row.id === 'gs-opt-1')
+        && restored40Flow.requests.length === 3 && restored40Flow.requests[2].aborted === true && restored40Flow.requests[2].deliveredAtAbort === 40 && restored40Flow.requests[2].done === false && restored40Flow.allSearchCalls === 3,
+      { before: { summary: beforeSwitch40.summary, scrollTop: beforeSwitch40.scrollTop, rows: beforeSwitch40.rowCount }, nameEmpty: { activeTab: nameEmpty40.activeTab, state: nameEmpty40.state, input: nameEmpty40.inputValue, rows: nameEmpty40.rowCount }, restored: { summary: restored40.summary, scrollTop: restored40.scrollTop, window: restored40Window.expected, rows: restored40.rowCount, listHeight: restored40.listHeight, moreHidden: restored40.moreHidden, selectedId: restored40.selectedId, active: restored40.active, focus: restored40.focus }, request: { aborted: restored40Flow.requests[2].aborted, deliveredAtAbort: restored40Flow.requests[2].deliveredAtAbort, done: restored40Flow.requests[2].done }, requests: restored40Flow.requests.length });
+
+    // Streaming name page: switch away -> abort + keep the 20 received items; switch back -> 已找到 20 个结果 (no loading, no request).
+    await clickTab(page, 'name');
+    await settle(page, 160);
+    await page.evaluate('window.__flow.set({ pauseAtHits: 20, cutAfterHits: null })');
+    await typeQuery(page, 'result');
+    await pressEnter(page);
+    await mustWait(page, 'window.__flow.brief().requests.length === 4 && window.__flow.brief().requests[3]?.paused === true && window.__flow.brief().requests[3]?.deliveredHits === 20', 'name streaming paused at 20', 10000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 20 个结果" && document.querySelectorAll(".gs-list [role=option]").length >= 15', 'name streaming 20 rows', 6000);
+    await settle(page, 140);
+    const namePartial = await snap(page);
+    const namePartialFlow = await flowBrief(page);
+    await clickTab(page, 'content');
+    await settle(page, 160);
+    const contentMismatch = await snap(page);
+    const contentMismatchFlow = await flowBrief(page);
+    await clickTab(page, 'name');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 20 个结果" && document.querySelectorAll(".gs-list [role=option]").length >= 15', 'name partial restored', 6000);
+    await settle(page, 180);
+    const nameRestored20 = await snap(page);
+    const nameRestored20Window = windowCheck(nameRestored20, 20);
+    const nameRestored20Flow = await flowBrief(page);
+    await shot(page, '63-name-partial-restored.png');
+    check('a streaming name page is kept the same way: switching away aborts and caches the received 20 items, switching back restores 已找到 20 个结果 with no loading row, no selection, old stream aborted at 20 and no new request',
+      namePartial.summary === '已找到 20 个结果' && namePartial.rowCount >= 15 && namePartial.rows.every((row) => row.isName) && namePartialFlow.requests.length === 4
+        && contentMismatch.activeTab === '内容' && contentMismatch.state === 'empty' && contentMismatch.inputValue === 'result' && contentMismatch.rowCount === 0 && contentMismatchFlow.requests.length === 4
+        && nameRestored20.activeTab === '名称' && nameRestored20.inputValue === 'result' && nameRestored20.state === 'results' && nameRestored20.summary === '已找到 20 个结果'
+        && nameRestored20Window.ok && nameRestored20.rowCount === nameRestored20Window.expected.indices.length && nameRestored20.rows.every((row) => row.isName && row.h === 44)
+        && nameRestored20.listHeight === (20 * 44) + 'px' && nameRestored20.moreHidden === true && nameRestored20.footHidden === false && nameRestored20.footText === 'Enter 搜索 · Esc 关闭' && nameRestored20.focus === 'gs-input' && noSel(nameRestored20)
+        && nameRestored20Flow.requests.length === 4 && nameRestored20Flow.requests[3].aborted === true && nameRestored20Flow.requests[3].deliveredAtAbort === 20 && nameRestored20Flow.requests[3].done === false && nameRestored20Flow.allSearchCalls === 4,
+      { namePartial: { summary: namePartial.summary, rows: namePartial.rowCount, request: { paused: namePartialFlow.requests[3].paused, deliveredHits: namePartialFlow.requests[3].deliveredHits } }, contentMismatch: { activeTab: contentMismatch.activeTab, state: contentMismatch.state, input: contentMismatch.inputValue, rows: contentMismatch.rowCount }, restored: { summary: nameRestored20.summary, rows: nameRestored20.rowCount, window: nameRestored20Window.expected, listHeight: nameRestored20.listHeight, moreHidden: nameRestored20.moreHidden, focus: nameRestored20.focus }, request: { aborted: nameRestored20Flow.requests[3].aborted, deliveredAtAbort: nameRestored20Flow.requests[3].deliveredAtAbort, done: nameRestored20Flow.requests[3].done }, requests: nameRestored20Flow.requests.length });
+
+    // Enter on the restored name partial starts a brand-new request from zero.
+    await pressEnter(page);
+    await mustWait(page, 'window.__flow.brief().requests.length === 5 && window.__flow.brief().requests[4]?.paused === true && window.__flow.brief().requests[4]?.deliveredHits === 20', 'name new search paused at 20', 10000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 20 个结果"', 'name new search summary 20', 6000);
+    await settle(page, 140);
+    const nameFresh = await snap(page);
+    const nameFreshFlow = await flowBrief(page);
+    await page.evaluate('window.__flow.releaseAll()');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 304 个结果" && window.__flow.brief().requests[4]?.done === true', 'name new search done 304', 12000);
+    await settle(page, 150);
+    const nameFreshDone = await snap(page);
+    const nameFreshDoneFlow = await flowBrief(page);
+    check('Enter on a restored name partial also starts a brand-new request from zero (5th request paused at 20 → 304 results); the old partial request stays aborted',
+      nameFreshFlow.requests.length === 5 && nameFreshFlow.requests[3].aborted === true && nameFreshFlow.requests[3].deliveredAtAbort === 20 && nameFreshFlow.requests[3].done === false
+        && nameFreshFlow.requests[4].id === 5 && nameFreshFlow.requests[4].query === 'result' && nameFreshFlow.requests[4].scope === 'name' && nameFreshFlow.requests[4].paused === true && nameFreshFlow.requests[4].deliveredHits === 20 && nameFreshFlow.requests[4].aborted === false
+        && nameFresh.state === 'results' && nameFresh.summary === '已找到 20 个结果' && nameFresh.activeTab === '名称' && nameFresh.rows.every((row) => row.isName)
+        && nameFreshDone.summary === '找到 304 个结果' && nameFreshDone.rowCount === 19 && nameFreshDone.moreHidden === true && nameFreshDoneFlow.requests[4].done === true && nameFreshDoneFlow.requests[4].deliveredHits === 304,
+      { requests: nameFreshFlow.requests.map((req) => ({ id: req.id, query: req.query, scope: req.scope, paused: req.paused, aborted: req.aborted, deliveredHits: req.deliveredHits, deliveredAtAbort: req.deliveredAtAbort, done: req.done })), fresh: { summary: nameFresh.summary, rows: nameFresh.rowCount, activeTab: nameFresh.activeTab, input: nameFresh.inputValue }, done: { summary: nameFreshDone.summary, rows: nameFreshDone.rowCount, done: nameFreshDoneFlow.requests[4].done, deliveredHits: nameFreshDoneFlow.requests[4].deliveredHits } });
+
+    data.streamingPartialTab = {
       paused: { summary: paused.summary, rows: paused.rowCount, request: { query: pausedFlow.requests[0].query, scope: pausedFlow.requests[0].scope, paused: pausedFlow.requests[0].paused, aborted: pausedFlow.requests[0].aborted, deliveredHits: pausedFlow.requests[0].deliveredHits } },
-      draftClearRetype: { drafted: { input: drafted.inputValue, requests: draftedFlow.requests.length, summary: drafted.summary, rows: drafted.rowCount, aborted: draftedFlow.requests[0].aborted, deliveredHits: draftedFlow.requests[0].deliveredHits }, cleared: { input: cleared.inputValue, requests: clearedFlow.requests.length, summary: cleared.summary, rows: cleared.rowCount, aborted: clearedFlow.requests[0].aborted }, ready: { input: ready.inputValue, requests: readyFlow.requests.length, allSearchCalls: readyFlow.allSearchCalls } },
       afterSwitch: { request: { aborted: switchFlow.requests[0].aborted, deliveredAtAbort: switchFlow.requests[0].deliveredAtAbort, readerCancelled: switchFlow.requests[0].readerCancelled, done: switchFlow.requests[0].done, paused: switchFlow.requests[0].paused }, ui: { activeTab: afterSwitch.activeTab, input: afterSwitch.inputValue, state: afterSwitch.state, text: afterSwitch.stateText, rows: afterSwitch.rowCount, summary: afterSwitch.summary, footHidden: afterSwitch.footHidden, focus: afterSwitch.focus }, requests: switchFlow.requests.length },
-      afterBack: { ui: { activeTab: back.activeTab, input: back.inputValue, state: back.state, text: back.stateText, rows: back.rowCount, summary: back.summary, footHidden: back.footHidden }, request: { aborted: backFlow.requests[0].aborted, deliveredHits: backFlow.requests[0].deliveredHits, done: backFlow.requests[0].done }, requests: backFlow.requests.length },
-      newSearch: { requests: freshFlow.requests.map((req) => ({ id: req.id, query: req.query, scope: req.scope, paused: req.paused, aborted: req.aborted, deliveredHits: req.deliveredHits, deliveredAtAbort: req.deliveredAtAbort, readerCancelled: req.readerCancelled, done: req.done })), ui: { summary: fresh.summary, rows: fresh.rowCount, activeTab: fresh.activeTab, input: fresh.inputValue }, done: { summary: freshDone.summary, rows: freshDone.rowCount, done: freshDoneFlow.requests[1].done, deliveredHits: freshDoneFlow.requests[1].deliveredHits } },
+      mismatch: { ui: { activeTab: mismatch.activeTab, input: mismatch.inputValue, state: mismatch.state, text: mismatch.stateText, rows: mismatch.rowCount, summary: mismatch.summary }, requests: mismatchFlow.requests.length },
+      restoredPartial: { ui: { activeTab: restoredPartial.activeTab, input: restoredPartial.inputValue, state: restoredPartial.state, summary: restoredPartial.summary, rows: restoredPartial.rowCount, listHeight: restoredPartial.listHeight, moreHidden: restoredPartial.moreHidden, footHidden: restoredPartial.footHidden, focus: restoredPartial.focus }, request: { aborted: restoredPartialFlow.requests[0].aborted, deliveredAtAbort: restoredPartialFlow.requests[0].deliveredAtAbort, done: restoredPartialFlow.requests[0].done }, requests: restoredPartialFlow.requests.length },
+      newSearch: { requests: freshFlow.requests.map((req) => ({ id: req.id, query: req.query, scope: req.scope, paused: req.paused, aborted: req.aborted, deliveredHits: req.deliveredHits, deliveredAtAbort: req.deliveredAtAbort, done: req.done })), ui: { summary: fresh.summary, rows: fresh.rowCount, activeTab: fresh.activeTab, input: fresh.inputValue }, done: { summary: freshDone.summary, rows: freshDone.rowCount, done: freshDoneFlow.requests[1].done, deliveredHits: freshDoneFlow.requests[1].deliveredHits } },
+      restoredScroll: { before: { summary: beforeSwitch40.summary, scrollTop: beforeSwitch40.scrollTop, rows: beforeSwitch40.rowCount }, restored: { summary: restored40.summary, scrollTop: restored40.scrollTop, window: restored40Window.expected, rows: restored40.rowCount, listHeight: restored40.listHeight }, request: { aborted: restored40Flow.requests[2].aborted, deliveredAtAbort: restored40Flow.requests[2].deliveredAtAbort, done: restored40Flow.requests[2].done } },
+      namePartial: { summary: namePartial.summary, rows: namePartial.rowCount, restored: { summary: nameRestored20.summary, rows: nameRestored20.rowCount, window: nameRestored20Window.expected, listHeight: nameRestored20.listHeight }, request: { aborted: nameRestored20Flow.requests[3].aborted, deliveredAtAbort: nameRestored20Flow.requests[3].deliveredAtAbort, done: nameRestored20Flow.requests[3].done }, newSearch: { summary: nameFreshDone.summary, rows: nameFreshDone.rowCount, done: nameFreshDoneFlow.requests[4].done, deliveredHits: nameFreshDoneFlow.requests[4].deliveredHits } },
     };
   });
 }
 
-// ---------- scenario 3 (review 3): settled pages are cached per tab; switching restores the same page, not the other tab ----------
-async function perTabCacheScenario() {
+// ---------- scenario 3 (review 4): settled pages are cached per tab; after a name row jump (route change) both pages survive reopen ----------
+async function perTabPagesScenario() {
   await withPage(browser, async (page) => {
     await page.setViewport(1440, 900);
     await freshPage(page, serverMain);
@@ -817,7 +922,7 @@ async function perTabCacheScenario() {
     check('switching away from a settled content page caches it and shows the target tab empty state (draft kept, no request, no old content rows)',
       nameEmpty.overlayOpen === true && nameEmpty.activeTab === '名称' && nameEmpty.activeTabScope === 'name' && nameEmpty.inputValue === 'needle' && nameEmpty.state === 'empty'
         && nameEmpty.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。' && nameEmpty.rowCount === 0 && nameEmpty.summary === null && nameEmpty.moreHidden === null && nameEmpty.footHidden === true
-        && nameEmpty.selectedId === null && nameEmpty.active === null && nameEmpty.hasActiveDescendant === false && nameEmpty.focus === 'gs-input'
+        && noSel(nameEmpty) && nameEmpty.focus === 'gs-input'
         && nameEmptyFlow.requests.length === 1 && nameEmptyFlow.requests[0].done === true && nameEmptyFlow.requests[0].aborted === false && nameEmptyFlow.allSearchCalls === 1,
       { ui: { activeTab: nameEmpty.activeTab, input: nameEmpty.inputValue, state: nameEmpty.state, text: nameEmpty.stateText, rows: nameEmpty.rowCount, summary: nameEmpty.summary, footHidden: nameEmpty.footHidden, focus: nameEmpty.focus }, request: { done: nameEmptyFlow.requests[0].done, aborted: nameEmptyFlow.requests[0].aborted }, requests: nameEmptyFlow.requests.length });
 
@@ -885,16 +990,60 @@ async function perTabCacheScenario() {
         && nameBigRestored.inputValue === 'big' && nameBigRestoredFlow.requests.length === 3 && nameBigRestoredFlow.allSearchCalls === 3 && noSel(nameBigRestored) && nameBigRestored.focus === 'gs-input',
       { typedBig: { input: typedBig.inputValue, summary: typedBig.summary, rows: typedBig.rowCount, requests: typedBigFlow.requests.length }, contentBig: { summary: contentBig.summary, rows: contentBig.rows.map((row) => ({ label: row.ariaLabel, href: row.href, flat: row.isFlat })), listHeight: contentBig.listHeight }, nameBigEmpty: { activeTab: nameBigEmpty.activeTab, state: nameBigEmpty.state, input: nameBigEmpty.inputValue, rows: nameBigEmpty.rowCount }, nameBig: { summary: nameBig.summary, rows: nameBig.rows.map((row) => ({ label: row.ariaLabel, path: row.pathText, title: row.title, href: row.href, name: row.isName })), listHeight: nameBig.listHeight }, contentBigRestored: { activeTab: contentBigRestored.activeTab, state: contentBigRestored.state, summary: contentBigRestored.summary, rows: contentBigRestored.rowCount, flatRows: contentBigRestored.rows.filter((row) => row.isFlat).length, nameRows: contentBigRestored.rows.filter((row) => row.isName).length, requests: contentBigRestoredFlow.requests.length }, nameBigRestored: { activeTab: nameBigRestored.activeTab, state: nameBigRestored.state, summary: nameBigRestored.summary, rows: nameBigRestored.rowCount, flatRows: nameBigRestored.rows.filter((row) => row.isFlat).length, nameRows: nameBigRestored.rows.filter((row) => row.isName).length, requests: nameBigRestoredFlow.requests.length }, requests: nameBigRestoredFlow.requests.map((req) => ({ id: req.id, query: req.query, scope: req.scope, paused: req.paused, aborted: req.aborted, deliveredHits: req.deliveredHits, done: req.done })) });
 
-    data.perTabCache = {
+    // Click the name row: parent locate navigates (client route) to /large/ and closes the overlay. Both pages are kept for the next open.
+    await realClick(page, '.gs-name-row[data-gs-path="large/big-above-2m.txt"]');
+    await mustWait(page, 'location.pathname === "/large/" && document.documentElement.dataset.appReady === "1"', 'name row click navigated to /large/', 10000);
+    await mustWait(page, 'Boolean(document.querySelector(".dir-row.is-return"))', 'name parent row located after jump', 6000);
+    await sleep(250);
+    const afterJump = await page.evaluate('(() => { const row = document.querySelector(".dir-row.is-return"); return { pathname: location.pathname, overlayClosed: !document.querySelector("[data-gs-overlay]"), returnRow: Boolean(row), returnName: row ? (row.dataset.name || row.dataset.file || null) : null }; })()');
+    await openSearch(page);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 1 个结果"', 'reopened name page after jump', 5000);
+    await settle(page, 180);
+    const afterJumpReopen = await snap(page);
+    const afterJumpReopenFlow = await flowBrief(page);
+    await shot(page, '64-two-pages-after-jump-name.png');
+    check('clicking a name result (route change to /large/) closes the overlay and saves both pages; reopening restores the active 名称 page (找到 1 个结果, big-above-2m.txt, input big, no request, no selection)',
+      afterJump.pathname === '/large/' && afterJump.overlayClosed === true && afterJump.returnRow === true && afterJump.returnName === 'big-above-2m.txt'
+        && afterJumpReopen.overlayOpen === true && afterJumpReopen.activeTab === '名称' && afterJumpReopen.activeTabScope === 'name' && afterJumpReopen.inputValue === 'big' && afterJumpReopen.state === 'results' && afterJumpReopen.summary === '找到 1 个结果'
+        && afterJumpReopen.rowCount === 1 && afterJumpReopen.rows.every((row) => row.isName) && afterJumpReopen.rows[0].dataGsPath === 'large/big-above-2m.txt' && afterJumpReopen.listHeight === '44px'
+        && afterJumpReopen.moreHidden === true && afterJumpReopen.footHidden === false && afterJumpReopen.footText === 'Enter 搜索 · Esc 关闭' && afterJumpReopen.focus === 'gs-input' && noSel(afterJumpReopen)
+        && afterJumpReopenFlow.requests.length === 3 && afterJumpReopenFlow.allSearchCalls === 3 && afterJumpReopenFlow.requests[2].done === true && afterJumpReopenFlow.requests[2].aborted === false,
+      { jump: afterJump, reopened: { activeTab: afterJumpReopen.activeTab, input: afterJumpReopen.inputValue, state: afterJumpReopen.state, summary: afterJumpReopen.summary, rows: afterJumpReopen.rowCount, path: afterJumpReopen.rows[0] ? afterJumpReopen.rows[0].dataGsPath : null, listHeight: afterJumpReopen.listHeight, selectedId: afterJumpReopen.selectedId, active: afterJumpReopen.active, focus: afterJumpReopen.focus }, requests: afterJumpReopenFlow.requests.length, allSearchCalls: afterJumpReopenFlow.allSearchCalls });
+
+    // Switch to 内容 after the jump: its own cached big page (2 flat rows) is restored, no request, no mixing. Switch back: the 名称 page again.
+    await clickTab(page, 'content');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 2 条匹配" && document.querySelectorAll(".gs-flat-row").length === 2 && document.querySelectorAll(".gs-name-row").length === 0', 'content page restored after jump', 6000);
+    await settle(page, 180);
+    const contentAfterJump = await snap(page);
+    const contentAfterJumpWindow = windowCheck(contentAfterJump, 2);
+    const contentAfterJumpFlow = await flowBrief(page);
+    await shot(page, '65-two-pages-after-jump-content.png');
+    await clickTab(page, 'name');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 1 个结果" && document.querySelectorAll(".gs-name-row").length === 1 && document.querySelectorAll(".gs-flat-row").length === 0', 'name page restored again after jump', 6000);
+    await settle(page, 160);
+    const nameAgain = await snap(page);
+    const nameAgainFlow = await flowBrief(page);
+    check('after the jump the other tab is still its own cached data: switching to 内容 restores the 2 flat big rows (找到 2 条匹配, scrollTop 0, no loading, no selection, no name rows) and switching back restores the 名称 row — no new requests, no mixing',
+      contentAfterJump.overlayOpen === true && contentAfterJump.activeTab === '内容' && contentAfterJump.activeTabScope === 'content' && contentAfterJump.inputValue === 'big' && contentAfterJump.state === 'results' && contentAfterJump.summary === '找到 2 条匹配'
+        && contentAfterJump.rowCount === 2 && contentAfterJump.rows.every((row) => row.isFlat) && !contentAfterJump.rows.some((row) => row.isName)
+        && JSON.stringify(contentAfterJump.rows.map((row) => row.href)) === JSON.stringify(['/large/big-above-2m.txt#L1C1-3', '/large/big-above-2m.txt#L28002C301-303'])
+        && contentAfterJump.scrollTop === 0 && contentAfterJumpWindow.ok && contentAfterJump.listHeight === '88px' && contentAfterJump.moreHidden === true && contentAfterJump.footHidden === false && noSel(contentAfterJump) && contentAfterJump.focus === 'gs-input'
+        && contentAfterJumpFlow.requests.length === 3 && contentAfterJumpFlow.allSearchCalls === 3
+        && nameAgain.overlayOpen === true && nameAgain.activeTab === '名称' && nameAgain.inputValue === 'big' && nameAgain.state === 'results' && nameAgain.summary === '找到 1 个结果' && nameAgain.rowCount === 1 && nameAgain.rows.every((row) => row.isName)
+        && nameAgain.listHeight === '44px' && nameAgain.moreHidden === true && noSel(nameAgain)
+        && nameAgainFlow.requests.length === 3 && nameAgainFlow.allSearchCalls === 3,
+      { contentAfterJump: { activeTab: contentAfterJump.activeTab, input: contentAfterJump.inputValue, state: contentAfterJump.state, summary: contentAfterJump.summary, rows: contentAfterJump.rows.map((row) => ({ href: row.href, flat: row.isFlat })), scrollTop: contentAfterJump.scrollTop, window: contentAfterJumpWindow.expected, listHeight: contentAfterJump.listHeight, selectedId: contentAfterJump.selectedId, active: contentAfterJump.active, focus: contentAfterJump.focus }, nameAgain: { activeTab: nameAgain.activeTab, summary: nameAgain.summary, rows: nameAgain.rowCount, listHeight: nameAgain.listHeight, selectedId: nameAgain.selectedId, active: nameAgain.active }, requests: nameAgainFlow.requests.length, allSearchCalls: nameAgainFlow.allSearchCalls });
+
+    data.perTabPages = {
       settledSwitch: { contentBefore: { summary: contentBefore.summary, scrollTop: contentBefore.scrollTop, window: contentBeforeWindow.expected, rows: contentBefore.rowCount }, nameEmpty: { activeTab: nameEmpty.activeTab, state: nameEmpty.state, text: nameEmpty.stateText, input: nameEmpty.inputValue, rows: nameEmpty.rowCount, requests: nameEmptyFlow.requests.length }, contentRestored: { activeTab: contentRestored.activeTab, state: contentRestored.state, summary: contentRestored.summary, scrollTop: contentRestored.scrollTop, window: contentRestoredWindow.expected, rows: contentRestored.rowCount, listHeight: contentRestored.listHeight, selectedId: contentRestored.selectedId, active: contentRestored.active, requests: contentRestoredFlow.requests.length } },
-      separation: { typedBig: { input: typedBig.inputValue, summary: typedBig.summary, rows: typedBig.rowCount }, contentBig: { summary: contentBig.summary, rows: contentBig.rows.map((row) => ({ label: row.ariaLabel, href: row.href, flat: row.isFlat })), listHeight: contentBig.listHeight }, nameBigEmpty: { activeTab: nameBigEmpty.activeTab, state: nameBigEmpty.state, input: nameBigEmpty.inputValue, rows: nameBigEmpty.rowCount }, nameBig: { summary: nameBig.summary, rows: nameBig.rows.map((row) => ({ label: row.ariaLabel, path: row.pathText, title: row.title, href: row.href, name: row.isName })), listHeight: nameBig.listHeight }, contentBigRestored: { activeTab: contentBigRestored.activeTab, state: contentBigRestored.state, summary: contentBigRestored.summary, rows: contentBigRestored.rowCount, flatRows: contentBigRestored.rows.filter((row) => row.isFlat).length, nameRows: contentBigRestored.rows.filter((row) => row.isName).length }, nameBigRestored: { activeTab: nameBigRestored.activeTab, state: nameBigRestored.state, summary: nameBigRestored.summary, rows: nameBigRestored.rowCount, flatRows: nameBigRestored.rows.filter((row) => row.isFlat).length, nameRows: nameBigRestored.rows.filter((row) => row.isName).length } },
-      requests: nameBigRestoredFlow.requests.map((req) => ({ id: req.id, query: req.query, scope: req.scope, paused: req.paused, aborted: req.aborted, deliveredHits: req.deliveredHits, done: req.done })),
+      separation: { typedBig: { input: typedBig.inputValue, summary: typedBig.summary, rows: typedBig.rowCount, requests: typedBigFlow.requests.length }, contentBig: { summary: contentBig.summary, rows: contentBig.rows.map((row) => ({ label: row.ariaLabel, href: row.href, flat: row.isFlat })), listHeight: contentBig.listHeight }, nameBigEmpty: { activeTab: nameBigEmpty.activeTab, state: nameBigEmpty.state, input: nameBigEmpty.inputValue, rows: nameBigEmpty.rowCount }, nameBig: { summary: nameBig.summary, rows: nameBig.rows.map((row) => ({ label: row.ariaLabel, path: row.pathText, title: row.title, href: row.href, name: row.isName })), listHeight: nameBig.listHeight }, contentBigRestored: { activeTab: contentBigRestored.activeTab, state: contentBigRestored.state, summary: contentBigRestored.summary, rows: contentBigRestored.rowCount, flatRows: contentBigRestored.rows.filter((row) => row.isFlat).length, nameRows: contentBigRestored.rows.filter((row) => row.isName).length }, nameBigRestored: { activeTab: nameBigRestored.activeTab, state: nameBigRestored.state, summary: nameBigRestored.summary, rows: nameBigRestored.rowCount, flatRows: nameBigRestored.rows.filter((row) => row.isFlat).length, nameRows: nameBigRestored.rows.filter((row) => row.isName).length }, requests: nameBigRestoredFlow.requests.map((req) => ({ id: req.id, query: req.query, scope: req.scope, paused: req.paused, aborted: req.aborted, deliveredHits: req.deliveredHits, done: req.done })) },
+      afterJump: { jump: afterJump, reopenedName: { activeTab: afterJumpReopen.activeTab, input: afterJumpReopen.inputValue, state: afterJumpReopen.state, summary: afterJumpReopen.summary, rows: afterJumpReopen.rowCount, path: afterJumpReopen.rows[0] ? afterJumpReopen.rows[0].dataGsPath : null, listHeight: afterJumpReopen.listHeight, requests: afterJumpReopenFlow.requests.length, allSearchCalls: afterJumpReopenFlow.allSearchCalls }, contentRestored: { activeTab: contentAfterJump.activeTab, input: contentAfterJump.inputValue, state: contentAfterJump.state, summary: contentAfterJump.summary, rows: contentAfterJump.rowCount, hrefs: contentAfterJump.rows.map((row) => row.href), scrollTop: contentAfterJump.scrollTop, window: contentAfterJumpWindow.expected, listHeight: contentAfterJump.listHeight, requests: contentAfterJumpFlow.requests.length }, nameAgain: { activeTab: nameAgain.activeTab, summary: nameAgain.summary, rows: nameAgain.rowCount, requests: nameAgainFlow.requests.length, allSearchCalls: nameAgainFlow.allSearchCalls } },
     };
   });
 }
 
-// ---------- scenario 4 (review 3): draft mismatch, new search clears the current page cache, close on an empty page restores last real settled ----------
-async function tabDraftCloseScenario() {
+// ---------- scenario 4 (review 4): draft mismatch; new search replaces only the current page; both pages survive close; empty-query retry clears only the current page; empty-tab close falls back to the other page; no pages = default 名称 empty ----------
+async function tabPagesCloseScenario() {
   await withPage(browser, async (page) => {
     await page.setViewport(1440, 900);
     await freshPage(page, serverMain);
@@ -904,7 +1053,7 @@ async function tabDraftCloseScenario() {
     await page.evaluate('window.__flow.set({ pauseAtHits: null, cutAfterHits: null })');
     await typeQuery(page, 'needle');
     await pressEnter(page);
-    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 60 条匹配" && document.querySelector(".gs-more-wrap")?.hidden === true', 'content needle completed 60 (draft scenario)', 12000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 60 条匹配" && document.querySelector(".gs-more-wrap")?.hidden === true', 'content needle completed 60 (pages/close scenario)', 12000);
     await settle(page, 140);
     await setScrollTop(page, 500);
     await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-6]"))', 'row gs-opt-6 rendered', 4000);
@@ -920,7 +1069,7 @@ async function tabDraftCloseScenario() {
     await settle(page, 160);
     const nameDraft = await snap(page);
     const nameDraftFlow = await flowBrief(page);
-    // Switch back to 内容: cached query needle != draft result -> content empty state with the draft kept, no old rows.
+    // Switch back to 内容: cached query needle != draft result -> content empty state with the draft kept, no old rows; the cached page stays.
     await clickTab(page, 'content');
     await settle(page, 160);
     const mismatch = await snap(page);
@@ -934,7 +1083,7 @@ async function tabDraftCloseScenario() {
         && noSel(mismatch) && mismatch.focus === 'gs-input' && mismatchFlow.requests.length === 1 && mismatchFlow.requests[0].done === true && mismatchFlow.requests[0].aborted === false && mismatchFlow.allSearchCalls === 1,
       { drafted: { input: drafted.inputValue, summary: drafted.summary, rows: drafted.rowCount, scrollTop: drafted.scrollTop, requests: draftedFlow.requests.length, done: draftedFlow.requests[0].done }, nameDraft: { activeTab: nameDraft.activeTab, state: nameDraft.state, text: nameDraft.stateText, input: nameDraft.inputValue, rows: nameDraft.rowCount, requests: nameDraftFlow.requests.length }, mismatch: { activeTab: mismatch.activeTab, state: mismatch.state, text: mismatch.stateText, input: mismatch.inputValue, rows: mismatch.rowCount, summary: mismatch.summary, requests: mismatchFlow.requests.length } });
 
-    // Enter on content with draft 'result': new search clears the content cache and runs from zero (0 hits -> content no-results).
+    // Enter on content with draft 'result': new search replaces ONLY this page (0 hits -> content no-results); 名称 has no page yet.
     await pressEnter(page);
     await mustWait(page, 'window.__flow.brief().requests.length === 2 && window.__flow.brief().requests[1]?.done === true && document.querySelector(".gs-results")?.dataset.state === "no-results" && document.querySelector(".gs-state-text")?.textContent === "没有找到匹配的内容。"', 'content result no-results', 10000);
     await settle(page, 150);
@@ -962,7 +1111,7 @@ async function tabDraftCloseScenario() {
     await settle(page, 160);
     const nameRestored = await snap(page);
     const nameRestoredFlow = await flowBrief(page);
-    check('a new search clears the current page cache and replaces it; per-tab caches keep 内容 no-results and 名称 304 results apart (same query result, no requests on switching)',
+    check('a new search replaces only the current tab page; per-tab caches keep 内容 no-results and 名称 304 results apart (same query result, both restore on switching with no requests)',
       contentNo.activeTab === '内容' && contentNo.state === 'no-results' && contentNo.stateText === '没有找到匹配的内容。' && contentNo.noResultsCopy === true && contentNo.footHidden === true && contentNo.summary === null && contentNo.rowCount === 0
         && contentNoFlow.requests.length === 2 && contentNoFlow.requests[1].id === 2 && contentNoFlow.requests[1].query === 'result' && contentNoFlow.requests[1].scope === 'content' && contentNoFlow.requests[1].done === true && contentNoFlow.requests[1].deliveredHits === 0
         && contentNoFlow.requests[0].id === 1 && contentNoFlow.requests[0].query === 'needle' && contentNoFlow.requests[0].done === true && contentNoFlow.requests[0].aborted === false
@@ -975,7 +1124,7 @@ async function tabDraftCloseScenario() {
         && nameRestored.inputValue === 'result' && noSel(nameRestored) && nameRestored.focus === 'gs-input' && nameRestoredFlow.requests.length === 3 && nameRestoredFlow.allSearchCalls === 3 && nameRestoredFlow.requests[2].done === true,
       { contentNo: { state: contentNo.state, text: contentNo.stateText, rows: contentNo.rowCount, requests: contentNoFlow.requests.length, newRequest: { id: contentNoFlow.requests[1].id, query: contentNoFlow.requests[1].query, scope: contentNoFlow.requests[1].scope, done: contentNoFlow.requests[1].done, deliveredHits: contentNoFlow.requests[1].deliveredHits } }, nameBefore: { activeTab: nameBefore.activeTab, state: nameBefore.state, input: nameBefore.inputValue, rows: nameBefore.rowCount }, nameResult: { summary: nameResult.summary, rows: nameResult.rowCount, activeTab: nameResult.activeTab, requests: nameResultFlow.requests.length, newRequest: { id: nameResultFlow.requests[2].id, query: nameResultFlow.requests[2].query, scope: nameResultFlow.requests[2].scope, done: nameResultFlow.requests[2].done, deliveredHits: nameResultFlow.requests[2].deliveredHits } }, contentRestored: { activeTab: contentRestored.activeTab, state: contentRestored.state, text: contentRestored.stateText, rows: contentRestored.rowCount, requests: contentRestoredFlow.requests.length }, nameRestored: { activeTab: nameRestored.activeTab, state: nameRestored.state, summary: nameRestored.summary, rows: nameRestored.rowCount, listHeight: nameRestored.listHeight, requests: nameRestoredFlow.requests.length } });
 
-    // Draft on the restored 名称 page, switch to an empty 内容 page, close: reopening restores the last real settled search (名称 result 304), not the draft or tab.
+    // Draft on the restored 名称 page, switch to an empty 内容 page (draft mismatch), close: reopening restores the ACTIVE tab own saved page (内容 result no-results), not the draft; 名称 304 is still there.
     await typeQuery(page, 'draft-query');
     await settle(page, 150);
     const draftOnName = await snap(page);
@@ -991,36 +1140,305 @@ async function tabDraftCloseScenario() {
     const closedFlow = await flowBrief(page);
     await realClick(page, '#gs-trigger');
     await mustWait(page, 'Boolean(document.querySelector("[data-gs-overlay]")) && document.activeElement?.id === "gs-input"', 'reopened after close on empty page', 5000);
-    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 304 个结果"', 'reopened restored last settled summary', 5000);
+    await mustWait(page, 'document.querySelector(".gs-results")?.dataset.state === "no-results" && document.querySelector(".gs-state-text")?.textContent === "没有找到匹配的内容。"', 'reopened active content no-results page', 5000);
     await settle(page, 180);
     const reopened = await snap(page);
     const reopenedFlow = await flowBrief(page);
-    await shot(page, '60-reopened-last-settled.png');
-    // Other tab caches do not survive close: switching to 内容 is empty, not the cached content no-results page.
-    await clickTab(page, 'content');
+    await shot(page, '60-reopened-active-page.png');
+    await clickTab(page, 'name');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 304 个结果" && document.querySelectorAll(".gs-name-row").length === 19', 'reopened other name page', 6000);
     await settle(page, 160);
-    const afterReopenContent = await snap(page);
-    const afterReopenContentFlow = await flowBrief(page);
-    await shot(page, '61-after-reopen-content-empty.png');
-    check('closing on an empty page with an unsubmitted draft restores the last real settled search; other tab caches do not survive close',
+    const reopenedName = await snap(page);
+    const reopenedNameFlow = await flowBrief(page);
+    await shot(page, '61-reopened-other-page.png');
+    check('closing on an empty page with an unsubmitted draft restores the active tab own saved page (内容 result no-results, draft ignored) and the other tab page survives too (switching to 名称 restores its 304 results; no requests)',
       draftOnName.inputValue === 'draft-query' && draftOnName.summary === '找到 304 个结果' && draftOnName.rowCount === 19 && draftOnName.state === 'results' && draftOnNameFlow.requests.length === 3 && draftOnNameFlow.requests[2].done === true && draftOnNameFlow.requests[2].aborted === false
         && emptyDraft.activeTab === '内容' && emptyDraft.state === 'empty' && emptyDraft.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件内容。' && emptyDraft.inputValue === 'draft-query' && emptyDraft.rowCount === 0 && emptyDraft.summary === null && emptyDraft.footHidden === true && emptyDraftFlow.requests.length === 3
         && closedFlow.requests.length === 3 && closedFlow.requests[2].done === true && closedFlow.requests[2].aborted === false
-        && reopened.overlayOpen === true && reopened.activeTab === '名称' && reopened.activeTabScope === 'name' && reopened.inputValue === 'result' && reopened.state === 'results' && reopened.summary === '找到 304 个结果' && reopened.rowCount === 19 && reopened.rows.every((row) => row.isName)
-        && reopened.listHeight === (304 * 44) + 'px' && reopened.moreHidden === true && reopened.footHidden === false && reopened.footText === 'Enter 搜索 · Esc 关闭' && reopened.focus === 'gs-input' && noSel(reopened)
+        && reopened.overlayOpen === true && reopened.activeTab === '内容' && reopened.activeTabScope === 'content' && reopened.inputValue === 'result' && reopened.state === 'no-results' && reopened.stateText === '没有找到匹配的内容。' && reopened.noResultsCopy === true && reopened.rowCount === 0 && reopened.summary === null && reopened.footHidden === true && reopened.focus === 'gs-input' && noSel(reopened)
         && reopenedFlow.requests.length === 3 && reopenedFlow.allSearchCalls === 3 && reopenedFlow.requests[2].done === true && reopenedFlow.requests[2].aborted === false
-        && afterReopenContent.activeTab === '内容' && afterReopenContent.state === 'empty' && afterReopenContent.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件内容。' && afterReopenContent.inputValue === 'result' && afterReopenContent.rowCount === 0 && afterReopenContent.summary === null && afterReopenContent.footHidden === true
-        && afterReopenContentFlow.requests.length === 3 && afterReopenContentFlow.allSearchCalls === 3,
-      { draftOnName: { input: draftOnName.inputValue, summary: draftOnName.summary, rows: draftOnName.rowCount, state: draftOnName.state, requests: draftOnNameFlow.requests.length }, emptyDraft: { activeTab: emptyDraft.activeTab, state: emptyDraft.state, text: emptyDraft.stateText, input: emptyDraft.inputValue, rows: emptyDraft.rowCount, requests: emptyDraftFlow.requests.length }, closed: { requests: closedFlow.requests.length, done: closedFlow.requests[2].done, aborted: closedFlow.requests[2].aborted }, reopened: { activeTab: reopened.activeTab, input: reopened.inputValue, state: reopened.state, summary: reopened.summary, rows: reopened.rowCount, listHeight: reopened.listHeight, selectedId: reopened.selectedId, active: reopened.active, focus: reopened.focus, requests: reopenedFlow.requests.length }, afterReopenContent: { activeTab: afterReopenContent.activeTab, state: afterReopenContent.state, text: afterReopenContent.stateText, input: afterReopenContent.inputValue, rows: afterReopenContent.rowCount, requests: afterReopenContentFlow.requests.length } });
+        && reopenedName.overlayOpen === true && reopenedName.activeTab === '名称' && reopenedName.activeTabScope === 'name' && reopenedName.inputValue === 'result' && reopenedName.state === 'results' && reopenedName.summary === '找到 304 个结果' && reopenedName.rowCount === 19 && reopenedName.rows.every((row) => row.isName)
+        && reopenedName.listHeight === (304 * 44) + 'px' && reopenedName.moreHidden === true && reopenedName.footHidden === false && reopenedName.footText === 'Enter 搜索 · Esc 关闭' && reopenedName.focus === 'gs-input' && noSel(reopenedName)
+        && reopenedNameFlow.requests.length === 3 && reopenedNameFlow.allSearchCalls === 3,
+      { draftOnName: { input: draftOnName.inputValue, summary: draftOnName.summary, rows: draftOnName.rowCount, state: draftOnName.state, requests: draftOnNameFlow.requests.length }, emptyDraft: { activeTab: emptyDraft.activeTab, state: emptyDraft.state, text: emptyDraft.stateText, input: emptyDraft.inputValue, rows: emptyDraft.rowCount, requests: emptyDraftFlow.requests.length }, closed: { requests: closedFlow.requests.length, done: closedFlow.requests[2].done, aborted: closedFlow.requests[2].aborted }, reopened: { activeTab: reopened.activeTab, input: reopened.inputValue, state: reopened.state, text: reopened.stateText, rows: reopened.rowCount, summary: reopened.summary, footHidden: reopened.footHidden, focus: reopened.focus, requests: reopenedFlow.requests.length }, reopenedName: { activeTab: reopenedName.activeTab, input: reopenedName.inputValue, state: reopenedName.state, summary: reopenedName.summary, rows: reopenedName.rowCount, listHeight: reopenedName.listHeight, requests: reopenedNameFlow.requests.length } });
 
-    data.tabDraftClose = {
+    // New search replaces ONLY the current tab page; the other tab page survives the search and a close/reopen.
+    // (on 名称 304, input result) -> switch to 内容 (restores its no-results cache), type needle + Enter -> new content page 60 rows; 名称 304 stays cached.
+    await clickTab(page, 'content');
+    await mustWait(page, 'document.querySelector(".gs-results")?.dataset.state === "no-results"', 'content no-results restored before new search', 6000);
+    await settle(page, 160);
+    await typeQuery(page, 'needle');
+    await settle(page, 140);
+    await pressEnter(page);
+    await mustWait(page, 'window.__flow.brief().requests.length === 4 && window.__flow.brief().requests[3]?.done === true && document.querySelector(".gs-summary")?.textContent === "找到 60 条匹配"', 'content needle restarted 60', 12000);
+    await settle(page, 150);
+    const contentNew = await snap(page);
+    const contentNewFlow = await flowBrief(page);
+    await pressKey(page, 'Escape', 'Escape', 27);
+    await mustWait(page, '!document.querySelector("[data-gs-overlay]")', 'closed after new content search', 4000);
+    await sleep(200);
+    await realClick(page, '#gs-trigger');
+    await mustWait(page, 'Boolean(document.querySelector("[data-gs-overlay]")) && document.activeElement?.id === "gs-input"', 'reopened after new content search', 5000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 60 条匹配"', 'reopened content needle 60', 6000);
+    await settle(page, 180);
+    const reopenedContentNew = await snap(page);
+    const reopenedContentNewFlow = await flowBrief(page);
+    await typeQuery(page, 'result');
+    await settle(page, 150);
+    await clickTab(page, 'name');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 304 个结果" && document.querySelectorAll(".gs-name-row").length === 19', 'name page kept after content new search and reopen', 6000);
+    await settle(page, 160);
+    const nameKept = await snap(page);
+    const nameKeptFlow = await flowBrief(page);
+    await shot(page, '66-new-search-other-page-kept.png');
+    check('a new search replaces only the current tab page: content needle 60 replaces the content page; the 名称 304 page survives in-session AND across a close/reopen — after reopen content needle 60 is restored, and switching to 名称 with draft result restores the 名称 304 page (no request, allSearchCalls 4)',
+      contentNew.activeTab === '内容' && contentNew.state === 'results' && contentNew.summary === '找到 60 条匹配' && contentNew.rowCount === 19 && contentNew.rows.every((row) => row.isFlat)
+        && contentNewFlow.requests.length === 4 && contentNewFlow.requests[3].id === 4 && contentNewFlow.requests[3].query === 'needle' && contentNewFlow.requests[3].scope === 'content' && contentNewFlow.requests[3].done === true && contentNewFlow.requests[3].deliveredHits === 60
+        && contentNewFlow.requests[2].scope === 'name' && contentNewFlow.requests[2].query === 'result' && contentNewFlow.requests[2].done === true
+        && reopenedContentNew.overlayOpen === true && reopenedContentNew.activeTab === '内容' && reopenedContentNew.inputValue === 'needle' && reopenedContentNew.state === 'results' && reopenedContentNew.summary === '找到 60 条匹配' && reopenedContentNew.rowCount === 19 && reopenedContentNew.rows.every((row) => row.isFlat) && noSel(reopenedContentNew) && reopenedContentNew.focus === 'gs-input'
+        && reopenedContentNewFlow.requests.length === 4 && reopenedContentNewFlow.allSearchCalls === 4
+        && nameKept.activeTab === '名称' && nameKept.activeTabScope === 'name' && nameKept.inputValue === 'result' && nameKept.state === 'results' && nameKept.summary === '找到 304 个结果' && nameKept.rowCount === 19 && nameKept.rows.every((row) => row.isName) && !nameKept.rows.some((row) => row.isFlat) && nameKept.listHeight === (304 * 44) + 'px'
+        && nameKept.moreHidden === true && nameKept.footHidden === false && nameKept.focus === 'gs-input' && noSel(nameKept)
+        && nameKeptFlow.requests.length === 4 && nameKeptFlow.allSearchCalls === 4,
+      { contentNew: { state: contentNew.state, summary: contentNew.summary, rows: contentNew.rowCount, requests: contentNewFlow.requests.length }, reopened: { activeTab: reopenedContentNew.activeTab, input: reopenedContentNew.inputValue, state: reopenedContentNew.state, summary: reopenedContentNew.summary, rows: reopenedContentNew.rowCount, requests: reopenedContentNewFlow.requests.length, allSearchCalls: reopenedContentNewFlow.allSearchCalls }, nameKept: { activeTab: nameKept.activeTab, input: nameKept.inputValue, state: nameKept.state, summary: nameKept.summary, rows: nameKept.rowCount, flatRows: nameKept.rows.filter((row) => row.isFlat).length, listHeight: nameKept.listHeight, requests: nameKeptFlow.requests.length, allSearchCalls: nameKeptFlow.allSearchCalls } });
+
+    // Empty-query retry clears ONLY the current tab page. (on 名称 304, input result) -> switch to 内容: its cached query is needle, so draft result mismatches -> empty; type needle, cut the stream after 4 hits -> partial failure; clear the input, click 重试 -> current page cleared to empty, no request, 0 hits kept.
+    await clickTab(page, 'content');
+    await settle(page, 160);
+    await typeQuery(page, 'needle');
+    await settle(page, 140);
+    await page.evaluate('window.__flow.set({ pauseAtHits: null, cutAfterHits: 4 })');
+    await pressEnter(page);
+    await mustWait(page, 'window.__flow.brief().requests.length === 5 && document.querySelector(".gs-results")?.dataset.state === "results" && Boolean(document.querySelector(".gs-more-retry:not([hidden])")) && document.querySelector(".gs-summary")?.textContent === "已找到 4 条匹配"', 'partial failure before empty retry', 10000);
+    await settle(page, 150);
+    const failPartial = await snap(page);
+    const failPartialFlow = await flowBrief(page);
+    await clearInput(page);
+    await settle(page, 140);
+    const failCleared = await snap(page);
+    await realClick(page, '[data-gs-more-retry]');
+    await mustWait(page, 'document.querySelector(".gs-results")?.dataset.state === "empty"', 'empty-query retry cleared the content page', 5000);
+    await settle(page, 160);
+    const retryEmpty = await snap(page);
+    const retryEmptyFlow = await flowBrief(page);
+    await shot(page, '67-empty-query-retry-current-page.png');
+    // The 名称 page is still in savedPages: type its query result and switch -> restored 304, no request.
+    await typeQuery(page, 'result');
+    await settle(page, 140);
+    await clickTab(page, 'name');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 304 个结果" && document.querySelectorAll(".gs-name-row").length === 19', 'name page still restorable after empty retry', 6000);
+    await settle(page, 160);
+    const nameAfterEmptyRetry = await snap(page);
+    const nameAfterEmptyRetryFlow = await flowBrief(page);
+    check('empty-query retry clears only the current tab page: a content partial failure (4 rows) + cleared input + 重试 → content empty state with no request and no rows kept; the 名称 304 page is still in memory and restores on switching (allSearchCalls stays 5)',
+      failPartial.summary === '已找到 4 条匹配' && failPartial.rowCount === 4 && failPartial.moreHidden === false && failPartial.retryHidden === false && failPartial.retryText === '重试'
+        && failPartialFlow.requests.length === 5 && failPartialFlow.requests[4].cut === true && failPartialFlow.requests[4].done === false && failPartialFlow.requests[4].deliveredHits === 4
+        && failCleared.inputValue === '' && failCleared.summary === '已找到 4 条匹配' && failCleared.rowCount === 4
+        && retryEmpty.overlayOpen === true && retryEmpty.activeTab === '内容' && retryEmpty.inputValue === '' && retryEmpty.state === 'empty' && retryEmpty.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件内容。' && retryEmpty.rowCount === 0 && retryEmpty.summary === null && retryEmpty.footHidden === true && retryEmpty.listHeight === null
+        && noSel(retryEmpty)
+        && retryEmptyFlow.requests.length === 5 && retryEmptyFlow.requests[4].cut === true && retryEmptyFlow.requests[4].done === false && retryEmptyFlow.requests[4].aborted === false && retryEmptyFlow.allSearchCalls === 5
+        && nameAfterEmptyRetry.activeTab === '名称' && nameAfterEmptyRetry.inputValue === 'result' && nameAfterEmptyRetry.state === 'results' && nameAfterEmptyRetry.summary === '找到 304 个结果' && nameAfterEmptyRetry.rowCount === 19 && nameAfterEmptyRetry.rows.every((row) => row.isName) && nameAfterEmptyRetry.listHeight === (304 * 44) + 'px'
+        && nameAfterEmptyRetryFlow.requests.length === 5 && nameAfterEmptyRetryFlow.allSearchCalls === 5,
+      { failPartial: { summary: failPartial.summary, rows: failPartial.rowCount, moreHidden: failPartial.moreHidden, retryText: failPartial.retryText, request: { cut: failPartialFlow.requests[4].cut, done: failPartialFlow.requests[4].done, deliveredHits: failPartialFlow.requests[4].deliveredHits } }, failCleared: { input: failCleared.inputValue, summary: failCleared.summary, rows: failCleared.rowCount }, retryEmpty: { activeTab: retryEmpty.activeTab, state: retryEmpty.state, text: retryEmpty.stateText, input: retryEmpty.inputValue, rows: retryEmpty.rowCount, footHidden: retryEmpty.footHidden, listHeight: retryEmpty.listHeight, focus: retryEmpty.focus, requests: retryEmptyFlow.requests.length, allSearchCalls: retryEmptyFlow.allSearchCalls }, nameAfterRetry: { activeTab: nameAfterEmptyRetry.activeTab, input: nameAfterEmptyRetry.inputValue, state: nameAfterEmptyRetry.state, summary: nameAfterEmptyRetry.summary, rows: nameAfterEmptyRetry.rowCount, requests: nameAfterEmptyRetryFlow.requests.length } });
+
+    // Fallback: the empty 内容 tab has NO page (cleared by the empty-query retry); closing on it falls back to the other tab (名称 304) on reopen; the cleared 内容 stays empty.
+    await clickTab(page, 'content');
+    await mustWait(page, 'document.querySelector(".gs-results")?.dataset.state === "empty"', 'content empty after switching from name (no cached page)', 5000);
+    await settle(page, 160);
+    const contentStillEmpty = await snap(page);
+    const contentStillEmptyFlow = await flowBrief(page);
+    await pressKey(page, 'Escape', 'Escape', 27);
+    await mustWait(page, '!document.querySelector("[data-gs-overlay]")', 'closed on empty content tab (fallback)', 4000);
+    await sleep(200);
+    const fallbackClosedFlow = await flowBrief(page);
+    await realClick(page, '#gs-trigger');
+    await mustWait(page, 'Boolean(document.querySelector("[data-gs-overlay]")) && document.activeElement?.id === "gs-input"', 'reopened fallback name page', 5000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 304 个结果"', 'reopened fallback 名称 304', 6000);
+    await settle(page, 180);
+    const fallbackReopened = await snap(page);
+    const fallbackReopenedFlow = await flowBrief(page);
+    await shot(page, '68-fallback-reopened-name.png');
+    await clickTab(page, 'content');
+    await settle(page, 160);
+    const fallbackContent = await snap(page);
+    const fallbackContentFlow = await flowBrief(page);
+    await shot(page, '69-fallback-content-empty.png');
+    check('closing on an empty tab whose scope has no saved page falls back to the other tab page on reopen (名称 304 restored, input result, no request); the cleared 内容 page is still empty after switching back (no old results)',
+      contentStillEmpty.activeTab === '内容' && contentStillEmpty.state === 'empty' && contentStillEmpty.inputValue === 'result' && contentStillEmpty.rowCount === 0 && contentStillEmptyFlow.requests.length === 5
+        && fallbackClosedFlow.requests.length === 5 && fallbackClosedFlow.allSearchCalls === 5
+        && fallbackReopened.overlayOpen === true && fallbackReopened.activeTab === '名称' && fallbackReopened.activeTabScope === 'name' && fallbackReopened.inputValue === 'result' && fallbackReopened.state === 'results' && fallbackReopened.summary === '找到 304 个结果' && fallbackReopened.rowCount === 19 && fallbackReopened.rows.every((row) => row.isName)
+        && fallbackReopened.listHeight === (304 * 44) + 'px' && fallbackReopened.moreHidden === true && fallbackReopened.footHidden === false && fallbackReopened.footText === 'Enter 搜索 · Esc 关闭' && fallbackReopened.focus === 'gs-input' && noSel(fallbackReopened)
+        && fallbackReopenedFlow.requests.length === 5 && fallbackReopenedFlow.allSearchCalls === 5
+        && fallbackContent.activeTab === '内容' && fallbackContent.inputValue === 'result' && fallbackContent.state === 'empty' && fallbackContent.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件内容。' && fallbackContent.rowCount === 0 && fallbackContent.summary === null && fallbackContent.footHidden === true
+        && fallbackContentFlow.requests.length === 5 && fallbackContentFlow.allSearchCalls === 5,
+      { contentStillEmpty: { activeTab: contentStillEmpty.activeTab, state: contentStillEmpty.state, input: contentStillEmpty.inputValue, rows: contentStillEmpty.rowCount, requests: contentStillEmptyFlow.requests.length }, fallbackReopened: { activeTab: fallbackReopened.activeTab, input: fallbackReopened.inputValue, state: fallbackReopened.state, summary: fallbackReopened.summary, rows: fallbackReopened.rowCount, listHeight: fallbackReopened.listHeight, requests: fallbackReopenedFlow.requests.length, allSearchCalls: fallbackReopenedFlow.allSearchCalls }, fallbackContent: { activeTab: fallbackContent.activeTab, input: fallbackContent.inputValue, state: fallbackContent.state, text: fallbackContent.stateText, rows: fallbackContent.rowCount, requests: fallbackContentFlow.requests.length } });
+
+    // No saved pages: a full page load clears the in-memory pages (never persisted); opening, closing and reopening all default to the 名称 empty state with zero requests.
+    await freshPage(page, serverMain);
+    await installProbe(page);
+    await openSearch(page);
+    await settle(page, 120);
+    const noPages = await snap(page);
+    const noPagesFlow = await flowBrief(page);
+    await shot(page, '70-no-pages-default-empty.png');
+    await pressKey(page, 'Escape', 'Escape', 27);
+    await mustWait(page, '!document.querySelector("[data-gs-overlay]")', 'closed empty search (no pages)', 4000);
+    await sleep(160);
+    await realClick(page, '#gs-trigger');
+    await mustWait(page, 'Boolean(document.querySelector("[data-gs-overlay]")) && document.activeElement?.id === "gs-input"', 'reopened with no pages', 5000);
+    await settle(page, 140);
+    const noPagesAgain = await snap(page);
+    const noPagesAgainFlow = await flowBrief(page);
+    check('no saved pages: after a full page load (which clears the in-memory pages) the search opens on the default 名称 empty state; closing and reopening without a search stays empty with zero requests',
+      noPages.overlayOpen === true && noPages.activeTab === '名称' && noPages.activeTabScope === 'name' && noPages.state === 'empty' && noPages.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。' && noPages.inputValue === '' && noPages.rowCount === 0 && noPages.summary === null && noPages.footHidden === true && noPages.focus === 'gs-input'
+        && noPagesFlow.requests.length === 0 && noPagesFlow.allSearchCalls === 0
+        && noPagesAgain.overlayOpen === true && noPagesAgain.activeTab === '名称' && noPagesAgain.state === 'empty' && noPagesAgain.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。' && noPagesAgain.inputValue === '' && noPagesAgain.rowCount === 0 && noPagesAgain.footHidden === true
+        && noPagesAgainFlow.requests.length === 0 && noPagesAgainFlow.allSearchCalls === 0,
+      { first: { activeTab: noPages.activeTab, state: noPages.state, text: noPages.stateText, input: noPages.inputValue, rows: noPages.rowCount, requests: noPagesFlow.requests.length, allSearchCalls: noPagesFlow.allSearchCalls }, afterReopen: { activeTab: noPagesAgain.activeTab, state: noPagesAgain.state, text: noPagesAgain.stateText, input: noPagesAgain.inputValue, rows: noPagesAgain.rowCount, requests: noPagesAgainFlow.requests.length, allSearchCalls: noPagesAgainFlow.allSearchCalls } });
+
+    // A settled whole-block failure page is also kept: closing and reopening restores 搜索失败，请重试。 + 重试.
+    await clickTab(page, 'content');
+    await settle(page, 140);
+    await page.evaluate('window.__flow.set({ pauseAtHits: null, cutAfterHits: 0 })');
+    await typeQuery(page, 'zzz-fail');
+    await pressEnter(page);
+    await mustWait(page, 'document.querySelector(".gs-results")?.dataset.state === "failure" && Boolean(document.querySelector("[data-gs-retry]")) && document.querySelector(".gs-state-text")?.textContent === "搜索失败，请重试。"', 'zero-hit failure before close', 8000);
+    await settle(page, 150);
+    const failBeforeClose = await snap(page);
+    const failBeforeCloseFlow = await flowBrief(page);
+    await pressKey(page, 'Escape', 'Escape', 27);
+    await mustWait(page, '!document.querySelector("[data-gs-overlay]")', 'closed on failure page', 4000);
+    await sleep(180);
+    await realClick(page, '#gs-trigger');
+    await mustWait(page, 'Boolean(document.querySelector("[data-gs-overlay]")) && document.activeElement?.id === "gs-input"', 'reopened failure page', 5000);
+    await mustWait(page, 'document.querySelector(".gs-results")?.dataset.state === "failure" && Boolean(document.querySelector("[data-gs-retry]")) && document.querySelector(".gs-state-text")?.textContent === "搜索失败，请重试。"', 'restored failure page', 6000);
+    await settle(page, 180);
+    const failRestored = await snap(page);
+    const failRestoredFlow = await flowBrief(page);
+    await shot(page, '74-failure-reopened.png');
+    check('a settled whole-block failure page is kept like any settled page: closing and reopening restores 搜索失败，请重试。 + 重试 (data-state failure, input zzz-fail, no rows, foot hidden, no loading, no new request)',
+      failBeforeClose.state === 'failure' && failBeforeClose.stateText === '搜索失败，请重试。' && failBeforeClose.failureBlock === true && failBeforeClose.errorRetryVisible === true
+        && failBeforeCloseFlow.requests.length === 1 && failBeforeCloseFlow.requests[0].cut === true && failBeforeCloseFlow.requests[0].done === false && failBeforeCloseFlow.requests[0].deliveredHits === 0
+        && failRestored.overlayOpen === true && failRestored.activeTab === '内容' && failRestored.inputValue === 'zzz-fail' && failRestored.state === 'failure' && failRestored.stateText === '搜索失败，请重试。' && failRestored.failureBlock === true && failRestored.stateBlocks === 1 && failRestored.errorRetryVisible === true && failRestored.errorRetry === '重试'
+        && failRestored.rowCount === 0 && failRestored.summary === null && failRestored.moreHidden === null && failRestored.footHidden === true && failRestored.focus === 'gs-input'
+        && failRestored.selectedId === null && failRestored.active === null && failRestored.hasActiveDescendant === false
+        && failRestoredFlow.requests.length === 1 && failRestoredFlow.allSearchCalls === 1 && failRestoredFlow.requests[0].cut === true && failRestoredFlow.requests[0].done === false,
+      { beforeClose: { state: failBeforeClose.state, text: failBeforeClose.stateText, failureBlock: failBeforeClose.failureBlock, retry: failBeforeClose.errorRetry, rowCount: failBeforeClose.rowCount, request: { cut: failBeforeCloseFlow.requests[0].cut, done: failBeforeCloseFlow.requests[0].done, deliveredHits: failBeforeCloseFlow.requests[0].deliveredHits } }, restored: { activeTab: failRestored.activeTab, input: failRestored.inputValue, state: failRestored.state, text: failRestored.stateText, failureBlock: failRestored.failureBlock, stateBlocks: failRestored.stateBlocks, retry: failRestored.errorRetry, retryVisible: failRestored.errorRetryVisible, rowCount: failRestored.rowCount, summary: failRestored.summary, footHidden: failRestored.footHidden, focus: failRestored.focus }, requests: failRestoredFlow.requests.length, allSearchCalls: failRestoredFlow.allSearchCalls });
+
+    data.tabPagesClose = {
       mismatch: { drafted: { input: drafted.inputValue, summary: drafted.summary, rows: drafted.rowCount, scrollTop: drafted.scrollTop, requests: draftedFlow.requests.length }, nameDraft: { activeTab: nameDraft.activeTab, state: nameDraft.state, text: nameDraft.stateText, input: nameDraft.inputValue, rows: nameDraft.rowCount }, mismatch: { activeTab: mismatch.activeTab, state: mismatch.state, text: mismatch.stateText, input: mismatch.inputValue, rows: mismatch.rowCount, requests: mismatchFlow.requests.length } },
       newSearch: { contentNo: { state: contentNo.state, text: contentNo.stateText, rows: contentNo.rowCount, requests: contentNoFlow.requests.length, newRequest: { id: contentNoFlow.requests[1].id, query: contentNoFlow.requests[1].query, scope: contentNoFlow.requests[1].scope, done: contentNoFlow.requests[1].done, deliveredHits: contentNoFlow.requests[1].deliveredHits } }, nameBefore: { activeTab: nameBefore.activeTab, state: nameBefore.state, input: nameBefore.inputValue, rows: nameBefore.rowCount }, nameResult: { summary: nameResult.summary, rows: nameResult.rowCount, activeTab: nameResult.activeTab, requests: nameResultFlow.requests.length, newRequest: { id: nameResultFlow.requests[2].id, query: nameResultFlow.requests[2].query, scope: nameResultFlow.requests[2].scope, done: nameResultFlow.requests[2].done, deliveredHits: nameResultFlow.requests[2].deliveredHits } }, contentRestored: { activeTab: contentRestored.activeTab, state: contentRestored.state, text: contentRestored.stateText, rows: contentRestored.rowCount, requests: contentRestoredFlow.requests.length }, nameRestored: { activeTab: nameRestored.activeTab, state: nameRestored.state, summary: nameRestored.summary, rows: nameRestored.rowCount, listHeight: nameRestored.listHeight, requests: nameRestoredFlow.requests.length } },
-      draftAndClose: { draftOnName: { input: draftOnName.inputValue, summary: draftOnName.summary, rows: draftOnName.rowCount, requests: draftOnNameFlow.requests.length }, emptyDraft: { activeTab: emptyDraft.activeTab, state: emptyDraft.state, text: emptyDraft.stateText, input: emptyDraft.inputValue, rows: emptyDraft.rowCount, requests: emptyDraftFlow.requests.length }, closed: { requests: closedFlow.requests.length, done: closedFlow.requests[2].done, aborted: closedFlow.requests[2].aborted }, reopened: { activeTab: reopened.activeTab, input: reopened.inputValue, state: reopened.state, summary: reopened.summary, rows: reopened.rowCount, listHeight: reopened.listHeight, selectedId: reopened.selectedId, active: reopened.active, focus: reopened.focus, requests: reopenedFlow.requests.length }, afterReopenContent: { activeTab: afterReopenContent.activeTab, state: afterReopenContent.state, text: afterReopenContent.stateText, input: afterReopenContent.inputValue, rows: afterReopenContent.rowCount, requests: afterReopenContentFlow.requests.length } },
+      closeOnEmpty: { draftOnName: { input: draftOnName.inputValue, summary: draftOnName.summary, rows: draftOnName.rowCount, requests: draftOnNameFlow.requests.length }, emptyDraft: { activeTab: emptyDraft.activeTab, state: emptyDraft.state, text: emptyDraft.stateText, input: emptyDraft.inputValue, rows: emptyDraft.rowCount, requests: emptyDraftFlow.requests.length }, closed: { requests: closedFlow.requests.length, done: closedFlow.requests[2].done, aborted: closedFlow.requests[2].aborted }, reopened: { activeTab: reopened.activeTab, input: reopened.inputValue, state: reopened.state, text: reopened.stateText, rows: reopened.rowCount, summary: reopened.summary, footHidden: reopened.footHidden, focus: reopened.focus, requests: reopenedFlow.requests.length }, reopenedOther: { activeTab: reopenedName.activeTab, input: reopenedName.inputValue, state: reopenedName.state, summary: reopenedName.summary, rows: reopenedName.rowCount, listHeight: reopenedName.listHeight, requests: reopenedNameFlow.requests.length } },
+      newSearchScope: { contentNew: { summary: contentNew.summary, rows: contentNew.rowCount, requests: contentNewFlow.requests.length }, reopened: { activeTab: reopenedContentNew.activeTab, input: reopenedContentNew.inputValue, state: reopenedContentNew.state, summary: reopenedContentNew.summary, rows: reopenedContentNew.rowCount, requests: reopenedContentNewFlow.requests.length }, nameKept: { activeTab: nameKept.activeTab, input: nameKept.inputValue, state: nameKept.state, summary: nameKept.summary, rows: nameKept.rowCount, requests: nameKeptFlow.requests.length, allSearchCalls: nameKeptFlow.allSearchCalls } },
+      emptyRetry: { failPartial: { summary: failPartial.summary, rows: failPartial.rowCount, request: { cut: failPartialFlow.requests[4].cut, done: failPartialFlow.requests[4].done, deliveredHits: failPartialFlow.requests[4].deliveredHits } }, retryEmpty: { activeTab: retryEmpty.activeTab, state: retryEmpty.state, text: retryEmpty.stateText, input: retryEmpty.inputValue, rows: retryEmpty.rowCount, requests: retryEmptyFlow.requests.length, allSearchCalls: retryEmptyFlow.allSearchCalls }, nameAfterRetry: { activeTab: nameAfterEmptyRetry.activeTab, input: nameAfterEmptyRetry.inputValue, state: nameAfterEmptyRetry.state, summary: nameAfterEmptyRetry.summary, rows: nameAfterEmptyRetry.rowCount, requests: nameAfterEmptyRetryFlow.requests.length } },
+      fallback: { contentStillEmpty: { activeTab: contentStillEmpty.activeTab, state: contentStillEmpty.state, input: contentStillEmpty.inputValue, rows: contentStillEmpty.rowCount }, fallbackReopened: { activeTab: fallbackReopened.activeTab, input: fallbackReopened.inputValue, state: fallbackReopened.state, summary: fallbackReopened.summary, rows: fallbackReopened.rowCount, requests: fallbackReopenedFlow.requests.length }, fallbackContent: { activeTab: fallbackContent.activeTab, input: fallbackContent.inputValue, state: fallbackContent.state, text: fallbackContent.stateText, rows: fallbackContent.rowCount, requests: fallbackContentFlow.requests.length } },
+      noPages: { first: { activeTab: noPages.activeTab, state: noPages.state, text: noPages.stateText, requests: noPagesFlow.requests.length }, afterReopen: { activeTab: noPagesAgain.activeTab, state: noPagesAgain.state, text: noPagesAgain.stateText, requests: noPagesAgainFlow.requests.length } },
+      failureReopen: { beforeClose: { state: failBeforeClose.state, text: failBeforeClose.stateText, failureBlock: failBeforeClose.failureBlock, rowCount: failBeforeClose.rowCount, request: { cut: failBeforeCloseFlow.requests[0].cut, done: failBeforeCloseFlow.requests[0].done, deliveredHits: failBeforeCloseFlow.requests[0].deliveredHits } }, restored: { activeTab: failRestored.activeTab, input: failRestored.inputValue, state: failRestored.state, text: failRestored.stateText, failureBlock: failRestored.failureBlock, retry: failRestored.errorRetry, retryVisible: failRestored.errorRetryVisible, rowCount: failRestored.rowCount, summary: failRestored.summary, footHidden: failRestored.footHidden, focus: failRestored.focus }, requests: failRestoredFlow.requests.length, allSearchCalls: failRestoredFlow.allSearchCalls },
     };
   });
 }
 
+// ---------- scenario 5 (review 4): a content partial page + a settled 名称 page are both kept across close/reopen; Enter restarts the partial page from 0 and the 名称 page is still restorable ----------
+async function partialCloseReopenScenario() {
+  await withPage(browser, async (page) => {
+    await page.setViewport(1440, 900);
+    await freshPage(page, serverMain);
+    await openSearch(page);
+    await installProbe(page);
+    await clickTab(page, 'content');
+    const noSel = (s) => s.selectedId === null && s.active === null && s.hasActiveDescendant === false && s.selectedRowCount === 0 && s.activeDescendantCount === 0 && s.rows.every((row) => row.selected === 'false');
+    await page.evaluate('window.__flow.set({ pauseAtHits: 5, cutAfterHits: null })');
+    await typeQuery(page, 'needle');
+    await pressEnter(page);
+    await mustWait(page, 'window.__flow.brief().requests[0]?.paused === true && window.__flow.brief().requests[0]?.deliveredHits === 5', 'content partial paused at 5', 10000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 5 条匹配" && document.querySelectorAll(".gs-list [role=option]").length === 5', 'content partial 5 rows', 6000);
+    await settle(page, 140);
+    // Switch to 名称: content partial is cached (aborted at 5); 名称 empty with draft needle; then run a settled 名称 result search.
+    await clickTab(page, 'name');
+    await settle(page, 160);
+    const afterSwitch = await snap(page);
+    const switchFlow = await flowBrief(page);
+    await page.evaluate('window.__flow.set({ pauseAtHits: null, cutAfterHits: null })');
+    await typeQuery(page, 'result');
+    await pressEnter(page);
+    await mustWait(page, 'window.__flow.brief().requests.length === 2 && window.__flow.brief().requests[1]?.done === true && document.querySelector(".gs-summary")?.textContent === "找到 304 个结果"', 'name result 304 settled (with content partial cached)', 12000);
+    await settle(page, 150);
+    const nameBeforeClose = await snap(page);
+    const nameBeforeCloseFlow = await flowBrief(page);
+    // Close on 名称: both pages are kept (content needle partial 5 rows; 名称 result 304).
+    await pressKey(page, 'Escape', 'Escape', 27);
+    await mustWait(page, '!document.querySelector("[data-gs-overlay]")', 'closed on settled name page with content partial cached', 4000);
+    await sleep(200);
+    const closedFlow = await flowBrief(page);
+    await realClick(page, '#gs-trigger');
+    await mustWait(page, 'Boolean(document.querySelector("[data-gs-overlay]")) && document.activeElement?.id === "gs-input"', 'reopened after closing partial + settled', 5000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 304 个结果"', 'reopened name 304', 6000);
+    await settle(page, 180);
+    const reopenedName = await snap(page);
+    const reopenedNameFlow = await flowBrief(page);
+    // Type the content page query needle (does not search), switch to 内容: its cached partial page is restored.
+    await typeQuery(page, 'needle');
+    await settle(page, 140);
+    await clickTab(page, 'content');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 5 条匹配" && document.querySelectorAll(".gs-list [role=option]").length === 5', 'content partial restored after close/reopen', 6000);
+    await settle(page, 180);
+    const partialRestored = await snap(page);
+    const partialRestoredFlow = await flowBrief(page);
+    await shot(page, '71-partial-after-close-reopen.png');
+    check('closing on the settled 名称 page keeps both pages: reopen restores the active 名称 304 page (input result, no request); typing needle and switching to 内容 restores the interrupted content partial (已找到 5 条匹配, 5 rows, no loading, no selection, old request aborted at 5, no new request)',
+      afterSwitch.activeTab === '名称' && afterSwitch.state === 'empty' && afterSwitch.inputValue === 'needle' && afterSwitch.rowCount === 0 && switchFlow.requests.length === 1 && switchFlow.requests[0].aborted === true && switchFlow.requests[0].deliveredAtAbort === 5
+        && nameBeforeClose.activeTab === '名称' && nameBeforeClose.state === 'results' && nameBeforeClose.summary === '找到 304 个结果' && nameBeforeClose.rowCount === 19 && nameBeforeClose.rows.every((row) => row.isName) && nameBeforeCloseFlow.requests.length === 2 && nameBeforeCloseFlow.requests[1].done === true
+        && closedFlow.requests.length === 2 && closedFlow.requests[0].aborted === true && closedFlow.requests[0].deliveredAtAbort === 5 && closedFlow.requests[1].done === true && closedFlow.requests[1].aborted === false
+        && reopenedName.overlayOpen === true && reopenedName.activeTab === '名称' && reopenedName.inputValue === 'result' && reopenedName.state === 'results' && reopenedName.summary === '找到 304 个结果' && reopenedName.rowCount === 19 && reopenedName.rows.every((row) => row.isName) && reopenedName.listHeight === (304 * 44) + 'px' && reopenedName.moreHidden === true && reopenedName.focus === 'gs-input' && noSel(reopenedName)
+        && reopenedNameFlow.requests.length === 2 && reopenedNameFlow.allSearchCalls === 2
+        && partialRestored.overlayOpen === true && partialRestored.activeTab === '内容' && partialRestored.inputValue === 'needle' && partialRestored.state === 'results' && partialRestored.summary === '已找到 5 条匹配' && partialRestored.rowCount === 5 && partialRestored.rows.every((row) => row.isFlat) && partialRestored.listHeight === '220px'
+        && partialRestored.moreHidden === true && partialRestored.footHidden === false && partialRestored.footText === 'Enter 搜索 · Esc 关闭' && partialRestored.focus === 'gs-input' && noSel(partialRestored)
+        && partialRestoredFlow.requests.length === 2 && partialRestoredFlow.requests[0].aborted === true && partialRestoredFlow.requests[0].deliveredAtAbort === 5 && partialRestoredFlow.requests[0].done === false && partialRestoredFlow.requests[1].done === true && partialRestoredFlow.allSearchCalls === 2,
+      { afterSwitch: { activeTab: afterSwitch.activeTab, state: afterSwitch.state, input: afterSwitch.inputValue, rows: afterSwitch.rowCount, request: { aborted: switchFlow.requests[0].aborted, deliveredAtAbort: switchFlow.requests[0].deliveredAtAbort } }, nameBeforeClose: { summary: nameBeforeClose.summary, rows: nameBeforeClose.rowCount, requests: nameBeforeCloseFlow.requests.length }, closed: { requests: closedFlow.requests.length, firstAborted: closedFlow.requests[0].aborted, firstDeliveredAtAbort: closedFlow.requests[0].deliveredAtAbort, secondDone: closedFlow.requests[1].done }, reopenedName: { activeTab: reopenedName.activeTab, input: reopenedName.inputValue, state: reopenedName.state, summary: reopenedName.summary, rows: reopenedName.rowCount, requests: reopenedNameFlow.requests.length }, partialRestored: { activeTab: partialRestored.activeTab, input: partialRestored.inputValue, state: partialRestored.state, summary: partialRestored.summary, rows: partialRestored.rowCount, listHeight: partialRestored.listHeight, moreHidden: partialRestored.moreHidden, footHidden: partialRestored.footHidden, focus: partialRestored.focus, requests: partialRestoredFlow.requests.length, allSearchCalls: partialRestoredFlow.allSearchCalls } });
+
+    // Enter on the restored content partial restarts content from 0; the 名称 304 page is retained and restorable afterwards.
+    await page.evaluate('window.__flow.set({ pauseAtHits: 5, cutAfterHits: null })');
+    await pressEnter(page);
+    await mustWait(page, 'window.__flow.brief().requests.length === 3 && window.__flow.brief().requests[2]?.paused === true && window.__flow.brief().requests[2]?.deliveredHits === 5', 'content restart paused at 5', 10000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 5 条匹配" && document.querySelectorAll(".gs-list [role=option]").length === 5', 'content restart 5 rows', 6000);
+    await settle(page, 140);
+    const restarted = await snap(page);
+    const restartedFlow = await flowBrief(page);
+    await page.evaluate('window.__flow.releaseAll()');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 60 条匹配" && window.__flow.brief().requests[2]?.done === true', 'content restart completes 60', 12000);
+    await settle(page, 150);
+    const restartedDone = await snap(page);
+    const restartedDoneFlow = await flowBrief(page);
+    await typeQuery(page, 'result');
+    await settle(page, 150);
+    const draftAfterRestart = await snap(page);
+    const draftAfterRestartFlow = await flowBrief(page);
+    await clickTab(page, 'name');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 304 个结果" && document.querySelectorAll(".gs-name-row").length === 19', 'name 304 restored after content restart', 6000);
+    await settle(page, 160);
+    const nameAfterRestart = await snap(page);
+    const nameAfterRestartFlow = await flowBrief(page);
+    await shot(page, '72-name-page-after-content-restart.png');
+    check('Enter on the restored content partial starts a brand-new stream from zero (第 3 个请求 paused at 5 → 60 results; old partial request stays aborted); the 名称 304 page is still its own cached data and restores when switching with draft result (no request, allSearchCalls 3)',
+      restartedFlow.requests.length === 3 && restartedFlow.requests[0].aborted === true && restartedFlow.requests[0].deliveredAtAbort === 5 && restartedFlow.requests[0].done === false
+        && restartedFlow.requests[2].id === 3 && restartedFlow.requests[2].query === 'needle' && restartedFlow.requests[2].scope === 'content' && restartedFlow.requests[2].paused === true && restartedFlow.requests[2].deliveredHits === 5 && restartedFlow.requests[2].aborted === false
+        && restarted.overlayOpen === true && restarted.activeTab === '内容' && restarted.inputValue === 'needle' && restarted.state === 'results' && restarted.summary === '已找到 5 条匹配' && restarted.rowCount === 5 && restarted.rows.every((row) => row.isFlat) && restarted.listHeight === '220px' && noSel(restarted) && restarted.focus === 'gs-input'
+        && restartedDone.summary === '找到 60 条匹配' && restartedDone.rowCount === 19 && restartedDone.moreHidden === true && restartedDoneFlow.requests[2].done === true && restartedDoneFlow.requests[2].deliveredHits === 60 && restartedDoneFlow.requests[0].aborted === true && restartedDoneFlow.requests[1].done === true
+        && draftAfterRestart.inputValue === 'result' && draftAfterRestart.summary === '找到 60 条匹配' && draftAfterRestart.rowCount === 19 && draftAfterRestartFlow.requests.length === 3
+        && nameAfterRestart.overlayOpen === true && nameAfterRestart.activeTab === '名称' && nameAfterRestart.inputValue === 'result' && nameAfterRestart.state === 'results' && nameAfterRestart.summary === '找到 304 个结果' && nameAfterRestart.rowCount === 19 && nameAfterRestart.rows.every((row) => row.isName) && !nameAfterRestart.rows.some((row) => row.isFlat)
+        && nameAfterRestart.listHeight === (304 * 44) + 'px' && nameAfterRestart.moreHidden === true && nameAfterRestart.footHidden === false && nameAfterRestart.focus === 'gs-input' && noSel(nameAfterRestart)
+        && nameAfterRestartFlow.requests.length === 3 && nameAfterRestartFlow.allSearchCalls === 3 && nameAfterRestartFlow.requests[2].done === true,
+      { restarted: { summary: restarted.summary, rows: restarted.rowCount, listHeight: restarted.listHeight, requests: restartedFlow.requests.length, request: { id: restartedFlow.requests[2].id, paused: restartedFlow.requests[2].paused, deliveredHits: restartedFlow.requests[2].deliveredHits } }, done: { summary: restartedDone.summary, rows: restartedDone.rowCount, done: restartedDoneFlow.requests[2].done, deliveredHits: restartedDoneFlow.requests[2].deliveredHits, oldAborted: restartedDoneFlow.requests[0].aborted, nameDone: restartedDoneFlow.requests[1].done }, draftAfterRestart: { input: draftAfterRestart.inputValue, summary: draftAfterRestart.summary, rows: draftAfterRestart.rowCount }, nameAfterRestart: { activeTab: nameAfterRestart.activeTab, input: nameAfterRestart.inputValue, state: nameAfterRestart.state, summary: nameAfterRestart.summary, rows: nameAfterRestart.rowCount, flatRows: nameAfterRestart.rows.filter((row) => row.isFlat).length, requests: nameAfterRestartFlow.requests.length, allSearchCalls: nameAfterRestartFlow.allSearchCalls } });
+
+    data.partialCloseReopen = {
+      beforeClose: { name: { summary: nameBeforeClose.summary, rows: nameBeforeClose.rowCount, requests: nameBeforeCloseFlow.requests.length }, contentPartial: { summary: '已找到 5 条匹配', rows: 5 } },
+      reopenedName: { activeTab: reopenedName.activeTab, input: reopenedName.inputValue, state: reopenedName.state, summary: reopenedName.summary, rows: reopenedName.rowCount, requests: reopenedNameFlow.requests.length, allSearchCalls: reopenedNameFlow.allSearchCalls },
+      partialRestored: { activeTab: partialRestored.activeTab, input: partialRestored.inputValue, state: partialRestored.state, summary: partialRestored.summary, rows: partialRestored.rowCount, listHeight: partialRestored.listHeight, moreHidden: partialRestored.moreHidden, focus: partialRestored.focus, requests: partialRestoredFlow.requests.length, request: { aborted: partialRestoredFlow.requests[0].aborted, deliveredAtAbort: partialRestoredFlow.requests[0].deliveredAtAbort, done: partialRestoredFlow.requests[0].done } },
+      restarted: { summary: restartedDone.summary, rows: restartedDone.rowCount, requests: restartedDoneFlow.requests.length, request: { id: restartedDoneFlow.requests[2].id, done: restartedDoneFlow.requests[2].done, deliveredHits: restartedDoneFlow.requests[2].deliveredHits }, oldAborted: restartedDoneFlow.requests[0].aborted, nameDone: restartedDoneFlow.requests[1].done },
+      nameAfterRestart: { activeTab: nameAfterRestart.activeTab, input: nameAfterRestart.inputValue, state: nameAfterRestart.state, summary: nameAfterRestart.summary, rows: nameAfterRestart.rowCount, requests: nameAfterRestartFlow.requests.length, allSearchCalls: nameAfterRestartFlow.allSearchCalls },
+    };
+  });
+}
 
 // ---------- scenario 3 (explicit submit): Enter always submits; no keyboard row selection / Enter-opens-row path ----------
 async function enterAlwaysScenario() {
@@ -1741,7 +2159,7 @@ async function failureRetryScenario() {
   });
 }
 
-// ---------- scenario 10: zero hits / no-results / whole-block failure + retry (small root) ----------
+// ---------- scenario 10: zero hits / no-results / whole-block failure + retry (small root); 0-hit in-flight switch keeps nothing; settled 0-hit page restores ----------
 async function zeroScenario() {
   await withPage(browser, async (page) => {
     await page.setViewport(1440, 900);
@@ -1763,10 +2181,33 @@ async function zeroScenario() {
         && zeroStream.selectedId === null && zeroStream.active === null && zeroStream.hasActiveDescendant === false,
       { state: zeroStream.state, summary: zeroStream.summary, rowCount: zeroStream.rowCount, moreHidden: zeroStream.moreHidden, moreStatusText: zeroStream.moreStatusText, spinner: zeroStream.spinner, noResultsCopy: zeroStream.noResultsCopy, stateBlocks: zeroStream.stateBlocks, loadingBlocks: zeroStream.loadingBlocks, footHidden: zeroStream.footHidden });
 
+    // 0-hit stream in flight has no content to keep: switching to 名称 aborts at 0, caches no content page, and switching back shows the content empty state (no loading, no request).
+    await clickTab(page, 'name');
+    await settle(page, 160);
+    const inflightName = await snap(page);
+    const inflightNameFlow = await flowBrief(page);
+    await shot(page, '73-zero-inflight-switch-empty.png');
+    await clickTab(page, 'content');
+    await settle(page, 160);
+    const inflightBack = await snap(page);
+    const inflightBackFlow = await flowBrief(page);
+    check('a 0-hit stream in flight has nothing to keep: switching away aborts it at 0 with no content page cached, the target 名称 is empty with the draft; switching back shows the content empty state (no loading, no rows, no new request)',
+      inflightNameFlow.requests.length === 1 && inflightNameFlow.requests[0].aborted === true && inflightNameFlow.requests[0].deliveredAtAbort === 0 && inflightNameFlow.requests[0].done === false
+        && inflightName.activeTab === '名称' && inflightName.state === 'empty' && inflightName.inputValue === 'zzz-no-match-zzz' && inflightName.rowCount === 0 && inflightName.summary === null && inflightName.footHidden === true
+        && inflightBack.overlayOpen === true && inflightBack.activeTab === '内容' && inflightBack.activeTabScope === 'content' && inflightBack.inputValue === 'zzz-no-match-zzz' && inflightBack.state === 'empty' && inflightBack.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件内容。'
+        && inflightBack.rowCount === 0 && inflightBack.summary === null && inflightBack.moreHidden === null && inflightBack.footHidden === true && inflightBack.listHeight === null && inflightBack.focus === 'gs-input'
+        && inflightBack.selectedId === null && inflightBack.active === null && inflightBack.hasActiveDescendant === false
+        && inflightBackFlow.requests.length === 1 && inflightBackFlow.requests[0].aborted === true && inflightBackFlow.requests[0].deliveredHits === 0 && inflightBackFlow.requests[0].done === false && inflightBackFlow.allSearchCalls === 1,
+      { inflightName: { activeTab: inflightName.activeTab, state: inflightName.state, input: inflightName.inputValue, rows: inflightName.rowCount, request: { aborted: inflightNameFlow.requests[0].aborted, deliveredAtAbort: inflightNameFlow.requests[0].deliveredAtAbort, done: inflightNameFlow.requests[0].done } }, inflightBack: { activeTab: inflightBack.activeTab, state: inflightBack.state, text: inflightBack.stateText, input: inflightBack.inputValue, rows: inflightBack.rowCount, summary: inflightBack.summary, footHidden: inflightBack.footHidden, focus: inflightBack.focus }, requests: inflightBackFlow.requests.length });
+
+    // Enter from the empty content tab starts a fresh 0-hit stream; its settled no-results page is then cached.
+    await pressEnter(page);
+    await mustWait(page, 'window.__flow.brief().requests.length === 2 && window.__flow.brief().requests[1]?.paused === true && window.__flow.brief().requests[1]?.deliveredHits === 0', 'zero-hit content restarted paused at 0', 8000);
     await page.evaluate('window.__flow.releaseAll()');
-    await mustWait(page, 'document.querySelector(".gs-results")?.dataset.state === "no-results"', 'zero-hit content done', 8000);
+    await mustWait(page, 'document.querySelector(".gs-results")?.dataset.state === "no-results" && window.__flow.brief().requests[1]?.done === true', 'zero-hit content done', 8000);
     await settle(page, 140);
     const zeroDone = await snap(page);
+    const zeroDoneFlow = await flowBrief(page);
     await shot(page, '34-zero-no-results.png');
     // Switching to 名称 alone starts nothing: no cached 名称 page for this query -> the 名称 empty state with the draft kept; Enter runs the name search.
     await clickTab(page, 'name');
@@ -1774,21 +2215,32 @@ async function zeroScenario() {
     const nameTab = await snap(page);
     const nameTabFlow = await flowBrief(page);
     await pressEnter(page);
-    await mustWait(page, 'window.__flow.brief().requests.length === 2 && window.__flow.brief().requests[1]?.done === true && document.querySelector(".gs-results")?.dataset.state === "no-results" && document.querySelector(".gs-state-text")?.textContent === "没有找到匹配的文件或目录。"', 'name no-results done', 8000);
+    await mustWait(page, 'window.__flow.brief().requests.length === 3 && window.__flow.brief().requests[2]?.done === true && document.querySelector(".gs-results")?.dataset.state === "no-results" && document.querySelector(".gs-state-text")?.textContent === "没有找到匹配的文件或目录。"', 'name no-results done', 8000);
     await settle(page, 140);
     const nameNo = await snap(page);
     const nameNoFlow = await flowBrief(page);
     await shot(page, '35-name-no-results.png');
     check('zero-hit completion: content shows 没有找到匹配的内容。 and name shows 没有找到匹配的文件或目录。 with foot hidden and no summary/loading row (switching to 名称 shows its empty state; Enter runs the name search)',
       zeroDone.state === 'no-results' && zeroDone.stateText === '没有找到匹配的内容。' && zeroDone.noResultsCopy === true && zeroDone.footHidden === true && zeroDone.summary === null && zeroDone.moreHidden === null
-        && nameTab.activeTab === '名称' && nameTab.state === 'empty' && nameTab.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。' && nameTab.rowCount === 0 && nameTab.summary === null && nameTab.footHidden === true && nameTabFlow.requests.length === 1 && nameTabFlow.requests[0].done === true
+        && zeroDoneFlow.requests.length === 2 && zeroDoneFlow.requests[1].query === 'zzz-no-match-zzz' && zeroDoneFlow.requests[1].scope === 'content' && zeroDoneFlow.requests[1].done === true && zeroDoneFlow.requests[1].deliveredHits === 0
+        && nameTab.activeTab === '名称' && nameTab.state === 'empty' && nameTab.stateText === '输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。' && nameTab.rowCount === 0 && nameTab.summary === null && nameTab.footHidden === true && nameTabFlow.requests.length === 2 && nameTabFlow.requests[1].done === true
         && nameNo.state === 'no-results' && nameNo.stateText === '没有找到匹配的文件或目录。' && nameNo.noResultsCopy === true && nameNo.footHidden === true && nameNo.summary === null && nameNo.moreHidden === null && nameNo.activeTab === '名称'
-        && nameNoFlow.requests.length === 2 && nameNoFlow.requests[1].query === 'zzz-no-match-zzz' && nameNoFlow.requests[1].scope === 'name' && nameNoFlow.requests[1].done === true,
-      { content: { state: zeroDone.state, text: zeroDone.stateText, footHidden: zeroDone.footHidden, summary: zeroDone.summary, moreHidden: zeroDone.moreHidden }, nameTab: { activeTab: nameTab.activeTab, state: nameTab.state, text: nameTab.stateText, requests: nameTabFlow.requests.length }, name: { state: nameNo.state, text: nameNo.stateText, footHidden: nameNo.footHidden, summary: nameNo.summary, requests: nameNoFlow.requests.length } });
+        && nameNoFlow.requests.length === 3 && nameNoFlow.requests[2].query === 'zzz-no-match-zzz' && nameNoFlow.requests[2].scope === 'name' && nameNoFlow.requests[2].done === true,
+      { content: { state: zeroDone.state, text: zeroDone.stateText, footHidden: zeroDone.footHidden, summary: zeroDone.summary, moreHidden: zeroDone.moreHidden, requests: zeroDoneFlow.requests.length }, nameTab: { activeTab: nameTab.activeTab, state: nameTab.state, text: nameTab.stateText, requests: nameTabFlow.requests.length }, name: { state: nameNo.state, text: nameNo.stateText, footHidden: nameNo.footHidden, summary: nameNo.summary, requests: nameNoFlow.requests.length } });
 
-    // back to content, type a failing query and submit: cut before any hit -> whole-block failure.
+    // Switching back to 内容 with the same query restores its cached settled no-results page (0 hits are still a saved page); no request.
     await clickTab(page, 'content');
-    await settle(page, 140);
+    await mustWait(page, 'document.querySelector(".gs-results")?.dataset.state === "no-results" && document.querySelector(".gs-state-text")?.textContent === "没有找到匹配的内容。" && document.querySelector(".gs-tab.is-active")?.textContent === "内容"', 'content no-results restored from cache', 6000);
+    await settle(page, 160);
+    const contentNoRestored = await snap(page);
+    const contentNoRestoredFlow = await flowBrief(page);
+    check('a settled 0-hit page is cached like any settled page: switching back to 内容 with the same query restores 没有找到匹配的内容。 (no summary, foot hidden, no request, no loading), while the 名称 no-results page stays cached too',
+      contentNoRestored.overlayOpen === true && contentNoRestored.activeTab === '内容' && contentNoRestored.inputValue === 'zzz-no-match-zzz' && contentNoRestored.state === 'no-results' && contentNoRestored.stateText === '没有找到匹配的内容。' && contentNoRestored.noResultsCopy === true
+        && contentNoRestored.rowCount === 0 && contentNoRestored.summary === null && contentNoRestored.moreHidden === null && contentNoRestored.footHidden === true && contentNoRestored.focus === 'gs-input'
+        && contentNoRestoredFlow.requests.length === 3 && contentNoRestoredFlow.allSearchCalls === 3 && contentNoRestoredFlow.requests[2].done === true && contentNoRestoredFlow.requests[1].done === true,
+      { restored: { activeTab: contentNoRestored.activeTab, state: contentNoRestored.state, text: contentNoRestored.stateText, input: contentNoRestored.inputValue, rows: contentNoRestored.rowCount, summary: contentNoRestored.summary, footHidden: contentNoRestored.footHidden, focus: contentNoRestored.focus }, requests: contentNoRestoredFlow.requests.length, allSearchCalls: contentNoRestoredFlow.allSearchCalls });
+
+    // type a failing query and submit: cut before any hit -> whole-block failure.
     await typeQuery(page, 'qqq-zero-fail-qqq');
     await page.evaluate('window.__flow.set({ pauseAtHits: null, cutAfterHits: 0 })');
     await pressEnter(page);
@@ -1825,9 +2277,11 @@ async function zeroScenario() {
 
     data.zero = {
       streaming: { summary: zeroStream.summary, rowCount: zeroStream.rowCount, moreHidden: zeroStream.moreHidden, spinner: zeroStream.spinner, noResultsCopy: zeroStream.noResultsCopy },
-      contentDone: { state: zeroDone.state, text: zeroDone.stateText, footHidden: zeroDone.footHidden },
+      inflightSwitch: { nameEmpty: { activeTab: inflightName.activeTab, state: inflightName.state, input: inflightName.inputValue, rows: inflightName.rowCount, request: { aborted: inflightNameFlow.requests[0].aborted, deliveredAtAbort: inflightNameFlow.requests[0].deliveredAtAbort, done: inflightNameFlow.requests[0].done } }, backEmpty: { activeTab: inflightBack.activeTab, state: inflightBack.state, text: inflightBack.stateText, input: inflightBack.inputValue, rows: inflightBack.rowCount, summary: inflightBack.summary, footHidden: inflightBack.footHidden, focus: inflightBack.focus }, requests: inflightBackFlow.requests.length },
+      contentDone: { state: zeroDone.state, text: zeroDone.stateText, footHidden: zeroDone.footHidden, requests: zeroDoneFlow.requests.length },
       nameTabBeforeEnter: { activeTab: nameTab.activeTab, state: nameTab.state, text: nameTab.stateText, requests: nameTabFlow.requests.length },
       nameDone: { state: nameNo.state, text: nameNo.stateText, footHidden: nameNo.footHidden, requests: nameNoFlow.requests.length },
+      contentNoRestored: { activeTab: contentNoRestored.activeTab, state: contentNoRestored.state, text: contentNoRestored.stateText, input: contentNoRestored.inputValue, rows: contentNoRestored.rowCount, summary: contentNoRestored.summary, footHidden: contentNoRestored.footHidden, requests: contentNoRestoredFlow.requests.length },
       failure: { state: fail.state, text: fail.stateText, retry: fail.errorRetry, rowCount: fail.rowCount, moreHidden: fail.moreHidden, footHidden: fail.footHidden, request: { query: failReq.query, scope: failReq.scope, cut: failReq.cut, done: failReq.done, deliveredHits: failReq.deliveredHits } },
       retryStart: { state: retryStream.state, summary: retryStream.summary, rowCount: retryStream.rowCount, request: { id: retryReq.id, query: retryReq.query, scope: retryReq.scope, deliveredHits: retryReq.deliveredHits } },
       retryDone: { state: retryDone.state, text: retryDone.stateText, done: retryDoneFlow.requests[beforeRetry].done },
@@ -2267,7 +2721,7 @@ async function screenshotsCheck() {
   const mobileOk = mobileMeta.every((m) => m.width === 390 && m.height === 844);
   const desktopOk = desktopMeta.every((m) => m.width === 1440 && m.height === 900);
   data.screenshotMeta = meta;
-  check('screenshots: ' + meta.length + ' PNGs — ' + desktopMeta.length + ' desktop 1440×900, ' + mobileMeta.length + ' mobile 390×844', meta.length === screenshots.length && desktopOk && mobileOk && mobileMeta.length === 5 && desktopMeta.length === 56, meta);
+  check('screenshots: ' + meta.length + ' PNGs — ' + desktopMeta.length + ' desktop 1440×900, ' + mobileMeta.length + ' mobile 390×844', meta.length === screenshots.length && desktopOk && mobileOk && mobileMeta.length === 5 && desktopMeta.length === 69, meta);
 }
 
 // ---------- run all checks ----------
@@ -2300,9 +2754,10 @@ try {
   await apiChecks(mainRoot, overRoot);
   const scenarios = [
     ['explicit submit: empty state, visible 搜索 text button + left icon, empty drafts', emptyAndButtonsScenario],
-    ['tab switch while streaming: abort + discard partial rows', streamingTabAbortScenario],
-    ['settled tab pages: cache restore, query mismatch, name/content separation', perTabCacheScenario],
-    ['draft mismatch, new search clears cache, close on empty restores last settled', tabDraftCloseScenario],
+    ['streaming tab switch: abort + keep partial rows; switch back restores; 0-hit in-flight keeps nothing', streamingPartialTabScenario],
+    ['settled tab pages: cache restore, name/content separation, two pages after a name-row jump', perTabPagesScenario],
+    ['draft mismatch, new search per tab, both pages across close, empty-query retry, fallback', tabPagesCloseScenario],
+    ['content partial + settled name page both kept across close/reopen', partialCloseReopenScenario],
     ['explicit submit: Enter always searches, no keyboard row selection', enterAlwaysScenario],
     ['content flat streaming + append + natural end', contentStreamingScenario],
     ['windowed large result (3000 lines) + DOM/heap/scroll/time', broadWindowScenario],
@@ -2310,7 +2765,7 @@ try {
     ['name scope windowing + restore + parent locate', nameScopeScenario],
     ['name long path window + long query + parent locate (desktop + mobile)', namePathScenario],
     ['partial failure + retry', failureRetryScenario],
-    ['zero hits / no-results / whole-block failure + retry', zeroScenario],
+    ['zero hits: 0-hit in-flight switch keeps nothing; settled 0-hit restore; failure + retry', zeroScenario],
     ['click row interrupt + source highlight + restore', clickInterruptScenario],
     ['interrupted content restore with scroll', interruptedScrollRestoreScenario],
     ['completed content restore with scroll', completedScrollRestoreScenario],
@@ -2337,12 +2792,12 @@ try {
 
 const output = {
   generatedAt: new Date().toISOString(),
-  note: 'Real target/release/mirador + real Chrome; all roots are real temp directories generated by build.mjs. The only probe is final/flow-probe.js: it wraps window.fetch for /_search only, calls the real endpoint and controls the delivery pace of the real NDJSON bytes (pause/advance/cut before done). It never rewrites an event or injects DOM; clicks/keys/wheel/text go through CDP Input.*. Searches start ONLY through real Enter key presses or real clicks on the visible 搜索 text button (.gs-submit-text) or the left magnifier icon (.gs-submit). Typing/clearing never search or abort the running stream; tab switches are real clicks: a streaming tab switch aborts and discards partial rows, settled pages cache per tab/query, and close keeps the last real settled search. No production code was changed.',
+  note: "Real target/release/mirador + real Chrome; all roots are real temp directories generated by build.mjs. The only probe is final/flow-probe.js: it wraps window.fetch for /_search only, calls the real endpoint and controls the delivery pace of the real NDJSON bytes (pause/advance/cut before done). It never rewrites an event or injects DOM; clicks/keys/wheel/text go through CDP Input.*. Searches start ONLY through real Enter key presses or real clicks on the visible 搜索 text button (.gs-submit-text) or the left magnifier icon (.gs-submit). Typing/clearing never search or abort the running stream. Tab switches are real clicks: a streaming tab switch aborts the stream but keeps the received partial rows as that tab page (switching back restores it); settled and partial pages cache per tab/query; both pages survive closing, result clicks and route changes in memory (a full page load clears them); a new search or a queried retry replaces only the current tab page, an empty-query retry clears only the current page; closing on a tab with no saved page falls back to the other tab; with no saved pages the search opens on the 名称 empty state. No production code was changed.",
   repo: repoInfo,
   binary: data.build ? data.build.binary : findBinary(),
   binaryMtime: data.build ? data.build.binaryMtime : null,
   roots: {
-    main: 'temp main-root: 30 a-*.txt (60 needle lines) + a-short-name.txt (1000 lines; coltoken at 1/250/1000) + very-long-file-name...txt (coltoken line 1) + bulk-lines.txt (3000 bulkmark lines) + many-lines.txt (260 manytoken lines) + long-query.txt (130-char query line) + large/big-above-2m.txt (>2MiB, bigtoken line 1 + 708-char line 28002) + namewindow-aaa...namewindowtoken...txt (250-char name, match at index 100) + name-long-qqq...txt (184-char name, 170-char query at index 10) + result-001..300.txt + result/ + result-archive/ = 340 files',
+    main: 'temp main-root: 30 a-*.txt (60 needle lines) + a-short-name.txt (1000 lines; coltoken at 1/250/1000) + very-long-file-name...txt (coltoken line 1) + bulk-lines.txt (3000 bulkmark lines) + many-lines.txt (260 manytoken lines) + long-query.txt (130-char query line) + large/big-above-2m.txt (>2MiB, bigtoken line 1 + 708-char line 28002) + namewindow-aaa...namewindowtoken...txt (249-char name, match at index 100) + name-long-qqq...txt (184-char name, 170-char query at index 10) + result-001..300.txt + result/ + result-archive/ = 340 files',
     small: 'temp small-root: docs/readme.md + notes.txt',
     over: 'temp over-root: oversized.txt (~383 bytes, overlimit lines 1/3) + small.txt (21 bytes, overlimit line 1); servers with --max-preview 300 and --max-preview 0',
   },

@@ -1,9 +1,10 @@
 // BRW-12: search scopes in the browser — default name scope, global name
 // ranking, explicit submit only (Enter, the leading .gs-submit icon or the
 // visible 搜索 .gs-submit-text button; typing never requests/aborts/clears),
-// per-tab result pages (a settled page is cached and restored only when its
-// query matches the current draft; switching during a stream aborts and
-// discards the partial page; switching never searches), content-only flat line
+// per-tab result pages (switching aborts the live stream but caches the rows
+// already received; a page is restored only when its query matches the current
+// draft; both tabs' pages survive close/click-jump; switching never searches),
+// content-only flat line
 // rows, per-scope copy, route-change record restore, Enter re-search and mobile
 // row heights, with no keyboard row selection — real Chrome.
 import { withServer } from '../../support/harness.mjs';
@@ -18,6 +19,7 @@ import {
   readSearchProbe,
   realClick,
   releaseProbeAll,
+  releaseProbeHits,
   resetProbeConfig,
   resultsStateIs,
   rowsSnapshot,
@@ -37,6 +39,7 @@ const waitSummary = (page, text, timeout = 5000) => page.waitFor(`document.query
 const waitRows = (page, selector, count, timeout = 5000) => page.waitFor(`document.querySelectorAll(${JSON.stringify(selector)}).length === ${count}`, timeout);
 const waitCalls = (page, count, timeout = 5000) => page.waitFor(`(window.__searchProbe?.calls.length || 0) === ${count}`, timeout);
 const waitLatestHeldZero = (page, timeout = 5000) => page.waitFor(`(() => { const list = window.__searchProbe?.streams || []; const s = list[list.length - 1]; return Boolean(s) && s.held === true && s.holdAt === 0 && s.hitsDelivered === 0; })()`, timeout);
+const waitLatestHeld = (page, hits, timeout = 5000) => page.waitFor(`(() => { const list = window.__searchProbe?.streams || []; const s = list[list.length - 1]; return Boolean(s) && s.held === true && s.holdAt === ${hits} && s.hitsDelivered === ${hits}; })()`, timeout);
 const focusId = (page) => page.evaluate(`document.activeElement?.id || ''`);
 const ariaDesc = (page) => page.evaluate(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant')`);
 const activeTab = (page) => page.evaluate(`document.querySelector('.gs-tab.is-active')?.textContent || ''`);
@@ -184,7 +187,7 @@ export async function runBrw12Ui(t, ctx) {
       const contentNone = await viewSnapshot(page);
       t.eq('BRW-12 content no-results uses the content copy and hides the footer, with no selection', [contentNone.stateText, contentNone.footHidden, contentNone.inputAriaExpanded, contentNone.state, contentNone.selectedId, contentNone.active, contentNone.ariaActiveDescendant, (await readSearchProbe(page)).calls.length], ['没有找到匹配的内容。', true, 'false', 'no-results', '', '', null, 5]);
 
-      // ---------- Starting a content search keeps the panel height (temporary min-height); a settled content page is cached; switching during a stream aborts and restores the cached target; partial pages never resurrect ----------
+      // ---------- Starting a content search keeps the panel height (temporary min-height); a settled content page is cached; switching during a stream aborts the stream, caches the received partial and restores the cached target; switching back restores the partial and Enter restarts from 0 ----------
       await typeSearchQuery(page, 'fixture');
       await switchTab(page, 'name');
       await settle(page);
@@ -252,24 +255,38 @@ export async function runBrw12Ui(t, ctx) {
       await settle(page);
       const beforeAbort = await viewSnapshot(page);
       t.eq('BRW-12 a new content search after the cached restore deletes that cache and streams from 已找到 0 条匹配 with the loading row', [beforeAbort.state, beforeAbort.summary, beforeAbort.flatRows, beforeAbort.nameRows, beforeAbort.focus, beforeAbort.wrapHidden, beforeAbort.spinner, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['results', '已找到 0 条匹配', 0, 0, 'gs-input', false, true, 8, 0]);
+      await releaseProbeHits(page, 7, 1);
+      await waitSummary(page, '已找到 1 条匹配');
+      await waitRows(page, '.gs-flat-row', 1, 4000);
+      await settle(page);
       await switchTab(page, 'name');
       await settle(page);
       await waitWindowStable(page);
       const abortedSwitch = await viewSnapshot(page);
       const abortedSwitchRows = await rowsSnapshot(page);
       const abortedSwitchWindow = await windowCheck(page);
-      t.eq('BRW-12 switching tabs during a held content stream aborts it (aborts 1), discards the partial page and restores the cached 名称 page for the matching draft (4 name rows, no request)', [
+      t.eq('BRW-12 switching tabs during a held content stream with 1 received hit aborts it (aborts 1), caches that partial content page and restores the cached 名称 page for the matching draft (4 name rows, no request)', [
         abortedSwitch.activeTab, abortedSwitch.state, abortedSwitch.summary, abortedSwitch.value, abortedSwitch.nameRows, abortedSwitch.flatRows, abortedSwitch.min, abortedSwitch.focus,
         abortedSwitchWindow.matches, abortedSwitchWindow.total, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, (await readSearchProbe(page)).streams[7].aborted, (await readSearchProbe(page)).streams[7].held,
         ...noSelection(abortedSwitch, abortedSwitchRows, abortedSwitchWindow),
       ], ['名称', 'results', '找到 4 个结果', 'fixture', 4, 0, '', 'gs-input', true, 4, 8, 1, true, false, '', '', '', null, true, -1, false]);
       await releaseProbeAll(page);
       await settle(page);
-      t.eq('BRW-12 releasing the aborted partial content stream adds nothing to the restored name page', [(await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).summary, (await viewSnapshot(page)).nameRows, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', '找到 4 个结果', 4, 8, 1]);
+      t.eq('BRW-12 releasing the aborted stream adds nothing to the name page and does not auto-resume the cached content partial', [(await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).summary, (await viewSnapshot(page)).nameRows, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', '找到 4 个结果', 4, 8, 1]);
       await switchTab(page, 'content');
       await settle(page);
-      const notResurrected = await viewSnapshot(page);
-      t.eq('BRW-12 switching back to 内容 after the streaming abort shows the content empty state (partial page not resurrected, cache deleted by the new search, draft kept)', [notResurrected.activeTab, notResurrected.state, notResurrected.stateText, notResurrected.value, notResurrected.flatRows, notResurrected.nameRows, notResurrected.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'empty', CONTENT_EMPTY, 'fixture', 0, 0, 'gs-input', 8, 1]);
+      await waitWindowStable(page);
+      const restoredPartial = await viewSnapshot(page);
+      const restoredPartialRows = await rowsSnapshot(page);
+      const restoredPartialWindow = await windowCheck(page);
+      t.eq('BRW-12 switching back to 内容 restores the cached partial page (1 row, 已找到 1 条匹配, no loading row, no auto-resume, no request/abort) and the old stream stays aborted', [
+        restoredPartial.activeTab, restoredPartial.state, restoredPartial.value, restoredPartial.summary, restoredPartial.flatRows, restoredPartial.nameRows,
+        restoredPartial.wrapHidden, restoredPartial.spinner, restoredPartial.statusText, restoredPartial.busy, restoredPartial.footHidden, restoredPartial.footText,
+        restoredPartial.focus, restoredPartial.listHeight, restoredPartial.scrollTop,
+        restoredPartialWindow.matches, restoredPartialWindow.total, restoredPartialRows.map((row) => row.label),
+        (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, (await readSearchProbe(page)).streams[7].aborted,
+        ...noSelection(restoredPartial, restoredPartialRows, restoredPartialWindow),
+      ], ['内容', 'results', 'fixture', '已找到 1 条匹配', 1, 0, true, false, '', '', false, FOOT, 'gs-input', 44, 0, true, 1, ['打开 notes.md 第 1 行'], 8, 1, true, '', '', '', null, true, -1, false]);
       await resetProbeConfig(page);
       await pressEnter(page);
       await waitCalls(page, 9);
@@ -277,7 +294,9 @@ export async function runBrw12Ui(t, ctx) {
       await waitRows(page, '.gs-flat-row', 2, 4000);
       await settle(page);
       await waitWindowStable(page);
-
+      const partialEnter = await viewSnapshot(page);
+      const partialEnterRows = await rowsSnapshot(page);
+      t.eq('BRW-12 Enter on the restored partial page restarts the content search from 0 (calls 9, 2 fresh rows, old stream stays aborted, no selection)', [partialEnter.activeTab, partialEnter.state, partialEnter.summary, partialEnter.flatRows, partialEnter.nameRows, partialEnter.wrapHidden, partialEnter.focus, partialEnterRows.map((row) => row.label), (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).calls[8].scope, (await readSearchProbe(page)).aborts, (await readSearchProbe(page)).streams[7].aborted, ...noSelection(partialEnter, partialEnterRows, await windowCheck(page))], ['内容', 'results', '找到 2 条匹配', 2, 0, true, 'gs-input', ['打开 notes.md 第 1 行', '打开 tests/fixtures/a.txt 第 1 行'], 9, 'content', 1, true, '', '', '', null, true, -1, false]);
       // ---------- Keyboard ArrowLeft/ArrowRight only switch tabs: cached pages restore, no request/abort; Enter still searches ----------
       await page.evaluate(`document.getElementById('gs-tab-content').focus()`);
       await sendKey(page, 'ArrowLeft', 'ArrowLeft', 37);
@@ -317,6 +336,32 @@ export async function runBrw12Ui(t, ctx) {
       const leftEnterRows = await rowsSnapshot(page);
       t.eq('BRW-12 Enter after ArrowLeft searches 名称 (calls 11) and keeps 4 name rows with no selection', [leftEnter.activeTab, leftEnter.summary, leftEnter.nameRows, leftEnter.flatRows, leftEnter.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).calls[10].scope, (await readSearchProbe(page)).aborts, ...noSelection(leftEnter, leftEnterRows, await windowCheck(page))], ['名称', '找到 4 个结果', 4, 0, 'gs-input', 11, 'name', 1, '', '', '', null, true, -1, false]);
 
+      // ---------- Close/reopen keeps both tabs' saved result pages: active tab restored, other tab available ----------
+      await pressEscape(page);
+      await overlayClosed(page);
+      await realClick(page, '#gs-trigger');
+      await overlayOpen(page);
+      await page.waitFor(`document.activeElement?.id === 'gs-input'`, 2000);
+      await waitDialogSettled(page);
+      await waitSummary(page, '找到 4 个结果');
+      await waitRows(page, '.gs-name-row', 4, 3000);
+      await settle(page);
+      await waitWindowStable(page);
+      const afterCloseName = await viewSnapshot(page);
+      const afterCloseNameRows = await rowsSnapshot(page);
+      const afterCloseNameWindow = await windowCheck(page);
+      t.eq('BRW-12 closing on the name page and reopening restores the active name page (4 rows, 找到 4 个结果) with no new request or selection', [afterCloseName.activeTab, afterCloseName.state, afterCloseName.summary, afterCloseName.value, afterCloseName.nameRows, afterCloseName.flatRows, afterCloseName.focus, afterCloseNameRows.map((row) => row.label), afterCloseNameWindow.matches, afterCloseNameWindow.total, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, ...noSelection(afterCloseName, afterCloseNameRows, afterCloseNameWindow)], ['名称', 'results', '找到 4 个结果', 'fixture', 4, 0, 'gs-input', ['打开 fixture 的上级目录', '打开 tests/fixtures 的上级目录', '打开 fixture/readme.md 所在目录', '打开 tests/fixtures/a.txt 所在目录'], true, 4, 11, 1, '', '', '', null, true, -1, false]);
+      await switchTab(page, 'content');
+      await settle(page);
+      await waitWindowStable(page);
+      const afterCloseContent = await viewSnapshot(page);
+      const afterCloseContentRows = await rowsSnapshot(page);
+      const afterCloseContentWindow = await windowCheck(page);
+      t.eq('BRW-12 after reopening, switching to 内容 restores its own saved content page (2 rows, 找到 2 条匹配) with no request, no abort and no selection', [afterCloseContent.activeTab, afterCloseContent.state, afterCloseContent.summary, afterCloseContent.value, afterCloseContent.flatRows, afterCloseContent.nameRows, afterCloseContent.focus, afterCloseContentRows.map((row) => row.label), afterCloseContentWindow.matches, afterCloseContentWindow.total, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, ...noSelection(afterCloseContent, afterCloseContentRows, afterCloseContentWindow)], ['内容', 'results', '找到 2 条匹配', 'fixture', 2, 0, 'gs-input', ['打开 notes.md 第 1 行', '打开 tests/fixtures/a.txt 第 1 行'], true, 2, 11, 1, '', '', '', null, true, -1, false]);
+      await switchTab(page, 'name');
+      await settle(page);
+      await waitWindowStable(page);
+      t.eq('BRW-12 switching back to 名称 after reopening restores its own saved name page (4 rows) with no request or abort', [(await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).state, (await viewSnapshot(page)).summary, (await viewSnapshot(page)).nameRows, (await viewSnapshot(page)).flatRows, (await viewSnapshot(page)).focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', 'results', '找到 4 个结果', 4, 0, 'gs-input', 11, 1]);
       // ---------- Fresh page: switching with an empty query only swaps the per-scope copy and sends no request ----------
       await openAt(page, server, '/notes.md');
       const callsBeforeEmptySwitch = (await readSearchProbe(page)).calls.length;
