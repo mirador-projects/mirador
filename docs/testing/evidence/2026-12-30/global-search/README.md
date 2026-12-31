@@ -30,7 +30,7 @@
 ## 实现后证据（2026-12-31）
 
 - 命令：`node docs/testing/evidence/2026-12-30/global-search/implementation/build.mjs` → **25 张 PNG、195 项检查全部通过**（`implementation/layout-check.json`）。
-- 全量验收：`MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`（最终复跑 191s）；Rust 645 passed / 1 ignored；94 features / 10,621 assertions；契约 69；分支行 1659；文档链接 2776（全量时刻；索引工作流复盘后 2782）；实现后证据与报告见 [`implementation/README.md`](implementation/README.md) 与 [`reports/2026-12-31-global-search.md`](../../../reports/2026-12-31-global-search.md)。
+- 全量验收：`MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → `ALL LOCAL CHECKS PASSED`（最终复跑 191s）；Rust 645 passed / 1 ignored；94 features / 10,621 assertions；契约 69；分支行 1659（当时；后续 Markdown 内容行定位调整后 1660）；文档链接 2776（全量时刻；索引工作流复盘后 2782）；实现后证据与报告见 [`implementation/README.md`](implementation/README.md) 与 [`reports/2026-12-31-global-search.md`](../../../reports/2026-12-31-global-search.md)。后续 Markdown 内容行定位调整（源码页 `?raw=1#L<n>`）后最终全量 198s（分支行 1660），见报告第 8 节。
 - 覆盖状态：桌面入口 tooltip/空/加载/结果/键盘选择/无结果/失败+重试/深色/部分结果；移动 390 入口/空/加载/结果/键盘选择/无结果/失败/深色/部分结果；移动 320 入口/空/加载/结果/无结果/失败/部分结果。
 - 实测布局：桌面对话框 720px 宽、顶 80px、最大高 780px；移动全屏；关闭按钮桌面 40×40、移动 44×44；移动输入框 16px；无横向溢出；`Esc`/关闭按钮恢复焦点到触发按钮；部分结果 50 文件（55 命中）且无重试。
 - 实现与原型差异仅在类名 `search-*`→`gs-*` 与范围说明按审核保留「当前目录」；视觉、DOM 语义与文案一致。

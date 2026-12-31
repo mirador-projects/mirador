@@ -12,14 +12,14 @@
 | 变更点 | 实现 | 规范/夹具/测试 |
 |---|---|---|
 | 服务端搜索端点 | `src/server/search.rs` + `search/{query,scan,text,snippet}.rs`：单根 `/_search`、多根 `/<root>/_search`、`__mirador=search` 标记与真实 `_search` 文件/目录回退、GET/HEAD/405 矩阵、JSON 错误 `empty_query`/`query_too_long`/`invalid_query`/`search_failed`、`UrlSpace::search_api`、`_search` 保留名、访问日志 `q`/`token`/`access` 解码名脱敏 | BRW-10 规范/夹具/`tests/unit/browse/search.rs`（17 tests）/`_search-10-http.mjs`（66 assertions）；SEC-05、SEC-08、SEC-10、RUN-11、SET-09、SET-11 等同步 |
-| 扫描、排序、预算与 href | 当前根遍历、隐藏/生成目录/链接/特殊文件跳过、内容候选与 512B 嗅探、2 MiB 读取上限、GBK/UTF-16/UTF-32 解码、Unicode 小写字面量匹配、物理行/CRLF、240 字符片段、路径命中优先排序、50 文件/3 行/5000 文件/3000ms/100 字符固定预算与 `partial`/`stop`、HTML `?raw=1#L<n>`/其余 `#L<n>` | 同 BRW-10 单元与 HTTP 集成；`tests/perf-search.mjs` 真实 1,002/5,200 文件基准 |
+| 扫描、排序、预算与 href | 当前根遍历、隐藏/生成目录/链接/特殊文件跳过、内容候选与 512B 嗅探、2 MiB 读取上限、GBK/UTF-16/UTF-32 解码、Unicode 小写字面量匹配、物理行/CRLF、240 字符片段、路径命中优先排序、50 文件/3 行/5000 文件/3000ms/100 字符固定预算与 `partial`/`stop`、HTML/XHTML/Markdown 内容行 `?raw=1#L<n>`、其余 `#L<n>`（Markdown 为 §8 后续调整） | 同 BRW-10 单元与 HTTP 集成；`tests/perf-search.mjs` 真实 1,002/5,200 文件基准 |
 | 前端入口、服务与浮层 | `src/server/page.rs` 顶栏 `.gs-trigger`（有根页面，位于 `.topbar-actions` 最前）；`web/src/global-search/index.ts`（点击/`Ctrl/Cmd+K`、300ms 防抖、AbortController/序号守卫、错误+重试、键盘循环选择/Enter、焦点恢复、守卫、路由变化关闭）；`web/src/global-search/view.ts`（`gs-*` 六状态、DOM 文本节点 + `<mark>` 安全高亮、ARIA）；`web/src/ui/modal.ts`（`restoreFocus` 选项）、`layers.ts`（`hasOpenLayer`）、`app.ts`（挂载与样式导入） | BRW-10 规范分支矩阵；`_search-10-ui.mjs`（28 assertions，真实 Chrome）；UI-01、UI-03、UI-09 旧断言同步 |
 | 搜索样式 | `web/src/styles/search.css`：仅 `.gs-*`、现有 M3 token、桌面 720px 模态/移动 ≤900px 全屏 sheet、44px 关闭/16px 输入、深色/打印隐藏/减动效、`100vh→100dvh` 回退；`check-css-baseline.mjs` 预算 594→596（2 处回退，无覆盖既有选择器）；`app.ts` 导入顺序 `archive.css` 之后、`palettes-dark.css` 之前，`roots.css` 最后 | CSS 基线（18 stylesheets / 596 overrides）、`check-source-contracts.mjs` 16 项顺序、UI-09/UI-01 真实浏览器断言 |
 | 旧负向契约 | 保留旧 `search-*`/旧中文搜索 token 禁用；新增 `gs-*` 正向断言；`/` 不再打开搜索；Tab 顺序加入 `gs-trigger`（返回首页→导航→搜索→外观→运行信息→面包屑根→find-open…） | `tests/unit/ui/shell/ui_01_page_shell.rs`、`ui_03_scroll.rs`；`_shell-01.mjs`、`_interaction-09.mjs` |
 | 跨层契约 | `tests/check-source-contracts.mjs` 新增 `BRW-10 — search budgets and client debounce`：服务端 7 常量 + 前端 `SEARCH_DEBOUNCE_MS = 300` 且不可运行时覆盖（67→69 项） | `check-source-contracts.mjs`；BRW-10 分支矩阵「跨层契约脚本」 |
 | 索引驱动工作流 | `tools/arch-index/{README.md,build.mjs,query.mjs,setup.sh,health.mjs,cocoindex.settings.yml}`：CocoIndex 语义索引 + Rust/TS SCIP + 功能关系 SQLite/JSONL/短 Markdown 入口；`health.mjs` 固化 `scip-cli analyze` 健康快照；`.cocoindex_code/` 本地生成物不入库 | 影响分析 `arch-impact-284.md`、流程分析 `workflow-analysis.md`、查询输出与 `health-snapshot.md`（证据目录）；工具自测/README |
 | 开发流程提速 | `scripts/dev-fast.sh`；`tests/run-all.sh` 总耗时/末段计时与 `MIRADOR_FEATURE_JOBS`；`tests/run-feature.mjs` 各 feature 耗时；CI `.github/workflows/ci.yml` 功能集成 `--jobs 3`；`tests/perf-search.mjs` | 本地实测：dev-fast 10s、BRW-10 6.9s、最终全量 191s（3 jobs，集成 165s）；CI 实际运行待后续 push |
-| 文档/证据/计费 | `docs/features/browse/search/BRW-10.md`（行为/分支矩阵/验证映射/边界）、`docs/architecture.md`、`tests/README.md`、`docs/testing/README.md`、`AGENTS.md` 基线与 Goal/审核规则、`CHANGELOG.md`、原型/实现证据与本报告 | `check-feature-map.mjs`（1659 分支行）、`check-doc-links.mjs`、`check-code-standards.mjs`（204/294/2460） |
+| 文档/证据/计费 | `docs/features/browse/search/BRW-10.md`（行为/分支矩阵/验证映射/边界）、`docs/architecture.md`、`tests/README.md`、`docs/testing/README.md`、`AGENTS.md` 基线与 Goal/审核规则、`CHANGELOG.md`、原型/实现证据与本报告 | `check-feature-map.mjs`（1659 分支行；§8 调整后 1660）、`check-doc-links.mjs`、`check-code-standards.mjs`（204/294/2460） |
 
 ## 3. 环境
 
@@ -41,6 +41,8 @@
 - 实现后证据：`node docs/testing/evidence/2026-12-30/global-search/implementation/build.mjs` → **25 张 PNG、195 项检查全部通过**。
 
 ### 4.2 全量验收
+
+> 本节为 2026-12-31 首轮验收时的数值；Markdown 内容行定位调整（§8）后的最终全量结果见 §8。
 
 命令：`MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh`（与 CI 新并行度一致）。
 
@@ -100,3 +102,13 @@
 - **已修正**：[`tools/arch-index/cocoindex.settings.yml`](../../../tools/arch-index/cocoindex.settings.yml) 改为只索引生产/工具代码（`src/**/*.rs`、`build.rs`、`web/src/**/*.{ts,tsx,css}`、`web/build.mjs`、`scripts/**`、`tools/**/*.{mjs,py,sh}`）→ **212 文件 / 2,736 chunks**；不改模型，固定用英文/代码关键词查询；`tools/arch-index/README.md`、`build.mjs` 覆盖说明与 AGENTS 的索引辅助开发规则同步；查询验证记录见 [`architecture-index/code-search-pilot.txt`](../evidence/2026-12-30/global-search/architecture-index/code-search-pilot.txt)（10 组英文查询 top-5 全为生产代码；中文负对照；#284 集成点回放；`feature`/`impact`/`rdeps`；单次查询约 200ms）。
 - **未验证/后续**：这套流程在下一个真实改动中的端到端收益（是否真的减少通读/grep、是否漏影响面）。下一次真实改动按 `tools/arch-index/README.md` 的“推荐开发循环”使用并记录；若无增益则降级/移除 CocoIndex，保留 SCIP + 功能关系库 + `rg`。
 - **结论**：原目标中「验证 CocoIndex + SCIP 驱动流程」这一项**未完成**，之前把“工具能运行”写成“流程已验证”不准确；`dev-fast`、`run-all` 计时/并行度、CI `--jobs 3`、`perf-search` 等开发流程提速来自日志/CI 数据分析，已实际计时验证，不受此影响。
+
+## 8. 后续调整：Markdown 内容命中定位到源码页（2026-12-31 晚）
+
+- **需求确认**：用户确认搜索到的文本必须定位到**源码行**，不是渲染行；例如源码 `**行星**` 的命中要看到并定位原始 `**行星**` 行，而不是渲染后加粗的段落。
+- **实现**：`src/server/search.rs` 将 `Markdown` 与 `Html`/`Xhtml` 同等视为源码页行链接：Markdown 内容行 `href` 从 `#L<n>` 改为 `?raw=1#L<n>`（HTML/XHTML 原已如此；Text/源码本身是源码页仍 `#L<n>`）；文件头链接不变（Markdown 仍打开渲染文档）。搜索仍按原始源码匹配/生成片段；点击内容行打开 `?raw=1` 源码页，`#L<n>` 定位物理行并高亮（非轻量页）；非轻量 Markdown 源码页保留「预览」返回渲染文档。
+- **同步**：BRW-10 行为/href、分支矩阵新增「内容命中定位」行（分支行 1659→1660）、验证映射与轻量边界；单元（Markdown 行 `?raw=1#L<n>`）、HTTP（单根/多根/Unicode）、浏览器（点击后 `location.search === '?raw=1'`、`.source-wrap`、`#L5` 锚点在位）断言同步；CHANGELOG/AGENTS/索引登记同步。
+- **流程**：本轮按既定工作流定位：`query.mjs feature BRW-10`（四件套/源文件）、`feature MD-06/MD-07/SRC-03`（行定位/轻量页）、`ccc search`（英文/代码关键词，生产代码）、`query.mjs impact src/server/search.rs`、`rg`（精确字面量/断言盘点）；`grep` 仅用于过滤日志/测试输出，不再用于代码探索。用户指出上一轮仍用 `grep -rn` 翻代码，已按流程重做。
+- **轻量源码页（回答“为什么定位不了”）**：这是 **SRC-03/MD-07 的既有设计取舍，不是技术做不到**：文件超过 `--max-preview` 后进入轻量源码页，主动关闭语法高亮、缩略图、页内搜索、**行锚点**与 source 岛（`source_lines_plain` 只输出纯数字 gutter，无 `id="L<n>"`；`source.ts` 遇 `data-source-lite` 直接返回），所以 `#L<n>` 没有锚点/客户端定位可依赖；分块轻量页同样无锚点。默认 `--max-preview=20M`，而搜索内容读取上限 2 MiB，因此**默认配置下搜到的内容命中不会落入轻量页**；只有手动把 `--max-preview` 调到低于文件大小时才会遇到（此时当前实现同样定位不了，不是本次改动引入）。若要补齐，可给轻量页加一个只做行定位的精简脚本（不恢复高亮/缩略图/页内搜索），需另开一批并同步 SRC-03/MD-07；本次未做。
+- **验收**：`cargo test --test unit_browse --locked` → 73/0；`node tests/run-feature.mjs BRW-10 --jobs 1` → 94/0；并行复跑（BRW-10 + UI-01/02/09/13 + DLV-05，`--jobs 3`）5/5 通过；最终 `MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → **`ALL LOCAL CHECKS PASSED`，198s**（功能集成 171.2s）；Rust **645 passed / 0 failed / 1 ignored**；**94 features / 10,621 assertions**；分支行 **1660**；源码契约 **69**；文档链接 **2782**；代码规模 204/294/2460，超限 0。
+- **失败/复跑**：首次全量 BRW-10 1 条失败「outside click closes the modal and restores focus to the trigger」，在并行负载下可 2/3 复现；根因是 Markdown 内容行改跳 `?raw=1` 后触发完整 SPA 导航，测试在 `appReady`/`islandsReady` 与 loading overlay 收尾前就继续 open/close，焦点恢复与路由收尾竞态（不是产品行为回退）；修复 `_search-10-ui.mjs` 的 `lineJump` 等待 `location`、`.source-wrap`、`#L5`、`appReady=1`、`islandsReady=ready` 且无 loading overlay（不改产品代码）；并行 5/5、最终全量全绿。

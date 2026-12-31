@@ -451,7 +451,7 @@ mod brw_10_global_search {
         assert_eq!(item_paths(&json), vec!["alpha.md"]);
         let alpha_item = item(&json, "alpha.md");
         assert_eq!(alpha_item["href"], "/alpha/alpha.md");
-        assert_eq!(alpha_item["lines"][0]["href"], "/alpha/alpha.md#L3");
+        assert_eq!(alpha_item["lines"][0]["href"], "/alpha/alpha.md?raw=1#L3");
         assert_eq!(json["items"][0]["path"], "alpha.md");
 
         let reply = get(&router, &prefix_search_uri("/beta/", "beta_needle")).await;
@@ -469,7 +469,7 @@ mod brw_10_global_search {
         assert_eq!(note["href"], format!("{prefix}guide/note.md"));
         assert_eq!(
             note["lines"][0]["href"],
-            format!("{prefix}guide/note.md#L3")
+            format!("{prefix}guide/note.md?raw=1#L3")
         );
 
         // Origin-level `/_search` is not an endpoint in multi-root profiles.
@@ -1106,7 +1106,7 @@ mod brw_10_global_search {
         assert_eq!(markdown["lineCount"], 1);
         assert_eq!(markdown["lines"][0]["line"], 3);
         assert_eq!(markdown["lines"][0]["text"], "needle in markdown");
-        assert_eq!(markdown["lines"][0]["href"], "/docs/Guide.md#L3");
+        assert_eq!(markdown["lines"][0]["href"], "/docs/Guide.md?raw=1#L3");
         let mut line_keys = markdown["lines"][0]
             .as_object()
             .expect("line object")
@@ -1149,7 +1149,7 @@ mod brw_10_global_search {
         assert_eq!(weird["href"], url_path(weird_rel));
         assert_eq!(
             weird["lines"][0]["href"],
-            format!("{}#L1", url_path(weird_rel))
+            format!("{}?raw=1#L1", url_path(weird_rel))
         );
         assert!(weird["href"].as_str().expect("href").starts_with('/'));
         assert!(!weird["href"].as_str().expect("href").contains('#'));

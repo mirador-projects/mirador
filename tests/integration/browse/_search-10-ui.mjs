@@ -151,8 +151,8 @@ async function mainFixture(t, ctx) {
       t.eq('BRW-10 results render summary, path-first ordering, selection, badge and content-line hrefs',
         [rendered.summary, rendered.state, rendered.sections, rendered.firstLabel, rendered.firstHref, rendered.firstSelected, rendered.active, rendered.firstId, rendered.expanded, rendered.footHidden, rendered.foot, rendered.loadingScene],
         ['找到 7 个文件', 'results', 2, '打开 星舟-笔记.txt', `/${enc('星舟-笔记.txt')}`, 'true', 'gs-opt-1', 'gs-opt-1', 'true', false, '↑↓ 选择 · Enter 打开 · Esc 关闭', 'generic']);
-      t.eq('BRW-10 highlights literal matches only, hides 0 行 badges and points HTML lines at ?raw=1',
-        [rendered.pathOnlyBadge, rendered.badges.includes('5 行'), rendered.lineHrefs.includes('/page.html?raw=1#L2'), rendered.lineHrefs.includes('/docs/guide.md#L5'), rendered.marks.every((m) => m === '星舟')],
+      t.eq('BRW-10 highlights literal matches only, hides 0 行 badges and points HTML/Markdown lines at ?raw=1',
+        [rendered.pathOnlyBadge, rendered.badges.includes('5 行'), rendered.lineHrefs.includes('/page.html?raw=1#L2'), rendered.lineHrefs.includes('/docs/guide.md?raw=1#L5'), rendered.marks.every((m) => m === '星舟')],
         ['', false, true, true, true]);
       await page.evaluate(`window.__gsRestoreFetch()`);
 
@@ -193,8 +193,10 @@ async function mainFixture(t, ctx) {
       await typeQuery(page, '星舟');
       await stateIs(page, 'results');
       await page.evaluate(`document.querySelector('a[aria-label="打开 docs/guide.md 第 5 行"]').click()`);
-      const lineJump = await page.waitFor(`location.pathname === '/docs/guide.md' && location.hash === '#L5' && !document.querySelector('[data-gs-overlay]')`, 4000);
-      t.eq('BRW-10 clicking a content line closes the overlay and jumps to the physical line hash', lineJump, true);
+      // Opening the raw source view is a full SPA navigation; wait for its ready flags
+      // and the closed loading overlay before the following open/close focus tests.
+      const lineJump = await page.waitFor(`location.pathname === '/docs/guide.md' && location.search === '?raw=1' && location.hash === '#L5' && !document.querySelector('[data-gs-overlay]') && Boolean(document.querySelector('.source-wrap')) && Boolean(document.getElementById('L5')) && document.documentElement.dataset.appReady === '1' && document.documentElement.dataset.islandsReady === 'ready' && !document.querySelector('[data-loading-overlay]')`, 5000);
+      t.eq('BRW-10 clicking a Markdown content line closes the overlay and opens the raw source page at the physical line', lineJump, true);
 
       // ---------- Close button and backdrop restore focus to the trigger ----------
       await openWithTrigger(page);

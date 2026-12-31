@@ -60,6 +60,7 @@ node docs/testing/evidence/2026-12-30/global-search/implementation/build.mjs
 - 文案与语义：实测 DOM 文本与 `copy-checklist.md` 一致（范围说明为审核确认的「当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部」）；空/加载/无结果/失败/结果/部分文案、`仅显示前 3 行`、键盘提示、`aria-label`、`N 行` 徽标、纯路径命中不显示 0 行、`role=combobox/listbox/option/status/alert`、`aria-activedescendant` 与选中项一致、`<mark>` 只含查询字面量、图标仅现有子集（`search`/`close`/`draft`/`info`/`error`/`refresh`）、结果链接 `data-loading-scene="generic"`、行链接 `#L<n>`。
 - 交互：`Esc` 与关闭按钮关闭并恢复焦点到顶栏触发按钮；失败后点击重试恢复真实结果；`↓↓`/`↓` 移动 `aria-activedescendant` 且焦点留在输入框；部分结果 50 个命中文件、无重试按钮。
 - HTML 原始文本/`?raw=1#L<n>`、Enter 导航、行号跳转、快捷键守卫、路由变化关闭、多根端点、无 URL/存储持久化等由 `tests/integration/browse/_search-10-ui.mjs` 的真实浏览器契约测试覆盖（见验收报告）。
+- 2026-12-31 晚调整：**Markdown 内容行也改为 `?raw=1#L<n>` 源码页定位**（文件头仍打开渲染文档）；本目录截图为调整前截取（结果浮层外观不变），该交互由 BRW-10 浏览器测试断言 `?raw=1` + `.source-wrap` + `#L5` 锚点，见报告第 8 节。
 
 ## 与原型/文案清单的对应
 

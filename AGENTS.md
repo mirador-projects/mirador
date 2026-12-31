@@ -39,7 +39,7 @@
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、94 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1659 分支行、94 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、94 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1660 分支行、94 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -69,7 +69,7 @@
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
-- **当前基线（截至 2026-12-31 BRW-10 全局搜索实现（服务端 + 前端 + 浏览器集成）+ 索引工具链（CocoIndex 只索引生产代码）与开发流程提速；全量验收；索引流程复盘修正见报告第 7 节）**：Rust **645 passed / 0 failed / 1 ignored**；**94 features / 10621 assertions**；**1659** 分支行；**2782** 文档链接（`node tests/check-doc-links.mjs`；全量运行时刻 2776，索引工作流复盘/证据更新后为 2782）；源码契约 **69** 项；代码规模 生产 **204** 文件 / 测试 **294** 文件 / 生产函数 **2460**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 191s，功能集成 165s；前端实现前 4 并发 187s；本批次另有 212s 首次全绿与 1 次 SET-07 偶发失败后修复复跑，见报告）。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **当前基线（截至 2026-12-31 BRW-10 全局搜索实现（服务端 + 前端 + 浏览器集成；Markdown 内容行定位到源码页）+ 索引工具链（CocoIndex 只索引生产代码）与开发流程提速；全量验收；索引流程复盘修正见报告第 7 节、Markdown 定位调整见第 8 节）**：Rust **645 passed / 0 failed / 1 ignored**；**94 features / 10621 assertions**；**1660** 分支行；**2782** 文档链接（`node tests/check-doc-links.mjs`；全量运行时刻 2776，索引工作流复盘/证据更新后为 2782）；源码契约 **69** 项；代码规模 生产 **204** 文件 / 测试 **294** 文件 / 生产函数 **2460**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 **198s**（Markdown 内容行定位调整后），功能集成 171s；此前 191s；前端实现前 4 并发 187s；本批次另有 212s 首次全绿、1 次 SET-07 偶发失败与 1 次 BRW-10 源码页导航等待失败后修复复跑，见报告第 8 节）。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 

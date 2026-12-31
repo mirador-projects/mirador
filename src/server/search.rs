@@ -110,12 +110,20 @@ fn search_response(outcome: ScanOutcome, urls: &UrlSpace) -> Response {
         if !base.starts_with(urls.mount_prefix()) {
             continue;
         }
-        let raw_query = matches!(hit.class, FileClass::Html | FileClass::Xhtml);
+        // Content matches always land on the source view at the physical line:
+        // Markdown opens `?raw=1` so the raw source (including inline syntax
+        // such as `**bold**`) is visible and locatable; HTML/XHTML open their
+        // raw source page; the remaining classes already render as source
+        // pages. File headers keep the normal page URL.
+        let source_view = matches!(
+            hit.class,
+            FileClass::Html | FileClass::Xhtml | FileClass::Markdown
+        );
         let lines = hit
             .lines
             .iter()
             .map(|line| {
-                let anchor = if raw_query {
+                let anchor = if source_view {
                     format!("?raw=1#L{}", line.line)
                 } else {
                     format!("#L{}", line.line)
