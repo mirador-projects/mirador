@@ -8,7 +8,19 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### 修复：搜索框 Enter 触发搜索 + 内容行三列固定宽度（2027-01-01 用户复核）
+
+- **问题（用户复核）**：① 搜索框获得焦点后按 Enter 触发的是“打开当前结果”，而不是搜索（旧版沿用首条命中自动选中 + Enter 打开）；② 内容结果行三列未固定宽度，文件名/行号长度变化会挤占左侧片段列。
+- **流程**：复核修正前运行 `node tools/arch-index/preflight.mjs --feature BRW-10 --query 'global search input enter key selection fixed columns' --path web/src/global-search/index.ts --path web/src/styles/search.css --no-ccc`（impact 命中 index.ts 37 处、view.ts、search.css；`ccc search` 因已知落点跳过，日志 `.logs/workflow-usage.log`）；仅改 Enter/选中语义与内容行固定列宽，不新增文案/页面/后端限制。
+- **Enter = 搜索，无默认选中**：`web/src/global-search/index.ts` 移除 hit 到达自动选中首条（`session.selected=-1`、无 `aria-activedescendant`）；输入框 Enter 在无显式选中时立即 `startRequest(session, query, true)` 重搜当前查询（含 300ms 防抖等待期间、完成后、恢复记录后；空查询无动作），不跳页；只有本次 ↑/↓ 设 `explicitSelection=true` 才在 Enter 打开选中行（从无选中：↓→第 1 行，↑→末行）；恢复记录仍显示历史选中行/aria，但 `explicitSelection=false`，先 Enter 仍搜索；新查询/清空/切范围/重试/Enter 重搜重置。
+- **固定三列**：`web/src/styles/search.css` 内容行改 `grid-template-columns: minmax(0,1fr) var(--gs-flat-file-col) var(--gs-flat-line-col)` + 固定 `column-gap`；桌面 file 220px / line 56px / gap 16px（行 padding 18/16）、≤600px 104/40/8（padding 12/10）；片段 1fr 跨行恒定；`.gs-meta { display: contents }`；文件名右对齐列内省略（`title` 完整路径）、行号右对齐 tabular；选中/分隔线/字体/行高 44/48 不变；**零文案变化**（键盘提示保留「↑↓ 选择 · Enter 打开/定位 · Esc 关闭」）。
+- **同步**：`web/src/global-search/index.ts`、`web/src/styles/search.css`；`tests/check-source-contracts.mjs`（BRW-10 现 7 项，共 **74**）；`tests/integration/browse/{_search-10-ui,_search-10-stream-ui,_search-11-ui,_search-12-ui}.mjs`；规范 `BRW-10/11/12`、`BRW-04`、`docs/architecture.md`、`tests/README.md`、夹具 README；证据 `docs/testing/evidence/2027-01-01/search-line-streaming/`（**53/53、41 张**，新增 35–41）；报告 `docs/testing/reports/2027-01-01-search-line-streaming.md`。
+- **验收**：定向 `node tests/run-feature.mjs BRW-10 BRW-11 BRW-12 --jobs 1` → BRW-10 **248/0**、BRW-11 **56/0**、BRW-12 **49/0**（353 assertions，**160.6s**）；证据 **53/53、41 张**（桌面 39 + 移动 2；02:15:51 二进制）；`perf-search` 通过（小根 268 行首条 3ms/总 50ms；5,200 行首条 6ms/总 170ms；中断 3ms；RSS 191.4MB）；全量 `MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → **`ALL LOCAL CHECKS PASSED`（276s；功能集成 219.0s）**；Rust **670/0/1**；96 features / **10,887** assertions；源码契约 **74**；分支行 **1702**；文档链接最终 **3201**（全量时刻 3201）；代码规模 204/305/2527，超限 0；CSS 18/596；产物冒烟 7/0。
+- **未包含**：不改键盘提示文案；不改编码/扫描/索引范围；固定列宽几何证据在 1440/390（320px 只由 BRW-12 基础无溢出断言覆盖）。
+
 ### 行级流式搜索 + JetBrains 行布局 + 搜索记录保留（2027-01-01）
+
+> 首次交付时的验收数值（契约 72、分支行 1700、证据 45/45、34 张、首条自动选中）保留在本节；随后用户复核修正见上一条。
 
 - **单一流式 API（不保留多版本）**：`GET /_search?__mirador=search&q=…&scope=name|content` 只返回一条 `application/x-ndjson` 流：`hit` / `progress`（每 500 普通文件）/ `done`（`stop:"complete"`、`scannedFiles`、`tookMs`）/ `error`；`scope` 缺省 `name`，`all`/空/未知 → JSON 400 `invalid_scope`；`cursor` 忽略；错误仅 `empty_query`/`invalid_query`/`invalid_scope`；HEAD 成功 NDJSON 头 + `Content-Length: 0` 不扫描、错误 JSON 400 头；方法矩阵/真实 `_search` 文件优先/多根/日志脱敏不变。删除分页 JSON、`hasMore`/`nextCursor`、`v2` 游标、`invalid_cursor`、`scope=all`、`MAX_FILES_SCANNED=5000`、`TIME_BUDGET_MS=3000`、`MAX_RESULT_FILES=50`、`partial`、`cursor.rs`。
 - **内容范围 = 行级流式**：每条匹配行一个 hit `{kind:"line",path,line,text 完整物理行,href,locate}`；`text` 去行尾 `\r`、保留缩进/空白、不 trim/不截断；walk 顺序（每层文件名字典序）、文件内行号升序、命中即发；`href` 未超 `--max-preview` 为 `#L<n>C<start>-<end>`（首次命中、Markdown/HTML/XHTML `?raw=1`），超限为普通文件页（无 `?raw=1`/无 `#L`）、`locate:false`（打开文件不定位；轻量源码页保持现状，不新增锚点/不“返回不支持”）；`--max-preview=0` 仍定位。名称范围不变（file/dir 项、全树排名后连续发）。

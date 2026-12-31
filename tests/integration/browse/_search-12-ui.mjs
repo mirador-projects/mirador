@@ -8,6 +8,7 @@ import {
   installSearchProbe,
   overlayClosed,
   overlayOpen,
+  pressEnter,
   pressEscape,
   readSearchProbe,
   realClick,
@@ -71,7 +72,7 @@ export async function runBrw12Ui(t, ctx) {
         nameView.summary.includes('个文件'),
       ], ['找到 4 个结果', '名称', 2, 2, 4, 0, 0, 0, 0, 0, 4, [
         '打开 fixture 的上级目录', '打开 tests/fixtures 的上级目录', '打开 fixture/readme.md 所在目录', '打开 tests/fixtures/a.txt 所在目录',
-      ], 'gs-opt-1', '打开 fixture 的上级目录', 'gs-opt-1', 44, 176, '176px', true, 4, 0, '↑↓ 选择 · Enter 定位 · Esc 关闭', false, false]);
+      ], '', '', '', 44, 176, '176px', true, 4, 0, '↑↓ 选择 · Enter 定位 · Esc 关闭', false, false]);
       t.eq('BRW-12 name-scope directory rows carry folder icons, trailing slashes, parent hrefs, data-gs-path and highlighted names', [await dirRows(page), await page.evaluate(`Array.from(document.querySelectorAll('.gs-name-row .gs-file-path mark')).map((m) => m.textContent)`)], [[['fixture', 'fixture/', '打开 fixture 的上级目录', '/'], ['tests/fixtures', 'tests/fixtures/', '打开 tests/fixtures 的上级目录', '/tests/']], ['fixture', 'fixture', 'fixture', 'fixture']]);
       t.eq('BRW-12 name rows keep hrefs and data-gs-path for all file rows', nameRows.map((row) => [row.className, row.href, row.dataGsPath, row.icon]), [
         ['gs-item gs-name-row gs-dir', '/', 'fixture', 'folder'],
@@ -121,7 +122,7 @@ export async function runBrw12Ui(t, ctx) {
         contentView.flatRows, contentView.nameRows, contentView.dirRows, contentView.fileRows, contentView.groups,
         contentView.lines, contentView.expands, contentView.optionCount, contentView.selectedId, contentView.selectedLabel,
         contentView.active, contentView.footText, contentView.listHeight, contentView.rowH, contentWindow.matches, contentWindow.total,
-      ], ['找到 2 条匹配', '内容', '搜索文件内容', '搜索文件内容', 'fixture', 'gs-input', 2, 0, 0, 0, 0, 0, 0, 2, 'gs-opt-1', '打开 notes.md 第 1 行', 'gs-opt-1', '↑↓ 选择 · Enter 打开 · Esc 关闭', 88, 44, true, 2]);
+      ], ['找到 2 条匹配', '内容', '搜索文件内容', '搜索文件内容', 'fixture', 'gs-input', 2, 0, 0, 0, 0, 0, 0, 2, '', '', '', '↑↓ 选择 · Enter 打开 · Esc 关闭', 88, 44, true, 2]);
       t.eq('BRW-12 content scope finds fixture in notes.md and tests/fixtures/a.txt as flat line rows with source hrefs', [
         contentRows.map((row) => [row.label, row.title, row.href, row.fileName, row.lineNumber, row.snippetText, row.marks]),
       ], [[
@@ -194,11 +195,11 @@ export async function runBrw12Ui(t, ctx) {
       await page.waitFor(`document.querySelector('.gs-more-wrap')?.hidden === true`, 3000);
       const rightState = await viewSnapshot(page);
       const rightRows = await rowsSnapshot(page);
-      t.eq('BRW-12 ArrowRight on the name tab switches to 内容, keeps the query and returns focus to the combobox, clearing the temporary min-height after done', [keyRight, rightState.inputPlaceholder, rightState.value, rightState.selectedLabel, rightState.active, rightState.min, rightRows.map((row) => row.label)], [true, '搜索文件内容', 'fixture', '打开 notes.md 第 1 行', 'gs-opt-1', '', ['打开 notes.md 第 1 行', '打开 tests/fixtures/a.txt 第 1 行']]);
+      t.eq('BRW-12 ArrowRight on the name tab switches to 内容, keeps the query and returns focus to the combobox, clearing the temporary min-height after done', [keyRight, rightState.inputPlaceholder, rightState.value, rightState.selectedLabel, rightState.active, rightState.min, rightRows.map((row) => row.label), rightState.selectedId], [true, '搜索文件内容', 'fixture', '', '', '', ['打开 notes.md 第 1 行', '打开 tests/fixtures/a.txt 第 1 行'], '']);
       await page.evaluate(`document.getElementById('gs-tab-content').focus()`);
       await sendKey(page, 'ArrowLeft', 'ArrowLeft', 37);
       const keyLeft = await page.waitFor(`document.querySelector('.gs-tab.is-active')?.textContent === '名称' && document.activeElement?.id === 'gs-input' && document.querySelector('.gs-summary')?.textContent === '找到 4 个结果'`, 5000);
-      t.eq('BRW-12 ArrowLeft on the content tab switches back to 名称 and returns focus to the combobox', [keyLeft, await activeId(page), await activeTab(page), (await viewSnapshot(page)).selectedLabel], [true, 'gs-opt-1', '名称', '打开 fixture 的上级目录']);
+      t.eq('BRW-12 ArrowLeft on the content tab switches back to 名称 and returns focus to the combobox (no auto-selection after the scope switch)', [keyLeft, await activeId(page), await activeTab(page), (await viewSnapshot(page)).selectedLabel, (await viewSnapshot(page)).selectedId], [true, '', '名称', '', '']);
 
       // ---------- Empty query switching only changes the per-scope copy and sends no request ----------
       await typeSearchQuery(page, '');
@@ -234,11 +235,24 @@ export async function runBrw12Ui(t, ctx) {
       const routeRows = await rowsSnapshot(page);
       const routeWindow = await windowCheck(page);
       const routeProbe = await readSearchProbe(page);
-      t.eq('BRW-12 reopening after a route change restores the name-scope data record (windowed rows, selection) without a new request', [
+      t.eq('BRW-12 reopening after a route change restores the name-scope data record (windowed rows, no synthetic selection) without a new request', [
         routeRestore.value, routeRestore.activeTab, routeRows.map((row) => row.label), routeRestore.dirRows, routeRestore.fileRows,
-        routeRestore.focus, routeRestore.wrapHidden, routeWindow.matches, routeWindow.total, routeWindow.selectedInDom,
+        routeRestore.focus, routeRestore.wrapHidden, routeRestore.selectedId, routeRestore.active,
+        routeWindow.matches, routeWindow.total, routeWindow.selectedIndex, routeWindow.selectedInDom,
         routeProbe.calls.length === callsBeforeRoute,
-      ], ['fixture', '名称', ['打开 fixture 的上级目录', '打开 tests/fixtures 的上级目录', '打开 fixture/readme.md 所在目录', '打开 tests/fixtures/a.txt 所在目录'], 2, 2, 'gs-input', true, true, 4, true, true]);
+      ], ['fixture', '名称', ['打开 fixture 的上级目录', '打开 tests/fixtures 的上级目录', '打开 fixture/readme.md 所在目录', '打开 tests/fixtures/a.txt 所在目录'], 2, 2, 'gs-input', true, '', '', true, 4, -1, false, true]);
+      const callsBeforeRestoredEnter = (await readSearchProbe(page)).calls.length;
+      await pressEnter(page);
+      await page.waitFor(`(window.__searchProbe?.calls.length || 0) === ${callsBeforeRestoredEnter + 1}`, 3000);
+      await waitSummary(page, '找到 4 个结果');
+      await waitRows(page, '.gs-name-row', 4, 3000);
+      await settle(page);
+      const restoredEnter = await viewSnapshot(page);
+      t.eq('BRW-12 Enter on a restored name record re-runs the search (no open/navigation) and clears the selection', [
+        await page.evaluate(`location.pathname`), await page.evaluate(`Boolean(document.querySelector('[data-gs-overlay]'))`),
+        restoredEnter.value, restoredEnter.summary, restoredEnter.selectedId, restoredEnter.active,
+        (await readSearchProbe(page)).calls.length,
+      ], ['/notes.md', true, 'fixture', '找到 4 个结果', '', '', callsBeforeRestoredEnter + 1]);
       await pressEscape(page);
       await overlayClosed(page);
     });

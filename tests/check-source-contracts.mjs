@@ -481,8 +481,8 @@ check('BRW-10', 'client windows both scopes with fixed 44px/48px rows, data snap
     expect(view.includes(needle), `web/src/global-search/view.ts 缺少窗口化/行高事实 ${needle}`);
   }
   for (const needle of [
-    '.gs-flat-list { --gs-flat-row-h: 44px; }',
-    '.gs-flat-list { --gs-flat-row-h: 48px; }',
+    '--gs-flat-row-h: 44px;',
+    '--gs-flat-row-h: 48px;',
     '.gs-flat-row {',
     '.gs-name-row {',
     'flex: 0 0 auto',
@@ -500,6 +500,41 @@ check('BRW-10', 'client windows both scopes with fixed 44px/48px rows, data snap
   // Both scopes restore from data snapshots (windowed DOM cannot rebuild innerHTML).
   expect(client.includes('rows:') && client.includes('items:') && client.includes('scrollTop:') && client.includes('phase'), 'index.ts 缺少数据快照（rows/items/scrollTop/phase）');
   expect(!/\.innerHTML\s*=/.test(client + view), '搜索记录/行渲染不得依赖 innerHTML 赋值（窗口化 DOM 由数据快照重建）');
+});
+check('BRW-10', 'content rows keep three fixed table-like columns (snippet flexible, filename/line fixed on desktop and mobile)', () => {
+  const css = read('web/src/styles/search.css');
+  for (const needle of [
+    '--gs-flat-file-col: 220px;',
+    '--gs-flat-line-col: 56px;',
+    '--gs-flat-col-gap: 16px;',
+    '--gs-flat-file-col: 104px;',
+    '--gs-flat-line-col: 40px;',
+    '--gs-flat-col-gap: 8px;',
+    'grid-template-columns: minmax(0, 1fr) var(--gs-flat-file-col) var(--gs-flat-line-col);',
+    'column-gap: var(--gs-flat-col-gap);',
+  ]) {
+    expect(css.includes(needle), `web/src/styles/search.css 缺少固定三列布局 ${needle}`);
+  }
+  const meta = css.match(/\.gs-flat-row \.gs-meta \{([^}]*)\}/)?.[1] ?? '';
+  expect(meta.includes('display: contents;'), '.gs-flat-row .gs-meta 必须 display: contents，让文件名与行号各自占固定网格列');
+  expect(css.includes('.gs-flat-row .gs-file-name {') && css.includes('text-overflow: ellipsis;'), '文件名必须在固定列内省略，不得挤占片段列');
+});
+check('BRW-10', 'Enter submits the current query unless ↑/↓ explicitly selected a row; hits never auto-select', () => {
+  const client = read('web/src/global-search/index.ts');
+  for (const needle of [
+    'explicitSelection: boolean;',
+    'session.explicitSelection = true;',
+    'session.explicitSelection = false;',
+    'const option = current && session.explicitSelection && session.selected >= 0',
+  ]) {
+    expect(client.includes(needle), `web/src/global-search/index.ts 缺少显式选中/Enter 语义 ${needle}`);
+  }
+  expect(!client.includes('if (session.selected < 0) syncSelection(session, 0);'), 'hit 到达不得自动选中首条，否则 Enter 会跳页而不是搜索');
+  const enter = client.match(/function onInputKeydown\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  expect(enter.includes("if (event.key === 'Enter')"), '输入框 Enter 分支必须位于方向键/空结果提前返回之前');
+  expect(enter.indexOf("if (event.key === 'Enter')") < enter.indexOf('if (!view || view.total === 0) return;'), 'Enter 必须在无结果/防抖期间也能触发搜索');
+  expect(enter.includes('startRequest(session, query, true);'), '无显式选中时 Enter 必须立即触发当前查询的搜索');
+  expect(enter.includes("event.key === 'ArrowDown' || event.key === 'ArrowUp'") && enter.indexOf("session.explicitSelection = true;") > enter.indexOf("event.key === 'ArrowDown' || event.key === 'ArrowUp'"), '只有 ↑/↓ 才能设置显式选中');
 });
 
 // ---------------------------------------------------------------------------

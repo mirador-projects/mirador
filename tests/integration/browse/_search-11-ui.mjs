@@ -17,6 +17,7 @@ import {
   releaseProbeAll,
   resetProbeConfig,
   rowsSnapshot,
+  sendKey,
   setProbeConfig,
   typeSearchQuery,
   viewSnapshot,
@@ -88,7 +89,7 @@ export async function runBrw11Ui(t, ctx) {
         await page.evaluate(`Array.from(document.querySelectorAll('.gs-dir mark')).map((m) => m.textContent)`),
         docsRows.slice(3).map((row) => [row.className, row.icon, row.dataGsPath, row.label]),
         view.selectedId, view.selectedLabel, view.active,
-      ], [['docs', 'docs', 'docs'], [['gs-item gs-name-row gs-file', 'draft', 'docs/guide.md', '打开 docs/guide.md 所在目录'], ['gs-item gs-name-row gs-file', 'draft', 'docs/features/a.txt', '打开 docs/features/a.txt 所在目录']], 'gs-opt-1', '打开 docs 的上级目录', 'gs-opt-1']);
+      ], [['docs', 'docs', 'docs'], [['gs-item gs-name-row gs-file', 'draft', 'docs/guide.md', '打开 docs/guide.md 所在目录'], ['gs-item gs-name-row gs-file', 'draft', 'docs/features/a.txt', '打开 docs/features/a.txt 所在目录']], '', '', '']);
 
       // ---------- Click a root-level directory hit: parent directory + centered highlight ----------
       await clickDir(page, 'docs');
@@ -149,6 +150,20 @@ export async function runBrw11Ui(t, ctx) {
       await typeSearchQuery(page, 'docs');
       await waitSummary(page, '找到 5 个结果');
       await waitRows(page, '.gs-dir', 3, 3000);
+      const noSelection = await activeLabel(page);
+      const callsBeforeNoSelectionEnter = (await readSearchProbe(page)).calls.length;
+      await pressEnter(page);
+      await page.waitFor(`(window.__searchProbe?.calls.length || 0) === ${callsBeforeNoSelectionEnter + 1}`, 3000);
+      await waitSummary(page, '找到 5 个结果');
+      await waitRows(page, '.gs-dir', 3, 3000);
+      const afterNoSelectionEnter = await page.evaluate(`(() => ({ path: location.pathname, overlay: Boolean(document.querySelector('[data-gs-overlay]')), active: document.querySelector('.gs-list [aria-selected="true"]')?.id || '', selectedCount: document.querySelectorAll('.gs-list [aria-selected="true"]').length }))()`);
+      t.eq('BRW-11 Enter without an explicit selection re-runs the name search instead of opening the first directory row', [
+        noSelection, afterNoSelectionEnter.path, afterNoSelectionEnter.overlay, afterNoSelectionEnter.active,
+        afterNoSelectionEnter.selectedCount, (await readSearchProbe(page)).calls.length,
+      ], ['', '/top.md', true, '', 0, callsBeforeNoSelectionEnter + 1]);
+      await page.evaluate(`document.getElementById('gs-input').focus()`);
+      await sendKey(page, 'ArrowDown', 'ArrowDown', 40);
+      await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-1'`, 2000);
       const selectedBefore = await activeLabel(page);
       await pressEnter(page);
       const keyJump = await page.waitFor(`location.pathname === '/' && !document.querySelector('[data-gs-overlay]') && document.documentElement.dataset.appReady === '1' && ${rowInViewExpr('docs')}`, 8000);
@@ -242,12 +257,12 @@ export async function runBrw11Ui(t, ctx) {
       await waitWindowStable(page);
       const bottomWindow = await windowCheck(page);
       const bottomRows = await rowsSnapshot(page);
-      t.eq('BRW-11 scrolling the 55-directory list to the bottom re-windows the last folder rows and keeps the selected row in the DOM', [
+      t.eq('BRW-11 scrolling the 55-directory list to the bottom re-windows the last folder rows with no selected row in the DOM', [
         bottomWindow.matches, bottomWindow.total, bottomWindow.selectedOutside, bottomWindow.selectedInDom,
         bottomRows[bottomRows.length - 1].label, bottomRows[bottomRows.length - 1].id,
         bottomRows[bottomRows.length - 1].dataGsPath === 'm-54',
         rowLabels(bottomRows).includes('打开 m-00 的上级目录'),
-      ], [true, 55, true, true, '打开 m-54 的上级目录', 'gs-opt-55', true, true]);
+      ], [true, 55, false, false, '打开 m-54 的上级目录', 'gs-opt-55', true, false]);
     });
 
     // ---------- Mobile: directory rows stay inside the sheet at 390px with 48px rows ----------

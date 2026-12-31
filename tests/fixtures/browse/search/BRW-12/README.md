@@ -6,7 +6,7 @@
 - **内容范围**（行级；按 walk 发现顺序、文件内行号升序、命中即发）：搜 `fixture` → `notes.md` 第 1 行（`fixture 只在内容里。`，`/notes.md?raw=1#L1C1-7`）、`tests/fixtures/a.txt` 第 1 行（`fixture 内容。`，`/tests/fixtures/a.txt#L1C1-7`）共 **2 条行级匹配**，完成摘要「找到 2 条匹配」；**不含**目录行、文件头、`fixture/readme.md`（内容不含）与 `docs/guide.md`。搜 `内容关键词` → `docs/guide.md` 第 1 行（`内容关键词在这里。`，`/docs/guide.md?raw=1#L1C1-5`），摘要「找到 1 条匹配」；名称范围无结果。
 - **没有 `all` 兼容模式**：`scope=all`（及空/未知）→ 400 JSON `invalid_scope`；请求缺省 `scope` 时按 `name` 处理；`cursor` 被忽略，响应无 `items`/`hasMore`/`nextCursor`/`partial`/页大小/偏移；查询长度无上限（无 `query_too_long`）。
 
-单元/HTTP/压测还在临时目录中动态生成：单元/HTTP 的 55 个文件名/内容（名称与内容全量流一次返回、无分页/游标）、120 行级命中、多根前缀与 `scope` 错误、`--max-preview` 小阈值下的 `locate:false` 内容行；`tests/perf-search.mjs` 的 `many` 5,200 文件行级流（无自动停、`progress` 每 500 普通文件、耗时曲线/中断/内存）；浏览器流式 UI 的切范围（「已找到 0 条匹配」+ 固定 loading 行 + 临时 `min-height`、中止旧流、清 `min-height`）、内容 flat 行与窗口化、记录按数据快照恢复（`rows`/`items` + 选中 + `scrollTop` + 阶段）、追加不顶/底部固定行/失败整体重试；不提交大文件或生成物。
+单元/HTTP/压测还在临时目录中动态生成：单元/HTTP 的 55 个文件名/内容（名称与内容全量流一次返回、无分页/游标）、120 行级命中、多根前缀与 `scope` 错误、`--max-preview` 小阈值下的 `locate:false` 内容行；`tests/perf-search.mjs` 的 `many` 5,200 文件行级流（无自动停、`progress` 每 500 普通文件、耗时曲线/中断/内存）；浏览器流式 UI 的切范围（「已找到 0 条匹配」+ 固定 loading 行 + 临时 `min-height`、中止旧流、清 `min-height`）、命中不自动选中与 Enter 语义（无显式选中立即重搜当前查询、`↑`/`↓` 选中后 Enter 打开、空查询无动作、恢复记录 `explicitSelection=false` 先 Enter 仍搜索、键盘提示文案不变）、内容 flat 行固定三列（桌面 220/56/16、移动 104/40/8；snippet `minmax(0,1fr)`、`.gs-meta display:contents`、文件名右对齐 ellipsis、行号右对齐 tabular）与窗口化、记录按数据快照恢复（`rows`/`items` + 选中 + `scrollTop` + 阶段）、追加不顶/底部固定行/失败整体重试；不提交大文件或生成物。
 
 运行：
 

@@ -191,7 +191,13 @@
   padding: 0;
   overflow-anchor: none;
 }
-.gs-flat-list { --gs-flat-row-h: 44px; }
+.gs-flat-list {
+  --gs-flat-row-h: 44px;
+  /* Three fixed table-like columns: snippet takes the rest, filename/line never reflow. */
+  --gs-flat-file-col: 220px;
+  --gs-flat-line-col: 56px;
+  --gs-flat-col-gap: 16px;
+}
 .gs-item {
   display: flex;
   align-items: center;
@@ -249,9 +255,9 @@
   right: 0;
   height: var(--gs-flat-row-h);
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) var(--gs-flat-file-col) var(--gs-flat-line-col);
   align-items: center;
-  column-gap: 20px;
+  column-gap: var(--gs-flat-col-gap);
   padding: 0 16px 0 18px;
   border-radius: 0;
   border-bottom: 1px solid var(--md-sys-color-outline-variant);
@@ -268,26 +274,32 @@
   line-height: 20px;
 }
 .gs-flat-row .gs-meta {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 10px;
+  /* Keep the span wrapper for DOM/ARIA structure; its children are the two
+     fixed grid columns so neither can squeeze the snippet column. */
+  display: contents;
+}
+.gs-flat-row .gs-file-name {
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
   color: var(--md-sys-color-on-surface-variant);
   font: var(--md-sys-typescale-body-small);
   line-height: 18px;
-  white-space: nowrap;
-}
-.gs-flat-row .gs-file-name {
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
   font-weight: 500;
 }
 .gs-flat-row .gs-line-number {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: right;
+  font: var(--md-sys-typescale-body-small);
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
   color: var(--md-sys-color-outline);
 }
-.gs-flat-row[aria-selected="true"] .gs-meta,
+.gs-flat-row[aria-selected="true"] .gs-file-name,
 .gs-flat-row[aria-selected="true"] .gs-line-number {
   color: var(--md-sys-color-on-secondary-container);
 }
@@ -299,10 +311,15 @@
 }
 .gs-flat-row mark { font-weight: 500; }
 @media (max-width: 600px) {
-  .gs-flat-list { --gs-flat-row-h: 48px; }
-  .gs-flat-row { column-gap: 10px; padding: 0 10px 0 12px; }
-  .gs-flat-row .gs-meta { font-size: 11px; gap: 5px; }
-  .gs-flat-row .gs-file-name { max-width: 112px; }
+  .gs-flat-list {
+    --gs-flat-row-h: 48px;
+    --gs-flat-file-col: 104px;
+    --gs-flat-line-col: 40px;
+    --gs-flat-col-gap: 8px;
+  }
+  .gs-flat-row { padding: 0 10px 0 12px; }
+  .gs-flat-row .gs-file-name,
+  .gs-flat-row .gs-line-number { font-size: 11px; }
 }
 
 /* ---- 固定底部状态行：流式搜索中显示 spinner +「正在搜索…」，失败时显示

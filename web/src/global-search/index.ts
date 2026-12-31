@@ -82,6 +82,8 @@ interface SearchSession {
   seq: number;
   view: ResultsView | null;
   selected: number;
+  /** True only after ↑/↓: Enter opens a row only when the user deliberately chose one. */
+  explicitSelection: boolean;
   closed: boolean;
   /** Trimmed query of the current stream / rendered results. */
   query: string;
@@ -145,6 +147,7 @@ function cancelRequest(session: SearchSession): void {
   session.seq += 1;
   releaseView(session);
   session.selected = -1;
+  session.explicitSelection = false;
   session.query = '';
   session.received = 0;
   session.state = 'empty';
@@ -176,6 +179,7 @@ function syncSelection(session: SearchSession, next: number): void {
   const input = session.shell.input;
   if (!view || view.total === 0) {
     session.selected = -1;
+    session.explicitSelection = false;
     input.removeAttribute('aria-activedescendant');
     return;
   }
@@ -223,11 +227,9 @@ async function runStream(session: SearchSession, query: string, seq: number): Pr
         }
         session.received += 1;
         appendStreamHit(view, event.item, session.received);
-        // Select the first arrived hit once so Enter opens the best result;
-        // later hits never move the selection or the scroll position. The
-        // selection flush renders the row synchronously so aria-activedescendant
-        // always points at an existing option.
-        if (session.selected < 0) syncSelection(session, 0);
+        // Hits never auto-select: the list starts with no active option and
+        // Enter runs the search. Only ↑/↓ moves the selection (and sets
+        // explicitSelection), after which Enter opens the chosen row.
         return;
       }
       if (event.type === 'error') throw new Error('search stream failed');
@@ -364,6 +366,27 @@ function onInput(session: SearchSession): void {
 
 function onInputKeydown(session: SearchSession, event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+  if (event.key === 'Enter') {
+    // Enter is the search action. It opens a result only when the user has
+    // explicitly chosen one with ↑/↓ (the chosen row is kept in the DOM even
+    // outside the visible slice). Without an explicit selection it starts the
+    // current query immediately, even while the debounce timer is pending.
+    const current = session.view;
+    const option = current && session.explicitSelection && session.selected >= 0
+      ? current.rowNodes.get(session.selected) ?? null
+      : null;
+    if (option) {
+      event.preventDefault();
+      option.click();
+      return;
+    }
+    const query = session.shell.input.value.trim();
+    if (query) {
+      event.preventDefault();
+      startRequest(session, query, true);
+    }
+    return;
+  }
   const view = session.view;
   if (!view || view.total === 0) return;
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -372,15 +395,8 @@ function onInputKeydown(session: SearchSession, event: KeyboardEvent): void {
     const next = session.selected < 0
       ? (down ? 0 : view.total - 1)
       : session.selected + (down ? 1 : -1);
+    session.explicitSelection = true;
     syncSelection(session, next);
-  } else if (event.key === 'Enter') {
-    // The selected row is kept in the DOM even when it is outside the visible
-    // slice, so Enter can always activate the current option.
-    const option = view.rowNodes.get(session.selected) ?? null;
-    if (option) {
-      event.preventDefault();
-      option.click();
-    }
   }
 }
 
@@ -477,6 +493,9 @@ function saveSnapshot(session: SearchSession): void {
  */
 function restoreSearch(session: SearchSession, saved: SavedSearch): void {
   const { shell } = session;
+  // A restored highlight is history, not a fresh choice: Enter searches until
+  // the user moves the selection with ↑/↓ in this session.
+  session.explicitSelection = false;
   session.scope = saved.scope;
   applyScope(shell, saved.scope);
   shell.input.value = saved.query;
@@ -529,6 +548,7 @@ function openSearch(): void {
     seq: 0,
     view: null,
     selected: -1,
+    explicitSelection: false,
     closed: false,
     query: '',
     received: 0,

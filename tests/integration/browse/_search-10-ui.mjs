@@ -129,10 +129,10 @@ async function mainFixture(t, ctx) {
         nameView.optionCount, nameView.nameRows, nameView.fileRows, nameView.dirRows, nameView.flatRows, nameView.groups,
         nameView.sections, nameView.lines, nameView.expands, nameView.caps, nameView.extras, nameView.footHidden, nameView.footText,
       ], ['找到 1 个结果', 'results', '名称', 44, 44, '44px', 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, false, '↑↓ 选择 · Enter 定位 · Esc 关闭']);
-      t.eq('BRW-10 the name row keeps id/href/aria-label/data-gs-path/icon/highlight and is selected first', [nameRows[0], nameView.selectedId, nameView.selectedLabel, nameView.active, nameView.listPosition, nameView.overflowAnchorBody, nameView.overflowAnchorList], [{
-        id: 'gs-opt-1', label: '打开 星舟-笔记.txt 所在目录', title: null, href: '/', className: 'gs-item gs-name-row gs-file', selected: 'true', top: '0px', rectTop: nameRows[0].rectTop, height: 44, snippetText: null, snippetMarkup: null, marks: [], fileName: null, lineNumber: null, pathText: '星舟-笔记.txt', icon: 'draft', dataGsPath: '星舟-笔记.txt', children: ['icon material-symbols-rounded gs-file-icon', 'gs-file-path'],
-      }, 'gs-opt-1', '打开 星舟-笔记.txt 所在目录', 'gs-opt-1', 'relative', 'none', 'none']);
-      t.eq('BRW-10 a small name result renders the full window at top (index 0 selected)', [nameWindow.matches, nameWindow.total, nameWindow.actual, nameWindow.selectedInDom, nameWindow.selectedOutside], [true, 1, [0], true, false]);
+      t.eq('BRW-10 the name row keeps id/href/aria-label/data-gs-path/icon/highlight and starts unselected (hits never auto-select)', [nameRows[0], nameView.selectedId, nameView.selectedLabel, nameView.active, nameView.listPosition, nameView.overflowAnchorBody, nameView.overflowAnchorList], [{
+        id: 'gs-opt-1', label: '打开 星舟-笔记.txt 所在目录', title: null, href: '/', className: 'gs-item gs-name-row gs-file', selected: 'false', top: '0px', rectTop: nameRows[0].rectTop, height: 44, snippetText: null, snippetMarkup: null, marks: [], fileName: null, lineNumber: null, pathText: '星舟-笔记.txt', icon: 'draft', dataGsPath: '星舟-笔记.txt', children: ['icon material-symbols-rounded gs-file-icon', 'gs-file-path'],
+      }, '', '', '', 'relative', 'none', 'none']);
+      t.eq('BRW-10 a small name result renders the full window at top with no selected row and no active option', [nameWindow.matches, nameWindow.total, nameWindow.actual, nameWindow.selectedIndex, nameWindow.selectedInDom, nameWindow.selectedOutside, await page.evaluate(`Boolean(document.querySelector('.gs-list [aria-selected="true"]'))`)], [true, 1, [0], -1, false, false, false]);
       t.eq('BRW-10 the name row highlights the matched name part', await page.evaluate(`Array.from(document.querySelectorAll('.gs-name-row .gs-file-path mark')).map((m) => m.textContent)`), ['星舟']);
 
       // ---------- Content scope: flat line-level rows ----------
@@ -147,7 +147,7 @@ async function mainFixture(t, ctx) {
         contentView.groups, contentView.sections, contentView.lines, contentView.expands, contentView.caps, contentView.extras,
         contentView.nameRows, contentView.fileRows, contentView.dirRows, contentView.selectedId, contentView.selectedLabel,
         contentView.active, contentView.footText, contentView.wrapHidden,
-      ], ['找到 10 条匹配', '内容', '搜索文件内容', '搜索文件内容', '星舟', 'gs-input', 44, 440, '440px', 10, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'gs-opt-1', '打开 .env 第 1 行', 'gs-opt-1', '↑↓ 选择 · Enter 打开 · Esc 关闭', true]);
+      ], ['找到 10 条匹配', '内容', '搜索文件内容', '搜索文件内容', '星舟', 'gs-input', 44, 440, '440px', 10, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, '', '', '', '↑↓ 选择 · Enter 打开 · Esc 关闭', true]);
       t.eq('BRW-10 content rows carry full-line hrefs, aria-label/title and the right-side file name + line number', [
         contentRows.map((row) => [row.id, row.className, row.label, row.title, row.href]),
         contentRows.map((row) => [row.fileName, row.lineNumber]),
@@ -168,7 +168,7 @@ async function mainFixture(t, ctx) {
         CONTENT_ROWS.map((row) => (row.path === 'page.html' ? ['星舟', '星舟'] : ['星舟'])),
         '<html><head><title><mark>星舟</mark></title></head><body><p><mark>星舟</mark> HTML 示例</p></body></html>',
       ]);
-      t.eq('BRW-10 the 10-line content window matches the viewport ±6 formula and the list is the only scroller', [contentWindow.matches, contentWindow.total, contentWindow.selectedInDom, contentWindow.ascending, contentView.listPosition, contentView.bodyOverflowY, contentView.overflowAnchorBody, contentView.overflowAnchorList], [true, 10, true, true, 'relative', 'auto', 'none', 'none']);
+      t.eq('BRW-10 the 10-line content window matches the viewport ±6 formula with no selected row, and the list is the only scroller', [contentWindow.matches, contentWindow.total, contentWindow.selectedIndex, contentWindow.selectedInDom, contentWindow.ascending, contentView.listPosition, contentView.bodyOverflowY, contentView.overflowAnchorBody, contentView.overflowAnchorList], [true, 10, -1, false, true, 'relative', 'auto', 'none', 'none']);
 
       // ---------- Display window: long line starts 24 chars before the first match and ends with … ----------
       await typeSearchQuery(page, 'ui-long-marker');
@@ -234,19 +234,21 @@ async function mainFixture(t, ctx) {
       await realClick(page, '[data-gs-retry]');
       await waitSummary(page, '找到 10 条匹配', 6000);
       await waitRows(page, '.gs-flat-row', 10, 4000);
-      t.eq('BRW-10 retry reuses the kept query and recovers to the 10 line results with focus in the combobox', [await page.evaluate(`document.getElementById('gs-input')?.value`), await focusId(page), await activeId(page)], ['星舟', 'gs-input', 'gs-opt-1']);
+      t.eq('BRW-10 retry reuses the kept query and recovers to the 10 line results with focus in the combobox and no selected row', [await page.evaluate(`document.getElementById('gs-input')?.value`), await focusId(page), await activeId(page), (await viewSnapshot(page)).selectedId, (await rowsSnapshot(page)).every((row) => row.selected === 'false')], ['星舟', 'gs-input', '', '', true]);
 
       // ---------- Keyboard selection: arrows move aria-activedescendant, wrap and keep focus in the input ----------
       await page.evaluate(`document.getElementById('gs-input').focus()`);
       const beforeDown = await activeId(page);
       await arrowDown(page);
       const afterDown = await page.evaluate(`(() => ({ active: document.getElementById('gs-input')?.getAttribute('aria-activedescendant'), selected: document.querySelector('.gs-list [aria-selected="true"]')?.id, label: document.querySelector('.gs-list [aria-selected="true"]')?.getAttribute('aria-label') }))()`);
+      await arrowDown(page);
+      const secondDown = await page.evaluate(`(() => ({ active: document.getElementById('gs-input')?.getAttribute('aria-activedescendant'), selected: document.querySelector('.gs-list [aria-selected="true"]')?.id, label: document.querySelector('.gs-list [aria-selected="true"]')?.getAttribute('aria-label') }))()`);
       await arrowUp(page);
       await arrowUp(page);
       const wrappedUp = await page.evaluate(`(() => ({ active: document.getElementById('gs-input')?.getAttribute('aria-activedescendant'), selected: document.querySelector('.gs-list [aria-selected="true"]')?.getAttribute('aria-label'), focus: document.activeElement?.id || '' }))()`);
       const wrapWindow = await windowCheck(page);
       await arrowDown(page);
-      t.eq('BRW-10 arrow keys move aria-activedescendant between flat rows while focus stays in the input (wrapping to the last row)', [beforeDown, afterDown.active, afterDown.selected, afterDown.label, wrappedUp.active, wrappedUp.selected, wrappedUp.focus, wrapWindow.matches, wrapWindow.selectedInDom, await activeId(page), await focusId(page)], ['gs-opt-1', 'gs-opt-2', 'gs-opt-2', '打开 .hidden/secret.md 第 3 行', 'gs-opt-10', '打开 中文 目录/说明.md 第 3 行', 'gs-input', true, true, 'gs-opt-1', 'gs-input']);
+      t.eq('BRW-10 ArrowDown from no selection selects row 0, arrows move aria-activedescendant while focus stays in the input and wrap at both ends', [beforeDown, afterDown.active, afterDown.selected, afterDown.label, secondDown.active, secondDown.selected, secondDown.label, wrappedUp.active, wrappedUp.selected, wrappedUp.focus, wrapWindow.matches, wrapWindow.selectedInDom, await activeId(page), await focusId(page)], ['', 'gs-opt-1', 'gs-opt-1', '打开 .env 第 1 行', 'gs-opt-2', 'gs-opt-2', '打开 .hidden/secret.md 第 3 行', 'gs-opt-10', '打开 中文 目录/说明.md 第 3 行', 'gs-input', true, true, 'gs-opt-1', 'gs-input']);
 
       // ---------- Click a content row: opens the source page at the matched line and highlights it ----------
       await realClick(page, 'a.gs-flat-row[aria-label="打开 docs/guide.md 第 5 行"]');

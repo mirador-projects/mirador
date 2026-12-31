@@ -138,7 +138,7 @@ async function streamingLifecycle(t, ctx) {
         one.wrapHidden, one.statusText, one.busy, one.listHeight, one.listInlineHeight, one.rowH,
         oneRows[0].label, oneRows[0].snippetText, oneRows[0].marks, oneRows[0].fileName, oneRows[0].lineNumber,
         oneWindow.matches, oneWindow.total, oneWindow.actual, oneWindow.selectedInDom,
-      ], ['已找到 1 条匹配', 1, 0, 1, ['gs-opt-1'], 'gs-opt-1', '打开 .env 第 1 行', 'gs-opt-1', false, '正在搜索…', 'true', 44, '44px', 44, '打开 .env 第 1 行', 'SAMPLE_SEARCH=星舟', ['星舟'], '.env', '1', true, 1, [0], true]);
+      ], ['已找到 1 条匹配', 1, 0, 1, ['gs-opt-1'], '', '', '', false, '正在搜索…', 'true', 44, '44px', 44, '打开 .env 第 1 行', 'SAMPLE_SEARCH=星舟', ['星舟'], '.env', '1', true, 1, [0], false]);
 
       await releaseProbeHits(page, 0, 1);
       await waitSummary(page, '已找到 2 条匹配');
@@ -150,7 +150,7 @@ async function streamingLifecycle(t, ctx) {
         rowLabels(twoRows), two.selectedId, two.active, two.scrollTop, two.summary, two.listHeight, two.listInlineHeight,
         twoWindow.matches, twoWindow.total, twoWindow.actual, two.rowIds,
       ].map((value) => value), [
-        CONTENT_ROWS.slice(0, 2).map((row) => row.label), 'gs-opt-1', 'gs-opt-1', 0, '已找到 2 条匹配', 88, '88px', true, 2, [0, 1], ['gs-opt-1', 'gs-opt-2'],
+        CONTENT_ROWS.slice(0, 2).map((row) => row.label), '', '', 0, '已找到 2 条匹配', 88, '88px', true, 2, [0, 1], ['gs-opt-1', 'gs-opt-2'],
       ]);
 
       await releaseProbeHits(page, 0, 5);
@@ -158,7 +158,8 @@ async function streamingLifecycle(t, ctx) {
       await waitRows(page, '.gs-flat-row', 7, 3000);
       const seven = await viewSnapshot(page);
       const sevenRows = await rowsSnapshot(page);
-      t.eq('BRW-10 streamed line hits keep walk/line order as 已找到 N 条匹配 grows to 7', [rowLabels(sevenRows), seven.summary, seven.selectedId, seven.active, seven.listHeight, seven.groups, seven.expands, seven.caps, (await windowCheck(page)).matches], [CONTENT_ROWS.slice(0, 7).map((row) => row.label), '已找到 7 条匹配', 'gs-opt-1', 'gs-opt-1', 308, 0, 0, 0, true]);
+      const sevenWindow = await windowCheck(page);
+      t.eq('BRW-10 streamed line hits keep walk/line order as 已找到 N 条匹配 grows to 7 with no auto-selection', [rowLabels(sevenRows), seven.summary, seven.selectedId, seven.active, seven.listHeight, seven.groups, seven.expands, seven.caps, sevenWindow.matches], [CONTENT_ROWS.slice(0, 7).map((row) => row.label), '已找到 7 条匹配', '', '', 308, 0, 0, 0, true]);
 
       await releaseProbeAll(page);
       await waitSummary(page, '找到 10 条匹配');
@@ -172,7 +173,7 @@ async function streamingLifecycle(t, ctx) {
         done.state, done.summary, done.flatRows, done.rowIds, rowLabels(doneRows), done.wrapHidden, done.statusHidden,
         done.retryHidden, done.busy, done.footHidden, done.selectedId, done.selectedLabel, done.spinner,
         done.hasStopButton, done.listHeight, done.listInlineHeight, doneWindow.matches, doneWindow.total,
-      ], ['results', '找到 10 条匹配', 10, Array.from({ length: 10 }, (_, i) => `gs-opt-${i + 1}`), CONTENT_ROWS.map((row) => row.label), true, true, true, '', false, 'gs-opt-1', '打开 .env 第 1 行', false, false, 440, '440px', true, 10]);
+      ], ['results', '找到 10 条匹配', 10, Array.from({ length: 10 }, (_, i) => `gs-opt-${i + 1}`), CONTENT_ROWS.map((row) => row.label), true, true, true, '', false, '', '', false, false, 440, '440px', true, 10]);
       t.eq('BRW-10 a naturally completed stream is not aborted and its reader is cancelled after done', [probeDone.aborts, probeDone.streams.length, probeDone.streams[0].aborted, probeDone.streams[0].cancelled, probeDone.streams[0].finished, probeDone.streams[0].hitsDelivered], [0, 1, false, true, true, 10]);
 
       // 0-hit content stream: only 已找到 0 条匹配 + loading row until done.
@@ -240,7 +241,7 @@ async function appendAndWindow(t, ctx) {
         initialWindow.count < 25, initial.wrapHidden, initial.busy,
       ], [44, 1100, '1100px', initialWindow.expected.length, initialWindow.expected.length, 0, 0, 0, initialWindow.expected.length, true, 25, initialWindow.expected, initialWindow.expected.map((i) => `gs-opt-${i + 1}`), true, true, false, 'true']);
 
-      await arrowDownTimes(page, 3);
+      await arrowDownTimes(page, 4);
       await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-4'`, 2000);
       const selected = await viewSnapshot(page);
       const rowsMid = await rowsSnapshot(page);
@@ -328,7 +329,7 @@ async function appendAndWindow(t, ctx) {
       await waitLatestHeld(page, 20);
       await waitSummary(page, '已找到 20 个结果');
       await page.waitFor(`document.querySelectorAll('.gs-name-row').length > 0`, 3000);
-      await arrowDownTimes(page, 5);
+      await arrowDownTimes(page, 6);
       await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-6'`, 2000);
       await scrollBodyTo(page, 100);
       const beforeInterruptedClose = await viewSnapshot(page);
@@ -390,7 +391,7 @@ async function appendAndWindow(t, ctx) {
         initialWindow.count < 60, initialWindow.count === initialWindow.expected.length,
       ], [44, 2640, '2640px', initialWindow.expected.length, 0, 0, 0, 0, true, 60, initialWindow.expected, '打开 contenthit-lines.txt 第 1 行', 'line 1 contenthit', ['contenthit'], 'contenthit-lines.txt', '1', true, true]);
 
-      await arrowDownTimes(page, 5);
+      await arrowDownTimes(page, 6);
       await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-6'`, 2000);
       await scrollBodyTo(page, 200);
       const midView = await viewSnapshot(page);
@@ -451,7 +452,7 @@ async function appendAndWindow(t, ctx) {
       await waitStreamCount(page, 2);
       await waitLatestHeld(page, 60);
       await waitSummary(page, '已找到 60 条匹配');
-      await arrowDownTimes(page, 5);
+      await arrowDownTimes(page, 6);
       await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-6'`, 2000);
       await scrollBodyTo(page, 180);
       const beforeInterrupted = await viewSnapshot(page);
@@ -486,7 +487,7 @@ async function appendAndWindow(t, ctx) {
       await typeSearchQuery(page, 'contenthit');
       await waitStreamCount(page, 3);
       await waitSummary(page, '找到 120 条匹配', 6000);
-      await arrowDownTimes(page, 6);
+      await arrowDownTimes(page, 7);
       await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-7'`, 2000);
       await scrollBodyTo(page, 500);
       const beforeCompleted = await viewSnapshot(page);
@@ -546,7 +547,7 @@ async function interruptionRestore(t, ctx) {
         escRestored.state, escRestored.summary, rowLabels(escRows), escRestored.value, escRestored.activeTab,
         escRestored.wrapHidden, escRestored.busy, escRestored.selectedId, escRestored.active, escRestored.focus,
         escRestored.footHidden, (await readSearchProbe(page)).calls.length,
-      ], ['results', '已找到 3 条匹配', CONTENT_ROWS.slice(0, 3).map((row) => row.label), '星舟', '内容', true, '', 'gs-opt-1', 'gs-opt-1', 'gs-input', false, 1]);
+      ], ['results', '已找到 3 条匹配', CONTENT_ROWS.slice(0, 3).map((row) => row.label), '星舟', '内容', true, '', '', '', 'gs-input', false, 1]);
       await releaseProbeAll(page);
       await settle(page);
       t.eq('BRW-10 an aborted content stream appends no late hits to the restored list', [(await viewSnapshot(page)).summary, (await rowsSnapshot(page)).length, (await readSearchProbe(page)).calls.length], ['已找到 3 条匹配', 3, 1]);
@@ -563,7 +564,7 @@ async function interruptionRestore(t, ctx) {
       await waitStreamCount(page, 2);
       await waitLatestHeld(page, 4);
       await waitSummary(page, '已找到 4 条匹配');
-      await arrowDownTimes(page, 1);
+      await arrowDownTimes(page, 2);
       await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-2'`, 2000);
       const backdropBefore = await viewSnapshot(page);
       const backdropProbe = await readSearchProbe(page);
@@ -632,6 +633,8 @@ async function interruptionRestore(t, ctx) {
       await typeSearchQuery(page, '星舟');
       await waitLatestHeld(page, 1);
       await waitSummary(page, '已找到 1 条匹配');
+      await arrowDownTimes(page, 1);
+      await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-1'`, 2000);
       const enterBefore = await viewSnapshot(page);
       const enterProbeBefore = await readSearchProbe(page);
       await pressEnter(page);
@@ -703,7 +706,7 @@ async function failureRetry(t, ctx) {
       await page.waitFor(`document.querySelector('.gs-more-wrap')?.hidden === true`, 3000);
       const retryDone = await viewSnapshot(page);
       const retryDoneRows = await rowsSnapshot(page);
-      t.eq('BRW-10 the retried stream completes to the full 10 content lines with no duplicates', [retryDone.summary, rowLabels(retryDoneRows), retryDone.wrapHidden, retryDone.busy, retryDone.selectedId, retryDone.state], ['找到 10 条匹配', CONTENT_ROWS.map((row) => row.label), true, '', 'gs-opt-1', 'results']);
+      t.eq('BRW-10 the retried stream completes to the full 10 content lines with no duplicates and no auto-selection', [retryDone.summary, rowLabels(retryDoneRows), retryDone.wrapHidden, retryDone.busy, retryDone.selectedId, retryDone.state], ['找到 10 条匹配', CONTENT_ROWS.map((row) => row.label), true, '', '', 'results']);
 
       // --- Partial failure after 4 hits: missing done (stream truncated) ---
       await resetProbeConfig(page);
@@ -762,7 +765,7 @@ async function failureRetry(t, ctx) {
       t.eq('BRW-10 after retrying a partial failure the list has exactly the 10 fresh rows (old 4 not merged)', [
         rowLabels(partialRetryDoneRows), partialRetryDone.summary, partialRetryDone.wrapHidden, partialRetryDone.busy,
         partialRetryDone.selectedId, partialRetryDone.listHeight,
-      ], [CONTENT_ROWS.map((row) => row.label), '找到 10 条匹配', true, '', 'gs-opt-1', 440]);
+      ], [CONTENT_ROWS.map((row) => row.label), '找到 10 条匹配', true, '', '', 440]);
 
       // --- Partial failure via a protocol error event after 2 real hits ---
       await resetProbeConfig(page);
@@ -782,7 +785,7 @@ async function failureRetry(t, ctx) {
       await waitSummary(page, '找到 10 条匹配', 6000);
       await waitRows(page, '.gs-flat-row', 10, 4000);
       const errorEventDone = await viewSnapshot(page);
-      t.eq('BRW-10 retrying after an error event completes with the 10 fresh rows', [rowLabels(await rowsSnapshot(page)), errorEventDone.wrapHidden, errorEventDone.busy, errorEventDone.selectedId], [CONTENT_ROWS.map((row) => row.label), true, '', 'gs-opt-1']);
+      t.eq('BRW-10 retrying after an error event completes with the 10 fresh rows', [rowLabels(await rowsSnapshot(page)), errorEventDone.wrapHidden, errorEventDone.busy, errorEventDone.selectedId], [CONTENT_ROWS.map((row) => row.label), true, '', '']);
 
       // --- Partial failure via a network error after 2 real hits ---
       await resetProbeConfig(page);
@@ -800,7 +803,7 @@ async function failureRetry(t, ctx) {
       await waitSummary(page, '找到 10 条匹配', 6000);
       await waitRows(page, '.gs-flat-row', 10, 4000);
       const networkDone = await viewSnapshot(page);
-      t.eq('BRW-10 retrying after a network error completes with the 10 fresh rows and hides the bottom row', [rowLabels(await rowsSnapshot(page)), networkDone.wrapHidden, networkDone.busy, networkDone.selectedId, networkDone.hasStopButton, networkDone.hasContinueButton], [CONTENT_ROWS.map((row) => row.label), true, '', 'gs-opt-1', false, false]);
+      t.eq('BRW-10 retrying after a network error completes with the 10 fresh rows and hides the bottom row', [rowLabels(await rowsSnapshot(page)), networkDone.wrapHidden, networkDone.busy, networkDone.selectedId, networkDone.hasStopButton, networkDone.hasContinueButton], [CONTENT_ROWS.map((row) => row.label), true, '', '', false, false]);
     });
   });
 }
@@ -845,7 +848,11 @@ async function locateFalseOpenMode(t, ctx) {
         [['needle'], ['needle'], ['needle'], ['needle'], ['needle'], ['needle']],
         6, 0, 0, 0,
       ]);
-      t.eq('BRW-10 the first (locate:false) row is selected and Enter opens its ordinary file page without a hash or locate highlight', [view.selectedId, view.selectedLabel, view.active], ['gs-opt-1', '打开 big/deep.txt（仅打开文件）', 'gs-opt-1']);
+      t.eq('BRW-10 the first (locate:false) row starts unselected (hits never auto-select)', [view.selectedId, view.selectedLabel, view.active], ['', '', '']);
+      await arrowDownTimes(page, 1);
+      await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-1'`, 2000);
+      const selectedRow = await viewSnapshot(page);
+      t.eq('BRW-10 ArrowDown explicitly selects the locate:false first row before Enter opens it', [selectedRow.selectedId, selectedRow.selectedLabel, selectedRow.active], ['gs-opt-1', '打开 big/deep.txt（仅打开文件）', 'gs-opt-1']);
       await pressEnter(page);
       await overlayClosed(page);
       const enterOpen = await page.waitFor(`location.pathname === '/big/deep.txt' && location.search === '' && location.hash === '' && document.documentElement.dataset.appReady === '1'`, 8000);
@@ -941,18 +948,21 @@ async function domScale(t, ctx) {
       const midView = await viewSnapshot(page);
       const midWindow = await windowCheck(page);
       const midRows = await rowsSnapshot(page);
-      t.eq('BRW-10 scrolling into the middle of 2,400 lines re-windows around the viewport and keeps the selected row in the DOM', [
-        midWindow.matches, midWindow.total, midWindow.selectedOutside, midWindow.selectedInDom,
-        midRows[0].id, midRows[0].label, midRows.find((row) => row.id === 'gs-opt-301')?.label,
-        midRows[midRows.length - 1].id === `gs-opt-${midWindow.max + 1}`, midView.scrollTop,
-      ], [true, 2400, true, true, 'gs-opt-1', '打开 scale-000.txt 第 1 行', '打开 scale-015.txt 第 1 行', true, 300 * 44]);
+      t.eq('BRW-10 scrolling into the middle of 2,400 lines re-windows around the viewport with no selected row in the DOM', [
+        midWindow.matches, midWindow.total, midWindow.selectedIndex, midWindow.selectedOutside, midWindow.selectedInDom,
+        midRows[0].id === `gs-opt-${midWindow.min + 1}`,
+        midRows[0].label === `打开 scale-${String(Math.floor(midWindow.min / 20)).padStart(3, '0')}.txt 第 ${(midWindow.min % 20) + 1} 行`,
+        midRows.find((row) => row.id === 'gs-opt-301')?.label,
+        midRows.some((row) => row.id === 'gs-opt-1'),
+        midView.scrollTop,
+      ], [true, 2400, -1, false, false, true, true, '打开 scale-015.txt 第 1 行', false, 300 * 44]);
       await scrollBodyToBottom(page);
       const endWindow = await windowCheck(page);
       const endRows = await rowsSnapshot(page);
-      t.eq('BRW-10 scrolling to the bottom shows the last line row (scale-119.txt line 20) while keeping the selected row in the DOM', [
-        endWindow.matches, endWindow.total, endWindow.selectedInDom, endRows[endRows.length - 1].id,
+      t.eq('BRW-10 scrolling to the bottom shows the last line row (scale-119.txt line 20) with no selected row kept in the DOM', [
+        endWindow.matches, endWindow.total, endWindow.selectedIndex, endWindow.selectedInDom, endRows[endRows.length - 1].id,
         endRows[endRows.length - 1].label, endRows[endRows.length - 1].snippetText,
-      ], [true, 2400, true, 'gs-opt-2400', '打开 scale-119.txt 第 20 行', 'scale needle 119-19']);
+      ], [true, 2400, -1, false, 'gs-opt-2400', '打开 scale-119.txt 第 20 行', 'scale needle 119-19']);
 
       // Name scope broad results (120 file rows) are windowed as well.
       await realClick(page, ".gs-tab[data-gs-scope='name']");
@@ -966,16 +976,16 @@ async function domScale(t, ctx) {
       t.eq('BRW-10 120 name hits render only the viewport ±6 name-row window with list height 120 × 44', [
         nameTop.listHeight, nameTop.listInlineHeight, nameTop.nameRows, nameTop.fileRows, nameTop.groups, nameTop.sections,
         nameTopWindow.matches, nameTopWindow.total, nameTopWindow.count, nameTop.selectedId,
-      ], [5280, '5280px', nameTopWindow.expected.length, nameTopWindow.expected.length, 0, 0, true, 120, nameTopWindow.expected.length, 'gs-opt-1']);
+      ], [5280, '5280px', nameTopWindow.expected.length, nameTopWindow.expected.length, 0, 0, true, 120, nameTopWindow.expected.length, '']);
       await scrollBodyToBottom(page);
       const nameBottom = await viewSnapshot(page);
       const nameBottomWindow = await windowCheck(page);
       const nameBottomRows = await rowsSnapshot(page);
-      t.eq('BRW-10 scrolling the broad name list to the bottom re-windows the last file rows and keeps the selected row in the DOM', [
+      t.eq('BRW-10 scrolling the broad name list to the bottom re-windows the last file rows with no selected row in the DOM', [
         nameBottomWindow.matches, nameBottomWindow.total, nameBottomWindow.selectedOutside, nameBottomWindow.selectedInDom,
         nameBottomRows[nameBottomRows.length - 1].label, nameBottomRows[nameBottomRows.length - 1].id,
         rowLabels(nameBottomRows).includes('打开 scale-000.txt 所在目录'), nameBottom.selectedId,
-      ], [true, 120, true, true, '打开 scale-119.txt 所在目录', 'gs-opt-120', true, 'gs-opt-1']);
+      ], [true, 120, false, false, '打开 scale-119.txt 所在目录', 'gs-opt-120', false, '']);
     });
   });
 }
@@ -1018,7 +1028,303 @@ async function mobileStreaming(t, ctx) {
       ], ['results', '找到 10 条匹配', 48, 480, '480px', 10, true, 390, 390, false]);
       await realClick(page, '[data-gs-close]');
       t.eq('BRW-10 mobile close button dismisses the streaming-capable sheet', await overlayClosed(page), true);
-    }, { width: 390, height: 844 });
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Enter semantics: hits never auto-select; Enter searches (immediately during
+// debounce / after done / on a restored record), and opens a row only after an
+// explicit ↑/↓ selection. Empty-query Enter does nothing.
+// ---------------------------------------------------------------------------
+async function enterSemantics(t, ctx) {
+  const root = ctx.fixtureRoot;
+  await withServer({ root, unitName: 'brw10-enter' }, async (server) => {
+    await ctx.withPage(async (page) => {
+      await openSearchAt(page, server, '/docs/guide.md');
+      // Empty query Enter: no action.
+      await pressEnter(page);
+      await settle(page);
+      const emptyEnter = await viewSnapshot(page);
+      const emptyProbe = await readSearchProbe(page);
+      t.eq('BRW-10 Enter on an empty query does nothing (no request, no navigation, stays in the empty state)', [
+        emptyEnter.state, emptyEnter.value, emptyEnter.focus, emptyProbe.calls.length,
+        await page.evaluate(`location.pathname`), await page.evaluate(`Boolean(document.querySelector('[data-gs-overlay]'))`),
+      ], ['empty', '', 'gs-input', 0, '/docs/guide.md', true]);
+
+      // Enter during the 300ms debounce starts the search immediately.
+      await realClick(page, ".gs-tab[data-gs-scope='content']");
+      await resultsStateIs(page, 'empty', 2000);
+      await setProbeConfig(page, { holdAfterHits: 0 });
+      await typeSearchQuery(page, '星舟');
+      const beforeEnterCalls = await page.evaluate(`window.__searchProbe.calls.length`);
+      await pressEnter(page);
+      const rightAfterEnterCalls = await page.evaluate(`window.__searchProbe.calls.length`);
+      await waitLatestHeld(page, 0);
+      const debounceEnter = await viewSnapshot(page);
+      t.eq('BRW-10 Enter during the debounce starts the search immediately (request fires before the 300ms timer, no navigation)', [
+        beforeEnterCalls, rightAfterEnterCalls, debounceEnter.state, debounceEnter.summary, debounceEnter.inputAriaExpanded,
+        await page.evaluate(`location.pathname`), await page.evaluate(`Boolean(document.querySelector('[data-gs-overlay]'))`),
+      ], [0, 1, 'results', '已找到 0 条匹配', 'true', '/docs/guide.md', true]);
+      await resetProbeConfig(page);
+      await releaseProbeAll(page);
+      await waitSummary(page, '找到 10 条匹配');
+      await waitRows(page, '.gs-flat-row', 10, 4000);
+      await settle(page);
+      const done = await viewSnapshot(page);
+      t.eq('BRW-10 after the Enter-started search completes the rows are shown with no auto-selection', [
+        done.summary, done.selectedId, done.selectedLabel, done.active,
+        (await rowsSnapshot(page)).every((row) => row.selected === 'false'),
+      ], ['找到 10 条匹配', '', '', '', true]);
+
+      // Enter without an explicit selection re-runs the same query (calls + 1, no navigation).
+      await setProbeConfig(page, { holdAfterHits: 0 });
+      const callsBeforeReenter = (await readSearchProbe(page)).calls.length;
+      await pressEnter(page);
+      await page.waitFor(`(window.__searchProbe?.calls.length || 0) === ${callsBeforeReenter + 1}`, 3000);
+      await waitStreamCount(page, 2);
+      await waitLatestHeld(page, 0);
+      await waitSummary(page, '已找到 0 条匹配');
+      const reenterStreaming = await viewSnapshot(page);
+      const reenterProbe = await readSearchProbe(page);
+      t.eq('BRW-10 Enter with no explicit selection re-runs the current query from scratch (calls + 1, list cleared, no navigation)', [
+        reenterStreaming.state, reenterStreaming.summary, reenterStreaming.flatRows, reenterStreaming.selectedId,
+        reenterStreaming.active, await page.evaluate(`location.pathname`),
+        await page.evaluate(`Boolean(document.querySelector('[data-gs-overlay]'))`),
+        reenterProbe.calls.length, reenterProbe.calls[1].q, reenterProbe.calls[1].scope,
+        reenterProbe.calls[0].q === reenterProbe.calls[1].q && reenterProbe.calls[0].scope === reenterProbe.calls[1].scope,
+      ], ['results', '已找到 0 条匹配', 0, '', '', '/docs/guide.md', true, 2, '星舟', 'content', true]);
+      await resetProbeConfig(page);
+      await releaseProbeAll(page);
+      await waitSummary(page, '找到 10 条匹配');
+      await waitRows(page, '.gs-flat-row', 10, 4000);
+      await settle(page);
+
+      // ArrowDown from -1 selects row 0; Enter then opens that row.
+      await page.evaluate(`document.getElementById('gs-input').focus()`);
+      await arrowDownTimes(page, 1);
+      await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-1'`, 2000);
+      const selected = await viewSnapshot(page);
+      t.eq('BRW-10 ArrowDown from no selection selects row 0 (gs-opt-1)', [selected.selectedId, selected.selectedLabel, selected.active], ['gs-opt-1', '打开 .env 第 1 行', 'gs-opt-1']);
+      await pressEnter(page);
+      await overlayClosed(page);
+      const opened = await page.waitFor(`location.pathname === '/.env' && location.hash === '#L1C15-16' && document.documentElement.dataset.appReady === '1'`, 8000);
+      t.eq('BRW-10 ArrowDown followed by Enter opens the explicitly selected content row', opened, true);
+
+      // Restored record keeps the highlighted row + aria-activedescendant, but Enter still searches.
+      await reopenSearch(page);
+      await waitSummary(page, '找到 10 条匹配');
+      await waitRows(page, '.gs-flat-row', 10, 4000);
+      await settle(page);
+      const restored = await viewSnapshot(page);
+      t.eq('BRW-10 a restored content record shows its saved selected row and aria-activedescendant', [restored.selectedId, restored.selectedLabel, restored.active], ['gs-opt-1', '打开 .env 第 1 行', 'gs-opt-1']);
+      const callsBeforeRestoredEnter = (await readSearchProbe(page)).calls.length;
+      await pressEnter(page);
+      await page.waitFor(`(window.__searchProbe?.calls.length || 0) === ${callsBeforeRestoredEnter + 1}`, 3000);
+      await waitStreamCount(page, 3);
+      await waitSummary(page, '找到 10 条匹配');
+      await waitRows(page, '.gs-flat-row', 10, 4000);
+      await settle(page);
+      const restoredEnter = await viewSnapshot(page);
+      t.eq('BRW-10 Enter on a restored record still re-runs the search (restored highlight is not an explicit selection)', [
+        await page.evaluate(`location.pathname`), await page.evaluate(`Boolean(document.querySelector('[data-gs-overlay]'))`),
+        restoredEnter.value, restoredEnter.summary, restoredEnter.selectedId, restoredEnter.active,
+        (await readSearchProbe(page)).calls.length,
+      ], ['/.env', true, '星舟', '找到 10 条匹配', '', '', callsBeforeRestoredEnter + 1]);
+
+      // ArrowUp from -1 (fresh results, no selection) selects the last row.
+      await page.evaluate(`document.getElementById('gs-input').focus()`);
+      const beforeUp = await page.evaluate(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') || ''`);
+      await sendKey(page, 'ArrowUp', 'ArrowUp', 38);
+      await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-10'`, 2000);
+      const upFromNone = await viewSnapshot(page);
+      const upWindow = await windowCheck(page);
+      t.eq('BRW-10 ArrowUp from no selection selects the last row (gs-opt-10) and keeps it in the DOM', [beforeUp, upFromNone.selectedId, upFromNone.selectedLabel, upFromNone.active, upWindow.matches, upWindow.selectedIndex, upWindow.selectedInDom], ['', 'gs-opt-10', '打开 中文 目录/说明.md 第 3 行', 'gs-opt-10', true, 9, true]);
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Fixed three-column content layout: snippet 1fr + file column + line column
+// with fixed gaps/padding (desktop 220/56/16, mobile 104/40/8). Column widths
+// and boundaries stay identical across different file-name lengths and line
+// numbers 1/250/1000, long names ellipsize with the full path in title, and
+// selection never changes column geometry.
+// ---------------------------------------------------------------------------
+async function columnLayout(t, ctx) {
+  const root = join(ctx.fixtureTempDir, 'brw10-columns');
+  await mkdir(root, { recursive: true });
+  const longName = 'this-is-a-very-long-file-name-that-must-ellipsize-in-the-fixed-file-column.txt';
+  const aLines = Array.from({ length: 250 }, (_, index) => (index === 0 ? 'colhit alpha one' : index === 249 ? 'colhit alpha 250' : `filler a ${index + 1}`));
+  const bLines = Array.from({ length: 1000 }, (_, index) => (index === 0 ? 'colhit bravo one' : index === 999 ? 'colhit bravo 1000' : `filler b ${index + 1}`));
+  await writeFile(join(root, 'a.txt'), aLines.join('\n') + '\n');
+  await writeFile(join(root, 'b.txt'), bLines.join('\n') + '\n');
+  await writeFile(join(root, longName), 'colhit long file name\n');
+  const columnMetrics = (page) => page.evaluate(`(() => {
+    const list = document.querySelector('.gs-list');
+    const cs = getComputedStyle(list);
+    const rows = Array.from(document.querySelectorAll('.gs-flat-row'));
+    const rect = (el) => { const r = el.getBoundingClientRect(); return { left: +r.left.toFixed(2), right: +r.right.toFixed(2), width: +r.width.toFixed(2), top: +r.top.toFixed(2), bottom: +r.bottom.toFixed(2), height: +r.height.toFixed(2) }; };
+    const data = rows.map((row) => {
+      const style = getComputedStyle(row);
+      const snippet = row.querySelector('.gs-snippet');
+      const meta = row.querySelector('.gs-meta');
+      const file = row.querySelector('.gs-file-name');
+      const line = row.querySelector('.gs-line-number');
+      const fileStyle = getComputedStyle(file);
+      const lineStyle = getComputedStyle(line);
+      return {
+        id: row.id, label: row.getAttribute('aria-label'), title: row.getAttribute('title'), selected: row.getAttribute('aria-selected'),
+        row: rect(row), grid: style.gridTemplateColumns, gap: style.columnGap, padL: style.paddingLeft, padR: style.paddingRight, height: style.height,
+        snippet: rect(snippet), file: rect(file), line: rect(line),
+        metaDisplay: meta ? getComputedStyle(meta).display : null,
+        fileText: file.textContent, fileAlign: fileStyle.textAlign, lineAlign: lineStyle.textAlign,
+        fileOverflow: fileStyle.overflow, fileEllipsis: fileStyle.textOverflow, fileWhiteSpace: fileStyle.whiteSpace,
+        fileScrollWidth: file.scrollWidth, fileClientWidth: file.clientWidth,
+        lineText: line.textContent, lineWhiteSpace: lineStyle.whiteSpace, lineOverflow: lineStyle.overflow,
+        lineScrollWidth: line.scrollWidth, lineClientWidth: line.clientWidth,
+      };
+    });
+    return {
+      rowH: cs.getPropertyValue('--gs-flat-row-h').trim(), fileCol: cs.getPropertyValue('--gs-flat-file-col').trim(),
+      lineCol: cs.getPropertyValue('--gs-flat-line-col').trim(), colGap: cs.getPropertyValue('--gs-flat-col-gap').trim(),
+      rows: data, scrollWidth: document.documentElement.scrollWidth, innerWidth,
+      bodyOverflow: document.querySelector('.gs-body').scrollWidth > document.querySelector('.gs-body').clientWidth + 1,
+      listOverflow: list.scrollWidth > list.clientWidth + 1,
+    };
+  })()`);
+  const spread = (values) => Math.max(...values) - Math.min(...values);
+  const close = (left, right, tolerance = 0.6) => Math.abs(left - right) <= tolerance;
+  const pxTokens = (grid) => (grid.match(/-?\d+(?:\.\d+)?px/g) || []);
+  const fixedColumns = (metrics) => metrics.rows.map((row) => pxTokens(row.grid).slice(-2));
+  await withServer({ root, unitName: 'brw10-columns' }, async (server) => {
+    await ctx.withPage(async (page) => {
+      await openSearchAt(page, server, '/');
+      await realClick(page, ".gs-tab[data-gs-scope='content']");
+      await typeSearchQuery(page, 'colhit');
+      await waitSummary(page, '找到 5 条匹配');
+      await waitRows(page, '.gs-flat-row', 5, 4000);
+      await settle(page);
+      await waitWindowStable(page);
+      const m = await columnMetrics(page);
+      const labels = [
+        '打开 a.txt 第 1 行', '打开 a.txt 第 250 行', '打开 b.txt 第 1 行', '打开 b.txt 第 1000 行', `打开 ${longName} 第 1 行`,
+      ];
+      const sizes = m.rows.map((row) => row.snippet.width);
+      const expectedSnippet = m.rows[0].row.width - 18 - 16 - 16 * 2 - 220 - 56;
+      t.eq('BRW-10 desktop content rows use fixed 220px file / 56px line columns with a 16px gap and 18/16 padding (44px row height)', [
+        m.rowH, m.fileCol, m.lineCol, m.colGap,
+        m.rows.map((row) => row.row.height),
+        fixedColumns(m).every((columns) => columns.length === 2),
+        fixedColumns(m).map((columns) => columns[0]),
+        fixedColumns(m).map((columns) => columns[1]),
+        m.rows.map((row) => row.gap),
+        m.rows.map((row) => row.padL),
+        m.rows.map((row) => row.padR),
+        m.rows.map((row) => row.metaDisplay),
+      ], [
+        '44px', '220px', '56px', '16px',
+        Array(5).fill(44), true, Array(5).fill('220px'), Array(5).fill('56px'),
+        Array(5).fill('16px'), Array(5).fill('18px'), Array(5).fill('16px'), Array(5).fill('contents'),
+      ]);
+      t.eq('BRW-10 the snippet column has the same width for different file-name lengths and line numbers (1/250/1000)', [
+        m.rows.map((row) => row.id),
+        m.rows.map((row) => row.label),
+        m.rows.map((row) => row.lineText),
+        m.rows.map((row) => row.fileText),
+        spread(sizes) <= 0.5,
+        sizes.every((width) => width > 0 && close(width, expectedSnippet)),
+        m.rows.map((row) => row.file.width),
+        m.rows.map((row) => row.line.width),
+      ], [
+        ['gs-opt-1', 'gs-opt-2', 'gs-opt-3', 'gs-opt-4', 'gs-opt-5'],
+        labels,
+        ['1', '250', '1', '1000', '1'],
+        ['a.txt', 'a.txt', 'b.txt', 'b.txt', longName],
+        true, true, Array(5).fill(220), Array(5).fill(56),
+      ]);
+      t.eq('BRW-10 column boundaries are identical across rows: snippet | 16 | file 220 | 16 | line 56 | 16 padding, right-aligned file/line', [
+        m.rows.every((row) => close(row.snippet.left, row.row.left + 18)),
+        m.rows.every((row) => close(row.snippet.right + 16, row.file.left)),
+        m.rows.every((row) => close(row.file.right + 16, row.line.left)),
+        m.rows.every((row) => close(row.line.right, row.row.right - 16)),
+        spread(m.rows.map((row) => row.file.left)) <= 0.5,
+        spread(m.rows.map((row) => row.line.left)) <= 0.5,
+        m.rows.map((row) => row.fileAlign),
+        m.rows.map((row) => row.lineAlign),
+        m.rows.map((row) => row.fileWhiteSpace),
+        m.rows.map((row) => row.lineWhiteSpace),
+      ], [
+        true, true, true, true, true, true,
+        Array(5).fill('right'), Array(5).fill('right'), Array(5).fill('nowrap'), Array(5).fill('nowrap'),
+      ]);
+      t.eq('BRW-10 long file names use ellipsis in the fixed 220px column while the row title keeps the full path; line numbers 1/250/1000 fit', [
+        m.rows[4].fileOverflow, m.rows[4].fileEllipsis,
+        m.rows[4].fileScrollWidth > m.rows[4].fileClientWidth,
+        m.rows[4].title, m.rows[4].label,
+        m.rows.every((row) => row.lineScrollWidth <= row.lineClientWidth + 1),
+        m.rows[3].lineText,
+      ], [
+        'hidden', 'ellipsis', true, longName, labels[4], true, '1000',
+      ]);
+      t.eq('BRW-10 content rows start unselected; selecting one row does not change any column width or boundary', [
+        m.rows.every((row) => row.selected === 'false'),
+        await page.evaluate(`document.querySelectorAll('.gs-flat-row [aria-selected="true"]').length + document.querySelectorAll('.gs-flat-row[aria-selected="true"]').length`),
+      ], [true, 0]);
+      await arrowDownTimes(page, 1);
+      await page.waitFor(`document.getElementById('gs-input')?.getAttribute('aria-activedescendant') === 'gs-opt-1'`, 2000);
+      await settle(page);
+      const selectedMetrics = await columnMetrics(page);
+      const geometry = (metrics) => metrics.rows.map((row) => [row.id, row.snippet.left, row.snippet.width, row.file.left, row.file.width, row.line.left, row.line.width, row.row.height, row.grid]);
+      t.eq('BRW-10 selection changes only the selected style: columns, boundaries and snippet widths stay identical', [
+        selectedMetrics.rows[0].selected,
+        selectedMetrics.rows.slice(1).every((row) => row.selected === 'false'),
+        JSON.stringify(geometry(selectedMetrics)) === JSON.stringify(geometry(m)),
+        spread(selectedMetrics.rows.map((row) => row.snippet.width)) <= 0.5,
+      ], ['true', true, true, true]);
+
+      // Mobile (≤600px): 104/40/8 fixed columns, 48px rows, 12/10 padding, no horizontal overflow.
+      await page.setViewport(390, 844);
+      await page.waitFor(`innerWidth === 390`, 2000);
+      await settle(page);
+      await waitWindowStable(page);
+      const mobile = await columnMetrics(page);
+      const mobileSizes = mobile.rows.map((row) => row.snippet.width);
+      const mobileExpectedSnippet = mobile.rows[0].row.width - 12 - 10 - 8 * 2 - 104 - 40;
+      t.eq('BRW-10 at 390px content rows use 48px rows and fixed 104px file / 40px line columns with an 8px gap and 12/10 padding', [
+        mobile.rowH, mobile.fileCol, mobile.lineCol, mobile.colGap,
+        mobile.rows.map((row) => row.row.height),
+        fixedColumns(mobile).length === 5 && fixedColumns(mobile).every((columns) => columns.length === 2),
+        fixedColumns(mobile).map((columns) => columns[0]),
+        fixedColumns(mobile).map((columns) => columns[1]),
+        mobile.rows.map((row) => row.gap),
+        mobile.rows.map((row) => row.padL),
+        mobile.rows.map((row) => row.padR),
+        mobile.rows.map((row) => row.file.width),
+        mobile.rows.map((row) => row.line.width),
+      ], [
+        '48px', '104px', '40px', '8px',
+        Array(5).fill(48), true, Array(5).fill('104px'), Array(5).fill('40px'),
+        Array(5).fill('8px'), Array(5).fill('12px'), Array(5).fill('10px'),
+        Array(5).fill(104), Array(5).fill(40),
+      ]);
+      t.eq('BRW-10 at 390px the snippet column stays equal across rows, long names still ellipsize, line numbers fit and nothing overflows horizontally', [
+        spread(mobileSizes) <= 0.5,
+        mobileSizes.every((width) => width > 0 && close(width, mobileExpectedSnippet)),
+        mobile.rows.every((row) => close(row.snippet.left, row.row.left + 12)),
+        mobile.rows.every((row) => close(row.snippet.right + 8, row.file.left)),
+        mobile.rows.every((row) => close(row.file.right + 8, row.line.left)),
+        mobile.rows.every((row) => close(row.line.right, row.row.right - 10)),
+        mobile.rows[4].fileScrollWidth > mobile.rows[4].fileClientWidth,
+        mobile.rows.every((row) => row.lineScrollWidth <= row.lineClientWidth + 1),
+        mobile.rows.every((row) => row.row.right <= mobile.innerWidth + 0.5 && row.row.left >= -0.5),
+        mobile.scrollWidth, mobile.innerWidth, mobile.bodyOverflow, mobile.listOverflow,
+        mobile.rows[4].title,
+      ], [
+        true, true, true, true, true, true, true, true, true,
+        390, 390, false, false, longName,
+      ]);
+    });
   });
 }
 
@@ -1030,4 +1336,6 @@ export async function runBrw10Stream(t, ctx) {
   await locateFalseOpenMode(t, ctx);
   await domScale(t, ctx);
   await mobileStreaming(t, ctx);
+  await enterSemantics(t, ctx);
+  await columnLayout(t, ctx);
 }

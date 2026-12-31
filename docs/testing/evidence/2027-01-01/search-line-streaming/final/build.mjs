@@ -30,7 +30,7 @@ const j = (value) => JSON.stringify(value);
 const data = {};
 
 // ---------- fixture facts (kept in sync with buildMainRoot/buildOverRoot) ----------
-const MAIN_FILE_COUNT = 336;
+const MAIN_FILE_COUNT = 338;
 const NEEDLE_HITS = 60;
 const BULK_HITS = 3000;
 const MANY_HITS = 260;
@@ -39,6 +39,10 @@ const BIG_FILLER_LINES = 28000;
 const BIG_LONG_LINE_NO = 1 + BIG_FILLER_LINES + 1; // 28002
 const BIG_LONG_TEXT_LEN = 300 + 'bigtoken'.length + 400; // 708
 const LONG_QUERY = 'longquery-' + 'z'.repeat(120); // 130 chars (> old 100 limit)
+const COL_SHORT_NAME = 'a-short-name.txt';
+const COL_LONG_NAME = 'very-long-file-name-that-should-truncate-with-ellipsis-in-the-fixed-file-column.txt';
+const COL_LINE_NOS = [1, 250, 1000];
+const COL_HITS = 4;
 const LONG_QUERY_LINE = 'prefix ' + LONG_QUERY + ' suffix';
 const EXPECTED_NAME_ORDER_HEAD = ['dir:result', 'file:result-001.txt', 'file:result-002.txt', 'file:result-003.txt'];
 const EXPECTED_NAME_ORDER_TAIL = ['dir:result-archive', 'file:result-archive/log.txt', 'file:result/summary.txt'];
@@ -74,6 +78,11 @@ async function buildMainRoot(root) {
   for (let i = 1; i <= BIG_FILLER_LINES; i += 1) big.push('filler-line-' + String(i).padStart(6, '0') + ' ' + 'x'.repeat(60));
   big.push('p'.repeat(300) + 'bigtoken' + 'q'.repeat(400));
   await writeFile(join(root, 'large', 'big-above-2m.txt'), big.join('\n') + '\n', 'utf8');
+  // Fixed three-column checks: short vs long file name + line numbers 1/250/1000.
+  const shortLines = [];
+  for (let i = 1; i <= 1000; i += 1) shortLines.push(COL_LINE_NOS.includes(i) ? 'coltoken at line ' + i : 'plain column filler line ' + i);
+  await writeFile(join(root, COL_SHORT_NAME), shortLines.join('\n') + '\n', 'utf8');
+  await writeFile(join(root, COL_LONG_NAME), 'coltoken long file name line\n', 'utf8');
   // 300 result-*.txt files + result/ + result-archive/ for name-scope windowing (304 name hits).
   const jobs = [];
   for (let i = 1; i <= 300; i += 1) jobs.push(writeFile(join(root, 'result-' + String(i).padStart(3, '0') + '.txt'), 'plain file ' + i + '\n', 'utf8'));
@@ -497,15 +506,16 @@ async function contentStreamingScenario() {
     const s3 = await snap(page);
     await shot(page, '01-content-flat-streaming.png');
     const r0 = s3.rows[0]; const r1 = s3.rows[1]; const r2 = s3.rows[2];
-    check('content flat stream: 已找到 3 条匹配, one row per matched line with left snippet (mark) + right file name/line number, 44px rows with 1px separator, no groups/expand/stop/whole-block loading',
+    check('content flat stream: 已找到 3 条匹配, one row per matched line with left snippet (mark) + right file name/line number, 44px rows with 1px separator, no groups/expand/stop/whole-block loading, and no default selection',
       s3.state === 'results' && s3.summary === '已找到 3 条匹配' && s3.rowCount === 3 && s3.rowH === 44 && s3.listClass.includes('gs-flat-list')
         && JSON.stringify(s3.rows.map((row) => row.index)) === '[0,1,2]' && s3.rows.every((row) => row.isFlat && !row.isName && row.h === 44 && row.borderBottom === '1px')
         && s3.rows.every((row, i) => row.id === 'gs-opt-' + (i + 1) && row.topStyle === (i * 44) + 'px')
         && r0.snippetText === 'needle first line of a-01.txt' && JSON.stringify(r0.snippetMarks) === '["needle"]' && r0.fileName === 'a-01.txt' && r0.lineNumber === '1' && r0.hasMeta && r0.hasSnippet
-        && r0.ariaLabel === '打开 a-01.txt 第 1 行' && r0.title === 'a-01.txt' && r0.href === '/a-01.txt#L1C1-6' && r0.selected === 'true'
+        && r0.ariaLabel === '打开 a-01.txt 第 1 行' && r0.title === 'a-01.txt' && r0.href === '/a-01.txt#L1C1-6' && r0.selected === 'false'
+        && s3.rows.every((row) => row.selected === 'false')
         && r1.snippetText === 'needle second line of a-01.txt' && r1.fileName === 'a-01.txt' && r1.lineNumber === '2' && r1.href === '/a-01.txt#L2C1-6'
         && r2.snippetText === 'needle first line of a-02.txt' && r2.fileName === 'a-02.txt' && r2.lineNumber === '1' && r2.href === '/a-02.txt#L1C1-6'
-        && s3.selectedId === 'gs-opt-1' && s3.active === 'gs-opt-1' && s3.selectedIdx === 0
+        && s3.selectedId === null && s3.active === null && s3.selectedIdx === -1
         && s3.oldClasses.groups === 0 && s3.oldClasses.sections === 0 && s3.oldClasses.lines === 0 && s3.oldClasses.expand === 0 && s3.oldClasses.cap === 0
         && s3.paginationCopy === false && s3.stopButtons === 0 && s3.stopAttrs === 0 && s3.inputMaxLength === null
         && s3.stateBlocks === 0 && s3.loadingBlocks === 0 && s3.overlayOpen === true && s3.footHidden === false && s3.footText === '↑↓ 选择 · Enter 打开 · Esc 关闭'
@@ -519,15 +529,15 @@ async function contentStreamingScenario() {
         && s3.bodyBusy === 'true' && s3.resultsBusy === null && s3.bodyRect.height > 100 && moreOrder,
       { moreHidden: s3.moreHidden, moreStatusHidden: s3.moreStatusHidden, moreStatusText: s3.moreStatusText, spinner: s3.spinner, retryHidden: s3.retryHidden, moreVisibleButtons: s3.moreVisibleButtons, bodyBusy: s3.bodyBusy, resultsBusy: s3.resultsBusy, bodyRect: s3.bodyRect, moreRect: s3.moreRect, footRect: s3.footRect, moreInResults: s3.moreInResults, bodyAfterMore: s3.bodyAfterMore, moreBeforeFoot: s3.moreBeforeFoot });
 
-    // count grows 3 -> 6 while rows append in order; selection stays on the first row
+    // count grows 3 -> 6 while rows append in order; no row is auto-selected
     await page.evaluate('window.__flow.advanceTo(6)');
     await mustWait(page, 'window.__flow.brief().requests[0]?.paused === true && window.__flow.brief().requests[0]?.deliveredHits === 6', 'paused after 6 hits', 8000);
     await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 6 条匹配" && document.querySelectorAll(".gs-list [role=option]").length === 6', 'summary 已找到 6 条匹配');
     await settle(page);
     const s6 = await snap(page);
     await shot(page, '02-content-flat-6.png');
-    check('content stream grows 已找到 3 → 已找到 6 条匹配; rows append in walk/line order and the first row stays selected at scrollTop 0',
-      s6.summary === '已找到 6 条匹配' && s6.rowCount === 6 && s6.selectedId === 'gs-opt-1' && s6.active === 'gs-opt-1' && s6.scrollTop === 0
+    check('content stream grows 已找到 3 → 已找到 6 条匹配; rows append in walk/line order at scrollTop 0 and no hit auto-selects (selectedId/aria-activedescendant stay empty)',
+      s6.summary === '已找到 6 条匹配' && s6.rowCount === 6 && s6.selectedId === null && s6.active === null && s6.scrollTop === 0 && s6.rows.every((row) => row.selected === 'false')
         && JSON.stringify(s6.rows.map((row) => row.ariaLabel)) === JSON.stringify(['打开 a-01.txt 第 1 行', '打开 a-01.txt 第 2 行', '打开 a-02.txt 第 1 行', '打开 a-02.txt 第 2 行', '打开 a-03.txt 第 1 行', '打开 a-03.txt 第 2 行'])
         && s6.listHeight === '264px',
       { summary: s6.summary, rows: s6.rows.map((row) => row.ariaLabel), selectedId: s6.selectedId, active: s6.active, scrollTop: s6.scrollTop, listHeight: s6.listHeight });
@@ -541,7 +551,7 @@ async function contentStreamingScenario() {
     await sleep(160);
     await settle(page);
     const scrolled = await snap(page);
-    const scrolledWindow = windowCheck(scrolled, 40, 0);
+    const scrolledWindow = windowCheck(scrolled, 40, -1);
     await shot(page, '03-append-scrolled-40.png');
     await page.evaluate('window.__flow.advanceTo(50)');
     await mustWait(page, 'window.__flow.brief().requests[0]?.paused === true && window.__flow.brief().requests[0]?.deliveredHits === 50', 'paused after 50 hits', 8000);
@@ -551,30 +561,29 @@ async function contentStreamingScenario() {
     await shot(page, '04-append-after-50-same-scroll.png');
     const sameRows = scrolled.rowCount === after.rowCount && scrolled.rows.every((row, i) => row.id === after.rows[i].id && row.topStyle === after.rows[i].topStyle && Math.abs(row.rectTop - after.rows[i].rectTop) <= 0.5 && row.selected === after.rows[i].selected);
     check('append (40 → 50 hits): scrollTop stays 260, rendered rows/ids/positions and selection are untouched, list height + summary grow, loading row does not move',
-      scrolled.scrollTop > 0 && scrolled.scrollTop === after.scrollTop && scrolled.selectedId === after.selectedId && scrolled.selectedId === 'gs-opt-1'
-        && sameRows && scrolledWindow.ok && windowCheck(after, 50, 0).ok
+      scrolled.scrollTop > 0 && scrolled.scrollTop === after.scrollTop && scrolled.selectedId === null && after.selectedId === null && scrolled.active === null && after.active === null
+        && sameRows && scrolledWindow.ok && windowCheck(after, 50, -1).ok
         && scrolled.listHeight === (40 * 44) + 'px' && after.listHeight === (50 * 44) + 'px' && after.scrollHeight > scrolled.scrollHeight
         && Math.abs(after.moreRect.top - scrolled.moreRect.top) <= 0.5 && Math.abs(after.moreRect.bottom - scrolled.moreRect.bottom) <= 0.5
         && after.summary === '已找到 50 条匹配' && after.moreHidden === false && after.moreStatusText === '正在搜索…',
       { scrollTop: { scrolled: scrolled.scrollTop, after: after.scrollTop }, selected: { scrolled: scrolled.selectedId, after: after.selectedId }, rowCount: { scrolled: scrolled.rowCount, after: after.rowCount }, sameRows, scrolledWindow: scrolledWindow.expected, listHeight: { scrolled: scrolled.listHeight, after: after.listHeight }, scrollHeight: { scrolled: scrolled.scrollHeight, after: after.scrollHeight }, loadingRect: { scrolled: scrolled.moreRect, after: after.moreRect }, summary: after.summary, rects: after.rows.map((row) => ({ id: row.id, top: row.rectTop })) });
 
-    // scroll to bottom: newly appended rows 41..50 are revealed, selected row 0 stays in DOM (outside the window)
+    // scroll to bottom: newly appended rows 41..50 are revealed; there is no default selection
     await page.evaluate('(() => { const b = document.querySelector(".gs-body"); b.scrollTop = b.scrollHeight; })()');
     await settle(page, 120);
     await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-50]"))', 'last appended row gs-opt-50 rendered');
     await sleep(120);
     await settle(page);
     const bottom = await snap(page);
-    const bottomWindow = windowCheck(bottom, 50, 0);
+    const bottomWindow = windowCheck(bottom, 50, -1);
     await shot(page, '05-append-scrolled-to-new.png');
     const lastRow = bottom.rows.find((row) => row.id === 'gs-opt-50');
-    const selectedKept = bottom.rows.find((row) => row.id === 'gs-opt-1');
-    check('append: scrolling down reveals the new rows at the end (gs-opt-50 = a-25.txt line 2); selected row 0 stays rendered and aria-selected while off-screen',
+    check('append: scrolling down reveals the new rows at the end (gs-opt-50 = a-25.txt line 2); window is viewport ±6 only and no row is selected by default',
       bottomWindow.ok && bottom.scrollTop > scrolled.scrollTop && lastRow && lastRow.index === 49 && lastRow.ariaLabel === '打开 a-25.txt 第 2 行'
-        && lastRow.fileName === 'a-25.txt' && lastRow.lineNumber === '2' && selectedKept && selectedKept.selected === 'true' && selectedKept.id === 'gs-opt-1'
-        && bottom.selectedId === 'gs-opt-1' && bottom.active === 'gs-opt-1'
+        && lastRow.fileName === 'a-25.txt' && lastRow.lineNumber === '2' && bottom.rowCount === bottomWindow.expected.indices.length
+        && bottom.selectedId === null && bottom.active === null && bottom.rows.every((row) => row.selected === 'false') && !bottom.rows.some((row) => row.id === 'gs-opt-1')
         && Math.abs(bottom.moreRect.top - scrolled.moreRect.top) <= 0.5,
-      { scrollTop: bottom.scrollTop, scrollHeight: bottom.scrollHeight, clientHeight: bottom.clientHeight, window: bottomWindow, lastRow: lastRow && { id: lastRow.id, index: lastRow.index, label: lastRow.ariaLabel, file: lastRow.fileName, line: lastRow.lineNumber }, selectedKept: selectedKept && { id: selectedKept.id, selected: selectedKept.selected }, loadingRect: bottom.moreRect });
+      { scrollTop: bottom.scrollTop, scrollHeight: bottom.scrollHeight, clientHeight: bottom.clientHeight, window: bottomWindow, lastRow: lastRow && { id: lastRow.id, index: lastRow.index, label: lastRow.ariaLabel, file: lastRow.fileName, line: lastRow.lineNumber }, selectedId: bottom.selectedId, active: bottom.active, renderedIds: bottom.rows.map((row) => row.id), loadingRect: bottom.moreRect });
 
     // ---- natural end ----
     const scrollBeforeRelease = bottom.scrollTop;
@@ -582,17 +591,18 @@ async function contentStreamingScenario() {
     await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 60 条匹配" && document.querySelector(".gs-more-wrap")?.hidden === true', 'natural end 找到 60 条匹配', 12000);
     await settle(page, 140);
     const doneBottom = await snap(page);
-    const doneBottomWindow = windowCheck(doneBottom, 60, 0);
+    const doneBottomWindow = windowCheck(doneBottom, 60, -1);
     await setScrollTop(page, 0);
     await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-1]"))', 'top rows rendered after scroll to 0');
     const doneTop = await snap(page);
     await shot(page, '06-content-done.png');
-    const doneTopWindow = windowCheck(doneTop, 60, 0);
+    const doneTopWindow = windowCheck(doneTop, 60, -1);
     check('natural end: 找到 60 条匹配, loading row hides, no pagination/expand copy or old nodes, list height = 60 × 44, scroll position did not jump on completion',
       doneBottom.state === 'results' && doneBottom.summary === '找到 60 条匹配' && doneBottom.moreHidden === true && doneBottom.moreStatusHidden === true && doneBottom.spinner === 0
         && doneBottom.retryHidden === true && doneBottom.moreVisibleButtons.length === 0 && doneBottom.paginationCopy === false && doneBottom.stopButtons === 0
         && doneBottom.listHeight === (60 * 44) + 'px' && doneBottomWindow.ok && Math.abs(doneBottom.scrollTop - scrollBeforeRelease) <= 1
         && doneTop.summary === '找到 60 条匹配' && doneTop.scrollTop === 0 && doneTopWindow.ok && doneTop.rows[0].id === 'gs-opt-1' && doneTop.rows[0].ariaLabel === '打开 a-01.txt 第 1 行'
+        && doneTop.selectedId === null && doneTop.active === null && doneTop.rows.every((row) => row.selected === 'false') && doneBottom.selectedId === null && doneBottom.active === null
         && doneTop.oldClasses.groups === 0 && doneTop.oldClasses.expand === 0 && doneTop.oldClasses.lines === 0 && doneTop.state === 'results',
       { doneBottom: { summary: doneBottom.summary, scrollTop: doneBottom.scrollTop, window: doneBottomWindow.expected, rowCount: doneBottom.rowCount, listHeight: doneBottom.listHeight, moreHidden: doneBottom.moreHidden, spinner: doneBottom.spinner, paginationCopy: doneBottom.paginationCopy }, doneTop: { scrollTop: doneTop.scrollTop, window: doneTopWindow.expected, rowCount: doneTop.rowCount, rows: doneTop.rows.slice(0, 3).map((row) => row.ariaLabel) }, scrollBeforeRelease, oldClasses: doneTop.oldClasses, stopButtons: doneTop.stopButtons });
 
@@ -601,7 +611,9 @@ async function contentStreamingScenario() {
       flatLayout: { rowH: s3.rowH, firstRows: s3.rows.map((row) => ({ id: row.id, top: row.topStyle, h: row.h, borderBottom: row.borderBottom, snippet: row.snippetText, marks: row.snippetMarks, file: row.fileName, line: row.lineNumber, label: row.ariaLabel, title: row.title, href: row.href })), listHeight: s3.listHeight },
       loadingRow: { bodyRect: s3.bodyRect, moreRect: s3.moreRect, footRect: s3.footRect, moreInResults: s3.moreInResults, bodyAfterMore: s3.bodyAfterMore, moreBeforeFoot: s3.moreBeforeFoot },
       append: { scrollTop: { scrolled: scrolled.scrollTop, after: after.scrollTop, bottom: bottom.scrollTop }, rowCount: { scrolled: scrolled.rowCount, after: after.rowCount, bottom: bottom.rowCount }, renderedIds: { scrolled: scrolled.rows.map((row) => row.id), after: after.rows.map((row) => row.id) }, listHeight: { scrolled: scrolled.listHeight, after: after.listHeight, bottom: bottom.listHeight }, loadingRect: { scrolled: scrolled.moreRect, after: after.moreRect, bottom: bottom.moreRect }, lastRow: lastRow && { id: lastRow.id, label: lastRow.ariaLabel, file: lastRow.fileName, line: lastRow.lineNumber } },
-      done: { summary: doneTop.summary, scrollTopBeforeRelease: scrollBeforeRelease, scrollTopAfterDone: doneBottom.scrollTop, windowTop: doneTopWindow.expected, windowBottom: doneBottomWindow.expected, rowCountTop: doneTop.rowCount, listHeight: doneTop.listHeight, dom: doneTop.dom },
+      done: { summary: doneTop.summary, scrollTopBeforeRelease: scrollBeforeRelease, scrollTopAfterDone: doneBottom.scrollTop, windowTop: doneTopWindow.expected, windowBottom: doneBottomWindow.expected, rowCountTop: doneTop.rowCount, rowCountBottom: doneBottom.rowCount, listHeight: doneTop.listHeight, dom: doneTop.dom },
+      noDefaultSelection: { s3: s3.selectedId, s6: s6.selectedId, scrolled: scrolled.selectedId, after: after.selectedId, bottom: bottom.selectedId, doneBottom: doneBottom.selectedId, doneTop: doneTop.selectedId },
+      bottomWindowRows: bottomWindow.expected,
       inputMaxLength: s3.inputMaxLength,
     };
   });
@@ -625,31 +637,31 @@ async function broadWindowScenario() {
     await settle(page, 140);
     const top = await snap(page);
     const heap1200 = await heap(page);
-    const topWindow = windowCheck(top, 1200, 0);
+    const topWindow = windowCheck(top, 1200, -1);
     await shot(page, '07-broad-windowed-1200.png');
-    check('windowed large result (streaming 1200/3000): only viewport ±6 rows (+ selected) exist in DOM — rows 0..N, ~18 options, small DOM, list height = 1200 × 44',
+    check('windowed large result (streaming 1200/3000, no default selection): only viewport ±6 rows exist in DOM — rows 0..17, 18 options, small DOM, list height = 1200 × 44, selectedId/active empty',
       top.summary === '已找到 1200 条匹配' && top.rowH === 44 && topWindow.ok && top.rowCount <= 20 && top.rows[0].id === 'gs-opt-1' && top.rows[0].ariaLabel === '打开 bulk-lines.txt 第 1 行'
         && top.rows[0].snippetText === 'bulkmark row 0001 padding text for the flat list'
         && top.rows[0].fileName === 'bulk-lines.txt' && top.rows[0].lineNumber === '1' && top.rows[0].href === '/bulk-lines.txt#L1C1-8'
         && top.listHeight === (1200 * 44) + 'px' && top.scrollHeight === 1200 * 44 && top.moreHidden === false && top.moreStatusText === '正在搜索…'
+        && top.selectedId === null && top.active === null && top.rows.every((row) => row.selected === 'false')
         && top.dom.bodyAll < 500 && top.dom.resultsAll < 300 && top.dom.totalAll < 9000,
       { summary: top.summary, rowCount: top.rowCount, rowH: top.rowH, window: topWindow, firstRow: top.rows[0], lastRendered: top.rows[top.rows.length - 1].id, listHeight: top.listHeight, scrollHeight: top.scrollHeight, dom: top.dom, heapMB: { before: mb(heapBefore && heapBefore.usedBytes), at1200: mb(heap1200 && heap1200.usedBytes) } });
 
-    // scroll to the middle of the received list: window follows scrollTop; selected row 0 stays rendered
+    // scroll to the middle of the received list: window follows scrollTop; no row is selected
     await setScrollTop(page, 600 * 44);
     await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-601]"))', 'row 601 rendered after scroll', 4000);
     await settle(page, 120);
     const mid1200 = await snap(page);
-    const mid1200Window = windowCheck(mid1200, 1200, 0);
+    const mid1200Window = windowCheck(mid1200, 1200, -1);
     const heapMid = await heap(page);
     const midIds = mid1200.rows.map((row) => row.id);
-    const selectedKept = mid1200.rows.find((row) => row.id === 'gs-opt-1');
-    check('windowing follows scroll: at scrollTop 26400 only rows around 594..617 (+ selected row 0) render; selected row 0 remains aria-selected outside the viewport',
-      mid1200.scrollTop === 600 * 44 && mid1200Window.ok && mid1200.rowCount === mid1200Window.expected.indices.length && mid1200.rowCount <= 26
+    check('windowing follows scroll: at scrollTop 26400 only rows 594..617 render (24 rows, no selected row); gs-opt-601 is bulk-lines.txt line 601',
+      mid1200.scrollTop === 600 * 44 && mid1200Window.ok && mid1200.rowCount === mid1200Window.expected.indices.length && mid1200.rowCount <= 25
         && mid1200.rows.some((row) => row.id === 'gs-opt-601' && row.ariaLabel === '打开 bulk-lines.txt 第 601 行' && row.lineNumber === '601')
-        && selectedKept && selectedKept.selected === 'true' && mid1200.selectedId === 'gs-opt-1' && mid1200.active === 'gs-opt-1'
+        && mid1200.selectedId === null && mid1200.active === null && mid1200.rows.every((row) => row.selected === 'false') && !mid1200.rows.some((row) => row.id === 'gs-opt-1')
         && mid1200.listHeight === (1200 * 44) + 'px' && mid1200.dom.bodyAll < 500 && mid1200.moreHidden === false,
-      { scrollTop: mid1200.scrollTop, window: mid1200Window, rowCount: mid1200.rowCount, selectedKept: selectedKept && { id: selectedKept.id, selected: selectedKept.selected }, renderedIds: midIds, dom: mid1200.dom, heapMB: mb(heapMid && heapMid.usedBytes) });
+      { scrollTop: mid1200.scrollTop, window: mid1200Window, rowCount: mid1200.rowCount, renderedIds: midIds, selectedId: mid1200.selectedId, active: mid1200.active, dom: mid1200.dom, heapMB: mb(heapMid && heapMid.usedBytes) });
 
     // advance stream 1200 -> 2200 while scrolled: count/height grow; rendered window rows are untouched
     await page.evaluate('window.__flow.advanceTo(2200)');
@@ -657,7 +669,7 @@ async function broadWindowScenario() {
     await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 2200 条匹配"', 'broad summary 2200', 8000);
     await settle(page, 140);
     const mid2200 = await snap(page);
-    const mid2200Window = windowCheck(mid2200, 2200, 0);
+    const mid2200Window = windowCheck(mid2200, 2200, -1);
     const heap2200 = await heap(page);
     check('append while scrolled (1200 → 2200 hits): scrollTop 26400 and rendered rows stay identical, list height 96800 and summary 已找到 2200 条匹配 grow, loading row stays fixed',
       mid2200.scrollTop === mid1200.scrollTop && mid2200Window.ok && JSON.stringify(mid2200.rows.map((row) => row.id)) === JSON.stringify(midIds)
@@ -672,47 +684,64 @@ async function broadWindowScenario() {
     await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 3000 条匹配" && document.querySelector(".gs-more-wrap")?.hidden === true', 'broad done 3000', 20000);
     await settle(page, 160);
     const doneMid = await snap(page);
-    const doneMidWindow = windowCheck(doneMid, 3000, 0);
+    const doneMidWindow = windowCheck(doneMid, 3000, -1);
     const doneIds = doneMid.rows.map((row) => row.id);
     const keptAfterDone = midIds.every((id) => doneIds.includes(id));
     const heapDone = await heap(page);
     await shot(page, '08-broad-windowed-done-3000.png');
-    check('windowed large result done (3000 matches): 找到 3000 条匹配, loading hides (body grows by one row), mid-scroll window stays around 594..618 (+ selected 0), list height 132000, DOM remains bounded',
+    check('windowed large result done (3000 matches, no selection): 找到 3000 条匹配, loading hides (body grows by one row), mid-scroll window stays 594..618 (25 rows), list height 132000, DOM remains bounded',
       doneMid.summary === '找到 3000 条匹配' && doneMid.moreHidden === true && doneMid.moreStatusHidden === true && doneMid.spinner === 0
         && doneMid.scrollTop === 600 * 44 && doneMidWindow.ok && keptAfterDone && doneMid.rows.length <= midIds.length + 2 && doneMid.rowCount === doneMidWindow.expected.indices.length
-        && doneMid.listHeight === (3000 * 44) + 'px' && doneMid.scrollHeight === 3000 * 44 && doneMid.rowCount <= 27
+        && doneMid.listHeight === (3000 * 44) + 'px' && doneMid.scrollHeight === 3000 * 44 && doneMid.rowCount <= 26
+        && doneMid.selectedId === null && doneMid.active === null && doneMid.rows.every((row) => row.selected === 'false')
         && doneMid.dom.bodyAll < 500 && doneMid.dom.resultsAll < 300 && doneMid.dom.totalAll < 9000 && doneMid.paginationCopy === false && doneMid.stopButtons === 0,
       { summary: doneMid.summary, scrollTop: doneMid.scrollTop, listHeight: doneMid.listHeight, scrollHeight: doneMid.scrollHeight, window: doneMidWindow, rowCount: doneMid.rowCount, renderedIds: doneIds, midIds, keptAfterDone, dom: doneMid.dom, heapMB: mb(heapDone && heapDone.usedBytes) });
 
-    // scroll to the very bottom: last row gs-opt-3000 is rendered (window = last rows + selected 0)
+    // scroll to the very bottom: last row gs-opt-3000 is rendered (window = last rows; no selection yet)
     await page.evaluate('(() => { const b = document.querySelector(".gs-body"); b.scrollTop = b.scrollHeight; })()');
     await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-3000]"))', 'last row gs-opt-3000 rendered at bottom', 5000);
     await sleep(140);
     await settle(page);
     const bottom = await snap(page);
-    const bottomWindow = windowCheck(bottom, 3000, 0);
+    const bottomWindow = windowCheck(bottom, 3000, -1);
     const heapBottom = await heap(page);
     const lastRow = bottom.rows.find((row) => row.id === 'gs-opt-3000');
-    check('windowing at the bottom: only the last rows (+ selected row 0) render; gs-opt-3000 is bulk-lines.txt line 3000',
-      bottomWindow.ok && bottom.rows.some((row) => row.id === 'gs-opt-1' && row.selected === 'true') && lastRow && lastRow.index === 2999
+    check('windowing at the bottom (no selection): only rows 2981..2999 render; gs-opt-3000 is bulk-lines.txt line 3000 and nothing is selected',
+      bottomWindow.ok && bottom.rowCount === bottomWindow.expected.indices.length && lastRow && lastRow.index === 2999 && lastRow.selected === 'false'
         && lastRow.ariaLabel === '打开 bulk-lines.txt 第 3000 行' && lastRow.fileName === 'bulk-lines.txt' && lastRow.lineNumber === '3000'
         && lastRow.snippetText === 'bulkmark row 3000 padding text for the flat list' && lastRow.href === '/bulk-lines.txt#L3000C1-8'
+        && bottom.selectedId === null && bottom.active === null && bottom.rows.every((row) => row.selected === 'false') && !bottom.rows.some((row) => row.id === 'gs-opt-1')
         && bottom.scrollTop > 600 * 44 && bottom.rowCount <= 20 && bottom.dom.bodyAll < 500,
-      { scrollTop: bottom.scrollTop, scrollHeight: bottom.scrollHeight, clientHeight: bottom.clientHeight, window: bottomWindow, rowCount: bottom.rowCount, lastRow: lastRow && { id: lastRow.id, label: lastRow.ariaLabel, snippet: lastRow.snippetText, href: lastRow.href }, dom: bottom.dom, heapMB: mb(heapBottom && heapBottom.usedBytes) });
+      { scrollTop: bottom.scrollTop, scrollHeight: bottom.scrollHeight, clientHeight: bottom.clientHeight, window: bottomWindow, rowCount: bottom.rowCount, lastRow: lastRow && { id: lastRow.id, label: lastRow.ariaLabel, snippet: lastRow.snippetText, href: lastRow.href }, selectedId: bottom.selectedId, active: bottom.active, dom: bottom.dom, heapMB: mb(heapBottom && heapBottom.usedBytes) });
 
-    // keyboard wrap: ArrowUp from selected 0 selects the last row (index 2999), scrolls it into view and keeps it in DOM
+    // ArrowUp from no selection selects the last row (index 2999); scroll is already at the bottom
     if (await page.evaluate('document.activeElement?.id') !== 'gs-input') await realClick(page, '#gs-input');
     await pressKey(page, 'ArrowUp', 'ArrowUp', 38);
-    await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-3000"', 'ArrowUp wraps selection to gs-opt-3000', 4000);
+    await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-3000" && document.querySelector(".gs-item[aria-selected=true]")?.id === "gs-opt-3000"', 'ArrowUp from no selection selects gs-opt-3000', 4000);
     await settle(page, 140);
     const keyboard = await snap(page);
     const keyboardWindow = windowCheck(keyboard, 3000, 2999);
     const kbLast = keyboard.rows.find((row) => row.id === 'gs-opt-3000');
     await shot(page, '09-broad-windowed-last-selected.png');
-    check('keyboard in a windowed list: ArrowUp from the first row wraps to the last row (gs-opt-3000), scrolls it into view and keeps the selected row rendered and active',
+    check('keyboard in a windowed list: ArrowUp from no selection selects the last row (gs-opt-3000), scrolls it into view and keeps the selected row rendered and active',
       keyboard.selectedId === 'gs-opt-3000' && keyboard.selectedIdx === 2999 && keyboard.active === 'gs-opt-3000' && kbLast && kbLast.selected === 'true'
         && keyboardWindow.ok && keyboard.scrollTop > 600 * 44 && keyboard.summary === '找到 3000 条匹配' && keyboard.moreHidden === true,
       { selectedId: keyboard.selectedId, selectedIdx: keyboard.selectedIdx, active: keyboard.active, scrollTop: keyboard.scrollTop, window: keyboardWindow, lastRow: kbLast && { id: kbLast.id, selected: kbLast.selected }, summary: keyboard.summary });
+
+    // explicit selection persists outside the window: scroll back to 26400 with gs-opt-3000 selected
+    await setScrollTop(page, 600 * 44);
+    await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-601]")) && Boolean(document.querySelector(".gs-list [id=gs-opt-3000]"))', 'selected row gs-opt-3000 kept after scrolling back', 4000);
+    await settle(page, 140);
+    const kept = await snap(page);
+    const keptWindow = windowCheck(kept, 3000, 2999);
+    const keptSelected = kept.rows.find((row) => row.id === 'gs-opt-3000');
+    const heapKept = await heap(page);
+    check('selected-row persistence: after an explicit ArrowUp selection, scrolling back to 26400 keeps gs-opt-3000 rendered/aria-selected/active outside the viewport while the window stays viewport ±6 + selected (594..618 + 2999 = 26 rows)',
+      kept.scrollTop === 600 * 44 && keptWindow.ok && kept.rowCount === keptWindow.expected.indices.length && kept.rowCount === 26
+        && keptSelected && keptSelected.selected === 'true' && kept.selectedId === 'gs-opt-3000' && kept.selectedIdx === 2999 && kept.active === 'gs-opt-3000'
+        && kept.rows.some((row) => row.id === 'gs-opt-601') && !kept.rows.some((row) => row.id === 'gs-opt-1')
+        && kept.summary === '找到 3000 条匹配' && kept.listHeight === (3000 * 44) + 'px' && kept.dom.bodyAll < 600,
+      { scrollTop: kept.scrollTop, window: keptWindow, rowCount: kept.rowCount, renderedIds: kept.rows.map((row) => row.id), selected: keptSelected && { id: keptSelected.id, selected: keptSelected.selected }, active: kept.active, dom: kept.dom, heapMB: mb(heapKept && heapKept.usedBytes) });
 
     const brief = await flowBrief(page);
     const req = brief.requests[0];
@@ -720,15 +749,16 @@ async function broadWindowScenario() {
       rowH: top.rowH,
       counts: { paused1200: 1200, afterAdvance: 2200, done: 3000 },
       summarySamples: [top.summary, mid2200.summary, doneMid.summary],
-      window: { top: topWindow.expected, mid1200: mid1200Window.expected, mid2200: mid2200Window.expected, doneMid: doneMidWindow.expected, bottom: bottomWindow.expected, keyboard: keyboardWindow.expected },
-      rendered: { top: top.rowCount, mid1200: mid1200.rowCount, mid2200: mid2200.rowCount, doneMid: doneMid.rowCount, bottom: bottom.rowCount, keyboard: keyboard.rowCount },
-      dom: { top: top.dom, mid1200: mid1200.dom, mid2200: mid2200.dom, doneMid: doneMid.dom, bottom: bottom.dom },
-      heapMB: { before: mb(heapBefore && heapBefore.usedBytes), at1200: mb(heap1200 && heap1200.usedBytes), afterScroll: mb(heapMid && heapMid.usedBytes), at2200: mb(heap2200 && heap2200.usedBytes), done: mb(heapDone && heapDone.usedBytes), bottom: mb(heapBottom && heapBottom.usedBytes) },
-      scroll: { mid1200: mid1200.scrollTop, mid2200: mid2200.scrollTop, doneMid: doneMid.scrollTop, bottom: bottom.scrollTop, keyboard: keyboard.scrollTop, scrollHeightDone: doneMid.scrollHeight, clientHeight: mid1200.clientHeight },
+      window: { top: topWindow.expected, mid1200: mid1200Window.expected, mid2200: mid2200Window.expected, doneMid: doneMidWindow.expected, bottom: bottomWindow.expected, keyboard: keyboardWindow.expected, kept: keptWindow.expected },
+      rendered: { top: top.rowCount, mid1200: mid1200.rowCount, mid2200: mid2200.rowCount, doneMid: doneMid.rowCount, bottom: bottom.rowCount, keyboard: keyboard.rowCount, kept: kept.rowCount },
+      dom: { top: top.dom, mid1200: mid1200.dom, mid2200: mid2200.dom, doneMid: doneMid.dom, bottom: bottom.dom, kept: kept.dom },
+      heapMB: { before: mb(heapBefore && heapBefore.usedBytes), at1200: mb(heap1200 && heap1200.usedBytes), afterScroll: mb(heapMid && heapMid.usedBytes), at2200: mb(heap2200 && heap2200.usedBytes), done: mb(heapDone && heapDone.usedBytes), bottom: mb(heapBottom && heapBottom.usedBytes), kept: mb(heapKept && heapKept.usedBytes) },
+      scroll: { mid1200: mid1200.scrollTop, mid2200: mid2200.scrollTop, doneMid: doneMid.scrollTop, bottom: bottom.scrollTop, keyboard: keyboard.scrollTop, kept: kept.scrollTop, scrollHeightDone: doneMid.scrollHeight, clientHeight: mid1200.clientHeight },
       listHeight: { at1200: top.listHeight, at2200: mid2200.listHeight, done: doneMid.listHeight },
       probeTiming: { startedAt: req.startedAt, firstHitAt: req.firstHitAt, doneAt: req.doneAt, firstHitMs: req.firstHitAt === null ? null : req.firstHitAt - req.startedAt, streamWallMs: req.doneAt === null ? null : req.doneAt - req.startedAt, pumpPausedAt1200NodeMs: t1200 - t0 },
       eventCounts: req.eventCounts,
       loadingRect: { top: top.moreRect, mid1200: mid1200.moreRect, mid2200: mid2200.moreRect, doneMid: null },
+      noDefaultSelection: { top: top.selectedId, mid1200: mid1200.selectedId, mid2200: mid2200.selectedId, doneMid: doneMid.selectedId, bottom: bottom.selectedId, keyboard: keyboard.selectedId, kept: kept.selectedId },
     };
   });
 }
@@ -795,18 +825,18 @@ async function nameScopeScenario() {
     await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 20 个结果" && document.querySelectorAll(".gs-list [role=option]").length >= 15', 'name streaming summary');
     await settle(page, 120);
     const stream = await snap(page);
-    const streamWindow = windowCheck(stream, 20, 0);
+    const streamWindow = windowCheck(stream, 20, -1);
     await shot(page, '12-name-streaming.png');
     const firstDir = stream.rows[0]; const firstFile = stream.rows[1]; const secondFile = stream.rows[2];
-    check('name stream: windowed folder/file rows (no .gs-group/.gs-section wrappers) — 已找到 20 个结果, folder row first with folder icon + trailing slash, file rows with draft icon + highlighted path, no right meta, loading row visible',
+    check('name stream: windowed folder/file rows (no .gs-group/.gs-section wrappers, no default selection) — 已找到 20 个结果, folder row first with folder icon + trailing slash, file rows with draft icon + highlighted path, no right meta, loading row visible',
       stream.state === 'results' && stream.summary === '已找到 20 个结果' && stream.rowH === 44 && streamWindow.ok && stream.rowCount <= 20
         && stream.rows.every((row) => row.isName && !row.isFlat && row.h === 44 && row.borderBottom === '0px' && !row.hasSnippet && !row.hasMeta && row.fileName === null && row.lineNumber === null)
         && firstDir.id === 'gs-opt-1' && firstDir.isDir && !firstDir.isFile && firstDir.className.includes('gs-dir') && firstDir.icon === 'folder'
-        && firstDir.pathText === 'result/' && JSON.stringify(firstDir.pathMarks) === '["result"]' && firstDir.ariaLabel === '打开 result 的上级目录' && firstDir.dataGsPath === 'result' && firstDir.href === '/' && firstDir.selected === 'true'
+        && firstDir.pathText === 'result/' && JSON.stringify(firstDir.pathMarks) === '["result"]' && firstDir.ariaLabel === '打开 result 的上级目录' && firstDir.dataGsPath === 'result' && firstDir.href === '/' && firstDir.selected === 'false'
         && firstFile.id === 'gs-opt-2' && firstFile.isFile && !firstFile.isDir && firstFile.icon === 'draft' && firstFile.pathText === 'result-001.txt' && JSON.stringify(firstFile.pathMarks) === '["result"]'
         && firstFile.ariaLabel === '打开 result-001.txt 所在目录' && firstFile.dataGsPath === 'result-001.txt' && firstFile.href === '/' && firstFile.selected === 'false'
         && secondFile.pathText === 'result-002.txt' && secondFile.id === 'gs-opt-3'
-        && stream.selectedId === 'gs-opt-1' && stream.active === 'gs-opt-1'
+        && stream.selectedId === null && stream.active === null && stream.rows.every((row) => row.selected === 'false')
         && stream.oldClasses.groups === 0 && stream.oldClasses.sections === 0 && stream.oldClasses.lines === 0 && stream.oldClasses.expand === 0
         && stream.moreHidden === false && stream.moreStatusText === '正在搜索…' && stream.spinner === 1 && stream.paginationCopy === false && stream.stopButtons === 0
         && stream.listHeight === (20 * 44) + 'px',
@@ -816,43 +846,46 @@ async function nameScopeScenario() {
     await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 304 个结果" && document.querySelector(".gs-more-wrap")?.hidden === true && document.querySelectorAll(".gs-list [role=option]").length <= 20', 'name done 304', 12000);
     await settle(page, 150);
     const doneTop = await snap(page);
-    const doneTopWindow = windowCheck(doneTop, NAME_HITS, 0);
+    const doneTopWindow = windowCheck(doneTop, NAME_HITS, -1);
     await shot(page, '13-name-windowed-done-304.png');
     await setScrollTop(page, 150 * 44);
     await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-151]"))', 'name row gs-opt-151 rendered', 4000);
     await settle(page, 140);
     const mid = await snap(page);
-    const midWindow = windowCheck(mid, NAME_HITS, 0);
+    const midWindow = windowCheck(mid, NAME_HITS, -1);
     const midRow = mid.rows.find((row) => row.id === 'gs-opt-151');
     await shot(page, '14-name-windowed-scrolled-304.png');
     await page.evaluate('(() => { const b = document.querySelector(".gs-body"); b.scrollTop = b.scrollHeight; })()');
     await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-304]"))', 'name last row gs-opt-304 rendered', 4000);
     await settle(page, 150);
     const bottom = await snap(page);
-    const bottomWindow = windowCheck(bottom, NAME_HITS, 0);
+    const bottomWindow = windowCheck(bottom, NAME_HITS, -1);
     const row302 = bottom.rows.find((row) => row.id === 'gs-opt-302');
     const row303 = bottom.rows.find((row) => row.id === 'gs-opt-303');
     const row304 = bottom.rows.find((row) => row.id === 'gs-opt-304');
-    const keptSelected = bottom.rows.find((row) => row.id === 'gs-opt-1');
-    check('name done windowed (304 results): 找到 304 个结果, list height 304 × 44, DOM stays ≤20 rows while scrolling (top/mid/bottom), folder/file visuals unchanged, tail order result-archive → log → result/summary.txt',
+    check('name done windowed (304 results, no selection): 找到 304 个结果, list height 304 × 44, DOM stays ≤19/25/19 rows at top/mid/bottom, folder/file visuals unchanged, tail order result-archive → log → result/summary.txt',
       doneTop.summary === '找到 304 个结果' && doneTop.listHeight === (NAME_HITS * 44) + 'px' && doneTopWindow.ok && doneTop.rowCount <= 20
         && doneTop.rows[0].isDir && doneTop.rows[0].dataGsPath === 'result' && doneTop.rows[1].isFile && doneTop.rows[1].dataGsPath === 'result-001.txt'
         && doneTop.oldClasses.groups === 0 && doneTop.moreHidden === true && doneTop.spinner === 0 && doneTop.paginationCopy === false && doneTop.stopButtons === 0
         && mid.scrollTop === 150 * 44 && midWindow.ok && midRow && midRow.index === 150 && midRow.isFile && midRow.pathText === 'result-150.txt' && midRow.ariaLabel === '打开 result-150.txt 所在目录' && midRow.href === '/'
-        && mid.rowCount <= 26 && mid.rows.some((row) => row.id === 'gs-opt-1' && row.selected === 'true') && mid.selectedId === 'gs-opt-1'
-        && bottomWindow.ok && bottom.scrollTop > mid.scrollTop && bottom.rowCount <= 26
+        && mid.rowCount === midWindow.expected.indices.length && mid.rowCount <= 25 && mid.selectedId === null && mid.active === null && mid.rows.every((row) => row.selected === 'false') && !mid.rows.some((row) => row.id === 'gs-opt-1')
+        && bottomWindow.ok && bottom.scrollTop > mid.scrollTop && bottom.rowCount === bottomWindow.expected.indices.length && bottom.rowCount <= 20 && bottom.selectedId === null && bottom.active === null && bottom.rows.every((row) => row.selected === 'false')
+        && doneTop.selectedId === null && doneTop.active === null && doneTop.rows.every((row) => row.selected === 'false')
         && row302 && row302.isDir && row302.dataGsPath === 'result-archive' // placeholder replaced below
         && row303 && row303.isFile && row303.dataGsPath === 'result-archive/log.txt' && row303.href === '/result-archive/'
         && row304 && row304.isFile && row304.dataGsPath === 'result/summary.txt' && row304.pathText === 'result/summary.txt' && row304.ariaLabel === '打开 result/summary.txt 所在目录' && row304.href === '/result/'
-        && keptSelected && keptSelected.selected === 'true'
         && doneTop.dom.bodyAll < 500 && doneTop.dom.resultsAll < 300 && doneTop.dom.totalAll < 9000 && mid.dom.bodyAll < 600 && mid.dom.resultsAll < 300 && bottom.dom.bodyAll < 600,
       { doneTop: { summary: doneTop.summary, rowCount: doneTop.rowCount, window: doneTopWindow.expected, listHeight: doneTop.listHeight, dom: doneTop.dom }, mid: { scrollTop: mid.scrollTop, rowCount: mid.rowCount, window: midWindow.expected, midRow: midRow && { id: midRow.id, path: midRow.pathText, label: midRow.ariaLabel }, dom: mid.dom }, bottom: { scrollTop: bottom.scrollTop, rowCount: bottom.rowCount, window: bottomWindow.expected, row302: row302 && { kind: row302.className, path: row302.dataGsPath, text: row302.pathText }, row303: row303 && { path: row303.dataGsPath, href: row303.href }, row304: row304 && { path: row304.dataGsPath, text: row304.pathText, label: row304.ariaLabel, href: row304.href } } });
 
-    // completed name restore: data snapshot rebuild (windowed) with scroll + selection, no new request
+    // completed name restore: data snapshot rebuild (windowed) with explicit selection + scroll, no new request
+    await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
+    await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-1"', 'name done ArrowDown selects gs-opt-1', 4000);
+    await settle(page, 120);
     await setScrollTop(page, 150 * 44);
-    await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-151]"))', 'name row gs-opt-151 rendered before close', 4000);
+    await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-151]")) && Boolean(document.querySelector(".gs-list [id=gs-opt-1]"))', 'name row gs-opt-151 rendered before close', 4000);
     await settle(page, 140);
     const beforeClose = await snap(page);
+    const beforeCloseWindow = windowCheck(beforeClose, NAME_HITS, 0);
     const callsBefore = (await flowBrief(page)).allSearchCalls;
     const scrollBeforeClose = beforeClose.scrollTop;
     await pressKey(page, 'Escape', 'Escape', 27);
@@ -867,7 +900,8 @@ async function nameScopeScenario() {
     const flowAfter = await flowBrief(page);
     await shot(page, '15-name-restored-done.png');
     check('name restore (completed): reopened record rebuilds from data as a window (26 rows at scrollTop 6600), keeps 找到 304 个结果, scrollTop, selected row and focus with no new _search request',
-      restored.overlayOpen === true && restored.inputValue === 'result' && restored.activeTab === '名称' && restored.state === 'results' && restored.summary === '找到 304 个结果'
+      beforeClose.selectedId === 'gs-opt-1' && beforeClose.active === 'gs-opt-1' && beforeCloseWindow.ok && beforeCloseWindow.expected.indices.length === 26
+        && restored.overlayOpen === true && restored.inputValue === 'result' && restored.activeTab === '名称' && restored.state === 'results' && restored.summary === '找到 304 个结果'
         && scrollBeforeClose === 150 * 44 && Math.abs(restored.scrollTop - scrollBeforeClose) <= 1 && restoredWindow.ok && restored.rowCount === restoredWindow.expected.indices.length && restored.rowCount <= 26 && restored.listHeight === (NAME_HITS * 44) + 'px'
         && restored.rows.some((row) => row.id === 'gs-opt-151' && row.dataGsPath === 'result-150.txt')
         && restored.selectedId === 'gs-opt-1' && restored.active === 'gs-opt-1' && restored.rows.some((row) => row.id === 'gs-opt-1' && row.selected === 'true')
@@ -884,6 +918,7 @@ async function nameScopeScenario() {
     await mustWait(page, 'window.__flow.brief().requests[0]?.paused === true && window.__flow.brief().requests[0]?.deliveredHits === 30', 'name paused again after 30 hits', 10000);
     await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 30 个结果"', 'name streaming summary 2');
     await settle(page, 120);
+    await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
     await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
     await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
     await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-3"', 'name keyboard selection gs-opt-3', 4000);
@@ -959,13 +994,13 @@ async function failureRetryScenario() {
     const failed = await snap(page);
     const failedFlow = await flowState(page);
     const failedReq = failedFlow.requests[0];
-    const failedWindow = windowCheck(failed, 4, 0);
+    const failedWindow = windowCheck(failed, 4, -1);
     await shot(page, '18-partial-failure.png');
     check('partial failure (stream cut after 4 hits, no done): 4 rows kept as 已找到 4 条匹配 with bottom error icon + 搜索失败，请重试。 + 重试 (visible), no whole-block failure',
       failed.state === 'results' && failed.summary === '已找到 4 条匹配' && failed.rowCount === 4 && failedWindow.ok && failed.listHeight === (4 * 44) + 'px'
         && failed.moreHidden === false && failed.moreStatusHidden === false && failed.moreStatusText === '搜索失败，请重试。' && failed.moreErrorIcon === true
         && failed.retryHidden === false && failed.retryText === '重试' && JSON.stringify(failed.moreVisibleButtons) === '["重试"]' && failed.spinner === 0
-        && failed.stateBlocks === 0 && failed.failureBlock === false && failed.selectedId === 'gs-opt-1'
+        && failed.stateBlocks === 0 && failed.failureBlock === false && failed.selectedId === null && failed.active === null && failed.rows.every((row) => row.selected === 'false')
         && failedReq.cut === true && failedReq.done === false && failedReq.deliveredHits === 4 && failedReq.linesSeen === 5 && failedReq.eventCounts.hit === 5 && failedFlow.requests.length === 1,
       { ui: { state: failed.state, summary: failed.summary, rowCount: failed.rowCount, window: failedWindow.expected, moreHidden: failed.moreHidden, moreStatusHidden: failed.moreStatusHidden, moreStatusText: failed.moreStatusText, moreErrorIcon: failed.moreErrorIcon, retryHidden: failed.retryHidden, retryText: failed.retryText, moreVisibleButtons: failed.moreVisibleButtons, spinner: failed.spinner }, request: { cut: failedReq.cut, done: failedReq.done, deliveredHits: failedReq.deliveredHits, linesSeen: failedReq.linesSeen, eventCounts: failedReq.eventCounts } });
 
@@ -990,11 +1025,11 @@ async function failureRetryScenario() {
     await settle(page, 160);
     const retryDone = await snap(page);
     const retryDoneFlow = await flowBrief(page);
-    const retryDoneWindow = windowCheck(retryDone, 60, 0);
+    const retryDoneWindow = windowCheck(retryDone, 60, -1);
     await shot(page, '20-retry-done.png');
     check('retry completes: 找到 60 条匹配, windowed rows render from the same data order (row 60 = a-30.txt line 2), loading hides, new request done',
       retryDone.state === 'results' && retryDone.summary === '找到 60 条匹配' && retryDone.listHeight === (60 * 44) + 'px' && retryDone.moreHidden === true && retryDone.spinner === 0
-        && retryDoneWindow.ok && retryDone.selectedId === 'gs-opt-1'
+        && retryDoneWindow.ok && retryDone.selectedId === null && retryDone.active === null && retryDone.rows.every((row) => row.selected === 'false')
         && retryDoneFlow.requests.length === 2 && retryDoneFlow.requests[1].done === true && retryDoneFlow.requests[1].deliveredHits === 60 && retryDoneFlow.requests[1].completed === true,
       { summary: retryDone.summary, rowCount: retryDone.rowCount, window: retryDoneWindow.expected, listHeight: retryDone.listHeight, rows: retryDone.rows.map((row) => row.ariaLabel), req: { done: retryDoneFlow.requests[1].done, deliveredHits: retryDoneFlow.requests[1].deliveredHits } });
 
@@ -1102,6 +1137,10 @@ async function clickInterruptScenario() {
     await mustWait(page, 'window.__flow.brief().requests[0]?.paused === true && window.__flow.brief().requests[0]?.deliveredHits === 5', 'paused after 5 hits', 10000);
     await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 5 条匹配"', 'summary 已找到 5 条匹配', 5000);
     await settle(page, 140);
+    const unselected = await snap(page);
+    const unselectedWindow = windowCheck(unselected, 5, -1);
+    await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
+    await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-1"', 'first ArrowDown selects gs-opt-1', 4000);
     await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
     await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
     await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-3"', 'keyboard selection gs-opt-3', 4000);
@@ -1121,10 +1160,11 @@ async function clickInterruptScenario() {
     await shot(page, '21-source-range-highlight.png');
     const highlight = await page.evaluate('(() => { const card = document.querySelector(".content-card")?.getBoundingClientRect(); const mark = document.querySelector(".source-target-match"); const mr = mark?.getBoundingClientRect(); const band = document.querySelector(".source-target-line")?.getBoundingClientRect(); const anchor = document.getElementById("L1")?.getBoundingClientRect(); return { pathname: location.pathname, hash: location.hash, matches: document.querySelectorAll(".source-target-match").length, bands: document.querySelectorAll(".source-target-line").length, markH: mr ? Math.round(mr.height) : 0, markW: mr ? Math.round(mr.width) : 0, bandH: band ? Math.round(band.height) : 0, anchorH: anchor ? Math.round(anchor.height) : 0, markVisible: Boolean(mr && card) && mr.top >= card.top && mr.bottom <= card.bottom, bandAligned: Boolean(band && anchor) ? Math.abs(band.top - anchor.top) <= 1 : false, markAligned: Boolean(mr && anchor) ? Math.abs(mr.top - anchor.top) <= 1 : false, pageText: document.querySelector(".content-card") ? document.querySelector(".content-card").textContent : "" }; })()');
     check('click interrupt: real click on selected row gs-opt-3 (a-02.txt line 1) closes the overlay, navigates to /a-02.txt#L1C1-6, aborts the fetch signal, cancels the reader and delivers no further hits',
-      closed && highlight.pathname === '/a-02.txt' && highlight.hash === '#L1C1-6' && abortedReq.aborted === true && abortedReq.abortAt !== null && abortedReq.abortAt > abortedReq.startedAt
+      unselected.selectedId === null && unselected.active === null && unselected.rows.every((row) => row.selected === 'false') && unselectedWindow.ok
+        && closed && highlight.pathname === '/a-02.txt' && highlight.hash === '#L1C1-6' && abortedReq.aborted === true && abortedReq.abortAt !== null && abortedReq.abortAt > abortedReq.startedAt
         && abortedReq.readerCancelled === true && abortedReq.cut === false && abortedReq.done === false && abortedReq.deliveredHits === 5 && abortedReq.deliveredAtAbort === 5
         && liveAfter.requests[0].deliveredHits === 5 && liveAfter.allSearchCalls === 1 && liveAfter.requests.length === 1,
-      { closed, pathname: highlight.pathname, hash: highlight.hash, abortedReq: { aborted: abortedReq.aborted, abortAt: abortedReq.abortAt, startedAt: abortedReq.startedAt, deliveredHits: abortedReq.deliveredHits, deliveredAtAbort: abortedReq.deliveredAtAbort, readerCancelled: abortedReq.readerCancelled, cut: abortedReq.cut, done: abortedReq.done, eventCounts: abortedReq.eventCounts }, afterWait: liveAfter.requests[0] ? liveAfter.requests[0].deliveredHits : null, archiveSavedAt: archive ? archive.savedAt : null });
+      { unselected: { selectedId: unselected.selectedId, active: unselected.active, window: unselectedWindow.expected }, closed, pathname: highlight.pathname, hash: highlight.hash, abortedReq: { aborted: abortedReq.aborted, abortAt: abortedReq.abortAt, startedAt: abortedReq.startedAt, deliveredHits: abortedReq.deliveredHits, deliveredAtAbort: abortedReq.deliveredAtAbort, readerCancelled: abortedReq.readerCancelled, cut: abortedReq.cut, done: abortedReq.done, eventCounts: abortedReq.eventCounts }, afterWait: liveAfter.requests[0] ? liveAfter.requests[0].deliveredHits : null, archiveSavedAt: archive ? archive.savedAt : null });
     check('jump target: source page shows the 21px match box and 21px row band for #L1C1-6, aligned with the #L1 line anchor; page text contains the clicked line',
       highlight.matches === 1 && highlight.bands === 1 && highlight.markH === 21 && highlight.markW > 0 && highlight.bandH === 21 && highlight.anchorH === 21
         && highlight.markVisible === true && highlight.bandAligned === true && highlight.markAligned === true && highlight.pageText.includes('needle first line of a-02.txt'),
@@ -1157,12 +1197,35 @@ async function clickInterruptScenario() {
         && flowAfter.allSearchCalls === beforeReopen.allSearchCalls && flowAfter.requests.length === beforeReopen.requests.length && flowAfter.requests[0].aborted === true,
       { restored: { summary: restored.summary, rowCount: restored.rowCount, window: restoredWindow.expected, selectedId: restored.selectedId, active: restored.active, scrollTop: restored.scrollTop, beforeScrollTop: before.scrollTop, moreHidden: restored.moreHidden, focus: restored.focus }, before: { selectedId: before.selectedId, scrollTop: before.scrollTop, window: beforeWindow.expected }, flow: { callsBefore: beforeReopen.allSearchCalls, callsAfter: flowAfter.allSearchCalls, requestsBefore: beforeReopen.requests.length, requestsAfter: flowAfter.requests.length } });
 
+    // Enter on a restored record still searches (history highlight is not a fresh choice)
+    await page.evaluate('window.__flow.set({ pauseAtHits: 0, cutAfterHits: null })');
+    await pressKey(page, 'Enter', 'Enter', 13);
+    await mustWait(page, 'window.__flow.brief().requests.length === 2 && window.__flow.brief().requests[1]?.paused === true && window.__flow.brief().requests[1]?.deliveredHits === 0', 'restored record Enter starts a fresh request', 8000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 0 条匹配"', 'restored record Enter search summary zero', 5000);
+    await settle(page, 160);
+    const enterAfter = await snap(page);
+    const enterFlow = await flowBrief(page);
+    const enterReq = enterFlow.requests[1];
+    const enterPath = await page.evaluate('location.pathname');
+    const enterOverlayOpen = await page.evaluate('Boolean(document.querySelector("[data-gs-overlay]"))');
+    await shot(page, '38-restored-enter-researches.png');
+    check('restore + Enter: Enter on a restored record (highlighted row from history) starts a fresh search from 0 instead of opening the row — no navigation, selection cleared, 已找到 0 条匹配 + loading row',
+      enterAfter.overlayOpen === true && enterAfter.inputValue === 'needle' && enterAfter.activeTab === '内容' && enterAfter.summary === '已找到 0 条匹配'
+        && enterAfter.state === 'results' && enterAfter.rowCount === 0 && enterAfter.listHeight === '0px' && enterAfter.moreHidden === false && enterAfter.spinner === 1
+        && enterAfter.selectedId === null && enterAfter.active === null && enterAfter.rows.every((row) => row.selected === 'false')
+        && enterPath === '/a-02.txt' && enterOverlayOpen === true
+        && enterReq.query === 'needle' && enterReq.scope === 'content' && enterReq.paused === true && enterReq.deliveredHits === 0
+        && enterFlow.requests.length === 2 && enterFlow.requests[0].aborted === true,
+      { summary: enterAfter.summary, rowCount: enterAfter.rowCount, selectedId: enterAfter.selectedId, active: enterAfter.active, moreHidden: enterAfter.moreHidden, spinner: enterAfter.spinner, pathname: enterPath, overlayOpen: enterOverlayOpen, requests: enterFlow.requests.map((req) => ({ id: req.id, query: req.query, scope: req.scope, deliveredHits: req.deliveredHits, paused: req.paused, aborted: req.aborted })) });
+
     data.interrupt = {
       targetHref: '/a-02.txt#L1C1-6',
       abort: { aborted: abortedReq.aborted, abortAt: abortedReq.abortAt, startedAt: abortedReq.startedAt, deliveredHits: abortedReq.deliveredHits, deliveredAtAbort: abortedReq.deliveredAtAbort, readerCancelled: abortedReq.readerCancelled, cut: abortedReq.cut, done: abortedReq.done, eventCounts: abortedReq.eventCounts },
       highlight,
       before: { selectedId: before.selectedId, scrollTop: before.scrollTop, window: beforeWindow.expected },
       restored: { summary: restored.summary, rowCount: restored.rowCount, window: restoredWindow.expected, selectedId: restored.selectedId, active: restored.active, scrollTop: restored.scrollTop, calls: flowAfter.allSearchCalls, requests: flowAfter.requests.length },
+      unselectedBeforeArrow: { selectedId: unselected.selectedId, active: unselected.active, window: unselectedWindow.expected },
+      enterSearch: { summary: enterAfter.summary, rowCount: enterAfter.rowCount, selectedId: enterAfter.selectedId, active: enterAfter.active, pathname: enterPath, overlayOpen: enterOverlayOpen, calls: enterFlow.allSearchCalls, requests: enterFlow.requests.length, request: { id: enterReq.id, query: enterReq.query, scope: enterReq.scope, deliveredHits: enterReq.deliveredHits } },
     };
   });
 }
@@ -1180,8 +1243,10 @@ async function interruptedScrollRestoreScenario() {
     await mustWait(page, 'window.__flow.brief().requests[0]?.paused === true && window.__flow.brief().requests[0]?.deliveredHits === 35', 'paused after 35 hits', 10000);
     await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 35 条匹配"', 'summary 已找到 35 条匹配', 5000);
     await settle(page, 140);
+    const preSelect = await snap(page);
+    const preSelectWindow = windowCheck(preSelect, 35, -1);
     for (let i = 0; i < 5; i += 1) await pressKey(page, 'ArrowUp', 'ArrowUp', 38);
-    await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-31"', 'ArrowUp wraps selection to gs-opt-31', 4000);
+    await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-31"', 'keyboard selection gs-opt-31', 4000);
     await settle(page, 140);
     await setScrollTop(page, 300);
     await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-1]")) && Boolean(document.querySelector(".gs-list [id=gs-opt-31]"))', 'interrupted restored window rows rendered', 4000);
@@ -1201,8 +1266,9 @@ async function interruptedScrollRestoreScenario() {
     const restoredWindow = windowCheck(restored, 35, 30);
     const flowAfter = await flowBrief(page);
     await shot(page, '23-restored-interrupted-scroll.png');
-    check('restore (interrupted content, scroll + off-screen selection): 已找到 35 条匹配 with no loading row; scrollTop 300, selected gs-opt-31 (a-16.txt line 1) rendered outside the window and active, window = viewport ±6 + selected; no new request',
-      before.selectedId === 'gs-opt-31' && before.active === 'gs-opt-31' && before.scrollTop === 300 && beforeWindow.ok
+    check('restore (interrupted content, scroll + off-screen selection): no default selection before ArrowUp (window = viewport ±6); after 5×ArrowUp from none, 已找到 35 条匹配 with no loading row, scrollTop 300, selected gs-opt-31 (a-16.txt line 1) rendered outside the window and active, window = viewport ±6 + selected; no new request',
+      preSelect.selectedId === null && preSelect.active === null && preSelect.rows.every((row) => row.selected === 'false') && preSelectWindow.ok
+        && before.selectedId === 'gs-opt-31' && before.active === 'gs-opt-31' && before.scrollTop === 300 && beforeWindow.ok
         && closedFlow.requests[0].aborted === true && closedFlow.requests[0].deliveredAtAbort === 35
         && restored.overlayOpen === true && restored.inputValue === 'needle' && restored.activeTab === '内容' && restored.state === 'results' && restored.summary === '已找到 35 条匹配'
         && restored.scrollTop === 300 && restoredWindow.ok && restored.rowCount === restoredWindow.expected.indices.length && restored.listHeight === (35 * 44) + 'px'
@@ -1211,8 +1277,9 @@ async function interruptedScrollRestoreScenario() {
         && restored.rows.some((row) => row.id === 'gs-opt-1') && restored.rows.some((row) => row.index === 30) && restored.rows.filter((row) => row.index !== 30).length === restoredWindow.expected.end - restoredWindow.expected.start
         && restored.moreHidden === true && restored.footHidden === false && restored.focus === 'gs-input'
         && flowAfter.allSearchCalls === callsBefore && flowAfter.requests.length === 1,
-      { before: { selectedId: before.selectedId, active: before.active, scrollTop: before.scrollTop, window: beforeWindow.expected, rowCount: before.rowCount }, closed: { aborted: closedFlow.requests[0].aborted, deliveredAtAbort: closedFlow.requests[0].deliveredAtAbort }, restored: { summary: restored.summary, scrollTop: restored.scrollTop, selectedId: restored.selectedId, selectedIdx: restored.selectedIdx, active: restored.active, window: restoredWindow.expected, rowCount: restored.rowCount, renderedIds: restored.rows.map((row) => row.id), moreHidden: restored.moreHidden, focus: restored.focus }, flow: { callsBefore, callsAfter: flowAfter.allSearchCalls, requests: flowAfter.requests.length } });
+      { preSelect: { selectedId: preSelect.selectedId, active: preSelect.active, window: preSelectWindow.expected, rowCount: preSelect.rowCount }, before: { selectedId: before.selectedId, active: before.active, scrollTop: before.scrollTop, window: beforeWindow.expected, rowCount: before.rowCount }, closed: { aborted: closedFlow.requests[0].aborted, deliveredAtAbort: closedFlow.requests[0].deliveredAtAbort }, restored: { summary: restored.summary, scrollTop: restored.scrollTop, selectedId: restored.selectedId, selectedIdx: restored.selectedIdx, active: restored.active, window: restoredWindow.expected, rowCount: restored.rowCount, renderedIds: restored.rows.map((row) => row.id), moreHidden: restored.moreHidden, focus: restored.focus }, flow: { callsBefore, callsAfter: flowAfter.allSearchCalls, requests: flowAfter.requests.length } });
     data.interruptedRestore = {
+      preSelect: { selectedId: preSelect.selectedId, active: preSelect.active, window: preSelectWindow.expected, rowCount: preSelect.rowCount },
       before: { selectedId: before.selectedId, scrollTop: before.scrollTop, window: beforeWindow.expected, rowCount: before.rowCount },
       restored: { summary: restored.summary, scrollTop: restored.scrollTop, selectedId: restored.selectedId, active: restored.active, window: restoredWindow.expected, rowCount: restored.rowCount, renderedIds: restored.rows.map((row) => row.id), calls: flowAfter.allSearchCalls, requests: flowAfter.requests.length },
     };
@@ -1231,8 +1298,13 @@ async function completedScrollRestoreScenario() {
     await typeQuery(page, 'needle');
     await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 60 条匹配" && document.querySelector(".gs-more-wrap")?.hidden === true', 'completed content search', 12000);
     await settle(page, 150);
+    const donePre = await snap(page);
+    const donePreWindow = windowCheck(donePre, 60, -1);
+    await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
+    await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-1" && document.querySelector(".gs-item[aria-selected=true]")?.id === "gs-opt-1"', 'completed content ArrowDown selects gs-opt-1', 4000);
+    await settle(page, 120);
     await setScrollTop(page, 500);
-    await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-6]"))', 'row gs-opt-6 rendered after scroll', 4000);
+    await mustWait(page, 'Boolean(document.querySelector(".gs-list [id=gs-opt-6]")) && Boolean(document.querySelector(".gs-list [id=gs-opt-1]"))', 'row gs-opt-6 rendered after scroll', 4000);
     await settle(page, 140);
     const before = await snap(page);
     const beforeWindow = windowCheck(before, 60, 0);
@@ -1248,15 +1320,17 @@ async function completedScrollRestoreScenario() {
     const restoredWindow = windowCheck(restored, 60, 0);
     const flowAfter = await flowBrief(page);
     await shot(page, '24-restored-completed-scroll.png');
-    check('restore (completed content): reopened record shows 找到 60 条匹配, rebuilds from data as a window at scrollTop 500, keeps selected gs-opt-1 and focus, no loading row and no new _search request',
-      before.scrollTop === 500 && beforeWindow.ok && restored.overlayOpen === true && restored.inputValue === 'needle' && restored.activeTab === '内容' && restored.state === 'results' && restored.summary === '找到 60 条匹配'
+    check('restore (completed content): no default selection at done; ArrowDown selects gs-opt-1, scroll to 500 keeps it rendered outside the window (viewport ±6 + selected = 26 rows); reopened record shows 找到 60 条匹配, keeps scrollTop/selection/focus, no loading and no new _search request',
+      donePre.selectedId === null && donePre.active === null && donePre.rows.every((row) => row.selected === 'false') && donePreWindow.ok
+        && before.selectedId === 'gs-opt-1' && before.active === 'gs-opt-1' && before.scrollTop === 500 && beforeWindow.ok && restored.overlayOpen === true && restored.inputValue === 'needle' && restored.activeTab === '内容' && restored.state === 'results' && restored.summary === '找到 60 条匹配'
         && restored.scrollTop === 500 && restoredWindow.ok && restored.rowCount === restoredWindow.expected.indices.length && restored.listHeight === (60 * 44) + 'px'
         && restored.selectedId === 'gs-opt-1' && restored.active === 'gs-opt-1' && restored.rows.some((row) => row.id === 'gs-opt-1' && row.selected === 'true')
         && restored.rows.some((row) => row.id === 'gs-opt-6') && restored.moreHidden === true && restored.footHidden === false && restored.focus === 'gs-input'
         && flowAfter.allSearchCalls === callsBefore && flowAfter.requests.length === 1 && flowAfter.requests[0].done === true,
-      { before: { scrollTop: before.scrollTop, window: beforeWindow.expected, rowCount: before.rowCount }, restored: { summary: restored.summary, scrollTop: restored.scrollTop, window: restoredWindow.expected, rowCount: restored.rowCount, renderedIds: restored.rows.map((row) => row.id), selectedId: restored.selectedId, active: restored.active, moreHidden: restored.moreHidden, focus: restored.focus }, flow: { callsBefore, callsAfter: flowAfter.allSearchCalls, requests: flowAfter.requests.length, done: flowAfter.requests[0].done } });
+      { donePre: { selectedId: donePre.selectedId, active: donePre.active, window: donePreWindow.expected, rowCount: donePre.rowCount }, before: { selectedId: before.selectedId, active: before.active, scrollTop: before.scrollTop, window: beforeWindow.expected, rowCount: before.rowCount }, restored: { summary: restored.summary, scrollTop: restored.scrollTop, window: restoredWindow.expected, rowCount: restored.rowCount, renderedIds: restored.rows.map((row) => row.id), selectedId: restored.selectedId, active: restored.active, moreHidden: restored.moreHidden, focus: restored.focus }, flow: { callsBefore, callsAfter: flowAfter.allSearchCalls, requests: flowAfter.requests.length, done: flowAfter.requests[0].done } });
     data.completedRestore = {
-      before: { scrollTop: before.scrollTop, window: beforeWindow.expected, rowCount: before.rowCount },
+      donePre: { selectedId: donePre.selectedId, active: donePre.active, window: donePreWindow.expected, rowCount: donePre.rowCount },
+      before: { selectedId: before.selectedId, active: before.active, scrollTop: before.scrollTop, window: beforeWindow.expected, rowCount: before.rowCount },
       restored: { summary: restored.summary, scrollTop: restored.scrollTop, window: restoredWindow.expected, rowCount: restored.rowCount, selectedId: restored.selectedId, active: restored.active, calls: flowAfter.allSearchCalls, requests: flowAfter.requests.length },
     };
   });
@@ -1348,9 +1422,231 @@ async function mobileScenario() {
         && geom.moreRect.bottom <= geom.innerHeight + 1 && geom.moreRect.top >= geom.bodyRect.bottom - 1 && geom.bodyRect.height > 200
         && geom.docScrollWidth <= geom.innerWidth + 1 && geom.bodyScrollWidth <= geom.innerWidth + 1 && geom.bodyScrollWidthInner <= geom.bodyClientWidth + 1
         && geom.listScrollWidth <= geom.listClientWidth + 1 && geom.dialogLeft >= -1 && geom.dialogRight <= geom.innerWidth + 1 && geom.dialogWidth <= geom.innerWidth + 1
-        && geom.dialogHeight <= geom.innerHeight + 1 && geom.footDisplay === 'none',
+        && geom.dialogHeight <= geom.innerHeight + 1 && geom.footDisplay === 'none'
+        && mobile.selectedId === null && mobile.active === null && mobile.rows.every((row) => row.selected === 'false'),
       { snap: { summary: mobile.summary, rowH: mobile.rowH, rowCount: mobile.rowCount, rows: mobile.rows.map((row) => ({ id: row.id, top: row.topStyle, h: row.h, file: row.fileName, line: row.lineNumber, snippet: row.snippetText, marks: row.snippetMarks, label: row.ariaLabel, href: row.href })), listHeight: mobile.listHeight, moreHidden: mobile.moreHidden, spinner: mobile.spinner, moreStatusText: mobile.moreStatusText, stopButtons: mobile.stopButtons }, geom });
     data.mobile = { ...geom, rowH: mobile.rowH, rowCount: mobile.rowCount, summary: mobile.summary, listHeight: mobile.listHeight, rows: mobile.rows.map((row) => ({ id: row.id, top: row.topStyle, h: row.h, file: row.fileName, line: row.lineNumber, snippet: row.snippetText, label: row.ariaLabel, href: row.href })) };
+  });
+}
+
+// ---------- scenario 11: Enter semantics (debounce / no selection / ArrowDown+Enter) ----------
+async function enterSearchScenario() {
+  await withPage(browser, async (page) => {
+    await page.setViewport(1440, 900);
+    await freshPage(page, serverMain);
+    await openSearch(page);
+    await installProbe(page);
+    await clickTab(page, 'content');
+    await page.evaluate('window.__flow.set({ pauseAtHits: 0, cutAfterHits: null })');
+    // Record the real input/keydown timestamps in-page to prove Enter beat the 300ms debounce.
+    await page.evaluate('(() => { const i = document.getElementById("gs-input"); i.addEventListener("input", () => { window.__typedAt = performance.now(); }, { once: true }); i.addEventListener("keydown", (event) => { if (event.key === "Enter") window.__enterAt = performance.now(); }, true); })()');
+    await typeQuery(page, 'needle');
+    await pressKey(page, 'Enter', 'Enter', 13);
+    await mustWait(page, 'window.__flow.brief().requests.length === 1 && window.__flow.brief().requests[0]?.paused === true && window.__flow.brief().requests[0]?.deliveredHits === 0', 'Enter during debounce starts the search immediately', 3000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 0 条匹配"', 'Enter search summary zero', 3000);
+    await settle(page, 140);
+    const debounce = await snap(page);
+    const debounceFlow = await flowBrief(page);
+    const debounceReq = debounceFlow.requests[0];
+    const timings = await page.evaluate('({ typedAt: window.__typedAt, enterAt: window.__enterAt, startedAt: window.__flow.brief().requests[0].startedAt, pathname: location.pathname, overlayOpen: Boolean(document.querySelector("[data-gs-overlay]")), count: window.__flow.brief().requests.length })');
+    const enterDelta = timings.startedAt - timings.enterAt;
+    const pendingBeforeEnter = timings.enterAt - timings.typedAt;
+    await shot(page, '39-enter-debounce-search.png');
+    await page.evaluate('window.__flow.releaseAll()');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 60 条匹配" && window.__flow.brief().requests[0]?.done === true', 'debounce Enter search completes', 12000);
+    await settle(page, 140);
+    const afterDebounce = await snap(page);
+    const afterDebounceFlow = await flowBrief(page);
+    check('Enter during the 300ms debounce: Enter starts the search immediately (<150ms after keydown, while the debounce is still pending) with one request only, no navigation and no selection; results then complete to 找到 60 条匹配',
+      pendingBeforeEnter >= 0 && pendingBeforeEnter < 300 && enterDelta >= 0 && enterDelta < 150
+        && timings.count === 1 && afterDebounceFlow.requests.length === 1
+        && debounce.state === 'results' && debounce.summary === '已找到 0 条匹配' && debounce.rowCount === 0 && debounce.moreHidden === false && debounce.spinner === 1
+        && debounce.selectedId === null && debounce.active === null && timings.pathname === '/' && timings.overlayOpen === true
+        && afterDebounce.summary === '找到 60 条匹配' && afterDebounce.rowCount === 19 && afterDebounce.selectedId === null && afterDebounce.active === null,
+      { pendingDebounceMs: Math.round(pendingBeforeEnter * 100) / 100, enterToRequestMs: Math.round(enterDelta * 100) / 100, timings, requests: afterDebounceFlow.requests.length, debounce: { summary: debounce.summary, rowCount: debounce.rowCount, moreHidden: debounce.moreHidden, spinner: debounce.spinner, selectedId: debounce.selectedId, active: debounce.active }, after: { summary: afterDebounce.summary, rowCount: afterDebounce.rowCount, selectedId: afterDebounce.selectedId, active: afterDebounce.active } });
+
+    // Enter with no explicit selection on completed results: re-runs the search from zero, does not navigate
+    await page.evaluate('window.__flow.set({ pauseAtHits: 0, cutAfterHits: null })');
+    await pressKey(page, 'Enter', 'Enter', 13);
+    await mustWait(page, 'window.__flow.brief().requests.length === 2 && window.__flow.brief().requests[1]?.paused === true && window.__flow.brief().requests[1]?.deliveredHits === 0', 'Enter with no selection starts a new request', 8000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 0 条匹配"', 'no-selection Enter summary zero', 5000);
+    await settle(page, 160);
+    const reSearch = await snap(page);
+    const reFlow = await flowBrief(page);
+    const reReq = reFlow.requests[1];
+    const rePath = await page.evaluate('location.pathname');
+    const reOverlay = await page.evaluate('Boolean(document.querySelector("[data-gs-overlay]"))');
+    await shot(page, '40-enter-no-selection-research.png');
+    await page.evaluate('window.__flow.releaseAll()');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 60 条匹配" && window.__flow.brief().requests[1]?.done === true', 'no-selection Enter re-search completes', 12000);
+    await settle(page, 160);
+    const reDone = await snap(page);
+    const reDoneFlow = await flowBrief(page);
+    check('Enter with no explicit selection (completed results): re-runs the same query/scope from zero as a new request (0 rows, 已找到 0 条匹配 + loading → 找到 60 条匹配), never navigates and leaves the selection empty',
+      reSearch.state === 'results' && reSearch.summary === '已找到 0 条匹配' && reSearch.rowCount === 0 && reSearch.listHeight === '0px' && reSearch.moreHidden === false && reSearch.spinner === 1
+        && reSearch.selectedId === null && reSearch.active === null && rePath === '/' && reOverlay === true
+        && reReq.id === 2 && reReq.query === 'needle' && reReq.scope === 'content' && reReq.paused === true && reReq.deliveredHits === 0
+        && reFlow.requests.length === 2 && reFlow.requests[0].done === true && reFlow.requests[0].deliveredHits === 60
+        && reDone.summary === '找到 60 条匹配' && reDone.selectedId === null && reDone.active === null && reDoneFlow.requests[1].done === true && reDoneFlow.requests[1].deliveredHits === 60 && reDoneFlow.requests.length === 2,
+      { reSearch: { summary: reSearch.summary, rowCount: reSearch.rowCount, moreHidden: reSearch.moreHidden, spinner: reSearch.spinner, selectedId: reSearch.selectedId, active: reSearch.active }, pathname: rePath, overlayOpen: reOverlay, request: { id: reReq.id, query: reReq.query, scope: reReq.scope, deliveredHits: reReq.deliveredHits, paused: reReq.paused }, requests: reDoneFlow.requests.map((req) => ({ id: req.id, done: req.done, deliveredHits: req.deliveredHits })) });
+
+    // ArrowDown selection + Enter opens the chosen row (and interrupts the paused stream)
+    await freshPage(page, serverMain);
+    await openSearch(page);
+    await installProbe(page);
+    await clickTab(page, 'content');
+    await page.evaluate('window.__flow.set({ pauseAtHits: 5, cutAfterHits: null })');
+    await typeQuery(page, 'needle');
+    await mustWait(page, 'window.__flow.brief().requests[0]?.paused === true && window.__flow.brief().requests[0]?.deliveredHits === 5', 'paused after 5 hits for Enter', 10000);
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "已找到 5 条匹配"', 'summary 已找到 5 条匹配 for Enter', 5000);
+    await settle(page, 140);
+    const preEnter = await snap(page);
+    await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
+    await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-1" && document.querySelector(".gs-item[aria-selected=true]")?.id === "gs-opt-1"', 'ArrowDown selects gs-opt-1', 4000);
+    await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
+    await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-2" && document.querySelector(".gs-item[aria-selected=true]")?.id === "gs-opt-2"', 'second ArrowDown selects gs-opt-2', 4000);
+    await settle(page, 140);
+    const selected = await snap(page);
+    await pressKey(page, 'Enter', 'Enter', 13);
+    await mustWait(page, 'location.pathname === "/a-01.txt" && location.hash === "#L2C1-6"', 'Enter opens selected row /a-01.txt#L2C1-6', 10000);
+    await mustWait(page, 'document.querySelectorAll(".source-target-match").length === 1', 'Enter jump source highlight present', 8000);
+    await sleep(420);
+    const enterLive = await flowState(page);
+    const enterAborted = enterLive.requests[0];
+    const enterHighlight = await page.evaluate('(() => { const card = document.querySelector(".content-card")?.getBoundingClientRect(); const mark = document.querySelector(".source-target-match"); const mr = mark?.getBoundingClientRect(); const band = document.querySelector(".source-target-line")?.getBoundingClientRect(); const anchor = document.getElementById("L2")?.getBoundingClientRect(); return { pathname: location.pathname, hash: location.hash, overlayClosed: !document.querySelector("[data-gs-overlay]"), matches: document.querySelectorAll(".source-target-match").length, bands: document.querySelectorAll(".source-target-line").length, markH: mr ? Math.round(mr.height) : 0, markW: mr ? Math.round(mr.width) : 0, bandH: band ? Math.round(band.height) : 0, anchorH: anchor ? Math.round(anchor.height) : 0, markVisible: Boolean(mr && card) && mr.top >= card.top && mr.bottom <= card.bottom, bandAligned: Boolean(band && anchor) ? Math.abs(band.top - anchor.top) <= 1 : false, markAligned: Boolean(mr && anchor) ? Math.abs(mr.top - anchor.top) <= 1 : false, pageText: document.querySelector(".content-card") ? document.querySelector(".content-card").textContent : "" }; })()');
+    await shot(page, '41-enter-opens-selected-row.png');
+    check('Enter with ArrowDown selection: ArrowDown from no selection selects gs-opt-1 then gs-opt-2 (a-01.txt line 2); Enter opens it at /a-01.txt#L2C1-6, closes the overlay, aborts the stream (5 hits delivered) and lands on the 21px range highlight',
+      preEnter.selectedId === null && preEnter.active === null && preEnter.rows.every((row) => row.selected === 'false')
+        && selected.selectedId === 'gs-opt-2' && selected.active === 'gs-opt-2' && selected.rows.some((row) => row.id === 'gs-opt-2' && row.selected === 'true' && row.ariaLabel === '打开 a-01.txt 第 2 行' && row.href === '/a-01.txt#L2C1-6')
+        && enterHighlight.pathname === '/a-01.txt' && enterHighlight.hash === '#L2C1-6' && enterHighlight.overlayClosed === true
+        && enterAborted.aborted === true && enterAborted.deliveredAtAbort === 5 && enterAborted.readerCancelled === true && enterAborted.done === false
+        && enterHighlight.matches === 1 && enterHighlight.bands === 1 && enterHighlight.markH === 21 && enterHighlight.markW > 0 && enterHighlight.bandH === 21 && enterHighlight.anchorH === 21
+        && enterHighlight.markVisible === true && enterHighlight.bandAligned === true && enterHighlight.markAligned === true && enterHighlight.pageText.includes('needle second line of a-01.txt'),
+      { preEnter: { selectedId: preEnter.selectedId, active: preEnter.active }, selected: { selectedId: selected.selectedId, active: selected.active, label: selected.rows.find((row) => row.id === 'gs-opt-2')?.ariaLabel }, aborted: { aborted: enterAborted.aborted, deliveredAtAbort: enterAborted.deliveredAtAbort, readerCancelled: enterAborted.readerCancelled, done: enterAborted.done }, highlight: enterHighlight });
+
+    data.enter = {
+      debounce: { pendingDebounceMs: Math.round(pendingBeforeEnter * 100) / 100, enterToRequestMs: Math.round(enterDelta * 100) / 100, requests: afterDebounceFlow.requests.length, summary: debounce.summary, afterSummary: afterDebounce.summary, selectedId: debounce.selectedId, active: debounce.active, pathname: timings.pathname, overlayOpen: timings.overlayOpen },
+      noSelectionReSearch: { summary: reSearch.summary, rowCount: reSearch.rowCount, request: { id: reReq.id, query: reReq.query, scope: reReq.scope, deliveredHits: reReq.deliveredHits }, afterSummary: reDone.summary, pathname: rePath, overlayOpen: reOverlay, requests: reDoneFlow.requests.length },
+      arrowEnterOpen: { preSelected: preEnter.selectedId, selectedId: selected.selectedId, active: selected.active, aborted: enterAborted.aborted, deliveredAtAbort: enterAborted.deliveredAtAbort, highlight: enterHighlight },
+    };
+  });
+}
+
+// ---------- scenario 12: fixed three-column flat layout (desktop 220/56/16, mobile 104/40/8) ----------
+const COLS_EXPR = '(() => { const list = document.querySelector(".gs-list"); const listCs = getComputedStyle(list); const rows = Array.from(document.querySelectorAll(".gs-flat-row")); const row = rows[0]; const rowCs = getComputedStyle(row); const rowRect = row.getBoundingClientRect(); const snippetEls = rows.map((r) => r.querySelector(".gs-snippet")); const snippetRects = snippetEls.map((el) => { const b = el.getBoundingClientRect(); return { left: +b.left.toFixed(2), right: +b.right.toFixed(2), width: +b.width.toFixed(2) }; }); const files = rows.map((r) => r.querySelector(".gs-file-name")); const lines = rows.map((r) => r.querySelector(".gs-line-number")); const fileRects = files.map((el) => { const b = el.getBoundingClientRect(); return { left: +b.left.toFixed(2), right: +b.right.toFixed(2), width: +b.width.toFixed(2) }; }); const lineRects = lines.map((el) => { const b = el.getBoundingClientRect(); return { left: +b.left.toFixed(2), right: +b.right.toFixed(2), width: +b.width.toFixed(2) }; }); const meta = row.querySelector(".gs-meta"); const firstFileCs = getComputedStyle(files[0]); const firstLineCs = getComputedStyle(lines[0]); const snippetCs = getComputedStyle(snippetEls[0]); const bodyCs = getComputedStyle(document.body); return { rowH: listCs.getPropertyValue("--gs-flat-row-h").trim(), fileCol: listCs.getPropertyValue("--gs-flat-file-col").trim(), lineCol: listCs.getPropertyValue("--gs-flat-line-col").trim(), gapCol: listCs.getPropertyValue("--gs-flat-col-gap").trim(), gridTemplateColumns: rowCs.gridTemplateColumns, columnGap: rowCs.columnGap, metaDisplay: meta ? getComputedStyle(meta).display : null, rowRect: { left: +rowRect.left.toFixed(2), right: +rowRect.right.toFixed(2), width: +rowRect.width.toFixed(2) }, snippetRects, fileRects, lineRects, bodyFont: bodyCs.fontFamily, snippet: { textOverflow: snippetCs.textOverflow, whiteSpace: snippetCs.whiteSpace, overflow: snippetCs.overflow, fontSize: snippetCs.fontSize, lineHeight: snippetCs.lineHeight, fontFamily: snippetCs.fontFamily }, fileNameStyle: { textAlign: firstFileCs.textAlign, textOverflow: firstFileCs.textOverflow, whiteSpace: firstFileCs.whiteSpace, overflow: firstFileCs.overflow }, lineNumberStyle: { textAlign: firstLineCs.textAlign, fontVariantNumeric: firstLineCs.fontVariantNumeric, overflow: firstLineCs.overflow, whiteSpace: firstLineCs.whiteSpace }, fileTruncation: files.map((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, truncated: el.scrollWidth > el.clientWidth + 1, title: el.closest("a") ? el.closest("a").getAttribute("title") : "", text: el.textContent })), lineFit: lines.map((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, fits: el.scrollWidth <= el.clientWidth + 1, text: el.textContent })), rowLabels: rows.map((r) => r.getAttribute("aria-label")), rowHrefs: rows.map((r) => r.getAttribute("href")), rowTitles: rows.map((r) => r.getAttribute("title")), rowHeights: rows.map((r) => Math.round(r.getBoundingClientRect().height)), rowSelected: rows.map((r) => r.getAttribute("aria-selected")), selectedId: document.querySelector(".gs-item[aria-selected=true]") ? document.querySelector(".gs-item[aria-selected=true]").id : null, active: document.getElementById("gs-input") ? document.getElementById("gs-input").getAttribute("aria-activedescendant") : null, rowCount: rows.length, listHeight: list.style.height, docScrollWidth: document.documentElement.scrollWidth, innerWidth, bodyScrollWidth: document.body.scrollWidth, listClientWidth: list.clientWidth, listScrollWidth: list.scrollWidth }; })()';
+
+function columnSummary(cols) {
+  const spreadOf = (values) => Math.max(...values) - Math.min(...values);
+  const tracks = cols.gridTemplateColumns.split(' ').map((token) => token.trim()).filter(Boolean);
+  return {
+    tracks,
+    fileWidths: cols.fileRects.map((rect) => rect.width),
+    lineWidths: cols.lineRects.map((rect) => rect.width),
+    snippetWidths: cols.snippetRects.map((rect) => rect.width),
+    fileSpread: Math.round(spreadOf(cols.fileRects.map((rect) => rect.left)) * 100) / 100,
+    lineSpread: Math.round(spreadOf(cols.lineRects.map((rect) => rect.left)) * 100) / 100,
+    snippetSpread: Math.round(spreadOf(cols.snippetRects.map((rect) => rect.width)) * 100) / 100,
+    gapSnippetToFile: cols.fileRects.map((rect, i) => Math.round((rect.left - cols.snippetRects[i].right) * 100) / 100),
+    gapFileToLine: cols.lineRects.map((rect, i) => Math.round((rect.left - cols.fileRects[i].right) * 100) / 100),
+    padLeft: Math.round((cols.snippetRects[0].left - cols.rowRect.left) * 100) / 100,
+    padRight: Math.round((cols.rowRect.right - cols.lineRects[0].right) * 100) / 100,
+    rowH: cols.rowH, fileCol: cols.fileCol, lineCol: cols.lineCol, gapCol: cols.gapCol,
+    gridTemplateColumns: cols.gridTemplateColumns, columnGap: cols.columnGap, metaDisplay: cols.metaDisplay,
+    snippet: cols.snippet, fileNameStyle: cols.fileNameStyle, lineNumberStyle: cols.lineNumberStyle, bodyFont: cols.bodyFont,
+    fileTruncation: cols.fileTruncation, lineFit: cols.lineFit,
+  };
+}
+
+async function fixedColumnsScenario() {
+  await withPage(browser, async (page) => {
+    await page.setViewport(1440, 900);
+    await freshPage(page, serverMain);
+    await openSearch(page);
+    await installProbe(page);
+    await clickTab(page, 'content');
+    await page.evaluate('window.__flow.set({ pauseAtHits: null, cutAfterHits: null })');
+    await typeQuery(page, 'coltoken');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 4 条匹配" && document.querySelector(".gs-more-wrap")?.hidden === true && document.querySelectorAll(".gs-flat-row").length === 4', 'fixed columns desktop done', 12000);
+    await settle(page, 160);
+    const cols = await page.evaluate(COLS_EXPR);
+    const sum = columnSummary(cols);
+    const row0 = await snap(page);
+    await shot(page, '35-fixed-columns-desktop.png');
+    const expectedLabels = ['打开 ' + COL_SHORT_NAME + ' 第 1 行', '打开 ' + COL_SHORT_NAME + ' 第 250 行', '打开 ' + COL_SHORT_NAME + ' 第 1000 行', '打开 ' + COL_LONG_NAME + ' 第 1 行'];
+    const expectedHrefs = ['/' + COL_SHORT_NAME + '#L1C1-8', '/' + COL_SHORT_NAME + '#L250C1-8', '/' + COL_SHORT_NAME + '#L1000C1-8', '/' + COL_LONG_NAME + '#L1C1-8'];
+    const desktopOk = sum.rowH === '44px' && cols.fileCol === '220px' && cols.lineCol === '56px' && cols.gapCol === '16px'
+      && sum.tracks.length === 3 && sum.tracks[1] === '220px' && sum.tracks[2] === '56px'
+      && sum.fileWidths.every((w) => Math.abs(w - 220) <= 1) && sum.lineWidths.every((w) => Math.abs(w - 56) <= 1)
+      && sum.fileSpread <= 0.5 && sum.lineSpread <= 0.5 && sum.snippetSpread <= 0.5 && sum.snippetWidths.every((w) => w > 300)
+      && sum.columnGap === '16px' && sum.gapSnippetToFile.every((g) => Math.abs(g - 16) <= 1) && sum.gapFileToLine.every((g) => Math.abs(g - 16) <= 1) && Math.abs(sum.padRight - 16) <= 1 && Math.abs(sum.padLeft - 18) <= 1
+      && sum.metaDisplay === 'contents'
+      && sum.snippet.textOverflow === 'ellipsis' && sum.snippet.whiteSpace === 'nowrap' && sum.snippet.overflow === 'hidden' && sum.snippet.fontSize === '13px' && sum.snippet.lineHeight === '20px' && sum.snippet.fontFamily === sum.bodyFont
+      && sum.fileNameStyle.textAlign === 'right' && sum.fileNameStyle.textOverflow === 'ellipsis' && sum.fileNameStyle.whiteSpace === 'nowrap' && sum.fileNameStyle.overflow === 'hidden'
+      && sum.lineNumberStyle.textAlign === 'right' && sum.lineNumberStyle.fontVariantNumeric === 'tabular-nums' && sum.lineNumberStyle.overflow === 'hidden' && sum.lineNumberStyle.whiteSpace === 'nowrap'
+      && sum.fileTruncation[0].truncated === false && sum.fileTruncation[1].truncated === false && sum.fileTruncation[2].truncated === false && sum.fileTruncation[3].truncated === true
+      && sum.fileTruncation[3].title === COL_LONG_NAME && sum.fileTruncation[0].title === COL_SHORT_NAME
+      && sum.lineFit.every((item) => item.fits === true) && sum.lineFit.map((item) => item.text).join(',') === '1,250,1000,1'
+      && JSON.stringify(cols.rowLabels) === JSON.stringify(expectedLabels) && JSON.stringify(cols.rowHrefs) === JSON.stringify(expectedHrefs) && JSON.stringify(cols.rowTitles) === JSON.stringify([COL_SHORT_NAME, COL_SHORT_NAME, COL_SHORT_NAME, COL_LONG_NAME])
+      && cols.rowHeights.every((h) => h === 44) && cols.rowSelected.every((value) => value === 'false') && cols.selectedId === null && cols.active === null
+      && cols.rowCount === 4 && cols.listHeight === (4 * 44) + 'px';
+    check('fixed columns (desktop 1440): 3 tracks 1fr / 220px / 56px with 16px gaps, .gs-meta display:contents, snippet in plain 13/20 ellipsis, file name right-aligned ellipsis, line number right-aligned tabular; same column edges for short/long names and lines 1/250/1000 (long name truncated, title = full path)',
+      desktopOk,
+      { columns: sum, labels: cols.rowLabels, hrefs: cols.rowHrefs, titles: cols.rowTitles, selectedId: cols.selectedId, active: cols.active });
+
+    // selection must not change any column geometry
+    await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
+    await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-1" && document.querySelector(".gs-item[aria-selected=true]")?.id === "gs-opt-1"', 'columns desktop ArrowDown selects gs-opt-1', 4000);
+    await settle(page, 140);
+    const colsSelected = await page.evaluate(COLS_EXPR);
+    const sumSelected = columnSummary(colsSelected);
+    await shot(page, '36-fixed-columns-desktop-selected.png');
+    const geometrySame = (a, b) => JSON.stringify(a.fileRects) === JSON.stringify(b.fileRects) && JSON.stringify(a.lineRects) === JSON.stringify(b.lineRects) && JSON.stringify(a.snippetRects) === JSON.stringify(b.snippetRects) && a.gridTemplateColumns === b.gridTemplateColumns && a.rowH === b.rowH;
+    check('fixed columns: selecting gs-opt-1 (ArrowDown, selected secondary-container) changes no column geometry — file/line/snippet rects and grid tracks stay identical on desktop',
+      colsSelected.selectedId === 'gs-opt-1' && colsSelected.active === 'gs-opt-1' && colsSelected.rowSelected[0] === 'true' && colsSelected.rowSelected.slice(1).every((value) => value === 'false')
+        && geometrySame(cols, colsSelected) && sumSelected.fileWidths.every((w) => Math.abs(w - 220) <= 1) && sumSelected.lineWidths.every((w) => Math.abs(w - 56) <= 1),
+      { before: { fileRects: cols.fileRects, lineRects: cols.lineRects, snippetRects: cols.snippetRects }, after: { fileRects: colsSelected.fileRects, lineRects: colsSelected.lineRects, snippetRects: colsSelected.snippetRects }, selectedId: colsSelected.selectedId, active: colsSelected.active, rowSelected: colsSelected.rowSelected });
+
+    // mobile: 390x844 -> 104px / 40px / 8px, 48px rows, no overflow, same fixed edges
+    await page.setViewport(390, 844);
+    await freshPage(page, serverMain);
+    await openSearch(page);
+    await installProbe(page);
+    await clickTab(page, 'content');
+    await page.evaluate('window.__flow.set({ pauseAtHits: null, cutAfterHits: null })');
+    await typeQuery(page, 'coltoken');
+    await mustWait(page, 'document.querySelector(".gs-summary")?.textContent === "找到 4 条匹配" && document.querySelector(".gs-more-wrap")?.hidden === true && document.querySelectorAll(".gs-flat-row").length === 4', 'fixed columns mobile done', 12000);
+    await settle(page, 160);
+    const mcols = await page.evaluate(COLS_EXPR);
+    const msum = columnSummary(mcols);
+    await shot(page, '37-fixed-columns-mobile.png');
+    await pressKey(page, 'ArrowDown', 'ArrowDown', 40);
+    await mustWait(page, 'document.getElementById("gs-input")?.getAttribute("aria-activedescendant") === "gs-opt-1"', 'columns mobile ArrowDown selects gs-opt-1', 4000);
+    await settle(page, 140);
+    const mcolsSelected = await page.evaluate(COLS_EXPR);
+    const msumSelected = columnSummary(mcolsSelected);
+    const mobileOk = msum.rowH === '48px' && mcols.fileCol === '104px' && mcols.lineCol === '40px' && mcols.gapCol === '8px'
+      && msum.tracks.length === 3 && msum.tracks[1] === '104px' && msum.tracks[2] === '40px'
+      && msum.fileWidths.every((w) => Math.abs(w - 104) <= 1) && msum.lineWidths.every((w) => Math.abs(w - 40) <= 1)
+      && msum.fileSpread <= 0.5 && msum.lineSpread <= 0.5 && msum.snippetSpread <= 0.5 && msum.snippetWidths.every((w) => w > 190)
+      && msum.columnGap === '8px' && msum.gapSnippetToFile.every((g) => Math.abs(g - 8) <= 1) && msum.gapFileToLine.every((g) => Math.abs(g - 8) <= 1)
+      && msum.metaDisplay === 'contents'
+      && msum.fileNameStyle.textAlign === 'right' && msum.fileNameStyle.textOverflow === 'ellipsis' && msum.lineNumberStyle.textAlign === 'right' && msum.lineNumberStyle.fontVariantNumeric === 'tabular-nums'
+      && msum.fileTruncation[0].truncated === false && msum.fileTruncation[3].truncated === true && msum.fileTruncation[3].title === COL_LONG_NAME
+      && msum.lineFit.every((item) => item.fits === true) && mcols.rowHeights.every((h) => h === 48)
+      && JSON.stringify(mcols.rowLabels) === JSON.stringify(expectedLabels) && JSON.stringify(mcols.rowHrefs) === JSON.stringify(expectedHrefs)
+      && mcols.selectedId === null && mcols.active === null && mcols.rowSelected.every((value) => value === 'false')
+      && mcols.docScrollWidth <= 390 && mcols.bodyScrollWidth <= 390 && mcols.listScrollWidth <= mcols.listClientWidth + 1
+      && mcols.listHeight === (4 * 48) + 'px'
+      && mcolsSelected.selectedId === 'gs-opt-1' && mcolsSelected.active === 'gs-opt-1' && geometrySame(mcols, mcolsSelected);
+    check('fixed columns (mobile 390): 3 tracks 1fr / 104px / 40px with 8px gaps, 48px rows, no horizontal overflow; long name truncated with full-path title, lines 1/250/1000 fit the 40px column, column geometry unchanged after ArrowDown selection',
+      mobileOk,
+      { columns: msum, labels: mcols.rowLabels, hrefs: mcols.rowHrefs, selectedId: mcols.selectedId, active: mcols.active, docScrollWidth: mcols.docScrollWidth, innerWidth: mcols.innerWidth, bodyScrollWidth: mcols.bodyScrollWidth, listScrollWidth: mcols.listScrollWidth, listClientWidth: mcols.listClientWidth, selectedAfter: { selectedId: mcolsSelected.selectedId, active: mcolsSelected.active, geometrySame: geometrySame(mcols, mcolsSelected) } });
+
+    data.fixedColumns = {
+      desktop: { columns: sum, labels: cols.rowLabels, hrefs: cols.rowHrefs, titles: cols.rowTitles, selectedAfter: { selectedId: colsSelected.selectedId, active: colsSelected.active, geometrySame: geometrySame(cols, colsSelected) } },
+      mobile: { columns: msum, labels: mcols.rowLabels, hrefs: mcols.rowHrefs, selectedAfter: { selectedId: mcolsSelected.selectedId, active: mcolsSelected.active, geometrySame: geometrySame(mcols, mcolsSelected) } },
+      fixture: { shortName: COL_SHORT_NAME, longName: COL_LONG_NAME, lineNumbers: COL_LINE_NOS, hits: COL_HITS },
+    };
   });
 }
 
@@ -1406,6 +1702,8 @@ try {
     ['interrupted content restore with scroll + off-screen selection', interruptedScrollRestoreScenario],
     ['completed content restore with scroll', completedScrollRestoreScenario],
     ['rows over --max-preview (locate:false) + lightweight page', maxPreviewScenario],
+    ['Enter search semantics (debounce / no selection / ArrowDown+Enter)', enterSearchScenario],
+    ['fixed three-column flat layout (desktop + mobile)', fixedColumnsScenario],
     ['mobile 390 streaming', mobileScenario],
   ];
   for (const [name, run] of scenarios) {
@@ -1432,7 +1730,7 @@ const output = {
   binary: data.build ? data.build.binary : findBinary(),
   binaryMtime: data.build ? data.build.binaryMtime : null,
   roots: {
-    main: 'temp main-root: 30 a-*.txt (60 needle lines) + bulk-lines.txt (3000 bulkmark lines) + many-lines.txt (260 manytoken lines) + long-query.txt (130-char query line) + large/big-above-2m.txt (>2MiB, bigtoken line 1 + 404-char line 28002) + result-001..300.txt + result/ + result-archive/ = 336 files',
+    main: 'temp main-root: 30 a-*.txt (60 needle lines) + a-short-name.txt (1000 lines; coltoken at 1/250/1000) + very-long-file-name...txt (coltoken line 1) + bulk-lines.txt (3000 bulkmark lines) + many-lines.txt (260 manytoken lines) + long-query.txt (130-char query line) + large/big-above-2m.txt (>2MiB, bigtoken line 1 + 708-char line 28002) + result-001..300.txt + result/ + result-archive/ = 338 files',
     small: 'temp small-root: docs/readme.md + notes.txt',
     over: 'temp over-root: oversized.txt (~383 bytes, overlimit lines 1/3) + small.txt (21 bytes, overlimit line 1); servers with --max-preview 300 and --max-preview 0',
   },
