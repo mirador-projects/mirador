@@ -13,8 +13,8 @@
 - **复盘发现**：Issue #284 实现前的架构影响分析（`arch-impact-284.md`）是**直接阅读源码/规范**完成的，并未使用 CocoIndex/SCIP；`workflow-analysis.md` 来自本地全量日志与 GitHub Actions API；`feature`/`impact`/健康快照查询是完成后补的证据。此前把“工具能跑”写成“流程已验证”不准确，原目标中“验证 CocoIndex + SCIP 驱动流程”这一项未完成。开发流程提速（dev-fast、run-all 计时/并行度、CI `--jobs 3`、perf-search）来自日志/CI 数据并已实际计时验证，不受影响。
 - **问题**：旧 CocoIndex 索引 713 文件 / 11,590 chunks 中测试 6,946（60.0%）、文档 1,782（15.4%）、生产代码仅 2,654（22.9%）；且全局 embedding 为英文模型 `Snowflake/snowflake-arctic-embed-xs`，中文查询会退化到 `settings_help.rs`/文档，默认 `ccc search` 大多是文档/测试。
 - **修正**：`tools/arch-index/cocoindex.settings.yml` 收窄为只索引生产/工具代码（`src/**/*.rs`、`build.rs`、`web/src/**/*.{ts,tsx,css}`、`web/build.mjs`、`scripts/**`、`tools/**/*.{mjs,py,sh}`）→ **212 文件 / 2,736 chunks**（rust 1,378、typescript 850、css 359、tsx 72、javascript 60、bash 10、python 5、text 2）；`ccc index` 3s 完成并移除旧文档/测试 chunks；不改 embedding 模型，固定用英文/代码关键词查询（不需要用户参与）；`tools/arch-index/README.md`、`build.mjs` 覆盖说明、`AGENTS.md` 索引辅助开发同步。
-- **验证与证据**：`code-search-pilot.txt`（10 组英文查询 top-5 全为生产代码且相关；中文负对照；#284 集成点回放命中 `modal.ts`/`layers.ts`/`app.ts`/`page.rs`/`url.rs`/`global-search/index.ts`，路由/符号类需配合 `query.mjs`/`rg`；`feature`/`impact`/`rdeps` 与单次查询约 200ms）；报告第 7 节与 `architecture-index/README.md` 复核修正。
-- **仍待验证**：下一个真实改动按“推荐开发循环”实际使用并记录是否减少通读/grep、是否漏影响面；无增益则降级/移除 CocoIndex，保留 SCIP + 功能关系库 + `rg`。
+- **验证与证据**：`code-search-pilot.txt`（10 组英文查询 top-5 全为生产代码且相关；中文负对照；#284 集成点回放命中 `modal.ts`/`layers.ts`/`app.ts`/`page.rs`/`url.rs`/`global-search/index.ts`，路由/符号类需配合 `query.mjs`/`grep`；`feature`/`impact`/`rdeps` 与单次查询约 200ms）；报告第 7 节与 `architecture-index/README.md` 复核修正。
+- **仍待验证**：下一个真实改动按“推荐开发循环”实际使用并记录是否减少通读/grep、是否漏影响面；无增益则降级/移除 CocoIndex，保留 SCIP + 功能关系库 + `grep`。
 
 ### 全局搜索（Issue #284 / BRW-10）：服务端 + 前端浮层 + 索引工具链（2026-12-31）
 

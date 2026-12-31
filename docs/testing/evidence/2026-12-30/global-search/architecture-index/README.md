@@ -24,8 +24,8 @@
 - **语言不匹配**：全局 embedding 为英文模型 `Snowflake/snowflake-arctic-embed-xs`；中文查询会退化到中文帮助文案/文档，即使 `--path 'src/**'` 也全部命中 `settings_help.rs`。
 - **#284 实际使用情况**：实现前没有用 CocoIndex/SCIP——`arch-impact-284.md` 是直接阅读分析；`feature`/`impact`/健康快照是完成后补的证据；此前把“工具能运行”当成“流程已验证”，不准确。
 - **修正**：`tools/arch-index/cocoindex.settings.yml` 改为**只索引生产/工具代码**（`src/**/*.rs`、`build.rs`、`web/src/**/*.{ts,tsx,css}`、`web/build.mjs`、`scripts/**`、`tools/**/*.{mjs,py,sh}`）→ 212 文件 / 2,736 chunks（rust 1,378、typescript 850、css 359、tsx 72、javascript 60、bash 10、python 5、text 2）；`ccc index` 3s 重建并移除旧文档/测试 chunk；不改 embedding 模型，**固定用英文/代码关键词查询**（不需要用户参与）。
-- **验证结果**：10 组英文查询 top-5 全为生产代码且相关（见 `code-search-pilot.txt`）；中文三组负对照退化到无关文件，确认固定英文查询；#284 集成点回放命中 `web/src/ui/modal.ts`、`web/src/ui/layers.ts`、`web/src/app.ts`、`src/server/page.rs`、`src/server/url.rs`、`web/src/global-search/index.ts` 等；路由/符号类概念语义搜索不够精确，需配合 `query.mjs impact/rdeps/refs/symbol` 或 `rg`（如 `internal marker route fallback` 落到 `asset_routes.rs`）。
-- **仍然待验证**：这套流程在下一个真实改动中的端到端收益（是否真的减少通读/grep、是否漏影响面）。后续在真实任务中按 [tools/arch-index/README.md](../../../../../../tools/arch-index/README.md) 的“推荐开发循环”使用并记录；若无增益则降级/移除 CocoIndex，保留 SCIP + 功能关系库 + `rg`。
+- **验证结果**：10 组英文查询 top-5 全为生产代码且相关（见 `code-search-pilot.txt`）；中文三组负对照退化到无关文件，确认固定英文查询；#284 集成点回放命中 `web/src/ui/modal.ts`、`web/src/ui/layers.ts`、`web/src/app.ts`、`src/server/page.rs`、`src/server/url.rs`、`web/src/global-search/index.ts` 等；路由/符号类概念语义搜索不够精确，需配合 `query.mjs impact/rdeps/refs/symbol` 或 `grep`（如 `internal marker route fallback` 落到 `asset_routes.rs`）。
+- **仍然待验证**：这套流程在下一个真实改动中的端到端收益（是否真的减少通读/grep、是否漏影响面）。后续在真实任务中按 [tools/arch-index/README.md](../../../../../../tools/arch-index/README.md) 的“推荐开发循环”使用并记录；若无增益则降级/移除 CocoIndex，保留 SCIP + 功能关系库 + `grep`。
 
 ## 刷新记录（2026-12-31 00:28–00:30，本地）
 

@@ -32,7 +32,7 @@
 
 - 三层分工：CocoIndex（**只索引生产/工具代码**，英文/代码关键词 → 候选文件）→ SCIP/关系库（精确定义、引用、影响面，含测试）→ 功能关系表（功能点 ↔ 规范/夹具/单测/集成）。`docs/`、`tests/`、夹具 README **不进 CocoIndex**。
 - 本地持久化：`.cocoindex_code/`（已 gitignore）保存 CocoIndex 语义索引、`rust.scip`/`web.scip` 与 `architecture.db`；生成物不入库，工具与配置模板在 `tools/arch-index/`。
-- 开始改动前（不要凭记忆猜、不要先通读全仓）：需求 → `node tools/arch-index/query.mjs feature <ID>` 拿规范/夹具/测试/源文件；不知道落点时 `ccc search "<英文/代码关键词>" --limit 5`（当前英文 embedding，**中文查询不可用**；必要时 `--path`/`--lang`）；已知文件/符号 → `query.mjs impact|rdeps|refs|symbol`；精确字面量/文档/测试文本 → `rg`。只读候选文件。
+- 开始改动前（不要凭记忆猜、不要先通读全仓）：需求 → `node tools/arch-index/query.mjs feature <ID>` 拿规范/夹具/测试/源文件；不知道落点时 `ccc search "<英文/代码关键词>" --limit 5`（当前英文 embedding，**中文查询不可用**；必要时 `--path`/`--lang`）；已知文件/符号 → `query.mjs impact|rdeps|refs|symbol`；精确字面量/文档/测试文本 → `grep`。只读候选文件。
 - 改动后：`ccc index`（增量，只处理生产/工具代码）；结构/符号变化重生成 SCIP（命令见 `tools/arch-index/README.md`）；`node tools/arch-index/build.mjs` 重建关系库。功能点/夹具关系以 `tests/check-feature-map.mjs` 为准。
 - 真实任务中记录索引是否找到候选/漏项/耗时；无增益的工具项降级或移除，不把“工具能跑”写成“流程已验证”（背景见 `tools/arch-index/README.md` 的 2026-12-31 复核修正）。
 - 新机器：`bash tools/arch-index/setup.sh`。索引是本地辅助，不替代四件套、规范与 `tests/run-all.sh` 门禁。
