@@ -8,6 +8,11 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### 开发流程：索引预检改为开工强制步骤（2026-12-31）
+
+- **问题**：用户复核发现 Markdown 内容行定位改动仍用 `grep -rn` 翻代码，没有按索引工作流走。原因不是工具完全无用：`query.mjs feature`/`impact` 与 `rg` 字面量检索有效，但流程被写成“本地可选/自用”、缺少单命令入口与使用记录、主工作流程 1–9 未强制，默认的 grep/通读习惯就回潮了；`ccc search` 仅在不知道落点时用于候选召回且需英文关键词，不要求每次命中。
+- **修正**：新增 `tools/arch-index/preflight.mjs`——一条命令依次跑 `query.mjs feature` + `ccc search`（英文/代码关键词、只搜生产代码）+ `query.mjs impact`，并把本次使用记录追加到 `.logs/workflow-usage.log`；AGENTS 工作流程新增第 10 条「索引预检（开发/调查前必须，不可跳过）」，第 4 条与「索引辅助开发」改为预检优先；tools/arch-index/README 的推荐开发循环以预检为第 0 步；报告/CHANGELOG 的「流程」要求写明 feature/query/impact 查询及结论，未记录视为未按流程完成；`dev-fast`/`run-all` 只做验证，不替代预检；若仍不触发，下一步把预检接入本地脚本/钩子强制。
+- **验证**：`node tools/arch-index/preflight.mjs --feature BRW-10 --query 'search result line link raw anchor' --path src/server/search.rs` → exit 0，输出 feature/impact/ccc search 并写入 `.logs/workflow-usage.log`；仅工具/文档改动，`check-doc-links` 2782 通过；本地提交，不 push。
 ### 搜索内容行定位：Markdown 命中改到源码页物理行（2026-12-31）
 
 - **行为**：全文搜索的内容命中统一定位到源码页物理行，不再落到渲染行。`FileClass::Markdown` 的内容行 href 从 `#L<n>` 改为 `?raw=1#L<n>`（HTML/XHTML 原已如此；Text/源码本身是源码页仍用 `#L<n>`）；文件头链接不变（Markdown 仍打开渲染文档、HTML 原字节文档、源码/文本源码页）。搜索按原始源码匹配并展示片段（`**行星**` 等行内语法原样参与），点击内容行打开 `?raw=1` 源码页并由 `#L<n>` 行锚点/覆盖层定位；非轻量 Markdown 源码页保留「预览」返回渲染文档。

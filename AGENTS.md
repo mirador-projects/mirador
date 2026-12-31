@@ -11,7 +11,7 @@
    - 凡是界面文案（新增/改写/删除/统一措辞，含页面、弹窗、按钮、提示、CLI/TTY 文案）都先提交逐项清单（位置、原文、新文或删除项）给用户审核，通过前不落代码；文案用产品语言、短句、主动语态，同一事实只说一次。
    - 凡是新增页面或改动页面组件（布局、区块、控件、交互、样式等前端内容），动手前先生成原型图（含关键状态）交用户审核；不得用实现后的截图代替原型审核。两项同时触发时一起提交原型与文案清单。
 3. **Git 与交付权限**：未经用户明确指令，不 commit、不 push、不开 PR、不打 tag、不发 Release；改动留在工作树并报告状态。用户明确要求走 GitHub 流程时：需求先建 Issue，从 `main` 拉分支（`feat/`、`fix/`、`docs/`、`refactor/`、`style/`、`test/`、`chore/`、`release/`），不在 `main` 直接开发；PR 描述写 `Closes #N`、受影响功能点与测试映射；CI 全绿、required checks 通过后按 squash 合并。
-4. **按功能点开发**：先读 [`docs/features/README.md`](docs/features/README.md) 找到相关 `<ID>` 的规范、夹具、单元与集成；任何行为变化都必须同步更新这四份产物。新增功能点先更新 `tests/feature-taxonomy.json`，再补规范、夹具、单元测试、集成场景，运行 `node tests/check-feature-map.mjs --write` 重建功能目录。
+4. **按功能点开发**：先按第 10 条运行索引预检（`preflight.mjs`），再读 [`docs/features/README.md`](docs/features/README.md) 找到相关 `<ID>` 的规范、夹具、单元与集成；任何行为变化都必须同步更新这四份产物。新增功能点先更新 `tests/feature-taxonomy.json`，再补规范、夹具、单元测试、集成场景，运行 `node tests/check-feature-map.mjs --write` 重建功能目录。
 5. **局部验证**：只跑与本轮直接相关的 `cargo test --test unit_<category>` 和 `node tests/run-feature.mjs <ID...>`；复现行为或偶发问题用 `--jobs 1`；改生产代码后先 `cargo build --release --locked`（集成场景使用 `target/release/mirador`）。没有对应测试时先构建并启动服务给用户看效果；局部调试/预览阶段不跑全量测试。
 6. **全量验收与报告证据**：大/跨功能改动、准备交付或用户要求时运行 `bash tests/run-all.sh`；纯文档改动只跑相关文档检查。全量失败必须先区分本次改动与既有偶发：本次导致的直接修；既有偶发记录复现、单独复跑、修根因、再复跑，不得只靠重试或放宽断言过关。全绿后按改动类型留证据：界面/交互/样式改动用真实浏览器或 `node tests/visual-story.mjs --out docs/testing/evidence/<YYYY-MM-DD>/<主题>` 截图（动效 GIF）；后端/测试/文档改动用真实命令输出、断言日志、稳定性复跑记录或 diff。报告写 `docs/testing/reports/<YYYY-MM-DD>-<主题>.md`，在 `docs/testing/reports/README.md` 登记并在 `docs/testing/README.md` 加索引；报告写清范围、改动/测试映射、环境、命令结果、证据、已知边界与未覆盖项。改动测试断言或文档链接后，同步更新全量总数（功能点/断言/Rust 测试/分支行/文档链接）到 CHANGELOG、报告和证据；历史批次保留当时数值并注明后续总数。
 7. **发布按需批量**：累计一组 feature/fix 后发 release PR，更新版本号、`CHANGELOG.md`；合并后打 annotated tag（必须与 `Cargo.toml` 版本一致）；Release workflow 构建 4 个目标（`aarch64-apple-darwin`、`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-musl`、`x86_64-pc-windows-msvc`）、生成 `SHA256SUMS` 并用 GitHub 生成式 release notes 发布。
@@ -26,15 +26,18 @@
    - goal 处于 active 时，**不要提出或停在需要人工审核/确认才能继续的问题上**（包括 `ask_user_question`、把审核清单留给自动续跑）；不要让 goal 在等待用户期间保持 active。
    - 若用户强制在带审核门禁的任务上开启 goal，或执行中不可避免遇到人工审核节点：先暂停 goal（`paused`/disarmed，或按用户要求退出 goal），再提交审核并等待用户明确回复；得到回复前不得继续自动执行或恢复 goal。
 
+10. **索引预检（开发/调查前必须，不可跳过）**：任何代码/测试/规范改动或行为调查前，先运行 `node tools/arch-index/preflight.mjs --feature <ID> --query "<英文/代码关键词>" --path <已知文件/符号>`（见下「索引辅助开发」，`--path` 可重复）；它依次跑 `query.mjs feature`、`ccc search`、`query.mjs impact` 并把使用记录写入 `.logs/workflow-usage.log`。然后只读候选文件；精确影响面用 `query.mjs impact|rdeps|refs|symbol`；精确字面量/文档/测试文本用 `rg`。**不得跳过预检直接用 grep/通读全仓**；`ccc search` 只做候选召回（当前英文 embedding，中文查询不可用），不要求每次命中。报告/CHANGELOG 的「流程」必须写明本次 feature/query/impact 查询及结论（或 preflight 日志），未记录视为未按流程完成。`dev-fast.sh`/`run-all.sh` 只做验证，不替代预检。若再出现“没触发”，优先把预检接入本地脚本/钩子强制，而不是靠提醒。
+
 提交信息与文档用中文，提交前缀 `feat:`/`fix:`/`docs:`/`refactor:`/`style:`/`test:`/`chore:`。
 
-## 索引辅助开发（本地自用工作流，见 `tools/arch-index/README.md`）
+## 索引辅助开发（改动/调查前必须预检，见 `tools/arch-index/README.md`）
 
+- **开工第一条命令**：`node tools/arch-index/preflight.mjs --feature <ID> --query "<英文/代码关键词>" --path <已知文件|符号>`（`--path` 可重复）；它自动跑 `feature` + `ccc search` + `impact` 并写入 `.logs/workflow-usage.log`。不确定落点时至少先 `--query` 或 `feature`/`impact`，不要先 grep/通读。
 - 三层分工：CocoIndex（**只索引生产/工具代码**，英文/代码关键词 → 候选文件）→ SCIP/关系库（精确定义、引用、影响面，含测试）→ 功能关系表（功能点 ↔ 规范/夹具/单测/集成）。`docs/`、`tests/`、夹具 README **不进 CocoIndex**。
 - 本地持久化：`.cocoindex_code/`（已 gitignore）保存 CocoIndex 语义索引、`rust.scip`/`web.scip` 与 `architecture.db`；生成物不入库，工具与配置模板在 `tools/arch-index/`。
 - 开始改动前（不要凭记忆猜、不要先通读全仓）：需求 → `node tools/arch-index/query.mjs feature <ID>` 拿规范/夹具/测试/源文件；不知道落点时 `ccc search "<英文/代码关键词>" --limit 5`（当前英文 embedding，**中文查询不可用**；必要时 `--path`/`--lang`）；已知文件/符号 → `query.mjs impact|rdeps|refs|symbol`；精确字面量/文档/测试文本 → `rg`（ripgrep，本机已装；缺失时用 `grep -rn`）。只读候选文件。
 - 改动后：`ccc index`（增量，只处理生产/工具代码）；结构/符号变化重生成 SCIP（命令见 `tools/arch-index/README.md`）；`node tools/arch-index/build.mjs` 重建关系库。功能点/夹具关系以 `tests/check-feature-map.mjs` 为准。
-- 真实任务中记录索引是否找到候选/漏项/耗时；无增益的工具项降级或移除，不把“工具能跑”写成“流程已验证”（背景见 `tools/arch-index/README.md` 的 2026-12-31 复核修正）。
+- 真实任务中记录索引是否找到候选/漏项/耗时（`.logs/workflow-usage.log` + 报告「流程」小节）；无增益的工具项降级或移除，不把“工具能跑”写成“流程已验证”（背景见 `tools/arch-index/README.md` 的 2026-12-31 复核修正）。
 - 新机器：`bash tools/arch-index/setup.sh`。索引是本地辅助，不替代四件套、规范与 `tests/run-all.sh` 门禁。
 
 ## 功能树与测试产物（唯一口径）
@@ -121,6 +124,7 @@ node tests/run-feature.mjs --list
 node tests/run-feature.mjs RUN-10       # 单个功能
 node tests/run-feature.mjs runtime      # 单个大类
 node tests/run-feature.mjs PLG-06 ARC-03 ARC-06 --jobs 1
+node tools/arch-index/preflight.mjs --feature BRW-10 --query "english keywords" --path src/server/search.rs  # 开工预检（必须）
 bash scripts/dev-fast.sh BRW-10         # 本地快速循环：静态门禁 + 受影响单测/集成（不替代全量）
 node tests/check-feature-map.mjs        # 校验追踪
 node tests/check-feature-map.mjs --write
