@@ -444,7 +444,8 @@ export async function runSrc02(t, ctx) {
           const match = document.querySelector('.source-target-match').getBoundingClientRect();
           return {
             bandHeight: Math.round(band.height),
-            bandRowsBounded: band.height > 0 && band.height <= 21 * 4 && band.height < anchor.height,
+            bandRowsBounded: band.height > 0 && band.height <= 21 * 4 && band.height % 21 === 0 && band.height < anchor.height,
+            matchRowAligned: Array.from(document.querySelectorAll('.source-target-match')).every((mark) => Math.round(mark.getBoundingClientRect().height) === 21),
             anchorsTall: Math.round(anchor.height) > Math.round(card.height * 2),
             matchVisible: match.top >= card.top && match.bottom <= card.bottom,
             matchW: Math.round(match.width),
@@ -457,8 +458,8 @@ export async function runSrc02(t, ctx) {
           };
         })()`);
         t.eq('SRC-02 a range target in a tall line scrolls to the match with a bounded band and yellow match boxes', [
-          range.hash, range.overlays, range.matchCount, range.matchW > 0, range.matchVisible, range.bandRowsBounded, range.anchorsTall, range.gutterTarget, range.gutterStart, range.scrollTop > 0,
-        ], ['#L1C15001-15006', 1, 1, true, true, true, true, 0, 0, true]);
+          range.hash, range.overlays, range.matchCount, range.matchW > 0, range.matchVisible, range.bandRowsBounded, range.matchRowAligned, range.anchorsTall, range.gutterTarget, range.gutterStart, range.scrollTop > 0,
+        ], ['#L1C15001-15006', 1, 1, true, true, true, true, true, 0, 0, true]);
 
         // Resize re-wraps the tall line; the range target stays aligned to the match.
         await page.setViewport(760, 800);
@@ -473,14 +474,14 @@ export async function runSrc02(t, ctx) {
         await page.goto(`${server.url}/soft.rs#L3C1-4`);
         await page.waitFor(`document.querySelectorAll('.source-target-match').length === 1`, 6000);
         await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L3'`, 4000);
-        const shortRange = await page.evaluate(`(() => { const band = document.querySelector('.source-target-line').getBoundingClientRect(); const mark = document.querySelector('.source-target-match').getBoundingClientRect(); const card = document.querySelector('.content-card').getBoundingClientRect(); const anchor = document.getElementById('L3').getBoundingClientRect(); return { bandH: Math.round(band.height), bandAligned: Math.abs(band.top - anchor.top) <= 1, matchW: Math.round(mark.width), matchVisible: mark.top >= card.top && mark.bottom <= card.bottom, target: document.querySelector('.gutter a.target')?.id || '', bands: document.querySelectorAll('.source-target-line').length, marks: document.querySelectorAll('.source-target-match').length }; })()`);
-        t.eq('SRC-02 a short line range target keeps the whole-line band and adds the match box', [shortRange.bands, shortRange.marks, shortRange.bandH >= 16 && shortRange.bandH <= 21, shortRange.bandAligned, shortRange.matchW > 0, shortRange.matchVisible, shortRange.target], [1, 1, true, true, true, true, 'L3']);
+        const shortRange = await page.evaluate(`(() => { const band = document.querySelector('.source-target-line').getBoundingClientRect(); const mark = document.querySelector('.source-target-match').getBoundingClientRect(); const card = document.querySelector('.content-card').getBoundingClientRect(); const anchor = document.getElementById('L3').getBoundingClientRect(); return { bandH: Math.round(band.height), bandAligned: Math.abs(band.top - anchor.top) <= 1, matchW: Math.round(mark.width), matchH: Math.round(mark.height), matchVisible: mark.top >= card.top && mark.bottom <= card.bottom, gutterTarget: document.querySelectorAll('.gutter a.target').length, bands: document.querySelectorAll('.source-target-line').length, marks: document.querySelectorAll('.source-target-match').length }; })()`);
+        t.eq('SRC-02 a short line range target is one full 21px row (band covers the gutter, match row 21px)', [shortRange.bands, shortRange.marks, shortRange.bandH, shortRange.bandAligned, shortRange.matchW > 0, shortRange.matchH, shortRange.matchVisible, shortRange.gutterTarget], [1, 1, 21, true, true, 21, true, 0]);
 
         await page.evaluate(`location.hash = '#L1C2501-2506'`);
         await page.waitFor(`document.querySelectorAll('.source-target-match').length === 1`, 5000);
         await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const mark = document.querySelector('.source-target-match')?.getBoundingClientRect(); return Boolean(mark) && mark.top >= card.top && mark.bottom <= card.bottom; })()`, 5000);
-        const wrapped = await page.evaluate(`(() => { const anchor = document.getElementById('L1').getBoundingClientRect(); const band = document.querySelector('.source-target-line').getBoundingClientRect(); const target = document.querySelector('.gutter a.target'); return { anchorH: Math.round(anchor.height), bandH: Math.round(band.height), bounded: band.height <= 21 * 4 && band.height < anchor.height, target: target?.id || '', targetH: target ? Math.round(target.getBoundingClientRect().height) : 0, marks: document.querySelectorAll('.source-target-match').length, bands: document.querySelectorAll('.source-target-line').length }; })()`);
-        t.eq('SRC-02 a wrapped-line range target uses a bounded band while the gutter keeps the line target', [wrapped.bounded, wrapped.bands, wrapped.marks, wrapped.target, wrapped.anchorH > 100, wrapped.targetH === wrapped.anchorH], [true, 1, 1, 'L1', true, true]);
+        const wrapped = await page.evaluate(`(() => { const anchor = document.getElementById('L1').getBoundingClientRect(); const band = document.querySelector('.source-target-line').getBoundingClientRect(); return { anchorH: Math.round(anchor.height), bandH: Math.round(band.height), bounded: band.height <= 21 * 4 && band.height % 21 === 0 && band.height < anchor.height, gutterTarget: document.querySelectorAll('.gutter a.target').length, marks: document.querySelectorAll('.source-target-match').length, bands: document.querySelectorAll('.source-target-line').length }; })()`);
+        t.eq('SRC-02 a wrapped-line range target uses whole-row band(s) and no full-height gutter target', [wrapped.bounded, wrapped.bands, wrapped.marks, wrapped.gutterTarget, wrapped.anchorH > 100], [true, 1, 1, 0, true]);
       });
 
       // ---------- browser: chunked source range targets and tall-line fallback in a chunk ----------
@@ -490,8 +491,8 @@ export async function runSrc02(t, ctx) {
         await page.waitFor(`document.querySelectorAll('.source-target-match').length === 1`, 6000);
         await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L750'`, 5000);
         await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const mark = document.querySelector('.source-target-match')?.getBoundingClientRect(); return Boolean(mark) && mark.top >= card.top && mark.bottom <= card.bottom; })()`, 5000);
-        const chunked = await page.evaluate(`(() => { const chunks = Array.from(document.querySelectorAll('.source-chunk')); const second = chunks[1]; return { chunk: chunks.indexOf(document.querySelector('.source-chunk .source-target-line')?.closest('.source-chunk')), bands: document.querySelectorAll('.source-target-line').length, marks: document.querySelectorAll('.source-target-match').length, target: document.querySelector('.gutter a.target')?.id || '', bandH: Math.round(document.querySelector('.source-target-line').getBoundingClientRect().height), inChunk: Boolean(second?.querySelector('.source-target-line')) && Boolean(second?.querySelector('.source-target-match')) }; })()`);
-        t.eq('SRC-02 a chunked source range target lands in the target chunk with band, match and gutter target', [chunked.chunk, chunked.bands, chunked.marks, chunked.bandH >= 16 && chunked.bandH <= 21, chunked.target, chunked.inChunk], [1, 1, 1, true, 'L750', true]);
+        const chunked = await page.evaluate(`(() => { const chunks = Array.from(document.querySelectorAll('.source-chunk')); const second = chunks[1]; return { chunk: chunks.indexOf(document.querySelector('.source-chunk .source-target-line')?.closest('.source-chunk')), bands: document.querySelectorAll('.source-target-line').length, marks: document.querySelectorAll('.source-target-match').length, gutterTarget: document.querySelectorAll('.gutter a.target').length, bandH: Math.round(document.querySelector('.source-target-line').getBoundingClientRect().height), inChunk: Boolean(second?.querySelector('.source-target-line')) && Boolean(second?.querySelector('.source-target-match')) }; })()`);
+        t.eq('SRC-02 a chunked source range target lands in the target chunk with a 21px band, match and no gutter target', [chunked.chunk, chunked.bands, chunked.marks, chunked.bandH, chunked.gutterTarget, chunked.inChunk], [1, 1, 1, 21, 0, true]);
 
         await page.goto(`${server.url}/chunk-long.txt#L550`);
         t.eq('SRC-02 a very tall line in a chunked source falls back to the line-number mark', await page.waitFor(`document.querySelector('.gutter a.target-start')?.id === 'L550' && document.querySelectorAll('.source-target-line').length === 0`, 7000), true);

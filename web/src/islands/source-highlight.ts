@@ -185,8 +185,6 @@ interface RangeTargetResult {
   overlays: HTMLElement[];
   /** Client top of the first match row, for scrolling. */
   firstTop: number;
-  /** Gutter class to add (null for lines taller than two viewports). */
-  anchorClass: "target" | null;
 }
 
 /**
@@ -220,35 +218,53 @@ function appendRangeTarget(
   if (!windowRects.length || !matchRects.length) return null;
   const box = container.getBoundingClientRect();
   const overlays: HTMLElement[] = [];
+  // Snap boxes to whole line boxes (the same 21px rows the gutter anchors use):
+  // Range rects are glyph rows (~18px, slightly inset), which made the band
+  // shorter than the line-number row. Every visual row is `lineHeight` tall
+  // starting at the anchor's top, so the band covers the gutter row exactly and
+  // no separate gutter target is needed (the band spans from the gutter edge).
+  const anchorBox = anchor.getBoundingClientRect();
+  const lineHeight =
+    Number.parseFloat(getComputedStyle(code).lineHeight) || 21;
+  const rowOf = (rect: RowRect): number =>
+    Math.max(0, Math.round((rect.top - anchorBox.top) / lineHeight));
+  const windowRows = windowRects.map(rowOf);
+  const firstRow = Math.min(...windowRows);
+  const lastRow = Math.max(...windowRows);
+  const bandTop = anchorBox.top + firstRow * lineHeight;
   const band = document.createElement("div");
   band.className = "source-target-line";
-  const top = Math.min(...windowRects.map((rect) => rect.top));
-  const bottom = Math.max(...windowRects.map((rect) => rect.bottom));
-  band.style.top = `${top - box.top}px`;
-  band.style.height = `${bottom - top}px`;
+  band.style.top = `${bandTop - box.top}px`;
+  band.style.height = `${(lastRow - firstRow + 1) * lineHeight}px`;
   band.style.left = "0";
   band.style.right = "0";
   container.appendChild(band);
   overlays.push(band);
+  const markRows = new Map<number, { left: number; right: number }>();
   for (const rect of matchRects) {
+    const row = rowOf(rect);
+    const current = markRows.get(row);
+    if (current) {
+      current.left = Math.min(current.left, rect.left);
+      current.right = Math.max(current.right, rect.right);
+    } else {
+      markRows.set(row, { left: rect.left, right: rect.right });
+    }
+  }
+  let firstTop = Number.POSITIVE_INFINITY;
+  for (const [row, extent] of markRows) {
+    const top = anchorBox.top + row * lineHeight;
+    firstTop = Math.min(firstTop, top);
     const mark = document.createElement("div");
     mark.className = "source-target-match";
-    mark.style.top = `${rect.top - box.top}px`;
-    mark.style.left = `${rect.left - box.left}px`;
-    mark.style.width = `${rect.right - rect.left}px`;
-    mark.style.height = `${rect.height}px`;
+    mark.style.top = `${top - box.top}px`;
+    mark.style.left = `${extent.left - box.left}px`;
+    mark.style.width = `${extent.right - extent.left}px`;
+    mark.style.height = `${lineHeight}px`;
     container.appendChild(mark);
     overlays.push(mark);
   }
-  // Ordinary lines keep the gutter highlight; a soft-wrapped line taller than
-  // two viewports would paint that whole height in the gutter, so skip it.
-  const tall = anchor.getBoundingClientRect().height > targetViewport() * 2;
-  if (!tall) anchor.classList.add("target");
-  return {
-    overlays,
-    firstTop: Math.min(...matchRects.map((rect) => rect.top)),
-    anchorClass: tall ? null : "target",
-  };
+  return { overlays, firstTop };
 }
 
 /** Scroll the first match row below the card header (or the page header on mobile). */
@@ -313,7 +329,6 @@ export function mountSmallLineTarget(source: HTMLElement): IslandCleanup {
       const result = row ? appendRangeTarget(lines, code, next, row, target.match) : null;
       if (result) {
         overlays = result.overlays;
-        if (result.anchorClass) mark(next, result.anchorClass);
         firstTop = result.firstTop;
       }
     }
@@ -742,10 +757,6 @@ export function mountChunkedSource(
       const result = row ? appendRangeTarget(chunk, code, anchor, row, target.match) : null;
       if (result) {
         targetOverlays = result.overlays;
-        if (result.anchorClass) {
-          targetAnchor = anchor;
-          targetAnchorMark = result.anchorClass;
-        }
         firstTop = result.firstTop;
       }
     }

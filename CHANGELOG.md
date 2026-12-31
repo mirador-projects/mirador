@@ -8,6 +8,12 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### 修复：命中范围高亮与行号行盒对齐（2027-01-01）
+
+- **问题（用户复核）**：单行/包裹行命中时，`.gutter a.target` 是 21px 行盒，而范围蓝带/命中盒按 Range 字形行高（约 18px）绘制并另加 `a.target`，行号块与色带高度对不上。
+- **修复**：范围高亮改为按显示行盒（`line-height`，21px）对齐——`.source-target-line` 蓝带与 `.source-target-match` 命中盒都取整行盒高度；**带范围时不再加 `a.target`**（蓝带从行号列起覆盖整行）：单行 = 21px 整行带，包裹行 = 行数×21px；直接 `#L<n>`（无范围）仍是 `a.target` + 整行覆盖层，超高行仍是 21px `a.target-start`。
+- **同步**：`web/src/islands/source-highlight.ts`（行盒对齐、范围模式不加 gutter 目标）、`web/src/styles/m3-components.css`（注释）、`tests/integration/browse/_search-10-ui.mjs`、`tests/integration/source/_view-src02.mjs`、证据 `docs/testing/evidence/2027-01-01/search-jump-and-switch/final/`（重拍 7 张 / 8 项检查：蓝带 84px、命中盒 21px、短行 21px 整行带无 `a.target`）；规范 BRW-10/12、SRC-01/02；报告与 AGENTS 基线。
+- **验收**：定向 `BRW-10` 131/0、`BRW-12` 41/0、`SRC-02` 71/0、`SRC-04` 112/0；`node docs/testing/evidence/2027-01-01/search-jump-and-switch/final/build.mjs` 8/8；全量 `MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → **`ALL LOCAL CHECKS PASSED`（231s；功能集成 177.7s）**；Rust **662 passed / 0 failed / 1 ignored**；**96 features / 10,745 assertions**；分支行 1689；文档链接 **3039**；代码 205/302/2521。
 ### 内容命中精确跳转 + 切换范围稳定性（2027-01-01）
 
 - **行为（两项原型均已确认；命中范围按用户选择的“统一模型”）**：
