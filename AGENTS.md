@@ -42,7 +42,7 @@
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、94 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1663 分支行、94 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、94 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1664 分支行、94 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -72,7 +72,7 @@
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
-- **当前基线（截至 2026-12-31 BRW-10 全局搜索分页交互调整（滚动加载无按钮、去行数徽标、匹配行默认 3 行可展开全部（后端 200 行）、文件头→父目录页/内容行→源码页行）与流程/工具链改进；全量验收；此前首版分页、全局搜索与 Markdown 定位、索引复盘见 `docs/testing/reports/2026-12-31-global-search-pagination.md` §7 与 `2026-12-31-global-search.md` 第 7–8 节）**：Rust **651 passed / 0 failed / 1 ignored**；**94 features / 10,660 assertions**；**1663** 分支行；**2895** 文档链接（`node tests/check-doc-links.mjs`；全量运行时刻 2893）；源码契约 **69** 项；代码规模 生产 **205** 文件 / 测试 **295** 文件 / 生产函数 **2489**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 **192s**（分页交互调整批次；功能集成 167.3s）；此前分页首版 200s、198s、191s；分页批次另有首跑 222s 日志尾部截断与中间 609s 慢退出验证，见分页报告 §4.4、§7）。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **当前基线（截至 2026-12-31 BRW-10 全局搜索分页复核补充（文件头进目录页后滚动居中并高亮文件行约 2.2s；展开后「收起」位于展开内容末尾；此前：滚动加载无按钮、去行数徽标、匹配行默认 3 行可展开全部（后端 200 行）、文件头→父目录页/内容行→源码页行）与流程/工具链改进；全量验收；此前首版分页、全局搜索与 Markdown 定位、索引复盘见 `docs/testing/reports/2026-12-31-global-search-pagination.md` §7、§7.7 与 `2026-12-31-global-search.md` 第 7–8 节）**：Rust **651 passed / 0 failed / 1 ignored**；**94 features / 10,662 assertions**；**1664** 分支行；**2900** 文档链接（`node tests/check-doc-links.mjs`；全量运行时刻 2900）；源码契约 **69** 项；代码规模 生产 **205** 文件 / 测试 **295** 文件 / 生产函数 **2490**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 **220s**（分页复核补充批次；功能集成 172.6s）；此前分页交互调整 192s、首版 200s、198s、191s；分页批次另有首跑 222s 日志尾部截断与中间 609s 慢退出验证，见分页报告 §4.4、§7、§7.7）。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 

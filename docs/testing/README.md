@@ -247,6 +247,11 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - 报告：[`reports/2026-12-31-global-search-pagination.md`](reports/2026-12-31-global-search-pagination.md)（§7 最终调整）
 - 证据：[`evidence/2026-12-31/global-search-pagination/final/`](evidence/2026-12-31/global-search-pagination/final/)（9 张真实 Chrome 截图 / 14 项检查；首版 `prototype/`、`implementation/` 保留作历史存档）
 
+2026-12-31 搜索分页复核补充（点击/Enter 文件头进入目录页后把文件行滚动居中并短暂高亮约 2.2s（BRW-04 `mirador:dir-return`，消费即删）；展开后「收起」位于展开内容末尾；证据 `final/` 15/15 共 9 张；BRW-04 新增分支行、分支行 1663→1664；`ALL LOCAL CHECKS PASSED`；Rust 651 passed / 0 failed / 1 ignored；94 features / 10,662 assertions；源码契约 69；文档链接 2900；生产 205/测试 295/函数 2490；全量 220s/3 jobs）：
+
+- 报告：[`reports/2026-12-31-global-search-pagination.md`](reports/2026-12-31-global-search-pagination.md)（§7.7 复核补充）
+- 证据：[`evidence/2026-12-31/global-search-pagination/final/`](evidence/2026-12-31/global-search-pagination/final/)（15/15 项检查、9 张真实截图；含展开末尾「收起」与目录页高亮文件行）
+
 ## 旧文档与旧测试
 
 本轮的旧文档（历史 ADR、研究、发布说明、旧手册/参考/报告/证据）与旧测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）已在新规范、新夹具、新单元测试与新集成测试全部通过后删除；Git 历史保留追溯。当前仓库只保留新功能台账与工程门禁所需的文档；不再维护旧编号和旧测试命令。

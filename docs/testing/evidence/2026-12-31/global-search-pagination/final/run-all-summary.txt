@@ -1,18 +1,19 @@
-2026-12-31 全局搜索分页交互调整（最终 UI）全量验收摘要
+2026-12-31 全局搜索分页复核补充（最终 UI）全量验收摘要
 命令：MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh
 EXIT: 0
 
-feature map OK: 13 categories, 22 subcategories, 94 features, 1663 branch rows, 94 integration scenarios
+feature map OK: 13 categories, 22 subcategories, 94 features, 1664 branch rows, 94 integration scenarios
 source contracts OK (69 checks)
-doc links: ok (2893 checked)
+doc links: ok (2900 checked)
 css baseline: ok (18 stylesheets, Chromium 111+; 596 cross-layer overrides within budget 596)
-code standards: ok（生产文件205个、测试文件295个、生产函数2489个；超限文件0项、超限函数0项，与基线一致）
+code standards: ok（生产文件205个、测试文件295个、生产函数2490个；超限文件0项、超限函数0项，与基线一致）
 Running 94 feature(s) across 22 module(s) with 3 job(s)
-[BRW-10] PASS=133 FAIL=0
+[BRW-04] PASS=52 FAIL=0
+[BRW-10] PASS=135 FAIL=0
 [RUN-09] PASS=103 FAIL=0
-Features: 94  assertions: 10660 passed, 0 failed, 0 with zero assertions, 0 failed
-Elapsed: 167.3s
-total time: 192s
+Features: 94  assertions: 10662 passed, 0 failed, 0 with zero assertions, 0 failed
+Elapsed: 172.6s
+total time: 220s
 ALL LOCAL CHECKS PASSED
 Rust tests: 651 passed / 0 failed / 1 ignored
 

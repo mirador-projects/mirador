@@ -65,6 +65,7 @@ const snap = (page) => page.evaluate(`(() => {
     hiddenLines: hidden.length,
     expandText: expand?.textContent ?? '',
     expandExpanded: expand?.getAttribute('aria-expanded') ?? '',
+    expandLast: Boolean(group && expand && group.lastElementChild === expand),
     firstHeaderLabel: head?.getAttribute('aria-label') || '',
     firstHeaderHref: head?.getAttribute('href') || '',
     firstLineHref: group?.querySelector('.gs-line')?.getAttribute('href') || '',
@@ -115,7 +116,7 @@ try {
     check('first page: 50 files, 已显示 50 个文件', first.summary === '已显示 50 个文件' && first.files === 50, JSON.stringify({ summary: first.summary, files: first.files }));
     check('no load-more button / no pagination row in the idle state', first.loadMoreButtons === 0 && first.wrapHidden === true, JSON.stringify({ loadMoreButtons: first.loadMoreButtons, wrapHidden: first.wrapHidden }));
     check('no line-count badge (N 行) anywhere', first.badgeCount === 0, String(first.badgeCount));
-    check('default 3 matched lines with 展开全部 and 3 collapsed extras (6 matches)', first.visibleLines === 3 && first.hiddenLines === 3 && first.expandText === '展开全部' && first.expandExpanded === 'false', JSON.stringify({ visible: first.visibleLines, hidden: first.hiddenLines, expand: first.expandText }));
+    check('default 3 matched lines with 展开全部 after line 3 and 3 collapsed extras (6 matches)', first.visibleLines === 3 && first.hiddenLines === 3 && first.expandText === '展开全部' && first.expandExpanded === 'false' && first.expandLast === true, JSON.stringify({ visible: first.visibleLines, hidden: first.hiddenLines, expand: first.expandText }));
     check('file header links to parent directory (/) and is labelled 所在目录; content line keeps source #L', first.firstHeaderLabel === '打开 m-00.txt 所在目录' && first.firstHeaderHref === '/' && first.firstLineHref === '/m-00.txt#L1', JSON.stringify({ label: first.firstHeaderLabel, href: first.firstHeaderHref, line: first.firstLineHref }));
     check('105 DOM options / 102 selectable / 3 hidden; first selected', first.options === 105 && first.visibleOptions === 102 && first.hiddenOptions === 3 && first.active === 'gs-opt-1', JSON.stringify({ options: first.options, visible: first.visibleOptions, hidden: first.hiddenOptions }));
     await shot(page, 'desktop-01-default-3-lines.png');
@@ -123,7 +124,7 @@ try {
     await page.evaluate(`document.querySelector('.gs-group[aria-label="m-00.txt"] [data-gs-expand]').click()`);
     await waitFor(page, `(() => { const g = Array.from(document.querySelectorAll('.gs-group')).find((g) => g.getAttribute('aria-label') === 'm-00.txt'); return g && g.querySelectorAll('.gs-line:not([hidden])').length === 6 && g.querySelector('[data-gs-expand]')?.textContent === '收起'; })()`, 3000);
     const expanded = await snap(page);
-    check('展开全部 shows all 6 matched lines, 收起, 105 selectable, aria-activedescendant kept', expanded.visibleLines === 6 && expanded.hiddenLines === 0 && expanded.expandText === '收起' && expanded.expandExpanded === 'true' && expanded.visibleOptions === 105 && expanded.hiddenOptions === 0 && expanded.active === 'gs-opt-1', JSON.stringify({ visible: expanded.visibleLines, expand: expanded.expandText, visibleOptions: expanded.visibleOptions, active: expanded.active }));
+    check('展开全部 shows all 6 matched lines with 收起 at the end of the group, 105 selectable, aria-activedescendant kept', expanded.visibleLines === 6 && expanded.hiddenLines === 0 && expanded.expandText === '收起' && expanded.expandExpanded === 'true' && expanded.expandLast === true && expanded.visibleOptions === 105 && expanded.hiddenOptions === 0 && expanded.active === 'gs-opt-1', JSON.stringify({ visible: expanded.visibleLines, expand: expanded.expandText, visibleOptions: expanded.visibleOptions, active: expanded.active }));
     await shot(page, 'desktop-02-expanded-all.png');
     await page.evaluate(`document.querySelector('.gs-group[aria-label="m-00.txt"] [data-gs-expand]').click()`);
     await waitFor(page, `document.querySelector('.gs-group[aria-label="m-00.txt"] [data-gs-expand]')?.textContent === '展开全部'`, 3000);
@@ -153,13 +154,14 @@ try {
     const afterRetry = await snap(page);
     check('重试 recovers to 55 files and hides the error row', afterRetry.files === 55 && afterRetry.summary === '已显示全部 55 个文件' && afterRetry.wrapHidden === true && afterRetry.retryHidden === true, JSON.stringify({ files: afterRetry.files, wrapHidden: afterRetry.wrapHidden }));
 
-    await typeQuery(page);
-    await waitFor(page, PAGE1);
-    await page.evaluate(`document.querySelector('a[aria-label="打开 m-00.txt 所在目录"]').click()`);
-    const dirJump = await waitFor(page, `location.pathname === '/' && !document.querySelector('[data-gs-overlay]') && document.documentElement.dataset.appReady === '1' && (document.body.innerText || '').includes('m-00.txt')`, 6000);
-    const dirState = await page.evaluate(`({ path: location.pathname, hasSource: Boolean(document.querySelector('.source-wrap')), overlay: Boolean(document.querySelector('[data-gs-overlay]')), hasRow: (document.body.innerText || '').includes('m-00.txt') })`);
-    check('file header (not content line) opens the parent directory listing, not the file', dirJump && dirState.path === '/' && dirState.hasSource === false && dirState.overlay === false && dirState.hasRow === true, JSON.stringify(dirState));
+    // Page-two file header: the directory scrolls the far-down row into view and highlights it.
+    await page.evaluate(`document.querySelector('a[aria-label="打开 m-50.txt 所在目录"]').click()`);
+    const dirJump = await waitFor(page, `location.pathname === '/' && !document.querySelector('[data-gs-overlay]') && document.documentElement.dataset.appReady === '1' && (() => { const row = Array.from(document.querySelectorAll('.dir-row.is-return')).find((r) => (r.dataset.file || r.dataset.name) === 'm-50.txt'); if (!row) return false; const rect = row.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight; })()`, 8000);
+    const dirState = await page.evaluate(`(() => { const row = Array.from(document.querySelectorAll('.dir-row.is-return')).find((r) => (r.dataset.file || r.dataset.name) === 'm-50.txt'); const rect = row?.getBoundingClientRect(); const card = document.querySelector('.content-card'); return { path: location.pathname, hasSource: Boolean(document.querySelector('.source-wrap')), overlay: Boolean(document.querySelector('[data-gs-overlay]')), highlighted: Boolean(row), visible: Boolean(rect && rect.top >= 0 && rect.bottom <= innerHeight), scrollTop: card ? Math.round(card.scrollTop) : -1, record: sessionStorage.getItem('mirador:dir-return') }; })()`);
+    check('file header opens the parent directory, scrolls the far-down file row into view and highlights it (not the file)', dirJump && dirState.path === '/' && dirState.hasSource === false && dirState.overlay === false && dirState.highlighted === true && dirState.visible === true && dirState.scrollTop > 0 && dirState.record === null, JSON.stringify(dirState));
     await shot(page, 'desktop-06-directory-listing.png');
+    await sleep(2400);
+    check('the directory return highlight clears after its flash window', await page.evaluate(`document.querySelectorAll('.dir-row.is-return').length`) === 0, '');
 
     await page.goto(server.url + '/m-00.txt');
     await openSearch(page);

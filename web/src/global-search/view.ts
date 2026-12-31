@@ -305,6 +305,9 @@ function buildGroup(view: ResultsView, item: SearchItem, queryLower: string): HT
   // File headers go to the file's directory page; only content lines open the
   // file (at the source line). The matched-line count badge is not shown.
   const header = makeOption(view, item.href, `打开 ${item.path} 所在目录`, 'gs-item gs-file');
+  // Carries the root-relative path so the click handler can record which row
+  // the destination directory page should center + highlight (BRW-04 record).
+  header.setAttribute('data-gs-path', item.path);
   header.appendChild(icon('draft', 'gs-file-icon'));
   const path = el('span', 'gs-file-path');
   appendHighlighted(path, item.path, queryLower);
@@ -333,17 +336,9 @@ function buildGroup(view: ResultsView, item: SearchItem, queryLower: string): HT
   // revealed by 展开全部 (they join the keyboard-selectable options on expand).
   for (const line of item.lines.slice(0, SEARCH_INITIAL_LINES)) appendLine(line, false);
   const rest = item.lines.slice(SEARCH_INITIAL_LINES);
-  if (rest.length > 0) {
-    const expand = el('button', 'gs-expand');
-    expand.type = 'button';
-    expand.setAttribute('data-gs-expand', '');
-    expand.setAttribute('aria-expanded', 'false');
-    expand.textContent = SEARCH_COPY.expand;
-    group.appendChild(expand);
-    for (const line of rest) {
-      const row = appendLine(line, true);
-      row.setAttribute('data-gs-extra', '');
-    }
+  for (const line of rest) {
+    const row = appendLine(line, true);
+    row.setAttribute('data-gs-extra', '');
   }
   // Only when a file matched more lines than the server returns (cap 200) is a
   // truncation hint shown after expanding; ordinary files show every match.
@@ -352,6 +347,16 @@ function buildGroup(view: ResultsView, item: SearchItem, queryLower: string): HT
     cap.setAttribute('data-gs-cap', '');
     cap.hidden = true;
     group.appendChild(cap);
+  }
+  // The toggle sits after the matched lines: collapsed it follows the first 3
+  // visible lines; expanded (and for the cap hint) it is the end of the group.
+  if (rest.length > 0) {
+    const expand = el('button', 'gs-expand');
+    expand.type = 'button';
+    expand.setAttribute('data-gs-expand', '');
+    expand.setAttribute('aria-expanded', 'false');
+    expand.textContent = SEARCH_COPY.expand;
+    group.appendChild(expand);
   }
   return group;
 }

@@ -192,21 +192,24 @@ async function mainFixture(t, ctx) {
         const visible = g ? Array.from(g.querySelectorAll('.gs-line:not([hidden])')) : [];
         const hidden = g ? Array.from(g.querySelectorAll('.gs-line[hidden]')) : [];
         const expand = g?.querySelector('[data-gs-expand]');
+        const lastVisible = visible[visible.length - 1];
         const options = Array.from(document.querySelectorAll('[role=option]'));
         return {
           visible: visible.length, hidden: hidden.length,
           lines: visible.map((a) => a.querySelector('.gs-line-no')?.textContent || ''),
           expand: expand?.textContent, expanded: expand?.getAttribute('aria-expanded'),
+          buttonLast: Boolean(g && expand && g.lastElementChild === expand),
+          afterLastVisible: Boolean(lastVisible && expand && (lastVisible.compareDocumentPosition(expand) & Node.DOCUMENT_POSITION_FOLLOWING)),
           badgeCount: document.querySelectorAll('.gs-file-count').length,
           hint: g?.querySelector('.gs-more')?.textContent || '',
           options: options.length, visibleOptions: options.filter((o) => !o.hidden).length,
         };
       })()`);
       await stateIs(page, 'results');
-      t.eq('BRW-10 a file with more than 3 matching lines shows 3 rows by default with 展开全部, no line-count badge and no 仅显示前 3 行 hint', await manyState(page), { visible: 3, hidden: 2, lines: ['1', '2', '3'], expand: '展开全部', expanded: 'false', badgeCount: 0, hint: '', options: 6, visibleOptions: 4 });
+      t.eq('BRW-10 a file with more than 3 matching lines shows 3 rows by default with 展开全部 at the end, no line-count badge and no 仅显示前 3 行 hint', await manyState(page), { visible: 3, hidden: 2, lines: ['1', '2', '3'], expand: '展开全部', expanded: 'false', buttonLast: true, afterLastVisible: true, badgeCount: 0, hint: '', options: 6, visibleOptions: 4 });
       await realClick(page, '.gs-group[aria-label="ui-many-lines.txt"] [data-gs-expand]');
       const expandedMany = await page.waitFor(`(() => { const g = Array.from(document.querySelectorAll('.gs-group')).find((g) => g.getAttribute('aria-label') === 'ui-many-lines.txt'); return g && g.querySelectorAll('.gs-line:not([hidden])').length === 5 && g.querySelector('[data-gs-expand]')?.textContent === '收起'; })()`, 3000);
-      t.eq('BRW-10 展开全部 reveals every matched line (5 shown, 收起, aria-expanded=true)', [expandedMany, await manyState(page)], [true, { visible: 5, hidden: 0, lines: ['1', '2', '3', '4', '5'], expand: '收起', expanded: 'true', badgeCount: 0, hint: '', options: 6, visibleOptions: 6 }]);
+      t.eq('BRW-10 展开全部 reveals every matched line and 收起 sits at the end of the expanded group (after line 5)', [expandedMany, await manyState(page)], [true, { visible: 5, hidden: 0, lines: ['1', '2', '3', '4', '5'], expand: '收起', expanded: 'true', buttonLast: true, afterLastVisible: true, badgeCount: 0, hint: '', options: 6, visibleOptions: 6 }]);
       // Arrow keys reach the revealed lines; collapsing a selected revealed line falls back to the file header.
       await page.evaluate(`document.getElementById('gs-input').focus()`);
       for (let step = 0; step < 5; step += 1) await arrowDown(page);
@@ -244,8 +247,9 @@ async function mainFixture(t, ctx) {
       await stateIs(page, 'results');
       await arrowDown(page);
       await enter(page);
-      const navigated = await page.waitFor(`location.pathname === '/' && !document.querySelector('[data-gs-overlay]') && document.documentElement.dataset.appReady === '1' && (document.body.innerText || '').includes('星舟-笔记.txt')`, 5000);
-      t.eq('BRW-10 Enter on a file hit closes the overlay and opens the parent directory listing (not the file)', navigated, true);
+      const navigated = await page.waitFor(`location.pathname === '/' && !document.querySelector('[data-gs-overlay]') && document.documentElement.dataset.appReady === '1' && (() => { const row = Array.from(document.querySelectorAll('.dir-row.is-return')).find((r) => (r.dataset.file || r.dataset.name) === '星舟-笔记.txt'); if (!row) return false; const rect = row.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight; })()`, 6000);
+      const returnRecord = await page.evaluate(`sessionStorage.getItem('mirador:dir-return')`);
+      t.eq('BRW-10 Enter on a file hit opens the parent directory with the file row highlighted, in view and the return record consumed', [navigated, returnRecord], [true, null]);
 
       // ---------- Clicking a nested file header opens its directory; only a content line opens the file ----------
       await page.goto(`${server.url}/docs/guide.md`);
@@ -254,8 +258,9 @@ async function mainFixture(t, ctx) {
       await typeQuery(page, '星舟');
       await stateIs(page, 'results');
       await page.evaluate(`document.querySelector('a[aria-label="打开 docs/guide.md 所在目录"]').click()`);
-      const dirJump = await page.waitFor(`location.pathname === '/docs/' && !document.querySelector('[data-gs-overlay]') && document.documentElement.dataset.appReady === '1' && (document.body.innerText || '').includes('guide.md')`, 5000);
-      t.eq('BRW-10 clicking a file header opens the parent directory listing instead of the file', dirJump, true);
+      const dirJump = await page.waitFor(`location.pathname === '/docs/' && !document.querySelector('[data-gs-overlay]') && document.documentElement.dataset.appReady === '1' && (() => { const row = Array.from(document.querySelectorAll('.dir-row.is-return')).find((r) => (r.dataset.file || r.dataset.name) === 'guide.md'); if (!row) return false; const rect = row.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight; })()`, 6000);
+      const dirRecord = await page.evaluate(`sessionStorage.getItem('mirador:dir-return')`);
+      t.eq('BRW-10 clicking a file header opens the parent directory, scrolls to the file row and highlights it (not the file)', [dirJump, dirRecord, await page.evaluate(`Boolean(document.querySelector('.source-wrap'))`)], [true, null, false]);
 
       // ---------- Clicking a content line opens the exact line ----------
       await page.goto(`${server.url}/docs/guide.md`);
@@ -302,8 +307,8 @@ async function mainFixture(t, ctx) {
       await stateIs(page, 'results');
       await page.evaluate(`document.dispatchEvent(new CustomEvent('mirador:route-change', { detail: { url: location.href, pathname: location.pathname, search: '', hash: '' } }))`);
       t.eq('BRW-10 mirador:route-change closes the modal', await overlayClosed(page), true);
-      const audit = await page.evaluate(`(() => ({ url: location.href, searchEntries: performance.getEntriesByType('resource').filter((e) => e.name.includes('_search')).map((e) => e.name), storageKeys: Object.keys(localStorage).sort() }))()`);
-      t.eq('BRW-10 search requests stay same-origin and do not persist query state or change the URL', [audit.url.includes('__mirador=search'), audit.searchEntries.every((u) => u.startsWith(server.url)), audit.searchEntries.length > 0], [false, true, true]);
+      const audit = await page.evaluate(`(() => ({ url: location.href, searchEntries: performance.getEntriesByType('resource').filter((e) => e.name.includes('_search')).map((e) => e.name), storageKeys: Object.keys(localStorage).sort(), dirReturn: sessionStorage.getItem('mirador:dir-return') }))()`);
+      t.eq('BRW-10 search requests stay same-origin, the URL is unchanged and no query state or pending dir-return record is left behind', [audit.url.includes('__mirador=search'), audit.searchEntries.every((u) => u.startsWith(server.url)), audit.searchEntries.length > 0, audit.storageKeys, audit.dirReturn], [false, true, true, [], null]);
     });
 
     // ---------- Mobile full-screen sheet at 390 and 320, no horizontal overflow ----------
@@ -450,7 +455,7 @@ async function paginationResults(t, ctx) {
             status: [status?.getAttribute('role'), status?.getAttribute('aria-live')],
             loadMoreButtons: document.querySelectorAll('[data-gs-more], .gs-more-btn').length,
             badgeCount: document.querySelectorAll('.gs-file-count').length,
-            five: { visible: visible.length, hidden: hidden.length, expand: expand?.textContent, expanded: expand?.getAttribute('aria-expanded'), hint: g?.querySelector('.gs-more')?.textContent || '' },
+            five: { visible: visible.length, hidden: hidden.length, expand: expand?.textContent, expanded: expand?.getAttribute('aria-expanded'), buttonLast: Boolean(g && expand && g.lastElementChild === expand), hint: g?.querySelector('.gs-more')?.textContent || '' },
             oldNotice: [Boolean(document.querySelector('.gs-notice')), (document.querySelector('.gs-dialog')?.innerText || '').includes('结果可能不完整'), (document.querySelector('.gs-dialog')?.innerText || '').includes('搜索范围较大')],
           };
         })()`);
@@ -458,8 +463,8 @@ async function paginationResults(t, ctx) {
           [pageOneReady, first.state, first.summary, first.files, first.groups.includes('m-50.txt'), first.wrapHidden, first.retryHidden, first.loadMoreButtons, first.statusHidden, first.statusText, first.busy, first.badgeCount],
           [true, 'results', '已显示 50 个文件', 50, false, true, true, 0, true, '', '', 0]);
         t.eq('BRW-10 page one has 104 options (2 collapsed extras), 102 selectable, and defaults to 3 lines + 展开全部',
-          [first.optionIds.length, first.optionIds.every((id, i) => id === `gs-opt-${i + 1}`), first.hiddenOptions, first.visibleOptionIds.length, first.selected, first.active, firstShape.five.visible, firstShape.five.hidden, firstShape.five.expand, firstShape.five.expanded, firstShape.five.hint],
-          [104, true, 2, 102, 'gs-opt-1', 'gs-opt-1', 3, 2, '展开全部', 'false', '']);
+          [first.optionIds.length, first.optionIds.every((id, i) => id === `gs-opt-${i + 1}`), first.hiddenOptions, first.visibleOptionIds.length, first.selected, first.active, firstShape.five.visible, firstShape.five.hidden, firstShape.five.expand, firstShape.five.expanded, firstShape.five.buttonLast, firstShape.five.hint],
+          [104, true, 2, 102, 'gs-opt-1', 'gs-opt-1', 3, 2, '展开全部', 'false', true, '']);
         t.eq('BRW-10 the hidden status row stays outside the listbox, with no load-more button and no retired notice',
           [firstShape.listbox, firstShape.statusOutside, firstShape.statusAfter, firstShape.status, firstShape.loadMoreButtons, firstShape.badgeCount, firstShape.oldNotice],
           [['listbox', 'gs-results', 'gs-title'], true, true, ['status', 'polite'], 0, 0, [false, false, false]]);
@@ -622,6 +627,21 @@ async function paginationResults(t, ctx) {
           [synthFirst, synthBeforeScroll.wrapHidden, synthBeforeScroll.loadMoreButtons, synthBeforeScroll.statusHidden, synthDone, synthEnd.summary, synthEnd.files, synthEnd.wrapHidden, synthEnd.loadMoreButtons, synthEnd.statusText, synthEnd.optionIds.length, synthTwo.urls.length, synthTwo.urls.map((u) => new URL(u, 'http://localhost').searchParams.get('cursor'))],
           [true, true, 0, true, true, '已显示全部 51 个文件', 51, true, 0, '', 51, 3, [null, 'v1.51.aaaa000000000001', 'v1.52.bbbb000000000002']]);
         await page.evaluate('window.__gsRestoreSynthetic()');
+
+        // ---------- File header → directory: scrolls the file row into view and highlights it ----------
+        await page.goto(`${server.url}/m-00.txt`);
+        await page.waitFor(`Boolean(document.getElementById('gs-trigger'))`, 4000);
+        await openWithTrigger(page);
+        await typeQuery(page, 'pagehitneedle');
+        await waitForPageOne(page);
+        await scrollBottom(page);
+        await waitForAll(page);
+        await page.evaluate(`document.querySelector('a[aria-label="打开 m-50.txt 所在目录"]').click()`);
+        const returnReady = await page.waitFor(`location.pathname === '/' && !document.querySelector('[data-gs-overlay]') && document.documentElement.dataset.appReady === '1' && (() => { const row = Array.from(document.querySelectorAll('.dir-row.is-return')).find((r) => (r.dataset.file || r.dataset.name) === 'm-50.txt'); if (!row) return false; const rect = row.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight; })()`, 8000);
+        const returnState = await page.evaluate(`(() => { const row = Array.from(document.querySelectorAll('.dir-row.is-return')).find((r) => (r.dataset.file || r.dataset.name) === 'm-50.txt'); const rect = row?.getBoundingClientRect(); const card = document.querySelector('.content-card'); return { highlighted: Boolean(row), visible: Boolean(rect && rect.top >= 0 && rect.bottom <= innerHeight), scrollTop: card ? Math.round(card.scrollTop) : -1, record: sessionStorage.getItem('mirador:dir-return'), hasSource: Boolean(document.querySelector('.source-wrap')) }; })()`);
+        t.eq('BRW-10 clicking a file header on page two opens the directory, scrolls the far-down file row into view and highlights it', [returnReady, returnState.highlighted, returnState.visible, returnState.scrollTop > 0, returnState.hasSource, returnState.record], [true, true, true, true, false, null]);
+        await sleep(2400);
+        t.eq('BRW-10 the directory return highlight clears after its flash window', await page.evaluate(`document.querySelectorAll('.dir-row.is-return').length`), 0);
       });
 
       // ---------- Mobile: no load-more button, 44px 展开全部, scroll auto-load inside the sheet ----------

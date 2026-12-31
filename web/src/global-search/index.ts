@@ -10,6 +10,7 @@
  * so an SPA navigation cannot leave a stale endpoint behind.
  */
 import { ROUTE_CHANGE_EVENT } from '../islands/island-events';
+import { saveReturnTarget } from '../return-position';
 import { hasOpenLayer } from '../ui/layers';
 import { openModal, type ModalHandle } from '../ui/modal';
 import {
@@ -368,6 +369,24 @@ function onExpandClick(session: SearchSession, button: HTMLButtonElement): void 
   syncSelection(session, headerIndex >= 0 ? headerIndex : 0);
 }
 
+/**
+ * Remember the destination file row before a file header navigates to its
+ * directory page. This uses the existing BRW-04 dir-return record ({dir, file})
+ * so the directory scrolls the row into view and briefly highlights it. Only
+ * file headers carry data-gs-path; content-line links open the file itself and
+ * record nothing. A plain left click / Enter only (modifier clicks are left to
+ * the browser and must not leave a pending highlight for a page not opened here).
+ */
+function rememberDirectoryTarget(link: HTMLAnchorElement): void {
+  const path = link.getAttribute('data-gs-path');
+  const href = link.getAttribute('href');
+  if (!path || !href) return;
+  const file = path.slice(path.lastIndexOf('/') + 1);
+  if (!file) return;
+  const dir = new URL(href, window.location.href).pathname;
+  saveReturnTarget({ dir, file });
+}
+
 function openSearch(): void {
   if (active || hasOpenNativeDialog()) return;
   const trigger = triggerElement();
@@ -429,7 +448,13 @@ function openSearch(): void {
       onExpandClick(session, expand);
       return;
     }
-    if (target.closest('a[href]')) closeSearch(session, false);
+    const link = target.closest<HTMLAnchorElement>('a[href]');
+    if (link) {
+      if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+        rememberDirectoryTarget(link);
+      }
+      closeSearch(session, false);
+    }
   });
 }
 

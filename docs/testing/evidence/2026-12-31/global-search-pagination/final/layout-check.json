@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-31T13:08:06.779Z",
+  "generatedAt": "2026-12-31T13:25:34.604Z",
   "query": "pagehitneedle",
-  "total": 14,
+  "total": 15,
   "failed": 0,
   "screenshots": [
     "desktop-01-default-3-lines.png",
@@ -31,7 +31,7 @@
       "detail": "0"
     },
     {
-      "name": "default 3 matched lines with 展开全部 and 3 collapsed extras (6 matches)",
+      "name": "default 3 matched lines with 展开全部 after line 3 and 3 collapsed extras (6 matches)",
       "ok": true,
       "detail": "{\"visible\":3,\"hidden\":3,\"expand\":\"展开全部\"}"
     },
@@ -46,7 +46,7 @@
       "detail": "{\"options\":105,\"visible\":102,\"hidden\":3}"
     },
     {
-      "name": "展开全部 shows all 6 matched lines, 收起, 105 selectable, aria-activedescendant kept",
+      "name": "展开全部 shows all 6 matched lines with 收起 at the end of the group, 105 selectable, aria-activedescendant kept",
       "ok": true,
       "detail": "{\"visible\":6,\"expand\":\"收起\",\"visibleOptions\":105,\"active\":\"gs-opt-1\"}"
     },
@@ -71,9 +71,14 @@
       "detail": "{\"files\":55,\"wrapHidden\":true}"
     },
     {
-      "name": "file header (not content line) opens the parent directory listing, not the file",
+      "name": "file header opens the parent directory, scrolls the far-down file row into view and highlights it (not the file)",
       "ok": true,
-      "detail": "{\"path\":\"/\",\"hasSource\":false,\"overlay\":false,\"hasRow\":true}"
+      "detail": "{\"path\":\"/\",\"hasSource\":false,\"overlay\":false,\"highlighted\":true,\"visible\":true,\"scrollTop\":2592,\"record\":null}"
+    },
+    {
+      "name": "the directory return highlight clears after its flash window",
+      "ok": true,
+      "detail": ""
     },
     {
       "name": "mobile 390: 44px 展开全部, no load-more button, no horizontal overflow",

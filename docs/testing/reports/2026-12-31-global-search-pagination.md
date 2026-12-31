@@ -149,3 +149,14 @@
 
 - 若真实大根下“默认 3 行”的展开操作仍嫌多，可考虑把默认条数做成 3/5 或记住展开偏好（需评估存储约定）。
 - 如希望进入目录页时高亮/滚动到来源文件行，可复用 BRW-04 的 `mirador:dir-return`（需同步“打开搜索不写存储”的规范与负向断言），本轮未做。
+
+### 7.7 复核补充（第二轮：目录页定位高亮 + 收起移到展开末尾）
+
+用户补充两点：① 点击文件头进入目录页时应**高亮该文件并滚动到能看见的位置**（否则不知道文件在哪）；② 展开之后，**「收起」应位于展开内容的结尾处**。
+
+- **实现（目录页定位高亮）**：`web/src/global-search/index.ts` 新增 `rememberDirectoryTarget`：点击/Enter 文件头（`a.gs-file[data-gs-path]`，无修饰键左键）在导航前调用既有 `saveReturnTarget({ dir: 目标目录 pathname, file: 文件名 })`（BRW-04 `mirador:dir-return` 记录，不带 `y`）；目录页挂载时 `takeReturnTarget` 消费记录，`dirrows.flashRow` 对对应 `.dir-row` 执行 `scrollIntoView({ block: 'center' })` 并加 `.is-return` 高亮约 2200ms 后移除；记录消费即删。`view.ts` 文件头增加 `data-gs-path`。内容行与 Meta/Ctrl/Shift/Alt 点击不写；搜索打开/输入/结果不写存储（仅文件头导航写这一条既有返回定位记录）。
+- **实现（收起位置）**：`view.ts` 组内 DOM 顺序改为 文件头 → 前 3 行 → 其余匹配行（`hidden`）→（超限提示，`hidden`）→ 展开/收起按钮；折叠时「展开全部」紧跟前 3 行，展开后按钮位于全部匹配行（及超限提示）之后的组末尾并显示「收起」；选项顺序/ID（隐藏行占号、展开不重编号）、选中回退文件头、方向键可达新行均不变；`toggleExpanded` 无需改动（按钮随 DOM 顺序落到末尾）。
+- **测试**：BRW-10 浏览器新增/更新：Enter 文件头进入 `/` 后 `.dir-row[data-file="星舟-笔记.txt"].is-return` 在视口内且记录已消费；点击 `docs/guide.md` 文件头进 `/docs/` 高亮 `guide.md`；分页第 2 页远端 `m-50.txt` 文件头进 `/` 后该行 `.is-return` 居中可见、`.content-card` `scrollTop > 0`、约 2.4s 后高亮清除；`ui-many-lines` 展开后按钮为组末元素且在最后可见行之后（默认 3 行 → 展开 5 行 → 收起回 3 行）；`audit` 断言 localStorage 为空且 `mirador:dir-return` 无残留。BRW-04 规范同步：行为新增「全局搜索文件头」写记录说明、分支矩阵新增「搜索文件头 → 目录」行（分支行 1663→1664）、验证映射与边界；`tests/README.md` 不变（契约计数不变）。
+- **证据**：`final/` 重拍并更新为 **15/15** 项检查、9 张截图（`desktop-02-expanded-all.png` 显示「收起」在展开末尾；`desktop-06-directory-listing.png` 显示 `/` 列表滚动到 `m-50.txt` 并高亮该行）；`copy-checklist.md` 与证据 README 同步。
+- **最终验收（覆盖 §7.3）**：`MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → **`ALL LOCAL CHECKS PASSED`**，**220s**（功能集成 172.6s）；Rust **651 passed / 0 failed / 1 ignored**；**94 features / 10,662 assertions**（BRW-10 135、BRW-04 52、RUN-09 103）；分支行 1664；源码契约 69；CSS 18 / 596；代码规模 205 / 295 / 2490，超限 0；文档链接全量时刻 2900（最终 2900）。
+- **最终边界补充**：目录高亮约 2200ms（受 rAF/负载影响几十毫秒偏差），靠近目录末尾时受最大滚动范围限制可能无法精确居中（BRW-04 既有边界）；目录为空/找不到行时不高亮（既有）；Meta/Ctrl/Shift/Alt 打开新标签不写记录；记录只存在于当前标签页 sessionStorage，跨标签不共享；搜索不存查询/结果。展开后「收起」在组末；命中 >200 条时「收起」前显示「仅显示前 200 行」。
