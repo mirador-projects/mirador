@@ -388,7 +388,17 @@ export const SEARCH_SNAPSHOT = `(() => {
     searchButtonType: document.querySelector('.gs-submit')?.getAttribute('type') ?? null,
     searchButtonTag: document.querySelector('.gs-submit')?.tagName ?? null,
     searchButtonInField: Boolean(document.querySelector('.gs-field > .gs-submit')),
+    searchButtonData: document.querySelector('.gs-submit')?.hasAttribute('data-gs-search') ?? false,
+    searchTextButton: Boolean(document.querySelector('.gs-submit-text')),
+    searchTextLabel: document.querySelector('.gs-submit-text')?.textContent ?? null,
+    searchTextClass: document.querySelector('.gs-submit-text')?.className ?? null,
+    searchTextTag: document.querySelector('.gs-submit-text')?.tagName ?? null,
+    searchTextType: document.querySelector('.gs-submit-text')?.getAttribute('type') ?? null,
+    searchTextData: document.querySelector('.gs-submit-text')?.hasAttribute('data-gs-submit-text') ?? false,
+    searchTextInField: Boolean(document.querySelector('.gs-field > .gs-submit-text')),
+    searchTextAfterInput: (() => { const i = document.getElementById('gs-input'); const b = document.querySelector('.gs-submit-text'); return Boolean(i && b && (i.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)); })(),
     fieldFirstChildClass: document.querySelector('.gs-field')?.firstElementChild?.className ?? null,
+    fieldChildren: Array.from(document.querySelector('.gs-field')?.children ?? []).map((el) => el.id || el.className),
     ariaActiveDescendant: input?.getAttribute('aria-activedescendant') ?? null,
   };
 })()`;
@@ -496,13 +506,24 @@ export async function searchWithEnter(page, value) {
   await submitSearchEnter(page);
 }
 
-/** Type a draft query and submit it by clicking the magnifier search button. */
+/** Type a draft query and submit it by clicking the leading magnifier icon button. */
 export async function searchWithButton(page, value) {
   await typeSearchQuery(page, value);
   await realClick(page, '.gs-submit');
 }
 
-/** Click the magnifier search button without changing the input draft. */
+/** Click the leading magnifier icon button without changing the input draft. */
 export async function clickSearchButton(page) {
   await realClick(page, '.gs-submit');
+}
+
+/** Click the visible right-side 搜索 text button without changing the input draft. */
+export async function clickSearchTextButton(page) {
+  await realClick(page, '.gs-submit-text');
+}
+
+/** Type a draft query and submit it by clicking the visible 搜索 text button. */
+export async function searchWithTextButton(page, value) {
+  await typeSearchQuery(page, value);
+  await clickSearchTextButton(page);
 }

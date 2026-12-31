@@ -1,6 +1,7 @@
 // BRW-11: directory-name hits in the global search UI — real Chrome. Name
 // rows are windowed flat-list rows (icon + path, no group/section wrapper);
-// searching happens only on explicit Enter (typing never requests); hits are
+// searching happens only on explicit submit (Enter, the leading .gs-submit icon
+// or the visible 搜索 .gs-submit-text button; typing never requests); hits are
 // never selected and arrows do not select rows; all 55 directory hits stream
 // in one ranked response; clicking a directory row locates+highlights the
 // folder in its parent; long directory paths use the 12/160 window with a
@@ -10,6 +11,7 @@ import { join } from 'node:path';
 import { withServer } from '../../support/harness.mjs';
 import { settle } from './_helpers.mjs';
 import {
+  clickSearchTextButton,
   installSearchProbe,
   overlayClosed,
   overlayOpen,
@@ -29,7 +31,7 @@ import {
   windowCheck,
 } from './_search-probe.mjs';
 
-const NAME_EMPTY = '输入关键词，按 Enter 或点击搜索图标，搜索文件名或目录名。';
+const NAME_EMPTY = '输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。';
 const FOOT = 'Enter 搜索 · Esc 关闭';
 const waitSummary = (page, text, timeout = 5000) => page.waitFor(`document.querySelector('.gs-summary')?.textContent === ${JSON.stringify(text)}`, timeout);
 const waitRows = (page, selector, count, timeout = 5000) => page.waitFor(`document.querySelectorAll(${JSON.stringify(selector)}).length === ${count}`, timeout);
@@ -75,14 +77,14 @@ export async function runBrw11Ui(t, ctx) {
 
       // ---------- New name-scope copy, search button, no request while typing ----------
       await openAt('/top.md');
-      const copy = await page.evaluate(`(() => ({ placeholder: document.getElementById('gs-input')?.getAttribute('placeholder'), label: document.getElementById('gs-input')?.getAttribute('aria-label'), scopeHint: Boolean(document.querySelector('.gs-scope')), tabs: Array.from(document.querySelectorAll('.gs-tab')).map((b) => [b.textContent, b.getAttribute('aria-selected')]), empty: document.querySelector('.gs-state-text')?.textContent, footHidden: document.querySelector('.gs-foot')?.hidden, footText: document.querySelector('.gs-foot')?.textContent, submit: [document.querySelector('.gs-submit')?.getAttribute('aria-label'), document.querySelector('.gs-submit')?.getAttribute('title'), Boolean(document.querySelector('.gs-submit'))], ariaDesc: document.getElementById('gs-input')?.getAttribute('aria-activedescendant') }))()`);
-      t.eq('BRW-11 name scope uses the new Enter/icon empty copy, the Enter 搜索 hint and the search button, with no scope hint or selected row', copy, { placeholder: '搜索文件名或目录名', label: '搜索文件名或目录名', scopeHint: false, tabs: [['名称', 'true'], ['内容', 'false']], empty: NAME_EMPTY, footHidden: true, footText: FOOT, submit: ['搜索', '搜索', true], ariaDesc: null });
+      const copy = await page.evaluate(`(() => { const field = document.querySelector('.gs-field').getBoundingClientRect(); const input = document.getElementById('gs-input').getBoundingClientRect(); const text = document.querySelector('.gs-submit-text').getBoundingClientRect(); return { placeholder: document.getElementById('gs-input')?.getAttribute('placeholder'), label: document.getElementById('gs-input')?.getAttribute('aria-label'), scopeHint: Boolean(document.querySelector('.gs-scope')), tabs: Array.from(document.querySelectorAll('.gs-tab')).map((b) => [b.textContent, b.getAttribute('aria-selected')]), empty: document.querySelector('.gs-state-text')?.textContent, footHidden: document.querySelector('.gs-foot')?.hidden, footText: document.querySelector('.gs-foot')?.textContent, submit: [document.querySelector('.gs-submit')?.getAttribute('aria-label'), document.querySelector('.gs-submit')?.getAttribute('title'), Boolean(document.querySelector('.gs-submit'))], submitText: [document.querySelector('.gs-submit-text')?.textContent, document.querySelector('.gs-submit-text')?.getAttribute('type'), document.querySelector('.gs-submit-text')?.className, document.querySelector('.gs-submit-text')?.hasAttribute('data-gs-submit-text')], textH: Math.round(text.height), textInside: text.left >= field.left - 0.5 && text.right <= field.right + 0.5 && text.top >= field.top - 0.5 && text.bottom <= field.bottom + 0.5, textAfterInput: text.left >= input.right - 0.5, ariaDesc: document.getElementById('gs-input')?.getAttribute('aria-activedescendant') }; })()`);
+      t.eq('BRW-11 name scope uses the new Enter/click-search empty copy, the Enter 搜索 hint, the icon button and the visible 搜索 text button, with no scope hint or selected row', copy, { placeholder: '搜索文件名或目录名', label: '搜索文件名或目录名', scopeHint: false, tabs: [['名称', 'true'], ['内容', 'false']], empty: NAME_EMPTY, footHidden: true, footText: FOOT, submit: ['搜索', '搜索', true], submitText: ['搜索', 'button', 'action primary gs-submit-text', true], textH: 40, textInside: true, textAfterInput: true, ariaDesc: null });
       await typeSearchQuery(page, 'docs');
       await settle(page);
       t.eq('BRW-11 typing docs in 名称 sends no request and keeps the empty state', [(await viewSnapshot(page)).state, (await viewSnapshot(page)).summary, (await viewSnapshot(page)).value, (await readSearchProbe(page)).calls.length, await selectedCount(page), await ariaDesc(page)], ['empty', null, 'docs', 0, 0, null]);
 
-      // ---------- Directory hits render as single folder rows beside file rows (explicit Enter) ----------
-      await pressEnter(page);
+      // ---------- The visible 搜索 text button submits; directory hits render as single folder rows beside file rows ----------
+      await clickSearchTextButton(page);
       await waitSummary(page, '找到 5 个结果');
       await page.waitFor(`document.querySelectorAll('.gs-dir').length === 3 && document.querySelectorAll('.gs-name-row.gs-file').length === 2`, 3000);
       await settle(page);
@@ -94,7 +96,8 @@ export async function runBrw11Ui(t, ctx) {
         view.summary, view.optionCount, view.rowCount, view.dirRows, view.fileRows, view.nameRows, view.groups, view.sections,
         view.lines, view.expands, view.rowH, view.listHeight, view.listInlineHeight, docsWindow.matches, docsWindow.total,
         docsWindow.actual, view.selectedId, view.selectedLabel, view.active, view.ariaActiveDescendant, docsWindow.hasSelectedRow,
-      ], ['找到 5 个结果', 5, 5, 3, 2, 5, 0, 0, 0, 0, 44, 220, '220px', true, 5, [0, 1, 2, 3, 4], '', '', '', null, false]);
+        view.focus, (await readSearchProbe(page)).calls[0].q, (await readSearchProbe(page)).calls[0].scope, (await readSearchProbe(page)).calls.length,
+      ], ['找到 5 个结果', 5, 5, 3, 2, 5, 0, 0, 0, 0, 44, 220, '220px', true, 5, [0, 1, 2, 3, 4], '', '', '', null, false, 'gs-input', 'docs', 'name', 1]);
       t.eq('BRW-11 the streamed path rows keep global rank order (dirs before deeper path-only files) and full-path titles (dir title with trailing slash)', docsRows.map((row) => [row.label, row.title, row.href]), [
         ['打开 docs 的上级目录', 'docs/', '/'],
         ['打开 docs/empty 的上级目录', 'docs/empty/', '/docs/'],
@@ -366,7 +369,7 @@ export async function runBrw11Ui(t, ctx) {
       await typeSearchQuery(page, 'needle');
       await settle(page);
       t.eq('BRW-11 at 390px typing needle sends no request until Enter', [(await viewSnapshot(page)).state, (await readSearchProbe(page)).calls.length], ['empty', 0]);
-      await pressEnter(page);
+      await clickSearchTextButton(page);
       await waitSummary(page, '找到 1 个结果');
       await waitRows(page, '.gs-dir', 1, 3000);
       await settle(page);
@@ -376,6 +379,10 @@ export async function runBrw11Ui(t, ctx) {
         const path = row.querySelector('.gs-file-path');
         const list = document.querySelector('.gs-list');
         const body = document.querySelector('.gs-body');
+        const field = document.querySelector('.gs-field');
+        const fieldRect = field.getBoundingClientRect();
+        const text = document.querySelector('.gs-submit-text').getBoundingClientRect();
+        const inputRect = document.getElementById('gs-input').getBoundingClientRect();
         const rect = (el) => { const b = el.getBoundingClientRect(); return { left: +b.left.toFixed(2), right: +b.right.toFixed(2), top: +b.top.toFixed(2), bottom: +b.bottom.toFixed(2), width: +b.width.toFixed(2), height: +b.height.toFixed(2) }; };
         const marks = Array.from(path.querySelectorAll('mark'));
         return {
@@ -384,6 +391,8 @@ export async function runBrw11Ui(t, ctx) {
           rowH: Number.parseFloat(getComputedStyle(list).getPropertyValue('--gs-flat-row-h')),
           innerWidth, scrollWidth: document.documentElement.scrollWidth, bodyOverflow: body.scrollWidth > body.clientWidth + 1, listOverflow: list.scrollWidth > list.clientWidth + 1,
           overflow: getComputedStyle(path).overflow, ellipsis: getComputedStyle(path).textOverflow,
+          textButton: [Math.round(text.height), document.querySelector('.gs-submit-text')?.textContent], textInside: text.left >= fieldRect.left - 0.5 && text.right <= fieldRect.right + 0.5 && text.height > 0, textAfterInput: text.left >= inputRect.right - 0.5, fieldInside: fieldRect.left >= 0 && fieldRect.right <= innerWidth + 0.5,
+          focus: document.activeElement?.id || '',
         };
       })()`);
       t.eq('BRW-11 at 390px a long directory path keeps the 12/160 window and mark inside the 48px row and sheet with no overflow, full title and no selection', [
@@ -391,8 +400,8 @@ export async function runBrw11Ui(t, ctx) {
         mobile.marks[0].left >= mobile.row.left - 0.5, mobile.marks[0].left < mobile.row.right, mobile.marks[0].right > mobile.row.left, mobile.marks[0].width > 0,
         mobile.marks[0].top >= mobile.row.top - 0.5, mobile.marks[0].bottom <= mobile.row.bottom + 0.5, mobile.marks[0].left >= 0, mobile.marks[0].right <= 390,
         mobile.row.left >= -0.5, mobile.row.right <= mobile.innerWidth + 0.5, mobile.scrollWidth, mobile.innerWidth, mobile.bodyOverflow, mobile.listOverflow,
-        mobile.overflow, mobile.ellipsis, await selectedCount(page), await ariaDesc(page),
-      ], [48, 48, expectedLongDir, true, ['needle'], `${longPath}/`, `打开 ${longPath} 的上级目录`, longParentHref, 'false', true, true, true, true, true, true, true, true, true, true, 390, 390, false, false, 'hidden', 'ellipsis', 0, null]);
+        mobile.overflow, mobile.ellipsis, mobile.textButton, mobile.textInside, mobile.textAfterInput, mobile.fieldInside, mobile.focus, await selectedCount(page), await ariaDesc(page),
+      ], [48, 48, expectedLongDir, true, ['needle'], `${longPath}/`, `打开 ${longPath} 的上级目录`, longParentHref, 'false', true, true, true, true, true, true, true, true, true, true, 390, 390, false, false, 'hidden', 'ellipsis', [44, '搜索'], true, true, true, 'gs-input', 0, null]);
       await clickDir(page, longPath);
       const mobileJump = await page.waitFor(`location.pathname === ${JSON.stringify(longParentHref)} && !document.querySelector('[data-gs-overlay]') && document.documentElement.dataset.appReady === '1' && ${rowInView(longDirName)}`, 8000);
       t.eq('BRW-11 clicking the long-path directory row on mobile still opens its parent directory and highlights the folder row', [mobileJump, await page.evaluate(`sessionStorage.getItem('mirador:dir-return')`)], [true, null]);

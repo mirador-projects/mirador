@@ -77,6 +77,8 @@ interface SearchSession {
   controller: AbortController | null;
   seq: number;
   view: ResultsView | null;
+  /** Settled results kept per tab while the dialog is open; switching swaps these. */
+  pages: Partial<Record<SearchScope, SavedSearch>>;
   closed: boolean;
   /** Scope of the last explicitly started search (the displayed stream/results). */
   lastScope: SearchScope;
@@ -283,6 +285,7 @@ function startRequest(session: SearchSession, query: string): void {
   const keepHeight = session.shell.dialog.getBoundingClientRect().height;
   cancelRequest(session);
   lastSnapshot = null;
+  delete session.pages[session.scope];
   session.lastScope = session.scope;
   session.state = 'streaming';
   session.query = query;
@@ -356,12 +359,28 @@ function switchScope(session: SearchSession, scope: SearchScope): void {
     session.shell.input.focus();
     return;
   }
-  // Switching tabs only selects the scope of the next explicit search. Any
-  // running stream and the displayed results belong to lastScope and stay
-  // untouched until Enter / the search button starts a new search.
+  const previous = session.scope;
+  const query = session.shell.input.value.trim();
+  // Tabs are separate result pages. A settled page is cached before leaving;
+  // an in-flight search is terminated and its partial rows are discarded.
+  const streaming = session.state === 'streaming' || session.controller !== null;
+  if (!streaming) {
+    const saved = snapshotResults(session);
+    if (saved) {
+      session.pages[previous] = saved;
+      lastSnapshot = saved;
+    }
+  }
+  cancelRequest(session);
   session.scope = scope;
-  applyScope(session.shell, scope);
-  if (session.state === 'empty') renderEmpty(session.shell, scope);
+  const cached = session.pages[scope];
+  if (cached && cached.query === query) {
+    restoreSearch(session, cached);
+  } else {
+    session.lastScope = scope;
+    applyScope(session.shell, scope);
+    renderEmpty(session.shell, scope);
+  }
   session.shell.input.focus();
 }
 
@@ -406,7 +425,11 @@ function snapshotResults(session: SearchSession): SavedSearch | null {
 }
 
 function saveSnapshot(session: SearchSession): void {
-  lastSnapshot = snapshotResults(session);
+  // Keep the last real search when the active tab is empty (for example after
+  // switching to a tab without cached results for the current draft); retry
+  // with an empty query clears lastSnapshot explicitly before closing.
+  const saved = snapshotResults(session);
+  if (saved) lastSnapshot = saved;
 }
 
 /**
@@ -462,6 +485,7 @@ function openSearch(): void {
     controller: null,
     seq: 0,
     view: null,
+    pages: {},
     closed: false,
     query: '',
     received: 0,
@@ -478,6 +502,8 @@ function openSearch(): void {
   active = session;
   shell.searchButton.addEventListener('mousedown', (event) => event.preventDefault());
   shell.searchButton.addEventListener('click', () => submitSearch(session));
+  shell.searchTextButton.addEventListener('mousedown', (event) => event.preventDefault());
+  shell.searchTextButton.addEventListener('click', () => submitSearch(session));
   shell.input.addEventListener('keydown', (event) => onInputKeydown(session, event));
   for (const scope of ['name', 'content'] as const) {
     const button = shell.scopeButtons[scope];

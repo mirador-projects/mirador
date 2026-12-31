@@ -1,8 +1,11 @@
-// BRW-10: streaming line-level search UI, explicit-submit semantics (Enter or
-// .gs-submit only), draft/tab switches that never search/abort/clear,
+// BRW-10: streaming line-level search UI — explicit submit only (Enter, the
+// leading .gs-submit icon or the visible 搜索 .gs-submit-text button); typing and
+// clearing never search/abort/clear; tabs are separate pages (settled pages are
+// cached per tab, a streaming page is aborted and its partial rows discarded);
 // no keyboard row selection, windowed flat/name lists (viewport ±6, no selected
 // row), append-not-push, data-snapshot restore, failure/retry, locate:false open
-// mode, fixed three-column geometry and mobile 48px rows in real Chrome.
+// mode, fixed three-column geometry and mobile 48px rows in real Chrome. The
+// explicit-submit/page-cache lifecycle lives in _search-10-stream-lifecycle.mjs.
 //
 // The window.fetch probe (see _search-probe.mjs) receives the real NDJSON
 // response and only controls delivery timing of real lines (pause/release) or
@@ -13,8 +16,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withServer } from '../../support/harness.mjs';
 import { settle } from './_helpers.mjs';
+import { explicitSubmitLifecycle } from './_search-10-stream-lifecycle.mjs';
 import {
-  clickSearchButton,
   installSearchProbe,
   overlayClosed,
   overlayOpen,
@@ -49,9 +52,8 @@ const CONTENT_ROWS = [
   ['中文 目录/说明.md', 3, '星舟 中文路径', '/%E4%B8%AD%E6%96%87%20%E7%9B%AE%E5%BD%95/%E8%AF%B4%E6%98%8E.md?raw=1#L3C1-2'],
 ].map(([path, line, text, href]) => ({ path, line, text, href, label: `打开 ${path} 第 ${line} 行`, fileName: path.slice(path.lastIndexOf('/') + 1) }));
 
-const NAME_EMPTY = '输入关键词，按 Enter 或点击搜索图标，搜索文件名或目录名。';
-const CONTENT_EMPTY = '输入关键词，按 Enter 或点击搜索图标，搜索文件内容。';
-const FOOT = 'Enter 搜索 · Esc 关闭';
+const NAME_EMPTY = '输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。';
+const CONTENT_EMPTY = '输入关键词，按 Enter 或点击搜索，搜索文件内容。';
 
 const waitSummary = (page, text, timeout = 5000) => page.waitFor(`document.querySelector('.gs-summary')?.textContent === ${JSON.stringify(text)}`, timeout);
 const waitStreamCount = (page, count, timeout = 5000) => page.waitFor(`(window.__searchProbe?.streams.length || 0) === ${count}`, timeout);
@@ -113,309 +115,6 @@ async function clickBackdrop(page) {
 async function switchTab(page, scope) {
   await realClick(page, `.gs-tab[data-gs-scope='${scope}']`);
   await page.waitFor(`document.querySelector('.gs-tab.is-active')?.getAttribute('data-gs-scope') === ${JSON.stringify(scope)} && document.activeElement?.id === 'gs-input'`, 3000);
-}
-
-// ---------------------------------------------------------------------------
-// Explicit-submit lifecycle: typing/clearing/tab switches never request, abort
-// or clear the displayed results; an in-flight stream keeps growing while the
-// draft/tab changes; only Enter / .gs-submit starts the next search
-// (aborting the old stream); closing saves the last real search, not the draft
-// or active tab; restored records re-search on Enter; 0-hit streams keep the
-// streaming shell until done. Hits are never auto-selected and arrows do not
-// select rows.
-// ---------------------------------------------------------------------------
-async function explicitSubmitLifecycle(t, ctx) {
-  const root = ctx.fixtureRoot;
-  await withServer({ root, unitName: 'brw10-explicit' }, async (server) => {
-    await ctx.withPage(async (page) => {
-      await openSearchAt(page, server, '/docs/guide.md');
-      await switchTab(page, 'content');
-      await typeSearchQuery(page, '星舟');
-      await settle(page);
-      const draft = await viewSnapshot(page);
-      t.eq('BRW-10 typing in 内容 sends no request, keeps the empty state and shows the content empty copy', [
-        draft.state, draft.summary, draft.value, draft.activeTab, draft.inputPlaceholder, draft.stateText,
-        (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, draft.focus,
-      ], ['empty', null, '星舟', '内容', '搜索文件内容', CONTENT_EMPTY, 0, 0, 'gs-input']);
-
-      await setProbeConfig(page, { holdAfterHits: 0 });
-      await enterSearch(page);
-      await waitStreamCount(page, 1);
-      await waitLatestHeld(page, 0);
-      await waitSummary(page, '已找到 0 条匹配');
-      await waitWindowStable(page);
-      const shell = await viewSnapshot(page);
-      const shellWindow = await windowCheck(page);
-      t.eq('BRW-10 Enter starts the request immediately and shows the streaming shell: 已找到 0 条匹配, fixed loading row, no whole-block loading and no selection', [
-        shell.state, shell.summary, shell.flatRows, shell.optionCount, shell.wrapHidden, shell.wrapInBody, shell.spinner,
-        shell.statusText, shell.busy, shell.wholeLoading, shell.stateCount, shell.footText, shell.footHidden,
-        shell.hasStopButton, shell.hasContinueButton, shell.focus, shell.listHeight,
-        shell.selectedId, shell.selectedLabel, shell.active, shell.ariaActiveDescendant,
-        shellWindow.matches, shellWindow.total, shellWindow.count, shellWindow.hasSelectedRow,
-      ], ['results', '已找到 0 条匹配', 0, 0, false, false, true, '正在搜索…', 'true', false, 0, FOOT, false, false, false, 'gs-input', 0, '', '', '', null, true, 0, 0, false]);
-      const firstCall = (await readSearchProbe(page)).calls[0];
-      t.eq('BRW-10 the explicit Enter request carries the draft query and the active content scope', [firstCall.q, firstCall.scope, firstCall.status], ['星舟', 'content', 200]);
-
-      await releaseProbeHits(page, 0, 1);
-      await waitSummary(page, '已找到 1 条匹配');
-      await waitRows(page, '.gs-flat-row', 1, 3000);
-      await settle(page);
-      await waitWindowStable(page);
-      const one = await viewSnapshot(page);
-      const oneRows = await rowsSnapshot(page);
-      const oneWindow = await windowCheck(page);
-      t.eq('BRW-10 the first streamed line hit appends one flat row in place: label/title/href/mark, 已找到 1 条匹配, list height 44, no selection', [
-        one.summary, oneRows.length, oneRows[0].label, oneRows[0].title, oneRows[0].href, oneRows[0].marks,
-        oneRows[0].selected, one.listHeight, one.listInlineHeight, one.wrapHidden, one.spinner,
-        oneWindow.matches, oneWindow.total, oneWindow.actual, ...noSelection(one, oneRows, oneWindow),
-      ], ['已找到 1 条匹配', 1, '打开 .env 第 1 行', '.env', '/.env#L1C15-16', ['星舟'], 'false', 44, '44px', false, true, true, 1, [0], '', '', '', null, true, -1, false]);
-
-      await releaseProbeHits(page, 0, 1);
-      await waitSummary(page, '已找到 2 条匹配');
-      await waitRows(page, '.gs-flat-row', 2, 3000);
-      await settle(page);
-      await waitWindowStable(page);
-      const twoRows = await rowsSnapshot(page);
-      const twoWindow = await windowCheck(page);
-      t.eq('BRW-10 the second hit appends below without moving the first row (window [0,1], list height 88)', [
-        rowLabels(twoRows), twoRows[1].href, twoRows[1].marks, twoWindow.matches, twoWindow.total, twoWindow.actual,
-        (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts,
-      ], [['打开 .env 第 1 行', '打开 .hidden/secret.md 第 3 行'], '/.hidden/secret.md?raw=1#L3C1-2', ['星舟'], true, 2, [0, 1], 1, 0]);
-
-      await typeSearchQuery(page, 'page');
-      await settle(page);
-      const edited = await viewSnapshot(page);
-      const editedProbe = await readSearchProbe(page);
-      t.eq('BRW-10 editing the draft during a held stream sends no request, does not abort and leaves the old results growing', [
-        edited.value, edited.activeTab, edited.summary, edited.flatRows, edited.focus,
-        editedProbe.calls.length, editedProbe.aborts, editedProbe.streams[0].held, editedProbe.streams[0].hitsDelivered,
-      ], ['page', '内容', '已找到 2 条匹配', 2, 'gs-input', 1, 0, true, 2]);
-      await releaseProbeHits(page, 0, 1);
-      await waitSummary(page, '已找到 3 条匹配');
-      await waitRows(page, '.gs-flat-row', 3, 3000);
-      await settle(page);
-      const editedGrow = await viewSnapshot(page);
-      t.eq('BRW-10 the in-flight stream keeps appending after the draft changed (row 3 = docs/guide.md)', [
-        editedGrow.summary, (await rowsSnapshot(page)).map((row) => row.label)[2], editedGrow.value,
-        (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts,
-      ], ['已找到 3 条匹配', '打开 docs/guide.md 第 5 行', 'page', 1, 0]);
-
-      await switchTab(page, 'name');
-      await settle(page);
-      const tabbed = await viewSnapshot(page);
-      const tabbedProbe = await readSearchProbe(page);
-      t.eq('BRW-10 switching to 名称 during a held stream only switches the active tab/placeholder; the old content stream, rows and summary stay (active tab != lastScope)', [
-        tabbed.activeTab, tabbed.inputPlaceholder, tabbed.footText, tabbed.summary, tabbed.flatRows, tabbed.nameRows, tabbed.value,
-        tabbedProbe.calls.length, tabbedProbe.aborts, tabbedProbe.streams[0].held, (await windowCheck(page)).matches,
-        ...noSelection(tabbed, await rowsSnapshot(page), await windowCheck(page)),
-      ], ['名称', '搜索文件名或目录名', FOOT, '已找到 3 条匹配', 3, 0, 'page', 1, 0, true, true, '', '', '', null, true, -1, false]);
-      await releaseProbeHits(page, 0, 1);
-      await waitSummary(page, '已找到 4 条匹配');
-      await waitRows(page, '.gs-flat-row', 4, 3000);
-      await settle(page);
-      t.eq('BRW-10 the in-flight stream keeps growing after the tab switch (4 rows, summary 已找到 4 条匹配, still 1 call/0 aborts)', [
-        (await viewSnapshot(page)).summary, (await viewSnapshot(page)).flatRows, (await viewSnapshot(page)).activeTab,
-        (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts,
-      ], ['已找到 4 条匹配', 4, '名称', 1, 0]);
-
-      await typeSearchQuery(page, '');
-      await settle(page);
-      const cleared = await viewSnapshot(page);
-      const clearedProbe = await readSearchProbe(page);
-      t.eq('BRW-10 clearing the input during a held stream sends no request, does not abort and keeps the old results and count', [
-        cleared.value, cleared.activeTab, cleared.summary, cleared.flatRows,
-        clearedProbe.calls.length, clearedProbe.aborts, clearedProbe.streams[0].held,
-      ], ['', '名称', '已找到 4 条匹配', 4, 1, 0, true]);
-      await releaseProbeHits(page, 0, 1);
-      await waitSummary(page, '已找到 5 条匹配');
-      await waitRows(page, '.gs-flat-row', 5, 3000);
-      await settle(page);
-
-      await pressEscape(page);
-      await overlayClosed(page);
-      await waitAbortsAtLeast(page, 1);
-      t.eq('BRW-10 closing an in-flight stream (Esc) aborts it once', (await readSearchProbe(page)).aborts, 1);
-      await reopenSearch(page);
-      await waitSummary(page, '已找到 5 条匹配');
-      await settle(page);
-      await waitWindowStable(page);
-      const restored = await viewSnapshot(page);
-      const restoredRows = await rowsSnapshot(page);
-      const restoredWindow = await windowCheck(page);
-      const restoredProbe = await readSearchProbe(page);
-      t.eq('BRW-10 reopening after an unsubmitted draft/tab/clear restores the last real search (query 星舟, 内容, 5 rows, scrollTop 0), not the draft or active tab', [
-        restored.state, restored.value, restored.activeTab, restored.inputPlaceholder, restored.summary, restored.flatRows,
-        restored.wrapHidden, restored.busy, restored.focus, restored.footText, restored.listHeight,
-        restoredProbe.calls.length, restoredProbe.streams.length,
-        restoredWindow.matches, restoredWindow.total, ...noSelection(restored, restoredRows, restoredWindow),
-      ], ['results', '星舟', '内容', '搜索文件内容', '已找到 5 条匹配', 5, true, '', 'gs-input', FOOT, 220, 1, 1, true, 5, '', '', '', null, true, -1, false]);
-      await releaseProbeAll(page);
-      await settle(page);
-      t.eq('BRW-10 late hits from the aborted stream never reach the restored list', [(await viewSnapshot(page)).summary, (await viewSnapshot(page)).flatRows, (await readSearchProbe(page)).calls.length], ['已找到 5 条匹配', 5, 1]);
-
-      await resetProbeConfig(page);
-      await setProbeConfig(page, { holdAfterHits: 0 });
-      await pressEnter(page);
-      await waitStreamCount(page, 2);
-      await waitLatestHeld(page, 0);
-      await waitSummary(page, '已找到 0 条匹配');
-      const second = await readSearchProbe(page);
-      t.eq('BRW-10 Enter on a restored record still starts a fresh search (calls 2, same query/scope, streaming shell 已找到 0 条匹配, no navigation)', [
-        second.calls.length, second.calls[1].q, second.calls[1].scope, second.streams.length,
-        (await viewSnapshot(page)).summary, (await viewSnapshot(page)).flatRows, (await viewSnapshot(page)).focus,
-        await page.evaluate(`location.pathname`), await page.evaluate(`Boolean(document.querySelector('[data-gs-overlay]'))`),
-      ], [2, '星舟', 'content', 2, '已找到 0 条匹配', 0, 'gs-input', '/docs/guide.md', true]);
-      await releaseProbeHits(page, 1, 1);
-      await waitSummary(page, '已找到 1 条匹配');
-      await waitRows(page, '.gs-flat-row', 1, 3000);
-      await settle(page);
-      await switchTab(page, 'name');
-      await typeSearchQuery(page, 'page');
-      await settle(page);
-      const pending = await viewSnapshot(page);
-      const pendingProbe = await readSearchProbe(page);
-      t.eq('BRW-10 the old content stream keeps its 1 row and summary while the tab and draft change; no request and no abort until a new explicit submit', [
-        pending.activeTab, pending.value, pending.summary, pending.flatRows, pending.nameRows,
-        pendingProbe.calls.length, pendingProbe.aborts, pendingProbe.streams[1].held,
-      ], ['名称', 'page', '已找到 1 条匹配', 1, 0, 2, 1, true]);
-      await resetProbeConfig(page);
-      await pressEnter(page);
-      await waitStreamCount(page, 3);
-      await waitSummary(page, '找到 1 个结果');
-      await waitRows(page, '.gs-name-row', 1, 4000);
-      await page.waitFor(`document.querySelector('.gs-more-wrap')?.hidden === true`, 3000);
-      await settle(page);
-      await waitWindowStable(page);
-      const replaced = await viewSnapshot(page);
-      const replacedRows = await rowsSnapshot(page);
-      const replacedProbe = await readSearchProbe(page);
-      t.eq('BRW-10 the next explicit Enter aborts the in-flight content stream and replaces the old rows with the draft+active-tab search (page in 名称)', [
-        replacedProbe.calls.length, replacedProbe.calls[2].q, replacedProbe.calls[2].scope, replacedProbe.aborts,
-        replaced.summary, replaced.activeTab, replaced.flatRows, replaced.nameRows, replacedRows[0].label, replacedRows[0].title,
-        replaced.focus, await page.evaluate(`location.pathname`),
-        ...noSelection(replaced, replacedRows, await windowCheck(page)),
-      ], [3, 'page', 'name', 2, '找到 1 个结果', '名称', 0, 1, '打开 page.html 所在目录', 'page.html', 'gs-input', '/docs/guide.md', '', '', '', null, true, -1, false]);
-
-      await switchTab(page, 'content');
-      await settle(page);
-      const beforeButton = await viewSnapshot(page);
-      t.eq('BRW-10 switching to 内容 with old name results only changes the tab (no request, old rows stay)', [beforeButton.activeTab, beforeButton.summary, beforeButton.nameRows, beforeButton.flatRows, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', '找到 1 个结果', 1, 0, 3, 2]);
-      await typeSearchQuery(page, '星舟');
-      await settle(page);
-      t.eq('BRW-10 typing 星舟 while the old name result is shown keeps the old row and sends no request', [(await viewSnapshot(page)).summary, (await viewSnapshot(page)).nameRows, (await viewSnapshot(page)).value, (await readSearchProbe(page)).calls.length], ['找到 1 个结果', 1, '星舟', 3]);
-      await clickSearchButton(page);
-      await waitSummary(page, '找到 10 条匹配', 8000);
-      await waitRows(page, '.gs-flat-row', 10, 5000);
-      await page.waitFor(`document.querySelector('.gs-more-wrap')?.hidden === true`, 3000);
-      await settle(page);
-      await waitWindowStable(page);
-      const buttonView = await viewSnapshot(page);
-      const buttonRows = await rowsSnapshot(page);
-      const buttonProbe = await readSearchProbe(page);
-      t.eq('BRW-10 clicking the .gs-submit button submits the draft in the active content scope, returns focus to the input and replaces the old rows', [
-        buttonProbe.calls.length, buttonProbe.calls[3].q, buttonProbe.calls[3].scope, buttonView.summary, buttonView.activeTab,
-        buttonView.focus, buttonView.flatRows, buttonView.nameRows, buttonView.value,
-        rowLabels(buttonRows), buttonView.listHeight, buttonView.wrapHidden,
-        await page.evaluate(`location.pathname`), await page.evaluate(`Boolean(document.querySelector('[data-gs-overlay]'))`),
-        ...noSelection(buttonView, buttonRows, await windowCheck(page)),
-      ], [4, '星舟', 'content', '找到 10 条匹配', '内容', 'gs-input', 10, 0, '星舟', CONTENT_ROWS.map((row) => row.label), 440, true, '/docs/guide.md', true, '', '', '', null, true, -1, false]);
-      await page.evaluate(`document.getElementById('gs-input').focus()`);
-      await sendKey(page, 'ArrowDown', 'ArrowDown', 40);
-      await sendKey(page, 'ArrowUp', 'ArrowUp', 38);
-      await settle(page);
-      const arrows = await viewSnapshot(page);
-      const arrowsRows = await rowsSnapshot(page);
-      t.eq('BRW-10 ArrowDown/ArrowUp never select a row, never set aria-activedescendant and never send a request', [
-        arrows.focus, arrows.selectedId, arrows.selectedLabel, arrows.active, arrows.ariaActiveDescendant,
-        arrowsRows.every((row) => row.selected === 'false'), (await windowCheck(page)).hasSelectedRow, (await windowCheck(page)).selectedIndex,
-        (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, arrows.summary,
-      ], ['gs-input', '', '', '', null, true, false, -1, 4, 2, '找到 10 条匹配']);
-
-      await pressEscape(page);
-      await overlayClosed(page);
-      await reopenSearch(page);
-      await waitSummary(page, '找到 10 条匹配');
-      await settle(page);
-      await waitWindowStable(page);
-      const doneRestored = await viewSnapshot(page);
-      t.eq('BRW-10 closing a completed search and reopening restores the 10 content rows without a new request and with no selection', [
-        doneRestored.state, doneRestored.value, doneRestored.activeTab, doneRestored.summary, doneRestored.flatRows,
-        doneRestored.focus, doneRestored.wrapHidden, (await readSearchProbe(page)).calls.length,
-        ...noSelection(doneRestored, await rowsSnapshot(page), await windowCheck(page)),
-      ], ['results', '星舟', '内容', '找到 10 条匹配', 10, 'gs-input', true, 4, '', '', '', null, true, -1, false]);
-      await pressEnter(page);
-      await waitStreamCount(page, 5);
-      await waitSummary(page, '找到 10 条匹配', 8000);
-      await waitRows(page, '.gs-flat-row', 10, 5000);
-      await page.waitFor(`document.querySelector('.gs-more-wrap')?.hidden === true`, 3000);
-      await settle(page);
-      await waitWindowStable(page);
-      const restoredEnter = await viewSnapshot(page);
-      const restoredEnterProbe = await readSearchProbe(page);
-      t.eq('BRW-10 Enter on a restored content record starts a new search (calls 5, same query/scope, scrollTop 0, no navigation) and selects nothing', [
-        restoredEnterProbe.calls.length, restoredEnterProbe.calls[4].q, restoredEnterProbe.calls[4].scope,
-        restoredEnter.summary, restoredEnter.scrollTop, restoredEnter.focus, restoredEnter.flatRows,
-        await page.evaluate(`location.pathname`), await page.evaluate(`Boolean(document.querySelector('[data-gs-overlay]'))`),
-        ...noSelection(restoredEnter, await rowsSnapshot(page), await windowCheck(page)),
-      ], [5, '星舟', 'content', '找到 10 条匹配', 0, 'gs-input', 10, '/docs/guide.md', true, '', '', '', null, true, -1, false]);
-
-      await typeSearchQuery(page, '');
-      await settle(page);
-      const emptyDraftKeep = await viewSnapshot(page);
-      t.eq('BRW-10 clearing the input with completed results sends no request and leaves all 10 rows and the summary untouched', [emptyDraftKeep.value, emptyDraftKeep.summary, emptyDraftKeep.flatRows, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['', '找到 10 条匹配', 10, 5, 2]);
-      await pressEnter(page);
-      await clickSearchButton(page);
-      await settle(page);
-      const emptySubmitKeep = await viewSnapshot(page);
-      t.eq('BRW-10 Enter and the search button on an empty draft send no request, keep the old rows/summary and leave focus in the input', [emptySubmitKeep.value, emptySubmitKeep.summary, emptySubmitKeep.flatRows, emptySubmitKeep.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['', '找到 10 条匹配', 10, 'gs-input', 5, 2]);
-      await pressEscape(page);
-      await overlayClosed(page);
-      await reopenSearch(page);
-      await waitSummary(page, '找到 10 条匹配');
-      await settle(page);
-      await waitWindowStable(page);
-      t.eq('BRW-10 closing after clearing the draft restores the last real search again (value 星舟, 内容, 10 rows), not the empty draft', [(await viewSnapshot(page)).value, (await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).summary, (await viewSnapshot(page)).flatRows, (await readSearchProbe(page)).calls.length], ['星舟', '内容', '找到 10 条匹配', 10, 5]);
-
-      await typeSearchQuery(page, '不存在zz');
-      await setProbeConfig(page, { holdAfterHits: 0 });
-      await enterSearch(page);
-      await waitStreamCount(page, 6);
-      await waitLatestHeld(page, 0);
-      await waitSummary(page, '已找到 0 条匹配');
-      const zeroShell = await viewSnapshot(page);
-      t.eq('BRW-10 a 0-hit content stream shows the streaming shell (已找到 0 条匹配 + loading row), not the no-results copy, until done', [
-        zeroShell.state, zeroShell.summary, zeroShell.noResults, zeroShell.flatRows, zeroShell.wrapHidden, zeroShell.spinner,
-        zeroShell.statusText, zeroShell.stateText, zeroShell.focus, (await readSearchProbe(page)).calls.length,
-      ], ['results', '已找到 0 条匹配', false, 0, false, true, '正在搜索…', null, 'gs-input', 6]);
-      await releaseProbeAll(page);
-      await resultsStateIs(page, 'no-results', 4000);
-      const zeroDone = await viewSnapshot(page);
-      t.eq('BRW-10 a 0-hit content stream that receives done shows the content no-results copy, hides the footer and keeps the draft, with no selection', [zeroDone.state, zeroDone.stateText, zeroDone.footHidden, zeroDone.value, zeroDone.activeTab, zeroDone.flatRows, zeroDone.selectedId, zeroDone.selectedLabel, zeroDone.active, zeroDone.ariaActiveDescendant], ['no-results', '没有找到匹配的内容。', true, '不存在zz', '内容', 0, '', '', '', null]);
-      await switchTab(page, 'name');
-      await settle(page);
-      const zeroMismatch = await viewSnapshot(page);
-      t.eq('BRW-10 switching tabs while content no-results is shown keeps the old copy/state and sends no request', [zeroMismatch.activeTab, zeroMismatch.state, zeroMismatch.stateText, zeroMismatch.inputPlaceholder, zeroMismatch.focus, (await readSearchProbe(page)).calls.length], ['名称', 'no-results', '没有找到匹配的内容。', '搜索文件名或目录名', 'gs-input', 6]);
-      await pressEnter(page);
-      await waitStreamCount(page, 7);
-      await waitLatestHeld(page, 0);
-      await waitSummary(page, '已找到 0 个结果');
-      const zeroNameShell = await viewSnapshot(page);
-      t.eq('BRW-10 the next explicit Enter searches the draft in 名称 and shows the 0-hit name streaming shell', [zeroNameShell.state, zeroNameShell.summary, zeroNameShell.noResults, zeroNameShell.flatRows, zeroNameShell.wrapHidden, zeroNameShell.spinner, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).calls[6].q, (await readSearchProbe(page)).calls[6].scope], ['results', '已找到 0 个结果', false, 0, false, true, 7, '不存在zz', 'name']);
-      await releaseProbeAll(page);
-      await resultsStateIs(page, 'no-results', 4000);
-      t.eq('BRW-10 a 0-hit name stream that receives done shows the name no-results copy', [(await viewSnapshot(page)).state, (await viewSnapshot(page)).stateText, (await viewSnapshot(page)).footHidden, (await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).value], ['no-results', '没有找到匹配的文件或目录。', true, '名称', '不存在zz']);
-      await setProbeConfig(page, { holdAfterHits: 0 });
-      await pressEnter(page);
-      await waitStreamCount(page, 8);
-      await waitLatestHeld(page, 0);
-      await waitSummary(page, '已找到 0 个结果');
-      const zeroNameAgain = await viewSnapshot(page);
-      t.eq('BRW-10 Entering again after name no-results starts another 0-hit name stream (已找到 0 个结果 + loading row, no no-results yet)', [zeroNameAgain.state, zeroNameAgain.summary, zeroNameAgain.noResults, zeroNameAgain.wrapHidden, zeroNameAgain.spinner, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).calls[7].scope], ['results', '已找到 0 个结果', false, false, true, 8, 'name']);
-      await releaseProbeAll(page);
-      await resultsStateIs(page, 'no-results', 4000);
-      t.eq('BRW-10 the second 0-hit name stream settles to the name no-results copy', [(await viewSnapshot(page)).stateText, (await viewSnapshot(page)).footHidden, (await readSearchProbe(page)).calls.length], ['没有找到匹配的文件或目录。', true, 8]);
-    });
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -567,12 +266,12 @@ async function windowingAndRestore(t, ctx) {
       await switchTab(page, 'content');
       await settle(page);
       const contentDraft = await viewSnapshot(page);
-      t.eq('BRW-10 switching to 内容 after the interrupted name restore only changes the tab: old name rows/copy stay and no request/abort happens', [contentDraft.activeTab, contentDraft.summary, contentDraft.nameRows, contentDraft.flatRows, contentDraft.inputPlaceholder, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', '已找到 20 个结果', restoredNameCount, 0, '搜索文件内容', 3, 1]);
+      t.eq('BRW-10 switching to 内容 after the interrupted name restore caches the 20-row name page and shows the content empty state with the draft kept (no request, no abort, no old rows)', [contentDraft.activeTab, contentDraft.state, contentDraft.stateText, contentDraft.summary, contentDraft.nameRows, contentDraft.flatRows, contentDraft.value, contentDraft.inputPlaceholder, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'empty', CONTENT_EMPTY, null, 0, 0, 'streamhit', '搜索文件内容', 3, 1]);
       await resetProbeConfig(page);
       await setProbeConfig(page, { holdAfterHits: 60 });
       await typeSearchQuery(page, 'contenthit');
       await settle(page);
-      t.eq('BRW-10 typing the content query keeps the 20 restored name rows and sends no request', [(await viewSnapshot(page)).summary, (await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).value, (await readSearchProbe(page)).calls.length], ['已找到 20 个结果', '内容', 'contenthit', 3]);
+      t.eq('BRW-10 typing the content query in the empty content page sends no request and keeps the draft', [(await viewSnapshot(page)).state, (await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).value, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['empty', '内容', 'contenthit', 3, 1]);
       await pressEnter(page);
       await waitStreamCount(page, 4);
       await waitLatestHeld(page, 60);
@@ -797,7 +496,8 @@ async function interruptionAndFailures(t, ctx) {
       ], ['results', '星舟', '内容', '已找到 2 条匹配', 2, 'gs-input', true, 2, 1, '', '', '', null, true, -1, false]);
       await switchTab(page, 'name');
       await settle(page);
-      t.eq('BRW-10 switching to 名称 after the row click restore keeps the content rows and sends no request', [(await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).summary, (await viewSnapshot(page)).flatRows, (await viewSnapshot(page)).nameRows, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', '已找到 2 条匹配', 2, 0, 1, 1]);
+      const rowSwitch = await viewSnapshot(page);
+      t.eq('BRW-10 switching to 名称 after the row click restore caches the 2-row content page and shows the name empty state with the draft kept (no request, no abort, no old rows)', [rowSwitch.activeTab, rowSwitch.state, rowSwitch.stateText, rowSwitch.value, rowSwitch.flatRows, rowSwitch.nameRows, rowSwitch.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', 'empty', NAME_EMPTY, '星舟', 0, 0, 'gs-input', 1, 1]);
       await pressEnter(page);
       await waitStreamCount(page, 2);
       await waitSummary(page, '找到 1 个结果', 6000);
@@ -1163,10 +863,10 @@ async function domScale(t, ctx) {
       await switchTab(page, 'name');
       await settle(page);
       const nameDraft = await viewSnapshot(page);
-      t.eq('BRW-10 switching to 名称 after 2,400 content hits keeps the old content rows/active mismatch and sends no request or abort', [nameDraft.activeTab, nameDraft.summary, nameDraft.listHeight, nameDraft.flatRows, nameDraft.nameRows, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', '找到 2400 条匹配', 105600, bottomWindow.count, 0, 1, 0]);
+      t.eq('BRW-10 switching to 名称 after 2,400 content hits caches the content page and shows the name empty state with the draft kept (no request, no abort, no old rows)', [nameDraft.activeTab, nameDraft.state, nameDraft.stateText, nameDraft.value, nameDraft.summary, nameDraft.flatRows, nameDraft.nameRows, nameDraft.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', 'empty', NAME_EMPTY, 'scale needle', null, 0, 0, 'gs-input', 1, 0]);
       await typeSearchQuery(page, 'scale-');
       await settle(page);
-      t.eq('BRW-10 typing scale- over the old content results sends no request and keeps the list', [(await viewSnapshot(page)).summary, (await viewSnapshot(page)).flatRows, (await readSearchProbe(page)).calls.length], ['找到 2400 条匹配', bottomWindow.count, 1]);
+      t.eq('BRW-10 typing scale- in the empty name page sends no request and keeps the draft', [(await viewSnapshot(page)).state, (await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).value, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['empty', '名称', 'scale-', 1, 0]);
       await pressEnter(page);
       await waitStreamCount(page, 2);
       await waitSummary(page, '找到 120 个结果', 10000);

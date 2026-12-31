@@ -8,7 +8,20 @@
 
 > 各批次条目保留当时的验收总数；当前总数以最新批次为准。
 
+### 修复：右侧「搜索」按钮 + 标签页独立结果/切换中止（2027-01-01 用户复核 3）
+
+- **问题（用户复核 3）**：① 用户反馈“没有搜索按钮，点搜索图标也没用”；② 切换「名称/内容」时未终止搜索、旧页结果留在另一标签，要求两页结果拆开、切换时终止搜索。
+- **流程**：`node tools/arch-index/preflight.mjs --feature BRW-10 --query 'search submit button per-tab results abort on tab switch switchScope pages cache' --path web/src/global-search/index.ts --path web/src/global-search/view.ts --path web/src/styles/search.css --no-ccc`（impact 命中 index/view/search.css；`ccc search` 跳过，日志 `.logs/workflow-usage.log`）；仅前端搜索入口与标签页状态，不改后端。
+- **右侧可见「搜索」按钮**：`.gs-field` 内 input 之后新增 `<button class="action primary gs-submit-text" type="button" data-gs-submit-text>搜索</button>`（桌面 40px、≤600px 44px，沿用主按钮 token/焦点环）；点击、Enter、左侧 `.gs-submit` 图标共用 `submitSearch`，空词无请求、点击焦点回输入；左侧图标按钮保留；空态改「输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。/ …文件内容。」；键盘提示仍「Enter 搜索 · Esc 关闭」。
+- **标签页独立结果 + 切换中止搜索**：`switchScope` 在流式中（state streaming/controller）立即 abort、丢弃 partial（不缓存、不复活）；settled 页切走先快照进 `session.pages[scope]` 并更新 `lastSnapshot`，再 `cancelRequest` 切目标；目标页仅当缓存 `query === 当前 trim 输入` 时 `restoreSearch` 恢复（无请求/无选中/scrollTop 保持），否则显示目标空态并保留草稿；切换永不自动搜索；名称/内容结果互不混入；新搜索清当前页缓存；输入/清空仍零请求、不中止当前流、不清当前结果/记录；`saveSnapshot` 仅当前页有真实快照才覆盖 `lastSnapshot`（切到空页关闭保留上次真实 settled；流式中切走关闭→重开默认名称空态；其他页缓存不跨关闭）。
+- **同步**：`web/src/global-search/{index,view}.ts`、`web/src/styles/search.css`；`tests/check-source-contracts.mjs`（BRW-10 分组 `explicit submit` 7 项/共 **74**；check 3 新名 `client searches only on explicit Enter/search-button submit; typing never searches; tab switches abort and keep per-tab results`；check 7 双按钮共用 submitSearch）；集成 `_search-10-ui/_search-10-stream-ui/_search-10-stream-lifecycle/_search-11-ui/_search-12-ui/_search-probe`（新增 lifecycle helper，测试文件 306）；规范 `BRW-10/11/12`、`BRW-04`、`docs/architecture.md`、`tests/README.md`、夹具 README；证据 `docs/testing/evidence/2027-01-01/search-line-streaming/`（**70/70、61 张**=桌面 56+移动 5，旧 49 张重生成，build 2356 行）；报告/CHANGELOG/AGENTS/索引。
+- **验收**：定向 `node tests/run-feature.mjs BRW-10 BRW-11 BRW-12 --jobs 1` → BRW-10 **296/0**、BRW-11 **68/0**、BRW-12 **69/0**（**433** assertions，**171.3–171.4s**，两次干净复跑一致；03:47:08 二进制）；证据 **70/70、61 张**（桌面 56 + 移动 5）；`perf-search` 通过（小根首条 4ms/总 50ms；5,200 行首条 3ms/总 159ms；中断 3ms；RSS 191.4MB）；全量 `MIRADOR_FEATURE_JOBS=3 bash tests/run-all.sh` → **`ALL LOCAL CHECKS PASSED`（277s；功能集成 223.1s）**；Rust **670/0/1**；96 features / **10,967** assertions；源码契约 **74**；分支行 **1703**；文档链接最终 **3236**（全量时刻 3236）；代码规模 204/**306**/**2527**，超限 0；CSS 18/596；产物冒烟 7/0。
+- **说明**：本轮全量首跑即全绿；集成/证据迭代中的失败均为断言/夹具口径（按钮亚像素、恢复后 data-state、3 字符查询 href 列、CDP Enter 的 text、切页断言等），无实现缺陷。
+- **未包含**：不改后端/索引/编码/打开模式；不改窗口化/固定三列/长路径窗口；其他标签页缓存仅本次会话打开期间保留、不跨关闭；未新增“清空即重置”行为（清空仍只清文本，切换才中止/分页）。
+
 ### 修复：搜索只由显式提交发起 + 去掉键盘选行 + 长文件名命中可见（2027-01-01 用户复核 2）
+
+> 复核 3 已修订标签切换规则（终止搜索 + 两页独立缓存）、空态文案（点击搜索）并新增右侧可见「搜索」按钮；本节保留复核 2 当时的记录。
 
 - **问题（用户复核 2）**：① 输入/切标签会自动发请求，流式中改词/切标签会中止当前流；用户要求只有 Enter 或点搜索按钮才发起搜索，改词/切标签/清空不中止，下一次搜索才中止上一个。② 去掉 ↑↓ 明确选中行 + Enter 打开逻辑。③ 长文件名结果看不到命中位置（`<mark>` 被末尾省略号裁掉、无完整路径 title）。
 - **流程**：`node tools/arch-index/preflight.mjs --feature BRW-10 --query 'explicit search submit enter button remove keyboard selection abort streaming long filename match' --path web/src/global-search/index.ts --path web/src/global-search/view.ts --path web/src/styles/search.css --no-ccc`（impact 命中 index/view/search.css；`ccc search` 跳过，日志 `.logs/workflow-usage.log`）；仅改前端搜索语义/名称路径窗口，不动后端 API/限制。

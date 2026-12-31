@@ -54,6 +54,8 @@ export interface SearchShell {
   foot: HTMLDivElement;
   /** Leading magnifier button; clicking it submits the current query. */
   searchButton: HTMLButtonElement;
+  /** Visible primary 搜索 button at the end of the field; same submit action. */
+  searchTextButton: HTMLButtonElement;
 }
 
 /** One content-scope row: the full physical line is kept for restore/search. */
@@ -121,7 +123,7 @@ export const SEARCH_COPY = {
   scopeLabel: { name: '名称', content: '内容' },
   name: {
     input: '搜索文件名或目录名',
-    empty: '输入关键词，按 Enter 或点击搜索图标，搜索文件名或目录名。',
+    empty: '输入关键词，按 Enter 或点击搜索，搜索文件名或目录名。',
     noResults: '没有找到匹配的文件或目录。',
     foot: 'Enter 搜索 · Esc 关闭',
     summaryFound: (count: number) => `找到 ${count} 个结果`,
@@ -129,7 +131,7 @@ export const SEARCH_COPY = {
   },
   content: {
     input: '搜索文件内容',
-    empty: '输入关键词，按 Enter 或点击搜索图标，搜索文件内容。',
+    empty: '输入关键词，按 Enter 或点击搜索，搜索文件内容。',
     noResults: '没有找到匹配的内容。',
     foot: 'Enter 搜索 · Esc 关闭',
     summaryFound: (count: number) => `找到 ${count} 条匹配`,
@@ -319,6 +321,11 @@ export function createSearchShell(): SearchShell {
   input.setAttribute('autocomplete', 'off');
   input.setAttribute('spellcheck', 'false');
   field.appendChild(input);
+  const searchTextButton = el('button', 'action primary gs-submit-text');
+  searchTextButton.type = 'button';
+  searchTextButton.setAttribute('data-gs-submit-text', '');
+  searchTextButton.textContent = SEARCH_COPY.title;
+  field.appendChild(searchTextButton);
   dialog.appendChild(field);
 
   // Scope tabs sit directly under the input; there is no scope hint line.
@@ -350,7 +357,7 @@ export function createSearchShell(): SearchShell {
   foot.hidden = true;
   dialog.appendChild(foot);
   overlay.appendChild(dialog);
-  const shell: SearchShell = { overlay, dialog, input, tabs, scopeButtons, results, foot, searchButton };
+  const shell: SearchShell = { overlay, dialog, input, tabs, scopeButtons, results, foot, searchButton, searchTextButton };
   applyScope(shell, 'name');
   return shell;
 }

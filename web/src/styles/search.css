@@ -111,6 +111,12 @@
 @media (hover: hover) {
   .gs-submit:hover { background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface); }
 }
+.gs-field .gs-submit-text {
+  flex: 0 0 auto;
+  height: 40px;
+  min-height: 40px;
+  padding: 0 18px;
+}
 .gs-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -329,6 +335,7 @@
   .gs-flat-row { padding: 0 10px 0 12px; }
   .gs-flat-row .gs-file-name,
   .gs-flat-row .gs-line-number { font-size: 11px; }
+  .gs-field .gs-submit-text { height: 44px; min-height: 44px; padding: 0 16px; }
 }
 
 /* ---- 固定底部状态行：流式搜索中显示 spinner +「正在搜索…」，失败时显示

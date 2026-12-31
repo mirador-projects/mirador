@@ -402,7 +402,7 @@ check('BRW-10', 'pagination, cursors, file/time budgets, query_too_long and the 
   expect(query.includes('InvalidScope => "invalid_scope"'), 'scope 错误码必须保持 invalid_scope');
   expect(!query.includes('query_too_long'), 'query_too_long 必须保持删除');
 });
-check('BRW-10', 'client searches only on explicit Enter or search-button submit; typing and tab switches never search or abort', () => {
+check('BRW-10', 'client searches only on explicit Enter/search-button submit; typing never searches; tab switches abort and keep per-tab results', () => {
   const client = read('web/src/global-search/index.ts');
   const view = read('web/src/global-search/view.ts');
   const css = read('web/src/styles/search.css');
@@ -423,23 +423,27 @@ check('BRW-10', 'client searches only on explicit Enter or search-button submit;
   for (const needle of [
     'function submitSearch(',
     "shell.searchButton.addEventListener('click'",
+    "shell.searchTextButton.addEventListener('click'",
     "shell.input.addEventListener('keydown'",
     "if (event.key !== 'Enter') return;",
     'startRequest(session, query);',
+    'pages: Partial<Record<SearchScope, SavedSearch>>;',
+    'delete session.pages[session.scope];',
   ]) {
-    expect(client.includes(needle), `web/src/global-search/index.ts 缺少显式搜索入口 ${needle}`);
+    expect(client.includes(needle), `web/src/global-search/index.ts 缺少显式搜索/分页缓存入口 ${needle}`);
   }
   const sw = client.match(/function switchScope\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
   expect(sw.length > 0, 'switchScope missing');
-  for (const bad of ['startRequest(', 'cancelRequest(', 'lastSnapshot']) {
-    expect(!sw.includes(bad), `switchScope 不得搜索/中止/清记录：${bad}`);
+  for (const needle of ['cancelRequest(session);', 'snapshotResults(session)', 'session.pages[previous] = saved;', 'cached.query === query', 'restoreSearch(session, cached);', 'renderEmpty(session.shell, scope);']) {
+    expect(sw.includes(needle), `switchScope 必须中止当前搜索并按标签分开结果：缺少 ${needle}`);
   }
-  expect(sw.includes('applyScope(session.shell, scope);'), 'switchScope 必须仍切换标签与文案');
-  expect(view.includes('data-gs-search') && view.includes("searchButton.setAttribute('aria-label', SEARCH_COPY.title)"), 'view.ts 缺少可点击搜索按钮/无障碍名');
+  expect(!sw.includes('startRequest('), 'switchScope 不得自动发起搜索');
+  expect(view.includes('data-gs-search') && view.includes("searchButton.setAttribute('aria-label', SEARCH_COPY.title)"), 'view.ts 缺少可点击搜索图标按钮/无障碍名');
+  expect(view.includes('action primary gs-submit-text') && view.includes("searchTextButton.textContent = SEARCH_COPY.title") && view.includes("searchTextButton.setAttribute('data-gs-submit-text'"), 'view.ts 缺少右侧可见「搜索」文字按钮');
   expect(view.includes("foot: 'Enter 搜索 · Esc 关闭'"), '键盘提示必须改为 Enter 搜索 · Esc 关闭');
   expect(!view.includes('↑↓') && !view.includes('Enter 打开') && !view.includes('Enter 定位'), 'view.ts 仍包含 ↑↓/Enter 打开提示');
-  expect(view.includes('按 Enter 或点击搜索图标'), '空态文案需说明按 Enter 或点击搜索图标');
-  for (const needle of ['.gs-submit {', '.gs-submit:focus-visible', '.gs-submit .icon.material-symbols-rounded']) {
+  expect(view.includes('按 Enter 或点击搜索，'), '空态文案需说明按 Enter 或点击搜索');
+  for (const needle of ['.gs-submit {', '.gs-submit:focus-visible', '.gs-submit .icon.material-symbols-rounded', '.gs-field .gs-submit-text {']) {
     expect(css.includes(needle), `web/src/styles/search.css 缺少搜索按钮样式 ${needle}`);
   }
 });
@@ -565,7 +569,7 @@ check('BRW-10', 'Enter always submits a search; there is no keyboard row selecti
   expect(enter.includes('startRequest(session, query);'), 'Enter 必须触发搜索');
   expect(!enter.includes('ArrowDown') && !enter.includes('ArrowUp') && !enter.includes('option.click()'), '输入框不得再用 ↑/↓ 选中或用 Enter 打开行');
   expect(!client.includes('explicitSelection') && !client.includes('syncSelection') && !client.includes('option.click()'), 'index.ts 仍包含键盘选中/Enter 打开逻辑');
-  expect(client.includes('function submitSearch(') && client.includes("shell.searchButton.addEventListener('click'"), '点搜索按钮必须与 Enter 共用 submitSearch');
+  expect(client.includes('function submitSearch(') && client.includes("shell.searchButton.addEventListener('click'") && client.includes("shell.searchTextButton.addEventListener('click'"), '搜索图标与右侧「搜索」按钮必须与 Enter 共用 submitSearch');
   expect(!client.match(/selected:\s*view/), '记录不得再保存/恢复选中行');
   const restore = client.match(/function restoreSearch\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
   expect(restore.length > 0 && !restore.includes('selected'), 'restoreSearch 不得恢复选中行');
