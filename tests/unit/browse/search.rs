@@ -10,8 +10,8 @@ mod brw_10_global_search {
     use mirador::roots::{RESERVED_ROOT_NAMES, RootEntry, RootName, RootSet};
     use mirador::server::search::{
         MAX_FILE_BYTES, MAX_FILES_SCANNED, MAX_LINES_PER_FILE, MAX_QUERY_CHARS, MAX_RESULT_FILES,
-        SNIPPET_CHARS, SearchBudget, SearchQueryError, StopReason, TIME_BUDGET_MS, parse_query,
-        scan_root,
+        SNIPPET_CHARS, SearchBudget, SearchQueryError, StopReason, TIME_BUDGET_MS, decode_cursor,
+        encode_cursor, parse_cursor, parse_query, scan_root, scan_root_page,
     };
     use mirador::server::{AppState, app};
 
@@ -179,6 +179,35 @@ mod brw_10_global_search {
             );
         }
         assert_eq!(SearchQueryError::InvalidQuery.code(), "invalid_query");
+        assert_eq!(SearchQueryError::InvalidCursor.code(), "invalid_cursor");
+
+        // Cursor parameter parsing: absent, present, empty and duplicate.
+        assert_eq!(parse_cursor(None), Ok(None));
+        assert_eq!(parse_cursor(Some("q=x")), Ok(None));
+        assert_eq!(
+            parse_cursor(Some("q=x&cursor=v1.51.abcdef0123456789")),
+            Ok(Some("v1.51.abcdef0123456789".to_string()))
+        );
+        assert_eq!(
+            parse_cursor(Some(
+                "q=x&cursor=v1.1.aaaaaaaaaaaaaaaa&cursor=v1.2.bbbbbbbbbbbbbbbb"
+            )),
+            Ok(Some("v1.2.bbbbbbbbbbbbbbbb".to_string()))
+        );
+        assert_eq!(
+            parse_cursor(Some("q=x&cursor=")),
+            Err(SearchQueryError::InvalidCursor)
+        );
+        assert_eq!(
+            parse_cursor(Some("q=x&cursor=%20")),
+            // Parameter extraction keeps the value; token validation rejects
+            // whitespace as invalid_cursor in the handler.
+            Ok(Some(" ".to_string()))
+        );
+        assert_eq!(
+            parse_cursor(Some("q=x&cursor=%ZZ")),
+            Err(SearchQueryError::InvalidQuery)
+        );
     }
 
     #[tokio::test]
@@ -710,9 +739,14 @@ mod brw_10_global_search {
         let root = canonical(fixture.root());
         let outcome = scan_root(&root, "hit", &SearchBudget::default());
         assert_eq!(outcome.items.len(), 50);
-        assert!(outcome.partial);
+        // A full page is not a budget-truncated result: the rest is reachable
+        // through the cursor returned as `next_skip`.
+        assert!(!outcome.partial);
         assert_eq!(outcome.stop, StopReason::Results);
         assert_eq!(outcome.scanned_files, 51);
+        // 50 returned hits + the lookahead hit; the skip count also covers the
+        // root entry so the next page starts at the 51st hit.
+        assert_eq!(outcome.next_skip, Some(51));
         assert_eq!(outcome.items.first().expect("first").path, "f00.txt");
         assert_eq!(outcome.items.last().expect("last").path, "f49.txt");
         assert!(outcome.items.iter().all(|item| item.path != "f50.txt"));
@@ -727,6 +761,7 @@ mod brw_10_global_search {
         assert!(!outcome.partial);
         assert_eq!(outcome.stop, StopReason::Complete);
         assert_eq!(outcome.scanned_files, 50);
+        assert_eq!(outcome.next_skip, None);
     }
 
     #[test]
@@ -747,6 +782,8 @@ mod brw_10_global_search {
         assert_eq!(outcome.scanned_files, 3);
         assert_eq!(outcome.stop, StopReason::Files);
         assert!(outcome.partial);
+        // Root + a + b + c consumed; the next page starts at d.txt.
+        assert_eq!(outcome.next_skip, Some(4));
         assert_eq!(
             outcome
                 .items
@@ -770,6 +807,7 @@ mod brw_10_global_search {
         assert_eq!(outcome.scanned_files, 3);
         assert_eq!(outcome.stop, StopReason::Complete);
         assert!(!outcome.partial);
+        assert_eq!(outcome.next_skip, None);
 
         let results_budget = SearchBudget {
             max_files_scanned: 50,
@@ -780,7 +818,8 @@ mod brw_10_global_search {
         assert_eq!(outcome.items.len(), 2);
         assert_eq!(outcome.scanned_files, 3);
         assert_eq!(outcome.stop, StopReason::Results);
-        assert!(outcome.partial);
+        assert!(!outcome.partial);
+        assert_eq!(outcome.next_skip, Some(3));
         let exact_results_budget = Fixture::new("root");
         exact_results_budget.write("a.txt", "match\n");
         exact_results_budget.write("b.txt", "match\n");
@@ -789,6 +828,7 @@ mod brw_10_global_search {
         assert_eq!(outcome.items.len(), 2);
         assert_eq!(outcome.stop, StopReason::Complete);
         assert!(!outcome.partial);
+        assert_eq!(outcome.next_skip, None);
 
         let time_budget = SearchBudget {
             max_files_scanned: 50,
@@ -800,6 +840,9 @@ mod brw_10_global_search {
         assert!(outcome.partial);
         assert_eq!(outcome.scanned_files, 0);
         assert!(outcome.items.is_empty());
+        // A budget that stops before consuming any entry cannot advance; no
+        // cursor is issued (a non-advancing cursor would loop forever).
+        assert_eq!(outcome.next_skip, None);
 
         // `files` has priority over `time` when both budgets are reached.
         let both = SearchBudget {
@@ -810,6 +853,8 @@ mod brw_10_global_search {
         let outcome = scan_root(&root, "match", &both);
         assert_eq!(outcome.stop, StopReason::Files);
         assert!(outcome.partial);
+        assert_eq!(outcome.scanned_files, 0);
+        assert_eq!(outcome.next_skip, None);
 
         // Natural traversal end is complete even at the exact limit; an empty
         // query never starts the walk.
@@ -817,9 +862,11 @@ mod brw_10_global_search {
         assert_eq!(outcome.stop, StopReason::Complete);
         assert!(!outcome.partial);
         assert_eq!(outcome.scanned_files, 5);
+        assert_eq!(outcome.next_skip, None);
         let outcome = scan_root(&root, "   ", &time_budget);
         assert_eq!(outcome.stop, StopReason::Complete);
         assert_eq!(outcome.scanned_files, 0);
+        assert_eq!(outcome.next_skip, None);
     }
 
     #[test]
@@ -1093,10 +1140,20 @@ mod brw_10_global_search {
         top_keys.sort();
         assert_eq!(
             top_keys,
-            vec!["items", "partial", "scannedFiles", "stop", "tookMs"]
+            vec![
+                "hasMore",
+                "items",
+                "nextCursor",
+                "partial",
+                "scannedFiles",
+                "stop",
+                "tookMs",
+            ]
         );
         assert_eq!(json["partial"], false);
         assert_eq!(json["stop"], "complete");
+        assert_eq!(json["hasMore"], false);
+        assert!(json["nextCursor"].is_null());
         assert!(json["tookMs"].is_u64());
         assert!(json["scannedFiles"].as_u64().expect("scanned") >= 7);
 
@@ -1170,4 +1227,5 @@ mod brw_10_global_search {
             }
         }
     }
+    include!("_search_pagination.rs");
 }

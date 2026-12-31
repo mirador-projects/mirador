@@ -30,6 +30,21 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const INTEGRATION_DIR = join(HERE, 'integration');
 const FIXTURES_DIR = join(HERE, 'fixtures');
 
+/**
+ * Wait for queued stdout/stderr writes to reach the pipe, then let callers
+ * exit explicitly. A plain process.exit() truncated the tail of large parallel
+ * runs (module output, result markers and the summary line), while waiting for
+ * the event loop to drain let lingering browser/shutdown handles keep a child
+ * alive for minutes after its tests had finished.
+ */
+function flushOutput() {
+  const streams = [process.stdout, process.stderr];
+  return Promise.all(streams.map((stream) => new Promise((resolve) => {
+    if (stream.destroyed || stream.writableEnded) { resolve(); return; }
+    stream.write('', () => resolve());
+  })));
+}
+
 async function discoverModules() {
   const files = walkModuleFiles(INTEGRATION_DIR);
   const modules = [];
@@ -279,8 +294,9 @@ if (process.env.MIRADOR_FEATURE_CHILD === '1') {
     await runChild(moduleRel, ids);
   } catch (error) {
     console.error(error?.stack || error?.message || error);
-    process.exit(1);
+    process.exitCode = 1;
   }
+  await flushOutput();
   process.exit(process.exitCode || 0);
 } else {
   const { args, jobs, list } = parseArgs(process.argv.slice(2));
@@ -312,5 +328,7 @@ if (process.env.MIRADOR_FEATURE_CHILD === '1') {
   const validModules = modules.filter((module) => selectedEntries.some((entry) => entry.module.rel === module.rel));
   const selectedIds = new Set(selectedEntries.map((entry) => entry.feature.id));
   const ok = await runAll(validModules, selectedIds, jobs);
-  process.exit(ok ? 0 : 1);
+  process.exitCode = ok ? 0 : 1;
+  await flushOutput();
+  process.exit(process.exitCode);
 }

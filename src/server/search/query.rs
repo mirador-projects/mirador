@@ -14,6 +14,9 @@ pub enum SearchQueryError {
     EmptyQuery,
     QueryTooLong,
     InvalidQuery,
+    /// A supplied `cursor` is empty, malformed, or does not match the
+    /// current query/root.
+    InvalidCursor,
 }
 
 impl SearchQueryError {
@@ -22,6 +25,7 @@ impl SearchQueryError {
             Self::EmptyQuery => "empty_query",
             Self::QueryTooLong => "query_too_long",
             Self::InvalidQuery => "invalid_query",
+            Self::InvalidCursor => "invalid_cursor",
         }
     }
 }
@@ -47,6 +51,27 @@ pub fn parse_query(raw: Option<&str>) -> Result<String, SearchQueryError> {
         return Err(SearchQueryError::QueryTooLong);
     }
     Ok(trimmed.to_string())
+}
+
+/// Parse the optional `cursor` parameter: absent means first page; a present
+/// value is kept verbatim for [`super::cursor::decode_cursor`]. An empty
+/// value is already an invalid cursor. Duplicate `cursor` keeps the last one.
+///
+/// URL-level encoding problems in any parameter stay `invalid_query` (the
+/// same strict pass as `q`); only cursor content problems are
+/// `invalid_cursor`.
+pub fn parse_cursor(raw: Option<&str>) -> Result<Option<String>, SearchQueryError> {
+    let pairs = parse_pairs(raw, true).map_err(|_| SearchQueryError::InvalidQuery)?;
+    let value = pairs
+        .iter()
+        .rev()
+        .find(|(name, _)| name == "cursor")
+        .map(|(_, value)| value.as_str());
+    match value {
+        None => Ok(None),
+        Some("") => Err(SearchQueryError::InvalidCursor),
+        Some(token) => Ok(Some(token.to_string())),
+    }
 }
 
 /// Lenient query map used for marker detection and ordinary-file fallback.

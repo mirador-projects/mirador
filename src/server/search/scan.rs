@@ -1,9 +1,11 @@
 //! Deterministic scan core for global search.
 //!
-//! One pass over `WalkDir::new(root).follow_links(false).sort_by_file_name()`
+//! A page walks `WalkDir::new(root).follow_links(false).sort_by_file_name()`,
 //! yields path and content hits, applies the fixed budgets and sorts the
-//! collected files. The HTTP handler passes [`SearchBudget::default`]; unit
-//! tests inject small budgets through the same public function.
+//! collected files. Pagination resumes by skipping walk entries, so the
+//! skipped prefix is neither re-read nor charged to the page's budgets.
+//! The HTTP handler passes [`SearchBudget::default`]; unit tests inject small
+//! budgets through the same public functions.
 
 use std::path::{Component, Path};
 use std::time::{Duration, Instant};
@@ -26,7 +28,11 @@ const SKIP_DIRS: [&str; 6] = [
     "venv",
 ];
 
-/// Why a scan stopped before the walk ended.
+/// Why a page stopped before the walk ended.
+///
+/// `Results` means the page is full and more hits remain (the next page
+/// resumes after the last returned hit); `Files`/`Time` mean the page's own
+/// budget ran out. `Complete` means the walk reached its natural end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopReason {
     Complete,
@@ -86,43 +92,77 @@ pub struct ScanHit {
     pub lines: Vec<ScanLine>,
 }
 
-/// Result of one scan.
+/// Result of one scan page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanOutcome {
     pub items: Vec<ScanHit>,
+    /// True only when this page stopped on the per-page file/time budget.
+    /// A full page (`stop == Results`) is not partial: the rest is reachable
+    /// through `next_skip`. Kept as a diagnostic; the UI does not use it.
     pub partial: bool,
     pub stop: StopReason,
+    /// Walk entries the next page must skip to continue after this page.
+    /// `None` when the walk is complete or when a stopped page consumed no
+    /// entry at all (a non-advancing cursor would loop forever).
+    pub next_skip: Option<usize>,
     /// Ordinary files actually inspected (including binary/oversized/undecodable
     /// files whose content was skipped); directories, links and special files
-    /// are never counted.
+    /// are never counted. Only files on this page count; the skipped prefix is
+    /// free and lookahead files examined before a full page are charged here.
     pub scanned_files: usize,
     pub took_ms: u64,
 }
 
-/// Scan `root` for `query` and return bounded, sorted results.
+/// Scan the first page of `root` for `query` and return bounded, sorted results.
 ///
 /// `query` is trimmed defensively; the handler validates it before calling.
 /// An empty query returns an empty complete result.
 pub fn scan_root(root: &Path, query: &str, budget: &SearchBudget) -> ScanOutcome {
+    scan_root_page(root, query, budget, 0)
+}
+
+/// Scan one page of `root` for `query`, resuming after the first
+/// `resume_entries` walk entries the walker yields.
+///
+/// The skipped prefix is not read and does not consume the page's file or
+/// time budget; the page gets a fresh budget. `resume_entries` is the
+/// `next_skip` of the previous page (0 for the first page).
+pub fn scan_root_page(
+    root: &Path,
+    query: &str,
+    budget: &SearchBudget,
+    resume_entries: usize,
+) -> ScanOutcome {
     let started = Instant::now();
     let query_lower = query.trim().to_lowercase();
     let mut items: Vec<ScanHit> = Vec::new();
     let mut scanned_files = 0usize;
     let mut stop = StopReason::Complete;
+    // Entries consumed on this page (after the skipped prefix).
+    let mut page_entries = 0usize;
+    // Global entry count just after the last hit pushed on this page; the
+    // next page skips through it so the lookahead hit is returned exactly once.
+    let mut last_hit_end: Option<usize> = None;
     if !query_lower.is_empty() {
         let walker = WalkDir::new(root)
             .follow_links(false)
             .sort_by_file_name()
             .into_iter()
             .filter_entry(skip_dir);
-        for entry in walker {
-            let Ok(entry) = entry else {
+        for (index, item) in walker.enumerate() {
+            if index < resume_entries {
+                continue;
+            }
+            let Ok(entry) = item else {
+                // Walk errors still occupy an entry slot so the next page
+                // resumes at the same place.
+                page_entries += 1;
                 continue;
             };
-            // Budgets are checked at the start of every yielded walk entry:
-            // if another entry remains, a reached file or time budget stops
-            // the scan; reaching the limit on the last entry finishes natural
-            // traversal and stays `complete`.
+            // Budgets are checked at the start of every entry on this page: a
+            // reached file or time budget stops before consuming the current
+            // entry (the next page starts there); reaching the limit on the
+            // last entry finishes natural traversal and stays `complete`.
             if scanned_files >= budget.max_files_scanned {
                 stop = StopReason::Files;
                 break;
@@ -131,6 +171,7 @@ pub fn scan_root(root: &Path, query: &str, budget: &SearchBudget) -> ScanOutcome
                 stop = StopReason::Time;
                 break;
             }
+            page_entries += 1;
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -159,8 +200,22 @@ pub fn scan_root(root: &Path, query: &str, budget: &SearchBudget) -> ScanOutcome
                 line_count,
                 lines,
             });
+            last_hit_end = Some(index + 1);
         }
     }
+    let next_skip = match stop {
+        StopReason::Complete => None,
+        // Resume after the last returned hit, so the lookahead hit is returned
+        // first on the next page. With a zero result cap no hit is ever
+        // returned, so consume the lookahead entry to make progress.
+        StopReason::Results => Some(last_hit_end.unwrap_or(resume_entries + page_entries)),
+        // Resume at the first entry not processed on this page. A budget that
+        // expires before any entry is consumed cannot advance: report no more.
+        StopReason::Files | StopReason::Time => {
+            let position = resume_entries + page_entries;
+            (position > resume_entries).then_some(position)
+        }
+    };
     items.sort_by(|left, right| {
         right
             .path_match
@@ -170,8 +225,9 @@ pub fn scan_root(root: &Path, query: &str, budget: &SearchBudget) -> ScanOutcome
     });
     ScanOutcome {
         items,
-        partial: stop != StopReason::Complete,
+        partial: matches!(stop, StopReason::Files | StopReason::Time),
         stop,
+        next_skip,
         scanned_files,
         took_ms: started.elapsed().as_millis() as u64,
     }

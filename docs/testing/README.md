@@ -237,6 +237,11 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - 报告：[`reports/2026-12-31-global-search.md`](reports/2026-12-31-global-search.md)
 - 证据：[`evidence/2026-12-30/global-search/`](evidence/2026-12-30/global-search/)（实现前原型 21 张 + 文案清单与审核结论、实现后 25 张真实浏览器截图/195 项检查、架构影响与开发流程分析、索引查询与健康快照、perf-search 与全量摘要）
 
+2026-12-31 全局搜索分页（BRW-10 每页 50 个命中文件；无状态不透明游标 `hasMore`/`nextCursor`、`invalid_cursor`、每页独立 5000 文件/3000ms 预算续扫；前端滚到底自动加载 + 固定 footer「加载更多」、加载中/失败重试/到底与摘要三态、焦点/选择/滚动保持、0 条+hasMore 续取；旧 partial 文案退休；`perf-search` 分页基准；`run-feature.mjs` 退出刷写修复与 `preflight --no-ccc`；`ALL LOCAL CHECKS PASSED`；Rust 650 passed / 0 failed / 1 ignored；94 features / 10656 assertions；源码契约 69；分支行 1663；文档链接 2870；生产 205/测试 295/函数 2484；全量 200s/3 jobs）：
+
+- 报告：[`reports/2026-12-31-global-search-pagination.md`](reports/2026-12-31-global-search-pagination.md)
+- 证据：[`evidence/2026-12-31/global-search-pagination/`](evidence/2026-12-31/global-search-pagination/)（实现前原型 14 张 + 文案清单 32 项 / 327 项检查；实现后 8 张真实 Chrome 截图 / 230 项检查；全量摘要、分页性能基准与 3 轮并行复跑记录）
+
 ## 旧文档与旧测试
 
 本轮的旧文档（历史 ADR、研究、发布说明、旧手册/参考/报告/证据）与旧测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）已在新规范、新夹具、新单元测试与新集成测试全部通过后删除；Git 历史保留追溯。当前仓库只保留新功能台账与工程门禁所需的文档；不再维护旧编号和旧测试命令。

@@ -142,26 +142,6 @@
   color: var(--md-sys-color-on-surface-variant);
   font: var(--md-sys-typescale-label-medium);
 }
-.gs-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0 0 2px;
-  padding: 9px 12px;
-  border-radius: 12px;
-  background: var(--md-sys-color-warning-container);
-  color: var(--md-sys-color-on-warning-container);
-  font: var(--md-sys-typescale-body-small);
-  line-height: 18px;
-}
-.gs-notice .icon.material-symbols-rounded {
-  width: 16px;
-  height: 16px;
-  font-size: 16px;
-  margin-top: 1px;
-  flex: 0 0 auto;
-}
-.gs-notice-text { min-width: 0; overflow-wrap: anywhere; }
 .gs-body {
   display: flex;
   flex-direction: column;
@@ -185,6 +165,13 @@
   margin-top: 4px;
   padding-top: 6px;
   border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+/* 分页整页追加：相邻页的同类型段之间不再画重复分隔线，仅路径段↔内容段处保留。 */
+.gs-section[data-gs-section="path"] + .gs-section[data-gs-section="path"],
+.gs-section[data-gs-section="content"] + .gs-section[data-gs-section="content"] {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 .gs-group {
   display: flex;
@@ -275,6 +262,60 @@
   color: var(--md-sys-color-on-surface-variant);
   font: var(--md-sys-typescale-body-small);
   line-height: 18px;
+}
+
+/* ---- 分页加载区：列表外（不进入 listbox），滚动到底自动加载 + 显式按钮 ---- */
+.gs-more-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  flex: 0 0 auto;
+  padding: 10px 22px 12px;
+  border-top: 1px solid var(--md-sys-color-outline-variant);
+}
+.gs-more-wrap[hidden] { display: none; }
+.gs-more-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--md-sys-color-on-surface-variant);
+  font: var(--md-sys-typescale-body-small);
+  line-height: 18px;
+}
+.gs-more-status[hidden] { display: none; }
+.gs-more-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  color: var(--md-sys-color-error);
+}
+.gs-more-btn {
+  flex: 0 0 auto;
+  min-width: 96px;
+  padding: 0 20px;
+}
+.gs-more-btn[hidden] { display: none; }
+/* 加载中：保留按钮但原生 disabled，视觉降级且不响应 hover。 */
+.gs-more-btn:disabled,
+.gs-more-btn[aria-disabled="true"] {
+  border-color: var(--md-sys-color-outline-variant);
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  opacity: 0.64;
+  cursor: default;
+}
+@media (hover: hover) {
+  .gs-more-btn:disabled:hover,
+  .gs-more-btn[aria-disabled="true"]:hover {
+    border-color: var(--md-sys-color-outline-variant);
+    background: transparent;
+    color: var(--md-sys-color-on-surface-variant);
+    box-shadow: none;
+  }
 }
 
 /* ---- 空输入 / 加载 / 无结果 / 失败 ---- */
@@ -373,6 +414,11 @@
   .gs-list { padding: 2px 4px 12px; }
   .gs-line { grid-template-columns: 32px minmax(0, 1fr); gap: 8px; padding: 5px 10px 5px 36px; }
   .gs-more { padding-left: 76px; padding-right: 10px; }
+  .gs-more-wrap {
+    padding: 8px 12px;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .gs-more-btn { height: 44px; min-height: 44px; }
   .gs-foot { display: none; }
   .gs-state { padding: 40px 20px 48px; }
   .gs-state-loading { padding: 20px 16px 24px; }

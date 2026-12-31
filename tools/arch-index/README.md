@@ -22,6 +22,7 @@
 - **验证**：10 组英文查询（search/scan、settings save rollback、topbar tooltip、root validation、media viewer、archive unlock、island runtime、dirzip、format route、highlight css）top-5 全部是生产代码且相关；中文负对照（全局搜索/设置 保存 回滚/顶栏 提示）退化到无关文件，故固定英文查询；#284 集成点回放能命中 `modal.ts`/`layers.ts`、`app.ts`、`page.rs`、`url.rs`、`global-search/index.ts` 等（路由/符号类需配合 `query.mjs`/`rg`）。原始输出见 [`code-search-pilot.txt`](../../docs/testing/evidence/2026-12-30/global-search/architecture-index/code-search-pilot.txt)。
 - **仍然待验证**：这套流程在下一个真实改动中的端到端效果（是否真的减少通读/grep、是否漏影响面）。下一次真实改动按下面“推荐开发循环”使用并记录；若语义搜索仍无增益，就降级/移除 CocoIndex，保留 SCIP + 功能关系库 + `rg`。
 - **2026-12-31 晚：强制触发机制**。用户复核发现 Markdown 改动仍用 `grep -rn` 翻代码：因为流程被写成“本地可选/自用”、缺少单命令入口和记录、主工作流程未强制，默认习惯回潮。已新增 `preflight.mjs` 作为开工第一条命令并写入 `.logs/workflow-usage.log`；AGENTS 工作流程新增第 10 条「索引预检（开发/调查前必须）」；报告/CHANGELOG 的「流程」必须记录查询与结论。若仍不触发，下一步把预检接入本地脚本/钩子强制。
+- **2026-12-31 深夜（分页搜索首轮真实使用）**：按 preflight 开工，随后用 `query.mjs feature BRW-10`（规范/夹具/单测/集成 + 23 个规范提及源文件）与 `query.mjs impact src/server/search.rs`、`impact web/src/global-search/index.ts`（反向依赖/相关功能点）直接锁定 `search.rs`/`scan.rs`/`view.ts`/`index.ts` 等候选，配合 `rg` 做精确测试断言盘点；有效、无漏项。摩擦：`ccc search "search pagination cursor load more results append"` 把 `view.ts` 高亮函数的局部变量 `cursor` 排到前二（语义召回被常见变量名带偏），对分页实现无帮助；预检日志也会因 impact/ccc 原文较长而膨胀。改进：`preflight.mjs` 新增 `--no-ccc`（feature/impact 已给候选或 ccc 噪声大时跳过语义召回，日志记录 `skipped: --no-ccc`，不静默跳过），AGENTS 第 10 条与「推荐开发循环」第 0 步同步；本次另跑 `--no-ccc` 验证（`.logs/preflight-pagination-noccc.out`）。结论：`feature`/`impact`/`rg` 是本仓库主力，`ccc` 只在完全不知落点时做候选召回；下一次若 ccc 仍无增益，考虑默认跳过而在需要时显式 `--ccc`。
 
 ## 前置条件
 
@@ -84,7 +85,7 @@ node tools/arch-index/build.mjs
 
 ## 推荐开发循环（AI 自用）
 
-0. **开工第一条命令（必须）**：`node tools/arch-index/preflight.mjs --feature <ID> --query "<英文/代码关键词>" --path <已知文件/符号>`；它依次跑 `query.mjs feature`、`ccc search`、`query.mjs impact` 并把记录追加到 `.logs/workflow-usage.log`。不要先用 grep/通读全仓。
+0. **开工第一条命令（必须）**：`node tools/arch-index/preflight.mjs --feature <ID> --query "<英文/代码关键词>" --path <已知文件/符号>`；它依次跑 `query.mjs feature`、`ccc search`、`query.mjs impact` 并把记录追加到 `.logs/workflow-usage.log`；已知落点或 feature/impact 已给候选时可加 `--no-ccc` 跳过 ccc（日志记录 skipped）。不要先用 grep/通读全仓。
 1. **需求 → 功能点**：`node tools/arch-index/query.mjs feature <ID>`，直接拿到规范、夹具、单测、集成与规范提及源文件，不凭记忆猜。
 2. **不知道落在哪个文件 → 语义候选**：`ccc search "<英文/代码关键词>" --limit 5`（只返回生产代码；当前英文模型，中文查询不可用；已知范围时加 `--path`/`--lang`）。
 3. **已知文件/符号 → 精确影响面**：`query.mjs impact <path|symbol>`、`rdeps`、`refs`、`symbol`、`symbols`（SCIP + 功能关系，含测试与规范关联）。

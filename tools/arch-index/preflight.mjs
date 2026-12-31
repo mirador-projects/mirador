@@ -10,10 +10,11 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const argv = process.argv.slice(2);
-const opts = { feature: '', query: '', paths: [], log: join(ROOT, '.logs/workflow-usage.log') };
+const opts = { feature: '', query: '', paths: [], noCcc: false, log: join(ROOT, '.logs/workflow-usage.log') };
 function usage(exitCode) {
-  console.log('用法: node tools/arch-index/preflight.mjs [--feature <ID>] [--query "<英文/代码关键词>"] [--path <文件|符号>]... [--log <文件>]');
+  console.log('用法: node tools/arch-index/preflight.mjs [--feature <ID>] [--query "<英文/代码关键词>"] [--path <文件|符号>]... [--no-ccc] [--log <文件>]');
   console.log('例:   node tools/arch-index/preflight.mjs --feature BRW-10 --query "search result line link raw anchor" --path src/server/search.rs');
+  console.log('      feature/impact 已给出候选、或 ccc 语义召回噪声大时加 --no-ccc（记录为 skipped，不静默跳过）。');
   process.exit(exitCode);
 }
 for (let i = 0; i < argv.length; i += 1) {
@@ -22,6 +23,7 @@ for (let i = 0; i < argv.length; i += 1) {
   else if (arg === '--feature') opts.feature = argv[++i] || '';
   else if (arg === '--query') opts.query = argv[++i] || '';
   else if (arg === '--path') opts.paths.push(argv[++i] || '');
+  else if (arg === '--no-ccc') opts.noCcc = true;
   else if (arg === '--log') opts.log = argv[++i] || opts.log;
   else { console.error(`未知参数: ${arg}`); usage(2); }
 }
@@ -49,11 +51,18 @@ function run(label, command, commandArgs, { optional = false } = {}) {
 if (opts.feature) run('feature', 'node', ['tools/arch-index/query.mjs', 'feature', opts.feature]);
 for (const path of opts.paths) run(`impact ${path}`, 'node', ['tools/arch-index/query.mjs', 'impact', path]);
 if (opts.query) {
-  const result = spawnSync('ccc', ['--version'], { encoding: 'utf8' });
-  if (result.error) {
-    sections.push({ label: 'ccc search', command: `ccc search ${JSON.stringify(opts.query)} --limit 5`, out: '', status: 'skipped: ccc not found' });
+  const command = `ccc search ${JSON.stringify(opts.query)} --limit 5`;
+  if (opts.noCcc) {
+    // Known landing points (feature/impact) make semantic recall optional; the
+    // skip is recorded so the log still shows the decision instead of hiding it.
+    sections.push({ label: 'ccc search', command, out: '', status: 'skipped: --no-ccc (feature/impact identify candidates)' });
   } else {
-    run('ccc search', 'ccc', ['search', opts.query, '--limit', '5'], { optional: true });
+    const result = spawnSync('ccc', ['--version'], { encoding: 'utf8' });
+    if (result.error) {
+      sections.push({ label: 'ccc search', command, out: '', status: 'skipped: ccc not found' });
+    } else {
+      run('ccc search', 'ccc', ['search', opts.query, '--limit', '5'], { optional: true });
+    }
   }
 }
 
@@ -70,6 +79,7 @@ const log = [
   `- feature: ${opts.feature || '-'}`,
   `- query: ${opts.query || '-'}`,
   `- paths: ${opts.paths.join(', ') || '-'}`,
+  `- no-ccc: ${opts.noCcc ? 'yes' : 'no'}`,
   ...sections.map((section) => `### ${section.label}\n$ ${section.command}\n(${section.status})\n${section.out}`),
   '',
 ].join('\n');

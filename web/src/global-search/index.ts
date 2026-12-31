@@ -2,15 +2,17 @@
  * BRW-10 document-level global search service (not a page island).
  *
  * Owns the topbar trigger, Ctrl/Cmd+K, the modal request lifecycle (300 ms
- * debounce, aborted/stale responses), keyboard selection and focus rules.
- * Mounted once by app.ts on main-site pages; standalone settings/roots pages
- * never mount it. Opened state reads the current root from the live DOM so an
- * SPA navigation cannot leave a stale endpoint behind.
+ * debounce, aborted/stale responses), paginated loading (auto-load near the
+ * list bottom plus an explicit 加载更多 button), keyboard selection and focus
+ * rules. Mounted once by app.ts on main-site pages; standalone settings/roots
+ * pages never mount it. Opened state reads the current root from the live DOM
+ * so an SPA navigation cannot leave a stale endpoint behind.
  */
 import { ROUTE_CHANGE_EVENT } from '../islands/island-events';
 import { hasOpenLayer } from '../ui/layers';
 import { openModal, type ModalHandle } from '../ui/modal';
 import {
+  appendResults,
   createSearchShell,
   isSearchResponse,
   renderEmpty,
@@ -18,12 +20,17 @@ import {
   renderLoading,
   renderNoResults,
   renderResults,
+  setLoadMoreState,
+  type ResultsView,
+  type SearchResponse,
   type SearchShell,
 } from './view';
 
 /** Client-side input debounce; locked by the BRW-10 cross-layer contract. */
 export const SEARCH_DEBOUNCE_MS = 300;
 const TRIGGER_SELECTOR = '[data-gs-trigger]';
+/** Auto-load the next page once the list is this close to its bottom. */
+const AUTO_LOAD_THRESHOLD_PX = 120;
 
 interface SearchSession {
   shell: SearchShell;
@@ -32,9 +39,20 @@ interface SearchSession {
   controller: AbortController | null;
   timer: number | null;
   seq: number;
-  options: HTMLAnchorElement[];
+  view: ResultsView | null;
   selected: number;
   closed: boolean;
+  /** Trimmed query of the rendered results (also used for later pages). */
+  query: string;
+  /** Matching files loaded so far; one summary count per file. */
+  loaded: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+  /** True once a load-more page completed (even a zero-item page). */
+  paginated: boolean;
+  loadingMore: boolean;
+  loadError: boolean;
+  detachScroll: (() => void) | null;
 }
 
 let active: SearchSession | null = null;
@@ -66,6 +84,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.isContentEditable;
 }
 
+function isStale(session: SearchSession, seq: number, controller: AbortController): boolean {
+  return controller.signal.aborted || session.closed || active !== session || session.seq !== seq;
+}
+
 function cancelRequest(session: SearchSession): void {
   session.controller?.abort();
   session.controller = null;
@@ -74,8 +96,17 @@ function cancelRequest(session: SearchSession): void {
     session.timer = null;
   }
   session.seq += 1;
-  session.options = [];
+  session.detachScroll?.();
+  session.detachScroll = null;
+  session.view = null;
   session.selected = -1;
+  session.query = '';
+  session.loaded = 0;
+  session.hasMore = false;
+  session.nextCursor = null;
+  session.paginated = false;
+  session.loadingMore = false;
+  session.loadError = false;
   session.shell.input.removeAttribute('aria-activedescendant');
 }
 
@@ -83,7 +114,6 @@ function closeSearch(session: SearchSession, restoreFocus: boolean): void {
   if (session.closed) return;
   session.closed = true;
   cancelRequest(session);
-  session.controller = null;
   if (active === session) active = null;
   const trigger = triggerElement();
   if (trigger) trigger.setAttribute('aria-expanded', 'false');
@@ -92,7 +122,7 @@ function closeSearch(session: SearchSession, restoreFocus: boolean): void {
 }
 
 function syncSelection(session: SearchSession, next: number): void {
-  const { options } = session;
+  const options = session.view?.options ?? [];
   const input = session.shell.input;
   if (options.length === 0) {
     session.selected = -1;
@@ -109,46 +139,154 @@ function syncSelection(session: SearchSession, next: number): void {
   selected.scrollIntoView({ block: 'nearest' });
 }
 
+async function fetchPage(
+  session: SearchSession,
+  query: string,
+  cursor: string | null,
+  controller: AbortController,
+): Promise<SearchResponse> {
+  const cursorParam = cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`;
+  const url = `${session.prefix}_search?__mirador=search&q=${encodeURIComponent(query)}${cursorParam}`;
+  const response = await fetch(url, {
+    method: 'GET',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+    signal: controller.signal,
+  });
+  const text = await response.text();
+  let payload: unknown = null;
+  try {
+    payload = JSON.parse(text);
+  } catch {
+    payload = null;
+  }
+  if (!response.ok || !isSearchResponse(payload)) {
+    throw new Error('search request failed');
+  }
+  return payload;
+}
+
+/**
+ * Follow pages that carry no hits but still report more (a per-page budget can
+ * end before the first hit in a sparse tree): a zero-item page with hasMore is
+ * not "no results". A repeated cursor aborts instead of looping forever.
+ */
+async function nextPageWithItems(
+  session: SearchSession,
+  query: string,
+  firstCursor: string | null,
+  controller: AbortController,
+): Promise<SearchResponse> {
+  let cursor = firstCursor;
+  let payload = await fetchPage(session, query, cursor, controller);
+  while (payload.items.length === 0 && payload.hasMore) {
+    // isSearchResponse guarantees a non-empty nextCursor whenever hasMore.
+    const next = payload.nextCursor;
+    if (next === null || next === cursor) throw new Error('non-advancing search cursor');
+    cursor = next;
+    payload = await fetchPage(session, query, cursor, controller);
+  }
+  return payload;
+}
+
+function attachAutoLoad(session: SearchSession, view: ResultsView): void {
+  session.detachScroll?.();
+  const onScroll = (): void => maybeAutoLoad(session);
+  view.body.addEventListener('scroll', onScroll, { passive: true });
+  session.detachScroll = () => view.body.removeEventListener('scroll', onScroll);
+}
+
+function maybeAutoLoad(session: SearchSession): void {
+  const view = session.view;
+  if (!view || session.closed || active !== session) return;
+  if (!session.hasMore || session.nextCursor === null || session.loadingMore || session.loadError) return;
+  const nearBottom =
+    view.body.scrollTop + view.body.clientHeight >=
+    view.body.scrollHeight - AUTO_LOAD_THRESHOLD_PX;
+  if (nearBottom) void loadMore(session);
+}
+
+function scheduleAutoCheck(session: SearchSession): void {
+  window.requestAnimationFrame(() => maybeAutoLoad(session));
+}
+
 async function runSearch(session: SearchSession, query: string, seq: number): Promise<void> {
   session.controller?.abort();
   const controller = new AbortController();
   session.controller = controller;
-  const url = `${session.prefix}_search?__mirador=search&q=${encodeURIComponent(query)}`;
   try {
-    const response = await fetch(url, {
-      method: 'GET',
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal,
-    });
-    const text = await response.text();
-    let payload: unknown = null;
-    try {
-      payload = JSON.parse(text);
-    } catch {
-      payload = null;
-    }
-    if (session.closed || active !== session || session.seq !== seq || controller.signal.aborted) return;
-    if (!response.ok || !isSearchResponse(payload)) {
-      cancelRequest(session);
-      renderFailure(session.shell);
-      return;
-    }
+    const payload = await nextPageWithItems(session, query, null, controller);
+    if (isStale(session, seq, controller)) return;
     if (payload.items.length === 0) {
       cancelRequest(session);
       renderNoResults(session.shell);
       return;
     }
-    session.options = [];
     session.selected = -1;
-    session.shell.input.removeAttribute('aria-activedescendant');
-    const { options } = renderResults(session.shell, payload.items, payload.partial, query);
-    session.options = options;
+    session.query = query;
+    session.loaded = payload.items.length;
+    session.hasMore = payload.hasMore;
+    session.nextCursor = payload.nextCursor;
+    session.paginated = false;
+    session.loadingMore = false;
+    session.loadError = false;
+    const view = renderResults(session.shell, payload.items, query, {
+      hasMore: payload.hasMore,
+      totalLoaded: payload.items.length,
+    });
+    session.view = view;
+    attachAutoLoad(session, view);
     syncSelection(session, 0);
+    scheduleAutoCheck(session);
   } catch {
-    if (controller.signal.aborted || session.closed || active !== session || session.seq !== seq) return;
+    if (isStale(session, seq, controller)) return;
     cancelRequest(session);
     renderFailure(session.shell);
+  }
+}
+
+/**
+ * Load one more page (or the retry after a failed load-more). Loaded results,
+ * option IDs and selection are kept; a failure only replaces the footer state
+ * with 加载更多失败，请重试 + 重试. Auto-load failures never retry by themselves.
+ */
+async function loadMore(session: SearchSession): Promise<void> {
+  if (session.closed || active !== session) return;
+  const view = session.view;
+  if (!view || !session.hasMore || session.nextCursor === null || session.loadingMore) return;
+  const seq = session.seq;
+  const controller = new AbortController();
+  session.controller?.abort();
+  session.controller = controller;
+  session.loadingMore = true;
+  session.loadError = false;
+  // The button is hidden while loading: keep focus in the combobox so keyboard
+  // selection continues over the appended options (error focuses 重试 instead).
+  const hadFocus = view.moreWrap.contains(document.activeElement);
+  if (hadFocus) session.shell.input.focus();
+  setLoadMoreState(view, 'loading');
+  try {
+    const payload = await nextPageWithItems(session, session.query, session.nextCursor, controller);
+    if (isStale(session, seq, controller)) return;
+    session.loadingMore = false;
+    session.loaded += payload.items.length;
+    session.paginated = true;
+    session.hasMore = payload.hasMore;
+    session.nextCursor = payload.nextCursor;
+    appendResults(view, payload.items, session.query, {
+      hasMore: payload.hasMore,
+      paginated: true,
+      totalLoaded: session.loaded,
+    });
+    setLoadMoreState(view, payload.hasMore ? 'more' : 'none');
+    if (hadFocus) session.shell.input.focus();
+    scheduleAutoCheck(session);
+  } catch {
+    if (isStale(session, seq, controller)) return;
+    session.loadingMore = false;
+    session.loadError = true;
+    setLoadMoreState(view, 'error');
+    if (hadFocus) view.moreButton.focus();
   }
 }
 
@@ -187,16 +325,17 @@ function onInput(session: SearchSession): void {
 
 function onInputKeydown(session: SearchSession, event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-  if (session.options.length === 0) return;
+  const options = session.view?.options ?? [];
+  if (options.length === 0) return;
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
     const down = event.key === 'ArrowDown';
     const next = session.selected < 0
-      ? (down ? 0 : session.options.length - 1)
+      ? (down ? 0 : options.length - 1)
       : session.selected + (down ? 1 : -1);
     syncSelection(session, next);
   } else if (event.key === 'Enter') {
-    const option = session.options[session.selected];
+    const option = options[session.selected];
     if (option) {
       event.preventDefault();
       option.click();
@@ -219,9 +358,17 @@ function openSearch(): void {
     controller: null,
     timer: null,
     seq: 0,
-    options: [],
+    view: null,
     selected: -1,
     closed: false,
+    query: '',
+    loaded: 0,
+    hasMore: false,
+    nextCursor: null,
+    paginated: false,
+    loadingMore: false,
+    loadError: false,
+    detachScroll: null,
   };
   session.handle = openModal({
     id: 'global-search',
@@ -244,6 +391,11 @@ function openSearch(): void {
     if (target.closest('[data-gs-retry]')) {
       event.preventDefault();
       retrySearch(session);
+      return;
+    }
+    if (target.closest('[data-gs-more]')) {
+      event.preventDefault();
+      void loadMore(session);
       return;
     }
     if (target.closest('a[href]')) closeSearch(session, false);

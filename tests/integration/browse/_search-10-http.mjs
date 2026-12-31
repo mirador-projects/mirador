@@ -30,6 +30,13 @@ async function writeTree(root, files) {
   }
 }
 
+function numberedFiles(prefix, count, content) {
+  return Object.fromEntries(Array.from({ length: count }, (_, index) => [
+    `${prefix}-${String(index).padStart(2, '0')}.txt`,
+    `${content} ${index}\n`,
+  ]));
+}
+
 async function waitForLog(server, predicate, timeout = 5000) {
   const deadline = Date.now() + timeout;
   let log = server.log();
@@ -62,9 +69,11 @@ export async function runBrw10Http(t, ctx) {
       items: Array.isArray(json.items),
       partial: json.partial,
       stop: json.stop,
+      hasMore: json.hasMore,
+      nextCursor: json.nextCursor,
       scannedFiles: json.scannedFiles,
       tookMs: typeof json.tookMs,
-    }, { items: true, partial: false, stop: 'complete', scannedFiles: 8, tookMs: 'number' });
+    }, { items: true, partial: false, stop: 'complete', hasMore: false, nextCursor: null, scannedFiles: 8, tookMs: 'number' });
     t.eq('BRW-10 path matches sort before content-only matches, each by lowercased path', pathsOf(json), [
       '星舟-笔记.txt',
       '.env',
@@ -242,8 +251,12 @@ export async function runBrw10Http(t, ctx) {
   await writeTree(alphaRoot, {
     'alpha-note.md': '# Alpha\n\n多根星舟 alpha\n',
     '_search': 'alpha 真实 _search 文件\n',
+    ...numberedFiles('cursor', 55, '游标根 alpha'),
   });
-  await writeTree(betaRoot, { 'beta-note.md': '# Beta\n\n多根星舟 beta\n' });
+  await writeTree(betaRoot, {
+    'beta-note.md': '# Beta\n\n多根星舟 beta\n',
+    ...numberedFiles('cursor', 55, '游标根 beta'),
+  });
   await writeTree(docsRoot, { 'multi-note.md': '# Docs\n\n多根星舟 中文根\n' });
   await withServer({
     roots: [
@@ -292,36 +305,153 @@ export async function runBrw10Http(t, ctx) {
     ], [200, false, false]);
     const encodedMarker = await rawRequest(server, `/${enc('alpha')}/_search?%5F%5Fmirador=search&q=${enc('alpha-note')}`);
     t.eq('BRW-10 encoded marker name selects the multi-root endpoint', [encodedMarker.status, pathsOf(parseJson(encodedMarker))], [200, ['alpha-note.md']]);
+
+    // Pagination cursors are bound to the current root: a cursor minted under
+    // alpha must not resume beta's walk, while replaying it on alpha works.
+    const alphaPageOne = await rawRequest(server, rootSearchPath('alpha', '游标根'));
+    const alphaPageOneJson = parseJson(alphaPageOne);
+    t.eq('BRW-10 multi-root page one is scoped to its root and returns a cursor', [
+      alphaPageOneJson.items.length,
+      alphaPageOneJson.stop,
+      alphaPageOneJson.partial,
+      alphaPageOneJson.hasMore,
+      typeof alphaPageOneJson.nextCursor,
+      alphaPageOneJson.items[0].path,
+      alphaPageOneJson.items[49].path,
+    ], [50, 'results', false, true, 'string', 'cursor-00.txt', 'cursor-49.txt']);
+    const alphaCursor = alphaPageOneJson.nextCursor;
+    const alphaPageTwo = await rawRequest(server, `${rootSearchPath('alpha', '游标根')}&cursor=${enc(alphaCursor)}`);
+    const alphaPageTwoJson = parseJson(alphaPageTwo);
+    t.eq('BRW-10 multi-root cursor resumes in the same root without duplicates', [
+      alphaPageTwo.status,
+      alphaPageTwoJson.items.length,
+      alphaPageTwoJson.items[0].path,
+      alphaPageTwoJson.stop,
+      alphaPageTwoJson.hasMore,
+      alphaPageTwoJson.nextCursor,
+      alphaPageTwoJson.scannedFiles,
+    ], [200, 5, 'cursor-50.txt', 'complete', false, null, 5]);
+    const crossRoot = await rawRequest(server, `${rootSearchPath('beta', '游标根')}&cursor=${enc(alphaCursor)}`);
+    t.eq('BRW-10 cursor is rejected on a different root', [crossRoot.status, parseJson(crossRoot)], [400, { error: 'invalid_cursor' }]);
+    const crossQuery = await rawRequest(server, `${rootSearchPath('alpha', '多根星舟')}&cursor=${enc(alphaCursor)}`);
+    t.eq('BRW-10 multi-root cursor is rejected for another query', [crossQuery.status, parseJson(crossQuery)], [400, { error: 'invalid_cursor' }]);
   });
 
-  // ---------- Result budget over real HTTP: 51st hit stops at 50 ----------
+  // ---------- Pagination over real HTTP: 51 → 50 + 1, then 120 → 50/50/20 ----------
   const budgetRoot = join(ctx.fixtureTempDir, 'brw10-budget');
   await mkdir(budgetRoot, { recursive: true });
   for (let index = 0; index < 51; index += 1) {
     await writeFile(join(budgetRoot, `hit-${String(index).padStart(2, '0')}.txt`), `预算命中 ${index}\n`);
   }
   await withServer({ root: budgetRoot, noSettings: true }, async (server) => {
-    const limited = await rawRequest(server, searchPath('预算命中'));
-    const json = parseJson(limited);
-    t.eq('BRW-10 51 matching files stop at 50 with partial and results', [
-      limited.status,
-      json.items.length,
-      json.partial,
-      json.stop,
-      json.scannedFiles,
-      json.items[0].path,
-      json.items[49].path,
-    ], [200, 50, true, 'results', 51, 'hit-00.txt', 'hit-49.txt']);
-    t.excludes('BRW-10 the 51st file is not returned', limited.text, 'hit-50.txt');
+    const pageOne = await rawRequest(server, searchPath('预算命中'));
+    const one = parseJson(pageOne);
+    t.eq('BRW-10 51 matching files return a 50-file page with hasMore and a cursor', [
+      pageOne.status,
+      one.items.length,
+      one.partial,
+      one.stop,
+      one.hasMore,
+      typeof one.nextCursor,
+      one.scannedFiles,
+      one.items[0].path,
+      one.items[49].path,
+    ], [200, 50, false, 'results', true, 'string', 51, 'hit-00.txt', 'hit-49.txt']);
+    t.excludes('BRW-10 the 51st file is not on the first page', pageOne.text, 'hit-50.txt');
+
+    const cursor = one.nextCursor;
+    const pageTwo = await rawRequest(server, `${searchPath('预算命中')}&cursor=${enc(cursor)}`);
+    const two = parseJson(pageTwo);
+    t.eq('BRW-10 the cursor returns the 51st file as a complete final page', [
+      pageTwo.status,
+      pathsOf(two),
+      two.partial,
+      two.stop,
+      two.hasMore,
+      two.nextCursor,
+      two.scannedFiles,
+    ], [200, ['hit-50.txt'], false, 'complete', false, null, 1]);
+
+    // Invalid cursors: malformed, empty, tampered skip, or bound to another query.
+    for (const [label, bad] of [
+      ['empty', ''],
+      ['malformed', 'not-a-cursor'],
+      ['wrong checksum', 'v1.1.deadbeefdeadbeef'],
+      ['tampered skip', cursor.replace('v1.51.', 'v1.52.')],
+    ]) {
+      const res = await rawRequest(server, `${searchPath('预算命中')}&cursor=${enc(bad)}`);
+      t.eq(`BRW-10 ${label} cursor is a JSON invalid_cursor`, [res.status, res.header('content-type'), parseJson(res)], [400, JSON_TYPE, { error: 'invalid_cursor' }]);
+    }
+    const wrongQuery = await rawRequest(server, `${searchPath('其他查询')}&cursor=${enc(cursor)}`);
+    t.eq('BRW-10 cursor is bound to its query', [wrongQuery.status, parseJson(wrongQuery)], [400, { error: 'invalid_cursor' }]);
+    // URL-level percent-decoding damage keeps the shared invalid_query error;
+    // only cursor content is invalid_cursor.
+    const brokenEscape = await rawRequest(server, `${searchPath('预算命中')}&cursor=%ZZ`);
+    t.eq('BRW-10 malformed cursor percent-encoding stays invalid_query', [brokenEscape.status, parseJson(brokenEscape)], [400, { error: 'invalid_query' }]);
+
+    // HEAD validates the cursor without scanning: JSON headers, empty body.
+    const headOk = await rawRequest(server, `${searchPath('预算命中')}&cursor=${enc(cursor)}`, { method: 'HEAD' });
+    t.eq('BRW-10 HEAD accepts a valid cursor with JSON headers and an empty body', [
+      headOk.status,
+      headOk.header('content-type'),
+      headOk.header('cache-control'),
+      headOk.header('x-content-type-options'),
+      headOk.header('content-length'),
+      headOk.body.length,
+    ], [200, JSON_TYPE, 'no-store', 'nosniff', '0', 0]);
+    const headBad = await rawRequest(server, `${searchPath('预算命中')}&cursor=${enc('v1.1.deadbeefdeadbeef')}`, { method: 'HEAD' });
+    t.eq('BRW-10 HEAD rejects an invalid cursor with JSON headers and an empty body', [
+      headBad.status,
+      headBad.header('content-type'),
+      headBad.header('cache-control'),
+      headBad.header('x-content-type-options'),
+      headBad.header('content-length'),
+      headBad.body.length,
+    ], [400, JSON_TYPE, 'no-store', 'nosniff', '0', 0]);
+
+    // Exactly 50 matching files complete the walk without a cursor.
     await rm(join(budgetRoot, 'hit-50.txt'));
     const exact = await rawRequest(server, searchPath('预算命中'));
     const exactJson = parseJson(exact);
-    t.eq('BRW-10 exactly 50 matching files complete without partial', [
+    t.eq('BRW-10 exactly 50 matching files complete without partial or cursor', [
       exactJson.items.length,
       exactJson.partial,
       exactJson.stop,
+      exactJson.hasMore,
+      exactJson.nextCursor,
       exactJson.scannedFiles,
-    ], [50, false, 'complete', 50]);
+    ], [50, false, 'complete', false, null, 50]);
+  });
+
+  // ---------- 120 matching files: three pages of 50/50/20, no gaps or duplicates ----------
+  const pageRoot = join(ctx.fixtureTempDir, 'brw10-pages');
+  await mkdir(pageRoot, { recursive: true });
+  for (let index = 0; index < 120; index += 1) {
+    await writeFile(join(pageRoot, `hit-${String(index).padStart(3, '0')}.txt`), `分页命中 ${index}\n`);
+  }
+  await withServer({ root: pageRoot, noSettings: true }, async (server) => {
+    const seen = [];
+    const pageSizes = [];
+    let cursor = null;
+    let pages = 0;
+    let last = null;
+    while (pages < 5) {
+      const uri = cursor === null ? searchPath('分页命中') : `${searchPath('分页命中')}&cursor=${enc(cursor)}`;
+      const res = await rawRequest(server, uri);
+      const json = parseJson(res);
+      pages += 1;
+      last = json;
+      pageSizes.push(json.items.length);
+      seen.push(...pathsOf(json));
+      const cursorOk = json.hasMore
+        ? typeof json.nextCursor === 'string' && json.nextCursor.length > 0
+        : json.nextCursor === null;
+      t.eq(`BRW-10 pagination page ${pages} has consistent hasMore and nextCursor`, [res.status, json.partial, cursorOk], [200, false, true]);
+      cursor = json.nextCursor;
+      if (!json.hasMore) break;
+    }
+    t.eq('BRW-10 120 matches page as 50/50/20 and end with a complete last page', [pageSizes, pages, last.stop, last.partial, last.hasMore], [[50, 50, 20], 3, 'complete', false, false]);
+    t.eq('BRW-10 pagination returns every matching file exactly once in walk order', seen, Array.from({ length: 120 }, (_, index) => `hit-${String(index).padStart(3, '0')}.txt`));
   });
 
   // ---------- Reserved root name `_search` is rejected by the real CLI ----------

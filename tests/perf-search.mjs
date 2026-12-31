@@ -3,8 +3,9 @@
 //
 // Uses a two-root server: `small` (1,000+ files for a complete scan, hidden/
 // generated dirs, a >2 MiB path-only file) and `many` (5,200 tiny files to
-// force the 5,000-file budget). Measures real HTTP requests against the release
-// binary and exits 1 if a budget or contract is violated.
+// force the 5,000-file budget); `pages` adds 120 matching files for the
+// pagination benchmark (50/50/20). Measures real HTTP requests against the
+// release binary and exits 1 if a budget or contract is violated.
 //
 // Usage: node tests/perf-search.mjs
 //        MIRADOR_BIN=target/release/mirador node tests/perf-search.mjs
@@ -53,9 +54,11 @@ async function main() {
   const tmp = await mkdtemp(join(tmpdir(), 'mirador-perf-search-'));
   const smallRoot = join(tmp, 'small');
   const manyRoot = join(tmp, 'many');
+  const pagesRoot = join(tmp, 'pages');
   const bulk = join(smallRoot, 'bulk');
   await mkdir(bulk, { recursive: true });
   await mkdir(manyRoot, { recursive: true });
+  await mkdir(pagesRoot, { recursive: true });
   await mkdir(join(smallRoot, '.hidden'), { recursive: true });
   await mkdir(join(smallRoot, 'node_modules'), { recursive: true });
   // 1,000 files across 10 dirs; only 3 contain the benchmark needle.
@@ -81,6 +84,10 @@ async function main() {
     if (batch.length >= 200) { await Promise.all(batch); batch.length = 0; }
   }
   await Promise.all(batch);
+  // 120 matching files under pages/: exactly 50 + 50 + 20 across three pages.
+  for (let i = 0; i < 120; i++) {
+    await writeFile(join(pagesRoot, `p-${String(i).padStart(3, '0')}.txt`), `page-needle entry ${i}\n`);
+  }
 
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
@@ -88,6 +95,7 @@ async function main() {
     'run', 'perf-search',
     '--root', `small:${smallRoot}`,
     '--root', `many:${manyRoot}`,
+    '--root', `pages:${pagesRoot}`,
     '--host', '127.0.0.1', '--port', String(port),
   ], {
     stdio: ['ignore', 'ignore', 'pipe'],
@@ -103,6 +111,13 @@ async function main() {
     const search = async (rootName, q) => {
       const started = Date.now();
       const response = await fetch(`${base}/${rootName}/_search?__mirador=search&q=${encodeURIComponent(q)}`);
+      const elapsed = Date.now() - started;
+      const body = await response.json();
+      return { response, body, elapsed };
+    };
+    const searchCursor = async (rootName, q, cursor) => {
+      const started = Date.now();
+      const response = await fetch(`${base}/${rootName}/_search?__mirador=search&q=${encodeURIComponent(q)}&cursor=${encodeURIComponent(cursor)}`);
       const elapsed = Date.now() - started;
       const body = await response.json();
       return { response, body, elapsed };
@@ -123,13 +138,30 @@ async function main() {
     const manyRes = await search('many', 'unlikely-needle-zzz');
     check('5000-file budget marks partial', manyRes.response.status === 200 && manyRes.body.partial === true && (manyRes.body.stop === 'files' || manyRes.body.stop === 'time'), `stop=${manyRes.body.stop} partial=${manyRes.body.partial} scanned=${manyRes.body.scannedFiles} elapsed=${manyRes.elapsed}ms`);
     check('budget scan bounded by ~3s', manyRes.elapsed <= 4500, `${manyRes.elapsed}ms`);
+    check('budget page one returns a cursor', manyRes.body.hasMore === true && typeof manyRes.body.nextCursor === 'string' && manyRes.body.nextCursor.startsWith('v1.5001.'), `hasMore=${manyRes.body.hasMore} cursor=${String(manyRes.body.nextCursor).slice(0, 12)}…`);
+    const manyPage2 = await searchCursor('many', 'unlikely-needle-zzz', manyRes.body.nextCursor);
+    check('budget page two resumes after the skipped prefix without re-counting it', manyPage2.response.status === 200 && manyPage2.body.partial === false && manyPage2.body.stop === 'complete' && manyPage2.body.scannedFiles === 200 && manyPage2.body.hasMore === false && manyPage2.body.nextCursor === null, `status=${manyPage2.response.status} stop=${manyPage2.body.stop} partial=${manyPage2.body.partial} scanned=${manyPage2.body.scannedFiles} items=${manyPage2.body.items.length} elapsed=${manyPage2.elapsed}ms`);
+    check('budget page two latency bounded (<= 3000ms)', manyPage2.elapsed <= 3000 && manyPage2.body.tookMs <= 3000, `${manyPage2.elapsed}ms tookMs=${manyPage2.body.tookMs}`);
+
+    // 2b) Pagination over 120 matching files: 50/50/20 with fresh per-page budgets.
+    const pageOne = await search('pages', 'page-needle');
+    check('pagination page one holds 50 files with a cursor', pageOne.response.status === 200 && pageOne.body.items.length === 50 && pageOne.body.hasMore === true && pageOne.body.partial === false && pageOne.body.stop === 'results' && typeof pageOne.body.nextCursor === 'string', `items=${pageOne.body.items.length} stop=${pageOne.body.stop} partial=${pageOne.body.partial} hasMore=${pageOne.body.hasMore} elapsed=${pageOne.elapsed}ms`);
+    const pageTwo = await searchCursor('pages', 'page-needle', pageOne.body.nextCursor);
+    check('pagination page two holds 50 fresh files with a cursor', pageTwo.response.status === 200 && pageTwo.body.items.length === 50 && pageTwo.body.hasMore === true && pageTwo.body.partial === false && pageTwo.body.items[0].path === 'p-050.txt', `items=${pageTwo.body.items.length} first=${pageTwo.body.items[0]?.path} hasMore=${pageTwo.body.hasMore} elapsed=${pageTwo.elapsed}ms`);
+    const pageThree = await searchCursor('pages', 'page-needle', pageTwo.body.nextCursor);
+    check('pagination page three completes with 20 files and no cursor', pageThree.response.status === 200 && pageThree.body.items.length === 20 && pageThree.body.hasMore === false && pageThree.body.nextCursor === null && pageThree.body.stop === 'complete' && pageThree.body.partial === false && pageThree.body.items[19].path === 'p-119.txt', `items=${pageThree.body.items.length} stop=${pageThree.body.stop} hasMore=${pageThree.body.hasMore} elapsed=${pageThree.elapsed}ms`);
+    const seen = [...pageOne.body.items, ...pageTwo.body.items, ...pageThree.body.items].map((item) => item.path);
+    check('pagination pages cover all 120 files exactly once', seen.length === 120 && new Set(seen).size === 120, `seen=${seen.length} unique=${new Set(seen).size}`);
+    check('pagination page latency bounded (<= 3000ms)', [pageOne, pageTwo, pageThree].every((page) => page.elapsed <= 3000 && page.body.tookMs <= 3000), `${pageOne.elapsed}/${pageTwo.elapsed}/${pageThree.elapsed}ms tookMs=${pageOne.body.tookMs}/${pageTwo.body.tookMs}/${pageThree.body.tookMs}`);
+    const wrongQueryCursor = await fetch(`${base}/pages/_search?__mirador=search&q=other-needle&cursor=${encodeURIComponent(pageOne.body.nextCursor)}`);
+    check('cursor bound to its query (400 invalid_cursor)', wrongQueryCursor.status === 400 && (await wrongQueryCursor.json()).error === 'invalid_cursor', `HTTP ${wrongQueryCursor.status}`);
 
     // 3) Empty query is rejected as JSON 400 without scanning.
     const empty = await fetch(`${base}/small/_search?__mirador=search&q=%20%20`);
     const emptyBody = await empty.json();
     check('empty query JSON 400', empty.status === 400 && emptyBody.error === 'empty_query', `HTTP ${empty.status} body=${JSON.stringify(emptyBody)}`);
 
-    console.log(`\nsummary: complete cold=${cold.elapsed}ms warm=${warm.elapsed}ms tookMs=${warm.body.tookMs} scanned=${warm.body.scannedFiles}; budget stop=${manyRes.body.stop} scanned=${manyRes.body.scannedFiles} elapsed=${manyRes.elapsed}ms`);
+    console.log(`\nsummary: complete cold=${cold.elapsed}ms warm=${warm.elapsed}ms tookMs=${warm.body.tookMs} scanned=${warm.body.scannedFiles}; budget stop=${manyRes.body.stop} scanned=${manyRes.body.scannedFiles} elapsed=${manyRes.elapsed}ms, page2 scanned=${manyPage2.body.scannedFiles} elapsed=${manyPage2.elapsed}ms; pagination pages=${pageOne.body.items.length}/${pageTwo.body.items.length}/${pageThree.body.items.length} elapsed=${pageOne.elapsed}/${pageTwo.elapsed}/${pageThree.elapsed}ms`);
   } finally {
     server.kill('SIGKILL');
     await sleep(200);

@@ -1,11 +1,14 @@
 //! Root-scoped global search endpoint (`/_search`, multi-root `/<root>/_search`).
 //!
-//! One request scans the current root on the blocking pool and returns a
-//! bounded JSON result. Only the internal marker `__mirador=search` selects
+//! One request scans one page (up to 50 matching files) of the current root on
+//! the blocking pool and returns a bounded JSON result. A `cursor` returned by
+//! the previous page resumes after it; cursors are stateless and bound to the
+//! query and current root. Only the internal marker `__mirador=search` selects
 //! this handler; otherwise the request falls through to ordinary file
 //! handling, so a real `_search` file or directory keeps its normal behavior.
 //! Query text, snippets and low-level errors are never logged.
 
+mod cursor;
 mod query;
 mod scan;
 mod snippet;
@@ -23,26 +26,29 @@ use super::routing::handle;
 use super::url::{RouteTarget, UrlSpace, resolve_route};
 use super::{AppState, internal_marker};
 
-pub use query::{SearchQueryError, parse_query};
-pub use scan::{ScanHit, ScanLine, ScanOutcome, SearchBudget, StopReason, scan_root};
+pub use cursor::{decode_cursor, encode_cursor};
+pub use query::{SearchQueryError, parse_cursor, parse_query};
+pub use scan::{
+    ScanHit, ScanLine, ScanOutcome, SearchBudget, StopReason, scan_root, scan_root_page,
+};
 
 /// Maximum query length in Unicode scalar values after trimming.
 pub const MAX_QUERY_CHARS: usize = 100;
 /// Maximum bytes of one file read for content matching (2 MiB).
 pub const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
-/// Maximum ordinary files inspected by one scan.
+/// Maximum ordinary files inspected by one page.
 pub const MAX_FILES_SCANNED: usize = 5_000;
-/// Wall-clock budget of one scan in milliseconds.
+/// Wall-clock budget of one page in milliseconds (the skipped prefix is free).
 pub const TIME_BUDGET_MS: u64 = 3_000;
-/// Maximum matching files returned.
+/// Maximum matching files returned per page (fixed page size).
 pub const MAX_RESULT_FILES: usize = 50;
 /// Maximum matched lines returned per file.
 pub const MAX_LINES_PER_FILE: usize = 3;
 /// Maximum characters in a matched-line snippet window.
 pub const SNIPPET_CHARS: usize = 240;
 
-/// Root-scoped internal search endpoint. HEAD validates the query, then
-/// returns the JSON headers with `Content-Length: 0` and an empty body
+/// Root-scoped internal search endpoint. HEAD validates the query and cursor,
+/// then returns the JSON headers with `Content-Length: 0` and an empty body
 /// without starting a scan; other methods are rejected by the axum method
 /// router before reaching this handler.
 pub(super) async fn search(
@@ -71,13 +77,19 @@ pub(super) async fn search(
     let is_head = method == Method::HEAD;
     let query_text = match parse_query(uri.query()) {
         Ok(text) => text,
-        Err(error) => {
-            return if is_head {
-                json_head_response(StatusCode::BAD_REQUEST)
-            } else {
-                json_response(StatusCode::BAD_REQUEST, json!({ "error": error.code() }))
-            };
-        }
+        Err(error) => return search_error(is_head, error),
+    };
+    let cursor_token = match parse_cursor(uri.query()) {
+        Ok(token) => token,
+        Err(error) => return search_error(is_head, error),
+    };
+    let root_prefix = root.urls.mount_prefix().to_string();
+    let resume_entries = match cursor_token {
+        None => 0,
+        Some(token) => match decode_cursor(&token, &query_text, &root_prefix) {
+            Some(skip) => skip,
+            None => return search_error(is_head, SearchQueryError::InvalidCursor),
+        },
     };
     if is_head {
         return json_head_response(StatusCode::OK);
@@ -85,8 +97,13 @@ pub(super) async fn search(
     let root_path = root.entry.path.clone();
     let urls = root.urls.clone();
     let budget = SearchBudget::default();
-    match tokio::task::spawn_blocking(move || scan_root(&root_path, &query_text, &budget)).await {
-        Ok(outcome) => search_response(outcome, &urls),
+    let scan_query = query_text.clone();
+    match tokio::task::spawn_blocking(move || {
+        scan_root_page(&root_path, &scan_query, &budget, resume_entries)
+    })
+    .await
+    {
+        Ok(outcome) => search_response(outcome, &urls, &query_text, &root_prefix),
         Err(_) => {
             // Never log the query, matched content or the join error text.
             eprintln!("search: 扫描任务失败");
@@ -98,7 +115,21 @@ pub(super) async fn search(
     }
 }
 
-fn search_response(outcome: ScanOutcome, urls: &UrlSpace) -> Response {
+/// JSON error envelope; HEAD keeps the JSON headers with `Content-Length: 0`.
+fn search_error(is_head: bool, error: SearchQueryError) -> Response {
+    if is_head {
+        json_head_response(StatusCode::BAD_REQUEST)
+    } else {
+        json_response(StatusCode::BAD_REQUEST, json!({ "error": error.code() }))
+    }
+}
+
+fn search_response(
+    outcome: ScanOutcome,
+    urls: &UrlSpace,
+    query: &str,
+    root_prefix: &str,
+) -> Response {
     let mut items = Vec::new();
     for hit in outcome.items {
         // Results come from ordinary files under the current root; validate
@@ -143,12 +174,17 @@ fn search_response(outcome: ScanOutcome, urls: &UrlSpace) -> Response {
             "lines": lines,
         }));
     }
+    let next_cursor = outcome
+        .next_skip
+        .map(|skip| encode_cursor(query, root_prefix, skip));
     json_response(
         StatusCode::OK,
         json!({
             "items": items,
             "partial": outcome.partial,
             "stop": outcome.stop.as_str(),
+            "hasMore": next_cursor.is_some(),
+            "nextCursor": next_cursor,
             "scannedFiles": outcome.scanned_files,
             "tookMs": outcome.took_ms,
         }),

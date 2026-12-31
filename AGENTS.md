@@ -26,13 +26,13 @@
    - goal 处于 active 时，**不要提出或停在需要人工审核/确认才能继续的问题上**（包括 `ask_user_question`、把审核清单留给自动续跑）；不要让 goal 在等待用户期间保持 active。
    - 若用户强制在带审核门禁的任务上开启 goal，或执行中不可避免遇到人工审核节点：先暂停 goal（`paused`/disarmed，或按用户要求退出 goal），再提交审核并等待用户明确回复；得到回复前不得继续自动执行或恢复 goal。
 
-10. **索引预检（开发/调查前必须，不可跳过）**：任何代码/测试/规范改动或行为调查前，先运行 `node tools/arch-index/preflight.mjs --feature <ID> --query "<英文/代码关键词>" --path <已知文件/符号>`（见下「索引辅助开发」，`--path` 可重复）；它依次跑 `query.mjs feature`、`ccc search`、`query.mjs impact` 并把使用记录写入 `.logs/workflow-usage.log`。然后只读候选文件；精确影响面用 `query.mjs impact|rdeps|refs|symbol`；精确字面量/文档/测试文本用 `rg`。**不得跳过预检直接用 grep/通读全仓**；`ccc search` 只做候选召回（当前英文 embedding，中文查询不可用），不要求每次命中。报告/CHANGELOG 的「流程」必须写明本次 feature/query/impact 查询及结论（或 preflight 日志），未记录视为未按流程完成。`dev-fast.sh`/`run-all.sh` 只做验证，不替代预检。若再出现“没触发”，优先把预检接入本地脚本/钩子强制，而不是靠提醒。
+10. **索引预检（开发/调查前必须，不可跳过）**：任何代码/测试/规范改动或行为调查前，先运行 `node tools/arch-index/preflight.mjs --feature <ID> --query "<英文/代码关键词>" --path <已知文件/符号>`（见下「索引辅助开发」，`--path` 可重复）；它依次跑 `query.mjs feature`、`ccc search`、`query.mjs impact` 并把使用记录写入 `.logs/workflow-usage.log`。然后只读候选文件；精确影响面用 `query.mjs impact|rdeps|refs|symbol`；精确字面量/文档/测试文本用 `rg`。**不得跳过预检直接用 grep/通读全仓**；`ccc search` 只做候选召回（当前英文 embedding，中文查询不可用），不要求每次命中；feature/impact 已给出候选或 ccc 噪声大时加 `--no-ccc` 跳过（日志记录 skipped，不静默跳过）。报告/CHANGELOG 的「流程」必须写明本次 feature/query/impact 查询及结论（或 preflight 日志），未记录视为未按流程完成。`dev-fast.sh`/`run-all.sh` 只做验证，不替代预检。若再出现“没触发”，优先把预检接入本地脚本/钩子强制，而不是靠提醒。
 
 提交信息与文档用中文，提交前缀 `feat:`/`fix:`/`docs:`/`refactor:`/`style:`/`test:`/`chore:`。
 
 ## 索引辅助开发（改动/调查前必须预检，见 `tools/arch-index/README.md`）
 
-- **开工第一条命令**：`node tools/arch-index/preflight.mjs --feature <ID> --query "<英文/代码关键词>" --path <已知文件|符号>`（`--path` 可重复）；它自动跑 `feature` + `ccc search` + `impact` 并写入 `.logs/workflow-usage.log`。不确定落点时至少先 `--query` 或 `feature`/`impact`，不要先 grep/通读。
+- **开工第一条命令**：`node tools/arch-index/preflight.mjs --feature <ID> --query "<英文/代码关键词>" --path <已知文件|符号>`（`--path` 可重复）；它自动跑 `feature` + `ccc search` + `impact` 并写入 `.logs/workflow-usage.log`；已知落点或 feature/impact 已给候选时可加 `--no-ccc`（日志记录 skipped）。不确定落点时至少先 `--query` 或 `feature`/`impact`，不要先 grep/通读。
 - 三层分工：CocoIndex（**只索引生产/工具代码**，英文/代码关键词 → 候选文件）→ SCIP/关系库（精确定义、引用、影响面，含测试）→ 功能关系表（功能点 ↔ 规范/夹具/单测/集成）。`docs/`、`tests/`、夹具 README **不进 CocoIndex**。
 - 本地持久化：`.cocoindex_code/`（已 gitignore）保存 CocoIndex 语义索引、`rust.scip`/`web.scip` 与 `architecture.db`；生成物不入库，工具与配置模板在 `tools/arch-index/`。
 - 开始改动前（不要凭记忆猜、不要先通读全仓）：需求 → `node tools/arch-index/query.mjs feature <ID>` 拿规范/夹具/测试/源文件；不知道落点时 `ccc search "<英文/代码关键词>" --limit 5`（当前英文 embedding，**中文查询不可用**；必要时 `--path`/`--lang`）；已知文件/符号 → `query.mjs impact|rdeps|refs|symbol`；精确字面量/文档/测试文本 → `rg`（ripgrep，本机已装；缺失时用 `grep -rn`）。只读候选文件。
@@ -42,7 +42,7 @@
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、94 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1660 分支行、94 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、94 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1663 分支行、94 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -72,7 +72,7 @@
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
-- **当前基线（截至 2026-12-31 BRW-10 全局搜索实现（服务端 + 前端 + 浏览器集成；Markdown 内容行定位到源码页）+ 索引工具链（CocoIndex 只索引生产代码）与开发流程提速；全量验收；索引流程复盘修正见报告第 7 节、Markdown 定位调整见第 8 节）**：Rust **645 passed / 0 failed / 1 ignored**；**94 features / 10621 assertions**；**1660** 分支行；**2782** 文档链接（`node tests/check-doc-links.mjs`；全量运行时刻 2776，索引工作流复盘/证据更新后为 2782）；源码契约 **69** 项；代码规模 生产 **204** 文件 / 测试 **294** 文件 / 生产函数 **2460**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 **198s**（Markdown 内容行定位调整后），功能集成 171s；此前 191s；前端实现前 4 并发 187s；本批次另有 212s 首次全绿、1 次 SET-07 偶发失败与 1 次 BRW-10 源码页导航等待失败后修复复跑，见报告第 8 节）。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **当前基线（截至 2026-12-31 BRW-10 全局搜索分页（每页 50 命中文件、无状态游标、自动+按钮加载更多）与流程/工具链改进；全量验收；此前全局搜索与 Markdown 定位、索引复盘见 `docs/testing/reports/2026-12-31-global-search.md` 第 7–8 节，分页见 `2026-12-31-global-search-pagination.md`）**：Rust **650 passed / 0 failed / 1 ignored**；**94 features / 10656 assertions**；**1663** 分支行；**2870** 文档链接（`node tests/check-doc-links.mjs`；全量运行时刻 2856）；源码契约 **69** 项；代码规模 生产 **205** 文件 / 测试 **295** 文件 / 生产函数 **2484**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 **200s**（分页批次；功能集成 171.6s；此前 198s、191s）；分页批次另有首跑 222s 日志尾部截断（测试本身 0 失败，`run-feature.mjs` 退出刷写修复后复跑 200s 完整）与中间 609s 慢退出验证，见分页报告 §4.4）。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 

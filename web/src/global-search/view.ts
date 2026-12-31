@@ -23,6 +23,8 @@ export interface SearchResponse {
   items: SearchItem[];
   partial: boolean;
   stop: string;
+  hasMore: boolean;
+  nextCursor: string | null;
   scannedFiles: number;
   tookMs: number;
 }
@@ -35,6 +37,20 @@ export interface SearchShell {
   foot: HTMLDivElement;
 }
 
+/** Rendered results: appended pages mutate this view in place. */
+export interface ResultsView {
+  /** Every option in DOM order; IDs are `gs-opt-<n>` and never renumbered. */
+  options: HTMLAnchorElement[];
+  body: HTMLDivElement;
+  list: HTMLDivElement;
+  summary: HTMLParagraphElement;
+  moreWrap: HTMLDivElement;
+  moreStatus: HTMLSpanElement;
+  moreButton: HTMLButtonElement;
+}
+
+export type LoadMoreState = 'more' | 'loading' | 'error' | 'none';
+
 export const SEARCH_COPY = {
   title: '搜索',
   close: '关闭搜索',
@@ -42,12 +58,17 @@ export const SEARCH_COPY = {
   scope: '当前目录 · 跳过隐藏/生成目录、二进制、超大文件与压缩包内部',
   empty: '输入关键词，搜索文件名和文件内容。',
   loading: '正在搜索…',
+  loadingMore: '正在加载更多…',
   noResults: '没有找到匹配的文件或内容。',
-  partialNote: '搜索范围较大。请换一个更具体的关键词。',
   failure: '搜索失败，请重试。',
   retry: '重试',
+  loadMore: '加载更多',
+  loadMoreError: '加载更多失败，请重试',
   more: '仅显示前 3 行',
   keyboardHint: '↑↓ 选择 · Enter 打开 · Esc 关闭',
+  summaryFound: (count: number) => `找到 ${count} 个文件`,
+  summaryShowing: (count: number) => `已显示 ${count} 个文件`,
+  summaryAll: (count: number) => `已显示全部 ${count} 个文件`,
 } as const;
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -243,35 +264,133 @@ export function renderFailure(shell: SearchShell): void {
   state.appendChild(retry);
 }
 
+function summaryText(hasMore: boolean, totalLoaded: number, paginated: boolean): string {
+  if (hasMore) return SEARCH_COPY.summaryShowing(totalLoaded);
+  return paginated ? SEARCH_COPY.summaryAll(totalLoaded) : SEARCH_COPY.summaryFound(totalLoaded);
+}
+
+function makeOption(
+  view: ResultsView,
+  href: string,
+  label: string,
+  className: string,
+): HTMLAnchorElement {
+  const link = el('a', className);
+  // IDs follow the DOM/option order across appended pages and are never reused.
+  link.id = `gs-opt-${view.options.length + 1}`;
+  link.setAttribute('role', 'option');
+  link.setAttribute('href', href);
+  link.setAttribute('aria-label', label);
+  link.setAttribute('aria-selected', 'false');
+  link.setAttribute('data-loading-scene', 'generic');
+  view.options.push(link);
+  return link;
+}
+
+function buildGroup(view: ResultsView, item: SearchItem, queryLower: string): HTMLDivElement {
+  const group = el('div', 'gs-group');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', item.path);
+  const header = makeOption(view, item.href, `打开 ${item.path}`, 'gs-item gs-file');
+  header.appendChild(icon('draft', 'gs-file-icon'));
+  const path = el('span', 'gs-file-path');
+  appendHighlighted(path, item.path, queryLower);
+  header.appendChild(path);
+  if (item.lineCount > 0) {
+    const count = el('span', 'gs-file-count', `${item.lineCount} 行`);
+    count.setAttribute('aria-hidden', 'true');
+    header.appendChild(count);
+  }
+  group.appendChild(header);
+  for (const line of item.lines) {
+    const row = makeOption(
+      view,
+      line.href,
+      `打开 ${item.path} 第 ${line.line} 行`,
+      'gs-item gs-line',
+    );
+    const number = el('span', 'gs-line-no', String(line.line));
+    number.setAttribute('aria-hidden', 'true');
+    row.appendChild(number);
+    const text = el('span', 'gs-line-text');
+    appendHighlighted(text, line.text, queryLower);
+    row.appendChild(text);
+    group.appendChild(row);
+  }
+  if (item.lineCount > 3) group.appendChild(el('p', 'gs-more', SEARCH_COPY.more));
+  return group;
+}
+
+/** Append one page's groups (path matches first, then content matches). */
+function appendSections(view: ResultsView, items: SearchItem[], queryLower: string): void {
+  const pathItems = items.filter((item) => item.pathMatch);
+  const contentItems = items.filter((item) => !item.pathMatch);
+  for (const sectionItems of [pathItems, contentItems]) {
+    if (sectionItems.length === 0) continue;
+    const section = el('div', 'gs-section');
+    section.setAttribute('role', 'presentation');
+    // Pages are appended whole (path section, then content section) so DOM
+    // order and option IDs stay in page order; the kind lets CSS avoid a
+    // duplicate divider between same-kind sections of adjacent pages.
+    section.setAttribute('data-gs-section', sectionItems === pathItems ? 'path' : 'content');
+    for (const item of sectionItems) section.appendChild(buildGroup(view, item, queryLower));
+    view.list.appendChild(section);
+  }
+}
+
+/**
+ * Load-more footer state. The footer is a sibling after the listbox (never an
+ * option), so the listbox keeps only options/groups; its status region
+ * announces loading/failure. While loading, the button stays visible but
+ * disabled; callers move focus off the footer before entering that state so
+ * disabling the button cannot drop focus.
+ */
+export function setLoadMoreState(view: ResultsView, state: LoadMoreState): void {
+  const { body, moreWrap, moreStatus, moreButton } = view;
+  moreWrap.hidden = state === 'none';
+  // ARIA boolean attributes need the literal value "true" (an empty
+  // attribute value would read as false); remove it in every other state.
+  if (state === 'loading') body.setAttribute('aria-busy', 'true');
+  else body.removeAttribute('aria-busy');
+  moreStatus.replaceChildren();
+  moreStatus.hidden = state === 'more' || state === 'none';
+  moreButton.hidden = state === 'none';
+  moreButton.disabled = state === 'loading';
+  if (state === 'more') {
+    moreButton.textContent = SEARCH_COPY.loadMore;
+  } else if (state === 'loading') {
+    moreButton.textContent = SEARCH_COPY.loadMore;
+    const spinner = el('span', 'gs-spinner gs-more-spinner');
+    spinner.setAttribute('aria-hidden', 'true');
+    moreStatus.appendChild(spinner);
+    moreStatus.appendChild(document.createTextNode(SEARCH_COPY.loadingMore));
+  } else if (state === 'error') {
+    moreStatus.appendChild(icon('error', 'gs-more-icon'));
+    moreStatus.appendChild(document.createTextNode(SEARCH_COPY.loadMoreError));
+    moreButton.textContent = SEARCH_COPY.retry;
+  }
+}
+
+/**
+ * Render the first page of results and the load-more footer. The summary says
+ * 找到 N 个文件 when this page completes the walk and 已显示 N 个文件 while
+ * more pages remain.
+ */
 export function renderResults(
   shell: SearchShell,
   items: SearchItem[],
-  partial: boolean,
   query: string,
-): { options: HTMLAnchorElement[] } {
-  if (items.length === 0) {
-    renderNoResults(shell);
-    return { options: [] };
-  }
+  options: { hasMore: boolean; totalLoaded: number },
+): ResultsView {
   const queryLower = query.toLowerCase();
   shell.results.replaceChildren();
   shell.results.removeAttribute('aria-busy');
-  shell.results.setAttribute('data-state', partial ? 'partial' : 'results');
-  const options: HTMLAnchorElement[] = [];
+  shell.results.setAttribute('data-state', 'results');
   const status = el('div', 'gs-status');
-  const summaryText = partial
-    ? `显示 ${items.length} 个文件，结果可能不完整`
-    : `找到 ${items.length} 个文件`;
-  const summary = el('p', 'gs-summary', summaryText);
+  const summary = el('p', 'gs-summary', summaryText(options.hasMore, options.totalLoaded, false));
   summary.setAttribute('role', 'status');
   summary.setAttribute('aria-live', 'polite');
   status.appendChild(summary);
-  if (partial) {
-    const notice = el('p', 'gs-notice');
-    notice.appendChild(icon('info'));
-    notice.appendChild(el('span', 'gs-notice-text', SEARCH_COPY.partialNote));
-    status.appendChild(notice);
-  }
   shell.results.appendChild(status);
 
   const body = el('div', 'gs-body');
@@ -280,66 +399,43 @@ export function renderResults(
   body.setAttribute('aria-labelledby', 'gs-title');
   const list = el('div', 'gs-list');
   list.setAttribute('role', 'presentation');
-
-  const makeOption = (href: string, label: string, className: string): HTMLAnchorElement => {
-    const link = el('a', className);
-    link.id = `gs-opt-${options.length + 1}`;
-    link.setAttribute('role', 'option');
-    link.setAttribute('href', href);
-    link.setAttribute('aria-label', label);
-    link.setAttribute('aria-selected', 'false');
-    link.setAttribute('data-loading-scene', 'generic');
-    options.push(link);
-    return link;
-  };
-
-  const buildGroup = (item: SearchItem): HTMLDivElement => {
-    const group = el('div', 'gs-group');
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', item.path);
-    const header = makeOption(item.href, `打开 ${item.path}`, 'gs-item gs-file');
-    header.appendChild(icon('draft', 'gs-file-icon'));
-    const path = el('span', 'gs-file-path');
-    appendHighlighted(path, item.path, queryLower);
-    header.appendChild(path);
-    if (item.lineCount > 0) {
-      const count = el('span', 'gs-file-count', `${item.lineCount} 行`);
-      count.setAttribute('aria-hidden', 'true');
-      header.appendChild(count);
-    }
-    group.appendChild(header);
-    for (const line of item.lines) {
-      const row = makeOption(
-        line.href,
-        `打开 ${item.path} 第 ${line.line} 行`,
-        'gs-item gs-line',
-      );
-      const number = el('span', 'gs-line-no', String(line.line));
-      number.setAttribute('aria-hidden', 'true');
-      row.appendChild(number);
-      const text = el('span', 'gs-line-text');
-      appendHighlighted(text, line.text, queryLower);
-      row.appendChild(text);
-      group.appendChild(row);
-    }
-    if (item.lineCount > 3) group.appendChild(el('p', 'gs-more', SEARCH_COPY.more));
-    return group;
-  };
-
-  const pathItems = items.filter((item) => item.pathMatch);
-  const contentItems = items.filter((item) => !item.pathMatch);
-  for (const sectionItems of [pathItems, contentItems]) {
-    if (sectionItems.length === 0) continue;
-    const section = el('div', 'gs-section');
-    section.setAttribute('role', 'presentation');
-    for (const item of sectionItems) section.appendChild(buildGroup(item));
-    list.appendChild(section);
-  }
   body.appendChild(list);
   shell.results.appendChild(body);
+
+  const moreWrap = el('div', 'gs-more-wrap');
+  const moreStatus = el('span', 'gs-more-status');
+  moreStatus.setAttribute('data-gs-more-status', '');
+  moreStatus.setAttribute('role', 'status');
+  moreStatus.setAttribute('aria-live', 'polite');
+  moreStatus.hidden = true;
+  const moreButton = el('button', 'action gs-more-btn');
+  moreButton.type = 'button';
+  moreButton.setAttribute('data-gs-more', '');
+  moreButton.textContent = SEARCH_COPY.loadMore;
+  moreWrap.appendChild(moreStatus);
+  moreWrap.appendChild(moreButton);
+  shell.results.appendChild(moreWrap);
+
+  const view: ResultsView = { options: [], body, list, summary, moreWrap, moreStatus, moreButton };
+  appendSections(view, items, queryLower);
+  setLoadMoreState(view, options.hasMore ? 'more' : 'none');
   shell.foot.hidden = false;
   shell.input.setAttribute('aria-expanded', 'true');
-  return { options };
+  return view;
+}
+
+/**
+ * Append one more page in place and update the summary. Existing nodes, option
+ * IDs, selection and scroll position are left untouched.
+ */
+export function appendResults(
+  view: ResultsView,
+  items: SearchItem[],
+  query: string,
+  options: { hasMore: boolean; paginated: boolean; totalLoaded: number },
+): void {
+  if (items.length > 0) appendSections(view, items, query.toLowerCase());
+  view.summary.textContent = summaryText(options.hasMore, options.totalLoaded, options.paginated);
 }
 
 export function isSearchResponse(value: unknown): value is SearchResponse {
@@ -347,6 +443,14 @@ export function isSearchResponse(value: unknown): value is SearchResponse {
   const data = value as Record<string, unknown>;
   if (!Array.isArray(data.items) || typeof data.partial !== 'boolean') return false;
   if (typeof data.stop !== 'string' || typeof data.scannedFiles !== 'number' || typeof data.tookMs !== 'number') {
+    return false;
+  }
+  // Pagination fields are mandatory: hasMore must name the next cursor, and a
+  // terminal page must carry null (a malformed response fails the search).
+  if (typeof data.hasMore !== 'boolean') return false;
+  if (data.hasMore) {
+    if (typeof data.nextCursor !== 'string' || data.nextCursor.length === 0) return false;
+  } else if (data.nextCursor !== null) {
     return false;
   }
   for (const raw of data.items) {
