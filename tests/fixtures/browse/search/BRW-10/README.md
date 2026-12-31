@@ -17,3 +17,5 @@ node tests/perf-search.mjs   # 含 120 文件三页与 5,200 文件预算续页�
 ```
 
 规范见 [`docs/features/browse/search/BRW-10.md`](../../../../../docs/features/browse/search/BRW-10.md)。
+
+内容行链接（2027-01-01）带首次命中字符范围 `#L<n>C<start>-<end>`（1 基含首尾、显示物理行含前导空白）；静态小文件覆盖短行，前导空白/Unicode/CRLF/5000 字符长行由单元测试动态生成。

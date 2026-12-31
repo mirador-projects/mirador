@@ -332,7 +332,7 @@ async fn scope_http_returns_scoped_items_and_binds_cursors_to_scope_and_root() {
     assert_eq!(default_json["items"][0]["href"], "/");
     assert_eq!(
         default_json["items"][1]["lines"][0]["href"],
-        "/docs/guide.md?raw=1#L1"
+        "/docs/guide.md?raw=1#L1C1-6"
     );
 
     // Name scope: file and directory rows in global rank order; both hrefs
@@ -373,7 +373,7 @@ async fn scope_http_returns_scoped_items_and_binds_cursors_to_scope_and_root() {
     assert_eq!(content_json["items"][0]["lineCount"], 1);
     assert_eq!(
         content_json["items"][0]["lines"][0]["href"],
-        "/docs/guide.md?raw=1#L1"
+        "/docs/guide.md?raw=1#L1C1-6"
     );
 
     // Invalid scope is a JSON 400 with the documented error code; HEAD keeps

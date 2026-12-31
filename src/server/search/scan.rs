@@ -73,6 +73,10 @@ pub struct ScanLine {
     /// Physical line number, 1-based.
     pub line: usize,
     pub text: String,
+    /// First match char span in the displayed physical line (0-based, end
+    /// exclusive), including whitespace trimmed from the start before matching.
+    pub match_start: usize,
+    pub match_end: usize,
 }
 
 /// One matching file, in final response order.
@@ -511,15 +515,22 @@ fn scan_content(content: &str, query_lower: &str) -> (usize, Vec<ScanLine>) {
     let mut line_count = 0usize;
     let mut lines = Vec::new();
     for (index, raw) in content.split('\n').enumerate() {
-        let line = raw.strip_suffix('\r').unwrap_or(raw).trim();
+        let display = raw.strip_suffix('\r').unwrap_or(raw);
+        let line = display.trim();
         if !snippet::matches(line, query_lower) {
             continue;
         }
         line_count += 1;
         if lines.len() < MAX_LINES_PER_FILE {
+            // Offsets in the displayed line: add back whitespace trimmed from
+            // the start so a source-page highlight lands on the real match.
+            let lead = display.chars().count() - display.trim_start().chars().count();
+            let snip = snippet::snippet(line, query_lower);
             lines.push(ScanLine {
                 line: index + 1,
-                text: snippet::snippet(line, query_lower),
+                text: snip.text,
+                match_start: lead + snip.match_start,
+                match_end: lead + snip.match_end,
             });
         }
     }

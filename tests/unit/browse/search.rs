@@ -364,7 +364,7 @@ mod brw_10_global_search {
         let real = item(&json, "_search");
         assert_eq!(real["href"], "/");
         assert_eq!(real["pathMatch"], false);
-        assert_eq!(real["lines"][0]["href"], "/_search#L1");
+        assert_eq!(real["lines"][0]["href"], "/_search#L1C25-35");
         assert_eq!(
             reply.header("content-type"),
             "application/json; charset=utf-8"
@@ -497,7 +497,10 @@ mod brw_10_global_search {
         assert_eq!(item_paths(&json), vec!["alpha.md"]);
         let alpha_item = item(&json, "alpha.md");
         assert_eq!(alpha_item["href"], "/alpha/");
-        assert_eq!(alpha_item["lines"][0]["href"], "/alpha/alpha.md?raw=1#L3");
+        assert_eq!(
+            alpha_item["lines"][0]["href"],
+            "/alpha/alpha.md?raw=1#L3C1-12"
+        );
         assert_eq!(json["items"][0]["path"], "alpha.md");
 
         let reply = get(&router, &prefix_search_uri("/beta/", "beta_needle")).await;
@@ -515,7 +518,7 @@ mod brw_10_global_search {
         assert_eq!(note["href"], format!("{prefix}guide/"));
         assert_eq!(
             note["lines"][0]["href"],
-            format!("{prefix}guide/note.md?raw=1#L3")
+            format!("{prefix}guide/note.md?raw=1#L3C1-12")
         );
 
         // Origin-level `/_search` is not an endpoint in multi-root profiles.
@@ -1214,6 +1217,36 @@ mod brw_10_global_search {
     }
 
     #[tokio::test]
+    async fn content_line_hrefs_carry_the_first_match_char_range_in_the_displayed_line() {
+        let fixture = Fixture::new("root");
+        fixture.write("indented.txt", "   needle starts here\n");
+        fixture.write("unicode.txt", "前缀 needle 后缀\n");
+        fixture.write("crlf.txt", "a needle b\r\n");
+        let long = format!("{}needle{}", "x".repeat(5000), "y".repeat(5000));
+        fixture.write("long.txt", &format!("{long}\n"));
+        let router = search_app(fixture.root());
+        let reply = get(&router, &search_uri("needle")).await;
+        assert_eq!(reply.status, StatusCode::OK);
+        let json = reply.json();
+        let href = |path: &str| {
+            item(&json, path)["lines"][0]["href"]
+                .as_str()
+                .expect("href")
+                .to_string()
+        };
+        // 1-based inclusive char columns in the displayed line; leading
+        // whitespace counts and soft-wrap-sized lines use the same form.
+        assert_eq!(href("indented.txt"), "/indented.txt#L1C4-9");
+        assert_eq!(href("unicode.txt"), "/unicode.txt#L1C4-9");
+        assert_eq!(href("crlf.txt"), "/crlf.txt#L1C3-8");
+        assert_eq!(href("long.txt"), "/long.txt#L1C5001-5006");
+        assert_eq!(
+            item(&json, "indented.txt")["lines"][0]["text"],
+            "needle starts here"
+        );
+    }
+
+    #[tokio::test]
     async fn hrefs_encode_paths_and_choose_raw_line_links_by_file_class() {
         let fixture = Fixture::new("root");
         fixture.write("docs/Guide.md", "# Guide\n\nneedle in markdown\n");
@@ -1263,7 +1296,7 @@ mod brw_10_global_search {
         assert_eq!(markdown["lineCount"], 1);
         assert_eq!(markdown["lines"][0]["line"], 3);
         assert_eq!(markdown["lines"][0]["text"], "needle in markdown");
-        assert_eq!(markdown["lines"][0]["href"], "/docs/Guide.md?raw=1#L3");
+        assert_eq!(markdown["lines"][0]["href"], "/docs/Guide.md?raw=1#L3C1-6");
         let mut line_keys = markdown["lines"][0]
             .as_object()
             .expect("line object")
@@ -1287,27 +1320,27 @@ mod brw_10_global_search {
 
         let html = item(&json, "page.html");
         assert_eq!(html["href"], "/");
-        assert_eq!(html["lines"][0]["href"], "/page.html?raw=1#L2");
+        assert_eq!(html["lines"][0]["href"], "/page.html?raw=1#L2C4-9");
         let xhtml = item(&json, "page.xhtml");
         assert_eq!(xhtml["href"], "/");
-        assert_eq!(xhtml["lines"][0]["href"], "/page.xhtml?raw=1#L2");
+        assert_eq!(xhtml["lines"][0]["href"], "/page.xhtml?raw=1#L2C6-11");
         let text = item(&json, "plain.txt");
         assert_eq!(text["href"], "/");
-        assert_eq!(text["lines"][0]["href"], "/plain.txt#L1");
+        assert_eq!(text["lines"][0]["href"], "/plain.txt#L1C1-6");
 
         let unicode_rel = "中文 目录/note file.txt";
         let unicode = item(&json, unicode_rel);
         assert_eq!(unicode["href"], format!("{}/", url_path("中文 目录")));
         assert_eq!(
             unicode["lines"][0]["href"],
-            format!("{}#L1", url_path(unicode_rel))
+            format!("{}#L1C1-6", url_path(unicode_rel))
         );
         let weird_rel = "weird #%name.md";
         let weird = item(&json, weird_rel);
         assert_eq!(weird["href"], "/");
         assert_eq!(
             weird["lines"][0]["href"],
-            format!("{}?raw=1#L1", url_path(weird_rel))
+            format!("{}?raw=1#L1C1-6", url_path(weird_rel))
         );
         assert!(weird["href"].as_str().expect("href").starts_with('/'));
         assert!(!weird["href"].as_str().expect("href").contains('#'));
@@ -1316,7 +1349,7 @@ mod brw_10_global_search {
         assert_eq!(many["lineCount"], 5);
         assert_eq!(line_numbers(many), vec![1, 3, 5, 7, 9]);
         assert_eq!(many["lines"].as_array().expect("lines").len(), 5);
-        assert_eq!(many["lines"][4]["href"], "/many.html?raw=1#L9");
+        assert_eq!(many["lines"][4]["href"], "/many.html?raw=1#L9C1-6");
         for entry in json["items"].as_array().expect("items") {
             let href = entry["href"].as_str().expect("item href");
             assert!(href.starts_with('/'), "{href}");

@@ -18,3 +18,5 @@
 - `soft.rs`：首行 >4096 字符且含跨行块注释，用于软换行拆行与 hljs span 闭合重开。
 - `emphasis.md`：按行高亮 Markdown 的对照样例。
 - 测试期临时生成：`chunk.txt`、`exact500.txt`、`lines499.txt`、`lines500-nonl.txt`、`large450.txt`、`smallmany.txt`、`exact256k.txt`、`exact256k-plus.txt`、`idle-big.rs`、`worker-big.rs`、`tall.txt` 等。
+
+行目标范围/超高行降级（2027-01-01）：`_view-src02.mjs` 在临时根生成 `tall.txt`（30,000 字符行）与 `chunk-long.txt`（600 行含 30,000 字符行），验证 `#L<n>C<a>-<b>` 蓝带 + 命中黄底、直接 `#L` 超高行只亮 21px 行号小条、短行/包裹行/分块与 resize 重排。

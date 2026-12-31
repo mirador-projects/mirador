@@ -305,7 +305,18 @@ async function loadMore(session: SearchSession): Promise<void> {
 function startRequest(session: SearchSession, query: string, immediate: boolean): void {
   cancelRequest(session);
   const seq = session.seq;
+  // Keep the panel height while loading so switching scopes or starting a new
+  // search does not collapse the dialog for a moment. The next settled state
+  // (results / no results / empty / failure) clears the temporary min-height.
+  const keepHeight = session.shell.dialog.getBoundingClientRect().height;
   renderLoading(session.shell);
+  if (keepHeight > 0) {
+    const results = session.shell.results;
+    const grow = keepHeight - session.shell.dialog.getBoundingClientRect().height;
+    if (grow > 0) {
+      results.style.minHeight = `${Math.ceil(results.getBoundingClientRect().height + grow)}px`;
+    }
+  }
   const fire = (): void => {
     session.timer = null;
     if (session.closed || active !== session || session.seq !== seq) return;
@@ -458,6 +469,10 @@ function openSearch(): void {
   shell.input.addEventListener('keydown', (event) => onInputKeydown(session, event));
   for (const scope of ['name', 'content'] as const) {
     const button = shell.scopeButtons[scope];
+    // Mouse press on a scope tab must not move focus out of the combobox:
+    // keeping focus avoids the input's focus ring flashing off and back when
+    // the click handler switches scope. Keyboard access is unaffected.
+    button.addEventListener('mousedown', (event) => event.preventDefault());
     button.addEventListener('click', () => switchScope(session, scope));
     button.addEventListener('keydown', (event) => {
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;

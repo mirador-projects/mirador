@@ -271,6 +271,9 @@ export function applyScope(shell: SearchShell, scope: SearchScope): void {
 }
 
 function resetState(shell: SearchShell, kind: string): { body: HTMLDivElement; state: HTMLDivElement } {
+  // A loading state may carry a temporary min-height to keep the panel steady;
+  // every settled state (empty/no-results/failure/results) drops it again.
+  shell.results.style.minHeight = '';
   shell.results.replaceChildren();
   shell.results.removeAttribute('aria-busy');
   shell.results.setAttribute('data-state', kind);
@@ -521,6 +524,7 @@ export function renderResults(
 ): ResultsView {
   const queryLower = query.toLowerCase();
   applyScope(shell, options.scope);
+  shell.results.style.minHeight = '';
   shell.results.replaceChildren();
   shell.results.removeAttribute('aria-busy');
   shell.results.setAttribute('data-state', 'results');

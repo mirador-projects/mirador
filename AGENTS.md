@@ -42,7 +42,7 @@
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、96 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1686 分支行、96 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、96 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1689 分支行、96 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -72,7 +72,7 @@
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：仅文档链接。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
-- **当前基线（截至 2026-12-31 搜索双范围（JetBrains 式「名称 / 内容」；BRW-12：默认名称、无范围提示行、文件/目录都只定位、名称全局排序+偏移分页、内容仅内容命中、v2 scope 游标、all 兼容；此前：搜索范围对齐目录页 + BRW-11 目录名命中、分页交互调整、文件头进目录高亮与展开末尾收起、分页首版、全局搜索与 Markdown 定位、索引复盘见 `docs/testing/reports/2026-12-31-global-search-scopes.md`、`2026-12-31-global-search-scope.md`、`2026-12-31-global-search-pagination.md` §7、§7.7 与 `2026-12-31-global-search.md` 第 7–8 节）与流程/工具链改进；全量验收）**：Rust **661 passed / 0 failed / 1 ignored**；**96 features / 10,735 assertions**；**1686** 分支行；**96** 集成场景；**2993** 文档链接（`node tests/check-doc-links.mjs`；全量运行时刻 2991）；源码契约 **69** 项；代码规模 生产 **205** 文件 / 测试 **302** 文件 / 生产函数 **2509**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 **299s**（搜索双范围批次；功能集成 178.0s）；此前搜索范围对齐+目录名命中 294s、分页复核补充 220s、分页交互调整 192s、首版 200s、198s、191s；分页批次另有首跑 222s 日志尾部截断与中间 609s 慢退出验证，见分页报告 §4.4、§7、§7.7）。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
+- **当前基线（截至 2027-01-01 搜索命中精确跳转 + 切换范围稳定性（统一命中范围 `#L<n>C<a>-<b>`：240 字符蓝带 + 命中黄底 + 滚到命中；短行整行蓝 + 命中黄；直接 `#L` 超高行只亮行号小条；标签 mousedown 不抢焦点 + 加载态保持面板高度；此前：2026-12-31 搜索双范围（JetBrains 式「名称 / 内容」；BRW-12：默认名称、无范围提示行、文件/目录都只定位、名称全局排序+偏移分页、内容仅内容命中、v2 scope 游标、all 兼容；此前：搜索范围对齐目录页 + BRW-11 目录名命中、分页交互调整、文件头进目录高亮与展开末尾收起、分页首版、全局搜索与 Markdown 定位、索引复盘见 `docs/testing/reports/2026-12-31-global-search-scopes.md`、`2026-12-31-global-search-scope.md`、`2026-12-31-global-search-pagination.md` §7、§7.7 与 `2026-12-31-global-search.md` 第 7–8 节）与流程/工具链改进；全量验收）**：Rust **662 passed / 0 failed / 1 ignored**；**96 features / 10,745 assertions**；**1689** 分支行；**96** 集成场景；**3039** 文档链接（`node tests/check-doc-links.mjs`；全量运行时刻 3039）；源码契约 **69** 项；代码规模 生产 **205** 文件 / 测试 **302** 文件 / 生产函数 **2521**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 **228s**（搜索命中定位与切换稳定性批次；功能集成 180.7s）；此前 2026-12-31 搜索双范围 299s（功能集成 178.0s）、搜索范围对齐+目录名命中 294s、分页复核补充 220s、分页交互调整 192s、首版 200s、198s、191s；分页批次另有首跑 222s 日志尾部截断与中间 609s 慢退出验证，见分页报告 §4.4、§7、§7.7）。数字随改动变化，修改测试或文档链接后要同步更新 CHANGELOG、报告与证据。
 
 ## 代码地图（按功能大类）
 
@@ -100,7 +100,7 @@
 - **同源只读边界**：不设 Trust、安全模式或 HTML 第二 origin；HTML/XHTML 与主站同源，脚本可正常运行并调用只读接口。root 与归档根是访问边界：普通文件、软链接、硬链接、归档内链接最终都不能读取边界外的宿主路径。设置页仍使用独立 origin 与会话。详见 SEC-03、SEC-04、SEC-06、SEC-07。
 - **HTML/XHTML**：主 origin 原字节、无外壳/CSP/强制 charset；`?raw=1` 是源码页；`?download=1` 是原字节附件；`?view=1` 无独立语义；归档内同规则；`.mf` 是源码，`.epub` 不是阅读器；SVG 直开始终 sandbox CSP。详见 SEC-06、SEC-07。
 - **内部 URL**：`/settings?__mirador=settings`、`/_format?__mirador=format`、`/_nav?__mirador=nav`、`/_search?__mirador=search`、`/_archive?__mirador=archive`、`/_assets/<name>?__mirador=asset`；无标记/错误标记是普通文件路径，真实文件/目录优先，缺失 404。详见 SEC-05、BRW-10。
-- **目录**：始终列目录，不自动找 `index.html`；缺尾斜杠 301，文件带尾斜杠 404；`rel` 带尾斜杠的约定；固定五列/排序/行操作/空态/返回定位见 BRW-01..06。目录列表与导航树默认显示全部条目（不按隐藏名、`SKIP_DIRS`、`.DS_Store` 过滤；符号链接/FIFO/socket 在列表与导航中按文件行/文件节点显示，导航不展开链接目录；懒加载 `dir=` 只展开真实目录）。全局搜索范围与目录列表一致：隐藏/生成目录纳入；符号链接、特殊条目、归档容器、二进制/媒体/PDF/超大文件仅按路径命中、不读内容；目录名本身也可命中并定位到父目录列表（BRW-10、BRW-11）。搜索前端按「名称 / 内容」双范围（BRW-12）：默认名称（只找名称/路径，文件夹靠前，文件与目录都只定位到父目录并高亮，无行内按钮/无范围提示行）；内容范围只搜文本内容（无目录行/无仅路径项）；`scope=all` 仅 API 兼容；游标 `v2.<scope>.<n>.<checksum>`。
+- **目录**：始终列目录，不自动找 `index.html`；缺尾斜杠 301，文件带尾斜杠 404；`rel` 带尾斜杠的约定；固定五列/排序/行操作/空态/返回定位见 BRW-01..06。目录列表与导航树默认显示全部条目（不按隐藏名、`SKIP_DIRS`、`.DS_Store` 过滤；符号链接/FIFO/socket 在列表与导航中按文件行/文件节点显示，导航不展开链接目录；懒加载 `dir=` 只展开真实目录）。全局搜索范围与目录列表一致：隐藏/生成目录纳入；符号链接、特殊条目、归档容器、二进制/媒体/PDF/超大文件仅按路径命中、不读内容；目录名本身也可命中并定位到父目录列表（BRW-10、BRW-11）。搜索前端按「名称 / 内容」双范围（BRW-12）：默认名称（只找名称/路径，文件夹靠前，文件与目录都只定位到父目录并高亮，无行内按钮/无范围提示行）；内容范围只搜文本内容（无目录行/无仅路径项）；`scope=all` 仅 API 兼容；游标 `v2.<scope>.<n>.<checksum>`。内容行跳转带首次命中范围（`#L<n>C<start>-<end>`）：源码页 240 字符蓝带 + 命中黄底 + 滚到命中（短行整行蓝 + 命中黄）；直接 `#L<n>` 在折行 >2 视口的超高行只亮 21px 行号小条；范围切换时鼠标按下标签不抢焦点、加载态保持面板高度。
 - **源码/大文件**：>256 KB 且 >500 行才按 500 行分块；`--max-preview` 超限只给轻量源码（Markdown 直接源码、HTML 正常渲染而源码页轻量）；高亮每轮空闲只处理一个块、单块 >256K 字符交 Worker（3 秒超时回落纯文本）；`content-visibility` 必须与 `contain-intrinsic-*` 放在 `@supports` 中。详见 SRC-01..04。
 - **压缩包**：虚拟路径第一个真实压缩包段是最外层，按需逐层进入，默认最多 2 层（1–5 可配）；每层独立预算；ZIP/tar/7z；加密密码只经 POST 体、不进入 URL/日志/配置/Cookie（Cookie 只存不透明会话）；相对且不越出归档根的软链接可物化浏览，绝对/越界链接与特殊条目跳过计数，硬链接只指向归档根内已解压普通文件；预算超限统一 `TooLarge`/413 并保留具体上限，内存/解码错误 400，不回显底层 decoder 文本；`.tar.xz` 与 7z 高字典有 128 MiB 解码内存限制；预算必须 >0。详见 ARC-01..06。
 - **编码**：BOM → 无 BOM UTF-16 启发式 → UTF-8 → chardetng；UTF-32 BOM 按二进制；HTML/XHTML 顶层/下载不转码、不强制 charset；非 HTML 文本 raw/下载用检测 charset；标签写“检测编码”。详见 ENC-01..02。

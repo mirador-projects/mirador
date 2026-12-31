@@ -13,14 +13,31 @@ pub(super) fn matches(trimmed_line: &str, query_lower: &str) -> bool {
     trimmed_line.to_lowercase().contains(query_lower)
 }
 
-/// Build the plain-text snippet for a line that matched.
-pub(super) fn snippet(trimmed_line: &str, query_lower: &str) -> String {
+/// Snippet text plus the first match's char span in the trimmed line.
+pub(super) struct Snippet {
+    pub(super) text: String,
+    /// Char offsets of the first match in the trimmed line (end exclusive).
+    pub(super) match_start: usize,
+    pub(super) match_end: usize,
+}
+
+/// Build the plain-text snippet for a line that matched, together with the
+/// first match's char span in the trimmed line.
+pub(super) fn snippet(trimmed_line: &str, query_lower: &str) -> Snippet {
     let total_chars = trimmed_line.chars().count();
     let Some((match_start, match_end)) = first_match_char_span(trimmed_line, query_lower) else {
-        return take_chars(trimmed_line, 0, SNIPPET_CHARS);
+        return Snippet {
+            text: take_chars(trimmed_line, 0, SNIPPET_CHARS),
+            match_start: 0,
+            match_end: 0,
+        };
     };
     if total_chars <= SNIPPET_CHARS {
-        return trimmed_line.to_string();
+        return Snippet {
+            text: trimmed_line.to_string(),
+            match_start,
+            match_end,
+        };
     }
     let match_len = match_end.saturating_sub(match_start);
     let center = match_start + match_len / 2;
@@ -37,7 +54,11 @@ pub(super) fn snippet(trimmed_line: &str, query_lower: &str) -> String {
     if end < total_chars {
         out.push('…');
     }
-    out
+    Snippet {
+        text: out,
+        match_start,
+        match_end,
+    }
 }
 
 fn take_chars(text: &str, skip: usize, take: usize) -> String {

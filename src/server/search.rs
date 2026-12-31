@@ -233,10 +233,19 @@ fn search_response(
             hit.lines
                 .iter()
                 .map(|line| {
-                    let anchor = if source_view {
-                        format!("?raw=1#L{}", line.line)
+                    // Content-line links carry the first match's 1-based
+                    // inclusive char range in the displayed line
+                    // (`#L<n>C<start>-<end>`) so the source page can reveal the
+                    // exact match; plain `#L<n>` links stay line-only.
+                    let range = if line.match_end > line.match_start {
+                        format!("C{}-{}", line.match_start + 1, line.match_end)
                     } else {
-                        format!("#L{}", line.line)
+                        String::new()
+                    };
+                    let anchor = if source_view {
+                        format!("?raw=1#L{}{}", line.line, range)
+                    } else {
+                        format!("#L{}{}", line.line, range)
                     };
                     json!({
                         "line": line.line,

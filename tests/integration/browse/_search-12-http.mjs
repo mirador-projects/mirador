@@ -37,13 +37,13 @@ export async function runBrw12Http(t, ctx) {
     // Name scope matches paths only; content scope matches content only.
     const nameContentWord = parse(await rawRequest(server, searchPath('内容关键词', 'name')));
     const contentWord = parse(await rawRequest(server, searchPath('内容关键词', 'content')));
-    t.eq('BRW-12 a content-only word finds nothing in name scope but finds the file in content scope', [pathsOf(nameContentWord), nameContentWord.stop, pathsOf(contentWord), kindsOf(contentWord), contentWord.items[0].lineCount, contentWord.items[0].lines[0].text, contentWord.items[0].lines[0].href], [[], 'complete', ['docs/guide.md'], ['file'], 1, '内容关键词在这里。', '/docs/guide.md?raw=1#L1']);
+    t.eq('BRW-12 a content-only word finds nothing in name scope but finds the file in content scope', [pathsOf(nameContentWord), nameContentWord.stop, pathsOf(contentWord), kindsOf(contentWord), contentWord.items[0].lineCount, contentWord.items[0].lines[0].text, contentWord.items[0].lines[0].href], [[], 'complete', ['docs/guide.md'], ['file'], 1, '内容关键词在这里。', '/docs/guide.md?raw=1#L1C1-5']);
 
     // Content scope: only content hits (no dirs, no path-only files), ordered by path.
     const content = parse(await rawRequest(server, searchPath('fixture', 'content')));
     t.eq('BRW-12 content scope returns only files with matched content lines, ordered by path', [pathsOf(content), kindsOf(content), content.items.every((item) => item.lineCount > 0 && item.lines.length > 0)], [['notes.md', 'tests/fixtures/a.txt'], ['file', 'file'], true]);
     t.eq('BRW-12 content scope excludes directory rows and path-only files', [content.items.some((item) => item.kind === 'dir'), content.items.some((item) => item.path === 'fixture/readme.md')], [false, false]);
-    t.eq('BRW-12 content-scope file headers keep the parent-directory href while lines point at the source line', [itemOf(content, 'notes.md').href, itemOf(content, 'notes.md').lines[0].href, itemOf(content, 'tests/fixtures/a.txt').href, itemOf(content, 'tests/fixtures/a.txt').lines[0].href], ['/', '/notes.md?raw=1#L1', '/tests/fixtures/', '/tests/fixtures/a.txt#L1']);
+    t.eq('BRW-12 content-scope file headers keep the parent-directory href while lines point at the source line', [itemOf(content, 'notes.md').href, itemOf(content, 'notes.md').lines[0].href, itemOf(content, 'tests/fixtures/a.txt').href, itemOf(content, 'tests/fixtures/a.txt').lines[0].href], ['/', '/notes.md?raw=1#L1C1-7', '/tests/fixtures/', '/tests/fixtures/a.txt#L1C1-7']);
 
     // Scope validation: invalid/empty scope is a JSON 400; HEAD keeps headers and an empty body.
     const bad = await rawRequest(server, searchPath('fixture', 'bad'));
@@ -74,7 +74,7 @@ export async function runBrw12Http(t, ctx) {
     t.eq('BRW-12 the name cursor returns the remaining 5 files and ends complete', [pathsOf(nameTwo), nameTwo.stop, nameTwo.hasMore, nameTwo.nextCursor], [['m-50.txt', 'm-51.txt', 'm-52.txt', 'm-53.txt', 'm-54.txt'], 'complete', false, null]);
     const contentOne = parse(await rawRequest(server, searchPath('hit', 'content')));
     const contentCursor = contentOne.nextCursor;
-    t.eq('BRW-12 content scope pages 55 files as 50 + 5 with a v2.content walk cursor', [contentOne.items.length, contentOne.stop, contentOne.hasMore, String(contentCursor).startsWith('v2.content.51.'), contentOne.items[0].lines[0].href], [50, 'results', true, true, '/m-00.txt#L1']);
+    t.eq('BRW-12 content scope pages 55 files as 50 + 5 with a v2.content walk cursor', [contentOne.items.length, contentOne.stop, contentOne.hasMore, String(contentCursor).startsWith('v2.content.51.'), contentOne.items[0].lines[0].href], [50, 'results', true, true, '/m-00.txt#L1C1-3']);
     const contentTwo = parse(await rawRequest(server, `${searchPath('hit', 'content')}&cursor=${enc(contentCursor)}`));
     t.eq('BRW-12 the content cursor returns the remaining 5 files and ends complete', [contentTwo.items.length, contentTwo.stop, contentTwo.hasMore, contentTwo.nextCursor, contentTwo.scannedFiles], [5, 'complete', false, null, 5]);
     const crossNameOnContent = await rawRequest(server, `${searchPath('hit', 'content')}&cursor=${enc(nameCursor)}`);
@@ -96,7 +96,7 @@ export async function runBrw12Http(t, ctx) {
     t.eq('BRW-12 multi-root name-scope directory hits carry the root prefix in their hrefs', [alphaDocs.map((item) => item.path), alphaDocs.map((item) => item.kind), alphaDocs.map((item) => item.href)], [['docs', 'docs/empty'], ['dir', 'dir'], ['/alpha/', '/alpha/docs/']]);
     const alphaContent = parse(await rawRequest(server, rootSearchPath('alpha', 'needle', 'content')));
     const betaContent = parse(await rawRequest(server, rootSearchPath('beta', 'needle', 'content')));
-    t.eq('BRW-12 multi-root content scope stays in its root and prefixes line hrefs', [pathsOf(alphaContent), pathsOf(betaContent), alphaContent.items[0].href, alphaContent.items[0].lines[0].href, betaContent.items[0].href, betaContent.items[0].lines[0].href], [['alpha-note.md'], ['beta-note.md'], '/alpha/', '/alpha/alpha-note.md?raw=1#L1', '/beta/', '/beta/beta-note.md?raw=1#L1']);
+    t.eq('BRW-12 multi-root content scope stays in its root and prefixes line hrefs', [pathsOf(alphaContent), pathsOf(betaContent), alphaContent.items[0].href, alphaContent.items[0].lines[0].href, betaContent.items[0].href, betaContent.items[0].lines[0].href], [['alpha-note.md'], ['beta-note.md'], '/alpha/', '/alpha/alpha-note.md?raw=1#L1C1-6', '/beta/', '/beta/beta-note.md?raw=1#L1C1-6']);
     const originName = await rawRequest(server, searchPath('docs', 'name'));
     t.eq('BRW-12 origin-level search with a scope is not an endpoint under multiple roots', [originName.status, originName.text.includes('"items"')], [404, false]);
   });

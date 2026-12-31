@@ -600,11 +600,11 @@ export async function runSrc04(t, ctx) {
       await ctx.withPage(async (page) => {
         await page.setViewport(1440, 900);
         await page.goto(`${server.url}/tall.txt#L1`);
-        t.eq('SRC-04 tall wrapped target settles', await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L1' && document.querySelector('.source-target-line') !== null`, 7000), true);
+        t.eq('SRC-04 tall wrapped target falls back to the line-number mark', await page.waitFor(`document.querySelector('.gutter a.target-start')?.id === 'L1' && document.querySelectorAll('.source-target-line').length === 0`, 7000), true);
         await page.waitFor(`document.querySelectorAll('.source-text-line').length >= 3`, 5000);
         await page.waitFor(`(() => { const a = document.getElementById('L1').getBoundingClientRect(); const c = document.querySelector('.content-card').getBoundingClientRect(); return a.top >= c.top && a.top <= c.top + 140; })()`, 4000);
-        const tall = await page.evaluate(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L1').getBoundingClientRect(); const o = document.querySelector('.source-target-line').getBoundingClientRect(); const line = document.querySelector('.source-text-line').getBoundingClientRect(); return { anchorHeight: Math.round(a.height), lineHeight: Math.round(line.height), cardHeight: card.height, aligned: Math.abs(o.top - a.top) <= 1 && Math.abs(o.height - a.height) <= 1, offset: a.top - card.top, scrollTop: document.querySelector('.content-card').scrollTop }; })()`);
-        t.eq('SRC-04 tall target aligns to its start, not the center', [tall.anchorHeight > tall.cardHeight, tall.anchorHeight === tall.lineHeight, tall.aligned, tall.offset >= 40 && tall.offset <= 140, tall.scrollTop === 0], [true, true, true, true, true]);
+        const tall = await page.evaluate(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L1').getBoundingClientRect(); const line = document.querySelector('.source-text-line').getBoundingClientRect(); const mark = document.querySelector('.gutter a.target-start'); return { anchorHeight: Math.round(a.height), lineHeight: Math.round(line.height), cardHeight: card.height, overlay: document.querySelectorAll('.source-target-line').length, target: document.querySelectorAll('.gutter a.target').length, markBg: mark ? getComputedStyle(mark).backgroundSize : '', offset: a.top - card.top, scrollTop: document.querySelector('.content-card').scrollTop }; })()`);
+        t.eq('SRC-04 a tall target skips the full overlay and marks only the gutter row', [tall.anchorHeight > tall.cardHeight * 2, tall.anchorHeight === tall.lineHeight, tall.overlay, tall.target, tall.markBg, tall.offset >= 40 && tall.offset <= 140, tall.scrollTop === 0], [true, true, 0, 0, '100% 21px', true, true]);
       });
 
       await ctx.withPage(async (page) => {

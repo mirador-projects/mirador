@@ -260,6 +260,11 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 
 - 报告：[`reports/2026-12-31-global-search-scopes.md`](reports/2026-12-31-global-search-scopes.md)
 - 证据：[`evidence/2026-12-31/global-search-scopes/`](evidence/2026-12-31/global-search-scopes/)（已批准原型 9 张 + 实现后 8 张 / 10 项检查、文案清单、全量摘要、性能日志）
+
+2027-01-01 搜索命中精确跳转 + 切换范围稳定性（统一命中范围：内容行 `#L<n>C<start>-<end>` → 源码页 240 字符蓝带 + 命中黄底 + 滚到命中；短行整行蓝 + 命中黄；直接 `#L` 超高行只亮 21px 行号小条；切换标签鼠标按下不抢焦点 + 加载态保持弹窗高度；零文案变更；`ALL LOCAL CHECKS PASSED`；Rust 662 passed / 0 failed / 1 ignored；96 features / 10,745 assertions；源码契约 69；分支行 1689；文档链接 3039；生产 205/测试 302/函数 2521；全量 228s/3 jobs）：
+
+- 报告：[`reports/2027-01-01-search-jump-and-switch.md`](reports/2027-01-01-search-jump-and-switch.md)
+- 证据：[`evidence/2027-01-01/search-jump-and-switch/`](evidence/2027-01-01/search-jump-and-switch/)（已批准原型 2 套 + 实现后 7 张 / 8 项检查、文案清单、全量摘要、性能日志）
 ## 旧文档与旧测试
 
 本轮的旧文档（历史 ADR、研究、发布说明、旧手册/参考/报告/证据）与旧测试（按模块聚合的浏览器套件、golden、旧 Rust 集成测试、源码内嵌旧测试、旧夹具）已在新规范、新夹具、新单元测试与新集成测试全部通过后删除；Git 历史保留追溯。当前仓库只保留新功能台账与工程门禁所需的文档；不再维护旧编号和旧测试命令。

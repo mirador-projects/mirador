@@ -16,3 +16,5 @@ node tests/run-feature.mjs BRW-12 --jobs 1
 ```
 
 规范见 [`docs/features/browse/search/BRW-12.md`](../../../../../docs/features/browse/search/BRW-12.md)。
+
+切换稳定性（2027-01-01）：标签 `mousedown` 不抢焦点（焦点环不闪）与加载态保持弹窗高度（临时 `min-height` 在结果/无结果/失败时清除）由 `_search-12-ui.mjs` 覆盖；内容行 `href` 带命中范围与源码页局部高亮见 BRW-10/SRC-01/SRC-02。

@@ -64,9 +64,15 @@ export async function runBrw12Ui(t, ctx) {
       await openAt(page, server, '/notes.md');
       await typeQuery(page, 'fixture');
       await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '找到 4 个结果'`, 5000);
-      await realClick(page, ".gs-tab[data-gs-scope='content']");
+      // Mouse press on a scope tab keeps focus (and its ring) in the combobox; release switches.
+      const tabPoint = await page.evaluate(`(() => { const r = document.querySelector(".gs-tab[data-gs-scope='content']").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: tabPoint.x, y: tabPoint.y, button: 'left', buttons: 1, clickCount: 1 });
+      await sleep(140);
+      const held = await page.evaluate(`(() => ({ focus: document.activeElement?.id || '', ring: document.querySelector('.gs-field')?.matches(':focus-within'), activeTab: document.querySelector('.gs-tab.is-active')?.textContent, state: document.querySelector('.gs-results')?.dataset.state }))()`);
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: tabPoint.x, y: tabPoint.y, button: 'left', buttons: 0, clickCount: 1 });
       await stateIs(page, 'results');
       await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '找到 2 个文件'`, 8000);
+      t.eq('BRW-12 holding the mouse on a scope tab keeps focus and its ring in the combobox, then switches on release', [held.focus, held.ring, held.activeTab, held.state, await activeTab(page), await focusId(page)], ['gs-input', true, '名称', 'results', '内容', 'gs-input']);
       const contentView = await page.evaluate(`(() => ({ summary: document.querySelector('.gs-summary')?.textContent, activeTab: document.querySelector('.gs-tab.is-active')?.textContent, placeholder: document.getElementById('gs-input')?.getAttribute('placeholder'), label: document.getElementById('gs-input')?.getAttribute('aria-label'), value: document.getElementById('gs-input')?.value, focus: document.activeElement?.id || '', groups: Array.from(document.querySelectorAll('.gs-group')).map((g) => g.getAttribute('aria-label')), dirs: document.querySelectorAll('.gs-dir').length, lines: document.querySelectorAll('.gs-line').length, options: document.querySelectorAll('[role=option]').length, selected: document.querySelector('.gs-item[aria-selected="true"]')?.getAttribute('aria-label'), active: document.getElementById('gs-input')?.getAttribute('aria-activedescendant'), foot: document.querySelector('.gs-foot')?.textContent, tabs: Array.from(document.querySelectorAll('.gs-tab')).map((b) => [b.textContent, b.getAttribute('aria-selected'), b.tabIndex]) }))()`);
       t.eq('BRW-12 switching to 内容 keeps the query and focus, shows content-only files with lines and no folders', [contentView.summary, contentView.activeTab, contentView.placeholder, contentView.label, contentView.value, contentView.focus, contentView.groups, contentView.dirs, contentView.lines, contentView.options, contentView.selected, contentView.active, contentView.foot, contentView.tabs], ['找到 2 个文件', '内容', '搜索文件内容', '搜索文件内容', 'fixture', 'gs-input', ['notes.md', 'tests/fixtures/a.txt'], 0, 2, 4, '打开 notes.md 所在目录', 'gs-opt-1', '↑↓ 选择 · Enter 打开 · Esc 关闭', [['名称', 'false', -1], ['内容', 'true', 0]]]);
 
@@ -90,13 +96,17 @@ export async function runBrw12Ui(t, ctx) {
       await realClick(page, ".gs-tab[data-gs-scope='name']");
       await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '找到 4 个结果'`, 5000);
       await page.evaluate(`(() => { const orig = window.fetch.bind(window); window.__scopeProbe = { urls: [], aborts: 0 }; window.__restoreFetch = () => { window.fetch = orig; }; window.fetch = (input, init) => { const url = typeof input === 'string' ? input : input.url; if (!url.includes('_search')) return orig(input, init); window.__scopeProbe.urls.push(url); const scope = new URL(url, location.href).searchParams.get('scope'); if (scope === 'content' && window.__scopeProbe.urls.filter((u) => u.includes('scope=content')).length === 1) { return new Promise((resolve, reject) => { const timer = setTimeout(() => { orig(input, init).then(resolve, reject); }, 800); init?.signal?.addEventListener('abort', () => { clearTimeout(timer); window.__scopeProbe.aborts += 1; reject(new DOMException('Aborted', 'AbortError')); }, { once: true }); }); } return orig(input, init); }; })()`);
+      const beforeLoading = await page.evaluate(`(() => ({ dialog: Math.round(document.querySelector('.gs-dialog').getBoundingClientRect().height), min: document.querySelector('.gs-results').style.minHeight }))()`);
       await realClick(page, ".gs-tab[data-gs-scope='content']");
       await stateIs(page, 'loading');
+      const whileLoading = await page.evaluate(`(() => ({ dialog: Math.round(document.querySelector('.gs-dialog').getBoundingClientRect().height), min: document.querySelector('.gs-results').style.minHeight, focus: document.activeElement?.id || '', state: document.querySelector('.gs-results')?.dataset.state }))()`);
       await realClick(page, ".gs-tab[data-gs-scope='name']");
       await page.waitFor(`document.querySelector('.gs-summary')?.textContent === '找到 4 个结果' && document.querySelector('.gs-tab.is-active')?.textContent === '名称'`, 5000);
       await sleep(1000);
       const afterSwitch = await page.evaluate(`(() => ({ activeTab: document.querySelector('.gs-tab.is-active')?.textContent, state: document.querySelector('.gs-results')?.dataset.state, summary: document.querySelector('.gs-summary')?.textContent, dirs: document.querySelectorAll('.gs-dir').length, groups: document.querySelectorAll('.gs-group').length, lines: document.querySelectorAll('.gs-line').length, focus: document.activeElement?.id || '' }))()`);
+      const settledState = await page.evaluate(`(() => ({ min: document.querySelector('.gs-results').style.minHeight }))()`);
       const scopeProbe = await page.evaluate('window.__scopeProbe');
+      t.eq('BRW-12 loading keeps the panel height steady and the settled state clears the temporary min-height', [beforeLoading.min, whileLoading.state, whileLoading.focus, whileLoading.dialog === beforeLoading.dialog, whileLoading.min.length > 0, settledState.min], ['', 'loading', 'gs-input', true, true, '']);
       t.eq('BRW-12 switching scope cancels the in-flight request, resets state and appends no stale content results', [afterSwitch.activeTab, afterSwitch.state, afterSwitch.summary, afterSwitch.dirs, afterSwitch.groups, afterSwitch.lines, afterSwitch.focus, scopeProbe.urls.some((u) => u.includes('scope=content')), scopeProbe.urls.some((u) => u.includes('scope=name')), scopeProbe.aborts >= 1], ['名称', 'results', '找到 4 个结果', 2, 2, 0, 'gs-input', true, true, true]);
       await page.evaluate('window.__restoreFetch()');
 
