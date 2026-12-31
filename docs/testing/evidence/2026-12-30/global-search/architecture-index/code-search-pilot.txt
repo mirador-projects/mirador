@@ -153,7 +153,7 @@ Index stats:
   0.678 src/server/url.rs:122-136
 
 回放结论：modal/layers（web/src/ui/modal.ts、layers.ts）、样式导入（web/src/app.ts）、顶栏（page.rs + shell.css）、URL 根前缀（url.rs）、路由变化（global-search/index.ts）能被语义查询直接找到；
-“internal marker route fallback / server route registration”更偏符号与结构，语义查询落到 asset_routes.rs/app-shell.ts，需要配合 query.mjs impact/rdeps 或 grep 精确查询。
+“internal marker route fallback / server route registration”更偏符号与结构，语义查询落到 asset_routes.rs/app-shell.ts，需要配合 query.mjs impact/rdeps 或 rg 精确查询。
 
 ## 5. 确定性工具（feature / impact / rdeps）
 
@@ -201,5 +201,5 @@ BRW-10 — 全局搜索
 
 - 仅生产代码的索引（2,736 chunks / 212 文件）使默认搜索结果全部落在生产代码；英文/代码关键词可用（top-5 相关）。
 - 中文查询对当前英文模型不可用，已固定为英文/代码关键词查询；不更换模型、不要求用户参与。
-- 语义搜索负责“候选”，不负责精确：路由/符号类问题配合 query.mjs symbol/refs/impact/rdeps；字面量、文档与测试文本用 grep / feature 查询。
+- 语义搜索负责“候选”，不负责精确：路由/符号类问题配合 query.mjs symbol/refs/impact/rdeps；字面量、文档与测试文本用 rg / feature 查询。
 - 这些查询用于验证工具本身；#284 实现前的架构分析仍是人工直接阅读（见 README 复核说明），流程在下一个真实改动中的端到端使用效果待验证。
