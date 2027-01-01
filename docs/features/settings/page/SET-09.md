@@ -27,11 +27,11 @@ integration: tests/integration/settings/page.mjs
 7 个面板的「默认」为实测值：256、15 秒、4、4、1、16、15 秒（键集合与结构不变）；
 「修改后需保存并重启生效」只在分组说明写一次，不在每个帮助里重复；不含任何 per-IP 帮助。
 
-交互（`settings-help.ts`）：桌面悬停或键盘聚焦打开浮层（`position: fixed`，贴在当前字段
+帮助浮层交互统一走共享 `web/src/ui/help-surface.ts`（`openHelpLayer` 登记活动层，替代旧 `pushLayer`；桌面浮层与触屏/内联模式共用同一状态机），`settings-help.ts` 只负责装载触发器与面板内容：桌面悬停或键盘聚焦打开浮层（`position: fixed`，贴在当前字段
 控件下方，放不下时翻到上方，始终限制在视口内）；指针可移入面板，离开触发/面板 170ms 后
-关闭（焦点在字段控件内、文本被选中时不关）；点击固定，再次点击/关闭按钮/外部点击/Esc/
+关闭（焦点在字段控件内、文本被选中时不关；触摸滚动守卫避免滑动手势误关）；点击固定，再次点击/关闭按钮/外部点击/Esc/
 滚动/缩放/折叠所属 `details` 关闭；同一时刻只开一个；Esc/关闭按钮归还焦点到触发器；打开
-后通过 `pushLayer` 让 Esc 先关帮助层；点击、滚轮不因键盘聚焦打开而误关（聚焦打开后 200ms
+后通过共享 `openHelpLayer` 登记活动帮助层，让 Esc 先关帮助层；点击、滚轮不因键盘聚焦打开而误关（聚焦打开后 200ms
 忽略滚动）。`≤720px` 时点击改为在字段下方内联展开（`.is-inline`），悬停不打开，仍只开
 一个。原生 `<details>` 折叠组由服务端输出全部收起；`插件与能力` 内再嵌套 `核心能力` 与
 `格式化器` 两个收起组。无 JS 降级已移除。
@@ -48,6 +48,7 @@ integration: tests/integration/settings/page.mjs
 | 插件分组 | 运行单元页 | `插件与能力` 内只有「核心能力」与「格式化器」两组且默认收起；无「内容与预览」「界面与工具」插件组 | 单元 |
 | 依赖状态 | 运行单元设置页 | 卡片依赖全部由核心能力满足：无 `.plugin-deps` 容器、无 `.plugin-dep.is-off`/`.is-missing` 状态 | 单元 + 集成 |
 | 悬停浮层 | host 触发器 | `is-floating`/`is-below`，贴在控件下方且在视口内 | 集成 |
+| 共享帮助层 | 任意帮助浮层打开/关闭/触摸滚动/文本选区 | 同一时刻仅一个活动层；170ms 延迟关闭；触摸滑动不误关；选区期间不关；Esc 先关帮助层 | 单元 + 集成 |
 | 移入/离开延迟 | 移入面板再离开 | 移入保持；离开约 170ms 后关闭 | 集成 |
 | 点击固定/外点 | 点击触发器后外点 | 悬停离开不关；外部点击/再次点击关闭 | 集成 |
 | 键盘 | focus/Tab/Esc | focus 打开；Tab 进入控件保持；Esc 关闭并归还焦点 | 集成 |
@@ -65,14 +66,15 @@ integration: tests/integration/settings/page.mjs
   连接与并发 7 项帮助文案与实测默认值、插件卡片帮助（格式化器/核心卡片、无 `plugin-ext-*`）、无 `.plugin-deps` 依赖气泡、文案单源、global 帮助子集、折叠组初始收起与两组插件分组）。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-09`（真实鼠标/键盘、26 字段键与连接/并发帮助文案/标签无范围/无 per-IP 文案、170ms 延迟
   时间线、固定/外点/Esc/滚动/缩放/折叠、翻转、窄屏内联、依赖气泡、全局页）。
-- 实现入口：[`src/server/settings_help.rs`](../../../../src/server/settings_help.rs)、
+- 实现入口：[`src/http/settings_help.rs`](../../../../src/http/settings_help.rs)、
   [`web/src/islands/settings-help.ts`](../../../../web/src/islands/settings-help.ts)、
   [`web/src/help-tip.ts`](../../../../web/src/help-tip.ts)、
+  [`web/src/ui/help-surface.ts`](../../../../web/src/ui/help-surface.ts)（170ms 延迟、单活动层、触摸守卫、选区保护、`openHelpLayer`）、
   [`web/src/styles/settings-help.css`](../../../../web/src/styles/settings-help.css)、
   [`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)、
-  [`src/server/settings_ui/plugins.rs`](../../../../src/server/settings_ui/plugins.rs)。
+  [`src/http/settings_ui/plugins.rs`](../../../../src/http/settings_ui/plugins.rs)。
 
-## 已知边界
+## 行为边界
 
 - 帮助计数不固定：26 个字段帮助由页面结构决定；插件帮助数 = 当前插件卡片数（内置 +
   探测到的系统工具 + 配置目录中的 manifest 插件）。旧固定 “53 触发器 / 26 卡片” 仅在本机

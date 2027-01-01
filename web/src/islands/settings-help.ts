@@ -13,10 +13,23 @@
  * - narrow screens (<= 720px): a click expands the panel inline directly below
  *   the field instead of floating over the next one;
  * - Escape / the close button return focus to the trigger; only one panel is
- *   open at a time. Dismissal is coordinated with other layers via
- *   `pushLayer` so Escape closes the help panel before an underlying dialog.
+ *   open at a time. Open state and dismissal layers are coordinated through
+ *   `ui/help-surface` (shared 170 ms grace, single active help surface, touch
+ *   guard and selection protection), so Escape closes the help panel before an
+ *   underlying dialog.
  */
-import { pushLayer } from "../ui/layers";
+import {
+  activateHelpSurface,
+  cancelHelpHide,
+  deactivateHelpSurface,
+  hasSelectionInside,
+  isTouchGuarded,
+  openHelpLayer,
+  placeFieldHelp,
+  scheduleHelpHide,
+  type HelpSurfaceHandle,
+} from "../ui/help-surface";
+import { DOM_SELECTORS } from '../contracts/dom';
 
 type HelpTrigger = HTMLButtonElement;
 type HelpPanel = HTMLElement;
@@ -30,13 +43,11 @@ interface ActiveHelp {
   source: "hover" | "focus" | "click";
 }
 
-const HIDE_DELAY_MS = 170;
 const NARROW_QUERY = "(max-width: 720px)";
-const FLOAT_PAD = 12;
 
 function itemFor(trigger: HelpTrigger): HTMLElement | null {
   return trigger.closest<HTMLElement>(
-    ".settings-field, .settings-check, .plugin-card",
+    DOM_SELECTORS.settingsFieldOrCheckOrPluginCard,
   );
 }
 
@@ -44,85 +55,34 @@ function controlFor(trigger: HelpTrigger): HTMLElement {
   const item = itemFor(trigger);
   if (item?.classList.contains("plugin-card")) {
     return (
-      item.querySelector<HTMLElement>(".fmt-card-head") ??
-      item.querySelector<HTMLElement>(".plugin-card-row") ??
+      item.querySelector<HTMLElement>(DOM_SELECTORS.fmtCardHead) ??
+      item.querySelector<HTMLElement>(DOM_SELECTORS.pluginCardRow) ??
       item
     );
   }
-  const field = trigger.closest<HTMLElement>(".settings-field");
+  const field = trigger.closest<HTMLElement>(DOM_SELECTORS.settingsField);
   if (field) {
     return (
-      field.querySelector<HTMLElement>(".settings-size-field, .path-picker") ??
+      field.querySelector<HTMLElement>(DOM_SELECTORS.settingsSizeFieldOrPicker) ??
       field.querySelector<HTMLElement>(
         'input:not([type="hidden"]):not([type="file"]), select, textarea',
       ) ??
       field
     );
   }
-  const check = trigger.closest<HTMLElement>(".settings-check");
+  const check = trigger.closest<HTMLElement>(DOM_SELECTORS.settingsCheck);
   return check ?? item ?? trigger;
-}
-
-function hasSelectionInside(node: Node): boolean {
-  const selection = window.getSelection();
-  if (!selection || selection.isCollapsed || !selection.toString().trim())
-    return false;
-  return (
-    node.contains(selection.anchorNode) || node.contains(selection.focusNode)
-  );
-}
-
-/**
- * Anchor the floating panel to the bottom edge of the current field control
- * (or above the trigger when there is not enough room below). The panel is
- * `position: fixed`, so it never changes the form layout on desktop.
- */
-function positionFloating(trigger: HelpTrigger, panel: HelpPanel): void {
-  const triggerRect = trigger.getBoundingClientRect();
-  const panelRect = panel.getBoundingClientRect();
-  const controlRect = controlFor(trigger).getBoundingClientRect();
-  const left = Math.max(
-    FLOAT_PAD,
-    Math.min(window.innerWidth - panelRect.width - FLOAT_PAD, triggerRect.left),
-  );
-  let top: number;
-  let placement: "below" | "above";
-  if (
-    controlRect.bottom + 10 + panelRect.height <=
-    window.innerHeight - FLOAT_PAD
-  ) {
-    top = controlRect.bottom + 10;
-    placement = "below";
-  } else if (triggerRect.top - 10 - panelRect.height >= FLOAT_PAD) {
-    top = triggerRect.top - 10 - panelRect.height;
-    placement = "above";
-  } else {
-    top = Math.max(
-      FLOAT_PAD,
-      window.innerHeight - panelRect.height - FLOAT_PAD,
-    );
-    placement = "above";
-  }
-  panel.classList.toggle("is-below", placement === "below");
-  panel.classList.toggle("is-above", placement === "above");
-  panel.style.left = `${Math.round(left)}px`;
-  panel.style.top = `${Math.round(top)}px`;
-  const arrowX = Math.max(
-    20,
-    Math.min(
-      panelRect.width - 20,
-      triggerRect.left + triggerRect.width / 2 - left,
-    ),
-  );
-  panel.style.setProperty("--arrow-x", `${Math.round(arrowX)}px`);
 }
 
 /** Open/close state for all `?` panels on the page. */
 class HelpController {
   private readonly narrowQuery = window.matchMedia(NARROW_QUERY);
   private active: ActiveHelp | null = null;
-  private hideTimer = 0;
   private offLayer: (() => void) | null = null;
+  private readonly surface: HelpSurfaceHandle = {
+    id: "field-help",
+    close: () => this.closeHelp(),
+  };
   // Restoring focus to the trigger must not fire the focus-open handler again.
   private suppressFocusOpen = false;
   // A focused trigger may scroll itself into view; that scroll must not close
@@ -134,19 +94,17 @@ class HelpController {
   }
 
   cancelHide(): void {
-    if (this.hideTimer) {
-      window.clearTimeout(this.hideTimer);
-      this.hideTimer = 0;
-    }
+    cancelHelpHide();
   }
 
   closeHelp(options: { restoreFocus?: boolean } = {}): void {
-    this.cancelHide();
+    cancelHelpHide();
     const previous = this.active;
     if (!previous) return;
     this.active = null;
     this.offLayer?.();
     this.offLayer = null;
+    deactivateHelpSurface(this.surface);
     previous.panel.classList.remove(
       "is-open",
       "is-floating",
@@ -167,7 +125,6 @@ class HelpController {
   }
 
   hideIfIdle(): void {
-    this.hideTimer = 0;
     const active = this.active;
     if (!active || active.pinned) return;
     const { trigger, panel, item, source } = active;
@@ -180,13 +137,12 @@ class HelpController {
     // Keyboard users may Tab from `?` into the field's own control; keep the
     // explanation available while focus stays anywhere in the same field.
     if (source === "focus" && item?.contains(document.activeElement)) return;
-    if (hasSelectionInside(panel) || hasSelectionInside(trigger)) return;
+    if (hasSelectionInside([panel, trigger])) return;
     this.closeHelp();
   }
 
   scheduleHide(): void {
-    this.cancelHide();
-    this.hideTimer = window.setTimeout(() => this.hideIfIdle(), HIDE_DELAY_MS);
+    scheduleHelpHide(this.surface, () => this.hideIfIdle());
   }
 
   openHelp(trigger: HelpTrigger, source: ActiveHelp["source"]): void {
@@ -200,6 +156,7 @@ class HelpController {
       return;
     }
     this.closeHelp();
+    activateHelpSurface(this.surface);
     panel.hidden = false;
     panel.classList.add("is-open");
     const inline = this.isNarrow();
@@ -207,7 +164,7 @@ class HelpController {
       panel.classList.add("is-inline");
     } else {
       panel.classList.add("is-floating");
-      positionFloating(trigger, panel);
+      placeFieldHelp(trigger, panel, controlFor(trigger));
     }
     trigger.setAttribute("aria-expanded", "true");
     // Only a keyboard focus can auto-scroll the trigger into view; hover and
@@ -224,12 +181,9 @@ class HelpController {
     };
     const layerTrigger = trigger;
     const layerPanel = panel;
-    this.offLayer = pushLayer({
+    this.offLayer = openHelpLayer({
       id: `field-help:${panel.id}`,
-      contains: (target) =>
-        layerTrigger.contains(target) ||
-        layerPanel.contains(target) ||
-        hasSelectionInside(layerPanel),
+      nodes: () => [layerTrigger, layerPanel],
       onDismiss: (reason) => {
         if (!this.active || this.active.trigger !== layerTrigger) return;
         const focusWasInside =
@@ -245,6 +199,7 @@ class HelpController {
   bindTriggerEvents(trigger: HelpTrigger, panel: HelpPanel): void {
     trigger.addEventListener("mouseenter", () => {
       if (this.isNarrow()) return;
+      if (isTouchGuarded()) return;
       if (this.active?.pinned && this.active.trigger !== trigger) return;
       if (!this.active || this.active.trigger !== trigger)
         this.openHelp(trigger, "hover");
@@ -255,6 +210,7 @@ class HelpController {
     });
     trigger.addEventListener("focus", () => {
       if (this.suppressFocusOpen || this.isNarrow()) return;
+      if (isTouchGuarded()) return;
       if (this.active?.pinned && this.active.trigger !== trigger) return;
       if (this.active?.trigger === trigger) return;
       this.closeHelp();
@@ -297,7 +253,7 @@ class HelpController {
     });
     panel.addEventListener("click", (event) => {
       const target = event.target;
-      if (target instanceof Element && target.closest(".field-help__close")) {
+      if (target instanceof Element && target.closest(DOM_SELECTORS.fieldHelpClose)) {
         event.preventDefault();
         this.closeHelp({ restoreFocus: true });
       }
@@ -356,7 +312,7 @@ class HelpController {
 
 export function mountSettingsHelp(root: ParentNode = document): void {
   const triggers = Array.from(
-    root.querySelectorAll<HelpTrigger>(".field-help-trigger"),
+    root.querySelectorAll<HelpTrigger>(DOM_SELECTORS.fieldHelpTrigger),
   );
   if (triggers.length === 0) return;
   const controller = new HelpController();

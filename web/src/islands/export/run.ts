@@ -1,14 +1,16 @@
 import { buildStandaloneHtml } from './standalone';
-import { exportIssuesMessage, confirmPartialExport, confirmMissingImages, dismissExportConfirm } from './confirm';
-import { safeName, flashDone, download, renderPng, type Progress } from './render';
+import { confirmPartialExport, confirmMissingImages, dismissExportConfirm } from './confirm';
+import { exportIssuesMessage } from './issue-groups';
+import { safeName, flashDone, download, renderPng, clickDownloadLink, type Progress } from './render';
 import { createExportMenu } from './menu';
 import { dismissLayerContaining } from '../../ui/layers';
-import { isAbortError, readExportMaxBytes, readExportMaxPages, readExportMaxDepth } from './embed';
+import { isAbortError, readExportMaxBytes, readExportMaxPages, readExportMaxDepth } from './base';
 import { showToast } from '../../utils';
 import { resolvedPalette, resolvedTheme } from '../../theme';
 import { showLoading, type LoadingHandle } from '../../ui/loading';
 import { INTERNAL_MARKERS, withInternalMarker } from '../../ui/asset-url';
 import type { IslandCleanup } from '../../types';
+import { DATA_ATTRS, DOM_SELECTORS } from '../../contracts/dom';
 
 interface ExportRun {
   update: Progress;
@@ -146,7 +148,7 @@ async function runSingleHtmlExport(
   htmlButton: HTMLButtonElement | null,
   progress: ExportProgress,
 ): Promise<void> {
-  const article = document.querySelector<HTMLElement>('.markdown-body');
+  const article = document.querySelector<HTMLElement>(DOM_SELECTORS.markdownBody);
   if (!article) return;
   const run = progress.begin('打包文件');
   if (!run) return;
@@ -193,12 +195,12 @@ async function runOfflineExport(
   htmlButton: HTMLButtonElement | null,
   progress: ExportProgress,
 ): Promise<void> {
-  const article = document.querySelector<HTMLElement>('.markdown-body');
+  const article = document.querySelector<HTMLElement>(DOM_SELECTORS.markdownBody);
   if (!article) return;
   const run = progress.begin('生成离线包');
   if (!run) return;
   try {
-    const baseUrl = htmlButton?.dataset.exportOfflineUrl;
+    const baseUrl = htmlButton?.getAttribute(DATA_ATTRS.exportOfflineUrl);
     if (!baseUrl) throw new Error('导出离线包失败，请重试');
     const prepare = new URL(baseUrl, location.href);
     withInternalMarker(prepare, INTERNAL_MARKERS.offline);
@@ -234,7 +236,7 @@ async function runOfflineExport(
     link.href = target.toString();
     link.download = typeof data.name === 'string' ? data.name : '';
     document.body.appendChild(link);
-    link.click();
+    clickDownloadLink(link);
     link.remove();
     if (htmlButton) flashDone(htmlButton);
   } catch (error) {
@@ -255,7 +257,7 @@ function bindPngExport(
 ): IslandCleanup {
   if (!pngButton) return () => {};
   const onClick = async (): Promise<void> => {
-    const article = document.querySelector<HTMLElement>('.markdown-body');
+    const article = document.querySelector<HTMLElement>(DOM_SELECTORS.markdownBody);
     if (!article) return;
     const run = progress.begin('准备导出');
     if (!run) return;
@@ -293,12 +295,12 @@ export function mountExport(): IslandCleanup {
   const htmlButton = document.getElementById('export-html') as HTMLButtonElement | null;
   if (!pngButton && !pdfButton && !htmlButton) return () => {};
 
-  const name = pngButton?.dataset.exportName || document.title.replace(/ · mirador$/, '');
+  const name = pngButton?.getAttribute(DATA_ATTRS.exportName) || document.title.replace(/ · mirador$/, '');
   const exportMaxBytes = readExportMaxBytes(htmlButton);
   const exportMaxPages = readExportMaxPages(htmlButton);
   const exportMaxDepth = readExportMaxDepth(htmlButton);
   const downloadLink = document.querySelector<HTMLAnchorElement>(
-    '.island-actions a.action[href*="?download=1"], .more-panel a.action[href*="?download=1"]',
+    DOM_SELECTORS.downloadActionLinks,
   );
   const buttons = [pngButton, pdfButton, htmlButton].filter(Boolean) as HTMLButtonElement[];
   const exportMenu = htmlButton ? createExportMenu(htmlButton) : null;
@@ -334,7 +336,7 @@ export function mountExport(): IslandCleanup {
       dismissLayerContaining(htmlButton, 'parent');
       const focusTarget = htmlButton.offsetParent !== null
         ? htmlButton
-        : htmlButton.closest('.island-more')?.querySelector<HTMLElement>('.more-btn') ?? null;
+        : htmlButton.closest(DOM_SELECTORS.islandMore)?.querySelector<HTMLElement>(DOM_SELECTORS.moreButton) ?? null;
       focusTarget?.focus({ preventScroll: true });
     };
     const onHtmlClick = (): void => {

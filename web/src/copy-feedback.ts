@@ -1,7 +1,9 @@
 import { copyText } from './utils';
+import { COPY_FEEDBACK_MS as CONTRACT_COPY_FEEDBACK_MS } from './contracts/export-rules';
+import { DATA_ATTRS, DOM_SELECTORS } from './contracts/dom';
 
 /** How long the success/failure state stays before reverting (Ant Design uses 3s). */
-export const COPY_FEEDBACK_MS = 3000;
+export const COPY_FEEDBACK_MS = CONTRACT_COPY_FEEDBACK_MS;
 
 export type CopyFeedbackState = 'idle' | 'busy' | 'copied' | 'failed';
 
@@ -27,28 +29,28 @@ let liveRegion: HTMLElement | null = null;
 export function createCopyGlyph(): HTMLSpanElement {
   const glyph = document.createElement('span');
   glyph.className = 'icon material-symbols-rounded';
-  glyph.dataset.icon = 'content_copy';
+  glyph.setAttribute(DATA_ATTRS.icon, 'content_copy');
   glyph.setAttribute('aria-hidden', 'true');
   return glyph;
 }
 
 function findLabel(button: HTMLElement): HTMLElement | null {
-  const explicit = button.querySelector<HTMLElement>('.copy-label');
+  const explicit = button.querySelector<HTMLElement>(DOM_SELECTORS.copyLabel);
   if (explicit) return explicit;
-  return button.querySelector<HTMLElement>(':scope > span:not(.icon)');
+  return button.querySelector<HTMLElement>(DOM_SELECTORS.scopeActionLabel);
 }
 
 function snapshot(button: HTMLElement): CopyFeedbackSnapshot {
   const existing = snapshots.get(button);
   if (existing) return existing;
-  const icon = button.querySelector<HTMLElement>('.icon.material-symbols-rounded');
+  const icon = button.querySelector<HTMLElement>(DOM_SELECTORS.iconMaterialSymbolsRounded);
   const label = findLabel(button);
   const value: CopyFeedbackSnapshot = {
-    icon: icon?.dataset.icon ?? null,
+    icon: icon?.getAttribute(DATA_ATTRS.icon) ?? null,
     label: label?.textContent ?? null,
     ariaLabel: button.getAttribute('aria-label'),
     title: button.getAttribute('title'),
-    tip: button.dataset.tip ?? null,
+    tip: button.getAttribute(DATA_ATTRS.tip) ?? null,
   };
   snapshots.set(button, value);
   return value;
@@ -78,15 +80,15 @@ function clearTimer(button: HTMLElement): void {
 
 function setState(button: HTMLElement, state: CopyFeedbackState, busyLabel = ''): void {
   const original = snapshot(button);
-  const doneLabel = button.dataset.copyDoneLabel || '已复制';
-  const failLabel = button.dataset.copyFailLabel || '复制失败';
+  const doneLabel = button.getAttribute(DATA_ATTRS.copyDoneLabel) || '已复制';
+  const failLabel = button.getAttribute(DATA_ATTRS.copyFailLabel) || '复制失败';
   const message = state === 'copied' ? doneLabel : state === 'failed' ? failLabel : '';
 
-  button.dataset.copyState = state;
-  const icon = button.querySelector<HTMLElement>('.icon.material-symbols-rounded');
+  button.setAttribute(DATA_ATTRS.copyState, state);
+  const icon = button.querySelector<HTMLElement>(DOM_SELECTORS.iconMaterialSymbolsRounded);
   if (icon) {
     const next = state === 'copied' ? 'check' : state === 'failed' ? 'close' : original.icon;
-    if (next) icon.dataset.icon = next;
+    if (next) icon.setAttribute(DATA_ATTRS.icon, next);
   }
 
   const label = findLabel(button);
@@ -104,7 +106,7 @@ function setState(button: HTMLElement, state: CopyFeedbackState, busyLabel = '')
     button.setAttribute('title', state === 'idle' ? original.title : message || busyLabel || original.title);
   }
   if (original.tip !== null) {
-    button.dataset.tip = state === 'idle' ? original.tip : message || busyLabel || original.tip;
+    button.setAttribute(DATA_ATTRS.tip, state === 'idle' ? original.tip : message || busyLabel || original.tip);
   }
   if (state === 'busy') button.setAttribute('aria-busy', 'true');
   else button.removeAttribute('aria-busy');
@@ -131,7 +133,7 @@ export async function copyWithFeedback(
   text: string | (() => string | Promise<string>),
   options: CopyFeedbackOptions = {},
 ): Promise<boolean> {
-  if (button.dataset.copyState === 'busy') return false;
+  if (button.getAttribute(DATA_ATTRS.copyState) === 'busy') return false;
   clearTimer(button);
   snapshot(button);
   setState(button, 'busy', options.busyLabel);

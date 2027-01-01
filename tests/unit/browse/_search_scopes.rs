@@ -10,17 +10,17 @@ use std::path::Path;
 
 use axum::Router;
 use axum::http::StatusCode;
-use mirador::server::search::{HitKind, SearchQueryError, SearchScope, parse_scope};
-use mirador::server::{AppState, app};
+use mirador::test_support::server::search::{HitKind, SearchQueryError, SearchScope, parse_scope};
+use mirador::test_support::server::{AppState, app};
 
 use crate::common::*;
 
 fn app_for(root: &Path) -> Router {
-    app(AppState::new(canonical(root), 0))
+    app(AppState::new(canonical(root), 0).with_isolated_archive_temp())
 }
 
 fn multi_app_for(entries: &[(&str, &Path)]) -> Router {
-    use mirador::roots::{RootEntry, RootName, RootSet};
+    use mirador::test_support::roots::{RootEntry, RootName, RootSet};
     let roots = entries
         .iter()
         .map(|(name, path)| {
@@ -28,7 +28,7 @@ fn multi_app_for(entries: &[(&str, &Path)]) -> Router {
         })
         .collect();
     let set = RootSet::from_entries(roots).expect("root set");
-    app(AppState::with_roots(set, 0))
+    app(AppState::with_roots(set, 0).with_isolated_archive_temp())
 }
 
 fn search_uri(scope: &str, query: &str) -> String {
@@ -39,7 +39,7 @@ fn search_uri(scope: &str, query: &str) -> String {
     )
 }
 
-fn kinds(hits: &[mirador::server::search::ScanHit]) -> Vec<HitKind> {
+fn kinds(hits: &[mirador::test_support::server::search::ScanHit]) -> Vec<HitKind> {
     hits.iter().map(|hit| hit.kind).collect()
 }
 

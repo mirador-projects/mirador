@@ -21,12 +21,14 @@ mod dlv_04_engineering_gates {
         for command in [
             "npm --prefix web run typecheck",
             "cargo fmt --all --check",
-            "cargo clippy --all-targets --locked -- -D warnings",
-            "cargo test --locked",
+            "cargo clippy --all-targets --locked --features test-support -- -D warnings",
+            "cargo test --locked --features test-support",
             "node tests/check-feature-map.mjs",
             "node tests/check-doc-links.mjs",
             "node tests/check-doc-drift.mjs",
+            "node tests/check-doc-consistency.mjs",
             "node tests/check-source-contracts.mjs",
+            "node tests/check-architecture.mjs",
             "node tests/check-css-baseline.mjs",
             "node tests/check-js-baseline.mjs",
             "node tests/check-code-standards.mjs",
@@ -43,6 +45,11 @@ mod dlv_04_engineering_gates {
         assert!(!run_all.contains("run-all.sh\" 的旧命令") && !run_all.contains("docs/reference"));
         assert!(run_all.contains(".logs/run-all.log"));
         assert!(run_all.contains("MIRADOR_RUN_ALL_LOG"));
+        assert!(!run_all.contains("code-size-baseline.json"));
+        assert!(!run_all.contains("--allow-growth"));
+        assert!(!run_all.contains("MIRADOR_DEV_SKIP_GATES"));
+        assert!(run_all.contains("node tools/graph/arch-index/selftest.mjs"));
+        assert!(!run_all.contains("arch-guard"));
         let gitignore = text(".gitignore");
         assert!(gitignore.contains("/.logs/"));
         assert!(!gitignore.contains("/docs/testing/evidence/"));
@@ -50,12 +57,14 @@ mod dlv_04_engineering_gates {
         for command in [
             "npm run typecheck",
             "cargo fmt --all --check",
-            "cargo clippy --all-targets --locked -- -D warnings",
-            "cargo test --locked",
+            "cargo clippy --all-targets --locked --features test-support -- -D warnings",
+            "cargo test --locked --features test-support",
             "node tests/check-feature-map.mjs",
             "node tests/check-doc-links.mjs",
             "node tests/check-doc-drift.mjs",
+            "node tests/check-doc-consistency.mjs",
             "node tests/check-source-contracts.mjs",
+            "node tests/check-architecture.mjs",
             "node tests/check-css-baseline.mjs",
             "node tests/check-js-baseline.mjs",
             "node tests/check-code-standards.mjs",
@@ -71,6 +80,10 @@ mod dlv_04_engineering_gates {
         assert!(!ci.contains("trust-tty.sh"));
         assert!(!ci.contains("visual-walkthrough.mjs"));
         assert!(!ci.contains("docs/reference"));
+        assert!(!ci.contains("code-size-baseline.json"));
+        assert!(!ci.contains("--allow-growth"));
+        assert!(ci.contains("node tools/graph/arch-index/selftest.mjs"));
+        assert!(!ci.contains("arch-guard"));
     }
 
     #[test]
@@ -78,11 +91,13 @@ mod dlv_04_engineering_gates {
         for script in [
             "tests/check-doc-links.mjs",
             "tests/check-doc-drift.mjs",
+            "tests/check-doc-consistency.mjs",
             "tests/check-css-baseline.mjs",
             "tests/check-js-baseline.mjs",
             "tests/check-code-standards.mjs",
             "tests/check-feature-map.mjs",
             "tests/check-source-contracts.mjs",
+            "tests/check-architecture.mjs",
             "tests/perf-source.mjs",
             "tests/smoke-artifact.sh",
             "tests/baseline-probe.mjs",
@@ -96,9 +111,32 @@ mod dlv_04_engineering_gates {
         }
         let code = text("tests/check-code-standards.mjs");
         assert!(code.contains("tests/**"));
-        assert!(code.contains("code-size-baseline.json"));
-        assert!(code.contains("--update"));
-        assert!(code.contains("--allow-growth"));
+        // Strict size gates: fixed thresholds, no baseline file, no update or
+        // growth switches.
+        assert!(code.contains("FILE_THRESHOLD = 1000"));
+        assert!(code.contains("TEST_FILE_THRESHOLD = 1500"));
+        assert!(code.contains("FUNCTION_THRESHOLD = 150"));
+        assert!(code.contains("没有基线"));
+        assert!(!code.contains("code-size-baseline.json"));
+        assert!(!code.contains("--update"));
+        assert!(!code.contains("--allow-growth"));
+        let doc_consistency = text("tests/check-doc-consistency.mjs");
+        assert!(doc_consistency.contains("doc consistency: ok"));
+        let dev_fast = text("scripts/dev-fast.sh");
+        assert!(dev_fast.contains("node tests/check-doc-consistency.mjs"));
+        assert!(!dev_fast.contains("MIRADOR_DEV_SKIP_GATES"));
+        assert!(dev_fast.contains("--features test-support"));
+        assert!(
+            !repo("tools/graph/arch-guard").exists(),
+            "removed graph write guard must stay removed"
+        );
+        assert!(repo("tools/graph/arch-index/selftest.mjs").is_file());
+        assert!(!dev_fast.contains("arch-guard"));
+        let architecture = text("tests/check-architecture.mjs");
+        assert!(architecture.contains("architecture OK"));
+        assert!(text("tests/run-all.sh").contains("node tests/check-architecture.mjs"));
+        assert!(text(".github/workflows/ci.yml").contains("node tests/check-architecture.mjs"));
+        assert!(dev_fast.contains("node tests/check-architecture.mjs"));
         let doc_links = text("tests/check-doc-links.mjs");
         assert!(doc_links.contains("SKIP_DIRS"));
         assert!(!doc_links.contains("docs/archive/"));
@@ -115,11 +153,19 @@ mod dlv_04_engineering_gates {
     }
 
     #[test]
-    fn code_size_baseline_is_empty_and_old_test_assets_are_gone() {
-        let baseline = text("tests/code-size-baseline.json");
-        let parsed: serde_json::Value = serde_json::from_str(&baseline).expect("baseline json");
-        assert_eq!(parsed["files"], serde_json::json!({}));
-        assert_eq!(parsed["functions"], serde_json::json!({}));
+    fn code_size_baseline_is_gone_and_old_test_assets_are_gone() {
+        // Code-size limits are strict: no baseline file exists in the tree.
+        assert!(
+            !repo("tests/code-size-baseline.json").exists(),
+            "strict code-size gates have no baseline file"
+        );
+        let code = text("tests/check-code-standards.mjs");
+        for forbidden in ["code-size-baseline.json", "--update", "--allow-growth"] {
+            assert!(
+                !code.contains(forbidden),
+                "strict code-size gate must not reference {forbidden}"
+            );
+        }
         for old in [
             "tests/features",
             "tests/golden",

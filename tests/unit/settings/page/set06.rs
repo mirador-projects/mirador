@@ -7,10 +7,10 @@ use super::harness::{CLEAN, FormData, Harness, help_trigger_keys, input_names, i
 
 fn global_form(h: &Harness) -> FormData {
     let mut form = FormData::new();
-    form.text("csrf", &h.runtime.csrf);
+    form.text("csrf", h.runtime.csrf());
     form.text(
         "plugins_revision",
-        mirador::plugin::plugin_config_revision_in(&h.base_dir),
+        mirador::test_support::plugin::plugin_config_revision_in(&h.base_dir),
     );
     form.text("action", "save");
     form
@@ -236,7 +236,7 @@ async fn global_picker_selected_uploaded_echo_and_dual_value_rules() {
     let reply = h.post(&cookie, &path_only, true, &[]).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert_eq!(reply.json()["uploaded"], serde_json::json!({}));
-    let loaded = mirador::plugin::load_plugin_config_in(Some(&h.base_dir)).0;
+    let loaded = mirador::test_support::plugin::load_plugin_config_in(Some(&h.base_dir)).0;
     assert_eq!(
         loaded.formatter_paths.get("biome").map(String::as_str),
         Some(biome_one.as_str())
@@ -335,7 +335,7 @@ async fn global_picker_selected_uploaded_echo_and_dual_value_rules() {
             tool_one.to_string_lossy().as_ref()
         );
         assert_eq!(std::fs::read(&tool_one).unwrap(), script_one);
-        let loaded = mirador::plugin::load_plugin_config_in(Some(&h.base_dir)).0;
+        let loaded = mirador::test_support::plugin::load_plugin_config_in(Some(&h.base_dir)).0;
         assert_eq!(
             loaded.formatter_paths.get("biome").map(String::as_str),
             Some(tool_one.to_string_lossy().as_ref())
@@ -392,9 +392,12 @@ async fn global_picker_selected_uploaded_echo_and_dual_value_rules() {
             reply.json()["uploaded"]["formatter_path_biome"],
             tool_two.to_string_lossy().as_ref()
         );
-        assert!(tool_one.exists(), "older uploaded tool is kept");
+        assert!(
+            !tool_one.exists(),
+            "the unreferenced older uploaded tool is reclaimed after the commit"
+        );
         assert_eq!(std::fs::read(&tool_two).unwrap(), script_two);
-        let loaded = mirador::plugin::load_plugin_config_in(Some(&h.base_dir)).0;
+        let loaded = mirador::test_support::plugin::load_plugin_config_in(Some(&h.base_dir)).0;
         assert_eq!(
             loaded.formatter_paths.get("biome").map(String::as_str),
             Some(tool_two.to_string_lossy().as_ref())
@@ -438,7 +441,7 @@ async fn global_picker_selected_uploaded_echo_and_dual_value_rules() {
     let reply = h.post(&cookie, &clear, true, &[]).await;
     assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
     assert_eq!(reply.json()["uploaded"], serde_json::json!({}));
-    let loaded = mirador::plugin::load_plugin_config_in(Some(&h.base_dir)).0;
+    let loaded = mirador::test_support::plugin::load_plugin_config_in(Some(&h.base_dir)).0;
     assert!(!loaded.formatter_paths.contains_key("biome"));
     let html = h.page_html(&cookie).await;
     assert_eq!(input_value(&html, "formatter_path_biome"), "");
@@ -493,7 +496,7 @@ fn write_probe_script(dir: &Path, name: &str, body: &str) -> PathBuf {
 
 #[tokio::test]
 async fn formatter_probe_markers_cover_every_supported_tool() {
-    let commands = mirador::plugin::PluginHost::formatter_tool_commands();
+    let commands = mirador::test_support::plugin::PluginHost::formatter_tool_commands();
     let names: Vec<&str> = commands.iter().map(|(command, _)| *command).collect();
     assert_eq!(
         names,
@@ -510,41 +513,47 @@ async fn formatter_probe_markers_cover_every_supported_tool() {
         ]
     );
     for command in names {
-        let marker = mirador::plugin::formatter_probe_marker(command)
+        let marker = mirador::test_support::plugin::formatter_probe_marker(command)
             .unwrap_or_else(|| panic!("missing probe marker for {command}"));
         assert!(
             marker.to_ascii_lowercase().contains(command),
             "{command}: marker {marker}"
         );
     }
-    assert_eq!(mirador::plugin::formatter_probe_marker("prettier"), None);
-    assert_eq!(mirador::plugin::formatter_probe_marker("biome-json"), None);
+    assert_eq!(
+        mirador::test_support::plugin::formatter_probe_marker("prettier"),
+        None
+    );
+    assert_eq!(
+        mirador::test_support::plugin::formatter_probe_marker("biome-json"),
+        None
+    );
 }
 
 #[cfg(unix)]
 #[tokio::test]
 async fn formatter_probe_identifies_scripts_and_rejects_other_programs() {
     let tmp = tempfile::tempdir().unwrap();
-    for (command, _) in mirador::plugin::PluginHost::formatter_tool_commands() {
+    for (command, _) in mirador::test_support::plugin::PluginHost::formatter_tool_commands() {
         let good = write_probe_script(
             tmp.path(),
             &format!("good-{command}"),
             &format!("#!/bin/sh\necho \"{command} 1.0\"\n"),
         );
         assert!(
-            mirador::plugin::verify_formatter_identity(command, &good).await,
+            mirador::test_support::plugin::verify_formatter_identity(command, &good).await,
             "{command} should identify itself"
         );
     }
     let wrong = write_probe_script(tmp.path(), "wrong", "#!/bin/sh\necho 'someone-else 1.0'\n");
     for command in ["biome", "rustfmt", "gofmt", "tombi"] {
         assert!(
-            !mirador::plugin::verify_formatter_identity(command, &wrong).await,
+            !mirador::test_support::plugin::verify_formatter_identity(command, &wrong).await,
             "{command} must reject an unrelated program"
         );
     }
     let missing = tmp.path().join("missing");
-    assert!(!mirador::plugin::verify_formatter_identity("biome", &missing).await);
+    assert!(!mirador::test_support::plugin::verify_formatter_identity("biome", &missing).await);
 }
 
 #[cfg(unix)]
@@ -645,7 +654,7 @@ async fn global_save_collects_every_formatter_identity_error_and_writes_nothing(
         reply.json()["uploaded"]["formatter_path_ruff"],
         ruff_tool.to_string_lossy().as_ref()
     );
-    let loaded = mirador::plugin::load_plugin_config_in(Some(&h.base_dir)).0;
+    let loaded = mirador::test_support::plugin::load_plugin_config_in(Some(&h.base_dir)).0;
     assert_eq!(
         loaded.formatter_paths.get("biome").map(String::as_str),
         Some(good_biome.to_string_lossy().as_ref())

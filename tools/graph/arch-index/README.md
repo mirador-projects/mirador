@@ -1,6 +1,6 @@
 # 架构索引与影响分析工具（arch-index）
 
-`tools/graph/arch-index/` 是 mirador 的本地轻量开发辅助，只有两块能力：
+`tools/graph/arch-index/` 是 mirador 的本地轻量开发辅助（与 Repowise 互补，**不是架构门禁或验收依据**；架构合格由 `tests/check-architecture.mjs`、严格静态门禁与测试判定），只有两块能力：
 
 1. **确定性功能映射**：功能点 ↔ 规范/夹具/单元/集成四件套，并支持从源文件反查相关功能点。
 2. **CSS/HTML 使用表**：`web/src/styles/*.css` 与 `assets/*.css` 的类选择器与 `--*` 自定义属性定义，以及 TS/TSX/HTML/SVG/Rust/测试中的字面使用点。
@@ -25,7 +25,7 @@
 
 数据来源与 `tests/check-feature-map.mjs` 同源：
 
-- `tests/feature-taxonomy.json`：唯一功能树（当前 13 大类 / 22 小类 / 96 功能点）。
+- `tests/feature-taxonomy.json`：唯一功能树（当前 13 大类 / 22 小类 / 97 功能点）。
 - 规范 frontmatter：`docs/features/<category>/<subcategory>/<ID>.md` 的 `id`/`fixture`/`unit`/`integration`。
 - 集成模块导出的 `features`：`tests/integration/<category>/<subcategory>.mjs`。
 - 夹具布局：`tests/support/layout.mjs`（`README.md` + `root/`）。
@@ -36,7 +36,7 @@
 ```bash
 node tools/graph/arch-index/build.mjs                            # 重建功能映射（taxonomy/规范/夹具/单元/集成变化后）
 node tools/graph/arch-index/query.mjs feature BRW-10             # 功能点 → 四件套 + 规范提及的源文件
-node tools/graph/arch-index/query.mjs source src/server/search.rs # 源文件 → 相关功能点与四件套（impact 为别名）
+node tools/graph/arch-index/query.mjs source src/http/search/mod.rs # 源文件 → 相关功能点与四件套（impact 为别名）
 node tools/graph/arch-index/query.mjs impact web/src/global-search/index.ts
 node tools/graph/arch-index/query.mjs fixture tests/fixtures/browse/search/BRW-10
 node tools/graph/arch-index/query.mjs stats                      # 计数与告警
@@ -45,13 +45,13 @@ node tools/graph/arch-index/query.mjs refresh                    # 重建后返�
 
 `query.mjs` 支持 `--json` 与 `--limit N`。当前基线验证：
 
-- `source src/server/search.rs` → 列出 **BRW-10 / BRW-11 / BRW-12** 及各自规范/夹具/单元/集成。
+- `source src/http/search/mod.rs` → 列出 **BRW-10 / BRW-11 / BRW-12** 及各自规范/夹具/单元/集成。
 - `source web/src/global-search/index.ts` → 列出 **BRW-04 / BRW-10 / BRW-11 / BRW-12**。
 - `feature BRW-10` → 分类、规范行数、夹具文件数、单元 `mod`、集成路径、5 项产物 `OK/MISS`、规范提及的源文件/路径。
 
 ### `source` 查不到时：先找上一层入口
 
-`source` 只按规范正文提及与四件套产物路径匹配；模块拆分后的子模块可能查不到（退出 2）。此时先用 Repowise `get_context`（CLI 等价：`repowise context <path>`；成功后同样被 arch-guard 记为覆盖）看该文件的 callers，找上一层调用它的入口文件或入口集成测试，再对入口反查。验证命令（仓库根执行，结果见行内注释）：
+`source` 只按规范正文提及与四件套产物路径匹配；模块拆分后的子模块可能查不到（退出 2）。此时先用 Repowise `get_context`（CLI 等价：`repowise context <path>`）看该文件的 callers，找上一层调用它的入口文件或入口集成测试，再对入口反查。验证命令（仓库根执行，结果见行内注释）：
 
 ```bash
 repowise context web/src/islands/source-highlight.ts                        # callers: source.ts / source-softwrap.ts
@@ -104,9 +104,9 @@ node tools/graph/arch-index/css-map.mjs usages .gs-flat-row --json
 - **字面匹配边界**：动态拼接的 class/变量无法由字面匹配覆盖，包括模板字符串插值、``el('div', `...${}`)`` 这类 `el()` 模板/变量参数、变量传入 `className`/`classList`、Rust 格式化 `class="...{x}"`、运行时 `getPropertyValue`/`setProperty` 变量名、CSS `--${...}`。`files` 输出「动态拼接边界线索」（如 `view.ts` 的 ``el('div', `gs-state gs-state-${...}`)``、`media-kind-${kind}`、`toc-h${level}`、`chrome.states.*`），`usages` 也会打印边界提示；无 `rg` 时同一组模式用 JS 回退扫描，结果等价。
 - 短/通用类名（如 `icon`、`action`）会字面命中同名标识符或其他文本上下文，需人工判断。
 - CSS 定义只来自 `web/src/styles/` 与 `assets/` 的 `.css`：不解析 Rust/TS 内联 `<style>` 或 HTML 内联样式；CSS 内 `:not(.x)` 等选择器引用也计为定义；TS/HTML/Rust 的 `style="--x: ..."` 字符串按字面使用计入变量。
-- 注释排除：TS/TSX 的 `//`/`/* */`（含模板字符串中的代码）、Rust 的 `//`/嵌套 `/* */`/字符串/原始字符串/字符、HTML `<!-- -->`、CSS 注释与字符串。已知边界：TS 正则字面量内含 `//` 的极罕见写法未专门识别。
+- 注释排除：TS/TSX 的 `//`/`/* */`（含模板字符串中的代码）、Rust 的 `//`/嵌套 `/* */`/字符串/原始字符串/字符、HTML `<!-- -->`、CSS 注释与字符串。限制：TS 正则字面量内含 `//` 的极罕见写法未专门识别。
 - 默认最多显示 80 条（`--limit N` 或 `--all` 调整；`--json` 输出全部）。
-- **无批量 unused/undefined 报告**：本工具不提供“一次列出全部未使用类/未定义类”的批量命令（批量最容易把动态拼接、测试引用和第三方/内联样式误报成死代码，暂不做）。请按类名/变量逐个 `usages <name>` 并核对动态线索与测试；需要盘点时可用 `files` 的计数结合 `search` 与 `rg`。
+- **无批量 unused/undefined 报告**：本工具不提供“一次列出全部未使用类/未定义类”的批量命令（批量最容易把动态拼接、测试引用和第三方/内联样式误报成死代码，因此不提供）。请按类名/变量逐个 `usages <name>` 并核对动态线索与测试；需要盘点时可用 `files` 的计数结合 `search` 与 `rg`。
 - 不替代 `tests/check-css-baseline.mjs` 等门禁。
 
 ## 推荐开发循环（轻量、无强制预检）
@@ -118,10 +118,9 @@ node tools/graph/arch-index/css-map.mjs usages .gs-flat-row --json
 5. 改完：功能树/frontmatter/夹具/集成变化后 `node tools/graph/arch-index/build.mjs`；跑局部验证与相关门禁。
 6. 自检：`node tools/graph/arch-index/selftest.mjs`（快速；不替代门禁）。
 
-自检与守卫测试已接入 `tests/run-all.sh` 与 CI 的 `test` job（Ubuntu + Windows，Windows 用 Node 自带 glob 展开 `node --test "tools/graph/arch-guard/test/*.test.mjs"`）；本地可直接运行：
+自检已接入 `tests/run-all.sh` 与 CI 的 `test` job（Ubuntu + Windows）；本地可直接运行：
 
 ```bash
-node --test tools/graph/arch-guard/test/*.test.mjs
 node tools/graph/arch-index/selftest.mjs
 ```
 
@@ -140,7 +139,7 @@ rg -l "类名" web/src src -g '!*.css'
 ```bash
 node tools/graph/arch-index/build.mjs                      # 重建功能映射（taxonomy/规范/夹具/集成变化后）
 node tools/graph/arch-index/query.mjs feature BRW-10       # 功能点 → 四件套 + 规范提及源文件
-node tools/graph/arch-index/query.mjs source src/server/search.rs   # 源文件 → 相关功能点与四件套（impact 别名）
+node tools/graph/arch-index/query.mjs source src/http/search/mod.rs   # 源文件 → 相关功能点与四件套（impact 别名）
 node tools/graph/arch-index/css-map.mjs files|search <词>|usages <类名|--变量>   # CSS 类/变量定义与使用点
 rg -n "<字面量>" src web/src tests docs              # 精确字面检索
 node tools/graph/arch-index/selftest.mjs                   # 快速自检

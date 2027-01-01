@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use super::support::{minimal_root, record, touch};
-use mirador::instance::{
+use mirador::test_support::instance::{
     InstanceLock, RunUnitLock, RuntimeRecord, cleanup_stale_runtime, find_live_run_unit,
     generate_code, list_live_instances, location_for_run_unit, lock_path_for_code,
     read_runtime_record, read_runtime_record_unchecked, request_restart, restart_request_path,

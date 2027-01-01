@@ -5,8 +5,10 @@
 #[cfg(unix)]
 use super::*;
 #[cfg(unix)]
-use mirador::plugin::{load_plugin_config_in, plugin_config_revision_in, update_plugin_config_in};
-use mirador::settings::{StoredSettings, load_stored_from, save_stored_to};
+use mirador::test_support::plugin::{
+    load_plugin_config_in, plugin_config_revision_in, update_plugin_config_in,
+};
+use mirador::test_support::settings::{StoredSettings, load_stored_from, save_stored_to};
 
 #[test]
 fn run_unit_settings_plugins_roundtrip_and_scope_isolation() {

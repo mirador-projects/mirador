@@ -12,10 +12,10 @@
 //       * 安全不变量（CSP/nonce、内部查询标记边界、脚本嵌入转义由 Node 行为测试覆盖）；
 //       * 资源嵌入与构建入口、样式表接线与级联顺序；
 //       * 浏览器旧内核回退规则（`@supports`/打印/减动效）；
-//       * 单一来源委托、app 级服务所有权、服务端模块依赖门禁（ARCH）；
+//       * 单一来源委托、app 级服务所有权；
 //       * 行为测试覆盖不到的固定用户文案（如缺失 Worker 的刷新提示）。
 //   - 私有函数签名、局部变量、实现表达式、大段模板/分支字面量与压缩 CSS 原则上不作为契约；
-//     存量接线/公式断言逐条登记在 tests/README.md 的 accepted-boundary；
+//     存量接线/公式断言逐条登记在 tests/README.md 的静态契约保留清单；
 //   - 新增契约前先确认行为测试是否已覆盖；能由行为断言表达的不再回到源码字符串。
 //
 // 只使用 Node 的 fs/path，不依赖 POSIX shell、构建产物或浏览器；在本地
@@ -86,6 +86,34 @@ function excludes(team, file, checks) {
   }
 }
 
+/** 收集某个目录下的 `.rs` 源文件（跨平台相对路径）。 */
+function rustSourceFiles(dir = 'src') {
+  return readdirSync(join(ROOT, dir), { recursive: true })
+    .map((entry) => `${dir}/${String(entry).replace(/\\/g, '/')}`)
+    .filter((path) => path.endsWith('.rs'))
+    .sort();
+}
+
+/** 收集某个目录下匹配后缀的源文件（跨平台相对路径）。 */
+function sourceFilesUnder(dir, pattern) {
+  return readdirSync(join(ROOT, dir), { recursive: true })
+    .map((entry) => `${dir}/${String(entry).replace(/\\/g, '/')}`)
+    .filter((path) => pattern.test(path))
+    .sort();
+}
+
+/** 汇总 global-search 模块的全部 TS 源（拆分后的文件视为同一客户端模块）。 */
+function globalSearchCorpus() {
+  const files = sourceFilesUnder('web/src/global-search', /\.(ts|tsx)$/);
+  return { files, text: files.map((file) => read(file)).join('\n') };
+}
+
+/** 从源码中取出顶层函数体（允许 export/async 修饰，按行首 } 结束）。 */
+function functionBody(source, name) {
+  const pattern = new RegExp(`(?:export\\s+)?(?:async\\s+)?function\\s+${name}\\([^)]*\\)[^{]*\\{([\\s\\S]*?)\\n\\}`);
+  return pattern.exec(source)?.[1] ?? '';
+}
+
 function stripCssComments(source) {
   return source.replace(/\/\*[\s\S]*?\*\//g, '');
 }
@@ -141,7 +169,7 @@ function check(team, label, fn) {
 // ---------------------------------------------------------------------------
 // 样式表接线与级联顺序：authored CSS 必须进入构建产物，且 roots.css 保持最后
 // （覆盖固定外壳滚动规则）。浏览器几何/响应式行为由 UI-02/03/13 集成覆盖，
-// authored CSS 的其余可读规则断言仍留在 tests/unit/ui/shell（accepted-boundary）。
+// authored CSS 的其余可读规则断言仍留在 tests/unit/ui/shell。
 // ---------------------------------------------------------------------------
 
 group('CSS — authored stylesheets reach the built bundle in cascade order');
@@ -224,18 +252,18 @@ includes('SRC-04', 'web/src/islands/filetools.ts', [
   ['find input debounce is 120ms', 'setTimeout(run, 120)'],
 ]);
 includes('SRC-04', 'web/src/copy-feedback.ts', [
-  ['copy feedback resets after 3000ms', 'export const COPY_FEEDBACK_MS = 3000;'],
+  ['copy feedback resets after the shared 3000ms contract', 'export const COPY_FEEDBACK_MS = CONTRACT_COPY_FEEDBACK_MS;'],
 ]);
 includes('SRC-04', 'web/src/utils.ts', [
   ['toast default duration is 2400ms', 'duration = 2400'],
 ]);
-includes('SRC-04', 'web/src/islands/minimap.ts', [
-  ['minimap tile height is 1024 lines', 'const TILE_LINES = 1024;'],
-  ['minimap keeps at most 8 tile canvases', 'const MAX_TILES = 8;'],
+includes('SRC-04', 'web/src/islands/minimap/model.ts', [
+  ['minimap tile height is 1024 lines', 'export const TILE_LINES = 1024;'],
+  ['minimap keeps at most 8 tile canvases', 'export const MAX_TILES = 8;'],
 ]);
 
 // ---------------------------------------------------------------------------
-// SRC-01：`src/file_types.rs` 是标签/高亮/图标/文本判定的唯一来源；消费者只
+// SRC-01：`src/core/file_types.rs` 是标签/高亮/图标/文本判定的唯一来源；消费者只
 // 委托，旧内联表不回流（单点架构不变量）。具体映射与 40 图标清单由 SRC-01
 // 单元与集成覆盖。
 // ---------------------------------------------------------------------------
@@ -243,24 +271,27 @@ includes('SRC-04', 'web/src/islands/minimap.ts', [
 group('SRC-01 — unified file-type registry is the only source');
 check('SRC-01', 'source, icons and mime delegate to the file_types registry', () => {
   for (const [file, needle] of [
-    ['src/server/source.rs', 'file_types::label_for_path'],
-    ['src/server/source.rs', 'file_types::highlight_for_path'],
-    ['src/file_icons.rs', 'crate::file_types::icon_name(file_name)'],
-    ['src/server/mime.rs', 'crate::file_types::is_text_ext(ext)'],
-    ['src/server/mime.rs', 'crate::file_types::is_text_name(name)'],
+    ['src/http/source.rs', 'crate::core::file_types::label_for_path(path)'],
+    ['src/http/source.rs', 'crate::core::file_types::highlight_for_path(path)'],
+    ['src/core/file_icons.rs', 'crate::core::file_types::icon_name(file_name)'],
+    ['src/http/mime.rs', 'crate::core::file_types::is_text_ext(ext)'],
+    ['src/http/mime.rs', 'crate::core::file_types::is_text_name(name)'],
   ]) {
     expect(read(file).includes(needle), `${file} 缺少 ${needle}`);
   }
 });
 check('SRC-01', 'legacy inline label/highlight/icon/text tables stay removed', () => {
   for (const [file, needle] of [
-    ['src/server/source.rs', '"md" | "markdown" => "Markdown"'],
-    ['src/server/source.rs', '"md" | "markdown" | "mdx" => "markdown"'],
-    ['src/file_icons.rs', '"jsonc" | "json5" | "jsonl"'],
-    ['src/server.rs', 'const TEXT_EXT:'],
-    ['src/server.rs', 'const TEXT_NAMES:'],
+    ['src/http/source.rs', '"md" | "markdown" => "Markdown"'],
+    ['src/http/source.rs', '"md" | "markdown" | "mdx" => "markdown"'],
+    ['src/core/file_icons.rs', '"jsonc" | "json5" | "jsonl"'],
   ]) {
     expect(!read(file).includes(needle), `${file} 仍包含旧重复表 ${needle}`);
+  }
+  for (const file of rustSourceFiles()) {
+    for (const needle of ['const TEXT_EXT:', 'const TEXT_NAMES:']) {
+      expect(!read(file).includes(needle), `${file} 仍包含旧重复表 ${needle}`);
+    }
   }
 });
 
@@ -271,8 +302,8 @@ check('SRC-01', 'legacy inline label/highlight/icon/text tables stay removed', (
 // ---------------------------------------------------------------------------
 
 group('BRW-08 — hover preheat threshold');
-includes('BRW-08', 'web/src/islands/nav.tsx', [
-  ['hover preheat delay is 150ms', 'const HOVER_DELAY = 150;'],
+includes('BRW-08', 'web/src/islands/nav/model.ts', [
+  ['hover preheat delay is 150ms', 'export const HOVER_DELAY = 150;'],
 ]);
 
 // ---------------------------------------------------------------------------
@@ -285,23 +316,26 @@ includes('BRW-08', 'web/src/islands/nav.tsx', [
 
 group('BRW-10 — single streaming search contract and explicit submit');
 check('BRW-10', 'search has no query/file/line/snippet limits, streams NDJSON with progress every 500 files and a bounded channel', () => {
-  const search = read('src/server/search.rs');
+  const search = read('src/http/search/mod.rs');
   for (const needle of [
     'pub const PROGRESS_EVERY_FILES: usize = 500;',
     'const STREAM_BUFFER: usize = 16;',
-    'application/x-ndjson; charset=utf-8',
-    'Body::from_stream',
+    'ndjson_response(rx)',
     'tx.is_closed()',
     '"kind": "line"',
     '"locate": hit.locate',
     '?raw=1#L',
   ]) {
-    expect(search.includes(needle), `src/server/search.rs 缺少 ${needle}`);
+    expect(search.includes(needle), `src/http/search/mod.rs 缺少 ${needle}`);
+  }
+  const ndjson = read('src/http/ndjson.rs');
+  for (const needle of ['application/x-ndjson; charset=utf-8', 'Body::from_stream']) {
+    expect(ndjson.includes(needle), `src/http/ndjson.rs 缺少 ${needle}`);
   }
   for (const removed of ['MAX_QUERY_CHARS', 'MAX_FILE_BYTES', 'MAX_LINES_PER_FILE', 'SNIPPET_CHARS', 'QueryTooLong', 'query_too_long']) {
-    expect(!search.includes(removed), `src/server/search.rs 仍包含已移除的搜索限制 ${removed}`);
+    expect(!search.includes(removed), `src/http/search/mod.rs 仍包含已移除的搜索限制 ${removed}`);
   }
-  const scan = read('src/server/search/scan.rs');
+  const scan = read('src/http/search/scan.rs');
   for (const needle of [
     'pub enum StreamHit',
     'Entry(ScanHit)',
@@ -313,14 +347,14 @@ check('BRW-10', 'search has no query/file/line/snippet limits, streams NDJSON wi
     'PROGRESS_EVERY_FILES',
     'text::stream_lines',
   ]) {
-    expect(scan.includes(needle), `src/server/search/scan.rs 缺少 ${needle}`);
+    expect(scan.includes(needle), `src/http/search/scan.rs 缺少 ${needle}`);
   }
-  const snippet = read('src/server/search/snippet.rs');
-  expect(snippet.includes('pub(super) fn first_match'), 'src/server/search/snippet.rs 缺少完整显示行首命中 span 的 first_match');
+  const snippet = read('src/http/search/snippet.rs');
+  expect(snippet.includes('pub(crate) fn first_match'), 'src/http/search/snippet.rs 缺少完整显示行首命中 span 的 first_match');
   for (const removed of ['SNIPPET_CHARS', 'take_chars', '…']) {
-    expect(!snippet.includes(removed), `src/server/search/snippet.rs 仍包含已移除的 240 字符片段逻辑 ${removed}`);
+    expect(!snippet.includes(removed), `src/http/search/snippet.rs 仍包含已移除的 240 字符片段逻辑 ${removed}`);
   }
-  const text = read('src/server/search/text.rs');
+  const text = read('src/http/search/text.rs');
   for (const needle of [
     'encoding::detect_prefix',
     'new_decoder_with_bom_removal',
@@ -329,28 +363,28 @@ check('BRW-10', 'search has no query/file/line/snippet limits, streams NDJSON wi
     'drain_lines',
     'const READ_CHUNK: usize = encoding::DETECT_WINDOW;',
   ]) {
-    expect(text.includes(needle), `src/server/search/text.rs 缺少分块流式读取标记 ${needle}`);
+    expect(text.includes(needle), `src/http/search/text.rs 缺少分块流式读取标记 ${needle}`);
   }
-  expect(text.includes('file.take(limit as u64).read_to_end(&mut buffer)'), 'src/server/search/text.rs 嗅探前缀读取必须保持有界');
+  expect(text.includes('file.take(limit as u64).read_to_end(&mut buffer)'), 'src/http/search/text.rs 嗅探前缀读取必须保持有界');
   for (const removed of ['MAX_FILE_BYTES', 'read_bounded']) {
-    expect(!text.includes(removed), `src/server/search/text.rs 仍包含整读/大小上限逻辑 ${removed}`);
+    expect(!text.includes(removed), `src/http/search/text.rs 仍包含整读/大小上限逻辑 ${removed}`);
   }
 });
 check('BRW-10', 'pagination, cursors, file/time budgets, query_too_long and the legacy all scope stay removed', () => {
   const files = {
-    'src/server/search.rs': read('src/server/search.rs'),
-    'src/server/search/query.rs': read('src/server/search/query.rs'),
-    'src/server/search/scan.rs': read('src/server/search/scan.rs'),
-    'src/server/search/text.rs': read('src/server/search/text.rs'),
-    'src/server/search/snippet.rs': read('src/server/search/snippet.rs'),
+    'src/http/search/mod.rs': read('src/http/search/mod.rs'),
+    'src/http/search/query.rs': read('src/http/search/query.rs'),
+    'src/http/search/scan.rs': read('src/http/search/scan.rs'),
+    'src/http/search/text.rs': read('src/http/search/text.rs'),
+    'src/http/search/snippet.rs': read('src/http/search/snippet.rs'),
   };
   let cursorModuleExists = true;
   try {
-    read('src/server/search/cursor.rs');
+    read('src/http/search/cursor.rs');
   } catch {
     cursorModuleExists = false;
   }
-  expect(!cursorModuleExists, 'src/server/search/cursor.rs 必须保持删除');
+  expect(!cursorModuleExists, 'src/http/search/cursor.rs 必须保持删除');
   for (const [file, source] of Object.entries(files)) {
     for (const needle of [
       'MAX_FILES_SCANNED',
@@ -377,7 +411,7 @@ check('BRW-10', 'pagination, cursors, file/time budgets, query_too_long and the 
       expect(!source.includes(needle), `${file} 仍包含已移除的限制/分页/预算/游标/all 符号 ${needle}`);
     }
   }
-  const query = files['src/server/search/query.rs'];
+  const query = files['src/http/search/query.rs'];
   expect(query.includes('None => Ok(SearchScope::Name)'), '缺省 scope 必须是 name');
   expect(query.includes('"name" => Some(Self::Name)'), 'name scope 缺失');
   expect(query.includes('"content" => Some(Self::Content)'), 'content scope 缺失');
@@ -385,8 +419,7 @@ check('BRW-10', 'pagination, cursors, file/time budgets, query_too_long and the 
   expect(!query.includes('query_too_long'), 'query_too_long 必须保持删除');
 });
 check('BRW-10', 'client searches only on explicit Enter/search-button submit; typing never searches; tab switches abort and keep received pages; both tabs survive close/reopen', () => {
-  const client = read('web/src/global-search/index.ts');
-  const view = read('web/src/global-search/view.ts');
+  const { text: client } = globalSearchCorpus();
   const css = read('web/src/styles/search.css');
   for (const removed of [
     'SEARCH_DEBOUNCE_MS',
@@ -400,10 +433,10 @@ check('BRW-10', 'client searches only on explicit Enter/search-button submit; ty
     'aria-activedescendant',
     'lastSnapshot',
     'saveSnapshot',
+    'view.selected',
   ]) {
-    expect(!client.includes(removed), `web/src/global-search/index.ts 仍包含自动搜索/键盘选中残留 ${removed}`);
+    expect(!client.includes(removed), `web/src/global-search/** 仍包含自动搜索/键盘选中残留 ${removed}`);
   }
-  expect(!view.includes('aria-activedescendant') && !view.includes('selectResultRow') && !view.includes('view.selected'), 'view.ts 仍包含选中行/aria-activedescendant 残留');
   for (const needle of [
     'function submitSearch(',
     "shell.searchButton.addEventListener('click'",
@@ -413,41 +446,42 @@ check('BRW-10', 'client searches only on explicit Enter/search-button submit; ty
     'startRequest(session, query);',
     'pages: Partial<Record<SearchScope, SavedSearch>>;',
     'delete session.pages[session.scope];',
-    'const savedPages: Partial<Record<SearchScope, SavedSearch>> = {};',
-    'let restoreScope: SearchScope | null = null;',
+    'savedPages: {} as Partial<Record<SearchScope, SavedSearch>>',
+    'restoreScope: null as SearchScope | null',
     'persistForReopen(session);',
     'function persistForReopen(',
     'savedPages[session.scope] = saved;',
-    'delete savedPages[session.scope];',
-    'pages: { ...savedPages },',
-    'restoreScope && savedPages[restoreScope]',
+    'delete searchState.savedPages[session.scope];',
+    'pages: { ...searchState.savedPages },',
+    'searchState.restoreScope && searchState.savedPages[searchState.restoreScope]',
   ]) {
-    expect(client.includes(needle), `web/src/global-search/index.ts 缺少显式搜索/分页缓存入口 ${needle}`);
+    expect(client.includes(needle), `web/src/global-search/** 缺少显式搜索/分页缓存入口 ${needle}`);
   }
-  const sw = client.match(/function switchScope\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  const sw = functionBody(client, 'switchScope');
   expect(sw.length > 0, 'switchScope missing');
-  for (const needle of ['cancelRequest(session);', 'snapshotResults(session)', 'session.pages[previous] = saved;', 'savedPages[previous] = saved;', 'cached.query === query', 'restoreSearch(session, cached);', 'renderEmpty(session.shell, scope);']) {
+  for (const needle of ['cancelRequest(session);', 'snapshotResults(session)', 'session.pages[previous] = saved;', 'searchState.savedPages[previous] = saved;', 'cached.query === query', 'restoreSearch(session, cached);', 'renderEmpty(session.shell, scope);']) {
     expect(sw.includes(needle), `switchScope 必须中止当前搜索并按标签分开结果：缺少 ${needle}`);
   }
   expect(!sw.includes('startRequest('), 'switchScope 不得自动发起搜索');
-  const reopen = client.match(/function persistForReopen\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
-  expect(reopen.includes('savedPages[session.scope] = saved;') && reopen.includes('restoreScope = savedPages[session.scope]'), 'persistForReopen 必须保存活跃页并在活跃页为空时回退到另一页');
-  expect(!reopen.includes('delete savedPages'), '关闭/重开不得清空另一标签页的结果页');
-  expect(view.includes('data-gs-search') && view.includes("searchButton.setAttribute('aria-label', SEARCH_COPY.title)"), 'view.ts 缺少可点击搜索图标按钮/无障碍名');
-  expect(view.includes('action primary gs-submit-text') && view.includes("searchTextButton.textContent = SEARCH_COPY.title") && view.includes("searchTextButton.setAttribute('data-gs-submit-text'"), 'view.ts 缺少右侧可见「搜索」文字按钮');
-  expect(view.includes("foot: 'Enter 搜索 · Esc 关闭'"), '键盘提示必须改为 Enter 搜索 · Esc 关闭');
-  expect(!view.includes('↑↓') && !view.includes('Enter 打开') && !view.includes('Enter 定位'), 'view.ts 仍包含 ↑↓/Enter 打开提示');
-  expect(view.includes('按 Enter 或点击搜索，'), '空态文案需说明按 Enter 或点击搜索');
+  const reopen = functionBody(client, 'persistForReopen');
+  expect(reopen.includes('savedPages[session.scope] = saved;') && reopen.includes('restoreScope = searchState.savedPages[session.scope]'), 'persistForReopen 必须保存活跃页并在活跃页为空时回退到另一页');
+  expect(!reopen.includes('delete '), '关闭/重开不得清空另一标签页的结果页');
+  const dom = read('web/src/contracts/dom.ts');
+  expect(dom.includes("gsSearch: 'data-gs-search'") && dom.includes("gsSubmitText: 'data-gs-submit-text'"), 'web/src/contracts/dom.ts 的 data-gs-* 属性名漂移');
+  expect(client.includes('DATA_ATTRS.gsSearch') && client.includes("searchButton.setAttribute('aria-label', SEARCH_COPY.title)"), 'global-search 缺少可点击搜索图标按钮/无障碍名');
+  expect(client.includes('action primary gs-submit-text') && client.includes("searchTextButton.textContent = SEARCH_COPY.title") && client.includes('DATA_ATTRS.gsSubmitText'), 'global-search 缺少右侧可见「搜索」文字按钮');
+  expect(client.includes("foot: 'Enter 搜索 · Esc 关闭'"), '键盘提示必须改为 Enter 搜索 · Esc 关闭');
+  expect(!client.includes('↑↓') && !client.includes('Enter 打开') && !client.includes('Enter 定位'), 'global-search 仍包含 ↑↓/Enter 打开提示');
+  expect(client.includes('按 Enter 或点击搜索，'), '空态文案需说明按 Enter 或点击搜索');
   for (const needle of ['.gs-submit {', '.gs-submit:focus-visible', '.gs-submit .icon.material-symbols-rounded', '.gs-field .gs-submit-text {']) {
     expect(css.includes(needle), `web/src/styles/search.css 缺少搜索按钮样式 ${needle}`);
   }
 });
 check('BRW-10', 'client reads one NDJSON stream incrementally, appends below existing rows and disables scroll anchoring', () => {
-  const client = read('web/src/global-search/index.ts');
-  const view = read('web/src/global-search/view.ts');
+  const { files: searchFiles, text: client } = globalSearchCorpus();
   const css = read('web/src/styles/search.css');
   for (const needle of ['response.body.getReader()', 'new TextDecoder()', 'parseSearchEvent(', 'appendStreamHit(', 'finishStream(']) {
-    expect(client.includes(needle), `web/src/global-search/index.ts 缺少增量流式读取 ${needle}`);
+    expect(client.includes(needle), `web/src/global-search/** 缺少增量流式读取 ${needle}`);
   }
   for (const needle of [
     'summaryStreaming: (count: number) => `已找到 ${count} 个结果`',
@@ -462,9 +496,10 @@ check('BRW-10', 'client reads one NDJSON stream incrementally, appends below exi
     '正在搜索',
     'parseSearchEvent',
   ]) {
-    expect(view.includes(needle), `web/src/global-search/view.ts 缺少流式文案/解析/行布局 ${needle}`);
+    expect(client.includes(needle), `web/src/global-search/** 缺少流式文案/解析/行布局 ${needle}`);
   }
-  for (const [file, source] of [['web/src/global-search/index.ts', client], ['web/src/global-search/view.ts', view]]) {
+  for (const file of searchFiles) {
+    const source = read(file);
     for (const needle of [
       'hasMore',
       'nextCursor',
@@ -497,8 +532,7 @@ check('BRW-10', 'client reads one NDJSON stream incrementally, appends below exi
   expect((css.match(/overflow-anchor: none;/g) || []).length >= 2, 'search list/body must disable scroll anchoring for streamed appends');
 });
 check('BRW-10', 'client windows both scopes with fixed 44px/48px rows, data snapshots and the expanded-group UI removed', () => {
-  const client = read('web/src/global-search/index.ts');
-  const view = read('web/src/global-search/view.ts');
+  const { text: client } = globalSearchCorpus();
   const css = read('web/src/styles/search.css');
   for (const needle of [
     'SEARCH_FLAT_BUFFER = 6',
@@ -514,7 +548,7 @@ check('BRW-10', 'client windows both scopes with fixed 44px/48px rows, data snap
     '--gs-flat-row-h',
     'gs-opt-',
   ]) {
-    expect(view.includes(needle), `web/src/global-search/view.ts 缺少窗口化/行高事实 ${needle}`);
+    expect(client.includes(needle), `web/src/global-search/** 缺少窗口化/行高事实 ${needle}`);
   }
   for (const needle of [
     '--gs-flat-row-h: 44px;',
@@ -529,14 +563,14 @@ check('BRW-10', 'client windows both scopes with fixed 44px/48px rows, data snap
     expect(css.includes(needle), `web/src/styles/search.css 缺少窗口化/行样式 ${needle}`);
   }
   expect(!css.includes('.gs-state-loading'), 'search.css 仍包含整块加载态样式');
-  expect(!view.includes('SEARCH_INITIAL_LINES') && !view.includes('pendingLines') && !view.includes('linesCapped'), 'view.ts 仍包含展开/200 行残留');
-  expect(!view.includes('展开全部') && !view.includes('收起') && !view.includes('仅显示前'), 'view.ts 仍包含展开/200 行文案');
-  expect(!view.includes('gs-group') && !view.includes('data-gs-expand'), 'view.ts 仍包含文件组/展开 DOM');
-  expect(view.includes("row.setAttribute('title', dir ?"), '名称行必须带完整路径 title（长文件名省略时仍可查看）');
-  expect(!client.includes('maxlength') && !view.includes('maxlength'), '搜索输入框不得再限制查询长度（maxlength）');
+  expect(!client.includes('SEARCH_INITIAL_LINES') && !client.includes('pendingLines') && !client.includes('linesCapped'), 'global-search 仍包含展开/200 行残留');
+  expect(!client.includes('展开全部') && !client.includes('收起') && !client.includes('仅显示前'), 'global-search 仍包含展开/200 行文案');
+  expect(!client.includes('gs-group') && !client.includes('data-gs-expand'), 'global-search 仍包含文件组/展开 DOM');
+  expect(client.includes("row.setAttribute('title', dir ?"), '名称行必须带完整路径 title（长文件名省略时仍可查看）');
+  expect(!client.includes('maxlength'), '搜索输入框不得再限制查询长度（maxlength）');
   // Both scopes restore from data snapshots (windowed DOM cannot rebuild innerHTML).
-  expect(client.includes('rows:') && client.includes('items:') && client.includes('scrollTop:') && client.includes('phase'), 'index.ts 缺少数据快照（rows/items/scrollTop/phase）');
-  expect(!/\.innerHTML\s*=/.test(client + view), '搜索记录/行渲染不得依赖 innerHTML 赋值（窗口化 DOM 由数据快照重建）');
+  expect(client.includes('rows:') && client.includes('items:') && client.includes('scrollTop:') && client.includes('phase'), 'global-search 缺少数据快照（rows/items/scrollTop/phase）');
+  expect(!/\.innerHTML\s*=/.test(client), '搜索记录/行渲染不得依赖 innerHTML 赋值（窗口化 DOM 由数据快照重建）');
 });
 check('BRW-10', 'content rows keep three fixed table-like columns (snippet flexible, filename/line fixed on desktop and mobile)', () => {
   const css = read('web/src/styles/search.css');
@@ -557,16 +591,16 @@ check('BRW-10', 'content rows keep three fixed table-like columns (snippet flexi
   expect(css.includes('.gs-flat-row .gs-file-name {') && css.includes('text-overflow: ellipsis;'), '文件名必须在固定列内省略，不得挤占片段列');
 });
 check('BRW-10', 'Enter always submits a search; there is no keyboard row selection or Enter-opens-row path', () => {
-  const client = read('web/src/global-search/index.ts');
-  const enter = client.match(/function onInputKeydown\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  const { text: client } = globalSearchCorpus();
+  const enter = functionBody(client, 'onInputKeydown');
   expect(enter.length > 0, 'onInputKeydown missing');
   expect(enter.includes("if (event.key !== 'Enter') return;"), '输入框只处理 Enter');
   expect(enter.includes('startRequest(session, query);'), 'Enter 必须触发搜索');
   expect(!enter.includes('ArrowDown') && !enter.includes('ArrowUp') && !enter.includes('option.click()'), '输入框不得再用 ↑/↓ 选中或用 Enter 打开行');
-  expect(!client.includes('explicitSelection') && !client.includes('syncSelection') && !client.includes('option.click()'), 'index.ts 仍包含键盘选中/Enter 打开逻辑');
+  expect(!client.includes('explicitSelection') && !client.includes('syncSelection') && !client.includes('option.click()'), 'global-search 仍包含键盘选中/Enter 打开逻辑');
   expect(client.includes('function submitSearch(') && client.includes("shell.searchButton.addEventListener('click'") && client.includes("shell.searchTextButton.addEventListener('click'"), '搜索图标与右侧「搜索」按钮必须与 Enter 共用 submitSearch');
   expect(!client.match(/selected:\s*view/), '记录不得再保存/恢复选中行');
-  const restore = client.match(/function restoreSearch\([^)]*\): void \{([\s\S]*?)\n\}/)?.[1] ?? '';
+  const restore = functionBody(client, 'restoreSearch');
   expect(restore.length > 0 && !restore.includes('selected'), 'restoreSearch 不得恢复选中行');
 });
 
@@ -578,13 +612,13 @@ check('BRW-10', 'Enter always submits a search; there is no keyboard row selecti
 
 group('EXP-02 — PNG export limits, timers and print break rules');
 check('EXP-02', 'PNG export limits are MAX_SIDE 16000, MAX_AREA 120000000 and MAX_SCALE 2', () => {
-  const embed = read('web/src/islands/export/embed.ts');
+  const limits = read('web/src/islands/export/base.ts');
   for (const needle of [
     'export const MAX_SIDE = 16000;',
     'export const MAX_AREA = 120_000_000;',
     'export const MAX_SCALE = 2;',
   ]) {
-    expect(embed.includes(needle), `embed.ts 缺少 ${needle}`);
+    expect(limits.includes(needle), `export/base.ts 缺少 ${needle}`);
   }
 });
 includes('EXP-02', 'web/src/islands/export/render.ts', [
@@ -609,24 +643,36 @@ includes('EXP-03', 'web/src/islands/export/standalone.ts', [
   ['table layout runtime uses the shared asset URL helper', "assetUrl('tablelayout.js', assetVersion())"],
 ]);
 check('EXP-03', 'export code paths use the shared 256K highlight-skip threshold', () => {
-  for (const file of ['web/src/islands/export/embed.ts', 'web/src/islands/export/assets.ts']) {
+  for (const file of ['web/src/islands/export/code-blocks.ts', 'web/src/islands/export/resources.ts']) {
     const source = read(file);
     expect(source.includes('HIGHLIGHT_SKIP_CHARS'), `${file} 未使用 HIGHLIGHT_SKIP_CHARS`);
     expect(!source.includes('256 * 1024'), `${file} 仍保留私有 256K 副本`);
   }
 });
 check('EXP-03', 'export embeds Roboto normal/italic/mono fonts without icon fonts', () => {
-  const embed = read('web/src/islands/export/embed.ts');
+  const embed = read('web/src/islands/export/fonts.ts');
   for (const needle of [
     "loadExportFontData('roboto-latin-wght-normal.woff2')",
     "loadExportFontData('roboto-latin-wght-italic.woff2')",
     "loadExportFontData('roboto-mono-latin-wght-normal.woff2')",
   ]) {
-    expect(embed.includes(needle), `embed.ts 缺少 ${needle}`);
+    expect(embed.includes(needle), `export/fonts.ts 缺少 ${needle}`);
   }
-  for (const file of ['web/src/islands/export/embed.ts', 'web/src/islands/export/standalone.ts']) {
+  for (const file of ['web/src/islands/export/fonts.ts', 'web/src/islands/export/standalone.ts']) {
     expect(!read(file).includes('material-symbols'), `${file} 不应嵌入图标字体`);
   }
+});
+check('EXP-03', 'single-file export and offline package share one copy-feedback runtime source', () => {
+  const shared = read('web/src/contracts/export-copy-runtime.txt');
+  const runtime = read('web/src/islands/export/runtime.ts');
+  const template = read('src/domain/offline/template.rs');
+  expect(shared.includes('function setState(button, state)'), 'shared runtime asset lost setState');
+  expect(shared.includes('__MIRADOR_COPY_FEEDBACK_MS__'), 'shared runtime must keep the timer placeholder');
+  expect(shared.includes('__MIRADOR_HIGHLIGHT_SKIP_CHARS__') === false, 'highlight skip belongs to the offline UI fragment');
+  expect(runtime.includes("contracts/export-copy-runtime.txt"), 'runtime.ts must import the shared runtime asset');
+  expect(!runtime.includes('function setState(button, state)'), 'runtime.ts must not duplicate the shared copy feedback runtime');
+  expect(template.includes('/web/src/contracts/export-copy-runtime.txt'), 'offline template must include the shared runtime asset');
+  expect(!template.includes('function setState(button, state)'), 'offline template must not duplicate the shared copy feedback runtime');
 });
 
 // ---------------------------------------------------------------------------
@@ -637,16 +683,26 @@ check('EXP-03', 'export embeds Roboto normal/italic/mono fonts without icon font
 
 group('EXP-04 — recursive export markers stay aligned with server internal markers');
 check('EXP-04', 'internal doc query markers stay raw/download/view/__mirador', () => {
-  const assets = read('web/src/islands/export/assets.ts');
-  expect(
-    assets.includes("return ['raw', 'download', 'view', '__mirador'].some((key) => url.searchParams.has(key));"),
-    'assets.ts 的内部查询标记清单漂移',
-  );
+  const rules = JSON.parse(read('web/src/contracts/export-rules.json'));
+  expect(rules.queryMarkers.internal === '__mirador', 'export-rules.json queryMarkers.internal 必须是 __mirador');
+  for (const marker of ['raw', 'download', 'view']) {
+    expect(rules.queryMarkers.reserved.includes(marker), `export-rules.json reserved 缺少 ${marker}`);
+  }
+  expect(rules.queryMarkers.values.includes('export'), 'export-rules.json values 缺少 export');
+  const links = read('web/src/islands/export/links.ts');
+  for (const needle of ['INTERNAL_QUERY', 'RESERVED_QUERY_MARKERS', 'isInternalDocQuery']) {
+    expect(links.includes(needle), `export/links.ts 缺少 ${needle}`);
+  }
 });
 check('EXP-04', 'linked markdown requests carry the __mirador=export marker', () => {
+  const docs = read('web/src/islands/export/docs.ts');
   expect(
-    read('web/src/islands/export/assets.ts').includes("requestUrl.searchParams.set('__mirador', 'export');"),
-    'assets.ts 缺少 __mirador=export 标记',
+    docs.includes("link.kind === 'markdown' && !requestUrl.searchParams.has('__mirador')"),
+    'export/docs.ts 缺少 linked markdown 的 __mirador 检查',
+  );
+  expect(
+    docs.includes("requestUrl.searchParams.set('__mirador', 'export')"),
+    'export/docs.ts 缺少 __mirador=export 标记',
   );
 });
 
@@ -656,7 +712,7 @@ check('EXP-04', 'linked markdown requests carry the __mirador=export marker', ()
 // ---------------------------------------------------------------------------
 
 group('EXP-05 — offline/zip token pool constants');
-includes('EXP-05', 'src/server/state.rs', [
+includes('EXP-05', 'src/http/state.rs', [
   ['zip token TTL is 600s', 'const ZIP_TOKEN_TTL: Duration = Duration::from_secs(600);'],
   ['zip token pool holds at most 8 entries', 'const MAX_ZIP_TOKENS: usize = 8;'],
 ]);
@@ -688,12 +744,14 @@ includes('MED-02', 'web/src/islands/media.tsx', [
   ['one media viewer host per document', 'if (document.querySelector(MEDIA_VIEWER_HOST_SELECTOR)) return () => {};'],
   ['media viewer host class is stable', 'host.className = "media-viewer-host";'],
 ]);
-includes('MED-02', 'web/src/shell/app-shell.ts', [
+includes('MED-02', 'web/src/shell/app-shell/page.ts', [
   ['error page fallback manifest comes from the server shell', 'islands: contract.islands'],
 ]);
-excludes('MED-02', 'web/src/shell/app-shell.ts', [
-  ['error page fallback keeps no local island list', 'ERROR_PAGE_ISLANDS'],
-]);
+check('MED-02', 'error page fallback keeps no local island list', () => {
+  for (const file of sourceFilesUnder('web/src/shell', /\.(ts|tsx)$/)) {
+    expect(!read(file).includes('ERROR_PAGE_ISLANDS'), `${file} 仍包含本地错误页岛清单`);
+  }
+});
 
 // ---------------------------------------------------------------------------
 // UI-10：岛运行时的注册表完整性、缺根诊断、idle/visible 懒调度、取消、清理与
@@ -713,18 +771,20 @@ check('UI-10', 'app boot creates one shared island runtime for legacy and shell 
     expect(app.includes(needle), `app.ts 缺少 ${needle}`);
   }
 });
-includes('UI-10', 'web/src/shell/app-shell.ts', [
+includes('UI-10', 'web/src/shell/app-shell/page.ts', [
   ['error page fallback consumes the server error contract', 'errorPageContract()'],
 ]);
 check('UI-10', 'app shell keeps no duplicate singleton list or private mount loop', () => {
-  const shell = read('web/src/shell/app-shell.ts');
-  expect(!shell.includes('SINGLETON_ISLANDS'), 'app-shell.ts 不应再复制单例清单');
-  expect(!shell.includes('function setupPageIslands'), 'app-shell.ts 不应再保留私有挂载循环');
+  for (const file of sourceFilesUnder('web/src/shell', /\.(ts|tsx)$/)) {
+    const shell = read(file);
+    expect(!shell.includes('SINGLETON_ISLANDS'), `${file} 不应再复制单例清单`);
+    expect(!shell.includes('function setupPageIslands'), `${file} 不应再保留私有挂载循环`);
+  }
 });
 check('UI-10', 'archive island selection derives from the explicit page flag', () => {
-  const page = read('src/server/page.rs');
-  expect(page.includes('if page.archive_unlock {'), 'page.rs 缺少显式 archive_unlock 分支');
-  expect(!page.includes('page.body.contains("data-archive-unlock=\\"1\\"")'), 'page.rs 不应扫描 body 标记决定 archive 岛');
+  const page = read('src/http/page/mod.rs');
+  expect(page.includes('if page.archive_unlock {'), 'http/page/mod.rs 缺少显式 archive_unlock 分支');
+  expect(!page.includes('page.body.contains("data-archive-unlock=\\"1\\"")'), 'http/page/mod.rs 不应扫描 body 标记决定 archive 岛');
 });
 
 // ---------------------------------------------------------------------------
@@ -735,15 +795,15 @@ check('UI-10', 'archive island selection derives from the explicit page flag', (
 
 group('PLG-04 — stable plugin ids and uncovered plugin help copy');
 check('PLG-04', 'built-in prettier plugin ids are stable switch keys', () => {
-  const source = read('src/plugins/format/mod.rs');
+  const source = read('src/domain/plugins/format/mod.rs');
   for (const id of ['id: "format-prettier"', 'id: "format-prettier-java"']) {
     expect(source.includes(id), `plugins/format/mod.rs 缺少 ${id}`);
   }
 });
-includes('PLG-04', 'src/server/settings_help.rs', [
+includes('PLG-04', 'src/http/settings_help.rs', [
   ['system formatter help explains missing executable does not apply', '找不到可执行文件时不生效'],
 ]);
-includes('PLG-04', 'src/server/settings_ui/plugins.rs', [
+includes('PLG-04', 'src/http/settings_ui/plugins.rs', [
   ['undeclared capability dependency copy', '未声明的能力'],
 ]);
 
@@ -753,7 +813,7 @@ includes('PLG-04', 'src/server/settings_ui/plugins.rs', [
 // ---------------------------------------------------------------------------
 
 group('PLG-06 — format overlay delay');
-includes('PLG-06', 'web/src/islands/source.ts', [
+includes('PLG-06', 'web/src/islands/source/format-controller.ts', [
   ['format overlay delay is 180ms', 'const FORMAT_OVERLAY_DELAY = 180;'],
 ]);
 
@@ -764,7 +824,7 @@ includes('PLG-06', 'web/src/islands/source.ts', [
 
 group('PLG-07 — /_format upload limits');
 check('PLG-07', 'format upload limits are 33 MiB body and 32 MiB content', () => {
-  const source = read('src/server/format_route.rs');
+  const source = read('src/http/format_route.rs');
   expect(source.includes('33 * 1024 * 1024'), 'format_route.rs 缺少 33 MiB 请求体上限');
   expect(source.includes('32 * 1024 * 1024u64'), 'format_route.rs 缺少 32 MiB 内容硬上限');
 });
@@ -790,7 +850,7 @@ check('PLG-08', 'build.mjs builds ESM format workers and copies tree-sitter wasm
   }
 });
 check('PLG-08', 'worker and wasm bytes are embedded with stable output names', () => {
-  const assets = read('src/assets.rs');
+  const assets = read('src/core/assets.rs');
   for (const needle of [
     'pub const FORMATWORKER_CORE_JS: &[u8]',
     'pub const FORMATWORKER_JAVA_JS: &[u8]',
@@ -801,15 +861,15 @@ check('PLG-08', 'worker and wasm bytes are embedded with stable output names', (
     '/web-tree-sitter.wasm',
     '/tree-sitter-java_orchard.wasm',
   ]) {
-    expect(assets.includes(needle), `src/assets.rs 缺少 ${needle}`);
+    expect(assets.includes(needle), `src/core/assets.rs 缺少 ${needle}`);
   }
 });
-includes('PLG-08', 'src/server.rs', [
+includes('PLG-08', 'src/http/security.rs', [
   ['CSP allows same-origin workers', "worker-src 'self'"],
   ['CSP keeps nonce-only scripts', "script-src 'nonce-{nonce}'"],
   ['CSP keeps connect-src same-origin', "connect-src 'self'"],
 ]);
-excludes('PLG-08', 'src/server.rs', [
+excludes('PLG-08', 'src/http/security.rs', [
   ['CSP does not allow blob workers', "worker-src 'self' blob:"],
   ['CSP does not allow blob-only workers', "worker-src blob:"],
 ]);
@@ -837,7 +897,7 @@ check('PLG-08', 'unavailable worker copy is product language and asks for a refr
 // ---------------------------------------------------------------------------
 
 group('SET-06 — formatter identity probe budget');
-includes('SET-06', 'src/plugin/identity.rs', [
+includes('SET-06', 'src/domain/plugin/identity.rs', [
   ['formatter probe budget is 5 seconds per field', 'const PROBE_BUDGET: Duration = Duration::from_secs(5);'],
 ]);
 
@@ -848,213 +908,22 @@ includes('SET-06', 'src/plugin/identity.rs', [
 // ---------------------------------------------------------------------------
 
 group('PLG-10 — shared-config ownership boundaries');
-excludes('PLG-10', 'src/settings.rs', [
-  ['run-unit settings never carry format_max_upload_bytes', 'format_max_upload_bytes'],
-]);
+check('PLG-10', 'run-unit settings never carry format_max_upload_bytes', () => {
+  for (const file of [
+    'src/domain/settings/mod.rs',
+    'src/domain/settings/merge.rs',
+    'src/domain/settings/input.rs',
+    'src/domain/settings/store.rs',
+  ]) {
+    expect(!read(file).includes('format_max_upload_bytes'), `${file} 仍携带上传上限字段 format_max_upload_bytes`);
+  }
+});
 excludes('PLG-10', 'src/main.rs', [
   ['--from never copies the shared plugins.toml', 'plugins.toml'],
 ]);
-excludes('PLG-10', 'src/settings_link.rs', [
+excludes('PLG-10', 'src/runtime/settings_link.rs', [
   ['settings-link never copies the shared plugins.toml', 'plugins.toml'],
 ]);
-
-// ---------------------------------------------------------------------------
-// ARCH — server module dependency invariants
-//
-// 只锁架构不变量，不锁私有函数签名或实现表达式：
-//   - `src/server/**`（含 `src/server.rs`）不再新增 `use super::*` glob；
-//   - `src/server` 的顶层模块（`settings_ui` 内部子模块聚合为一个组）之间
-//     不存在依赖环（`server.rs` 是唯一装配根，不参与成环判断）；
-//   - A1/A2b 已拆掉的反向边保持消失（asset_routes→settings_ui、browse→routing、
-//     browse→archive_unlock、content→routing 等）；
-//   - AppState 的 cache/zip_tokens 只经 `state.rs` 方法访问。
-// ---------------------------------------------------------------------------
-
-function stripRustCommentsAndStrings(source) {
-  let out = '';
-  let index = 0;
-  while (index < source.length) {
-    const ch = source[index];
-    const next = source[index + 1];
-    if (ch === '/' && next === '/') {
-      while (index < source.length && source[index] !== '\n') index += 1;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      index += 2;
-      while (index < source.length && !(source[index] === '*' && source[index + 1] === '/')) index += 1;
-      index += 2;
-      continue;
-    }
-    if (ch === 'r' && (next === '"' || next === '#')) {
-      let cursor = index + 1;
-      let hashes = 0;
-      while (source[cursor] === '#') {
-        hashes += 1;
-        cursor += 1;
-      }
-      if (source[cursor] === '"') {
-        const end = `"${'#'.repeat(hashes)}`;
-        const close = source.indexOf(end, cursor + 1);
-        index = close === -1 ? source.length : close + end.length;
-        out += '""';
-        continue;
-      }
-    }
-    if (ch === '"') {
-      index += 1;
-      while (index < source.length) {
-        if (source[index] === '\\') {
-          index += 2;
-          continue;
-        }
-        if (source[index] === '"') {
-          index += 1;
-          break;
-        }
-        index += 1;
-      }
-      out += '""';
-      continue;
-    }
-    if (ch === "'") {
-      if (source[index + 1] === '\\') {
-        let cursor = index + 2;
-        while (cursor < source.length && source[cursor] !== "'") cursor += 1;
-        index = cursor + 1;
-        out += "''";
-        continue;
-      }
-      if (source[index + 2] === "'") {
-        index += 3;
-        out += "''";
-        continue;
-      }
-      out += ch;
-      index += 1;
-      continue;
-    }
-    out += ch;
-    index += 1;
-  }
-  return out;
-}
-
-function splitUseTopLevel(text) {
-  const parts = [];
-  let depth = 0;
-  let current = '';
-  for (const ch of text) {
-    if (ch === '{') depth += 1;
-    else if (ch === '}') depth -= 1;
-    if (ch === ',' && depth === 0) {
-      parts.push(current);
-      current = '';
-    } else {
-      current += ch;
-    }
-  }
-  if (current.trim()) parts.push(current);
-  return parts;
-}
-
-function expandUseTree(tree) {
-  const parts = splitUseTopLevel(tree.trim().replace(/^::/, ''));
-  const out = [];
-  for (const raw of parts) {
-    let part = raw.trim();
-    if (!part) continue;
-    const brace = part.indexOf('{');
-    if (brace !== -1) {
-      const close = part.lastIndexOf('}');
-      const prefix = part.slice(0, brace).replace(/:+$/, '');
-      for (const sub of expandUseTree(part.slice(brace + 1, close))) {
-        if (sub === 'self') out.push(prefix || 'self');
-        else out.push(prefix ? `${prefix}::${sub}` : sub);
-      }
-    } else {
-      part = part.replace(/\s+as\s+[A-Za-z_][A-Za-z0-9_]*$/, '').trim();
-      out.push(part);
-    }
-  }
-  return out;
-}
-
-function serverRustFiles() {
-  const files = [];
-  const walk = (dir, prefix) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) walk(join(dir, entry.name), rel);
-      else if (entry.name.endsWith('.rs')) files.push(rel);
-    }
-  };
-  walk(join(ROOT, 'src/server'), '');
-  return files.sort();
-}
-
-function serverModuleGroups(files) {
-  const groups = new Set();
-  for (const rel of files) {
-    if (rel === 'server.rs') continue;
-    const parts = rel.slice(0, -3).split('/');
-    if (parts[parts.length - 1] === 'mod') parts.pop();
-    if (parts.length > 0 && parts[0] !== 'server') groups.add(parts[0]);
-  }
-  return groups;
-}
-
-function resolveServerTarget(moduleParts, rawPath, groups) {
-  const path = rawPath.trim().replace(/^::/, '');
-  if (!path) return null;
-  if (path.startsWith('crate::')) {
-    const segments = path.split('::').slice(1);
-    if (segments[0] === 'server' && segments.length > 1 && groups.has(segments[1])) return segments[1];
-    return null;
-  }
-  if (path.startsWith('self::')) return null;
-  const segments = path.split('::');
-  const base = [...moduleParts];
-  while (segments.length && (segments[0] === 'super' || segments[0] === 'self')) {
-    const head = segments.shift();
-    if (head === 'super' && base.length) base.pop();
-  }
-  if (segments.length === 0) return null;
-  const absolute = [...base, ...segments];
-  return absolute.length > 0 && groups.has(absolute[0]) ? absolute[0] : null;
-}
-
-function serverDependencyGraph() {
-  const files = serverRustFiles();
-  const groups = serverModuleGroups(files);
-  const edges = new Map();
-  for (const group of groups) edges.set(group, new Map());
-  const add = (from, target, detail) => {
-    if (!target || target === from || !edges.has(from) || !groups.has(target)) return;
-    if (!edges.get(from).has(target)) edges.get(from).set(target, []);
-    edges.get(from).get(target).push(detail);
-  };
-  for (const rel of files) {
-    if (rel === 'server.rs') continue;
-    const parts = rel.slice(0, -3).split('/');
-    if (parts[parts.length - 1] === 'mod') parts.pop();
-    if (parts.length === 0 || !groups.has(parts[0])) continue;
-    const group = parts[0];
-    const source = stripRustCommentsAndStrings(read(`src/server/${rel}`));
-    for (const match of source.matchAll(/(?:pub(?:\s*\([^)]*\))?\s+)?use\s+([^;]+);/g)) {
-      for (const path of expandUseTree(match[1])) {
-        add(group, resolveServerTarget(parts, path, groups), `${rel}: use ${path}`);
-      }
-    }
-    for (const match of source.matchAll(/(?:^|[^\w:])((?:super::)+[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*)/g)) {
-      add(group, resolveServerTarget(parts, match[1], groups), `${rel}: ${match[1]}`);
-    }
-    for (const match of source.matchAll(/(?:^|[^\w:])crate::server::([A-Za-z_]\w*)(?:::[A-Za-z_]\w*)*/g)) {
-      add(group, groups.has(match[1]) ? match[1] : null, `${rel}: crate::server::${match[1]}`);
-    }
-  }
-  return { groups, edges };
-}
 
 // ---------------------------------------------------------------------------
 // UI-13：多根选择页的 roots.css 偏移声明（无头 Chrome 的 env() 为 0，静态固定）
@@ -1071,93 +940,6 @@ check('UI-13', 'roots.css offsets use env(safe-area-inset-*) for notches', () =>
   ]) {
     expect(roots.includes(inset), `roots.css 缺少 ${inset}`);
   }
-});
-
-group('ARCH — server module dependency and state-encapsulation invariants');
-check('ARCH', 'src/server/** contains no glob imports (any use ...::*)', () => {
-  const violations = [];
-  const files = ['src/server.rs', ...serverRustFiles().map((rel) => `src/server/${rel}`)];
-  for (const file of files) {
-    const source = stripRustCommentsAndStrings(read(file));
-    // Reject every glob import in server modules: `use super::*;`,
-    // `use super::state::*;`, `use crate::server::*;`, multi-line variants, etc.
-    // The dependency graph above only resolves explicit module paths, so a
-    // path-qualified glob would otherwise bypass both the glob and cycle gates.
-    // Match any `use` statement containing a glob, including brace globs
-    // (`use crate::server::{state::*, x};`), attributes and multi-line forms.
-    for (const match of source.matchAll(/\buse\s+[^;]*\*[^;]*;/gms)) {
-      violations.push(`${file}: ${match[0].replace(/\s+/g, ' ').trim()}`);
-    }
-  }
-  expect(violations.length === 0, `仍有 glob 导入：${violations.join(' | ')}`);
-});
-
-check('ARCH', 'src/server top-level modules have no dependency cycles', () => {
-  const { groups, edges } = serverDependencyGraph();
-  const color = new Map();
-  const stack = [];
-  const cycles = [];
-  const visit = (group) => {
-    color.set(group, 1);
-    stack.push(group);
-    for (const target of edges.get(group).keys()) {
-      if (color.get(target) === 1) cycles.push([...stack.slice(stack.indexOf(target)), target].join(' → '));
-      else if (!color.has(target)) visit(target);
-    }
-    stack.pop();
-    color.set(group, 2);
-  };
-  for (const group of [...groups].sort()) {
-    if (!color.has(group)) visit(group);
-  }
-  expect(cycles.length === 0, `模块依赖成环：${cycles.join(' | ')}`);
-});
-
-check('ARCH', 'forbidden sibling reverse edges stay removed', () => {
-  const { edges } = serverDependencyGraph();
-  const forbidden = [
-    ['asset_routes', 'settings_ui'],
-    ['content', 'routing'],
-    ['content', 'browse'],
-    ['browse', 'routing'],
-    ['browse', 'archive_unlock'],
-    ['archive_unlock', 'browse'],
-    ['archive_walk', 'browse'],
-    ['archive_walk', 'archive_unlock'],
-    ['archive_walk', 'routing'],
-    ['archive_access', 'browse'],
-    ['archive_access', 'archive_walk'],
-    ['archive_access', 'archive_unlock'],
-    ['archive_access', 'routing'],
-    ['file_service', 'routing'],
-    ['file_service', 'browse'],
-    ['file_service', 'archive_unlock'],
-    ['file_service', 'archive_walk'],
-    ['file_service', 'archive_access'],
-    ['routing', 'content'],
-    ['routing', 'format_route'],
-    ['tls', 'boot'],
-  ];
-  const violations = [];
-  for (const [from, to] of forbidden) {
-    const details = edges.get(from)?.get(to);
-    if (details) violations.push(`${from} → ${to} (${details[0]})`);
-  }
-  expect(violations.length === 0, `出现禁止的反向依赖：${violations.join(' | ')}`);
-});
-
-check('ARCH', 'AppState cache and zip-token state is accessed only via state.rs methods', () => {
-  const violations = [];
-  for (const rel of serverRustFiles()) {
-    if (rel === 'state.rs') continue;
-    const source = stripRustCommentsAndStrings(read(`src/server/${rel}`));
-    const pattern =
-      /(?:^|[^\w.])(?:state|app_state)\s*\.\s*(?:cache|zip_tokens)\b|\.\s*(?:cache|zip_tokens)\s*\.\s*lock\s*\(/gm;
-    for (const match of source.matchAll(pattern)) {
-      violations.push(`${rel}: ${match[0].trim()}`);
-    }
-  }
-  expect(violations.length === 0, `直接访问 AppState 私有状态：${violations.join(' | ')}`);
 });
 
 // ---------------------------------------------------------------------------

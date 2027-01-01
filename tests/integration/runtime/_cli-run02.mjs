@@ -6,7 +6,6 @@ import {
   firstRoot,
   freePort,
   parseRootBlocks,
-  parseTomlFlat,
   readRecords,
   readSettings,
   realpath,
@@ -50,6 +49,9 @@ export const feature = {
         ['con', '不能使用系统保留名：con'],
         ['COM1', '不能使用系统保留名：COM1'],
         ['LPT9', '不能使用系统保留名：LPT9'],
+        ['CON.txt', '不能使用系统保留名：CON.txt'],
+        ['con.md', '不能使用系统保留名：con.md'],
+        ['COM1.log', '不能使用系统保留名：COM1.log'],
       ];
       for (const [name, expected] of invalidNames) {
         const result = runCli(
@@ -77,7 +79,8 @@ export const feature = {
         'UPPER',
         'COM0',
         'COM10',
-        'CON.txt',
+        'LPT0',
+        'LPT10',
         '.hidden',
         'a..b',
         'a'.repeat(64),
@@ -252,6 +255,32 @@ export const feature = {
       t.eq('settings live under the real config dir', existsSync(join(realCfg, 'instances', 'symunit', 'settings.toml')), true);
       t.eq('record config_dir uses the canonical dir', symlinked.record.config_dir, join(canonicalCfg, 'instances', 'symunit'));
       await stopChild(symlinked.child);
+
+      // A missing config leaf under a symlinked parent still resolves the
+      // parent canonically before creation (banner + record + instances JSON).
+      const realParent = join(temp, 'cfg-real-parent');
+      await mkdir(realParent, { recursive: true });
+      const canonicalParent = await realpath(realParent);
+      const aliasParent = join(temp, 'cfg-alias-parent');
+      await symlink(realParent, aliasParent);
+      const nestedConfig = join(aliasParent, 'nested-config');
+      const nestedPort = await freePort();
+      const nested = await start(
+        ['run', 'nested-unit', '--root', root, '--host', '127.0.0.1', '--port', String(nestedPort)],
+        nestedConfig,
+      );
+      t.includes(
+        'missing config leaf under symlinked parent displays the canonical path',
+        nested.out(),
+        `config:      ${canonicalParent}/nested-config/instances/nested-unit`,
+      );
+      t.excludes('banner does not use the symlinked parent spelling', nested.out(), aliasParent);
+      t.eq(
+        'runtime record uses the canonical config dir for a missing leaf',
+        nested.record.config_dir,
+        join(canonicalParent, 'nested-config', 'instances', 'nested-unit'),
+      );
+      await stopChild(nested.child);
 
       // Empty MIRADOR_CONFIG_DIR falls back to the platform config directory.
       const home = join(temp, 'home-fallback');

@@ -4,10 +4,10 @@ use super::support::*;
 
 use axum::http::StatusCode;
 use clap::Parser;
-use mirador::cli::Cli;
-use mirador::limits::ArchiveLimits;
+use mirador::test_support::cli::Cli;
+use mirador::test_support::limits::ArchiveLimits;
 
-fn depth_state(root: &std::path::Path, depth: u32) -> mirador::server::AppState {
+fn depth_state(root: &std::path::Path, depth: u32) -> mirador::test_support::server::AppState {
     state(root).with_archive_max_depth(depth)
 }
 

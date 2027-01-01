@@ -8,12 +8,10 @@ export const IS_WINDOWS = process.platform === 'win32';
  * Raw HTTP request that sends the request path verbatim (Node's fetch/URL
  * parser would normalize `..` and `%2e%2e` segments before sending).
  */
-export function rawRequest(port, path, { method = 'GET', headers = {}, body = null, timeoutMs = 4000 } = {}) {
+export function rawRequest(port, path, { method = 'GET', headers = {}, body = null, timeoutMs = 4000, fetchDefaults = true } = {}) {
   const finalHeaders = {
     host: `127.0.0.1:${port}`,
-    accept: 'text/html',
-    'sec-fetch-mode': 'navigate',
-    'sec-fetch-dest': 'document',
+    ...(fetchDefaults ? { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' } : {}),
     ...headers,
   };
   if (body !== null && finalHeaders['content-length'] === undefined) {

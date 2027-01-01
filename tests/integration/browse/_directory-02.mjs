@@ -118,7 +118,7 @@ export async function runBrw02(t, ctx) {
       metaPage.text.includes('source-kind meta-chip meta-chip--primary" data-icon="code">文本</span>'),
       metaPage.text.includes('data-icon="database">&lt;1 KB</span>'),
       metaPage.text.includes('检测编码：UTF-8'),
-      metaPage.text.includes('data-icon="format_list_numbered">3 行</span>'),
+      metaPage.text.includes('data-icon="format_list_numbered">2 行</span>'),
       metaPage.text.includes('data-icon="schedule"'),
     ], [200, true, true, true, true, true]);
 
@@ -353,7 +353,7 @@ export async function runBrw02(t, ctx) {
       t('BRW-02 has an outside click target for the head menu', Boolean(outside), JSON.stringify(outside));
       await realClickAt(page, outside);
       t.eq('BRW-02 outside click closes the head menu', await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true`, 1500), true);
-      t.eq('BRW-02 outside click does not restore focus to the trigger', await page.evaluate(`document.activeElement?.classList.contains('more-btn') || false`), false);
+      t.eq('BRW-02 outside click returns focus to the head menu trigger (unified focus policy)', await page.evaluate(`document.activeElement?.classList.contains('more-btn') || false`), true);
 
       await realClick(page, '.island-more .more-btn');
       await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);

@@ -9,8 +9,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::body::to_bytes;
 use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode};
-use mirador::roots::{RootEntry, RootName, RootSet};
-use mirador::server::{AppState, app};
+use mirador::test_support::roots::{RootEntry, RootName, RootSet};
+use mirador::test_support::server::{AppState, app};
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -23,6 +23,7 @@ fn fixture_root(id: &str) -> PathBuf {
 
 fn state(root: &Path) -> AppState {
     AppState::new(std::fs::canonicalize(root).unwrap(), 20 * 1024 * 1024)
+        .with_isolated_archive_temp()
 }
 
 fn multi_state(names: &[&str]) -> AppState {
@@ -43,6 +44,7 @@ fn multi_state(names: &[&str]) -> AppState {
         RootSet::from_entries(entries).expect("valid root set"),
         20 * 1024 * 1024,
     )
+    .with_isolated_archive_temp()
 }
 
 fn nav_headers() -> HeaderMap {
@@ -415,7 +417,13 @@ async fn multi_root_shell_keeps_chrome_contract_and_escapes_json() {
 
 #[test]
 fn client_shell_consumes_server_contracts_and_url_helpers() {
-    let app_shell = read("web/src/shell/app-shell.ts");
+    // Stage 4A splits the shell entry into app-shell/{page,route,router,
+    // highlight,state,types}.ts. Every module must keep sharing the chrome,
+    // error-page and asset-url helpers instead of copying server markup/copy.
+    let mut app_shell = read("web/src/shell/app-shell.ts");
+    for module in ["page", "route", "router", "highlight", "state", "types"] {
+        app_shell.push_str(&read(&format!("web/src/shell/app-shell/{module}.ts")));
+    }
     for forbidden in [
         "ERROR_PAGE_ISLANDS",
         "页面加载失败，请稍后重试",
@@ -430,13 +438,27 @@ fn client_shell_consumes_server_contracts_and_url_helpers() {
     ] {
         assert!(
             !app_shell.contains(forbidden),
-            "app-shell.ts must not keep a local copy: {forbidden}"
+            "app-shell modules must not keep a local copy: {forbidden}"
         );
     }
+    let shell_entry = read("web/src/shell/app-shell.ts");
     for required in [
-        "from './chrome'",
-        "from './error-page'",
-        "from '../ui/asset-url'",
+        "from './app-shell/router'",
+        "from './app-shell/route'",
+        "installRouter();",
+        "loadRoute(location.href",
+        "DATA_ATTRS.routeScene",
+        "resolveLoadingScene",
+    ] {
+        assert!(
+            shell_entry.contains(required),
+            "app-shell.ts entry must delegate to the split shell modules: {required}"
+        );
+    }
+    let page = read("web/src/shell/app-shell/page.ts");
+    for required in [
+        "from \"../chrome\"",
+        "from \"../error-page\"",
         "errorPageContract()",
         "errorPageTitle(status, contract.titles)",
         "renderErrorPageBody(contract, title, message)",
@@ -446,12 +468,34 @@ fn client_shell_consumes_server_contracts_and_url_helpers() {
         "setTopbarTitle(chrome, payload.topbarTitle)",
         "setCrumbs(chrome, payload.gapCrumb)",
         "setTocRail(chrome, payload.hasToc)",
+        "queryDom<HTMLElement>(document, chrome.selectors.main)",
+        "queryDom<HTMLElement>(document, chrome.selectors.card)",
+    ] {
+        assert!(
+            page.contains(required),
+            "app-shell/page.ts must use the shared contract/helper: {required}"
+        );
+    }
+    let highlight = read("web/src/shell/app-shell/highlight.ts");
+    for required in [
+        "from \"../../ui/asset-url\"",
         "assetUrl('highlight.css', version)",
         "assetUrl('highlight.js', version)",
     ] {
         assert!(
-            app_shell.contains(required),
-            "app-shell.ts must use the shared contract/helper: {required}"
+            highlight.contains(required),
+            "app-shell/highlight.ts must use the shared asset helper: {required}"
+        );
+    }
+    let router = read("web/src/shell/app-shell/router.ts");
+    for required in [
+        "from \"../../ui/navigation-intent\"",
+        "resolveAnchorIntent",
+        "resolveFormIntent",
+    ] {
+        assert!(
+            router.contains(required),
+            "app-shell/router.ts must use the shared navigation intent helpers: {required}"
         );
     }
 
@@ -476,7 +520,8 @@ fn client_shell_consumes_server_contracts_and_url_helpers() {
         );
     }
     for required in [
-        "document.body.dataset.shellChrome",
+        "from '../contracts/dom'",
+        "document.body.getAttribute(DATA_ATTRS.shellChrome)",
         "chrome.selectors.topbar",
         "chrome.selectors.title",
         "chrome.selectors.actions",
@@ -514,10 +559,11 @@ fn client_shell_consumes_server_contracts_and_url_helpers() {
         );
     }
     for required in [
+        "from '../contracts/dom'",
         "getElementById(\"error-page-template\")",
-        "body.dataset.errorIslands",
-        "body.dataset.errorTitles",
-        "body.dataset.errorNetworkMessage",
+        "body.getAttribute(DATA_ATTRS.errorIslands)",
+        "body.getAttribute(DATA_ATTRS.errorTitles)",
+        "body.getAttribute(DATA_ATTRS.errorNetworkMessage)",
         "contract.template.content.cloneNode(true)",
         "errorPageTitle",
     ] {
@@ -530,30 +576,41 @@ fn client_shell_consumes_server_contracts_and_url_helpers() {
     let asset = read("web/src/ui/asset-url.ts");
     for required in [
         "ASSET_PATH_PREFIX = \"/_assets/\"",
-        "INTERNAL_QUERY = \"__mirador\"",
-        "ASSET_MARKER = \"asset\"",
+        "from \"../contracts/export-rules\"",
+        "INTERNAL_QUERY = CONTRACT_INTERNAL_QUERY",
+        "ASSET_MARKER = EXPORT_QUERY_MARKERS.asset",
+        "INTERNAL_QUERY_MARKERS = CONTRACT_SHELL_EXCLUDED_MARKERS",
         "export function assetUrl",
         "export function assetVersion",
         "export function withInternalMarker",
         "export function isAssetPath",
-        "document.body.dataset.assetVersion",
+        "from '../contracts/dom'",
+        "document.body.getAttribute(DATA_ATTRS.assetVersion)",
     ] {
         assert!(asset.contains(required), "asset-url.ts missing {required}");
     }
+    let app_shell = read("src/http/app_shell.rs");
+    let export_rules = read("src/core/export_rules.rs");
+    let export_contract = read("web/src/contracts/export-rules.json");
+    assert!(
+        export_rules.contains("shell_excluded_markers"),
+        "export_rules.rs must read shellExcluded from the shared contract"
+    );
+    assert!(
+        app_shell.contains("export_rules::shell_excluded_markers()")
+            && app_shell.contains("query.contains_key(marker.as_str())"),
+        "app_shell.rs must consume the shared shell-excluded markers"
+    );
     for marker in ["__mirador", "download", "prepare", "token"] {
         assert!(
-            asset.contains(&format!("\"{marker}\"")),
-            "asset-url.ts missing internal marker {marker}"
-        );
-        assert!(
-            read("src/server/app_shell.rs").contains(&format!("query.contains_key(\"{marker}\")")),
-            "app_shell.rs must keep the same internal query exclusion {marker}"
+            export_contract.contains(&format!("\"{marker}\"")),
+            "export-rules.json shellExcluded missing internal marker {marker}"
         );
     }
     let standalone = read("web/src/islands/export/standalone.ts");
     assert!(standalone.contains("assetUrl('tablelayout.js', assetVersion())"));
     assert!(!standalone.contains("tablelayout.js?__mirador=asset"));
-    assert!(read("web/src/islands/export/embed.ts").contains("fetch(assetUrl(name)"));
+    assert!(read("web/src/islands/export/fonts.ts").contains("fetch(assetUrl(name)"));
     let run = read("web/src/islands/export/run.ts");
     assert_eq!(run.matches("withInternalMarker(").count(), 2);
     assert!(!run.contains("searchParams.set('__mirador', 'offline')"));
@@ -588,6 +645,17 @@ fn island_runtime_root_and_singleton_semantics() {
     // Only document-lifetime islands may be singletons; roots returns a
     // tooltip cleanup and is managed like other page islands.
     let islands = read("web/src/islands.ts");
+    let dom = read("web/src/contracts/dom.ts");
+    assert!(
+        islands.contains("from './contracts/dom'"),
+        "islands.ts must consume the shared DOM contract registry"
+    );
+    assert!(
+        islands.matches("DOM_SELECTORS.").count() >= 10
+            && islands.matches("queryDom(").count() >= 10
+            && islands.contains("DATA_ATTRS."),
+        "islands.ts must resolve shared root selectors through DOM_SELECTORS/queryDom/DATA_ATTRS"
+    );
     let roots_block = between(&islands, "  roots: {", "\n  },");
     assert!(
         !roots_block.contains("singleton: true"),
@@ -633,8 +701,8 @@ fn island_runtime_root_and_singleton_semantics() {
         "data-totop",
     ] {
         assert!(
-            islands.contains(token),
-            "islands.ts missing root selector marker {token}"
+            islands.contains(token) || dom.contains(token),
+            "island root selector marker {token} missing from islands.ts and contracts/dom.ts"
         );
         assert!(
             server.contains(token),
@@ -690,42 +758,63 @@ fn standalone_boot_skips_shell_infrastructure() {
 fn export_defaults_and_highlight_threshold_match_server() {
     // Server defaults and the live-page data attributes are authoritative; the
     // client fallbacks only cover offline/embedded documents that carry no
-    // export button. Named constants keep both languages in step, locked here.
-    let server = read("src/server.rs");
+    // export button. Both languages derive from web/src/contracts/export-rules.json;
+    // the Rust contract consumer and live-page data attributes are locked here.
+    let contract = read("web/src/contracts/export-rules.json");
     for required in [
-        "const DEFAULT_EXPORT_MAX_BYTES: u64 = 50 * 1024 * 1024;",
-        "const DEFAULT_EXPORT_MAX_PAGES: u32 = 200;",
-        "const DEFAULT_EXPORT_MAX_DEPTH: u32 = 16;",
+        "\"maxBytes\": 52428800",
+        "\"maxPages\": 200",
+        "\"maxDepth\": 16",
+        "\"highlightSkipChars\": 262144",
     ] {
-        assert!(server.contains(required), "server.rs missing {required}");
+        assert!(
+            contract.contains(required),
+            "export-rules.json missing {required}"
+        );
     }
-    let content = read("src/server/content.rs");
+    let rules = read("src/core/export_rules.rs");
     for required in [
-        ".data(\"export-max-bytes\", state.export_max_bytes.to_string())",
-        ".data(\"export-max-pages\", state.export_max_pages.to_string())",
-        ".data(\"export-max-depth\", state.export_max_depth.to_string())",
+        "include_str!(\"../../web/src/contracts/export-rules.json\")",
+        "export_default_max_bytes",
+        "export_default_max_pages",
+        "export_default_max_depth",
+        "highlight_skip_chars",
+    ] {
+        assert!(
+            rules.contains(required),
+            "export_rules.rs missing {required}"
+        );
+    }
+    let content = read("src/http/content.rs");
+    for required in [
+        ".data(\"export-max-bytes\", state.export_max_bytes().to_string())",
+        ".data(\"export-max-pages\", state.export_max_pages().to_string())",
+        ".data(\"export-max-depth\", state.export_max_depth().to_string())",
     ] {
         assert!(content.contains(required), "content.rs missing {required}");
     }
-    let embed = read("web/src/islands/export/embed.ts");
+    let base = read("web/src/islands/export/base.ts");
     for required in [
-        "export const DEFAULT_EXPORT_MAX_BYTES = 50 * 1024 * 1024;",
-        "export const DEFAULT_EXPORT_MAX_PAGES = 200;",
-        "export const DEFAULT_EXPORT_MAX_DEPTH = 16;",
-        "return DEFAULT_EXPORT_MAX_BYTES;",
-        "return DEFAULT_EXPORT_MAX_PAGES;",
-        "return DEFAULT_EXPORT_MAX_DEPTH;",
+        "export const DEFAULT_EXPORT_MAX_BYTES = EXPORT_DEFAULTS.maxBytes;",
+        "export const DEFAULT_EXPORT_MAX_PAGES = EXPORT_DEFAULTS.maxPages;",
+        "export const DEFAULT_EXPORT_MAX_DEPTH = EXPORT_DEFAULTS.maxDepth;",
+        "from '../../contracts/dom'",
+        "getAttribute(DATA_ATTRS.exportMaxBytes)",
+        "getAttribute(DATA_ATTRS.exportMaxPages)",
+        "getAttribute(DATA_ATTRS.exportMaxDepth)",
     ] {
-        assert!(embed.contains(required), "embed.ts missing {required}");
+        assert!(base.contains(required), "export/base.ts missing {required}");
     }
     let limits = read("web/src/ui/limits.ts");
     assert!(
-        limits.contains("export const HIGHLIGHT_SKIP_CHARS = 256 * 1024;"),
-        "limits.ts must define the shared highlight-skip threshold"
+        limits.contains(
+            "import { HIGHLIGHT_SKIP_CHARS as CONTRACT_HIGHLIGHT_SKIP_CHARS } from \"../contracts/export-rules\";"
+        ) && limits.contains("export const HIGHLIGHT_SKIP_CHARS = CONTRACT_HIGHLIGHT_SKIP_CHARS;"),
+        "limits.ts must derive the shared highlight-skip threshold from the contract"
     );
     for file in [
-        "web/src/islands/export/embed.ts",
-        "web/src/islands/export/assets.ts",
+        "web/src/islands/export/code-blocks.ts",
+        "web/src/islands/export/resources.ts",
     ] {
         let source = read(file);
         assert!(
@@ -742,7 +831,7 @@ fn export_defaults_and_highlight_threshold_match_server() {
 #[test]
 fn roots_validation_shares_client_module_and_matches_server() {
     let ts = read("web/src/roots-validation.ts");
-    let rs = read("src/roots.rs");
+    let rs = read("src/core/roots.rs");
     for text in [
         "MAX_ROOT_NAME_CHARS = 24",
         "\"_assets\"",

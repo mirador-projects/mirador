@@ -1,17 +1,9 @@
-import {
-  MAX_AREA,
-  MAX_SCALE,
-  MAX_SIDE,
-  abortError,
-  collectCss,
-  embeddedExportFontFaces,
-  needsItalicFont,
-  needsMonoFont,
-  paletteFor,
-  throwIfAborted,
-} from './embed';
+import { MAX_AREA, MAX_SCALE, MAX_SIDE, abortError, throwIfAborted } from './base';
+import { collectCss, paletteFor } from './css';
+import { embeddedExportFontFaces, needsItalicFont, needsMonoFont } from './fonts';
 import { resolvedPalette } from '../../theme';
 import { expandTablesForImage, layoutMarkdownTables } from '../../table-layout';
+import { DATA_ATTRS, DOM_SELECTORS } from '../../contracts/dom';
 
 
 function imageLabel(img: HTMLImageElement): string {
@@ -116,10 +108,10 @@ const doneTimers = new WeakMap<HTMLElement, number>();
 /// The short lock prevents a second click/tap from firing the same action.
 export function flashDone(target: HTMLElement): void {
   if (target.classList.contains('is-done')) return;
-  const icon = target.querySelector<HTMLElement>('.icon');
+  const icon = target.querySelector<HTMLElement>(DOM_SELECTORS.icon);
   if (!icon) return;
-  if (!target.dataset.originalIcon) target.dataset.originalIcon = icon.dataset.icon || '';
-  icon.dataset.icon = 'check';
+  if (!target.getAttribute(DATA_ATTRS.originalIcon)) target.setAttribute(DATA_ATTRS.originalIcon, icon.getAttribute(DATA_ATTRS.icon) || '');
+  icon.setAttribute(DATA_ATTRS.icon, 'check');
   target.classList.add('is-done');
   if (target instanceof HTMLButtonElement) {
     target.disabled = true;
@@ -129,12 +121,12 @@ export function flashDone(target: HTMLElement): void {
   const existing = doneTimers.get(target);
   if (existing) window.clearTimeout(existing);
   const timer = window.setTimeout(() => {
-    const current = target.querySelector<HTMLElement>('.icon');
-    if (current && target.dataset.originalIcon) current.dataset.icon = target.dataset.originalIcon;
+    const current = target.querySelector<HTMLElement>(DOM_SELECTORS.icon);
+    if (current && target.getAttribute(DATA_ATTRS.originalIcon)) current.setAttribute(DATA_ATTRS.icon, target.getAttribute(DATA_ATTRS.originalIcon) || '');
     target.classList.remove('is-done');
     target.removeAttribute('aria-disabled');
     if (target instanceof HTMLButtonElement) target.disabled = false;
-    delete target.dataset.originalIcon;
+    target.removeAttribute(DATA_ATTRS.originalIcon);
     doneTimers.delete(target);
   }, DONE_MS);
   doneTimers.set(target, timer);
@@ -146,9 +138,30 @@ export function download(blob: Blob, name: string): void {
   link.href = url;
   link.download = name;
   document.body.appendChild(link);
-  link.click();
+  clickDownloadLink(link);
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/**
+ * Click a synthetic download anchor without letting the event reach the
+ * shared dismiss stack: the body-level anchor is not inside the menu that
+ * started the export, so a bubbling click would be treated as an outside
+ * click and close that menu. A window capture listener swallows propagation
+ * while the anchor's default download action still runs. The listener is
+ * removed in `finally` so overridden `HTMLAnchorElement.prototype.click`
+ * probes never leave a stale one behind.
+ */
+export function clickDownloadLink(link: HTMLAnchorElement): void {
+  const swallow = (event: Event): void => {
+    event.stopPropagation();
+  };
+  window.addEventListener('click', swallow, true);
+  try {
+    link.click();
+  } finally {
+    window.removeEventListener('click', swallow, true);
+  }
 }
 
 interface Rendered {
@@ -197,7 +210,7 @@ async function renderCanvas(
 
   progress(0.08, '复制正文');
   const clone = article.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('.code-bar .copy-btn, .copy-btn, .media-viewer, .totop').forEach((node) => node.remove());
+  clone.querySelectorAll(DOM_SELECTORS.exportRemovableChrome).forEach((node) => node.remove());
   inlineImages(article, clone);
   clone.style.maxWidth = 'none';
   clone.style.width = `${width}px`;

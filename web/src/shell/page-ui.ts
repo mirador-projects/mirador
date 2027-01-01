@@ -1,3 +1,4 @@
+import { DATA_ATTRS, attrSelector } from '../contracts/dom';
 /**
  * Page-level interaction helpers shared by the client shell and legacy pages
  * (the independent settings page still boots its own islands).
@@ -29,9 +30,9 @@ export function initHistoryBack(): void {
     if (event.defaultPrevented || event.button !== 0) return;
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const target = event.target as Element | null;
-    const link = target?.closest<HTMLAnchorElement>('a[data-history-back]');
+    const link = target?.closest<HTMLAnchorElement>('a' + attrSelector(DATA_ATTRS.historyBack));
     if (!link) return;
-    const fallback = link.dataset.historyFallback || link.getAttribute('href') || '/';
+    const fallback = link.getAttribute(DATA_ATTRS.historyFallback) || link.getAttribute('href') || '/';
     const navigation = (window as unknown as { navigation?: HistoryBackNavigation }).navigation;
     const canGoBack =
       typeof navigation?.canGoBack === 'boolean'

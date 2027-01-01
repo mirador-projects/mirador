@@ -17,8 +17,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use mirador::limits::DEFAULT_FORMAT_MAX_UPLOAD_BYTES;
-use mirador::plugin::{
+use mirador::test_support::limits::DEFAULT_FORMAT_MAX_UPLOAD_BYTES;
+use mirador::test_support::plugin::{
     PluginConfigError, PluginHost, PluginHostEnv, format_max_upload_limit_in,
     is_supported_system_tool, load_plugin_config_in, plugin_config_revision_in,
     prepare_plugin_config_update_in, update_plugin_config_in,
@@ -41,7 +41,7 @@ fn plugin_config_reads_diagnostics_and_allowlist() {
         format_max_upload_limit_in(Some(&config_dir)),
         DEFAULT_FORMAT_MAX_UPLOAD_BYTES
     );
-    assert_eq!(plugin_config_revision_in(&config_dir), EMPTY_SHA256);
+    assert_eq!(plugin_config_revision_in(&config_dir), MISSING_REVISION);
 
     for supported in [
         "biome",
@@ -71,12 +71,12 @@ fn plugin_config_reads_diagnostics_and_allowlist() {
     );
     assert!(commands.iter().all(|(_, label)| !label.is_empty()));
 
-    let valid = "format_max_upload_bytes = \" 16M \"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \" /opt/biome \"\nblack = \"/opt/black\"\nrustfmt = \"   \"\n[extra]\nignored = 1\n";
+    let valid = "format_max_upload_bytes = \" 16M \"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \" //opt/biome \"\nblack = \"/opt/black\"\nrustfmt = \"   \"\n[extra]\nignored = 1\n";
     std::fs::write(&path, valid).unwrap();
     let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert_eq!(
         config.formatter_paths,
-        std::collections::BTreeMap::from([("biome".to_string(), "/opt/biome".to_string())])
+        std::collections::BTreeMap::from([("biome".to_string(), "//opt/biome".to_string())])
     );
     assert_eq!(config.format_max_upload_bytes, "16M");
     assert_eq!(
@@ -126,12 +126,34 @@ fn plugin_config_reads_diagnostics_and_allowlist() {
     let relative = "[formatter_paths]\nbiome = \"relative/biome\"\n";
     std::fs::write(&path, relative).unwrap();
     let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
-    assert_eq!(
-        config.formatter_paths.get("biome").map(String::as_str),
-        Some("relative/biome"),
-        "load keeps relative paths; the host ignores them and the global form rejects them"
+    assert!(
+        config.formatter_paths.is_empty(),
+        "load rejects relative formatter paths instead of passing them to the host"
     );
-    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    assert_eq!(
+        diagnostics,
+        vec!["无效的格式化器路径配置: biome（必须是服务器上的绝对路径）".to_string()]
+    );
+
+    // The server platform decides which absolute-path spelling is valid; the
+    // metadata manifest carries the same platform for the client rule.
+    let foreign = if cfg!(windows) {
+        "[formatter_paths]\nbiome = \"/opt/biome\"\n"
+    } else {
+        "[formatter_paths]\nbiome = \"C:\\\\biome.exe\"\n"
+    };
+    std::fs::write(&path, foreign).unwrap();
+    let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
+    assert!(config.formatter_paths.is_empty(), "{diagnostics:?}");
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    assert!(
+        diagnostics[0].contains("必须是服务器上的绝对路径"),
+        "{diagnostics:?}"
+    );
+    assert_eq!(
+        mirador::test_support::settings::run_unit_metadata_json()["platform"],
+        if cfg!(windows) { "windows" } else { "unix" }
+    );
 
     let malformed = "plugins = [\n";
     std::fs::write(&path, malformed).unwrap();
@@ -174,10 +196,10 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     let defaults_dir = parent.path().join("defaults-config");
     std::fs::create_dir_all(&defaults_dir).unwrap();
     let defaults_prepared =
-        prepare_plugin_config_update_in(&defaults_dir, EMPTY_SHA256, |config| {
+        prepare_plugin_config_update_in(&defaults_dir, MISSING_REVISION, |config| {
             config
                 .formatter_paths
-                .insert("biome".to_string(), "/opt/biome".to_string());
+                .insert("biome".to_string(), "//opt/biome".to_string());
             Ok(())
         })
         .unwrap();
@@ -196,23 +218,23 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
         "canonical plugins.toml never writes the legacy [plugins] table: {defaults_saved}"
     );
 
-    let prepared = prepare_plugin_config_update_in(&config_dir, EMPTY_SHA256, |config| {
+    let prepared = prepare_plugin_config_update_in(&config_dir, MISSING_REVISION, |config| {
         config
             .formatter_paths
-            .insert("biome".to_string(), "/opt/biome".to_string());
+            .insert("biome".to_string(), "//opt/biome".to_string());
         config.format_max_upload_bytes = "8M".to_string();
         Ok(())
     })
     .unwrap();
     assert!(!path.exists(), "prepare only stages the update in memory");
-    assert_eq!(plugin_config_revision_in(&config_dir), EMPTY_SHA256);
+    assert_eq!(plugin_config_revision_in(&config_dir), MISSING_REVISION);
     drop(prepared);
     assert!(!path.exists(), "dropping a prepared update writes nothing");
 
-    let prepared = prepare_plugin_config_update_in(&config_dir, EMPTY_SHA256, |config| {
+    let prepared = prepare_plugin_config_update_in(&config_dir, MISSING_REVISION, |config| {
         config
             .formatter_paths
-            .insert("biome".to_string(), "/opt/biome".to_string());
+            .insert("biome".to_string(), "//opt/biome".to_string());
         config.format_max_upload_bytes = "8M".to_string();
         Ok(())
     })
@@ -222,11 +244,11 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     let stale_closure_flag = stale_closure_ran.clone();
     let (result_tx, result_rx) = mpsc::channel();
     let contender = thread::spawn(move || {
-        let result = prepare_plugin_config_update_in(&contender_dir, EMPTY_SHA256, |config| {
+        let result = prepare_plugin_config_update_in(&contender_dir, MISSING_REVISION, |config| {
             stale_closure_flag.store(true, Ordering::SeqCst);
             config
                 .formatter_paths
-                .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
+                .insert("rustfmt".to_string(), "//opt/rustfmt".to_string());
             Ok(())
         })
         .map(|_| ());
@@ -250,7 +272,7 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     );
     assert_eq!(
         parsed["formatter_paths"]["biome"].as_str(),
-        Some("/opt/biome")
+        Some("//opt/biome")
     );
     assert_eq!(plugin_config_revision_in(&config_dir), sha256_text(&text));
     #[cfg(unix)]
@@ -284,13 +306,13 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
 
     // Updates ignore and drop the legacy [plugins] table, preserve existing
     // paths, drop unknown/empty paths, and rewrite the canonical shape.
-    let seeded = "format_max_upload_bytes = \"32M\"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \"/opt/biome\"\nblack = \"/opt/black\"\nshfmt = \"  \"\n";
+    let seeded = "format_max_upload_bytes = \"32M\"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \"//opt/biome\"\nblack = \"/opt/black\"\nshfmt = \"  \"\n";
     std::fs::write(&path, seeded).unwrap();
     let revision = plugin_config_revision_in(&config_dir);
     update_plugin_config_in(&config_dir, &revision, |config| {
         config
             .formatter_paths
-            .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
+            .insert("rustfmt".to_string(), "//opt/rustfmt".to_string());
         Ok(())
     })
     .unwrap();
@@ -298,8 +320,8 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     assert_eq!(
         config.formatter_paths,
         std::collections::BTreeMap::from([
-            ("biome".to_string(), "/opt/biome".to_string()),
-            ("rustfmt".to_string(), "/opt/rustfmt".to_string()),
+            ("biome".to_string(), "//opt/biome".to_string()),
+            ("rustfmt".to_string(), "//opt/rustfmt".to_string()),
         ]),
         "unsupported and empty paths are dropped on rewrite"
     );
@@ -320,7 +342,7 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     );
     assert!(
         rewritten
-            .contains("[formatter_paths]\nbiome = \"/opt/biome\"\nrustfmt = \"/opt/rustfmt\"\n"),
+            .contains("[formatter_paths]\nbiome = \"//opt/biome\"\nrustfmt = \"//opt/rustfmt\"\n"),
         "{rewritten}"
     );
     assert_eq!(
@@ -408,7 +430,10 @@ fn plugin_host_consumes_passed_overrides_not_plugins_table() {
         prettier.active,
         "plugins.toml [plugins] is not consumed by the host"
     );
-    assert_eq!(prettier.status, mirador::plugin::PluginStatus::Active);
+    assert_eq!(
+        prettier.status,
+        mirador::test_support::plugin::PluginStatus::Active
+    );
     let biome = find(&host, "format-system-biome");
     assert!(biome.active, "{:?}", biome.reason);
     assert_eq!(biome.effective_path.as_deref(), Some(tool.as_path()));
@@ -433,7 +458,10 @@ fn plugin_host_consumes_passed_overrides_not_plugins_table() {
         .find(|record| record.descriptor.id == "format-prettier")
         .unwrap();
     assert!(!disabled.active);
-    assert_eq!(disabled.status, mirador::plugin::PluginStatus::Disabled);
+    assert_eq!(
+        disabled.status,
+        mirador::test_support::plugin::PluginStatus::Disabled
+    );
     assert_eq!(disabled.reason.as_deref(), Some("插件配置中已关闭"));
 
     // Removing the path makes the next host load unable to find biome: the
@@ -442,7 +470,10 @@ fn plugin_host_consumes_passed_overrides_not_plugins_table() {
     let reloaded = PluginHost::load_with_env(&env, &BTreeMap::new());
     let biome = find(&reloaded, "format-system-biome");
     assert!(!biome.active);
-    assert_eq!(biome.status, mirador::plugin::PluginStatus::Unavailable);
+    assert_eq!(
+        biome.status,
+        mirador::test_support::plugin::PluginStatus::Unavailable
+    );
     assert!(
         biome
             .reason

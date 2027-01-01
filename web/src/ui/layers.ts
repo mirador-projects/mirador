@@ -143,3 +143,36 @@ export function dismissLayerContaining(
   }
   return false;
 }
+
+/**
+ * Shared focus policy for dismissed floating surfaces (menus, popovers, the
+ * navigation drawer, the export submenu, the TOC popover): Escape, a close
+ * control and an outside click all return focus to the surface's trigger,
+ * unless the outside click already moved focus to another control, in which
+ * case that control keeps it. Parent-driven cascade dismissal does not move
+ * focus. Callers invoke this after removing the layer.
+ */
+export function restoreTriggerFocus(
+  trigger: HTMLElement | null,
+  surface: ParentNode | null,
+  reason: DismissReason,
+): void {
+  if (!trigger || !trigger.isConnected) return;
+  if (reason !== 'escape' && reason !== 'outside') return;
+  // Escape always returns focus to the trigger. An outside click leaves focus
+  // on another control when the click landed on one; otherwise it also returns
+  // focus to the trigger instead of dropping it on body.
+  if (reason === 'outside') {
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      active !== document.body &&
+      active !== trigger &&
+      !(surface?.contains(active) ?? false) &&
+      !trigger.contains(active)
+    ) {
+      return;
+    }
+  }
+  trigger.focus({ preventScroll: true });
+}

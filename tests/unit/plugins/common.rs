@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::time::Duration;
 
-use mirador::plugin::{FormatEngine, FormatProvider, PluginHost, PluginHostEnv, PluginRecord};
+use mirador::test_support::plugin::{
+    FormatEngine, FormatProvider, PluginHost, PluginHostEnv, PluginRecord,
+};
 
 #[cfg(unix)]
 pub(crate) fn write_script(dir: &Path, name: &str, body: &str) -> PathBuf {

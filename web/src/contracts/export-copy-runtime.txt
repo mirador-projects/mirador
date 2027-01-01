@@ -1,0 +1,92 @@
+/*
+ * Shared copy-feedback runtime for exported documents.
+ *
+ * Single source for the single-file HTML export (web/src/islands/export/runtime.ts,
+ * loaded as text by esbuild) and the offline package page
+ * (src/domain/offline/template.rs, embedded with include_str!). Plain JS fragment:
+ * no imports; it expects .copy-btn buttons inside [data-mirador-markdown] with a
+ * .code-block pre > code target. The copy feedback duration is injected from
+ * web/src/contracts/export-rules.json through __MIRADOR_COPY_FEEDBACK_MS__.
+ */
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  document.documentElement.classList.remove('no-export-js');
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    var copied = false;
+    try { copied = typeof document.execCommand === 'function' && document.execCommand('copy'); } catch (error) { copied = false; }
+    area.remove();
+    if (!copied) throw new Error('copy failed');
+  }
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      try {
+        return navigator.clipboard.writeText(text).catch(function () { legacyCopy(text); });
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    }
+    return new Promise(function (resolve, reject) {
+      try { legacyCopy(text); resolve(); } catch (error) { reject(error); }
+    });
+  }
+  function setIcon(button, state) {
+    var svg = button.querySelector('svg');
+    if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    if (state === 'copied') {
+      var check = document.createElementNS(NS, 'path');
+      check.setAttribute('d', 'M20 6 9 17l-5-5');
+      svg.appendChild(check);
+      return;
+    }
+    if (state === 'failed') {
+      var cross = document.createElementNS(NS, 'path');
+      cross.setAttribute('d', 'M4 4l16 16M20 4 4 20');
+      svg.appendChild(cross);
+      return;
+    }
+    var rect = document.createElementNS(NS, 'rect');
+    rect.setAttribute('x', '9');
+    rect.setAttribute('y', '9');
+    rect.setAttribute('width', '11');
+    rect.setAttribute('height', '11');
+    rect.setAttribute('rx', '2');
+    svg.appendChild(rect);
+    var path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1');
+    svg.appendChild(path);
+  }
+  function setState(button, state) {
+    var label = button.querySelector('.copy-label');
+    button.setAttribute('data-copy-state', state);
+    if (label) label.textContent = state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : '复制';
+    if (!button.__miradorCopyAria) button.__miradorCopyAria = button.getAttribute('aria-label') || '复制代码';
+    button.setAttribute('aria-label', state === 'copied' ? '已复制' : state === 'failed' ? '复制失败' : button.__miradorCopyAria);
+    setIcon(button, state);
+    if (button.__miradorCopyTimer) window.clearTimeout(button.__miradorCopyTimer);
+    if (state === 'idle') {
+      button.__miradorCopyTimer = 0;
+      return;
+    }
+    button.__miradorCopyTimer = window.setTimeout(function () { setState(button, 'idle'); }, __MIRADOR_COPY_FEEDBACK_MS__);
+  }
+  document.addEventListener('click', function (event) {
+    var target = event.target;
+    var button = target && target.closest ? target.closest('.copy-btn') : null;
+    if (!button || !button.closest('[data-mirador-markdown]')) return;
+    var block = button.closest('.code-block');
+    var code = block ? block.querySelector('pre > code') : null;
+    if (!code) return;
+    event.preventDefault();
+    var text = code.textContent || '';
+    copyText(text).then(function () { setState(button, 'copied'); }, function () { setState(button, 'failed'); });
+  });
+})();

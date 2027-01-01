@@ -10,8 +10,9 @@
 - 字体按需：`plain.md` 只内嵌 Roboto 正体；`guide.md` 追加斜体与 Roboto Mono；不内嵌 Material Symbols。
 - HTML 页资源（`html-doc.md` → `page.html`）：`<link>` CSS、`@import`、`url()`、style 属性 URL 内嵌；classic 脚本内联执行；module / 非 JS 脚本保留绝对 URL 并计 scripts；音视频/iframe 绝对化；HTML 页标题/样式/脚本切换。
 - 原始 HTML 行为（`raw.md`）与 `file://` 离线打开：脚本与 onclick 执行、复制按钮反馈、主题字体加载、零外部请求。
-- 失败/预算：缺失图片与视频（`missing-media.md`）确认弹窗与绝对 URL 保留（根 Markdown 原始媒体/iframe 同样绝对化）；`--export-max-bytes 1` 的预算降级与分组（`image-only.md`）；外部图片失败保留绝对 URL（不可达外链注入 DOM）。
-- 已知测试环境边界：无头 Chrome 159 下跨源 `fetch`（即使响应带 `Access-Control-Allow-Origin: *`）被浏览器拦截为 `Failed to fetch`，因此 CORS 成功嵌入分支由 `_web-pure.mjs` 在 Node 桩网络边界下执行真实 TS 纯函数断言（非源码字符串锁定），真实跨源成功分支未在集成中断言。
+- 失败/预算（2B 逐项分组）：缺失图片与视频（`missing-media.md`）确认弹窗分别进入「未能内嵌的图片（1）」「无法离线内嵌的媒体或 iframe（1）」并保留绝对 URL；`html-doc.md` 的 module/non-JS 脚本与 video/audio/iframe 分别进入「未能内嵌的脚本（2）」「无法离线内嵌的媒体或 iframe（3）」，副标题写「3 个媒体或嵌入内容」；`--export-max-bytes 1` 的 `image-only.md` 把图片归入「部分资源超出导出资源上限（1）」（路径 `/pic.png`，不重复进图片分组）；外部图片失败进入「未能内嵌的图片（2）」；拦截 `roboto-latin-wght-normal.woff2` 的字体失败进入「未能内嵌的字体（1）」并回退系统字体。
+- 文案与路径标签：确认正文为已批准「继续导出会跳过未内嵌内容并保留原地址，离线打开会缺失；也可改用导出离线包。仍要继续吗？」；主按钮「跳过并导出」；新分组帮助原因/建议按已批准清单；复制反馈新内容分组用「未内嵌内容：」、链接组保留「未内嵌链接：」。
+- 测试环境说明：无头 Chrome 159 下跨源 `fetch`（即使响应带 `Access-Control-Allow-Origin: *`）被浏览器拦截为 `Failed to fetch`，因此 CORS 成功嵌入分支由 `_web-pure.mjs` 在 Node 桩网络边界下执行真实 TS 纯函数断言（非源码字符串锁定），真实跨源成功分支不在集成断言范围（测试环境限制，不改变产品逻辑）。
 - 超大代码块（>256K）在集成场景临时生成，导出不阻塞且代码条标记「高亮已关闭」。
 
 ## 运行

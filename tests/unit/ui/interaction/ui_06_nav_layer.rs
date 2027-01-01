@@ -4,8 +4,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::body::to_bytes;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::assets::app_css;
-use mirador::server::{AppState, app};
+use mirador::test_support::assets::app_css;
+use mirador::test_support::server::{AppState, app};
 use tower::ServiceExt;
 
 fn fixture_root(id: &str) -> std::path::PathBuf {
@@ -17,6 +17,7 @@ fn fixture_root(id: &str) -> std::path::PathBuf {
 
 fn state(root: &std::path::Path) -> AppState {
     AppState::new(std::fs::canonicalize(root).unwrap(), 20 * 1024 * 1024)
+        .with_isolated_archive_temp()
 }
 
 async fn get(app: Router, uri: &str) -> (StatusCode, HeaderMap, String) {
@@ -304,7 +305,8 @@ fn css_contract_for_nav_drawer_menus_and_collapse() {
         ".island-head.is-collapsed .island-more{display:flex}",
         ".island-head.is-meta-collapsed .island-meta-menu{display:flex}",
         ".more-panel[hidden]{display:none}",
-        ".row-more .more-panel{left:auto;right:0;width:132px}",
+        ".row-more .more-panel{left:auto;right:0}",
+        ".row-more .more-panel{width:176px}",
     ] {
         assert!(css.contains(needle), "missing CSS contract: {needle}");
     }

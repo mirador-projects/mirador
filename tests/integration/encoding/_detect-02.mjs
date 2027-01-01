@@ -313,9 +313,9 @@ export async function runEnc02(t, ctx) {
         t.eq(`ENC-02 ${label} full bytes`, response.body.equals(raw), true);
       }
 
-      // ---------------- streaming charset window on the main origin ----------------
+      // ---------------- charset decision on the main origin ----------------
       const lateDownload = await get('/late-gbk.txt?download=1', WILD);
-      assertType(t, 'late-gbk download', lateDownload, 'text/plain; charset=utf-8', { attachment: true });
+      assertType(t, 'late-gbk download', lateDownload, 'text/plain; charset=gbk', { attachment: true });
       t.eq('ENC-02 late-gbk download full bytes', lateDownload.body.equals(lateGbk), true);
       const lateSource = await get('/late-gbk.txt');
       t.includes('ENC-02 late-gbk source labels full-file GBK', lateSource.text, '检测编码：GBK');

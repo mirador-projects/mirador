@@ -31,7 +31,10 @@ fn island_head_collapses_on_mobile_and_rebinds_above_900() {
     assert!(css.contains(
         "html.js .island-head[data-has-meta=\"1\"] > .island-meta-menu { display: flex; }"
     ));
-    assert!(css.contains(".island-more .more-btn, .island-meta-menu .more-btn { width: auto; height: 36px; min-height: 36px;"));
+    assert!(css.contains(".island-more .more-btn { width: auto; height: 36px; min-height: 36px;"));
+    assert!(
+        css.contains(".island-meta-menu .more-btn { width: auto; height: 36px; min-height: 36px;")
+    );
     assert!(css.contains(".island-more .more-btn .more-label, .island-meta-menu .more-btn .more-label { display: inline; }"));
     assert!(css.contains(".island-head.is-collapsed .island-actions { display: none; }"));
     assert!(css.contains(".island-head.is-collapsed .island-more { display: flex; }"));
@@ -45,11 +48,10 @@ fn island_head_collapses_on_mobile_and_rebinds_above_900() {
 #[test]
 fn directory_rows_switch_columns_and_action_labels_at_720() {
     let css = normalized_css();
+    assert!(css.contains(".dir-head { display: grid;"));
+    assert!(css.contains(".dir-row { display: grid;"));
     assert!(css.contains(
-        ".dir-head { display: grid; grid-template-columns: 30px minmax(0, 1fr) 88px 150px 80px;"
-    ));
-    assert!(css.contains(
-        ".dir-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) 88px 150px 80px;"
+        ".dir-head, .dir-row { grid-template-columns: 44px minmax(0, 1fr) 92px 140px 96px; gap: 12px; padding: 0 12px; }"
     ));
     // ≤720 hides the table header and shows the sticky sort toolbar instead.
     assert!(css.contains("@media screen and (max-width: 720px) { .dir-head { display: none; }"));
@@ -107,7 +109,8 @@ fn toc_and_nav_modes_change_only_at_their_breakpoints() {
     assert!(css.contains(
         "html[data-nav-open=\"1\"] .nav-panel { display: flex; flex-direction: column; }"
     ));
-    assert!(css.contains("@media (max-width: 900px) { .nav-panel { top: 0; left: 0; bottom: 0; width: 292px; max-height: none; border-radius: 0 14px 14px 0; z-index: 50; } html[data-nav-open=\"1\"] .nav-scrim { display: block; } }"));
+    assert!(css.contains("@media (max-width: 900px) { .nav-panel { top: 0; left: 0; bottom: 0; width: 292px; max-height: none; z-index: 50; } html[data-nav-open=\"1\"] .nav-scrim { display: block; } }"));
+    assert!(css.contains("@media (max-width: 900px) { .nav-panel { border-radius: 0 var(--md-sys-shape-corner-large) var(--md-sys-shape-corner-large) 0; } }"));
 }
 
 #[test]
@@ -120,11 +123,9 @@ fn hover_styles_are_gated_and_row_actions_never_depend_on_hover() {
         "html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }"
     ));
     // Row download actions are visible without a hover-capable pointer.
-    assert!(css.contains(".dir-row .dl { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px;"));
+    assert!(css.contains(".dir-row .dl { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px;"));
     assert!(!css.contains(".dir-row .dl { opacity: 0"));
-    assert!(css.contains(
-        "@media (max-width: 900px) { .topbar { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }"
-    ));
+    assert!(css.contains("@media (max-width: 900px) { .topbar { padding: 8px 12px; gap: 8px; }"));
     assert!(css.contains(".dir-row .dl { opacity: 1; } .action span { display: none; }"));
     // Current shell has no `@media (hover: none)` branch: touch falls back to
     // the unconditional base styles and hover-only rules simply do not match.
@@ -137,9 +138,12 @@ fn hover_styles_are_gated_and_row_actions_never_depend_on_hover() {
 #[test]
 fn long_breadcrumb_and_topbar_title_have_mobile_bounds() {
     let css = normalized_css();
-    assert!(css.contains(
-        ".crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0;"
-    ));
+    assert!(
+        css.contains(
+            ".crumbs { display: flex; align-items: center; flex-wrap: wrap; min-width: 0;"
+        )
+    );
+    assert!(css.contains(".crumbs { gap: 2px;"));
     assert!(css.contains(".gap-crumb .crumbs { width: max-content; max-width: 100%; margin: 0; flex-wrap: wrap; row-gap: 4px; overflow-wrap: anywhere; }"));
     // ≤900: the full name moves under the bar into the breadcrumb current item
     // (one full-width row, 16px/1.4, no line clamp, anywhere wrapping).
@@ -164,7 +168,8 @@ fn long_breadcrumb_and_topbar_title_have_mobile_bounds() {
         !css.contains(":has(.roots-back)"),
         "roots-back no longer needs a title special case"
     );
-    assert!(css.contains(".topbar-title h1 { margin: 0; padding: 0; border: 0; font-size: 20px; line-height: 1.15; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }"));
+    assert!(css.contains(".topbar-title h1 { margin: 0; padding: 0; border: 0; font-size: 20px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }"));
+    assert!(css.contains(".topbar-title h1 { color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-title-medium); font-weight: 500; letter-spacing: 0; }"));
     assert!(css.contains(".island-head { align-items: center; }"));
 }
 

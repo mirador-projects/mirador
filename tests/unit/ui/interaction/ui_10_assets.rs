@@ -6,9 +6,9 @@ use axum::Router;
 use axum::body::Body;
 use axum::body::to_bytes;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::assets::{app_css, asset_version};
-use mirador::file_icons::{file_icon_name, file_icon_svg};
-use mirador::server::{AppState, app};
+use mirador::test_support::assets::{app_css, asset_version};
+use mirador::test_support::file_icons::{file_icon_name, file_icon_svg};
+use mirador::test_support::server::{AppState, app};
 use tower::ServiceExt;
 
 #[path = "../../../support/plugin_host.rs"]
@@ -66,6 +66,7 @@ fn fixture_root(id: &str) -> std::path::PathBuf {
 
 fn state(root: &std::path::Path) -> AppState {
     AppState::new(std::fs::canonicalize(root).unwrap(), 20 * 1024 * 1024)
+        .with_isolated_archive_temp()
 }
 
 async fn send(
@@ -392,7 +393,8 @@ async fn lightweight_source_skips_assets_while_highlight_stays_on() {
     // Lightweight source via a small --max-preview equivalent.
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("big.txt"), "line\n".repeat(60)).unwrap();
-    let lite = AppState::new(std::fs::canonicalize(dir.path()).unwrap(), 150);
+    let lite =
+        AppState::new(std::fs::canonicalize(dir.path()).unwrap(), 150).with_isolated_archive_temp();
     let (status, html_body) = html(app(lite), "/big.txt").await;
     assert_eq!(status, StatusCode::OK);
     assert!(html_body.contains("data-source-lite=\"1\""), "{html_body}");

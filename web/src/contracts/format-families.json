@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "families": [
+    "clike",
+    "java",
+    "json",
+    "json5",
+    "jsonc",
+    "css",
+    "scss",
+    "less",
+    "html",
+    "xml",
+    "yaml",
+    "properties",
+    "ini",
+    "markdown",
+    "graphql",
+    "shell",
+    "rust",
+    "go",
+    "python",
+    "c-family",
+    "lua",
+    "toml"
+  ],
+  "indentationSensitive": [
+    "python"
+  ]
+}

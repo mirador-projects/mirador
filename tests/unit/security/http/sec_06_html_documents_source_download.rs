@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use mirador::server::app;
+use mirador::test_support::server::app;
 
 use super::common::*;
 

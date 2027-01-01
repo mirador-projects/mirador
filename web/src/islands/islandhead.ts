@@ -11,16 +11,17 @@
  * existing island-head mount (#233).
  */
 import type { IslandCleanup } from '../types';
+import { DOM_SELECTORS, queryDom } from '../contracts/dom';
 import {
   readActionMenu,
   revealActionMenuBody,
   setActionMenuOpen,
   type ActionMenu,
-} from './action-menu';
+} from '../ui/action-menu';
 
 function mountArchiveNotices(head: HTMLElement): IslandCleanup {
-  const details = head.querySelector<HTMLDetailsElement>('.archive-notices');
-  const summary = details?.querySelector<HTMLElement>('.archive-notices-trigger');
+  const details = head.querySelector<HTMLDetailsElement>(DOM_SELECTORS.archiveNotices);
+  const summary = details?.querySelector<HTMLElement>(DOM_SELECTORS.archiveNoticesTrigger);
   if (!details || !summary) return () => {};
   let pinned = false;
   let focusTimer = 0;
@@ -88,13 +89,13 @@ function mountArchiveNotices(head: HTMLElement): IslandCleanup {
 }
 
 export function mountIslandHead(): IslandCleanup {
-  const head = document.querySelector<HTMLElement>('.island-head');
+  const head = queryDom<HTMLElement>(document, DOM_SELECTORS.islandHead);
   if (!head) return () => {};
   const archiveCleanup = mountArchiveNotices(head);
-  const actions = head.querySelector<HTMLElement>('.island-actions');
-  const more = head.querySelector<HTMLElement>('.island-more');
-  const meta = head.querySelector<HTMLElement>('.island-meta');
-  const metaMenuWrap = head.querySelector<HTMLElement>('.island-meta-menu');
+  const actions = head.querySelector<HTMLElement>(DOM_SELECTORS.islandActions);
+  const more = head.querySelector<HTMLElement>(DOM_SELECTORS.islandMore);
+  const meta = head.querySelector<HTMLElement>(DOM_SELECTORS.islandMeta);
+  const metaMenuWrap = head.querySelector<HTMLElement>(DOM_SELECTORS.islandMetaMenu);
   const moreMenu = more ? readActionMenu(more) : null;
   const metaMenu = metaMenuWrap ? readActionMenu(metaMenuWrap) : null;
   if (

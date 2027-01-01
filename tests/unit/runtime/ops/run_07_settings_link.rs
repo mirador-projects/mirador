@@ -1,7 +1,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use mirador::instance::{InstanceLocation, RuntimeContext};
-use mirador::settings_link::{
+use mirador::test_support::instance::{InstanceLocation, RuntimeContext};
+use mirador::test_support::settings_link::{
     LINK_TTL, LinkRecord, generate_at_path, generate_in_dir, link_path_in, link_url, load_active,
     now_unix, origin_reachable, revoke, revoke_if_hash, validate_active,
 };
@@ -136,10 +136,15 @@ fn expired_and_malformed_links_are_rejected() {
 
     touch(&path, "not = [valid");
     assert!(load_active(&path).is_none());
+    assert!(
+        !path.exists(),
+        "a malformed link file is removed when load_active rejects it"
+    );
+    touch(&path, "not = [valid");
     assert!(validate_active(&path, &generated.token).is_none());
     assert!(
-        path.exists(),
-        "a malformed link file is not removed by validation"
+        !path.exists(),
+        "a malformed link file is removed by validation too"
     );
     assert!(validate_active(&path, "").is_none());
 
@@ -189,7 +194,7 @@ fn link_paths_and_origin_reachability_helpers() {
     assert_eq!(location.link_path(), link_path_in(dir.path()));
     let ctx = RuntimeContext::new(
         dir.path().to_path_buf(),
-        mirador::roots::RootSet::single_default(dir.path().to_path_buf()),
+        mirador::test_support::roots::RootSet::single_default(dir.path().to_path_buf()),
         "abcd2345".to_string(),
         dir.path().join("run/locks/abcd2345.lock"),
         location,

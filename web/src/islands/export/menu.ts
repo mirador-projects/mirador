@@ -1,4 +1,5 @@
-import { layerIdContaining, pushLayer } from '../../ui/layers';
+import { layerIdContaining, pushLayer, restoreTriggerFocus } from '../../ui/layers';
+import { DATA_ATTRS } from '../../contracts/dom';
 
 interface ExportMenu {
   root: HTMLElement;
@@ -27,7 +28,7 @@ export function createExportMenu(button: HTMLButtonElement): ExportMenu {
     item.type = 'button';
     item.className = 'export-choice';
     item.id = `export-${choice}`;
-    item.dataset.exportChoice = choice;
+    item.setAttribute(DATA_ATTRS.exportChoice, choice);
     item.setAttribute('role', 'menuitem');
     const titleNode = document.createElement('span');
     titleNode.className = 'export-choice-title';
@@ -68,7 +69,10 @@ export function createExportMenu(button: HTMLButtonElement): ExportMenu {
       // panel open while this submenu is open. On desktop there is no parent.
       parentId: layerIdContaining(button),
       contains: (target) => root.contains(target) || button.contains(target),
-      onDismiss: (reason) => close(reason === 'escape'),
+      onDismiss: (reason) => {
+        close(false);
+        restoreTriggerFocus(button, root, reason);
+      },
     });
     const rect = button.getBoundingClientRect();
     const width = root.offsetWidth;

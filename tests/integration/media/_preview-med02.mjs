@@ -19,10 +19,6 @@ async function waitFocusHref(page, href) {
   );
 }
 
-async function waitBodyFocus(page) {
-  return page.waitFor(`document.activeElement === document.body`, 3000);
-}
-
 async function waitName(page, name) {
   return page.waitFor(`document.querySelector('dialog.media-viewer .media-name')?.textContent === ${JSON.stringify(name)}`, 3000);
 }
@@ -157,7 +153,7 @@ export async function runMed02(t, ctx) {
       t.eq('MED-02 Esc restores focus to the current playlist row', await waitFocusHref(page, '/e-photo.jpg'), true);
 
       // ---------------------------------------------------------------------
-      // Other row areas open; close button/backdrop do not restore focus.
+      // Other row areas open; every close path restores focus to the row.
       // ---------------------------------------------------------------------
       await clickInRow(page, '/b-wide.png', '.file-icon');
       t.eq('MED-02 clicking the row icon opens the viewer at that row', await waitOpen(page), true);
@@ -165,7 +161,7 @@ export async function runMed02(t, ctx) {
       t.eq('MED-02 icon open starts at 2 / 5', (await playlistState(page)).count === '2 / 5', true);
       await clickControl(page, 'close');
       t.eq('MED-02 close button closes the viewer', await waitClosed(page), true);
-      t.eq('MED-02 close button does not restore row focus (body)', await waitBodyFocus(page), true);
+      t.eq('MED-02 close button restores focus to the current row link', await waitFocusHref(page, '/b-wide.png'), true);
 
       await clickInRow(page, '/d-tone.wav', '.meta-time');
       t.eq('MED-02 clicking row metadata opens the viewer without navigating', await waitOpen(page), true);
@@ -176,7 +172,7 @@ export async function runMed02(t, ctx) {
       await installClickRecorder(page);
       await clickBackdrop(page);
       t.eq('MED-02 backdrop click closes the viewer', await waitClosed(page), true);
-      t.eq('MED-02 backdrop close does not restore row focus (body)', await waitBodyFocus(page), true);
+      t.eq('MED-02 backdrop close restores focus to the current row link', await waitFocusHref(page, '/d-tone.wav'), true);
       t.eq('MED-02 backdrop close does not navigate', await page.evaluate('location.pathname'), '/');
 
       await clickInRow(page, '/e-photo.jpg', '.meta-size');
@@ -441,7 +437,7 @@ export async function runMed02(t, ctx) {
       t.eq('MED-02 encoded image decodes in the browser', encoded.image?.naturalWidth === 64, true);
       await clickControl(page, 'close');
       await waitClosed(page);
-      t.eq('MED-02 markdown close button does not restore anchor focus (body)', await waitBodyFocus(page), true);
+      t.eq('MED-02 markdown close button restores focus to the zoom anchor', await waitFocusHref(page, '/assets/my%20file.png'), true);
 
       // Empty alt falls back to the href.
       await realClick(page, '.markdown-body a.zoom img', 2);
@@ -461,6 +457,12 @@ export async function runMed02(t, ctx) {
       t.eq('MED-02 raw HTML img opens via currentSrc with alt as name', raw.name === 'raw alt' && raw.image?.src === rawSrc && rawSrc === `${server.url}/a-pixel.png`, true);
       await pressEscape(page);
       await waitClosed(page);
+      t.eq('MED-02 Esc after a raw img restores focus to the image itself', await page.waitFor(`document.activeElement === document.getElementById('raw-img')`, 2500), true);
+      await realClick(page, '#raw-img');
+      t.eq('MED-02 raw img reopens for the close-button focus path', await waitOpen(page), true);
+      await waitSettled(page);
+      await clickControl(page, 'close');
+      t.eq('MED-02 close button after a raw img restores focus to the image itself', await waitClosed(page) && await page.waitFor(`document.activeElement === document.getElementById('raw-img')`, 2500), true);
 
       // Data URI image enters the viewer with identical src and alt.
       const dataIndex = anchors.findIndex((a) => a.href.startsWith('data:'));
@@ -542,6 +544,12 @@ export async function runMed02(t, ctx) {
       await pressEscape(page);
       await waitClosed(page);
       t.eq('MED-02 Esc after a source-page nav preview returns focus to the nav toggle', await page.waitFor(`document.activeElement?.id === 'nav-toggle'`, 2500), true);
+      await openNav(page);
+      await clickNavFile(page, 'e-photo.jpg');
+      t.eq('MED-02 nav media reopens from the source page for the close-button path', await waitOpen(page), true);
+      await waitSettled(page);
+      await clickControl(page, 'close');
+      t.eq('MED-02 nav media close button also returns focus to the nav toggle', await waitClosed(page) && await page.waitFor(`document.activeElement?.id === 'nav-toggle'`, 2500), true);
       await page.evaluate(`window.__miradorShell.navigate('/gallery.md', 'preview')`);
       await page.waitFor(`location.pathname === '/gallery.md' && document.documentElement.dataset.appReady === '1'`, 8000);
       const galleryMedia = await page.evaluate(`(() => {

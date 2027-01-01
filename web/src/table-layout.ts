@@ -8,9 +8,13 @@
 export const TABLE_MIN_COL_PX = 96;
 export const TABLE_WRAP_LIMIT_PX = 320;
 
-const LAYOUT_ATTR = 'data-table-layout';
-const NOWRAP_ATTR = 'data-table-nowrap';
-const GENERATED_COLS_ATTR = 'data-table-cols';
+import {
+  DOM_SELECTORS,
+  MARKDOWN_BODY_SELECTOR,
+  TABLE_GENERATED_COLS_ATTR,
+  TABLE_LAYOUT_ATTR,
+  TABLE_NOWRAP_ATTR,
+} from './contracts/dom';
 
 interface TablePlan {
   widths: number[];
@@ -40,7 +44,7 @@ function ensureTableWrap(table: HTMLTableElement): HTMLElement | null {
 
 function isComplexTable(table: HTMLTableElement): boolean {
   for (const child of Array.from(table.children)) {
-    if (child.tagName === 'COLGROUP' && !child.hasAttribute(GENERATED_COLS_ATTR)) return true;
+    if (child.tagName === 'COLGROUP' && !child.hasAttribute(TABLE_GENERATED_COLS_ATTR)) return true;
   }
   const rows = Array.from(table.rows);
   const first = rows[0];
@@ -56,19 +60,19 @@ function isComplexTable(table: HTMLTableElement): boolean {
 }
 
 function clearTableLayout(table: HTMLTableElement): void {
-  table.querySelectorAll(':scope > colgroup[data-table-cols]').forEach((node) => node.remove());
-  table.removeAttribute(LAYOUT_ATTR);
+  table.querySelectorAll(':scope > colgroup[' + TABLE_GENERATED_COLS_ATTR + ']').forEach((node) => node.remove());
+  table.removeAttribute(TABLE_LAYOUT_ATTR);
   table.style.removeProperty('width');
   table.querySelectorAll<HTMLElement>('th,td').forEach((cell) => {
-    cell.removeAttribute(NOWRAP_ATTR);
+    cell.removeAttribute(TABLE_NOWRAP_ATTR);
   });
 }
 
 /// 在离屏副本里把表格按“单行不换行”量一遍，得到每列的自然宽度。
 function measureNaturalWidths(table: HTMLTableElement): number[] | null {
   const clone = table.cloneNode(true) as HTMLTableElement;
-  clone.querySelectorAll(':scope > colgroup[data-table-cols]').forEach((node) => node.remove());
-  clone.removeAttribute(LAYOUT_ATTR);
+  clone.querySelectorAll(':scope > colgroup[' + TABLE_GENERATED_COLS_ATTR + ']').forEach((node) => node.remove());
+  clone.removeAttribute(TABLE_LAYOUT_ATTR);
   clone.removeAttribute('style');
   clone.style.display = 'table';
   clone.style.tableLayout = 'auto';
@@ -77,7 +81,7 @@ function measureNaturalWidths(table: HTMLTableElement): number[] | null {
   clone.style.maxWidth = 'none';
   clone.style.margin = '0';
   clone.querySelectorAll<HTMLElement>('th,td').forEach((cell) => {
-    cell.removeAttribute(NOWRAP_ATTR);
+    cell.removeAttribute(TABLE_NOWRAP_ATTR);
     cell.style.whiteSpace = 'nowrap';
   });
   const host = document.createElement('div');
@@ -128,7 +132,7 @@ function computeTablePlan(natural: number[], available: number): TablePlan {
 
 function applyTablePlan(table: HTMLTableElement, plan: TablePlan): void {
   const colgroup = document.createElement('colgroup');
-  colgroup.setAttribute(GENERATED_COLS_ATTR, '1');
+  colgroup.setAttribute(TABLE_GENERATED_COLS_ATTR, '1');
   plan.widths.forEach((width) => {
     const col = document.createElement('col');
     col.style.width = `${roundPx(width)}px`;
@@ -136,13 +140,13 @@ function applyTablePlan(table: HTMLTableElement, plan: TablePlan): void {
   });
   const section = table.querySelector(':scope > thead, :scope > tbody, :scope > tfoot');
   table.insertBefore(colgroup, section ?? null);
-  table.setAttribute(LAYOUT_ATTR, '1');
+  table.setAttribute(TABLE_LAYOUT_ATTR, '1');
   table.style.width = `${roundPx(plan.tableWidth)}px`;
   for (const row of Array.from(table.rows)) {
     for (const cell of Array.from(row.cells)) {
       const index = cell.cellIndex;
-      if (index >= 0 && !plan.long[index]) cell.setAttribute(NOWRAP_ATTR, '1');
-      else cell.removeAttribute(NOWRAP_ATTR);
+      if (index >= 0 && !plan.long[index]) cell.setAttribute(TABLE_NOWRAP_ATTR, '1');
+      else cell.removeAttribute(TABLE_NOWRAP_ATTR);
     }
   }
 }
@@ -169,7 +173,7 @@ export function expandTablesForImage(root: HTMLElement, baseWidth: number): numb
   const paddingLeft = parseFloat(style.paddingLeft) || 0;
   const paddingRight = parseFloat(style.paddingRight) || 0;
   let width = baseWidth;
-  for (const wrap of Array.from(root.querySelectorAll<HTMLElement>('.table-scroll'))) {
+  for (const wrap of Array.from(root.querySelectorAll<HTMLElement>(DOM_SELECTORS.tableScroll))) {
     const table = wrap.querySelector<HTMLTableElement>(':scope > table');
     if (!table) continue;
     const contentWidth = wrap.getBoundingClientRect().width;
@@ -193,8 +197,8 @@ function ensureResizeObserver(article: Element): void {
 /// 给当前文档（或指定根节点）里的所有 Markdown 表格重新算一次列宽。
 export function layoutMarkdownTables(root: ParentNode = document): void {
   const articles: Element[] = [];
-  if (root instanceof Element && root.matches('.markdown-body')) articles.push(root);
-  else articles.push(...Array.from(root.querySelectorAll('.markdown-body')));
+  if (root instanceof Element && root.matches(MARKDOWN_BODY_SELECTOR)) articles.push(root);
+  else articles.push(...Array.from(root.querySelectorAll(MARKDOWN_BODY_SELECTOR)));
   for (const article of articles) {
     ensureResizeObserver(article);
     const tables = Array.from(article.querySelectorAll<HTMLTableElement>('table'));
@@ -230,7 +234,7 @@ export function installTableLayout(): void {
   window.addEventListener('hashchange', scheduleLayout);
   document.addEventListener('load', (event) => {
     const target = event.target;
-    if (target instanceof HTMLImageElement && target.closest('.markdown-body')) scheduleLayout();
+    if (target instanceof HTMLImageElement && target.closest(MARKDOWN_BODY_SELECTOR)) scheduleLayout();
   }, true);
   if (document.fonts?.ready) {
     document.fonts.ready.then(() => scheduleLayout()).catch(() => undefined);

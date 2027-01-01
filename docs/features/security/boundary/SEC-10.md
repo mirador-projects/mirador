@@ -23,7 +23,7 @@ integration: tests/integration/security/boundary.mjs
 
 **token 与归档授权隔离。** folder zip 与 offline 包的一次性 token 绑定根名 + 根内 `rel`：根 A 生成的 token 在根 B 同 `rel` 使用返回 410「下载链接已失效，请重新点击下载」且不消耗；原根使用后 200 并一次性失效。归档解锁授权按根隔离：同一 Cookie 会话在根 A 解锁同一物理归档后，根 B 同一路径仍显示密码弹窗、不泄漏条目；Referer 校验先按当前根前缀剥离再与 `archive_rel` 比较（根 B 的 Referer 不能为根 A 复用授权）。`/<name>/_archive` JSON `redirect`、原生表单 303 `Location`、`data-archive-endpoint`、`data-archive-cancel` 都带根前缀，`data-archive-path` 仍是根内相对路径；根级加密归档取消到 `/<name>/`，嵌套归档取消到 `/<name>/<parent>/`。加密密码只经 POST 体，Cookie 只存不透明会话。
 
-**页面 API（`X-Mirador-Page`）。** `/` 返回 `{kind:"document", status:200}` 并设置 `mirador_shell_bypass=<hash>; Path=/; HttpOnly; SameSite=Lax; Max-Age=30`；带该 Cookie 与导航请求头再次访问 `/` 返回选择页 HTML 并清除 Cookie（`Max-Age=0`）；根内点击「返回目录页」`/` 即走此 document bypass。根页面返回 `{kind:"page", ...payload}`，`rootName`、`rootPrefix`、`rootHome`、`multiRoot`、`navApi` 与 `rel`/`currentPath` 符合上述规则（payload 无 `homeHref`；根首页走正常 SPA 路由）；`/<name>` 缺斜杠返回 `{kind:"redirect", status:301, location:"/<encoded-name>/..."}`。根内 404 仍是带根导航的 `page`，首页/fallback 为 `/<encoded-name>/` 且保留 `roots-back`/主页；未知根 404 是无根导航的 `page`（`rootName:""`、`rootPrefix:"/"`、`multiRoot:false`、`islands` 不含 `nav`、`body` 无 `nav-panel`；首页 `/`，无 `roots-back`）。
+**页面 API（`X-Mirador-Page`）。** `/` 返回 `{kind:"document", status:200}` 并设置 `mirador_shell_bypass=<hash>; Path=/; HttpOnly; SameSite=Lax; Max-Age=30`；带该 Cookie 且满足严格顶层文档导航头（`Sec-Fetch-Site` 存在、`Sec-Fetch-Mode: navigate`、`Sec-Fetch-Dest: document`，且无 `Sec-Purpose`/`Purpose` 的 prefetch/prerender）再次访问 `/` 返回选择页 HTML 并清除 Cookie（`Max-Age=0`）；根内点击「返回目录页」`/` 即走此 document bypass。缺少 `Sec-Fetch-Dest`、iframe/frame/object/embed 目标或 prefetch/prerender 提示的请求直出且不消耗 bypass Cookie（不进壳、不清 Cookie）。根页面返回 `{kind:"page", ...payload}`，`rootName`、`rootPrefix`、`rootHome`、`multiRoot`、`navApi` 与 `rel`/`currentPath` 符合上述规则（payload 无 `homeHref`；根首页走正常 SPA 路由）；`/<name>` 缺斜杠返回 `{kind:"redirect", status:301, location:"/<encoded-name>/..."}`。根内 404 仍是带根导航的 `page`，首页/fallback 为 `/<encoded-name>/` 且保留 `roots-back`/主页；未知根 404 是无根导航的 `page`（`rootName:""`、`rootPrefix:"/"`、`multiRoot:false`、`islands` 不含 `nav`、`body` 无 `nav-panel`；首页 `/`，无 `roots-back`）。
 
 ## 分支矩阵
 
@@ -31,7 +31,8 @@ integration: tests/integration/security/boundary.mjs
 |---|---|---|---|
 | 选择页 | 多根 `GET /` | 200 HTML；`<title>选择目录 · mirador</title>`；`data-page="roots"`；无 topbar/nav-panel/`data-app-shell`；每根 `href="/<encoded>/"` 按声明顺序；引用 origin 级 `/_assets` | 单元 + 集成 |
 | 选择页页面 API | `GET /` + `X-Mirador-Page` | `{kind:"document",status:200}`；`Set-Cookie: mirador_shell_bypass=<16hex>; Path=/; HttpOnly; SameSite=Lax; Max-Age=30` | 单元 + 集成 |
-| bypass 回退 | `/` + 导航头 + 匹配 bypass Cookie | 200 选择页 HTML；`Set-Cookie` 清除（`Max-Age=0`） | 单元 |
+| bypass 回退 | `/` + 严格顶层导航头（site + mode=navigate + dest=document）+ 匹配 bypass Cookie | 200 选择页 HTML；`Set-Cookie` 清除（`Max-Age=0`） | 单元 + 集成 |
+| 非顶层导航 | 缺 dest / dest=iframe / `Sec-Purpose: prefetch` / `Purpose: prerender` + 匹配 bypass Cookie | 直出（不进壳）；不清 Cookie（无 `Max-Age=0`） | 单元 + 集成 |
 | 根 301 | `/文档`、`/文档?x=1&y=2`、`/space%20root` | 301；`Location` 补斜杠并重编码、保留 query | 单元 + 集成 |
 | 根首页 | `/文档/` | 200 `data-page="dir"`；`data-root-name/prefix/home`、`data-multi-root="1"`、`data-nav-api="/文档/_nav"`（无 `data-home-href`）；`data-current-path=""`；根面包屑链接 `/文档/`；顶栏 `roots-back` 在 `brand` 前 | 单元 + 集成 |
 | 根内页面 | `/文档/sub/`、`/文档/doc.md` | 200；`data-current-path` 为根内相对；行/文档链接带前缀；`rel` 同 | 单元 + 集成 |
@@ -75,9 +76,9 @@ integration: tests/integration/security/boundary.mjs
 - 夹具：[`tests/fixtures/security/boundary/SEC-10/README.md`](../../../../tests/fixtures/security/boundary/SEC-10/README.md)（`doc.md`、`sub/child.md`、`secret.txt`、`pic.png`；多根、共享物理目录、跨根/根外 symlink、加密归档与真实 `_nav`/`_archive` 文件/目录在临时目录动态生成）。
 - 单元测试：`tests/unit_security.rs::boundary::sec_10_multi_root_boundary`（夹具与请求 helper 拆在同目录 `_sec_10_support.rs` 以保持测试文件 ≤1500 行），通过 `AppState::with_roots(RootSet::from_entries(..), 0)` + `app(state)` 的 in-process 请求覆盖入口/301/根名编码与保留名、跨根/越界边界、根作用域端点与真实文件/目录优先级、页面 API、缓存隔离、token 根绑定、归档授权根隔离与单根回归。
 - 集成测试：[`tests/integration/security/boundary.mjs`](../../../../tests/integration/security/boundary.mjs) 的 `SEC-10`（真实二进制 + 原始 HTTP），覆盖选择页/301/编码根名/未知根、`X-Mirador-Page`、越界与 symlink、origin vs 根作用域端点/真实路径、缓存隔离、zip/offline token 跨根失效、归档解锁授权隔离与单根回归。
-- 实现入口：[`src/roots.rs`](../../../../src/roots.rs)（`RootName`/`RootSet`/显示名规则）、[`src/server/url.rs`](../../../../src/server/url.rs)（`UrlSpace`、`resolve_route`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle`、`X-Mirador-Page`、`resolve_scoped_target`、`serve_root_target`）、[`src/server/root_page.rs`](../../../../src/server/root_page.rs)（选择页）、[`src/server/nav.rs`](../../../../src/server/nav.rs)（根作用域导航与 marker）、[`src/server/archive_unlock.rs`](../../../../src/server/archive_unlock.rs)（根作用域解锁/授权/Referer）、[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（token 根绑定）、[`src/server/content.rs`](../../../../src/server/content.rs)（离线包 token 与 Markdown 挂载渲染）、[`src/server/page.rs`](../../../../src/server/page.rs) 与 [`src/server/app_shell.rs`](../../../../src/server/app_shell.rs)（页面上下文）。
+- 实现入口：[`src/core/roots.rs`](../../../../src/core/roots.rs)（`RootName`/`RootSet`/显示名规则）、[`src/http/url.rs`](../../../../src/http/url.rs)（`UrlSpace`、`resolve_route`）、[`src/http/routing.rs`](../../../../src/http/routing.rs)（`handle`、`X-Mirador-Page`、`resolve_scoped_target`、`serve_root_target`）、[`src/http/root_page.rs`](../../../../src/http/root_page.rs)（选择页）、[`src/http/nav.rs`](../../../../src/http/nav.rs)（根作用域导航与 marker）、[`src/http/archive_unlock.rs`](../../../../src/http/archive_unlock.rs)（根作用域解锁/授权/Referer）、[`src/http/dirzip.rs`](../../../../src/http/dirzip.rs)（token 根绑定）、[`src/http/content.rs`](../../../../src/http/content.rs)（离线包 token 与 Markdown 挂载渲染）、[`src/http/page/mod.rs`](../../../../src/http/page/mod.rs) 与 [`src/http/app_shell.rs`](../../../../src/http/app_shell.rs)（页面上下文）。
 
-## 已知边界
+## 行为边界
 
 - 根名白名单不支持 emoji 与组合字符；长度按 Unicode 标量值计。URL 根段按字节百分号编码，根名精确比较不归一化（`é` 与 NFD 形式不视为同名；含组合字符的 NFD 名称本身会被白名单拒绝）。
 - `/A%2Fdoc.md` 在单次解码后等价于 `/A/doc.md`：根段与 `rel` 的分隔来自解码后的 `/`，不是独立通道；`/A%2F..%2FB/secret.txt` 因此得到根内 `..` 403，不会读取根 B。

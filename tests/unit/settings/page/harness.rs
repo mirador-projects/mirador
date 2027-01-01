@@ -11,11 +11,13 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use clap::Parser;
-use mirador::cli::Cli;
-use mirador::roots::{RootEntry, RootName, RootSet};
-use mirador::server::{AppState, RuntimeSettings, app, global_settings_app, settings_app};
-use mirador::settings::{self, EffectiveSettings, StoredSettings};
-use mirador::settings_link::{self, GeneratedLink};
+use mirador::test_support::cli::Cli;
+use mirador::test_support::roots::{RootEntry, RootName, RootSet};
+use mirador::test_support::server::{
+    AppState, RuntimeSettings, app, global_settings_app, settings_app,
+};
+use mirador::test_support::settings::{self, EffectiveSettings, StoredSettings};
+use mirador::test_support::settings_link::{self, GeneratedLink};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -83,7 +85,7 @@ impl Harness {
     pub fn global() -> Self {
         Self::with(Options {
             unit: "--global".to_string(),
-            code: mirador::server::GLOBAL_SETTINGS_CODE.to_string(),
+            code: mirador::test_support::server::GLOBAL_SETTINGS_CODE.to_string(),
             global: true,
             port: 0,
             ..Options::default()
@@ -154,9 +156,13 @@ impl Harness {
         let main_lock_path = run_dir.join("locks").join(format!("{}.lock", opts.code));
         let mut main_lock = None;
         let live_code = if !opts.global && opts.running {
-            let file = mirador::fsutil::open_lock(&main_lock_path).unwrap();
-            mirador::fsutil::acquire_lock(&file, mirador::fsutil::LockMode::Immediate).unwrap();
-            let record = mirador::instance::RuntimeRecord {
+            let file = mirador::test_support::fsutil::open_lock(&main_lock_path).unwrap();
+            mirador::test_support::fsutil::acquire_lock(
+                &file,
+                mirador::test_support::fsutil::LockMode::Immediate,
+            )
+            .unwrap();
+            let record = mirador::test_support::instance::RuntimeRecord {
                 code: opts.code.clone(),
                 profile: Some(opts.unit.clone()),
                 pid: 4242,
@@ -190,7 +196,7 @@ impl Harness {
         let code = if opts.global {
             opts.code.clone()
         } else {
-            mirador::instance::settings_unit_key(&opts.unit)
+            mirador::test_support::instance::settings_unit_key(&opts.unit)
         };
         let location = runtime_fixture::location(
             if opts.global {
@@ -211,7 +217,9 @@ impl Harness {
         // The settings process only binds loopback and is always plain HTTP;
         // `listening_tls` describes the main instance, which keeps its own TLS
         // state (used by the main app and the editor's status text).
-        let mut settings_state = AppState::new(root.clone(), 0).with_runtime(runtime.clone());
+        let mut settings_state = AppState::new(root.clone(), 0)
+            .with_runtime(runtime.clone())
+            .with_isolated_archive_temp();
         let mut main_state = settings_state.clone().with_tls(opts.listening_tls);
         if !opts.global {
             settings_state = settings_state.with_listen_ports(opts.port);
@@ -335,7 +343,7 @@ impl Harness {
 
     pub fn valid_form(&self) -> FormData {
         let mut form = FormData::new();
-        form.text("csrf", &self.runtime.csrf);
+        form.text("csrf", self.runtime.csrf());
         form.text("settings_revision", self.revision());
         form.text("restart_code", self.live_code.clone().unwrap_or_default());
         form.text("host", "127.0.0.1");
@@ -380,9 +388,13 @@ impl Harness {
         std::fs::create_dir_all(run_dir.join("locks")).unwrap();
         self.runtime_record_path = run_dir.join(format!("{code}.toml"));
         self.main_lock_path = run_dir.join("locks").join(format!("{code}.lock"));
-        let file = mirador::fsutil::open_lock(&self.main_lock_path).unwrap();
-        mirador::fsutil::acquire_lock(&file, mirador::fsutil::LockMode::Immediate).unwrap();
-        let record = mirador::instance::RuntimeRecord {
+        let file = mirador::test_support::fsutil::open_lock(&self.main_lock_path).unwrap();
+        mirador::test_support::fsutil::acquire_lock(
+            &file,
+            mirador::test_support::fsutil::LockMode::Immediate,
+        )
+        .unwrap();
+        let record = mirador::test_support::instance::RuntimeRecord {
             code: code.to_string(),
             profile: Some(self.unit.clone()),
             pid: 4243,

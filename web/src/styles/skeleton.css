@@ -9,15 +9,15 @@
   gap: 10px;
   min-width: 0;
 }
-.skeleton-bar,
-.skeleton-chip,
-.skeleton-box,
-.skeleton-line,
-.skeleton-block,
-.skeleton-gutter span {
+.skeleton-bar, .skeleton-line {
   display: block;
   background: var(--md-sys-color-surface-container-high);
   border-radius: 8px;
+  animation: skeleton-pulse 1.5s ease-in-out infinite;
+}
+.skeleton-chip, .skeleton-box, .skeleton-block, .skeleton-gutter span {
+  display: block;
+  background: var(--md-sys-color-surface-container-high);
   animation: skeleton-pulse 1.5s ease-in-out infinite;
 }
 .skeleton-bar { height: 12px; }

@@ -2,7 +2,7 @@
 //! loopback-HTTP sessions whose cookie is never `Secure`.
 //!
 //! Raw TCP 308 formatting (`https_redirect_response`) and the real TLS listener
-//! are private to `src/server/tls.rs`, so the byte-level redirect matrix and
+//! are private to `src/http/tls.rs`, so the byte-level redirect matrix and
 //! live TLS/plaintext interleaving run through the real binary in
 //! `tests/integration/security/http.mjs`.
 //!
@@ -17,9 +17,9 @@ use std::path::Path;
 
 use axum::http::StatusCode;
 use clap::Parser as _;
-use mirador::cli::Cli;
-use mirador::server::app;
-use mirador::server::load_tls;
+use mirador::test_support::cli::Cli;
+use mirador::test_support::server::app;
+use mirador::test_support::server::load_tls;
 
 use super::common::*;
 

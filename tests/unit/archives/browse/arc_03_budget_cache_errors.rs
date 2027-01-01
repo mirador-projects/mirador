@@ -13,9 +13,9 @@ use std::time::SystemTime;
 
 use axum::http::StatusCode;
 use clap::Parser;
-use mirador::archive::{ArchiveErrorKind, ArchiveStore};
-use mirador::cli::Cli;
-use mirador::limits::ArchiveLimits;
+use mirador::test_support::archive::{ArchiveErrorKind, ArchiveStore};
+use mirador::test_support::cli::Cli;
+use mirador::test_support::limits::ArchiveLimits;
 
 fn ten_byte_zip(path: &Path) {
     write_simple_zip(path, &[("x.txt", b"hello"), ("y.txt", b"world")]);
@@ -160,7 +160,9 @@ fn configured_budgets_are_enforced_with_exact_messages() {
         ),
     ];
     for (limits, expected) in cases {
-        let error = ArchiveStore::with_limits(limits).get(&request).unwrap_err();
+        let error = ArchiveStore::with_limits_isolated(limits)
+            .get(&request)
+            .unwrap_err();
         assert_eq!(error.kind, ArchiveErrorKind::TooLarge, "{expected}");
         assert!(error.is_too_large(), "{expected}");
         assert!(error.message.contains(expected), "{error}");
@@ -174,7 +176,7 @@ fn configured_budgets_are_enforced_with_exact_messages() {
     }
 
     // Exact limits pass and report actual entries/bytes.
-    let extracted = ArchiveStore::with_limits(ArchiveLimits {
+    let extracted = ArchiveStore::with_limits_isolated(ArchiveLimits {
         max_bytes: request.size,
         max_extracted_bytes: 10,
         max_entries: 2,
@@ -220,13 +222,13 @@ fn configured_budgets_are_enforced_with_exact_messages() {
             "压缩包解压后超过 300 字节 上限",
         ),
     ] {
-        let error = ArchiveStore::with_limits(limits)
+        let error = ArchiveStore::with_limits_isolated(limits)
             .get(&sample_request)
             .unwrap_err();
         assert_eq!(error.kind, ArchiveErrorKind::TooLarge, "{expected}");
         assert!(error.message.contains(expected), "{error}");
     }
-    let ok = ArchiveStore::with_limits(ArchiveLimits {
+    let ok = ArchiveStore::with_limits_isolated(ArchiveLimits {
         max_bytes: sample_request.size,
         max_extracted_bytes: 877,
         max_entries: 5,
@@ -273,18 +275,18 @@ fn entry_counting_includes_directories_links_but_not_root_or_extension_headers()
         append_tar(&mut builder, tar::EntryType::Fifo, "pipe", b"", None);
         builder.finish().unwrap();
     }
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
     let extracted = store.get(&archive_request(&count_tar)).unwrap();
     assert_eq!(extracted.entries, 5, "root ./ must not be counted");
     let expected_skipped = if cfg!(unix) {
-        mirador::archive::SkippedEntries {
+        mirador::test_support::archive::SkippedEntries {
             symlinks: 0,
             hardlinks: 0,
             special: 1,
         }
     } else {
         // Windows cannot create Unix symlinks; the in-root link is skipped.
-        mirador::archive::SkippedEntries {
+        mirador::test_support::archive::SkippedEntries {
             symlinks: 1,
             hardlinks: 0,
             special: 1,
@@ -375,7 +377,7 @@ fn entry_counting_includes_directories_links_but_not_root_or_extension_headers()
     if cfg!(unix) {
         assert_eq!(
             extracted.skipped,
-            mirador::archive::SkippedEntries::default(),
+            mirador::test_support::archive::SkippedEntries::default(),
             "the in-root link materializes instead of being skipped"
         );
         assert_eq!(
@@ -385,7 +387,7 @@ fn entry_counting_includes_directories_links_but_not_root_or_extension_headers()
     } else {
         assert_eq!(
             extracted.skipped,
-            mirador::archive::SkippedEntries {
+            mirador::test_support::archive::SkippedEntries {
                 symlinks: 1,
                 ..Default::default()
             },
@@ -433,7 +435,7 @@ fn entry_counting_includes_directories_links_but_not_root_or_extension_headers()
 #[test]
 fn declared_sizes_are_checked_and_mismatches_stay_classified_errors() {
     let root = fixture_root("ARC-03");
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
 
     // big.tar declares 100 MB + 1 in its header while the file is truncated:
     // the declared size is rejected before any read/write.
@@ -468,7 +470,7 @@ fn declared_sizes_are_checked_and_mismatches_stay_classified_errors() {
 #[test]
 fn duplicate_paths_are_rejected_for_tar_and_zip() {
     let root = fixture_root("ARC-03");
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
 
     let error = store
         .get(&archive_request(&root.join("duplicate.tar")))
@@ -545,7 +547,7 @@ fn duplicate_paths_are_rejected_for_tar_and_zip() {
 #[test]
 fn cache_keys_cover_path_mtime_size_and_password() {
     let dir = tempfile::tempdir().unwrap();
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
     let zip_a = dir.path().join("a.zip");
     ten_byte_zip(&zip_a);
     let request = archive_request(&zip_a);
@@ -629,7 +631,7 @@ fn cache_keys_cover_path_mtime_size_and_password() {
 #[test]
 fn cache_reuses_until_files_or_extracted_roots_change() {
     let dir = tempfile::tempdir().unwrap();
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
 
     // Rewriting the archive file changes its size/mtime and re-extracts.
     let zip_path = dir.path().join("rewrite.zip");
@@ -719,7 +721,7 @@ fn cache_lru_evicts_oldest_unused_entries_and_protects_active_readers() {
     };
 
     // LRU order: A touched after B, so C evicts B while keeping A and C.
-    let store = ArchiveStore::with_limits(limits);
+    let store = ArchiveStore::with_limits_isolated(limits);
     let a_root = store.get(&requests[0]).unwrap().root.clone();
     let b_root = store.get(&requests[1]).unwrap().root.clone();
     let _touch = store.get(&requests[0]).unwrap();
@@ -730,7 +732,7 @@ fn cache_lru_evicts_oldest_unused_entries_and_protects_active_readers() {
 
     // An active reader pins its tree: A is held while C is inserted, so the
     // evictor skips A and removes B instead.
-    let store = ArchiveStore::with_limits(limits);
+    let store = ArchiveStore::with_limits_isolated(limits);
     let a = store.get(&requests[0]).unwrap();
     let a_root = a.root.clone();
     let b_root = store.get(&requests[1]).unwrap().root.clone();
@@ -749,7 +751,7 @@ fn cache_lru_evicts_oldest_unused_entries_and_protects_active_readers() {
         cache_bytes: 1,
         ..Default::default()
     };
-    let store = ArchiveStore::with_limits(tiny);
+    let store = ArchiveStore::with_limits_isolated(tiny);
     let first = store.get(&requests[0]).unwrap();
     let a_root = first.root.clone();
     let again = store.get(&requests[0]).unwrap();
@@ -772,7 +774,7 @@ fn concurrent_first_extraction_shares_one_tree() {
     let zip_path = dir.path().join("concurrent.zip");
     ten_byte_zip(&zip_path);
     let request = archive_request(&zip_path);
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
     let barrier = Arc::new(Barrier::new(8));
 
     let results = std::thread::scope(|scope| {
@@ -818,7 +820,10 @@ fn extraction_roots_are_private_and_owner_locks_guard_24h_cleanup() {
     let zip_path = dir.path().join("perms.zip");
     write_simple_zip(&zip_path, &[("a.txt", b"hello")]);
     let request = archive_request(&zip_path);
-    let store = ArchiveStore::new();
+    // Inject this test's own base directory so both the temp root and the
+    // stale-root cleanup stay isolated from the shared system temp directory.
+    let base = fs::canonicalize(dir.path()).unwrap();
+    let store = ArchiveStore::with_limits_in(ArchiveLimits::default(), base.clone());
     let extracted = store.get(&request).unwrap();
 
     // The per-process temp root and the per-archive extraction directory are
@@ -829,6 +834,12 @@ fn extraction_roots_are_private_and_owner_locks_guard_24h_cleanup() {
         "entry root must be 0700"
     );
     let temp_root = extracted.root.parent().unwrap();
+    assert_eq!(
+        temp_root.parent(),
+        Some(base.as_path()),
+        "temp root must live under the injected base: {}",
+        temp_root.display()
+    );
     assert!(
         temp_root
             .file_name()
@@ -838,9 +849,11 @@ fn extraction_roots_are_private_and_owner_locks_guard_24h_cleanup() {
         "temp root prefix: {}",
         temp_root.display()
     );
-    // The process temp root itself is created by tempfile (0755 under the
-    // default umask on macOS), while every per-archive extraction directory is
-    // created with create_private_dir(0700); the owner lock lives in the root.
+    assert_eq!(
+        fs::metadata(temp_root).unwrap().permissions().mode() & 0o777,
+        0o700,
+        "temp root must be 0700"
+    );
     let lock_path = temp_root.join(".mirador-owner.lock");
     assert!(lock_path.is_file());
     let probe = fs::OpenOptions::new()
@@ -855,7 +868,6 @@ fn extraction_roots_are_private_and_owner_locks_guard_24h_cleanup() {
 
     // 24h cleanup: stale unlocked roots are removed, fresh and actively locked
     // roots survive (the lock is probed only after the age check).
-    let base = std::env::temp_dir();
     let pid = std::process::id();
     let active = base.join(format!("mirador-archive-arc03-active-{pid}"));
     let stale = base.join(format!("mirador-archive-arc03-stale-{pid}"));
@@ -883,7 +895,7 @@ fn extraction_roots_are_private_and_owner_locks_guard_24h_cleanup() {
         .unwrap();
 
     // A fresh store's first extraction runs the stale-root cleanup.
-    let cleanup_store = ArchiveStore::new();
+    let cleanup_store = ArchiveStore::with_limits_in(ArchiveLimits::default(), base.clone());
     let cleaned = cleanup_store.get(&request).unwrap();
     assert!(cleaned.root.is_dir());
     assert!(
@@ -901,7 +913,7 @@ fn extraction_roots_are_private_and_owner_locks_guard_24h_cleanup() {
 #[test]
 fn error_copy_classifies_every_archive_failure_and_redacts_decoder_text() {
     let root = fixture_root("ARC-03");
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
 
     let cases: [(&str, &str, &str, &str, &str); 7] = [
         (
@@ -1273,7 +1285,7 @@ async fn real_large_7z_entries_hit_real_budgets_and_read_back() {
         max_bytes: 2 * 1024 * 1024,
         ..Default::default()
     };
-    let error = ArchiveStore::with_limits(container_limits)
+    let error = ArchiveStore::with_limits_isolated(container_limits)
         .get(&request)
         .unwrap_err();
     assert_eq!(error.kind, ArchiveErrorKind::TooLarge, "{error}");
@@ -1315,7 +1327,9 @@ async fn real_large_7z_entries_hit_real_budgets_and_read_back() {
             "压缩包条目超过 1 个",
         ),
     ] {
-        let error = ArchiveStore::with_limits(limits).get(&request).unwrap_err();
+        let error = ArchiveStore::with_limits_isolated(limits)
+            .get(&request)
+            .unwrap_err();
         assert_eq!(error.kind, ArchiveErrorKind::TooLarge, "{label}: {error}");
         assert!(error.is_too_large(), "{label}: {error}");
         assert_eq!(error.message, expected, "{label}: {error}");
@@ -1363,7 +1377,7 @@ async fn real_large_7z_entries_hit_real_budgets_and_read_back() {
 
     // Default budgets extract both real entries; the cached files keep the
     // exact bytes and trailing end markers.
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
     let extracted = store.get(&request).unwrap();
     assert_eq!(extracted.entries, 2);
     assert_eq!(extracted.bytes as usize, first.len() + second.len());

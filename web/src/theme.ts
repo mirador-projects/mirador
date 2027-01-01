@@ -2,6 +2,7 @@
 // 色板清单、标签、默认值与 storage key 只在这里（以及同一 JSON）维护。
 import manifest from '../../theme.json';
 import { readPref, savePref } from './utils';
+import { DATA_ATTRS } from './contracts/dom';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -49,24 +50,24 @@ export function savePalette(palette: string): void {
 
 export function applyThemeMode(mode: ThemeMode): void {
   const root = document.documentElement;
-  root.dataset.themeMode = mode;
-  if (mode === 'system') delete root.dataset.theme;
-  else root.dataset.theme = mode;
+  root.setAttribute(DATA_ATTRS.themeMode, mode);
+  if (mode === 'system') root.removeAttribute(DATA_ATTRS.theme);
+  else root.setAttribute(DATA_ATTRS.theme, mode);
 }
 
 export function applyPalette(palette: string): string {
   const next = isPalette(palette) ? palette : DEFAULT_PALETTE;
-  document.documentElement.dataset.palette = next;
+  document.documentElement.setAttribute(DATA_ATTRS.palette, next);
   return next;
 }
 
 export function resolvedTheme(): 'light' | 'dark' {
-  const explicit = document.documentElement.dataset.theme;
+  const explicit = document.documentElement.getAttribute(DATA_ATTRS.theme);
   if (explicit === 'light' || explicit === 'dark') return explicit;
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 export function resolvedPalette(): string {
-  const value = document.documentElement.dataset.palette;
+  const value = document.documentElement.getAttribute(DATA_ATTRS.palette);
   return isPalette(value) ? value : DEFAULT_PALETTE;
 }

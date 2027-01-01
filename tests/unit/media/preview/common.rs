@@ -8,7 +8,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::server::{AppState, app};
+use mirador::test_support::server::{AppState, app};
 use tower::ServiceExt;
 
 #[path = "../../../support/plugin_host.rs"]
@@ -73,7 +73,7 @@ pub fn canonical(root: &Path) -> PathBuf {
 }
 
 fn build(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(canonical(root), max_preview)
+    AppState::new(canonical(root), max_preview).with_isolated_archive_temp()
 }
 
 pub fn state(root: &Path) -> AppState {

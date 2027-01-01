@@ -20,8 +20,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use mirador::fsutil::atomic_temp_path;
-use mirador::plugin::{
+use mirador::test_support::fsutil::atomic_temp_path;
+use mirador::test_support::plugin::{
     PluginConfigError, load_plugin_config_in, plugin_config_revision_in,
     prepare_plugin_config_update_in, update_plugin_config_in,
 };
@@ -36,12 +36,12 @@ fn staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched(
     let old_trust = "[roots.\"/old/root\"]\ntrusted = true\nsecurity_level = 2\n";
     std::fs::write(&trust_path, old_trust).unwrap();
     assert!(!path.exists());
-    assert_eq!(plugin_config_revision_in(&config_dir), EMPTY_SHA256);
+    assert_eq!(plugin_config_revision_in(&config_dir), MISSING_REVISION);
 
-    let prepared = prepare_plugin_config_update_in(&config_dir, EMPTY_SHA256, |config| {
+    let prepared = prepare_plugin_config_update_in(&config_dir, MISSING_REVISION, |config| {
         config
             .formatter_paths
-            .insert("biome".to_string(), "/opt/biome".to_string());
+            .insert("biome".to_string(), "//opt/biome".to_string());
         config.format_max_upload_bytes = "64M".to_string();
         Ok(())
     })
@@ -50,7 +50,7 @@ fn staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched(
         !path.exists(),
         "prepare stages the update without making it visible"
     );
-    assert_eq!(plugin_config_revision_in(&config_dir), EMPTY_SHA256);
+    assert_eq!(plugin_config_revision_in(&config_dir), MISSING_REVISION);
 
     prepared.commit().unwrap();
     assert!(
@@ -59,11 +59,11 @@ fn staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched(
     );
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(plugin_config_revision_in(&config_dir), sha256_text(&text));
-    assert!(text.contains("biome = \"/opt/biome\""), "{text}");
+    assert!(text.contains("biome = \"//opt/biome\""), "{text}");
     assert!(text.contains("format_max_upload_bytes = \"64M\""), "{text}");
     assert!(
         text.starts_with("format_max_upload_bytes = \"64M\"\n")
-            && text.contains("[formatter_paths]\nbiome = \"/opt/biome\"\n")
+            && text.contains("[formatter_paths]\nbiome = \"//opt/biome\"\n")
             && !text.contains("[plugins]"),
         "canonical plugins.toml shape has no legacy [plugins] table: {text}"
     );
@@ -81,7 +81,7 @@ fn staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched(
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     assert_eq!(
         loaded.formatter_paths.get("biome").map(String::as_str),
-        Some("/opt/biome")
+        Some("//opt/biome")
     );
     assert_eq!(loaded.format_max_upload_bytes, "64M");
 
@@ -98,10 +98,10 @@ fn prepare_holds_the_lock_and_rejects_concurrent_or_stale_writers() {
     let path = config_dir.join("plugins.toml");
     let lock_path = config_dir.join("plugins.lock");
 
-    let first = prepare_plugin_config_update_in(&config_dir, EMPTY_SHA256, |config| {
+    let first = prepare_plugin_config_update_in(&config_dir, MISSING_REVISION, |config| {
         config
             .formatter_paths
-            .insert("biome".to_string(), "/opt/biome".to_string());
+            .insert("biome".to_string(), "//opt/biome".to_string());
         Ok(())
     })
     .unwrap();
@@ -116,10 +116,10 @@ fn prepare_holds_the_lock_and_rejects_concurrent_or_stale_writers() {
     let contender_dir = config_dir.clone();
     let (result_tx, result_rx) = mpsc::channel();
     let contender = thread::spawn(move || {
-        let result = prepare_plugin_config_update_in(&contender_dir, EMPTY_SHA256, |config| {
+        let result = prepare_plugin_config_update_in(&contender_dir, MISSING_REVISION, |config| {
             config
                 .formatter_paths
-                .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
+                .insert("rustfmt".to_string(), "//opt/rustfmt".to_string());
             Ok(())
         })
         .map(|_| ());
@@ -217,28 +217,48 @@ fn failed_plugins_write_leaves_the_existing_target_in_place() {
     let config_dir = parent.path().join("config");
     std::fs::create_dir_all(&config_dir).unwrap();
     let path = config_dir.join("plugins.toml");
-    std::fs::create_dir(&path).unwrap();
     let before = plugin_config_revision_in(&config_dir);
-    assert_eq!(before, EMPTY_SHA256);
+    assert_eq!(before, MISSING_REVISION);
 
     let prepared = prepare_plugin_config_update_in(&config_dir, &before, |config| {
         config
             .formatter_paths
-            .insert("biome".to_string(), "/opt/biome".to_string());
+            .insert("biome".to_string(), "//opt/biome".to_string());
         Ok(())
     })
     .unwrap();
+    // A directory appears at the target between staging and the write. The
+    // write fails, leaves the target untouched and keeps the temp file for the
+    // global transaction rollback to clean up.
+    std::fs::create_dir(&path).unwrap();
     let error = prepared.write().unwrap_err();
     assert!(error.to_string().contains("无法写入"), "{error}");
     drop(prepared);
 
-    // The target is still the directory; the failed atomic write left its
-    // temp file behind for the global transaction rollback to clean up.
     assert!(path.is_dir(), "a failed write must not replace the target");
-    assert_eq!(plugin_config_revision_in(&config_dir), before);
+    assert_eq!(
+        plugin_config_revision_in(&config_dir),
+        UNREADABLE_REVISION,
+        "a directory target is unreadable, not the missing/empty token"
+    );
     assert!(
         atomic_temp_path(&path).exists(),
         "failed rename leaves plugins.toml.tmp for the caller to clean"
     );
     let _ = std::fs::remove_file(atomic_temp_path(&path));
+
+    // An unreadable existing target is rejected before any staging instead of
+    // being treated as an empty/missing config that could be overwritten.
+    let blocked = prepare_plugin_config_update_in(&config_dir, UNREADABLE_REVISION, |config| {
+        config
+            .formatter_paths
+            .insert("rustfmt".to_string(), "//opt/rustfmt".to_string());
+        Ok(())
+    })
+    .err()
+    .expect("unreadable config must not be staged");
+    assert!(
+        blocked.to_string().contains("无法读取插件配置"),
+        "{blocked}"
+    );
 }

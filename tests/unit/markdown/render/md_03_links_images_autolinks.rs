@@ -1,6 +1,6 @@
 //! MD-03: URL rewriting, protocol whitelist, autolinks and the image zoom wrapper.
 
-use mirador::render::render_markdown;
+use mirador::test_support::render::render_markdown;
 
 fn r(src: &str) -> String {
     render_markdown(src, "docs/a.md")
@@ -251,7 +251,7 @@ fn link_resolution_keeps_shared_path_policy_edge_rules() {
 
 #[test]
 fn shared_document_link_policy_parameterizes_markdown_and_offline_rules() {
-    use mirador::path_policy::{
+    use mirador::test_support::path_policy::{
         LinkResolution, LinkRules, encode_doc_path, encode_link_segments, has_scheme,
         resolve_doc_link, split_link_suffix,
     };

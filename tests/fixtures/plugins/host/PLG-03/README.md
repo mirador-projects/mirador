@@ -5,7 +5,7 @@
 
 ## 夹具内容
 
-`root/` 提供 `demo.rs`、`data.json`、`demo.fake` 与 `demo.rel` 作为探测结果的目标文件。
+`root/` 提供 `demo.rs`、`data.json`、`demo.toml` 与 `demo.lua` 作为探测结果的目标文件（`relfmt`/`upper` manifest 分别声明 `toml`/`lua` 扩展名，家族映射为 `toml`/`lua`，因此源页暴露 provider 与 `data-format-family`；未知家族 manifest 仍可经 `/_format` 按 provider id 调用，但不会出现在源页候选/入口中）。
 可执行假工具（`rustfmt`、`biome`、`shfmt`、`fakefmt`、`relfmt` 等）、`plugins/` 目录下的 manifest
 与 `plugins.toml` 都在测试临时目录生成，测试设置受控 PATH，不依赖本机安装的可选工具。
 

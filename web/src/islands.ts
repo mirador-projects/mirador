@@ -1,4 +1,5 @@
 import type { IslandDefinition } from './types';
+import { DATA_ATTRS, DOM_SELECTORS, queryDom } from './contracts/dom';
 import { mountAppearance } from './islands/appearance';
 import { mountRoots } from './islands/roots';
 import { mountNav } from './islands/nav';
@@ -32,7 +33,7 @@ export const islands: Record<string, IslandDefinition> = {
     // The selection page is a standalone document: one portal for the page.
     // It is not a document-lifetime singleton because its tooltip returns a
     // cleanup; mountRoots still guards against mounting a second portal.
-    root: () => document.querySelector('[data-roots-grid]'),
+    root: () => queryDom(document, DOM_SELECTORS.rootsGrid),
     mount: mountRoots,
   },
   nav: {
@@ -44,13 +45,13 @@ export const islands: Record<string, IslandDefinition> = {
   islandhead: {
     name: 'islandhead',
     when: 'immediate',
-    root: () => document.querySelector('.island-head'),
+    root: () => queryDom(document, DOM_SELECTORS.islandHead),
     mount: mountIslandHead,
   },
   filetools: {
     name: 'filetools',
     when: 'immediate',
-    root: () => document.querySelector('.island-head'),
+    root: () => queryDom(document, DOM_SELECTORS.islandHead),
     mount: mountFileTools,
   },
   dirzip: {
@@ -65,20 +66,20 @@ export const islands: Record<string, IslandDefinition> = {
   dirrows: {
     name: 'dirrows',
     when: 'immediate',
-    root: () => document.querySelector('.dir-row'),
+    root: () => queryDom(document, DOM_SELECTORS.dirRow),
     mount: mountDirRows,
   },
   more: {
     name: 'more',
     when: 'immediate',
-    root: () => document.querySelector('.more-menu'),
+    root: () => queryDom(document, DOM_SELECTORS.moreMenu),
     mount: mountMore,
   },
   totop: {
     name: 'totop',
     when: 'immediate',
     singleton: true,
-    root: () => (document.body.hasAttribute('data-totop') ? document.body : null),
+    root: () => (document.body.hasAttribute(DATA_ATTRS.toTop) ? document.body : null),
     mount: mountBackToTop,
   },
   toc: {
@@ -90,31 +91,31 @@ export const islands: Record<string, IslandDefinition> = {
   linetarget: {
     name: 'linetarget',
     when: 'idle',
-    root: () => document.querySelector('.markdown-body'),
+    root: () => queryDom(document, DOM_SELECTORS.markdownBody),
     mount: mountLineTarget,
   },
   code: {
     name: 'code',
     when: 'idle',
-    root: () => document.querySelector('.markdown-body'),
+    root: () => queryDom(document, DOM_SELECTORS.markdownBody),
     mount: mountMarkdownCode,
   },
   source: {
     name: 'source',
     when: 'visible',
-    root: () => document.querySelector('.source-wrap'),
+    root: () => queryDom(document, DOM_SELECTORS.sourceWrap),
     mount: mountSource,
   },
   minimap: {
     name: 'minimap',
     when: 'immediate',
-    root: () => document.querySelector('.source-wrap'),
+    root: () => queryDom(document, DOM_SELECTORS.sourceWrap),
     mount: mountMinimap,
   },
   scrollbar: {
     name: 'scrollbar',
     when: 'immediate',
-    root: () => document.querySelector('.content-card'),
+    root: () => queryDom(document, DOM_SELECTORS.contentCard),
     mount: mountCardScrollbar,
   },
   archive: {

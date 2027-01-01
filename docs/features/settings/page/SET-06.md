@@ -92,7 +92,7 @@ integration: tests/integration/settings/page.mjs
 `data-uploaded` + 隐藏托管路径记录（初开不脏、保存不丢）；确认后关闭弹窗、原地 Toast
 「保存成功」约 1s、保持 DOM 节点与滚动位置、更新 `plugins_revision`、把本次上传的格子切为
 `已上传`（隐藏输入写托管路径、清空 file input）并刷新基线；全局页复用 `SettingsController`，仅由
-`GlobalSettingsController` 覆盖全局确认说明，不再有 Trust 行增删/校验逻辑。
+全局设置页使用 `GLOBAL_SETTINGS_CONFIG`（`settings-config.ts`）把确认说明覆盖为「确认后保存到全局配置。」，不再有 Trust 行增删/校验逻辑。
 
 **保存等待与校验错误展示（共享确认弹窗）**：确认保存后弹窗保持打开并写 `aria-busy=true`，确认/取消/
 定位按钮禁用并变淡（`.settings-profile-actions .action` opacity 0.55），Esc/取消/遮罩不能关闭；
@@ -160,16 +160,16 @@ integration: tests/integration/settings/page.mjs
   寻址/上限/事务、双值 400 与当前值回显、revision 冲突、flash、无 Trust 字段；
   `_page-set06-validate.mjs`：9 格有效时的真实流式进度、9 格 3 错的汇总/定位/行内错误/
   重试，不写盘与临时文件清理；>2 MiB 的上传在 SET-03 覆盖）。
-- 实现入口：[`src/server/settings_ui/global.rs`](../../../../src/server/settings_ui/global.rs)（facade 与 `global/{app,commit,page,process,save,stream}.rs`）、
-  [`plugins.rs`](../../../../src/server/settings_ui/plugins.rs)、
-  [`save_form.rs`](../../../../src/server/settings_ui/save_form.rs)、
-  [`form.rs`](../../../../src/server/settings_ui/form.rs)、
-  [`src/plugin/config.rs`](../../../../src/plugin/config.rs)、[`src/plugin/identity.rs`](../../../../src/plugin/identity.rs)（`verify_formatter_identity_with_env` 显式 `PluginHostEnv` 快照探针）、
-  [`web/src/islands/global-settings-controller.ts`](../../../../web/src/islands/global-settings-controller.ts)。
+- 实现入口：[`src/http/settings_ui/global/mod.rs`](../../../../src/http/settings_ui/global/mod.rs)（facade 与 `global/{app,commit,page,process,save,stream}.rs`）、
+  [`plugins.rs`](../../../../src/http/settings_ui/plugins.rs)、
+  [`save_form.rs`](../../../../src/http/settings_ui/save_form.rs)、
+  [`form.rs`](../../../../src/http/settings_ui/form.rs)、
+  [`src/domain/plugin/config.rs`](../../../../src/domain/plugin/config.rs)、[`src/domain/plugin/identity.rs`](../../../../src/domain/plugin/identity.rs)（`verify_formatter_identity_with_env` 显式 `PluginHostEnv` 快照探针）、
+  [`web/src/islands/settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)（统一运行单元/全局设置控制器）。
 
-- 设置页前端模块（A6a 拆分）：[`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)（挂载/help/选择控制器）、[`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)/[`global-settings-controller.ts`](../../../../web/src/islands/global-settings-controller.ts)（表单 wiring、保存、生命周期）、[`settings-session.ts`](../../../../web/src/islands/settings-session.ts)（会话状态/确认弹窗/服务端错误/保存编排）、[`settings-dom.ts`](../../../../web/src/islands/settings-dom.ts)（一次解析注入）、[`settings-fields.ts`](../../../../web/src/islands/settings-fields.ts)、[`settings-size.ts`](../../../../web/src/islands/settings-size.ts)、[`settings-validation.ts`](../../../../web/src/islands/settings-validation.ts)、[`settings-confirm.ts`](../../../../web/src/islands/settings-confirm.ts)、[`settings-session-lock.ts`](../../../../web/src/islands/settings-session-lock.ts)、[`settings-transport.ts`](../../../../web/src/islands/settings-transport.ts)、[`settings-errors.ts`](../../../../web/src/islands/settings-errors.ts)、[`settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、[`settings-help.ts`](../../../../web/src/islands/settings-help.ts)。
+- 设置页前端模块（A6a 拆分）：[`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)（挂载/help/选择控制器）、[`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)（组合入口：按 `#global-settings-form` 选择运行单元/全局配置并装配状态、对话框、保存与会话）、[`settings-config.ts`](../../../../web/src/islands/settings-config.ts)（`RUN_SETTINGS_CONFIG`/`GLOBAL_SETTINGS_CONFIG`、确认说明与 `settingsLinkCommand`）、[`settings-types.ts`](../../../../web/src/islands/settings-types.ts)/[`settings-state.ts`](../../../../web/src/islands/settings-state.ts)/[`settings-dialog.ts`](../../../../web/src/islands/settings-dialog.ts)/[`settings-pickers.ts`](../../../../web/src/islands/settings-pickers.ts)/[`settings-save.ts`](../../../../web/src/islands/settings-save.ts)/[`settings-events.ts`](../../../../web/src/islands/settings-events.ts)（类型、表单状态、确认/错误对话框、路径与根编辑器、保存编排、事件绑定）、[`settings-session.ts`](../../../../web/src/islands/settings-session.ts)（`showSessionEnded` 与会话生命周期）、[`settings-dom.ts`](../../../../web/src/islands/settings-dom.ts)（一次解析注入）、[`settings-fields.ts`](../../../../web/src/islands/settings-fields.ts)、[`settings-size.ts`](../../../../web/src/islands/settings-size.ts)、[`settings-validation.ts`](../../../../web/src/islands/settings-validation.ts)、[`settings-confirm.ts`](../../../../web/src/islands/settings-confirm.ts)、[`settings-session-lock.ts`](../../../../web/src/islands/settings-session-lock.ts)、[`settings-transport.ts`](../../../../web/src/islands/settings-transport.ts)、[`settings-errors.ts`](../../../../web/src/islands/settings-errors.ts)、[`settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、[`settings-help.ts`](../../../../web/src/islands/settings-help.ts)。
 
-## 已知边界
+## 行为边界
 
 - 已选/已上传/移除以 `.path-picker` 一格一项计入分组摘要与确认清单；仅选择文件也会弹确认，
   移除已上传项显示 `已移除`。0 字节文件由客户端提示 `这个文件是空的，请重新选择。` 且不进入
@@ -195,16 +195,14 @@ integration: tests/integration/settings/page.mjs
   前置错误（CSRF/路径/双值/超限）仍为 JSON 4xx；运行单元保存仍为 JSON。
 - 无 JS 时没有「移除」入口；旧页面/无 JS 提交当前已保存路径 + 新文件按上传替换，提交不同
   新路径 + 文件则 400 精确文案且不落盘。
-- 全局页 formatter 路径/双值/上传上限错误均带字段，可在确认弹窗内“定位到字段”；其中全局
-  formatter 消息的字段由 `settings_error_field` 的精确文案模式兜底（接受边界，见 SET-07），
-  后续改为结构化错误时可移除该层。
-- **客户端/服务端校验双份（接受边界）**：客户端预校验 formatter 路径绝对性与上传上限等，
+- 全局页 formatter 路径/双值/上传上限错误均由结构化 `SettingsFormError` 带字段，可在确认弹窗内“定位到字段”（见 SET-07）。
+- **客户端/服务端校验双份（行为边界）**：客户端预校验 formatter 路径绝对性与上传上限等，
   服务端（`formatter_paths_from_form`、`validate_formatter_upload_sizes` 与身份校验）为
-  权威；两端规则由单元/集成 parity 断言保持同步。全局 formatter 路径的 Windows 盘符差异同
-  SET-07（平台权威，Unix 服务端 400、客户端接受盘符）。
+  权威；两端规则由单元/集成 parity 断言保持同步。全局 formatter 路径的绝对性采用与 SET-07 相同的单一平台规则（manifest `platform` 供客户端对齐：Unix 只接受 `/…`，Windows 只接受盘符/UNC）。
 - 全局保存读写启动时解析出的共享配置目录（`runtime.instance.base_dir`，来自
   `MIRADOR_CONFIG_DIR`/启动配置目录）下的 `plugins.toml`，不再在请求时重读进程环境；多实例同时修改时由 revision
   冲突保护，后提交者得到 409 且不覆盖文件。旧 `trust.toml` 即使存在也不会被读取或改写。
+- 成功提交后会回收未被 `formatter_paths` 引用的内容寻址工具文件（`<command>-<12hex>`）；失败提交不回收旧文件。
 - 回滚是尽力而为：正常写入失败会在锁内恢复 `plugins.toml` 快照并清理本次新建工具与临时
   文件（SET-02）；若回滚写回自身也失败（磁盘/权限故障），只记录 stderr warning，不能保证
   完全恢复。

@@ -17,10 +17,10 @@ integration: tests/integration/browse/directory.mjs
 
 `more.ts` 统一挂载页头 `.island-more`、文件信息 `.island-meta-menu` 与行内 `.row-more`：
 - 点击触发按钮切换面板 `hidden` 与 `aria-expanded`；Esc 由共享层栈关闭并把焦点留在/还给触发按钮；点击外部关闭（不主动回焦）；点击面板内动作默认立即关闭。
-- 面板内 `?download=1` 链接延迟约 650ms 关闭，给浏览器发起下载留时间；`#export-png` 保持面板打开以便完成态反馈（真实导出完成时的下载锚点点击会被层栈当作外部点击而关闭，见已知边界）。
+- 面板内 `?download=1` 链接延迟约 650ms 关闭，给浏览器发起下载留时间；`#export-png` 保持面板打开以便完成态反馈（真实导出完成时的下载锚点点击会被层栈当作外部点击而关闭，见行为边界）。
 - 移动端页头把动作收进“更多”、元数据收进“信息”菜单，面板中仍保留全部可见文字标签与芯片。
 
-文件图标：`src/file_types.rs` 登记表按精确文件名 > 文件名前缀 > 扩展名（大小写不敏感）给出图标名（如 `.gitignore`/`.gitmodules`/`.gitattributes`/`.editorconfig`/`.npmrc`/`.nvmrc` → `settings`，`Cargo.lock` → `toml`，`go.sum` → `go`，`Gemfile` → `ruby`，`.rst` → `document`，`.dtd` → `xml`）；`src/file_icons.rs` 保留 40 个单色 SVG 资产（`currentColor`、无外链/脚本，带 `file-type-icon-<name>` 类）与图标名到 SVG 的查找，`file_icon_name` 委托登记表。未知后缀与无扩展名回退 Material Symbols `draft`；目录固定 `folder` 图标。文件与目录都使用同一个 40px 中性底块（`.file-icon` 与 `.file-icon.folder` 同背景、同尺寸）。文件大小按 1024 进制、KB 起步、去掉多余尾零（`0 KB`、`<1 KB`、`1 KB`、`1.5 KB`、`1 MB`…）。文件页的元数据芯片展示类型、大小、检测编码、行数与修改时间；窄屏收进“文件信息”菜单。
+文件图标：`src/core/file_types.rs` 登记表按精确文件名 > 文件名前缀 > 扩展名（大小写不敏感）给出图标名（如 `.gitignore`/`.gitmodules`/`.gitattributes`/`.editorconfig`/`.npmrc`/`.nvmrc` → `settings`，`Cargo.lock` → `toml`，`go.sum` → `go`，`Gemfile` → `ruby`，`.rst` → `document`，`.dtd` → `xml`）；`src/core/file_icons.rs` 保留 40 个单色 SVG 资产（`currentColor`、无外链/脚本，带 `file-type-icon-<name>` 类）与图标名到 SVG 的查找，`file_icon_name` 委托登记表。未知后缀与无扩展名回退 Material Symbols `draft`；目录固定 `folder` 图标。文件与目录都使用同一个 40px 中性底块（`.file-icon` 与 `.file-icon.folder` 同背景、同尺寸）。文件大小按 1024 进制、KB 起步、去掉多余尾零（`0 KB`、`<1 KB`、`1 KB`、`1.5 KB`、`1 MB`…）。文件页的元数据芯片展示类型、大小、检测编码、行数与修改时间；窄屏收进“文件信息”菜单。
 
 ## 分支矩阵
 
@@ -52,9 +52,9 @@ integration: tests/integration/browse/directory.mjs
 - 夹具：[`tests/fixtures/browse/directory/BRW-02/README.md`](../../../../tests/fixtures/browse/directory/BRW-02/README.md)。
 - 单元测试：`tests/unit_browse.rs::directory::brw_02_row_actions_icons`，覆盖 40 图标映射（含 `.gitignore`/`.gitmodules`/`.gitattributes`→settings、`Cargo.lock`→toml 等登记表映射）、图标模板、文件大小格式、行操作/媒体属性、文件页元数据。
 - 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-02`，真实 Chrome 操作行点击、触屏、媒体查看器、页头/行内菜单与图标底块。
-- 实现入口：[`src/file_types.rs`](../../../../src/file_types.rs)（类型到图标名的映射）、[`src/file_icons.rs`](../../../../src/file_icons.rs)（SVG 资产与图标查找）、[`src/server/browse/rows.rs`](../../../../src/server/browse/rows.rs)（`file_row_html`、`dir_row_html`）、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)。
+- 实现入口：[`src/core/file_types.rs`](../../../../src/core/file_types.rs)（类型到图标名的映射）、[`src/core/file_icons.rs`](../../../../src/core/file_icons.rs)（SVG 资产与图标查找）、[`src/http/browse/rows.rs`](../../../../src/http/browse/rows.rs)（`file_row_html`、`dir_row_html`）、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)。
 
-## 已知边界
+## 行为边界
 
 - 真实 `#export-png` 开始导出后，菜单保持打开；导出完成时脚本创建并点击的下载锚点被共享层栈视为“外部点击”，菜单随之关闭。`more.ts` 本身不会在完成时主动关闭。
 - 点击外部关闭页头/行内菜单时焦点不会回到触发按钮（只有 Esc 保持/回焦）；这是当前 `layers.ts` + `more.ts` 的实测行为。

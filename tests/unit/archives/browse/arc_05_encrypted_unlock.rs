@@ -7,8 +7,8 @@ use std::path::Path;
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::archive::{ArchiveErrorKind, ArchiveStore, ArchiveUnlocks};
-use mirador::limits::ArchiveLimits;
+use mirador::test_support::archive::{ArchiveErrorKind, ArchiveStore, ArchiveUnlocks};
+use mirador::test_support::limits::ArchiveLimits;
 
 fn cookie_of(headers: &HeaderMap) -> String {
     header_values(headers, "set-cookie")
@@ -109,7 +109,7 @@ fn unlock_sessions_hold_grants_one_shot_passes_and_cap_at_32() {
 #[test]
 fn encrypted_fixture_kinds_need_the_right_password_and_keep_budget_checks() {
     let root = fixture_root("ARC-05");
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
 
     for (name, password, expected) in [
         ("encrypted.zip", "secret", "secret payload\n"),
@@ -219,7 +219,7 @@ fn encrypted_fixture_kinds_need_the_right_password_and_keep_budget_checks() {
     // Budget checks still apply to encrypted archives and report TooLarge, not
     // a password failure; the container size check runs before any password.
     let aes_request = archive_request(&root.join("encrypted-aes.zip"));
-    let error = ArchiveStore::with_limits(ArchiveLimits {
+    let error = ArchiveStore::with_limits_isolated(ArchiveLimits {
         max_entries: 1,
         ..Default::default()
     })
@@ -227,14 +227,14 @@ fn encrypted_fixture_kinds_need_the_right_password_and_keep_budget_checks() {
     .unwrap_err();
     assert_eq!(error.kind, ArchiveErrorKind::TooLarge, "{error}");
     assert!(error.message.contains("压缩包条目超过 1 个"), "{error}");
-    let error = ArchiveStore::with_limits(ArchiveLimits {
+    let error = ArchiveStore::with_limits_isolated(ArchiveLimits {
         max_extracted_bytes: 10,
         ..Default::default()
     })
     .get_with_password(&aes_request, "aes-pass")
     .unwrap_err();
     assert_eq!(error.kind, ArchiveErrorKind::TooLarge, "{error}");
-    let error = ArchiveStore::with_limits(ArchiveLimits {
+    let error = ArchiveStore::with_limits_isolated(ArchiveLimits {
         max_bytes: 1,
         ..Default::default()
     })

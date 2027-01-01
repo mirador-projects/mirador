@@ -9,7 +9,7 @@ integration: tests/integration/export/web.mjs
 
 ## 行为
 
-Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复制、下载、源码、导出图片、导出 PDF、导出 HTML。三个导出按钮带 `export-action` 类；`export-png` 带 `data-export-name`（去掉 `.md`/`.markdown` 后的词干），`export-html` 带 `data-export-max-bytes`（默认 52428800）、`data-export-max-pages`（200）、`data-export-max-depth`（16）、始终为 `1` 的 `data-export-follow-links` 和 `data-export-offline-url="/<encoded>?__mirador=offline"`。导出不再有 trust/safe/open 门禁：页面不输出 `data-export-offline-open` 或 `data-export-offline-disabled`，离线包 prepare 不带 open 令牌；导出岛也不再读取 `data-export-follow-links`/`data-export-offline-open`，单文件导出始终递归跟随 root 内链接。`--export-max-*` 的 `0` 原样写入属性（表示不限制）。
+Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复制、下载、源码、导出图片、导出 PDF、导出 HTML。三个导出按钮带 `export-action` 类；`export-png` 带 `data-export-name`（去掉 `.md`/`.markdown` 后的词干），`export-html` 带 `data-export-max-bytes`（默认 52428800）、`data-export-max-pages`（200）、`data-export-max-depth`（16）和 `data-export-offline-url="/<encoded>?__mirador=offline"`。导出不再有 trust/safe/open 门禁：页面不输出 `data-export-offline-open` 或 `data-export-offline-disabled`，离线包 prepare 不带 open 令牌；单文件导出始终递归跟随 root 内链接（页面不再输出 `data-export-follow-links`，前端也不读取该属性）。`--export-max-*` 的 `0` 原样写入属性（表示不限制）。
 
 导出岛始终进入文档页的岛清单（`page_islands`），位于文档岛清单末尾（导出与 Markdown 渲染固定内置，无插件开关）。`?__mirador=export` 仅在目标为 Markdown 文件时返回渲染页；非 Markdown 文件返回 404。目录路径上的标记不参与该判断，仍渲染普通目录页（SEC-05）。
 
@@ -25,7 +25,7 @@ Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复�
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
-| Markdown | `/doc.md` | 动作顺序固定；`follow-links=1`；无 offline-open/disabled；岛清单含 export | 单元 + 浏览器 |
+| Markdown | `/doc.md` | 动作顺序固定；无 follow-links/open/disabled 旧属性；岛清单含 export | 单元 + 浏览器 |
 | `.markdown` 词干 | `/notes.markdown` | `data-export-name="notes"`；离线 URL 保留扩展名 | 单元 |
 | 自定义上限 | `with_export_limits(1234,7,3)` 与 `(0,0,0)` | 属性原样输出 1234/7/3 与 0 | 单元 |
 | 非 Markdown | 目录、HTML、文本、`?raw=1` | 无导出动作/岛；HTML 与文本导出标记 404；目录标记被忽略并渲染目录页 | 单元 + 浏览器 |
@@ -40,12 +40,12 @@ Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复�
 ## 验证映射
 
 - 夹具：[`tests/fixtures/export/web/EXP-01/README.md`](../../../../tests/fixtures/export/web/EXP-01/README.md)，`doc.md`、`guide.md`、`notes.markdown`、`page.html`、`plain.txt`、`sub/` 与复制的 `pic.png` 等小样例。
-- 单元：`tests/unit_export.rs::web::exp_01_entry_menu_and_permissions`，覆盖动作顺序、data 属性（始终 follow-links=1，无 offline-open/disabled）、非 Markdown、格式化器全关仍可导出与 `?__mirador=export`；菜单角色/焦点/键盘/关闭行为由浏览器场景覆盖，不再逐字断言 `export/menu.ts`/`run.ts` 内部实现。
+- 单元：`tests/unit_export.rs::web::exp_01_entry_menu_and_permissions`，覆盖动作顺序、data 属性（无 offline-open/disabled，已移除 follow-links 属性）、非 Markdown、格式化器全关仍可导出与 `?__mirador=export`；菜单角色/焦点/键盘/关闭行为由浏览器场景覆盖，不再逐字断言 `export/menu.ts`/`run.ts` 内部实现。
 - 跨层契约：A7 收敛后本页不再使用源码契约脚本；「离线项始终可用、无 disabled/aria-disabled 与『不可用』文案」由 EXP-01 浏览器场景直接断言（`menu.items[1].disabled === false`、`aria-disabled === null`、无「不可用」文案），trust 时代文案/字段由 UI-11 浏览器可见文本与设置页移除检查覆盖。
 - 集成：`tests/integration/export/web.mjs` 的 `EXP-01`（`_web-01.mjs`），真实二进制与 Chrome 中的菜单键盘/焦点、更多面板父子层（保留父面板、Esc 逐层关闭与回焦、外点两层关闭、选完导出后两层一起关闭并完成下载）、更多面板与 busy 阻止重开、单文件导出取消与重试。
-- 实现入口：[`src/server/content.rs`](../../../../src/server/content.rs)（`doc_page_head`）、[`src/server/export_route.rs`](../../../../src/server/export_route.rs)（`offline_package`）、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_islands`、`island_head_html`）、[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_special_queries`）、[`web/src/islands/export/menu.ts`](../../../../web/src/islands/export/menu.ts)（`createExportMenu`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`mountExport`）、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)。
+- 实现入口：[`src/http/content.rs`](../../../../src/http/content.rs)（`doc_page_head`）、[`src/http/export_route.rs`](../../../../src/http/export_route.rs)（`offline_package`）、[`src/http/page/mod.rs`](../../../../src/http/page/mod.rs)（`page_islands`、`island_head_html`）、[`src/http/file_service.rs`](../../../../src/http/file_service.rs)（`handle_special_queries`）、[`web/src/islands/export/menu.ts`](../../../../web/src/islands/export/menu.ts)（`createExportMenu`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`mountExport`）、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)。
 
-## 已知边界
+## 行为边界
 
 - 外点关闭导出菜单只关闭不强制回焦；Esc 才把焦点还给 `#export-html`。菜单隐藏后焦点不留在菜单内。
 - 目录路径上的 `?__mirador=export` / `?__mirador=offline` 标记被忽略并渲染目录页（沿用 SEC-05 的「真实文件/目录优先」路由语义），并非 404；只有文件的导出入口按 Markdown 条件返回 404。

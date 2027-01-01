@@ -2,14 +2,16 @@
  * Interactive help tooltips for the settings page's help helpers and the
  * export dialog.
  *
- * CSS `::after` tooltips cannot be selected or copied, so the content is
- * rendered as a real DOM bubble instead. Hover/focus opens it, and the pointer
- * may move into the bubble to select text because leaving the host is delayed
- * briefly; entering the bubble cancels that delay. While visible it sits on top
- * of the shared dismiss layer stack, so Escape and outside clicks close the
- * tooltip before whatever dialog or page layer is beneath it.
+ * The bubble is a real DOM node so text can be selected/copied. Placement,
+ * the 170 ms hide grace, single-active coordination, selection protection,
+ * dismiss-layer wiring and touch guarding are shared through
+ * `ui/help-surface`; this module keeps the host/tip event semantics.
  */
-import { pushLayer } from './ui/layers';
+import {
+  activateHelpSurface, cancelHelpHide, deactivateHelpSurface, hasSelectionInside,
+  isTouchGuarded, openHelpLayer, scheduleHelpHide, type HelpSurfaceHandle,
+} from './ui/help-surface';
+import { DATA_ATTRS, DOM_SELECTORS, attrSelector } from './contracts/dom';
 
 let helpTipCounter = 0;
 const handles = new WeakMap<HTMLElement, HelpTipHandle>();
@@ -18,7 +20,7 @@ const handles = new WeakMap<HTMLElement, HelpTipHandle>();
 export function createInfoGlyph(): HTMLSpanElement {
   const glyph = document.createElement('span');
   glyph.className = 'icon material-symbols-rounded';
-  glyph.dataset.icon = 'info';
+  glyph.setAttribute(DATA_ATTRS.icon, 'info');
   glyph.setAttribute('aria-hidden', 'true');
   return glyph;
 }
@@ -53,40 +55,29 @@ export function bindHelpTip(
   host.appendChild(tip);
   host.setAttribute('aria-describedby', tip.id);
 
-  let hideTimer = 0;
   let pinned = false;
   let disposed = false;
   let offLayer: (() => void) | null = null;
-  const cancelHide = (): void => {
-    if (hideTimer) window.clearTimeout(hideTimer);
-    hideTimer = 0;
+  const surface: HelpSurfaceHandle = {
+    id: `help-tip:${tip.id}`,
+    close: () => closeNow(),
   };
-  const hasSelection = (): boolean => {
-    const selection = window.getSelection();
-    return Boolean(
-      selection &&
-        !selection.isCollapsed &&
-        selection.toString().trim() &&
-        host.contains(selection.anchorNode),
-    );
-  };
-  const close = (): void => {
+  const closeNow = (): void => {
     pinned = false;
-    cancelHide();
+    cancelHelpHide();
     offLayer?.();
     offLayer = null;
     host.classList.remove('is-open');
+    deactivateHelpSurface(surface);
   };
   const open = (): void => {
-    cancelHide();
+    activateHelpSurface(surface);
     host.classList.add('is-open');
     if (!offLayer) {
-      offLayer = pushLayer({
+      offLayer = openHelpLayer({
         id: `help-tip:${tip.id}`,
-        // A drag-selection that ends outside the bubble still dispatches a click
-        // on a common ancestor; treat that as inside so the selected text stays.
-        contains: (target) => host.contains(target) || hasSelection(),
-        onDismiss: () => close(),
+        nodes: () => [host, tip],
+        onDismiss: () => closeNow(),
       });
     }
     options.onOpen?.(host, tip);
@@ -94,39 +85,46 @@ export function bindHelpTip(
   const hideIfIdle = (): void => {
     // Keep the bubble around while its text is selected, otherwise a drag that
     // leaves the host would hide the very text the pointer is selecting.
-    if (pinned || host.matches(':hover') || host.contains(document.activeElement) || hasSelection()) return;
-    close();
+    if (pinned || host.matches(':hover') || host.contains(document.activeElement) || hasSelectionInside([host, tip])) return;
+    closeNow();
   };
   const scheduleHide = (): void => {
-    cancelHide();
-    hideTimer = window.setTimeout(hideIfIdle, 160);
+    scheduleHelpHide(surface, () => hideIfIdle());
   };
   const onHostClick = (event: MouseEvent): void => {
     if (event.target instanceof Node && tip.contains(event.target)) return;
-    if (pinned) close();
+    if (pinned) closeNow();
     else {
       pinned = true;
       open();
     }
   };
+  const onHostEnter = (): void => {
+    if (isTouchGuarded()) return;
+    open();
+  };
+  const onHostFocusIn = (): void => {
+    if (isTouchGuarded()) return;
+    open();
+  };
 
-  host.addEventListener('mouseenter', open);
+  host.addEventListener('mouseenter', onHostEnter);
   host.addEventListener('mouseleave', scheduleHide);
-  tip.addEventListener('mouseenter', cancelHide);
+  tip.addEventListener('mouseenter', cancelHelpHide);
   tip.addEventListener('mouseleave', scheduleHide);
-  host.addEventListener('focusin', open);
+  host.addEventListener('focusin', onHostFocusIn);
   host.addEventListener('focusout', scheduleHide);
   host.addEventListener('click', onHostClick);
 
   const dispose = (): void => {
     if (disposed) return;
     disposed = true;
-    close();
-    host.removeEventListener('mouseenter', open);
+    closeNow();
+    host.removeEventListener('mouseenter', onHostEnter);
     host.removeEventListener('mouseleave', scheduleHide);
-    tip.removeEventListener('mouseenter', cancelHide);
+    tip.removeEventListener('mouseenter', cancelHelpHide);
     tip.removeEventListener('mouseleave', scheduleHide);
-    host.removeEventListener('focusin', open);
+    host.removeEventListener('focusin', onHostFocusIn);
     host.removeEventListener('focusout', scheduleHide);
     host.removeEventListener('click', onHostClick);
     tip.remove();
@@ -135,20 +133,20 @@ export function bindHelpTip(
     handles.delete(host);
   };
 
-  const handle: HelpTipHandle = { tip, close, dispose };
+  const handle: HelpTipHandle = { tip, close: closeNow, dispose };
   handles.set(host, handle);
   return handle;
 }
 
 /** Upgrade the server-rendered data-tip question marks (settings page). */
 export function enableHelpTips(root: ParentNode = document): void {
-  root.querySelectorAll<HTMLElement>('.settings-help[data-tip]').forEach((host) => {
-    if (!host.querySelector(':scope > .help-tip')) host.replaceChildren(createInfoGlyph());
+  root.querySelectorAll<HTMLElement>(DOM_SELECTORS.settingsHelp + attrSelector(DATA_ATTRS.tip)).forEach((host) => {
+    if (!host.querySelector(DOM_SELECTORS.helpTipChild)) host.replaceChildren(createInfoGlyph());
   });
   root
-    .querySelectorAll<HTMLElement>('.settings-help[data-tip]')
+    .querySelectorAll<HTMLElement>(DOM_SELECTORS.settingsHelp + attrSelector(DATA_ATTRS.tip))
     .forEach((host) => {
-      const text = host.dataset.tip || '';
+      const text = host.getAttribute(DATA_ATTRS.tip) || '';
       if (text) bindHelpTip(host, text);
     });
 }

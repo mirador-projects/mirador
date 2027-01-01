@@ -1,3 +1,4 @@
+import { DOM_SELECTORS } from './contracts/dom';
 /**
  * Highlight very large code blocks in a dedicated worker so the main thread
  * stays responsive. Requests are serialized: one slow block waits for the
@@ -24,7 +25,7 @@ let sequence = 0;
 const queue: Job[] = [];
 
 function workerUrl(): string | null {
-  const script = document.querySelector<HTMLScriptElement>('script[src*="/_assets/app.js"]');
+  const script = document.querySelector<HTMLScriptElement>(DOM_SELECTORS.appScript);
   if (!script) return null;
   return script.src.replace('/_assets/app.js', '/_assets/hlworker.js');
 }

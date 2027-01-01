@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 安装仓库自带的 git hooks（目前只有 post-merge）。
+# 安装仓库自带的 git hooks（post-commit/post-merge/post-rewrite）。
 #
 # git hooks 不随仓库分发，每个 clone 需要跑一次。
 set -euo pipefail
@@ -22,5 +22,6 @@ fi
 git config core.hooksPath scripts/git-hooks
 
 echo "已设置 core.hooksPath = scripts/git-hooks"
-echo "post-merge 会在合并或 git pull 后检查 target/debug（阈值 2 GB）。"
-echo "关闭：git config --unset core.hooksPath"
+echo "post-merge 会在合并或 git pull 后检查 target/debug（阈值 2 GB）；post-commit/post-merge/post-rewrite 会后台运行 repowise update。"
+echo "MIRADOR_NO_AUTO_CLEAN=1 只关闭清理，不关闭 Repowise 更新；MIRADOR_CLEAN_THRESHOLD_MB 调整清理阈值。"
+echo "关闭 hooks：git config --unset core.hooksPath"

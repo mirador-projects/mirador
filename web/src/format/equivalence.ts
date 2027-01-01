@@ -1,15 +1,14 @@
 /**
- * 按语言家族声明的「格式等价」规则表。
+ * Per-family formatting-equivalence rules.
  *
- * 内容保持门只允许空白变化；除此之外，仅当某个家族显式声明了规则且规则命中
- * 原文当前位置时，该处的非空白字符才可被格式化器增删。规则表是唯一入口：
- * 目前只有 `clike`（JS/TS）声明一条 `js-trailing-comma`，其它家族列表为空，
- * 因此 JSON 尾逗号、非尾逗号等不会被放行。
- *
- * `FormatFamily` 只做 type-only import，`content.ts` 在运行时 import 本模块，
- * 不会形成运行时循环依赖。
+ * The content gate only allows whitespace changes unless a family explicitly
+ * declares a rule that matches at the current source position. The table is
+ * the single entry point: currently only `clike` (JS/TS) declares
+ * `js-trailing-comma`; every other family has an empty list, so JSON trailing
+ * commas, non-trailing commas and all other non-whitespace changes are
+ * rejected.
  */
-import type { FormatFamily } from './content';
+import type { FormatFamily } from './families';
 import { isTrailingCommaAt } from './trailing-comma';
 
 export interface EquivalenceRule {
@@ -22,14 +21,13 @@ const JS_TRAILING_COMMA: EquivalenceRule = {
   matches: (text, index) => text[index] === ',' && isTrailingCommaAt(text, index),
 };
 
-/** 每个格式家族显式列出等价规则；未列出的家族没有规则，必须视为空数组。 */
+/** Every family explicitly lists its rules; unlisted families have none. */
 export const EQUIVALENCE_RULES: Readonly<Record<FormatFamily, readonly EquivalenceRule[]>> = {
   clike: [JS_TRAILING_COMMA],
   java: [],
   json: [],
   json5: [],
   jsonc: [],
-  generic: [],
   css: [],
   scss: [],
   less: [],
@@ -41,19 +39,25 @@ export const EQUIVALENCE_RULES: Readonly<Record<FormatFamily, readonly Equivalen
   markdown: [],
   graphql: [],
   shell: [],
+  rust: [],
+  go: [],
+  python: [],
+  'c-family': [],
+  lua: [],
+  toml: [],
 };
 
-/** 某家族声明的等价规则列表（未知家族/未声明时为空）。 */
+/** Declared equivalence rules for a family (unknown/undeclared -> empty). */
 export function equivalenceRules(family: FormatFamily): readonly EquivalenceRule[] {
   return EQUIVALENCE_RULES[family] ?? [];
 }
 
-/** `text[index]` 处是否属于该家族允许被格式化器消除/新增的等价差异。 */
+/** Whether `text[index]` is an equivalence difference allowed for the family. */
 export function isFormattingEquivalent(family: FormatFamily, text: string, index: number): boolean {
   return equivalenceRules(family).some((rule) => rule.matches(text, index));
 }
 
-/** 某家族启用的等价规则 id，供测试与规格断言（如 `clike` 含 `js-trailing-comma`）。 */
+/** Enabled equivalence rule ids for a family (tests/spec assertions). */
 export function equivalenceRuleIds(family: FormatFamily): string[] {
   return equivalenceRules(family).map((rule) => rule.id);
 }

@@ -1,4 +1,5 @@
 import type { IslandCleanup } from '../types';
+import { attrSelector, DATA_ATTRS, DOM_SELECTORS, queryDom } from '../contracts/dom';
 
 interface SourceRange {
   start: number;
@@ -20,10 +21,10 @@ function parseRange(value: string | undefined): SourceRange | null {
 
 function addCodeLineAnchors(article: HTMLElement, created: HTMLElement[]): number {
   let added = 0;
-  for (const pre of article.querySelectorAll<HTMLElement>('pre[data-sourcepos]')) {
+  for (const pre of article.querySelectorAll<HTMLElement>('pre' + attrSelector(DATA_ATTRS.sourcepos))) {
     const code = pre.querySelector<HTMLElement>('code');
-    if (!code || code.querySelector('.src-line')) continue;
-    const match = /^(\d+):(\d+)-/.exec(pre.dataset.sourcepos || '');
+    if (!code || queryDom(code, DOM_SELECTORS.srcLine)) continue;
+    const match = /^(\d+):(\d+)-/.exec(pre.getAttribute(DATA_ATTRS.sourcepos) || '');
     if (!match) continue;
     const startLine = Number.parseInt(match[1], 10);
     const startColumn = Number.parseInt(match[2], 10);
@@ -61,7 +62,7 @@ function addCodeLineAnchors(article: HTMLElement, created: HTMLElement[]): numbe
 }
 
 export function mountLineTarget(): IslandCleanup {
-  const article = document.querySelector<HTMLElement>('.markdown-body');
+  const article = queryDom<HTMLElement>(document, DOM_SELECTORS.markdownBody);
   if (!article) return () => {};
   const root = article;
   const created: HTMLElement[] = [];
@@ -71,6 +72,7 @@ export function mountLineTarget(): IslandCleanup {
   let queued = 0;
   let observer: MutationObserver | null = null;
   let disposed = false;
+  let activeTarget: { target: HTMLElement; scrollTarget: HTMLElement } | null = null;
   addCodeLineAnchors(article, created);
 
   function clearHighlight(): void {
@@ -80,7 +82,33 @@ export function mountLineTarget(): IslandCleanup {
       window.cancelAnimationFrame(scrollFrame);
       scrollFrame = 0;
     }
-    root.querySelectorAll('.line-target').forEach((node) => node.classList.remove('line-target'));
+    activeTarget = null;
+    root.querySelectorAll(DOM_SELECTORS.lineTarget).forEach((node) => node.classList.remove('line-target'));
+  }
+
+  /** Scroll the current line target below the sticky island head. */
+  function scheduleScroll(): void {
+    if (scrollFrame) window.cancelAnimationFrame(scrollFrame);
+    scrollFrame = window.requestAnimationFrame(() => {
+      scrollFrame = 0;
+      if (disposed || !activeTarget) return;
+      const { target, scrollTarget } = activeTarget;
+      const card = target.closest<HTMLElement>(DOM_SELECTORS.contentCard);
+      if (card && card.scrollHeight > card.clientHeight) {
+        const head = queryDom<HTMLElement>(card, DOM_SELECTORS.islandHead);
+        const offset = (head ? head.offsetHeight : 0) + 8;
+        const delta = scrollTarget.getBoundingClientRect().top - card.getBoundingClientRect().top - offset;
+        card.scrollTop += Math.round(delta);
+        return;
+      }
+      scrollTarget.scrollIntoView({ block: 'start', behavior: 'auto' });
+    });
+  }
+
+  /** Browser fragment scrolling can run after the first rAF; correct it after
+   *  load/pageshow so a direct `#L<n>` open still lands clear of the sticky head. */
+  function reposition(): void {
+    if (!disposed && activeTarget) scheduleScroll();
   }
 
   function apply(): void {
@@ -97,8 +125,8 @@ export function mountLineTarget(): IslandCleanup {
     let previous: { element: HTMLElement; end: number } | null = null;
 
     for (const block of root.querySelectorAll<HTMLElement>(BLOCK_SELECTOR)) {
-      if (!block.dataset.sourcepos) continue;
-      const range = parseRange(block.dataset.sourcepos);
+      if (!block.getAttribute(DATA_ATTRS.sourcepos)) continue;
+      const range = parseRange(block.getAttribute(DATA_ATTRS.sourcepos) ?? undefined);
       if (!range) continue;
       if (line >= range.start && line <= range.end) {
         const span = range.end - range.start;
@@ -119,23 +147,14 @@ export function mountLineTarget(): IslandCleanup {
     const scrollTarget = lineAnchor && target.contains(lineAnchor) ? lineAnchor : target;
     target.classList.add('line-target');
     highlightTimer = window.setTimeout(() => target.classList.remove('line-target'), 2400);
-    scrollFrame = window.requestAnimationFrame(() => {
-      scrollFrame = 0;
-      if (disposed) return;
-      const card = target.closest<HTMLElement>('.content-card');
-      if (card && card.scrollHeight > card.clientHeight) {
-        const head = card.querySelector<HTMLElement>('.island-head');
-        const offset = (head ? head.offsetHeight : 0) + 8;
-        const delta = scrollTarget.getBoundingClientRect().top - card.getBoundingClientRect().top - offset;
-        card.scrollTop += Math.round(delta);
-        return;
-      }
-      scrollTarget.scrollIntoView({ block: 'start', behavior: 'auto' });
-    });
+    activeTarget = { target, scrollTarget };
+    scheduleScroll();
   }
 
   apply();
   window.addEventListener('hashchange', apply);
+  window.addEventListener('load', reposition);
+  window.addEventListener('pageshow', reposition);
   if (typeof MutationObserver === 'function') {
     observer = new MutationObserver(() => {
       if (disposed || queued) return;
@@ -153,6 +172,8 @@ export function mountLineTarget(): IslandCleanup {
     if (disposed) return;
     disposed = true;
     window.removeEventListener('hashchange', apply);
+    window.removeEventListener('load', reposition);
+    window.removeEventListener('pageshow', reposition);
     observer?.disconnect();
     observer = null;
     if (queued) {

@@ -11,6 +11,7 @@ import {
   validateRootName,
   validateRootPath,
 } from "../roots-validation";
+import { DOM_SELECTORS, DATA_ATTRS, attrSelector, queryDom, queryDomAll } from "../contracts/dom";
 
 export type RootChange = { label: string; value: string; section: string };
 
@@ -44,10 +45,13 @@ export class RootsEditor {
     form: HTMLFormElement,
     private readonly onMutation: () => void = () => {},
   ) {
-    this.editor = form.querySelector<HTMLElement>("[data-roots-editor]");
-    this.list = this.editor?.querySelector<HTMLElement>("[data-roots-list]") ?? null;
-    this.addButton =
-      this.editor?.querySelector<HTMLButtonElement>("[data-root-add]") ?? null;
+    this.editor = queryDom<HTMLElement>(form, attrSelector(DATA_ATTRS.rootsEditor));
+    this.list = this.editor
+      ? queryDom<HTMLElement>(this.editor, attrSelector(DATA_ATTRS.rootsList))
+      : null;
+    this.addButton = this.editor
+      ? queryDom<HTMLButtonElement>(this.editor, attrSelector(DATA_ATTRS.rootAdd))
+      : null;
     this.baseline = this.readBaseline();
     let maxId = -1;
     for (const row of this.rows()) maxId = Math.max(maxId, row.id);
@@ -78,12 +82,13 @@ export class RootsEditor {
   private rows(): RootRow[] {
     if (!this.list) return [];
     const rows: RootRow[] = [];
-    for (const row of Array.from(
-      this.list.querySelectorAll<HTMLElement>("[data-root-row]"),
+    for (const row of queryDomAll<HTMLElement>(
+      this.list,
+      attrSelector(DATA_ATTRS.rootRow),
     )) {
-      const nameInput = row.querySelector<HTMLInputElement>(".settings-root-name");
-      const pathInput = row.querySelector<HTMLInputElement>(".settings-root-path");
-      const removeButton = row.querySelector<HTMLButtonElement>("[data-root-delete]");
+      const nameInput = row.querySelector<HTMLInputElement>(DOM_SELECTORS.settingsRootName);
+      const pathInput = row.querySelector<HTMLInputElement>(DOM_SELECTORS.settingsRootPath);
+      const removeButton = queryDom<HTMLButtonElement>(row, attrSelector(DATA_ATTRS.rootDelete));
       if (!nameInput || !pathInput || !removeButton) continue;
       const match = /^root_name_(\d+)$/.exec(nameInput.name);
       const id = match ? Number(match[1]) : 0;
@@ -122,8 +127,8 @@ export class RootsEditor {
 
   private sectionTitle(): string {
     const title = this.editor
-      ?.closest<HTMLDetailsElement>("details.settings-group")
-      ?.querySelector<HTMLElement>(".settings-summary-title")
+      ?.closest<HTMLDetailsElement>(DOM_SELECTORS.settingsGroupDetails)
+      ?.querySelector<HTMLElement>(DOM_SELECTORS.settingsSummaryTitle)
       ?.textContent?.trim();
     return title || "服务";
   }
@@ -137,7 +142,7 @@ export class RootsEditor {
     this.list?.addEventListener("click", (event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      const button = target.closest<HTMLButtonElement>("[data-root-delete]");
+      const button = target.closest<HTMLButtonElement>(attrSelector(DATA_ATTRS.rootDelete));
       if (!button) return;
       event.preventDefault();
       this.removeRow(button);
@@ -212,7 +217,7 @@ export class RootsEditor {
     const name = element.name;
     if (!isRootRowFieldName(name)) return false;
     element.setAttribute("aria-invalid", message ? "true" : "false");
-    const row = element.closest<HTMLElement>("[data-root-row]");
+    const row = element.closest<HTMLElement>(attrSelector(DATA_ATTRS.rootRow));
     if (!row) return true;
     const errorId = `settings-error-${name}`;
     let errorEl = row.querySelector<HTMLElement>(`[id="${errorId}"]`);
@@ -246,7 +251,7 @@ export class RootsEditor {
     if (!this.editor) return;
     this.editor.setAttribute("aria-invalid", message ? "true" : "false");
     let errorEl = this.editor.querySelector<HTMLElement>(
-      "#settings-error-root_rows",
+      DOM_SELECTORS.settingsErrorRootRows,
     );
     if (!message) {
       if (errorEl) {
@@ -297,12 +302,12 @@ export class RootsEditor {
     this.list.appendChild(row);
     this.syncRows();
     this.clearGroupError();
-    row.querySelector<HTMLInputElement>(".settings-root-name")?.focus();
+    row.querySelector<HTMLInputElement>(DOM_SELECTORS.settingsRootName)?.focus();
     this.onMutation();
   }
 
   private removeRow(button: HTMLButtonElement): void {
-    const row = button.closest<HTMLElement>("[data-root-row]");
+    const row = button.closest<HTMLElement>(attrSelector(DATA_ATTRS.rootRow));
     if (!row) return;
     if (this.rows().length <= 1) {
       this.syncRows();
@@ -318,15 +323,15 @@ export class RootsEditor {
   private createRow(id: number): HTMLElement {
     const row = document.createElement("div");
     row.className = "settings-root-row";
-    row.dataset.rootRow = "";
-    row.dataset.rootId = String(id);
+    row.setAttribute(DATA_ATTRS.rootRow, "");
+    row.setAttribute(DATA_ATTRS.rootId, String(id));
     const nameInput = document.createElement("input");
     nameInput.className = "settings-root-input settings-root-name";
     nameInput.type = "text";
     nameInput.name = `root_name_${id}`;
     nameInput.placeholder = "名称";
     nameInput.setAttribute("aria-label", "根目录名称");
-    nameInput.dataset.label = "根目录";
+    nameInput.setAttribute(DATA_ATTRS.label, "根目录");
     nameInput.autocomplete = "off";
     nameInput.spellcheck = false;
     const pathInput = document.createElement("input");
@@ -335,18 +340,18 @@ export class RootsEditor {
     pathInput.name = `root_path_${id}`;
     pathInput.placeholder = "目录路径";
     pathInput.setAttribute("aria-label", "根目录路径");
-    pathInput.dataset.label = "根目录";
+    pathInput.setAttribute(DATA_ATTRS.label, "根目录");
     pathInput.autocomplete = "off";
     pathInput.spellcheck = false;
     const removeButton = document.createElement("button");
     removeButton.className = "icon-btn settings-root-delete";
     removeButton.type = "button";
-    removeButton.dataset.rootDelete = "";
+    removeButton.setAttribute(DATA_ATTRS.rootDelete, "");
     removeButton.title = "删除根目录";
     removeButton.setAttribute("aria-label", "删除根目录");
     const glyph = document.createElement("span");
     glyph.className = "icon material-symbols-rounded";
-    glyph.dataset.icon = "delete";
+    glyph.setAttribute(DATA_ATTRS.icon, "delete");
     glyph.setAttribute("aria-hidden", "true");
     removeButton.appendChild(glyph);
     row.append(nameInput, pathInput, removeButton);
@@ -373,7 +378,7 @@ export class RootsEditor {
   /** Whether the list differs from its baseline inside the given group. */
   isDirtyIn(section: HTMLElement): boolean {
     return (
-      this.editor?.closest<HTMLDetailsElement>("details.settings-group") ===
+      this.editor?.closest<HTMLDetailsElement>(DOM_SELECTORS.settingsGroupDetails) ===
         section && this.collectChange() !== null
     );
   }

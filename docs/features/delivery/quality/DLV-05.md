@@ -42,7 +42,7 @@ integration: tests/integration/delivery/quality.mjs
 - 集成测试：`tests/integration/delivery/quality.mjs` 的 `DLV-05`（`run-feature --list` 与功能树一致性、真实运行 `perf-source.mjs`；另把 `run-feature.mjs` 与整棵 `tests/support/` 复制到临时目录配合成模块真实验证 `--list`、ID/类别/小类过滤、跨模块 `--jobs 2`、夹具隔离/清理、零断言/崩溃/缺 summary 失败、缺 Chrome 与缺 Expect 显式失败）。
 - 实现入口：[`tests/run-feature.mjs`](../../../../tests/run-feature.mjs)、[`tests/support/harness.mjs`](../../../../tests/support/harness.mjs)、[`tests/check-feature-map.mjs`](../../../../tests/check-feature-map.mjs)、[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs)、[`tests/perf-source.mjs`](../../../../tests/perf-source.mjs)、[`tests/feature-taxonomy.json`](../../../../tests/feature-taxonomy.json)。
 
-## 已知边界
+## 行为边界/非目标
 
 - 性能断言是宽松上界而非精确基准，受 CI runner 性能影响；仅用于防止数量级退化。
 - 浏览器集成在 Windows 跳过（PTY/Expect 与部分 Chrome 行为仅 Linux/macOS 验证）；Windows 仍跑 Rust 测试、类型检查与构建。

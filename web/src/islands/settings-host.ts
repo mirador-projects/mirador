@@ -1,3 +1,4 @@
+import { DATA_ATTRS, attrSelector } from '../contracts/dom';
 // 监听范围：仅本机 / 对外开放 / 自定义地址。 The host input is always the
 // submitted value; this control only toggles the custom input and mirrors the
 // radio choice into the host field. No-JS fallback is not supported.
@@ -5,9 +6,9 @@
 const PRESETS = new Set(["127.0.0.1", "0.0.0.0"]);
 
 export function bindHostControl(form: HTMLFormElement | null): void {
-  const field = form?.querySelector<HTMLElement>("[data-host-field]");
+  const field = form?.querySelector<HTMLElement>(attrSelector(DATA_ATTRS.hostField));
   const host = field?.querySelector<HTMLInputElement>('input[name="host"]');
-  const custom = field?.querySelector<HTMLElement>("[data-host-custom]");
+  const custom = field?.querySelector<HTMLElement>(attrSelector(DATA_ATTRS.hostCustom));
   const radios = Array.from(
     field?.querySelectorAll<HTMLInputElement>('input[name="host_choice"]') ?? [],
   );

@@ -2,12 +2,13 @@ import type {
   SaveErrorPayload,
   SaveOutcome,
   SaveSuccessOutcome,
-} from "./settings-session";
+} from './settings-types';
 
 export type SettingsProgress = { done: number; total: number };
 
 type SaveTransportOptions = {
   stream: boolean;
+  endpoint?: string;
   settingsLinkCommand: () => string;
   onProgress?: (progress: SettingsProgress) => void;
 };
@@ -135,7 +136,7 @@ export async function postSettingsSave(
     accept: options.stream ? "application/x-ndjson" : "application/json",
   };
   try {
-    const response = await fetch("/settings?__mirador=settings", {
+    const response = await fetch(options.endpoint || '/settings?__mirador=settings', {
       method: "POST",
       body: data,
       headers,

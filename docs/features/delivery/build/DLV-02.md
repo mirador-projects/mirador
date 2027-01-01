@@ -9,7 +9,7 @@ integration: tests/integration/delivery/build.mjs
 
 ## 行为
 
-仓库用 `rust-toolchain.toml` 固定开发/测试/发布工具链为 **Rust 1.101.0**（含 rustfmt、clippy），`.node-version` 固定 **Node.js 22.23.5**。`Cargo.toml` 仍声明 `rust-version = "1.93"` 作为最低支持版本（MSRV）。CI 常规 `test` 任务、`audit` 任务和 Release 使用显式 1.101.0；`msrv` 任务单独安装 1.93.0 并用 `cargo +1.93.0 check --locked --all-targets` 验证；本地与 CI 都通过 `rust-toolchain.toml`/`.node-version` 读取同一套版本。
+仓库用 `rust-toolchain.toml` 固定开发/测试/发布工具链为 **Rust 1.101.0**（含 rustfmt、clippy），`.node-version` 固定 **Node.js 22.23.5**。`Cargo.toml` 仍声明 `rust-version = "1.93"` 作为最低支持版本（MSRV）。CI 常规 `test` 任务、`audit` 任务和 Release 使用显式 1.101.0；`msrv` 任务单独安装 1.93.0 并用 `cargo +1.93.0 check --locked --all-targets --features test-support` 验证；本地与 CI 都通过 `rust-toolchain.toml`/`.node-version` 读取同一套版本。
 
 PR CI（`.github/workflows/ci.yml`）只在 `pull_request` 与 `workflow_dispatch` 运行，按改动区分 docs-only；`test` 矩阵为 `ubuntu-24.04` 与 `windows-latest`（macOS 不在 PR 测试矩阵，保留在发布构建）。Linux 跑 fmt、clippy、Rust 测试、模块集成、基线探针、性能、产物冒烟、依赖审计；Windows 跑 Rust 测试/构建与静态检查，跳过浏览器/PTY 集成。`msrv` job 只做构建检查；`baseline` job 下载固定 Chromium 111/109/105 跑基线探针；`audit` job 跑 `cargo audit` 与 `cargo deny`。
 
@@ -20,7 +20,7 @@ Release（`.github/workflows/release.yml`）由 `v*` tag 触发，构建 4 个�
 | 分支 | 条件 | 期望 | 自动化 |
 |---|---|---|---|
 | 版本固定 | 仓库文件/CI/Release | rust-toolchain、CI、Release 都为 1.101.0；Node 由 `.node-version` 提供 | 单元 + 静态 + 集成（rustc） |
-| MSRV | msrv job | 1.93.0 单独安装；`cargo +1.93.0 check --locked --all-targets` | 静态 + CI |
+| MSRV | msrv job | 1.93.0 单独安装；`cargo +1.93.0 check --locked --all-targets --features test-support` | 静态 + CI |
 | PR 矩阵 | pull_request | Ubuntu + Windows；Linux 才跑 fmt/clippy/集成/PTY/perf/smoke | 静态 |
 | docs-only | 只改 docs/ 或根 Markdown | 只跑文档链接 job，代码 job 跳过 | 静态 |
 | 发布目标 | tag `v*` | 4 个目标均构建、smoke、打包、上传 | 静态 + CI |
@@ -34,7 +34,7 @@ Release（`.github/workflows/release.yml`）由 `v*` tag 触发，构建 4 个�
 - 集成测试：`tests/integration/delivery/build.mjs` 的 `DLV-02`（真实 rustc 版本、工作流固定版本、显式对 `target/release/mirador` 运行 `smoke-artifact.sh`）。
 - 实现入口：[`rust-toolchain.toml`](../../../../rust-toolchain.toml)、[`.node-version`](../../../../.node-version)、[`Cargo.toml`](../../../../Cargo.toml)、[`.github/workflows/ci.yml`](../../../../.github/workflows/ci.yml)、[`.github/workflows/release.yml`](../../../../.github/workflows/release.yml)、[`tests/smoke-artifact.sh`](../../../../tests/smoke-artifact.sh)。
 
-## 已知边界
+## 行为边界/非目标
 
 - macOS 测试仍不在 PR CI 矩阵中（runner 容量限制）；macOS 由本地开发与 Release 构建覆盖。
 - 产物冒烟场景显式使用 `target/release/mirador`（不回退 debug）；`run-all.sh` 在功能集成前构建 release，单独运行 DLV-02 需先 `cargo build --release --locked`，缺失即失败。

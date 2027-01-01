@@ -3,7 +3,7 @@
 //!
 //! The security boundary lives in the custom layer: per-response CSP, path
 //! normalization and canonicalization, and marker-based internal routing. HTTP
-//! contracts go through `mirador::server::app` in-process; the integration suite
+//! contracts go through `mirador::test_support::server::app` in-process; the integration suite
 //! repeats the important branches against the real binary.
 
 #[path = "boundary/support.rs"]

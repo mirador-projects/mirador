@@ -42,9 +42,9 @@ integration: tests/integration/archives/browse.mjs
 - 夹具：[`tests/fixtures/archives/browse/ARC-02/README.md`](../../../../tests/fixtures/archives/browse/ARC-02/README.md)（`nested.zip` 6 层链、`nested-tar.zip`、`sample.tar`、`nested-budget.zip`、`evil-nested.zip`、`nested-links.zip`、`plain-outer-encrypted.zip`、`lazy-broken.zip`）。
 - 单元测试：`tests/unit_archives.rs::browse::arc_02_nested_depth`，覆盖默认/1–5 深度矩阵、`--archive-max-depth` CLI 的 1–5 接受与 0/6/非数字拒绝并点名参数、边界文件、惰性失败、每层预算/安全/链接/密码、祖先树缓存、面包屑/下载名。
 - 集成测试：[`tests/integration/archives/browse.mjs`](../../../../tests/integration/archives/browse.mjs) 的 `ARC-02`，真实二进制与 `--archive-max-depth 1/3/4/5` 启动验证边界、CLI 拒绝 0/6/非数字、惰性/预算/越界/链接跳过计数/密码页面，并用 Chrome 验证嵌套目录/文档导航与图片加载。
-- 实现入口：[`src/server/archive_walk.rs`](../../../../src/server/archive_walk.rs)（`walk_archive` 层遍历与 `WalkKind::{Dir,File,Container}`、`ArchiveWalk.layers` 防淘汰）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`archive_view_for`、`serve_archive_directory`、`archive_at_limit`）；[`src/server/browse/archive_notices.rs`](../../../../src/server/browse/archive_notices.rs)（深度/跳过提示合并）；[`src/server/browse/rows.rs`](../../../../src/server/browse/rows.rs)（`archive_at_limit` loading scene）；[`src/cli.rs`](../../../../src/cli.rs)（深度范围）；[`src/server/page.rs`](../../../../src/server/page.rs)（面包屑）。
+- 实现入口：[`src/http/archive_walk.rs`](../../../../src/http/archive_walk.rs)（`walk_archive` 层遍历与 `WalkKind::{Dir,File,Container}`、`ArchiveWalk.layers` 防淘汰）、[`src/http/browse/mod.rs`](../../../../src/http/browse/mod.rs)（`archive_view_for`、`serve_archive_directory`、`archive_at_limit`）；[`src/http/browse/archive_notices.rs`](../../../../src/http/browse/archive_notices.rs)（深度/跳过提示合并）；[`src/http/browse/rows.rs`](../../../../src/http/browse/rows.rs)（`archive_at_limit` loading scene）；[`src/runtime/cli.rs`](../../../../src/runtime/cli.rs)（深度范围）；[`src/http/page/mod.rs`](../../../../src/http/page/mod.rs)（面包屑）。
 
-## 已知边界
+## 行为边界
 
 - 深度上限只在列目录时触发提示：只有当前目录确实含有被识别的归档文件才出现 `archive-depth-notice`；没有归档文件的目录即使位于上限也不显示。
 - `--archive-max-depth` 也保存在运行单元 `settings.toml` 并可由设置页/limits 类维护；本功能点只验证 CLI 启动与当前运行行为，不重复覆盖设置页表单（见 settings/limits 规范）。

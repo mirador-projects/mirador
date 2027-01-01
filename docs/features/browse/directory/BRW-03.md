@@ -48,9 +48,9 @@ integration: tests/integration/browse/directory.mjs
 - 夹具：[`tests/fixtures/browse/directory/BRW-03/README.md`](../../../../tests/fixtures/browse/directory/BRW-03/README.md)（空目录、权限目录与归档在临时副本中生成）。
 - 单元测试：`tests/unit_browse.rs::directory::brw_03_empty_states`，覆盖四态属性/文案/父链、默认全显示（隐藏/`node_modules`/`.DS_Store`）、元数据失败过滤计数、`read_dir` 403、归档空态与 index 行为。
 - 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-03`，真实二进制验证各空态与权限边界（不可读子目录 403、不可读根启动失败），真实 Chrome 验证顶部对齐、图标几何与窄屏。
-- 实现入口：[`src/server/browse.rs`](../../../../src/server/browse.rs)（`empty_state_html`、`dir_content_html`、`directory_parent_href`、`list_dir_with`）、[`web/src/styles/settings-help.css`](../../../../web/src/styles/settings-help.css)（`.empty-state.empty-a`）、[`web/src/styles/m3-components.css`](../../../../web/src/styles/m3-components.css)。
+- 实现入口：[`src/http/browse/mod.rs`](../../../../src/http/browse/mod.rs)（`empty_state_html`、`dir_content_html`、`directory_parent_href`、`list_dir_with`）、[`web/src/styles/settings-help.css`](../../../../web/src/styles/settings-help.css)（`.empty-state.empty-a`）、[`web/src/styles/m3-components.css`](../../../../web/src/styles/m3-components.css)。
 
-## 已知边界
+## 行为边界
 
 - 本机以 root 身份运行测试时，`0444`/`0000` 权限位不生效，单元/集成中对应断言会自动跳过（集成仍会通过一条说明断言保持计数）；不可读根的集成断言是真实二进制启动失败（不是 403 页面），root 用户下按同一规则跳过。
 - 条目 `metadata` 失败与 `read_dir` 迭代中途失败依赖权限/竞态；后者只会提前结束迭代而不增加过滤计数，前者计入过滤计数。

@@ -9,7 +9,7 @@ integration: tests/integration/media/preview.mjs
 
 ## 行为
 
-图片条目拥有完整查看器状态：`scale` 限制在 `[0.1, 8]`，初始/适应窗口按 `min(stageWidth/naturalWidth, stageHeight/naturalHeight, 1)` 计算并夹取；`rotation` 为 0/90/180/270；`offset` 为屏幕像素平移。图片用绝对定位居中（`left/top:50%`、`translate(-50%,-50%)`）并叠加 `translate(offset) scale(scale) rotate(deg)`，中心始终在舞台中心加偏移处。初始打开、`0`/适应窗口按钮、窗口 `resize`、进入/退出原生全屏与网页全屏都会重算 fit 并清空旋转/偏移；`1` 与「1:1」切到 100% 且偏移归零；旋转 90° 每次清空偏移；切换播放列表条目同样重置。
+图片条目拥有完整查看器状态：`scale` 限制在 `[0.1, 8]`，初始/适应窗口按 `min(stageWidth/naturalWidth, stageHeight/naturalHeight, 1)` 计算并夹取；`rotation` 为 0/90/180/270；`offset` 为屏幕像素平移。图片用绝对定位居中（`left/top:50%`、`translate(-50%,-50%)`）并叠加 `translate(offset) scale(scale) rotate(deg)`，中心始终在舞台中心加偏移处。初始打开、`0`/适应窗口按钮、窗口 `resize`、进入/退出原生全屏与网页全屏都会重算 fit 并清空旋转/偏移（打开动画期间 `dialog` 的 `scale(.985)` 会在 `measureFit` 中补偿除回；动画 `finished` 后再测一次，使初始 fit 与静止后的精确 fit 一致）；用户手动缩放/旋转/平移后，开启动画结束或图片 `load` 触发的自动 fit 不再覆盖用户变换（`0`/适应窗口、窗口 `resize`、进入/退出原生全屏与网页全屏仍显式重置）；`1` 与「1:1」切到 100% 且偏移归零；旋转 90° 每次清空偏移；切换播放列表条目同样重置。
 
 媒体查看器是主站文档级全局单例（首屏目录页即挂载 `.media-viewer-host` 与 `dialog.media-viewer` 各 1 个，页面清单不含 `media`；无媒体插件关闭分支），以下交互均在全局查看器上验证。
 
@@ -19,7 +19,7 @@ integration: tests/integration/media/preview.mjs
 
 全屏两种模式：原生全屏对 `.media-panel` 调 `requestFullscreen()`（`f` 或全屏按钮），进入后 `.media-panel:fullscreen` 铺满、按钮 `aria-label` 变「退出全屏」，`fullscreenchange` 同步状态，退出/再次点击/`Esc` 后回到「全屏」；`requestFullscreen` 被拒绝或不支持时静默保持窗口状态、不报错。网页全屏由 `w` 或网页全屏按钮切换 `.media-viewer.is-web-full`，宽高 `100vw/100dvh`、`aria-pressed` 与 `aria-label`（「网页全屏」/「退出网页全屏」）同步；两种模式都触发图片重 fit。原生全屏中按 Esc 先由浏览器退出全屏、对话框保持打开并回到窗口 fit；再按 Esc 才关闭对话框。全屏请求需要用户手势（真实指针/键盘/带 userGesture 的求值）。
 
-关闭与动效：打开时对 `dialog` 做 220ms 位移/缩放、对内容层做 180ms 淡入、遮罩 180ms 淡入；`prefers-reduced-motion: reduce` 时全部跳过。关闭时先加 `.is-closing`（`.media-panel` 禁用指针事件），`dialog` 做 140ms `opacity 1→0` + `scale(1→.97)`，`::backdrop` 走 `media-backdrop-out .14s` 同步淡出；动画 `finished` 或 200ms 超时兜底（防止动画暂停卡在 `is-closing`）后真正 `dialog.close()` 并清理 `is-closing`、取消当前播放列表与网页全屏状态。减动效下打开不创建任何 JS/backdrop 动画，关闭同步完成且不出现 `.is-closing`。Esc/cancel 经 `close(true)` 归还焦点到当前条目 `lastFocus`；关闭按钮与背景关闭不回焦（见 MED-02）。模态 `<dialog>` 的 Tab 在弹层控件间循环；首尾之间会有一步落在 `document.body`（不是背景行/链接），背景目录行不可聚焦。图片模式下空格在对话框上 `preventDefault`，不滚动背景也不改变换。快速关闭后立刻从目录重新打开新条目时，旧关闭定时器/动画的 generation 检查保证不会关掉新打开的查看器；快速连按 PageDown 最终索引稳定。
+关闭与动效：打开时对 `dialog` 做 220ms 位移/缩放、对内容层做 180ms 淡入、遮罩 180ms 淡入；`prefers-reduced-motion: reduce` 时全部跳过。关闭时先加 `.is-closing`（`.media-panel` 禁用指针事件），`dialog` 做 140ms `opacity 1→0` + `scale(1→.97)`，`::backdrop` 走 `media-backdrop-out .14s` 同步淡出；动画 `finished` 或 200ms 超时兜底（防止动画暂停卡在 `is-closing`）后真正 `dialog.close()` 并清理 `is-closing`、取消当前播放列表与网页全屏状态。减动效下打开不创建任何 JS/backdrop 动画，关闭同步完成且不出现 `.is-closing`。Esc/cancel、关闭按钮与背景关闭都归还焦点到当前条目 `lastFocus`（原始 `<img>` 补 `tabindex="-1"` 后聚焦；见 MED-02）。模态 `<dialog>` 的 Tab 在弹层控件间循环；首尾之间会有一步落在 `document.body`（不是背景行/链接），背景目录行不可聚焦。图片模式下空格在对话框上 `preventDefault`，不滚动背景也不改变换。快速关闭后立刻从目录重新打开新条目时，旧关闭定时器/动画的 generation 检查保证不会关掉新打开的查看器；快速连按 PageDown 最终索引稳定。
 
 ## 分支矩阵
 
@@ -49,7 +49,7 @@ integration: tests/integration/media/preview.mjs
 | 网页全屏 | 按钮、`w` | `.is-web-full` 铺满视口、`aria-pressed`/标签同步、重 fit；再次关闭恢复窗口 fit | 集成 |
 | 关闭动画 | 正常动效关闭 | 同步出现 `.is-closing`、140ms 动画运行、backdrop 0.14s；结束后清理 | 集成 |
 | 关闭兜底 | `animate()` 永不 resolve | 仍由 200ms 定时器关闭（实测 ≥150ms 且有限时间内完成） | 集成 |
-| Esc/背景/关闭按钮 | 三种关闭入口 | Esc 回焦当前行；背景/按钮回 body；背景点击关闭不导航 | 集成 |
+| Esc/背景/关闭按钮 | 三种关闭入口 | 三种入口都回焦当前行/锚点/原始图片；背景点击关闭不导航 | 集成 |
 | 减动效 | `prefers-reduced-motion: reduce` | 无入场/关闭/遮罩动画；关闭同步且无 `.is-closing`；Esc 仍关闭并回焦 | 浏览器 |
 | 模态 Tab | 连续 Tab 14 次 | 焦点只在 dialog 内或 body；不落到背景目录行/链接；可回到关闭/下一个媒体按钮 | 集成 |
 | 图片空格防滚动 | 图片模式按空格 | 不滚动内容卡/窗口、变换不变、`defaultPrevented=true` | 集成 |
@@ -62,11 +62,11 @@ integration: tests/integration/media/preview.mjs
 - 夹具：[`tests/fixtures/media/preview/MED-03/README.md`](../../../../tests/fixtures/media/preview/MED-03/README.md)（真实尺寸 PNG：1200×900、300×1200、32×32、1600×10、20000×10；真实 WebM/MP4/WAV/MP3；无效 `.mp4` 与坏 `.png`；另有只读 `readme.md` 非媒体行）。
 - 单元测试：[`tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs`](../../../../tests/unit/media/preview/med_03_keyboard_focus_fullscreen_motion.rs)，只保留内嵌产物中稳定的控制协议窄契约：10 个 `data-media` 动作名与 12 个可访问按钮标签（含「预览 」前缀与 `1:1` 文本）。已删除压缩 `app.js`/`app.css` 的键名、计时器、CSS 规则与媒体属性字面量匹配：键盘别名/空格/PageUp-PageDown、全屏两种模式、140ms/200ms 关闭兜底、减动效、打印隐藏、触摸手势、图标映射与 ARIA 动态状态全部由集成浏览器场景（`_preview-med03.mjs`、`_interaction-09.mjs`）断言；工具条焦点环与对话框无 outline 由 `_preview-med03.mjs` 的 Tab 焦点检查补充覆盖。
 - 集成测试：[`tests/integration/media/preview.mjs`](../../../../tests/integration/media/preview.mjs) 的 `MED-03`（实现于 `_preview-med03.mjs`），用真实 Chrome 的 CDP 指针/滚轮/触摸/键盘与 Fullscreen API 断言几何、变换、播放、焦点、工具条图标、全屏、关闭时序与减动效；音视频播放断言仅在浏览器 `canPlayType`/元数据可用时执行，否则仍断言原生元素与结构。
-- 实现入口：[`web/src/islands/media.tsx`](../../../../web/src/islands/media.tsx)（图片变换/工具条/舞台/dialog）、[`web/src/islands/media-hooks.ts`](../../../../web/src/islands/media-hooks.ts)（`useMediaTransform`、`useMediaGestures`、`useMediaKeys`、`useMediaClose`、`useFullscreen`、`useImageRefit`）、[`web/src/styles/base.css`](../../../../web/src/styles/base.css) 与 [`web/src/styles/m3.css`](../../../../web/src/styles/m3.css)（全屏/减动效/焦点/手势样式）。
+- 实现入口：[`web/src/islands/media.tsx`](../../../../web/src/islands/media.tsx)（图片变换/工具条/舞台/dialog）、[`web/src/islands/media-hooks.ts`](../../../../web/src/islands/media-hooks.ts)（公开入口；`useMediaTransform` 在 [`media/transform.ts`](../../../../web/src/islands/media/transform.ts)，`useMediaGestures`/`useFullscreen`/`useImageRefit` 在 [`media/gestures.ts`](../../../../web/src/islands/media/gestures.ts)，`useMediaKeys` 在 [`media/keys.ts`](../../../../web/src/islands/media/keys.ts)，`useMediaClose` 在 [`media/dialog.ts`](../../../../web/src/islands/media/dialog.ts)）、[`web/src/styles/base.css`](../../../../web/src/styles/base.css) 与 [`web/src/styles/m3.css`](../../../../web/src/styles/m3.css)（全屏/减动效/焦点/手势样式）。
 
-## 已知边界
+## 行为边界
 
-- **初始 fit 的 0.985 测量**：打开动画期间 `dialog` 有 `translateY(10px) scale(.985)`，而 `reset()` 在 `requestAnimationFrame` 与图片 `load` 时执行，因此首次 fit 常以动画中的 0.985 缩放舞台测量，初始 scale 可比静止后的刻度小约 1.5%。测试对初始 fit 用 3% 容差并断言仍在 `[0.1,1]`；按 `0`/适应窗口/`resize`/全屏重 fit 后会得到精确值。这是当前实测行为，未修改生产代码。
+- **初始 fit 的动画补偿**：打开动画期间 `dialog` 有 `translateY(10px) scale(.985)`，`stage.getBoundingClientRect()` 会反映该缩放；`useMediaTransform::measureFit()` 用 `getComputedStyle(dialog).transform` 的矩阵缩放除回得到布局 stage，且 `useMediaDialog` 在动画 `finished` 后再执行一次 `reset()`，因此初始 scale 与静止后的精确 fit 一致（集成以 0.2% 容差断言动画稳定后的初始 fit，并校验显示百分比）。按 `0`/适应窗口/`resize`/全屏重 fit 继续得到精确值。
 - **关闭完成时间不按 140ms 硬断言**：声明动画为 140ms、兜底为 200ms；headless 下动画/定时器可被渲染负载拉长（实测远超 140ms），因此集成测试断言声明时长、`.is-closing`、backdrop 名称与兜底在有限时间内完成（≥150ms、≤3s），而不是墙钟精确 140ms。
 - **同类型音视频切换复用节点**：视频→视频、音频→音频只替换 `src` 而不是卸载后重建；暂停与 `currentTime=0` 仍成立。只有跨类型（视频→图片/音频）才会卸载旧元素。
 - **Esc 与原生全屏**：原生全屏中的第一次 Esc 由浏览器消费为退出全屏，不触发 dialog 的 cancel；对话框保持打开并在窗口模式重 fit；第二次 Esc 才关闭并回当前行焦点。

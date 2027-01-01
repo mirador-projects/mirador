@@ -7,8 +7,8 @@ use std::path::Path;
 
 use axum::Router;
 use axum::http::StatusCode;
-use mirador::roots::{RootEntry, RootName, RootSet};
-use mirador::server::AppState;
+use mirador::test_support::roots::{RootEntry, RootName, RootSet};
+use mirador::test_support::server::AppState;
 
 fn multi_router(entries: &[(&str, &Path)]) -> Router {
     let roots = entries
@@ -18,7 +18,7 @@ fn multi_router(entries: &[(&str, &Path)]) -> Router {
         })
         .collect();
     let set = RootSet::from_entries(roots).expect("root set");
-    router(AppState::with_roots(set, 0))
+    router(AppState::with_roots(set, 0).with_isolated_archive_temp())
 }
 
 fn prefixed(segment: &str) -> String {

@@ -260,7 +260,6 @@
 .plugin-deps .settings-help .icon.material-symbols-rounded { width: 16px; height: 16px; font-size: 16px; }
 .plugin-deps .settings-help::after { top: calc(100% + 8px); right: auto; left: 0; max-width: min(340px, calc(100vw - 64px)); }
 
-
 /* Standalone one-time settings page */
 @media (min-width: 901px) {
   /* The fixed-shell rule hides document overflow for the main app; the

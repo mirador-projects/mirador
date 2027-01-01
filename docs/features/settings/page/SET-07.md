@@ -60,8 +60,7 @@ integration: tests/integration/settings/page.mjs
 不渲染）；大小值正整数/`0` 规则、单位 B/K/M/G、BigInt 溢出；正整数项与并发 1–16；导出页/
 深度非负整数；连接与并发 7 项（`RANGE_INTEGER_FIELDS`：5 个正数项 1–4294967295，队列/等待
 0–4294967295；空值「<标签>不能为空」，其余「<标签>必须是 a–b 的整数」，秒项带「（秒）」，
-与服务端同一句文案）；`archive_max_depth` 1–5；TLS 路径必须 `/` 或 Windows 盘符开头；格式化器路径
-绝对。不再校验 `html_port`、`trust_revision`、Trust 行或安全级别。`syncSizeInputs` 把值+单位
+与服务端同一句文案）；`archive_max_depth` 1–5；TLS 与格式化器路径绝对性采用与服务器同一平台规则（来自 metadata manifest `platform`）：Unix 仅 `/…`，Windows 仅盘符/UNC 绝对路径；相对路径或跨平台拼写由客户端预校验报错，服务端仍为权威。不再校验 `html_port`、`trust_revision`、Trust 行或安全级别。`syncSizeInputs` 把值+单位
 合并写回隐藏基值；`validateAll` 追加兼容的 `settings_port == port` 跨端口校验（不再有
 `html_port == port` 或 HTML-设置端口冲突），展开首个错误所在的折叠组、滚动并聚焦；
 `revealFieldGroup`/`applyServerFieldError` 用于服务端字段错误定位。监听范围由
@@ -82,7 +81,7 @@ integration: tests/integration/settings/page.mjs
 |---|---|---|---|
 | host | 空/空白/不可解析域名 | 400 字段 host 与对应文案（空白 vs 解析失败） | 单元 + 集成 |
 | 监听范围控件 | 初始仅本机；切自定义；空自定义提交；输入自定义；确认；保存后重载；切对外开放/自定义/仅本机 | 初始自定义输入隐藏；自定义显示空输入并聚焦；空值报「监听地址不能为空」并聚焦、不弹确认、不写配置；确认清单显示「监听范围：自定义地址（192.168.1.20）」；保存后重载回显 `custom` + 输入值；切预设隐藏输入并写入预设，切回自定义清空预设并聚焦；切回仅本机保存写回 `host = "127.0.0.1"` | 集成（真实浏览器） |
-| 文件来源/动态状态 | 外部改写 `settings.toml`；运行中/停止态保存；手动启停后刷新 | 表单与运行卡根目录取文件值（缺字段用内置默认）；运行中仅 `保存`/`保存并重启`，未运行仅 `保存`；两种状态都能保存；`restart_code` 随在线 code 出现/为空且被客户端忽略 | 单元 + 集成（SET-05/RUN-07） |
+| 文件来源/动态状态 | 外部改写 `settings.toml`；运行中/停止态保存；手动启停后刷新 | 表单取文件值（缺字段用内置默认）；运行中运行卡显示实际服务中的 live roots，停止后回退文件 roots；运行中仅 `保存`/`保存并重启`，未运行仅 `保存`；两种状态都能保存；`restart_code` 随在线 code 出现/为空且被客户端忽略 | 单元 + 集成（SET-05/RUN-07） |
 | 监听预检端口来源 | 运行中保存同一端口；停止态保存；改端口占用 | 运行中同端口跳过绑定；停止态/新端口试绑定；占用返回 `无法监听 <host>:<port>，端口可能被占用` | 单元 + 集成（SET-07） |
 | port | 文本、`0`、越界、占用主端口 | 400 字段 port，`0`/越界/文本同一文案；主端口占用预检失败 | 单元 + 集成 |
 | 已删除字段 | 表单含 `html_port`/`safe`/`trusted`/`security_level`/`no_search`/`search_*` | 服务端忽略且不写回；客户端不渲染也不校验 | 单元 + 集成（真实 POST 携带这些键） |
@@ -95,7 +94,7 @@ integration: tests/integration/settings/page.mjs
 | 连接与并发客户端校验 | 失焦/提交：`max_connections` 0、4294967296、空；`connection_read_timeout_secs` `abc`；`task_queue_limit` 0；`task_wait_timeout_secs` -1 | 失焦即显示与服务端相同的字段错误；合法值（含 0 队列）清除错误；提交前阻止非法值 | 集成（真实浏览器） |
 | 服务端错误字段定位 | 任一可定位错误（host/port/根行/TLS/大小/计数/深度/连接与并发） | 400 JSON `field` 为对应输入 name（`host`/`port`/`root_*`/`tls_*`/`*_value`/`archive_max_entries`/`format_max_concurrency`/连接与并发 7 字段/`export_max_*`/`archive_max_depth`），`error` 文案不变；普通表单 `data-confirm-field` 同步 | 单元 + 集成 |
 | 格式化器插件开关 | `plugins_form` 有/无、勾选/取消、core | 未勾=禁用；勾选=移除覆盖；无表单保留快照；core 跳过；只收集真实插件记录，不产生 `ext-*` 覆盖 | 单元 |
-| TLS 绝对性 | `certs/...`、Windows 盘符 | 客户端接受盘符；Unix 服务端拒绝并回填字段 | 单元 + 集成 |
+| 路径绝对性 | 相对路径、当前平台绝对路径、跨平台拼写（Unix 的 Windows 盘符、Windows 的 POSIX 路径） | 客户端按 manifest `platform` 与服务端同一规则预校验；服务端拒绝非本平台绝对路径并回填对应 `tls_*_path`/`formatter_path_*` 字段 | 单元 + 集成 |
 | TLS 成对/材料 | 仅证书/仅私钥/不存在/坏文件 | 400 对应字段与「启用 TLS…」「TLS 配置无效」 | 单元 |
 | TLS 双值 | 新路径+文件；当前值+文件 | 前者 400 精确文案映射到 `tls_cert_path`/`tls_key_path` 且不写文件；后者上传替换 | 单元 + 集成 |
 | 字段标题/帮助 | TLS 证书/私钥 | 标题 `TLS 证书`/`TLS 私钥`（无「服务器路径」）；帮助说明二选一与替换/移除；`定位到「TLS 证书」` | 单元 + 集成 |
@@ -113,37 +112,32 @@ integration: tests/integration/settings/page.mjs
   浏览器输入/失焦/提交/折叠组聚焦（含连接与并发客户端校验文案）、TLS 盘符差异、监听范围单选组与自定义输入/空值报错/确认清单/
   保存后重载/预设切换、已删除字段不渲染、真实 POST 携带已删除字段被忽略且不写回、根路径指向
   真实夹具文件 `sub/alt.md` 被拒）。
-- 实现入口：[`src/server/settings_ui/form.rs`](../../../../src/server/settings_ui/form.rs)、
-  [`form_helpers.rs`](../../../../src/server/settings_ui/form_helpers.rs)、
-  [`page_form.rs`](../../../../src/server/settings_ui/page_form.rs)（`settings_error_field`
+- 实现入口：[`src/http/settings_ui/form.rs`](../../../../src/http/settings_ui/form.rs)、
+  [`form_helpers.rs`](../../../../src/http/settings_ui/form_helpers.rs)、
+  [`page_form.rs`](../../../../src/http/settings_ui/page_form.rs)（`settings_error_field`
   兜底映射、`SaveFailure::respond_field`）、
-  [`src/limits.rs`](../../../../src/limits.rs)、
+  [`src/core/limits.rs`](../../../../src/core/limits.rs)、
   [`web/src/islands/settings-session.ts`](../../../../web/src/islands/settings-session.ts)、
   [`web/src/islands/settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)。
 
-- 设置页前端模块（A6a 拆分）：[`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)（挂载/help/选择控制器）、[`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)/[`global-settings-controller.ts`](../../../../web/src/islands/global-settings-controller.ts)（表单 wiring、保存、生命周期）、[`settings-session.ts`](../../../../web/src/islands/settings-session.ts)（会话状态/确认弹窗/服务端错误/保存编排）、[`settings-dom.ts`](../../../../web/src/islands/settings-dom.ts)（一次解析注入）、[`settings-fields.ts`](../../../../web/src/islands/settings-fields.ts)、[`settings-size.ts`](../../../../web/src/islands/settings-size.ts)、[`settings-validation.ts`](../../../../web/src/islands/settings-validation.ts)、[`settings-confirm.ts`](../../../../web/src/islands/settings-confirm.ts)、[`settings-session-lock.ts`](../../../../web/src/islands/settings-session-lock.ts)、[`settings-transport.ts`](../../../../web/src/islands/settings-transport.ts)、[`settings-errors.ts`](../../../../web/src/islands/settings-errors.ts)、[`settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、[`settings-help.ts`](../../../../web/src/islands/settings-help.ts)。
+- 设置页前端模块（A6a 拆分）：[`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)（挂载/help/选择控制器）、[`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)（组合入口：按 `#global-settings-form` 选择运行单元/全局配置并装配状态、对话框、保存与会话）、[`settings-config.ts`](../../../../web/src/islands/settings-config.ts)（`RUN_SETTINGS_CONFIG`/`GLOBAL_SETTINGS_CONFIG`、确认说明与 `settingsLinkCommand`）、[`settings-types.ts`](../../../../web/src/islands/settings-types.ts)/[`settings-state.ts`](../../../../web/src/islands/settings-state.ts)/[`settings-dialog.ts`](../../../../web/src/islands/settings-dialog.ts)/[`settings-pickers.ts`](../../../../web/src/islands/settings-pickers.ts)/[`settings-save.ts`](../../../../web/src/islands/settings-save.ts)/[`settings-events.ts`](../../../../web/src/islands/settings-events.ts)（类型、表单状态、确认/错误对话框、路径与根编辑器、保存编排、事件绑定）、[`settings-session.ts`](../../../../web/src/islands/settings-session.ts)（`showSessionEnded` 与会话生命周期）、[`settings-dom.ts`](../../../../web/src/islands/settings-dom.ts)（一次解析注入）、[`settings-fields.ts`](../../../../web/src/islands/settings-fields.ts)、[`settings-size.ts`](../../../../web/src/islands/settings-size.ts)、[`settings-validation.ts`](../../../../web/src/islands/settings-validation.ts)、[`settings-confirm.ts`](../../../../web/src/islands/settings-confirm.ts)、[`settings-session-lock.ts`](../../../../web/src/islands/settings-session-lock.ts)、[`settings-transport.ts`](../../../../web/src/islands/settings-transport.ts)、[`settings-errors.ts`](../../../../web/src/islands/settings-errors.ts)、[`settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、[`settings-help.ts`](../../../../web/src/islands/settings-help.ts)。
 
-## 已知边界
+## 行为边界
 
 - **已删除字段忽略**：旧表单或脚本仍提交 `html_port`/`safe`/`trusted`/`security_level` 或
   `no_search`/`search_*` 搜索字段时，服务端不会报错，也不会写入 `settings.toml`；
   `settings_error_field` 不再映射相关错误。SET-07 单元与集成均以真实 POST 携带这些键验证
   200 与不写回。
-- **TLS 绝对性差异（平台权威，接受边界）**：客户端 `isAbsPath` 接受 `C:\...`/`C:/...`；Unix 服务端用
-  `Path::is_absolute`，只接受 `/...`。提交 Windows 盘符会在服务端 400
-  「TLS 证书路径必须是服务器上的绝对路径」并在弹窗内定位；服务端也拒绝相对路径。不把 Windows
-  盘符规范化到 Unix 路径；服务端按运行平台判定并作为权威，Windows 上服务端接受盘符。
+- **平台路径规则统一**：服务端 `core::path_policy::is_server_absolute_path` 是唯一绝对路径规则（Unix 仅 `/…`；Windows 仅盘符/UNC 绝对路径，`Path::is_absolute`）；设置元数据 manifest 输出 `platform`（`unix`/`windows`），客户端按同一规则预校验，不再无条件接受 Windows 盘符。服务端仍为权威：提交非本平台绝对路径返回 400、对应 `field`（`tls_cert_path`/`tls_key_path`/`formatter_path_<command>`）并在弹窗内定位；不把跨平台路径规范化成另一平台路径。`plugins.toml` 加载层使用同一规则丢弃并诊断无效路径。
 - **双值冲突字段映射**：TLS 双值错误映射到 `tls_cert_path`/`tls_key_path`，可在弹窗内
   `定位到「TLS 证书」`/`定位到「TLS 私钥」`；全局页格式化器双值错误映射到
   `formatter_path_<command>`，同样可定位。
-- **客户端/服务端校验双份（接受边界）**：客户端预校验负责输入体验与提交前定位，服务端
+- **客户端/服务端校验双份（行为边界）**：客户端预校验负责输入体验与提交前定位，服务端
   `settings_from_form`/监听预检是权威校验；除共享 roots 规则外，两端不使用同一规则引擎，
   由本规范、SET-07 单元（服务端矩阵）与集成（客户端矩阵）的 parity 断言保持同步；新增/调整
   字段时需同时更新两端。
-- **全局 formatter 字段映射为文案模式兜底（接受边界）**：`settings_error_field` 对全局页
-  formatter 路径/双值/上传超限仍基于精确前缀/后缀文案模式（因全局保存错误当前只以消息串
-  传递）；行为已由单元/集成锁定，后续若把 formatter 校验改为结构化错误可移除这些模式。
-- **请求级错误不带字段（接受边界）**：早期 multipart 解析错误（不支持的格式化工具上传、TLS 文件不能超过 1 MB、表单格式/无法读取上传文件）、TLS 1 MB 上传 413（见 SET-10）、CSRF/Origin/会话过期/revision 缺失/保存/锁/重启失败等请求级错误不定位到单个表单控件，JSON `field` 为 `null`；可定位的字段/解析/校验错误均返回具体 `field`。
+- **全局 formatter 错误字段结构化**：全局页 formatter 路径/双值/上传超限与身份校验均返回结构化 `field`/`errors`（`formatter_path_<command>` 或 `format_max_upload_bytes_value`），确认弹窗可定位；请求级错误（缺 revision/revision 冲突/不可读配置/会话）`field` 为 `null`。
+- **请求级错误不带字段（行为边界）**：早期 multipart 解析错误（不支持的格式化工具上传、TLS 文件不能超过 1 MB、表单格式/无法读取上传文件）、TLS 1 MB 上传 413（见 SET-10）、CSRF/Origin/会话过期/revision 缺失/不可读或冲突/保存/锁/重启失败等请求级错误不定位到单个表单控件，JSON `field` 保持 `null`；可定位的字段/解析/校验错误均返回具体 `field`。
 - **0 字节文件**：客户端选中 0 字节文件时提示 `这个文件是空的，请重新选择。` 并留在路径态/
   不进入已选；服务端仍忽略空上传。
 - **host 校验依赖系统解析**：服务端只拒绝空/空白，再交给 `lookup_host` + 绑定；实测

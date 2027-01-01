@@ -1,4 +1,8 @@
 declare module '*.css';
+declare module '*.txt' {
+  const text: string;
+  export default text;
+}
 
 declare module 'prettier-plugin-ini';
 declare module 'prettier-plugin-properties';

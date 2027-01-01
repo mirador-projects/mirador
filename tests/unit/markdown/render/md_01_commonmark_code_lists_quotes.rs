@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use super::common::*;
-use mirador::render::{render_markdown, render_markdown_with_sourcepos};
-use mirador::server::app;
+use mirador::test_support::render::{render_markdown, render_markdown_with_sourcepos};
+use mirador::test_support::server::app;
 
 fn r(src: &str) -> String {
     render_markdown(src, "docs/a.md")

@@ -54,18 +54,25 @@ export const feature = {
       }
 
       // --- global link does not need a run unit ---
-      const linkRun = runCli(binary, ['settings-link', '--global'], env);
+      const linkRun = runCli(binary, ['settings-link', '--global', '--json'], env);
       t.eq('global settings-link exits 0 without any run unit', linkRun.status, 0);
-      const { link, expiryLine } = parseLinkOutput(linkRun.stdout);
+      const { link, expiresUnix, expiresLabel } = parseLinkOutput(linkRun.stdout);
       t.eq('global settings-link prints a 64-hex loopback link', GLOBAL_LINK_PATTERN.test(link), true, link);
       const url = new URL(link);
       const origin = url.origin;
       const token = url.searchParams.get('access');
+      const parseNow = Math.floor(Date.now() / 1000);
       t.eq(
-        'global link prints the 10-minute expiry hint',
-        /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}（10 分钟内有效，可重复打开；保存并重启后失效）$/.test(expiryLine),
+        'global link JSON reports a local expiry label',
+        /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(expiresLabel),
         true,
-        expiryLine,
+        expiresLabel,
+      );
+      t.eq(
+        'global link JSON expires_unix is about ten minutes away',
+        expiresUnix > parseNow + 590 && expiresUnix <= parseNow + 602,
+        true,
+        String(expiresUnix),
       );
       const linkRecord = await readLinkFile(linkFile);
       t.eq('global link file stores the token hash', linkRecord.fields.hash, sha256Hex(token));
@@ -172,7 +179,7 @@ export const feature = {
       const oldOrigin = origin;
       const oldCookie = cookie;
       const oldHash = linkRecord.fields.hash;
-      const relinkRun = runCli(binary, ['settings-link', '--global'], env);
+      const relinkRun = runCli(binary, ['settings-link', '--global', '--json'], env);
       t.eq('second global settings-link exits 0', relinkRun.status, 0);
       const newLink = parseLinkOutput(relinkRun.stdout).link;
       const newUrl = new URL(newLink);
@@ -205,7 +212,7 @@ export const feature = {
         configDir,
         noSettings: true,
       });
-      const unitLinkRun = runCli(binary, ['settings-link', 'unit-a'], env);
+      const unitLinkRun = runCli(binary, ['settings-link', 'unit-a', '--json'], env);
       t.eq('unit settings-link works alongside the global process', unitLinkRun.status, 0);
       const unitLink = parseLinkOutput(unitLinkRun.stdout).link;
       const unitOrigin = new URL(unitLink).origin;
@@ -245,7 +252,7 @@ export const feature = {
       t.eq('instances stays empty after global stops', JSON.parse(runCli(binary, ['instances', '--json'], env).stdout), []);
 
       // --- expired global link is rejected and removed; the session dies with it ---
-      const expiryRun = runCli(binary, ['settings-link', '--global'], env);
+      const expiryRun = runCli(binary, ['settings-link', '--global', '--json'], env);
       t.eq('global settings-link starts a fresh process for the expiry check', expiryRun.status, 0);
       const expiryLink = parseLinkOutput(expiryRun.stdout).link;
       const expiryOrigin = new URL(expiryLink).origin;
@@ -273,7 +280,7 @@ export const feature = {
       // --- LAN global settings page: --host 0.0.0.0 resolves to a local IPv4 ---
       const lanIPv4s = nonLoopbackIPv4s();
       t.eq('test host has a non-loopback IPv4 for the global LAN scenario', lanIPv4s.length > 0, true, JSON.stringify(lanIPv4s));
-      const lanRun = runCli(binary, ['settings-link', '--global', '--host', '0.0.0.0'], env);
+      const lanRun = runCli(binary, ['settings-link', '--global', '--host', '0.0.0.0', '--json'], env);
       t.eq('global settings-link --host 0.0.0.0 exits 0', lanRun.status, 0, lanRun.stderr);
       const lanLink = parseLinkOutput(lanRun.stdout).link;
       const lanUrl = new URL(lanLink);
@@ -308,7 +315,7 @@ export const feature = {
       // --- failure: a blocked ready path leaves no link, temp or lock behind ---
       const failedReady = settingsReadyPath(configDir, GLOBAL_SETTINGS_CODE);
       await mkdir(failedReady, { recursive: true });
-      const failedRun = runCli(binary, ['settings-link', '--global'], env);
+      const failedRun = runCli(binary, ['settings-link', '--global', '--json'], env);
       t.eq('global settings-link fails when the ready path is blocked', failedRun.status, 1);
       t.includes(
         'blocked global ready path reports the early child exit',

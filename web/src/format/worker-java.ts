@@ -2,14 +2,14 @@
  * Java Prettier worker: pinned prettier-plugin-java + tree-sitter WASM.
  * Kept in its own worker bundle so Java plugin upgrades cannot affect the core
  * Prettier worker or other language adapters. Like the core worker, every
- * candidate must pass the shared content-preservation gate; otherwise we keep
- * the original content and only apply conservative whitespace layout.
+ * candidate must pass the shared content-preservation gate; failure is
+ * structured (`parse`/`content`) and never falls back to conservative layout.
  */
 import * as prettier from 'prettier/standalone';
 import { preservesContent } from './content';
-import { conservativeFormat } from './conservative';
+import { isFormatFamily, type FormatFamily } from './families';
 import { prettierOptionCandidates } from './prettier-options';
-import { runFormatWorker } from './worker-runtime';
+import { FormatWorkerError, runFormatWorker } from './worker-runtime';
 
 function pluginOf(module: unknown): object {
   const value = module as { default?: object; parsers?: object };
@@ -37,10 +37,12 @@ async function javaPlugin(): Promise<object> {
   return loadedPlugin;
 }
 
-runFormatWorker(async (code, parser) => {
+runFormatWorker(async (code, family, parser) => {
+  if (!isFormatFamily(family)) throw new FormatWorkerError('unsupported');
+  const typedFamily: FormatFamily = family;
   const plugins: any[] = [await javaPlugin()];
-  let formatted = false;
-  for (const options of prettierOptionCandidates(code, parser)) {
+  let produced = false;
+  for (const options of prettierOptionCandidates(code, typedFamily, parser)) {
     let candidate: string;
     try {
       candidate = await prettier.format(code, {
@@ -51,9 +53,9 @@ runFormatWorker(async (code, parser) => {
     } catch {
       continue;
     }
-    formatted = true;
-    if (preservesContent(code, candidate, parser)) return candidate;
+    produced = true;
+    if (preservesContent(code, candidate, typedFamily)) return candidate;
   }
-  if (!formatted) throw new Error('prettier could not format this source');
-  return conservativeFormat(code, parser);
+  if (!produced) throw new FormatWorkerError('parse');
+  throw new FormatWorkerError('content');
 });

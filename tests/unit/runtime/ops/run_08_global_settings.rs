@@ -3,13 +3,15 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::instance::{
+use mirador::test_support::instance::{
     InstanceLocation, find_live_run_unit, list_live_instances, run_dir, settings_process_lock_path,
     settings_ready_path, settings_stop_path,
 };
-use mirador::plugin::PluginHost;
-use mirador::server::{AppState, GLOBAL_SETTINGS_CODE, global_settings_app};
-use mirador::settings_link::{LinkRecord, generate_at_path, link_path_in, load_active};
+use mirador::test_support::plugin::PluginHost;
+use mirador::test_support::server::{AppState, GLOBAL_SETTINGS_CODE, global_settings_app};
+use mirador::test_support::settings_link::{
+    LinkRecord, generate_at_path, link_path_in, load_active,
+};
 use tower::ServiceExt;
 
 use super::support::{runtime_settings, touch};
@@ -25,7 +27,8 @@ fn global_app(base: &std::path::Path) -> (Router, std::path::PathBuf) {
     let runtime = runtime_settings(base, base, GLOBAL_SETTINGS_CODE, location, lock_path);
     let state = AppState::new(base.to_path_buf(), 0)
         .with_runtime(runtime)
-        .with_plugins(Arc::new(PluginHost::builtins()));
+        .with_plugins(Arc::new(PluginHost::builtins()))
+        .with_isolated_archive_temp();
     (global_settings_app(state), link_path_in(&config_dir))
 }
 

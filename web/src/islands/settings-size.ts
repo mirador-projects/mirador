@@ -2,27 +2,15 @@
  * Size-field values for the standalone settings page.
  *
  * Size settings submit as three fields: a hidden combined value plus the
- * numeric `_value` and unit `_unit` controls the user edits. This module owns
- * the field list, display formatting and client-side validation so the session
- * only orchestrates them.
+ * numeric `_value` and unit `_unit` controls the user edits. The field list,
+ * labels and zero policy come from the server field metadata manifest; this
+ * module owns display formatting, combining and client-side size validation.
  */
-
-export const SIZE_FIELD_LABELS: Record<string, string> = {
-  max_preview: "预览上限",
-  export_max_bytes: "导出资源上限",
-  archive_max_bytes: "压缩包最大体积",
-  archive_max_extracted_bytes: "压缩包解压后总量上限",
-  archive_max_entry_bytes: "压缩包单条目大小上限",
-  archive_cache_bytes: "压缩包解压缓存上限",
-  folder_zip_max_bytes: "文件夹打包临时 zip 上限",
-  format_max_upload_bytes: "格式化器上传上限",
-  format_max_output_bytes: "格式化输出上限",
-};
-export const SIZE_FIELD_NAMES = Object.keys(SIZE_FIELD_LABELS);
-export const ZERO_ALLOWED_SIZE_FIELDS = new Set([
-  "max_preview",
-  "export_max_bytes",
-]);
+import {
+  fieldMeta,
+  readSettingsMetadata,
+  sizeFieldNames,
+} from "./settings-metadata";
 
 export interface SizeFieldElements {
   valueInput: HTMLInputElement | null;
@@ -57,7 +45,7 @@ export function combineSizeValue(
 }
 
 export function syncSizeInputs(form: HTMLFormElement | null): void {
-  for (const name of SIZE_FIELD_NAMES) {
+  for (const name of sizeFieldNames()) {
     const { hiddenInput } = sizeFieldElements(form, name);
     if (hiddenInput) hiddenInput.value = combineSizeValue(form, name);
   }
@@ -69,16 +57,19 @@ export function validateSizeField(
 ): string {
   const { valueInput, unitSelect } = sizeFieldElements(form, name);
   if (!valueInput) return "";
-  const label = SIZE_FIELD_LABELS[name] || name;
+  const meta = fieldMeta(readSettingsMetadata(), name);
+  if (!meta || meta.messageStyle !== "size") return "";
+  const label = meta.label;
+  const zeroAllowed = meta.zeroAllowed;
   const number = valueInput.value.trim();
   if (!number) return `${label}不能为空`;
   if (!/^[0-9]+$/.test(number)) {
-    return `${label}${ZERO_ALLOWED_SIZE_FIELDS.has(name) ? "必须是 0 或正整数" : "必须是正整数"}`;
+    return `${label}${zeroAllowed ? "必须是 0 或正整数" : "必须是正整数"}`;
   }
   const unit = unitSelect?.value || "B";
   if (!["B", "K", "M", "G"].includes(unit)) return `${label}单位无效`;
   if (number === "0") {
-    return ZERO_ALLOWED_SIZE_FIELDS.has(name) ? "" : `${label}必须大于 0`;
+    return zeroAllowed ? "" : `${label}必须大于 0`;
   }
   const multiplier =
     unit === "B"
@@ -99,10 +90,11 @@ export function validateSizeField(
 
 export function sizeBaseName(element: Element): string {
   const name = (element as HTMLInputElement | HTMLSelectElement).name || "";
+  const names = sizeFieldNames();
   for (const suffix of ["_value", "_unit"]) {
     if (name.endsWith(suffix)) {
       const base = name.slice(0, -suffix.length);
-      if (SIZE_FIELD_NAMES.includes(base)) return base;
+      if (names.includes(base)) return base;
     }
   }
   return "";

@@ -13,13 +13,13 @@ use std::path::Path;
 
 use axum::Router;
 use axum::http::StatusCode;
-use mirador::server::search::{HitKind, ScanHit};
-use mirador::server::{AppState, app};
+use mirador::test_support::server::search::{HitKind, ScanHit};
+use mirador::test_support::server::{AppState, app};
 
 use crate::common::*;
 
 fn app_for(root: &Path) -> Router {
-    app(AppState::new(canonical(root), 0))
+    app(AppState::new(canonical(root), 0).with_isolated_archive_temp())
 }
 
 fn search_uri(query: &str) -> String {

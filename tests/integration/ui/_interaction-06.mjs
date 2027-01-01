@@ -189,9 +189,9 @@ export async function run(t, ctx) {
       await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'false'`, 2000);
       await mouseClick(page, 1000, 500);
       const outsideClosed = await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true'`, 2000);
-      const outsideFocus = await page.evaluate(`document.activeElement === document.body`);
+      const outsideFocus = await page.evaluate(`document.activeElement?.id === 'nav-toggle'`);
       t.eq('outside click closes the navigation overlay', outsideClosed, true);
-      t.eq('outside click does not restore focus to the toggle (recorded behavior)', outsideFocus, true);
+      t.eq('outside click returns focus to the navigation toggle (unified focus policy)', outsideFocus, true);
 
       await click(page, '#nav-toggle');
       await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'false'`, 2000);
@@ -298,13 +298,13 @@ export async function run(t, ctx) {
       const infoClosedState = await page.evaluate(`({ menuOpen: document.querySelector('.island-meta-menu')?.dataset.menuOpen, bodyHidden: document.querySelector('.island-meta-menu .meta-panel-body')?.hidden === true })`);
       t.eq('closed info menu keeps its explicit state and visible body slot', [infoClosedState.menuOpen, infoClosedState.bodyHidden], ['false', false]);
 
-      // Escape while focus sits inside the panel: focus falls back to body.
+      // Escape while focus sits inside the panel: focus returns to the trigger.
       await click(page, '.island-more .more-btn');
       await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
       await page.evaluate(`document.querySelector('.island-more .more-panel #find-open').focus()`);
       await press(page, 'Escape');
-      const focusLost = await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true && document.activeElement === document.body`, 1500);
-      t.eq('Escape with focus inside the more panel closes it without restoring a trigger (recorded)', focusLost, true);
+      const focusRestored = await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true && document.activeElement?.matches('.island-more .more-btn') === true`, 1500);
+      t.eq('Escape with focus inside the more panel closes it and restores focus to its trigger', focusRestored, true);
 
       await click(page, '.island-more .more-btn');
       await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
@@ -346,21 +346,26 @@ export async function run(t, ctx) {
       // flashDone locks export buttons for 500ms after completion.
       await page.waitFor(`(() => { const btn = document.querySelector('.island-more #export-png'); return btn && !btn.disabled && !btn.classList.contains('is-done'); })()`, 2500);
 
-      // Recorded default: completing export clicks a body-level download anchor,
-      // which the shared dismiss stack treats as an outside click.
+      // Completing the export clicks a body-level download anchor; the shared
+      // download helper stops propagation so the dismiss stack does not treat
+      // it as an outside click and the menu stays open.
       await click(page, '.island-more .more-btn');
       await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
       await click(page, '.island-more .more-panel #export-png');
-      const autoClosed = await page.waitFor(`(() => { const btn = document.querySelector('.island-more .more-panel #export-png'); return !!btn && btn.classList.contains('is-done') && document.querySelector('.island-more .more-panel')?.hidden === true; })()`, 8000);
-      t.eq('without interception the synthetic download click closes the more menu when export completes (recorded)', autoClosed, true);
+      const stayedOpen = await page.waitFor(`(() => { const btn = document.querySelector('.island-more .more-panel #export-png'); return !!btn && btn.classList.contains('is-done') && document.querySelector('.island-more .more-panel')?.hidden === false; })()`, 8000);
+      t.eq('synthetic download anchor no longer closes the more menu when export completes', stayedOpen, true);
+      await press(page, 'Escape');
+      t.eq('Escape closes the more menu after export completes and restores focus to its trigger', await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true && document.activeElement?.matches('.island-more .more-btn') === true`, 2000), true);
 
       // Outside click and resize round-trip.
       await click(page, '.island-more .more-btn');
       await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
       await mouseClick(page, 320, 500);
       t.eq('outside click closes the more menu', await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true`, 1500), true);
+      const outsideMenuFocus = await page.evaluate(`document.activeElement?.matches('.island-more .more-btn') === true`);
       const outsideMenuClosed = await page.evaluate(`({ menuOpen: document.querySelector('.island-more')?.dataset.menuOpen, aria: document.querySelector('.island-more .more-btn')?.getAttribute('aria-expanded'), bodyHidden: document.querySelector('.island-more .page-actions')?.hidden === true })`);
       t.eq('outside click leaves the menu explicitly closed with the body slot intact', [outsideMenuClosed.menuOpen, outsideMenuClosed.aria, outsideMenuClosed.bodyHidden], ['false', 'false', false]);
+      t.eq('outside click returns focus to the more menu trigger', outsideMenuFocus, true);
 
       await click(page, '.island-more .more-btn');
       await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);

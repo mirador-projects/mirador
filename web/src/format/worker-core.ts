@@ -3,13 +3,11 @@
  * plugins for web, docs and config formats. Built independently from language
  * plugins such as Java so one adapter can be upgraded without touching others.
  *
- * Every candidate produced here must pass the shared content-preservation gate
- * (`preservesContent`): formatting may change whitespace, plus the per-family
- * equivalences declared in `equivalence.ts` (currently only semantically inert
- * JS/TS trailing commas before a closing bracket). Candidates that add
- * semicolons, change quotes, reflow comments or change other tokens are
- * rejected; if no Prettier candidate passes we fall back to the conservative
- * whitespace-only layout, or keep the original bytes.
+ * The lexical `family` arrives with the request (never inferred from the
+ * parser). Every candidate goes through the shared content-preservation gate;
+ * the first passing candidate is returned. Failure is structured: `parse` when
+ * Prettier produced nothing, `content` when candidates were produced but all
+ * rewritten content. There is no conservative fallback.
  */
 import * as prettier from 'prettier/standalone';
 import * as pluginBabel from 'prettier/plugins/babel';
@@ -25,9 +23,9 @@ import * as pluginXml from '@prettier/plugin-xml';
 import * as pluginIni from 'prettier-plugin-ini';
 import * as pluginProperties from 'prettier-plugin-properties';
 import { preservesContent } from './content';
-import { conservativeFormat } from './conservative';
+import { isFormatFamily, type FormatFamily } from './families';
 import { prettierOptionCandidates } from './prettier-options';
-import { runFormatWorker } from './worker-runtime';
+import { FormatWorkerError, runFormatWorker } from './worker-runtime';
 
 function pluginOf(module: unknown): object {
   const value = module as { default?: object; parsers?: object };
@@ -69,16 +67,18 @@ async function prettierCandidate(
   }
 }
 
-runFormatWorker(async (code, parser) => {
-  let formatted = false;
-  for (const options of prettierOptionCandidates(code, parser)) {
+runFormatWorker(async (code, family, parser) => {
+  if (!isFormatFamily(family)) throw new FormatWorkerError('unsupported');
+  const typedFamily: FormatFamily = family;
+  let produced = false;
+  for (const options of prettierOptionCandidates(code, typedFamily, parser)) {
     const candidate = await prettierCandidate(code, parser, options);
     if (candidate == null) continue;
-    formatted = true;
-    if (preservesContent(code, candidate, parser)) return candidate;
+    produced = true;
+    if (preservesContent(code, candidate, typedFamily)) return candidate;
   }
-  // Prettier 解析失败（语法错误等）时保留原有“格式化失败”提示，不把原文冒充成
-  // 格式化结果；只有确实产出过候选（但都改写了内容）才走保守排版。
-  if (!formatted) throw new Error('prettier could not format this source');
-  return conservativeFormat(code, parser);
+  // Prettier parse failure (syntax error, ...) keeps the existing failure copy;
+  // only candidates that were produced but all rejected are a content failure.
+  if (!produced) throw new FormatWorkerError('parse');
+  throw new FormatWorkerError('content');
 });

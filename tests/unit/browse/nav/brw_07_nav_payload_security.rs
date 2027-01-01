@@ -3,7 +3,7 @@
 use crate::common::*;
 use axum::http::StatusCode;
 #[cfg(unix)]
-use mirador::server::AppState;
+use mirador::test_support::server::AppState;
 
 #[path = "../../../support/plugin_host.rs"]
 mod plugin_host;
@@ -425,7 +425,7 @@ async fn lazy_dir_accepts_hidden_skipped_dirs_and_rejects_traversal_and_symlinks
     {
         let link_root = fixture.dir_path().join("root-link");
         std::os::unix::fs::symlink(fixture.root(), &link_root).unwrap();
-        let raw_state = AppState::new(link_root, 0);
+        let raw_state = AppState::new(link_root, 0).with_isolated_archive_temp();
         let raw_app = router(raw_state);
         let reply = get(&raw_app, "/_nav?__mirador=nav&dir=alpha").await;
         assert_eq!(reply.status, StatusCode::FORBIDDEN, "{}", reply.text());

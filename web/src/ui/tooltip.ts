@@ -1,19 +1,19 @@
 /**
- * Shared body-level floating tooltip.
+ * Shared body-level floating tooltip (decorative).
  *
- * Extracted from the root-selection page tooltip (UI-13) so the topbar title
- * (UI-01) can reuse the same portal, viewport clamping, hover/focus gating,
- * touch guard, Escape/scroll/resize dismissal and reduced-motion handling.
- * The portal lives on `document.body`, outside any overflowing card or bar,
- * and is decorative (`aria-hidden`), so it never joins an accessible name.
- *
- * Two placement modes:
- * - `above`: centered over the anchor, flips below when the viewport top is too
- *   tight, then clamps to the viewport (root cards).
- * - `below`: centered below the anchor, optionally against the bottom edge of
- *   its closest container (topbar title: below the bar, not inside it), then
- *   clamped to the viewport.
+ * Placement, viewport clamping/flipping, the 170 ms hide grace, single-active
+ * help coordination, selection protection, dismiss-layer handling and the
+ * touch guard live in `./help-surface`; this module keeps the portal, hover/
+ * focus/touch event semantics and reduced-motion hover-lift behaviour used by
+ * the root-selection page (UI-13) and the topbar title (UI-01).
  */
+import {
+  activateHelpSurface, deactivateHelpSurface, hasSelectionInside, isTouchGuarded,
+  noteTouchDown, openHelpLayer, placeFloatingTooltip, scheduleHelpHide,
+  type HelpSurfaceHandle,
+} from './help-surface';
+import { DATA_ATTRS } from '../contracts/dom';
+
 export type TooltipSide = 'above' | 'below';
 export type TooltipSource = 'hover' | 'focus';
 
@@ -33,33 +33,26 @@ export interface FloatingTooltipConfig {
   widthVar?: string;
   /** Match a translated hover state of the anchor (root cards lift by 3px). */
   hoverLift?: number;
-  /**
-   * For `below`: anchor the bubble to this closest container's bottom edge
-   * instead of the target's bottom edge.
-   */
+  /** For `below`: anchor the bubble to this closest container's bottom edge. */
   belowContainer?: string;
-  /** Window after a touch pointerdown during which tooltips stay hidden. */
-  touchGuardMs?: number;
 }
-
-const DEFAULT_TOUCH_GUARD_MS = 700;
 
 export class FloatingTooltip {
   readonly element: HTMLDivElement;
   private readonly config: FloatingTooltipConfig;
   private readonly hoverMedia: MediaQueryList;
   private readonly reducedMotion: MediaQueryList;
-  private readonly touchGuardMs: number;
+  private readonly handle: HelpSurfaceHandle;
   private active: HTMLElement | null = null;
   private activeBy: TooltipSource | null = null;
-  private lastTouchAt = -Infinity;
+  private offLayer: (() => void) | null = null;
   private disposed = false;
 
   constructor(config: FloatingTooltipConfig) {
     this.config = config;
     this.hoverMedia = window.matchMedia(config.hoverQuery);
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-    this.touchGuardMs = config.touchGuardMs ?? DEFAULT_TOUCH_GUARD_MS;
+    this.handle = { id: `floating-tooltip:${config.id}`, close: () => this.hide() };
     const tooltip = document.createElement('div');
     tooltip.className = config.className;
     tooltip.id = config.id;
@@ -78,12 +71,29 @@ export class FloatingTooltip {
   }
 
   hide(): void {
+    this.offLayer?.();
+    this.offLayer = null;
+    deactivateHelpSurface(this.handle);
     if (this.element.hidden && this.active === null) return;
     this.element.hidden = true;
     this.element.textContent = '';
-    this.element.removeAttribute('data-placement');
+    this.element.removeAttribute(DATA_ATTRS.placement);
     this.active = null;
     this.activeBy = null;
+  }
+
+  private scheduleHide(): void {
+    if (this.disposed || !this.active) return;
+    scheduleHelpHide(this.handle, () => this.hideIfIdle());
+  }
+
+  private hideIfIdle(): void {
+    const anchor = this.active;
+    if (!anchor) return;
+    if (hasSelectionInside([anchor])) return;
+    if (this.activeBy === 'hover' && anchor.matches(':hover')) return;
+    if (this.activeBy === 'focus' && document.activeElement === anchor) return;
+    this.hide();
   }
 
   show(anchor: HTMLElement, text: string, source: TooltipSource = 'hover'): void {
@@ -92,59 +102,27 @@ export class FloatingTooltip {
     this.active = anchor;
     this.activeBy = source;
     this.element.textContent = text;
-    if (this.config.widthVar) {
-      this.element.style.setProperty(
-        this.config.widthVar,
-        `${Math.round(anchor.getBoundingClientRect().width)}px`,
-      );
-    }
     this.element.hidden = false;
-    this.place(anchor, source);
-  }
-
-  private place(anchor: HTMLElement, source: TooltipSource): void {
-    const anchorRect = anchor.getBoundingClientRect();
-    const tipRect = this.element.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-    const { gap, margin } = this.config;
-    let left = anchorRect.left + anchorRect.width / 2 - tipRect.width / 2;
-    const maxLeft = Math.max(margin, viewportWidth - tipRect.width - margin);
-    left = Math.min(Math.max(left, margin), maxLeft);
-    const maxTop = Math.max(margin, viewportHeight - tipRect.height - margin);
-    let top = margin;
-    let placement: 'top' | 'bottom' = 'bottom';
-    if (this.config.side === 'above') {
-      const lift =
-        source === 'hover' && !this.reducedMotion.matches ? (this.config.hoverLift ?? 0) : 0;
-      const anchorTop = anchorRect.top - lift;
-      const anchorBottom = anchorRect.bottom - lift;
-      const above = anchorTop - gap - tipRect.height;
-      const below = anchorBottom + gap;
-      const fitsAbove = above >= margin;
-      const fitsBelow = below + tipRect.height <= viewportHeight - margin;
-      top = above;
-      placement = 'top';
-      if (!fitsAbove && fitsBelow) {
-        top = below;
-        placement = 'bottom';
-      } else if (!fitsAbove && !fitsBelow) {
-        // Neither side fits: use the roomier side, then clamp to the viewport.
-        placement = anchorTop > viewportHeight - anchorBottom ? 'top' : 'bottom';
-        top = placement === 'top' ? above : below;
-      }
-    } else {
-      const container = this.config.belowContainer
-        ? anchor.closest<HTMLElement>(this.config.belowContainer)
-        : null;
-      const base = container ? container.getBoundingClientRect().bottom : anchorRect.bottom;
-      top = Math.max(anchorRect.bottom, base) + gap;
-      placement = 'bottom';
+    activateHelpSurface(this.handle);
+    placeFloatingTooltip({
+      anchor,
+      panel: this.element,
+      side: this.config.side,
+      gap: this.config.gap,
+      margin: this.config.margin,
+      widthVar: this.config.widthVar,
+      hoverLift: this.config.hoverLift,
+      belowContainer: this.config.belowContainer,
+      source,
+      reducedMotion: this.reducedMotion.matches,
+    });
+    if (!this.offLayer) {
+      this.offLayer = openHelpLayer({
+        id: `floating-tooltip-layer:${this.config.id}`,
+        nodes: () => [this.active, this.element],
+        onDismiss: () => this.hide(),
+      });
     }
-    top = Math.min(Math.max(top, margin), maxTop);
-    this.element.style.left = `${Math.round(left)}px`;
-    this.element.style.top = `${Math.round(top)}px`;
-    this.element.dataset.placement = placement;
   }
 
   /** Escape closes the tip; a top layer owns it first when it already handled the key. */
@@ -158,31 +136,29 @@ export class FloatingTooltip {
   }
 
   onPointerEnter(anchor: HTMLElement, event: PointerEvent, text: string): void {
-    if (event.pointerType === 'touch' || Date.now() - this.lastTouchAt < this.touchGuardMs) {
-      return;
-    }
+    if (event.pointerType === 'touch' || isTouchGuarded()) return;
     this.show(anchor, text, 'hover');
   }
 
   onPointerLeave(anchor: HTMLElement, event: PointerEvent): void {
     if (event.pointerType === 'touch') return;
-    if (this.active === anchor && this.activeBy === 'hover') this.hide();
+    if (this.active === anchor && this.activeBy === 'hover') this.scheduleHide();
   }
 
   onFocus(anchor: HTMLElement, text: string): void {
     // A tap focuses the link on hybrid devices; touch never shows a tooltip.
-    if (Date.now() - this.lastTouchAt < this.touchGuardMs) return;
+    if (isTouchGuarded()) return;
     if (this.active === anchor && this.activeBy === 'hover') return;
     this.show(anchor, text, 'focus');
   }
 
   onBlur(anchor: HTMLElement): void {
-    if (this.active === anchor && this.activeBy === 'focus') this.hide();
+    if (this.active === anchor && this.activeBy === 'focus') this.scheduleHide();
   }
 
   onPointerDown(event: PointerEvent): void {
+    noteTouchDown(event);
     if (event.pointerType !== 'touch') return;
-    this.lastTouchAt = Date.now();
     this.hide();
   }
 
@@ -198,6 +174,7 @@ export class FloatingTooltip {
     if (this.disposed) return;
     this.disposed = true;
     this.hoverMedia.removeEventListener('change', this.onMediaChange);
+    this.hide();
     this.element.remove();
   }
 }

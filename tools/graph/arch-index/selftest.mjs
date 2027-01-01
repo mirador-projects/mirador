@@ -98,7 +98,7 @@ check('feature BRW-10 无 MISS 产物', !/\bMISS\b/.test(ft));
 const featureJsonRes = runNode(['tools/graph/arch-index/query.mjs', 'feature', 'BRW-10', '--json']);
 const featureJson = parseJsonResult(featureJsonRes, 'feature BRW-10 --json');
 if (featureJson) {
-  check('BRW-10 规范提及含 src/server/search.rs', featureJson.mentionedSourcePaths.includes('src/server/search.rs'));
+  check('BRW-10 规范提及含 src/http/search/mod.rs', featureJson.mentionedSourcePaths.includes('src/http/search/mod.rs'));
   check('BRW-10 规范提及含 web/src/global-search/index.ts', featureJson.mentionedSourcePaths.includes('web/src/global-search/index.ts'));
   check('BRW-10 四件套产物齐全', ['spec', 'fixture_readme', 'fixture_root', 'unit_source', 'integration'].every((kind) => featureJson.artifacts.some((artifact) => artifact.kind === kind && artifact.exists)));
 }
@@ -111,11 +111,11 @@ function sourceMatches(args, label) {
   const data = parseJsonResult(jsonRes, label + ' JSON');
   return { text: textRes.stdout || '', data };
 }
-const searchSource = sourceMatches(['source', 'src/server/search.rs'], 'source src/server/search.rs');
+const searchSource = sourceMatches(['source', 'src/http/search/mod.rs'], 'source src/http/search/mod.rs');
 if (searchSource.data) {
   const ids = searchSource.data.matches.map((match) => match.id);
   for (const id of ['BRW-10', 'BRW-11', 'BRW-12']) {
-    check('source src/server/search.rs 列出 ' + id, ids.includes(id), 'ids=' + ids.join(','));
+    check('source src/http/search/mod.rs 列出 ' + id, ids.includes(id), 'ids=' + ids.join(','));
     const match = searchSource.data.matches.find((item) => item.id === id);
     if (match) {
       check(id + ' source 匹配四件套路径存在', Boolean(match.spec && match.fixture && match.unitSource && match.integration));
@@ -129,7 +129,7 @@ if (indexSource.data) {
   const ids = indexSource.data.matches.map((match) => match.id);
   for (const id of ['BRW-04', 'BRW-10', 'BRW-11', 'BRW-12']) check('source web/src/global-search/index.ts 列出 ' + id, ids.includes(id), 'ids=' + ids.join(','));
 }
-const impactSource = sourceMatches(['impact', 'src/server/search.rs'], 'impact src/server/search.rs');
+const impactSource = sourceMatches(['impact', 'src/http/search/mod.rs'], 'impact src/http/search/mod.rs');
 if (impactSource.data && searchSource.data) {
   check('impact 与 source 结果一致', JSON.stringify(impactSource.data.matches.map((m) => m.id)) === JSON.stringify(searchSource.data.matches.map((m) => m.id)));
 }
@@ -162,7 +162,7 @@ if (cssFilesJson) {
   const rgAvailable = spawnSync('rg', ['--version'], { encoding: 'utf8' }).status === 0;
   check('字面匹配使用本机 rg', cssFilesJson.scan.matcher === 'rg' || !rgAvailable, 'matcher=' + cssFilesJson.scan.matcher);
   check('动态拼接边界线索已列出', Array.isArray(cssFilesJson.dynamicSites) && cssFilesJson.dynamicSites.length > 0);
-  check('动态线索含 el() 模板拼接', cssFilesJson.dynamicSites.some((site) => site.file === 'web/src/global-search/view.ts' && site.text.includes("el('div'")), JSON.stringify(cssFilesJson.dynamicSites.slice(0, 3)));
+  check('动态线索含 el() 模板拼接', cssFilesJson.dynamicSites.some((site) => site.file === 'web/src/global-search/view/rows.ts' && site.text.includes("el('a'")), JSON.stringify(cssFilesJson.dynamicSites.slice(0, 3)));
   check('动态拼接边界提示存在', typeof cssFilesJson.boundary.note === 'string' && cssFilesJson.boundary.note.includes('字面匹配边界'));
 }
 
@@ -171,10 +171,10 @@ if (classJson) {
   check('gs-flat-row 被识别为类选择器', classJson.kind === 'class');
   check('gs-flat-row 定义在 search.css', classJson.definitions.length > 0 && classJson.definitions.every((def) => def.file === 'web/src/styles/search.css'));
   check('gs-flat-row 每个定义行都确实含该类选择器', classJson.definitions.every((def) => lineAt(def.file, def.line).includes('.gs-flat-row')), JSON.stringify(classJson.definitions.slice(0, 2)));
-  check('gs-flat-row 使用点含 web/src/global-search/view.ts', classJson.usages.some((usage) => usage.file === 'web/src/global-search/view.ts' && lineAt(usage.file, usage.line).includes('gs-flat-row')));
+  check('gs-flat-row 使用点含 web/src/global-search/view/rows.ts', classJson.usages.some((usage) => usage.file === 'web/src/global-search/view/rows.ts' && lineAt(usage.file, usage.line).includes('gs-flat-row')));
   check('gs-flat-row 字面使用全部可核对', classJson.usages.every((usage) => lineAt(usage.file, usage.line).includes('gs-flat-row')));
   const classText = runNode(['tools/graph/arch-index/css-map.mjs', 'usages', 'gs-flat-row']);
-  check('usages gs-flat-row 文本输出定义与使用', classText.status === 0 && (classText.stdout || '').includes('web/src/styles/search.css:') && (classText.stdout || '').includes('web/src/global-search/view.ts:'));
+  check('usages gs-flat-row 文本输出定义与使用', classText.status === 0 && (classText.stdout || '').includes('web/src/styles/search.css:') && (classText.stdout || '').includes('web/src/global-search/view/rows.ts:'));
 }
 
 const varJson = parseJsonResult(runNode(['tools/graph/arch-index/css-map.mjs', 'usages', '--gs-flat-row-h', '--json']), 'usages --gs-flat-row-h --json');
@@ -182,14 +182,14 @@ if (varJson) {
   check('--gs-flat-row-h 被识别为变量', varJson.kind === 'variable');
   check('--gs-flat-row-h 定义在 search.css（44px/48px 两处）', varJson.definitions.length >= 2 && varJson.definitions.every((def) => def.file === 'web/src/styles/search.css' && lineAt(def.file, def.line).includes('--gs-flat-row-h:')));
   check('--gs-flat-row-h CSS var() 引用被收录', varJson.usages.some((usage) => usage.via === 'css' && usage.file === 'web/src/styles/search.css' && lineAt(usage.file, usage.line).includes('var(--gs-flat-row-h)')));
-  const viewUsage = varJson.usages.filter((usage) => usage.file === 'web/src/global-search/view.ts');
-  check('--gs-flat-row-h 在 view.ts 有源码字面使用', viewUsage.length > 0 && viewUsage.every((usage) => lineAt(usage.file, usage.line).includes('--gs-flat-row-h')));
-  const viewLines = readRel('web/src/global-search/view.ts').split(/\r?\n/);
+  const viewUsage = varJson.usages.filter((usage) => usage.file === 'web/src/global-search/view/rows.ts');
+  check('--gs-flat-row-h 在 view/rows.ts 有源码字面使用', viewUsage.length > 0 && viewUsage.every((usage) => lineAt(usage.file, usage.line).includes('--gs-flat-row-h')));
+  const viewLines = readRel('web/src/global-search/view/rows.ts').split(/\r?\n/);
   const commentLines = [];
   viewLines.forEach((line, index) => {
     if (line.includes('--gs-flat-row-h') && /^\s*(?:\/\*|\*|\/\/)/.test(line)) commentLines.push(index + 1);
   });
-  const usedViewLines = new Set(varJson.usages.filter((usage) => usage.file === 'web/src/global-search/view.ts').map((usage) => usage.line));
+  const usedViewLines = new Set(varJson.usages.filter((usage) => usage.file === 'web/src/global-search/view/rows.ts').map((usage) => usage.line));
   check('--gs-flat-row-h 注释行未计入使用', commentLines.every((line) => !usedViewLines.has(line)) && viewUsage.every((usage) => !/^\s*(?:\/\*|\*|\/\/)/.test(usage.text)), 'commentLines=' + commentLines.join(',') + ' used=' + [...usedViewLines].join(','));
   check('--* 变量未被误当 class', classJson && !classJson.definitions.some((def) => lineAt(def.file, def.line).includes('--gs-flat-row-h')));
 }

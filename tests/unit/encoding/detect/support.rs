@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime};
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::server::{AppState, app};
+use mirador::test_support::server::{AppState, app};
 use tower::ServiceExt as _;
 
 pub(super) fn write_file(root: &Path, rel: &str, bytes: &[u8]) {
@@ -22,7 +22,7 @@ pub(super) fn canonical(root: &Path) -> std::path::PathBuf {
 }
 
 fn state(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(canonical(root), max_preview)
+    AppState::new(canonical(root), max_preview).with_isolated_archive_temp()
 }
 
 pub(super) fn main_app(root: &Path, max_preview: u64) -> Router {

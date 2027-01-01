@@ -6,12 +6,12 @@
 ## 夹具内容
 
 `root/` 包含 `demo.rs`（普通多行源码）、`slow.rs`（含 `// SLOW` 标记，假 rustfmt 延迟响应以观察 180ms 加载层）、
-`fail.rs`（含 `// FAIL` 标记，假 rustfmt 失败以验证失败弹窗与重试）、
-`notes.md`（PATH biome + Prettier 候选入口）与 `plain.txt`（无 provider）。
+`fail.rs`（含 `// FAIL` 标记，假 rustfmt 失败以验证失败弹窗与重试）、`demo.py`（普通缩进的 Python 源码）、
+`dedent.py`（假 ruff 去掉行首缩进以验证 Python 缩进敏感内容门拒绝）、`notes.md`（PATH biome + Prettier 候选入口）与 `plain.txt`（无 provider）。
 
 大文件不写入仓库：PLG-06 集成场景（`tests/integration/plugins/_format-06-large.mjs`）在运行时于临时 root 生成真实大 Rust 源，并用本机/CI Rust 工具链自带的真实
-`rustfmt` 端到端格式化（`PATH` 指向真实 rustfmt，`.rs` 只匹配 `system-rustfmt`）。假 `rustfmt`、假 `biome`、manifest 与临时设置由
-集成场景生成，只服务 `SLOW`/`FAIL`/`demo`（`notes` 走假 `biome` + Prettier 候选）等小文件场景，不参与大文件用例。
+`rustfmt` 端到端格式化（`PATH` 指向真实 rustfmt，`.rs` 只匹配 `system-rustfmt`）。假 `rustfmt`、假 `biome`、假 `ruff`、manifest 与临时设置由
+集成场景生成，只服务 `SLOW`/`FAIL`/`demo`/`dedent`/`notes` 等小文件场景，不参与大文件用例。
 
 ## 运行时大文件（真实数据，非空行填充）
 
@@ -27,16 +27,22 @@
 - 变化范围：`/_format` 直调断言输出中与输入完全不同的行 >5000、规范化后的 `ITEM_*` 行恰为 5400 条、中间条目
   `ITEM_2700` 已重排；格式化视图 DOM 同样验证中段/末段规范化内容，原文视图与切回后仍保留未格式化的
   `pub   const   ITEM_5400 : &str =` 原文，证明格式化作用于整份文件而不只是第一行。
+- 大视图锚点：格式化视图为 5408 行全部预生成 gutter `<a id="L<n>" href="#L<n>">`（首块 `L1`…`L500`、`data-gutter-ready="1"`）；
+  设置 `#L2700` 后 `L2700` 获得 `.target`、分块 `data-start=2501` 出现 `.source-target-line`；切回原文后同一 hash 由原文分块行定位重新解析，
+  `L2700` target 与覆盖层回到原文视图。
 
 ## 覆盖分支
 
 - 无 provider：不显示格式化按钮与“缺少格式化器”提示；轻量源码（`data-source-lite="1"`）无格式化/查找入口。
-- 有 provider：按钮、`data-format-*` 属性、原文/格式化视图切换、缓存不重复请求、按钮 busy、锚点/查找/minimap 与 `mirador:source-format-change`。
+- 有 provider：按钮、`data-format-*` 属性（含 `data-format-family` 与候选 `family`）、原文/格式化视图切换、缓存不重复请求、按钮 busy、锚点/查找/minimap 与 `mirador:source-format-change`。
 - 加载层：180ms 延迟防闪，慢任务显示“正在格式化…”与默认未聚焦的「取消」；取消 Worker/系统工具后静默恢复并可重试，系统工具取消会结束服务端外部进程（集成在临时 root 生成 `cancel.rs` 与带完成标记的假 rustfmt 验证）；大结果 >256K 字符或 >5000 行按 500 行分块。
-- 大结果：真实大 Rust 源经真实 `rustfmt` 输出 >256KiB 且 >5000 行，源码页暴露 `system-rustfmt` 与「格式化」按钮；
-  点击后出现 `.source-format-view.source-chunked`，500 行/块、首块 gutter 500 行、完整结束标记与真实内容、
-  `data-source-formatted="1"`、无加载遮罩闪现、minimap 刷新、切回原文正常；`/_format` 直调同时断言两个阈值，
-  并验证 5400 条代码行整体重排（不是只改首行）。
-- 失败：弹窗保留原文、不显示原始 stderr、焦点回到按钮、可重试；系统工具与 Prettier 候选都始终可用。
+- 大结果：真实大 Rust 源经真实 `rustfmt` 输出 >256KiB 且 >5000 行，源码页暴露 `system-rustfmt`（`family=rust`）与「格式化」按钮；
+  点击后出现 `.source-format-view.source-chunked`，500 行/块、首块 gutter 500 个锚点、全部格式化行均有锚点、完整结束标记与真实内容、
+  `data-source-formatted="1"`、无加载遮罩闪现、minimap 刷新、`#L2700` 目标在格式化视图与切回原文后都可定位、切回原文正常；
+  `/_format` 直调同时断言两个阈值，并验证 5400 条代码行整体重排（不是只改首行）。
+- Python 缩进敏感：`demo.py` 经假 ruff 保持缩进并成功显示格式化视图（输出与原文一致）；`dedent.py` 假 ruff 去掉缩进后被内容门拒绝，
+  弹窗描述为「格式化结果会改写文件内容，已保留原文。」、只有「确定」且聚焦 keep、无格式化视图、原文与缩进不变。
+- 失败：弹窗只提供「确定」（无「简单格式化」/保守动作）、保留原文、不显示原始 stderr、焦点回到按钮、可重试；失败不缓存。
+- 系统与 Prettier 候选并存时系统候选优先，均携带服务端给出的 `family`。
 
-找不到真实 `rustfmt` 时该用例显式失败并提示安装 Rust 工具链的 `rustfmt`，不会静默跳过或退回假工具。
+找不到真实 `rustfmt` 时该用例显式失败并提示安装 Rust 工具链的 `rustfmt`，不会静默跳过或退回假工具。Python 场景依赖服务端输出 `family=python` 与 `system-ruff` 候选（契约见 PLG-05）。

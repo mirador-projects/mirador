@@ -77,14 +77,14 @@ export async function runUi05(t, ctx) {
         geometry.inlineLinks === 7 && geometry.slotSummary === '本页目录（7）', true, JSON.stringify({ inlineLinks: geometry.inlineLinks, summary: geometry.slotSummary }));
 
       // Real click on an island link scrolls under the sticky head, keeps the
-      // active target and deliberately does not update location.hash.
+      // active target and writes the heading hash so the URL is deep-linkable.
       await realClick(page, '#toc-island .toc-link[data-target="section-b"]');
       await waitUntil(page, `document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'section-b'`, { timeout: 2500 });
       const clicked = await cardScroll(page);
       const clickedTop = await targetOffset(page, 'section-b');
-      t.eq('UI-05 island click scrolls to the heading offset and keeps hash empty (current behavior)',
+      t.eq('UI-05 island click scrolls to the heading offset and writes the heading hash',
         clicked.scrollTop > 0 && near(clickedTop, clicked.headHeight + 20, 4)
-        && await page.evaluate(`location.hash === '' && !location.href.includes('#')`), true,
+        && await page.evaluate(`location.hash === '#section-b'`), true,
         JSON.stringify({ clicked, clickedTop, hash: await page.evaluate(`location.hash`) }));
 
       await page.evaluate(`document.querySelector('#toc-island .toc-link[data-target="section-a"]').focus()`);
@@ -92,9 +92,33 @@ export async function runUi05(t, ctx) {
       await waitUntil(page, `document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'section-a'`, { timeout: 2500 });
       const enterTop = await targetOffset(page, 'section-a');
       const afterEnter = await cardScroll(page);
-      t.eq('UI-05 keyboard Enter on an island link navigates without changing the hash',
-        near(enterTop, afterEnter.headHeight + 20, 4) && await page.evaluate(`location.hash === ''`), true,
+      t.eq('UI-05 keyboard Enter on an island link navigates and updates the heading hash',
+        near(enterTop, afterEnter.headHeight + 20, 4) && await page.evaluate(`location.hash === '#section-a'`), true,
         JSON.stringify({ enterTop, afterEnter }));
+
+      // Back/forward traverse heading hashes and re-apply the sticky offset.
+      await page.evaluate(`history.back()`);
+      const backHash = await waitUntil(page, `location.hash === '#section-b' && document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'section-b'`, { timeout: 3000 });
+      const backTop = await targetOffset(page, 'section-b');
+      const backScroll = await cardScroll(page);
+      t.eq('UI-05 history back returns to the previous heading hash at the sticky offset',
+        backHash && near(backTop, backScroll.headHeight + 20, 4), true, JSON.stringify({ backTop, backScroll }));
+      await page.evaluate(`history.forward()`);
+      const forwardHash = await waitUntil(page, `location.hash === '#section-a' && document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'section-a'`, { timeout: 3000 });
+      const forwardTop = await targetOffset(page, 'section-a');
+      t.eq('UI-05 history forward returns to the next heading hash at the sticky offset',
+        forwardHash && near(forwardTop, backScroll.headHeight + 20, 4), true, JSON.stringify({ forwardTop }));
+
+      // Deep link on first load: the heading lands clear of the sticky head.
+      await page.goto(`${server.url}/doc.md#section-b`);
+      await waitTocSettled(page);
+      const deepActive = await waitUntil(page, `document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'section-b'`, { timeout: 3000 });
+      const deepTop = await targetOffset(page, 'section-b');
+      const deepScroll = await cardScroll(page);
+      t.eq('UI-05 deep link to a heading lands below the sticky island head',
+        deepActive && near(deepTop, deepScroll.headHeight + 20, 4), true, JSON.stringify({ deepTop, deepScroll }));
+      await page.goto(`${server.url}/doc.md`);
+      await waitTocSettled(page);
 
       // ---------- long TOC: independent list scroll, spy, auto-visible, bottom ----------
       await page.goto(`${server.url}/long.md`);
@@ -189,14 +213,15 @@ export async function runUi05(t, ctx) {
       await waitUntil(page, `document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'long-section-05'`, { timeout: 2500 });
       const longClick = await cardScroll(page);
       const longClickTop = await targetOffset(page, 'long-section-05');
-      const longClickOk = near(longClickTop, longClick.headHeight + 20, 4) && await page.evaluate(`location.hash === ''`);
-      t('UI-05 clicking a long-TOC item lands at the same sticky offset with empty hash',
+      const longClickOk = near(longClickTop, longClick.headHeight + 20, 4) && await page.evaluate(`location.hash === '#long-section-05'`);
+      t('UI-05 clicking a long-TOC item lands at the same sticky offset and updates the hash',
         longClickOk,
         JSON.stringify({ longClick, longClickTop, hash: await page.evaluate(`location.hash`), active: await page.evaluate(`document.querySelector('#toc-island .toc-link.active')?.dataset.target || ''`) }));
 
       await realClick(page, '.toc-top');
       await waitUntil(page, `document.querySelector('.content-card').scrollTop === 0`, { timeout: 2000 });
       await waitUntil(page, `document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'long-section-01'`, { timeout: 2000 });
+      t.eq('UI-05 back-to-top clears the heading hash', await page.evaluate(`location.hash`), '');
       t.eq('UI-05 island back-to-top button scrolls the card to top and reactivates the first heading',
         await page.evaluate(`document.querySelector('.content-card').scrollTop === 0 && document.querySelector('#toc-island .toc-link.active')?.dataset.target === 'long-section-01'`), true);
 
@@ -252,9 +277,9 @@ export async function runUi05(t, ctx) {
       await waitUntil(page, `document.querySelector('.toc-inline .toc-link.active')?.dataset.target === 'section-b'`, { timeout: 2500 });
       const inlineClick = await cardScroll(page);
       const inlineTop = await targetOffset(page, 'section-b');
-      t.eq('UI-05 inline TOC click scrolls the card, reuses the active state and leaves hash empty',
+      t.eq('UI-05 inline TOC click scrolls the card, reuses the active state and updates the hash',
         inlineClick.scrollTop > 0 && near(inlineTop, inlineClick.headHeight + 20, 4)
-        && await page.evaluate(`location.hash === ''`), true, JSON.stringify({ inlineClick, inlineTop }));
+        && await page.evaluate(`location.hash === '#section-b'`), true, JSON.stringify({ inlineClick, inlineTop }));
 
       // Crossing the 900px breakpoint re-runs onLayout/bindScroller; the spy
       // must keep following the content card after the breakpoint change.
@@ -337,9 +362,9 @@ export async function runUi05(t, ctx) {
       await waitUntil(page, `document.querySelector('.toc-tick.is-active')?.dataset.target === 'long-section-20'`, { timeout: 2500 });
       const tickScroll = await cardScroll(page);
       const tickTop = await targetOffset(page, 'long-section-20');
-      t.eq('UI-05 clicking a rail tick scrolls to the heading offset without touching the hash',
+      t.eq('UI-05 clicking a rail tick scrolls to the heading offset and updates the hash',
         tickScroll.scrollTop > 0 && near(tickTop, tickScroll.headHeight + 20, 4)
-        && await page.evaluate(`location.hash === ''`), true, JSON.stringify({ tickScroll, tickTop }));
+        && await page.evaluate(`location.hash === '#long-section-20'`), true, JSON.stringify({ tickScroll, tickTop }));
 
       // Popover open, active visible, real link click, close/Esc/outside/focus.
       await realClick(page, '.toc-rail-btn');
@@ -386,9 +411,9 @@ export async function runUi05(t, ctx) {
       await waitUntil(page, `document.querySelector('.toc-tick.is-active')?.dataset.target === 'long-section-12'`, { timeout: 2500 });
       const popScroll = await cardScroll(page);
       const popTop = await targetOffset(page, 'long-section-12');
-      t.eq('UI-05 clicking a popover link scrolls, closes the popover and keeps hash empty',
+      t.eq('UI-05 clicking a popover link scrolls, closes the popover and updates the hash',
         popLink.inPop && popLink.inViewport && !(await page.evaluate(`Boolean(document.querySelector('.toc-pop'))`))
-        && near(popTop, popScroll.headHeight + 20, 4) && await page.evaluate(`location.hash === ''`), true,
+        && near(popTop, popScroll.headHeight + 20, 4) && await page.evaluate(`location.hash === '#long-section-12'`), true,
         JSON.stringify({ popLink, popTop, popScroll }));
 
       await realClick(page, '.toc-rail-btn');
@@ -471,7 +496,7 @@ export async function runUi05(t, ctx) {
         };
       })()`);
       t.eq('UI-05 short-page click keeps the selected item active even though no scrolling is possible (pendingSelect)',
-        short.active === 'second' && short.max === 0 && short.scrollTop === 0 && short.hash === '', true, JSON.stringify(short));
+        short.active === 'second' && short.max === 0 && short.scrollTop === 0 && short.hash === '#second', true, JSON.stringify(short));
 
       // ---------- non-doc pages never mount TOC ----------
       // The removed /search route is now an ordinary other/error page.
@@ -506,8 +531,8 @@ export async function runUi05(t, ctx) {
         tip: Boolean(document.querySelector('.toc-tip')),
         hash: location.hash,
       })`);
-      t.eq('UI-05 touch tap on a rail tick scrolls without leaving a sticky tip or hash',
-        touchTick.scrollTop > 0 && touchTick.active === 'long-section-08' && !touchTick.tip && touchTick.hash === '', true, JSON.stringify(touchTick));
+      t.eq('UI-05 touch tap on a rail tick scrolls without leaving a sticky tip and updates the hash',
+        touchTick.scrollTop > 0 && touchTick.active === 'long-section-08' && !touchTick.tip && touchTick.hash === '#long-section-08', true, JSON.stringify(touchTick));
       await tapSelector(page, '.toc-rail-btn');
       await page.waitFor(`document.querySelector('.toc-pop')`, 2000);
       const touchPop = await page.evaluate(`Boolean(document.querySelector('.toc-pop')) && document.querySelector('.toc-rail-btn').getAttribute('aria-expanded') === 'true'`);

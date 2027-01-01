@@ -152,7 +152,7 @@ export async function runBrw08(t, ctx) {
         const outside = await outsidePoint(page);
         await realClickAt(page, outside);
         t.eq('BRW-08 outside click closes the nav panel', await page.waitFor(`document.getElementById('nav-panel')?.getAttribute('aria-hidden') === 'true' && document.documentElement.dataset.navOpen === '0'`, 2000), true);
-        t.eq('BRW-08 outside click leaves focus off the toggle (recorded boundary)', await page.evaluate(`document.activeElement?.id === 'nav-toggle'`), false);
+        t.eq('BRW-08 outside click closes and returns focus to the toggle', await page.evaluate(`document.activeElement?.id === 'nav-toggle'`), true);
 
         // ---------- Idle prefetch root + spine; directories stay collapsed ----------
         await page.goto(`${base}/l1/other.md`);

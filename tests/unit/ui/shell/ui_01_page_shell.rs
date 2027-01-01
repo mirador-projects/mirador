@@ -1,7 +1,7 @@
 //! UI-01: page shell, top bar, breadcrumbs, main island and PageHead contracts.
 
 use super::common::*;
-use mirador::roots::{RootEntry, RootName, RootSet};
+use mirador::test_support::roots::{RootEntry, RootName, RootSet};
 
 fn named_roots(entries: &[(&str, &std::path::Path)]) -> RootSet {
     RootSet::from_entries(

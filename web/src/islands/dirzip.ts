@@ -4,6 +4,7 @@
  * the browser so it can save the file without leaving the page.
  */
 import { showLoading, type LoadingHandle } from '../ui/loading';
+import { DATA_ATTRS, attrSelector } from '../contracts/dom';
 
 // `dirzip` is a document-level singleton island: the click delegate is installed
 // once for the lifetime of the document and never torn down on SPA navigation,
@@ -30,7 +31,7 @@ export function mountDirZip(): void {
   }
 
   const onClick = (event: MouseEvent): void => {
-    const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a[data-zip]');
+    const link = (event.target as Element | null)?.closest<HTMLAnchorElement>('a' + attrSelector(DATA_ATTRS.zip));
     if (!link) return;
     event.preventDefault();
     if (busy) return;

@@ -17,6 +17,7 @@ import './styles/settings-help.css';
 // stylesheet must stay last in the cascade (UI-13).
 import './styles/roots.css';
 import { islands } from './islands';
+import { DATA_ATTRS, DATA_VALUES } from './contracts/dom';
 import { mountMediaViewer } from './islands/media';
 import { mountGlobalSearch } from './global-search';
 import { installTableLayout } from './table-layout';
@@ -36,8 +37,8 @@ function bootLegacy(runtime: IslandRuntime): void {
   installTableLayout();
   initRipple();
   initHistoryBack();
-  void runtime.mountManifest(document.body.dataset.islands || '').then(() => {
-    document.documentElement.dataset.islandsReady = 'ready';
+  void runtime.mountManifest(document.body.getAttribute(DATA_ATTRS.islands) || '').then(() => {
+    document.documentElement.setAttribute(DATA_ATTRS.islandsReady, 'ready');
   });
 }
 
@@ -52,8 +53,8 @@ function bootLegacy(runtime: IslandRuntime): void {
 function bootStandalone(runtime: IslandRuntime): void {
   installNavigationLoading();
   initRipple();
-  void runtime.mountManifest(document.body.dataset.islands || '').then(() => {
-    document.documentElement.dataset.islandsReady = 'ready';
+  void runtime.mountManifest(document.body.getAttribute(DATA_ATTRS.islands) || '').then(() => {
+    document.documentElement.setAttribute(DATA_ATTRS.islandsReady, 'ready');
   });
 }
 
@@ -68,13 +69,13 @@ function start(): void {
   window.addEventListener('pagehide', (event) => {
     if (!event.persisted) runtime.cleanupPage();
   });
-  if (document.body.dataset.page === 'settings') {
+  if (document.body.getAttribute(DATA_ATTRS.page) === DATA_VALUES.page.settings) {
     bootStandalone(runtime);
     return;
   }
   // The root selection page is a standalone document: it has no application
   // shell, topbar, navigation tree or media rows. Only its own islands mount.
-  if (document.body.dataset.page === 'roots') {
+  if (document.body.getAttribute(DATA_ATTRS.page) === DATA_VALUES.page.roots) {
     bootStandalone(runtime);
     return;
   }
@@ -86,7 +87,7 @@ function start(): void {
   mountGlobalSearch();
   // Desktop topbar title tooltip: shared body-level portal, no page island.
   mountTitleTooltip();
-  if (document.body.dataset.appShell === '1') {
+  if (document.body.getAttribute(DATA_ATTRS.appShell) === DATA_VALUES.toggle.on) {
     bootShell(runtime);
     return;
   }

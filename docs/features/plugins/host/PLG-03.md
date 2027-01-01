@@ -39,10 +39,10 @@ integration: tests/integration/plugins/host.mjs
 
 ## 验证映射
 
-- 夹具：[`tests/fixtures/plugins/host/PLG-03/README.md`](../../../../tests/fixtures/plugins/host/PLG-03/README.md)（`demo.rs`/`data.json`/`demo.fake`/`demo.rel` 等目标文件；工具与 manifest 均在临时目录生成，PATH 受控）。
+- 夹具：[`tests/fixtures/plugins/host/PLG-03/README.md`](../../../../tests/fixtures/plugins/host/PLG-03/README.md)（`demo.rs`/`data.json`/`demo.toml`/`demo.lua` 等目标文件；工具与 manifest 均在临时目录生成，PATH 受控）。
 - 单元测试：`tests/unit_plugins.rs::host::plg_03_system_tools_manifests_dirs`（`tests/unit/plugins/host/plg_03_system_tools_manifests_dirs.rs`），覆盖允许列表；系统工具记录顺序、provider 规格（扩展名/标签/优先级/候选）与参数/工具 env/回退契约分别独立断言；配置/PATH 优先级；manifest 诊断、规范化与重复 id 覆盖各自独立断言；manifest 命令解析与参数透传；内置 tombi env 与 rustfmt 2021 回退。通用执行环境（临时 cwd、env 白名单、`{filename}` basename 与空文件名回退）的单元契约归 PLG-07；manifest `{filename}` 的端到端断言保留在集成场景。
 - 集成测试：`tests/integration/plugins/host.mjs` 的 `PLG-03`，以真实二进制验证配置路径、PATH 探测、相对命令 manifest、`.TOML` 大小写、超时、缺失工具卡片与设置页诊断。
-- 实现入口：[`src/plugin/discovery.rs`](../../../../src/plugin/discovery.rs)（`SYSTEM_TOOLS`、`plugin_dirs`、`load_manifest_plugins`、`resolve_*`）、[`src/plugin.rs`](../../../../src/plugin.rs)（`load` 探测与 `SystemToolPlugin`）、[`src/plugin/format.rs`](../../../../src/plugin/format.rs)（`apply_formatter_env` 共享子进程环境与 cwd）、[`src/plugin/identity.rs`](../../../../src/plugin/identity.rs)（`formatter_probe_marker` 由 `SYSTEM_TOOLS.probe_marker` 派生、`verify_formatter_identity_with_env` 显式环境探针）。
+- 实现入口：[`src/domain/plugin/discovery.rs`](../../../../src/domain/plugin/discovery.rs)（`SYSTEM_TOOLS`、`plugin_dirs`、`load_manifest_plugins`、`resolve_*`）、[`src/domain/plugin/mod.rs`](../../../../src/domain/plugin/mod.rs)（`load` 探测与 `SystemToolPlugin`）、[`src/domain/plugin/format.rs`](../../../../src/domain/plugin/format.rs)（`apply_formatter_env` 共享子进程环境与 cwd）、[`src/domain/plugin/identity.rs`](../../../../src/domain/plugin/identity.rs)（`formatter_probe_marker` 由 `SYSTEM_TOOLS.probe_marker` 派生、`verify_formatter_identity_with_env` 显式环境探针）。
 
 ## 实现入口
 
@@ -51,7 +51,7 @@ integration: tests/integration/plugins/host.mjs
 - `load_manifest_plugins`：目录扫描、排序、TOML 解析、规范化与诊断。
 - `SystemToolPlugin` / `ManifestPlugin`：descriptor、check、activate、effective_path；`tool_env`/`tool_fallback_args`。
 
-## 已知边界
+## 行为边界/非目标
 
 - `effective_path` 只由系统工具实现；manifest 插件即使在激活时解析到了程序，记录里仍为 `None`（program 保存在引擎内，可通过 provider 查询/执行验证）。
 - 系统工具记录始终全部出现；设置页对系统工具卡片使用「系统无法找到 `<command>`」告警文案，原始 reason「找不到可执行文件: …（可在路径配置中指定）」保留在记录中（非系统卡片/诊断可见）。

@@ -27,6 +27,7 @@ import {
   type LoadingScene,
 } from './loading-scenes';
 import { resolveAnchorIntent, resolveFormIntent } from './navigation-intent';
+import { DATA_ATTRS } from '../contracts/dom';
 
 export const NAVIGATION_DELAY = 180;
 
@@ -76,7 +77,7 @@ interface LoadingElements {
 function buildElements(): LoadingElements {
   const root = document.createElement('div');
   root.className = 'loading-overlay';
-  root.dataset.loadingOverlay = '1';
+  root.setAttribute(DATA_ATTRS.loadingOverlay, '1');
 
   const card = document.createElement('div');
   card.className = 'loading-card';
@@ -136,7 +137,7 @@ class LoadingController implements LoadingHandle {
     this.scene = options.scene ?? 'generic';
     this.elements = buildElements();
     this.elements.message.textContent = options.message;
-    this.elements.root.dataset.tone = options.tone ?? 'busy';
+    this.elements.root.setAttribute(DATA_ATTRS.tone, options.tone ?? 'busy');
     this.syncStage();
     if (options.detail) this.setDetail(options.detail);
     if (options.progress) this.setProgress(options.progress);
@@ -163,7 +164,7 @@ class LoadingController implements LoadingHandle {
     if (this.closed) return;
     this.elements.message.textContent = message;
     if (tone) {
-      this.elements.root.dataset.tone = tone;
+      this.elements.root.setAttribute(DATA_ATTRS.tone, tone);
       this.syncStage();
     }
   }
@@ -202,8 +203,8 @@ class LoadingController implements LoadingHandle {
   }
 
   private syncStage(): void {
-    const error = this.elements.root.dataset.tone === 'error';
-    this.elements.stage.dataset.scene = error ? 'error' : this.scene;
+    const error = this.elements.root.getAttribute(DATA_ATTRS.tone) === 'error';
+    this.elements.stage.setAttribute(DATA_ATTRS.scene, error ? 'error' : this.scene);
     this.elements.stage.innerHTML = error ? LOADING_ERROR_ICON : loadingSceneSvg(this.scene);
   }
 

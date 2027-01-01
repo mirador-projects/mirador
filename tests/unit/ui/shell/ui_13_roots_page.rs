@@ -4,8 +4,8 @@
 use super::common::*;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, Request, StatusCode};
-use mirador::roots::{RootEntry, RootName, RootSet};
-use mirador::server::{AppState, app};
+use mirador::test_support::roots::{RootEntry, RootName, RootSet};
+use mirador::test_support::server::{AppState, app};
 use tower::ServiceExt;
 
 const NAMES: [&str; 6] = [
@@ -32,6 +32,7 @@ fn multi_state(names: &[&str]) -> AppState {
         RootSet::from_entries(entries).expect("valid root set"),
         1024 * 1024,
     )
+    .with_isolated_archive_temp()
 }
 
 fn single_state() -> AppState {
@@ -40,6 +41,7 @@ fn single_state() -> AppState {
             .expect("single root"),
         1024 * 1024,
     )
+    .with_isolated_archive_temp()
 }
 
 async fn request(state: &AppState, method: Method, uri: &str, headers: &[(&str, &str)]) -> Fetched {
@@ -298,6 +300,7 @@ async fn root_visuals_depend_only_on_names_not_directory_contents() {
             .expect("valid root set"),
             1024 * 1024,
         )
+        .with_isolated_archive_temp()
     };
     let first = card_styles(&get(&state_for(&root_a), "/").await.body);
     let second = card_styles(&get(&state_for(&root_b), "/").await.body);

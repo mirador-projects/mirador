@@ -8,7 +8,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::body::to_bytes;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::server::{AppState, app};
+use mirador::test_support::server::{AppState, app};
 use tower::ServiceExt;
 
 fn fixture_root(id: &str) -> std::path::PathBuf {
@@ -20,6 +20,7 @@ fn fixture_root(id: &str) -> std::path::PathBuf {
 
 fn state(root: &std::path::Path) -> AppState {
     AppState::new(std::fs::canonicalize(root).unwrap(), 20 * 1024 * 1024)
+        .with_isolated_archive_temp()
 }
 
 async fn get(app: Router, uri: &str) -> (StatusCode, HeaderMap, String) {

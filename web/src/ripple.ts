@@ -8,9 +8,10 @@
  * equivalent for every existing control.
  */
 import { prefersReducedMotion } from './utils';
+import { DATA_ATTRS, DOM_SELECTORS, attrSelector } from './contracts/dom';
 
 export const RIPPLE_TARGET_SELECTOR = [
-  '[data-ripple]', // explicit opt-in
+  attrSelector(DATA_ATTRS.ripple), // explicit opt-in
   '.icon-btn', // topbar, island head, find panel
   '.action', // document, export and confirmation actions
   '.nav-row', // site navigation tree
@@ -19,12 +20,12 @@ export const RIPPLE_TARGET_SELECTOR = [
   '.export-choice', // export menu choices
   '.copy-btn', // code block copy
   '.media-btn', // media viewer toolbar
-  '.toc-link', // TOC links
+  DOM_SELECTORS.tocLink, // TOC links
   '.toc-top', // TOC back-to-top
-  '.toc-rail-btn', // TOC thin-rail trigger
+  DOM_SELECTORS.tocRailButton, // TOC thin-rail trigger
   '.toc-close', // TOC 浮层关闭
-  '.dir-row .dl', // directory row download/source actions
-  '.totop', // global back-to-top
+  `${DOM_SELECTORS.dirRow} .dl`, // directory row download/source actions
+  DOM_SELECTORS.toTop, // global back-to-top
 ].join(',');
 
 export function initRipple(): void {

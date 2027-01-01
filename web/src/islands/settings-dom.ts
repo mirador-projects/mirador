@@ -1,10 +1,11 @@
+import { DATA_ATTRS, DOM_SELECTORS } from '../contracts/dom';
 /**
  * Explicit DOM resolution for the standalone settings page.
  *
  * The session used to query these elements from class field initializers.
  * Resolving them against an injected root keeps construction explicit (the
  * default root stays `document`) while the selectors and IDs remain exactly the
- * ones rendered by `src/server/settings_ui/*`.
+ * ones rendered by `src/http/settings_ui/*`.
  */
 
 /** Query scope for the settings page. Defaults to `document` in the session. */
@@ -40,7 +41,7 @@ export function resolveSettingsDom(root: SettingsRoot = document): SettingsDom {
   return {
     root,
     page,
-    form: page.querySelector<HTMLFormElement>("form.settings-form"),
+    form: page.querySelector<HTMLFormElement>(DOM_SELECTORS.settingsForm),
     confirmDialog: byId<HTMLDialogElement>(root, "settings-confirm-dialog"),
     confirmDialogForm: byId<HTMLFormElement>(root, "settings-confirm-form"),
     confirmChangesList: byId<HTMLElement>(root, "settings-confirm-changes-list"),
@@ -52,8 +53,8 @@ export function resolveSettingsDom(root: SettingsRoot = document): SettingsDom {
     confirmErrorArea: byId<HTMLElement>(root, "settings-confirm-error-area"),
     confirmGoto: byId<HTMLButtonElement>(root, "settings-confirm-goto"),
     summarySections: Array.from(
-      root.querySelectorAll<HTMLDetailsElement>("details.settings-group"),
+      root.querySelectorAll<HTMLDetailsElement>(DOM_SELECTORS.settingsGroupDetails),
     ),
-    sessionMs: Number(page.dataset.sessionMs || "0"),
+    sessionMs: Number(page.getAttribute(DATA_ATTRS.sessionMs) || "0"),
   };
 }

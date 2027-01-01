@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use mirador::plugin::{PluginHost, PluginHostEnv, PluginKind, PluginStatus};
+use mirador::test_support::plugin::{PluginHost, PluginHostEnv, PluginKind, PluginStatus};
 
 /// Built-in host with every optional formatter switched off.
 ///

@@ -9,9 +9,9 @@ integration: tests/integration/runtime/cli.mjs
 
 ## 行为
 
-根命令只有三个公开子命令：`run <名字>`、`settings-link [名字] [--global] [--host <HOST>]`、`instances [--json]`，以及隐藏的内部子命令 `__settings-serve <名字> [--host <HOST>] --ready-file <path>`（按运行单元名启动动态设置页）与 `__settings-serve-global [--host <HOST>] --ready-file <path>`。没有子命令时退出码 1，stderr 提示「请使用 mirador run <名字> 启动运行单元」；未知子命令或参数由 clap 以退出码 2 拒绝。`--help` 只列出公开命令与 `help`；`--version` 输出版本号。
+根命令只有三个公开子命令：`run <名字>`、`settings-link [名字] [--global] [--host <HOST>] [--json]`、`instances [--json]`，以及隐藏的内部子命令 `__settings-serve <名字> [--host <HOST>] --ready-file <path>`（按运行单元名启动动态设置页）与 `__settings-serve-global [--host <HOST>] --ready-file <path>`。没有子命令时退出码 1，stderr 提示「请使用 mirador run <名字> 启动运行单元」；未知子命令或参数由 clap 以退出码 2 拒绝。`--help` 只列出公开命令与 `help`；`--version` 输出版本号。
 
-服务选项（host/port/root/预览与导出/8 项资源限制/连接与并发 7 项/打包/格式化/TLS/verbose）只属于 `run`；`instances` 只接受 `--json`，`settings-link` 接受可选名字、`--global` 与 `--host <HOST>`（默认 `127.0.0.1`，不继承运行单元 host），`--from` 只属于 `run`。写在根命令上的服务选项（如 `mirador --port 9000 run x`）被拒绝；`settings-link --global <名字>` 能通过解析，但由 main 以「settings-link --global 不接受运行单元名」拒绝，`settings-link` 缺少名字时提示「请提供运行单元名，或使用 --global」。Trust、安全模式、安全级别与 HTML 第二 origin 已移除：`--trust`、`--untrusted`、`--safe`、`--html-port`、`--security-level` 不再是选项，作为未知参数被 clap 拒绝；旧搜索配置项/模式已移除：`--no-search` 与 `--search-*` 同样作为未知参数被拒绝。
+服务选项（host/port/root/预览与导出/8 项资源限制/连接与并发 7 项/打包/格式化/TLS/verbose）只属于 `run`；`instances` 只接受 `--json`，`settings-link` 接受可选名字、`--global`、`--host <HOST>`（默认 `127.0.0.1`，不继承运行单元 host）与 `--json`（输出 link/origin/expires_unix/expires_label 机器协议），`--from` 只属于 `run`。写在根命令上的服务选项（如 `mirador --port 9000 run x`）被拒绝；`settings-link --global <名字>` 能通过解析，但由 main 以「settings-link --global 不接受运行单元名」拒绝，`settings-link` 缺少名字时提示「请提供运行单元名，或使用 --global」。Trust、安全模式、安全级别与 HTML 第二 origin 已移除：`--trust`、`--untrusted`、`--safe`、`--html-port`、`--security-level` 不再是选项，作为未知参数被 clap 拒绝；旧搜索配置项/模式已移除：`--no-search` 与 `--search-*` 同样作为未知参数被拒绝。
 
 `--root` 从单值 `Option<PathBuf>` 改为多值 `Vec<String>`（`num_args = 1..` 加 `Append`）：可重复（`--root a --root b`）或一次多值（`--root a b`），默认空列表；`explicit_flags` 仍识别 `root`。取值语法（默认单根裸路径保存为 `default`、`name:path` 命名、多根每项必须 `name:path`、冒号与路径前缀规则）和持久化/迁移见 RUN-11。
 
@@ -29,7 +29,8 @@ integration: tests/integration/runtime/cli.mjs
 | 未知命令/参数 | `mirador bogus`、`mirador run x --bogus`、根级 `--port` | clap 退出 2，错误说明未知子命令/参数 | 单元 + 集成 |
 | help/version | `--help`、`--version`、`run --help`、`instances --help`、`settings-link --help` | 只列公开命令；`run` 帮助含默认值与后果说明；隐藏命令不出现；不创建配置目录 | 单元 + 集成 |
 | settings-link 监听选项 | `--host 0.0.0.0`、`--host 192.168.1.20`、缺省 | 解析为 `host` 字段；缺省 `127.0.0.1`；`--port`/`--root`/`--from` 仍被拒绝；帮助含 `--host` 文案 | 单元 + 集成（RUN-07/08） |
-| 子命令隔离 | `instances --port`、`instances --root`、`settings-link u --port`、`settings-link --global --json` | 解析失败退出 2；`instances --json` 可解析 | 单元 + 集成 |
+| 子命令隔离 | `instances --port`、`instances --root`、`settings-link u --port`、`run u --json` | 解析失败退出 2；`instances --json` 与 `settings-link --global --json` 可解析 | 单元 + 集成 |
+| settings-link 机器输出 | `settings-link <名字> --json`、`settings-link --global --json` | 解析为 `json: true`；成功时 stdout 为单个 JSON 对象（`link`/`origin`/`expires_unix`/`expires_label`），不带人类两行文案；参数错误同非 JSON 路径 | 单元 + 集成（RUN-07/08） |
 | `--from` 归属 | `instances --from x`、`settings-link u --from y`、`run u --from base` | 前两者解析失败；`run` 接受 `--from` 并进入复制源运行单元流程（见 RUN-04） | 单元 + 集成 |
 | 默认值集合 | 默认 `Cli` 与一次最小 `run` 落盘的 `settings.toml` | host/port/预览/导出/8 项限制/连接与并发 7 项（与 `limits.rs` 占位常量一致）/深度/开关与文档一致 | 单元 + 集成 |
 | `--root` 多值形态 | `--root a --root b`、`--root a b`、单值 `--root /tmp/docs` | 解析为保序 `Vec<String>`（重复与多值等价）；默认空列表；取值语义见 RUN-11 | 单元 + 集成 |
@@ -48,11 +49,11 @@ integration: tests/integration/runtime/cli.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/runtime/cli/RUN-01/README.md`](../../../../tests/fixtures/runtime/cli/RUN-01/README.md)。
-- 单元测试：`tests/unit_runtime.rs::cli::run_01_cli_topology`（`tests/unit/runtime/cli/run_01_cli_topology.rs`），覆盖根命令拓扑、隐藏命令、`settings-link --host` 解析与默认值、帮助文本（含新 7 个 flag 与数字默认值、`run`/`settings-link` 的 IPv4 输出文案、`--port` 的 1–65535 文案与已移除选项不出现）、全部默认值（含 `--root` 空列表与连接/并发 7 项常量）、`--root` 多值解析、大小解析边界、8 项限制与连接/并发 7 项校验（正数项 0、队列/等待 0、4294967295 边界、超 u32/负数/非整数拒绝、含 `--port 0` 的 `ValueValidation` 与文案）、已移除选项拒绝、TLS 成对、`explicit_flags`（仍识别 `root` 与新 7 个 flag）。
+- 单元测试：`tests/unit_runtime.rs::cli::run_01_cli_topology`（`tests/unit/runtime/cli/run_01_cli_topology.rs`），覆盖根命令拓扑、隐藏命令、`settings-link --host`/`--json` 解析与默认值、帮助文本（含新 7 个 flag 与数字默认值、`run`/`settings-link` 的 IPv4 输出文案、`--port` 的 1–65535 文案与已移除选项不出现）、全部默认值（含 `--root` 空列表与连接/并发 7 项常量）、`--root` 多值解析、大小解析边界、8 项限制与连接/并发 7 项校验（正数项 0、队列/等待 0、4294967295 边界、超 u32/负数/非整数拒绝、含 `--port 0` 的 `ValueValidation` 与文案）、已移除选项拒绝、TLS 成对、`explicit_flags`（仍识别 `root` 与新 7 个 flag）。
 - 集成测试：`tests/integration/runtime/cli.mjs` 的 `RUN-01`（`_cli-run01.mjs`），经真实二进制验证退出码、stderr/stdout、配置副作用、默认值与限制落盘（新 7 项默认值为整数且正数项 ≥1、`run --help` 含 7 个 flag 与数字默认值）、自定义 7 项落盘（含队列/等待 0）、正数项 0 错误文案、超 u32/负数由 clap 拒绝、格式化并发 16 边界成功启动与夹具 `notes.txt` 读取。
-- 实现入口：[`src/cli.rs`](../../../../src/cli.rs)（`RootCli`、`Commands`、`Cli`、`tls_files`，`parse_size_for` 兼容重导出）、[`src/limits.rs`](../../../../src/limits.rs)（`parse_size_for`、`Limits::validate`）、[`src/main.rs`](../../../../src/main.rs)（参数分发与错误边界）。
+- 实现入口：[`src/runtime/cli.rs`](../../../../src/runtime/cli.rs)（`RootCli`、`Commands`、`Cli`、`into_input`）、[`src/domain/settings/input.rs`](../../../../src/domain/settings/input.rs)（`ConfigInput`/`resolve_roots`/`limits`/`tls_files`）、[`src/core/limits.rs`](../../../../src/core/limits.rs)（`parse_size_for`、`Limits::validate`）、[`src/composition/entry.rs`](../../../../src/composition/entry.rs)（参数分发与错误边界）。
 
-## 已知边界
+## 行为边界
 
 - 根级参数只接受 `-h/--help` 与 `-V/--version`；服务选项必须写在 `run` 之后。`mirador --version` 由 clap 直接输出，不进入 main。
 - 大小解析只识别最后一个字符为 K/M/G；`20MB`、`1.5M` 等均视为无效。数值部分在解析前会 trim，因此 `1 M` 会被当作 1M；该宽松行为未额外收紧。

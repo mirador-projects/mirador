@@ -2,7 +2,7 @@
 
 `mirador` 是单文件、离线、零外部请求的只读目录/工作区浏览服务器。用户文档看 [`README.md`](README.md)，当前代码结构看 [`docs/architecture.md`](docs/architecture.md)，功能台账看 [`docs/features/README.md`](docs/features/README.md)，测试组织看 [`tests/README.md`](tests/README.md)，验收说明与压测看 [`docs/testing/README.md`](docs/testing/README.md)。
 
-文档入口集中在 `docs/README.md`（功能台账、架构、测试与验收）与 [`tools/graph/README.md`](tools/graph/README.md)（图谱）；`tools/graph/` 是图谱的唯一归档位置。历史 ADR、旧手册、旧研究、旧发布说明、旧报告/证据与旧测试/旧夹具已删除，需要追溯时看 Git 历史。不要恢复旧 `F-xx`、`tests/features/`、`tests/golden/`、旧模块编号或旧文档链接，也不要把旧文档当作行为依据；当前行为契约只在功能规范与 `docs/architecture.md` 中维护。
+文档入口集中在 `docs/README.md`（功能台账、架构、测试与验收）与 [`tools/graph/README.md`](tools/graph/README.md)（代码图谱工具）；`tools/graph/` 是图谱的唯一归档位置。历史 ADR、旧手册、旧研究、旧发布说明、旧报告/证据与旧测试/旧夹具已删除，需要追溯时看 Git 历史。不要恢复旧 `F-xx`、`tests/features/`、`tests/golden/`、旧模块编号或旧文档链接，也不要把旧文档当作行为依据；当前行为契约只在功能规范与 `docs/architecture.md` 中维护。
 
 ## 工作流程（必须遵守）
 
@@ -16,7 +16,7 @@
 复述理解并收到执行确认之后，标准流程固定为六步，顺序不可跳、门不可越：**需求分析 → 方案确认（含原型/文案）→ 开发与局部验证 → 验收门（等用户）→ 提交（一次）→ 按需全量/发布**。分析、方案、验收三处必须停下等用户明确回复，不得自行往下走；用户只问原因或可行性时只回答，不自动开发。
 
 1. **需求分析（收到执行确认后的第一步）**：先分析，不改代码、不跑测试、不提交。
-   - 按第 12 条先做架构/复用/影响检查（Repowise + 功能映射/CSS 使用表），扫出关联点：相关功能点/规范、代码落点、测试与夹具、共享模块与跨层契约、相邻功能与文档。
+   - 按第 12 条先做架构/复用/影响检查（Repowise、功能映射/CSS 使用表；索引不可用时用 `rg`/阅读代码），扫出关联点：相关功能点/规范、代码落点、测试与夹具、共享模块与跨层契约、相邻功能与文档。
    - 用**人话**说明：这条需求要做什么、为什么、会牵动哪些地方、用户能看到什么变化、有什么风险、哪些明确不做（不堆代码术语）。
    - 扫出需求里没说清的地方（边界、默认值、异常/失败行为、兼容性、性能预期、界面与文案），把不确定项变成具体编号问题向用户提问；未得到答复前不进入方案与开发。
    - 边界在设计阶段定清（见第 8 条）；开发中按已确认边界实现，不临时新增限制/特判或放宽边界。
@@ -25,10 +25,10 @@
 3. **界面与文案审核**：
    - 凡是界面文案（新增/改写/删除/统一措辞，含页面、弹窗、按钮、提示、CLI/TTY 文案）都先提交逐项清单（位置、原文、新文或删除项）给用户审核，通过前不落代码；文案用产品语言、短句、主动语态，同一事实只说一次。
    - 凡是新增页面或改动页面组件（布局、区块、控件、交互、样式等前端内容），动手前先生成原型图（含关键状态）交用户审核；不得用实现后的截图代替原型审核。两项同时触发时一起提交原型与文案清单。
-4. **开发与局部验证**：按已确认的边界实现；先按第 12 条用 Repowise 看全局、找复用与影响面，再读 [`docs/features/README.md`](docs/features/README.md) 找到相关 `<ID>` 的规范、夹具、单元与集成；行为变化必须同步更新这四份产物（新增功能点先更新 `tests/feature-taxonomy.json`，再补规范、夹具、单元测试、集成场景，运行 `node tests/check-feature-map.mjs --write` 重建功能目录）。只跑受影响的 `cargo test --test unit_<category>` 和 `node tests/run-feature.mjs <ID...>`（快速循环用 `bash scripts/dev-fast.sh <ID...>`；复现行为或偶发问题用 `--jobs 1`）；改生产代码后先 `cargo build --release --locked`（集成场景使用 `target/release/mirador`）；没有对应测试时先构建并启动服务给用户看效果。功能可能影响性能时，跑通后按第 8 条做真实压测并按数据优化。本阶段不跑 `bash tests/run-all.sh`、不做截图/证据/报告、不改 `CHANGELOG.md`、不提交。
-5. **验收门（硬停）**：代码改完且局部验证通过后立即停下，交用户验收：说明改了什么、怎么预览/自己验证、已知边界与未覆盖项（性能敏感改动附实测数据）。**在用户明确说“验收通过 / 可以提交 / 继续”（或直接给出下一项要求且未对本次提出修改）之前：禁止运行 `bash tests/run-all.sh`（脚本会拒绝）、禁止生成截图/证据或报告、禁止写 `CHANGELOG.md`、禁止提交；也不得用 goal 自动续跑越过此门（见第 11 条）。** 用户提出修改就回到第 4 条；验收通过后进入第 6 条。
+4. **开发与局部验证**：按已确认的边界实现；先按第 12 条做影响检查（用 Repowise/功能映射/阅读代码看全局、找复用与影响面），再读 [`docs/features/README.md`](docs/features/README.md) 找到相关 `<ID>` 的规范、夹具、单元与集成；行为变化必须同步更新这四份产物（新增功能点先更新 `tests/feature-taxonomy.json`，再补规范、夹具、单元测试、集成场景，运行 `node tests/check-feature-map.mjs --write` 重建功能目录）。只跑受影响的 `cargo test --test unit_<category> --locked --features test-support` 和 `node tests/run-feature.mjs <ID...>`（快速循环用 `bash scripts/dev-fast.sh <ID...>`；复现行为或偶发问题用 `--jobs 1`）；改生产代码后先 `cargo build --release --locked`（集成场景使用 `target/release/mirador`）；没有对应测试时先构建并启动服务给用户看效果。功能可能影响性能时，跑通后按第 8 条做真实压测并按数据优化。本阶段不跑 `bash tests/run-all.sh`、不做截图/证据/报告、不改 `CHANGELOG.md`、不提交。
+5. **验收门（硬停）**：代码改完且局部验证通过后立即停下，交用户验收：说明改了什么、怎么预览/自己验证、行为边界/非目标与未覆盖项（性能敏感改动附实测数据）。**在用户明确说“验收通过 / 可以提交 / 继续”（或直接给出下一项要求且未对本次提出修改）之前：禁止运行 `bash tests/run-all.sh`（脚本会拒绝）、禁止生成截图/证据或报告、禁止写 `CHANGELOG.md`、禁止提交；也不得用 goal 自动续跑越过此门（见第 11 条）。** 用户提出修改就回到第 4 条；验收通过后进入第 6 条。
 6. **提交（每个要求一次）**：用户验收通过后，把本次要求相关改动合成**一个 commit** 立即提交：中文信息 + 前缀 `feat:`/`fix:`/`docs:`/`refactor:`/`style:`/`test:`/`chore:`；正文写清改动、边界、定向验证结果（性能敏感附压测数据；必要时写预检结论）。工作树有无关改动时只暂存本次范围。**只 commit，不 push、不开 PR、不打 tag、不发 Release**；这些动作只在用户明确要求时执行（见第 10 条）。
-7. **全量验收、证据与报告（按需）**：`bash tests/run-all.sh` 只在用户明确要求全量验收、或准备合并/发布时运行（须先过验收门），运行方式 `MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh`；不在每次改完代码后自动跑。全量失败先区分本次改动与既有偶发：本次导致的直接修；既有偶发记录复现、单独复跑、修根因、再复跑，不得只靠重试或放宽断言过关。纯文档改动只跑相关检查（至少 `node tests/check-doc-links.mjs`）。
+7. **全量验收、证据与报告（按需）**：`bash tests/run-all.sh` 只在用户明确要求全量验收、或准备合并/发布时运行（须先过验收门），运行方式 `MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh`；不在每次改完代码后自动跑。全量失败先区分本次改动与既有偶发：本次导致的直接修；既有偶发记录复现、单独复跑、修根因、再复跑，不得只靠重试或放宽断言过关。纯文档改动只跑相关检查（至少 `node tests/check-doc-links.mjs`、`node tests/check-doc-consistency.mjs`、`node tests/check-feature-map.mjs`）。
    - **默认不留截图/证据、不写报告**：不再要求每轮用 `visual-story` 截图或生成 GIF，也不把报告/证据写入仓库；历史报告/证据已删除，追溯看 Git 历史。只有用户明确要证据或报告时才按用户指定位置生成（如 `node tests/visual-story.mjs --out <目录>` 或真实浏览器截图），是否入库由用户决定。
    - `CHANGELOG.md` 与全量计数（功能点/断言/Rust 测试/分支行/文档链接）在发布批量或用户要求时更新；历史批次保留当时数值。验收说明或提交信息写清实际跑过的门禁与结果即可。
 8. **边界与性能（边界前置 + 真实压测）**：
@@ -39,7 +39,7 @@
    - 一轮交付的代码/测试修复、规范/夹具、`CHANGELOG.md`、`AGENTS.md`（如需）与所有计数必须在本地一次准备完成，先跑 `MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh` 与 `node tests/check-doc-links.mjs`（按改动类型补齐对应门禁），通过后只做一次 commit、一次 push，让 PR 最终 head 只触发一轮 CI。
    - CI 失败时：修复、失败/根因/复跑记录与计数更新放进**同一个 commit** 再 push；不要先推修复、等 CI 绿后再追加文档/计数 commit——PR head 一变，CI 就会按整个 PR diff 重跑全量。
    - 若旧 head 的 CI 仍在运行：尽快把包含最终修复与文档的 commit 推上去，利用 `.github/workflows/ci.yml` 已有的 `concurrency: cancel-in-progress: true` 取消旧 run，只保留最终 head 一轮；不要等旧 run 跑完再推。
-   - 合并时机：最终 head 全绿后立即 squash 合并；本仓库未开启 auto-merge（`enablePullRequestAutoMerge`），需要自行等绿，但不要在 PR 上追加无关的纯文档 commit。若代码已合并后确实只需补文档，另开 docs-only PR（`changes` job 只对相对 base 的完整 diff 判断，同一 PR 追加文档仍会跑全量；docs-only PR 则只跑文档链接检查）。
+   - 合并时机：最终 head 全绿后立即 squash 合并；本仓库未开启 auto-merge（`enablePullRequestAutoMerge`），需要自行等绿，但不要在 PR 上追加无关的纯文档 commit。若代码已合并后确实只需补文档，另开 docs-only PR（`changes` job 只对相对 base 的完整 diff 判断，同一 PR 追加文档仍会跑全量；docs-only PR 则跑文档链接、功能追踪、文档一致性与文档引用漂移）。
    - 不要用跳过/禁用必需检查（如 `[skip ci]`）、绕过门禁或单纯重试来“省时间”；失败根因必须修复并留记录。
 
 11. **Goal 模式与人工审核门禁（DSH 运行约定）**：人工审核门禁（第 2 条方案、第 3 条原型图/文案审核、第 5 条验收门，以及任何需要用户确认才能继续的节点）与 goal 自动续跑互斥。
@@ -47,23 +47,22 @@
    - goal 处于 active 时，**不要提出或停在需要人工审核/确认才能继续的问题上**（包括 `ask_user_question`、把审核清单或验收留给自动续跑）；不要让 goal 在等待用户期间保持 active；不得用 goal 自动越过验收门去跑全量或提交。
    - 若用户强制在带审核门禁的任务上开启 goal，或执行中不可避免遇到人工审核节点：先暂停 goal（`paused`/disarmed，或按用户要求退出 goal），再提交审核/验收并等待用户明确回复；得到回复前不得继续自动执行或恢复 goal。
 
-12. **架构先行与影响检查（改前必须）**：任何代码/测试/规范改动前，按「图谱」章节查图谱、看全局与影响面，并写架构 brief（关联模块、复用取舍、是否抽公共/跨模块、影响与需同步文档、明确不做）。具体规则与边界以「图谱」章节和 [`tools/graph/README.md`](tools/graph/README.md) 为准。
+12. **架构先行与影响检查**：任何代码/测试/规范改动前，按「代码图谱工具」章节用 Repowise 与功能映射（可选开发工具；索引不可用时用 `rg`、功能映射与阅读代码替代）查关联模块、复用与影响面，并写架构 brief（关联模块、复用取舍、是否抽公共/跨模块、影响与需同步文档、明确不做）。架构是否合格由 `tests/check-architecture.mjs`、严格静态门禁与测试判定，不以图谱工具结论作为架构证明。
 
 提交信息与文档用中文，提交前缀 `feat:`/`fix:`/`docs:`/`refactor:`/`style:`/`test:`/`chore:`。
 
-## 图谱（Repowise + 轻量映射 + 写入守卫）
+## 代码图谱工具（Repowise + 轻量映射）
 
-图谱是开发流程的底座与门禁：改前查图、写时守卫、改后复核、提交后更新。完整说明、组件地图、初始化/重建、排障与配置模板统一归档在 [`tools/graph/README.md`](tools/graph/README.md)（子文档：[`repowise/README.md`](tools/graph/repowise/README.md)、[`arch-guard/README.md`](tools/graph/arch-guard/README.md)、[`arch-index/README.md`](tools/graph/arch-index/README.md)）。必须遵守的硬规则：
+图谱工具是**开发辅助工具**，用于代码定位、影响面、风险、死代码、文档引用漂移与功能/CSS 映射；**它不是架构门禁或验收依据**——架构是否合格由 [`tests/check-architecture.mjs`](tests/check-architecture.mjs)、严格静态门禁（CSS、源码契约、代码规模、文档一致性）与行为测试判定，不引用 Repowise 的健康分/概览或映射结果作为架构证明。写前查图的强制门禁已取消，按需使用。完整用法、初始化/重建、两条查法、配置模板与排障统一归档在 [`tools/graph/README.md`](tools/graph/README.md)（子文档：[`repowise/README.md`](tools/graph/repowise/README.md)、[`arch-index/README.md`](tools/graph/arch-index/README.md)）。
 
-- **改前**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价 `repowise context` / `repowise risk --target`）看全局、复用与影响面；涉及界面查 `node tools/graph/arch-index/css-map.mjs` + `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 反查关联四件套（97 个集成场景，22 个场景模块）；读规范/夹具/测试后写架构 brief。
-- **写时**：写文件前，本会话必须已用 `mcp__repowise__get_context` / `mcp__repowise__get_risk`，或成功的命令行 `repowise context` / `repowise risk --target` 查过对应路径（目录/模块 target 覆盖其下文件，`path::Symbol` 只记 path）；否则 `write`/`edit`/`apply_patch` 及可识别 shell 写仓命令被 [`arch-guard`](tools/graph/arch-guard/README.md) 拒绝。**结果确认**：只记录请求中且返回结果确认已解析（无 `error`/`resolved:false`/空 targets/缺条目）的目标；CLI 仅认 `--format json`/`--full` 且 stdout 未截断的 JSON，默认表格/未解析不计。`exclude_patterns`（如 `tests/fixtures/**`）与 private 路径（如 `.repowise/**`）先显式查询并收到 excluded/private 错误后计覆盖；`get_risk` 对被排除目标返回空 targets、不授予覆盖（改夹具用 `get_context` 或 `repowise context <路径> --format json`）。**例外**：工作树干净（`git status --porcelain --untracked-files=normal` 为空）时 `git switch` / `git cherry-pick` 直接放行；脏工作树返回 `ARCH_GUARD_DIRTY_WORKTREE`，探针失败按不干净处理；其他未知 git 写命令（`checkout <branch>`、`merge`、`rebase`、`reset --hard`、`clean`、`stash` 等）仍拒绝，同命令的其他写目标仍需覆盖。工具/索引不可用时用 `ask_user_question` 说明阻塞，不得绕过；已查路径在会话内保留，**`git commit` 成功后自动重置**；不按用户消息重置。Repowise MCP 通过 DSH 内置 Plugins → 连接器直连（profile 行 `mcp-server-repowise`）；arch-guard 是唯一自定义 DSH 插件，升级维护见插件 README。
-- **改后**：正常由 `scripts/git-hooks/` 在 commit/merge/rebase 后自动 `repowise update`（未提交或提示 stale 时手动 `repowise update`；有 stale pages 或 `Full upgrade` 卡住时运行 `repowise update --full`，实测约 5–6 分钟）→ `get_change_risk`/`get_risk(changed_files)`、`get_context(..., include=["doc_drift"])` → `node tests/check-doc-drift.mjs` 必须通过 → `query.mjs source <path>` 找四件套/测试 → 更新规范/文档或说明不涉及 → 跑受影响测试。
-- **两条查法**：健康分固定 `scope: "production"`（CLI `repowise health --scope production`）并跳过十几行薄门面文件（`web/src/islands/export.ts`、`src/server/settings_ui.rs`、`src/server/settings_ui/global.rs`、`src/server/media_files.rs`、`tests/support/harness.mjs`）；`query.mjs source` 查不到时先 `get_context` 看 callers 找入口文件/入口集成，再反查四件套。详见 [`tools/graph/README.md`](tools/graph/README.md)。
+- **改前（建议）**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价 `repowise context` / `repowise risk --target`）看全局、复用与影响面；涉及界面查 `node tools/graph/arch-index/css-map.mjs` + `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 反查关联四件套（97 个集成场景，22 个场景模块）；读规范/夹具/测试后写架构 brief。工具/索引不可用时直接用 `rg`、功能映射与阅读代码，不阻塞开发。
+- **改后（建议）**：正常由 `scripts/git-hooks/` 在 commit/merge/rebase 后自动 `repowise update`（未提交或提示 stale 时手动 `repowise update`；有 stale pages 或 `Full upgrade` 卡住时运行 `repowise update --full`，实测约 5–6 分钟；只需刷新索引/死代码/文档漂移时可运行 `repowise update --index-only --defer-docs --working-tree`，本机实测约 76 秒，文档页保持 stale）→ `get_change_risk`/`get_risk(changed_files)`、`get_context(..., include=["doc_drift"])` → 确定性门禁 `node tests/check-doc-drift.mjs` 与 `node tests/check-doc-consistency.mjs` 必须通过 → `query.mjs source <path>` 找四件套/测试 → 更新规范/文档或说明不涉及 → 跑受影响测试。
+- **两条查法**：健康分固定 `scope: "production"`（CLI `repowise health --scope production`）并跳过十几行薄门面文件（`web/src/islands/export.ts`、`src/http/settings_ui/mod.rs`、`src/http/settings_ui/global/mod.rs`、`src/http/media_files.rs`、`tests/support/harness.mjs`）；`query.mjs source` 查不到时先 `get_context` 看 callers 找入口文件/入口集成，再反查四件套。详见 [`tools/graph/README.md`](tools/graph/README.md)。
 - **边界**：`.repowise/`、`.arch-index/` 生成物不入库；Repowise 不解析 CSS，字面检索用 `rg`；`arch-index` 不替代四件套、测试与 `tests/run-all.sh`；CocoIndex/SCIP/preflight/CBM/Graphify 已退役，不恢复；`tests/check-feature-map.mjs` 是四件套映射的权威。
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、97 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1739 分支行、97 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、97 个功能点；分支矩阵行数与场景数以 `node tests/check-feature-map.mjs` 输出为准，当前 97 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -81,43 +80,44 @@
 
 - **真实数据与真实工具**：大文件/归档/大条目/高字典等用例不得用空行填充、伪造大小头或假工具模拟；运行时把真实内容生成到临时目录（含结束标记以校验完整字节），仓库不提交 >1 MB 的测试数据。大归档/大文件夹通过测试参数压低阈值触发（如 `--archive-max-*`、`--folder-zip-max-bytes`、`--max-preview`），并在规范/夹具 README 写明数据大小、阈值和配置。真实工具（如 `rustfmt`）缺失时用例显式失败，不静默跳过。
 - **真实边界**：集成测试使用真实二进制、真实配置目录、真实 HTTP/PTY/Chrome，不 mock 业务实现。只允许对浏览器/网络边界使用 CDP 延迟、Fetch 拦截、计时器缩短、Worker 注入等探针，且不改变被验证的行为。
+- **test-support opt-in**：Rust 单测/契约测试、clippy 与 msrv check 统一带 `--features test-support`（测试通过 `mirador::test_support` 访问内部 API）；生产 `cargo build --release --locked`、`cargo audit` 不带该 feature；CI 的 Linux/Windows `test` 与 `msrv` job 同步。
 - **等待与偶发**：时序等待以可观测状态轮询为主，不把单次固定 sleep 当同步手段；滚动/动画/副作用要等 DOM 与布局稳定。浏览器下载断言按预期文件名等待，不取临时下载目录里的第一份文件（Chrome 后台组件下载如 `downloads.html` 可能落入同一目录），统一用 `browserDownload({ expected })`。测试内加速真实定时器时，记录真实请求值并用单元/跨层契约测试固定真实常量（如 `FORMAT_OVERLAY_DELAY = 180`、`COPY_FEEDBACK_MS = 3000`，见 `tests/check-source-contracts.mjs`）。偶发失败要修根因，并在验收说明/提交信息中保留失败与复跑记录（用户要求时写入报告/证据）。
 - **临时目录与下载**：测试不写仓库；使用 `ctx.fixtureRoot` 临时副本、临时配置目录与随机端口。浏览器下载由 harness 定向到系统临时目录并清理，不写入用户 `~/Downloads`；调试可设 `MIRADOR_KEEP_DOWNLOADS=1` 保留并打印路径。
-- **测试文件规模**：测试文件（`tests/**`，不含 `fixtures/`）≤1500 行；超出时把场景拆到同目录 `_` 前缀 helper（runner 与 feature-map 跳过），不要删断言或压缩可读性。生产文件/函数与基线规则见「跨切面硬约束」。
+- **测试文件规模**：测试文件（`tests/**`，不含 `fixtures/`）≤1500 行；超出时把场景拆到同目录 `_` 前缀 helper（runner 与 feature-map 跳过），不要删断言或压缩可读性。生产文件/函数规模见「跨切面硬约束」。
 
 ## 验收与 CI（当前）
 
-- **本地全量（按需）**：仅在用户验收通过且明确要求全量验收、或准备合并/发布时运行 [`tests/run-all.sh`](tests/run-all.sh)：`MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh`（验收门：未带该环境变量会直接退出并提示）。依次执行 web typecheck → rust fmt → clippy → `cargo test --locked` → 功能追踪 → 源码契约 → harness 自检 → 图谱守卫测试 → arch-index 自检 → 文档链接 → 文档引用漂移（Repowise `doc-drift --check`）→ CSS/JS 基线 → 代码规模 → `cargo audit` + `cargo deny` → release 构建 → 功能集成 → `baseline-probe --profile=111` → 源码性能 → 产物冒烟；全绿输出 `ALL LOCAL CHECKS PASSED`（本地数分钟，主要耗时在功能集成；可用 `MIRADOR_FEATURE_JOBS` 调整并行度）。
-- **CI**（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）：`pull_request` 与 `workflow_dispatch` 触发，`main` 合并后不重复跑。仅改动 `docs/` 与根级 `*.md` 的文档 PR 只跑文档链接检查；`tests/`、`fixtures/`、workflow 改动按代码 PR 跑完整 CI。
-  - `test`（Ubuntu 24.04 + Windows）：typecheck、文档链接、源码契约、图谱守卫测试、arch-index 自检、CSS/JS 基线、代码规模、功能追踪、clippy、`cargo test`、release 构建；Linux 另跑 fmt、文档引用漂移（安装固定版本 Repowise）、产物冒烟、功能集成与源码性能；Windows 不跑功能集成与文档引用漂移。
-  - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：文档链接与文档引用漂移（安装固定版本 Repowise）。
+- **本地全量（按需）**：仅在用户验收通过且明确要求全量验收、或准备合并/发布时运行 [`tests/run-all.sh`](tests/run-all.sh)：`MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh`（验收门：未带该环境变量会直接退出并提示）。依次执行 web typecheck → rust fmt → clippy（`--features test-support`）→ `cargo test --locked --features test-support` → 功能追踪 → 文档一致性 → 源码契约 → 架构规则 → harness 自检 → arch-index 自检 → 文档链接 → 文档引用漂移（Repowise `doc-drift --check`）→ CSS/JS 基线 → 代码规模 → `cargo audit` + `cargo deny` → release 构建 → 功能集成 → `baseline-probe --profile=111` → 源码性能 → 产物冒烟；全绿输出 `ALL LOCAL CHECKS PASSED`（本地数分钟，主要耗时在功能集成；可用 `MIRADOR_FEATURE_JOBS` 调整并行度）。
+- **CI**（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）：`pull_request` 与 `workflow_dispatch` 触发，`main` 合并后不重复跑。仅改动 `docs/` 与根级 `*.md` 的文档 PR 走 docs-only 路径（文档链接、功能追踪、文档一致性、文档引用漂移）；`tests/`、`fixtures/`、workflow 改动按代码 PR 跑完整 CI。
+  - `test`（Ubuntu 24.04 + Windows）：typecheck、文档链接、文档一致性、源码契约、架构规则、arch-index 自检、CSS/JS 基线、代码规模、功能追踪、clippy（`--features test-support`）、`cargo test --locked --features test-support`、release 构建（不带该 feature）；Linux 另跑 fmt、文档引用漂移（安装固定版本 Repowise）、产物冒烟、功能集成与源码性能；Windows 不跑功能集成与文档引用漂移。
+  - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets --features test-support`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：文档链接、功能追踪、文档一致性与文档引用漂移（安装固定版本 Repowise）。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；文档引用漂移门禁需要 Repowise 0.66.0（`$HOME/.local/bin/repowise`，安装见 [`tools/graph/repowise/README.md`](tools/graph/repowise/README.md)），CI 的 Linux `test` 与 `docs` job 会安装；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
-- **当前验收状态**：最近一次全量验收（2027-01-01 批次）`ALL LOCAL CHECKS PASSED`、284s，当次明细与计数见 [`docs/testing/README.md`](docs/testing/README.md) 与 [`CHANGELOG.md`](CHANGELOG.md)；当前门禁计数以 `node tests/check-feature-map.mjs`、`node tests/check-doc-links.mjs`、`node tests/check-source-contracts.mjs`、`node tests/check-code-standards.mjs` 的实际输出为准，不在 AGENTS 里维护历史数字。历史报告/证据已删除，追溯看 Git 历史。
+- **当前验收状态**：全量验收只在用户验收通过后按需运行，最近一次本机结果见 `.logs/run-all.log`（不入库）与 CI；不在 AGENTS 维护固定耗时/历史数字。当前门禁计数与文档事实以 `node tests/check-feature-map.mjs`、`node tests/check-doc-links.mjs`、`node tests/check-doc-consistency.mjs`、`node tests/check-source-contracts.mjs`、`node tests/check-architecture.mjs`、`node tests/check-code-standards.mjs` 的实际输出为准。历史报告/证据已删除，追溯看 Git 历史。
 
 ## 代码地图（按功能大类）
 
 | 功能大类 | 规范目录 | 主要入口 |
 |---|---|---|
-| 运行单元与启动 `runtime` | `docs/features/runtime/` | `src/main.rs`、`src/cli.rs`、`src/net_addr.rs`、`src/instance.rs`、`src/settings_link.rs`、`src/instances_cli.rs` |
-| 设置页与配置 `settings` | `docs/features/settings/` | `src/settings.rs`、`src/server/settings_ui/`、`src/server/settings_runtime.rs`、`web/src/islands/settings*.ts` |
-| 插件与格式化 `plugins` | `docs/features/plugins/` | `src/plugin.rs`、`src/plugin/`、`src/plugins/`、`src/server/format_route.rs::format_source`、`web/src/format/`、`web/src/format.ts` |
-| 安全、HTTP 与 HTML `security` | `docs/features/security/` | `src/server.rs`、`src/server/{routing,paths,content,http,mime,tls,boot,archive_unlock}.rs` |
-| 目录与导航 `browse` | `docs/features/browse/` | `src/server/{browse.rs,browse/,nav.rs,dirzip.rs,search.rs}`、`web/src/islands/{dirrows,dirzip,nav}.*` |
-| Markdown `markdown` | `docs/features/markdown/` | `src/render.rs`、`src/server/document.rs`、`web/src/islands/{toc,code,linetarget}.*` |
-| 源码与文本 `source` | `docs/features/source/` | `src/file_types.rs`（文件类型与扩展分类单一登记表）、`src/server/source.rs`、`src/file_icons.rs`、`web/src/islands/{source,minimap,filetools,cardscroll}.*`、`web/src/worker-highlight.ts` |
-| 编码 `encoding` | `docs/features/encoding/` | `src/encoding.rs`、`src/server/content.rs::streaming_charset` |
-| 压缩包 `archives` | `docs/features/archives/` | `src/archive.rs`、`src/archive/extract.rs`、`src/server/browse.rs` 归档分支、`src/server/archive_unlock.rs`、`web/src/islands/archive.ts` |
-| 媒体预览 `media` | `docs/features/media/` | `src/server/media_files.rs`、`web/src/islands/media*`、`web/src/app.ts`（全局查看器挂载） |
-| 导出 `export` | `docs/features/export/` | `src/offline.rs`、`web/src/islands/export.ts`（公开 facade）、`web/src/islands/export/{standalone,confirm,render,menu,run}.ts` |
-| 界面外壳与交互 `ui` | `docs/features/ui/` | `src/server/page.rs`、`web/src/{app.ts,islands.ts,theme.ts}`、`web/src/shell/{app-shell.ts,island-runtime.ts}`、`web/src/islands/`、`web/src/ui/`、`web/src/styles/` |
+| 运行单元与启动 `runtime` | `docs/features/runtime/` | `src/main.rs`、`src/composition/{entry,boot}.rs`、`src/runtime/{cli,instance,instances_cli,settings_link,settings_process,signal,state}.rs`、`src/core/{config_dir,net_addr,roots}.rs` |
+| 设置页与配置 `settings` | `docs/features/settings/` | `src/domain/settings/{mod,fields,merge,input,store}.rs`、`src/http/settings_ui/`、`src/http/settings_runtime.rs`、`src/runtime/state.rs`、`web/src/islands/settings*.ts` |
+| 插件与格式化 `plugins` | `docs/features/plugins/` | `src/domain/plugin/`、`src/domain/plugins/`、`src/composition/plugins.rs`、`src/http/format_route.rs`、`web/src/format/`、`web/src/format.ts` |
+| 安全、HTTP 与 HTML `security` | `docs/features/security/` | `src/composition/app.rs`、`src/http/{mod,routing,security,url,paths,tls,connections,admission_http}.rs`、`src/http/content.rs`、`src/http/mime.rs` |
+| 目录与导航 `browse` | `docs/features/browse/` | `src/http/{browse/,nav.rs,navigation.rs,dirzip.rs,search/}`、`web/src/islands/{dirrows,dirzip,nav}.*` |
+| Markdown `markdown` | `docs/features/markdown/` | `src/domain/render.rs`、`src/core/path_policy.rs`、`src/http/document.rs`、`web/src/islands/{toc,code,linetarget}.*` |
+| 源码与文本 `source` | `docs/features/source/` | `src/core/file_types.rs`（文件类型与扩展分类单一登记表）、`src/core/file_icons.rs`、`src/http/source.rs`、`web/src/islands/{source,source-highlight,source-softwrap,minimap,filetools,cardscroll}.*`、`web/src/worker-highlight.ts` |
+| 编码 `encoding` | `docs/features/encoding/` | `src/core/encoding.rs`、`src/http/content.rs::streaming_charset` |
+| 压缩包 `archives` | `docs/features/archives/` | `src/domain/archive/`、`src/http/{browse,archive_access,archive_unlock,archive_walk}.rs`、`web/src/islands/archive.ts` |
+| 媒体预览 `media` | `docs/features/media/` | `src/http/media_files.rs`、`web/src/islands/media.tsx`、`web/src/islands/media/`、`web/src/app.ts`（全局查看器挂载） |
+| 导出 `export` | `docs/features/export/` | `src/domain/offline/`、`web/src/islands/export.ts`（公开 facade）、`web/src/islands/export/`、`web/src/contracts/export-rules.json` |
+| 界面外壳与交互 `ui` | `docs/features/ui/` | `src/http/{app_shell,root_page,asset_routes,page_icon}.rs`、`src/http/page/`、`web/src/{app.ts,islands.ts,theme.ts}`、`web/src/shell/`、`web/src/islands/`、`web/src/ui/`、`web/src/contracts/dom.ts`、`web/src/styles/` |
 | 交付与质量 `delivery` | `docs/features/delivery/` | `build.rs`、`web/build.mjs`、`tests/`、`.github/workflows/`、`docs/testing/` |
 
 ## 跨切面硬约束（细节以对应功能规范为准）
 
 - **单文件、零外部请求**：运行期资产全部嵌入；页面不得引用外部脚本/样式/字体/图片。构建/预构建/嵌入清单与释放见 DLV-01、UI-10。
 - **安全边界在自定义层**：链接/图片过 `is_safe_link`；路径 canonicalize 后必须 `starts_with(root)`；归档虚拟根内的软/硬链接也只能解析到归档根内；拒绝 NUL/反斜杠；`javascript:`/`vbscript:`/`file:`/`vscode:` 拒绝，`data:image/*;…` 是唯一 data 例外；页面 CSP 的 `script-src` 只信任 per-response nonce（不得加 `'self'`/`'unsafe-inline'`），只允许高亮 Worker 用 `worker-src 'self'`。详见 SEC-03、SEC-04、ARC-04、MD-03。
-- **URL 重写只有 `rewrite_target` 一条路**（MD-03）；文档相对链接的目标分类、两次解码、`.`/`..` 折叠与根相对判定统一走 `src/path_policy.rs::resolve_doc_link`（`LinkRules::MARKDOWN`/`OFFLINE`），渲染器只把段编码一次、离线包只做包内映射；服务端路由只解码一次（SEC-04）。不要在各入口重复实现。
+- **URL 重写只有 `rewrite_target` 一条路**（MD-03）；文档相对链接的目标分类、两次解码、`.`/`..` 折叠与根相对判定统一走 `src/core/path_policy.rs::resolve_doc_link`（`LinkRules::MARKDOWN`/`OFFLINE`），渲染器只把段编码一次、离线包只做包内映射；服务端路由只解码一次（SEC-04）。不要在各入口重复实现。
 - **同源只读边界**：不设 Trust、安全模式或 HTML 第二 origin；HTML/XHTML 与主站同源，脚本可正常运行并调用只读接口。root 与归档根是访问边界：普通文件、软链接、硬链接、归档内链接最终都不能读取边界外的宿主路径。设置页仍使用独立 origin 与会话。详见 SEC-03、SEC-04、SEC-06、SEC-07。
 - **HTML/XHTML**：主 origin 原字节、无外壳/CSP/强制 charset；`?raw=1` 是源码页；`?download=1` 是原字节附件；`?view=1` 无独立语义；归档内同规则；`.mf` 是源码，`.epub` 不是阅读器；SVG 直开始终 sandbox CSP。详见 SEC-06、SEC-07。
 - **内部 URL**：`/settings?__mirador=settings`、`/_format?__mirador=format`、`/_nav?__mirador=nav`、`/_search?__mirador=search`、`/_archive?__mirador=archive`、`/_assets/<name>?__mirador=asset`；无标记/错误标记是普通文件路径，真实文件/目录优先，缺失 404。详见 SEC-05、BRW-10。
@@ -127,9 +127,11 @@
 - **编码**：BOM → 无 BOM UTF-16 启发式 → UTF-8 → chardetng；UTF-32 BOM 按二进制；HTML/XHTML 顶层/下载不转码、不强制 charset；非 HTML 文本 raw/下载用检测 charset；标签写“检测编码”。详见 ENC-01..02。
 - **中文 Markdown 扩展**：只有 `.md`/`.markdown` 渲染；`.mdx` 是源码；`<s>` 不是 `<del>`；表格对齐用 `style="text-align:…"`；front matter 空块消费为空；引用块首末元素收边距。详见 MD-01..04。
 - **Chromium 111 + Material 3 单一风格**：CSS/JS 构建 target 固定 `chrome111`；`color-mix()` 派生 token 限 `@supports`，`dvh` 前保留 `vh`；六套色板、系统/浅色/深色，深色只在 `@media screen`；打印/导出回落浅色。详见 UI-04、UI-09、DLV-03。
-- **资源与图标**：highlight 资产只在源码页或含 `<pre>` 的文档加载；字体/图标全部内嵌，资产 URL 带 marker 与版本；新增图标需同步 UI 子集与选择器（工具脚本见 UI-10）。文件类型（语言标签、highlight.js 语言名、文件图标、文本判定与匹配键）与扩展分类（Markdown/HTML 家族/图片音视频媒体/PDF：`class_for_name`、`media_kind`、`is_image_extension`、`is_html_extension`、`html_mime_for_ext`）统一来自 `src/file_types.rs` 单一登记表；`src/file_icons.rs` 只保留 40 个内嵌 SVG 资产与图标查找，未知类型回退 `draft`。
+- **资源与图标**：highlight 资产只在源码页或含 `<pre>` 的文档加载；字体/图标全部内嵌，资产 URL 带 marker 与版本；新增图标需同步 UI 子集与选择器（工具脚本见 UI-10）。文件类型（语言标签、highlight.js 语言名、文件图标、文本判定与匹配键）与扩展分类（Markdown/HTML 家族/图片音视频媒体/PDF：`class_for_name`、`media_kind`、`is_image_extension`、`is_html_extension`、`html_mime_for_ext`）统一来自 `src/core/file_types.rs` 单一登记表；`src/core/file_icons.rs` 只保留 40 个内嵌 SVG 资产与图标查找，未知类型回退 `draft`。
 - **弹窗与设置表单**：弹窗校验/提交错误必须显示在当前弹窗内并保持打开；设置页字段具备输入/失焦/提交校验，首个错误展开定位；大小字段拆数值+单位；端口/整数/路径/TLS 校验与 revision 冲突见 SET-07、SET-08、SET-10。
-- **代码规模**：生产文件（`src/**/*.rs`、`build.rs`、`web/src/**/*.{ts,tsx,css}`、`assets/*.css`）≤1000 行；测试文件（`tests/**`，不含 `fixtures/`）≤1500 行；生产函数 ≤150 行；当前 `tests/code-size-baseline.json` 为空（超限 0），只许收紧。超限先拆分（测试场景拆同目录 `_` helper），不要删断言或放宽基线；`node tests/check-code-standards.mjs --update` 只用于收紧基线，CI/run-all 只检查。
+- **架构分层与依赖**：`src/` 五层（core/domain/runtime/http/composition）+ `test_support` 与 `web/src/` 分层（root/shell/global-search/islands/format/ui/contracts/styles）由 `tests/check-architecture.mjs` 强制，零违规、无基线/无例外/无警告放行；新增文件必须归类，不引入兄弟环、禁止反向边、生产 glob 导入或内部转口 facade；`web/src/contracts/` 是叶子层（DOM 结构选择器与 `data-*` 共享词汇登记在 `web/src/contracts/dom.ts`；R-VOCAB-04 强制所有字面 class/id/data-* 选择器与 `data-*` 属性名登记、禁止直接 `dataset.*` 访问），CSS 只由 `web/src/app.ts` 按固定顺序导入且 `roots.css` 最后。结构、共享单一来源与行为边界见 [`docs/architecture.md`](docs/architecture.md)。
+- **CSS 级联与声明所有权**：18 个 authored 样式表固定顺序（markdown → highlight → tokens → … → roots 最后），在线 head、离线包与单文件导出同序；每个 `(上下文, 选择器, 属性)` 只能有一个有效声明（零跨文件/同文件覆盖，无预算；仅允许同文件 `vh→dvh` 兼容回退）；无死 token；vendored `assets/markdown.css` 只保留渲染器可达规则。由 `tests/check-css-baseline.mjs` 严格强制。
+- **代码规模**：生产文件（`src/**/*.rs`、`build.rs`、`web/src/**/*.{ts,tsx,css}`、`assets/*.css`）≤1000 行；测试文件（`tests/**`，不含 `fixtures/`）≤1500 行；生产函数 ≤150 行；超限直接失败（无基线、无更新/增长开关）。超限先拆分（测试场景拆同目录 `_` helper），不要删断言或放宽阈值；`node tests/check-code-standards.mjs` 与 CI/run-all 都直接失败。
 - **对话与测试环境**：测试不写仓库、不把固定 sleep 当同步手段、不假设旧夹具路径；并行测试用临时配置目录/随机端口；TTY 测试用 `expect`（本地 macOS/Linux）；CI 的 Windows job 不跑功能集成、性能与产物冒烟（这些在 Linux job），详见「验收与 CI」。
 
 ## 常用命令
@@ -138,30 +140,30 @@
 npm --prefix web ci
 npm --prefix web run typecheck
 cargo fmt --all --check
-cargo clippy --all-targets --locked -- -D warnings
-cargo test --locked
-cargo test --test unit_runtime          # 单个大类
+cargo clippy --all-targets --locked --features test-support -- -D warnings
+cargo test --locked --features test-support
+cargo test --test unit_runtime --locked --features test-support   # 单个大类
 node tests/run-feature.mjs --list
 node tests/run-feature.mjs RUN-10       # 单个功能
 node tests/run-feature.mjs runtime      # 单个大类
 node tests/run-feature.mjs PLG-06 ARC-03 ARC-06 --jobs 1
 node tools/graph/arch-index/query.mjs feature BRW-10   # 功能点四件套
-node tools/graph/arch-index/query.mjs source src/server/search.rs  # 源码反查关联功能/测试
+node tools/graph/arch-index/query.mjs source src/http/search/mod.rs  # 源码反查关联功能/测试
 node tools/graph/arch-index/css-map.mjs usages gs-flat-row  # CSS 类/变量使用点
 bash scripts/dev-fast.sh BRW-10         # 本地快速循环：静态门禁 + 受影响单测/集成（不替代全量）
 node tests/check-feature-map.mjs        # 校验追踪
 node tests/check-feature-map.mjs --write
+node tests/check-doc-consistency.mjs    # 文档计数/版本/示例/遗留措辞一致性
 node tests/check-source-contracts.mjs   # 跨层源码契约（跨平台）
+node tests/check-architecture.mjs       # 架构规则（分层/依赖/环/共享词汇；零违规）
 node tests/support/harness-selftest.mjs  # harness 协议/布局离线自测
 node tests/check-doc-links.mjs
 node tests/check-doc-drift.mjs   # 文档引用漂移门禁（需 Repowise；本机 ~/.local/bin）
-node --test tools/graph/arch-guard/test/*.test.mjs   # 守卫逻辑与 Host 接线
 node tools/graph/arch-index/selftest.mjs             # 映射 + CSS 表自检
 bash scripts/install-git-hooks.sh                    # 安装仓库 git hooks
 node tests/check-css-baseline.mjs
 node tests/check-js-baseline.mjs
-node tests/check-code-standards.mjs
-node tests/check-code-standards.mjs --update   # 只收紧基线
+node tests/check-code-standards.mjs       # 超限直接失败（无基线/更新开关）
 node tests/baseline-probe.mjs --profile=111
 node tests/perf-source.mjs
 node tests/perf-search.mjs              # BRW-10 流式搜索压测（小根/5,200 文件全量流、首条延迟/耗时/中断/内存；独立脚本，不接入全量门禁）

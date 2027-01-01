@@ -7,7 +7,7 @@
 //
 // Usage: node tests/check-css-baseline.mjs
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 const ROOT = process.cwd();
@@ -340,26 +340,305 @@ if (firstLight && rootBlock && defaultSystemBlock && defaultManualBlock) {
 }
 
 // ---------------------------------------------------------------------------
-// Style layering contract (Wave 4 F8 / UI-A5):
-// - roots.css must stay the last stylesheet (it overrides fixed-shell scrolling);
-// - each component stylesheet owns its own rules: settings.css carries settings
-//   only, format.css owns source formatting, media.css owns playlist controls,
-//   archive.css owns the encrypted-archive prompt;
-// - the cross-layer override count may only go down. The count covers authored
-//   declarations that a later stylesheet (or a later rule in the same file)
-//   overwrites for the same selector, context and property; media-query and
-//   print overrides with their own context are counted separately, so this is a
-//   dead/duplicate-rule budget, not a ban on responsive overrides.
+// Cascade order and declaration ownership: strict, zero overrides, no budget.
+// The 18 authored stylesheets are concatenated in one documented order:
+// assets/markdown.css -> assets/highlight.css -> tokens.css -> ... -> roots.css.
+// Online document head, offline package (src/domain/offline/plan.rs) and the
+// single-file export (document.styleSheets order) all use that order. Every
+// (context, selector, property) declaration is owned by exactly one stylesheet:
+// no later declaration may override an earlier one. The only allowed duplicate
+// is the documented vh->dvh compatibility fallback inside one stylesheet (UI-04).
 // ---------------------------------------------------------------------------
-const styleRels = styleOrder.map((file) => relative(ROOT, file).replaceAll('\\', '/'));
-const styleText = (name) => stripComments(readFileSync(join(ROOT, 'web/src/styles', name), 'utf8'));
-if (styleRels.at(-1) !== 'web/src/styles/roots.css') {
+const appRels = styleOrder.map((file) => relative(ROOT, file).replaceAll('\\', '/'));
+const CANONICAL_APP_ORDER = [
+  'tokens.css', 'base.css', 'shell.css', 'm3.css', 'm3-components.css', 'tables.css',
+  'settings.css', 'format.css', 'media.css', 'archive.css', 'search.css', 'palettes-dark.css',
+  'loading.css', 'skeleton.css', 'settings-help.css', 'roots.css',
+];
+if (
+  appRels.join(',') !== CANONICAL_APP_ORDER.map((name) => 'web/src/styles/' + name).join(',')
+) {
   violations.push({
     file: 'web/src/app.ts',
     line: 1,
-    message: `roots.css must stay the last ./styles import (got ${styleRels.at(-1) || 'none'})`,
+    message:
+      'stylesheet import order diverged from the documented cascade order: ' +
+      appRels.join(' -> '),
   });
 }
+const cascadeOrder = ['assets/markdown.css', 'assets/highlight.css', ...appRels];
+if (cascadeOrder.at(-1) !== 'web/src/styles/roots.css') {
+  violations.push({
+    file: 'web/src/app.ts',
+    line: 1,
+    message: 'roots.css must stay the last stylesheet in the cascade (got ' + cascadeOrder.at(-1) + ')',
+  });
+}
+
+(function checkCascadeOrderSources() {
+  const document = readFileSync(join(ROOT, 'src/http/document.rs'), 'utf8');
+  const slots = ['href=\\"{markdown_css}\\"', '{style_links}', 'href=\\"{app_css}\\"'].map((needle) =>
+    document.indexOf(needle),
+  );
+  if (slots.some((index) => index < 0) || !(slots[0] < slots[1] && slots[1] < slots[2])) {
+    violations.push({
+      file: 'src/http/document.rs',
+      line: 1,
+      message:
+        'document head must link markdown.css -> style_links (highlight.css) -> app.css in cascade order',
+    });
+  }
+  const offline = readFileSync(join(ROOT, 'src/domain/offline/plan.rs'), 'utf8');
+  const start = offline.indexOf('let css = format!(');
+  const end = offline.indexOf('page_entries.insert("_mirador/offline.css"');
+  const region = start >= 0 && end > start ? offline.slice(start, end) : '';
+  const parts = [
+    'offline_fonts_css(',
+    'MARKDOWN_CSS',
+    'HIGHLIGHT_CSS',
+    'strip_font_faces(APP_CSS)',
+    'OFFLINE_EXTRA_CSS',
+  ].map((needle) => region.indexOf(needle));
+  let ascending = true;
+  for (let index = 1; index < parts.length; index += 1) {
+    if (parts[index - 1] < 0 || parts[index] < 0 || parts[index - 1] >= parts[index]) ascending = false;
+  }
+  if (!region || !ascending) {
+    violations.push({
+      file: 'src/domain/offline/plan.rs',
+      line: 1,
+      message:
+        'offline CSS must concatenate markdown.css -> highlight.css -> app.css -> offline overrides in cascade order',
+    });
+  }
+})();
+
+function splitTopLevelSelectors(prelude) {
+  const out = [];
+  let depth = 0;
+  let quote = '';
+  let start = 0;
+  for (let index = 0; index < prelude.length; index += 1) {
+    const ch = prelude[index];
+    if (quote) {
+      if (ch === '\\') { index += 1; continue; }
+      if (ch === quote) quote = '';
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '(' || ch === '[') depth += 1;
+    else if (ch === ')' || ch === ']') depth -= 1;
+    else if (ch === ',' && depth === 0) {
+      out.push(prelude.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  out.push(prelude.slice(start).trim());
+  return out.filter(Boolean);
+}
+
+function normalizeSelector(selector) {
+  return selector.replace(/\s*([>+~])\s*/g, '$1').replace(/\s+/g, ' ').trim();
+}
+
+function parseCascadeRules(source) {
+  const text = stripComments(source);
+  const rules = [];
+  const length = text.length;
+  let index = 0;
+  const skipWhitespace = () => {
+    while (index < length && /\s/.test(text[index])) index += 1;
+  };
+  const readPrelude = () => {
+    const start = index;
+    let paren = 0;
+    let bracket = 0;
+    let quote = '';
+    while (index < length) {
+      const ch = text[index];
+      if (quote) {
+        if (ch === '\\') { index += 2; continue; }
+        if (ch === quote) quote = '';
+        index += 1;
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; index += 1; continue; }
+      if (ch === '(') paren += 1;
+      else if (ch === ')') paren -= 1;
+      else if (ch === '[') bracket += 1;
+      else if (ch === ']') bracket -= 1;
+      else if (paren === 0 && bracket === 0 && (ch === '{' || ch === ';' || ch === '}')) break;
+      index += 1;
+    }
+    return text.slice(start, index).trim();
+  };
+  const matchingBrace = (open) => {
+    let depth = 0;
+    let quote = '';
+    for (let cursor = open; cursor < length; cursor += 1) {
+      const ch = text[cursor];
+      if (quote) {
+        if (ch === '\\') { cursor += 1; continue; }
+        if (ch === quote) quote = '';
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === '{') depth += 1;
+      else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) return cursor;
+      }
+    }
+    return length;
+  };
+  const parseDeclarations = (from, to) => {
+    const decls = [];
+    let cursor = from;
+    while (cursor < to) {
+      while (cursor < to && /[\s;]/.test(text[cursor])) cursor += 1;
+      if (cursor >= to) break;
+      const start = cursor;
+      let paren = 0;
+      let bracket = 0;
+      let quote = '';
+      let colon = -1;
+      while (cursor < to) {
+        const ch = text[cursor];
+        if (quote) {
+          if (ch === '\\') { cursor += 2; continue; }
+          if (ch === quote) quote = '';
+          cursor += 1;
+          continue;
+        }
+        if (ch === '"' || ch === "'") { quote = ch; cursor += 1; continue; }
+        if (ch === '(') paren += 1;
+        else if (ch === ')') paren -= 1;
+        else if (ch === '[') bracket += 1;
+        else if (ch === ']') bracket -= 1;
+        if (paren === 0 && bracket === 0) {
+          if (ch === ':' && colon === -1) colon = cursor;
+          if (ch === ';') break;
+        }
+        cursor += 1;
+      }
+      if (colon > -1) {
+        const prop = text.slice(start, colon).trim().toLowerCase();
+        if (/^--[\w-]+$/.test(prop) || /^[a-z-]+$/.test(prop)) {
+          let value = text.slice(colon + 1, cursor).trim();
+          const important = /!important\s*$/.test(value);
+          value = value.replace(/\s*!important\s*$/, '').trim();
+          decls.push({ prop, value, important, line: lineAt(text, start) });
+        }
+      }
+      if (text[cursor] === ';') cursor += 1;
+      else if (cursor === start) cursor += 1;
+    }
+    return decls;
+  };
+  const LEAF_AT_RULES = new Set([
+    'font-face', 'property', 'page', 'keyframes', '-webkit-keyframes', 'counter-style',
+    'font-feature-values', 'font-palette-values',
+  ]);
+  const walk = (context, endChar) => {
+    while (index < length) {
+      skipWhitespace();
+      if (index >= length) break;
+      if (endChar && text[index] === '}') { index += 1; break; }
+      if (text[index] === '@') {
+        const prelude = readPrelude();
+        if (text[index] === ';') { index += 1; continue; }
+        if (text[index] !== '{') { index += 1; continue; }
+        const close = matchingBrace(index);
+        const nameMatch = prelude.match(/^@([\w-]+)/);
+        const name = nameMatch ? nameMatch[1].toLowerCase() : '';
+        if (LEAF_AT_RULES.has(name)) { index = close + 1; continue; }
+        index += 1;
+        walk([...context, prelude.replace(/\s+/g, ' ')], '}');
+        continue;
+      }
+      const prelude = readPrelude();
+      if (text[index] !== '{') { index += 1; continue; }
+      const close = matchingBrace(index);
+      const decls = parseDeclarations(index + 1, close);
+      if (decls.length) {
+        for (const selector of splitTopLevelSelectors(prelude)) {
+          rules.push({
+            context: context.join('|'),
+            selector: normalizeSelector(selector),
+            decls,
+            line: lineAt(text, index),
+          });
+        }
+      }
+      index = close + 1;
+    }
+  };
+  walk([], '');
+  return rules;
+}
+
+let fallbackPairs = 0;
+(function checkDeclarationOwnership() {
+  const groups = new Map();
+  const order = 0;
+  for (const file of cascadeOrder) {
+    for (const rule of parseCascadeRules(readFileSync(join(ROOT, file), 'utf8'))) {
+      for (const decl of rule.decls) {
+        const key = rule.context + '||' + rule.selector + '||' + decl.prop;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push({
+          file,
+          selector: rule.selector,
+          prop: decl.prop,
+          value: decl.value,
+          important: decl.important,
+          line: decl.line,
+        });
+      }
+    }
+  }
+  let overrides = 0;
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    let winner = null;
+    for (const item of list) {
+      if (winner && winner.important && !item.important) continue;
+      winner = item;
+    }
+    for (const item of list) {
+      if (item === winner) continue;
+      const fallback =
+        item.file === winner.file &&
+        !winner.important &&
+        /dvh/.test(winner.value) &&
+        winner.value.replace(/dvh/g, 'vh').trim() === item.value.trim();
+      if (fallback) {
+        fallbackPairs += 1;
+        continue;
+      }
+      overrides += 1;
+      violations.push({
+        file: item.file,
+        line: item.line,
+        message:
+          'overridden declaration (declaration ownership): ' + item.selector + ' { ' + item.prop +
+          ': ' + item.value + ' } is overridden by ' + winner.file + ':' + winner.line,
+      });
+    }
+  }
+  if (overrides > 0) {
+    violations.push({
+      file: 'web/src/styles',
+      line: 1,
+      message:
+        'declaration ownership violated: ' + overrides + ' overridden declaration(s); only vh->dvh ' +
+        'compatibility fallbacks (' + fallbackPairs + ') may repeat a property',
+    });
+  }
+})();
+
+// Per-file layer ownership: component stylesheets own their feature's classes.
+const styleText = (name) => stripComments(readFileSync(join(ROOT, 'web/src/styles', name), 'utf8'));
 const ownership = [
   ['settings.css', ['.media-nav', '.media-count', '.media-btn', '.archive-lock', '.format-failure', '.action.is-active']],
   ['format.css', ['.archive-lock', '.media-nav', '.media-count', '.settings-']],
@@ -371,9 +650,9 @@ for (const [file, forbidden] of ownership) {
   for (const needle of forbidden) {
     if (text.includes(needle)) {
       violations.push({
-        file: `web/src/styles/${file}`,
+        file: 'web/src/styles/' + file,
         line: 1,
-        message: `layer ownership: ${file} must not define ${JSON.stringify(needle)}`,
+        message: 'layer ownership: ' + file + ' must not define ' + JSON.stringify(needle),
       });
     }
   }
@@ -388,210 +667,101 @@ for (const [file, required] of requiredOwnership) {
   for (const needle of required) {
     if (!text.includes(needle)) {
       violations.push({
-        file: `web/src/styles/${file}`,
+        file: 'web/src/styles/' + file,
         line: 1,
-        message: `layer ownership: ${file} must own ${JSON.stringify(needle)}`,
+        message: 'layer ownership: ' + file + ' must own ' + JSON.stringify(needle),
       });
     }
   }
 }
 
-// Count declarations overridden later with the same selector/context/property.
-function layerRules(text) {
-  const clean = stripComments(text);
-  const rules = [];
-  let i = 0;
-  let quote = '';
-  const skipWs = () => {
-    while (i < clean.length && /\s/.test(clean[i])) i += 1;
-  };
-  const readPrelude = () => {
-    const start = i;
-    let q = '';
-    while (i < clean.length) {
-      const ch = clean[i];
-      if (q) {
-        if (ch === '\\') {
-          i += 2;
-          continue;
-        }
-        if (ch === q) q = '';
-        i += 1;
-        continue;
-      }
-      if (ch === '"' || ch === "'") {
-        q = ch;
-        i += 1;
-        continue;
-      }
-      if (ch === '{' || ch === ';' || ch === '}') break;
-      i += 1;
-    }
-    return clean.slice(start, i).trim();
-  };
-  const readBody = () => {
-    let depth = 1;
-    let j = i + 1;
-    let q = '';
-    let buf = '';
-    const decls = [];
-    while (j < clean.length && depth > 0) {
-      const ch = clean[j];
-      if (q) {
-        if (ch === '\\') {
-          j += 2;
-          continue;
-        }
-        if (ch === q) q = '';
-        j += 1;
-        continue;
-      }
-      if (ch === '"' || ch === "'") {
-        q = ch;
-        buf += ch;
-        j += 1;
-        continue;
-      }
-      if (ch === '{') {
-        depth += 1;
-        buf += ch;
-        j += 1;
-        continue;
-      }
-      if (ch === '}') {
-        depth -= 1;
-        j += 1;
-        continue;
-      }
-      if (ch === ';' && depth === 1) {
-        const stmt = buf.trim();
-        buf = '';
-        const colon = stmt.indexOf(':');
-        if (colon > 0) {
-          let value = stmt.slice(colon + 1).trim();
-          const important = /!important\s*$/.test(value);
-          value = value.replace(/\s*!important\s*$/, '');
-          decls.push({ prop: stmt.slice(0, colon).trim().toLowerCase(), value, important });
-        }
-        j += 1;
-        continue;
-      }
-      buf += ch;
-      j += 1;
-    }
-    i = j;
-    return decls;
-  };
-  const walk = (context) => {
-    while (i < clean.length) {
-      skipWs();
-      if (i >= clean.length) break;
-      if (clean[i] === '}') {
-        i += 1;
-        return;
-      }
-      const prelude = readPrelude();
-      if (i >= clean.length) break;
-      if (clean[i] === '{') {
-        i += 1;
-        if (prelude.startsWith('@')) {
-          const at = prelude.replace(/\s+/g, ' ');
-          if (/^@(-webkit-)?keyframes/.test(at)) {
-            let depth = 1;
-            let j = i;
-            let q = '';
-            while (j < clean.length && depth > 0) {
-              const ch = clean[j];
-              if (q) {
-                if (ch === '\\') {
-                  j += 2;
-                  continue;
-                }
-                if (ch === q) q = '';
-                j += 1;
-                continue;
-              }
-              if (ch === '"' || ch === "'") {
-                q = ch;
-                j += 1;
-                continue;
-              }
-              if (ch === '{') depth += 1;
-              else if (ch === '}') depth -= 1;
-              j += 1;
-            }
-            i = j;
-            continue;
-          }
-          if (at === '@font-face' || at === '@page' || at === '@property') {
-            readBody();
-            continue;
-          }
-          walk([...context, at]);
-          continue;
-        }
-        const decls = readBody();
-        rules.push({
-          context: context.join('|'),
-          selectors: prelude
-            .split(',')
-            .map((sel) => sel.trim().replace(/\s*([>+~])\s*/g, '$1').replace(/\s+/g, ' '))
-            .filter(Boolean),
-          decls,
-        });
-        continue;
-      }
-      i += 1;
-    }
-  };
-  walk([]);
-  return rules;
-}
-const layerOverrides = (() => {
-  const groups = new Map();
-  for (const file of styleRels) {
-    for (const rule of layerRules(readFileSync(join(ROOT, file), 'utf8'))) {
-      for (const selector of rule.selectors) {
-        for (const decl of rule.decls) {
-          const key = `${rule.context}||${selector}||${decl.prop}`;
-          if (!groups.has(key)) groups.set(key, []);
-          groups.get(key).push(decl);
-        }
-      }
-    }
+// Vendored VS Code markdown CSS: only semantic markdown element rules survive.
+// The renderer consumes front matter and emits no code-line/diff/editor classes.
+(function checkVendoredMarkdownCss() {
+  const file = 'assets/markdown.css';
+  const selectors = parseCascadeRules(readFileSync(join(ROOT, file), 'utf8')).map((rule) => rule.selector);
+  const classSelectors = [...new Set(selectors.flatMap((selector) =>
+    [...selector.matchAll(/\.[a-zA-Z_][\w-]*/g)].map((match) => match[0]),
+  ))];
+  if (classSelectors.length) {
+    violations.push({
+      file,
+      line: 1,
+      message: 'vendored markdown CSS must not carry dead class rules: ' + classSelectors.join(' '),
+    });
   }
-  let overridden = 0;
-  for (const list of groups.values()) {
-    let winner = null;
-    for (const decl of list) {
-      if (winner && winner.important && !decl.important) continue;
-      winner = decl;
-    }
-    overridden += list.filter((decl) => decl !== winner).length;
+  const deadMarkers = [
+    'showEditorSelection', 'code-line', 'code-active-line', 'code-block-copy-button',
+    'code-csp-warning', 'scrollBeyondLastLine', 'wordWrap', 'diff-change-indicator',
+    'diff-modification', 'vscode-', 'frontmatter',
+  ];
+  const hits = deadMarkers.filter((needle) => selectors.some((selector) => selector.includes(needle)));
+  if (hits.length) {
+    violations.push({
+      file,
+      line: 1,
+      message: 'vendored markdown CSS carries VS Code-only rules no renderer path emits: ' + hits.join(', '),
+    });
   }
-  return overridden;
 })();
-// 578 = 550 cross-layer overrides (a later stylesheet wins for the same
-// selector/context/property) + 28 same-file overrides (a later rule in the
-// same file wins). The same-file 28 include 12 intentional vh→dvh fallbacks
-// (2 in base.css, 4 in shell.css, 1 in m3.css, 1 in m3-components.css,
-// 2 in search.css, 2 in roots.css) plus 16 other same-file overrides; all of
-// them are counted, so the budget can only tighten.
-const LAYER_OVERRIDE_BUDGET = 578;
-if (layerOverrides > LAYER_OVERRIDE_BUDGET) {
-  violations.push({
-    file: 'web/src/styles',
-    line: 1,
-    message: `cross-layer overrides grew: ${layerOverrides} > budget ${LAYER_OVERRIDE_BUDGET}; remove dead/duplicate rules or lower the budget deliberately`,
-  });
+
+// Dead custom properties: every token defined in tokens.css/palettes-dark.css or
+// the highlight palette must be referenced by CSS var() or a JS/Rust custom
+// property read. Aliases are followed transitively by the fixed-point prune.
+function collectFiles(dir, extensions) {
+  const out = [];
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) out.push(...collectFiles(path, extensions));
+    else if (extensions.some((extension) => name.endsWith(extension))) out.push(path);
+  }
+  return out;
 }
 
+let tokenCount = 0;
+(function checkDeadTokens() {
+  const tokenFiles = ['web/src/styles/tokens.css', 'web/src/styles/palettes-dark.css', 'assets/highlight.css'];
+  const defined = new Map();
+  for (const file of tokenFiles) {
+    for (const match of stripComments(readFileSync(join(ROOT, file), 'utf8')).matchAll(/(--[\w-]+)\s*:/g)) {
+      defined.set(match[1], file);
+    }
+  }
+  tokenCount = defined.size;
+  const runtimeFiles = [
+    ...cascadeOrder.map((file) => join(ROOT, file)),
+    ...collectFiles(join(ROOT, 'web/src'), ['.ts', '.tsx']),
+    ...collectFiles(join(ROOT, 'src'), ['.rs']),
+  ];
+  const text = runtimeFiles.map((file) => readFileSync(file, 'utf8')).join('\n');
+  const used = new Set();
+  for (const match of text.matchAll(/var\(\s*(--[\w-]+)/g)) used.add(match[1]);
+  for (const match of text.matchAll(/(?:getPropertyValue|setProperty)\(\s*['"](--[\w-]+)['"]/g)) {
+    used.add(match[1]);
+  }
+  for (const [name, file] of defined) {
+    if (!used.has(name)) {
+      violations.push({
+        file,
+        line: 1,
+        message:
+          'unused custom property: ' + name +
+          ' (defined but never referenced by var()/getPropertyValue/setProperty)',
+      });
+    }
+  }
+})();
+
 if (violations.length) {
-  console.error(`css baseline: ${violations.length} problem(s), target Chromium ${BASELINE}+`);
+  console.error('css baseline: ' + violations.length + ' problem(s), target Chromium ' + BASELINE + '+');
   for (const item of violations) {
-    console.error(`  ${item.file}:${item.line}: ${item.message}`);
+    console.error('  ' + item.file + ':' + item.line + ': ' + item.message);
   }
   process.exit(1);
 }
 
-console.log(`css baseline: ok (${styleFiles().length} stylesheets, Chromium ${BASELINE}+; ${layerOverrides} cross-layer overrides within budget ${LAYER_OVERRIDE_BUDGET})`);
+console.log(
+  'css baseline: ok (' + styleFiles().length + ' stylesheets, Chromium ' + BASELINE +
+    '+; 0 overridden declarations, ' + fallbackPairs + ' vh->dvh fallbacks; ' + tokenCount +
+    ' tokens, 0 unused; cascade order and declaration ownership enforced)',
+);

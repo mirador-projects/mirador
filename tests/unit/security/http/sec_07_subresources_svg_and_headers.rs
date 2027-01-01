@@ -1,7 +1,7 @@
 //! SEC-07: subresource MIME, SVG sandbox CSP and security response headers.
 
 use axum::http::StatusCode;
-use mirador::server::app;
+use mirador::test_support::server::app;
 
 use super::common::*;
 

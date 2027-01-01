@@ -1,8 +1,10 @@
-use mirador::instance::{
-    InstanceLock, read_runtime_record, request_restart, restart_request_pending,
-    take_restart_request, update_runtime_settings_origin, write_runtime,
+use mirador::test_support::fsutil::{LockMode, acquire_lock, open_lock};
+use mirador::test_support::instance::{
+    InstanceLock, list_live_instances, read_runtime_record, request_restart,
+    restart_request_pending, settings_origin_path, settings_process_lock_path, settings_unit_key,
+    take_restart_request, update_runtime_settings_origin, write_runtime, write_settings_origin,
 };
-use mirador::settings_link::{
+use mirador::test_support::settings_link::{
     generate_in_dir, link_path_in, load_active, revoke, revoke_if_hash, validate_active,
 };
 
@@ -50,6 +52,67 @@ fn restart_sequence_takes_the_request_and_clears_settings_origin() {
     // Clearing the origin on a missing/corrupt record is a no-op.
     update_runtime_settings_origin(base, "wxyz6789", "", None).unwrap();
     drop(guard);
+    drop(lock);
+}
+
+#[test]
+fn settings_origin_follows_the_live_settings_process_and_clears_when_it_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path();
+    let config = base.join("instances/unit");
+    std::fs::create_dir_all(&config).unwrap();
+    let lock = InstanceLock::acquire_code(base, "abcd2345").unwrap();
+    let mut rec = record("abcd2345", &config, lock.path(), 10);
+    rec.profile = Some("unit".to_string());
+    rec.settings_origin = "http://127.0.0.1:1111".to_string();
+    rec.settings_port = Some(1111);
+    let _guard = write_runtime(base, &rec).unwrap();
+
+    // No settings process lock: a stale origin recorded in the runtime file
+    // is cleared and persisted instead of being reported by instances.
+    let records = list_live_instances(base);
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].settings_origin, "");
+    assert_eq!(records[0].settings_port, None);
+    assert_eq!(
+        read_runtime_record(base, "abcd2345")
+            .unwrap()
+            .settings_origin,
+        ""
+    );
+
+    // A live settings process publishes its origin through the stable key;
+    // list_live_instances reports it even if the runtime record did not carry
+    // it (stopped-state settings page opened before the unit started).
+    let key = settings_unit_key("unit");
+    let settings_lock_path = settings_process_lock_path(base, &key);
+    std::fs::create_dir_all(settings_lock_path.parent().unwrap()).unwrap();
+    let settings_lock = open_lock(&settings_lock_path).unwrap();
+    acquire_lock(&settings_lock, LockMode::Immediate).unwrap();
+    write_settings_origin(base, &key, "http://127.0.0.1:2222", 2222).unwrap();
+    let records = list_live_instances(base);
+    assert_eq!(records[0].settings_origin, "http://127.0.0.1:2222");
+    assert_eq!(records[0].settings_port, Some(2222));
+    assert_eq!(
+        read_runtime_record(base, "abcd2345")
+            .unwrap()
+            .settings_origin,
+        "http://127.0.0.1:2222"
+    );
+
+    // The settings process dies without unwinding: the next instances pass
+    // clears the origin, removes the stale origin file and persists the clear.
+    drop(settings_lock);
+    let records = list_live_instances(base);
+    assert_eq!(records[0].settings_origin, "");
+    assert_eq!(records[0].settings_port, None);
+    assert_eq!(
+        read_runtime_record(base, "abcd2345")
+            .unwrap()
+            .settings_origin,
+        ""
+    );
+    assert!(!settings_origin_path(base, &key).exists());
     drop(lock);
 }
 

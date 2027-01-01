@@ -3,8 +3,8 @@
 
 use super::common::*;
 use axum::http::Method;
-use mirador::render::{render_markdown, render_markdown_with_sourcepos};
-use mirador::server::app;
+use mirador::test_support::render::{render_markdown, render_markdown_with_sourcepos};
+use mirador::test_support::server::app;
 
 fn r(src: &str) -> String {
     render_markdown(src, "docs/a.md")
@@ -336,7 +336,7 @@ async fn export_route_source_pages_and_html_raw_documents() {
     let (status, _, doc) = get(&app, "/doc.md").await;
     assert_eq!(status, 200);
     assert!(doc.contains("class=\"markdown-body\""), "{doc}");
-    assert!(doc.contains("data-export-follow-links=\"1\""), "{doc}");
+    assert!(!doc.contains("data-export-follow-links=\"1\""), "{doc}");
     assert!(!doc.contains("data-export-offline-disabled"), "{doc}");
 
     // `?raw=1` is the source page for Markdown; `?download=1` keeps raw bytes.

@@ -231,6 +231,26 @@ async function inAppRouting(t, ctx, server) {
       ),
       true,
     );
+    // Strict rule mirror: rel=prefetch links stay native, so the JS context is
+    // not kept across the click (unlike client-routed document links).
+    await page.evaluate(`window.__prefetchMarker = 'kept'`);
+    await page.evaluate(`(() => {
+      const a = document.createElement('a');
+      a.id = 'probe-prefetch';
+      a.rel = 'prefetch';
+      a.href = '/home.md';
+      a.textContent = 'prefetch';
+      document.body.appendChild(a);
+      a.click();
+    })()`);
+    t.eq(
+      'UI-12 rel=prefetch links bypass the client router and load natively',
+      await page.waitFor(
+        `window.__prefetchMarker === undefined && location.pathname === '/home.md' && document.documentElement.dataset.appReady === '1' && document.querySelector('.markdown-body') !== null`,
+        8000,
+      ),
+      true,
+    );
   });
 }
 
@@ -353,6 +373,14 @@ async function errorPageFallback(t, ctx, server) {
             headers: { 'content-type': 'application/json' },
           });
         }
+        const statusProbe = /\\/home\\.md\\?__probe=status-(\\d+)$/.exec(url);
+        if (headers.get('X-Mirador-Page') === '1' && statusProbe) {
+          const status = Number(statusProbe[1]);
+          return new Response(JSON.stringify({ kind: 'error', status, message: 'probe ' + status }), {
+            status: 500,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
         return nativeFetch(input, init);
       };
     })()`);
@@ -428,6 +456,17 @@ async function errorPageFallback(t, ctx, server) {
       ),
       true,
     );
+    // Generic status mapping: exact 4xx titles plus the 5xx class fallback,
+    // all consumed from the server-owned title table.
+    const titleCases = [[400, '请求无法处理'], [403, '无法访问'], [404, '页面不存在'], [405, '请求无法处理'], [413, '无法预览'], [500, '服务异常'], [502, '服务异常']];
+    const mapped = [];
+    for (const [status, expected] of titleCases) {
+      await page.evaluate(`window.__miradorShell.navigate('/home.md?__probe=status-${status}', 'generic')`);
+      await page.waitFor(`location.search === '?__probe=status-${status}' && document.documentElement.dataset.appReady === '1' && document.querySelector('[data-error-page] h1') !== null`, 8000);
+      const got = await page.evaluate(`({ heading: document.querySelector('[data-error-page] h1')?.textContent || '', message: document.querySelector('[data-error-page] p')?.textContent || '' })`);
+      mapped.push([status, got.heading === expected, got.message === 'probe ' + status]);
+    }
+    t.eq('UI-12 error envelope maps 400/403/404/405/413/500/502 through the server title table', mapped, titleCases.map(([status]) => [status, true, true]));
     await page.evaluate(`window.__miradorShell.navigate('/', 'generic')`);
     t.eq(
       'UI-12 navigation recovers from the error-page fallback',

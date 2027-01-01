@@ -4,7 +4,7 @@
 
 ## 覆盖内容
 
-- 浮岛默认收起、不挤压正文（fixed 浮层）、打开聚焦关闭按钮、Esc/外点关闭、aria 与 `html[data-nav-open]`、`data-islands` 与 `window.__miradorIslands.errors`。
+- 浮岛默认收起、不挤压正文（fixed 浮层）、打开聚焦关闭按钮、Esc/外点关闭并回焦 toggle（外点落在其他可交互控件时保留其焦点）、aria 与 `html[data-nav-open]`、`data-islands` 与 `window.__miradorIslands.errors`。
 - 空闲预取根+三层+脊柱（注入 fetch 记录 `/_nav` 请求）；打开导航时所有目录默认收起，不自动展开当前路径祖先或当前目录；手动展开当前文件所在目录后才显示 active；目录只展开、文件才导航；children 缺失触发单层 `dir` 请求；在途请求合并；桌面 hover 150ms 预热且触摸（`hover:none`）不触发。
 - 导航树里的媒体文件（`cover.png`）点击：在源码页通过 `mirador:media-open` 交给主站全局媒体查看器（页面清单不含 `media`，host 启动后已存在），保持当前页面/URL、关闭抽屉、单条无播放列表，`Esc` 关闭后回焦 toggle。
 - 展开状态是当前文档级会话状态：手动展开后同文档 SPA 换页保持并重新按需请求 children；整页刷新后全部收起；不读写 localStorage，旧键（有效/损坏）被忽略；加载/空目录/失败重试；父级不可读的 partial 提示；手动展开当前文件所在目录后 active 滚入可见。

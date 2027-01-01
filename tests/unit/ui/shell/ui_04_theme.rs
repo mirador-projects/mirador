@@ -1,7 +1,7 @@
 //! UI-04: theme manifest, boot script, appearance overlay and palette tokens.
 
 use super::common::*;
-use mirador::theme;
+use mirador::test_support::theme;
 
 const PALETTES: [(&str, &str); 6] = [
     ("tide", "潮蓝"),
@@ -302,7 +302,7 @@ fn dark_tokens_are_screen_only_and_print_and_color_mix_fallbacks_exist() {
             .starts_with("rgba(")
     );
     assert!(
-        token_value(&root, "--topbar-bg")
+        token_value(&root, "--media-bg")
             .unwrap()
             .starts_with("rgba(")
     );

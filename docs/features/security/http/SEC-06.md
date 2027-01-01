@@ -44,9 +44,9 @@ integration: tests/integration/security/http.mjs
 - 夹具：[`tests/fixtures/security/http/SEC-06/README.md`](../../../../tests/fixtures/security/http/SEC-06/README.md)。`root/` 含 HTML/XHTML、探针脚本与样式、`bundle.zip`、`reader.epub`、`locked.zip` 与 `.hidden/inside.txt`；`.git/config`、`node_modules/pkg.js`、`__pycache__/cached.pyc`、`visible/nested.txt` 由集成场景在临时副本生成。
 - 单元：`tests/unit/security/http/sec_06_html_documents_source_download.rs`（`tests/unit_security.rs::http::sec_06_html_documents_source_download`）覆盖原字节顶层、源码页、下载、`.mf`/`.epub`/归档、加密弹窗、格式化器全关不改变 HTML 交付、隐藏路径可读与 `?open=` 不再拦截。
 - 集成：`tests/integration/security/http.mjs` 的 `SEC-06`（实现于 `_http-06.mjs`）通过真实二进制、真实 HTTP 与 headless Chrome 覆盖模块脚本、`localStorage`、同源 fetch、XHTML 经典脚本、`<img>`/legacy 脚本；确认运行记录无 `html_port`、无 302、`?open=` 不再拦截。
-- 实现入口：[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_file`、`serve_by_kind`、`handle_special_queries`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`html_document`、`serve_file`、`serve_raw`）、[`src/server/source.rs`](../../../../src/server/source.rs)（`source_preview_href`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（归档虚拟路径）、[`src/server/html_files.rs`](../../../../src/server/html_files.rs)（`is_html_path`、`html_mime`）。
+- 实现入口：[`src/http/file_service.rs`](../../../../src/http/file_service.rs)（`handle_file`、`serve_by_kind`、`handle_special_queries`）、[`src/http/content.rs`](../../../../src/http/content.rs)（`html_document`、`serve_file`、`serve_raw`）、[`src/http/source.rs`](../../../../src/http/source.rs)（`source_preview_href`）、[`src/http/browse/mod.rs`](../../../../src/http/browse/mod.rs)（归档虚拟路径）、[`src/http/html_files.rs`](../../../../src/http/html_files.rs)（`is_html_path`、`html_mime`）。
 
-## 已知边界
+## 行为边界
 
 - **HTML 与主站同源**：主 origin 原字节顶层返回意味着 HTML 内脚本可以访问同源只读接口（如 `/_nav`）；这是简化后的明确边界，不再由第二 origin/端口隔离。
 - **`?download=1` 优先级最高**：同时带 `raw=1` 与 `download=1` 时返回附件；`?raw=1` 不改变 `?download=1` 的结果。

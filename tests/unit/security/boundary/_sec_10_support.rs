@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::roots::{RootEntry, RootName, RootSet};
-use mirador::server::{AppState, app};
+use mirador::test_support::roots::{RootEntry, RootName, RootSet};
+use mirador::test_support::server::{AppState, app};
 
 pub(super) const PAGE_API: (&str, &str) = ("x-mirador-page", "1");
 
@@ -43,11 +43,11 @@ pub(super) fn multi_router(entries: &[(&str, &Path)]) -> Router {
         })
         .collect();
     let set = RootSet::from_entries(roots).expect("root set");
-    app(AppState::with_roots(set, 0))
+    app(AppState::with_roots(set, 0).with_isolated_archive_temp())
 }
 
 pub(super) fn single_router(path: &Path) -> Router {
-    app(AppState::new(std::fs::canonicalize(path).unwrap(), 0))
+    app(AppState::new(std::fs::canonicalize(path).unwrap(), 0).with_isolated_archive_temp())
 }
 
 pub(super) fn single_named_router(name: &str, path: &Path) -> Router {
@@ -55,10 +55,10 @@ pub(super) fn single_named_router(name: &str, path: &Path) -> Router {
         RootName::parse(name).unwrap(),
         std::fs::canonicalize(path).unwrap(),
     );
-    app(AppState::with_roots(
-        RootSet::from_entries(vec![entry]).unwrap(),
-        0,
-    ))
+    app(
+        AppState::with_roots(RootSet::from_entries(vec![entry]).unwrap(), 0)
+            .with_isolated_archive_temp(),
+    )
 }
 
 pub(super) async fn call_with(

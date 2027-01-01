@@ -49,9 +49,9 @@ integration: tests/integration/security/boundary.mjs
 - 夹具：[`tests/fixtures/security/boundary/SEC-04/README.md`](../../../../tests/fixtures/security/boundary/SEC-04/README.md)（`doc.md`、`sub/child.md`、`deep/.../leaf.md`、`a b.md`、`中文.md`、`dir with space/note.md`、`index.html`；符号链接/FIFO/socket/不可读目录/越界目录在临时副本动态生成）。
 - 单元测试：`tests/unit_security.rs::boundary::sec_04_path_normalization_symlinks_special_files`，通过 Router/in-process 覆盖归一化、越界、单次解码与错误、尾斜杠与目录重定向、`index.html`、根内/根外/断链/循环链接、FIFO/socket/不可读目录、列表与 nav 一致的 file 行/file 节点及 lazy `dir=` 拒绝。
 - 集成测试：[`tests/integration/security/boundary.mjs`](../../../../tests/integration/security/boundary.mjs) 的 `SEC-04`，用原始 HTTP 请求（绕过 fetch 的 URL 归一化）逐字发送 `..`、`%2e%2e`、`%2F`、`%5C`、`%00`、非法 UTF-8、双重编码与兄弟目录符号链接路径。
-- 实现入口：[`src/server/paths.rs`](../../../../src/server/paths.rs)（`resolve_path`、`decoded_path_ends_with_slash`；`ServeMode` 与第二 origin 隐藏规则已删除）；[`src/server/routing.rs`](../../../../src/server/routing.rs)（解码、NUL/反斜杠拒绝、归档探测顺序、目录 301/列表、尾斜杠）；[`src/server/browse.rs`](../../../../src/server/browse.rs)（`list_dir`、不可读目录 403）；[`src/server/nav.rs`](../../../../src/server/nav.rs)（链接/特殊文件作为 file 节点列出、不展开；lazy `dir=` 仅真实目录）；[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`）。
+- 实现入口：[`src/http/paths.rs`](../../../../src/http/paths.rs)（`resolve_path`、`decoded_path_ends_with_slash`；`ServeMode` 与第二 origin 隐藏规则已删除）；[`src/http/routing.rs`](../../../../src/http/routing.rs)（解码、NUL/反斜杠拒绝、归档探测顺序、目录 301/列表、尾斜杠）；[`src/http/browse/mod.rs`](../../../../src/http/browse/mod.rs)（`list_dir`、不可读目录 403）；[`src/http/nav.rs`](../../../../src/http/nav.rs)（链接/特殊文件作为 file 节点列出、不展开；lazy `dir=` 仅真实目录）；[`src/http/mime.rs`](../../../../src/http/mime.rs)（`classify`）。
 
-## 已知边界
+## 行为边界
 
 - 符号链接目录在目录列表与导航中都显示为文件行/file 节点（`data-file`/`type="file"`，非 `data-kind="dir"`、不展开）；直接访问别名 URL 会按 canonical 目标工作并返回别名拼写的 301/目录页，lazy `dir=` 对链接目录仍 404。这是当前实测行为，不是「链接目录正常显示为目录」。
 - FIFO、socket、设备节点不能被预览或下载，统一返回 404「这个文件无法预览」；它们仍会出现在目录列表与导航树（作为 file 行/file 节点，不设 `loading_scene`），点击后才失败。

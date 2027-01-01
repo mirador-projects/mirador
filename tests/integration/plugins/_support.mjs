@@ -12,7 +12,7 @@ import {
   openSettingsLink,
   sleep,
 } from '../../support/harness.mjs';
-import { parseSettingsLinkOutput } from '../../support/runtime-contract.mjs';
+import { parseSettingsLinkJson } from '../../support/runtime-contract.mjs';
 
 export async function makeDir(path) {
   await mkdir(path, { recursive: true });
@@ -104,13 +104,13 @@ export function runCli(binary, args, { env = {}, timeout = 20000 } = {}) {
 
 /** Run `mirador settings-link` with an explicit env, returning link + opened session. */
 export async function issueSettingsLink(server, env = {}) {
-  const result = runCli(server.binary, ['settings-link', server.unitName], {
+  const result = runCli(server.binary, ['settings-link', server.unitName, '--json'], {
     env: { MIRADOR_CONFIG_DIR: server.configDir, ...env },
   });
   if (result.status !== 0) {
     throw new Error(`settings-link failed: ${result.stderr || result.stdout}`);
   }
-  const link = parseSettingsLinkOutput(result.stdout, { command: 'mirador settings-link' }).link;
+  const link = parseSettingsLinkJson(result.stdout, { command: 'mirador settings-link --json' }).link;
   const opened = await openSettingsLink(link);
   return { link, ...opened };
 }
@@ -164,6 +164,7 @@ export function sourceFormatAttrs(html) {
     engine: pick('data-format-engine'),
     worker: pick('data-format-worker'),
     language: pick('data-format-language'),
+    family: pick('data-format-family'),
     filename: pick('data-format-filename'),
     candidates,
     raw: attrs,
@@ -288,9 +289,10 @@ export function stripSpace(text) {
 
 /**
  * Bundle the pure formatting TypeScript helpers (content gate, shared
- * trailing-comma analysis, per-family equivalence rules, conservative layout,
+ * trailing-comma analysis, per-family equivalence rules, the family contract,
  * Prettier option candidates) so the browser scenario can assert the exact
- * function matrix that runs inside the page and workers.
+ * function matrix that runs inside the page and workers. There is no
+ * conservative layout fallback.
  */
 export async function loadFormatPure(workDir) {
   const esbuild = await import(pathToFileURL(join(REPO, 'web/node_modules/esbuild/lib/main.js')).href);
@@ -298,10 +300,10 @@ export async function loadFormatPure(workDir) {
     stdin: {
       contents: [
         "export * from './content.ts';",
-        "export * from './conservative.ts';",
         "export * from './prettier-options.ts';",
         "export * from './trailing-comma.ts';",
         "export * from './equivalence.ts';",
+        "export * from './families.ts';",
       ].join('\n'),
       resolveDir: join(REPO, 'web/src/format'),
       loader: 'ts',

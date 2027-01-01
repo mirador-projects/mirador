@@ -17,9 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
-use mirador::cli::Cli;
-use mirador::roots::{RootEntry, RootMap, RootName, RootSet};
-use mirador::settings::{self, EffectiveSettings, StoredSettings};
+use mirador::test_support::cli::Cli;
+use mirador::test_support::roots::{RootEntry, RootMap, RootName, RootSet};
+use mirador::test_support::settings::{self, EffectiveSettings, StoredSettings};
 
 use super::harness::{Harness, id_value, input_value, is_checked, selected_option, selected_radio};
 
@@ -266,6 +266,41 @@ async fn every_persisted_field_is_rendered_and_baselined() {
     // Guard 1: a new/removed field in either settings struct must be reflected
     // in FIELD_COVERAGE (and therefore in the explicit assertions below).
     let expected_fields = covered_fields();
+    let metadata = settings::metadata_json();
+    let metadata_fields = metadata["fields"]
+        .as_object()
+        .expect("metadata manifest has a fields object");
+    let metadata_stored: BTreeSet<String> = metadata_fields
+        .values()
+        .filter_map(|field| field["storedKey"].as_str())
+        .map(str::to_string)
+        .collect();
+    assert_eq!(
+        metadata_stored, expected_fields,
+        "field metadata storedKey set must cover every persisted field"
+    );
+    let metadata_by_stored: BTreeSet<String> = metadata_fields
+        .values()
+        .filter_map(|field| field["storedKey"].as_str())
+        .map(str::to_string)
+        .collect();
+    let missing_meta: Vec<&str> = expected_fields
+        .iter()
+        .filter(|field| !metadata_by_stored.contains(*field))
+        .map(String::as_str)
+        .collect();
+    assert!(
+        missing_meta.is_empty(),
+        "persisted fields missing metadata entries: {missing_meta:?}"
+    );
+    assert_eq!(metadata_fields["port"]["validation"], "port");
+    assert_eq!(metadata_fields["port"]["min"], "1");
+    assert_eq!(metadata_fields["port"]["max"], "65535");
+    assert_eq!(metadata_fields["archive_max_depth"]["max"], "5");
+    assert_eq!(metadata_fields["task_queue_limit"]["zeroAllowed"], true);
+    assert_eq!(metadata_fields["archive_max_bytes"]["zeroAllowed"], false);
+    assert_eq!(metadata_fields["task_wait_timeout_secs"]["unit"], "seconds");
+    assert_eq!(metadata_fields["roots"]["noDiff"], true);
     assert_eq!(
         serialized_keys(&stored),
         expected_fields,
@@ -281,6 +316,36 @@ async fn every_persisted_field_is_rendered_and_baselined() {
     settings::save_stored_to(&h.settings_path, &stored).expect("write full settings.toml");
     let cookie = h.login().await;
     let html = h.page_html(&cookie).await;
+
+    // Guard 1b: the page embeds the same metadata manifest the server table
+    // exposes (frontend rule tables consume this instead of hand-written data).
+    let embedded: serde_json::Value =
+        serde_json::from_str(&id_value(&html, "settings-field-metadata"))
+            .expect("embedded field metadata is valid json");
+    let run_metadata = settings::run_unit_metadata_json();
+    assert_eq!(
+        embedded["fields"], run_metadata["fields"],
+        "embedded metadata must match the run-unit field registry"
+    );
+    assert!(
+        metadata["fields"].get("format_max_upload_bytes").is_some(),
+        "global metadata exposes the upload limit"
+    );
+    assert!(
+        run_metadata["fields"]
+            .get("format_max_upload_bytes")
+            .is_none()
+            && embedded["fields"].get("format_max_upload_bytes").is_none(),
+        "run-unit metadata hides the global-only upload limit"
+    );
+    assert!(
+        embedded["patterns"].get("formatter_path_*").is_none(),
+        "run-unit page must not advertise global formatter path fields"
+    );
+    assert!(
+        metadata["patterns"].get("formatter_path_*").is_some(),
+        "global metadata keeps the formatter path pattern"
+    );
 
     // Guard 2: every persisted field has a control in the edit form.
     for entry in FIELD_COVERAGE {

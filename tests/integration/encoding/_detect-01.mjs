@@ -58,6 +58,10 @@ async function copyFileWithClipboard(page) {
 
 export async function runEnc01(t, ctx) {
   const root = ctx.fixtureRoot;
+  // 64 KiB ASCII prefix + GBK tail: the page's full-file detection is GBK
+  // while the streaming header window sees only ASCII. Copy must use the
+  // page-detected charset so the tail decodes instead of garbling.
+  await writeFile(join(root, 'late-gbk.txt'), Buffer.concat([Buffer.alloc(64 * 1024, 0x61), Buffer.from('d6d0cec40a', 'hex')]));
   await withServer({ root, noSettings: true }, async (server) => {
     // ---------------- browser: labels, copy, source, HTML top-level ----------------
     await ctx.withPage(async (page) => {
@@ -67,7 +71,7 @@ export async function runEnc01(t, ctx) {
       t.eq('ENC-01 gbk.md chip says GBK', gbkDoc.text, 'GBK');
       t.eq('ENC-01 gbk.md chip title is 检测编码', gbkDoc.title, '检测编码：GBK');
       t.eq('ENC-01 gbk.md copy carries detected charset', gbkDoc.copyCharset, 'GBK');
-      t.eq('ENC-01 gbk.md line count is split(\\n).count()', gbkDoc.lineMeta, '4 行');
+      t.eq('ENC-01 gbk.md line count is split(\\n).count()', gbkDoc.lineMeta, '3 行');
       t.eq('ENC-01 gbk.md chip has no manual override control', gbkDoc.override, false);
       t.eq('ENC-01 gbk.md chip is a meta span, not a control', gbkDoc.tag, 'SPAN');
       const gbkDocBody = await page.evaluate(
@@ -87,7 +91,7 @@ export async function runEnc01(t, ctx) {
       t.eq('ENC-01 gbk.txt source chip says GBK', gbkSource.text, 'GBK');
       t.eq('ENC-01 gbk.txt source chip title is 检测编码', gbkSource.title, '检测编码：GBK');
       t.eq('ENC-01 gbk.txt copy carries detected charset', gbkSource.copyCharset, 'GBK');
-      t.eq('ENC-01 gbk.txt source line count', gbkSource.lineMeta, '2 行');
+      t.eq('ENC-01 gbk.txt source line count', gbkSource.lineMeta, '1 行');
       t.eq(
         'ENC-01 gbk.txt shows source page',
         await page.evaluate(`Boolean(document.querySelector('.source-wrap'))`),
@@ -99,13 +103,23 @@ export async function runEnc01(t, ctx) {
         '编码测试 GBK 文本',
       );
 
+      // Late GBK (64 KiB ASCII prefix + GBK tail): the page charset is GBK;
+      // copy prefers the page-detected charset and decodes the Chinese tail.
+      await page.goto(`${server.url}/late-gbk.txt`);
+      const lateGbk = await encodingMeta(page, '.source-encoding');
+      t.eq('ENC-01 late-gbk source chip and copy charset say GBK', [lateGbk.text, lateGbk.copyCharset], ['GBK', 'GBK']);
+      const lateCopy = await copyFileWithClipboard(page);
+      t.eq('ENC-01 late-gbk copy decodes the GBK tail with the detected charset',
+        [lateCopy.hasText, lateCopy.text.includes('中文'), lateCopy.text.includes('\uFFFD'), lateCopy.text.length >= 64 * 1024 + 2],
+        [true, true, false, true], `len=${lateCopy.text.length}`);
+
       // UTF-16LE BOM preview + copy.
       await page.goto(`${server.url}/utf16le.md`);
       const utf16Doc = await encodingMeta(page, '.doc-encoding');
       t.eq('ENC-01 utf16le.md chip includes BOM', utf16Doc.text, 'UTF-16LE BOM');
       t.eq('ENC-01 utf16le.md chip title includes BOM', utf16Doc.title, '检测编码：UTF-16LE BOM');
       t.eq('ENC-01 utf16le.md copy charset drops BOM suffix', utf16Doc.copyCharset, 'UTF-16LE');
-      t.eq('ENC-01 utf16le.md line count', utf16Doc.lineMeta, '4 行');
+      t.eq('ENC-01 utf16le.md line count', utf16Doc.lineMeta, '3 行');
       t.includes(
         'ENC-01 utf16le.md renders decoded body',
         await page.evaluate(`document.querySelector('.markdown-body')?.innerText || ''`),
@@ -225,7 +239,7 @@ export async function runEnc01(t, ctx) {
       await page.goto(`${server.url}/gbk.mf`);
       const mf = await encodingMeta(page, '.source-encoding');
       t.eq('ENC-01 gbk.mf source chip says GBK', mf.text, 'GBK');
-      t.eq('ENC-01 gbk.mf source line count', mf.lineMeta, '4 行');
+      t.eq('ENC-01 gbk.mf source line count', mf.lineMeta, '3 行');
       t.includes(
         'ENC-01 gbk.mf decodes manifest text',
         await page.evaluate(`document.querySelector('.source-wrap')?.textContent || ''`),
@@ -241,16 +255,16 @@ export async function runEnc01(t, ctx) {
       ['nobom_le.txt', 'UTF-16LE', 1],
       ['nobom_be.txt', 'UTF-16BE', 1],
       ['nobom_cn.txt', 'windows-1252', 1],
-      ['iso2022jp.txt', 'UTF-8', 2],
-      ['sjis.txt', 'Shift_JIS', 2],
-      ['sjis.css', 'Shift_JIS', 2],
-      ['bom_invalid.txt', 'UTF-8 BOM（有替换）', 2],
-      ['utf16le.txt', 'UTF-16LE BOM', 2],
-      ['utf16be.txt', 'UTF-16BE BOM', 2],
-      ['utf16le_invalid.txt', 'UTF-16LE BOM（有替换）', 2],
-      ['gbk.js', 'GBK', 2],
-      ['gbk.json', 'GBK', 2],
-      ['gbk.xml', 'GBK', 3],
+      ['iso2022jp.txt', 'UTF-8', 1],
+      ['sjis.txt', 'Shift_JIS', 1],
+      ['sjis.css', 'Shift_JIS', 1],
+      ['bom_invalid.txt', 'UTF-8 BOM（有替换）', 1],
+      ['utf16le.txt', 'UTF-16LE BOM', 1],
+      ['utf16be.txt', 'UTF-16BE BOM', 1],
+      ['utf16le_invalid.txt', 'UTF-16LE BOM（有替换）', 1],
+      ['gbk.js', 'GBK', 1],
+      ['gbk.json', 'GBK', 1],
+      ['gbk.xml', 'GBK', 2],
       ['empty.txt', 'UTF-8', 1],
     ]) {
       const page = await fetchText(`${server.url}/${name}`);
@@ -401,7 +415,7 @@ export async function runEnc01(t, ctx) {
       t.includes('ENC-01 limited gbk.md uses lightweight source', lite.text, 'data-source-lite="1"');
       t.eq('ENC-01 limited gbk.md does not render Markdown', lite.text.includes('class="markdown-body"'), false);
       t.includes('ENC-01 limited gbk.md label', lite.text, '检测编码：GBK');
-      t.includes('ENC-01 limited gbk.md line count', lite.text, '4 行');
+      t.includes('ENC-01 limited gbk.md line count', lite.text, '3 行');
       t.includes('ENC-01 limited gbk.md keeps decoded content', lite.text, '唯一正文标记');
       t.includes('ENC-01 limited gbk.md explains lite mode', lite.text, '轻量源码模式');
       t.excludes('ENC-01 limited gbk.md skips highlighting', lite.text, '/_assets/highlight.js');

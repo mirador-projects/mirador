@@ -2,7 +2,7 @@
 
 use crate::common::*;
 use axum::http::StatusCode;
-use mirador::file_icons::{file_icon_for, file_icon_name, file_icon_svg};
+use mirador::test_support::file_icons::{file_icon_for, file_icon_name, file_icon_svg};
 
 const ICON_NAMES: [&str; 40] = [
     "markdown",
@@ -381,7 +381,7 @@ async fn file_page_exposes_kind_size_encoding_and_line_metadata() {
         "{html}"
     );
     assert!(
-        html.contains("data-icon=\"format_list_numbered\">3 行</span>"),
+        html.contains("data-icon=\"format_list_numbered\">2 行</span>"),
         "{html}"
     );
     assert!(
@@ -404,7 +404,7 @@ async fn file_page_exposes_kind_size_encoding_and_line_metadata() {
     assert!(doc_html.contains("Markdown</span>"), "{doc_html}");
     assert!(doc_html.contains("class=\"markdown-body\""), "{doc_html}");
     assert!(
-        doc_html.contains("data-icon=\"format_list_numbered\">4 行</span>"),
+        doc_html.contains("data-icon=\"format_list_numbered\">3 行</span>"),
         "{doc_html}"
     );
     assert!(

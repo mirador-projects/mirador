@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
-use mirador::instance::location_for_run_unit;
-use mirador::roots::RootMap;
-use mirador::server::load_tls;
-use mirador::settings::{
+use mirador::test_support::instance::location_for_run_unit;
+use mirador::test_support::roots::RootMap;
+use mirador::test_support::server::load_tls;
+use mirador::test_support::settings::{
     EffectiveSettings, StoredSettings, apply_stored, explicit_flags, load_stored_from,
     save_stored_to,
 };
@@ -64,7 +64,7 @@ fn from_copy_inherits_source_settings_and_explicit_flags_override() {
     let mut cli = run_options(&args);
     let explicit = explicit_flags(&raw_args(&args));
     let stored = load_stored_from(&target.settings_path());
-    apply_stored(&mut cli, &stored, &explicit);
+    apply_stored(&mut cli, &stored, &explicit).unwrap();
     let mut effective = EffectiveSettings::from_cli(&cli, &root_b);
     effective.plugins = stored.plugins.clone();
     assert_eq!(effective.port, 9200);

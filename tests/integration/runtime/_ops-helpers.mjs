@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { parseSettingsLinkOutput } from '../../support/runtime-contract.mjs';
+import { parseSettingsLinkJson } from '../../support/runtime-contract.mjs';
 import {
   existsSync,
   httpsRequest,
@@ -38,8 +38,13 @@ export function sha256Hex(text) {
 }
 
 export function parseLinkOutput(stdout) {
-  const parsed = parseSettingsLinkOutput(stdout, { command: 'mirador settings-link' });
-  return { link: parsed.link, expiryLine: parsed.expiryLine };
+  const parsed = parseSettingsLinkJson(stdout, { command: 'mirador settings-link --json' });
+  return {
+    link: parsed.link,
+    origin: parsed.origin,
+    expiresUnix: parsed.expiresUnix,
+    expiresLabel: parsed.expiresLabel,
+  };
 }
 
 export function cleanUrl(origin) {

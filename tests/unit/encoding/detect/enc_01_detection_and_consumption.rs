@@ -2,18 +2,18 @@
 //! consumption.
 //!
 //! Detection thresholds, sampling windows and prefix trimming are exercised
-//! against `mirador::encoding` directly. Preview, source, cache and offline
+//! against `mirador::test_support::encoding` directly. Preview, source, cache and offline
 //! package behaviour go through the real router and the real offline builder
 //! so the "检测编码" labels and charsets are asserted on the actual responses.
 
 use std::io::{Read as _, Write as _};
 
 use encoding_rs::{GBK, ISO_2022_JP, SHIFT_JIS, UTF_8, UTF_16BE, UTF_16LE};
-use mirador::encoding::{
+use mirador::test_support::encoding::{
     DETECT_WINDOW, DetectionSource, decode, detect, detect_prefix, has_utf16_bom,
     is_unsupported_utf32, is_utf32_bom,
 };
-use mirador::offline::build_zip;
+use mirador::test_support::offline::build_zip;
 
 use super::support::*;
 
@@ -65,7 +65,7 @@ fn name_of(bytes: &[u8], allow_utf16: bool) -> &'static str {
     detect(bytes, allow_utf16).unwrap().encoding.name()
 }
 
-fn decoded(bytes: &[u8]) -> mirador::encoding::Decoded {
+fn decoded(bytes: &[u8]) -> mirador::test_support::encoding::Decoded {
     decode(bytes, true).unwrap()
 }
 
@@ -504,7 +504,7 @@ async fn preview_and_source_labels_line_counts_and_copy_charset() {
     let app = main_app(root, 0);
 
     // Markdown preview: decoded body, "检测编码" chip, copy charset and line
-    // count using split('\n').count() (3 newlines => 4 lines).
+    // count using physical lines (trailing newline is not a phantom line).
     let (status, _, body) = get(&app, "/gbk.md").await;
     assert_eq!(status, 200);
     let html = body_text(&body);
@@ -520,7 +520,7 @@ async fn preview_and_source_labels_line_counts_and_copy_charset() {
         "{html}"
     );
     assert!(html.contains("data-charset=\"GBK\""), "{html}");
-    assert!(html.contains(">4 行</span>"), "{html}");
+    assert!(html.contains(">3 行</span>"), "{html}");
     assert!(!html.contains("手动编码"), "{html}");
 
     // Source view for the same Markdown decodes and labels identically.
@@ -536,7 +536,7 @@ async fn preview_and_source_labels_line_counts_and_copy_charset() {
         "{source}"
     );
     assert!(source.contains("data-charset=\"GBK\""), "{source}");
-    assert!(source.contains(">4 行</span>"), "{source}");
+    assert!(source.contains(">3 行</span>"), "{source}");
     assert!(source.contains("唯一正文标记"), "{source}");
     assert!(!source.contains("class=\"markdown-body\""), "{source}");
 
@@ -548,7 +548,7 @@ async fn preview_and_source_labels_line_counts_and_copy_charset() {
         "{text}"
     );
     assert!(text.contains("编码测试 GBK 文本"), "{text}");
-    assert!(text.contains(">2 行</span>"), "{text}");
+    assert!(text.contains(">1 行</span>"), "{text}");
     assert!(text.contains("data-charset=\"GBK\""), "{text}");
 
     // Shift_JIS Markdown preview.
@@ -576,7 +576,7 @@ async fn preview_and_source_labels_line_counts_and_copy_charset() {
         "{utf16_html}"
     );
     assert!(utf16_html.contains("中文内容"), "{utf16_html}");
-    assert!(utf16_html.contains(">4 行</span>"), "{utf16_html}");
+    assert!(utf16_html.contains(">3 行</span>"), "{utf16_html}");
 
     // BOM + invalid bytes and lone surrogate are labelled with replacements.
     let (_, _, body) = get(&app, "/bom_invalid.md").await;
@@ -587,7 +587,7 @@ async fn preview_and_source_labels_line_counts_and_copy_charset() {
     );
     assert!(bad_html.contains("data-charset=\"UTF-8\""), "{bad_html}");
     assert!(bad_html.contains('\u{FFFD}'), "{bad_html}");
-    assert!(bad_html.contains(">2 行</span>"), "{bad_html}");
+    assert!(bad_html.contains(">1 行</span>"), "{bad_html}");
 
     let (_, _, body) = get(&app, "/utf16le_invalid.txt").await;
     let bad16 = body_text(&body);
@@ -605,14 +605,14 @@ async fn preview_and_source_labels_line_counts_and_copy_charset() {
     assert!(mdx.contains("class=\"source-wrap\""), "{mdx}");
     assert!(!mdx.contains("class=\"markdown-body\""), "{mdx}");
     assert!(mdx.contains("中文段落"), "{mdx}");
-    assert!(mdx.contains(">4 行</span>"), "{mdx}");
+    assert!(mdx.contains(">3 行</span>"), "{mdx}");
 
     let (_, _, body) = get(&app, "/gbk.mf").await;
     let mf = body_text(&body);
     assert!(mf.contains("title=\"检测编码：GBK\">GBK</span>"), "{mf}");
     assert!(mf.contains("class=\"source-wrap\""), "{mf}");
     assert!(mf.contains("中文清单文件"), "{mf}");
-    assert!(mf.contains(">4 行</span>"), "{mf}");
+    assert!(mf.contains(">3 行</span>"), "{mf}");
 
     // Empty text: UTF-8, one line from split('\n'), empty source body.
     let (_, _, body) = get(&app, "/empty.txt").await;
@@ -775,7 +775,7 @@ async fn markdown_over_limit_uses_lite_source_with_detected_label() {
         "{html}"
     );
     assert!(html.contains("唯一正文标记"), "{html}");
-    assert!(html.contains(">4 行</span>"), "{html}");
+    assert!(html.contains(">3 行</span>"), "{html}");
     assert!(html.contains("轻量源码模式"), "{html}");
     assert!(!html.contains("/_assets/highlight.js"), "{html}");
 

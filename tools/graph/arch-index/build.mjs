@@ -242,7 +242,7 @@ md.push('## 怎么查');
 md.push('');
 md.push('```bash');
 md.push('node tools/graph/arch-index/query.mjs feature BRW-10            # 功能点 → 规范/夹具/单元/集成 + 规范提及的源文件');
-md.push('node tools/graph/arch-index/query.mjs source src/server/search.rs # 源文件 → 相关功能点与四件套（impact 为别名）');
+md.push('node tools/graph/arch-index/query.mjs source src/http/search/mod.rs # 源文件 → 相关功能点与四件套（impact 为别名）');
 md.push('node tools/graph/arch-index/query.mjs stats                    # 计数与警告');
 md.push('node tools/graph/arch-index/css-map.mjs files|search|<usages>  # CSS 类/变量定义与字面使用点（本机 rg）');
 md.push('rg -n "<字面量>" src web/src tests docs                     # 精确字面检索');

@@ -20,9 +20,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
-use mirador::cli::Cli;
-use mirador::roots::{RootEntry, RootMap, RootName, RootSet};
-use mirador::settings::{EffectiveSettings, StoredSettings, effective_from_stored};
+use mirador::test_support::cli::Cli;
+use mirador::test_support::roots::{RootEntry, RootMap, RootName, RootSet};
+use mirador::test_support::settings::{EffectiveSettings, StoredSettings, effective_from_stored};
 
 fn cli(args: &[&str]) -> Cli {
     Cli::try_parse_from(args).expect("valid cli args")

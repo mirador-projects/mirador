@@ -7,11 +7,11 @@
 
 use std::path::Path;
 
-use mirador::instance::{
+use mirador::test_support::instance::{
     InstanceLock, RuntimeRecord, cleanup_stale_runtime, request_restart, restart_request_path,
     restart_request_pending, run_dir, take_restart_request, write_runtime,
 };
-use mirador::roots::RootSet;
+use mirador::test_support::roots::RootSet;
 
 pub const TTY_HEADERS: [&str; 5] = ["运行单元", "主地址", "设置页地址", "根目录", "配置目录"];
 

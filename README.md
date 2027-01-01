@@ -13,7 +13,7 @@ mirador 是一个**单文件、离线、零外部请求**的只读目录/工作�
 
 ## 编译与运行
 
-工具链固定为 Rust **1.101.0**（`rust-toolchain.toml`）与 Node.js **22.23.5**（`.node-version`）；`Cargo.toml` 声明 MSRV 为 Rust **1.93**，CI 用独立 msrv job 验证。
+工具链固定为 Rust **1.101.0**（`rust-toolchain.toml`）与 Node.js **22.23.5**（`.node-version`）；`Cargo.toml` 声明 MSRV 为 Rust **1.93**，CI 用独立 msrv job 验证。Rust 单测/契约测试、clippy 与 msrv check 使用 `--features test-support`（测试专用 facade）；生产 `cargo build --release --locked` 不带该 feature。
 
 ```bash
 npm --prefix web ci
@@ -81,12 +81,15 @@ MIRADOR_WEB_PREBUILT=web/dist cross build --release --locked \
 ```bash
 node tests/run-feature.mjs RUN-10      # 单功能
 node tests/run-feature.mjs runtime     # 单功能大类
-cargo test --test unit_runtime         # 单一大类 Rust 单元/契约测试
+cargo test --test unit_runtime --locked --features test-support   # 单一大类 Rust 单元/契约测试
 node tests/check-feature-map.mjs       # 功能-规范-夹具-测试追踪
+node tests/check-doc-consistency.mjs   # 文档计数/版本/示例/遗留措辞一致性
+node tests/check-source-contracts.mjs  # 跨层源码契约（常量/安全不变量/嵌入接线）
+node tests/check-architecture.mjs      # 架构规则（分层/依赖/环/共享词汇；零违规）
 MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh  # 用户验收通过后按需全量验收（验收门，见 AGENTS.md）
 ```
 
-测试按「功能大类 → 功能小类 → 功能点」组织，每个功能点固定拥有规范、夹具、单元测试与集成场景；旧的按模块聚合套件、golden、旧内联测试和旧文档已移除。细节见 [`tests/README.md`](tests/README.md)；最近一次全量结果见 [`docs/testing/README.md`](docs/testing/README.md)。
+测试按「功能大类 → 功能小类 → 功能点」组织，每个功能点固定拥有规范、夹具、单元测试与集成场景；旧的按模块聚合套件、golden、旧内联测试和旧文档已移除。细节见 [`tests/README.md`](tests/README.md)；验收方式与按需全量说明见 [`docs/testing/README.md`](docs/testing/README.md)。
 
 ## License
 

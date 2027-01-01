@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # 本地快速开发循环：秒级静态门禁 + 受影响的功能集成与 Rust 单测；不替代全量 run-all。
+# Rust 测试/clippy/check 使用 `--features test-support`；生产 `cargo build --release --locked` 不带该 feature。
 # 用法：bash scripts/dev-fast.sh [feature-id|category ...] [--build]
 #   例：bash scripts/dev-fast.sh BRW-10
 #       bash scripts/dev-fast.sh browse
 #       bash scripts/dev-fast.sh BRW-10 --build   # 先做 release 构建（集成用 target/release/mirador）
-# 环境：MIRADOR_DEV_JOBS（默认 2）；MIRADOR_DEV_SKIP_GATES=1 跳过静态门禁。
+# 环境：MIRADOR_DEV_JOBS（默认 2）。静态门禁始终运行（无跳过开关）。
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -22,18 +23,18 @@ done
 
 step() { printf '\n== %s ==\n' "$1"; }
 
-if [ "${MIRADOR_DEV_SKIP_GATES:-0}" != "1" ]; then
-  step 'static gates (fast)'
-  npm --prefix web run typecheck
-  cargo fmt --all --check
-  node tests/check-feature-map.mjs
-  node tests/check-source-contracts.mjs
-  node tests/support/harness-selftest.mjs
-  node tests/check-doc-links.mjs
-  node tests/check-css-baseline.mjs
-  node tests/check-js-baseline.mjs
-  node tests/check-code-standards.mjs
-fi
+step 'static gates (fast)'
+npm --prefix web run typecheck
+cargo fmt --all --check
+node tests/check-feature-map.mjs
+node tests/check-doc-consistency.mjs
+node tests/check-source-contracts.mjs
+node tests/check-architecture.mjs
+node tests/support/harness-selftest.mjs
+node tests/check-doc-links.mjs
+node tests/check-css-baseline.mjs
+node tests/check-js-baseline.mjs
+node tests/check-code-standards.mjs
 
 if [ "$DO_BUILD" = "1" ]; then
   step 'release build (target/release/mirador)'
@@ -67,7 +68,7 @@ if [ "${#ARGS[@]}" -gt 0 ]; then
   if [ "${#categories[@]}" -gt 0 ]; then
     for cat in $(printf '%s\n' "${categories[@]}" | awk 'NF' | sort -u); do
       step "cargo test --test unit_${cat}"
-      cargo test --test "unit_${cat}" --locked
+      cargo test --test "unit_${cat}" --locked --features test-support
     done
   fi
   if [ ! -x target/release/mirador ]; then

@@ -14,17 +14,17 @@ use std::path::Path;
 #[cfg(unix)]
 use std::time::Duration;
 
-use mirador::assets::{
+use mirador::test_support::assets::{
     FORMATWORKER_CORE_JS, FORMATWORKER_JAVA_JS, TREE_SITTER_JAVA_WASM, WEB_TREE_SITTER_WASM,
 };
-use mirador::limits::{
+use mirador::test_support::limits::{
     DEFAULT_FORMAT_MAX_CONCURRENCY, DEFAULT_FORMAT_MAX_OUTPUT_BYTES,
     DEFAULT_FORMAT_MAX_UPLOAD_BYTES, FormatLimits, Limits, MAX_FORMAT_CONCURRENCY,
     TEXT_FORMAT_MAX_OUTPUT_BYTES, TEXT_FORMAT_MAX_UPLOAD_BYTES, size_label,
 };
-use mirador::plugin::FormatFailure;
+use mirador::test_support::plugin::FormatFailure;
 #[cfg(unix)]
-use mirador::plugin::{PluginHost, execute_format_provider};
+use mirador::test_support::plugin::{PluginHost, execute_format_provider};
 
 use crate::common::*;
 

@@ -198,7 +198,7 @@
   min-height: 38px; padding: 1px 0;
 }
 .settings-config-row dt { margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-large); }
-.settings-config-row dd { margin: 0; min-width: 0; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.settings-config-row dd { margin: 0; display: flex; align-items: center; gap: 4px; min-width: 0; }
 .settings-config-inline {
   padding: 2px 8px; border-radius: 6px; background: var(--md-sys-color-surface-container-highest);
   color: var(--md-sys-color-on-surface); font-family: var(--md-ref-typeface-code); font-size: 14px;
@@ -346,7 +346,13 @@ details.settings-disclosure[open] > .settings-summary { border-radius: 15px 15px
 
 /* Root-list editor and multi-root runtime rows (SET-11) */
 .settings-roots { display: grid; gap: 8px; min-width: 0; }
-.settings-root-columns, .settings-root-row {
+.settings-root-columns {
+  display: grid;
+  grid-template-columns: minmax(96px, 160px) minmax(0, 1fr) 32px;
+  align-items: center;
+  min-width: 0;
+}
+.settings-root-row {
   display: grid;
   grid-template-columns: minmax(96px, 160px) minmax(0, 1fr) 32px;
   gap: 8px 12px;

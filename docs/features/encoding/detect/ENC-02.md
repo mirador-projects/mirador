@@ -13,7 +13,7 @@ integration: tests/integration/encoding/detect.mjs
 
 `classify(path)` 决定 Kind 与基础 MIME，顺序如下：
 
-1. 文本候选（`.md`、`.markdown`、`.html/.htm` 以及统一文件类型表 [`src/file_types.rs`](../../../../src/file_types.rs) 中 `text=true` 的扩展名/文件名，例如 `.mts`、`.jsonc`、`.gitattributes`、`.env`、`Cargo.lock`）先读前 512 字节；若以 UTF-32 BOM（`FF FE 00 00` / `00 00 FE FF`）开头 → `Kind::Binary`、`application/octet-stream`。检测只看文件头，不读完整文件。
+1. 文本候选（`.md`、`.markdown`、`.html/.htm` 以及统一文件类型表 [`src/core/file_types.rs`](../../../../src/core/file_types.rs) 中 `text=true` 的扩展名/文件名，例如 `.mts`、`.jsonc`、`.gitattributes`、`.env`、`Cargo.lock`）先读前 512 字节；若以 UTF-32 BOM（`FF FE 00 00` / `00 00 FE FF`）开头 → `Kind::Binary`、`application/octet-stream`。检测只看文件头，不读完整文件。
 2. `.md`/`.markdown` → Markdown，`text/markdown; charset=utf-8`；HTML/XHTML 家族 → Html，`text/html` 或 `application/xhtml+xml`（扩展名大小写不敏感）；图片扩展名 → Binary 对应 `image/*`；`.pdf` → `application/pdf`；可识别归档 → Binary。
 3. 已知文本扩展名/文件名 → Text：`json` → `application/json`、`xml` → `application/xml`、其余 `text/plain`，均先带 `; charset=utf-8`（后续由检测 charset 覆盖）。这类文件不因内容中的 NUL 被降为二进制，唯一例外是上面的 UTF-32 BOM。
 4. 其它：`sniff_text(path, ext.is_empty())` 只读前 **512** 字节：
@@ -28,8 +28,8 @@ integration: tests/integration/encoding/detect.mjs
 `streaming_charset(path, info, size)` 只对 `Kind::Text` 与 `Kind::Markdown` 生效：
 
 - 读取前 `DETECT_WINDOW = 64 * 1024` 字节；`truncated = prefix.len() < size`；
-- 调 `detect_prefix(prefix, true, truncated)`，取其 `charset()`（编码名，无 BOM 后缀）；
-- 因此 64 KiB 边界上被截断的 UTF-8 多字节字符会先裁尾再校验，不会误判为单字节编码；完整窗口内若已是 GBK/UTF-16 BOM 则按检测值。
+- 前缀含非 ASCII 字节或文件未截断时：调 `detect_prefix(prefix, true, truncated)`，取其 `charset()`（编码名，无 BOM 后缀）；64 KiB 边界上被截断的 UTF-8 多字节字符会先裁尾再校验，不会误判为单字节编码；完整窗口内若已是 GBK/UTF-16 BOM 则按检测值；
+- 前缀全为 ASCII 且文件被截断时：ASCII 前缀无法体现后部编码，按与预览/源码页相同的整文件检测 `decode(bytes, true)` 取 `charset()`，因此前 64 KiB ASCII + GBK 尾的文件下载/子资源/raw 也报告 `charset=gbk`，与页面标签与复制一致。
 
 `content_type_with_charset(info, charset)`：HTML/XHTML MIME **永远不加 charset**；其余用 `apply_charset`。`apply_charset(mime, charset)`：无 charset 原样返回；HTML/XHTML 去掉参数只留基础类型；基础类型满足 `starts_with("text/")`、`contains("json")` 或 `ends_with("xml")`（按字面小写判断）→ `{base}; charset={检测名小写}`；其余（图片、PDF、wasm、SVG 等）原样返回。
 
@@ -76,7 +76,7 @@ integration: tests/integration/encoding/detect.mjs
 | `--max-preview` 直接导航 | 大 CSS/JS/JSON/MD/TXT | 轻量源码页、`data-source-lite="1"`、标签 GBK、无 Markdown 渲染、无 attachment | 单元 + 集成 |
 | `--max-preview` 下载/HTML | 大 HTML、大文件 `?download=1` | HTML 顶层仍完整原字节无 charset；`?raw=1` 轻量；下载完整附件（CSS → `text/plain; charset=gbk`，MD → `text/markdown; charset=gbk`，PNG → `image/png`） | 单元 + 集成 |
 | 64 KiB 尾部截断 | 64 KiB-1 ASCII + UTF-8 `中` 跨窗口，`truncated=true` | 子资源/下载/静态都是 `charset=utf-8`（不误判 `windows-1252`）；原字节完整；源码标签 UTF-8 | 单元 + 集成 |
-| 64 KiB 前 ASCII 后 GBK | 64 KiB ASCII + GBK 尾的 `.txt` | 下载/子资源/静态 charset 为 `utf-8`（只看窗口）；源码页整文件采样标签 GBK；原字节完整 | 单元 + 集成 |
+| 64 KiB 前 ASCII 后 GBK | 64 KiB ASCII + GBK 尾的 `.txt` | 下载/子资源/静态 charset 为 `gbk`（整文件检测，与预览/源码一致）；源码标签 GBK；原字节完整；复制使用页面 `data-charset` 不乱码 | 单元 + 集成 |
 | 64 KiB 内 GBK / UTF-16 | 从文件头即 GBK、长度 >64 KiB；UTF-16 BOM 长度 >64 KiB | 子资源/下载/静态分别为 `charset=gbk` / `charset=utf-16le`；源码标签 GBK / UTF-16LE BOM | 单元 + 集成 |
 | HTML 压缩 | HTML 顶层 + `Accept-Encoding: gzip`/`br` | `Content-Encoding` 对应；`Content-Type` 仍 `text/html` 无 charset；解压字节等于原文件 | 单元 + 集成 |
 | 标签与无覆盖 | 文本/源码页 vs 二进制页 | 文本页写“检测编码：…”；二进制页无编码标签；无手动覆盖 | 单元 + 集成（浏览器标签验证见 ENC-01） |
@@ -84,21 +84,21 @@ integration: tests/integration/encoding/detect.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/encoding/detect/ENC-02/README.md`](../../../../tests/fixtures/encoding/detect/ENC-02/README.md)。`root/` 提供 GBK 全家族、UTF-16/UTF-32、无扩展名 512 字节边界、`.manifests`/`.mf`、PDF/PNG/SVG/ELF/Mach-O 等小样例；大子资源与 64 KiB 边界文件在集成/单元运行期动态生成。
-- 单元测试：`tests/unit_encoding.rs::detect::enc_02_charset_and_sniffing`（`cargo test --test unit_encoding`），通过真实 `app` 路由覆盖下载/子资源、`--max-preview`、64 KiB 窗口、无扩展名/未知扩展名嗅探、UTF-32、二进制与压缩。
+- 单元测试：`tests/unit_encoding.rs::detect::enc_02_charset_and_sniffing`（`cargo test --test unit_encoding --locked --features test-support`），通过真实 `app` 路由覆盖下载/子资源、`--max-preview`、64 KiB 窗口、无扩展名/未知扩展名嗅探、UTF-32、二进制与压缩。
 - 集成测试：`tests/integration/encoding/detect.mjs` 的 `ENC-02`（实现于 `_detect-02.mjs`，`browser: false`），用真实二进制、真实 HTTP（含原始 socket 请求以精确控制 Accept/Sec-Fetch/压缩头）验证全部响应头与字节。
-- 实现入口：[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`、`sniff_text`、`read_prefix`、`content_type_with_charset`、`apply_charset`、`content_type`、`raw_mime`、`is_html_mime`、`guess_binary_mime`；`is_text_ext`/`is_text_name` 委托统一文件类型表）、[`src/file_types.rs`](../../../../src/file_types.rs)（文本/二进制身份与文本候选事实的唯一来源）、[`src/server/content.rs`](../../../../src/server/content.rs)（`streaming_charset`、`serve_file`、`serve_raw`、`html_document`）、[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_file`）、[`src/server/html_files.rs`](../../../../src/server/html_files.rs)（`html_mime`、`is_html_path`、`fetch_kind`、legacy 子资源扩展名）、[`src/server/http.rs`](../../../../src/server/http.rs)（`file_response` 的 `no-store`/`nosniff`、attachment 头）。
+- 实现入口：[`src/http/mime.rs`](../../../../src/http/mime.rs)（`classify`、`sniff_text`、`read_prefix`、`content_type_with_charset`、`apply_charset`、`content_type`、`raw_mime`、`is_html_mime`、`guess_binary_mime`；`is_text_ext`/`is_text_name` 委托统一文件类型表）、[`src/core/file_types.rs`](../../../../src/core/file_types.rs)（文本/二进制身份与文本候选事实的唯一来源）、[`src/http/content.rs`](../../../../src/http/content.rs)（`streaming_charset`、`serve_file`、`serve_raw`、`html_document`）、[`src/http/file_service.rs`](../../../../src/http/file_service.rs)（`handle_file`）、[`src/http/html_files.rs`](../../../../src/http/html_files.rs)（`html_mime`、`is_html_path`、`fetch_kind`、legacy 子资源扩展名）、[`src/http/respond.rs`](../../../../src/http/respond.rs)（`file_response` 的 `no-store`/`nosniff`、attachment 头）。
 - 相关规范：子资源判定优先级与响应头矩阵归 SEC-07；HTML/XHTML 顶层、下载与同源交付归 SEC-06；压缩与缓存头归 SEC-08。本规范只锁定与编码/charset/嗅探相关的部分。
 
 ## 实现入口
 
-- 分类、嗅探、MIME/charset：`src/server/mime.rs`。
-- 流式 charset 与文件响应：`src/server/content.rs`、`src/server/routing.rs`、`src/server/http.rs`。
-- 扩展名表与 HTML 处理：`src/server.rs`、`src/server/html_files.rs`。
-- 检测/前缀裁剪：`src/encoding.rs`。
+- 分类、嗅探、MIME/charset：`src/http/mime.rs`。
+- 流式 charset 与文件响应：`src/http/content.rs`、`src/http/routing.rs`、`src/http/respond.rs`。
+- 扩展名表与 HTML 处理：`src/core/file_types.rs`、`src/http/html_files.rs`。
+- 检测/前缀裁剪：`src/core/encoding.rs`。
 
-## 已知边界
+## 行为边界
 
-- **charset 只看前 64 KiB**：`streaming_charset` 只读取 64 KiB；若文件前 64 KiB 是 ASCII、GBK 正文在后面，下载/子资源会带 `charset=utf-8`，而预览/源码页因为整文件采样正确显示 GBK。复制按钮又会优先采用下载头，导致这类文件复制乱码。这是当前实现的已知不一致（见 ENC-01 已知边界），测试按实测锁定。
+- **charset 采样窗口**：`streaming_charset` 对非 ASCII 前缀以 64 KiB 窗口检测；仅当 64 KiB 前缀全为 ASCII 且文件被截断时回退到整文件检测，使下载/子资源 charset 与预览/源码标签一致（前 64 KiB ASCII + GBK 尾报告 `gbk`）。超过 64 KiB 且前缀即含非 ASCII 的文件仍只读窗口，不整文件解码。
 - **HTML/XHTML 永不强制 charset**：主 origin 顶层与下载都只给 `text/html` / `application/xhtml+xml`，编码完全交给文档的 `<meta charset>` 或 XML 声明；没有 meta 的 GBK HTML 可能被浏览器按默认编码解析。`<meta charset>` 与 XML 声明不会被改写。
 - **下载与子资源 MIME 有意不同**：`?download=1` 走 `classify`，CSS/JS 变 `text/plain`、JSON/XML 保留结构类型；子资源走 `raw_mime`，CSS/JS 给真实 MIME。这是现有取舍，SEC-07 亦有记录。
 - **嗅探只看 512 字节内的 NUL，且不做魔数识别**：PDF 依靠 `.pdf` 扩展名；`fake.elf`/`fake.macho`/`noext_png` 之所以判二进制是因为样例前 512 字节含 NUL。无扩展名的 `noext_pdf`（真实 PDF 样例，前 512 字节无 NUL）实测被判为文本并显示源码页（标签 UTF-8）；若 ELF/Mach-O 的前 512 字节恰好没有 NUL，也会被当成文本。NUL 在第 512 字节及之后仍按文本处理，这是与浏览器自身二进制检测阈值不同的已知窗口。

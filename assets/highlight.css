@@ -4,6 +4,7 @@
  * data-theme="dark"/"light" when the theme UI is present, otherwise the
  * system prefers-color-scheme fallback still renders correctly on its own.
  */
+
 :root {
   --hl-fg: #1F2329;
   --hl-comment: #6F7785;

@@ -58,14 +58,14 @@ HTML 预览页里的相对 CSS/JS/JSON 等需要真实 MIME 与原字节，而�
 - 夹具：[`tests/fixtures/security/http/SEC-07/README.md`](../../../../tests/fixtures/security/http/SEC-07/README.md)（旧式与现代扩展名、大小写、`.md`/`.txt` 边界、大文件、`image.png`、`data.wasm`、`evil.svg`、`svg-host.html` 与主 origin 探针）。
 - 单元：`tests/unit/security/http/sec_07_subresources_svg_and_headers.rs`（`tests/unit_security.rs::http::sec_07_subresources_svg_and_headers`）覆盖 `fetch_kind` 全优先级、MIME 矩阵、HTML 子资源排除、SVG 直开/图片/下载、响应头矩阵与设置 origin 头；归档内 SVG 的 sandbox CSP 由 SEC-06 的单元与集成覆盖。
 - 集成：`tests/integration/security/http.mjs` 的 `SEC-07`（实现于 `_http-07.mjs`）用真实 HTTP 与 headless Chrome 验证子资源 MIME、HTML 顶层文档、SVG 脚本不执行与 `<img>` 正常嵌入、设置页头。
-- 实现入口：[`src/server/html_files.rs`](../../../../src/server/html_files.rs)（`fetch_kind`、`is_legacy_subresource_path`）、[`src/server/mime.rs`](../../../../src/server/mime.rs)（`raw_mime`、`content_type_with_charset`）、[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_file` 子资源分支）、[`src/server/content.rs`](../../../../src/server/content.rs)（`serve_file` 的 SVG CSP、`serve_raw`）、[`src/server/http.rs`](../../../../src/server/http.rs)（响应头构造）、[`src/server/settings_ui/`](../../../../src/server/settings_ui/)（设置页 CSP/XFO）。
+- 实现入口：[`src/http/html_files.rs`](../../../../src/http/html_files.rs)（`fetch_kind`、`is_legacy_subresource_path`）、[`src/http/mime.rs`](../../../../src/http/mime.rs)（`raw_mime`、`content_type_with_charset`）、[`src/http/file_service.rs`](../../../../src/http/file_service.rs)（`handle_file` 子资源分支）、[`src/http/content.rs`](../../../../src/http/content.rs)（`serve_file` 的 SVG CSP、`serve_raw`）、[`src/http/respond.rs`](../../../../src/http/respond.rs)（响应头构造）、[`src/http/settings_ui/`](../../../../src/http/settings_ui/)（设置页 CSP/XFO）。
 
-## 已知边界
+## 行为边界
 
 - **下载 MIME 用 `classify`**：`?download=1` 优先于子资源分支，但走 `serve_file` 的分类 MIME——CSS/JS 会变成 `text/plain; charset=utf-8`，JSON/XML 保留结构类型，HTML/XHTML 无 charset。这是当前实现取舍，测试按实测锁定。
 - **`fetch_kind` 是启发式**：无 `Sec-Fetch-*` 时，`Accept: */*` 的 legacy 扩展兜底可能把某些直接导航误判为子资源；`.md`/`.txt` 刻意不加入白名单，确保直接导航仍是预览/源码页。空 `Accept` 与 `*/*` 等价，只影响 legacy 扩展。
-- **`/_nav` JSON 成功响应没有 `nosniff`**：它直接返回 axum `Json` + `Cache-Control: no-store`，与 `_format` 错误 JSON 的 `json_response` 不同；`_nav` 的 404/500 纯文本错误也缺 `no-store`/`nosniff`（见 SEC-08 已知边界）。
+- **`/_nav` JSON 成功响应没有 `nosniff`**：它直接返回 axum `Json` + `Cache-Control: no-store`，与 `_format` 错误 JSON 的 `json_response` 不同；`_nav` 的 404/500 纯文本错误也缺 `no-store`/`nosniff`（见 SEC-08 行为边界）。
 - **SVG CSP 作用于所有 SVG 响应**，包括附件下载；`<img>` 嵌入不受 sandbox 影响，但直开 SVG 中的脚本不会执行。
 - **网页外壳固定 strict CSP**：没有可关闭或放宽的级别，SVG sandbox CSP 与其他安全头（`nosniff`/`no-store`）始终存在。
 - **设置 origin 资产**：`/_assets/app.js` 无 `?__mirador=asset` 返回纯文本 404「页面不存在」，不会回退到文件或其它资产。
-- **`Accept-Encoding: *;q=0`** 由压缩中间件返回 406 并保留原始页面 body（见 SEC-08 已知边界）。
+- **`Accept-Encoding: *;q=0`** 由压缩中间件返回 406 并保留原始页面 body（见 SEC-08 行为边界）。

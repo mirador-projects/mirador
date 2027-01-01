@@ -6,6 +6,7 @@ import {
   freePort,
   holdFlock,
   occupyPort,
+  readInstanceRows,
   readRecord,
   readRecords,
   firstRoot,
@@ -49,9 +50,11 @@ export const feature = {
       t.eq('record root is canonical', first.record.root, canonicalRoot);
       t.eq('record main_origin is http loopback', first.record.main_origin, `http://127.0.0.1:${port1}`);
       t.eq('record main_port matches the listener', first.record.main_port, port1);
+      const firstRows = await readInstanceRows(cfg);
+      t.eq('first run exposes one instance row', firstRows.length, 1);
       t.eq(
-        'record omits removed trust fields',
-        ['html_port', 'trusted', 'security_level'].some((key) => key in first.record),
+        'instance row omits removed trust fields',
+        ['html_port', 'trusted', 'security_level'].some((key) => key in firstRows[0]),
         false,
       );
       t.eq('record settings_origin starts empty', first.record.settings_origin, '');
@@ -81,8 +84,8 @@ export const feature = {
       t.eq('same-name run leaves one live record', (await readRecords(cfg)).length, 1);
       t.eq('same-name run leaves the original process alive', first.child.exitCode, null);
 
-      // RUN-03 known boundary: the same-name rerun reports the running unit
-      // right after the lock and never validates/parses its own options.
+      // Same-name rerun validates its own options before reporting the
+      // running address: an invalid invocation fails without writing settings.
       const sameInvalid = runCli(
         ctx.binary,
         [
@@ -91,15 +94,33 @@ export const feature = {
         ],
         { MIRADOR_CONFIG_DIR: cfg },
       );
-      t.eq('same-name run ignores invalid options while live', sameInvalid.status, 0);
+      t.eq('same-name run rejects invalid options while live', sameInvalid.status, 1);
       t.includes(
-        'same-name run with invalid options still reports the running unit',
+        'same-name run with invalid options explains the invalid size',
+        sameInvalid.stderr,
+        '--max-preview',
+      );
+      t.excludes(
+        'same-name run with invalid options does not report the running address',
         sameInvalid.stdout,
-        '运行单元 unit-a 已在运行：主地址',
+        '运行单元 unit-a 已在运行',
       );
       settings = await readSettings(cfg, 'unit-a');
       t.eq('same-name run with invalid options leaves stored settings untouched', settings.fields.max_preview, '7K');
       t.eq('same-name run with invalid options leaves one live record', (await readRecords(cfg)).length, 1);
+
+      // A valid same-name rerun still reports the running address (exit 0).
+      const sameValid = runCli(
+        ctx.binary,
+        ['run', 'unit-a', '--max-preview', '8K', '--port', String(await freePort()), '--root', root],
+        { MIRADOR_CONFIG_DIR: cfg },
+      );
+      t.eq('same-name run with valid options still exits 0', sameValid.status, 0);
+      t.includes(
+        'same-name run with valid options still reports the running unit',
+        sameValid.stdout,
+        '运行单元 unit-a 已在运行：主地址',
+      );
 
       const duplicateFrom = runCli(
         ctx.binary,
@@ -171,7 +192,10 @@ export const feature = {
       t.eq('old runtime record is gone', (await readRecord(cfg, initialCode)) === null, true);
       t.eq('rerun cleans the legacy single-root record', existsSync(legacyRecordPath), false);
       t.eq('legacy single-root record is not readable after cleanup', await readRecord(cfg, 'legacy01'), null);
-      t.eq('rerun writes the new record with [[roots]]', (again.record.__text.match(/\[\[roots\]\]/g) || []).length, 1);
+      t.eq('rerun row exposes the new roots', again.record.roots, [
+        { name: 'default', path: canonicalRoot },
+      ]);
+      t.eq('rerun row root is the canonical path', again.record.root, canonicalRoot);
       settings = await readSettings(cfg, 'unit-a');
       t.eq('rerun writes back new max_preview', settings.fields.max_preview, '9K');
       t.eq('rerun writes back new port', settings.fields.port, port3);
@@ -242,7 +266,8 @@ export const feature = {
         t.eq(`${unitName} writes no runtime record`, (await readRecords(badCfg)).length, 0);
       }
 
-      // Port conflict happens after settings are written and locks release.
+      // Port binding happens before settings are persisted: a port conflict
+      // leaves no settings.toml (only the run-unit lock) and releases the port.
       const conflictCfg = join(temp, 'cfg-conflict');
       const occupied = await occupyPort(await freePort());
       const occupiedPort = occupied.address().port;
@@ -254,10 +279,8 @@ export const feature = {
       await closeServer(occupied);
       t.eq('port conflict fails startup', conflict.status, 1);
       t.includes('port conflict error text', conflict.stderr, `端口 ${occupiedPort} 已被占用，请用 --port 换一个端口`);
-      settings = await readSettings(conflictCfg, 'conflict-unit');
-      t.eq('port conflict still persists the requested port', settings.fields.port, occupiedPort);
-      t.eq('port conflict still persists explicit options', settings.fields.max_preview, '6K');
-      t.eq('port conflict persists canonical root', firstRoot(settings), canonicalRoot);
+      t.eq('port conflict leaves run.lock residue', existsSync(join(conflictCfg, 'instances', 'conflict-unit', 'run.lock')), true);
+      t.eq('port conflict writes no settings', existsSync(join(conflictCfg, 'instances', 'conflict-unit', 'settings.toml')), false);
       t.eq('port conflict writes no trust config', existsSync(join(conflictCfg, 'trust.toml')), false);
       t.eq('port conflict writes no runtime record', (await readRecords(conflictCfg)).length, 0);
 
@@ -267,7 +290,7 @@ export const feature = {
         conflictCfg,
       );
       settings = await readSettings(conflictCfg, 'conflict-unit');
-      t.eq('rerun after port conflict keeps the saved options', settings.fields.max_preview, '6K');
+      t.eq('rerun after port conflict starts from defaults (no failed options persisted)', settings.fields.max_preview, '20M');
       t.eq('rerun after port conflict starts on a free port', recovered.record.main_port, portAfterConflict);
       t.eq('rerun after port conflict serves HTTP', (await fetch(`http://127.0.0.1:${portAfterConflict}/`)).status, 200);
       await stopChild(recovered.child);

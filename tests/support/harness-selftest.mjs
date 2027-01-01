@@ -13,15 +13,15 @@ import { createChecker } from './harness.mjs';
 import { findInstanceRowForStart, findRuntimeRecordForInstance } from './harness/runtime.mjs';
 import {
   RuntimeProtocolError,
-  assertRuntimeRecord,
   globalSettingsProcessLockPath,
   globalSettingsStopPath,
   instanceLockPath,
   instanceRowKey,
   instanceRowPort,
+  instanceRowToRecord,
   parseInstancesJsonOutput,
-  parseRuntimeToml,
-  parseSettingsLinkOutput,
+  parseRootBlocks,
+  parseSettingsLinkJson,
   parseTomlFlat,
   parseTomlValue,
   restartRequestPath,
@@ -95,63 +95,56 @@ t.eq('t.includes prints the missing needle plus detail', diagnosticText.includes
 t.eq('t.excludes prints the unexpected needle plus detail', diagnosticText.includes('unexpected "a" — ctx'), true);
 t.eq('plain failure detail and suite summary are preserved', [diagnosticText.includes('plain check (boom)'), diagnosticSummary.fail, diagnosticText.includes('[diag] PASS=0 FAIL=4')], [true, 4, true]);
 
-// --- 3. runtime record TOML protocol ----------------------------------------
-const RUNTIME_TOML = [
-  'code = "ndec3ndx"',
-  'profile = "probe1"',
-  'pid = 56326',
-  'started_unix = 1798561791',
-  'version = "4.2.0"',
-  'config_id = "probe1"',
-  'config_dir = "/tmp/cfg/instances/probe1"',
-  'settings_path = "/tmp/cfg/instances/probe1/settings.toml"',
-  'main_origin = "http://127.0.0.1:58098"',
-  'main_port = 58098',
-  'settings_origin = "http://127.0.0.1:58099"',
-  'settings_port = 58099',
-  '',
-  '[[roots]]',
-  'name = "default"',
-  'path = "/tmp/root"',
-  '',
-  '[effective]',
+// --- 3. settings.toml flat TOML / [roots] parsing ---------------------------
+const SETTINGS_TOML = [
   'host = "127.0.0.1"',
-  'verbose = false',
+  'port = 8080',
+  'verbose = true',
+  'max_preview = "7K"',
   '',
-  '[[effective.roots]]',
-  'name = "default"',
-  'path = "/tmp/root"',
+  '[roots]',
+  'default = "/tmp/root"',
+  '"文档" = "/tmp/docs"',
   '',
 ].join('\n');
-const record = parseRuntimeToml(RUNTIME_TOML);
-t.eq('runtime record top-level scalars are parsed', [record.code, record.profile, record.pid, record.main_port, record.main_origin, record.settings_origin], ['ndec3ndx', 'probe1', 56326, 58098, 'http://127.0.0.1:58098', 'http://127.0.0.1:58099']);
-t.eq('runtime record roots array and root convenience are parsed', [record.roots, record.root], [[{ name: 'default', path: '/tmp/root' }], '/tmp/root']);
-t.eq('nested effective tables do not leak into the runtime record', ['effective' in record, 'host' in record, 'verbose' in record], [false, false, false]);
+const settingsFields = parseTomlFlat(SETTINGS_TOML);
+t.eq('settings TOML top-level scalars are parsed', [settingsFields.host, settingsFields.port, settingsFields.verbose, settingsFields.max_preview], ['127.0.0.1', 8080, true, '7K']);
 t.eq('TOML value parsing covers strings, booleans and integers', [parseTomlValue('"a \\"b\\""'), parseTomlValue('true'), parseTomlValue('42'), parseTomlValue('-3'), parseTomlValue('plain')], ['a "b"', true, 42, -3, 'plain']);
 const flat = parseTomlFlat('code = "x"\nmain_port = 8080\n\n[effective]\nhost = "h"\n');
 t.eq('flat TOML parser skips nested tables', flat, { code: 'x', main_port: 8080 });
-const multiRoot = parseRuntimeToml('code = "c"\n[[roots]]\nname = "a"\npath = "/a"\n[[roots]]\nname = "b"\npath = "/b"\n');
-t.eq('multi-root runtime record keeps ordered roots with null root', [multiRoot.root, multiRoot.roots.map((entry) => entry.path)], [null, ['/a', '/b']]);
-t.eq('valid runtime record passes identity assertion', assertRuntimeRecord(record).code, 'ndec3ndx');
-expectProtocolError('missing runtime record fields raise an explicit protocol error', () => assertRuntimeRecord({ code: 'x', pid: 1 }, { source: 'test record' }), /test record protocol mismatch: missing\/invalid pid|missing\/invalid main_port/);
-
+t.eq('settings [roots] keeps declaration order and quoted names', parseRootBlocks(SETTINGS_TOML), [{ name: 'default', path: '/tmp/root' }, { name: '文档', path: '/tmp/docs' }]);
 // --- 4. instances --json row protocol ---------------------------------------
 const ROW = {
   unit: 'probe1',
+  code: 'ndec3ndx',
+  profile: 'probe1',
+  pid: 56326,
+  started_unix: 1798561791,
+  version: '4.2.0',
   root: '/tmp/root',
   roots: [{ name: 'default', path: '/tmp/root' }],
   main_origin: 'http://127.0.0.1:58098',
+  main_port: 58098,
   settings_origin: 'http://127.0.0.1:58099',
+  settings_port: 58099,
   settings_started: true,
   settings_link_command: 'mirador settings-link probe1',
+  config_id: 'probe1',
   config_dir: '/tmp/cfg/instances/probe1',
+  settings_path: '/tmp/cfg/instances/probe1/settings.toml',
+  lock_path: '/tmp/cfg/run/locks/ndec3ndx.lock',
+  default_root: '/tmp/root',
 };
 const parsedRows = parseInstancesJsonOutput(JSON.stringify([ROW]));
 t.eq('instances --json rows parse and keep public fields', [parsedRows.length, parsedRows[0].unit, instanceRowPort(parsedRows[0]), parsedRows[0].settings_origin], [1, 'probe1', 58098, 'http://127.0.0.1:58099']);
+t.eq('instances --json rows expose the runtime identity fields', [parsedRows[0].pid, parsedRows[0].code, parsedRows[0].profile, parsedRows[0].config_id, parsedRows[0].settings_path, parsedRows[0].started_unix], [56326, 'ndec3ndx', 'probe1', 'probe1', '/tmp/cfg/instances/probe1/settings.toml', 1798561791]);
+const recordFromRow = instanceRowToRecord(parsedRows[0]);
+t.eq('instances rows convert to the public runtime-record shape', [recordFromRow.code, recordFromRow.pid, recordFromRow.roots[0].path, recordFromRow.main_port, recordFromRow.settings_port], ['ndec3ndx', 56326, '/tmp/root', 58098, 58099]);
 t.eq('instances row key identifies unit+origin+config', instanceRowKey(parsedRows[0]), 'probe1\u0000http://127.0.0.1:58098\u0000/tmp/cfg/instances/probe1');
 expectProtocolError('invalid instances JSON is a protocol mismatch', () => parseInstancesJsonOutput('{not json'), /mirador instances --json protocol mismatch: invalid JSON/);
 expectProtocolError('non-array instances JSON is rejected', () => parseInstancesJsonOutput('{"unit":"x"}'), /expected a JSON array/);
-expectProtocolError('instances row missing fields is rejected', () => parseInstancesJsonOutput(JSON.stringify([{ unit: 'x' }])), /missing\/invalid main_origin/);
+expectProtocolError('instances row missing fields is rejected', () => parseInstancesJsonOutput(JSON.stringify([{ unit: 'x' }])), /missing\/invalid (code|pid|main_origin)/);
+expectProtocolError('instances row missing new runtime identity fields is rejected', () => parseInstancesJsonOutput(JSON.stringify([{ ...ROW, pid: undefined }])), /missing\/invalid pid/);
 t.eq('instance row port falls back to scheme default', instanceRowPort({ ...ROW, main_origin: 'https://example.test' }), 443);
 const rows = [
   { ...ROW, unit: 'existing' },
@@ -160,16 +153,22 @@ const rows = [
 const prior = new Set([instanceRowKey(rows[0])]);
 t.eq('start row selection ignores pre-existing rows with the same unit', findInstanceRowForStart(rows, { unit: 'existing', priorKeys: prior }), null);
 t.eq('start row selection finds the new unit row', findInstanceRowForStart(rows, { unit: 'new-unit', priorKeys: prior })?.main_origin, 'http://127.0.0.1:59000');
-t.eq('private record lookup matches an instances row by origin', findRuntimeRecordForInstance([record, { ...record, code: 'other', main_origin: 'http://127.0.0.1:59000' }], rows[0])?.code, 'ndec3ndx');
+t.eq('runtime record lookup matches an instances row by origin', findRuntimeRecordForInstance([recordFromRow, { ...recordFromRow, code: 'other', main_origin: 'http://127.0.0.1:59000' }], rows[0])?.code, 'ndec3ndx');
 
-// --- 5. settings-link stdout protocol ---------------------------------------
-const SETTINGS_STDOUT = '设置页链接：http://127.0.0.1:58099/settings?__mirador=settings&access=abc123\n有效期至：2026-12-30 00:39:51（10 分钟内有效，可重复打开；保存并重启后失效）\n';
-const linked = parseSettingsLinkOutput(SETTINGS_STDOUT, { command: 'mirador settings-link' });
-t.eq('settings-link output yields link and origin', [linked.link, linked.origin], ['http://127.0.0.1:58099/settings?__mirador=settings&access=abc123', 'http://127.0.0.1:58099']);
-t.eq('settings-link output keeps the expiry line for RUN-07/08 assertions', linked.expiryLine, '2026-12-30 00:39:51（10 分钟内有效，可重复打开；保存并重启后失效）');
-expectProtocolError('missing settings-link label is an explicit protocol error', () => parseSettingsLinkOutput('no link here\n', { command: 'mirador settings-link --global' }), /mirador settings-link --global output protocol mismatch/);
-expectProtocolError('malformed settings link is rejected', () => parseSettingsLinkOutput('设置页链接：not-a-url\n'), /invalid link/);
-expectProtocolError('non-http settings link is rejected', () => parseSettingsLinkOutput('设置页链接：ftp://127.0.0.1/x\n'), /link must be http/);
+// --- 5. settings-link --json protocol ---------------------------------------
+const SETTINGS_JSON = JSON.stringify({
+  link: 'http://127.0.0.1:58099/settings?__mirador=settings&access=abc123',
+  origin: 'http://127.0.0.1:58099',
+  expires_unix: 1798562391,
+  expires_label: '2026-12-30 00:39:51',
+});
+const linked = parseSettingsLinkJson(SETTINGS_JSON, { command: 'mirador settings-link --json' });
+t.eq('settings-link JSON yields link and origin', [linked.link, linked.origin], ['http://127.0.0.1:58099/settings?__mirador=settings&access=abc123', 'http://127.0.0.1:58099']);
+t.eq('settings-link JSON yields expiry fields', [linked.expiresUnix, linked.expiresLabel], [1798562391, '2026-12-30 00:39:51']);
+expectProtocolError('invalid settings-link JSON is an explicit protocol error', () => parseSettingsLinkJson('no link here\n', { command: 'mirador settings-link --global --json' }), /mirador settings-link --global --json protocol mismatch: invalid JSON/);
+expectProtocolError('malformed settings link is rejected', () => parseSettingsLinkJson(JSON.stringify({ ...JSON.parse(SETTINGS_JSON), link: 'not-a-url' })), /missing\/invalid link/);
+expectProtocolError('non-http settings link is rejected', () => parseSettingsLinkJson(JSON.stringify({ ...JSON.parse(SETTINGS_JSON), link: 'ftp://127.0.0.1/x', origin: 'ftp://127.0.0.1' })), /missing\/invalid link/);
+expectProtocolError('mismatched link origin is rejected', () => parseSettingsLinkJson(JSON.stringify({ ...JSON.parse(SETTINGS_JSON), origin: 'http://127.0.0.1:58098' })), /origin .* does not match link origin/);
 
 // --- 6. stop/lock/record path naming ----------------------------------------
 t.eq('runtime record path is run/<code>.toml', runtimeRecordPath('/cfg', 'abcd2345'), join('/cfg', 'run', 'abcd2345.toml'));

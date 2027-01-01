@@ -6,8 +6,8 @@ use axum::body::to_bytes;
 use axum::http::Method;
 use axum::http::Request;
 use axum::http::StatusCode;
-use mirador::assets::app_css;
-use mirador::server::{AppState, app};
+use mirador::test_support::assets::app_css;
+use mirador::test_support::server::{AppState, app};
 use tower::ServiceExt;
 
 fn fixture_root(id: &str) -> std::path::PathBuf {
@@ -19,6 +19,7 @@ fn fixture_root(id: &str) -> std::path::PathBuf {
 
 fn state(root: &std::path::Path) -> AppState {
     AppState::new(std::fs::canonicalize(root).unwrap(), 20 * 1024 * 1024)
+        .with_isolated_archive_temp()
 }
 
 async fn get(app: Router, uri: &str) -> (StatusCode, String) {
@@ -45,8 +46,8 @@ fn css_contract_for_focus_ring_reduced_motion_and_print() {
         "@media(prefers-reduced-motion:reduce){.loading-overlay,.loading-overlay *{animation:none!important;transition:none!important}",
         "@media(prefers-reduced-motion:reduce){.media-viewer::backdrop,.media-viewer.is-closing::backdrop{animation:none}}",
         "@media print{html{color-scheme:light}html,body{background:#fff!important;color:var(--fg)!important",
-        ".topbar,.nav-panel,.nav-scrim,.island-head,.gap-crumb,.find-panel,.toc-rail,.toc-inline,.media-viewer,.totop,.code-bar,.card-scrollbar{display:none!important}",
-        ".toc-rail,.toc-island,.toc-inline,.media-viewer,.totop,.code-bar,.card-scrollbar{display:none!important}",
+        ".topbar,.gap-crumb,.nav-panel,.nav-scrim,.island-head,.toc-rail,.toc-island,.toc-inline,.media-viewer,.totop,.code-bar,.card-scrollbar{display:none!important}",
+        ".find-panel{display:none!important}",
         ".markdown-body .table-scroll{overflow:visible!important;background:transparent!important}",
         ".markdown-body table,.markdown-body .table-scroll>table{display:table!important;width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed!important;overflow:visible!important;break-inside:auto}",
         ".markdown-body col{width:auto!important}",

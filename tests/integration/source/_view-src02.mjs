@@ -67,7 +67,7 @@ function chunkStarts(html) {
 export async function runSrc02(t, ctx) {
   const root = ctx.fixtureRoot;
   const exact256k = `${('a'.repeat(511) + '\n').repeat(512)}`;
-  const workerLines = Array.from({ length: 500 }, (_, index) => `const token_${index} = "${'w'.repeat(560)}";`);
+  const workerLines = Array.from({ length: 520 }, (_, index) => `const token_${index} = "${'w'.repeat(560)}";`);
   const tall = `${'x'.repeat(30000)}\nsecond line\nthird line\n`;
   await writeGenerated(root, {
     'chunk.txt': numberedLines(1200, (index) => `line ${String(index).padStart(4, '0')} ${'x'.repeat(280)}`),
@@ -94,14 +94,14 @@ export async function runSrc02(t, ctx) {
       const big = await fetchText(`${server.url}/chunk.txt`);
       t.eq('SRC-02 big file is chunked with full metadata', [
         wrapTagOf(big.text).includes('source-wrap source-chunked'),
-        wrapTagOf(big.text).includes('data-source-lines="1201"'),
+        wrapTagOf(big.text).includes('data-source-lines="1200"'),
         wrapTagOf(big.text).includes('data-chunk-lines="500"'),
         wrapTagOf(big.text).includes('--gutter-width: calc(26px + 4ch)'),
         wrapTagOf(big.text).includes('data-source-lite'),
       ], [true, true, true, true, false]);
-      t.eq('SRC-02 1201 split lines make 500/500/201 chunks', chunkStarts(big.text), [[1, 500], [501, 500], [1001, 201]]);
+      t.eq('SRC-02 1200 physical lines make 500/500/200 chunks', chunkStarts(big.text), [[1, 500], [501, 500], [1001, 200]]);
       t.eq('SRC-02 chunk markup rows match data attributes', (big.text.match(/<pre class="gutter">/g) || []).length, 3);
-      t.eq('SRC-02 full content is not truncated', [big.text.includes('line 0001'), big.text.includes('line 1200'), big.text.includes('已分块加载完整内容'), big.text.includes('1201 行）')], [true, true, true, true]);
+      t.eq('SRC-02 full content is not truncated', [big.text.includes('line 0001'), big.text.includes('line 1200'), big.text.includes('已分块加载完整内容'), big.text.includes('1200 行）')], [true, true, true, true]);
       t.eq('SRC-02 chunked server markup has no line anchors or highlight', [
         big.text.includes('<a id="L'),
         big.text.includes('href="#L'),
@@ -109,17 +109,17 @@ export async function runSrc02(t, ctx) {
         dataIslandsOf(big.text).includes('source'),
         dataIslandsOf(big.text).includes('minimap'),
       ], [false, false, false, true, true]);
-      t.includes('SRC-02 chunked head line count', metaLabelsOf(big.text)[3], '1201 行');
+      t.includes('SRC-02 chunked head line count', metaLabelsOf(big.text)[3], '1200 行');
 
       const exact500 = await fetchText(`${server.url}/exact500.txt`);
-      t.eq('SRC-02 500 lines + trailing newline is 501 rows / two chunks (off-by-one)', chunkStarts(exact500.text), [[1, 500], [501, 1]]);
-      t.eq('SRC-02 exact500 metadata reflects 501 rows', [wrapTagOf(exact500.text).includes('data-source-lines="501"'), exact500.text.includes('501 行）'), metaLabelsOf(exact500.text)[3]], [true, true, '501 行']);
+      t.eq('SRC-02 500 lines + trailing newline counts as 500 physical rows and stays un-chunked', [chunkStarts(exact500.text), exact500.text.includes('文件较大'), metaLabelsOf(exact500.text)[3]], [[], false, '500 行']);
+      t.eq('SRC-02 exact500 keeps line anchors without chunk metadata', [wrapTagOf(exact500.text).includes('source-chunked'), wrapTagOf(exact500.text).includes('data-source-lines'), exact500.text.includes('<a id="L500"'), exact500.text.includes('<a id="L501"')], [false, false, true, false]);
 
       for (const [name, expectedRows] of [
-        ['lines499.txt', 500],
+        ['lines499.txt', 499],
         ['lines500-nonl.txt', 500],
-        ['large450.txt', 451],
-        ['smallmany.txt', 2001],
+        ['large450.txt', 450],
+        ['smallmany.txt', 2000],
       ]) {
         const page = await fetchText(`${server.url}/${name}`);
         t.eq(`SRC-02 ${name} is not chunked`, [
@@ -131,9 +131,9 @@ export async function runSrc02(t, ctx) {
       }
 
       const atLimit = await fetchText(`${server.url}/exact256k.txt`);
-      t.eq('SRC-02 exactly 256 KiB stays un-chunked', [atLimit.text.includes('source-chunked'), atLimit.text.includes('<a id="L1"'), metaLabelsOf(atLimit.text)[3]], [false, true, '513 行']);
+      t.eq('SRC-02 exactly 256 KiB stays un-chunked', [atLimit.text.includes('source-chunked'), atLimit.text.includes('<a id="L1"'), metaLabelsOf(atLimit.text)[3]], [false, true, '512 行']);
       const overLimit = await fetchText(`${server.url}/exact256k-plus.txt`);
-      t.eq('SRC-02 one byte over 256 KiB with >500 lines becomes chunked', [overLimit.text.includes('source-chunked'), chunkStarts(overLimit.text), overLimit.text.includes('<a id="L')], [true, [[1, 500], [501, 13]], false]);
+      t.eq('SRC-02 one byte over 256 KiB with >500 lines becomes chunked', [overLimit.text.includes('source-chunked'), chunkStarts(overLimit.text), overLimit.text.includes('<a id="L')], [true, [[1, 500], [501, 12]], false]);
 
       const softMarkup = await fetchText(`${server.url}/soft.rs`);
       t.eq('SRC-02 soft.rs advertises soft wrap and keeps server escaping', [
@@ -150,7 +150,7 @@ export async function runSrc02(t, ctx) {
         await page.setViewport(1440, 900);
         await addInitScript(page, IDLE_INIT);
         await page.goto(`${server.url}/idle-big.rs`);
-        t.eq('SRC-02 page has five source chunks', await page.waitFor(`document.querySelectorAll('.source-chunk').length === 5`, 5000), true);
+        t.eq('SRC-02 page has four source chunks', await page.waitFor(`document.querySelectorAll('.source-chunk').length === 4`, 5000), true);
         t.eq('SRC-02 first visible chunk is highlighted lazily', await page.waitFor(`document.querySelectorAll('.source-chunk')[0]?.dataset.highlightReady === '1'`, 6000), true);
         const initial = await page.evaluate(`(() => {
           const chunks = Array.from(document.querySelectorAll('.source-chunk'));
@@ -172,7 +172,7 @@ export async function runSrc02(t, ctx) {
             supportsGate: CSS.supports('contain-intrinsic-width', 'none') && CSS.supports('contain-intrinsic-height', '1px'),
           };
         })()`);
-        t.eq('SRC-02 only the first chunk is enhanced initially', [initial.ready, initial.anchors, initial.hljs], [['1', '', '', '', ''], [500, 0, 0, 0, 0], [true, false, false, false, false]]);
+        t.eq('SRC-02 only the first chunk is enhanced initially', [initial.ready, initial.anchors, initial.hljs], [['1', '', '', ''], [500, 0, 0, 0], [true, false, false, false]]);
         t.eq('SRC-02 visible chunk gutters align with 21px code lines', [initial.alignment.every((offset) => Math.abs(offset) <= 1.5), initial.heights.every((height) => height === 21)], [true, true]);
         t.eq('SRC-02 one chunk is highlighted per idle round', [initial.idleWorst, initial.idleDeltas.every((delta) => delta === 1)], [1, true]);
         t.eq('SRC-02 chunked page has no horizontal overflow', [initial.docOverflow, initial.chunkOverflow], [true, true]);
@@ -198,15 +198,15 @@ export async function runSrc02(t, ctx) {
             hljs: !!chunk.querySelector('code.hljs'),
           };
         })()`);
-        t.eq('SRC-02 #L750 lazy-generates only near chunk gutters', target.anchors, [500, 500, 0, 0, 0]);
+        t.eq('SRC-02 #L750 lazy-generates only near chunk gutters', target.anchors, [500, 500, 0, 0]);
         t.eq('SRC-02 #L750 target overlay aligns and scrolls into view', [target.chunkStart, target.overlayAligned, target.visible, target.centerOffset <= 90, target.scrollTop > 0, target.hljs], ['501', true, true, true, true, true]);
 
         // Jumping straight to the bottom skips the middle chunk; scrolling back
         // to it later highlights it on demand.
         await page.evaluate(`document.querySelector('.content-card').scrollTop = 1e9`);
-        t.eq('SRC-02 jumping to the bottom highlights chunks 4 and 5 only', await page.waitFor(`document.querySelectorAll('.source-chunk')[3]?.dataset.highlightReady === '1' && document.querySelectorAll('.source-chunk')[4]?.dataset.highlightReady === '1'`, 6000), true);
+        t.eq('SRC-02 jumping to the bottom highlights the last chunk only', await page.waitFor(`document.querySelectorAll('.source-chunk')[3]?.dataset.highlightReady === '1'`, 6000), true);
         const skipped = await page.evaluate(`Array.from(document.querySelectorAll('.source-chunk')).map((chunk) => chunk.dataset.highlightReady || '')`);
-        t.eq('SRC-02 middle chunk is skipped by a fast scroll', skipped, ['1', '1', '', '1', '1']);
+        t.eq('SRC-02 middle chunk is skipped by a fast scroll', skipped, ['1', '1', '', '1']);
         await page.evaluate(`(() => {
           const card = document.querySelector('.content-card');
           const chunk = document.querySelectorAll('.source-chunk')[2];
@@ -214,7 +214,7 @@ export async function runSrc02(t, ctx) {
         })()`);
         t.eq('SRC-02 scrolling to the skipped chunk highlights it later', await page.waitFor(`document.querySelectorAll('.source-chunk')[2]?.dataset.highlightReady === '1'`, 6000), true);
         const finalIdle = await page.evaluate(`({ worst: window.__idleWorst, ready: Array.from(document.querySelectorAll('.source-chunk')).map((chunk) => chunk.dataset.highlightReady || ''), anchors: Array.from(document.querySelectorAll('.source-chunk')).map((chunk) => chunk.querySelectorAll('.gutter a').length) })`);
-        t.eq('SRC-02 all chunks become enhanced one idle round at a time', [finalIdle.worst, finalIdle.ready, finalIdle.anchors], [1, ['1', '1', '1', '1', '1'], [500, 500, 500, 500, 1]]);
+        t.eq('SRC-02 all chunks become enhanced one idle round at a time', [finalIdle.worst, finalIdle.ready, finalIdle.anchors], [1, ['1', '1', '1', '1'], [500, 500, 500, 500]]);
       });
 
       // ---------- browser: >256K character chunk uses the real Worker ----------
@@ -305,14 +305,14 @@ export async function runSrc02(t, ctx) {
         t.eq('SRC-02 whole-file highlight would cross lines (per-line contrast)', result.wholeHasNewlineSpan, true);
         t.includes('SRC-02 Markdown emphasis stays on its line', result.html, '<span class="hljs-emphasis">_italic</span>');
         t.includes('SRC-02 Markdown bold after the line break still highlights', result.html, '<span class="hljs-strong">**bold**</span>');
-        t.eq('SRC-02 Markdown text is unchanged', result.codeText, `${await readFile(join(root, 'emphasis.md'), 'utf8')}\n`);
+        t.eq('SRC-02 Markdown text is unchanged', result.codeText, await readFile(join(root, 'emphasis.md'), 'utf8'));
       });
 
       // ---------- browser: soft wrap, span reopening, gutter heights, resize, #L ----------
       await ctx.withPage(async (page) => {
         await page.setViewport(1440, 900);
         await page.goto(`${server.url}/soft.rs#L3`);
-        t.eq('SRC-02 soft-wrap page splits highlighted lines into block spans', await page.waitFor(`document.querySelectorAll('.source-text-line').length >= 7`, 6000), true);
+        t.eq('SRC-02 soft-wrap page splits highlighted lines into block spans', await page.waitFor(`document.querySelectorAll('.source-text-line').length >= 6`, 6000), true);
         t.eq('SRC-02 soft-wrap page finishes highlighting', await page.waitFor(`document.querySelector('.source .code code')?.classList.contains('hljs')`, 6000), true);
         await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L3' && document.querySelector('.source-target-line') !== null`, 5000);
         const state = async () => page.evaluate(`(() => {
@@ -340,11 +340,11 @@ export async function runSrc02(t, ctx) {
           };
         })()`);
         const before = await state();
-        t.eq('SRC-02 soft.rs wraps 8 rendered lines over 7 anchors (known trailing line)', [before.wrap, before.lineCount, before.anchorCount, before.lastEmpty], ['1', 8, 7, true]);
+        t.eq('SRC-02 soft.rs wraps 6 physical lines over 6 anchors (no trailing empty wrapper)', [before.wrap, before.lineCount, before.anchorCount, before.lastEmpty], ['1', 6, 6, false]);
         t.eq('SRC-02 wrapped lines keep gutter heights and positions aligned', [before.aligned, before.heights[0] > 100, before.heights.slice(1).every((height) => height === 21)], [true, true, true]);
         t.eq('SRC-02 crossing hljs spans are closed and reopened per line', [before.balanced.every(Boolean), before.line3Html.includes('<span class="hljs-comment">line</span>')], [true, true]);
         t.eq('SRC-02 L3 target overlay follows the wrapped line', [before.target, before.overlay.top === before.anchor3.top, before.overlay.height === before.anchor3.height], ['L3', true, true]);
-        t.eq('SRC-02 soft-wrap text stays exact', before.codeText, `${softSource}\n`);
+        t.eq('SRC-02 soft-wrap text stays exact', before.codeText, softSource);
         t.eq('SRC-02 soft-wrap page has no horizontal overflow', before.overflow, true);
 
         // hashchange moves the target and overlay.

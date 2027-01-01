@@ -4,7 +4,7 @@
    - 页面整页纵向滚动：选择页是固定外壳滚动规则的明确例外，不改动单根页
      的固定壳规则，只在这里用更高特异性覆盖 html/body。
    - 所有规则以 .roots-standalone-body 限定作用域；根卡派生变量由
-     src/server/root_page.rs 按根名稳定写入内联自定义属性。
+     src/http/root_page.rs 按根名稳定写入内联自定义属性。
    - 颜色只取当前色板 token；color-mix() 放在 @supports 中并保留纯色回退。
    - hover 位移/阴影/文件夹变化只在 @media (hover: hover) 生效；
      名称截断与 tooltip 的桌面条件统一为 (hover: hover) and (min-width: 641px)。

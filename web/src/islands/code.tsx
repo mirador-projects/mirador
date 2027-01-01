@@ -4,12 +4,13 @@ import { copyWithFeedback } from '../copy-feedback';
 import { Icon } from '../icons';
 import { hasExplicitLanguage, languageOf, whenHljsReady } from '../utils';
 import type { IslandCleanup } from '../types';
+import { DATA_ATTRS, DOM_SELECTORS, queryDom } from '../contracts/dom';
 import { HIGHLIGHT_SKIP_CHARS } from '../ui/limits';
 import {
   FILE_TOOLS_ISLAND,
   HIGHLIGHTED_EVENT,
   pageHasIsland,
-} from './island-events';
+} from '../contracts/island-events';
 
 function CodeBar({ code, lang, skipped }: { code: HTMLElement; lang: string; skipped: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
@@ -41,7 +42,7 @@ function CodeBar({ code, lang, skipped }: { code: HTMLElement; lang: string; ski
 }
 
 export function mountMarkdownCode(): IslandCleanup {
-  const article = document.querySelector('.markdown-body');
+  const article = queryDom(document, DOM_SELECTORS.markdownBody);
   if (!article) return () => {};
   let disposed = false;
   const pending = new Set<{
@@ -58,7 +59,7 @@ export function mountMarkdownCode(): IslandCleanup {
   }> = [];
 
   function currentRoot(): HTMLElement | null {
-    const card = document.querySelector<HTMLElement>('.content-card');
+    const card = queryDom<HTMLElement>(document, DOM_SELECTORS.contentCard);
     return card && getComputedStyle(card).overflowY === 'auto' ? card : null;
   }
 
@@ -84,7 +85,7 @@ export function mountMarkdownCode(): IslandCleanup {
   const blocks = Array.from(article.querySelectorAll<HTMLElement>('pre > code'));
   for (const code of blocks) {
     const pre = code.parentElement;
-    if (!pre || pre.closest('.code-block')) continue;
+    if (!pre || pre.closest(DOM_SELECTORS.codeBlockContainer)) continue;
     const wrapper = document.createElement('div');
     wrapper.className = 'code-block';
     const bar = document.createElement('div');
@@ -96,7 +97,7 @@ export function mountMarkdownCode(): IslandCleanup {
     const lang = languageOf(code);
     const skipped = Boolean(code.textContent && code.textContent.length > HIGHLIGHT_SKIP_CHARS);
     built.push({ wrapper, pre, bar, skipped, code });
-    if (skipped) code.dataset.highlightSkipped = '1';
+    if (skipped) code.setAttribute(DATA_ATTRS.highlightSkipped, '1');
     render(<CodeBar code={code} lang={lang} skipped={skipped} />, bar);
 
     if (skipped || !hasExplicitLanguage(code)) continue;
@@ -128,7 +129,7 @@ export function mountMarkdownCode(): IslandCleanup {
     pending.clear();
     for (const item of built) {
       render(null, item.bar);
-      if (item.skipped) delete item.code.dataset.highlightSkipped;
+      if (item.skipped) item.code.removeAttribute(DATA_ATTRS.highlightSkipped);
       if (item.wrapper.parentNode) {
         item.wrapper.parentNode.insertBefore(item.pre, item.wrapper);
         item.wrapper.remove();

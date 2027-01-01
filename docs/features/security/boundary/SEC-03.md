@@ -44,9 +44,9 @@ default-src 'none'; img-src 'self' https: data:; media-src 'self' https: data:; 
 - 夹具：[`tests/fixtures/security/boundary/SEC-03/README.md`](../../../../tests/fixtures/security/boundary/SEC-03/README.md)（含裸 `<script>` 的 `doc.md`、HTML/XHTML 家族、图片、`secret.txt`/`notes.log`/`clip.mp4`/`sample.zip`/`report.docx`/`report.pdf` 与 `blocked/`）。
 - 单元测试：`tests/unit_security.rs::boundary::sec_03_csp_nonce_and_headers`（`tests/unit/security/boundary/sec_03_csp_nonce_and_headers.rs`），覆盖固定 strict CSP 精确串、nonce/脚本/链接检查、错误页 CSP 与 `.error-icon`、SVG sandbox。
 - 集成测试：[`tests/integration/security/boundary.mjs`](../../../../tests/integration/security/boundary.mjs) 的 `SEC-03`，用真实二进制验证精确 CSP 头、nonce 唯一性、浏览器阻断注入脚本与主 origin 执行 HTML 脚本，以及无 safe/no 第二 origin 的普通类型访问、目录 zip、导出与格式化器边界、HTML/XHTML 原字节直出；HTML 原字节直出的单元覆盖见 SEC-06 的 `sec_06_html_documents_source_download`。
-- 实现入口：[`src/server.rs`](../../../../src/server.rs)（`csp_header`、`SVG_SANDBOX_CSP`）；[`src/server/page.rs`](../../../../src/server/page.rs)（`html_page` 注入 nonce/CSP/安全头、错误页 `.error-icon`）；[`src/server/routing.rs`](../../../../src/server/routing.rs)（固定分派，无 safe/级别分支）；[`src/server/format_route.rs`](../../../../src/server/format_route.rs)（`format_source`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`serve_file`）、[`src/server/export_route.rs`](../../../../src/server/export_route.rs)（`offline_package`）；[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`）。
+- 实现入口：[`src/http/security.rs`](../../../../src/http/security.rs)（`csp_header`、`SVG_SANDBOX_CSP`）；[`src/http/page/mod.rs`](../../../../src/http/page/mod.rs)（`html_page` 注入 nonce/CSP/安全头、错误页 `.error-icon`）；[`src/http/routing.rs`](../../../../src/http/routing.rs)（固定分派，无 safe/级别分支）；[`src/http/format_route.rs`](../../../../src/http/format_route.rs)（`format_source`）、[`src/http/content.rs`](../../../../src/http/content.rs)（`serve_file`）、[`src/http/export_route.rs`](../../../../src/http/export_route.rs)（`offline_package`）；[`src/http/mime.rs`](../../../../src/http/mime.rs)（`classify`）。
 
-## 已知边界
+## 行为边界
 
 - 主 origin 的 CSP 不加 `frame-ancestors`；设置页 origin 的 CSP/嵌入差异由设置页与 HTTP 规范覆盖，本功能点不断言。
 - 页面里的裸 `<script>` 会出现在 DOM 中（Markdown 裸 HTML 透传），安全边界完全依赖 CSP；带 nonce 的只有服务端生成的主题启动脚本与 `/_assets` 外部脚本。

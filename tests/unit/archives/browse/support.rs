@@ -2,7 +2,7 @@
 //!
 //! Fixtures are read from `tests/fixtures/archives/browse/<ARC-ID>/root`; the
 //! repository fixture stays read-only and dynamic inputs are built in temp
-//! directories. HTTP calls go through the public `mirador::server::app`
+//! directories. HTTP calls go through the public `mirador::test_support::server::app`
 //! router so route/status/header contracts are asserted directly.
 
 use std::fs;
@@ -12,10 +12,10 @@ use std::path::{Path, PathBuf};
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::archive::{ArchiveKind, ArchiveRequest};
-use mirador::limits::{ArchiveLimits, Limits};
-use mirador::server::AppState;
-pub(super) use mirador::server::app;
+use mirador::test_support::archive::{ArchiveKind, ArchiveRequest};
+use mirador::test_support::limits::{ArchiveLimits, Limits};
+use mirador::test_support::server::AppState;
+pub(super) use mirador::test_support::server::app;
 use tower::ServiceExt;
 
 pub(super) fn fixture_root(arc: &str) -> PathBuf {
@@ -26,14 +26,16 @@ pub(super) fn fixture_root(arc: &str) -> PathBuf {
 }
 
 pub(super) fn state(root: &Path) -> AppState {
-    AppState::new(fs::canonicalize(root).unwrap(), 0)
+    AppState::new(fs::canonicalize(root).unwrap(), 0).with_isolated_archive_temp()
 }
 
 pub(super) fn state_with_limits(root: &Path, archive: ArchiveLimits) -> AppState {
-    state(root).with_limits(Limits {
-        archive,
-        ..Default::default()
-    })
+    state(root)
+        .with_limits(Limits {
+            archive,
+            ..Default::default()
+        })
+        .with_isolated_archive_temp()
 }
 
 pub(super) async fn send(app: Router, request: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {

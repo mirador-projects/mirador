@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use clap::Parser;
-use mirador::cli::{Cli, Commands, RootCli};
+use mirador::test_support::cli::{Cli, Commands, RootCli};
 
 pub use crate::shared::{minimal_root, record, touch};
 

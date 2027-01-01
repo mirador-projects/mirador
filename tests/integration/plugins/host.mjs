@@ -369,11 +369,11 @@ export const features = [
         "#!/bin/sh\n/bin/cat >/dev/null\n/bin/sleep 2\nprintf 'late'",
       );
       await writeManifest(plugins, 'relfmt.toml', {
-        id: 'relfmt', name: 'Relative Formatter', extensions: ['fake'],
+        id: 'relfmt', name: 'Relative Formatter', extensions: ['toml'],
         command: 'bin/relfmt', args: ['{filename}'],
       });
       await writeManifest(plugins, 'UP.TOML', {
-        id: 'upper', name: 'Upper Manifest', extensions: ['rel'], command: 'bin/upper',
+        id: 'upper', name: 'Upper Manifest', extensions: ['lua'], command: 'bin/upper',
       });
       await writeManifest(plugins, 'zdup.toml', {
         id: 'relfmt', name: 'Duplicate', extensions: ['dup'], command: 'bin/relfmt',
@@ -410,16 +410,20 @@ export const features = [
         t.eq('PATH probed biome executes', biome.status, 200);
         t.eq('PATH probed biome output', biome.text, 'BIOME-OK:{}');
 
-        const fake = await fetchText(`${server.url}/demo.fake`);
+        // Manifest extensions must map to a known family to be exposed on the
+        // source page; `toml` and `lua` have no builtin/system provider here.
+        const fake = await fetchText(`${server.url}/demo.toml`);
         t.includes('manifest relative command exposes provider', fake.text, 'data-format-provider="plugin-relfmt"');
+        t.includes('manifest relative command exposes toml family', fake.text, 'data-format-family="toml"');
         const rel = await postFormat(server, {
-          provider: 'plugin-relfmt', filename: 'demo.fake', content: 'body',
+          provider: 'plugin-relfmt', filename: 'demo.toml', content: 'body',
         });
         t.eq('manifest relative command executes', rel.status, 200);
-        t.eq('relative command runs from plugin dir and gets basename', rel.text, 'REL:demo.fake:body');
+        t.eq('relative command runs from plugin dir and gets basename', rel.text, 'REL:demo.toml:body');
 
-        const upper = await fetchText(`${server.url}/demo.rel`);
+        const upper = await fetchText(`${server.url}/demo.lua`);
         t.includes('uppercase .TOML manifest is loaded', upper.text, 'data-format-provider="plugin-upper"');
+        t.includes('uppercase .TOML manifest exposes lua family', upper.text, 'data-format-family="lua"');
         const name = await postFormat(server, {
           provider: 'plugin-namefmt', filename: 'nested/demo.name', content: 'x',
         });

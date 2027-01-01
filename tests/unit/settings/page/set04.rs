@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode};
-use mirador::settings_link::{self, LinkRecord};
+use mirador::test_support::settings_link::{self, LinkRecord};
 
 use super::harness::{CLEAN, Harness, Options, hash_token};
 
