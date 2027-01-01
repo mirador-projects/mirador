@@ -8,13 +8,12 @@
 uv tool install --python 3.12 repowise==0.66.0   # 固定版本；CLI 与 MCP 共用
 repowise telemetry disable
 repowise init --yes --no-prose --no-editor-setup --no-save-key --no-agents --no-claude-md --no-distill-hook \
-  --exclude "tests/fixtures/" --exclude "docs/testing/evidence/" --exclude "docs/testing/reports/" \
-  --exclude "vendor/" --exclude "examples/" --exclude "format-tools/"
+  --exclude "tests/fixtures/" --exclude "vendor/" --exclude "examples/" --exclude "format-tools/"
 repowise hook install                           # --no-editor-setup 会跳过 hooks，需单独装
 ```
 
 - 生成物 `/.repowise/` 不入库（约 165MB；首次索引约 45 秒，之后 `repowise update` 约 3 秒）。
-- 排除项：上面六条 `--exclude` 把夹具（`tests/fixtures/`）、历史证据/报告（`docs/testing/evidence/`、`docs/testing/reports/`）、`vendor/`、`examples/`、`format-tools/` 排除出索引；`init` 会把它们写入 `.repowise/config.yaml` 的 `exclude_patterns`，后续 `repowise update` 沿用。别漏掉任一项，否则夹具与历史证据会把概览和健康分搅成测试噪声、拖慢刷新。
+- 排除项：上面四条 `--exclude` 把夹具（`tests/fixtures/`）、`vendor/`、`examples/`、`format-tools/` 排除出索引；`init` 会把它们写入 `.repowise/config.yaml` 的 `exclude_patterns`，后续 `repowise update` 沿用。别漏掉任一项，否则夹具与历史证据会把概览和健康分搅成测试噪声、拖慢刷新。
 - 健康规则 `.repowise/health-rules.json`（仓库浏览器测试跨进程，Repowise 不接覆盖率时会把正常代码误报成没有测试到达；先关掉两个假阳性指标再重建；入库种子见本目录 [`health-rules.json`](health-rules.json)，重建前复制到 `.repowise/health-rules.json`）：
   ```json
   {"profile":"small-team","disabled_biomarkers":["untested_hotspot","untested_complexity"]}

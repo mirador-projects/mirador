@@ -59,8 +59,7 @@ repowise telemetry disable
 mkdir -p .repowise
 cp tools/graph/repowise/health-rules.json .repowise/health-rules.json
 repowise init --yes --no-prose --no-editor-setup --no-save-key --no-agents --no-claude-md --no-distill-hook \
-  --exclude "tests/fixtures/" --exclude "docs/testing/evidence/" --exclude "docs/testing/reports/" \
-  --exclude "vendor/" --exclude "examples/" --exclude "format-tools/"
+  --exclude "tests/fixtures/" --exclude "vendor/" --exclude "examples/" --exclude "format-tools/"
 
 # 3) 安装自动更新 hooks（仓库自带的修正版）
 bash scripts/install-git-hooks.sh

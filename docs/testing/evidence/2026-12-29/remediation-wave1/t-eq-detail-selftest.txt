@@ -1,6 +1,0 @@
-(node:74548) [UNDICI-EHPA] Warning: EnvHttpProxyAgent is experimental, expect them to change at any time.
-(Use `node --trace-warnings ...` to show where the warning was created)
-  [31mFAIL[0m detail is printed on failure (expected {"a":2}, got {"a":1} — {"reason":"sample"})
-  [31mFAIL[0m includes detail (missing "z" — extra)
-
-[detail-self-test] PASS=0 FAIL=2

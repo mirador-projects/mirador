@@ -73,7 +73,7 @@ export const features = [
       t.includes('run-all log path is overridable', runAll, 'MIRADOR_RUN_ALL_LOG');
       const gitignore = await readFile(join(REPO, '.gitignore'), 'utf8');
       t.includes('.gitignore excludes local logs', gitignore, '/.logs/');
-      t.excludes('.gitignore does not exclude table-width evidence', gitignore, '/docs/testing/evidence/2026-12-27/table-width/');
+      t.excludes('.gitignore does not exclude evidence', gitignore, '/docs/testing/evidence/');
       const ci = await readFile(join(REPO, '.github/workflows/ci.yml'), 'utf8');
       t.includes('CI runs clippy', ci, 'cargo clippy --all-targets --locked -- -D warnings');
       t.includes('CI runs audit', ci, 'cargo audit');

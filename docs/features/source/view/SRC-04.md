@@ -69,7 +69,7 @@ integration: tests/integration/source/view.mjs
 
 - **色板重绘**：`minimap.ts` 的 `themeObserver` 监听 `data-theme`、`data-theme-mode` 与 `data-palette`；直接修改 `data-palette` 或通过外观 UI 切色板都会重建模型/tile 并重绘纯文本颜色。高亮源码的 token 颜色来自固定 `--hl-*` 变量（仅随明暗变化），因此其像素不随色板改变；集成在动态生成的纯文本 `minimap.txt` 上断言重绘，并以高亮源码验证切暗色重绘。
 - **minimap 行数模型与可选块**：轻量源码不挂 minimap；无 `2d` context 时宿主被移除但 `window.__miradorIslands.mounted` 仍包含 `minimap`、无错误记录，桌面源码也没有通用轨道接管，原生滚动条可见。tile 缓存为 1024 行/块、最多 8 块；测试只验证 2500 行（3 块）的创建计数与复用，未覆盖超过 8 块的淘汰路径。
-- **查找 2000 上限性能**：在**未高亮**的纯文本源码上，一个代码文本节点内 2100 个匹配标记 2000 个 `mark.find-hit` 实测非常慢（headless Chrome 约 24s 完成标记、关闭清理约 49s）；高亮后的多节点源码（`many.rs`）完成同样上限只需约 0.5s。集成使用高亮后的多节点文件验证上限；这是当前实现的性能边界，建议后续优化标记/清理算法（本轮不改生产代码）。
+- **查找 2000 上限性能**：在**未高亮**的纯文本源码上，一个代码文本节点内 2100 个匹配标记 2000 个 `mark.find-hit` 实测非常慢（headless Chrome 约 24s 完成标记、关闭清理约 49s）；高亮后的多节点源码（`many.rs`）完成同样上限只需约 0.5s。集成使用高亮后的多节点文件验证上限；这是当前实现的性能边界，建议后续优化标记/清理算法（该次只验证，不改生产代码）。
 - **查找语义**：只在单个文本节点内匹配，跨高亮 span/多节点的短语不命中；查询先 `trim()`；输入框的防抖固定 120ms；标记上限是全局 2000（计数显示为 `当前/2000`，不反映被截断的总匹配数）；对 `.markdown-body` 的查找同样受这些规则约束。
 - **复制失败路径**：`copyText` 先尝试 `navigator.clipboard.writeText`，失败会回退 `document.execCommand('copy')`；因此只有两者都失败才进入 failed。测试在失败页把 `execCommand` 固定为返回 false，并替换剪贴板对象以稳定触发失败路径。
 - **复制状态时长**：copied/failed 状态固定 3000ms 后恢复 idle；toast 固定 2400ms。测试通过状态轮询与时间戳验证约 3s 窗口，不使用固定 sleep。

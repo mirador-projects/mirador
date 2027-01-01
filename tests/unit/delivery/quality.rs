@@ -45,7 +45,7 @@ mod dlv_04_engineering_gates {
         assert!(run_all.contains("MIRADOR_RUN_ALL_LOG"));
         let gitignore = text(".gitignore");
         assert!(gitignore.contains("/.logs/"));
-        assert!(!gitignore.contains("/docs/testing/evidence/2026-12-27/table-width/"));
+        assert!(!gitignore.contains("/docs/testing/evidence/"));
         let ci = text(".github/workflows/ci.yml");
         for command in [
             "npm run typecheck",

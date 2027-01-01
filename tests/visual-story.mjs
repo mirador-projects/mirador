@@ -4,7 +4,7 @@
 // data; does not depend on old fixtures.
 //
 // Usage:
-//   node tests/visual-story.mjs --out docs/testing/evidence/2026-12-26/feature-rebuild
+//   node tests/visual-story.mjs --out <目录>
 //   node tests/visual-story.mjs            # writes to a temp directory and prints it
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';

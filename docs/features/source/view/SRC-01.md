@@ -50,7 +50,7 @@ integration: tests/integration/source/view.mjs
 ## 已知边界
 
 - **分类边界**：登记表是标签、高亮、图标、文本候选、匹配键与扩展分类（`class_for_name`）的唯一来源；Markdown 渲染、HTML 家族直开（`html_plugin::is_html_path` 只含 `html/htm/xhtml/xht`）、图片/媒体与 PDF 的扩展集合都从登记表查询。`.shtml` 登记为 HTML 语言（标签 HTML、`language-xml`、Prettier html）但分类为 `Text`，直开仍是源码页而不是主 origin HTML 文档；图标类但非 MED-01 媒体的扩展（`tif/tiff/heic/heif/jfif/m4b/wma/avi/mkv` 等）分类为 `Binary`。归档检测、内容嗅探与 `mime_guess` 回退仍在 `src/server/mime.rs`；`raw_mime` 子资源 MIME 与离线包文档提升（`src/offline.rs::doc_kind` 的 `.md/.markdown/.html/.htm` 后缀规则，`.xhtml/.xht` 在包内按资源处理）不属于扩展分类表。未登记扩展名仍可经文本嗅探进入源码页，但标签回退「文本」、无 `language-*`、图标回退 `draft`。
-- **保留的既有语言映射**：Swift/Dart/Scala/R/Protobuf/GraphQL 不在本轮批准清单内，但原本已可见；登记表保留其标签与高亮（`language-swift` 等）且不分配文件图标，避免清单外的行为回退。
+- **保留的既有语言映射**：Swift/Dart/Scala/R/Protobuf/GraphQL 不在批准清单内，但原本已可见；登记表保留其标签与高亮（`language-swift` 等）且不分配文件图标，避免清单外的行为回退。
 - **行数按 `split('\n')` 计**：文件以换行结尾时行数 = 内容行数 + 1，并多渲染一个空行/空锚点；空文件为 1 行。`format_size` 在 1 KB 以下显示 `<1 KB`，在 HTML 中表现为 `&lt;1 KB`。
 - **格式化动作取决于运行环境**：单元与集成使用 `PATH=''` 或内置 Prettier，因此动作顺序可重复；真实环境若探测到 rustfmt/shfmt 等系统工具，对应文件会额外出现「格式化」按钮（由 PLG 功能负责）。普通源码页的下载动作始终不渲染，下载链接也不会出现在源码页标记里。
 - **预览目标始终同源**：源码页的「预览」一律写主 origin 的 `/rel`（归档内为归档虚拟路径）；HTML/XHTML 直开就是该路径在主 origin 的原字节文档。

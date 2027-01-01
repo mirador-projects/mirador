@@ -63,7 +63,7 @@ function toPosix(path) {
 }
 
 // 扫描 git 跟踪的当前工作区文件，以及未跟踪但未被 .gitignore 排除的新文件，
-// 这样本轮新建的规范/测试在提交前也会被门禁检查；node_modules、target 与
+// 这样新增的规范/测试在提交前也会被门禁检查；node_modules、target 与
 // 明确忽略的临时产物不会进入结果。
 function listTrackedFiles() {
   let out;
