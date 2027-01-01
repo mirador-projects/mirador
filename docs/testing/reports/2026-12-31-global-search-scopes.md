@@ -11,7 +11,7 @@
 
 ## 2. 流程（索引预检）
 
-- `node tools/arch-index/preflight.mjs --feature BRW-10 --query 'search scope name content cursor ranking pagination tabs switch' --path src/server/search.rs --path src/server/search/cursor.rs --path src/server/search/query.rs --path web/src/global-search/view.ts --path web/src/global-search/index.ts --no-ccc`（`.logs/preflight-dual-scope.out`）：命中 BRW-10 规范与 25 个相关文件，确认落点 `scan.rs`/`query.rs`/`cursor.rs`/`search.rs`/`global-search/{view,index}.ts`/`search.css`，影响 BRW-10、BRW-11、BRW-12（新增）、BRW-04（定位记录复用）与交付计数/夹具/集成/性能/证据。
+- `node tools/graph/arch-index/preflight.mjs --feature BRW-10 --query 'search scope name content cursor ranking pagination tabs switch' --path src/server/search.rs --path src/server/search/cursor.rs --path src/server/search/query.rs --path web/src/global-search/view.ts --path web/src/global-search/index.ts --no-ccc`（`.logs/preflight-dual-scope.out`）：命中 BRW-10 规范与 25 个相关文件，确认落点 `scan.rs`/`query.rs`/`cursor.rs`/`search.rs`/`global-search/{view,index}.ts`/`search.css`，影响 BRW-10、BRW-11、BRW-12（新增）、BRW-04（定位记录复用）与交付计数/夹具/集成/性能/证据。
 - 调查阶段另跑 BRW-01/BRW-10 目录命中预检（见前批报告）；本批预检一次通过。
 
 ## 3. 设计、原型与实现映射

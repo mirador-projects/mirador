@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 快速自检：重建功能映射 + 校验 query 目标 + css-map 真实示例 + 退役项检查。
 // 仅本地快速检查，不替代 tests/check-feature-map.mjs / tests/run-all.sh。
-// 用法：node tools/arch-index/selftest.mjs
+// 用法：node tools/graph/arch-index/selftest.mjs
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 process.on('warning', () => {});
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const failures = [];
 function check(name, ok, detail = '') {
   if (ok) {
@@ -43,10 +43,10 @@ function lineAt(file, lineNo) {
 
 // 1) 退役文件与旧代码依赖
 for (const retired of ['preflight.mjs', 'health.mjs', 'setup.sh', 'cocoindex.settings.yml']) {
-  check('已删除 ' + retired, !existsSync(join(ROOT, 'tools/arch-index', retired)));
+  check('已删除 ' + retired, !existsSync(join(ROOT, 'tools/graph/arch-index', retired)));
 }
 for (const codeFile of ['build.mjs', 'query.mjs', 'css-map.mjs']) {
-  const text = readRel('tools/arch-index/' + codeFile);
+  const text = readRel('tools/graph/arch-index/' + codeFile);
   check(codeFile + ' 不依赖旧工具', !/scip|cocoindex|\bccc\b|preflight\.mjs|health\.mjs|setup\.sh|node:sqlite/i.test(text));
 }
 
@@ -56,7 +56,7 @@ let taxonomyFeatures = 0;
 for (const category of taxonomy.categories) {
   for (const subcategory of category.subcategories) taxonomyFeatures += subcategory.features.length;
 }
-const build = runNode(['tools/arch-index/build.mjs']);
+const build = runNode(['tools/graph/arch-index/build.mjs']);
 check('build.mjs 退出码 0', build.status === 0, (build.stderr || '').trim().slice(0, 300));
 let built = null;
 try {
@@ -80,7 +80,7 @@ const gateFeatures = gateMatch ? Number(gateMatch[1]) : -1;
 check('功能点数量与 check-feature-map 不冲突（' + gateFeatures + '）', gateFeatures === index.counts.features && gateFeatures === taxonomyFeatures);
 
 // 3) feature BRW-10 完整输出
-const featureText = runNode(['tools/arch-index/query.mjs', 'feature', 'BRW-10']);
+const featureText = runNode(['tools/graph/arch-index/query.mjs', 'feature', 'BRW-10']);
 check('query feature BRW-10 退出码 0', featureText.status === 0);
 const ft = featureText.stdout || '';
 for (const needle of [
@@ -95,7 +95,7 @@ for (const needle of [
   check('feature BRW-10 包含 ' + needle, ft.includes(needle));
 }
 check('feature BRW-10 无 MISS 产物', !/\bMISS\b/.test(ft));
-const featureJsonRes = runNode(['tools/arch-index/query.mjs', 'feature', 'BRW-10', '--json']);
+const featureJsonRes = runNode(['tools/graph/arch-index/query.mjs', 'feature', 'BRW-10', '--json']);
 const featureJson = parseJsonResult(featureJsonRes, 'feature BRW-10 --json');
 if (featureJson) {
   check('BRW-10 规范提及含 src/server/search.rs', featureJson.mentionedSourcePaths.includes('src/server/search.rs'));
@@ -105,8 +105,8 @@ if (featureJson) {
 
 // 4) source / impact 反查四件套
 function sourceMatches(args, label) {
-  const textRes = runNode(['tools/arch-index/query.mjs', ...args]);
-  const jsonRes = runNode(['tools/arch-index/query.mjs', ...args, '--json']);
+  const textRes = runNode(['tools/graph/arch-index/query.mjs', ...args]);
+  const jsonRes = runNode(['tools/graph/arch-index/query.mjs', ...args, '--json']);
   check(label + ' 退出码 0', textRes.status === 0 && jsonRes.status === 0, (textRes.stderr || '').trim().slice(0, 200));
   const data = parseJsonResult(jsonRes, label + ' JSON');
   return { text: textRes.stdout || '', data };
@@ -138,16 +138,16 @@ if (integrationSource.data) {
   const ids = integrationSource.data.matches.map((match) => match.id);
   check('source 集成模块反查 BRW-10/11/12', ['BRW-10', 'BRW-11', 'BRW-12'].every((id) => ids.includes(id)), 'ids=' + ids.join(','));
 }
-const stats = parseJsonResult(runNode(['tools/arch-index/query.mjs', 'stats', '--json']), 'stats --json');
+const stats = parseJsonResult(runNode(['tools/graph/arch-index/query.mjs', 'stats', '--json']), 'stats --json');
 if (stats) {
   check('stats 报告 96 个功能点且无警告', stats.counts.features === 96 && stats.warnings.length === 0);
 }
 
 // 5) css-map：文件、定义/使用示例、注释与边界
 const cssOnDisk = readdirSync(join(ROOT, 'web/src/styles')).filter((name) => name.endsWith('.css')).sort().map((name) => 'web/src/styles/' + name);
-const cssFilesRes = runNode(['tools/arch-index/css-map.mjs', 'files', '--json']);
+const cssFilesRes = runNode(['tools/graph/arch-index/css-map.mjs', 'files', '--json']);
 const cssFilesJson = parseJsonResult(cssFilesRes, 'css-map files --json');
-const cssFilesText = runNode(['tools/arch-index/css-map.mjs', 'files']);
+const cssFilesText = runNode(['tools/graph/arch-index/css-map.mjs', 'files']);
 check('css-map files 退出码 0', cssFilesText.status === 0);
 if (cssFilesJson) {
   const scanned = cssFilesJson.cssFiles.map((file) => file.file).sort();
@@ -162,18 +162,18 @@ if (cssFilesJson) {
   check('动态拼接边界提示存在', typeof cssFilesJson.boundary.note === 'string' && cssFilesJson.boundary.note.includes('字面匹配边界'));
 }
 
-const classJson = parseJsonResult(runNode(['tools/arch-index/css-map.mjs', 'usages', 'gs-flat-row', '--json']), 'usages gs-flat-row --json');
+const classJson = parseJsonResult(runNode(['tools/graph/arch-index/css-map.mjs', 'usages', 'gs-flat-row', '--json']), 'usages gs-flat-row --json');
 if (classJson) {
   check('gs-flat-row 被识别为类选择器', classJson.kind === 'class');
   check('gs-flat-row 定义在 search.css', classJson.definitions.length > 0 && classJson.definitions.every((def) => def.file === 'web/src/styles/search.css'));
   check('gs-flat-row 每个定义行都确实含该类选择器', classJson.definitions.every((def) => lineAt(def.file, def.line).includes('.gs-flat-row')), JSON.stringify(classJson.definitions.slice(0, 2)));
   check('gs-flat-row 使用点含 web/src/global-search/view.ts', classJson.usages.some((usage) => usage.file === 'web/src/global-search/view.ts' && lineAt(usage.file, usage.line).includes('gs-flat-row')));
   check('gs-flat-row 字面使用全部可核对', classJson.usages.every((usage) => lineAt(usage.file, usage.line).includes('gs-flat-row')));
-  const classText = runNode(['tools/arch-index/css-map.mjs', 'usages', 'gs-flat-row']);
+  const classText = runNode(['tools/graph/arch-index/css-map.mjs', 'usages', 'gs-flat-row']);
   check('usages gs-flat-row 文本输出定义与使用', classText.status === 0 && (classText.stdout || '').includes('web/src/styles/search.css:') && (classText.stdout || '').includes('web/src/global-search/view.ts:'));
 }
 
-const varJson = parseJsonResult(runNode(['tools/arch-index/css-map.mjs', 'usages', '--gs-flat-row-h', '--json']), 'usages --gs-flat-row-h --json');
+const varJson = parseJsonResult(runNode(['tools/graph/arch-index/css-map.mjs', 'usages', '--gs-flat-row-h', '--json']), 'usages --gs-flat-row-h --json');
 if (varJson) {
   check('--gs-flat-row-h 被识别为变量', varJson.kind === 'variable');
   check('--gs-flat-row-h 定义在 search.css（44px/48px 两处）', varJson.definitions.length >= 2 && varJson.definitions.every((def) => def.file === 'web/src/styles/search.css' && lineAt(def.file, def.line).includes('--gs-flat-row-h:')));
@@ -190,16 +190,16 @@ if (varJson) {
   check('--* 变量未被误当 class', classJson && !classJson.definitions.some((def) => lineAt(def.file, def.line).includes('--gs-flat-row-h')));
 }
 
-const searchJson = parseJsonResult(runNode(['tools/arch-index/css-map.mjs', 'search', 'gs-flat', '--json']), 'search gs-flat --json');
+const searchJson = parseJsonResult(runNode(['tools/graph/arch-index/css-map.mjs', 'search', 'gs-flat', '--json']), 'search gs-flat --json');
 if (searchJson) {
   check('search 命中类 gs-flat-row / gs-flat-list', ['gs-flat-row', 'gs-flat-list'].every((name) => searchJson.classes.some((item) => item.name === name)));
   check('search 命中 --gs-flat-* 全部变量', ['--gs-flat-row-h', '--gs-flat-file-col', '--gs-flat-line-col', '--gs-flat-col-gap'].every((name) => searchJson.variables.some((item) => item.name === name)));
 }
-const searchExactJson = parseJsonResult(runNode(['tools/arch-index/css-map.mjs', 'search', 'gs-flat-row', '--json']), 'search gs-flat-row --json');
+const searchExactJson = parseJsonResult(runNode(['tools/graph/arch-index/css-map.mjs', 'search', 'gs-flat-row', '--json']), 'search gs-flat-row --json');
 if (searchExactJson) {
   check('search gs-flat-row 命中类 gs-flat-row 与变量 --gs-flat-row-h', searchExactJson.classes.some((item) => item.name === 'gs-flat-row') && searchExactJson.variables.some((item) => item.name === '--gs-flat-row-h'));
 }
-const missingVar = parseJsonResult(runNode(['tools/arch-index/css-map.mjs', 'usages', '--definitely-not-a-token', '--json']), 'usages 未命中变量 --json');
+const missingVar = parseJsonResult(runNode(['tools/graph/arch-index/css-map.mjs', 'usages', '--definitely-not-a-token', '--json']), 'usages 未命中变量 --json');
 if (missingVar) check('未命中变量返回空定义/使用', missingVar.definitions.length === 0 && missingVar.usages.length === 0);
 
 // 6) 汇总

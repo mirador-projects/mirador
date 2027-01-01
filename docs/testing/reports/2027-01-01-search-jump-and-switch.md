@@ -12,7 +12,7 @@
 
 ## 2. 流程（索引预检）
 
-- `node tools/arch-index/preflight.mjs --feature BRW-10 --query 'match range column href source target highlight reveal scroll scope switch focus loading height' --path src/server/search.rs --path src/server/search/scan.rs --path src/server/search/snippet.rs --path web/src/global-search/index.ts --path web/src/global-search/view.ts --path web/src/islands/source-highlight.ts --no-ccc`（`.logs/preflight-range-fix.out`）：命中 BRW-10 规范与相关文件，确认落点后端 `scan.rs`/`snippet.rs`/`search.rs`、前端 `source-highlight.ts`、`global-search/{index,view}.ts`、`m3-components.css`；影响 BRW-10/12、SRC-01/02/04、BRW-04（定位记录不变）与计数/测试/证据。
+- `node tools/graph/arch-index/preflight.mjs --feature BRW-10 --query 'match range column href source target highlight reveal scroll scope switch focus loading height' --path src/server/search.rs --path src/server/search/scan.rs --path src/server/search/snippet.rs --path web/src/global-search/index.ts --path web/src/global-search/view.ts --path web/src/islands/source-highlight.ts --no-ccc`（`.logs/preflight-range-fix.out`）：命中 BRW-10 规范与相关文件，确认落点后端 `scan.rs`/`snippet.rs`/`search.rs`、前端 `source-highlight.ts`、`global-search/{index,view}.ts`、`m3-components.css`；影响 BRW-10/12、SRC-01/02/04、BRW-04（定位记录不变）与计数/测试/证据。
 - 调查阶段预检：`BRW-10`/`SRC-01`（`.logs/preflight-css-large.out`、`.logs/preflight-line-target.out`：源码行目标/软换行定位）；`SRC-02`（`.logs/preflight-source-virtual.out`：分块/懒渲染/虚拟化可行性）。结论：本次不需要虚拟化；长行问题在“定位到命中范围 + 局部高亮”。
 
 ## 3. 改动映射

@@ -89,6 +89,6 @@ node docs/testing/evidence/2026-12-31/global-search-pagination/implementation/bu
 ## 范围与流程记录
 
 - 写入范围仅限本目录（`docs/testing/evidence/2026-12-31/global-search-pagination/`）；未修改 `web/src`、`src`、测试、规范、CHANGELOG、AGENTS；未 git add/commit/push；未运行全量验收。
-- 开工预检：`node tools/arch-index/preflight.mjs --feature BRW-10 --query 'search pagination load more button prototype'`（记录于 `.logs/workflow-usage.log`）；使用仓库既有 harness 与真实二进制/Chrome。
+- 开工预检：`node tools/graph/arch-index/preflight.mjs --feature BRW-10 --query 'search pagination load more button prototype'`（记录于 `.logs/workflow-usage.log`）；使用仓库既有 harness 与真实二进制/Chrome。
 - 实现期间发现并反馈了两处问题（已由主代理修复并重建二进制）：(1) 加载中按钮缺少禁用视觉样式；(2) 第 2 页追加为内容命中新建 section 时在 `m-49`/`m-50` 之间多出分隔线。修复后 implementation 检查 230/230 通过，截图已重拍。
 - 分页的自动加载阈值、请求取消/竞态、0 条 + `hasMore` 自动续载、单页已到底「找到 N 个文件」、真实网络断连等由功能集成测试（`tests/integration/browse/_search-10-ui.mjs`）与全量验收覆盖，不在本目录截图中。

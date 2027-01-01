@@ -2,7 +2,7 @@
 // 查询轻量功能映射（.arch-index/features.json）：
 //   feature <ID|关键词>  → 规范/夹具/单元/集成四件套 + 规范正文提及的源文件
 //   source <path>        → 反查相关功能点与四件套（impact 为别名）
-// 用法：node tools/arch-index/query.mjs <command> [args] [--json] [--limit N]
+// 用法：node tools/graph/arch-index/query.mjs <command> [args] [--json] [--limit N]
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 process.on('warning', () => {});
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const INDEX = join(ROOT, '.arch-index/features.json');
 const rawArgs = process.argv.slice(2);
 const json = rawArgs.includes('--json');
@@ -30,7 +30,7 @@ function fail(message) {
   process.exit(2);
 }
 function loadIndex() {
-  if (!existsSync(INDEX)) fail('未找到 .arch-index/features.json；先运行 node tools/arch-index/build.mjs');
+  if (!existsSync(INDEX)) fail('未找到 .arch-index/features.json；先运行 node tools/graph/arch-index/build.mjs');
   return JSON.parse(readFileSync(INDEX, 'utf8'));
 }
 function normPath(input) {
@@ -93,7 +93,7 @@ function resolveFeature(features, query) {
 
 function doFeature(features, query) {
   const rows = resolveFeature(features, query);
-  if (!rows.length) fail(`未找到功能点: ${query}（可先运行 node tools/arch-index/query.mjs stats 看功能点列表）`);
+  if (!rows.length) fail(`未找到功能点: ${query}（可先运行 node tools/graph/arch-index/query.mjs stats 看功能点列表）`);
   const isId = /^[A-Z][A-Z0-9]*-\d+$/.test(String(query).trim().split(/\s+/)[0] || '');
   const single = rows.length === 1 || isId;
   const shown = single ? rows : rows.slice(0, limit);
@@ -227,7 +227,7 @@ function doStats(index) {
 }
 
 function usage() {
-  console.log('用法: node tools/arch-index/query.mjs <command> [args] [--json] [--limit N]');
+  console.log('用法: node tools/graph/arch-index/query.mjs <command> [args] [--json] [--limit N]');
   console.log('命令:');
   console.log('  feature <ID|关键词>   功能点 → 规范/夹具/单元/集成四件套 + 规范正文提及的源文件');
   console.log('  source <path>         源文件/目录 → 相关功能点与四件套（impact 为别名）');
@@ -235,8 +235,8 @@ function usage() {
   console.log('  stats                 计数与警告');
   console.log('  refresh               重新运行 build.mjs 后返回');
   console.log('  help                  显示本帮助');
-  console.log('例: node tools/arch-index/query.mjs feature BRW-10');
-  console.log('    node tools/arch-index/query.mjs source src/server/search.rs');
+  console.log('例: node tools/graph/arch-index/query.mjs feature BRW-10');
+  console.log('    node tools/graph/arch-index/query.mjs source src/server/search.rs');
 }
 
 switch (cmd) {
@@ -246,7 +246,7 @@ switch (cmd) {
     usage();
     break;
   case 'refresh': {
-    const result = spawnSync(process.execPath, [join(ROOT, 'tools/arch-index/build.mjs')], { cwd: ROOT, stdio: 'inherit' });
+    const result = spawnSync(process.execPath, [join(ROOT, 'tools/graph/arch-index/build.mjs')], { cwd: ROOT, stdio: 'inherit' });
     if (result.status !== 0) process.exit(result.status ?? 1);
     break;
   }
@@ -271,5 +271,5 @@ switch (cmd) {
     break;
   }
   default:
-    fail(`未知命令 ${cmd}；运行 node tools/arch-index/query.mjs help`);
+    fail(`未知命令 ${cmd}；运行 node tools/graph/arch-index/query.mjs help`);
 }

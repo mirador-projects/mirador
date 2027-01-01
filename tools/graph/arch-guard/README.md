@@ -18,7 +18,7 @@
 1. 用 `plugin_manager` 安装（需要 danger-full-access 或审批；`target` 用绝对路径）：
 
    ```json
-   { "action": "install_bundle", "target": "/Users/hpy/dev/PROJECTS/vibes/md-preview/tools/dsh-arch-guard" }
+   { "action": "install_bundle", "target": "/path/to/repo/tools/graph/arch-guard" }
    ```
 
    安装后 `install_bundle` 会把该 bundle 写入 profile 依赖并选中其 patch 行；结果中的 `application` 与 `warnings` 才是生效依据。
@@ -40,6 +40,8 @@
 - 无 npm 依赖、无构建步骤、无 postinstall 脚本；只有 ESM 源码与静态资源。
 - `Config` 在 DSH 内尝试动态加载安装自带的 `@deepseek-ai/schemastery` 以导出可内省的 Schemastery schema；在普通 Node（单元测试）或解析失败时退化为零依赖 Standard Schema 校验器。两条路径的默认值、字段与校验一致。若 `Config.listConfigs` 报告 `unsupported`，以本 README 的配置表为准。
 - 已知需要实机验证的点见文末「实机验证清单」。
+
+源码、测试、`docs/DETAIL*.md`、`locale/` 与图标都在 `tools/graph/arch-guard/`；本文件中的 `index.js`、`lib/...`、`test/...` 均指该目录。
 
 ## 行为与状态机
 
@@ -143,7 +145,7 @@ bash 识别下列**明显写仓**形式，并尽量提取目标：
 
 - **唯一需要维护的 DSH 插件就是本目录**：Repowise MCP 通过 Plugins → 连接器直连（profile 行 `mcp-server-repowise`），不在仓库或 profile 里额外安装插件/配置包。
 - 升级 DSH 前：
-  1. 先跑 `node --test tools/dsh-arch-guard/test/*.test.mjs` 与 `node tools/arch-index/selftest.mjs`，确认当前基线；
+  1. 先跑 `node --test tools/graph/arch-guard/test/*.test.mjs` 与 `node tools/graph/arch-index/selftest.mjs`，确认当前基线；
   2. 查看 DSH 升级说明；本插件依赖 `ctx.tools.guard()`、`tools/result` 与 `exec` 结构。若接口或 `engines.dsh` 不匹配，按新 API 修改本目录，或临时在 Plugins 关闭“架构守卫”；不要让它在不兼容时静默失效；
   3. 重新安装/重载：`plugin_manager` 的 `install_bundle` 指向本目录，确认 `application: applied` 且无 warnings；
   4. 新会话按文末「实机验证清单」复核：未查询写入被拒、查询后放行、`git commit` 后重置、bash/嵌套写入被拦。
@@ -166,7 +168,7 @@ bash 识别下列**明显写仓**形式，并尽量提取目标：
 纯逻辑测试不需要安装 DSH 或启动应用，直接运行：
 
 ```bash
-node --test tools/dsh-arch-guard/test/*.test.mjs
+node --test tools/graph/arch-guard/test/*.test.mjs
 ```
 
 当前结果：**58 tests / 58 pass / 0 fail**（2027-01-01，Node v22.22.3 本地）。测试从 Host 入口 `../index.js` 导入 `decide`、`handleToolResult` 等，并用 mock ctx 验证 `apply()` 注册与接线。覆盖：

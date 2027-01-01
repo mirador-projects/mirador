@@ -3,7 +3,7 @@
 //   定义：解析 web/src/styles/*.css 的类选择器与 --* 自定义属性声明（含 file:line），排除注释/字符串。
 //   使用：用本机 rg 扫描 web/src/**/*.{ts,tsx,html} 与 src/**/*.rs 的字面使用点（排除注释、做词边界），
 //         CSS 变量额外收录 styles 内的 var(--x) 引用；动态拼接的 class/变量列为字面匹配边界。
-// 用法：node tools/arch-index/css-map.mjs <files|search <关键词>|usages <类名|--变量>> [--json] [--limit N] [--all]
+// 用法：node tools/graph/arch-index/css-map.mjs <files|search <关键词>|usages <类名|--变量>> [--json] [--limit N] [--all]
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, extname, join, relative, sep } from 'node:path';
@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 process.on('warning', () => {});
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const STYLES_DIR = join(ROOT, 'web/src/styles');
 const SCAN_SCOPES = [
   { label: 'web/src/**/*.{ts,tsx,html}', dir: join(ROOT, 'web/src'), exts: new Set(['.ts', '.tsx', '.html']), skip: new Set(['node_modules', 'dist']) },
@@ -795,16 +795,16 @@ function doUsages(model, rawName) {
 }
 
 function usage() {
-  console.log('用法: node tools/arch-index/css-map.mjs <command> [args] [--json] [--limit N] [--all]');
+  console.log('用法: node tools/graph/arch-index/css-map.mjs <command> [args] [--json] [--limit N] [--all]');
   console.log('命令:');
   console.log('  files                   列出扫描的 CSS 文件、类/变量计数、使用扫描范围与动态拼接边界线索');
   console.log('  search <关键词>         按关键词搜索类选择器与 --* 自定义属性定义');
   console.log('  usages <类名|--变量>    查看定义与使用文件:行（类名可带前导点；变量以 -- 开头）');
   console.log('  help                    显示本帮助');
-  console.log('例: node tools/arch-index/css-map.mjs files');
-  console.log('    node tools/arch-index/css-map.mjs search gs-flat');
-  console.log('    node tools/arch-index/css-map.mjs usages gs-flat-row');
-  console.log('    node tools/arch-index/css-map.mjs usages --gs-flat-row-h');
+  console.log('例: node tools/graph/arch-index/css-map.mjs files');
+  console.log('    node tools/graph/arch-index/css-map.mjs search gs-flat');
+  console.log('    node tools/graph/arch-index/css-map.mjs usages gs-flat-row');
+  console.log('    node tools/graph/arch-index/css-map.mjs usages --gs-flat-row-h');
 }
 
 function main() {
@@ -812,7 +812,7 @@ function main() {
     usage();
     return;
   }
-  if (!['files', 'search', 'usages'].includes(cmd)) fail('未知命令 ' + cmd + '；运行 node tools/arch-index/css-map.mjs help');
+  if (!['files', 'search', 'usages'].includes(cmd)) fail('未知命令 ' + cmd + '；运行 node tools/graph/arch-index/css-map.mjs help');
   if (cmd === 'search' && !rest.join(' ').trim()) fail('search 需要关键词');
   if (cmd === 'usages' && !rest.join(' ').trim()) fail('usages 需要类名或 --变量');
   const model = buildModel();

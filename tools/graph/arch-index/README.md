@@ -1,6 +1,6 @@
 # 架构索引与影响分析工具（arch-index）
 
-`tools/arch-index/` 是 mirador 的本地轻量开发辅助，只有两块能力：
+`tools/graph/arch-index/` 是 mirador 的本地轻量开发辅助，只有两块能力：
 
 1. **确定性功能映射**：功能点 ↔ 规范/夹具/单元/集成四件套，并支持从源文件反查相关功能点。
 2. **CSS/HTML 使用表**：`web/src/styles/*.css` 的类选择器与 `--*` 自定义属性定义，以及 TS/TSX/HTML/Rust 中的字面使用点。
@@ -34,13 +34,13 @@
 `build.mjs` 只做轻量一致性告警（规范/frontmatter/夹具/单元/集成是否与 taxonomy 对齐）；权威门禁仍是 `node tests/check-feature-map.mjs`。
 
 ```bash
-node tools/arch-index/build.mjs                            # 重建功能映射（taxonomy/规范/夹具/单元/集成变化后）
-node tools/arch-index/query.mjs feature BRW-10             # 功能点 → 四件套 + 规范提及的源文件
-node tools/arch-index/query.mjs source src/server/search.rs # 源文件 → 相关功能点与四件套（impact 为别名）
-node tools/arch-index/query.mjs impact web/src/global-search/index.ts
-node tools/arch-index/query.mjs fixture tests/fixtures/browse/search/BRW-10
-node tools/arch-index/query.mjs stats                      # 计数与告警
-node tools/arch-index/query.mjs refresh                    # 重建后返回
+node tools/graph/arch-index/build.mjs                            # 重建功能映射（taxonomy/规范/夹具/单元/集成变化后）
+node tools/graph/arch-index/query.mjs feature BRW-10             # 功能点 → 四件套 + 规范提及的源文件
+node tools/graph/arch-index/query.mjs source src/server/search.rs # 源文件 → 相关功能点与四件套（impact 为别名）
+node tools/graph/arch-index/query.mjs impact web/src/global-search/index.ts
+node tools/graph/arch-index/query.mjs fixture tests/fixtures/browse/search/BRW-10
+node tools/graph/arch-index/query.mjs stats                      # 计数与告警
+node tools/graph/arch-index/query.mjs refresh                    # 重建后返回
 ```
 
 `query.mjs` 支持 `--json` 与 `--limit N`。当前基线验证：
@@ -55,9 +55,9 @@ node tools/arch-index/query.mjs refresh                    # 重建后返回
 
 ```bash
 repowise context web/src/islands/source-highlight.ts                        # callers: source.ts / source-softwrap.ts
-node tools/arch-index/query.mjs source web/src/islands/source-highlight.ts     # 查不到（退出 2）
-node tools/arch-index/query.mjs source web/src/islands/source.ts               # PLG-06/PLG-09、SRC-02/03/04、UI-07
-node tools/arch-index/query.mjs source tests/integration/source/view.mjs       # SRC-01..04
+node tools/graph/arch-index/query.mjs source web/src/islands/source-highlight.ts     # 查不到（退出 2）
+node tools/graph/arch-index/query.mjs source web/src/islands/source.ts               # PLG-06/PLG-09、SRC-02/03/04、UI-07
+node tools/graph/arch-index/query.mjs source tests/integration/source/view.mjs       # SRC-01..04
 ```
 
 入口文件取 callers 中实际使用该模块的页面/交互入口（上例为 `source.ts`）；入口集成测试即该功能大类在 `tests/integration/<category>/<subcategory>.mjs` 的场景入口。
@@ -67,7 +67,7 @@ node tools/arch-index/query.mjs source tests/integration/source/view.mjs       #
 | 改动 | 命令 |
 |---|---|
 | 生产/工具代码、文档/测试文本 | 无需刷新；用 `rg`、`css-map.mjs`、`query.mjs source` |
-| 功能树、规范 frontmatter、夹具布局、单元/集成模块导出 | `node tools/arch-index/build.mjs` |
+| 功能树、规范 frontmatter、夹具布局、单元/集成模块导出 | `node tools/graph/arch-index/build.mjs` |
 | 只查询 | 只读命令，不修改文件 |
 
 生成物：`.arch-index/features.json`（完整索引与警告）、`.arch-index/features.jsonl`（每行一个功能点，适合 `rg`）、`.arch-index/ARCHITECTURE_INDEX.md`（短入口）。每次 `build.mjs` 覆盖并需被 gitignore。
@@ -86,11 +86,11 @@ node tools/arch-index/query.mjs source tests/integration/source/view.mjs       #
 - 类名参数可带前导点（`.gs-flat-row`）；变量以 `--` 开头（`--gs-flat-row-h`）。类匹配只取选择器前导里的 `.ident`，**不会把 `--*` 变量误当 class**。
 
 ```bash
-node tools/arch-index/css-map.mjs files                    # 16 个 CSS 计数、扫描范围、动态拼接边界线索
-node tools/arch-index/css-map.mjs search gs-flat           # 按关键词找类与 --* 变量定义
-node tools/arch-index/css-map.mjs usages gs-flat-row       # 定义（file:line）+ 使用（file:line + 行片段）
-node tools/arch-index/css-map.mjs usages --gs-flat-row-h   # --* 变量：定义 + CSS var() + 源码字面使用
-node tools/arch-index/css-map.mjs usages .gs-flat-row --json
+node tools/graph/arch-index/css-map.mjs files                    # 16 个 CSS 计数、扫描范围、动态拼接边界线索
+node tools/graph/arch-index/css-map.mjs search gs-flat           # 按关键词找类与 --* 变量定义
+node tools/graph/arch-index/css-map.mjs usages gs-flat-row       # 定义（file:line）+ 使用（file:line + 行片段）
+node tools/graph/arch-index/css-map.mjs usages --gs-flat-row-h   # --* 变量：定义 + CSS var() + 源码字面使用
+node tools/graph/arch-index/css-map.mjs usages .gs-flat-row --json
 ```
 
 当前基线真实示例：
@@ -110,12 +110,12 @@ node tools/arch-index/css-map.mjs usages .gs-flat-row --json
 
 ## 推荐开发循环（轻量、无强制预检）
 
-1. 功能点：`node tools/arch-index/query.mjs feature <ID>` 拿四件套与规范提及源文件。
-2. 找落点：本机 `rg` 精确字面盘点；已知文件用 `node tools/arch-index/query.mjs source <path>` 反查相关功能点与四件套，查不到时按上文先对上一层入口文件/入口集成反查。
+1. 功能点：`node tools/graph/arch-index/query.mjs feature <ID>` 拿四件套与规范提及源文件。
+2. 找落点：本机 `rg` 精确字面盘点；已知文件用 `node tools/graph/arch-index/query.mjs source <path>` 反查相关功能点与四件套，查不到时按上文先对上一层入口文件/入口集成反查。
 3. 样式/HTML：`css-map.mjs usages <类|--变量>` 看定义与使用点，`search` 找相关类/变量；动态拼接用 `rg` 与测试/浏览器核对。
 4. 只读候选文件，对照规范/测试；不靠工具猜结论。
-5. 改完：功能树/frontmatter/夹具/集成变化后 `node tools/arch-index/build.mjs`；跑局部验证与相关门禁。
-6. 自检：`node tools/arch-index/selftest.mjs`（快速；不替代门禁）。
+5. 改完：功能树/frontmatter/夹具/集成变化后 `node tools/graph/arch-index/build.mjs`；跑局部验证与相关门禁。
+6. 自检：`node tools/graph/arch-index/selftest.mjs`（快速；不替代门禁）。
 
 常用字面检索：
 
@@ -130,12 +130,12 @@ rg -l "类名" web/src src -g '!*.css'
 ## 给 AGENTS.md 的简短命令清单
 
 ```bash
-node tools/arch-index/build.mjs                      # 重建功能映射（taxonomy/规范/夹具/集成变化后）
-node tools/arch-index/query.mjs feature BRW-10       # 功能点 → 四件套 + 规范提及源文件
-node tools/arch-index/query.mjs source src/server/search.rs   # 源文件 → 相关功能点与四件套（impact 别名）
-node tools/arch-index/css-map.mjs files|search <词>|usages <类名|--变量>   # CSS 类/变量定义与使用点
+node tools/graph/arch-index/build.mjs                      # 重建功能映射（taxonomy/规范/夹具/集成变化后）
+node tools/graph/arch-index/query.mjs feature BRW-10       # 功能点 → 四件套 + 规范提及源文件
+node tools/graph/arch-index/query.mjs source src/server/search.rs   # 源文件 → 相关功能点与四件套（impact 别名）
+node tools/graph/arch-index/css-map.mjs files|search <词>|usages <类名|--变量>   # CSS 类/变量定义与使用点
 rg -n "<字面量>" src web/src tests docs              # 精确字面检索
-node tools/arch-index/selftest.mjs                   # 快速自检
+node tools/graph/arch-index/selftest.mjs                   # 快速自检
 ```
 
 不再有 `preflight.mjs`、`setup.sh`、`health.mjs`、`ccc`、SCIP、CBM；索引流程不再强制预检或写 `.logs/workflow-usage.log`。
@@ -143,6 +143,6 @@ node tools/arch-index/selftest.mjs                   # 快速自检
 ## 与仓库规则的关系
 
 - 遵循 `AGENTS.md`：功能变化仍更新四件套并运行相应门禁；本工具不替代 `node tests/check-feature-map.mjs`、`tests/run-all.sh`、源码契约与 CSS/JS 基线检查。
-- 健康分与风险用 Repowise：`get_health` 固定 `scope: "production"`（CLI `repowise health --scope production`）并跳过薄门面文件，见 [`tools/repowise/README.md`](../repowise/README.md)。
+- 健康分与风险用 Repowise：`get_health` 固定 `scope: "production"`（CLI `repowise health --scope production`）并跳过薄门面文件，见 [`tools/graph/repowise/README.md`](../repowise/README.md)。
 - 工具只做本地只读查询与 `.arch-index/` 生成，不改产品代码、规范或测试。
 - `.arch-index/` 由 `.gitignore` 的 `/.arch-index/` 忽略；旧 `/.cocoindex_code/` 条目已随退役移除。

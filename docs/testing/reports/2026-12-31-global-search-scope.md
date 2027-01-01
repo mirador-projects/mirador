@@ -18,9 +18,9 @@
 
 ## 2. 流程（索引预检）
 
-- `node tools/arch-index/preflight.mjs --feature BRW-01 --query 'directory listing entries hidden files symlinks archives sort folders first display rules' --path src/server/browse.rs --path web/src/islands/dirrows.ts --no-ccc`（`.logs/preflight-dir-display.out`）：确认目录页显示规则（BRW-01 规范 + `list_dir_with`/`rows.rs`/`dirrows.ts`）——无默认忽略列表、隐藏/生成目录照常显示、符号链接/特殊条目按文件行、归档容器为文件行、目录优先排序；据此逐条对照搜索差异。
-- `node tools/arch-index/preflight.mjs --feature BRW-10 --query 'search path match relative path directory hit folder name pathMatch walk files only' --path src/server/search/scan.rs --no-ccc`（`.logs/preflight-dir-hit.out`）：确认当前搜索只返回文件、路径命中按文件相对路径子串（`scan.rs:184`），目录本身不命中；实机查询验证无目录结果。
-- `node tools/arch-index/preflight.mjs --feature BRW-10 --query 'search walk scope hidden dirs skip symlink special files archive path match directory hit folder result' --path src/server/search/scan.rs --path src/server/search/text.rs --path web/src/global-search/view.ts --path web/src/global-search/index.ts --no-ccc`（`.logs/preflight-search-scope.out`）：候选 `scan.rs`/`text.rs`/`search.rs`/`view.ts`/`index.ts` 与 23 个相关文件；确认落点、影响面（BRW-10、BRW-11、BRW-04 目录返回定位、BRW-01 规范、交付计数/夹具/集成）与测试范围。
+- `node tools/graph/arch-index/preflight.mjs --feature BRW-01 --query 'directory listing entries hidden files symlinks archives sort folders first display rules' --path src/server/browse.rs --path web/src/islands/dirrows.ts --no-ccc`（`.logs/preflight-dir-display.out`）：确认目录页显示规则（BRW-01 规范 + `list_dir_with`/`rows.rs`/`dirrows.ts`）——无默认忽略列表、隐藏/生成目录照常显示、符号链接/特殊条目按文件行、归档容器为文件行、目录优先排序；据此逐条对照搜索差异。
+- `node tools/graph/arch-index/preflight.mjs --feature BRW-10 --query 'search path match relative path directory hit folder name pathMatch walk files only' --path src/server/search/scan.rs --no-ccc`（`.logs/preflight-dir-hit.out`）：确认当前搜索只返回文件、路径命中按文件相对路径子串（`scan.rs:184`），目录本身不命中；实机查询验证无目录结果。
+- `node tools/graph/arch-index/preflight.mjs --feature BRW-10 --query 'search walk scope hidden dirs skip symlink special files archive path match directory hit folder result' --path src/server/search/scan.rs --path src/server/search/text.rs --path web/src/global-search/view.ts --path web/src/global-search/index.ts --no-ccc`（`.logs/preflight-search-scope.out`）：候选 `scan.rs`/`text.rs`/`search.rs`/`view.ts`/`index.ts` 与 23 个相关文件；确认落点、影响面（BRW-10、BRW-11、BRW-04 目录返回定位、BRW-01 规范、交付计数/夹具/集成）与测试范围。
 - 前批已预检 BRW-04（`.logs/preflight-dir-return.out`）；本批复用既有 `return-position.ts`/`dirrows.ts` 记录与高亮机制，未改目录页代码。索引帮助定位，最终改动以规范/测试为准。
 
 ## 3. 改动与测试映射

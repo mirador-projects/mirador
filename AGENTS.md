@@ -40,32 +40,24 @@
    - goal 处于 active 时，**不要提出或停在需要人工审核/确认才能继续的问题上**（包括 `ask_user_question`、把审核清单或验收留给自动续跑）；不要让 goal 在等待用户期间保持 active；不得用 goal 自动越过验收门去跑全量或提交。
    - 若用户强制在带审核门禁的任务上开启 goal，或执行中不可避免遇到人工审核节点：先暂停 goal（`paused`/disarmed，或按用户要求退出 goal），再提交审核/验收并等待用户明确回复；得到回复前不得继续自动执行或恢复 goal。
 
-12. **架构先行与影响检查（改前必须，强约束见下）**：任何代码/测试/规范改动前，按 [`tools/repowise/README.md`](tools/repowise/README.md) 用 Repowise 看全局、复用候选、调用方/文档与风险，并写架构 brief（关联模块、复用取舍、是否抽公共/跨模块、影响与需同步文档、明确不做）。
-   - 常用入口：DSH MCP `mcp__repowise__get_overview` / `search_codebase` / `get_context` / `get_risk` / `get_change_risk` / `get_health`；CLI 等价（`repowise context` / `repowise risk --target` / `repowise health --scope production`）见 `tools/repowise/README.md`。涉及界面/样式时用 `node tools/arch-index/css-map.mjs`（16 个 CSS 的类选择器与 `--*` 变量）+ `rg`；用 `node tools/arch-index/query.mjs source <path>` 反查关联功能与四件套（含 96 个 `.mjs` 集成测试），再读 [`docs/features/README.md`](docs/features/README.md)。字面文本仍用 `rg`，不得用 grep 代替架构/影响检查。
-   - **DSH 强制门禁**（[`tools/dsh-arch-guard/`](tools/dsh-arch-guard/README.md)）：写文件前，会话内必须已用 `mcp__repowise__get_context` 或 `mcp__repowise__get_risk`（或成功的命令行 `repowise context` / `repowise risk --target`）查过对应路径（目录/模块 target 覆盖其下文件；`path::Symbol` 记 path）；否则 `write`/`edit`/`apply_patch` 及 shell 写仓命令会被拒绝。工具/索引不可用时调用 `ask_user_question` 说明阻塞原因并等待用户答复，不得绕过。已查路径在会话内保留，**`git commit` 成功后自动重置**；不按用户消息重置。Repowise MCP 通过 DSH 内置 Plugins → 连接器直连（当前 profile 行 `mcp-server-repowise`），不安装额外 MCP 配置包；arch-guard 是唯一自定义 DSH 插件，其 DSH 升级维护步骤见插件 README。
-   - **改后**：正常由 `scripts/git-hooks/` 的 Repowise hooks 在 commit/merge/rebase 后自动 `repowise update`；未提交或查询报 stale 时手动 `repowise update`（约 3 秒）。用 `get_change_risk`/`get_risk(changed_files)`、`get_context` 与 `doc-drift` 反查相关规范；`node tests/check-doc-drift.mjs` 必须通过；用 `node tools/arch-index/query.mjs source <path>` 找关联四件套/测试；更新规范/文档、忽略标记或说明不涉及；再跑受影响的 `cargo test`/`run-feature`/`dev-fast`。
+12. **架构先行与影响检查（改前必须，强约束见下）**：任何代码/测试/规范改动前，按 [`tools/graph/README.md`](tools/graph/README.md) 用图谱（Repowise + 轻量映射）看全局、复用候选、调用方/文档与风险，并写架构 brief（关联模块、复用取舍、是否抽公共/跨模块、影响与需同步文档、明确不做）。
+   - 常用入口：DSH MCP `mcp__repowise__get_overview` / `search_codebase` / `get_context` / `get_risk` / `get_change_risk` / `get_health`；CLI 等价（`repowise context` / `repowise risk --target` / `repowise health --scope production`）见 [`tools/graph/README.md`](tools/graph/README.md)。涉及界面/样式时用 `node tools/graph/arch-index/css-map.mjs`（16 个 CSS 的类选择器与 `--*` 变量）+ `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 反查关联功能与四件套（含 96 个 `.mjs` 集成测试），再读 [`docs/features/README.md`](docs/features/README.md)。字面文本仍用 `rg`，不得用 grep 代替架构/影响检查。
+   - **DSH 强制门禁**（[`tools/graph/arch-guard/`](tools/graph/arch-guard/README.md)）：写文件前，会话内必须已用 `mcp__repowise__get_context` 或 `mcp__repowise__get_risk`（或成功的命令行 `repowise context` / `repowise risk --target`）查过对应路径（目录/模块 target 覆盖其下文件；`path::Symbol` 记 path）；否则 `write`/`edit`/`apply_patch` 及 shell 写仓命令会被拒绝。工具/索引不可用时调用 `ask_user_question` 说明阻塞原因并等待用户答复，不得绕过。已查路径在会话内保留，**`git commit` 成功后自动重置**；不按用户消息重置。Repowise MCP 通过 DSH 内置 Plugins → 连接器直连（当前 profile 行 `mcp-server-repowise`），不安装额外 MCP 配置包；arch-guard 是唯一自定义 DSH 插件，其 DSH 升级维护步骤见插件 README。
+   - **改后**：正常由 `scripts/git-hooks/` 的 Repowise hooks 在 commit/merge/rebase 后自动 `repowise update`；未提交或查询报 stale 时手动 `repowise update`（约 3 秒）。用 `get_change_risk`/`get_risk(changed_files)`、`get_context` 与 `doc-drift` 反查相关规范；`node tests/check-doc-drift.mjs` 必须通过；用 `node tools/graph/arch-index/query.mjs source <path>` 找关联四件套/测试；更新规范/文档、忽略标记或说明不涉及；再跑受影响的 `cargo test`/`run-feature`/`dev-fast`。
    - **文档口径**：`doc-drift` 只校验可解析的路径/链接/锚点/命令，不证明散文为真；现状以 Repowise 查询/代码行/测试结果为准，规范与 `docs/architecture.md` 是意图与验收；冲突先读代码/跑测试再修。示例/历史引用用 `<!-- repowise-drift-ignore -->` 或基线，真实过期引用必须修复；不做周期人工审计。
-   - **边界与反馈**：CocoIndex、SCIP、preflight、CBM、Graphify 已退役；`tools/arch-index/` 只保留轻量功能映射与 CSS/HTML 使用表；`tests/check-feature-map.mjs` 仍是四件套映射的权威。流程若阻塞开发，AI 可按规则提出修改，不硬守。
+   - **边界与反馈**：CocoIndex、SCIP、preflight、CBM、Graphify 已退役；图谱内容只归档在 `tools/graph/`；`tests/check-feature-map.mjs` 仍是四件套映射的权威。流程若阻塞开发，AI 可按规则提出修改，不硬守。
 
 提交信息与文档用中文，提交前缀 `feat:`/`fix:`/`docs:`/`refactor:`/`style:`/`test:`/`chore:`。
 
-## 架构与关系辅助开发（Repowise + 轻量映射）
+## 图谱（Repowise + 轻量映射 + 写入守卫）
 
-- **入口**：先读 [`tools/repowise/README.md`](tools/repowise/README.md)、[`tools/arch-index/README.md`](tools/arch-index/README.md)、[`tools/dsh-arch-guard/README.md`](tools/dsh-arch-guard/README.md)。Repowise 负责代码/测试/文档图、历史、风险与文档漂移；`tools/arch-index/` 只保留功能映射与 CSS/HTML 使用表；DSH guard 负责改文件前的强制门禁。
-- **分工**：Repowise（主图与影响面；MCP `mcp__repowise__*` 或 CLI）→ 功能映射（`query.mjs feature|source`：源码→规范/夹具/单测/集成，含 96 个 `.mjs` 集成测试）→ CSS/HTML 使用表（`css-map.mjs`：16 个 CSS 的类选择器与 `--*` 变量，TS/TSX/Rust/HTML 使用点）+ `rg` 字面检索 → DSH guard 强制先查后写。
-- **改前**：`get_overview`/`search_codebase`/`get_context`/`get_risk`（或 CLI 等价）→ 涉及界面查 `css-map.mjs` + `rg` → `node tools/arch-index/query.mjs source <path>` 找关联四件套 → 读规范/夹具/测试 → 写架构 brief。命令示例：
-  ```bash
-  node tools/arch-index/query.mjs feature BRW-10
-  node tools/arch-index/query.mjs source src/server/search.rs
-  node tools/arch-index/css-map.mjs files
-  node tools/arch-index/css-map.mjs usages gs-flat-row
-  ```
-- **健康分**：`get_health` 固定 `scope: "production"`（CLI `repowise health --scope production`），并跳过薄门面文件（`web/src/islands/export.ts`、`src/server/settings_ui.rs`、`src/server/settings_ui/global.rs`、`src/server/media_files.rs`、`tests/support/harness.mjs`）：它们是转发/再导出/薄封装，churn 与健康分被行数放大，不代表真实实现。细节见 [`tools/repowise/README.md`](tools/repowise/README.md)。
-- **`query.mjs source` 查不到**：先用 `get_context` 找上一层调用入口（如 `web/src/islands/source-highlight.ts` 的 callers 是 `web/src/islands/source.ts`），再对入口文件/入口集成反查四件套：`node tools/arch-index/query.mjs source web/src/islands/source.ts`（或 `tests/integration/source/view.mjs`）。详见 [`tools/arch-index/README.md`](tools/arch-index/README.md)。
-- **改后**：hooks 自动更新（或 stale 时 `repowise update`）→ `get_change_risk`/`get_risk(changed_files)`、`doc-drift` 反查与 `node tests/check-doc-drift.mjs` → `source` 找四件套/测试 → 更新规范/文档或说明不涉及 → 受影响的 `cargo test`/`run-feature`/`dev-fast`。
-- **强制门禁**：写文件前必须已在本会话用 `get_context`/`get_risk`（或成功的命令行 `repowise context`/`repowise risk --target`）查过对应路径；未覆盖的 `write/edit/apply_patch` 与 shell 写仓命令被 [`tools/dsh-arch-guard/`](tools/dsh-arch-guard/README.md) 拒绝；工具不可用时用 `ask_user_question` 说明阻塞。已查路径在会话内保留，`git commit` 后重置。硬门禁覆盖正常工具路径，不是 OS 沙箱（`run_code` 直接 `node:fs`、任意外部程序写不保证拦住）。
-- **证据与文档**：`doc-drift` 只查可解析引用（路径/链接/锚点/命令），不证明散文为真；现状以 Repowise/代码/测试为准，规范与 `docs/architecture.md` 是意图/验收；示例/历史引用用 `<!-- repowise-drift-ignore -->` 或基线；无周期人工审计。`.repowise/` 与 `.arch-index/` 不入库。
-- **退役与反馈**：CocoIndex、SCIP、preflight、CBM、Graphify 已退役；不再维护 `.logs/workflow-usage.log` 或调 embedding 关键词。流程若长期无增益，AI 按规则提出修改，不硬守。
+图谱的完整说明、组件地图、初始化/重建、排障与配置模板统一归档在 [`tools/graph/README.md`](tools/graph/README.md)（子文档：[`repowise/README.md`](tools/graph/repowise/README.md)、[`arch-guard/README.md`](tools/graph/arch-guard/README.md)、[`arch-index/README.md`](tools/graph/arch-index/README.md)）。必须遵守的硬规则：
+
+- **改前**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价）→ 涉及界面查 `css-map.mjs` + `rg` → `node tools/graph/arch-index/query.mjs source <path>` 找关联四件套 → 读规范/夹具/测试 → 写架构 brief。
+- **写时**：必须已在本会话查过对应路径（`get_context`/`get_risk` 或成功的 `repowise context`/`repowise risk --target`）；否则 `write`/`edit`/`apply_patch` 与 shell 写仓命令被 [`arch-guard`](tools/graph/arch-guard/README.md) 拒绝；工具不可用时用 `ask_user_question` 说明阻塞，不得绕过；已查路径保留到 `git commit` 后重置。
+- **改后**：`get_change_risk`/`get_risk(changed_files)` → `doc-drift`（`node tests/check-doc-drift.mjs` 必须通过）→ `query.mjs source` 找四件套/测试 → 更新规范/文档或说明不涉及 → 跑受影响测试。
+- **两条查法**：健康分固定 `scope: "production"` 并跳过十几行薄门面文件；`query.mjs source` 查不到时先 `get_context` 找入口文件/入口集成，再反查四件套（详见 [`tools/graph/README.md`](tools/graph/README.md)）。
+- **边界**：`.repowise/`、`.arch-index/` 生成物不入库；Repowise 不解析 CSS，字面检索用 `rg`；`arch-index` 不替代四件套、测试与 `tests/run-all.sh`；CocoIndex/SCIP/preflight/CBM/Graphify 已退役，不恢复。
 
 ## 功能树与测试产物（唯一口径）
 
@@ -98,7 +90,7 @@
   - `test`（Ubuntu 24.04 + Windows）：typecheck、文档链接、源码契约、CSS/JS 基线、代码规模、功能追踪、clippy、`cargo test`、release 构建；Linux 另跑 fmt、文档引用漂移（安装固定版本 Repowise）、产物冒烟、功能集成与源码性能；Windows 不跑功能集成与文档引用漂移。
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：文档链接与文档引用漂移（安装固定版本 Repowise）。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
-- **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；文档引用漂移门禁需要 Repowise 0.66.0（`$HOME/.local/bin/repowise`，安装见 [`tools/repowise/README.md`](tools/repowise/README.md)），CI 的 Linux `test` 与 `docs` job 会安装；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
+- **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；文档引用漂移门禁需要 Repowise 0.66.0（`$HOME/.local/bin/repowise`，安装见 [`tools/graph/repowise/README.md`](tools/graph/repowise/README.md)），CI 的 Linux `test` 与 `docs` job 会安装；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
 - **当前基线（截至 2027-01-01 行级流式搜索 + JetBrains 行布局 + 搜索记录保留 + 右侧搜索按钮/标签页独立结果/切换中止/两页结果保留复核修正（单一 NDJSON 流式 API；内容行级 hit/完整行、去 2MiB/200 行/100 字符/240 片段/`query_too_long`、大文本分块、超 `--max-preview` 行打开模式不定位；名称不变；两范围窗口化 44/48 行高、视口±6（无选中行）、数据快照恢复不重搜；显式提交（Enter/左侧图标/右侧「搜索」按钮）、输入/清空零请求不中止、切标签中止并保留已收结果、两页结果页跨关闭/跳转保留、无键盘选行/Enter 打开、长文件名命中窗口 12/160、内容行固定三列 220/56 与 104/40；无遮罩/无停止、点结果中断、重试整体重来；此前：2027-01-01 命中精确跳转 + 切换范围稳定性（统一命中范围 `#L<n>C<a>-<b>`：240 字符蓝带 + 命中黄底 + 滚到命中；短行整行蓝 + 命中黄；直接 `#L` 超高行只亮行号小条；标签 mousedown 不抢焦点 + 加载态保持面板高度）；2026-12-31 搜索双范围（JetBrains 式「名称 / 内容」；BRW-12：默认名称、无范围提示行、文件/目录都只定位、名称全局排序+偏移分页、内容仅内容命中、v2 scope 游标、all 兼容；此前：搜索范围对齐目录页 + BRW-11 目录名命中、分页交互调整、文件头进目录高亮与展开末尾收起、分页首版、全局搜索与 Markdown 定位、索引复盘见 `docs/testing/reports/2026-12-31-global-search-scopes.md`、`2026-12-31-global-search-scope.md`、`2026-12-31-global-search-pagination.md` §7、§7.7 与 `2026-12-31-global-search.md` 第 7–8 节）与流程/工具链改进；全量验收）**：Rust **670 passed / 0 failed / 1 ignored**；**96 features / 10,987 assertions**；**1703** 分支行；**96** 集成场景；**3269** 文档链接（`node tests/check-doc-links.mjs`；全量运行时刻的数值）；源码契约 **74** 项；代码规模 生产 **204** 文件 / 测试 **306** 文件 / 生产函数 **2527**，超限 0，`tests/code-size-baseline.json` 为空（`bash tests/run-all.sh` 3 并发最终复跑 **284s**（右侧「搜索」按钮/标签页独立结果/切换中止保留/两页结果跨关闭跳转保留复核 4 批次；功能集成 228.3s）；此前 2027-01-01 右侧搜索按钮/标签页独立结果/切换中止复核 3 277s（功能集成 223.1s）、显式搜索/无键盘选行/长文件名命中复核 2 274s（功能集成 223.5s）、复核 1（Enter/固定列宽）276s（功能集成 219.0s）、行级流式 + 搜索记录保留 274s（功能集成 214.9s）、行盒对齐复核 231s（功能集成 177.7s）、初版 228s（180.7s）、2026-12-31 搜索双范围 299s（178.0s）、搜索范围对齐+目录名命中 294s、分页复核补充 220s、分页交互调整 192s、首版 200s、198s、191s；分页批次另有首跑 222s 日志尾部截断与中间 609s 慢退出验证，见分页报告 §4.4、§7、§7.7）；历史证据 85/85、74 张（桌面 69+移动 5）。数字随改动变化；全量计数在发布批量或用户要求时同步到 `CHANGELOG.md`（历史批次保留当时数值；不再要求每轮更新报告/证据）。
 
 ## 代码地图（按功能大类）
@@ -151,9 +143,9 @@ node tests/run-feature.mjs --list
 node tests/run-feature.mjs RUN-10       # 单个功能
 node tests/run-feature.mjs runtime      # 单个大类
 node tests/run-feature.mjs PLG-06 ARC-03 ARC-06 --jobs 1
-node tools/arch-index/query.mjs feature BRW-10   # 功能点四件套
-node tools/arch-index/query.mjs source src/server/search.rs  # 源码反查关联功能/测试
-node tools/arch-index/css-map.mjs usages gs-flat-row  # CSS 类/变量使用点
+node tools/graph/arch-index/query.mjs feature BRW-10   # 功能点四件套
+node tools/graph/arch-index/query.mjs source src/server/search.rs  # 源码反查关联功能/测试
+node tools/graph/arch-index/css-map.mjs usages gs-flat-row  # CSS 类/变量使用点
 bash scripts/dev-fast.sh BRW-10         # 本地快速循环：静态门禁 + 受影响单测/集成（不替代全量）
 node tests/check-feature-map.mjs        # 校验追踪
 node tests/check-feature-map.mjs --write
@@ -174,4 +166,4 @@ cargo deny check advisories licenses bans sources
 MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh  # 仅用户验收通过后按需/发布前（验收门）
 ```
 
-`scripts/git-hooks/post-merge` 在合并或 `git pull` 后当 `target/debug` 超过阈值（默认 2048 MB，`MIRADOR_CLEAN_THRESHOLD_MB` 可调）时清理它；同一 `core.hooksPath`（`scripts/git-hooks/`）下的 `post-commit`/`post-merge`/`post-rewrite` 还会自动运行 Repowise 增量更新（见 [`tools/repowise/README.md`](tools/repowise/README.md)）。`bash scripts/install-git-hooks.sh` 设置 hooksPath；`MIRADOR_NO_AUTO_CLEAN=1` 只关闭清理，不关闭 Repowise 更新。重跑 `repowise hook install` 会重写 hooks，需重新检查本机路径与 post-merge 顺序修正。`target/`、`web/dist/`、`web/node_modules/`、`.chrome-for-testing/` 是本地副产物，不交付。
+`scripts/git-hooks/post-merge` 在合并或 `git pull` 后当 `target/debug` 超过阈值（默认 2048 MB，`MIRADOR_CLEAN_THRESHOLD_MB` 可调）时清理它；同一 `core.hooksPath`（`scripts/git-hooks/`）下的 `post-commit`/`post-merge`/`post-rewrite` 还会自动运行 Repowise 增量更新（见 [`tools/graph/repowise/README.md`](tools/graph/repowise/README.md)）。`bash scripts/install-git-hooks.sh` 设置 hooksPath；`MIRADOR_NO_AUTO_CLEAN=1` 只关闭清理，不关闭 Repowise 更新。重跑 `repowise hook install` 会重写 hooks，需重新检查本机路径与 post-merge 顺序修正。`target/`、`web/dist/`、`web/node_modules/`、`.chrome-for-testing/` 是本地副产物，不交付。

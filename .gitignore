@@ -45,5 +45,5 @@ env/
 /.logs/
 # Repowise 本地索引与文档漂移/健康分析生成物（hooks 在 scripts/git-hooks/ 入库）
 /.repowise/
-# tools/arch-index 轻量功能映射的本地生成物
+# tools/graph/arch-index 轻量功能映射的本地生成物
 /.arch-index/

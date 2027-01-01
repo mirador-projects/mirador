@@ -2,7 +2,7 @@
 // 构建轻量功能映射：.arch-index/features.json + features.jsonl + ARCHITECTURE_INDEX.md。
 // 关系来源：tests/feature-taxonomy.json + 规范 frontmatter + 集成模块导出的 features +
 // 夹具布局（tests/support/layout.mjs，与 tests/check-feature-map.mjs 同源）+ 规范正文路径提及。
-// 不依赖外部服务或第三方索引。运行：node tools/arch-index/build.mjs
+// 不依赖外部服务或第三方索引。运行：node tools/graph/arch-index/build.mjs
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,11 +15,11 @@ import {
   moduleRelPath,
   parseModuleRel,
   walkModuleFiles,
-} from '../../tests/support/layout.mjs';
+} from '../../../tests/support/layout.mjs';
 
 process.on('warning', () => {});
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const OUT = join(ROOT, '.arch-index');
 const TAXONOMY = join(ROOT, 'tests/feature-taxonomy.json');
 const INTEGRATION_DIR = join(ROOT, 'tests/integration');
@@ -233,7 +233,7 @@ writeAtomic('features.jsonl', `${features.map((feature) => JSON.stringify(featur
 const md = [];
 md.push('# 功能映射入口（arch-index，自动生成）');
 md.push('');
-md.push('> 本文件与 `.arch-index/features.json` / `features.jsonl` 由 `node tools/arch-index/build.mjs` 生成；生成目录需在 `.gitignore` 中忽略。');
+md.push('> 本文件与 `.arch-index/features.json` / `features.jsonl` 由 `node tools/graph/arch-index/build.mjs` 生成；生成目录需在 `.gitignore` 中忽略。');
 md.push('> 功能映射是确定性的：`tests/feature-taxonomy.json` + 规范 frontmatter + 集成模块导出的 `features` + 夹具布局（与 `tests/check-feature-map.mjs` 同源）+ 规范正文路径提及。');
 md.push('');
 md.push(`生成时间：${generatedAt}；功能点 ${counts.features}（${counts.categories} 大类 / ${counts.subcategories} 小类）；产物记录 ${counts.artifacts}；规范提及 ${counts.featureMentions}；警告 ${warnings.length}。`);
@@ -241,10 +241,10 @@ md.push('');
 md.push('## 怎么查');
 md.push('');
 md.push('```bash');
-md.push('node tools/arch-index/query.mjs feature BRW-10            # 功能点 → 规范/夹具/单元/集成 + 规范提及的源文件');
-md.push('node tools/arch-index/query.mjs source src/server/search.rs # 源文件 → 相关功能点与四件套（impact 为别名）');
-md.push('node tools/arch-index/query.mjs stats                    # 计数与警告');
-md.push('node tools/arch-index/css-map.mjs files|search|<usages>  # CSS 类/变量定义与字面使用点（本机 rg）');
+md.push('node tools/graph/arch-index/query.mjs feature BRW-10            # 功能点 → 规范/夹具/单元/集成 + 规范提及的源文件');
+md.push('node tools/graph/arch-index/query.mjs source src/server/search.rs # 源文件 → 相关功能点与四件套（impact 为别名）');
+md.push('node tools/graph/arch-index/query.mjs stats                    # 计数与警告');
+md.push('node tools/graph/arch-index/css-map.mjs files|search|<usages>  # CSS 类/变量定义与字面使用点（本机 rg）');
 md.push('rg -n "<字面量>" src web/src tests docs                     # 精确字面检索');
 md.push('```');
 md.push('');

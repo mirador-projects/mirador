@@ -24,7 +24,7 @@ Index stats:
     python: 5 chunks
     text: 2 chunks
 
-索引配置: tools/arch-index/cocoindex.settings.yml（include: src/**/*.rs, build.rs, web/src/**/*.{ts,tsx,css}, web/build.mjs, scripts/**, tools/**/*.{mjs,py,sh}）
+索引配置: tools/graph/arch-index/cocoindex.settings.yml（include: src/**/*.rs, build.rs, web/src/**/*.{ts,tsx,css}, web/build.mjs, scripts/**, tools/**/*.{mjs,py,sh}）
 增量重建: ccc index 3s（旧 chunk 已被移除）；单次查询约 200ms（下方实测）。
 
 ## 2. 英文/代码关键词查询（top 5，全部为生产代码）

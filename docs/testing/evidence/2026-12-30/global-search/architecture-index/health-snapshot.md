@@ -3,7 +3,7 @@
 生成时间：2026-12-30T16:29:15.488Z
 
 > 来源：`scip-cli analyze` 对 Rust 与 TS 查询索引的分析。属于静态线索：文件环可能是 barrel/re-export，dead exports 可能漏 require/dynamic import，test-only 也可能是同文件调用；每条结论都要回到源码/规范/测试核对。
-> 刷新索引：仓库根 `scip-cli reindex`（Rust）；`cd web && scip-cli reindex`（TS，首次较慢）。重新生成：`node tools/arch-index/health.mjs`。
+> 刷新索引：仓库根 `scip-cli reindex`（Rust）；`cd web && scip-cli reindex`（TS，首次较慢）。重新生成：`node tools/graph/arch-index/health.mjs`。
 
 ## Rust（仓库根）
 

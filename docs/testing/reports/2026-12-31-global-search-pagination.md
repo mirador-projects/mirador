@@ -21,7 +21,7 @@
 | 性能基准 | `tests/perf-search.mjs`：新增 `pages` 三等根（120 文件→50/50/20、每页延迟）、`many` 预算页 2（跳过 5,001 条目后只扫剩余 200 文件、0 命中 `complete`）、游标错查询 400 | `tests/perf-search.mjs` 独立脚本（不接入全量门禁）；真实二进制 |
 | 测试拆分 | `tests/unit/browse/search.rs` 涨到 1559 行超 1500 行上限 → 新增分页/游标测试移入同目录 `_search_pagination.rs`，由 `search.rs` 在 `mod brw_10_global_search` 内 `include!`（模块路径不变，`unit_browse` 仍 78 tests） | `check-code-standards.mjs`（测试文件 295、生产文件 205、生产函数 2484） |
 | 集成日志完整性（工具链） | `tests/run-feature.mjs`：`--jobs` 大输出时 `process.exit()` 截断日志尾部 → 改为 `flushOutput()`（等 stdout/stderr 刷新）后显式退出，既保留完整汇总（94 features / 10,656 assertions）又不被浏览器残留句柄拖住（全量 222s 截断 → 609s 完整但慢 → 200s 完整） | 最终全量 200s 完整日志、UI 11 功能 587/0 复跑、3 轮并行复跑；`run-all-summary.txt` / `stability-trials.txt` 证据 |
-| 文档/证据/计费 | `docs/features/browse/search/BRW-10.md`（行为/分支矩阵 1660→1663 行/验证映射/边界）、`tests/fixtures/browse/search/BRW-10/README.md`、`tools/arch-index/preflight.mjs`（`--no-ccc`）、`tools/arch-index/README.md`、`AGENTS.md`、`CHANGELOG.md`、报告/证据/索引 | `check-feature-map.mjs`（1663 分支行）、`check-doc-links.mjs`、`check-code-standards.mjs`、`check-source-contracts.mjs`、`check-css-baseline.mjs` |
+| 文档/证据/计费 | `docs/features/browse/search/BRW-10.md`（行为/分支矩阵 1660→1663 行/验证映射/边界）、`tests/fixtures/browse/search/BRW-10/README.md`、`tools/graph/arch-index/preflight.mjs`（`--no-ccc`）、`tools/graph/arch-index/README.md`、`AGENTS.md`、`CHANGELOG.md`、报告/证据/索引 | `check-feature-map.mjs`（1663 分支行）、`check-doc-links.mjs`、`check-code-standards.mjs`、`check-source-contracts.mjs`、`check-css-baseline.mjs` |
 
 ## 3. 环境
 
@@ -73,9 +73,9 @@
 
 ### 4.5 流程
 
-- 开工预检：`node tools/arch-index/preflight.mjs --feature BRW-10 --query 'search pagination cursor load more results append' --path src/server/search.rs --path web/src/global-search/index.ts` → exit 0，输出 feature / impact×2 / ccc search 并写入 `.logs/workflow-usage.log`（`.logs/preflight-pagination.out`）。
+- 开工预检：`node tools/graph/arch-index/preflight.mjs --feature BRW-10 --query 'search pagination cursor load more results append' --path src/server/search.rs --path web/src/global-search/index.ts` → exit 0，输出 feature / impact×2 / ccc search 并写入 `.logs/workflow-usage.log`（`.logs/preflight-pagination.out`）。
 - `query.mjs feature BRW-10` → 规范/夹具/单元/集成 + 23 个规范提及源文件，直接包含 `src/server/search.rs`、`query.rs`、`scan.rs`、`web/src/global-search/{index,view}.ts`、`search.css`、单元/集成测试（准确，无漏项）；`impact src/server/search.rs` 与 `impact web/src/global-search/index.ts` → 反向依赖（测试、`scan/snippet/text`、`server.rs`、`app.ts`、`page.rs`）与相关功能点（准确）；`rg` 用于精确断言/字面量盘点（partial/摘要/行链接/分页字段/文案）；`grep` 仅用于过滤日志输出。
-- 体验与改进：`ccc search` 本次噪声明显——查询里的 `cursor` 把 `view.ts` 高亮函数局部变量 `cursor` 排到前二，对分页无帮助；`impact`/`ccc` 原文也拉长了 preflight 日志。已给 `preflight.mjs` 增加 `--no-ccc`（feature/impact 已给候选或 ccc 噪声大时跳过语义召回，日志记录 `skipped: --no-ccc`，不静默跳过），并同步 AGENTS 第 10 条、索引辅助开发条目与 `tools/arch-index/README.md`；另实跑 `--no-ccc` 验证（`.logs/preflight-pagination-noccc.out`，exit 0）。结论：`feature`/`impact`/`rg` 是主力，`ccc` 仅作不知落点时的候选召回；下一步若仍无增益，考虑默认跳过、需要时显式开启。
+- 体验与改进：`ccc search` 本次噪声明显——查询里的 `cursor` 把 `view.ts` 高亮函数局部变量 `cursor` 排到前二，对分页无帮助；`impact`/`ccc` 原文也拉长了 preflight 日志。已给 `preflight.mjs` 增加 `--no-ccc`（feature/impact 已给候选或 ccc 噪声大时跳过语义召回，日志记录 `skipped: --no-ccc`，不静默跳过），并同步 AGENTS 第 10 条、索引辅助开发条目与 `tools/graph/arch-index/README.md`；另实跑 `--no-ccc` 验证（`.logs/preflight-pagination-noccc.out`，exit 0）。结论：`feature`/`impact`/`rg` 是主力，`ccc` 仅作不知落点时的候选召回；下一步若仍无增益，考虑默认跳过、需要时显式开启。
 - 协作体验：原型/实现证据由队友并行推进（仅写新证据目录），实现后按最终二进制重跑；期间二进制因 UI 修复重建 4 次（20:15→20:26），证据截图需等实现冻结后重拍。下次可在任务里写明「实现冻结后再跑实现证据」以减少重拍（本次已通过与队友的消息同步解决）。
 - 工具链改进（本轮第二个实际改进）：全量日志缺两个 UI 模块与汇总 → 定位 `tests/run-feature.mjs` 的 `process.exit()` 截断管道缓冲；修复为 `flushOutput()` 后显式退出。经验：验收工具自身的输出完整性也要校验（本次通过 `Features:` 汇总行与 94 features 核对发现；后续可在 run-all 收尾断言日志含 `Features: 94` 或检查退出时无残留子进程）。
 

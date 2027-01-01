@@ -1,0 +1,19 @@
+# DSH 连接器行模板（写入 profile 的 cordis.patch.yml）；通常用 Plugins → 连接器界面添加，
+# 把占位符替换为本机路径即可。不要提交真实 profile 或本机绝对路径。
+- insert:
+    - id: mcp-server-repowise
+      name: "@deepseek-ai/dsh-mcp-manager/server"
+      config:
+        serverName: repowise
+        transport: stdio
+        command: /path/to/repowise
+        args:
+          - mcp
+          - /path/to/repo
+          - --transport
+          - stdio
+          - --tools
+          - standard
+        env:
+          REPOWISE_TELEMETRY_DISABLED: "1"
+          REPOWISE_OFFLINE: "1"
