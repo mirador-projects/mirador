@@ -127,6 +127,17 @@ export async function startRun(binary, args, { configDir, cwd, env = {} } = {}) 
     await stopChild(proc.child);
     throw new Error(`run did not write a runtime record for pid ${proc.child.pid}: ${proc.log()}`);
   }
+  // The runtime record is written just before the startup banner. Tests assert
+  // on banner lines right after startRun, so wait for the last stdout banner
+  // line instead of racing the pipe.
+  const banner = await waitFor(
+    () => (proc.out().includes('  max preview:') ? true : null),
+    { timeout: 10000 },
+  );
+  if (!banner) {
+    await stopChild(proc.child);
+    throw new Error(`run did not print its startup banner for pid ${proc.child.pid}: ${proc.log()}`);
+  }
   return { ...proc, record };
 }
 

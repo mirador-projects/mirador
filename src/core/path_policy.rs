@@ -575,6 +575,7 @@ pub async fn resolve_under_async(root: &Path, rel: &str) -> Result<PathBuf, Reso
 /// Absolute targets and targets whose `..` climbs past the archive root are
 /// refused; callers additionally reject empty/NUL/backslash/over-long targets
 /// and verify the parent path consists of real directories.
+#[cfg(unix)]
 pub fn symlink_target_within_root(rel: &Path, target: &Path) -> bool {
     use std::path::Component;
     let mut depth = rel.parent().map_or(0, |parent| parent.components().count());

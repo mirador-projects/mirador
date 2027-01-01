@@ -195,6 +195,11 @@ export const feature = {
         ['run', 'warn', '--root', root, '--host', '0.0.0.0', '--port', String(warnPort)],
         cfgWarn,
       );
+      const warned = await waitFor(
+        () => (warn.err().includes('warning: listening on all interfaces') ? true : null),
+        { timeout: 8000 },
+      );
+      t.eq('0.0.0.0 warning is emitted', warned, true, warn.err());
       t.includes(
         '0.0.0.0 prints the network exposure warning',
         warn.err(),

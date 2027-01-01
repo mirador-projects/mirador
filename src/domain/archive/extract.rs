@@ -1,4 +1,3 @@
-use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -197,6 +196,7 @@ pub(crate) fn read_link_target(reader: &mut dyn Read) -> io::Result<Option<Vec<u
 /// the link; the caller then counts the entry as skipped.
 #[cfg(unix)]
 pub(crate) fn write_symlink(root: &Path, rel: &Path, target: &[u8]) -> bool {
+    use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
     if target.is_empty() || target.contains(&0) || target.len() > MAX_SYMLINK_TARGET {
         return false;
