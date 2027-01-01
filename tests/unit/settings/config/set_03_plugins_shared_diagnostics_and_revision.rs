@@ -71,12 +71,12 @@ fn plugin_config_reads_diagnostics_and_allowlist() {
     );
     assert!(commands.iter().all(|(_, label)| !label.is_empty()));
 
-    let valid = "format_max_upload_bytes = \" 16M \"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \" /opt/biome \"\nblack = \"/opt/black\"\nrustfmt = \"   \"\n[extra]\nignored = 1\n";
+    let valid = "format_max_upload_bytes = \" 16M \"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \" //opt/biome \"\nblack = \"/opt/black\"\nrustfmt = \"   \"\n[extra]\nignored = 1\n";
     std::fs::write(&path, valid).unwrap();
     let (config, diagnostics) = load_plugin_config_in(Some(&config_dir));
     assert_eq!(
         config.formatter_paths,
-        std::collections::BTreeMap::from([("biome".to_string(), "/opt/biome".to_string())])
+        std::collections::BTreeMap::from([("biome".to_string(), "//opt/biome".to_string())])
     );
     assert_eq!(config.format_max_upload_bytes, "16M");
     assert_eq!(
@@ -199,7 +199,7 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
         prepare_plugin_config_update_in(&defaults_dir, MISSING_REVISION, |config| {
             config
                 .formatter_paths
-                .insert("biome".to_string(), "/opt/biome".to_string());
+                .insert("biome".to_string(), "//opt/biome".to_string());
             Ok(())
         })
         .unwrap();
@@ -221,7 +221,7 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     let prepared = prepare_plugin_config_update_in(&config_dir, MISSING_REVISION, |config| {
         config
             .formatter_paths
-            .insert("biome".to_string(), "/opt/biome".to_string());
+            .insert("biome".to_string(), "//opt/biome".to_string());
         config.format_max_upload_bytes = "8M".to_string();
         Ok(())
     })
@@ -234,7 +234,7 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     let prepared = prepare_plugin_config_update_in(&config_dir, MISSING_REVISION, |config| {
         config
             .formatter_paths
-            .insert("biome".to_string(), "/opt/biome".to_string());
+            .insert("biome".to_string(), "//opt/biome".to_string());
         config.format_max_upload_bytes = "8M".to_string();
         Ok(())
     })
@@ -248,7 +248,7 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
             stale_closure_flag.store(true, Ordering::SeqCst);
             config
                 .formatter_paths
-                .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
+                .insert("rustfmt".to_string(), "//opt/rustfmt".to_string());
             Ok(())
         })
         .map(|_| ());
@@ -272,7 +272,7 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     );
     assert_eq!(
         parsed["formatter_paths"]["biome"].as_str(),
-        Some("/opt/biome")
+        Some("//opt/biome")
     );
     assert_eq!(plugin_config_revision_in(&config_dir), sha256_text(&text));
     #[cfg(unix)]
@@ -306,13 +306,13 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
 
     // Updates ignore and drop the legacy [plugins] table, preserve existing
     // paths, drop unknown/empty paths, and rewrite the canonical shape.
-    let seeded = "format_max_upload_bytes = \"32M\"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \"/opt/biome\"\nblack = \"/opt/black\"\nshfmt = \"  \"\n";
+    let seeded = "format_max_upload_bytes = \"32M\"\n[plugins]\nformat-prettier = false\nformat-prettier-java = true\n[formatter_paths]\nbiome = \"//opt/biome\"\nblack = \"/opt/black\"\nshfmt = \"  \"\n";
     std::fs::write(&path, seeded).unwrap();
     let revision = plugin_config_revision_in(&config_dir);
     update_plugin_config_in(&config_dir, &revision, |config| {
         config
             .formatter_paths
-            .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
+            .insert("rustfmt".to_string(), "//opt/rustfmt".to_string());
         Ok(())
     })
     .unwrap();
@@ -320,8 +320,8 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     assert_eq!(
         config.formatter_paths,
         std::collections::BTreeMap::from([
-            ("biome".to_string(), "/opt/biome".to_string()),
-            ("rustfmt".to_string(), "/opt/rustfmt".to_string()),
+            ("biome".to_string(), "//opt/biome".to_string()),
+            ("rustfmt".to_string(), "//opt/rustfmt".to_string()),
         ]),
         "unsupported and empty paths are dropped on rewrite"
     );
@@ -342,7 +342,7 @@ fn plugin_prepare_stages_under_lock_and_checks_revision() {
     );
     assert!(
         rewritten
-            .contains("[formatter_paths]\nbiome = \"/opt/biome\"\nrustfmt = \"/opt/rustfmt\"\n"),
+            .contains("[formatter_paths]\nbiome = \"//opt/biome\"\nrustfmt = \"//opt/rustfmt\"\n"),
         "{rewritten}"
     );
     assert_eq!(

@@ -41,7 +41,7 @@ fn staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched(
     let prepared = prepare_plugin_config_update_in(&config_dir, MISSING_REVISION, |config| {
         config
             .formatter_paths
-            .insert("biome".to_string(), "/opt/biome".to_string());
+            .insert("biome".to_string(), "//opt/biome".to_string());
         config.format_max_upload_bytes = "64M".to_string();
         Ok(())
     })
@@ -59,11 +59,11 @@ fn staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched(
     );
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(plugin_config_revision_in(&config_dir), sha256_text(&text));
-    assert!(text.contains("biome = \"/opt/biome\""), "{text}");
+    assert!(text.contains("biome = \"//opt/biome\""), "{text}");
     assert!(text.contains("format_max_upload_bytes = \"64M\""), "{text}");
     assert!(
         text.starts_with("format_max_upload_bytes = \"64M\"\n")
-            && text.contains("[formatter_paths]\nbiome = \"/opt/biome\"\n")
+            && text.contains("[formatter_paths]\nbiome = \"//opt/biome\"\n")
             && !text.contains("[plugins]"),
         "canonical plugins.toml shape has no legacy [plugins] table: {text}"
     );
@@ -81,7 +81,7 @@ fn staged_plugins_update_writes_private_atomic_config_and_keeps_trust_untouched(
     assert!(diagnostics.is_empty(), "{diagnostics:?}");
     assert_eq!(
         loaded.formatter_paths.get("biome").map(String::as_str),
-        Some("/opt/biome")
+        Some("//opt/biome")
     );
     assert_eq!(loaded.format_max_upload_bytes, "64M");
 
@@ -101,7 +101,7 @@ fn prepare_holds_the_lock_and_rejects_concurrent_or_stale_writers() {
     let first = prepare_plugin_config_update_in(&config_dir, MISSING_REVISION, |config| {
         config
             .formatter_paths
-            .insert("biome".to_string(), "/opt/biome".to_string());
+            .insert("biome".to_string(), "//opt/biome".to_string());
         Ok(())
     })
     .unwrap();
@@ -119,7 +119,7 @@ fn prepare_holds_the_lock_and_rejects_concurrent_or_stale_writers() {
         let result = prepare_plugin_config_update_in(&contender_dir, MISSING_REVISION, |config| {
             config
                 .formatter_paths
-                .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
+                .insert("rustfmt".to_string(), "//opt/rustfmt".to_string());
             Ok(())
         })
         .map(|_| ());
@@ -223,7 +223,7 @@ fn failed_plugins_write_leaves_the_existing_target_in_place() {
     let prepared = prepare_plugin_config_update_in(&config_dir, &before, |config| {
         config
             .formatter_paths
-            .insert("biome".to_string(), "/opt/biome".to_string());
+            .insert("biome".to_string(), "//opt/biome".to_string());
         Ok(())
     })
     .unwrap();
@@ -252,7 +252,7 @@ fn failed_plugins_write_leaves_the_existing_target_in_place() {
     let blocked = prepare_plugin_config_update_in(&config_dir, UNREADABLE_REVISION, |config| {
         config
             .formatter_paths
-            .insert("rustfmt".to_string(), "/opt/rustfmt".to_string());
+            .insert("rustfmt".to_string(), "//opt/rustfmt".to_string());
         Ok(())
     })
     .err()
