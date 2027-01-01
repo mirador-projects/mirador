@@ -1,24 +1,21 @@
 /**
  * Highlight very large code blocks in a dedicated worker so the main thread
- * stays responsive. Requests are serialized: one slow block can only time out
- * itself, not other blocks that would otherwise share the worker. After a
- * timeout the worker is discarded and the next queued block gets a fresh one.
+ * stays responsive. Requests are serialized: one slow block waits for the
+ * worker until it finishes or the caller aborts via AbortSignal; after an
+ * abort the worker is discarded and the next queued block gets a fresh one.
  */
-const WORKER_TIMEOUT = 3000;
-
 interface Job {
   id: number;
   code: string;
   language: string;
-  timeout: number;
+  signal?: AbortSignal;
   resolve: (html: string | null) => void;
 }
 
 interface ActiveJob {
   id: number;
-  timer: number;
   worker: Worker;
-  resolve: (html: string | null) => void;
+  finish: (html: string | null) => void;
 }
 
 let worker: Worker | null = null;
@@ -48,9 +45,7 @@ function ensureWorker(): Worker | null {
     if (!active || active.worker !== created || data.id !== active.id) return;
     const done = active;
     active = null;
-    window.clearTimeout(done.timer);
-    done.resolve(typeof data.html === 'string' ? data.html : null);
-    pump();
+    done.finish(typeof data.html === 'string' ? data.html : null);
   };
   created.onerror = () => {
     if (worker === created) worker = null;
@@ -58,10 +53,10 @@ function ensureWorker(): Worker | null {
     if (active && active.worker === created) {
       const done = active;
       active = null;
-      window.clearTimeout(done.timer);
-      done.resolve(null);
+      done.finish(null);
+    } else {
+      pump();
     }
-    pump();
   };
   return created;
 }
@@ -69,31 +64,51 @@ function ensureWorker(): Worker | null {
 function pump(): void {
   if (active || queue.length === 0) return;
   const job = queue.shift()!;
+  if (job.signal?.aborted) {
+    job.resolve(null);
+    pump();
+    return;
+  }
   const current = ensureWorker();
   if (!current) {
     job.resolve(null);
     pump();
     return;
   }
-  const timer = window.setTimeout(() => {
-    if (!active || active.id !== job.id) return;
-    active = null;
+  let settled = false;
+  const onAbort = (): void => {
+    if (settled) return;
+    settled = true;
+    if (active?.id === job.id) active = null;
     current.terminate();
     if (worker === current) worker = null;
     job.resolve(null);
     pump();
-  }, job.timeout);
-  active = { id: job.id, timer, worker: current, resolve: job.resolve };
+  };
+  const finish = (html: string | null): void => {
+    if (settled) return;
+    settled = true;
+    job.signal?.removeEventListener('abort', onAbort);
+    if (active?.id === job.id) active = null;
+    job.resolve(html);
+    pump();
+  };
+  job.signal?.addEventListener('abort', onAbort, { once: true });
+  active = { id: job.id, worker: current, finish };
   current.postMessage({ id: job.id, code: job.code, language: job.language });
 }
 
 export function highlightInWorker(
   code: string,
   language: string,
-  timeout = WORKER_TIMEOUT,
+  signal?: AbortSignal,
 ): Promise<string | null> {
   return new Promise((resolve) => {
-    queue.push({ id: ++sequence, code, language, timeout, resolve });
+    if (signal?.aborted) {
+      resolve(null);
+      return;
+    }
+    queue.push({ id: ++sequence, code, language, signal, resolve });
     pump();
   });
 }

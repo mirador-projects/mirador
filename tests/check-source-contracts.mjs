@@ -8,7 +8,7 @@
 //     行为断言与真实 Chrome 集成覆盖，不在本脚本重复；
 //   - 保留项必须同时满足「重构可自由改实现」与「跨层事实不能漂移」：
 //       * 真实计时/尺寸常量（尤其集成会缩短或只能近似观测的计时器，如
-//         NAVIGATION_TIMEOUT=15000、ZIP_TIMEOUT=120000、WORKER_TIMEOUT=3000）；
+//         NAVIGATION_TIMEOUT=15000；固定业务超时已按功能规范改为可取消）；
 //       * 安全不变量（CSP/nonce、内部查询标记边界、脚本嵌入转义由 Node 行为测试覆盖）；
 //       * 资源嵌入与构建入口、样式表接线与级联顺序；
 //       * 浏览器旧内核回退规则（`@supports`/打印/减动效）；
@@ -185,33 +185,28 @@ check('CSS', 'roots selection page keeps the 100vh→100dvh fallback and gates c
 });
 
 // ---------------------------------------------------------------------------
-// UI-07：集成把真实 15000ms 导航兜底与 120000ms 文件夹打包超时缩短/挂起后验证
-// 行为，真实计时值只能静态固定（AGENTS「真实常量」规则）。180ms 防闪烁延迟由
-// 集成直接观测 timer=180；loading 文案、角色、场景与 reduced-motion/print 回退
-// 由 UI-07/UI-09/EXP-02 集成与 Node 纯函数断言覆盖。
+// UI-07：集成把真实 15000ms 导航兜底缩短后验证行为，真实计时值只能静态固定
+// （AGENTS「真实常量」规则）。180ms 防闪烁延迟由集成直接观测 timer=180；
+// 文件夹打包/格式化/导出的取消与无固定超时由 UI-07 集成覆盖；loading 文案、
+// 角色、场景与 reduced-motion/print 回退由 UI-07/UI-09/EXP-02 集成与 Node
+// 纯函数断言覆盖。
 // ---------------------------------------------------------------------------
 
-group('UI-07 — accelerated loading/zip timeouts keep their real values');
+group('UI-07 — accelerated navigation timeout keeps its real value');
 includes('UI-07', 'web/src/ui/loading.ts', [
   ['navigation fallback timeout is 15000ms', 'const NAVIGATION_TIMEOUT = 15000;'],
 ]);
-includes('UI-07', 'web/src/islands/dirzip.ts', [
-  ['folder zip timeout is 120000ms', 'const ZIP_TIMEOUT = 120000;'],
-]);
 
 // ---------------------------------------------------------------------------
-// SRC-02：分块/Worker 成功、超时、软换行与目标行由集成覆盖；这里固定懒高亮
-// 边距、Worker 3s 超时、共享 256K 阈值复用、content-visibility 的 @supports
+// SRC-02：分块/Worker 成功、静默等待、错误回落、软换行与目标行由集成覆盖；
+// 这里固定懒高亮边距、共享 256K 阈值复用、content-visibility 的 @supports
 // 回退（旧内核无法在集成中验证）与打印恢复布局的回退规则。
 // ---------------------------------------------------------------------------
 
-group('SRC-02 — chunk margin, worker timeout, shared threshold and @supports fallback');
+group('SRC-02 — chunk margin, shared threshold and @supports fallback');
 includes('SRC-02', 'web/src/islands/source.ts', [
   ['lazy highlight chunk margin is 1500px', 'const CHUNK_MARGIN = 1500;'],
   ['highlight threshold reuses the shared HIGHLIGHT_SKIP_CHARS constant', 'const MAX_HIGHLIGHT_CHARS = HIGHLIGHT_SKIP_CHARS;'],
-]);
-includes('SRC-02', 'web/src/worker-highlight.ts', [
-  ['worker highlight timeout is 3000ms', 'const WORKER_TIMEOUT = 3000;'],
 ]);
 check('SRC-02', 'content-visibility and contain-intrinsic-* stay inside the @supports gate', () => {
   const block = normalizeCss(
@@ -590,8 +585,8 @@ check('BRW-10', 'Enter always submits a search; there is no keyboard row selecti
 
 // ---------------------------------------------------------------------------
 // EXP-02：PNG 缩放、等待/完成锁定与文件名安全由 EXP-02 集成与导出纯函数行为
-// 断言覆盖；这里只固定不可在集成中观测的 120000000px² 面积上限、3000ms 超时
-// 与 500ms 完成锁，以及打印分页回退规则（打印禁止拆块/@page 边距）。
+// 断言覆盖；这里只固定不可在集成中观测的 120000000px² 面积上限与 500ms 完成
+// 锁，以及打印分页回退规则（打印禁止拆块/@page 边距）。
 // ---------------------------------------------------------------------------
 
 group('EXP-02 — PNG export limits, timers and print break rules');
@@ -601,15 +596,6 @@ check('EXP-02', 'PNG export limits are MAX_SIDE 16000, MAX_AREA 120000000 and MA
     'export const MAX_SIDE = 16000;',
     'export const MAX_AREA = 120_000_000;',
     'export const MAX_SCALE = 2;',
-  ]) {
-    expect(embed.includes(needle), `embed.ts 缺少 ${needle}`);
-  }
-});
-check('EXP-02', 'image wait and export fetch timeouts are 3000ms', () => {
-  const embed = read('web/src/islands/export/embed.ts');
-  for (const needle of [
-    'export const IMAGE_WAIT_MS = 3000;',
-    'export const EXPORT_FETCH_TIMEOUT_MS = 3000;',
   ]) {
     expect(embed.includes(needle), `embed.ts 缺少 ${needle}`);
   }
@@ -802,7 +788,7 @@ check('PLG-07', 'format upload limits are 33 MiB body and 32 MiB content', () =>
 // 嵌入常量、CSP（同源 Worker + nonce-only 脚本 + 无 blob）、超时与缺失 Worker 文案。
 // ---------------------------------------------------------------------------
 
-group('PLG-08 — worker build entries, embedded assets, CSP and worker timeouts');
+group('PLG-08 — worker build entries, embedded assets, CSP and unavailable copy');
 check('PLG-08', 'build.mjs builds ESM format workers and copies tree-sitter wasm', () => {
   const build = read('web/build.mjs');
   for (const needle of [
@@ -840,18 +826,6 @@ excludes('PLG-08', 'src/server.rs', [
   ['CSP does not allow blob workers', "worker-src 'self' blob:"],
   ['CSP does not allow blob-only workers', "worker-src blob:"],
 ]);
-check('PLG-08', 'format timeouts are 5000ms in the worker and 8000ms on the server', () => {
-  const format = read('web/src/format.ts');
-  for (const needle of ['const FORMAT_TIMEOUT = 5000;', 'const SERVER_FORMAT_TIMEOUT = 8000;']) {
-    expect(format.includes(needle), `format.ts 缺少 ${needle}`);
-  }
-});
-check('PLG-08', 'source format timeout scales with size and caps at 30000ms', () => {
-  const source = read('web/src/islands/source.ts');
-  for (const needle of ['const base = server ? 8000 : 5000;', 'Math.min(30000, base + extra)']) {
-    expect(source.includes(needle), `source.ts 缺少 ${needle}`);
-  }
-});
 check('PLG-08', 'core/java worker asset mapping is stable', () => {
   const format = read('web/src/format.ts');
   for (const needle of ["core: 'formatworker-core.js'", "java: 'formatworker-java.js'"]) {

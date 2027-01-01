@@ -1,16 +1,34 @@
 import { COPY_FEEDBACK_MS, copyWithFeedback, createCopyGlyph } from '../../copy-feedback';
-import { abortAfter, showToast } from '../../utils';
 import { assetUrl } from '../../ui/asset-url';
 import { HIGHLIGHT_SKIP_CHARS } from '../../ui/limits';
 
 export const MAX_SIDE = 16000;
 export const MAX_AREA = 120_000_000;
 export const MAX_SCALE = 2;
-export const IMAGE_WAIT_MS = 3000;
 export const DEFAULT_EXPORT_MAX_BYTES = 50 * 1024 * 1024;
 export const DEFAULT_EXPORT_MAX_PAGES = 200;
 export const DEFAULT_EXPORT_MAX_DEPTH = 16;
-export const EXPORT_FETCH_TIMEOUT_MS = 3000;
+
+/** Signal + progress hooks shared by the export pipeline. */
+export interface ExportTask {
+  signal?: AbortSignal;
+  onResource?: (path: string) => void;
+}
+
+export function abortError(): DOMException {
+  return new DOMException('导出已取消', 'AbortError');
+}
+
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw abortError();
+}
+
+export function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === 'AbortError') ||
+    (typeof error === 'object' && error !== null && (error as { name?: string }).name === 'AbortError')
+  );
+}
 
 export interface ExportBudget {
   limit: number;
@@ -20,7 +38,6 @@ export interface ExportBudget {
 
 export type ExportLinkIssueReason =
   | 'http'
-  | 'timeout'
   | 'network'
   | 'missing-content'
   | 'not-directory'
@@ -150,12 +167,18 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-export async function fetchImageAsDataUri(url: string, budget: ExportBudget): Promise<string | null> {
-  const timeout = abortAfter(EXPORT_FETCH_TIMEOUT_MS);
+export async function fetchImageAsDataUri(
+  url: string,
+  budget: ExportBudget,
+  task?: ExportTask,
+): Promise<string | null> {
   try {
-    const response = await fetch(url, { credentials: 'same-origin', signal: timeout.signal });
+    throwIfAborted(task?.signal);
+    const response = await fetch(url, { credentials: 'same-origin', signal: task?.signal });
+    throwIfAborted(task?.signal);
     if (!response.ok) return null;
     const rawBlob = await response.blob();
+    throwIfAborted(task?.signal);
     let bytes: ArrayBuffer | null = null;
     let mime = normalizeImageMime(rawBlob.type) || imageMimeFromUrl(url);
     if (!mime) {
@@ -171,6 +194,7 @@ export async function fetchImageAsDataUri(url: string, budget: ExportBudget): Pr
         ? rawBlob
         : new Blob([bytes ?? await rawBlob.arrayBuffer()], { type: mime });
       const dataUrl = await blobToDataUrl(typed);
+      throwIfAborted(task?.signal);
       if (!dataUrl.startsWith(prefix)) throw new Error('unexpected data uri');
       if (dataUrl.length > estimate) {
         if (!reserveExportBytes(budget, dataUrl.length - estimate)) {
@@ -181,14 +205,14 @@ export async function fetchImageAsDataUri(url: string, budget: ExportBudget): Pr
         releaseExportBytes(budget, estimate - dataUrl.length);
       }
       return dataUrl;
-    } catch {
+    } catch (error) {
+      if (task?.signal?.aborted) throw abortError();
       releaseExportBytes(budget, estimate);
       return null;
     }
-  } catch {
+  } catch (error) {
+    if (task?.signal?.aborted) throw abortError();
     return null;
-  } finally {
-    timeout.cancel();
   }
 }
 
@@ -197,6 +221,7 @@ export async function rewriteImageUrl(
   base: string,
   budget: ExportBudget,
   onMissing?: () => void,
+  task?: ExportTask,
 ): Promise<string> {
   const trimmed = value.trim();
   if (!trimmed || trimmed.startsWith('#') || /^data:/i.test(trimmed)) return value;
@@ -207,7 +232,7 @@ export async function rewriteImageUrl(
   } catch {
     return value;
   }
-  const embedded = await fetchImageAsDataUri(resolved, budget);
+  const embedded = await fetchImageAsDataUri(resolved, budget, task);
   if (embedded === null) onMissing?.();
   return embedded ?? resolved;
 }
@@ -244,12 +269,13 @@ export async function rewriteSrcset(
   base: string,
   budget: ExportBudget,
   onMissing?: () => void,
+  task?: ExportTask,
 ): Promise<string> {
   const candidates = parseSrcset(value);
   if (!candidates) return value;
   const rewritten: string[] = [];
   for (const candidate of candidates) {
-    const url = await rewriteImageUrl(candidate.url, base, budget, onMissing);
+    const url = await rewriteImageUrl(candidate.url, base, budget, onMissing, task);
     rewritten.push(candidate.descriptor ? `${url} ${candidate.descriptor}` : url);
   }
   return rewritten.join(', ');
@@ -260,16 +286,21 @@ export async function embedImages(
   base: string,
   budget: ExportBudget,
   issues: ExportIssues,
+  task?: ExportTask,
 ): Promise<void> {
   const markMissing = (): void => {
     issues.images += 1;
   };
   const nodes = Array.from(root.querySelectorAll<HTMLElement>('img[src], img[srcset], picture source[srcset]'));
   for (const node of nodes) {
+    throwIfAborted(task?.signal);
     const src = node.getAttribute('src');
-    if (src !== null) node.setAttribute('src', await rewriteImageUrl(src, base, budget, markMissing));
     const srcset = node.getAttribute('srcset');
-    if (srcset !== null) node.setAttribute('srcset', await rewriteSrcset(srcset, base, budget, markMissing));
+    const label = src ?? srcset ?? '';
+    if (label) task?.onResource?.(label);
+    if (src !== null) node.setAttribute('src', await rewriteImageUrl(src, base, budget, markMissing, task));
+    if (srcset !== null) node.setAttribute('srcset', await rewriteSrcset(srcset, base, budget, markMissing, task));
+    throwIfAborted(task?.signal);
   }
 }
 

@@ -190,7 +190,7 @@ fn system_provider_specs_pin_arguments_tool_env_and_fallback() {
             assert!(args.contains(&"--indent-width=2".to_string()));
             assert!(fallback_args.is_empty());
             assert!(env.is_empty());
-            assert_eq!(*timeout_ms, 5000);
+            assert_eq!(*timeout_ms, None, "system tools use the scaled budget");
         }
         other => panic!("unexpected engine {other:?}"),
     }
@@ -449,7 +449,7 @@ fn manifest_entries_normalize_extensions_file_names_and_timeouts() {
             env,
             ..
         } => {
-            assert_eq!(*timeout_ms, 100, "timeout_ms is clamped up to 100");
+            assert_eq!(*timeout_ms, Some(100), "timeout_ms is clamped up to 100");
             assert!(args.is_empty());
             assert!(fallback_args.is_empty());
             assert!(env.is_empty());
@@ -462,7 +462,11 @@ fn manifest_entries_normalize_extensions_file_names_and_timeouts() {
     let alpha_provider = host.provider_by_id("plugin-alpha").unwrap();
     match &alpha_provider.engine {
         FormatEngine::System { timeout_ms, .. } => {
-            assert_eq!(*timeout_ms, 60_000, "timeout_ms is clamped down to 60000");
+            assert_eq!(
+                *timeout_ms,
+                Some(60_000),
+                "timeout_ms is clamped down to 60000"
+            );
         }
         other => panic!("unexpected engine {other:?}"),
     }

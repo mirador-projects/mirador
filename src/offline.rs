@@ -8,6 +8,7 @@ use crate::assets::{
     APP_CSS, HIGHLIGHT_CSS, HIGHLIGHT_JS, MARKDOWN_CSS, ROBOTO_ITALIC, ROBOTO_MONO, ROBOTO_NORMAL,
     TABLE_LAYOUT_JS,
 };
+use crate::cancel::{CancelToken, cancelled_error, copy_with_cancel};
 use crate::encoding;
 use crate::html_escape::escape_html;
 use crate::path_policy::{
@@ -566,13 +567,16 @@ struct PackagePlan {
     needs_mono: bool,
 }
 
+type PackageSources = (Vec<(String, DocKind)>, BTreeSet<String>, bool, bool);
+
 /// Walk the entry document's link graph, collecting in-root documents and
 /// assets, and note which font styles are needed.
 fn collect_package_sources(
     root: &Path,
     root_canon: &Path,
     entry_rel: &str,
-) -> (Vec<(String, DocKind)>, BTreeSet<String>, bool, bool) {
+    cancel: &CancelToken,
+) -> std::io::Result<PackageSources> {
     let mut docs: Vec<(String, DocKind)> = Vec::new();
     let mut assets: BTreeSet<String> = BTreeSet::new();
     let mut seen_docs: BTreeSet<String> = BTreeSet::new();
@@ -587,6 +591,9 @@ fn collect_package_sources(
         seen_docs.insert(entry_rel.to_string());
     }
     while let Some((rel, kind)) = queue.pop_front() {
+        if cancel.is_cancelled() {
+            return Err(cancelled_error());
+        }
         docs.push((rel.clone(), kind));
         let text = match kind {
             DocKind::Markdown => {
@@ -626,6 +633,9 @@ fn collect_package_sources(
             extract_html_refs(&text)
         };
         for raw in refs {
+            if cancel.is_cancelled() {
+                return Err(cancelled_error());
+            }
             let raw = decode_html_entities(&raw);
             let Some(target) = package_link_target(&rel, &raw) else {
                 continue;
@@ -666,7 +676,7 @@ fn collect_package_sources(
             }
         }
     }
-    (docs, assets, needs_italic, needs_mono)
+    Ok((docs, assets, needs_italic, needs_mono))
 }
 
 /// Assign every document and asset a collision-free package path.
@@ -699,7 +709,8 @@ fn build_page_entries(
     plan: &PackagePlan,
     theme: &str,
     palette: &str,
-) -> BTreeMap<String, Vec<u8>> {
+    cancel: &CancelToken,
+) -> std::io::Result<BTreeMap<String, Vec<u8>>> {
     let mut page_entries: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let css = format!(
         "{}
@@ -723,6 +734,9 @@ fn build_page_entries(
     let normalized_palette = crate::theme::normalize_palette(palette);
 
     for (rel, kind) in &plan.docs {
+        if cancel.is_cancelled() {
+            return Err(cancelled_error());
+        }
         let pkg_path = plan.map.get(rel).cloned().unwrap_or_else(|| rel.clone());
         match kind {
             DocKind::Markdown => {
@@ -783,6 +797,9 @@ fn build_page_entries(
     }
 
     for rel in &plan.assets {
+        if cancel.is_cancelled() {
+            return Err(cancelled_error());
+        }
         let Some(path) = safe_file(root, root_canon, rel) else {
             continue;
         };
@@ -795,7 +812,7 @@ fn build_page_entries(
             page_entries.insert(target, rewritten.into_bytes());
         }
     }
-    page_entries
+    Ok(page_entries)
 }
 
 /// One standalone offline page around already rewritten content.
@@ -818,7 +835,11 @@ fn write_package_zip(
     root_canon: &Path,
     plan: &PackagePlan,
     page_entries: BTreeMap<String, Vec<u8>>,
+    cancel: &CancelToken,
 ) -> std::io::Result<BuiltPackage> {
+    if cancel.is_cancelled() {
+        return Err(cancelled_error());
+    }
     let mut temp = tempfile::Builder::new()
         .prefix("mirador-offline-")
         .suffix(".zip")
@@ -830,6 +851,9 @@ fn write_package_zip(
             .compression_method(zip::CompressionMethod::Deflated)
             .unix_permissions(0o644);
         for (name, bytes) in &page_entries {
+            if cancel.is_cancelled() {
+                return Err(cancelled_error());
+            }
             writer
                 .start_file(name, file_options)
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
@@ -837,6 +861,9 @@ fn write_package_zip(
             files_count += 1;
         }
         for rel in &plan.assets {
+            if cancel.is_cancelled() {
+                return Err(cancelled_error());
+            }
             let target = plan.map.get(rel).cloned().unwrap_or_else(|| rel.clone());
             // Rewritten CSS assets already live in page_entries under their
             // mapped target; never write or count them a second time.
@@ -852,8 +879,11 @@ fn write_package_zip(
             writer
                 .start_file(&target, file_options)
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
-            std::io::copy(&mut file, &mut writer)?;
+            copy_with_cancel(&mut file, &mut writer, cancel)?;
             files_count += 1;
+        }
+        if cancel.is_cancelled() {
+            return Err(cancelled_error());
         }
         writer
             .finish()
@@ -876,10 +906,29 @@ pub fn build_zip(
     theme: &str,
     palette: &str,
 ) -> std::io::Result<BuiltPackage> {
+    build_zip_with_cancel(root, entry_rel, _style, theme, palette, &CancelToken::new())
+}
+
+/// Build an offline package, stopping at entry/chunk boundaries when the
+/// client disconnects. Partial temp files are removed by the dropped TempPath.
+pub(crate) fn build_zip_with_cancel(
+    root: &Path,
+    entry_rel: &str,
+    _style: &str,
+    theme: &str,
+    palette: &str,
+    cancel: &CancelToken,
+) -> std::io::Result<BuiltPackage> {
+    if cancel.is_cancelled() {
+        return Err(cancelled_error());
+    }
     let root_canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let entry_rel = entry_rel.trim_start_matches('/').to_string();
     let (docs, assets, needs_italic, needs_mono) =
-        collect_package_sources(root, &root_canon, &entry_rel);
+        collect_package_sources(root, &root_canon, &entry_rel, cancel)?;
+    if cancel.is_cancelled() {
+        return Err(cancelled_error());
+    }
     let map = package_path_map(&docs, &assets, &entry_rel);
     let plan = PackagePlan {
         docs,
@@ -888,8 +937,11 @@ pub fn build_zip(
         needs_italic,
         needs_mono,
     };
-    let page_entries = build_page_entries(root, &root_canon, &plan, theme, palette);
-    write_package_zip(root, &root_canon, &plan, page_entries)
+    let page_entries = build_page_entries(root, &root_canon, &plan, theme, palette, cancel)?;
+    if cancel.is_cancelled() {
+        return Err(cancelled_error());
+    }
+    write_package_zip(root, &root_canon, &plan, page_entries, cancel)
 }
 
 mod html;

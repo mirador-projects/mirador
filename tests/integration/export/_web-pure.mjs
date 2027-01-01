@@ -92,11 +92,11 @@ export function assertExportRenderPure(t, pure) {
   t.eq('released budget can be reused', [budget.used, pure.reserveExportBytes(budget, 8), budget.used], [2, true, 10]);
   const unlimited = pure.createExportBudget(0);
   t.eq('zero budget limit means unlimited', [pure.reserveExportBytes(unlimited, 999), unlimited.used], [true, 999]);
-  // PNG limits and wait/fetch timeouts are exported constants used by both
-  // the canvas renderer and the embedder.
-  t.eq('PNG export limits and timers keep their real values', [
+  // PNG limits are exported constants used by both the canvas renderer and
+  // the embedder; waiting/fetching has no fixed timeout anymore.
+  t.eq('PNG export limits keep their real values and no timeout constants remain', [
     pure.MAX_SIDE, pure.MAX_AREA, pure.MAX_SCALE, pure.IMAGE_WAIT_MS, pure.EXPORT_FETCH_TIMEOUT_MS,
-  ], [16000, 120_000_000, 2, 3000, 3000]);
+  ], [16000, 120_000_000, 2, undefined, undefined]);
 }
 
 export async function assertExportEmbedPure(t, pure) {
@@ -146,12 +146,26 @@ export async function assertExportEmbedPure(t, pure) {
     const budget = pure.createExportBudget(0);
     const crossOrigin = await pure.rewriteImageUrl('http://images.other-origin.invalid/ok.png', 'http://site.invalid/docs/doc.md', budget);
     t.eq('reachable cross-origin image becomes a data URI', [crossOrigin, budget.used > 0], [PNG_DATA_URI, true]);
-    t.eq('cross-origin image fetch asks same-origin credentials only and carries an abort signal', [
+    t.eq('cross-origin image fetch asks same-origin credentials only and adds no timer signal by default', [
       calls.length,
       calls[0].url,
       calls[0].init.credentials,
-      calls[0].init.signal instanceof AbortSignal,
-    ], [1, 'http://images.other-origin.invalid/ok.png', 'same-origin', true]);
+      calls[0].init.signal,
+    ], [1, 'http://images.other-origin.invalid/ok.png', 'same-origin', undefined]);
+
+    const callerController = new AbortController();
+    await pure.rewriteImageUrl('http://images.other-origin.invalid/signal.png', 'http://site.invalid/docs/doc.md', pure.createExportBudget(0), undefined, { signal: callerController.signal });
+    t.eq('caller abort signal is forwarded to the image fetch', calls[calls.length - 1].init.signal === callerController.signal, true);
+
+    const abortedController = new AbortController();
+    abortedController.abort();
+    let abortCaught = false;
+    try {
+      await pure.rewriteImageUrl('/pic.png', 'http://site.invalid/doc.md', pure.createExportBudget(0), undefined, { signal: abortedController.signal });
+    } catch (error) {
+      abortCaught = pure.isAbortError(error);
+    }
+    t.eq('already-aborted image embedding rejects with an AbortError', abortCaught, true);
 
     // HTTP error / network failure / non-image bytes fall back to the resolved URL.
     mode = 'error';

@@ -1,7 +1,6 @@
-import { abortAfter, showToast } from '../../utils';
 import { highlightInWorker } from '../../worker-highlight';
 import { HIGHLIGHT_SKIP_CHARS } from '../../ui/limits';
-import { EXPORT_FETCH_TIMEOUT_MS, ExportBudget, ExportLinkIssueReason, ExportIssues, reserveExportBytes, releaseExportBytes, IMAGE_EXTENSION_MIME, blobToDataUrl } from './embed';
+import { ExportBudget, ExportLinkIssueReason, ExportIssues, ExportTask, abortError, throwIfAborted, reserveExportBytes, releaseExportBytes, IMAGE_EXTENSION_MIME, blobToDataUrl } from './embed';
 
 export interface BuildResult {
   html: string;
@@ -149,15 +148,6 @@ export function rewriteDocLinks(root: ParentNode, docBase: string, currentId: nu
   }
 }
 
-export async function withExportTimeout<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const timeout = abortAfter(EXPORT_FETCH_TIMEOUT_MS);
-  try {
-    return await run(timeout.signal);
-  } finally {
-    timeout.cancel();
-  }
-}
-
 export function reserveCssResult(budget: ExportBudget, before: number, css: string): boolean {
   const alreadyReserved = Math.max(0, budget.used - before);
   const total = new TextEncoder().encode(css).length;
@@ -202,13 +192,19 @@ export function resourceMimeFromUrl(url: string): string {
   }
 }
 
-export async function fetchResourceAsDataUri(url: string, budget: ExportBudget, fallbackMime = ''): Promise<string | null> {
+export async function fetchResourceAsDataUri(
+  url: string,
+  budget: ExportBudget,
+  fallbackMime = '',
+  task?: ExportTask,
+): Promise<string | null> {
   try {
-    const rawBlob = await withExportTimeout(async (signal) => {
-      const response = await fetch(url, { credentials: 'same-origin', signal });
-      if (!response.ok) throw new Error(`status ${response.status}`);
-      return await response.blob();
-    });
+    throwIfAborted(task?.signal);
+    const response = await fetch(url, { credentials: 'same-origin', signal: task?.signal });
+    throwIfAborted(task?.signal);
+    if (!response.ok) throw new Error(`status ${response.status}`);
+    const rawBlob = await response.blob();
+    throwIfAborted(task?.signal);
     const mime = normalizeResourceMime(rawBlob.type) || resourceMimeFromUrl(url) || fallbackMime;
     if (!mime) return null;
     const prefix = `data:${mime};base64,`;
@@ -219,6 +215,7 @@ export async function fetchResourceAsDataUri(url: string, budget: ExportBudget, 
         ? rawBlob
         : new Blob([await rawBlob.arrayBuffer()], { type: mime });
       const dataUrl = await blobToDataUrl(typed);
+      throwIfAborted(task?.signal);
       if (!dataUrl.startsWith(prefix)) throw new Error('unexpected data uri');
       if (dataUrl.length > estimate) {
         if (!reserveExportBytes(budget, dataUrl.length - estimate)) {
@@ -230,10 +227,12 @@ export async function fetchResourceAsDataUri(url: string, budget: ExportBudget, 
       }
       return dataUrl;
     } catch {
+      if (task?.signal?.aborted) throw abortError();
       releaseExportBytes(budget, estimate);
       return null;
     }
   } catch {
+    if (task?.signal?.aborted) throw abortError();
     return null;
   }
 }
@@ -249,14 +248,17 @@ export function resolveHttpUrl(raw: string, base: string): string | null {
   }
 }
 
-export async function fetchStylesheetText(url: string): Promise<string | null> {
+export async function fetchStylesheetText(url: string, task?: ExportTask): Promise<string | null> {
   try {
-    return await withExportTimeout(async (signal) => {
-      const response = await fetch(url, { credentials: 'same-origin', signal });
-      if (!response.ok) return null;
-      return await response.text();
-    });
+    throwIfAborted(task?.signal);
+    const response = await fetch(url, { credentials: 'same-origin', signal: task?.signal });
+    throwIfAborted(task?.signal);
+    if (!response.ok) return null;
+    const text = await response.text();
+    throwIfAborted(task?.signal);
+    return text;
   } catch {
+    if (task?.signal?.aborted) throw abortError();
     return null;
   }
 }
@@ -267,7 +269,9 @@ export async function rewriteCssText(
   budget: ExportBudget,
   stack: Set<string>,
   issues: ExportIssues,
+  task?: ExportTask,
 ): Promise<string> {
+  throwIfAborted(task?.signal);
   let result = '';
   let lastIndex = 0;
   const importRegex = /@import\s+(?:url\(\s*)?(["']?)([^"')\s;]+)\1\s*\)?([^;]*);/gi;
@@ -282,6 +286,7 @@ export async function rewriteCssText(
     });
   }
   for (const item of imports) {
+    throwIfAborted(task?.signal);
     result += cssText.slice(lastIndex, item.index);
     const absolute = resolveHttpUrl(item.target, cssUrl);
     if (!absolute) {
@@ -290,14 +295,14 @@ export async function rewriteCssText(
       issues.styles += 1;
       result += `@import url("${absolute}")${item.media ? ` ${item.media}` : ''};`;
     } else {
-      const imported = await fetchStylesheetText(absolute);
+      const imported = await fetchStylesheetText(absolute, task);
       if (imported === null) {
         issues.styles += 1;
         result += `@import url("${absolute}")${item.media ? ` ${item.media}` : ''};`;
       } else {
         stack.add(absolute);
         const before = budget.used;
-        const rewritten = await rewriteCssText(imported, absolute, budget, stack, issues);
+        const rewritten = await rewriteCssText(imported, absolute, budget, stack, issues, task);
         stack.delete(absolute);
         if (reserveCssResult(budget, before, rewritten)) {
           result += item.media ? `@media ${item.media} {\n${rewritten}\n}` : rewritten;
@@ -319,6 +324,7 @@ export async function rewriteCssText(
     urls.push({ index: match.index, end: match.index + match[0].length, target: match[2].trim() });
   }
   for (const item of urls) {
+    throwIfAborted(task?.signal);
     output += result.slice(cursor, item.index);
     const target = item.target;
     if (/^(?:data:|#|about:|blob:)/i.test(target)) {
@@ -328,7 +334,8 @@ export async function rewriteCssText(
       if (!absolute) {
         output += result.slice(item.index, item.end);
       } else {
-        const embedded = await fetchResourceAsDataUri(absolute, budget);
+        task?.onResource?.(target);
+        const embedded = await fetchResourceAsDataUri(absolute, budget, '', task);
         if (embedded === null) issues.styles += 1;
         output += `url("${embedded ?? absolute}")`;
       }
@@ -344,20 +351,23 @@ export async function embedStylesheets(
   base: string,
   budget: ExportBudget,
   issues: ExportIssues,
+  task?: ExportTask,
 ): Promise<void> {
   const links = Array.from(doc.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"][href]'));
   for (const link of links) {
+    throwIfAborted(task?.signal);
     const raw = link.getAttribute('href') || '';
     const absolute = resolveHttpUrl(raw, base);
     if (!absolute) continue;
-    const text = await fetchStylesheetText(absolute);
+    task?.onResource?.(raw);
+    const text = await fetchStylesheetText(absolute, task);
     if (text === null) {
       issues.styles += 1;
       link.setAttribute('href', absolute);
       continue;
     }
     const before = budget.used;
-    const rewritten = await rewriteCssText(text, absolute, budget, new Set<string>([absolute]), issues);
+    const rewritten = await rewriteCssText(text, absolute, budget, new Set<string>([absolute]), issues, task);
     if (!reserveCssResult(budget, before, rewritten)) {
       issues.styles += 1;
       link.setAttribute('href', absolute);
@@ -379,9 +389,11 @@ export async function embedScripts(
   base: string,
   budget: ExportBudget,
   issues: ExportIssues,
+  task?: ExportTask,
 ): Promise<void> {
   const scripts = Array.from(doc.querySelectorAll<HTMLScriptElement>('script[src]'));
   for (const script of scripts) {
+    throwIfAborted(task?.signal);
     const raw = script.getAttribute('src') || '';
     const absolute = resolveHttpUrl(raw, base);
     if (!absolute) continue;
@@ -391,32 +403,35 @@ export async function embedScripts(
       script.setAttribute('src', absolute);
       continue;
     }
+    task?.onResource?.(raw);
+    let code: string | null = null;
     try {
-      const code = await withExportTimeout(async (signal) => {
-        const response = await fetch(absolute, { credentials: 'same-origin', signal });
-        if (!response.ok) throw new Error(`status ${response.status}`);
-        return await response.text();
-      }).catch(() => null);
-      if (code === null) {
-        issues.scripts += 1;
-        script.setAttribute('src', absolute);
-        continue;
+      const response = await fetch(absolute, { credentials: 'same-origin', signal: task?.signal });
+      throwIfAborted(task?.signal);
+      if (response.ok) {
+        code = await response.text();
+        throwIfAborted(task?.signal);
       }
-      const before = budget.used;
-      if (!reserveExportBytes(budget, new TextEncoder().encode(code).length)) {
-        budget.used = before;
-        issues.scripts += 1;
-        script.setAttribute('src', absolute);
-        continue;
-      }
-      script.removeAttribute('src');
-      script.removeAttribute('integrity');
-      script.removeAttribute('crossorigin');
-      script.textContent = code;
     } catch {
+      if (task?.signal?.aborted) throw abortError();
+      code = null;
+    }
+    if (code === null) {
       issues.scripts += 1;
       script.setAttribute('src', absolute);
+      continue;
     }
+    const before = budget.used;
+    if (!reserveExportBytes(budget, new TextEncoder().encode(code).length)) {
+      budget.used = before;
+      issues.scripts += 1;
+      script.setAttribute('src', absolute);
+      continue;
+    }
+    script.removeAttribute('src');
+    script.removeAttribute('integrity');
+    script.removeAttribute('crossorigin');
+    script.textContent = code;
   }
 }
 
@@ -438,12 +453,14 @@ export async function rewriteStyleAttributes(
   base: string,
   budget: ExportBudget,
   issues: ExportIssues,
+  task?: ExportTask,
 ): Promise<void> {
   for (const element of Array.from(root.querySelectorAll<HTMLElement>('[style*="url("]'))) {
+    throwIfAborted(task?.signal);
     const style = element.getAttribute('style');
     if (!style) continue;
     const before = budget.used;
-    const rewritten = await rewriteCssText(style, base, budget, new Set(), issues);
+    const rewritten = await rewriteCssText(style, base, budget, new Set(), issues, task);
     if (reserveCssResult(budget, before, rewritten)) {
       element.setAttribute('style', rewritten);
     } else {
@@ -452,9 +469,10 @@ export async function rewriteStyleAttributes(
   }
 }
 
-export async function highlightMarkdownCode(root: HTMLElement): Promise<void> {
+export async function highlightMarkdownCode(root: HTMLElement, task?: ExportTask): Promise<void> {
   const codes = Array.from(root.querySelectorAll<HTMLElement>('pre > code'));
   for (const code of codes) {
+    throwIfAborted(task?.signal);
     const match = (code.className || '').match(/(?:^|\s)language-([\w-]+)/);
     if (!match) continue;
     if (!code.classList.contains('hljs')) {
@@ -466,7 +484,8 @@ export async function highlightMarkdownCode(root: HTMLElement): Promise<void> {
       continue;
     }
     if (code.classList.contains('hljs')) continue;
-    const html = await highlightInWorker(text, match[1], 3000).catch(() => null);
+    const html = await highlightInWorker(text, match[1], task?.signal);
+    throwIfAborted(task?.signal);
     if (html) {
       code.innerHTML = html;
       code.classList.add('hljs');
@@ -536,18 +555,19 @@ export type ExportLinkedDocResult =
 export async function fetchLinkedDoc(
   link: { key: string; kind: ExportLinkKind; url: string; base: string },
   budget: ExportBudget,
+  task?: ExportTask,
 ): Promise<ExportLinkedDocResult> {
   try {
+    throwIfAborted(task?.signal);
     const requestUrl = new URL(link.url);
     if (link.kind === 'markdown' && !requestUrl.searchParams.has('__mirador')) {
       requestUrl.searchParams.set('__mirador', 'export');
     }
-    const fetched = await withExportTimeout(async (signal) => {
-      const response = await fetch(requestUrl.href, { credentials: 'same-origin', signal });
-      if (!response.ok) return { ok: false as const, status: response.status };
-      return { ok: true as const, text: await response.text(), url: response.url || requestUrl.href };
-    });
-    if (!fetched.ok) return { ok: false, reason: 'http', status: fetched.status };
+    const response = await fetch(requestUrl.href, { credentials: 'same-origin', signal: task?.signal });
+    throwIfAborted(task?.signal);
+    if (!response.ok) return { ok: false, reason: 'http', status: response.status };
+    const fetched = { ok: true as const, text: await response.text(), url: response.url || requestUrl.href };
+    throwIfAborted(task?.signal);
     const parsed = new DOMParser().parseFromString(fetched.text, 'text/html');
     if (link.kind === 'markdown') {
       const article = parsed.querySelector('.markdown-body');
@@ -576,11 +596,8 @@ export async function fetchLinkedDoc(
       return { ok: false, reason: 'budget' };
     }
     return { ok: true, htmlDoc: parsed, base: link.base };
-  } catch (error) {
-    const name = (error as { name?: string } | null)?.name ?? '';
-    return {
-      ok: false,
-      reason: name === 'TimeoutError' || name === 'AbortError' ? 'timeout' : 'network',
-    };
+  } catch {
+    if (task?.signal?.aborted) throw abortError();
+    return { ok: false, reason: 'network' };
   }
 }

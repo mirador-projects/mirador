@@ -10,6 +10,8 @@ use tokio::io::{AsyncRead, ReadBuf};
 use tokio_util::io::ReaderStream;
 use walkdir::WalkDir;
 
+use crate::cancel::{CancelGuard, CancelToken, cancelled_error, copy_with_cancel};
+
 use super::AppState;
 use super::http::{file_response, json_response, plain_error};
 use super::mime::content_disposition;
@@ -49,7 +51,18 @@ pub(super) async fn directory_zip(
     }
     let source_root = path.to_path_buf();
     let prefix = folder.clone();
-    match tokio::task::spawn_blocking(move || build_dir_zip(&source_root, &prefix)).await {
+    let verbose = state.verbose;
+    let cancel_guard = CancelGuard::new();
+    let cancel = cancel_guard.token();
+    match tokio::task::spawn_blocking(move || {
+        let result = build_dir_zip(&source_root, &prefix, &cancel);
+        if verbose && cancel.is_cancelled() {
+            eprintln!("directory_zip: 请求已取消（客户端断开）");
+        }
+        result
+    })
+    .await
+    {
         Ok(Ok(temp)) => {
             let temp_path: &Path = temp.as_ref();
             let size = std::fs::metadata(temp_path)
@@ -116,7 +129,17 @@ pub(super) async fn prepare_dir_zip(
     }
     let source_root = path.to_path_buf();
     let prefix = folder.to_string();
-    let temp = match tokio::task::spawn_blocking(move || build_dir_zip(&source_root, &prefix)).await
+    let verbose = state.verbose;
+    let cancel_guard = CancelGuard::new();
+    let cancel = cancel_guard.token();
+    let temp = match tokio::task::spawn_blocking(move || {
+        let result = build_dir_zip(&source_root, &prefix, &cancel);
+        if verbose && cancel.is_cancelled() {
+            eprintln!("directory_zip: 请求已取消（客户端断开）");
+        }
+        result
+    })
+    .await
     {
         Ok(Ok(temp)) => temp,
         Ok(Err(error)) => {
@@ -231,7 +254,14 @@ impl Drop for CleanupFile {
 
 /// Build `<folder>/…` into a temp zip. Symlinks and special files are skipped
 /// so a folder download cannot escape the served root.
-pub(super) fn build_dir_zip(root: &Path, prefix: &str) -> std::io::Result<tempfile::TempPath> {
+pub(super) fn build_dir_zip(
+    root: &Path,
+    prefix: &str,
+    cancel: &CancelToken,
+) -> std::io::Result<tempfile::TempPath> {
+    if cancel.is_cancelled() {
+        return Err(cancelled_error());
+    }
     let zip_error = |error: zip::result::ZipError| std::io::Error::other(error.to_string());
     let mut temp = tempfile::Builder::new()
         .prefix("mirador-zip-")
@@ -247,6 +277,9 @@ pub(super) fn build_dir_zip(root: &Path, prefix: &str) -> std::io::Result<tempfi
             .add_directory(format!("{prefix}/"), dir_options)
             .map_err(zip_error)?;
         for entry in WalkDir::new(root).follow_links(false) {
+            if cancel.is_cancelled() {
+                return Err(cancelled_error());
+            }
             let entry = entry.map_err(std::io::Error::other)?;
             let path = entry.path();
             if path == root {
@@ -271,7 +304,10 @@ pub(super) fn build_dir_zip(root: &Path, prefix: &str) -> std::io::Result<tempfi
             }
             let mut file = std::fs::File::open(path)?;
             writer.start_file(name, file_options).map_err(zip_error)?;
-            std::io::copy(&mut file, &mut writer)?;
+            copy_with_cancel(&mut file, &mut writer, cancel)?;
+        }
+        if cancel.is_cancelled() {
+            return Err(cancelled_error());
         }
         writer.finish().map_err(zip_error)?;
     }

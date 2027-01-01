@@ -17,7 +17,7 @@ integration: tests/integration/plugins/format.mjs
 
 **Prettier 选项候选（`prettierOptionCandidates`）**：clike 先按原文风格（`detectJsStyle` 推断分号、单/双引号、尾逗号、箭头括号、jsx 引号）给出 5 组候选：原文风格（base）→ 翻转分号 → 翻转引号 → 尾逗号候选第 2 个 → 尾逗号候选第 3 个，其余选项沿用 base；因此 `none` 源依次尝试 `none/es5/all`，`es5` 源依次尝试 `es5/all/none`，`all` 源依次尝试 `all/es5/none`，最贴近原文的优先；`quoteProps:'preserve'`。css/html/yaml 各给单/双引号两组（svelte 额外给一个 `embeddedLanguageFormatting:'auto'` 兜底）；xml 给 `xmlWhitespaceSensitivity` ignore/strict 两组；properties/ini 使用 `printWidth: 1_000_000` 避免注释/值折行；json/json5/jsonc/java/graphql/generic/shell/markdown 只有基础选项。Worker 与 Service 端候选都先经 `preservesContent`；Prettier 完全解析失败时抛错（进入失败弹窗），只有确实产出过候选但都被拒才走保守排版。
 
-**客户端候选链与失败恢复**：`FormatController.requestFormat` 按候选顺序尝试；失败记录首个 `failure` 后继续下一个；返回成功但内容门拒绝则记 `contentRejected` 并继续；若最后没有成功候选但存在 `contentRejected`，返回 `conservativeFormat(text, rejected.language)` 作为成功结果（不弹失败窗）；否则用 `firstFailure` 或通用 unknown 打开失败弹窗。失败弹窗「简单格式化」仅在 `conservativeFormat(sourceText) !== sourceText` 时渲染；失败不写入缓存，关闭弹窗后再次点击会重新跑候选链并可成功；成功结果缓存，重复点击只在原文/格式化视图间切换。成功候选不会弹出 toast；失败弹窗不含原始 stderr。
+**客户端候选链与失败恢复**：`FormatController.requestFormat` 按候选顺序尝试；失败记录首个 `failure` 后继续下一个；返回成功但内容门拒绝则记 `contentRejected` 并继续；若最后没有成功候选但存在 `contentRejected`，返回 `conservativeFormat(text, rejected.language)` 作为成功结果（不弹失败窗）；否则用 `firstFailure` 或通用 unknown 打开失败弹窗。失败弹窗「简单格式化」仅在 `conservativeFormat(sourceText) !== sourceText` 时渲染；失败不写入缓存，关闭弹窗后再次点击会重新跑候选链并可成功；成功结果缓存，重复点击只在原文/格式化视图间切换。成功候选不会弹出 toast；失败弹窗不含原始 stderr。用户点击「取消」会通过 `AbortSignal` 中止当前候选并停止后续候选，不记录失败、不弹失败窗、不写缓存，恢复原文与按钮后可重新开始。
 
 ## 分支矩阵
 

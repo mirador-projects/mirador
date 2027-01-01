@@ -102,8 +102,9 @@ async function busyBlocksReopenAndRestores(t, page, server) {
   });
 
   await startSingleExport(page);
-  const showing = await page.waitFor(`(() => { const overlay = document.querySelector('.loading-overlay'); return Boolean(overlay && overlay.dataset.dock === 'bottom' && document.querySelector('.loading-stage')?.dataset.scene === 'export'); })()`, 5000);
-  t.eq('busy export shows the docked progress card', showing, true);
+  const showing = await page.waitFor(`(() => { const overlay = document.querySelector('.loading-overlay'); const card = overlay?.querySelector('.loading-card'); const rect = card?.getBoundingClientRect(); return Boolean(overlay && !overlay.dataset.dock && overlay.querySelector('.loading-stage')?.dataset.scene === 'export' && overlay.querySelector('.loading-cancel')?.textContent === '取消' && rect && Math.abs(rect.left + rect.width / 2 - innerWidth / 2) <= 2 && Math.abs(rect.top + rect.height / 2 - innerHeight / 2) <= 2); })()`, 5000);
+  t.eq('busy export shows a centered cancellable overlay', showing, true);
+  t.eq('export overlay opens without focusing the cancel button', await page.evaluate(`document.activeElement?.classList.contains('loading-cancel') !== true`), true);
   t.eq('linked-document fetch is held while busy', await waitUntil(() => held !== null, 3000), true);
   t.eq('all export buttons are disabled while busy', await page.evaluate(`['export-png','export-pdf','export-html'].every((id) => document.getElementById(id).disabled === true)`), true);
   t.eq('busy export keeps the export menu closed', await page.evaluate(`document.getElementById('export-menu')?.hidden === true`), true);
@@ -117,9 +118,49 @@ async function busyBlocksReopenAndRestores(t, page, server) {
   await waitForDownload(page, 1, 12000);
   const meta = await downloadMeta(page, 0);
   t.eq('export completes with a single HTML blob', [meta.name, meta.type.includes('text/html'), meta.size > 1000], ['doc.html', true, true]);
-  t.eq('completion removes the loading dock', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+  t.eq('completion removes the export overlay', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
   t.eq('the HTML button shows its done lock after export', await page.evaluate(`document.getElementById('export-html').classList.contains('is-done') && document.getElementById('export-html').disabled`), true);
   t.eq('the HTML button recovers after the done lock', await page.waitFor(`document.getElementById('export-html').disabled === false && !document.getElementById('export-html').classList.contains('is-done')`, 2000), true);
+}
+
+async function htmlExportCancelAndRetry(t, page, server) {
+  await page.setViewport(1440, 900);
+  await mountExport(page, `${server.url}/doc.md`);
+  await installDownloadCapture(page);
+
+  let held = null;
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*__mirador=export*', requestStage: 'Request' }] });
+  page.cdp.on('Fetch.requestPaused', (params) => {
+    if (params.request.url.includes('/guide.md') && !held) {
+      held = params.requestId;
+      return;
+    }
+    page.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
+  });
+
+  await startSingleExport(page);
+  t.eq('linked-document wait shows the current path in the export overlay', await page.waitFor(`(() => { const overlay = document.querySelector('.loading-overlay'); const detail = overlay?.querySelector('.loading-detail')?.textContent || ''; return Boolean(overlay && !overlay.dataset.dock && detail.includes('收集链接文档') && detail.includes('/guide.md')); })()`, 5000), true);
+  t.eq('linked-document fetch is held before cancel', await waitUntil(() => held !== null, 3000), true);
+  await click(page, '.loading-cancel');
+  t.eq('cancelling single-file HTML export removes the overlay and restores buttons without downloading', [
+    await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000),
+    await page.evaluate(`window.__downloads.length`),
+    await page.evaluate(`document.querySelector('.export-confirm') === null`),
+    await page.evaluate(`document.getElementById('mirador-toast') === null`),
+    await page.evaluate(`['export-png','export-pdf','export-html'].every((id) => document.getElementById(id).disabled === false)`),
+  ], [true, 0, true, true, true]);
+  if (held) await page.send('Fetch.failRequest', { requestId: held, errorReason: 'Aborted' }).catch(() => {});
+  await page.send('Fetch.disable');
+  held = null;
+
+  await startSingleExport(page);
+  await waitForDownload(page, 1, 12000);
+  t.eq('retrying after cancel completes the single-file export', [
+    (await downloadMeta(page, 0)).name,
+    await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000),
+    await page.evaluate(`document.querySelector('.export-confirm') === null`),
+  ], ['doc.html', true, true]);
+  await page.waitFor(`document.getElementById('export-html').disabled === false && !document.getElementById('export-html').classList.contains('is-done')`, 3000);
 }
 
 async function morePanelExportButtons(t, page, server) {
@@ -211,6 +252,7 @@ export async function run(t, ctx) {
     await ctx.withPage(async (page) => {
       await menuAndFocus(t, page, server);
       await busyBlocksReopenAndRestores(t, page, server);
+      await htmlExportCancelAndRetry(t, page, server);
       await morePanelExportButtons(t, page, server);
     });
     await nonMarkdownPages(t, ctx, server);

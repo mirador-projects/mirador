@@ -47,7 +47,7 @@ async function cleanLightExport(t, ctx, server) {
     const meta = await downloadMeta(page, 0);
     const html = await downloadText(page, 0);
     t.eq('single-file export downloads doc.html', [meta.name, meta.type.includes('text/html'), html.startsWith('<!doctype html>')], ['doc.html', true, true]);
-    t.eq('clean export shows no confirmation dialog and removes the dock', [await page.evaluate(`document.querySelector('.export-confirm') === null`), await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2500)], [true, true]);
+    t.eq('clean export shows no confirmation dialog and removes the export overlay', [await page.evaluate(`document.querySelector('.export-confirm') === null`), await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2500)], [true, true]);
 
     t.eq('standalone root carries zh-CN, no-export-js, current theme/palette and only the title', [
       html.includes('<html lang="zh-CN" class="no-export-js" data-theme="light" data-palette="tide">'),

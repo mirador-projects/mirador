@@ -16,7 +16,7 @@ integration: tests/integration/plugins/format.mjs
 - 内容长度限制：`max_preview > 0` 时取 `min(max_preview, 32 MiB)`，否则取硬上限 32 MiB；超过 → 413「文件超过预览上限，无法格式化」。注意请求体 33 MiB 上限先于内容限制生效。
 - 成功 → 200 `text/plain` 返回格式化文本；失败 → 422 `application/json`，固定 `{kind, message, hint}` 三个字段，原始 stderr 绝不外泄。
 
-`execute_format_provider` 对 System provider 执行：获取共享 `FormatGate`（`max_concurrency` 信号量 + `max_output_bytes` 上限）；`try_acquire` 失败立即 `busy`（不排队）；创建临时目录作为 cwd；`env_clear()` 后仅注入 `PATH`/`HOME`（+ Windows `SystemRoot`）、`NO_COLOR=1`、`TERM=dumb`、`CLICOLOR=0` 与该 provider 的 `env`；stdin 写入内容；在 `timeout_ms` 内等待并收集 stdout/stderr，超时则失败并由 `kill_on_drop` 终止子进程；非零退出按 stderr 分类；stdout 超过输出上限 → `output`；非 UTF-8 → `invalid`；若 stdin 写入失败且 stdout 为空 → `invalid`。
+`execute_format_provider` 对 System provider 执行：获取共享 `FormatGate`（`max_concurrency` 信号量 + `max_output_bytes` 上限）；`try_acquire` 失败立即 `busy`（不排队）；创建临时目录作为 cwd；`env_clear()` 后仅注入 `PATH`/`HOME`（+ Windows `SystemRoot`）、`NO_COLOR=1`、`TERM=dumb`、`CLICOLOR=0` 与该 provider 的 `env`；stdin 写入内容；在预算内等待并收集 stdout/stderr，超时则失败并由 `kill_on_drop` 终止子进程；非零退出按 stderr 分类；stdout 超过输出上限 → `output`；非 UTF-8 → `invalid`；若 stdin 写入失败且 stdout 为空 → `invalid`。**预算来源**：外部 manifest 使用可配置的固定 `timeout_ms`（缺省 5000、clamp 100–60000）；PATH 探测的系统工具使用 `system_formatter_timeout_ms(content)`（`8000 + 2000 × ceil(chars / 262144)`，封顶 `30000` ms；chars 按字符数计）。浏览器不再设置自身超时，只通过取消中止请求。
 
 失败分类（`kind` → message / hint）：
 
@@ -45,16 +45,17 @@ stderr 分类为：含 `let chains`/`unsupported edition`/`edition`/`unsupported
 | 并发 gate | 并发 1 时持有一个慢请求再发第二个 | 立即 422 `busy`，不排队；首个请求完成后正常返回 | 单元（独立 busy gate 与双槽并发测试）+ 集成 |
 | 超时 | manifest `timeout_ms=100` + 2 秒休眠 | 约 100ms 返回 422 `timeout`，消息「格式化超时（100 ms）。」；子进程被杀 | 单元（独立超时测试）+ 集成 |
 | 失败分类 | parse/offline/incompatible/unknown/invalid/unavailable | 422 JSON 三字段与文案精确匹配；响应不含原始 stderr/工具名/敏感串 | 单元（按错误类别/分支各自独立，含浏览器 provider 的 unavailable）+ 集成 |
-| 请求/响应字段与客户端解析 | 服务端 `/_format` 与 `web/src/format.ts` | 请求字段 `provider`/`filename`/`content`、POST + 同源 + `__mirador=format`、422 字段 `kind`/`message`/`hint` 与客户端解析/超时中止一致 | 单元（`FormatFailure` 序列化）+ 集成 |
+| 系统工具预算 | 空内容 / 256KiB / 256KiB+1 / 足够大内容 | `system_formatter_timeout_ms` 分别为 8000 / 10000 / 12000 / 30000 ms；外部 manifest 的固定 `timeout_ms` 不受影响 | 单元 |
+| 请求/响应字段与客户端解析 | 服务端 `/_format` 与 `web/src/format.ts` | 请求字段 `provider`/`filename`/`content`、POST + 同源 + `__mirador=format`、422 字段 `kind`/`message`/`hint` 与客户端解析/取消中止一致 | 单元（`FormatFailure` 序列化）+ 集成 |
 | 重试策略 | rustfmt 2024 失败回退 2021；output/timeout/unavailable 不重试；invalid/parse 可重试 | 回退成功输出；不可重试只执行一次；全部失败返回首个失败 | 单元（成功回退、全失败保首因、不可重试、invalid 重试各自独立）+ 集成 |
 | 执行沙箱 | 泄漏环境变量、cwd、NO_COLOR、工具 env | 临时 cwd；泄漏变量为空；PATH/HOME 保留；NO_COLOR=1/TERM=dumb/CLICOLOR=0；provider 显式 env 生效，无工具 env 时不注入 `TOMBI_OFFLINE` | 单元（cwd/env 与 `{filename}` 各自独立；内置 tombi/rustfmt 的参数与环境规格归 PLG-03） |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/plugins/format/PLG-07/README.md`](../../../../tests/fixtures/plugins/format/PLG-07/README.md)（`data.json`、`sample.txt`、`sample.sh`、`sample.rs`；假格式化器与 manifest 动态生成）。
-- 单元测试：`tests/unit_plugins.rs::format::plg_07_format_contract_errors`（`tests/unit/plugins/format/plg_07_format_contract_errors.rs`）：stderr 分类按 parse/offline/incompatible/unknown 各自独立并校验脱敏，invalid/unavailable（缺失命令、浏览器 provider）各自独立；输出上限、超时、busy gate、双槽并发各自独立；fallback 按成功回退、全失败保首因、output/timeout/unavailable 不可重试、invalid 可重试各自独立；临时 cwd 与最小环境（含无工具 env 时不注入 `TOMBI_OFFLINE`）和 `{filename}` basename/空文件名回退各自独立；`FormatFailure` 序列化固定恒为 `kind`/`message`/`hint` 三字段。
+- 单元测试：`tests/unit_plugins.rs::format::plg_07_format_contract_errors`（`tests/unit/plugins/format/plg_07_format_contract_errors.rs`）：stderr 分类按 parse/offline/incompatible/unknown 各自独立并校验脱敏，invalid/unavailable（缺失命令、浏览器 provider）各自独立；输出上限、超时、busy gate、双槽并发各自独立；`system_formatter_timeout_ms` 预算边界（8000/10000/12000/30000）独立；fallback 按成功回退、全失败保首因、output/timeout/unavailable 不可重试、invalid 可重试各自独立；临时 cwd 与最小环境（含无工具 env 时不注入 `TOMBI_OFFLINE`）和 `{filename}` basename/空文件名回退各自独立；`FormatFailure` 序列化固定恒为 `kind`/`message`/`hint` 三字段。
 - 集成测试：`tests/integration/plugins/format.mjs` 的 `PLG-07`：真实二进制验证方法/标记/JSON 字段、成功与 422 分类、busy、超时、rustfmt 回退、max-preview/输出上限/硬上限/body 上限区分；body 上限用 `node:http` 原始请求分阶段发送以避开提前关闭连接的 TCP RST 竞态。
-- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 的 PLG-07 组（A7 收敛后 1 项）只固定 33 MiB 请求体与 32 MiB 内容硬上限，防止资源上限静默放宽；`/_format` 路由挂载与 `format` 标记、仅 POST、请求字段 `provider`/`filename`/`content`、422 失败字段 `kind`/`message`/`hint` 与 `web/src/format.ts` 的 POST/同源/失败字段校验/超时中止由 PLG-07 HTTP 与浏览器集成覆盖。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 的 PLG-07 组（A7 收敛后 1 项）只固定 33 MiB 请求体与 32 MiB 内容硬上限，防止资源上限静默放宽；`/_format` 路由挂载与 `format` 标记、仅 POST、请求字段 `provider`/`filename`/`content`、422 失败字段 `kind`/`message`/`hint` 与 `web/src/format.ts` 的 POST/同源/失败字段校验/取消中止由 PLG-07 HTTP 与浏览器集成覆盖。
 - 实现入口：[`src/server/format_route.rs`](../../../../src/server/format_route.rs)（`format_source`）、[`src/plugin/format.rs`](../../../../src/plugin/format.rs)（`execute_format_provider`、`run_system_formatter`、`apply_formatter_env` 共享沙箱环境、`FormatFailure`）、[`src/plugin.rs`](../../../../src/plugin.rs)（`FormatGate`）、[`web/src/format.ts`](../../../../web/src/format.ts)（客户端请求与失败解析）。
 
 ## 实现入口
@@ -75,6 +76,6 @@ stderr 分类为：含 `let chains`/`unsupported edition`/`edition`/`unsupported
 - **body/内容边界**：body 由 axum 在 33 MiB 拦截，内容限制在解析后检查，所以 32 MiB–33 MiB 的内容会命中 hard/`max_preview` 文案，超过 33 MiB 的 body 命中「请求体过大」。当 `max_preview > 32 MiB` 时实际内容上限仍是 32 MiB；`max_preview = 0` 也使用 32 MiB 硬上限。
 - **静态源码契约边界**：`format_source` 的方法/校验分支与方法名、错误文案位置不再逐字断言；源码契约只保留 33 MiB/32 MiB 内容上限，路由/标记/请求与响应字段/客户端请求由 PLG-07 集成真实请求覆盖，状态码/文案/分类/并发/超时/回退/沙箱行为由本页单元与集成覆盖。
 - **超限 body 的响应可能被 RST 丢弃**：服务端在 extractor 达到 33 MiB 时立即返回 413 并停止读取/关闭连接；若客户端此时仍在发送，内核未读数据会触发 TCP RST，客户端可能只看到 `fetch failed`/`EPIPE` 而拿不到 413。服务端文案与状态码本身是确定的；集成测试先送满 33 MiB、待服务端吸收后再补 1 字节，以稳定观察该 413。
-- 超时只到毫秒精度且无重试；`kill_on_drop` 依赖子进程句柄释放，无法在单元测试里直接断言信号类型，自动化以「响应在超时附近返回且后续尝试计数为 1」验证未重试/未等待完整休眠。
+- 超时只到毫秒精度且不重试；外部 manifest 的超时固定、系统工具按 8–30 秒动态预算；`kill_on_drop` 依赖子进程句柄释放，无法在单元测试里直接断言信号类型，自动化以「响应在超时附近返回且后续尝试计数为 1」验证未重试/未等待完整休眠。系统工具预算公式由 `system_formatter_timeout_ms` 单元边界测试覆盖；浏览器取消会中断请求，由 PLG-06/PLG-08 浏览器场景验证。
 - 系统格式化器执行时 cwd 是 `tempfile::tempdir()` 创建的临时目录（每次请求一个），测试无法预知具体路径；环境变量白名单意味着代理、locale、自定义工具 env 不会继承，只有 provider 显式 `env` 与 tombi 内置 `TOMBI_OFFLINE=true` 可见。通用执行环境契约（临时 cwd、env 白名单、`{filename}` basename 与空文件名回退）的单元断言归 PLG-07（吸收原 PLG-03 `manifest_execution_*` 中的等价断言）；PLG-03 单元保留 manifest 命令解析/参数透传与内置 tombi env、rustfmt 回退，manifest `{filename}` 的集成断言保留在 PLG-03 场景。
 - manifest 没有 `fallback_args`；只有 rustfmt 系统工具有 2021 回退。自定义 manifest 若需多尝试只能拆多个 provider/候选链。

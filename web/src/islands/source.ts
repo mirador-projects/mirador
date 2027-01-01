@@ -1,5 +1,5 @@
 import { whenHljsReady } from "../utils";
-import { formatInWorker, formatOnServer, type FormatFailureInfo } from "../format";
+import { formatInWorker, formatOnServer, type FormatAttempt, type FormatFailureInfo } from "../format";
 import { conservativeFormat } from "../format/conservative";
 import { preservesContent } from "../format/content";
 import { showLoading, type LoadingHandle } from "../ui/loading";
@@ -130,12 +130,6 @@ function buildFormattedView(
   return { view, cleanup: null };
 }
 
-function formattingTimeout(chars: number, server: boolean): number {
-  const base = server ? 8000 : 5000;
-  const extra = Math.ceil(chars / (256 * 1024)) * 2000;
-  return Math.min(30000, base + extra);
-}
-
 interface FormatCandidate {
   provider: string;
   engine: string;
@@ -184,6 +178,7 @@ class FormatController {
   private formatted: string | null = null;
   private busy = false;
   private overlay: LoadingHandle | null = null;
+  private abort: AbortController | null = null;
   private cleanupHighlight: (() => void) | null = null;
   private originalAnchors: Array<{ element: HTMLElement; id: string }> = [];
   private failureDialog: HTMLDialogElement | null = null;
@@ -259,33 +254,30 @@ class FormatController {
   }
 
   /** Run the candidates through the content-preservation gate. */
-  private async requestFormat(): Promise<
-    | { ok: true; text: string }
-    | { ok: false; failure: FormatFailureInfo }
-    | null
-  > {
+  private async requestFormat(signal: AbortSignal): Promise<FormatAttempt | null> {
     const text = sourceText(this.source);
-    if (this.disposed) return null;
+    if (this.disposed || signal.aborted) return null;
     let contentRejected: FormatCandidate | null = null;
     let firstFailure: FormatFailureInfo | null = null;
     for (const candidate of this.candidates) {
-      if (this.disposed) return null;
+      if (this.disposed || signal.aborted) return null;
       const result =
         candidate.engine === "system"
           ? await formatOnServer(
               text,
               candidate.provider,
               candidate.filename,
-              formattingTimeout(text.length, true),
+              signal,
             )
           : await formatInWorker(
               text,
               candidate.language,
               candidate.worker,
-              formattingTimeout(text.length, false),
+              signal,
             );
-      if (this.disposed) return null;
+      if (this.disposed || signal.aborted) return null;
       if (!result.ok) {
+        if ("cancelled" in result) return null;
         firstFailure ??= result.failure;
         continue;
       }
@@ -329,6 +321,8 @@ class FormatController {
   private startFormat(): void {
     const { button, label } = this;
     this.busy = true;
+    const abort = new AbortController();
+    this.abort = abort;
     // Immediate active feedback stays synchronous; the shared loading card is
     // only shown if formatting is still running after a short delay, so tiny
     // files never flash an overlay.
@@ -340,19 +334,23 @@ class FormatController {
       scene: "format",
       message: "正在格式化…",
       delay: FORMAT_OVERLAY_DELAY,
+      cancelLabel: "取消",
+      onCancel: () => this.cancelFormat(),
     });
     this.startFrame = window.requestAnimationFrame(() => {
       this.startFrame = 0;
       this.startTimer = window.setTimeout(() => {
         this.startTimer = 0;
-        void this.requestFormat().then((result) => {
+        void this.requestFormat(abort.signal).then((result) => {
+          if (this.abort !== abort) return;
+          this.abort = null;
           this.busy = false;
           if (this.disposed || !result) return;
           button.removeAttribute("aria-disabled");
           this.finishOverlay();
           if (!result.ok) {
             this.paint(false);
-            this.showFailure(result.failure);
+            if (!("cancelled" in result)) this.showFailure(result.failure);
             return;
           }
           this.formatted = result.text;
@@ -360,6 +358,21 @@ class FormatController {
         });
       }, 0);
     });
+  }
+
+  /** User cancelled formatting: drop the worker/request and restore silently. */
+  private cancelFormat(): void {
+    const abort = this.abort;
+    if (!abort) {
+      this.finishOverlay();
+      return;
+    }
+    this.abort = null;
+    abort.abort();
+    this.busy = false;
+    this.button.removeAttribute("aria-disabled");
+    this.paint(false);
+    this.finishOverlay();
   }
 
   /** Short failure dialog: message as subtitle, with no body copy. */
@@ -435,6 +448,9 @@ class FormatController {
     if (this.disposed) return;
     this.disposed = true;
     this.busy = false;
+    const abort = this.abort;
+    this.abort = null;
+    abort?.abort();
     window.cancelAnimationFrame(this.startFrame);
     window.clearTimeout(this.startTimer);
     window.clearTimeout(this.focusTimer);

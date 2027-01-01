@@ -15,6 +15,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
 use crate::archive;
+use crate::cancel::{CancelGuard, CancelToken, cancelled_error};
 use crate::file_types::{self, FileClass};
 use crate::path_policy::{RelRules, is_contained, normalize_rel_with};
 
@@ -142,10 +143,21 @@ fn nav_dir_relative(raw: &str) -> Option<String> {
 /// Directories stay directories; symlinks (including links to directories) and
 /// special files become file-like navigation nodes, matching the listing's
 /// non-following metadata.
-fn read_nav_entries(root: &Path, dir: &Path, partial: &mut bool) -> std::io::Result<Vec<NavEntry>> {
+fn read_nav_entries(
+    root: &Path,
+    dir: &Path,
+    partial: &mut bool,
+    cancel: &CancelToken,
+) -> std::io::Result<Vec<NavEntry>> {
+    if cancel.is_cancelled() {
+        return Err(cancelled_error());
+    }
     let read_dir = std::fs::read_dir(dir)?;
     let mut entries = Vec::new();
     for entry in read_dir {
+        if cancel.is_cancelled() {
+            return Err(cancelled_error());
+        }
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
@@ -182,6 +194,7 @@ fn read_nav_entries(root: &Path, dir: &Path, partial: &mut bool) -> std::io::Res
     Ok(entries)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn nav_children(
     root: &Path,
     urls: &UrlSpace,
@@ -190,10 +203,17 @@ fn nav_children(
     max_depth: usize,
     spine: &HashSet<String>,
     partial: &mut bool,
+    cancel: &CancelToken,
 ) -> std::io::Result<Vec<NavNode>> {
-    let entries = read_nav_entries(root, dir, partial)?;
+    if cancel.is_cancelled() {
+        return Err(cancelled_error());
+    }
+    let entries = read_nav_entries(root, dir, partial, cancel)?;
     let mut nodes = Vec::with_capacity(entries.len());
     for entry in entries {
+        if cancel.is_cancelled() {
+            return Err(cancelled_error());
+        }
         if entry.is_dir {
             let load_children = depth + 1 < max_depth || spine.contains(&entry.rel);
             let children = if load_children {
@@ -205,9 +225,13 @@ fn nav_children(
                     max_depth,
                     spine,
                     partial,
+                    cancel,
                 ) {
                     Ok(children) => Some(children),
                     Err(error) => {
+                        if cancel.is_cancelled() {
+                            return Err(error);
+                        }
                         eprintln!("nav: 无法读取目录 {}: {error}", entry.path.display());
                         *partial = true;
                         None
@@ -254,10 +278,23 @@ fn nav_payload(
     display_name: &str,
     urls: &UrlSpace,
     active: Option<&str>,
+    cancel: &CancelToken,
 ) -> std::io::Result<NavPayload> {
+    if cancel.is_cancelled() {
+        return Err(cancelled_error());
+    }
     let spine = active.and_then(nav_active_spine).unwrap_or_default();
     let mut partial = false;
-    let tree = nav_children(root, urls, root, 0, NAV_PRELOAD_DEPTH, &spine, &mut partial)?;
+    let tree = nav_children(
+        root,
+        urls,
+        root,
+        0,
+        NAV_PRELOAD_DEPTH,
+        &spine,
+        &mut partial,
+        cancel,
+    )?;
     Ok(NavPayload {
         root: display_name.to_string(),
         partial,
@@ -270,10 +307,17 @@ fn nav_dir_payload(
     display_name: &str,
     urls: &UrlSpace,
     raw: &str,
+    cancel: &CancelToken,
 ) -> Result<NavDirPayload, StatusCode> {
+    if cancel.is_cancelled() {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
     let rel = nav_dir_relative(raw).ok_or(StatusCode::NOT_FOUND)?;
     let mut path = root.to_path_buf();
     for part in rel.split('/') {
+        if cancel.is_cancelled() {
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
         path.push(part);
         let metadata = std::fs::symlink_metadata(&path).map_err(|_| StatusCode::NOT_FOUND)?;
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
@@ -293,6 +337,7 @@ fn nav_dir_payload(
         NAV_PRELOAD_DEPTH,
         &HashSet::new(),
         &mut partial,
+        cancel,
     )
     .map_err(|error| {
         eprintln!("nav: 无法读取目录 {}: {error}", canonical.display());
@@ -347,10 +392,17 @@ pub(super) async fn nav(
     let urls = root.urls.clone();
     let dir = query.get("dir").cloned();
     let active = query.get("active").cloned();
+    let verbose = state.verbose;
+    let cancel_guard = CancelGuard::new();
+    let cancel = cancel_guard.token();
 
     if let Some(dir) = dir {
         return match tokio::task::spawn_blocking(move || {
-            nav_dir_payload(&root_path, &display_name, &urls, &dir)
+            let result = nav_dir_payload(&root_path, &display_name, &urls, &dir, &cancel);
+            if verbose && cancel.is_cancelled() {
+                eprintln!("nav: 请求已取消（客户端断开）");
+            }
+            result
         })
         .await
         {
@@ -371,8 +423,19 @@ pub(super) async fn nav(
         };
     }
 
+    let cancel_move = cancel;
     match tokio::task::spawn_blocking(move || {
-        nav_payload(&root_path, &display_name, &urls, active.as_deref())
+        let result = nav_payload(
+            &root_path,
+            &display_name,
+            &urls,
+            active.as_deref(),
+            &cancel_move,
+        );
+        if verbose && cancel_move.is_cancelled() {
+            eprintln!("nav: 请求已取消（客户端断开）");
+        }
+        result
     })
     .await
     {

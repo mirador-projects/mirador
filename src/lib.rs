@@ -12,6 +12,7 @@
 
 pub mod archive;
 pub mod assets;
+pub(crate) mod cancel;
 pub mod cli;
 pub mod config_dir;
 pub mod encoding;

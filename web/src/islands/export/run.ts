@@ -1,23 +1,27 @@
 import { buildStandaloneHtml } from './standalone';
-import { exportIssuesMessage, confirmPartialExport, dismissExportConfirm } from './confirm';
+import { exportIssuesMessage, confirmPartialExport, confirmMissingImages, dismissExportConfirm } from './confirm';
 import { safeName, flashDone, download, renderPng, type Progress } from './render';
 import { createExportMenu } from './menu';
 import { dismissLayerContaining } from '../../ui/layers';
-import { readExportMaxBytes, readExportMaxPages, readExportMaxDepth } from './embed';
+import { isAbortError, readExportMaxBytes, readExportMaxPages, readExportMaxDepth } from './embed';
 import { showToast } from '../../utils';
 import { resolvedPalette, resolvedTheme } from '../../theme';
 import { showLoading, type LoadingHandle } from '../../ui/loading';
 import { INTERNAL_MARKERS, withInternalMarker } from '../../ui/asset-url';
 import type { IslandCleanup } from '../../types';
 
-interface ExportProgress {
-  begin: (label: string) => boolean;
-  finish: () => void;
+interface ExportRun {
   update: Progress;
+  signal: AbortSignal;
+  cancelled: () => boolean;
   start: (label: string) => void;
   end: () => void;
-  cancel: () => void;
-  cancelled: () => boolean;
+  finish: () => void;
+}
+
+interface ExportProgress {
+  begin: (label: string) => ExportRun | null;
+  dispose: () => void;
 }
 
 function createExportProgress(
@@ -26,66 +30,113 @@ function createExportProgress(
 ): ExportProgress {
   let busy = false;
   let disposed = false;
-  let progressHandle: LoadingHandle | null = null;
+  let current: { id: number; cancel: () => void } | null = null;
+  let sequence = 0;
 
-  const update: Progress = (value, label, options) => {
-    if (!progressHandle) return;
-    if (options?.indeterminate) {
-      progressHandle.setMessage('正在导出…');
-      progressHandle.setDetail(label);
-      progressHandle.setProgress({ indeterminate: true, label: '导出进度' });
-      return;
-    }
-    const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
-    progressHandle.setMessage(`正在导出… ${pct}%`);
-    progressHandle.setDetail(label);
-    progressHandle.setProgress({ value, label: '导出进度' });
-  };
-
-  const start = (label: string): void => {
-    if (disposed) return;
-    if (!progressHandle) {
-      progressHandle = showLoading({
-        scene: 'export',
-        message: '正在导出…',
-        detail: label,
-        dock: 'bottom',
-        progress: { value: 0, label: '导出进度' },
-      });
-    }
-    update(0, label);
-    for (const button of buttons) button.disabled = true;
-  };
-
-  const end = (): void => {
-    progressHandle?.close();
-    progressHandle = null;
+  const restoreButtons = (): void => {
     for (const button of buttons) {
       if (!button.classList.contains('is-done')) button.disabled = false;
     }
   };
 
-  const begin = (label: string): boolean => {
-    if (busy || disposed) return false;
+  const begin = (label: string): ExportRun | null => {
+    if (busy || disposed) return null;
     onBegin?.();
     busy = true;
+    const id = ++sequence;
+    const abort = new AbortController();
+    let active = true;
+    let cancelledFlag = false;
+    let handle: LoadingHandle | null = null;
+
+    const update: Progress = (value, nextLabel, options) => {
+      if (!handle) return;
+      if (options?.indeterminate) {
+        handle.setMessage('正在导出…');
+        handle.setDetail(nextLabel);
+        handle.setProgress({ indeterminate: true, label: '导出进度' });
+        return;
+      }
+      const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
+      handle.setMessage(`正在导出… ${pct}%`);
+      handle.setDetail(nextLabel);
+      handle.setProgress({ value, label: '导出进度' });
+    };
+
+    const closeOverlay = (): void => {
+      handle?.close();
+      handle = null;
+    };
+
+    const cancelRun = (): void => {
+      if (!active || cancelledFlag) return;
+      cancelledFlag = true;
+      abort.abort();
+      closeOverlay();
+      if (current?.id === id) {
+        current = null;
+        busy = false;
+        restoreButtons();
+      }
+    };
+
+    const start = (nextLabel: string): void => {
+      if (!active || cancelledFlag) return;
+      if (!handle) {
+        handle = showLoading({
+          scene: 'export',
+          message: '正在导出…',
+          detail: nextLabel,
+          progress: { value: 0, label: '导出进度' },
+          cancelLabel: '取消',
+          onCancel: () => cancelRun(),
+        });
+      }
+      update(0, nextLabel);
+      for (const button of buttons) button.disabled = true;
+    };
+
+    const end = (): void => {
+      closeOverlay();
+      restoreButtons();
+    };
+
+    const finish = (): void => {
+      if (!active) return;
+      active = false;
+      // A newer run took over after this one was cancelled; never close its
+      // overlay or re-enable its buttons from the old task's cleanup.
+      if (current?.id !== id) return;
+      current = null;
+      busy = false;
+      closeOverlay();
+      restoreButtons();
+    };
+
+    const run: ExportRun = {
+      update,
+      signal: abort.signal,
+      cancelled: () => cancelledFlag || disposed,
+      start,
+      end,
+      finish,
+    };
+    current = { id, cancel: cancelRun };
     start(label);
-    return true;
+    return run;
   };
 
-  const finish = (): void => {
-    busy = false;
-    end();
-  };
-
-  const cancel = (): void => {
+  const dispose = (): void => {
     if (disposed) return;
     disposed = true;
+    const running = current;
+    current = null;
     busy = false;
-    end();
+    running?.cancel();
+    restoreButtons();
   };
 
-  return { begin, finish, update, start, end, cancel, cancelled: () => disposed };
+  return { begin, dispose };
 }
 
 /** Single-file HTML export: build, warn about omissions, then download. */
@@ -96,7 +147,9 @@ async function runSingleHtmlExport(
   progress: ExportProgress,
 ): Promise<void> {
   const article = document.querySelector<HTMLElement>('.markdown-body');
-  if (!article || !progress.begin('打包文件')) return;
+  if (!article) return;
+  const run = progress.begin('打包文件');
+  if (!run) return;
   try {
     const result = await buildStandaloneHtml(
       article,
@@ -104,9 +157,10 @@ async function runSingleHtmlExport(
       options.maxBytes,
       options.maxPages,
       options.maxDepth,
-      progress.update,
+      run.update,
+      run.signal,
     );
-    if (progress.cancelled()) return;
+    if (run.cancelled()) return;
     const warning = exportIssuesMessage(
       result.issues,
       options.maxBytes,
@@ -114,25 +168,23 @@ async function runSingleHtmlExport(
       options.maxDepth,
     );
     if (warning) {
-      progress.end();
-      for (const button of [htmlButton]) {
-        if (button) button.disabled = true;
-      }
+      run.end();
+      if (htmlButton) htmlButton.disabled = true;
       const confirmed = await confirmPartialExport(warning, htmlButton);
-      if (!confirmed || progress.cancelled()) return;
-      progress.start('写入文件');
+      if (!confirmed || run.cancelled()) return;
+      run.start('写入文件');
     }
-    if (progress.cancelled()) return;
-    progress.update(0.94, '写入文件');
+    if (run.cancelled()) return;
+    run.update(0.94, '写入文件');
     download(new Blob([result.html], { type: 'text/html;charset=utf-8' }), `${safeName(name)}.html`);
     if (htmlButton) flashDone(htmlButton);
   } catch (error) {
-    if (!progress.cancelled()) {
+    if (!run.cancelled() && !isAbortError(error)) {
       console.error('[mirador] export html failed', error);
       showToast('导出失败，请重试');
     }
   } finally {
-    progress.finish();
+    run.finish();
   }
 }
 
@@ -142,7 +194,9 @@ async function runOfflineExport(
   progress: ExportProgress,
 ): Promise<void> {
   const article = document.querySelector<HTMLElement>('.markdown-body');
-  if (!article || !progress.begin('生成离线包')) return;
+  if (!article) return;
+  const run = progress.begin('生成离线包');
+  if (!run) return;
   try {
     const baseUrl = htmlButton?.dataset.exportOfflineUrl;
     if (!baseUrl) throw new Error('导出离线包失败，请重试');
@@ -151,25 +205,28 @@ async function runOfflineExport(
     prepare.searchParams.set('prepare', '1');
     prepare.searchParams.set('theme', resolvedTheme());
     prepare.searchParams.set('palette', resolvedPalette());
-    progress.update(0, '生成离线包', { indeterminate: true });
-    const response = await fetch(prepare.toString(), { credentials: 'same-origin' });
+    run.update(0, '生成离线包', { indeterminate: true });
+    const response = await fetch(prepare.toString(), {
+      credentials: 'same-origin',
+      signal: run.signal,
+    });
     const data = await response.json().catch(() => ({})) as {
       token?: unknown;
       name?: unknown;
       size?: unknown;
       error?: unknown;
     };
+    if (run.cancelled()) return;
     if (!response.ok || typeof data.token !== 'string') {
       throw new Error(typeof data.error === 'string' ? data.error : '导出离线包失败，请重试');
     }
-    if (progress.cancelled()) return;
     const size = typeof data.size === 'number' ? data.size : 0;
     if (size > 1024 * 1024 * 1024) {
       const gb = (size / (1024 * 1024 * 1024)).toFixed(1);
       if (!window.confirm(`离线包约 ${gb} GB，是否继续导出？`)) return;
     }
-    if (progress.cancelled()) return;
-    progress.update(0.9, '下载离线包');
+    if (run.cancelled()) return;
+    run.update(0.9, '下载离线包');
     const target = new URL(baseUrl, location.href);
     withInternalMarker(target, INTERNAL_MARKERS.offline);
     target.searchParams.set('token', data.token);
@@ -181,12 +238,12 @@ async function runOfflineExport(
     link.remove();
     if (htmlButton) flashDone(htmlButton);
   } catch (error) {
-    if (!progress.cancelled()) {
+    if (!run.cancelled() && !isAbortError(error)) {
       console.error('[mirador] export offline failed', error);
       showToast(error instanceof Error ? error.message : '导出离线包失败，请重试');
     }
   } finally {
-    progress.finish();
+    run.finish();
   }
 }
 
@@ -199,20 +256,31 @@ function bindPngExport(
   if (!pngButton) return () => {};
   const onClick = async (): Promise<void> => {
     const article = document.querySelector<HTMLElement>('.markdown-body');
-    if (!article || progress.cancelled() || !progress.begin('准备导出')) return;
+    if (!article) return;
+    const run = progress.begin('准备导出');
+    if (!run) return;
     try {
-      await renderPng(article, name, progress.update, () => progress.cancelled());
-      if (progress.cancelled()) return;
-      flashDone(pngButton!);
+      await renderPng(article, name, run.update, {
+        signal: run.signal,
+        confirmMissing: async (missing) => {
+          run.end();
+          const confirmed = await confirmMissingImages(missing, pngButton);
+          if (!confirmed || run.cancelled()) return false;
+          run.start('准备导出');
+          return true;
+        },
+      });
+      if (run.cancelled()) return;
+      flashDone(pngButton);
     } catch (error) {
-      if (!progress.cancelled()) {
+      if (!run.cancelled() && !isAbortError(error)) {
         console.error('[mirador] export png failed', error);
         showToast(error instanceof Error && error.message === '文档过长'
           ? '文档太长，请改用导出 PDF'
           : '导出失败，请重试');
       }
     } finally {
-      progress.finish();
+      run.finish();
     }
   };
   pngButton.addEventListener('click', onClick);
@@ -312,7 +380,7 @@ export function mountExport(): IslandCleanup {
     if (disposed) return;
     disposed = true;
     dismissExportConfirm();
-    progress.cancel();
+    progress.dispose();
     exportMenu?.destroy();
     for (const cleanup of cleanups) cleanup();
   };

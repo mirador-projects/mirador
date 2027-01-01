@@ -141,7 +141,6 @@ async function recursionAndOfflinePage(t, ctx, server) {
 }
 
 async function installIssueInterception(page) {
-  const held = [];
   await page.send('Fetch.enable', { patterns: [{ urlPattern: '*__mirador=export*', requestStage: 'Request' }] });
   page.cdp.on('Fetch.requestPaused', (params) => {
     const url = params.request.url;
@@ -157,13 +156,10 @@ async function installIssueInterception(page) {
     if (url.includes('/nocontent.md')) return fulfill(200, '<html><body><p>no article here</p></body></html>');
     if (url.includes('/net.md')) return page.send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'Failed' }).catch(() => {});
     if (url.includes('/slow.md')) {
-      held.push(params.requestId);
-      setTimeout(() => page.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {}), 3600);
-      return;
+      return fulfill(200, '<html><body><article class="markdown-body"><h1>Slow</h1><p>Slow doc</p></article></body></html>');
     }
     return page.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
   });
-  return held;
 }
 
 async function issuesDialogAndCopy(t, ctx, server) {
@@ -176,29 +172,27 @@ async function issuesDialogAndCopy(t, ctx, server) {
     await waitForExportDialog(page, 12000);
     t.eq('dialog opens before any download', await page.evaluate(`window.__downloads.length`), 0);
     const dialog = await dialogSnapshot(page);
-    t.eq('confirmation is a labelled aria-modal dialog with cancel focused', [dialog.title, dialog.role, dialog.modal, dialog.labelledby, dialog.describedby, dialog.focus, dialog.copy], ['部分内容未内嵌', 'dialog', 'true', 'export-confirm-title', 'export-confirm-subtitle export-confirm-message', 'export-confirm-cancel', true]);
-    t.eq('subtitle counts all nine failed link documents', dialog.subtitle, '有 9 篇链接文档未内嵌。');
+    t.eq('confirmation is a labelled aria-modal dialog focused on its container', [dialog.title, dialog.role, dialog.modal, dialog.labelledby, dialog.describedby, dialog.focus, dialog.copy], ['部分内容未内嵌', 'dialog', 'true', 'export-confirm-title', 'export-confirm-subtitle export-confirm-message', 'export-confirm', true]);
+    t.eq('subtitle counts all eight failed link documents', dialog.subtitle, '有 8 篇链接文档未内嵌。');
     t.eq('dialog keeps the explanatory message and offline-package suggestion', [dialog.message.includes('离线打开会缺失'), dialog.message.includes('也可改用导出离线包'), dialog.message.includes('仍要继续吗')], [true, true, true]);
-    t.eq('issue groups cover 404/403/500/418/timeout/network/no-content/not-directory in order', dialog.groups.map((group) => group.title), [
+    t.eq('issue groups cover 404/403/500/418/network/no-content/not-directory in order', dialog.groups.map((group) => group.title), [
       '文档不存在或已移动（2）',
       '没有访问权限（1）',
       '服务器暂时无法响应（1）',
       '链接暂时无法访问（1）',
-      '读取超时（1）',
       '网络连接失败（1）',
       '页面中没有可导出的正文（1）',
       '链接目标不是文档或目录（1）',
     ]);
     t.eq('404 group lists both distinct paths', dialog.groups[0].paths, ['/missing-a.md', '/missing-b.md']);
-    t.eq('not-directory group reports the normalized directory path', dialog.groups[7].paths, ['/plain/']);
+    t.eq('not-directory group reports the normalized directory path', dialog.groups[6].paths, ['/plain/']);
 
     const trap = [];
-    for (let index = 0; index < 12; index += 1) {
+    for (let index = 0; index < 11; index += 1) {
       await press(page, 'Tab');
       trap.push(await page.evaluate(`document.activeElement?.id || ''`));
     }
-    t.eq('Tab cycles through every focusable control in the dialog and wraps back to continue', trap, [
-      'export-confirm-continue',
+    t.eq('Tab from the dialog container cycles through every focusable control and wraps back to the first', trap, [
       'export-confirm-info-0',
       'export-confirm-info-1',
       'export-confirm-info-2',
@@ -206,10 +200,10 @@ async function issuesDialogAndCopy(t, ctx, server) {
       'export-confirm-info-4',
       'export-confirm-info-5',
       'export-confirm-info-6',
-      'export-confirm-info-7',
       'export-confirm-copy',
       'export-confirm-cancel',
       'export-confirm-continue',
+      'export-confirm-info-0',
     ]);
     t.eq('Tab trap never lands on background rows or links', trap.every((id) => id.startsWith('export-confirm-')), true);
     await page.evaluate(`document.getElementById('export-confirm-info-0')?.focus()`);
@@ -245,13 +239,12 @@ async function issuesDialogAndCopy(t, ctx, server) {
       feedback.includes('诊断信息：HTTP 404'),
       feedback.includes('- /missing-a.md') && feedback.includes('- /missing-b.md'),
       feedback.includes('诊断信息：HTTP 403') && feedback.includes('诊断信息：HTTP 500') && feedback.includes('诊断信息：HTTP 418'),
-      feedback.includes('【读取超时】') && feedback.includes('等待超过 3 秒'),
       feedback.includes('【网络连接失败】'),
       feedback.includes('【页面中没有可导出的正文】'),
       feedback.includes('【链接目标不是文档或目录】'),
-      feedback.includes('未内嵌汇总：9 篇链接文档'),
+      feedback.includes('未内嵌汇总：8 篇链接文档'),
       feedback.includes('导出设置：导出资源上限 50 MB；导出最大页数 200；导出最大深度 16'),
-    ], [true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
+    ], [true, true, true, true, true, true, true, true, true, true, true, true, true]);
     t.eq('copy feedback returns to idle after its timer', await page.waitFor(`document.getElementById('export-confirm-copy')?.dataset.copyState === 'idle' && document.querySelector('#export-confirm-copy .copy-label')?.textContent === '复制反馈信息'`, 5000), true);
 
     await press(page, 'Escape');
@@ -424,7 +417,7 @@ async function failureAndCancelStates(t, ctx, server) {
     await startSingleExport(page);
     await waitForExportDialog(page, 12000);
     const dialog = await dialogSnapshot(page);
-    t.eq('single missing link dialog keeps one group and focuses cancel', [dialog.groups.map((group) => group.title), dialog.focus], [['文档不存在或已移动（1）'], 'export-confirm-cancel']);
+    t.eq('single missing link dialog keeps one group and focuses its container', [dialog.groups.map((group) => group.title), dialog.focus], [['文档不存在或已移动（1）'], 'export-confirm']);
     await click(page, '#export-confirm-copy');
     const failed = await page.waitFor(`document.getElementById('export-confirm-copy')?.dataset.copyState === 'failed' && document.querySelector('#export-confirm-copy .copy-label')?.textContent === '复制失败'`, 3000);
     const failedState = await page.evaluate(`(() => { const button = document.getElementById('export-confirm-copy'); return { label: button?.querySelector('.copy-label')?.textContent, aria: button?.getAttribute('aria-label'), icon: button?.querySelector('.icon')?.dataset.icon, toast: document.getElementById('mirador-toast')?.textContent }; })()`);
@@ -440,7 +433,7 @@ async function failureAndCancelStates(t, ctx, server) {
     await waitForExportDialog(page, 12000);
     await click(page, '#export-confirm-continue');
     await waitForDownload(page, 1, 12000);
-    t.eq('continuing the missing-link export downloads once and clears the dock', [await downloadMeta(page, 0).then((meta) => meta.name), await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2500), await page.evaluate(`document.getElementById('mirador-toast') === null`)], ['missing-only.html', true, true]);
+    t.eq('continuing the missing-link export downloads once and clears the export overlay', [await downloadMeta(page, 0).then((meta) => meta.name), await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2500), await page.evaluate(`document.getElementById('mirador-toast') === null`)], ['missing-only.html', true, true]);
   });
 }
 

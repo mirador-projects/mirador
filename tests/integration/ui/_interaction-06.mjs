@@ -330,15 +330,15 @@ export async function run(t, ctx) {
       await click(page, '.island-more .more-btn');
       await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === false`, 1500);
       await click(page, '.island-more .more-panel #export-png');
-      // Snapshot the dock position, panel state and progress text together: under
+      // Snapshot the overlay, panel state and progress text together: under
       // load the overlay can exist for a frame before its message renders.
       let pngState = null;
       for (let attempt = 0; attempt < 100 && pngState === null; attempt += 1) {
-        const current = await page.evaluate(`({ hidden: document.querySelector('.island-more .more-panel')?.hidden, message: document.querySelector('.loading-message')?.textContent || '', dock: document.querySelector('.loading-overlay')?.dataset.dock || '' })`);
-        if (current.dock === 'bottom' && current.message.includes('正在导出')) pngState = current;
+        const current = await page.evaluate(`({ hidden: document.querySelector('.island-more .more-panel')?.hidden, message: document.querySelector('.loading-message')?.textContent || '', dock: document.querySelector('.loading-overlay')?.dataset.dock || '', overlay: document.querySelector('.loading-overlay') !== null })`);
+        if (current.overlay && !current.dock && current.message.includes('正在导出')) pngState = current;
         else await sleep(20);
       }
-      t.eq('export-png starts the docked export card without closing the more menu', [Boolean(pngState), pngState?.hidden, pngState?.dock, Boolean(pngState?.message.includes('正在导出'))], [true, false, 'bottom', true]);
+      t.eq('export-png starts the centered export overlay without closing the more menu', [Boolean(pngState), pngState?.hidden, pngState?.dock, Boolean(pngState?.message.includes('正在导出'))], [true, false, '', true]);
       await page.waitFor(`document.querySelector('.loading-overlay') === null`, 8000);
       await press(page, 'Escape');
       t.eq('Escape closes the more menu left open by export-png', await page.waitFor(`document.querySelector('.island-more .more-panel')?.hidden === true`, 2000), true);

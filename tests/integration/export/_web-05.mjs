@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { withServer, fetchText } from '../../support/harness.mjs';
+import { assertOfflineServerCancel } from '../_server-cancel.mjs';
 import {
   click,
   installDownloadCapture,
@@ -223,27 +224,49 @@ async function offlineBrowserFlow(t, ctx, server) {
     await page.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 5000);
     await installDownloadCapture(page);
     let held = null;
+    let hold = true;
     await page.send('Fetch.enable', { patterns: [{ urlPattern: '*prepare=1*', requestStage: 'Request' }] });
-    page.cdp.on('Fetch.requestPaused', (params) => { if (!held) held = params.requestId; });
+    page.cdp.on('Fetch.requestPaused', (params) => {
+      if (hold && !held) { held = params.requestId; return; }
+      page.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
+    });
     await startOfflineExport(page);
     const indeterminate = await page.waitFor(`(() => {
       const overlay = document.querySelector('.loading-overlay');
       const bar = overlay?.querySelector('.loading-progress');
-      return Boolean(overlay && overlay.dataset.dock === 'bottom' && overlay.querySelector('.loading-stage')?.dataset.scene === 'export'
+      return Boolean(overlay && !overlay.dataset.dock && overlay.querySelector('.loading-cancel')?.textContent === '取消'
+        && overlay.querySelector('.loading-stage')?.dataset.scene === 'export'
         && overlay.querySelector('.loading-message')?.textContent === '正在导出…'
         && overlay.querySelector('.loading-detail')?.textContent === '生成离线包'
         && bar?.classList.contains('is-indeterminate') && bar.getAttribute('aria-valuenow') === null
         && bar.getAttribute('aria-valuetext') === '生成离线包');
     })()`, 4000);
+    // Let the card enter animation settle before measuring its centered box.
+    await new Promise((resolve) => setTimeout(resolve, 250));
     const busy = await page.evaluate(`({
       animation: getComputedStyle(document.querySelector('.loading-progress.is-indeterminate .loading-progress-fill')).animationName,
       buttons: ['export-png','export-pdf','export-html'].map((id) => document.getElementById(id).disabled),
       menuHidden: document.getElementById('export-menu').hidden,
+      cancelFocused: document.activeElement?.classList.contains('loading-cancel') === true,
+      centered: (() => { const card = document.querySelector('.loading-overlay .loading-card'); const rect = card?.getBoundingClientRect(); return Boolean(rect && Math.abs(rect.left + rect.width / 2 - innerWidth / 2) <= 2 && Math.abs(rect.top + rect.height / 2 - innerHeight / 2) <= 2); })(),
     })`);
-    t.eq('offline export shows an animated indeterminate dock with disabled buttons', [indeterminate, busy.animation !== 'none', busy.buttons, busy.menuHidden], [true, true, [true, true, true], true]);
+    t.eq('offline export shows an animated indeterminate centered overlay with a cancel button and disabled export buttons', [indeterminate, busy.animation !== 'none', busy.centered, busy.cancelFocused, busy.buttons, busy.menuHidden], [true, true, true, false, [true, true, true], true]);
     t.eq('prepare request is held while the browser shows progress', await waitUntil(() => held !== null, 3000), true);
+    await click(page, '.loading-cancel');
+    t.eq('cancelling offline prepare removes the overlay and restores buttons without downloading or toasting', [
+      await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000),
+      await page.evaluate(`window.__anchorDownloads.length`),
+      await page.evaluate(`document.getElementById('mirador-toast') === null`),
+      await page.evaluate(`['export-png','export-pdf','export-html'].every((id) => document.getElementById(id).disabled === false)`),
+    ], [true, 0, true, true]);
+    if (held) await page.send('Fetch.failRequest', { requestId: held, errorReason: 'Failed' }).catch(() => {});
+    held = null;
+    await startOfflineExport(page);
+    t.eq('retrying offline export shows the centered cancelable overlay again', await page.waitFor(`Boolean(document.querySelector('.loading-overlay') && !document.querySelector('.loading-overlay').dataset.dock && document.querySelector('.loading-cancel'))`, 4000), true);
+    t.eq('retried prepare request is held', await waitUntil(() => held !== null, 3000), true);
     await page.send('Fetch.continueRequest', { requestId: held });
     await page.send('Fetch.disable');
+    hold = false;
     held = null;
     await waitForAnchorDownload(page, 1, 15000);
     const anchor = await page.evaluate(`window.__anchorDownloads[0]`);
@@ -399,4 +422,5 @@ export async function run(t, ctx) {
     await clientConfirmAndError(t, ctx, server);
   });
   await entryAndLimits(t, ctx);
+  await assertOfflineServerCancel(t, ctx);
 }

@@ -1,11 +1,3 @@
-import { requestControl } from './utils';
-
-/**
- * Client-side entry points for the one-shot formatter.
- *
- * Both the worker and the server return a structured result so the source
- * island can show a product-language failure dialog instead of a bare null.
- */
 export interface FormatFailureInfo {
   kind: string;
   message: string;
@@ -14,13 +6,18 @@ export interface FormatFailureInfo {
 
 export type FormatAttempt =
   | { ok: true; text: string }
-  | { ok: false; failure: FormatFailureInfo };
+  | { ok: false; failure: FormatFailureInfo }
+  | { ok: false; cancelled: true };
 
-const WORKER_TIMEOUT: FormatFailureInfo = {
-  kind: 'timeout',
-  message: '格式化超时，浏览器内的格式化器没有在限定时间内完成。',
-  hint: '文件可能过大，或语法较复杂。',
-};
+/**
+ * Client-side entry points for the one-shot formatter.
+ *
+ * Both the worker and the server return a structured result so the source
+ * island can show a product-language failure dialog instead of a bare null.
+ * Cancelling through the caller's AbortSignal drops the worker or aborts the
+ * server request and resolves with `{ ok: false, cancelled: true }` so the
+ * page silently restores the original source.
+ */
 
 const WORKER_UNAVAILABLE: FormatFailureInfo = {
   kind: 'unavailable',
@@ -40,9 +37,6 @@ const SERVER_FAILURE: FormatFailureInfo = {
   hint: '可在设置页检查工具配置。',
 };
 
-const FORMAT_TIMEOUT = 5000;
-const SERVER_FORMAT_TIMEOUT = 8000;
-
 const FORMAT_WORKERS: Record<string, string> = {
   core: 'formatworker-core.js',
   java: 'formatworker-java.js',
@@ -59,9 +53,13 @@ export function formatInWorker(
   code: string,
   parser: string,
   worker = 'core',
-  timeout = FORMAT_TIMEOUT,
+  signal?: AbortSignal,
 ): Promise<FormatAttempt> {
   return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve({ ok: false, cancelled: true });
+      return;
+    }
     const url = formatWorkerUrl(worker);
     if (!url || typeof Worker === 'undefined') {
       resolve({ ok: false, failure: WORKER_UNAVAILABLE });
@@ -75,17 +73,20 @@ export function formatInWorker(
       return;
     }
     let settled = false;
-    const finish = (result: FormatAttempt): void => {
+    function cleanup(): void {
+      signal?.removeEventListener('abort', onAbort);
+    }
+    function finish(result: FormatAttempt): void {
       if (settled) return;
       settled = true;
-      window.clearTimeout(timer);
+      cleanup();
       workerInstance.terminate();
       resolve(result);
-    };
-    const timer = window.setTimeout(
-      () => finish({ ok: false, failure: WORKER_TIMEOUT }),
-      timeout,
-    );
+    }
+    function onAbort(): void {
+      finish({ ok: false, cancelled: true });
+    }
+    signal?.addEventListener('abort', onAbort, { once: true });
     workerInstance.onmessage = (event: MessageEvent) => {
       const data = event.data || {};
       if (typeof data.formatted === 'string') {
@@ -119,24 +120,21 @@ export async function formatOnServer(
   code: string,
   provider: string,
   filename: string,
-  timeout = SERVER_FORMAT_TIMEOUT,
+  signal?: AbortSignal,
 ): Promise<FormatAttempt> {
-  const request = requestControl({ timeoutMs: timeout });
   try {
     const response = await fetch('/_format?__mirador=format', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       body: JSON.stringify({ provider, filename, content: code }),
-      signal: request.signal,
+      signal,
     });
     if (response.ok) return { ok: true, text: await response.text() };
     return { ok: false, failure: parseFailurePayload(await response.text()) };
   } catch (error) {
-    // requestControl aborts with AbortError on timeout; keep the AbortError
-    // mapping as a safety net for any externally aborted request.
-    if (request.timedOut() || (error instanceof DOMException && error.name === 'AbortError')) {
-      return { ok: false, failure: WORKER_TIMEOUT };
+    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) {
+      return { ok: false, cancelled: true };
     }
     return {
       ok: false,
@@ -146,7 +144,5 @@ export async function formatOnServer(
         hint: '请稍后重试。',
       },
     };
-  } finally {
-    request.cancel();
   }
 }

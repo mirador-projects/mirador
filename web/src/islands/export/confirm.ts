@@ -68,10 +68,6 @@ function buildExportLinkIssueGroups(
         reason = '导出时无法读取该链接指向的文档。';
         advice = '请稍后重试；若问题持续，可将此信息反馈给站点管理员。';
       }
-    } else if (issue.reason === 'timeout') {
-      label = '读取超时';
-      reason = '读取该链接文档时等待超过 3 秒，已跳过该文档。';
-      advice = '请刷新页面后重试，或改用导出离线包。';
     } else if (issue.reason === 'network') {
       label = '网络连接失败';
       reason = '导出时未能连接到服务器。';
@@ -195,6 +191,7 @@ export function confirmPartialExport(
     overlay.className = 'export-confirm-overlay';
     const dialog = document.createElement('div');
     dialog.className = 'export-confirm';
+    dialog.id = 'export-confirm';
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
     dialog.setAttribute('aria-labelledby', 'export-confirm-title');
@@ -324,7 +321,137 @@ export function confirmPartialExport(
       id: 'export-confirm',
       overlay,
       dialog,
-      initialFocus: cancel,
+      initialFocus: dialog,
+      returnFocus,
+      onDismiss: () => close(false),
+    });
+  });
+}
+
+/** Confirm continuing a PNG export when some images failed to load. */
+export function confirmMissingImages(
+  images: string[],
+  returnFocus: HTMLElement | null,
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'export-confirm-overlay';
+    const dialog = document.createElement('div');
+    dialog.className = 'export-confirm has-details';
+    dialog.id = 'export-confirm';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'export-confirm-title');
+    dialog.setAttribute('aria-describedby', 'export-confirm-subtitle export-confirm-message');
+    const head = document.createElement('div');
+    head.className = 'export-confirm-head';
+    const icon = document.createElement('span');
+    icon.className = 'export-confirm-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    const iconGlyph = document.createElement('span');
+    iconGlyph.className = 'icon material-symbols-rounded';
+    iconGlyph.setAttribute('data-icon', 'error');
+    icon.appendChild(iconGlyph);
+    const heading = document.createElement('div');
+    heading.className = 'export-confirm-heading';
+    const title = document.createElement('h2');
+    title.className = 'export-confirm-title';
+    title.id = 'export-confirm-title';
+    title.textContent = '部分图片未能加载';
+    const subtitle = document.createElement('p');
+    subtitle.className = 'export-confirm-desc';
+    subtitle.id = 'export-confirm-subtitle';
+    subtitle.textContent = `有 ${images.length} 张图片未能加载，导出后将不会显示。`;
+    heading.append(title, subtitle);
+    head.append(icon, heading);
+    const text = document.createElement('p');
+    text.className = 'export-confirm-message';
+    text.id = 'export-confirm-message';
+    text.textContent = '继续导出会缺少这些图片，仍要导出吗？';
+    const details = document.createElement('div');
+    details.className = 'export-confirm-groups';
+    details.id = 'export-confirm-groups';
+    const section = document.createElement('section');
+    section.className = 'export-confirm-group';
+    const groupHead = document.createElement('div');
+    groupHead.className = 'export-confirm-group-head';
+    const groupTitle = document.createElement('h3');
+    groupTitle.className = 'export-confirm-group-title';
+    groupTitle.textContent = `未能加载的图片（${images.length}）`;
+    const info = document.createElement('span');
+    info.className = 'settings-help export-confirm-info';
+    info.id = 'export-confirm-info-0';
+    info.tabIndex = 0;
+    info.setAttribute('role', 'note');
+    info.setAttribute('aria-label', '未能加载的图片：查看原因与建议');
+    info.appendChild(createInfoGlyph());
+    groupHead.append(groupTitle, info);
+    const list = document.createElement('ul');
+    list.className = 'export-confirm-paths';
+    for (const path of images) {
+      const item = document.createElement('li');
+      item.textContent = path;
+      list.appendChild(item);
+    }
+    section.append(groupHead, list);
+    details.appendChild(section);
+    const actions = document.createElement('div');
+    actions.className = 'export-confirm-actions';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'action';
+    cancel.id = 'export-confirm-cancel';
+    cancel.textContent = '取消';
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.className = 'action primary';
+    confirm.id = 'export-confirm-continue';
+    confirm.textContent = '继续导出';
+    actions.append(cancel, confirm);
+    dialog.append(head, text, details, actions);
+    overlay.appendChild(dialog);
+    const infoHandle = bindHelpTip(
+      info,
+      '原因：导出时无法读取这些图片。\n建议：请检查图片地址是否可以访问；继续导出将接受缺图。',
+      {
+        onOpen: (host, tip) => {
+          const rect = host.getBoundingClientRect();
+          const width = tip.offsetWidth;
+          const height = tip.offsetHeight;
+          let left = rect.left - 8;
+          if (left + width > window.innerWidth - 8) left = window.innerWidth - width - 8;
+          if (left < 8) left = 8;
+          let top = rect.bottom + 8;
+          if (top + height > window.innerHeight - 8) top = rect.top - height - 8;
+          if (top < 8) top = 8;
+          tip.style.left = `${Math.round(left)}px`;
+          tip.style.top = `${Math.round(top)}px`;
+        },
+      },
+    );
+    const closeOpenInfo = (): void => infoHandle.close();
+    window.addEventListener('scroll', closeOpenInfo, true);
+    window.addEventListener('resize', closeOpenInfo);
+    let modal: ModalHandle | null = null;
+    const close = (result: boolean): void => {
+      activeExportConfirm.delete(dismiss);
+      window.removeEventListener('scroll', closeOpenInfo, true);
+      window.removeEventListener('resize', closeOpenInfo);
+      infoHandle.dispose();
+      overlay.remove();
+      modal?.close();
+      resolve(result);
+    };
+    const dismiss = (): void => close(false);
+    activeExportConfirm.add(dismiss);
+    cancel.addEventListener('click', () => close(false));
+    confirm.addEventListener('click', () => close(true));
+    document.body.appendChild(overlay);
+    modal = openModal({
+      id: 'export-confirm',
+      overlay,
+      dialog,
+      initialFocus: dialog,
       returnFocus,
       onDismiss: () => close(false),
     });

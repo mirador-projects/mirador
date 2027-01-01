@@ -2,6 +2,7 @@
 import { chmod, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withServer, sleep } from '../../support/harness.mjs';
+import { assertNavServerCancel } from '../_server-cancel.mjs';
 import {
   realClick,
   realClickAt,
@@ -481,4 +482,7 @@ export async function runBrw08(t, ctx) {
   } finally {
     await chmod(join(root, 'alpha'), 0o755).catch(() => {});
   }
+  // Aborting /_nav (leaving/refreshing) must stop the server-side blocking tree
+  // build too, not let it run to completion in the background.
+  await assertNavServerCancel(t, ctx);
 }
