@@ -151,7 +151,7 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - 报告：[`reports/2026-12-28-nav-default-collapsed.md`](reports/2026-12-28-nav-default-collapsed.md)
 - 证据：[`evidence/2026-12-28/nav-default-collapsed/`](evidence/2026-12-28/nav-default-collapsed/)（开发前原型、实现后截图）
 
-2026-12-28 移除配置迁移脚本 + `--from` 多根覆盖本地实例验证（删除 `scripts/migrate-roots.mjs`；旧顶层 `root` 仍启动失败，文案改为提示手动把 `settings.toml` 的 `root` 改为 `[roots]` 表；RUN-11 删除迁移脚本场景并同步 RUN-02/04、SET-01、README、architecture、功能目录；本地以 `--from demo --root 项目/文档/测试` 启动 `multi`，并临时验证多根源→`--from`→新三根覆盖）：
+2026-12-28 移除配置迁移脚本 + `--from` 多根覆盖本地实例验证（删除 `scripts/migrate-roots.mjs`；旧顶层 `root` 仍启动失败，文案改为提示手动把 `settings.toml` 的 `root` 改为 `[roots]` 表；RUN-11 删除迁移脚本场景并同步 RUN-02/04、SET-01、README、architecture、功能目录；本地以 `--from demo --root 项目/文档/测试` 启动 `multi`，并临时验证多根源→`--from`→新三根覆盖）： <!-- repowise-drift-ignore -->
 
 - 报告：[`reports/2026-12-28-remove-migration-script.md`](reports/2026-12-28-remove-migration-script.md)
 - 证据：[`evidence/2026-12-28/remove-migration-script/`](evidence/2026-12-28/remove-migration-script/)（本地多根实例截图与真实验证输出）

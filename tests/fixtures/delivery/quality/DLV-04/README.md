@@ -4,8 +4,8 @@
 
 ## 覆盖分支
 
-- 真实运行 typecheck、`cargo fmt --check`、功能追踪、文档链接、代码规模门禁。
-- clippy、`cargo audit`、`cargo deny`、产物冒烟在 run-all/CI 中的接线与配置检查。
+- 真实运行 typecheck、`cargo fmt --check`、功能追踪、文档链接、文档引用漂移、代码规模门禁。
+- clippy、`cargo audit`、`cargo deny`、产物冒烟在 run-all/CI 中的接线与配置检查；文档引用漂移门禁在 run-all 与 CI（Linux/docs）中的接线。
 - `tests/run-all.sh` 固定日志：默认写入 `.logs/run-all.log`，支持 `MIRADOR_RUN_ALL_LOG` 覆盖；`.gitignore` 排除 `/.logs/`，证据目录不写入日志。
 - 旧文档/旧测试路径不再被 run-all、CI 或门禁脚本引用。
 

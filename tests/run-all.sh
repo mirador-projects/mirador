@@ -59,6 +59,9 @@ node tests/support/harness-selftest.mjs
 section "doc links"
 node tests/check-doc-links.mjs
 
+section "doc drift"
+node tests/check-doc-drift.mjs
+
 section "css baseline"
 node tests/check-css-baseline.mjs
 

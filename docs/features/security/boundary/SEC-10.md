@@ -59,7 +59,7 @@ integration: tests/integration/security/boundary.mjs
 | 页面 API 根 payload | `/文档/`、`/文档/sub/`、`/文档/doc.md` + `X-Mirador-Page` | `kind:"page"`；`rootName/rootPrefix/rootHome/multiRoot/navApi` 正确且无 `homeHref`；`rel/currentPath` 相对；`body` 链接带前缀 | 单元 + 集成 |
 | 页面 API 重定向 | `/文档`、`/文档?x=1` + `X-Mirador-Page` | `{kind:"redirect",status:301,location:"/文档/..."}` | 单元 + 集成 |
 | 缓存隔离 | 同一物理目录挂 `文档` 与 `副本`；各自请求 `doc.md`/`README.md` | 各自 HTML 链接前缀为当前根；交替请求不串；原始 HTML 不重写 | 单元 + 集成 |
-| Markdown 映射 | `[root](/doc.md)`、`[rel](sub/child.md)`、`[home](/)`、图片 `![]()`；原始 `<img src>`/`<script>` | 前四者映射 `/<root>/...`；原始 HTML 原样保留、脚本无 nonce 且不执行改写 | 单元 + 集成 |
+| Markdown 映射 | `[root](/doc.md)`、`[rel](sub/child.md)`、`[home](/)`、图片 `![]()`；原始 `<img src>`/`<script>` | 前四者映射 `/<root>/...`；原始 HTML 原样保留、脚本无 nonce 且不执行改写 <!-- repowise-drift-ignore --> | 单元 + 集成 |
 | folder zip token | 根 A `?download=zip&prepare=1` → token；根 B 同 `rel` 使用 → 根 A 使用 → 复用 | B 410 且不消耗；A 200 `application/zip`；复用 410 | 单元 + 集成 |
 | offline token | 根 A `?__mirador=offline&prepare=1` → token；根 B 同 `rel` → 根 A → 复用 | B 410；A 200 `application/zip`；复用 410 | 单元 + 集成 |
 | 归档授权隔离 | 同一物理 `encrypted.zip` 挂根 A/B；A 解锁 → A 目录/条目可读 → B 同路径 | A `status:"ready"`/列出条目/Referer 读取；B 仍弹窗且无条目/正文；A Cookie 可复用 | 单元 + 集成 |

@@ -57,7 +57,7 @@ integration: tests/integration/browse/nav.mjs
 - 夹具：[`tests/fixtures/browse/nav/BRW-07/README.md`](../../../../tests/fixtures/browse/nav/BRW-07/README.md)（`.DS_Store`、隐藏目录、归档、symlink、权限目录在临时副本生成）。
 - 单元测试：`tests/unit_browse.rs::nav::brw_07_nav_payload_security`，覆盖 payload/预载/排序/默认全显示（隐藏目录、`node_modules`、`.DS_Store`）/链接与特殊文件作为 file 节点/隐藏目录懒加载/脊柱/安全拒绝/403 防御/partial/500/媒体节点与场景映射（含全部格式化器关闭时不变）/真实路径优先。
 - 集成测试：`tests/integration/browse/nav.mjs` 的 `BRW-07`（`browser:false`），真实二进制 HTTP 验证 JSON、节点字段（含 `media`）、默认全显示（隐藏目录/`node_modules`/`.DS_Store`/符号链接与特殊文件为 file 节点）、隐藏目录懒加载、active 脊柱、安全拒绝、真实文件优先与 partial/500。
-- 实现入口：[`src/server/nav.rs`](../../../../src/server/nav.rs)（`nav`、`nav_payload`、`nav_dir_payload`、`nav_children`、`read_nav_entries`、`nav_path_parts`、`nav_active_spine`、`nav_file_kind`、`nav_link_scene`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)、[`src/server/page.rs`](../../../../src/server/page.rs)（`root_display_name`）。
+- 实现入口：[`src/server/nav.rs`](../../../../src/server/nav.rs)（`nav`、`nav_payload`、`nav_dir_payload`、`nav_children`、`read_nav_entries`、`nav_path_parts`、`nav_active_spine`、`nav_file_kind`、`nav_link_scene`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_crumbs`，根名用 `root.display_name`）。
 
 ## 已知边界
 

@@ -1,217 +1,275 @@
 #!/usr/bin/env node
-// 查询本地架构关系库：功能点 ↔ 规范/夹具/单元/集成 ↔ 源文件/符号/引用/文件依赖。
+// 查询轻量功能映射（.arch-index/features.json）：
+//   feature <ID|关键词>  → 规范/夹具/单元/集成四件套 + 规范正文提及的源文件
+//   source <path>        → 反查相关功能点与四件套（impact 为别名）
 // 用法：node tools/arch-index/query.mjs <command> [args] [--json] [--limit N]
-import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
 
 process.on('warning', () => {});
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const DB = join(ROOT, '.cocoindex_code/architecture/architecture.db');
+const INDEX = join(ROOT, '.arch-index/features.json');
 const rawArgs = process.argv.slice(2);
 const json = rawArgs.includes('--json');
 let limit = 20;
 const args = [];
-for (let i = 0; i < rawArgs.length; i++) {
-  if (rawArgs[i] === '--json') continue;
-  if (rawArgs[i] === '--limit') { limit = Number(rawArgs[++i]) || limit; continue; }
-  args.push(rawArgs[i]);
+for (let i = 0; i < rawArgs.length; i += 1) {
+  const arg = rawArgs[i];
+  if (arg === '--json') continue;
+  if (arg === '--limit') { limit = Number(rawArgs[++i]) || limit; continue; }
+  if (arg.startsWith('--limit=')) { limit = Number(arg.slice('--limit='.length)) || limit; continue; }
+  args.push(arg);
 }
-const [cmd = 'help', ...p] = args;
-const norm = (s) => String(s || '').replace(/^\.\//, '').replace(/\\/g, '/').replace(/\/+$/, '');
+const [cmd = 'help', ...rest] = args;
 
-function fail(msg) { console.error(`error: ${msg}`); process.exit(2); }
-if (!existsSync(DB)) fail(`未找到 ${DB}；先运行 node tools/arch-index/build.mjs`);
-const db = new DatabaseSync(DB, { readOnly: true });
-const all = (sql, ...params) => db.prepare(sql).all(...params);
-const get = (sql, ...params) => db.prepare(sql).get(...params);
-function out(data) { if (json) { console.log(JSON.stringify(data, null, 2)); return true; } return false; }
+function fail(message) {
+  console.error(`error: ${message}`);
+  process.exit(2);
+}
+function loadIndex() {
+  if (!existsSync(INDEX)) fail('未找到 .arch-index/features.json；先运行 node tools/arch-index/build.mjs');
+  return JSON.parse(readFileSync(INDEX, 'utf8'));
+}
+function normPath(input) {
+  let value = String(input || '').trim().replace(/\\/g, '/');
+  if (isAbsolute(value)) {
+    const rel = relative(ROOT, value).split(sep).join('/');
+    if (!rel.startsWith('..')) value = rel;
+  }
+  return value.replace(/^\.\//, '').replace(/\/+$/, '');
+}
+function prefixMatch(path, query) {
+  if (path === query) return false;
+  if (!path.startsWith(query)) return false;
+  const next = path[query.length];
+  return next === '/' || next === '.';
+}
 function table(rows, cols) {
   if (!rows.length) { console.log('(无)'); return; }
-  const widths = cols.map((c) => Math.max(c.length, ...rows.map((r) => String(r[c] ?? '').length)));
-  console.log(cols.map((c, i) => c.padEnd(widths[i])).join('  '));
-  console.log(cols.map((c, i) => '-'.repeat(widths[i])).join('  '));
-  for (const r of rows) console.log(cols.map((c, i) => String(r[c] ?? '').padEnd(widths[i])).join('  '));
-}
-const featureById = (id) => get('SELECT * FROM features WHERE id = ?', id);
-const featureBrief = (id) => { const f = featureById(id); return f ? { id: f.id, title: f.title, category: f.category, spec: f.spec, fixture: f.fixture, unit_source: f.unit_source, integration: f.integration } : { id }; };
-function featuresByArtifactPath(path) { return all('SELECT DISTINCT f.id, f.title, a.kind, a.path FROM artifacts a JOIN features f ON f.id=a.feature_id WHERE a.path = ? ORDER BY f.id, a.kind', path); }
-function featuresByMention(path, prefix = false) { return all('SELECT DISTINCT f.id, f.title, m.path FROM feature_mentions m JOIN features f ON f.id=m.feature_id WHERE ' + (prefix ? 'm.path LIKE ?' : 'm.path = ?') + ' ORDER BY f.id', prefix ? `${path}%` : path); }
-function featuresForFile(path) {
-  const map = new Map();
-  for (const r of featuresByArtifactPath(path)) map.set(r.id, { id: r.id, title: r.title, via: r.kind });
-  for (const r of featuresByMention(path)) if (!map.has(r.id)) map.set(r.id, { id: r.id, title: r.title, via: 'spec mention' });
-  const inbound = all('SELECT DISTINCT a.feature_id AS id, f.title, a.path AS via FROM file_edges e JOIN artifacts a ON a.path = e.src AND a.kind IN (\'unit_source\',\'integration\') JOIN features f ON f.id = a.feature_id WHERE e.dst = ? ORDER BY a.feature_id', path);
-  for (const r of inbound) if (!map.has(r.id)) map.set(r.id, { id: r.id, title: r.title, via: `test artifact ${r.via}` });
-  return [...map.values()];
+  const widths = cols.map((col) => Math.max(col.length, ...rows.map((row) => String(row[col] ?? '').length)));
+  console.log(cols.map((col, i) => col.padEnd(widths[i])).join('  '));
+  console.log(cols.map((col, i) => '-'.repeat(widths[i])).join('  '));
+  for (const row of rows) console.log(cols.map((col, i) => String(row[col] ?? '').padEnd(widths[i])).join('  '));
 }
 
-function showFeature(f) {
-  const arts = all('SELECT kind, path, is_dir, exists_flag FROM artifacts WHERE feature_id = ? ORDER BY kind', f.id);
-  const mentions = all('SELECT path FROM feature_mentions WHERE feature_id = ? ORDER BY path', f.id);
-  if (out({ feature: f, artifacts: arts, mentionedSourcePaths: mentions.map((m) => m.path) })) return;
-  console.log(`${f.id} — ${f.title}`);
-  console.log(`  分类: ${f.category}/${f.subcategory}  (${f.category_title} / ${f.subcategory_title})`);
-  console.log(`  规范: ${f.spec} (${f.spec_lines} 行)`);
-  console.log(`  夹具: ${f.fixture_root} (${f.fixture_root_files} 文件)  README: ${f.fixture_readme}`);
-  console.log(`  单元: ${f.unit_source}  mod ${f.unit_module}  (${f.unit_entry})`);
-  console.log(`  集成: ${f.integration}`);
+const ARTIFACT_LABEL = {
+  spec: '规范本身',
+  fixture_readme: '夹具 README',
+  fixture_root: '夹具 root',
+  unit_source: '单元测试',
+  integration: '集成场景',
+};
+
+function printFour(feature, indent = '  ') {
+  console.log(`${indent}规范: ${feature.spec} (${feature.specLines} 行)`);
+  console.log(`${indent}夹具: ${feature.fixture}/  (README.md + root/，${feature.fixtureRootFiles} 文件)`);
+  console.log(`${indent}单元: ${feature.unitSource}  mod ${feature.unitModule}  (${feature.unitEntry})`);
+  console.log(`${indent}集成: ${feature.integration}`);
+}
+
+function printFeatureFull(feature) {
+  console.log(`${feature.id} — ${feature.title}`);
+  console.log(`  分类: ${feature.category}/${feature.subcategory}  (${feature.categoryTitle} / ${feature.subcategoryTitle})`);
+  printFour(feature);
   console.log('  产物检查:');
-  for (const a of arts) console.log(`    ${a.exists_flag ? 'OK ' : 'MISS'}  ${a.kind.padEnd(14)} ${a.path}`);
-  if (mentions.length) console.log(`  规范提到的源文件/路径 (${mentions.length}): ${mentions.map((m) => m.path).join(', ')}`);
+  for (const artifact of feature.artifacts) {
+    console.log(`    ${artifact.exists ? 'OK  ' : 'MISS'}  ${artifact.kind.padEnd(14)} ${artifact.path}`);
+  }
+  const mentions = feature.mentionedSourcePaths || [];
+  if (mentions.length) console.log(`  规范提到的源文件/路径 (${mentions.length}): ${mentions.join(', ')}`);
 }
 
-function resolveFeature(q) {
-  let rows = all('SELECT * FROM features WHERE id = ?', q);
-  if (!rows.length) rows = all('SELECT * FROM features WHERE id LIKE ? OR title LIKE ? ORDER BY id', `%${q}%`, `%${q}%`);
-  return rows;
+function resolveFeature(features, query) {
+  const q = String(query || '').trim();
+  if (!q) fail('feature 需要功能点 ID 或关键词');
+  const exact = features.filter((feature) => feature.id === q || feature.id === q.toUpperCase());
+  if (exact.length) return exact;
+  const needle = q.toLowerCase();
+  return features.filter((feature) => feature.id.toLowerCase().includes(needle) || feature.title.toLowerCase().includes(needle));
 }
 
-function doFile(path) {
-  path = norm(path);
-  let f = get('SELECT * FROM files WHERE path = ?', path);
-  if (!f) {
-    const prefix = path.endsWith('/') ? path : path + '/';
-    const under = all('SELECT * FROM files WHERE path LIKE ? ORDER BY lines DESC', prefix + '%');
-    if (under.length) {
-      const symbols = all('SELECT COUNT(*) AS n FROM symbols WHERE file LIKE ?', prefix + '%')[0].n;
-      const feats = featuresByMention(path, true);
-      if (out({ directory: path, files: under, symbols, features: feats })) return;
-      console.log(`目录 ${path}: ${under.length} 文件, ${symbols} 符号`);
-      console.log('  主要文件:'); for (const x of under.slice(0, limit)) console.log(`    ${String(x.lines).padStart(5)} 行  ${x.area.padEnd(18)} ${x.path}`);
-      if (feats.length) console.log('  相关功能点: ' + feats.map((x) => `${x.id}(${x.path})`).join(' '));
-      return;
+function doFeature(features, query) {
+  const rows = resolveFeature(features, query);
+  if (!rows.length) fail(`未找到功能点: ${query}（可先运行 node tools/arch-index/query.mjs stats 看功能点列表）`);
+  const isId = /^[A-Z][A-Z0-9]*-\d+$/.test(String(query).trim().split(/\s+/)[0] || '');
+  const single = rows.length === 1 || isId;
+  const shown = single ? rows : rows.slice(0, limit);
+  if (json) {
+    if (single && rows.length === 1) {
+      const feature = rows[0];
+      console.log(JSON.stringify({ feature, artifacts: feature.artifacts, mentionedSourcePaths: feature.mentionedSourcePaths }, null, 2));
+    } else {
+      console.log(JSON.stringify(shown, null, 2));
     }
-    fail(`未找到文件/目录: ${path}`);
+    return;
   }
-  const syms = all('SELECT name, kind, line, refs, signature FROM symbols WHERE file = ? ORDER BY refs DESC, line LIMIT ?', path, limit);
-  const inbound = all('SELECT src, refs FROM file_edges WHERE dst = ? ORDER BY refs DESC LIMIT ?', path, limit);
-  const outbound = all('SELECT dst, refs FROM file_edges WHERE src = ? ORDER BY refs DESC LIMIT ?', path, limit);
-  const feats = featuresForFile(path);
-  if (out({ file: f, symbols: syms, inbound, outbound, features: feats })) return;
-  console.log(`${f.path}  [${f.language}, ${f.area}, ${f.lines} 行]`);
-  if (feats.length) console.log('相关功能点: ' + feats.map((x) => `${x.id}${x.via ? `(${x.via})` : ''}`).join(' '));
-  console.log(`\n定义符号 (Top ${syms.length}):`);
-  table(syms.map((s) => ({ line: s.line, name: s.name, refs: s.refs, signature: s.signature })), ['line', 'name', 'refs', 'signature']);
-  console.log(`\n被引用 (反向依赖 Top ${inbound.length}):`);
-  for (const e of inbound) { const fs = featuresForFile(e.src).map((x) => x.id).filter(Boolean); console.log(`  ${String(e.refs).padStart(4)}  ${e.src}${fs.length ? '  [' + [...new Set(fs)].join(',') + ']' : ''}`); }
-  console.log(`\n引用 (出向依赖 Top ${outbound.length}):`);
-  for (const e of outbound) console.log(`  ${String(e.refs).padStart(4)}  ${e.dst}`);
+  if (!single) {
+    table(shown.map((feature) => ({ id: feature.id, title: feature.title, category: feature.category, subcategory: feature.subcategory })), ['id', 'title', 'category', 'subcategory']);
+    if (rows.length > shown.length) console.log(`\n仅显示前 ${shown.length} 条（共 ${rows.length}；--limit N 调整）`);
+    console.log('\n用完整 ID 或更具体的关键词查看四件套。');
+    return;
+  }
+  for (const feature of rows) printFeatureFull(feature);
 }
 
-function doSymbol(name) {
-  let rows = all('SELECT s.*, (SELECT COUNT(*) FROM refs r WHERE r.symbol = s.symbol) AS ref_count FROM symbols s WHERE s.name = ? ORDER BY ref_count DESC LIMIT ?', name, limit);
-  if (!rows.length) rows = all('SELECT s.*, (SELECT COUNT(*) FROM refs r WHERE r.symbol = s.symbol) AS ref_count FROM symbols s WHERE s.name LIKE ? ORDER BY ref_count DESC LIMIT ?', `%${name}%`, limit);
-  if (!rows.length) fail(`未找到符号: ${name}`);
-  if (out(rows)) return;
-  for (const s of rows) {
-    console.log(`${s.name}  ${s.file}:${s.line}  [${s.lang}, refs=${s.ref_count}]  ${s.signature}`);
-    const refs = all('SELECT file, line FROM refs WHERE symbol = ? ORDER BY file, line LIMIT ?', s.symbol, limit);
-    for (const r of refs) console.log(`    ${r.file}:${r.line}`);
+function resolveSource(features, query) {
+  const exact = new Map();
+  const prefix = new Map();
+  const add = (map, feature, via) => {
+    if (!map.has(feature.id)) map.set(feature.id, { feature, via: [] });
+    const entry = map.get(feature.id);
+    if (!entry.via.includes(via)) entry.via.push(via);
+  };
+  for (const feature of features) {
+    let exactArtifact = false;
+    for (const artifact of feature.artifacts) {
+      if (artifact.path === query) {
+        add(exact, feature, `产物: ${ARTIFACT_LABEL[artifact.kind] || artifact.kind}`);
+        exactArtifact = true;
+      } else if (artifact.kind === 'fixture_root' && query.startsWith(`${artifact.path}/`)) {
+        add(exact, feature, '产物: 夹具 root 内文件');
+        exactArtifact = true;
+      } else if (!exactArtifact && prefixMatch(artifact.path, query)) {
+        add(prefix, feature, `产物: ${ARTIFACT_LABEL[artifact.kind] || artifact.kind}`);
+      }
+    }
+    for (const mention of feature.mentionedSourcePaths || []) {
+      if (mention === query) add(exact, feature, '规范正文提及');
+      else if (prefixMatch(mention, query)) add(prefix, feature, '规范正文提及');
+    }
   }
+  const map = exact.size ? exact : prefix;
+  const matches = features
+    .filter((feature) => map.has(feature.id))
+    .map((feature) => {
+      const entry = map.get(feature.id);
+      return {
+        id: feature.id,
+        title: feature.title,
+        category: feature.category,
+        categoryTitle: feature.categoryTitle,
+        subcategory: feature.subcategory,
+        subcategoryTitle: feature.subcategoryTitle,
+        via: entry.via,
+        spec: feature.spec,
+        specLines: feature.specLines,
+        fixture: feature.fixture,
+        fixtureReadme: feature.fixtureReadme,
+        fixtureRoot: feature.fixtureRoot,
+        fixtureRootFiles: feature.fixtureRootFiles,
+        unitEntry: feature.unitEntry,
+        unitModule: feature.unitModule,
+        unitSource: feature.unitSource,
+        integration: feature.integration,
+        artifacts: feature.artifacts,
+      };
+    });
+  return { mode: exact.size ? 'exact' : 'prefix', matches };
 }
 
-function doRefs(name) {
-  const syms = all('SELECT s.symbol, s.name, s.file, s.line, (SELECT COUNT(*) FROM refs r WHERE r.symbol = s.symbol) AS ref_count FROM symbols s WHERE s.name = ? ORDER BY ref_count DESC', name);
-  if (!syms.length) fail(`未找到符号: ${name}`);
-  if (out(syms.map((s) => ({ ...s, refs: all('SELECT file, line FROM refs WHERE symbol = ? ORDER BY file, line', s.symbol) })))) return;
-  for (const s of syms) {
-    console.log(`${s.name} @ ${s.file}:${s.line} (${s.ref_count} refs)`);
-    for (const r of all('SELECT file, line FROM refs WHERE symbol = ? ORDER BY file, line LIMIT ?', s.symbol, limit)) console.log(`  ${r.file}:${r.line}`);
+function doSource(features, rawQuery) {
+  const query = normPath(rawQuery);
+  if (!query) fail('source 需要文件或目录路径（相对仓库根）');
+  const { mode, matches } = resolveSource(features, query);
+  if (!matches.length) {
+    fail(`未在功能产物或规范正文提及中找到: ${query}\n提示: 路径相对仓库根；精确字面量先用 rg；功能点可先查 query.mjs stats。`);
   }
+  if (json) {
+    console.log(JSON.stringify({ source: query, mode, matches }, null, 2));
+    return;
+  }
+  console.log(`== 源文件反查: ${query} ==`);
+  console.log(`相关功能点: ${matches.length}（${mode === 'exact' ? '精确匹配' : '前缀匹配'}；依据: 规范正文提及 / 功能产物路径）`);
+  for (const match of matches) {
+    console.log('');
+    console.log(`${match.id} — ${match.title}  [${match.via.join('、')}]`);
+    printFour(match);
+  }
+  console.log('');
+  console.log('提示: 规范提及只是提示性线索（不解析符号/引用/依赖边）；代码影响面请结合 rg 与源码/测试核对。');
 }
 
-function doRdeps(path, tableName = 'rdeps') {
-  path = norm(path);
-  const rows = tableName === 'rdeps'
-    ? all('SELECT src AS file, refs FROM file_edges WHERE dst = ? ORDER BY refs DESC LIMIT ?', path, limit)
-    : all('SELECT dst AS file, refs FROM file_edges WHERE src = ? ORDER BY refs DESC LIMIT ?', path, limit);
-  if (out(rows)) return;
-  if (!rows.length) console.log('(无)');
-  for (const r of rows) {
-    const fs = tableName === 'rdeps' ? featuresForFile(r.file).map((x) => x.id) : [];
-    console.log(`${String(r.refs).padStart(4)}  ${r.file}${fs.length ? '  [' + [...new Set(fs)].join(',') + ']' : ''}`);
+function doArtifact(features, rawQuery) {
+  const query = normPath(rawQuery);
+  if (!query) fail('fixture/artifact 需要夹具或产物路径');
+  const rows = [];
+  for (const feature of features) {
+    for (const artifact of feature.artifacts) {
+      if (artifact.path === query || artifact.path.includes(query)) {
+        rows.push({ id: feature.id, title: feature.title, kind: artifact.kind, path: artifact.path, exists: artifact.exists });
+      }
+    }
   }
+  if (!rows.length) fail(`未找到相关夹具/产物: ${query}`);
+  if (json) { console.log(JSON.stringify(rows, null, 2)); return; }
+  table(rows, ['id', 'kind', 'path', 'exists', 'title']);
 }
 
-function doImpact(target) {
-  const path = norm(target);
-  const isFile = get('SELECT path FROM files WHERE path = ?', path) || existsSync(join(ROOT, path));
-  if (isFile) {
-    console.log(`== 影响面（文件）: ${path} ==`);
-    doFile(path);
+function doStats(index) {
+  const counts = index.counts || {};
+  const warnings = index.warnings || [];
+  if (json) {
+    console.log(JSON.stringify({ generatedAt: index.generatedAt, counts, warnings, outputDir: '.arch-index' }, null, 2));
+    return;
+  }
+  console.log(`生成时间: ${index.generatedAt}`);
+  console.log(`功能点: ${counts.features}（${counts.categories} 大类 / ${counts.subcategories} 小类）；产物记录: ${counts.artifacts}；规范提及: ${counts.featureMentions}`);
+  console.log('生成物: .arch-index/features.json, features.jsonl, ARCHITECTURE_INDEX.md');
+  if (warnings.length) {
+    console.log(`警告 (${warnings.length}):`);
+    for (const warning of warnings) console.log(`  - ${warning}`);
   } else {
-    console.log(`== 影响面（符号）: ${target} ==`);
-    doSymbol(target);
+    console.log('警告: 无');
   }
 }
 
-function doFixtureOrArtifact(q) {
-  const path = norm(q);
-  const rows = all('SELECT f.id, f.title, a.kind, a.path FROM artifacts a JOIN features f ON f.id = a.feature_id WHERE a.path = ? OR a.path LIKE ? ORDER BY f.id, a.kind', path, `%${path}%`);
-  if (!rows.length) fail(`未找到相关夹具/产物: ${q}`);
-  if (out(rows)) return;
-  table(rows, ['id', 'kind', 'path', 'title']);
-}
-
-function doStats() {
-  const meta = Object.fromEntries(all('SELECT key, value FROM meta').map((r) => [r.key, r.value]));
-  const counts = {};
-  for (const t of ['features', 'artifacts', 'files', 'symbols', 'refs', 'file_edges', 'feature_mentions']) counts[t] = get(`SELECT COUNT(*) AS n FROM ${t}`).n;
-  const byLang = all('SELECT lang, COUNT(*) AS symbols FROM symbols GROUP BY lang ORDER BY symbols DESC');
-  const byArea = all('SELECT area, COUNT(*) AS files, SUM(lines) AS lines FROM files GROUP BY area ORDER BY lines DESC LIMIT 20');
-  const warnings = JSON.parse(meta.warnings || '[]');
-  if (out({ meta, counts, byLang, byArea, warnings })) return;
-  console.log(`生成时间: ${meta.generated_at}`);
-  console.log(`SCIP: ${meta.scip_rust} | ${meta.scip_web}`);
-  console.log('计数: ' + Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(' '));
-  console.log('符号语言: ' + byLang.map((x) => `${x.lang}=${x.symbols}`).join(' '));
-  console.log('主要 area:'); for (const a of byArea) console.log(`  ${String(a.files).padStart(4)} 文件 ${String(a.lines).padStart(6)} 行  ${a.area}`);
-  if (warnings.length) console.log(`警告 (${warnings.length}):\n  ${warnings.join('\n  ')}`);
+function usage() {
+  console.log('用法: node tools/arch-index/query.mjs <command> [args] [--json] [--limit N]');
+  console.log('命令:');
+  console.log('  feature <ID|关键词>   功能点 → 规范/夹具/单元/集成四件套 + 规范正文提及的源文件');
+  console.log('  source <path>         源文件/目录 → 相关功能点与四件套（impact 为别名）');
+  console.log('  fixture|artifact <path>  按产物路径反查功能点');
+  console.log('  stats                 计数与警告');
+  console.log('  refresh               重新运行 build.mjs 后返回');
+  console.log('  help                  显示本帮助');
+  console.log('例: node tools/arch-index/query.mjs feature BRW-10');
+  console.log('    node tools/arch-index/query.mjs source src/server/search.rs');
 }
 
 switch (cmd) {
   case 'help':
   case '--help':
-    console.log('用法: query.mjs <command> [args] [--json] [--limit N]');
-    console.log('用法: node tools/arch-index/query.mjs <command> [args] [--json] [--limit N]');
-    console.log('命令: stats | feature <ID/文本> | fixture|artifact <path> | file <path|dir> | impact <path|symbol> | symbol <name> | refs <name> | symbols <file> | rdeps <path> | deps <path> | sql "<SELECT...>" | refresh');
+  case '-h':
+    usage();
     break;
-  case 'stats': doStats(); break;
-  case 'refresh': execFileSync(process.execPath, [join(ROOT, 'tools/arch-index/build.mjs')], { cwd: ROOT, stdio: 'inherit' }); break;
+  case 'refresh': {
+    const result = spawnSync(process.execPath, [join(ROOT, 'tools/arch-index/build.mjs')], { cwd: ROOT, stdio: 'inherit' });
+    if (result.status !== 0) process.exit(result.status ?? 1);
+    break;
+  }
+  case 'stats':
+    doStats(loadIndex());
+    break;
   case 'feature': {
-    const rows = resolveFeature(p.join(' '));
-    if (!rows.length) fail(`未找到功能点: ${p.join(' ')}`);
-    if (rows.length > 1 && !p[0]?.match(/^[A-Z][A-Z0-9]*-\d+$/)) { if (out(rows)) break; table(rows, ['id', 'title', 'category', 'subcategory']); break; }
-    if (out(rows)) { for (const r of rows) { const arts = all('SELECT kind, path, is_dir, exists_flag FROM artifacts WHERE feature_id = ? ORDER BY kind', r.id); r.artifacts = arts; r.mentionedSourcePaths = all('SELECT path FROM feature_mentions WHERE feature_id = ? ORDER BY path', r.id).map((m) => m.path); } }
-    else showFeature(rows[0]);
+    const index = loadIndex();
+    doFeature(index.features, rest.join(' '));
+    break;
+  }
+  case 'source':
+  case 'impact': {
+    const index = loadIndex();
+    doSource(index.features, rest.join(' '));
     break;
   }
   case 'fixture':
-  case 'artifact': doFixtureOrArtifact(p.join(' ')); break;
-  case 'file': doFile(p.join(' ')); break;
-  case 'impact': doImpact(p.join(' ')); break;
-  case 'symbol': doSymbol(p.join(' ')); break;
-  case 'refs': doRefs(p.join(' ')); break;
-  case 'symbols': {
-    const path = norm(p.join(' '));
-    const rows = all('SELECT line, name, kind, refs, signature FROM symbols WHERE file = ? ORDER BY line', path);
-    if (out(rows)) break; if (!rows.length) fail(`文件中没有符号: ${path}`); table(rows, ['line', 'name', 'kind', 'refs', 'signature']); break;
-  }
-  case 'rdeps': doRdeps(p.join(' '), 'rdeps'); break;
-  case 'deps': doRdeps(p.join(' '), 'deps'); break;
-  case 'sql': {
-    const q = p.join(' ').trim();
-    if (!/^(select|with|pragma|explain)\b/i.test(q)) fail('sql 只允许只读 SELECT/WITH/PRAGMA/EXPLAIN');
-    const rows = all(q);
-    if (out(rows)) break;
-    if (!rows.length) { console.log('(无)'); break; }
-    const cols = Object.keys(rows[0]); console.log(cols.join('\t')); for (const r of rows) console.log(cols.map((c) => String(r[c] ?? '')).join('\t'));
+  case 'artifact': {
+    const index = loadIndex();
+    doArtifact(index.features, rest.join(' '));
     break;
   }
-  default: fail(`未知命令 ${cmd}；运行 help`);
+  default:
+    fail(`未知命令 ${cmd}；运行 node tools/arch-index/query.mjs help`);
 }
-db.close();

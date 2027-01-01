@@ -75,6 +75,14 @@ jobs:
         run: npm run typecheck
       - name: Documentation links
         run: node tests/check-doc-links.mjs
+      - name: Install Repowise (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          "$HOME/.local/bin/uv" tool install --python 3.12 repowise==0.66.0
+      - name: Documentation drift (Linux)
+        if: runner.os == 'Linux'
+        run: node tests/check-doc-drift.mjs
       - name: CSS baseline
         run: node tests/check-css-baseline.mjs
       - name: JS baseline
@@ -222,6 +230,12 @@ jobs:
           node-version-file: .node-version
       - name: Check documentation links
         run: node tests/check-doc-links.mjs
+      - name: Install Repowise
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          "$HOME/.local/bin/uv" tool install --python 3.12 repowise==0.66.0
+      - name: Check documentation drift
+        run: node tests/check-doc-drift.mjs
 
   ci:
     name: ci

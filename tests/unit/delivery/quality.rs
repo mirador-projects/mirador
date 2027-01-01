@@ -25,6 +25,7 @@ mod dlv_04_engineering_gates {
             "cargo test --locked",
             "node tests/check-feature-map.mjs",
             "node tests/check-doc-links.mjs",
+            "node tests/check-doc-drift.mjs",
             "node tests/check-source-contracts.mjs",
             "node tests/check-css-baseline.mjs",
             "node tests/check-js-baseline.mjs",
@@ -53,6 +54,7 @@ mod dlv_04_engineering_gates {
             "cargo test --locked",
             "node tests/check-feature-map.mjs",
             "node tests/check-doc-links.mjs",
+            "node tests/check-doc-drift.mjs",
             "node tests/check-source-contracts.mjs",
             "node tests/check-css-baseline.mjs",
             "node tests/check-js-baseline.mjs",
@@ -75,6 +77,7 @@ mod dlv_04_engineering_gates {
     fn gate_scripts_and_audit_policy_exist_and_cover_their_jobs() {
         for script in [
             "tests/check-doc-links.mjs",
+            "tests/check-doc-drift.mjs",
             "tests/check-css-baseline.mjs",
             "tests/check-js-baseline.mjs",
             "tests/check-code-standards.mjs",
@@ -99,6 +102,9 @@ mod dlv_04_engineering_gates {
         let doc_links = text("tests/check-doc-links.mjs");
         assert!(doc_links.contains("SKIP_DIRS"));
         assert!(!doc_links.contains("docs/archive/"));
+        let doc_drift = text("tests/check-doc-drift.mjs");
+        assert!(doc_drift.contains("doc-drift"));
+        assert!(doc_drift.contains("doc drift: ok"));
         let feature_map = text("tests/check-feature-map.mjs");
         assert!(feature_map.contains("feature-taxonomy.json"));
         assert!(feature_map.contains("--write"));

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Arch guard",
+    "description": "Requires a repowise query for workspace paths before the agent writes them. Blocks write, edit, apply_patch, and detected shell writes until the paths were covered by mcp__repowise__get_context or mcp__repowise__get_risk, or until a blocking question was asked. Coverage persists across user messages in the session and resets after a successful git commit. Tool-layer gate only, not an OS sandbox.",
+    "detail": "docs/DETAIL.md"
+  }
+}
