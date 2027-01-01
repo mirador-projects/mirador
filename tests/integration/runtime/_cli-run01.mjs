@@ -71,6 +71,13 @@ export const feature = {
         '--folder-zip-max-bytes',
         '--format-max-output-bytes',
         '--format-max-concurrency',
+        '--max-connections',
+        '--connection-read-timeout',
+        '--archive-extract-concurrency',
+        '--search-concurrency',
+        '--package-concurrency',
+        '--task-queue-limit',
+        '--task-wait-timeout',
         '--tls-cert',
         '--tls-key',
         '--verbose',
@@ -95,6 +102,12 @@ export const feature = {
         '监听端口（1–65535）',
       ]) {
         t.includes(`run help documents ${needle}`, result.stdout, needle);
+      }
+      for (const flag of [
+        '--max-connections', '--connection-read-timeout', '--archive-extract-concurrency',
+        '--search-concurrency', '--package-concurrency', '--task-queue-limit', '--task-wait-timeout',
+      ]) {
+        t.eq(`run help shows a numeric default for ${flag}`, new RegExp(`${flag}[\\s\\S]*?\\[default: \\d+\\]`).test(result.stdout), true);
       }
       for (const removed of [
         '--html-port',
@@ -184,6 +197,12 @@ export const feature = {
       t.eq('default run stores folder zip 256M', settings.fields.folder_zip_max_bytes, '256M');
       t.eq('default run stores formatter output 32M', settings.fields.format_max_output_bytes, '32M');
       t.eq('default run stores formatter concurrency 2', settings.fields.format_max_concurrency, 2);
+      for (const key of ['max_connections', 'connection_read_timeout_secs', 'archive_extract_concurrency', 'search_concurrency', 'package_concurrency', 'task_queue_limit', 'task_wait_timeout_secs']) {
+        t.eq(`default run stores ${key} as an integer`, Number.isInteger(settings.fields[key]), true, `${key}=${settings.fields[key]}`);
+      }
+      for (const key of ['max_connections', 'connection_read_timeout_secs', 'archive_extract_concurrency', 'search_concurrency', 'package_concurrency']) {
+        t.eq(`default ${key} is positive`, settings.fields[key] >= 1, true, `${key}=${settings.fields[key]}`);
+      }
       t.eq('default run stores archive depth 2', settings.fields.archive_max_depth, 2);
       t.eq(
         'default run stores no removed search fields',
@@ -219,6 +238,9 @@ export const feature = {
           '--archive-max-bytes', '1M', '--archive-max-extracted-bytes', '2M', '--archive-max-entries', '5',
           '--archive-max-entry-bytes', '1M', '--archive-cache-bytes', '3M',
           '--folder-zip-max-bytes', '1M', '--format-max-output-bytes', '1M', '--format-max-concurrency', '4',
+          '--max-connections', '17', '--connection-read-timeout', '9',
+          '--archive-extract-concurrency', '5', '--search-concurrency', '6',
+          '--package-concurrency', '2', '--task-queue-limit', '0', '--task-wait-timeout', '0',
           '--archive-max-depth', '4',
         ],
         cfgCustom,
@@ -236,6 +258,13 @@ export const feature = {
       t.eq('custom run stores folder zip 1M', settings.fields.folder_zip_max_bytes, '1M');
       t.eq('custom run stores format output 1M', settings.fields.format_max_output_bytes, '1M');
       t.eq('custom run stores format concurrency 4', settings.fields.format_max_concurrency, 4);
+      t.eq('custom run stores max connections 17', settings.fields.max_connections, 17);
+      t.eq('custom run stores connection read timeout 9', settings.fields.connection_read_timeout_secs, 9);
+      t.eq('custom run stores archive extract concurrency 5', settings.fields.archive_extract_concurrency, 5);
+      t.eq('custom run stores search concurrency 6', settings.fields.search_concurrency, 6);
+      t.eq('custom run stores package concurrency 2', settings.fields.package_concurrency, 2);
+      t.eq('custom run accepts task queue limit 0', settings.fields.task_queue_limit, 0);
+      t.eq('custom run accepts task wait timeout 0', settings.fields.task_wait_timeout_secs, 0);
       t.eq('custom run stores archive depth 4', settings.fields.archive_max_depth, 4);
       t.eq(
         'custom run stores no removed search fields',
@@ -326,8 +355,13 @@ export const feature = {
         ['--folder-zip-max-bytes', '文件夹打包临时 zip 上限必须大于 0'],
         ['--format-max-output-bytes', '格式化输出上限必须大于 0'],
         ['--format-max-concurrency', '格式化并发数必须大于 0'],
+        ['--max-connections', '最大连接数必须是 1–4294967295 的整数'],
+        ['--connection-read-timeout', '连接读超时必须是 1–4294967295 的整数（秒）'],
+        ['--archive-extract-concurrency', '压缩包解压并发必须是 1–4294967295 的整数'],
+        ['--search-concurrency', '搜索并发必须是 1–4294967295 的整数'],
+        ['--package-concurrency', '打包与离线导出并发必须是 1–4294967295 的整数'],
       ];
-      t.eq('all 8 resource limits are exercised', zeroLimits.length, 8);
+      t.eq('all 8 resource limits plus 5 connection/task caps are exercised', zeroLimits.length, 13);
       for (const [flag, expected] of zeroLimits) {
         const unitName = `zero-${flag.slice(2)}`;
         const bad = runCli(
@@ -366,6 +400,8 @@ export const feature = {
       for (const args of [
         ['run', 'range', '--root', root, '--archive-max-depth', '0'],
         ['run', 'range', '--root', root, '--archive-max-depth', '6'],
+        ['run', 'range', '--root', root, '--max-connections', '4294967296'],
+        ['run', 'range', '--root', root, '--task-wait-timeout=-1'],
         ['run', 'range', '--root', root, '--port', '65536'],
         ['run', 'range', '--root', root, '--export-max-pages=-1'],
         ['run', 'range', '--root', root, '--trust'],

@@ -209,6 +209,7 @@ async fn shell_publishes_server_error_page_contract() {
         ("405", "请求无法处理"),
         ("413", "无法预览"),
         ("500", "服务异常"),
+        ("503", "当前操作较多"),
     ] {
         assert_eq!(titles[code], title, "title for {code}");
     }

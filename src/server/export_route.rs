@@ -14,6 +14,7 @@ use axum::response::Response;
 use crate::cancel::CancelGuard;
 
 use super::AppState;
+use super::admission::{BUSY_PACKAGE_ERROR, TaskKind, busy_json};
 use super::dirzip::serve_dir_zip_token;
 use super::http::{json_response, plain_error};
 use super::url::RequestRoot;
@@ -72,7 +73,14 @@ pub(super) async fn offline_package_with_source(
     let verbose = state.verbose;
     let cancel_guard = CancelGuard::new();
     let cancel = cancel_guard.token();
+    // Generating an offline package is a heavy package task; the permit stays
+    // with the blocking build until it finishes or stops on cancellation.
+    let permit = match state.acquire_task(TaskKind::Package).await {
+        Ok(permit) => permit,
+        Err(_) => return busy_json(BUSY_PACKAGE_ERROR),
+    };
     let built = match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let result = crate::offline::build_zip_with_cancel(
             &root, &entry_rel, &style, &theme, &palette, &cancel,
         );

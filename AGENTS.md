@@ -55,7 +55,7 @@
 
 图谱是开发流程的底座与门禁：改前查图、写时守卫、改后复核、提交后更新。完整说明、组件地图、初始化/重建、排障与配置模板统一归档在 [`tools/graph/README.md`](tools/graph/README.md)（子文档：[`repowise/README.md`](tools/graph/repowise/README.md)、[`arch-guard/README.md`](tools/graph/arch-guard/README.md)、[`arch-index/README.md`](tools/graph/arch-index/README.md)）。必须遵守的硬规则：
 
-- **改前**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价 `repowise context` / `repowise risk --target`）看全局、复用与影响面；涉及界面查 `node tools/graph/arch-index/css-map.mjs` + `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 反查关联四件套（96 个集成场景，22 个场景模块）；读规范/夹具/测试后写架构 brief。
+- **改前**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价 `repowise context` / `repowise risk --target`）看全局、复用与影响面；涉及界面查 `node tools/graph/arch-index/css-map.mjs` + `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 反查关联四件套（97 个集成场景，22 个场景模块）；读规范/夹具/测试后写架构 brief。
 - **写时**：写文件前，本会话必须已用 `mcp__repowise__get_context` / `mcp__repowise__get_risk`，或成功的命令行 `repowise context` / `repowise risk --target` 查过对应路径（目录/模块 target 覆盖其下文件，`path::Symbol` 只记 path）；否则 `write`/`edit`/`apply_patch` 及可识别 shell 写仓命令被 [`arch-guard`](tools/graph/arch-guard/README.md) 拒绝。**结果确认**：只记录请求中且返回结果确认已解析（无 `error`/`resolved:false`/空 targets/缺条目）的目标；CLI 仅认 `--format json`/`--full` 且 stdout 未截断的 JSON，默认表格/未解析不计。`exclude_patterns`（如 `tests/fixtures/**`）与 private 路径（如 `.repowise/**`）先显式查询并收到 excluded/private 错误后计覆盖；`get_risk` 对被排除目标返回空 targets、不授予覆盖（改夹具用 `get_context` 或 `repowise context <路径> --format json`）。**例外**：工作树干净（`git status --porcelain --untracked-files=normal` 为空）时 `git switch` / `git cherry-pick` 直接放行；脏工作树返回 `ARCH_GUARD_DIRTY_WORKTREE`，探针失败按不干净处理；其他未知 git 写命令（`checkout <branch>`、`merge`、`rebase`、`reset --hard`、`clean`、`stash` 等）仍拒绝，同命令的其他写目标仍需覆盖。工具/索引不可用时用 `ask_user_question` 说明阻塞，不得绕过；已查路径在会话内保留，**`git commit` 成功后自动重置**；不按用户消息重置。Repowise MCP 通过 DSH 内置 Plugins → 连接器直连（profile 行 `mcp-server-repowise`）；arch-guard 是唯一自定义 DSH 插件，升级维护见插件 README。
 - **改后**：正常由 `scripts/git-hooks/` 在 commit/merge/rebase 后自动 `repowise update`（未提交或提示 stale 时手动 `repowise update`；有 stale pages 或 `Full upgrade` 卡住时运行 `repowise update --full`，实测约 5–6 分钟）→ `get_change_risk`/`get_risk(changed_files)`、`get_context(..., include=["doc_drift"])` → `node tests/check-doc-drift.mjs` 必须通过 → `query.mjs source <path>` 找四件套/测试 → 更新规范/文档或说明不涉及 → 跑受影响测试。
 - **两条查法**：健康分固定 `scope: "production"`（CLI `repowise health --scope production`）并跳过十几行薄门面文件（`web/src/islands/export.ts`、`src/server/settings_ui.rs`、`src/server/settings_ui/global.rs`、`src/server/media_files.rs`、`tests/support/harness.mjs`）；`query.mjs source` 查不到时先 `get_context` 看 callers 找入口文件/入口集成，再反查四件套。详见 [`tools/graph/README.md`](tools/graph/README.md)。
@@ -63,7 +63,7 @@
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、96 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1718 分支行、96 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、97 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1739 分支行、97 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|

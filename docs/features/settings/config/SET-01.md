@@ -9,7 +9,7 @@ integration: tests/integration/settings/config.mjs
 
 ## 行为
 
-`settings.toml` 是运行单元的持久配置，位于 `<配置目录>/instances/<运行单元>/settings.toml`。启动顺序为：解析配置目录 → 获取运行单元锁 →（可选）`--from` 复制 → 读取 stored → 用显式 CLI 覆盖 → 解析根目录、资源限制与 TLS → 构造 `EffectiveSettings` → 把生效配置写回 `settings.toml` → 启动服务。写回发生在根目录/限制/TLS 校验之后，任何一步校验失败都不会改写文件。
+`settings.toml` 是运行单元的持久配置，位于 `<配置目录>/instances/<运行单元>/settings.toml`。启动顺序为：解析配置目录 → 获取运行单元锁 →（可选）`--from` 复制 → 读取 stored → 用显式 CLI 覆盖 → 解析根目录、资源限制（含连接与并发 7 项）与 TLS → 构造 `EffectiveSettings` → 把生效配置写回 `settings.toml` → 启动服务。写回发生在根目录/限制/TLS 校验之后，任何一步校验失败都不会改写文件。
 
 **配置目录。** `MIRADOR_CONFIG_DIR` 去除空白后非空则使用该路径，否则使用 `ProjectDirs::from("", "", "mirador").config_dir()`（macOS 为 `$HOME/Library/Application Support/mirador`，Linux 为 `$XDG_CONFIG_HOME/mirador` 或 `$HOME/.config/mirador`）。已有目录会被 `canonicalize`，不存在的目录在 `config_dir()` 中保留原始拼写，在 `prepare_config_dir()` 中 `create_dir_all` 后 canonicalize；`run` 使用 `prepare_config_dir`，因此符号链接配置目录在运行记录、`settings.toml` 路径与锁路径上统一为真实路径。空白 `MIRADOR_CONFIG_DIR` 回退 ProjectDirs。
 
@@ -39,6 +39,7 @@ integration: tests/integration/settings/config.mjs
 - 布尔值：`verbose` 只有开启型 flag。stored 为 `true` 时命令行无法反向关闭；stored 为 `false` 也不会取消显式 `--verbose`。
 - TLS：`tls_cert` 与 `tls_key` 按字段独立应用，可混合 stored 与显式来源（例如 stored 证书 + 显式 `--tls-key`），并一起写回；只给出一侧时启动报 `TLS 启动信息不完整：必须同时指定 --tls-cert 和 --tls-key，只提供其中一个无法启动`；证书与私钥不匹配或格式无效时 `load_tls` 失败，均发生在写回之前；CLI 没有清除已存 TLS 的 flag。
 - 资源限制：`StoredSettings::limits()` 缺失字段回退内置默认，显式 0、非法大小或越界（如 `format_max_concurrency > 16`）报错；启动在写回前失败并保持 `settings.toml` 不变。`archive_max_depth` 是特例：越界被忽略而不是启动失败。
+- 连接与并发（7 项，`limits.traffic`）：`max_connections`、`connection_read_timeout_secs`、`archive_extract_concurrency`、`search_concurrency`、`package_concurrency` 缺失回退内置默认、显式 0 报对应「必须是 1–4294967295 的整数（秒）」；`task_queue_limit`、`task_wait_timeout_secs` 允许 0（不排队/不等待），只受 `u32` 存储上限约束。`settings.toml` 里超过 `u32` 或负数的值不是合法整数，按「字段类型不符」只丢弃该字段并输出 `ignored invalid field` warning，写回时回退默认值。
 
 **原子保存、锁与 revision。** `save_stored_to` 先以 `SettingsWriteLock::acquire` 打开并锁定 `<settings>.toml.lock`（`with_extension("toml.lock")`，`LockMode::Retry` 400 次 × 5ms 后报 `等待设置文件写锁超时`），可选比对 revision；若目标文件已损坏则先把原始字节保存为不覆盖旧备份的 `.bak`，再调用 `write_atomic(path, bytes, WriteMode::Private, AtomicFallback::ReadTempOrEmpty)`：
 
@@ -72,6 +73,8 @@ integration: tests/integration/settings/config.mjs
 | 已删除 flag 不识别 | 命令行含 `--html-port`/`--safe`/`--trust`/`--security-level`/`--no-search`/`--search-*` | `explicit_flags` 不返回这些键，也不影响任何 stored 字段 | 单元 |
 | `archive_max_depth` 越界 | stored 为 `0`/`6`/`99`/`u32::MAX` | 忽略并保留默认 2；`1..=5` 正常应用 | 单元 + 集成（9） |
 | 非法资源限制 | stored `archive_max_bytes = "0"`；`format_max_concurrency = 17` | 启动/`limits()` 报具体错误，写回前失败，settings 文件不变 | 单元 + 集成（0） |
+| 新增连接与并发限制 | stored `max_connections = 33`、`task_queue_limit = 0`、`task_wait_timeout_secs = 0` | 启动生效并规范写回；队列/等待 0 合法；其余 5 项 0 报「必须是 1–4294967295 的整数（秒）」且写回前失败 | 单元 + 集成（0） |
+| 新增限制越界类型 | stored `max_connections = 4294967296`、`task_queue_limit = -1` | 按字段类型不符只丢弃并提示 `ignored invalid field`，写回回退默认值 | 集成 |
 | TLS 混合来源 | stored 仅证书 + 显式 `--tls-key`；stored 两侧齐全；显式仅一侧 | 成对后启动 HTTPS 并写回两侧；只有单侧报 `TLS 启动信息不完整` 且不改写 | 单元 + 集成 |
 | TLS 不匹配 | stored 证书/私钥与显式替换的一侧不匹配 | `load_tls` 失败，启动退出，settings 保持原值 | 手动探针（未纳入自动化；`load_tls` 由 TLS 场景覆盖） |
 | 规范写回 | 启动成功 | 所有标量字段齐全；表区为先 `[roots]`、后非空 `plugins`（如有）且无 `root`；未设 TLS 省略；空 `plugins` 省略 | 单元 + 集成 |
@@ -89,8 +92,8 @@ integration: tests/integration/settings/config.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/settings/config/SET-01/README.md`](../../../../tests/fixtures/settings/config/SET-01/README.md)。`root/` 只含可启动的 `doc.md`、`notes.txt`；所有配置、损坏文件、自签证书与并发状态都在临时目录生成。
-- 单元测试：`tests/unit_settings.rs::config::set_01_settings_priority_tolerance_and_atomic_save`，位于 [`tests/unit/settings/config/set_01_settings_priority_tolerance_and_atomic_save.rs`](../../../../tests/unit/settings/config/set_01_settings_priority_tolerance_and_atomic_save.rs)。覆盖配置目录解析与创建、缺省/未知/逐字段容错/`[plugins]` 部分非法、严格加载（损坏 TOML、非 UTF-8、旧 `root`、`[roots]` 结构）与容忍读取回退、`[roots]` 规范写回与顺序、写路径备份与不覆盖旧备份、`explicit_flags` 与 `apply_stored` 全字段优先级（含 `--root`）、已删除 flag 不识别、`archive_max_depth`/布尔/TLS 边界、资源限制校验、`effective_from_stored`、revision 原始字节与空 hash、0600 权限与锁文件/临时文件、失败注入、Retry 超时、并发写锁与并发 if_revision、`fsutil` 原子写/publish/锁模式。symlink 与缺失嵌套目录用例直接调用显式 `config_dir_from`/`prepare_config_dir_from`/`plugins_path_display_in`；只有空白 `MIRADOR_CONFIG_DIR` 回退 `ProjectDirs` 依赖进程级 `HOME`/`XDG_CONFIG_HOME`，由父测试启动同一测试二进制的唯一 `#[ignore]` helper 子进程验证。
-- 集成测试：`tests/integration/settings/config.mjs` 的 `SET-01`（`browser: false`），使用真实二进制、临时配置目录、临时自签证书，验证配置目录符号链接/创建/ProjectDirs、stored 启动（`[roots]`）与规范写回、旧 `safe`/`html_port`/`no_search`/`search_*` 被忽略且不再写回、显式 `--flag=value` 覆盖、布尔不可反向关闭、损坏 TOML 与旧 `root` 启动失败且原文件不变、字段级容错与字节备份、非法 stored 限制快速失败、TLS 混合与不完整配置、0600 权限。
+- 单元测试：`tests/unit_settings.rs::config::set_01_settings_priority_tolerance_and_atomic_save`，位于 [`tests/unit/settings/config/set_01_settings_priority_tolerance_and_atomic_save.rs`](../../../../tests/unit/settings/config/set_01_settings_priority_tolerance_and_atomic_save.rs)。覆盖配置目录解析与创建、缺省/未知/逐字段容错/`[plugins]` 部分非法、严格加载（损坏 TOML、非 UTF-8、旧 `root`、`[roots]` 结构）与容忍读取回退、`[roots]` 规范写回与顺序、写路径备份与不覆盖旧备份、`explicit_flags` 与 `apply_stored` 全字段优先级（含 `--root` 与连接/并发 7 个 flag）、已删除 flag 不识别、`archive_max_depth`/布尔/TLS 边界、资源限制与连接/并发限制校验（正数项 0 报错、队列/等待 0 与 `u32::MAX` 合法）、`effective_from_stored`、revision 原始字节与空 hash、0600 权限与锁文件/临时文件、失败注入、Retry 超时、并发写锁与并发 if_revision、`fsutil` 原子写/publish/锁模式。symlink 与缺失嵌套目录用例直接调用显式 `config_dir_from`/`prepare_config_dir_from`/`plugins_path_display_in`；只有空白 `MIRADOR_CONFIG_DIR` 回退 `ProjectDirs` 依赖进程级 `HOME`/`XDG_CONFIG_HOME`，由父测试启动同一测试二进制的唯一 `#[ignore]` helper 子进程验证。
+- 集成测试：`tests/integration/settings/config.mjs` 的 `SET-01`（`browser: false`），使用真实二进制、临时配置目录、临时自签证书，验证配置目录符号链接/创建/ProjectDirs、stored 启动（`[roots]`）与规范写回（含连接/并发 7 项，队列/等待 0 保留）、旧 `safe`/`html_port`/`no_search`/`search_*` 被忽略且不再写回、显式 `--flag=value` 覆盖、布尔不可反向关闭、损坏 TOML 与旧 `root` 启动失败且原文件不变、字段级容错与字节备份（含超 u32/负数的连接限制回落默认）、非法 stored 限制快速失败（`archive_max_bytes = 0` 与 `max_connections = 0`）、TLS 混合与不完整配置、0600 权限。
 - 相关源码内建测试：`src/fsutil.rs` 的 `write_atomic_with` 注入 rename 失败用例覆盖 `Memory`/`ReadTempOrEmpty` 回退成功路径与读回失败写空行为；这些私有注入点不通过库公开 API 暴露。
 
 ## 实现入口

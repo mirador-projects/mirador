@@ -423,7 +423,7 @@ async function errorPageFallback(t, ctx, server) {
     t.eq(
       'UI-12 server error envelope fallback maps the status through the server title table',
       await page.waitFor(
-        `location.search === '?__probe=envelope' && document.documentElement.dataset.appReady === '1' && document.querySelector('[data-error-page] h1')?.textContent === '服务异常' && document.querySelector('[data-error-page] p')?.textContent === '服务暂时不可用'`,
+        `location.search === '?__probe=envelope' && document.documentElement.dataset.appReady === '1' && document.querySelector('[data-error-page] h1')?.textContent === '当前操作较多' && document.querySelector('[data-error-page] p')?.textContent === '服务暂时不可用'`,
         8000,
       ),
       true,

@@ -15,12 +15,17 @@ integration: tests/integration/settings/page.mjs
 `aria-controls`/`aria-describedby` 指向面板；面板
 `<div class="field-help" id="settings-help-<key>" role="dialog" aria-labelledby="…-title" hidden>`
 含标题、含义、`默认`/`建议` 事实、可选 `适用`/注意（空 note 不渲染）。键集合按结构确定：
-运行单元页 = 19 个字段键（服务 3、内容与预览 2、导出 3、资源限制 8、TLS 与诊断 3）+
+运行单元页 = 26 个字段键（服务 3、内容与预览 2、导出 3、资源限制 8、连接与并发 7、TLS 与诊断 3）+
 每个插件卡片一个 `plugin-<id>` 键；`tls_clear` 仅在配置 TLS 时出现；全局页只有
 `format_max_upload_bytes` 1 个键，没有插件卡片、Trust/安全级别帮助或 TLS 帮助。帮助文案是单源：
 长说明只在面板内，字段标题只保留短标签；插件卡片按 `plugin-<id>` 键各自输出触发器与面板。
 压缩包解压缓存帮助说明真实生命周期：打开压缩包会先解压到系统临时目录，超过上限自动清理最久未用的缓存，
 正常退出 mirador 后缓存自动删除；修改上限需保存并重启才生效，重启时也会清空当前缓存（不再写“缓存可随时清理”）。
+连接与并发 7 个字段的帮助键为 `max_connections`、`connection_read_timeout_secs`、
+`archive_extract_concurrency`、`search_concurrency`、`package_concurrency`、`task_queue_limit`、
+`task_wait_timeout_secs`；标题取字段基础名（不含「（秒）」），含义/建议/备注按《文案清单》，
+7 个面板的「默认」为实测值：256、15 秒、4、4、1、16、15 秒（键集合与结构不变）；
+「修改后需保存并重启生效」只在分组说明写一次，不在每个帮助里重复；不含任何 per-IP 帮助。
 
 交互（`settings-help.ts`）：桌面悬停或键盘聚焦打开浮层（`position: fixed`，贴在当前字段
 控件下方，放不下时翻到上方，始终限制在视口内）；指针可移入面板，离开触发/面板 170ms 后
@@ -35,7 +40,8 @@ integration: tests/integration/settings/page.mjs
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
-| 键集合/计数 | 运行单元页 | 触发器键 = 19 字段键 + 每插件卡片键；无重复、面板一一对应 | 单元 + 集成 |
+| 键集合/计数 | 运行单元页 | 触发器键 = 26 字段键（含连接与并发 7 项）+ 每插件卡片键；无重复、面板一一对应 | 单元 + 集成 |
+| 连接与并发帮助 | 7 个字段面板 | 标题/含义/建议/备注与《文案清单》一致；默认分别为 256、15 秒、4、4、1、16、15 秒；字段标签不带括号范围；无 per-IP 帮助 | 单元 + 集成 |
 | 面板结构 | 全部面板 | role=dialog、hidden、标题/含义/默认/建议非空、空 note 不渲染 | 单元 + 集成 |
 | 文案单源 | host/port/archive/TLS | 关键事实在面板；字段标题不重复长说明 | 单元 + 集成 |
 | 插件卡片帮助 | `format-prettier` / `core-fs` 卡片 | `plugin-format-prettier` 面板含 JSON/Markdown；`plugin-core-fs` 含目录列表与「始终启用」；无 `plugin-ext-*` 帮助 | 单元 + 集成 |
@@ -56,8 +62,8 @@ integration: tests/integration/settings/page.mjs
 
 - 夹具：[`tests/fixtures/settings/page/SET-09/README.md`](../../../../tests/fixtures/settings/page/SET-09/README.md)。
 - 单元测试：`tests/unit_settings.rs::page::set_09_help_disclosure`（触发/面板结构、键集合与
-  插件卡片帮助（格式化器/核心卡片、无 `plugin-ext-*`）、无 `.plugin-deps` 依赖气泡、文案单源、global 帮助子集、折叠组初始收起与两组插件分组）。
-- 集成测试：`tests/integration/settings/page.mjs` 的 `SET-09`（真实鼠标/键盘、170ms 延迟
+  连接与并发 7 项帮助文案与实测默认值、插件卡片帮助（格式化器/核心卡片、无 `plugin-ext-*`）、无 `.plugin-deps` 依赖气泡、文案单源、global 帮助子集、折叠组初始收起与两组插件分组）。
+- 集成测试：`tests/integration/settings/page.mjs` 的 `SET-09`（真实鼠标/键盘、26 字段键与连接/并发帮助文案/标签无范围/无 per-IP 文案、170ms 延迟
   时间线、固定/外点/Esc/滚动/缩放/折叠、翻转、窄屏内联、依赖气泡、全局页）。
 - 实现入口：[`src/server/settings_help.rs`](../../../../src/server/settings_help.rs)、
   [`web/src/islands/settings-help.ts`](../../../../web/src/islands/settings-help.ts)、
@@ -68,7 +74,7 @@ integration: tests/integration/settings/page.mjs
 
 ## 已知边界
 
-- 帮助计数不固定：19 个字段帮助由页面结构决定；插件帮助数 = 当前插件卡片数（内置 +
+- 帮助计数不固定：26 个字段帮助由页面结构决定；插件帮助数 = 当前插件卡片数（内置 +
   探测到的系统工具 + 配置目录中的 manifest 插件）。旧固定 “53 触发器 / 26 卡片” 仅在本机
   默认无外部插件时成立，测试按键集合与卡片遍历计算。
 - 已移除的搜索字段不再渲染帮助：`no_search` 与 5 个 `search_*` 键既无触发器也无面板。
@@ -80,3 +86,4 @@ integration: tests/integration/settings/page.mjs
 - 当前插件卡片不产生依赖气泡：6 项核心记录与全部格式化器（Prettier、系统工具、外部 manifest）都只依赖核心能力（`core.fs`/`assets`），`plugin_deps_html` 不输出 `.plugin-deps` 容器；依赖/缺失能力的渲染路径保留为防御代码，自动化不触发。无 JS 时没有 `.help-tip` DOM 升级，`data-tip` 仍由 CSS `::after` 提供基础提示（不参与层级栈）。
 - 空 note 的条目完全不输出 `.field-help__note` 节点；测试按 `默认/建议` 必有、note 可有可无
   校验。
+- 连接与并发 7 项帮助的「默认」为 2C/2G 最低支持配置压测回填的实测值（256、15 秒、4、4、1、16、15 秒）；上下限与 0 的含义由校验错误与备注说明，不写进字段标签。

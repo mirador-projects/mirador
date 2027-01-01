@@ -286,6 +286,126 @@ async fn parses_service_sizes_legacy_flat_fields_and_rejects_bad_input() {
             Some("archive_max_entries"),
             "压缩包最多条目数不能为空",
         ),
+        (
+            "max connections zero",
+            Box::new(|f: &mut FormData| f.set("max_connections", "0")),
+            Some("max_connections"),
+            "最大连接数必须是 1–4294967295 的整数",
+        ),
+        (
+            "max connections high",
+            Box::new(|f: &mut FormData| f.set("max_connections", "4294967296")),
+            Some("max_connections"),
+            "最大连接数必须是 1–4294967295 的整数",
+        ),
+        (
+            "max connections negative",
+            Box::new(|f: &mut FormData| f.set("max_connections", "-1")),
+            Some("max_connections"),
+            "最大连接数必须是 1–4294967295 的整数",
+        ),
+        (
+            "max connections text",
+            Box::new(|f: &mut FormData| f.set("max_connections", "+1")),
+            Some("max_connections"),
+            "最大连接数必须是 1–4294967295 的整数",
+        ),
+        (
+            "max connections empty",
+            Box::new(|f: &mut FormData| f.set("max_connections", String::new())),
+            Some("max_connections"),
+            "最大连接数不能为空",
+        ),
+        (
+            "read timeout zero",
+            Box::new(|f: &mut FormData| f.set("connection_read_timeout_secs", "0")),
+            Some("connection_read_timeout_secs"),
+            "连接读超时必须是 1–4294967295 的整数（秒）",
+        ),
+        (
+            "read timeout text",
+            Box::new(|f: &mut FormData| f.set("connection_read_timeout_secs", "abc")),
+            Some("connection_read_timeout_secs"),
+            "连接读超时必须是 1–4294967295 的整数（秒）",
+        ),
+        (
+            "read timeout empty",
+            Box::new(|f: &mut FormData| f.set("connection_read_timeout_secs", String::new())),
+            Some("connection_read_timeout_secs"),
+            "连接读超时不能为空",
+        ),
+        (
+            "extract concurrency zero",
+            Box::new(|f: &mut FormData| f.set("archive_extract_concurrency", "0")),
+            Some("archive_extract_concurrency"),
+            "压缩包解压并发必须是 1–4294967295 的整数",
+        ),
+        (
+            "extract concurrency empty",
+            Box::new(|f: &mut FormData| f.set("archive_extract_concurrency", String::new())),
+            Some("archive_extract_concurrency"),
+            "压缩包解压并发不能为空",
+        ),
+        (
+            "search concurrency zero",
+            Box::new(|f: &mut FormData| f.set("search_concurrency", "0")),
+            Some("search_concurrency"),
+            "搜索并发必须是 1–4294967295 的整数",
+        ),
+        (
+            "search concurrency high",
+            Box::new(|f: &mut FormData| f.set("search_concurrency", "4294967296")),
+            Some("search_concurrency"),
+            "搜索并发必须是 1–4294967295 的整数",
+        ),
+        (
+            "package concurrency zero",
+            Box::new(|f: &mut FormData| f.set("package_concurrency", "0")),
+            Some("package_concurrency"),
+            "打包与离线导出并发必须是 1–4294967295 的整数",
+        ),
+        (
+            "package concurrency empty",
+            Box::new(|f: &mut FormData| f.set("package_concurrency", String::new())),
+            Some("package_concurrency"),
+            "打包与离线导出并发不能为空",
+        ),
+        (
+            "queue limit high",
+            Box::new(|f: &mut FormData| f.set("task_queue_limit", "4294967296")),
+            Some("task_queue_limit"),
+            "重任务等待队列必须是 0–4294967295 的整数",
+        ),
+        (
+            "queue limit negative",
+            Box::new(|f: &mut FormData| f.set("task_queue_limit", "-1")),
+            Some("task_queue_limit"),
+            "重任务等待队列必须是 0–4294967295 的整数",
+        ),
+        (
+            "queue limit text",
+            Box::new(|f: &mut FormData| f.set("task_queue_limit", "abc")),
+            Some("task_queue_limit"),
+            "重任务等待队列必须是 0–4294967295 的整数",
+        ),
+        (
+            "queue limit empty",
+            Box::new(|f: &mut FormData| f.set("task_queue_limit", String::new())),
+            Some("task_queue_limit"),
+            "重任务等待队列不能为空",
+        ),
+        (
+            "task wait high",
+            Box::new(|f: &mut FormData| f.set("task_wait_timeout_secs", "4294967296")),
+            Some("task_wait_timeout_secs"),
+            "最长排队等待必须是 0–4294967295 的整数（秒）",
+        ),
+        (
+            "task wait empty",
+            Box::new(|f: &mut FormData| f.set("task_wait_timeout_secs", String::new())),
+            Some("task_wait_timeout_secs"),
+            "最长排队等待不能为空",
+        ),
     ];
     for (label, mutate, field, message) in cases {
         let mut form = h.valid_form();
@@ -311,6 +431,34 @@ async fn parses_service_sizes_legacy_flat_fields_and_rejects_bad_input() {
         before,
         "invalid payloads must not write settings.toml"
     );
+
+    // Lower/upper bounds are inclusive and queue/wait accept 0.
+    for (name, value) in [
+        ("max_connections", "1"),
+        ("max_connections", "4294967295"),
+        ("connection_read_timeout_secs", "1"),
+        ("connection_read_timeout_secs", "4294967295"),
+        ("archive_extract_concurrency", "1"),
+        ("archive_extract_concurrency", "4294967295"),
+        ("search_concurrency", "1"),
+        ("search_concurrency", "4294967295"),
+        ("package_concurrency", "1"),
+        ("package_concurrency", "4294967295"),
+        ("task_queue_limit", "0"),
+        ("task_queue_limit", "4294967295"),
+        ("task_wait_timeout_secs", "0"),
+        ("task_wait_timeout_secs", "4294967295"),
+    ] {
+        let mut form = h.valid_form();
+        form.set(name, value);
+        let reply = h.post(&cookie, &form, true, &[]).await;
+        assert_eq!(
+            reply.status,
+            StatusCode::OK,
+            "{name}={value}: {}",
+            reply.body
+        );
+    }
 }
 
 #[tokio::test]
@@ -321,10 +469,39 @@ async fn resource_limits_defaults_overrides_and_archive_depth() {
     let saved = h.post(&cookie, &base, true, &[]).await;
     assert_eq!(saved.status, StatusCode::OK, "{}", saved.body);
     let stored = h.stored();
+    let defaults = Limits::default();
     assert_eq!(stored.archive_max_entries, Some(20000));
     assert_eq!(stored.format_max_concurrency, Some(2));
     assert_eq!(stored.archive_max_depth, Some(2));
-    assert_eq!(stored.limits().unwrap(), Limits::default());
+    assert_eq!(
+        stored.max_connections,
+        Some(defaults.traffic.connections.max_connections)
+    );
+    assert_eq!(
+        stored.connection_read_timeout_secs,
+        Some(defaults.traffic.connections.read_timeout_secs)
+    );
+    assert_eq!(
+        stored.archive_extract_concurrency,
+        Some(defaults.traffic.tasks.archive_extract_concurrency)
+    );
+    assert_eq!(
+        stored.search_concurrency,
+        Some(defaults.traffic.tasks.search_concurrency)
+    );
+    assert_eq!(
+        stored.package_concurrency,
+        Some(defaults.traffic.tasks.package_concurrency)
+    );
+    assert_eq!(
+        stored.task_queue_limit,
+        Some(defaults.traffic.tasks.queue_limit)
+    );
+    assert_eq!(
+        stored.task_wait_timeout_secs,
+        Some(defaults.traffic.tasks.wait_timeout_secs)
+    );
+    assert_eq!(stored.limits().unwrap(), defaults);
 
     let mut custom = h.valid_form();
     for (name, value) in [
@@ -342,6 +519,13 @@ async fn resource_limits_defaults_overrides_and_archive_depth() {
         ("format_max_output_bytes_value", "16"),
         ("format_max_output_bytes_unit", "M"),
         ("format_max_concurrency", "3"),
+        ("max_connections", "17"),
+        ("connection_read_timeout_secs", "9"),
+        ("archive_extract_concurrency", "5"),
+        ("search_concurrency", "6"),
+        ("package_concurrency", "2"),
+        ("task_queue_limit", "0"),
+        ("task_wait_timeout_secs", "0"),
         ("archive_max_depth", "3"),
     ] {
         custom.set(name, value.to_string());
@@ -358,6 +542,15 @@ async fn resource_limits_defaults_overrides_and_archive_depth() {
     assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
     assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
     assert_eq!(limits.format.max_concurrency, 3);
+    assert_eq!(limits.traffic.connections.max_connections, 17);
+    assert_eq!(limits.traffic.connections.read_timeout_secs, 9);
+    assert_eq!(limits.traffic.tasks.archive_extract_concurrency, 5);
+    assert_eq!(limits.traffic.tasks.search_concurrency, 6);
+    assert_eq!(limits.traffic.tasks.package_concurrency, 2);
+    assert_eq!(limits.traffic.tasks.queue_limit, 0);
+    assert_eq!(limits.traffic.tasks.wait_timeout_secs, 0);
+    assert_eq!(stored.task_queue_limit, Some(0));
+    assert_eq!(stored.task_wait_timeout_secs, Some(0));
     assert_eq!(stored.archive_max_depth, Some(3));
     assert_eq!(stored.folder_zip_max_bytes.as_deref(), Some("128M"));
 

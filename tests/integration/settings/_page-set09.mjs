@@ -18,6 +18,8 @@ const FIELD_KEYS = [
   'archive_max_bytes', 'archive_max_extracted_bytes', 'archive_max_entries',
   'archive_max_entry_bytes', 'archive_cache_bytes',
   'folder_zip_max_bytes', 'format_max_output_bytes', 'format_max_concurrency',
+  'max_connections', 'connection_read_timeout_secs', 'archive_extract_concurrency',
+  'search_concurrency', 'package_concurrency', 'task_queue_limit', 'task_wait_timeout_secs',
   'tls_cert_path', 'tls_key_path', 'verbose',
 ].sort();
 
@@ -134,12 +136,20 @@ export const set09 = {
               clone.querySelectorAll('.field-help-trigger').forEach((node) => node.remove());
               return (clone.textContent || '').length < 80;
             }),
+            connectionLabels: ['max_connections', 'connection_read_timeout_secs', 'archive_extract_concurrency', 'search_concurrency', 'package_concurrency', 'task_queue_limit', 'task_wait_timeout_secs'].map((name) => {
+              const span = document.querySelector('[name="' + name + '"]')?.closest('.settings-field')?.querySelector(':scope > span');
+              if (!span) return '';
+              const clone = span.cloneNode(true);
+              clone.querySelectorAll('.field-help-trigger').forEach((node) => node.remove());
+              return clone.textContent.trim();
+            }),
+            connectionHelp: Object.fromEntries(['max_connections', 'connection_read_timeout_secs', 'archive_extract_concurrency', 'search_concurrency', 'package_concurrency', 'task_queue_limit', 'task_wait_timeout_secs'].map((key) => [key, document.getElementById('settings-help-' + key)?.textContent || ''])),
           };
         })()`);
         t.eq('every help trigger and panel pair is well formed', inventory.problems, []);
         t.eq('trigger count matches panel count', [inventory.triggerCount, inventory.panelCount], [inventory.triggerCount, inventory.triggerCount]);
         t.eq('trigger keys are the field keys plus every plugin card key', inventory.triggerKeys, [...FIELD_KEYS, ...inventory.cardKeys].sort());
-        t.eq('field help keys cover the 19 remaining fields', FIELD_KEYS.length, 19);
+        t.eq('field help keys cover all 26 fields', FIELD_KEYS.length, 26);
         t.eq('plugin help is keyed by cards, not a fixed count', [inventory.cardKeys.length, inventory.pluginTriggerKeys.length, inventory.cards], [inventory.cards, inventory.cards, inventory.cards]);
         t.eq('removed search help triggers and panels are absent', inventory.removedSearchHelp, []);
         t.eq('unconfigured TLS has no tls_clear help or checkbox', [inventory.hasTlsClearHelp, inventory.tlsClearCheckbox], [false, false]);
@@ -157,6 +167,25 @@ export const set09 = {
         t.includes('TLS help explains replace/remove and pairing', inventory.tlsCopy, '选了文件会替换路径；移除文件后可改填路径。证书和私钥要一起配。');
         t.excludes('TLS help drops the upload precedence copy', inventory.tlsCopy, '上传优先');
         t.eq('field titles do not duplicate long help copy', inventory.noDuplicateHelpInFieldTitles, true);
+        t.eq('connection field labels carry no inline range', inventory.connectionLabels, ['最大连接数', '连接读超时（秒）', '压缩包解压并发', '搜索并发', '打包与离线导出并发', '重任务等待队列', '最长排队等待（秒）']);
+        for (const [key, title, meaning, advice, note] of [
+          ['max_connections', '最大连接数', '同时连接到本实例的连接总数上限。达到上限后，新连接会被拒绝；已建立的连接不受影响。', '按压测得到的默认值与实际在线人数调整', '包含正在 TLS 握手的连接；长连接每个只算一条。'],
+          ['connection_read_timeout_secs', '连接读超时', '连接建立后或长连接空闲时，超过这段时间没有收到完整的请求头就关闭连接。已经开始处理的请求不受影响。', '按正常客户端与慢连接测试结果调整', '只约束请求头阶段，不限制请求体上传和响应下载。'],
+          ['archive_extract_concurrency', '压缩包解压并发', '同时进行的压缩包首次解压数量。同一个压缩包被多人同时打开时只解压一次，后来者等同一个结果，不额外占解压并发名额。', '按压测得到的默认值与机器配置调整', '已缓存压缩包的查看不占此名额；关闭页面不会中止正在进行的解压。'],
+          ['search_concurrency', '搜索并发', '同时进行的全局搜索数量。超过后进入等待队列。', '按压测得到的默认值与机器配置调整', '取消或关闭搜索会在安全点停止扫描。'],
+          ['package_concurrency', '打包与离线导出并发', '同时进行的文件夹打包和离线包生成数量。超过后进入等待队列。', '按压测得到的默认值与机器配置调整', '生成后的 ZIP 下载只受连接限制，不占此名额。'],
+          ['task_queue_limit', '重任务等待队列', '三类重任务的并发都满时，最多允许额外排队的请求总数。0 表示不排队，满了立即提示繁忙。', '按压测的排队/拒绝结果调整', '排队中的请求共用这个队列。'],
+          ['task_wait_timeout_secs', '最长排队等待', '重任务在队列中最多等待的时间；超过后提示繁忙，不会中断已经开始的任务。', '按压测的等待/503 结果调整', '0 表示不等待。'],
+        ]) {
+          const copy = inventory.connectionHelp[key];
+          const defaultCopy = { max_connections: '256', connection_read_timeout_secs: '15 秒', archive_extract_concurrency: '4', search_concurrency: '4', package_concurrency: '1', task_queue_limit: '16', task_wait_timeout_secs: '15 秒' }[key];
+          t.includes(`${key} help shows its title`, copy, title);
+          t.includes(`${key} help shows its meaning`, copy, meaning);
+          t.includes(`${key} help shows the measured default`, copy, `默认${defaultCopy}`);
+          t.includes(`${key} help shows its advice`, copy, advice);
+          t.includes(`${key} help shows its note`, copy, note);
+        }
+        t.eq('connection help never mentions per-IP limits', Object.values(inventory.connectionHelp).some((copy) => /per.?ip|按 IP|按IP|单 IP|单IP/i.test(copy)), false);
 
         // ---------- desktop hover: placement, move-into, 170ms grace --------
         await openGroupByTitle(page, '服务');

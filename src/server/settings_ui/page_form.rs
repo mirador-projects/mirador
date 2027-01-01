@@ -368,6 +368,7 @@ pub(super) struct SettingsFormInput<'a> {
     pub(super) open_attr: &'a str,
     pub(super) chevron: &'a str,
     pub(super) resource_limits_fields: &'a str,
+    pub(super) connection_limits_fields: &'a str,
     pub(super) values: EditorValues,
     pub(super) tls: &'a TlsEditor,
     pub(super) plugin_overrides: &'a std::collections::BTreeMap<String, bool>,
@@ -501,6 +502,22 @@ pub(super) fn settings_export_section(input: &SettingsFormInput<'_>) -> String {
     )
 }
 
+/// The `连接与并发` group sits between `资源限制` and `TLS 与诊断`. Every
+/// field here takes effect only after 保存并重启, which the group summary
+/// states once instead of repeating in each help panel.
+pub(super) fn settings_connection_section(input: &SettingsFormInput<'_>) -> String {
+    format!(
+        "<details class=\"settings-group settings-disclosure\"{open_attr}>\
+         <summary class=\"settings-summary\"><span class=\"settings-summary-text\"><span class=\"settings-summary-title\">连接与并发</span>\
+         <span class=\"settings-summary-desc\">连接数、读超时与重任务并发；修改后需保存并重启生效</span></span>\
+         <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
+         <div class=\"settings-disclosure-body\">{fields}</div></details>",
+        open_attr = input.open_attr,
+        chevron = input.chevron,
+        fields = input.connection_limits_fields,
+    )
+}
+
 pub(super) fn settings_tls_section(input: &SettingsFormInput<'_>) -> String {
     let (mark_tls_cert, panel_tls_cert) = help_html("tls_cert_path");
     let (mark_tls_key, panel_tls_key) = help_html("tls_key_path");
@@ -567,6 +584,7 @@ pub(super) fn settings_form_html(input: &SettingsFormInput<'_>) -> String {
          <span class=\"settings-summary-desc\">压缩包、文件夹打包与格式化的资源上限；数值必须大于 0，0 不表示不限制</span></span>\
          <span class=\"settings-summary-actions\"><span class=\"settings-summary-flags\" data-summary-flags></span><span class=\"settings-disclosure-chevron\">{chevron}</span></span></summary>\
          <div class=\"settings-disclosure-body\">{resource_limits_fields}</div></details>\
+         {connection}\
          {tls}\
          {plugin_section}\
          <div class=\"settings-actions\">\
@@ -581,6 +599,7 @@ pub(super) fn settings_form_html(input: &SettingsFormInput<'_>) -> String {
         open_attr = input.open_attr,
         chevron = input.chevron,
         resource_limits_fields = input.resource_limits_fields,
+        connection = settings_connection_section(input),
         tls = settings_tls_section(input),
         plugin_section = plugin_summary_html(input.state, input.form, input.plugin_overrides),
     )

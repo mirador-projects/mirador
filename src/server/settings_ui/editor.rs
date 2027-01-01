@@ -19,8 +19,8 @@ use super::super::settings_runtime::{displayed_port, displayed_port_string, runt
 use super::super::{AppState, RuntimeSettings, RuntimeSnapshot, SettingsFlash, internal_marker};
 use super::form::{settings_checked, settings_field_value, split_size_display};
 use super::form_helpers::{
-    insert_limit_baselines, is_uploaded_tls_path, resource_limits_fields_html, settings_baseline,
-    size_values_equal,
+    connection_limits_fields_html, insert_limit_baselines, is_uploaded_tls_path,
+    resource_limits_fields_html, settings_baseline, size_values_equal,
 };
 use super::page_form::{
     SettingsFormInput, settings_config_banner, settings_dialogs_html, settings_form_html,
@@ -356,6 +356,7 @@ pub(super) async fn render_settings_page(
     // explanation panel follows the control so no-JS inline fallback and the
     // mobile inline expansion both land directly under the field.
     let resource_limits_fields = resource_limits_fields_html(form, effective);
+    let connection_limits_fields = connection_limits_fields_html(form, effective);
     let baseline_map = settings_baseline_map(&BaselineMapInput {
         baseline: &baseline,
         snapshot: &snapshot,
@@ -386,6 +387,7 @@ pub(super) async fn render_settings_page(
         open_attr,
         chevron,
         resource_limits_fields: &resource_limits_fields,
+        connection_limits_fields: &connection_limits_fields,
         values,
         tls: &tls,
         plugin_overrides: &snapshot.effective.plugins,

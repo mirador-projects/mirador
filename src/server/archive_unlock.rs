@@ -22,6 +22,7 @@ use zeroize::Zeroizing;
 use crate::archive::{self, ArchiveRequest};
 use crate::path_policy::{self, RelRules, normalize_rel_with};
 
+use super::admission;
 use super::archive_access::{ArchiveAccess, ArchivePrompt, unlock_page};
 use super::archive_walk::{load_archive, walk_archive};
 use super::http::{json_response, see_other, text_response};
@@ -282,6 +283,15 @@ async fn unlock_attempt_error(
     prompt: ArchivePrompt,
     page: Response,
 ) -> Response {
+    if page.status() == StatusCode::SERVICE_UNAVAILABLE {
+        // Busy from archive extraction: JSON callers get the structured busy
+        // error, native form posts keep the busy error page.
+        return if want_json {
+            admission::busy_unlock_json()
+        } else {
+            page
+        };
+    }
     if let Some(error) = access.bad_password.clone() {
         let prompt = access.pending.clone().unwrap_or(prompt);
         let copy = error.copy();

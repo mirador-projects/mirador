@@ -17,6 +17,13 @@ const FIELD_KEYS: &[&str] = &[
     "folder_zip_max_bytes",
     "format_max_output_bytes",
     "format_max_concurrency",
+    "max_connections",
+    "connection_read_timeout_secs",
+    "archive_extract_concurrency",
+    "search_concurrency",
+    "package_concurrency",
+    "task_queue_limit",
+    "task_wait_timeout_secs",
     "tls_cert_path",
     "tls_key_path",
     "verbose",
@@ -243,6 +250,87 @@ async fn help_copy_is_single_source_and_dependency_tooltip_is_markup() {
         );
     }
 
+    // Connection and concurrency help: copy matches the approved list and
+    // defaults are the measured 2C/2G load-test values.
+    for (key, title, meaning, advice, note) in [
+        (
+            "max_connections",
+            "最大连接数",
+            "同时连接到本实例的连接总数上限。达到上限后，新连接会被拒绝；已建立的连接不受影响。",
+            "按压测得到的默认值与实际在线人数调整",
+            "包含正在 TLS 握手的连接；长连接每个只算一条。",
+        ),
+        (
+            "connection_read_timeout_secs",
+            "连接读超时",
+            "连接建立后或长连接空闲时，超过这段时间没有收到完整的请求头就关闭连接。已经开始处理的请求不受影响。",
+            "按正常客户端与慢连接测试结果调整",
+            "只约束请求头阶段，不限制请求体上传和响应下载。",
+        ),
+        (
+            "archive_extract_concurrency",
+            "压缩包解压并发",
+            "同时进行的压缩包首次解压数量。同一个压缩包被多人同时打开时只解压一次，后来者等同一个结果，不额外占解压并发名额。",
+            "按压测得到的默认值与机器配置调整",
+            "已缓存压缩包的查看不占此名额；关闭页面不会中止正在进行的解压。",
+        ),
+        (
+            "search_concurrency",
+            "搜索并发",
+            "同时进行的全局搜索数量。超过后进入等待队列。",
+            "按压测得到的默认值与机器配置调整",
+            "取消或关闭搜索会在安全点停止扫描。",
+        ),
+        (
+            "package_concurrency",
+            "打包与离线导出并发",
+            "同时进行的文件夹打包和离线包生成数量。超过后进入等待队列。",
+            "按压测得到的默认值与机器配置调整",
+            "生成后的 ZIP 下载只受连接限制，不占此名额。",
+        ),
+        (
+            "task_queue_limit",
+            "重任务等待队列",
+            "三类重任务的并发都满时，最多允许额外排队的请求总数。0 表示不排队，满了立即提示繁忙。",
+            "按压测的排队/拒绝结果调整",
+            "排队中的请求共用这个队列。",
+        ),
+        (
+            "task_wait_timeout_secs",
+            "最长排队等待",
+            "重任务在队列中最多等待的时间；超过后提示繁忙，不会中断已经开始的任务。",
+            "按压测的等待/503 结果调整",
+            "0 表示不等待。",
+        ),
+    ] {
+        let panel = panel_slice(&html, key);
+        let expected_default = match key {
+            "max_connections" => "256",
+            "connection_read_timeout_secs" => "15 秒",
+            "archive_extract_concurrency" => "4",
+            "search_concurrency" => "4",
+            "package_concurrency" => "1",
+            "task_queue_limit" => "16",
+            "task_wait_timeout_secs" => "15 秒",
+            other => panic!("unexpected key {other}"),
+        };
+        assert!(panel.contains(&format!(">{title}</h4>")), "{key}: {panel}");
+        assert!(panel.contains(meaning), "{key}: {panel}");
+        assert!(
+            panel.contains(&format!("<dt>默认</dt><dd>{expected_default}</dd>")),
+            "{key}: {panel}"
+        );
+        assert!(panel.contains(advice), "{key}: {panel}");
+        assert!(
+            panel.contains(&format!("<span>{note}</span>")),
+            "{key}: {panel}"
+        );
+    }
+    assert!(
+        !html.contains("压测后回填"),
+        "load-tested defaults must replace every placeholder"
+    );
+
     // Formatter cards are compact: a title, kind chip, switch, help and id;
     // they have no generic status chip or dependency tooltip.
     let prettier = html
@@ -277,7 +365,7 @@ async fn help_copy_is_single_source_and_dependency_tooltip_is_markup() {
             &tail[..tail.find("</summary>").unwrap()]
         })
         .collect();
-    assert_eq!(summaries.len(), 6);
+    assert_eq!(summaries.len(), 7);
     assert!(
         summaries
             .iter()

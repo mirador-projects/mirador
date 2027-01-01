@@ -32,6 +32,13 @@ fn sample_stored() -> StoredSettings {
         folder_zip_max_bytes: Some("128M".to_string()),
         format_max_output_bytes: Some("16M".to_string()),
         format_max_concurrency: Some(3),
+        max_connections: Some(777),
+        connection_read_timeout_secs: Some(21),
+        archive_extract_concurrency: Some(6),
+        search_concurrency: Some(5),
+        package_concurrency: Some(3),
+        task_queue_limit: Some(17),
+        task_wait_timeout_secs: Some(12),
         archive_max_depth: Some(3),
         tls_cert: Some("/stored/tls/cert.pem".to_string()),
         tls_key: Some("/stored/tls/key.pem".to_string()),
@@ -164,6 +171,8 @@ fn stored_settings_round_trip_saves_plugins_and_ignores_unknown_fields() {
         "max_preview = \"1K\"",
         "export_max_pages = 11",
         "archive_max_depth = 3",
+        "max_connections = 777",
+        "task_wait_timeout_secs = 12",
         "tls_cert = \"/stored/tls/cert.pem\"",
         "verbose = true",
         "[plugins]",
@@ -191,6 +200,13 @@ fn stored_settings_round_trip_saves_plugins_and_ignores_unknown_fields() {
     assert_eq!(loaded.folder_zip_max_bytes.as_deref(), Some("128M"));
     assert_eq!(loaded.format_max_output_bytes.as_deref(), Some("16M"));
     assert_eq!(loaded.format_max_concurrency, Some(3));
+    assert_eq!(loaded.max_connections, Some(777));
+    assert_eq!(loaded.connection_read_timeout_secs, Some(21));
+    assert_eq!(loaded.archive_extract_concurrency, Some(6));
+    assert_eq!(loaded.search_concurrency, Some(5));
+    assert_eq!(loaded.package_concurrency, Some(3));
+    assert_eq!(loaded.task_queue_limit, Some(17));
+    assert_eq!(loaded.task_wait_timeout_secs, Some(12));
     assert_eq!(loaded.archive_max_depth, Some(3));
     assert_eq!(loaded.tls_cert.as_deref(), Some("/stored/tls/cert.pem"));
     assert_eq!(loaded.tls_key.as_deref(), Some("/stored/tls/key.pem"));
@@ -286,6 +302,13 @@ fn apply_stored_fills_missing_flags_and_explicit_cli_wins() {
     assert_eq!(cli.folder_zip_max_bytes, "128M");
     assert_eq!(cli.format_max_output_bytes, "16M");
     assert_eq!(cli.format_max_concurrency, 3);
+    assert_eq!(cli.max_connections, 777);
+    assert_eq!(cli.connection_read_timeout_secs, 21);
+    assert_eq!(cli.archive_extract_concurrency, 6);
+    assert_eq!(cli.search_concurrency, 5);
+    assert_eq!(cli.package_concurrency, 3);
+    assert_eq!(cli.task_queue_limit, 17);
+    assert_eq!(cli.task_wait_timeout_secs, 12);
     assert_eq!(cli.archive_max_depth, 3);
     assert_eq!(
         cli.tls_cert.as_deref(),
@@ -450,6 +473,40 @@ fn stored_limits_default_old_profiles_and_reject_invalid_values() {
         ..Default::default()
     };
     assert!(concurrency.limits().unwrap_err().contains("不能超过 16"));
+    for (stored, expected) in [
+        (
+            StoredSettings {
+                max_connections: Some(0),
+                ..Default::default()
+            },
+            "最大连接数必须是 1–4294967295 的整数",
+        ),
+        (
+            StoredSettings {
+                connection_read_timeout_secs: Some(0),
+                ..Default::default()
+            },
+            "连接读超时必须是 1–4294967295 的整数（秒）",
+        ),
+        (
+            StoredSettings {
+                search_concurrency: Some(0),
+                ..Default::default()
+            },
+            "搜索并发必须是 1–4294967295 的整数",
+        ),
+    ] {
+        let error = stored.limits().unwrap_err();
+        assert!(error.contains(expected), "{expected}: {error}");
+    }
+    let zero_queue = StoredSettings {
+        task_queue_limit: Some(0),
+        task_wait_timeout_secs: Some(0),
+        ..Default::default()
+    };
+    let zero_limits = zero_queue.limits().unwrap();
+    assert_eq!(zero_limits.traffic.tasks.queue_limit, 0);
+    assert_eq!(zero_limits.traffic.tasks.wait_timeout_secs, 0);
     let malformed = StoredSettings {
         archive_max_bytes: Some("bad".to_string()),
         ..Default::default()

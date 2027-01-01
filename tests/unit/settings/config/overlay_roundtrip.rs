@@ -3,7 +3,7 @@
 //! merge rules (save-only snapshot vs settings-page baseline/edit snapshot)
 //! have one source and keep their intentional differences.
 //!
-//! The 20 fields are exercised with non-default values in every direction:
+//! The 27 fields are exercised with non-default values in every direction:
 //! stored TOML round trip, `EffectiveSettings::from_cli_roots`/`to_stored`,
 //! `effective_from_stored`, `EffectiveSettings::overlay_stored` (replaces the
 //! old `save.rs::apply_saved_snapshot` field table) and
@@ -52,6 +52,13 @@ fn full_stored() -> StoredSettings {
         folder_zip_max_bytes: Some("128M".to_string()),
         format_max_output_bytes: Some("16M".to_string()),
         format_max_concurrency: Some(3),
+        max_connections: Some(777),
+        connection_read_timeout_secs: Some(21),
+        archive_extract_concurrency: Some(6),
+        search_concurrency: Some(5),
+        package_concurrency: Some(3),
+        task_queue_limit: Some(17),
+        task_wait_timeout_secs: Some(12),
         archive_max_depth: Some(3),
         tls_cert: Some("/stored/cert.pem".to_string()),
         tls_key: Some("/stored/key.pem".to_string()),
@@ -95,6 +102,13 @@ fn current_stored() -> StoredSettings {
         folder_zip_max_bytes: Some("256M".to_string()),
         format_max_output_bytes: Some("32M".to_string()),
         format_max_concurrency: Some(4),
+        max_connections: Some(888),
+        connection_read_timeout_secs: Some(22),
+        archive_extract_concurrency: Some(7),
+        search_concurrency: Some(4),
+        package_concurrency: Some(2),
+        task_queue_limit: Some(18),
+        task_wait_timeout_secs: Some(13),
         archive_max_depth: Some(4),
         tls_cert: Some("/current/cert.pem".to_string()),
         tls_key: Some("/current/key.pem".to_string()),
@@ -107,7 +121,7 @@ fn current_effective() -> EffectiveSettings {
     effective_from_stored(&current_stored(), &defaults)
 }
 
-/// The 18 scalar fields of `full_stored()` (everything except plugins/roots).
+/// The 25 scalar fields of `full_stored()` (everything except plugins/roots).
 fn assert_effective_scalars_full(effective: &EffectiveSettings) {
     assert_eq!(effective.host, "0.0.0.0");
     assert_eq!(effective.port, 9100);
@@ -123,6 +137,13 @@ fn assert_effective_scalars_full(effective: &EffectiveSettings) {
     assert_eq!(effective.folder_zip_max_bytes, "128M");
     assert_eq!(effective.format_max_output_bytes, "16M");
     assert_eq!(effective.format_max_concurrency, 3);
+    assert_eq!(effective.max_connections, 777);
+    assert_eq!(effective.connection_read_timeout_secs, 21);
+    assert_eq!(effective.archive_extract_concurrency, 6);
+    assert_eq!(effective.search_concurrency, 5);
+    assert_eq!(effective.package_concurrency, 3);
+    assert_eq!(effective.task_queue_limit, 17);
+    assert_eq!(effective.task_wait_timeout_secs, 12);
     assert_eq!(effective.archive_max_depth, 3);
     assert_eq!(
         effective.tls_cert.as_deref(),
@@ -190,6 +211,20 @@ fn full_cli() -> Cli {
         "16M",
         "--format-max-concurrency",
         "3",
+        "--max-connections",
+        "777",
+        "--connection-read-timeout",
+        "21",
+        "--archive-extract-concurrency",
+        "6",
+        "--search-concurrency",
+        "5",
+        "--package-concurrency",
+        "3",
+        "--task-queue-limit",
+        "17",
+        "--task-wait-timeout",
+        "12",
         "--archive-max-depth",
         "3",
         "--tls-cert",
@@ -201,14 +236,14 @@ fn full_cli() -> Cli {
 }
 
 #[test]
-fn all_twenty_fields_roundtrip_through_toml_and_effective_views() {
+fn all_twenty_seven_fields_roundtrip_through_toml_and_effective_views() {
     let stored = full_stored();
     let text = toml::to_string_pretty(&stored).expect("serialize stored");
     let reloaded: StoredSettings = toml::from_str(&text).expect("deserialize stored");
     assert_eq!(
         toml::to_string_pretty(&reloaded).expect("serialize reloaded"),
         text,
-        "all 20 stored fields survive a TOML round trip"
+        "all 27 stored fields survive a TOML round trip"
     );
 
     let defaults = base_effective();
@@ -227,7 +262,7 @@ fn all_twenty_fields_roundtrip_through_toml_and_effective_views() {
     assert_eq!(
         serde_json::to_value(&effective_again).unwrap(),
         serde_json::to_value(&effective).unwrap(),
-        "effective -> stored -> effective is lossless for all 20 fields"
+        "effective -> stored -> effective is lossless for all 27 fields"
     );
 
     // CLI -> EffectiveSettings -> StoredSettings keeps every CLI-backed field.
@@ -249,7 +284,7 @@ fn all_twenty_fields_roundtrip_through_toml_and_effective_views() {
             ..full_stored()
         })
         .expect("serialize expected"),
-        "from_cli_roots/to_stored keep all 19 CLI-backed fields plus roots"
+        "from_cli_roots/to_stored keep all 25 scalars plus roots"
     );
     let plain_defaults =
         EffectiveSettings::from_cli(&cli(&["mirador"]), Path::new("/default/root"));
@@ -331,6 +366,28 @@ fn overlay_stored_applies_all_fields_and_keeps_current_for_unset_scalars() {
     assert_eq!(
         sparse_overlay.format_max_concurrency,
         current.format_max_concurrency
+    );
+    assert_eq!(sparse_overlay.max_connections, current.max_connections);
+    assert_eq!(
+        sparse_overlay.connection_read_timeout_secs,
+        current.connection_read_timeout_secs
+    );
+    assert_eq!(
+        sparse_overlay.archive_extract_concurrency,
+        current.archive_extract_concurrency
+    );
+    assert_eq!(
+        sparse_overlay.search_concurrency,
+        current.search_concurrency
+    );
+    assert_eq!(
+        sparse_overlay.package_concurrency,
+        current.package_concurrency
+    );
+    assert_eq!(sparse_overlay.task_queue_limit, current.task_queue_limit);
+    assert_eq!(
+        sparse_overlay.task_wait_timeout_secs,
+        current.task_wait_timeout_secs
     );
     assert_eq!(sparse_overlay.archive_max_depth, current.archive_max_depth);
     assert_eq!(
@@ -419,6 +476,13 @@ fn with_defaults_fills_all_scalar_fields_and_keeps_special_fields_stored() {
     assert_eq!(baseline.folder_zip_max_bytes.as_deref(), Some("128M"));
     assert_eq!(baseline.format_max_output_bytes.as_deref(), Some("16M"));
     assert_eq!(baseline.format_max_concurrency, Some(3));
+    assert_eq!(baseline.max_connections, Some(777));
+    assert_eq!(baseline.connection_read_timeout_secs, Some(21));
+    assert_eq!(baseline.archive_extract_concurrency, Some(6));
+    assert_eq!(baseline.search_concurrency, Some(5));
+    assert_eq!(baseline.package_concurrency, Some(3));
+    assert_eq!(baseline.task_queue_limit, Some(17));
+    assert_eq!(baseline.task_wait_timeout_secs, Some(12));
     assert_eq!(baseline.archive_max_depth, Some(3));
     assert_eq!(baseline.verbose, Some(true));
     assert!(
@@ -462,6 +526,13 @@ fn with_defaults_fills_all_scalar_fields_and_keeps_special_fields_stored() {
     assert_eq!(merged.folder_zip_max_bytes.as_deref(), Some("128M"));
     assert_eq!(merged.format_max_output_bytes.as_deref(), Some("16M"));
     assert_eq!(merged.format_max_concurrency, Some(3));
+    assert_eq!(merged.max_connections, Some(777));
+    assert_eq!(merged.connection_read_timeout_secs, Some(21));
+    assert_eq!(merged.archive_extract_concurrency, Some(6));
+    assert_eq!(merged.search_concurrency, Some(5));
+    assert_eq!(merged.package_concurrency, Some(3));
+    assert_eq!(merged.task_queue_limit, Some(17));
+    assert_eq!(merged.task_wait_timeout_secs, Some(12));
     assert_eq!(merged.archive_max_depth, Some(3));
     assert_eq!(merged.verbose, Some(false));
     assert_eq!(

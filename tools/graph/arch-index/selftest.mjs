@@ -67,7 +67,7 @@ try {
 if (built) {
   check('构建功能点数 = taxonomy（' + taxonomyFeatures + '）', built.features === taxonomyFeatures, 'built=' + built.features);
   check('构建警告为 0', built.warnings === 0, 'warnings=' + built.warnings);
-  check('96 个功能点（当前基线）', taxonomyFeatures === 96 && built.features === 96, 'taxonomy=' + taxonomyFeatures + ' built=' + built.features);
+  check('97 个功能点（当前基线）', taxonomyFeatures === 97 && built.features === 97, 'taxonomy=' + taxonomyFeatures + ' built=' + built.features);
   check('.arch-index 生成 features.json', existsSync(join(ROOT, '.arch-index/features.json')));
   check('.arch-index 生成 features.jsonl', existsSync(join(ROOT, '.arch-index/features.jsonl')));
   check('.arch-index 生成 ARCHITECTURE_INDEX.md', existsSync(join(ROOT, '.arch-index/ARCHITECTURE_INDEX.md')));
@@ -140,7 +140,7 @@ if (integrationSource.data) {
 }
 const stats = parseJsonResult(runNode(['tools/graph/arch-index/query.mjs', 'stats', '--json']), 'stats --json');
 if (stats) {
-  check('stats 报告 96 个功能点且无警告', stats.counts.features === 96 && stats.warnings.length === 0);
+  check('stats 报告 97 个功能点且无警告', stats.counts.features === 97 && stats.warnings.length === 0);
 }
 
 // 5) css-map：文件、定义/使用示例、注释与边界

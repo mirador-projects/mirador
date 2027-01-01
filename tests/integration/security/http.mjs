@@ -3,6 +3,7 @@ import { runSec06 } from './_http-06.mjs';
 import { runSec07 } from './_http-07.mjs';
 import { runSec08 } from './_http-08.mjs';
 import { runSec09 } from './_http-09.mjs';
+import { runSec11 } from './_http-11.mjs';
 
 export const features = [
   {
@@ -32,6 +33,13 @@ export const features = [
     ignoreCertificateErrors: true,
     async run(t, ctx) {
       await runSec09(t, ctx);
+    },
+  },
+  {
+    id: 'SEC-11',
+    title: '连接保护与重任务并发',
+    async run(t, ctx) {
+      await runSec11(t, ctx);
     },
   },
 ];

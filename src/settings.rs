@@ -12,7 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::cli::Cli;
 use crate::fsutil::{self, AtomicFallback, LockMode, WriteMode};
-use crate::limits::{ArchiveLimits, FolderZipLimits, FormatLimits, Limits};
+use crate::limits::{
+    ArchiveLimits, ConnectionLimits, FolderZipLimits, FormatLimits, Limits, TaskLimits,
+    TrafficLimits,
+};
 use crate::roots::{RootEntry, RootMap, RootName, RootSet};
 
 /// Single field table for ordinary scalar settings whose `Cli` field,
@@ -156,6 +159,20 @@ pub struct StoredSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format_max_concurrency: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_connections: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_read_timeout_secs: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_extract_concurrency: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_concurrency: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package_concurrency: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_queue_limit: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_wait_timeout_secs: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive_max_depth: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert: Option<String>,
@@ -192,6 +209,20 @@ pub struct EffectiveSettings {
     pub format_max_output_bytes: String,
     #[serde(default = "crate::limits::default_format_max_concurrency")]
     pub format_max_concurrency: usize,
+    #[serde(default = "crate::limits::default_max_connections")]
+    pub max_connections: u32,
+    #[serde(default = "crate::limits::default_connection_read_timeout_secs")]
+    pub connection_read_timeout_secs: u32,
+    #[serde(default = "crate::limits::default_archive_extract_concurrency")]
+    pub archive_extract_concurrency: u32,
+    #[serde(default = "crate::limits::default_search_concurrency")]
+    pub search_concurrency: u32,
+    #[serde(default = "crate::limits::default_package_concurrency")]
+    pub package_concurrency: u32,
+    #[serde(default = "crate::limits::default_task_queue_limit")]
+    pub task_queue_limit: u32,
+    #[serde(default = "crate::limits::default_task_wait_timeout_secs")]
+    pub task_wait_timeout_secs: u32,
     /// Maximum archive nesting layers (outermost = 1). Defaults to 2 when an
     /// older runtime record predates this field.
     #[serde(default = "default_archive_max_depth")]
@@ -228,6 +259,13 @@ scalar_settings! {
         export_max_depth => "--export-max-depth",
         archive_max_entries => "--archive-max-entries",
         format_max_concurrency => "--format-max-concurrency",
+        max_connections => "--max-connections",
+        connection_read_timeout_secs => "--connection-read-timeout",
+        archive_extract_concurrency => "--archive-extract-concurrency",
+        search_concurrency => "--search-concurrency",
+        package_concurrency => "--package-concurrency",
+        task_queue_limit => "--task-queue-limit",
+        task_wait_timeout_secs => "--task-wait-timeout",
         verbose => "--verbose",
 }
 
@@ -430,6 +468,33 @@ impl StoredSettings {
                 max_concurrency: self
                     .format_max_concurrency
                     .unwrap_or(defaults.format.max_concurrency),
+            },
+            traffic: TrafficLimits {
+                connections: ConnectionLimits {
+                    max_connections: self
+                        .max_connections
+                        .unwrap_or(defaults.traffic.connections.max_connections),
+                    read_timeout_secs: self
+                        .connection_read_timeout_secs
+                        .unwrap_or(defaults.traffic.connections.read_timeout_secs),
+                },
+                tasks: TaskLimits {
+                    archive_extract_concurrency: self
+                        .archive_extract_concurrency
+                        .unwrap_or(defaults.traffic.tasks.archive_extract_concurrency),
+                    search_concurrency: self
+                        .search_concurrency
+                        .unwrap_or(defaults.traffic.tasks.search_concurrency),
+                    package_concurrency: self
+                        .package_concurrency
+                        .unwrap_or(defaults.traffic.tasks.package_concurrency),
+                    queue_limit: self
+                        .task_queue_limit
+                        .unwrap_or(defaults.traffic.tasks.queue_limit),
+                    wait_timeout_secs: self
+                        .task_wait_timeout_secs
+                        .unwrap_or(defaults.traffic.tasks.wait_timeout_secs),
+                },
             },
         };
         limits.validate()?;

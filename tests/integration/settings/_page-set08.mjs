@@ -186,6 +186,24 @@ export const set08 = {
         t.eq('after a successful save a no-change save is direct again', [await waitToast(page), await page.evaluate('window.__dialogEverOpened')], [true, false]);
         await waitToastGone(page);
 
+        // ---------- connection limits: group title, label and save ---------
+        await page.evaluate(`[...document.querySelectorAll('details.settings-group')].find((d) => d.querySelector('.settings-summary-title')?.textContent === '连接与并发').open = true`);
+        const currentMaxConnections = await page.evaluate("document.querySelector('input[name=max_connections]').value");
+        const nextMaxConnections = String(Number(currentMaxConnections) + 1);
+        await setValue(page, 'input[name="max_connections"]', nextMaxConnections);
+        await submit(page, 'save');
+        t.eq('editing a connection limit opens the confirmation dialog', await openDialog(page), true);
+        const connectionConfirm = await page.evaluate(`(() => [...document.querySelectorAll('.settings-confirm-group')].map((group) => [
+          group.querySelector('.settings-confirm-group-title')?.textContent,
+          group.querySelector('.settings-confirm-group-count')?.textContent,
+          [...group.querySelectorAll('.settings-confirm-item')].map((item) => [item.querySelector('.settings-confirm-field')?.textContent, item.querySelector('.settings-confirm-value')?.textContent]),
+        ]))()`);
+        t.eq('confirmation lists the connection limit under its own group', connectionConfirm, [['连接与并发', '1 项', [['最大连接数', nextMaxConnections]]]]);
+        await page.evaluate("document.getElementById('settings-confirm-confirm').click()");
+        t.eq('confirming the connection limit saves in place', await waitToast(page, '保存成功', 7000), true);
+        await waitToastGone(page);
+        t.eq('connection limit reaches settings.toml', (await readSettings()).includes(`max_connections = ${nextMaxConnections}`), true);
+
         // ---------- 400 with field mapping, dialog stays, goto reveals --------
         const busy = await holdPort();
         try {

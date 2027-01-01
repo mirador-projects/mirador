@@ -11,14 +11,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::Response;
 use zeroize::Zeroizing;
 
-use crate::archive::{self, ArchiveRequest, Extracted};
+use crate::archive::{self, ArchiveExtractError, ArchiveRequest, Extracted};
 use crate::path_policy::is_contained;
 
 use super::AppState;
+use super::admission::{BUSY_ADVICE, BUSY_MESSAGE, BUSY_TITLE, RETRY_AFTER_SECS};
 use super::archive_access::{ArchiveAccess, unlock_page};
 use super::page::{error_page, error_page_titled};
 use super::paths::decoded_path_ends_with_slash;
@@ -37,6 +38,9 @@ pub(super) async fn load_archive(
         match extract_archive_once(state, request, Some(password)).await {
             Ok(extracted) => return Ok(extracted),
             Err(ExtractFailure::PasswordRequired) => {}
+            Err(ExtractFailure::Busy) => {
+                return Err(Box::new(busy_page(state, root, is_head).await));
+            }
             Err(ExtractFailure::Error(error))
                 if error.kind == archive::ArchiveErrorKind::BadPassword =>
             {
@@ -56,6 +60,9 @@ pub(super) async fn load_archive(
     // Plain archives stay zero-touch: no password is needed or remembered.
     match extract_archive_once(state, request, None).await {
         Ok(extracted) => return Ok(extracted),
+        Err(ExtractFailure::Busy) => {
+            return Err(Box::new(busy_page(state, root, is_head).await));
+        }
         Err(ExtractFailure::Error(error)) => {
             access.last_error = Some(error.clone());
             return Err(Box::new(
@@ -74,6 +81,9 @@ pub(super) async fn load_archive(
                 return Ok(extracted);
             }
             Err(ExtractFailure::PasswordRequired) => {}
+            Err(ExtractFailure::Busy) => {
+                return Err(Box::new(busy_page(state, root, is_head).await));
+            }
             Err(ExtractFailure::Error(error)) => {
                 access.last_error = Some(error.clone());
                 if error.kind == archive::ArchiveErrorKind::BadPassword {
@@ -98,6 +108,9 @@ pub(super) async fn load_archive(
 
 enum ExtractFailure {
     PasswordRequired,
+    /// Admission rejected the first extraction (concurrency full, queue full or
+    /// wait timeout); callers render 503 + `Retry-After: 2`.
+    Busy,
     Error(archive::ArchiveError),
 }
 
@@ -106,22 +119,38 @@ async fn extract_archive_once(
     request: &ArchiveRequest,
     password: Option<Zeroizing<String>>,
 ) -> Result<Arc<Extracted>, ExtractFailure> {
-    let store = state.archives.clone();
-    let request = request.clone();
-    match tokio::task::spawn_blocking(move || {
-        store.get_with_access(&request, password.as_ref().map(|p| p.as_str()))
-    })
-    .await
+    match state
+        .archives
+        .get_with_access_shared(request, password.as_ref().map(|p| p.as_str()))
+        .await
     {
-        Ok(Ok(extracted)) => Ok(extracted),
-        Ok(Err(error)) => match error.kind {
+        Ok(extracted) => Ok(extracted),
+        Err(ArchiveExtractError::Busy) => Err(ExtractFailure::Busy),
+        Err(ArchiveExtractError::Archive(error)) => match error.kind {
             archive::ArchiveErrorKind::PasswordRequired => Err(ExtractFailure::PasswordRequired),
             _ => Err(ExtractFailure::Error(error)),
         },
-        Err(_) => Err(ExtractFailure::Error(archive::ArchiveError::new(
-            "压缩包解压失败",
-        ))),
     }
+}
+
+/// Busy (503) error page for archive previews and nested archive entries: the
+/// regular error-page shell with the busy copy and `Retry-After: 2`.
+async fn busy_page(state: &AppState, root: &RequestRoot, is_head: bool) -> Response {
+    let mut response = error_page_titled(
+        state,
+        Some(root),
+        StatusCode::SERVICE_UNAVAILABLE,
+        BUSY_TITLE,
+        BUSY_MESSAGE,
+        BUSY_ADVICE,
+        is_head,
+    )
+    .await;
+    response.headers_mut().insert(
+        header::RETRY_AFTER,
+        axum::http::HeaderValue::from_static(RETRY_AFTER_SECS),
+    );
+    response
 }
 
 async fn archive_error_response(

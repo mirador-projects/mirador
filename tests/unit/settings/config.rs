@@ -33,7 +33,7 @@
 //! `config::isolated_env::helper_project_dirs_fallback`.
 //!
 //! `config/overlay_roundtrip.rs` is an A2 configuration-contract module (not a
-//! feature module): it locks all 20 persisted fields across stored / TOML /
+//! feature module): it locks all 27 persisted fields across stored / TOML /
 //! effective / overlay / baseline round trips and the current TLS/plugins/
 //! roots special-field rules.
 

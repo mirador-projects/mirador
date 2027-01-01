@@ -41,7 +41,7 @@ export const features = [
       const map = run(process.execPath, ['tests/check-feature-map.mjs']);
       expectExit(t, 'feature map gate exits 0', map);
       t.includes('feature map gate validates all features', map.stdout, 'feature map OK');
-      t.includes('feature map gate counts 96 features', map.stdout, '96 features');
+      t.includes('feature map gate counts 97 features', map.stdout, '97 features');
 
       const docs = run(process.execPath, ['tests/check-doc-links.mjs']);
       expectExit(t, 'doc link gate exits 0', docs);
@@ -101,7 +101,7 @@ export const features = [
         .map((line) => line.split('\t')[0])
         .filter((id) => /^[A-Z][A-Z0-9]*-\d{2,}$/.test(id));
       t.eq('run-feature discovers every taxonomy feature', listedIds.sort(), [...ids].sort());
-      t.eq('run-feature discovers 96 features', listedIds.length, 96);
+      t.eq('run-feature discovers 97 features', listedIds.length, 97);
       t.includes('--list includes RUN-10', listed.stdout, 'RUN-10');
       t.includes('--list includes DLV-05', listed.stdout, 'DLV-05');
 

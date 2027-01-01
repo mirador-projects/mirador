@@ -295,6 +295,9 @@ export const features = [
             'safe = true',
             'max_preview = "7K"',
             'archive_max_depth = 9',
+            'max_connections = 33',
+            'task_queue_limit = 0',
+            'task_wait_timeout_secs = 0',
             'no_search = true',
             'search_scan_files = 999',
             'some_unknown = "ignored"',
@@ -321,13 +324,14 @@ export const features = [
         t.eq('stored root is recorded under the default name', stored.record.roots?.[0]?.name, 'default');
         const written = await readText(settingsFile);
         t.eq('writeback keeps stored max_preview', written.includes('max_preview = "7K"'), true);
+        t.eq('writeback keeps stored connection limits including zero queue and wait', written.includes('max_connections = 33') && written.includes('task_queue_limit = 0') && written.includes('task_wait_timeout_secs = 0'), true, written);
         t.eq('writeback drops removed safe/html_port/search keys and old keys are ignored', !written.includes('safe') && !written.includes('html_port') && !written.includes('no_search') && !written.includes('search_scan_files'), true, written);
         t.eq('out-of-range stored archive_max_depth falls back to the default', written.includes('archive_max_depth = 2') && !written.includes('archive_max_depth = 9'), true);
         t.eq('writeback keeps the stored plugin override', written.includes('[plugins]') && written.includes('format-prettier = false'), true);
         t.eq('writeback drops unknown keys and comments', !written.includes('some_unknown') && !written.includes('a comment'), true);
         t.eq('writeback stores the canonical root under [roots] default', written.includes('[roots]') && written.includes(`default = ${JSON.stringify(realRoot)}`), true);
         t.eq('writeback never writes the removed root key', written.includes('root = '), false);
-        t.eq('writeback includes every canonical scalar field', ['host', 'port', 'max_preview', 'export_max_bytes', 'export_max_pages', 'export_max_depth', 'archive_max_bytes', 'archive_max_extracted_bytes', 'archive_max_entries', 'archive_max_entry_bytes', 'archive_cache_bytes', 'folder_zip_max_bytes', 'format_max_output_bytes', 'format_max_concurrency', 'archive_max_depth', 'verbose'].every((key) => written.includes(`${key} = `)), true);
+        t.eq('writeback includes every canonical scalar field', ['host', 'port', 'max_preview', 'export_max_bytes', 'export_max_pages', 'export_max_depth', 'archive_max_bytes', 'archive_max_extracted_bytes', 'archive_max_entries', 'archive_max_entry_bytes', 'archive_cache_bytes', 'folder_zip_max_bytes', 'format_max_output_bytes', 'format_max_concurrency', 'max_connections', 'connection_read_timeout_secs', 'archive_extract_concurrency', 'search_concurrency', 'package_concurrency', 'task_queue_limit', 'task_wait_timeout_secs', 'archive_max_depth', 'verbose'].every((key) => written.includes(`${key} = `)), true);
         t.eq('writeback omits removed search fields', ['no_search', 'search_scan_files', 'search_scan_time_ms', 'search_max_groups', 'search_max_hits', 'search_hits_per_file'].every((key) => !written.includes(`${key} = `)), true);
         t.eq('writeback omits unset TLS fields', !written.includes('tls_cert') && !written.includes('tls_key'), true);
         const settingsMode = await modeOf(settingsFile);
@@ -402,6 +406,8 @@ export const features = [
         const partialOriginal = [
           'max_preview = "7K"',
           'archive_max_depth = "not-a-number"',
+          'max_connections = 4294967296',
+          'task_queue_limit = -1',
           `port = ${await freePort()}`,
           '[roots]',
           `default = ${JSON.stringify(realRoot)}`,
@@ -422,6 +428,7 @@ export const features = [
         const partialWritten = await readText(partialFile);
         t.eq('partial corruption keeps valid fields', partialWritten.includes('max_preview = "7K"') && partialWritten.includes('format-prettier = false'), true, partialWritten);
         t.eq('partial corruption drops only invalid fields', partialWritten.includes('archive_max_depth = 2') && !partialWritten.includes('not-a-number') && !partialWritten.includes('not-a-bool'), true, partialWritten);
+        t.eq('out-of-range connection limits are dropped to defaults on tolerant load', partialWritten.includes('max_connections = ') && partialWritten.includes('task_queue_limit = ') && !partialWritten.includes('4294967296') && !partialWritten.includes('task_queue_limit = -1'), true, partialWritten);
         t.eq('partial corruption backups the original bytes', await readText(`${partialFile}.bak`), partialOriginal);
         await partial.stop();
 
@@ -437,6 +444,19 @@ export const features = [
         t.eq('stored zero resource limit fails startup', badExit.code !== 0, true);
         t.eq('stored zero resource limit explains the failure', badExit.stderr.includes('压缩包最大体积上限必须大于 0'), true, badExit.stderr);
         t.eq('failing startup leaves settings.toml untouched', (await readText(badLimitFile)) === badLimitText, true);
+
+        // 7b) A stored zero connection limit rejects startup with the same copy.
+        const badConnConfig = join(tmp, 'bad-conn-config');
+        const badConnDir = join(badConnConfig, 'instances', 'set01-bad-conn');
+        await mkdir(badConnDir, { recursive: true });
+        const badConnFile = join(badConnDir, 'settings.toml');
+        const badConnText = [`port = ${await freePort()}`, 'max_connections = 0', '[roots]', `default = ${JSON.stringify(realRoot)}`, ''].join('\n');
+        await writeFile(badConnFile, badConnText);
+        const badConn = await spawnUnit({ binary, configDir: badConnConfig, unitName: 'set01-bad-conn', args: [], wait: false });
+        const badConnExit = await badConn.waitExit();
+        t.eq('stored zero max_connections fails startup', badConnExit.code !== 0, true);
+        t.eq('stored zero max_connections explains the failure', badConnExit.stderr.includes('最大连接数必须是 1–4294967295 的整数'), true, badConnExit.stderr);
+        t.eq('zero max_connections failure leaves settings.toml untouched', (await readText(badConnFile)) === badConnText, true);
 
         // 8) TLS certificate/key mixed between stored settings and explicit CLI.
         const certs = await createSelfSignedCert(tmp);

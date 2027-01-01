@@ -9,6 +9,7 @@ use serde::Serialize;
 use crate::archive;
 
 use super::AppState;
+use super::admission::{BUSY_MESSAGE, BUSY_PACKAGE_ERROR, RETRY_AFTER_SECS, busy_json};
 use super::app_shell;
 use super::browse::{handle_archive, list_dir};
 use super::dirzip::directory_zip;
@@ -172,6 +173,29 @@ fn page_api_json(response: PageApiResponse) -> Response {
 
 async fn page_api_response(response: Response) -> Response {
     let status = response.status();
+    if status == StatusCode::SERVICE_UNAVAILABLE {
+        // Busy pages arrive as server-rendered HTML error pages (which also
+        // carry a page payload). The page API reports the structured busy
+        // envelope instead, so the shell fallback applies the shared 503
+        // title/message rather than rendering or echoing the HTML body.
+        let value = match serde_json::to_value(PageApiResponse::Error {
+            status: status.as_u16(),
+            message: BUSY_MESSAGE.to_string(),
+        }) {
+            Ok(value) => value,
+            Err(_) => serde_json::json!({
+                "kind": "error",
+                "status": status.as_u16(),
+                "message": BUSY_MESSAGE,
+            }),
+        };
+        let mut response = json_response(status, value);
+        response.headers_mut().insert(
+            header::RETRY_AFTER,
+            axum::http::HeaderValue::from_static(RETRY_AFTER_SECS),
+        );
+        return response;
+    }
     if let Some(payload) = response.extensions().get::<PagePayload>().cloned() {
         let payload_status = payload.status;
         return match serde_json::to_value(PageApiResponse::Page {
@@ -289,7 +313,7 @@ pub(super) async fn handle_inner(
     }
 
     if let Some(request) = archive::detect(root_path, &rel).await {
-        return handle_archive(
+        let response = handle_archive(
             &state,
             &root_entry,
             &request,
@@ -301,6 +325,13 @@ pub(super) async fn handle_inner(
             is_head,
         )
         .await;
+        // Folder-zip and offline-package clients parse `{error}` from the
+        // response body. A busy answer produced by the archive extraction
+        // stage before packaging starts must keep that JSON shape.
+        if response.status() == StatusCode::SERVICE_UNAVAILABLE && query.contains_key("prepare") {
+            return busy_json(BUSY_PACKAGE_ERROR);
+        }
+        return response;
     }
 
     serve_root_target(

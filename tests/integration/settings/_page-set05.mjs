@@ -15,7 +15,11 @@ import {
   waitMounted,
 } from './_page-helpers.mjs';
 
-const GROUPS = ['服务', '内容与预览', '导出', '资源限制', 'TLS 与诊断', '插件与能力'];
+const GROUPS = ['服务', '内容与预览', '导出', '资源限制', '连接与并发', 'TLS 与诊断', '插件与能力'];
+const CONNECTION_KEYS = [
+  'max_connections', 'connection_read_timeout_secs', 'archive_extract_concurrency',
+  'search_concurrency', 'package_concurrency', 'task_queue_limit', 'task_wait_timeout_secs',
+];
 const ALLOWED_FIELDS = [
   'host', 'port', 'root_name_0', 'root_path_0', 'verbose',
   'max_preview', 'max_preview_value', 'max_preview_unit',
@@ -28,6 +32,8 @@ const ALLOWED_FIELDS = [
   'folder_zip_max_bytes', 'folder_zip_max_bytes_value', 'folder_zip_max_bytes_unit',
   'format_max_output_bytes', 'format_max_output_bytes_value', 'format_max_output_bytes_unit',
   'format_max_concurrency',
+  'max_connections', 'connection_read_timeout_secs', 'archive_extract_concurrency',
+  'search_concurrency', 'package_concurrency', 'task_queue_limit', 'task_wait_timeout_secs',
   'tls_cert_path', 'tls_cert_file', 'tls_key_path', 'tls_key_file',
   'plugins_form', 'csrf', 'settings_revision', 'restart_code',
 ];
@@ -89,9 +95,9 @@ export const set05 = {
       t.excludes('standalone page has no external script', html, '<script src="http');
       t.eq('settings island script is embedded and marked', /\/_assets\/app\.js\?__mirador=asset&v=[0-9a-f]+/.test(html), true);
 
-      // --- six collapsed groups and nested plugin groups ---------------------
+      // --- seven collapsed groups and nested plugin groups --------------------
       const groupTitles = [...html.matchAll(/<details class="settings-group settings-disclosure[^"]*"[^>]*>[\s\S]*?<span class="settings-summary-title">([^<]+)<\/span>/g)].map((match) => match[1]);
-      t.eq('six collapsible settings groups in order', groupTitles, GROUPS);
+      t.eq('seven collapsible settings groups in order', groupTitles, GROUPS);
       t.eq('settings groups start collapsed', [...html.matchAll(/<details class="settings-group settings-disclosure[^"]*"[^>]*\bopen\b/g)].length, 0);
       const summaries = [...html.matchAll(/<summary\b[^>]*>([\s\S]*?)<\/summary>/g)].map((match) => match[1]);
       t.eq('no help tooltip trigger sits in a group summary', summaries.some((summary) => summary.includes('data-tip')), false);
@@ -104,6 +110,23 @@ export const set05 = {
       t.includes('plugins summary carries the core/formatter subtitle', html, '<span class="settings-summary-desc">核心能力与可选格式化器</span>');
       t.includes('resource limits explains positive-only values', html, '数值必须大于 0，0 不表示不限制');
       t.includes('export subgroup', html, '导出最大页数');
+      t.includes('connection group explains the restart requirement once', html, '连接数、读超时与重任务并发；修改后需保存并重启生效');
+      t.includes('connection group has the connection protection subgroup', html, '<h3 class="settings-subgroup">连接保护</h3>');
+      t.includes('connection group has the heavy-task subgroup', html, '<h3 class="settings-subgroup">重任务并发</h3>');
+      t.excludes('connection group has no per-IP field', html, 'per_ip');
+      for (const [label, key] of [
+        ['最大连接数', 'max_connections'],
+        ['连接读超时（秒）', 'connection_read_timeout_secs'],
+        ['压缩包解压并发', 'archive_extract_concurrency'],
+        ['搜索并发', 'search_concurrency'],
+        ['打包与离线导出并发', 'package_concurrency'],
+        ['重任务等待队列', 'task_queue_limit'],
+        ['最长排队等待（秒）', 'task_wait_timeout_secs'],
+      ]) {
+        t.includes(`connection field label ${label} has no inline range`, html, `<span>${label}<button type="button" class="field-help-trigger" data-help-trigger="${key}"`);
+        t.excludes(`connection field ${key} label omits the storage range`, html, `<span>${label}（1–`);
+        t.excludes(`connection field ${key} label omits the u32 maximum`, html, `<span>${label}（0–`);
+      }
       t.excludes('resource limits has no search subgroup heading', html, '<h3 class="settings-subgroup">搜索</h3>');
       t.excludes('resource limits has no search scan fields', html, '搜索单批最多扫描文件数');
       t.excludes('resource limits has no search help panel', html, 'settings-help-search_scan_files');
@@ -168,6 +191,13 @@ export const set05 = {
         formatConcurrency: '2',
       });
       const baseline = JSON.parse(decodeEntities(/id="settings-unit-baseline" value="([^"]*)"/.exec(html)?.[1] || '{}'));
+      for (const key of CONNECTION_KEYS) {
+        t.eq(`${key} initial value matches its baseline`, values[key], baseline[key]);
+        t.eq(`${key} initial value is a plain non-negative integer`, /^[0-9]+$/.test(values[key] || ''), true, `${key}=${values[key]}`);
+      }
+      for (const key of ['max_connections', 'connection_read_timeout_secs', 'archive_extract_concurrency', 'search_concurrency', 'package_concurrency']) {
+        t.eq(`${key} default is positive`, Number(values[key]) >= 1, true, `${key}=${values[key]}`);
+      }
       t.eq('baseline JSON covers defaults without the root list', {
         host: baseline.host, port: baseline.port,
         max_preview: baseline.max_preview, archive_max_bytes: baseline.archive_max_bytes,

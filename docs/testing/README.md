@@ -40,6 +40,35 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 - **默认流程**：先复述理解并确认执行 → 需求分析 → 方案确认（含原型/文案）→ 开发与局部验证 → 验收门（等用户）→ 提交（每个要求一次，不 push）；全量验收 `run-all.sh`、截图/证据、报告、`CHANGELOG.md` 与全量计数只在用户要求或发布前更新，不在每次改完代码后自动跑。每次动作收尾保持 clean：过时信息与临时产物不保留，工作树无未提交改动。
 - **证据与报告（仅按需，不留历史）**：默认不生成、不写入仓库；用户明确要求时才生成，按用户指定位置输出（如 `node tests/visual-story.mjs --out <目录>`），是否入库由用户决定。历史批次报告与证据已删除，需要追溯时看 Git 历史。
 - **性能压测（小规则）**：功能可能影响性能时，功能跑通后先用真实数据压测（真实 release 二进制 + 真实临时根，如 `node tests/perf-search.mjs`；记录首条延迟、总耗时、命中/扫描量、内存等），再按实测数据逐步优化并复测对比；优化前后数据写进验收说明或提交信息。
+
+### 连接与并发限制压测（perf-limits，按需）
+
+- **入口**：`node tests/perf-limits.mjs`（驱动与报告；辅助模块 `tests/_perf-limits-data.mjs` 数据生成、`tests/_perf-limits-kit.mjs` 客户端/采样/负载、`tests/_perf-limits-scenarios.mjs` 场景与合格线）与 `bash tests/perf-limits-docker.sh`（Linux 容器内构建与运行）。**不接入 `tests/run-all.sh` / CI**，按需运行。
+- **数据集**：`--prepare-data <dir>` 生成真实数据（约 1,465 文件 / 738 MiB）：根内 1,396 文件（约 71 MiB：Markdown/源码/文本、约 20 MiB 可搜索语料、真实 PNG、1,000 条目大目录、离线导出文档+图片、约 6 MiB 打包目标目录、5×4 MiB 下载文件）+ 69 个真实 ZIP（16 个约 21–22 MiB、800 条目的中等包；31 个 400 条目的首次解压扫值包；20 个过载包；`same.zip`；`nested.zip` 嵌套包）。内容带校验标记，不使用空行填充；Docker 模式在命名卷 `mirador-perf-limits-data` 内生成并复用，不挂载宿主仓库。
+- **场景**：
+  1. 空载基线：逐接口单请求 p50/p95/p99、首字节、吞吐；
+  2. 20 TPS 混合查看：页面/资源/页面接口/导航 78%（32/32/5/9）、压缩包 12%（首次解压:缓存读取 = 1:2）、搜索 7%、打包与离线导出 2%、直接下载 1%；主实例 `--archive-cache-bytes` 取 16 个中等包解压总量的 3/4，首次解压类在最近 12 个包之外随机选包、缓存类紧跟最近 3 个已解压包，以复现 1/3 首次解压比例（实际派发数见 JSON `archiveIntent`）；
+  3. 并发硬上限扫值 `--sweep 1,2,4,8,16`：不同压缩包首次解压、全根内容搜索、文件夹打包/离线导出，均在 20 TPS 查看背景下；另测同包 6 并发与缓存后续；
+  4. 过载：主实例（10 新包 + 8 搜索 + 6 打包）与低任务限制实例（`extract=2 search=2 package=1 queue=2 wait=2s`；10+10+6）在 20 TPS 背景下，验证排队上限、503 与全部 `Retry-After: 2`；
+  5. 连接保护（低连接限制实例 `max=16, read timeout=2s`）：慢发/半截请求头、空闲 keep-alive 按时关闭、连接打满拒绝、已建立连接不受影响、释放后可再连。
+- **指标与输出**：p50/p95/p99、错误/503 数、耗时、首字节、搜索首条命中、吞吐（MB/s）、样本数；服务端 RSS/CPU 在容器内读 cgroup（`memory.current`/`memory.peak`/`anon`/`cpu.stat`/`oom_kill`，宿主侧 `docker exec` 采样），本地模式用 `ps`。输出表格 + `--json <file>`；退出码默认 0（低配置结果视为数据），`--strict` 时失败门返回 1；缺少 `--limits-url`/`--conn-url` 的场景记为 SKIP。
+- **合格线（`qualification gates`）**：普通查看 0 失败、p95 ≤ 300ms（主线）、p99 ≤ 1s（参考）；导航 p95 ≤ 2×空载；归档首次 p95 ≤ 2×空载且混合无 503；搜索首条/总耗时 ≤ 2×空载；打包 prepare p95 ≤ 2×空载、下载首字节 ≤ 500ms、吞吐 ≥ 80% 空载；过载背景错误率约 0、p95 ≤ 2×空载；低任务限制实例出现 503 且全部带 `Retry-After: 2`；连接保护 5 项检查；容器 OOM 为 0、峰值内存不超过限制。
+- **本地运行**：`node tests/perf-limits.mjs --duration 60`（默认 `cargo build --release --locked`；数据缓存在系统临时目录 `mirador-perf-limits-data`，`--reset-data` 重建；`MIRADOR_PERF_NO_BUILD=1` 复用现有 release 二进制；可用 `--data-dir`/`--root` 指定已有数据）。
+- **Docker 运行**（最低配置从 1C/2G 起，逐级 1C/4G → 2C/2G → 2C/4G；需要时可加 4c2g/4c4g）：
+  ```bash
+  bash tests/perf-limits-docker.sh build
+  PERF_DURATION=60 bash tests/perf-limits-docker.sh run 1c2g
+  PERF_DURATION=600 bash tests/perf-limits-docker.sh run 1c2g   # 验收 10 分钟
+  PERF_REBUILD=1 PERF_DURATION=60 bash tests/perf-limits-docker.sh run 1c2g   # 代码变化后重建镜像
+  ```
+  构建在 ubuntu:24.04 内安装 Rust（`rust-toolchain.toml` 1.101.0）与 Node（`.node-version` 22.23.5），执行 `npm --prefix web ci && npm --prefix web run build:web` 与 `cargo build --release --locked`；同一镜像启动 main/limits/conn 三个受限容器（`--cpus`/`--memory`/`--memory-swap`），客户端在宿主机经端口映射访问（同一 IP 不影响全局计数）。结果写入 `.logs/perf-limits/`（`manifest.json`、`result-<profile>.json`、`result-<profile>.txt`，已忽略，不入库）。
+- **最低通过配置与默认值**：默认值由 1C/2G 起的实测数据确定，并已回填 `src/limits.rs` 与 `src/server/settings_help.rs`：`max_connections=256`、`connection_read_timeout_secs=15`、`archive_extract_concurrency=4`、`search_concurrency=4`、`package_concurrency=1`、`task_queue_limit=16`、`task_wait_timeout_secs=15`；**最低支持配置：2C/2G**（1C/2G 与 1C/4G 实测不达标）。饱和点参考与实测环境写入验收说明/提交信息。
+- **最近一次实测（2027-01-01，Docker Desktop 29.10.2 / macOS arm64 上的 Ubuntu 24.04 容器，客户端 Node 22.23.5 从宿主机经端口映射访问）**：
+  - **候选值轮次**（回填前以 CLI 传入上述 7 个值）：**2C/2G 完整场景 78/78**，20 TPS 达成 20.02、0 错误/0 503；view p95 135ms / p99 245ms；nav p95 16ms；archive first p95 309ms；search p95 316ms / 首条 p95 9ms；package prepare p95 254ms、下载吞吐 41.3MB/s；overload main 背景 p95 47ms；overload limits 19 个 503 全部 `Retry-After: 2`；sweep 1/2/4/8/16 背景全部通过；连接保护 6/6；主容器 anon 峰值 85.8MB、cgroup memory.peak 1.02GB、oom 0、CPU 平均 48.9%。**最低支持配置：2C/2G**。
+  - **默认构建复跑两轮**（`PERF_REBUILD=1` 重建镜像、不带 `PERF_SERVER_ARGS`，使用回填后的默认值）：**一轮 77/78**，唯一失败为 `mixed.search.total-relative`（search 总耗时 p95 528ms vs 目标 398ms，2×基线 199ms；其余 77 项全过，view p95 33ms、0 错误/0 503）；**复跑 78/78**（20 TPS 达成 20.02、0 错误/0 503；view p95 26ms / p99 255ms；nav p95 16ms；archive first p95 319ms；search p95 314ms / 首条 p95 6ms；package prepare p95 266ms、下载吞吐 38.9MB/s；overload/扫值/连接保护全过）。
+  - **搜索总耗时相对门在 2C/2G 接近合格线**：空载 `search.content` p95 约 198–200ms（2× 目标约 396–400ms），混合负载 search 总耗时 p95 实测 314–528ms，约 1.57–2.65× 基线（候选轮 316ms≈1.60×、默认构建复跑 314ms≈1.57× 均通过；默认构建首轮 528ms≈2.65× 未过，复跑即通过）；其余门在各轮稳定通过。
+  - **1C/2G 与 1C/4G 不达标**（同默认值，仅 baseline+mixed）：CPU 平均 98.3% / 98.4% 饱和；view p95 945ms / 294ms、p99 2.74s / 2.55s；search p95 17.93s / 14.25s（1C/2G 有 5 个搜索 503）；archive first p95 1.92s / 1.89s；package prepare p95 1.89s / 1.72s。两者 anon 峰值 <80MB、无 OOM，增加内存不改变 CPU 瓶颈，故 1C/4G 不能作为最低配置。
+  - 说明：主实例 `--archive-cache-bytes` 调为 16 个中等包解压总量的 3/4（825,753,600 B）以复现方案 5.2 的 1/3 首次解压比例；结果只对应该数据集与 Docker Desktop 环境（磁盘 I/O 为虚拟化值），搜索总耗时相对门接近线时需真 Linux 复测；明细见 `.logs/perf-limits/result-2c2g.*` 与 `manifest.json`。
 - **最近一次全量验收**：2027-01-01 批次 `ALL LOCAL CHECKS PASSED`（284s；功能集成 228.3s），当次明细与计数见 [`CHANGELOG.md`](../../CHANGELOG.md) 顶部；之后的小改动未重跑全量，当前静态计数以各门禁脚本实际输出为准。
 
 ## 旧文档与旧测试

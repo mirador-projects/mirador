@@ -44,6 +44,9 @@ export type SearchEvent =
 
 export type SearchScope = 'name' | 'content';
 
+/** Failure kind: HTTP 503 busy shows the busy copy; everything else keeps the generic copy. */
+export type SearchFailure = 'generic' | 'busy';
+
 export interface SearchShell {
   overlay: HTMLDivElement;
   dialog: HTMLDivElement;
@@ -139,8 +142,14 @@ export const SEARCH_COPY = {
   },
   loading: '正在搜索…',
   failure: '搜索失败，请重试。',
+  busy: '当前操作较多，请稍后重试。',
   retry: '重试',
 } as const;
+
+/** Pick the failure copy: busy (HTTP 503) or the generic search failure copy. */
+function failureText(failure: SearchFailure): string {
+  return failure === 'busy' ? SEARCH_COPY.busy : SEARCH_COPY.failure;
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -414,11 +423,11 @@ export function renderNoResults(shell: SearchShell, scope: SearchScope): void {
   state.appendChild(el('p', 'gs-state-text', SEARCH_COPY[scope].noResults));
 }
 
-export function renderFailure(shell: SearchShell): void {
+export function renderFailure(shell: SearchShell, failure: SearchFailure = 'generic'): void {
   const { state } = resetState(shell, 'failure');
   state.setAttribute('role', 'alert');
   state.appendChild(stateIcon('error'));
-  state.appendChild(el('p', 'gs-state-text', SEARCH_COPY.failure));
+  state.appendChild(el('p', 'gs-state-text', failureText(failure)));
   const retry = el('button', 'action primary gs-retry');
   retry.type = 'button';
   retry.setAttribute('data-gs-retry', '');
@@ -433,7 +442,11 @@ export function renderFailure(shell: SearchShell): void {
  * the results area while the list grows above it; the listbox keeps only
  * options. There is no stop button: only a failed stream shows 重试.
  */
-export function setStreamRow(view: ResultsView, state: StreamRowState): void {
+export function setStreamRow(
+  view: ResultsView,
+  state: StreamRowState,
+  failure: SearchFailure = 'generic',
+): void {
   const { body, moreWrap, moreStatus, retryButton } = view;
   moreWrap.hidden = state === 'none';
   // ARIA boolean attributes need the literal value "true" (an empty
@@ -441,8 +454,9 @@ export function setStreamRow(view: ResultsView, state: StreamRowState): void {
   if (state === 'searching') body.setAttribute('aria-busy', 'true');
   else body.removeAttribute('aria-busy');
   moreStatus.replaceChildren();
-  // Searching shows the spinner + 正在搜索…, failed shows the error icon +
-  // 搜索失败，请重试。 alongside 重试; only the idle state hides the status.
+  // Searching shows the spinner + 正在搜索…, failed shows the error icon + the
+  // failure copy (搜索失败，请重试。 or the 503 busy copy) alongside 重试; only
+  // the idle state hides the status.
   moreStatus.hidden = state === 'none';
   retryButton.hidden = state !== 'failed';
   retryButton.disabled = false;
@@ -453,7 +467,7 @@ export function setStreamRow(view: ResultsView, state: StreamRowState): void {
     moreStatus.appendChild(document.createTextNode(SEARCH_COPY.loading));
   } else if (state === 'failed') {
     moreStatus.appendChild(icon('error', 'gs-more-icon'));
-    moreStatus.appendChild(document.createTextNode(SEARCH_COPY.failure));
+    moreStatus.appendChild(document.createTextNode(failureText(failure)));
     retryButton.textContent = SEARCH_COPY.retry;
   }
 }
@@ -727,6 +741,7 @@ function restoreWindow(
   total: number,
   scrollTop: number,
   phase: 'done' | 'interrupted' | 'failed',
+  failure: SearchFailure = 'generic',
 ): ResultsView {
   shell.results.style.minHeight = '';
   shell.results.removeAttribute('aria-busy');
@@ -736,7 +751,7 @@ function restoreWindow(
   view.total = total;
   // 0) settle the fixed bottom row first so the viewport height is final;
   // 1) total + list height, 2) scrollTop, 3) render the window.
-  setStreamRow(view, phase === 'failed' ? 'failed' : 'none');
+  setStreamRow(view, phase === 'failed' ? 'failed' : 'none', failure);
   view.list.style.height = `${total * view.rowHeight}px`;
   view.body.scrollTop = Math.max(0, scrollTop);
   renderWindow(view);
@@ -756,9 +771,10 @@ export function renderNameRestore(
   items: SearchNameItem[],
   scrollTop: number,
   phase: 'done' | 'interrupted' | 'failed',
+  failure: SearchFailure = 'generic',
 ): ResultsView {
   const copy = items.map((item) => ({ ...item, lines: [...item.lines] }));
-  return restoreWindow(shell, 'name', query, copy, [], copy.length, scrollTop, phase);
+  return restoreWindow(shell, 'name', query, copy, [], copy.length, scrollTop, phase, failure);
 }
 
 /** Restore a content-scope record (matched lines) without re-running the search. */
@@ -769,8 +785,9 @@ export function renderContentRestore(
   total: number,
   scrollTop: number,
   phase: 'done' | 'interrupted' | 'failed',
+  failure: SearchFailure = 'generic',
 ): ResultsView {
-  return restoreWindow(shell, 'content', query, [], rows.map((row) => ({ ...row })), total, scrollTop, phase);
+  return restoreWindow(shell, 'content', query, [], rows.map((row) => ({ ...row })), total, scrollTop, phase, failure);
 }
 
 /**
@@ -803,17 +820,23 @@ export function appendStreamHit(view: ResultsView, item: SearchItem, received: n
  * Settle a stream that received at least one hit. `done` freezes the count as
  * 找到 N 条匹配 / 找到 N 个结果 and hides the bottom row; `failed` keeps the
  * received list and count and switches the fixed bottom row to
- * 搜索失败，请重试。+ 重试. An interrupted stream (click/close/route change) is
+ * the failure copy (搜索失败，请重试。，HTTP 503 时为当前操作较多，请稍后重试。)
+ * + 重试. An interrupted stream (click/close/route change) is
  * not rendered here: the overlay closes or a new stream replaces the list.
  */
-export function finishStream(view: ResultsView, phase: 'done' | 'failed', received: number): void {
+export function finishStream(
+  view: ResultsView,
+  phase: 'done' | 'failed',
+  received: number,
+  failure: SearchFailure = 'generic',
+): void {
   flushPending(view);
   if (phase === 'done') {
     view.summary.textContent = SEARCH_COPY[view.scope].summaryFound(received);
     setStreamRow(view, 'none');
   } else {
     view.summary.textContent = SEARCH_COPY[view.scope].summaryStreaming(received);
-    setStreamRow(view, 'failed');
+    setStreamRow(view, 'failed', failure);
   }
   // Showing/hiding the fixed bottom row changes the list viewport height;
   // re-sync the window immediately (not only via ResizeObserver on the next

@@ -29,6 +29,7 @@ const ERROR_TITLES: &[(u16, &str)] = &[
     (405, "请求无法处理"),
     (413, "无法预览"),
     (500, "服务异常"),
+    (503, "当前操作较多"),
 ];
 
 fn lookup_error_title(status: u16) -> Option<&'static str> {

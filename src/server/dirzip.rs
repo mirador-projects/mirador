@@ -13,6 +13,7 @@ use walkdir::WalkDir;
 use crate::cancel::{CancelGuard, CancelToken, cancelled_error, copy_with_cancel};
 
 use super::AppState;
+use super::admission::{BUSY_PACKAGE_ERROR, TaskKind, busy_json};
 use super::http::{file_response, json_response, plain_error};
 use super::mime::content_disposition;
 use super::page::error_page;
@@ -54,7 +55,15 @@ pub(super) async fn directory_zip(
     let verbose = state.verbose;
     let cancel_guard = CancelGuard::new();
     let cancel = cancel_guard.token();
+    // Building a folder zip is a heavy package task. The permit is owned by
+    // the blocking build, so a cancelled/disconnected build frees its slot only
+    // after it stops at the next entry or copy boundary.
+    let permit = match state.acquire_task(TaskKind::Package).await {
+        Ok(permit) => permit,
+        Err(_) => return busy_json(BUSY_PACKAGE_ERROR),
+    };
     match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let result = build_dir_zip(&source_root, &prefix, &cancel);
         if verbose && cancel.is_cancelled() {
             eprintln!("directory_zip: 请求已取消（客户端断开）");
@@ -127,12 +136,17 @@ pub(super) async fn prepare_dir_zip(
     if is_head {
         return plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", true);
     }
+    let permit = match state.acquire_task(TaskKind::Package).await {
+        Ok(permit) => permit,
+        Err(_) => return busy_json(BUSY_PACKAGE_ERROR),
+    };
     let source_root = path.to_path_buf();
     let prefix = folder.to_string();
     let verbose = state.verbose;
     let cancel_guard = CancelGuard::new();
     let cancel = cancel_guard.token();
     let temp = match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let result = build_dir_zip(&source_root, &prefix, &cancel);
         if verbose && cancel.is_cancelled() {
             eprintln!("directory_zip: 请求已取消（客户端断开）");

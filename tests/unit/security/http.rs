@@ -18,5 +18,8 @@ mod sec_08_methods_errors_cache_and_compression;
 #[path = "http/sec_09_tls_secure_cookie_and_redirect.rs"]
 mod sec_09_tls_secure_cookie_and_redirect;
 
+#[path = "http/sec_11_connection_and_task_limits.rs"]
+mod sec_11_connection_and_task_limits;
+
 #[path = "http/url_encoding.rs"]
 mod url_encoding;
