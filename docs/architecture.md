@@ -52,4 +52,4 @@
 
 - 功能台账：[`docs/features/README.md`](features/README.md)（由 `tests/check-feature-map.mjs --write` 生成）；功能树：[`tests/feature-taxonomy.json`](../tests/feature-taxonomy.json)。
 - 每个功能点：`docs/features/<category>/<subcategory>/<ID>.md`、`tests/fixtures/<category>/<subcategory>/<ID>/`、`tests/unit_<category>.rs` → `tests/unit/<category>/<subcategory>.rs`、`tests/integration/<category>/<subcategory>.mjs`。
-- 运行方式、场景约定、夹具规则和工程门禁见 [`tests/README.md`](../tests/README.md)；本轮全量验收与证据见 [`docs/testing/README.md`](testing/README.md)。
+- 运行方式、场景约定、夹具规则和工程门禁见 [`tests/README.md`](../tests/README.md)；验收说明、压测与历史证据见 [`docs/testing/README.md`](testing/README.md)。

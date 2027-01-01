@@ -6,6 +6,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# 验收门：全量验收只在用户验收通过后、由用户明确要求或准备合并/发布时运行。
+# 改完代码先停下交用户验收；用户确认后带 MIRADOR_USER_ACCEPTED=1 运行。
+if [ "${MIRADOR_USER_ACCEPTED:-0}" != "1" ]; then
+  cat >&2 <<'EOF'
+[验收门] 全量验收默认不在改完代码后自动运行：请先停下交用户验收本次改动。
+用户验收通过并明确要求全量验收（或准备合并/发布）后，再运行：
+  MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh
+EOF
+  exit 2
+fi
+
 # 全量验收固定日志：默认写到仓库根 .logs/run-all.log（已在 .gitignore 排除），
 # 终端仍实时输出；需要换位置时可用 MIRADOR_RUN_ALL_LOG 覆盖。
 LOG_FILE="${MIRADOR_RUN_ALL_LOG:-$ROOT/.logs/run-all.log}"

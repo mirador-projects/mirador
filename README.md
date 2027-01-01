@@ -83,7 +83,7 @@ node tests/run-feature.mjs RUN-10      # 单功能
 node tests/run-feature.mjs runtime     # 单功能大类
 cargo test --test unit_runtime         # 单一大类 Rust 单元/契约测试
 node tests/check-feature-map.mjs       # 功能-规范-夹具-测试追踪
-bash tests/run-all.sh                  # 全量本地验收入口
+MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh  # 用户验收通过后按需全量验收（验收门，见 AGENTS.md）
 ```
 
 测试按「功能大类 → 功能小类 → 功能点」组织，每个功能点固定拥有规范、夹具、单元测试与集成场景；旧的按模块聚合套件、golden、旧内联测试和旧文档已移除。细节见 [`tests/README.md`](tests/README.md)；最近一次全量结果见 [`docs/testing/README.md`](docs/testing/README.md)。

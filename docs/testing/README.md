@@ -25,19 +25,24 @@ node tests/run-feature.mjs runtime/ops   # 单个小类
 cargo test --test unit_runtime           # 单一大类单元测试
 node tests/check-feature-map.mjs         # 功能追踪（含分支矩阵自动化列门禁）
 node tests/support/harness-selftest.mjs  # harness 兼容/协议解析与布局规则离线自测
-bash tests/run-all.sh                    # 本地全量验收
-node tests/visual-story.mjs --out docs/testing/evidence/<YYYY-MM-DD>/<主题>  # 代表性页面/终端截图证据
+MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh  # 用户验收通过后按需全量（验收门，见 AGENTS.md）
+node tests/visual-story.mjs --out docs/testing/evidence/<YYYY-MM-DD>/<主题>  # 仅用户明确要证据时
 ```
 
-`bash tests/run-all.sh` 在实时输出到终端的同时，把完整日志写入固定的 `.logs/run-all.log`；`.logs/` 已在 `.gitignore` 中排除，验收日志不进入 Git，也不需要复制到证据目录。需要改路径时可设置 `MIRADOR_RUN_ALL_LOG`。
+`bash tests/run-all.sh` 在实时输出到终端的同时，把完整日志写入固定的 `.logs/run-all.log`；`.logs/` 已在 `.gitignore` 中排除，验收日志不进入 Git，也不需要复制到证据目录。需要改路径时可设置 `MIRADOR_RUN_ALL_LOG`。全量验收只在用户验收通过且明确要求、或准备合并/发布时运行：未带 `MIRADOR_USER_ACCEPTED=1` 会直接退出并提示验收门；改完代码先交用户验收（默认只跑定向验证），验收通过后提交一次 commit（不 push）。
 
 CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁，Windows 跑 Rust 测试、类型检查与构建。PR 不跑 macOS，macOS 由本地与 Release 构建覆盖；最低 Rust 1.93、固定 Chromium 111/109/105、依赖审计各自是独立 job。
 
-## 全量后的证据与报告
+## 验收、证据与压测（按需）
 
-每次功能/fix 全量通过后，用真实浏览器/自动化对本次改动做截图对比；截图无法体现交互/动画时录 GIF。证据放 `docs/testing/evidence/<YYYY-MM-DD>/`，报告放 `docs/testing/reports/<YYYY-MM-DD>-<主题>.md`，并登记到 [`docs/testing/reports/README.md`](reports/README.md)。报告写清：范围、环境（Rust/Node/Chrome/OS）、功能点与测试映射、命令结果、截图/动图索引、已知边界与未覆盖项。
+- **默认流程**：需求分析 → 方案确认（含原型/文案）→ 开发与局部验证 → 验收门（等用户）→ 提交（每个要求一次，不 push）；全量验收 `run-all.sh`、截图/证据、报告、`CHANGELOG.md` 与全量计数只在用户要求或发布前更新，不在每次改完代码后自动跑。
+- **证据（按需）**：用户明确要求时，用真实浏览器/自动化对本次改动做截图对比，交互/动画录 GIF，放 `docs/testing/evidence/<YYYY-MM-DD>/<主题>/`；不再作为每轮交付的必需产物。
+- **报告（按需）**：用户明确要求时写 `docs/testing/reports/<YYYY-MM-DD>-<主题>.md`，登记到 [`reports/README.md`](reports/README.md) 与本文件；写清范围、环境（Rust/Node/Chrome/OS）、功能点与测试映射、命令结果、证据、已知边界与未覆盖项。
+- **性能压测（小规则）**：功能可能影响性能时，功能跑通后先用真实数据压测（真实 release 二进制 + 真实临时根，如 `node tests/perf-search.mjs`；记录首条延迟、总耗时、命中/扫描量、内存等），再按实测数据逐步优化并复测对比；优化前后数据写进验收说明或提交信息。
 
-本轮（2026-12-26 功能维度重建 + instances 排版 + 工具链对齐）的报告与证据：
+2026-12-26 至 2027-01-01 的历史批次报告与证据保留在 `reports/` 与 `evidence/` 作为存档（不再要求每轮新增）：
+
+本轮（2026-12-26 功能维度重建 + instances 排版 + 工具链对齐）的报告与证据（存档）：
 
 - 报告：[`reports/2026-12-26-feature-rebuild.md`](reports/2026-12-26-feature-rebuild.md)
 - 证据：[`evidence/2026-12-26/`](evidence/2026-12-26/)
