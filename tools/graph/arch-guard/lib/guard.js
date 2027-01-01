@@ -61,6 +61,15 @@ function readHead(runtime, root) {
   }
 }
 
+function workingTreeIsClean(runtime, root) {
+  if (runtime === null || typeof runtime !== 'object' || typeof runtime.isWorkingTreeClean !== 'function') return false;
+  try {
+    return runtime.isWorkingTreeClean(root) === true;
+  } catch {
+    return false;
+  }
+}
+
 function refreshHead(state, config, runtime, root) {
   if (config.resetOnHeadChange !== true) return false;
   const head = readHead(runtime, root);
@@ -138,19 +147,37 @@ function parseDenyReason(config, message) {
   return `arch-guard: 无法解析本次写入目标，已拒绝（${message}）。请修正后重试；如果是被阻塞而无法修改，请调用 ${askHint(config)} 并在问题中说明阻塞原因。`;
 }
 
-function uncoveredReason(config, root, uncovered, unknown) {
+function formatUncoveredTargets(root, uncovered) {
+  const shown = uncovered.slice(0, 8).map(abs => displayPath(root, abs));
+  const more = uncovered.length > 8 ? `（共 ${uncovered.length} 个路径）` : '';
+  return `未被 repowise 查询覆盖的仓库路径：${shown.join('、')}${more}。`;
+}
+
+function formatUnknownTargets(unknown) {
+  const shown = unknown.slice(0, 4);
+  const more = unknown.length > 4 ? `（共 ${unknown.length} 项）` : '';
+  return `无法安全判断写入目标：${shown.join('；')}${more}。`;
+}
+
+function cleanBlockedMessage(cleanBlocked) {
+  return `工作树不干净时不允许 ${cleanBlocked.join(' / ')}：这类迁移只允许在工作树干净（无已暂存、未暂存或未跟踪改动）时执行；请先提交、暂存或清理工作树。`;
+}
+
+function coverageHint(config, hasCoverageIssues, hasCleanBlocked) {
+  if (hasCoverageIssues) {
+    return `请先调用 ${queryHint(config)} 查询这些路径后再写；如果被阻塞无法查询，请调用 ${askHint(config)} 并在问题中说明阻塞原因（例如 repowise 索引不可用）。bash 写入目标无法安全判断时，请改用 write / edit / apply_patch 写工具，或提问说明阻塞。`;
+  }
+  if (hasCleanBlocked) return `如无法清理工作树，请调用 ${askHint(config)} 并在问题中说明阻塞原因。`;
+  return '';
+}
+
+function uncoveredReason(config, root, uncovered, unknown, cleanBlocked = []) {
   const parts = ['arch-guard: 写入被拦截。'];
-  if (uncovered.length > 0) {
-    const shown = uncovered.slice(0, 8).map(abs => displayPath(root, abs));
-    const more = uncovered.length > 8 ? `（共 ${uncovered.length} 个路径）` : '';
-    parts.push(`未被 repowise 查询覆盖的仓库路径：${shown.join('、')}${more}。`);
-  }
-  if (unknown.length > 0) {
-    const shown = unknown.slice(0, 4);
-    const more = unknown.length > 4 ? `（共 ${unknown.length} 项）` : '';
-    parts.push(`无法安全判断写入目标：${shown.join('；')}${more}。`);
-  }
-  parts.push(`请先调用 ${queryHint(config)} 查询这些路径后再写；如果被阻塞无法查询，请调用 ${askHint(config)} 并在问题中说明阻塞原因（例如 repowise 索引不可用）。bash 写入目标无法安全判断时，请改用 write / edit / apply_patch 写工具，或提问说明阻塞。`);
+  if (uncovered.length > 0) parts.push(formatUncoveredTargets(root, uncovered));
+  if (unknown.length > 0) parts.push(formatUnknownTargets(unknown));
+  if (cleanBlocked.length > 0) parts.push(cleanBlockedMessage(cleanBlocked));
+  const hint = coverageHint(config, uncovered.length > 0 || unknown.length > 0, cleanBlocked.length > 0);
+  if (hint !== '') parts.push(hint);
   return parts.join('');
 }
 
@@ -199,19 +226,31 @@ function collectBashWriteTargets(exec, config, cwd, root, runtime) {
     platform: runtime.platform,
     homeDir: runtime.homeDir,
   });
-  return { inside: analysis.inside, unknown: analysis.unknown };
+  return { inside: analysis.inside, unknown: analysis.unknown, cleanOnly: analysis.cleanOnly ?? [] };
 }
 
-function gateTargets(state, config, runtime, root, inside, unknown) {
+function targetDecisionExtras(root, uncovered, unknown, cleanBlocked) {
+  return {
+    uncovered: uncovered.map(abs => displayPath(root, abs)),
+    unknown: [...unknown],
+    ...(cleanBlocked.length > 0 ? { cleanBlocked: [...cleanBlocked] } : {}),
+  };
+}
+
+function gateTargets(state, config, runtime, root, inside, unknown, cleanOnly = []) {
   // HEAD is compared only when a gate is actually needed, so read-only bash stays cheap.
   refreshHead(state, config, runtime, root);
   if (state.exempt !== null) return allowDecision({ exempt: true });
   const uncovered = inside.filter(abs => !isCovered(state.covered, abs));
-  if (uncovered.length === 0 && unknown.length === 0) return allowDecision();
-  return denyDecision(uncoveredReason(config, root, uncovered, unknown), 'ARCH_GUARD_UNCOVERED', {
-    uncovered: uncovered.map(abs => displayPath(root, abs)),
-    unknown: [...unknown],
-  });
+  const cleanBlocked = cleanOnly.length > 0 && !workingTreeIsClean(runtime, root) ? cleanOnly : [];
+  const hasCoverageIssues = uncovered.length > 0 || unknown.length > 0;
+  if (!hasCoverageIssues && cleanBlocked.length === 0) return allowDecision();
+  const code = hasCoverageIssues ? 'ARCH_GUARD_UNCOVERED' : 'ARCH_GUARD_DIRTY_WORKTREE';
+  return denyDecision(
+    uncoveredReason(config, root, uncovered, unknown, cleanBlocked),
+    code,
+    targetDecisionExtras(root, uncovered, unknown, cleanBlocked),
+  );
 }
 
 /**
@@ -219,7 +258,7 @@ function gateTargets(state, config, runtime, root, inside, unknown) {
  * @param {any} exec tool execution (name, arguments, agent, ...)
  * @param {ReturnType<typeof createSessionState>} state
  * @param {unknown} configInput raw or normalized config
- * @param {{ cwd?: string, root?: string, platform?: string, homeDir?: string, readHead?: (root: string) => string | null | undefined }} runtime
+ * @param {{ cwd?: string, root?: string, platform?: string, homeDir?: string, readHead?: (root: string) => string | null | undefined, isWorkingTreeClean?: (root: string) => boolean | undefined }} runtime
  */
 export function decide(exec, state, configInput, runtime = {}) {
   const config = normalizeConfig(configInput);
@@ -240,8 +279,9 @@ export function decide(exec, state, configInput, runtime = {}) {
   if (targets.error !== undefined) {
     return denyDecision(parseDenyReason(config, targets.error), 'ARCH_GUARD_UNPARSEABLE');
   }
-  if (targets.inside.length === 0 && targets.unknown.length === 0) return allowDecision();
-  return gateTargets(state, config, runtime, root, targets.inside, targets.unknown);
+  const cleanOnly = targets.cleanOnly ?? [];
+  if (targets.inside.length === 0 && targets.unknown.length === 0 && cleanOnly.length === 0) return allowDecision();
+  return gateTargets(state, config, runtime, root, targets.inside, targets.unknown, cleanOnly);
 }
 
 function recordCoverage(state, config, runtime, root, rawTargets) {

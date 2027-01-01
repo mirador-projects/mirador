@@ -41,6 +41,7 @@
 
 - **改前**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价）看全局、复用与影响面；涉及界面查 `node tools/graph/arch-index/css-map.mjs` + `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 找关联四件套；读规范/夹具/测试后写架构 brief。
 - **写时门禁**：写文件前，本会话必须已用 `mcp__repowise__get_context` / `mcp__repowise__get_risk`，或成功的命令行 `repowise context <path>` / `repowise risk --target <path>` 查过对应路径；目录/模块 target 覆盖其下文件，`path::Symbol` 只记 path。否则 `write` / `edit` / `apply_patch` 及可识别 shell 写仓命令被 `arch-guard` 拒绝。工具/索引不可用时用 `ask_user_question` 说明阻塞原因并等待，不得绕过。已查路径在会话内保留，**`git commit` 成功后自动重置**；不按用户消息重置。
+  - **迁移命令例外**：工作树干净（`git status --porcelain --untracked-files=normal` 为空，含已暂存/未暂存/未跟踪改动）时，`git switch` 与 `git cherry-pick` 直接放行、不要求路径覆盖；脏工作树返回 `ARCH_GUARD_DIRTY_WORKTREE` 并提示清理/提交或提问豁免，探针失败按不干净处理（fail closed）。这只放宽这两条命令；`git checkout <branch>`、`merge`、`rebase`、`reset --hard`、`clean`、`stash` 等仍拒绝，同一命令里的其他写目标仍需覆盖。细节见 [`arch-guard/README.md`](arch-guard/README.md)。
 - **改后**：hooks 已更新（或 `repowise update`）→ `get_change_risk`/`get_risk(changed_files)` → `doc-drift`（`node tests/check-doc-drift.mjs` 必须通过）→ `query.mjs source` 找四件套/测试 → 更新规范/文档或说明不涉及 → 跑受影响的测试。
 - **两条查法**：
   1. 健康分固定 `scope: "production"`（CLI `repowise health --scope production`），并跳过十几行薄门面文件（`web/src/islands/export.ts`、`src/server/settings_ui.rs`、`src/server/settings_ui/global.rs`、`src/server/media_files.rs`、`tests/support/harness.mjs`）：它们是转发/再导出/薄封装，churn 与健康分被行数放大。

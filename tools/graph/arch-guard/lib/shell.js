@@ -661,13 +661,13 @@ const GIT_SUBCOMMAND_HANDLERS = new Map([
   ['checkout', (rest, helpers) => analyzeGitCheckout(rest, helpers.add, helpers.unknown)],
   ['restore', (rest, helpers) => analyzeGitRestore(rest, helpers.add, helpers.unknown)],
   ['reset', (rest, helpers) => analyzeGitReset(rest, helpers.add, helpers.unknown)],
-  ['switch', (rest, helpers) => helpers.unknown('git switch 可能改写工作区，无法静态确定目标路径')],
+  ['switch', (rest, helpers) => helpers.cleanOnly('git switch')],
   ['clean', (rest, helpers) => helpers.unknown('git clean 会删除工作区文件，目标无法静态判断')],
   ['stash', (rest, helpers) => analyzeGitStash(rest, helpers.unknown)],
   ['merge', gitUnknownHandler('merge')],
   ['rebase', gitUnknownHandler('rebase')],
   ['pull', gitUnknownHandler('pull')],
-  ['cherry-pick', gitUnknownHandler('cherry-pick')],
+  ['cherry-pick', (rest, helpers) => helpers.cleanOnly('git cherry-pick')],
   ['revert', gitUnknownHandler('revert')],
   ['am', gitUnknownHandler('am')],
   ['mv', (rest, helpers) => analyzeGitPathListCommand(rest, helpers.add)],
@@ -685,7 +685,11 @@ function analyzeGit(args, state, ctx) {
   const handler = GIT_SUBCOMMAND_HANDLERS.get(sub);
   if (handler === undefined) return;
   const add = (raw, baseIsUnknown = false) => addTarget(raw, cwd, cwdUnknown, ctx, baseIsUnknown);
-  handler(rest, { add, unknown: (reason) => ctx.unknown.push(reason) });
+  handler(rest, {
+    add,
+    unknown: (reason) => ctx.unknown.push(reason),
+    cleanOnly: (label) => ctx.cleanOnly.push(label),
+  });
 }
 
 const WRITE_COMMANDS = new Set(['tee', 'cp', 'mv', 'rm', 'rmdir', 'unlink', 'mkdir', 'touch', 'ln', 'sed', 'perl', 'dd', 'patch', 'truncate', 'install']);
@@ -899,7 +903,7 @@ function analyzeShellText(text, initialCwd, initialCwdUnknown, ctx, depth) {
  * Analyze a bash command for writes to the workspace.
  * @param {string} command
  * @param {{ cwd: string, root?: string, cwdUnknown?: boolean, homeDir?: string, platform?: string }} options
- * @returns {{ inside: string[], unknown: string[], outside: string[] }}
+ * @returns {{ inside: string[], unknown: string[], outside: string[], cleanOnly: string[] }}
  */
 export function analyzeBashCommand(command, options) {
   const root = path.resolve(options.root ?? options.cwd ?? process.cwd());
@@ -911,11 +915,17 @@ export function analyzeBashCommand(command, options) {
     inside: new Map(),
     unknown: [],
     outside: new Set(),
+    cleanOnly: [],
   };
   if (typeof command === 'string' && command.trim() !== '') {
     analyzeShellText(command, cwd, options.cwdUnknown === true, ctx, 0);
   }
-  return { inside: [...ctx.inside.keys()], unknown: [...new Set(ctx.unknown)], outside: [...ctx.outside] };
+  return {
+    inside: [...ctx.inside.keys()],
+    unknown: [...new Set(ctx.unknown)],
+    outside: [...ctx.outside],
+    cleanOnly: [...new Set(ctx.cleanOnly)],
+  };
 }
 
 function commandCommits(words, depth) {

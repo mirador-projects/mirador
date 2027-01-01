@@ -63,6 +63,13 @@ function runGit(gitCommand, args, root) {
   }
 }
 
+/** Synchronous clean-worktree probe: true only when git reports no staged, unstaged or untracked changes. */
+function readWorkingTreeClean(root, gitCommand) {
+  if (typeof root !== 'string' || root === '') return false;
+  const probe = runGit(gitCommand, ['status', '--porcelain', '--untracked-files=normal'], root);
+  return probe.ok && probe.stdout.trim() === '';
+}
+
 /** Synchronous HEAD probe: hash, null for a repo without commits, undefined when unavailable. */
 function readGitHead(root, gitCommand) {
   if (typeof root !== 'string' || root === '') return undefined;
@@ -123,6 +130,7 @@ export function apply(ctx, rawConfig = {}) {
       platform: process.platform,
       homeDir: os.homedir(),
       readHead: (root) => readGitHead(root, config.gitCommand),
+      isWorkingTreeClean: (root) => readWorkingTreeClean(root, config.gitCommand),
     };
   };
 

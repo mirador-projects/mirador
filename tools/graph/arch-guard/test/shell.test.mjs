@@ -92,7 +92,15 @@ test('git write subcommands: checkout/restore paths are extracted, switch/reset/
   assert.deepEqual(analyzeBashCommand('git restore src/a.ts', OPTIONS).inside, ['/repo/src/a.ts']);
   assert.deepEqual(analyzeBashCommand('git reset HEAD -- src/a.ts', OPTIONS).inside, ['/repo/src/a.ts']);
   assert.equal(analyzeBashCommand('git checkout main', OPTIONS).unknown.length, 1);
-  assert.equal(analyzeBashCommand('git switch main', OPTIONS).unknown.length, 1);
+  const switchResult = analyzeBashCommand('git switch main', OPTIONS);
+  assert.deepEqual(switchResult.unknown, []);
+  assert.deepEqual(switchResult.cleanOnly, ['git switch']);
+  const cherry = analyzeBashCommand('git cherry-pick abc123', OPTIONS);
+  assert.deepEqual(cherry.unknown, []);
+  assert.deepEqual(cherry.cleanOnly, ['git cherry-pick']);
+  const mixed = analyzeBashCommand('git switch main && git reset --hard HEAD', OPTIONS);
+  assert.equal(mixed.unknown.length, 1);
+  assert.deepEqual(mixed.cleanOnly, ['git switch']);
   assert.equal(analyzeBashCommand('git reset --hard HEAD', OPTIONS).unknown.length, 1);
   assert.equal(analyzeBashCommand('git apply x.diff', OPTIONS).unknown.length, 1);
   assert.deepEqual(analyzeBashCommand('git commit -m "x"', OPTIONS).inside, []);
