@@ -5,7 +5,7 @@ import { waitUntil } from './_shell-helpers.mjs';
 
 async function scenesContract(t) {
   const scenes = await import('../../../web/src/ui/loading-scenes.ts');
-  t.eq('five loading scenes are declared in order', [...scenes.LOADING_SCENES], ['extract', 'format', 'preview', 'export', 'generic']);
+  t.eq('six loading scenes are declared in order', [...scenes.LOADING_SCENES], ['extract', 'compress', 'format', 'preview', 'export', 'generic']);
   t.eq('isLoadingScene accepts every declared scene', scenes.LOADING_SCENES.every((scene) => scenes.isLoadingScene(scene)), true);
   t.eq('isLoadingScene rejects unknown and empty values', [scenes.isLoadingScene('zip'), scenes.isLoadingScene(''), scenes.isLoadingScene(null)], [false, false, false]);
   t.eq('error stage markup carries the error icon', scenes.LOADING_ERROR_ICON.includes('data-icon="error"') && scenes.LOADING_ERROR_ICON.includes('material-symbols-rounded'), true);
@@ -14,6 +14,8 @@ async function scenesContract(t) {
     t.eq(`scene ${scene} renders an inline labelled SVG frame`, svg.includes(`class="scene sc-${scene}"`) && svg.includes('viewBox="0 0 48 48"') && svg.includes('aria-hidden="true"'), true);
     t.eq(`scene ${scene} has no external resource or script`, /<script|https?:|href=|url\(/.test(svg), false);
   }
+  const compress = scenes.loadingSceneSvg('compress');
+  t.eq('compress scene reuses the extract box and document with no zipper pull', [compress.includes('zip-doc'), compress.includes('zip-tooth'), compress.includes('zip-spark'), compress.includes('zip-pull')], [true, true, true, false]);
   t.eq('unknown scene falls back to the generic frame', scenes.loadingSceneSvg('zip').includes('sc-generic'), true);
 }
 
@@ -63,26 +65,46 @@ async function slowPreview(t, page, server) {
   t.eq('restored page does not re-show the overlay', showsOf(restored).length, 1);
 }
 
-async function timeoutRecovery(t, page, server) {
+async function slowNavigationWithoutTimeout(t, page, server) {
   await page.goto(`${server.url}/doc.md`);
   await page.waitFor(`window.__miradorIslands?.mounted.includes('nav')`, 3000);
-  await inject(page, '<a id="probe-timeout" href="/next.md" data-loading-scene="preview">timeout</a>');
+  await inject(page, '<a id="probe-timeout" href="/next.md" data-loading-scene="preview">slow</a>');
   await installLoadingRecorder(page);
   await setNetworkLatency(page, 900);
   await page.evaluate(`(() => {
     const real = window.setTimeout.bind(window);
-    window.setTimeout = (fn, ms, ...args) => real(fn, ms === 15000 ? 450 : ms, ...args);
-    sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now())));
+    window.__navTimerRequests = [];
+    window.setTimeout = (fn, ms, ...args) => {
+      if (ms === 15000) window.__navTimerRequests.push(ms);
+      return real(fn, ms, ...args);
+    };
     document.getElementById('probe-timeout').click();
   })()`);
-  t.eq('stalled navigation still lands', await page.waitFor(`location.pathname === '/next.md' && document.readyState === 'complete'`, 9000), true);
+  await page.mustWaitFor(`document.querySelector('.loading-overlay') !== null`, 2500, 'slow navigation overlay');
+  await sleep(450);
+  t.eq(
+    'slow navigation keeps the overlay while the request is still pending',
+    await page.evaluate(`document.querySelector('.loading-overlay') !== null && location.pathname === '/doc.md'`),
+    true,
+  );
+  t.eq(
+    'slow navigation lands without a client timeout or error page',
+    await page.waitFor(`location.pathname === '/next.md' && document.querySelector('.markdown-body') !== null && document.querySelector('.loading-overlay') === null && document.querySelector('[data-error-page]') === null`, 6000),
+    true,
+  );
   await setNetworkLatency(page, 0);
   const log = await readLoadingEvents(page);
   const show = showsOf(log)[0] || null;
   const hide = log.events.find((event) => event.type === 'hide') || null;
+  const timers = await page.evaluate(`window.__navTimerRequests || []`);
   t.eq(
-    'stalled navigation overlay auto-recovers on the 15s fallback timeout',
-    Boolean(show && hide && hide.t - show.t >= 200 && hide.t - show.t <= 900) &&
+    'navigation schedules no 15000ms client timeout',
+    timers,
+    [],
+  );
+  t.eq(
+    'slow navigation overlay stays until the page lands',
+    Boolean(show && hide && hide.t - show.t >= 200) &&
       (await page.evaluate(`document.querySelector('.loading-overlay') === null`)),
     true,
   );
@@ -282,7 +304,8 @@ async function operationScenes(t, page, server) {
   let show = showsOf(log)[0] || null;
   t.eq('archive entry navigation uses the extract scene and copy', Boolean(show && show.text === '正在打开压缩包…' && show.scene === 'extract' && show.sceneAnimations.includes('ex-item') && show.t - log.clickAt >= 150), true);
 
-  // Formatting: delayed non-cancellable format scene.
+  // Formatting: delayed cancellable format scene; cancel restores the source
+  // silently and a retry can still succeed.
   await page.goto(`${server.url}/format.json`);
   await page.waitFor(`window.__miradorIslands?.mounted.includes('source')`, 3000);
   await page.evaluate(`(() => {
@@ -300,27 +323,34 @@ async function operationScenes(t, page, server) {
   await installLoadingRecorder(page);
   await click(page, '#format-toggle');
   const formatOverlay = await page.waitFor(`(() => { const o = document.querySelector('.loading-overlay'); return !!o && o.querySelector('.loading-stage')?.dataset.scene === 'format'; })()`, 2000);
-  const formatLive = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); return { message: o?.querySelector('.loading-message')?.textContent, role: o?.querySelector('.loading-card')?.getAttribute('role'), cancelHidden: o?.querySelector('.loading-cancel')?.hidden, detailHidden: o?.querySelector('.loading-detail')?.hidden }; })()`);
-  t.eq('slow format shows a non-cancellable format card after the delay', [formatOverlay, formatLive.message, formatLive.role, formatLive.cancelHidden, formatLive.detailHidden], [true, '正在格式化…', 'status', true, true]);
+  const formatLive = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); return { message: o?.querySelector('.loading-message')?.textContent, role: o?.querySelector('.loading-card')?.getAttribute('role'), cancelHidden: o?.querySelector('.loading-cancel')?.hidden, cancelText: o?.querySelector('.loading-cancel')?.textContent, cancelFocused: document.activeElement?.classList.contains('loading-cancel') || false, detailHidden: o?.querySelector('.loading-detail')?.hidden }; })()`);
+  t.eq('slow format shows a cancellable format card after the delay without focusing 取消', [formatOverlay, formatLive.message, formatLive.role, formatLive.cancelHidden, formatLive.cancelText, formatLive.cancelFocused, formatLive.detailHidden], [true, '正在格式化…', 'status', false, '取消', false, true]);
+  await click(page, '.loading-cancel');
+  t.eq('cancelling format removes the overlay and leaves the original source untouched', await page.waitFor("document.querySelector('.loading-overlay') === null && document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap:not(.source-format-view)')?.hidden === false && document.getElementById('format-failure-dialog') === null", 4000), true);
+  const afterCancel = await page.evaluate(`(() => { const b = document.getElementById('format-toggle'); return { disabled: b?.getAttribute('aria-disabled') || '', label: b?.querySelector('span:not(.icon)')?.textContent || '', pressed: b?.getAttribute('aria-pressed') || '' }; })()`);
+  t.eq('cancelling format restores the format button to idle', [afterCancel.disabled, afterCancel.label, afterCancel.pressed], ['', '格式化', 'false']);
+  await click(page, '#format-toggle');
+  t.eq('format can be retried after cancel', await page.waitFor("document.querySelector('.loading-overlay .loading-cancel') !== null", 3000), true);
   t.eq('format completes and removes the overlay', await page.waitFor(`document.querySelector('.source-format-view code') !== null && document.querySelector('.loading-overlay') === null`, 8000), true);
   log = await readLoadingEvents(page);
-  show = showsOf(log)[0] || null;
-  t.eq('format overlay uses the format scene animation and is recorded once', Boolean(show && show.text === '正在格式化…' && show.scene === 'format' && show.sceneAnimations.includes('fm-check')), true);
+  const formatShows = showsOf(log);
+  t.eq('format overlay uses the format scene animation for each run', formatShows.length >= 2 && formatShows.every((item) => item.text.startsWith('正在格式化…') && item.scene === 'format' && item.sceneAnimations.includes('fm-check')), true);
 
-  // Export PNG: docked bottom card with a determinate progress bar.
+  // Export PNG: centered scrim with a determinate progress bar and cancel.
   await page.goto(`${server.url}/doc.md`);
   await page.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 3000);
   await page.evaluate(`HTMLAnchorElement.prototype.click = function () { window.__lastSyntheticAnchor = this.href; };`);
   await installLoadingRecorder(page);
   // PNG export can finish between the waitFor and the next CDP round-trip when
-  // the fixture has no images; sample the docked card from the DOM mutation
-  // that introduces it so the live assertion cannot observe a removed overlay.
+  // the fixture has no images; sample the overlay from the DOM mutation that
+  // introduces it so the live assertion cannot observe a removed overlay.
   await page.evaluate(`(() => {
     window.__exportPngLive = null;
     const capture = (overlay) => {
       const o = overlay || document.querySelector('.loading-overlay');
       const p = o && o.querySelector('.loading-progress');
-      if (!o || o.dataset.dock !== 'bottom' || !p || p.getAttribute('role') !== 'progressbar') return;
+      const card = o?.querySelector('.loading-card');
+      if (!o || o.dataset.dock || !p || p.getAttribute('role') !== 'progressbar' || !card) return;
       window.__exportPngLive = {
         message: o.querySelector('.loading-message')?.textContent || '',
         detail: o.querySelector('.loading-detail')?.textContent || '',
@@ -329,6 +359,10 @@ async function operationScenes(t, page, server) {
         scene: o.querySelector('.loading-stage')?.dataset.scene || '',
         valueMin: p.getAttribute('aria-valuemin'),
         valueMax: p.getAttribute('aria-valuemax'),
+        cancel: o.querySelector('.loading-cancel')?.textContent || '',
+        cancelFocused: document.activeElement?.classList.contains('loading-cancel') || false,
+        scrim: getComputedStyle(o).position === 'fixed' && Math.round(o.getBoundingClientRect().width) === window.innerWidth && Math.round(o.getBoundingClientRect().height) === window.innerHeight,
+        centered: getComputedStyle(o).display === 'flex' && getComputedStyle(o).alignItems === 'center' && getComputedStyle(o).justifyContent === 'center',
       };
     };
     const observer = new MutationObserver((records) => {
@@ -347,8 +381,8 @@ async function operationScenes(t, page, server) {
   await click(page, '#export-png');
   const dock = await page.waitFor(`window.__exportPngLive !== null`, 3000);
   const exportLive = await page.evaluate(`(() => { window.__exportPngObserver?.disconnect(); return window.__exportPngLive || {}; })()`);
-  t.eq('PNG export shows the docked export scene with a determinate progress bar', [dock, exportLive.message.startsWith('正在导出…'), exportLive.scene, exportLive.hidden, /^\d+$/.test(exportLive.now || ''), exportLive.valueMin, exportLive.valueMax], [true, true, 'export', false, true, '0', '100']);
-  t.eq('PNG export completes and removes the docked card', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 10000), true);
+  t.eq('PNG export shows the centered export overlay with a determinate progress bar and cancel', [dock, exportLive.message.startsWith('正在导出…'), exportLive.scene, exportLive.hidden, /^\d+$/.test(exportLive.now || ''), exportLive.valueMin, exportLive.valueMax, exportLive.cancel, exportLive.cancelFocused, exportLive.scrim, exportLive.centered], [true, true, 'export', false, true, '0', '100', '取消', false, true, true]);
+  t.eq('PNG export completes and removes the overlay', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 10000), true);
   await page.waitFor(`(() => { const btn = document.getElementById('export-png'); return btn && !btn.disabled && !btn.classList.contains('is-done'); })()`, 2500);
 
   // Offline package: indeterminate progress while the server prepares the zip.
@@ -360,9 +394,25 @@ async function operationScenes(t, page, server) {
   await page.waitFor(`document.getElementById('export-menu')?.hidden === false && document.activeElement?.id === 'export-single'`, 2000);
   await click(page, '#export-offline');
   const ind = await page.waitFor(`(() => { const p = document.querySelector('.loading-progress'); return p && !p.hidden && p.classList.contains('is-indeterminate'); })()`, 3000);
-  const indState = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); const p = o?.querySelector('.loading-progress'); return { message: o?.querySelector('.loading-message')?.textContent, detail: o?.querySelector('.loading-detail')?.textContent, dock: o?.dataset.dock, now: p?.getAttribute('aria-valuenow'), valueText: p?.getAttribute('aria-valuetext') }; })()`);
-  t.eq('offline export shows an indeterminate progress bar with an accessible value text', [ind, indState.message, indState.detail, indState.dock, indState.now, indState.valueText], [true, '正在导出…', '生成离线包', 'bottom', null, '生成离线包']);
-  t.eq('offline export completes and removes the docked card', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 10000), true);
+  const indState = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); const p = o?.querySelector('.loading-progress'); const style = o ? getComputedStyle(o) : null; return { message: o?.querySelector('.loading-message')?.textContent, detail: o?.querySelector('.loading-detail')?.textContent, dock: o?.dataset.dock || '', now: p?.getAttribute('aria-valuenow'), valueText: p?.getAttribute('aria-valuetext'), cancel: o?.querySelector('.loading-cancel')?.textContent || '', cancelFocused: document.activeElement?.classList.contains('loading-cancel') || false, scrim: Boolean(style && style.position === 'fixed'), centered: Boolean(style && style.display === 'flex' && style.alignItems === 'center' && style.justifyContent === 'center') }; })()`);
+  t.eq('offline export shows a centered indeterminate progress bar with an accessible value text and cancel', [ind, indState.message, indState.detail, indState.dock, indState.now, indState.valueText, indState.cancel, indState.cancelFocused, indState.scrim, indState.centered], [true, '正在导出…', '生成离线包', '', null, '生成离线包', '取消', false, true, true]);
+  t.eq('offline export completes and removes the overlay', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 10000), true);
+  await setNetworkLatency(page, 0);
+
+  // Cancelling the offline package stops the pending prepare and restores the UI.
+  await page.goto(`${server.url}/doc.md`);
+  await page.waitFor(`window.__miradorIslands?.mounted.includes('export')`, 3000);
+  await page.evaluate(`HTMLAnchorElement.prototype.click = function () { window.__lastSyntheticAnchor = this.href; }; window.__lastSyntheticAnchor = null;`);
+  await setNetworkLatency(page, 1200);
+  await click(page, '#export-html');
+  await page.waitFor(`document.getElementById('export-menu')?.hidden === false && document.activeElement?.id === 'export-single'`, 2000);
+  await click(page, '#export-offline');
+  await page.mustWaitFor(`document.querySelector('.loading-overlay .loading-cancel') !== null`, 3000, 'offline export overlay');
+  await click(page, '.loading-cancel');
+  t.eq('cancelling offline export removes the overlay immediately', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+  await sleep(700);
+  const cancelledOffline = await page.evaluate(`({ overlay: document.querySelector('.loading-overlay') !== null, download: window.__lastSyntheticAnchor, toast: document.getElementById('mirador-toast')?.textContent || '', disabled: document.getElementById('export-html')?.disabled || false })`);
+  t.eq('cancelled offline export downloads nothing and shows no error toast', [cancelledOffline.overlay, cancelledOffline.download, cancelledOffline.toast, cancelledOffline.disabled], [false, null, '', false]);
   await setNetworkLatency(page, 0);
 }
 
@@ -387,9 +437,10 @@ async function folderZipLoading(t, page, server) {
   })()`);
   await setNetworkLatency(page, 2000);
   await click(page, 'a[data-zip]');
-  const cancelable = await page.waitFor(`document.querySelector('.loading-cancel') !== null && document.activeElement?.classList.contains('loading-cancel')`, 2000);
-  const zipLive = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); return { message: o?.querySelector('.loading-message')?.textContent, scene: o?.querySelector('.loading-stage')?.dataset.scene, cancel: o?.querySelector('.loading-cancel')?.textContent, role: o?.querySelector('.loading-card')?.getAttribute('role'), expanded: o?.dataset.dock || '' }; })()`);
-  t.eq('folder zip shows a cancellable generic loading card and focuses 取消', [cancelable, zipLive.message, zipLive.scene, zipLive.cancel, zipLive.role, zipLive.expanded], [true, '正在压缩文件夹…', 'generic', '取消', 'status', '']);
+  const cancelable = await page.waitFor(`document.querySelector('.loading-cancel') !== null`, 2000);
+  const zipLive = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); const stage = o?.querySelector('.loading-stage'); const doc = stage?.querySelector('.zip-doc'); return { message: o?.querySelector('.loading-message')?.textContent, scene: stage?.dataset.scene, cancel: o?.querySelector('.loading-cancel')?.textContent, role: o?.querySelector('.loading-card')?.getAttribute('role'), expanded: o?.dataset.dock || '', cancelFocused: document.activeElement?.classList.contains('loading-cancel') || false, doc: !!doc, pull: !!stage?.querySelector('[class*="pull"]'), animations: [...new Set((doc?.getAnimations() || []).map((animation) => animation.animationName))] }; })()`);
+  t.eq('folder zip shows a cancellable compress loading card without focusing 取消', [cancelable, zipLive.message, zipLive.scene, zipLive.cancel, zipLive.role, zipLive.expanded, zipLive.cancelFocused, zipLive.doc, zipLive.pull], [true, '正在压缩文件夹…', 'compress', '取消', 'status', '', false, true, false]);
+  t.eq('folder zip compress scene animates the document and has no zipper pull', zipLive.animations.includes('zip-doc'), true);
   await click(page, '.loading-cancel');
   t.eq('cancel button aborts folder zip preparation and removes the overlay', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
   const firstAborted = await waitUntil(page, `window.__prepareSignals.length === 1 && window.__prepareSignals[0].aborted === true`, { timeout: 2000 });
@@ -402,11 +453,12 @@ async function folderZipLoading(t, page, server) {
   const secondAborted = await waitUntil(page, `window.__prepareSignals.length === 2 && window.__prepareSignals[1].aborted === true`, { timeout: 2000 });
   t.eq('Escape also aborts the in-flight prepare request', secondAborted, true, JSON.stringify(await page.evaluate(`window.__prepareSignals`)));
 
-  // Keyboard activation keeps focus on the trigger; closing the overlay
+  // Keyboard activation keeps focus on the trigger; cancelling the overlay
   // restores focus to that trigger.
   await page.evaluate(`document.querySelector('a[data-zip]').focus()`);
   await press(page, 'Enter');
-  await page.mustWaitFor(`document.querySelector('.loading-cancel') !== null && document.activeElement?.classList.contains('loading-cancel')`, 2500, 'keyboard zip overlay');
+  await page.mustWaitFor(`document.querySelector('.loading-cancel') !== null`, 2500, 'keyboard zip overlay');
+  t.eq('keyboard-opened zip overlay keeps focus on the trigger instead of focusing 取消', await page.evaluate(`document.activeElement?.matches('a[data-zip]') === true && !document.activeElement?.classList.contains('loading-cancel')`), true);
   await click(page, '.loading-cancel');
   await page.mustWaitFor(`document.querySelector('.loading-overlay') === null`, 3000, 'keyboard zip overlay closed');
   const focusRestored = await page.waitFor(`document.activeElement?.matches('a[data-zip]') === true`, 2000);
@@ -425,7 +477,7 @@ async function folderZipLoading(t, page, server) {
   await click(page, 'a[data-zip]');
   const errorShown = await page.waitFor(`document.querySelector('.loading-overlay')?.dataset.tone === 'error'`, 3000);
   const errorState = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); const stage = o?.querySelector('.loading-stage'); return { message: o?.querySelector('.loading-message')?.textContent, cancel: o?.querySelector('.loading-cancel')?.textContent, scene: stage?.dataset.scene, icon: !!stage?.querySelector('.icon[data-icon="error"]'), animation: !!stage?.querySelector('.scene'), focus: document.activeElement?.classList.contains('loading-cancel') }; })()`);
-  t.eq('failed zip prepare keeps the same card in error tone with an error icon and 关闭 action', [errorShown, errorState.message, errorState.cancel, errorState.scene, errorState.icon, errorState.animation, errorState.focus], [true, '压缩失败，请稍后重试', '关闭', 'error', true, false, true]);
+  t.eq('failed zip prepare keeps the same card in error tone with an error icon and 关闭 action without focusing it', [errorShown, errorState.message, errorState.cancel, errorState.scene, errorState.icon, errorState.animation, errorState.focus], [true, '压缩失败，请稍后重试', '关闭', 'error', true, false, false]);
   await sleep(320);
   t.eq('error-tone card stays until dismissed', await page.evaluate(`document.querySelector('.loading-overlay')?.dataset.tone === 'error'`), true);
   await press(page, 'Escape');
@@ -433,68 +485,28 @@ async function folderZipLoading(t, page, server) {
   await page.send('Fetch.disable');
 }
 
-async function folderZipTimeout(t, page, server) {
+async function folderZipNoTimeout(t, page, server) {
   await page.goto(`${server.url}/`);
   await page.waitFor(`window.__miradorIslands?.mounted.includes('dirzip')`, 3000);
-  await setNetworkLatency(page, 1500);
-  // Run the real 120s ZIP timeout branch at 300ms and record that the
-  // production timer asked for the real value; unit contract pins 120000.
+  await setNetworkLatency(page, 1200);
+  // Record whether the removed 120000ms ZIP timeout is still scheduled.
   await page.evaluate(`(() => {
     window.__zipTimerRequests = [];
     const real = window.setTimeout.bind(window);
     window.setTimeout = (fn, ms, ...args) => {
-      if (ms === 120000) {
-        window.__zipTimerRequests.push(ms);
-        return real(fn, 300, ...args);
-      }
+      if (ms === 120000) window.__zipTimerRequests.push(ms);
       return real(fn, ms, ...args);
     };
   })()`);
   await click(page, 'a[data-zip]');
-  const timedOut = await page.waitFor(
-    `document.querySelector('.loading-overlay')?.dataset.tone === 'error' && document.querySelector('.loading-message')?.textContent === '压缩超时，请重试'`,
-    5000,
-  );
-  const timeoutState = await page.evaluate(`(() => {
-    const o = document.querySelector('.loading-overlay');
-    const stage = o?.querySelector('.loading-stage');
-    return {
-      message: o?.querySelector('.loading-message')?.textContent || '',
-      cancel: o?.querySelector('.loading-cancel')?.textContent || '',
-      scene: stage?.dataset.scene || '',
-      icon: !!stage?.querySelector('.icon[data-icon="error"]'),
-      animation: !!stage?.querySelector('.scene'),
-      focus: document.activeElement?.classList.contains('loading-cancel') || false,
-      requests: window.__zipTimerRequests || [],
-    };
-  })()`);
-  t.eq(
-    'folder zip timeout switches the same card to error tone with 压缩超时，请重试 and 关闭',
-    [
-      timedOut,
-      timeoutState.message,
-      timeoutState.cancel,
-      timeoutState.scene,
-      timeoutState.icon,
-      timeoutState.animation,
-      timeoutState.focus,
-    ],
-    [true, '压缩超时，请重试', '关闭', 'error', true, false, true],
-  );
-  t.eq('folder zip timeout test drove the real 120000ms timer', timeoutState.requests, [120000]);
+  await page.mustWaitFor(`document.querySelector('.loading-overlay .loading-cancel') !== null`, 2500, 'zip overlay');
+  await sleep(350);
+  const state = await page.evaluate(`({ requests: window.__zipTimerRequests || [], message: document.querySelector('.loading-message')?.textContent || '', tone: document.querySelector('.loading-overlay')?.dataset.tone || '' })`);
+  t.eq('folder zip no longer schedules the removed 120000ms timeout', state.requests, []);
+  t.eq('pending folder zip stays cancellable in busy tone', [state.message, state.tone], ['正在压缩文件夹…', 'busy']);
+  await click(page, '.loading-cancel');
+  t.eq('cancelling pending folder zip still removes the overlay', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
   await setNetworkLatency(page, 0);
-  await sleep(320);
-  t.eq(
-    'folder zip timeout error card stays until dismissed',
-    await page.evaluate(`document.querySelector('.loading-overlay')?.dataset.tone === 'error'`),
-    true,
-  );
-  await press(page, 'Escape');
-  t.eq(
-    'Escape dismisses the folder zip timeout error card',
-    await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2000),
-    true,
-  );
 }
 
 async function legacyNavigationGuards(t, ctx) {
@@ -552,12 +564,12 @@ export async function run(t, ctx) {
     await withPage(ctx.browser, async (page) => {
       await page.setViewport(1440, 900);
       await slowPreview(t, page, server);
-      await timeoutRecovery(t, page, server);
+      await slowNavigationWithoutTimeout(t, page, server);
       await exclusions(t, page, server);
       await formLoading(t, page, server);
       await operationScenes(t, page, server);
       await folderZipLoading(t, page, server);
-      await folderZipTimeout(t, page, server);
+      await folderZipNoTimeout(t, page, server);
     });
   });
   await legacyNavigationGuards(t, ctx);

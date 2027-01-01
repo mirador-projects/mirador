@@ -13,7 +13,7 @@ integration: tests/integration/export/web.mjs
 
 `?__mirador=offline` 仅对 Markdown 文件进入 `offline_package`；其他文件 404（导出与 Markdown 渲染固定内置，无插件开关）。导出不再受 trust/safe/open 门禁限制：没有安全模式 403、没有 trusted 检查、没有一次性 `open` 令牌，`open` 查询参数被忽略。
 
-无 `token` 时必须有 `prepare=1`（否则 400 JSON `{"error":"缺少 prepare 参数"}`）；`HEAD` 的 prepare 返回 405。prepare 同步调用 `offline::build_zip`，生成临时 ZIP 并返回 `{token,name,size,files}`，`name` 是 `<词干>.zip`（去掉 `.markdown`/`.md`）；`files` 是实际写入 ZIP 的条目数（含 `_mirador/*` 共享资产，改写后的 CSS 资产只计一次）。token 池与文件夹打包共用：`MAX_ZIP_TOKENS=8`、`ZIP_TOKEN_TTL=600s`、单包与池内总大小均受 `folder_zip_max_bytes`（默认 256MB）限制；溢出时淘汰最旧 token；单包超限返回 413 JSON（「离线包过大，无法导出」）。`?__mirador=offline&token=` 时必须路径与令牌绑定的 `rel` 完全一致才消费并下载，否则 410 且不消费；下载为 `application/zip` 附件，token 单次使用；未知/过期/重用均 410 文本「下载链接已失效，请重新点击下载」。`HEAD` 下载按 `stream_temp_zip` 返回头。临时 ZIP 在响应体结束/被丢弃或 token 被淘汰时删除。
+无 `token` 时必须有 `prepare=1`（否则 400 JSON `{"error":"缺少 prepare 参数"}`）；`HEAD` 的 prepare 返回 405。prepare 在 `spawn_blocking` 中调用 `offline::build_zip_with_cancel`（`CancelGuard`/`CancelToken`），生成临时 ZIP 并返回 `{token,name,size,files}`，`name` 是 `<词干>.zip`（去掉 `.markdown`/`.md`）；`files` 是实际写入 ZIP 的条目数（含 `_mirador/*` 共享资产，改写后的 CSS 资产只计一次）。token 池与文件夹打包共用：`MAX_ZIP_TOKENS=8`、`ZIP_TOKEN_TTL=600s`、单包与池内总大小均受 `folder_zip_max_bytes`（默认 256MB）限制；溢出时淘汰最旧 token；单包超限返回 413 JSON（「离线包过大，无法导出」）。`?__mirador=offline&token=` 时必须路径与令牌绑定的 `rel` 完全一致才消费并下载，否则 410 且不消费；下载为 `application/zip` 附件，token 单次使用；未知/过期/重用均 410 文本「下载链接已失效，请重新点击下载」。`HEAD` 下载按 `stream_temp_zip` 返回头。临时 ZIP 在响应体结束/被丢弃或 token 被淘汰时删除。客户端在 prepare 期间断开/取消时，服务端阻塞构建在文档/资源/分块边界停止并删除临时 ZIP（`--verbose` 记录「offline: 请求已取消（客户端断开）」）。
 
 归档内 Markdown 的 offline 请求沿用同一入口、门禁与 token 语义：`rel` 仍是虚拟路径（如 `sample.zip/docs/a.md`），下载名仍取虚拟 rel 词干（`a.zip`），token 仍绑定虚拟 `rel`、单次使用并与文件夹打包共享池。离线包以归档最内层解压树为 root、入口相对该解压树路径（由 `walk.path.strip_prefix(win_root)` 得出，如 `docs/a.md`；嵌套 `outer.zip/inner.zip/doc.md` 取最内层树下的路径）构建，因此 ZIP 含入口 `index.html`、入口可达的文档与资源，不混入真实 root 文件或未引用条目；若入口无法映射到解压树（如归档链接解析到树外宿主路径），退回按真实 root 解析的原有行为（包内仅共享资产）。归档离线始终跟随解压根内链接文档，不读取根外；非 Markdown 条目仍 404。 <!-- repowise-drift-ignore -->
 
@@ -27,7 +27,7 @@ integration: tests/integration/export/web.mjs
 
 ### 客户端
 
-点击「离线包」后关闭导出菜单、全部导出按钮禁用，底部 dock 显示不确定进度：消息「正在导出…」、详情「生成离线包」、场景 export、`aria-valuenow` 省略、`aria-valuetext="生成离线包"`。先 `fetch` prepare URL（带当前 theme/palette；`runOfflineExport` 已删除 open-token 读取与 `prepare.searchParams.set('open', …)`），成功且 `size > 1 GiB` 时弹原生确认「离线包约 X.X GB，是否继续导出？」；取消则不下载并恢复按钮，继续则用 `<a download>` 指向 `?__mirador=offline&token=…` 下载 ZIP。完成后 `flashDone` 按钮（500ms），失败（HTTP 错误/无 token/网络）显示 toast：优先使用响应 JSON 的 `error`，否则「导出离线包失败，请重试」。过程中按钮禁用，结束恢复。
+点击「离线包」后关闭导出菜单、全部导出按钮禁用，居中全屏导出遮罩显示不确定进度：消息「正在导出…」、详情「生成离线包」、场景 export、`aria-valuenow` 省略、`aria-valuetext="生成离线包"`、右侧「取消」按钮（不默认聚焦）。先 `fetch` prepare URL（带当前 theme/palette、导出 abort 信号；`runOfflineExport` 已删除 open-token 读取与 `prepare.searchParams.set('open', …)`），成功且 `size > 1 GiB` 时弹原生确认「离线包约 X.X GB，是否继续导出？」；取消则不下载并恢复按钮，继续则用 `<a download>` 指向 `?__mirador=offline&token=…` 下载 ZIP。遮罩「取消」/Esc 会 abort 在途 prepare 请求、关闭遮罩、恢复按钮，不下载、不弹错误 toast，可立即重试；连接断开还会让服务端阻塞构建在安全点停止并清理临时 ZIP。完成后 `flashDone` 按钮（500ms），失败（HTTP 错误/无 token/网络）显示 toast：优先使用响应 JSON 的 `error`，否则「导出离线包失败，请重试」。过程中按钮禁用，结束恢复。
 
 ## 分支矩阵
 
@@ -50,9 +50,11 @@ integration: tests/integration/export/web.mjs
 | token 错误 | 缺 prepare、HEAD prepare、错误/未知/重用 token | 400 JSON；405；410 文本；路径不符不消费 | 单元 + 集成 |
 | 共享池/数量 | 9 次 offline prepare；再 mint 文件夹 zip | 第 1 个被淘汰、第 9 个有效；文件夹 token 继续淘汰最旧 offline；文件夹 token 可下载 | 单元 + 集成 |
 | 总大小/TTL | 小限制 `folder_zip_max_bytes`、`--folder-zip-max-bytes 1` | 总量超限淘汰最旧；单包超限 413；跨层契约固定 `ZIP_TOKEN_TTL=600`、`MAX_ZIP_TOKENS=8` | 单元 + 集成 + 跨层契约脚本 |
-| 客户端进度/完成 | 真实 prepare 挂起 | 底部不确定动画、按钮禁用、菜单关闭；释放后 anchor 带 token 下载 `doc.zip`，dock 移除、done 锁与恢复 | 集成 |
+| 客户端进度/完成 | 真实 prepare 挂起 | 居中不确定动画（无底部 dock、不默认聚焦取消按钮）、按钮禁用、菜单关闭；释放后 anchor 带 token 下载 `doc.zip`，遮罩移除、done 锁与恢复 | 集成 |
+| 取消与重试 | 真实 prepare 挂起时点「取消」，再重试 | 遮罩移除、0 anchor 下载、无 toast、按钮恢复；重试出现居中遮罩并完成下载 | 集成 |
+| 服务端取消 | 大离线包 prepare 期间客户端 abort 连接 | 服务端阻塞构建停止（`--verbose` 记录「offline: 请求已取消（客户端断开）」）、临时 `mirador-offline-*` 删除、服务仍健康 | 集成 |
 | >1GiB 确认 | 拦截 prepare 返回 1073741825 字节 | 确认文案「离线包约 1.0 GB，是否继续导出？」；取消 0 下载；继续下载带 token/名称 | 集成 |
-| 客户端错误 | 500 JSON 错误 / 畸形响应 | 服务端错误文案 toast / 通用「导出离线包失败，请重试」；dock 移除、按钮恢复、无下载 | 集成 |
+| 客户端错误 | 500 JSON 错误 / 畸形响应 | 服务端错误文案 toast / 通用「导出离线包失败，请重试」；遮罩移除、按钮恢复、无下载 | 集成 |
 | 离线包离线运行 | 解压后 `file://…/index.html` | 主题色板应用、Roboto 字体、highlight.js、复制按钮反馈、相对链接跳转；零外部请求 | 集成 |
 | 离线表格布局 | 解压后 `doc.md.html` 的长网址表 | 共享列宽运行时生效；短列 96px、地址列拿剩余宽度并换行；表格铺满正文、不滚动 | 集成 |
 | 归档虚拟入口 | `sample.zip/docs/a.md` | `?__mirador=export` 200；prepare 返回 `a.zip`，files 等于实际条目数；ZIP 含 `index.html`（入口正文、包内相对链接/图片）、可达文档/资源与 `_mirador/*`；真实 root 与未引用条目不入包；token 单次 | 单元 + 集成 |
@@ -65,7 +67,7 @@ integration: tests/integration/export/web.mjs
 - 夹具：[`tests/fixtures/export/web/EXP-05/README.md`](../../../../tests/fixtures/export/web/EXP-05/README.md)，含 `doc.md`（长网址表）、`simple.md`、`guide.md`、`nested/`、`sub/`（隐藏项与 `a#b&c.md`）、`page.html`+`assets/`、`collision.md`+`index.html`、`dir-conflict.md`+`pages/`、`encoding.md`+GBK `gbk.*`、小图片；`sample.zip` 由集成场景动态生成（含入口 Markdown、链接文档、HTML、CSS 与图片）。
 - 单元：`tests/unit_export.rs::web::exp_05_offline_package_tokens_security`，覆盖 `build_zip` 全部布局/改写/冲突/字体/编码/路径穿越、共享文档链接规则边界（尾斜杠、反斜杠、`.`/`..`、编码越根、query-only、外部 scheme）、离线页内联表格运行时与共享 CSS 规则、始终跟随根内链接文档与软链接、根外目标不读取、`files` 实际条目数（含多 CSS 与 CSS 冲突改名）、prepare 与 token 生命周期/入口门禁/共享池/总大小、格式化器全关仍可 prepare、归档入口（解压树为 root、嵌套最内层树、真实 root 隔离、非 Markdown 门禁）。
 - 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定 `src/server/state.rs` 的 `ZIP_TOKEN_TTL = 600s` 与 `MAX_ZIP_TOKENS = 8`；池满淘汰、单次使用、路径绑定、离线包共享池与总大小上限由 BRW-05 单元/集成行为覆盖（TTL 时长无法用行为等待覆盖）。
-- 集成：`tests/integration/export/web.mjs` 的 `EXP-05`（`_web-05.mjs`），真实二进制 HTTP、ZIP 读写、`files` 实际条目数、归档离线入口/资源/嵌套、浏览器进度/确认/错误、`file://` 离线运行与表格列宽布局。
+- 集成：`tests/integration/export/web.mjs` 的 `EXP-05`（`_web-05.mjs`），真实二进制 HTTP、ZIP 读写、`files` 实际条目数、归档离线入口/资源/嵌套、浏览器进度/确认/错误、`file://` 离线运行与表格列宽布局；共享辅助 `tests/integration/_server-cancel.mjs` 另生成真实大离线包并在 prepare 期间中止连接，验证服务端阻塞构建停止、取消日志、临时 ZIP 清理与服务健康。
 - 实现入口：[`src/offline.rs`](../../../../src/offline.rs)（`build_zip`、`collect_package_sources`、`package_link_target`、`package_path_map`、`build_page_entries`、`offline_page_html`、`write_package_zip`）、[`src/offline/html.rs`](../../../../src/offline/html.rs)、[`src/offline/rewrite.rs`](../../../../src/offline/rewrite.rs)（`rewrite_url` 经共享 `path_policy::resolve_doc_link` 解析）、[`src/path_policy.rs`](../../../../src/path_policy.rs)（`resolve_doc_link`、`LinkRules::OFFLINE`）、[`src/server/export_route.rs`](../../../../src/server/export_route.rs)（`offline_package`/`offline_package_with_source`）、[`src/server/browse/archive_offline.rs`](../../../../src/server/browse/archive_offline.rs)（归档内 Markdown 的离线入口与解压树映射）、[`src/server/dirzip.rs`](../../../../src/server/dirzip.rs)（token 下载）、[`src/server/state.rs`](../../../../src/server/state.rs)（`ZipTokenPool`/`store_zip_token`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`runOfflineExport`）、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)。
 
 ## 已知边界

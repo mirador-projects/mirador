@@ -36,6 +36,7 @@ import {
   writeUnitSettings,
 } from './_support.mjs';
 import { runLargeFormatScenario } from './_format-06-large.mjs';
+import { runStalledWorkerCancelScenario, runSystemFormatCancelScenario } from './_format-cancel.mjs';
 import { assertContentFamilyMatrix, assertFormatPolicyMatrix } from './_format-09-pure.mjs';
 
 const NAV = {
@@ -246,13 +247,16 @@ export const features = [
       const root = ctx.fixtureRoot;
       const configDir = join(tmp, 'config');
       const bin = join(tmp, 'bin');
+      const cancelMarker = join(tmp, 'cancel-marker');
       await makeDir(bin);
+      await writeText(join(root, 'cancel.rs'), '// CANCEL\nfn main() {}\n');
       await writeExecutable(
         join(bin, 'rustfmt'),
         `#!/bin/sh
 input=$(/bin/cat)
 case "$input" in
   *SLOW*) /bin/sleep 0.7; printf '\\n%s' "$input";;
+  *CANCEL*) /bin/sleep 1; /usr/bin/touch '${cancelMarker}'; printf '\\n%s' "$input";;
   *FAIL*) printf 'rustfmt exploded SECRET-TOKEN' >&2; exit 2;;
   *) printf '\\n%s' "$input";;
 esac`,
@@ -364,6 +368,9 @@ esac`,
               message: overlay.querySelector('.loading-message')?.textContent || '',
               scene: overlay.querySelector('.scene')?.getAttribute('class') || '',
               sceneCount: overlay.querySelectorAll('.scene').length,
+              cancelHidden: overlay.querySelector('.loading-cancel')?.hidden ?? null,
+              cancelText: overlay.querySelector('.loading-cancel')?.textContent || '',
+              cancelFocused: document.activeElement?.classList.contains('loading-cancel') || false,
               ariaDisabled: button.getAttribute('aria-disabled') || '',
               label: button.querySelector('span:not(.icon)')?.textContent || '',
               tip: button.dataset.tip || '',
@@ -372,6 +379,7 @@ esac`,
           t.eq('overlay explains formatting in product copy', overlay.message, '正在格式化…');
           t.includes('overlay uses the format scene', overlay.scene, 'sc-format');
           t.eq('overlay has exactly one scene', overlay.sceneCount, 1);
+          t.eq('overlay offers 取消 without focusing it', [overlay.cancelHidden, overlay.cancelText, overlay.cancelFocused], [false, '取消', false]);
           t.eq('format button is busy while running', [overlay.ariaDisabled, overlay.label, overlay.tip], ['true', '格式化中…', '格式化中…']);
           await clickFormat(page);
           t.eq('slow format completes', await waitFormatted(page, 8000), true);
@@ -380,6 +388,8 @@ esac`,
           t.eq('slow overlay shows then hides', [slowEvents.filter((event) => event.type === 'show').length, slowEvents.filter((event) => event.type === 'hide').length], [1, 1]);
           t.eq('slow format issues exactly one request', (await formatFetchLog(page)).length, 1);
           t.eq('slow formatted view restores button label', await page.evaluate("document.getElementById('format-toggle').querySelector('span:not(.icon)')?.textContent || ''"), '原文');
+
+          await runSystemFormatCancelScenario(t, page, server, cancelMarker);
 
           // Failure dialog keeps original bytes and allows retry.
           await page.goto(`${server.url}/fail.rs`);
@@ -790,26 +800,7 @@ printf 'FALLBACK:'
           t.eq('retry after unblocking the worker succeeds', await waitFormatted(page, 9000), true);
           t.eq('retry never calls the server endpoint', (await formatFetchLog(page)).length, 0);
 
-          // A stalled worker response times out with the worker-timeout dialog.
-          await page.goto(`${server.url}/format/data.json`);
-          await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
-          const stalled = [];
-          await page.send('Fetch.enable', {
-            patterns: [{ urlPattern: '*formatworker-core.js*', requestStage: 'Request' }],
-          });
-          page.cdp.on('Fetch.requestPaused', (params) => { stalled.push(params.requestId); });
-          await clickFormat(page);
-          t.eq('stalled worker times out and opens the dialog', await page.waitFor("document.getElementById('format-failure-dialog')?.open === true", 10000), true);
-          t.eq('worker timeout message is product copy', await page.evaluate("document.getElementById('format-failure-desc')?.textContent || ''"), '格式化超时，浏览器内的格式化器没有在限定时间内完成。');
-          t.eq('worker timeout keeps original source', await page.evaluate("!!document.querySelector('.source-format-view') === false && document.querySelector('.source-wrap')?.hidden === false"), true);
-          await page.send('Fetch.disable').catch(() => {});
-          for (const requestId of stalled) {
-            await page.send('Fetch.failRequest', { requestId, errorReason: 'Aborted' }).catch(() => {});
-          }
-          await page.evaluate("document.querySelector('[data-format-failure=\"keep\"]').click()");
-          await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
-          await clickFormat(page);
-          t.eq('formatting recovers after a worker timeout', await waitFormatted(page, 9000), true);
+          await runStalledWorkerCancelScenario(t, page, server);
         }, { width: 1440, height: 900 });
       });
 

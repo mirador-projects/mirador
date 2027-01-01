@@ -22,13 +22,16 @@ integration: tests/integration/settings/page.mjs
 `nosniff`；不再有安全级别或可放宽等级。无 JS 降级已移除：页面以 `settings-standalone-html js`
 输出，不再保留 `no-js` 类或降级样式。
 
-表单 `POST /settings?__mirador=settings`（`multipart/form-data`）包含 6 个默认收起的
-`details.settings-group`：服务、内容与预览、导出、资源限制、TLS 与诊断、插件与能力。
+表单 `POST /settings?__mirador=settings`（`multipart/form-data`）包含 7 个默认收起的
+`details.settings-group`：服务、内容与预览、导出、资源限制、连接与并发、TLS 与诊断、插件与能力。
 字段全集：`host`/`port`（监听范围为三选一单选组 `host_choice`：`127.0.0.1`/`0.0.0.0`/`custom`，
 仅用于界面联动，不参与服务端解析；`host` 始终是实际提交值）/根列表配对行 `root_name_{id}`/`root_path_{id}`（根列表编辑器与
 字段/错误契约见 SET-11）；`max_preview`（隐藏基值 + `max_preview_value`/`_unit`）、
 `archive_max_depth`；导出 `export_max_bytes`（隐藏 + 值/单位）、
-`export_max_pages`、`export_max_depth`；8 项资源限制（大小项同样拆值/单位）；TLS 证书/私钥
+`export_max_pages`、`export_max_depth`；8 项资源限制（大小项同样拆值/单位）；连接与并发 7 项
+（`max_connections`、`connection_read_timeout_secs`、`archive_extract_concurrency`、
+`search_concurrency`、`package_concurrency`、`task_queue_limit`、`task_wait_timeout_secs`，
+单行整数输入，不含 per-IP 字段/帮助）；TLS 证书/私钥
 的 `.path-picker`（标题 `TLS 证书`/`TLS 私钥`，路径输入占位 `/path/to/cert.crt`/`/path/to/key.key`，
 `上传文件` 按钮与 `移除 TLS 证书`/`移除 TLS 私钥` 动作）、`verbose`；每个非核心（格式化器）
 插件开关、`plugins_form`、`csrf`、`settings_revision`、`restart_code`（渲染时在线运行码；
@@ -47,6 +50,11 @@ integration: tests/integration/settings/page.mjs
 服务端/基线/确认清单/已删除字段判断均只认 `host`。
 
 服务摘要为「监听地址、端口与根目录」，内容与预览摘要为「预览上限与压缩包嵌套深度」。
+「连接与并发」位于「资源限制」之后、「TLS 与诊断」之前，摘要为「连接数、读超时与重任务并发；修改后需保存并重启生效」；
+组内子标题为「连接保护」（最大连接数、连接读超时（秒））与「重任务并发」（压缩包解压并发、搜索并发、
+打包与离线导出并发、重任务等待队列、最长排队等待（秒））。7 个字段标签不带括号范围；初始值取
+`limits.rs` 的实测默认常量（256 / 15 / 4 / 4 / 1 / 16 / 15），帮助面板「默认」为对应实测值；
+校验错误才写明 `1–4294967295` / `0–4294967295` 范围。
 页面输出「实例信息」卡（运行单元、配置目录、共享配置的插件与格式化器路径及复制按钮，无
 Trust 行）与单列的「运行状态」卡：第一行 `状态` 为绿点 `运行中` 或红点 `未运行`（每次页面渲染
 实时检测在线实例），第二行 `根目录` 始终展示 `settings.toml` 中的根目录（单根路径 / 多根名称 chip
@@ -59,7 +67,7 @@ Trust 行）与单列的「运行状态」卡：第一行 `状态` 为绿点 `�
 不再有 `port=0` 自动端口回显（设置页进程自身的临时端口不属于该字段）；
 TLS 证书/私钥与基线以已保存配置为准（含清除待移除，见 SET-10）；TLS 与诊断分组**不再渲染**
 「当前监听：…」状态行（运行态、停止态都不显示），TLS 配置字段/上传/移除/校验不变。
-`#settings-unit-baseline` 输出硬编码 HTML 转义的 JSON 基线（不含 `html_port`/`safe`、已移除的搜索键
+`#settings-unit-baseline` 输出硬编码 HTML 转义的 JSON 基线（含连接与并发 7 项，不含 `html_port`/`safe`、已移除的搜索键
 与根列表）；根列表单独输出有序的 `#settings-roots-baseline`（`[{name,path}]`，见 SET-11），
 用于确认清单判断是否真的改动。普通表单保存走 303 + 一次性 flash「设置已保存。」；JSON 保存不写
 页面 flash，由前端原地 Toast。会话失效时返回 404 结束页。
@@ -72,7 +80,7 @@ TLS 证书/私钥与基线以已保存配置为准（含清除待移除，见 SE
 设置页文字（`settings.css`、`settings-help.css` 与格式化器卡片共用的 `loading.css`）使用一套收敛的字号层级：
 
 - **24px / 500**：页面标题「设置」；**22px / 500**：确认保存弹窗标题（仅弹窗出现）。
-- **18px / 600**：「实例信息」「运行状态」卡片标题与 6 个折叠组标题（同一级，不再卡片 14、分组 16）。
+- **18px / 600**：「实例信息」「运行状态」卡片标题与 7 个折叠组标题（同一级，不再卡片 14、分组 16）。
 - **14px**：卡片行标签（次要色、500）与值、表单字段标签/输入/单选/按钮、根目录编辑器、帮助标题/正文/事实值、确认弹窗字段值与操作按钮、共享配置小标题与分组内小标题（600）。
 - **13px 等宽**：卡片内路径、运行单元名、插件 ID、插件工具名与格式化器卡片 ID（代码类文字）。
 - **12px**：分组说明、卡片徽章/脚注、帮助触发「?」、帮助事实标签/范围/备注、字段错误、根列表列头、摘要「已修改」标记、插件状态/芯片/原因、确认弹窗字段标签与提示。
@@ -87,7 +95,8 @@ TLS 证书/私钥与基线以已保存配置为准（含清除待移除，见 SE
 | 路由边界 | 主 origin GET/POST lock；设置 origin 无标记、PUT、HEAD | 404/405；HEAD 空 body 且长度正确 | 单元 + 集成 |
 | 页面外壳与安全头 | 任意运行单元 | title、`js` 外壳、settings 岛、无顶栏；严格 CSP + `frame-ancestors 'none'`、XFO/Referrer/no-store/nosniff | 单元 + 集成 |
 | 字体层级 | 设置页全页（含折叠组、帮助弹层、确认弹窗、插件卡片；真实 Chrome） | 计算字号集合恰为 24/22(仅弹窗)/18/14/13(等宽)/12；卡片与分组标题 18/600；卡片行标签 14、路径 13 等宽、单元名 14；帮助正文/事实值 14、帮助标签 12；插件芯片 12、插件 ID 13 | 集成（SET-05 真实浏览器） |
-| 折叠组 | 初始 HTML | 6 组顺序固定、全部收起；插件区 2 个嵌套组（核心能力 6 张只读卡片、格式化器）收起；摘要副标题「核心能力与可选格式化器」 | 单元 + 集成 |
+| 折叠组 | 初始 HTML | 7 组顺序固定（服务、内容与预览、导出、资源限制、连接与并发、TLS 与诊断、插件与能力）、全部收起；插件区 2 个嵌套组（核心能力 6 张只读卡片、格式化器）收起；摘要副标题「核心能力与可选格式化器」 | 单元 + 集成 |
+| 连接与并发分组 | 初始 HTML / 已存非默认值 / 基线 JSON | 位于资源限制与 TLS 之间、默认收起；两个子标题；7 个字段标签不带括号范围；无 per-IP 字段/帮助；帮助「默认」为实测值（256 / 15 秒 / 4 / 4 / 1 / 16 / 15 秒）；字段值与基线相等且为纯非负整数（正数项默认 ≥1） | 单元 + 集成 |
 | 字段全集/排除 | 渲染字段名集合 | 运行单元字段齐全；插件开关只有格式化器（`format-prettier`/`format-prettier-java` 等），无 `plugin:ext-*`；无 `no_search` 与 5 个搜索限制、无 `html_port`/`safe`/Trust/全局/端口回退/旧字段 | 单元 + 集成 |
 | TLS 路径选择器 | 渲染 | 2 个 `.path-picker`（`TLS 证书`/`TLS 私钥`，无「服务器路径」后缀）；路径态渲染输入框 +「上传文件」+ 移除动作；基线 JSON 记录 `tls_*_path` 与已上传标记 | 单元 |
 | 实例/运行状态卡 | 运行单元、配置目录、根目录；运行中/停止态 | 卡片与复制目标存在（无 Trust 行）；运行卡只有 `状态`（绿点 `运行中` / 红点 `未运行`）与 `根目录`（文件值，带复制按钮）；无监听端口行；两种状态都显示根目录 | 单元 + 集成 |
@@ -106,9 +115,9 @@ TLS 证书/私钥与基线以已保存配置为准（含清除待移除，见 SE
 
 - 夹具：[`tests/fixtures/settings/page/SET-05/README.md`](../../../../tests/fixtures/settings/page/SET-05/README.md)。
 - 单元测试：`tests/unit_settings.rs::page::set_05_page_fields_shell`（严格 CSP 与 frame 防线、
-  shell/字段/排除项（插件区只有核心能力与格式化器两组、无 `plugin:ext-*` 开关、摘要副标题）、运行卡（状态/文件根目录/无端口）与基线、保存后根目录回显与无待重启卡、文件唯一来源与动态状态（set05 动态测试）、flash、转义与错误回填、TLS clear 条件）。
+  shell/7 组顺序/字段全集/排除项（插件区只有核心能力与格式化器两组、无 `plugin:ext-*` 开关、摘要副标题）、连接与并发 7 字段标签/默认值与基线、运行卡（状态/文件根目录/无端口）与基线、保存后根目录回显与无待重启卡、文件唯一来源与动态状态（set05 动态测试）、flash、转义与错误回填、TLS clear 条件）。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-05`（真实二进制路由/HEAD/CSP、
-  保存新根目录后表单回显/无待重启卡、含 `&`/`<` 的根路径、监听范围单选组与自定义输入/帮助/错误回填）；
+  7 组顺序与连接与并发分组摘要/子标题/标签无范围/初始值等于基线、保存新根目录后表单回显/无待重启卡、含 `&`/`<` 的根路径、监听范围单选组与自定义输入/帮助/错误回填）；
   `SET-05` 的浏览器段还测量全页计算字号集合与关键元素字号（24/22/18/14/13/12 层级）；
   `SET-07` 覆盖真实浏览器下的单选切换、自定义输入聚焦、空值报错、确认清单与保存后重载回显。
 - 实现入口：[`src/server/settings_ui/editor.rs`](../../../../src/server/settings_ui/editor.rs)、
@@ -131,3 +140,4 @@ TLS 证书/私钥与基线以已保存配置为准（含清除待移除，见 SE
 - 设置页 CSP 固定为严格策略并追加 `frame-ancestors 'none'`；`X-Frame-Options: DENY`、
   `Referrer-Policy`、`no-store`、`nosniff` 始终发送，不再随安全级别变化。
 - 页面外壳的 `data-islands` 只有 `settings`；无全站外观/导航岛，主题首帧脚本仍按 nonce 输出。
+- 连接与并发 7 项的默认值是 `limits.rs` 中由 2C/2G 最低支持配置压测回填的实测常量（`DEFAULT_*`）；帮助面板「默认」同步展示这组值。标签不带范围，范围只在校验错误与帮助备注中说明。

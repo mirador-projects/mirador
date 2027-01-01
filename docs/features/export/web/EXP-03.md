@@ -17,7 +17,7 @@ integration: tests/integration/export/web.mjs
 - 链接：同源文档（`.md/.markdown/.html/.htm` 与目录）重写为 `#pN`/`#pN-anchor`；同源 `?raw=1`、`?download=1`、`?view=1`、`?__mirador=`、根 `/`、非文档扩展名、跨源链接都保留/转为绝对 URL，不抓取。
 - 正文：原有 `<s>`、`<table>`、引用块、标题 id 等语义原样保留；服务端渲染出的 `src-line`/标题锚点也保留。
 - 表格：导出页内嵌与预览同一份共享 `tablelayout.js` 运行时；导出的根文档保留当前列宽，`file://` 打开后缩放窗口或切换链接文档时重新计算列宽（96px 保底、320px 换行阈值、长列分剩余宽度、实际总宽超正文才横向滚动）。
-- 代码：`highlightMarkdownCode` 对每块 `pre > code` 在 Worker 中高亮（单块文本超过导出共享阈值 `web/src/ui/limits.ts::HIGHLIGHT_SKIP_CHARS`（256K 字符）时跳过并标记 `data-highlight-skipped="1"`）；`prepareCodeBlocks` 为每块补 `.code-block`/`.code-bar`（语言名，跳过时追加「高亮已关闭」）与 `.copy-btn`（复制图标与 `复制` 文案）。复制由内联脚本处理，兼容 Clipboard API 与旧式 `execCommand`，更新 `data-copy-state`、`.copy-label`、`aria-label` 与 SVG 图标，3 秒后恢复。
+- 代码：`highlightMarkdownCode` 对每块 `pre > code` 在 Worker 中高亮（单块文本超过导出共享阈值 `web/src/ui/limits.ts::HIGHLIGHT_SKIP_CHARS`（256K 字符）时跳过并标记 `data-highlight-skipped="1"`）；没有固定超时，导出取消信号会传给 Worker 并在中止时终止 Worker，导出取消后不再继续高亮；Worker 报错/跳过仍标记 `data-highlight-skipped="1"`。`prepareCodeBlocks` 为每块补 `.code-block`/`.code-bar`（语言名，跳过时追加「高亮已关闭」）与 `.copy-btn`（复制图标与 `复制` 文案）。复制由内联脚本处理，兼容 Clipboard API 与旧式 `execCommand`，更新 `data-copy-state`、`.copy-label`、`aria-label` 与 SVG 图标，3 秒后恢复。
 - 字体：只内嵌 Roboto 正体（始终）、Roboto 斜体（正文含 `em/i/cite/var/dfn`）与 Roboto Mono（含 `code/pre/kbd/samp`），`@font-face` 改写为 woff2 data URI；不内嵌 Material Symbols。`plain.md` 只得到 1 个字体面；含斜体与代码的 `doc.md` 得到 3 个。
 - 主题/色板：`collectExportCss` 按当前主题/色板裁剪屏幕样式，跳过非当前主题的深色规则与其他色板规则（`:root` 浅色基础 token 始终保留），保留 `@data-copy-state` 复制反馈规则与表格运行时选择器（`[data-table-*]`）。`@media print` 规则整段复用站点样式（含共享表格打印规则），不再在导出侧手写表格兜底；导出额外补上导出页专用项：隐藏 `.code-bar/.copy-btn`、`@page` 边距与 `.doc-prose` 间距。浅色/tide 导出不含 moss/rose 与 `[data-theme="dark"]`；深色/moss 导出包含 `[data-palette="moss"]` 与 `[data-theme="dark"]`。
 - 滚动：导出文档是 standalone 文档，不继承应用的固定外壳视口锁（只有含 `.app` 的页面才锁 html/body 并让主岛内部滚动）；任何宽度下都是原生页面滚动，≤900px 也能滚到文档底部，窄屏不会出现“内容被裁住、没有滚动条”。导出仍携带站点样式，但固定外壳根规则通过 `:has(.app)` 只作用于应用页面。
@@ -40,6 +40,7 @@ HTML 页资源（`html-doc.md` 链接的 `page.html`）由递归导出收集后�
 | 主题/色板裁剪 | light+tide 与 dark+moss | 仅当前色板/主题规则；离线后 `--md-sys-color-primary` 分别为 moss 浅/深值 | 浏览器 |
 | 字体按需 | `plain.md` vs `doc.md` | 1 个 vs 3 个 Roboto `@font-face`（正/斜/Mono）；无 Material Symbols | 浏览器 + 跨层契约脚本 |
 | 代码块 | 普通代码 vs 生成 300K 字符代码 | 普通块补 `.code-bar`/复制按钮并高亮；超共享 256K 阈值跳过高亮且标「高亮已关闭」，导出不阻塞 | 浏览器 + 跨层契约脚本 |
+| 导出取消 | 导出中取消（见 EXP-01/EXP-02 的居中导出遮罩取消） | 在途链接抓取/资源内嵌/代码高亮 Worker 收到同一 abort 信号并停止；不下载、不弹确认/失败窗、不残留遮罩 | 浏览器 |
 | HTML 页样式/脚本 | `html-doc.md` → `page.html` | CSS/@import/url/style 属性内嵌；classic 脚本内联；module+json 外链保留并计数；media/iframe 绝对化 | 浏览器 |
 | 切到 HTML 页 | `file://` 导出文件 | 标题/body class/CSS/脚本恢复；HTML → Markdown 链接回 `#pN` | 浏览器 |
 | 原始 HTML 行为 | `raw.md` | 内联脚本与 onclick 在 `file://` 仍执行；复制运行时保留 | 浏览器 |

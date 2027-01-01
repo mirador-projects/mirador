@@ -3,19 +3,22 @@
  *
  * One transient overlay per moment: a full-screen translucent scrim with a
  * compact centered status card (inline SVG scene + message + optional progress
- * bar and cancel action). Dedicated scenes cover archive extraction, source
- * formatting, preview navigation and export; everything else uses the
- * restrained generic fallback. The same component covers:
+ * bar and cancel action). Dedicated scenes cover archive extraction, folder
+ * compression, source formatting, preview navigation and export; everything
+ * else uses the restrained generic fallback. The same component covers:
  * - marked full-page same-origin navigation (delayed so fast loads never flash);
- * - source formatting (delayed, non-cancellable);
- * - folder zip preparation (cancellable, timeout owned by dirzip);
- * - export progress (docked bottom card, determinate/indeterminate).
+ * - source formatting (delayed, cancellable);
+ * - folder zip preparation (cancellable);
+ * - export progress (cancellable, centered over a full-screen scrim,
+ *   determinate/indeterminate).
  *
  * The overlay is feedback only: it never calls preventDefault on navigation.
- * A pending delayed show can always be cancelled by close(); a fallback timeout
- * plus pagehide/pageshow cleanup keeps it from sticking across cancelled
- * loads and bfcache restores. Escape cancels cancellable operations through the
- * shared dismiss layer stack.
+ * A pending delayed show can always be cancelled by close(); pagehide/pageshow
+ * cleanup keeps it from sticking across cancelled loads and bfcache restores.
+ * Escape cancels cancellable operations through the shared dismiss layer
+ * stack. Navigation overlay lifetime is owned by the caller and has no fixed
+ * timeout: the app shell closes it when the request settles (success or
+ * failure), while the legacy overlay waits for the page lifecycle or Escape.
  */
 import { pushLayer } from './layers';
 import {
@@ -26,7 +29,6 @@ import {
 import { resolveAnchorIntent, resolveFormIntent } from './navigation-intent';
 
 export const NAVIGATION_DELAY = 180;
-export const NAVIGATION_TIMEOUT = 15000;
 
 export interface LoadingProgress {
   /** 0..1; omit for an indeterminate bar. */
@@ -48,11 +50,7 @@ export interface LoadingOptions {
   /** Show a cancel/close button wired to this callback. */
   cancelLabel?: string;
   onCancel?: () => void;
-  /** `bottom` renders a non-blocking docked card (export progress). */
-  dock?: 'center' | 'bottom';
   tone?: 'busy' | 'error';
-  /** Auto-close after this many milliseconds; 0 disables the fallback. */
-  timeout?: number;
 }
 
 export interface LoadingHandle {
@@ -75,11 +73,10 @@ interface LoadingElements {
   cancel: HTMLButtonElement;
 }
 
-function buildElements(dock: 'center' | 'bottom'): LoadingElements {
+function buildElements(): LoadingElements {
   const root = document.createElement('div');
   root.className = 'loading-overlay';
   root.dataset.loadingOverlay = '1';
-  if (dock === 'bottom') root.dataset.dock = 'bottom';
 
   const card = document.createElement('div');
   card.className = 'loading-card';
@@ -127,23 +124,17 @@ let active: LoadingController | null = null;
 
 class LoadingController implements LoadingHandle {
   private readonly elements: LoadingElements;
-  private readonly dock: 'center' | 'bottom';
-  private readonly timeoutMs: number;
   private readonly scene: LoadingScene;
   private closed = false;
   private visible = false;
   private delayTimer = 0;
-  private timeoutTimer = 0;
   private offLayer: (() => void) | null = null;
   private cancelHandler: (() => void) | null = null;
-  private movedFocus = false;
   private returnFocus: HTMLElement | null = null;
 
   constructor(options: LoadingOptions) {
-    this.dock = options.dock ?? 'center';
-    this.timeoutMs = options.timeout ?? 0;
     this.scene = options.scene ?? 'generic';
-    this.elements = buildElements(this.dock);
+    this.elements = buildElements();
     this.elements.message.textContent = options.message;
     this.elements.root.dataset.tone = options.tone ?? 'busy';
     this.syncStage();
@@ -233,10 +224,6 @@ class LoadingController implements LoadingHandle {
       window.clearTimeout(this.delayTimer);
       this.delayTimer = 0;
     }
-    if (this.timeoutTimer) {
-      window.clearTimeout(this.timeoutTimer);
-      this.timeoutTimer = 0;
-    }
     this.offLayer?.();
     this.offLayer = null;
     this.cancelHandler = null;
@@ -244,7 +231,7 @@ class LoadingController implements LoadingHandle {
     if (this.visible) {
       this.visible = false;
       if (active === this) active = null;
-      if (this.movedFocus && this.returnFocus?.isConnected) {
+      if (this.returnFocus?.isConnected) {
         const current = document.activeElement;
         if (current === document.body || current === null || current === this.elements.cancel) {
           this.returnFocus.focus({ preventScroll: true });
@@ -252,7 +239,6 @@ class LoadingController implements LoadingHandle {
       }
     }
     this.returnFocus = null;
-    this.movedFocus = false;
   }
 
   private cancel(): void {
@@ -268,18 +254,6 @@ class LoadingController implements LoadingHandle {
     document.body.appendChild(this.elements.root);
     this.elements.cancel.addEventListener('click', () => this.cancel());
     this.syncLayer();
-    if (this.timeoutMs > 0) {
-      this.timeoutTimer = window.setTimeout(() => {
-        this.timeoutTimer = 0;
-        this.close();
-      }, this.timeoutMs);
-    }
-    // A cancellable operation should be reachable from the keyboard without
-    // stealing focus for passive loading states (format/export/navigation).
-    if (this.cancelHandler && !this.movedFocus) {
-      this.movedFocus = true;
-      this.elements.cancel.focus({ preventScroll: true });
-    }
   }
 
   private syncLayer(): void {
@@ -291,10 +265,6 @@ class LoadingController implements LoadingHandle {
         dismissOnOutside: false,
         onDismiss: () => this.cancel(),
       });
-      if (!this.movedFocus) {
-        this.movedFocus = true;
-        this.elements.cancel.focus({ preventScroll: true });
-      }
     } else if (!wantsLayer && this.offLayer) {
       this.offLayer();
       this.offLayer = null;
@@ -319,6 +289,8 @@ export function loadingSceneMessage(scene: LoadingScene): string {
   switch (scene) {
     case 'extract':
       return '正在打开压缩包…';
+    case 'compress':
+      return '正在压缩文件夹…';
     case 'format':
       return '正在格式化…';
     case 'export':
@@ -346,7 +318,10 @@ function scheduleNavigation(event: Event, message: string, scene: LoadingScene):
   navigationDelay = window.setTimeout(() => {
     navigationDelay = 0;
     if (event.defaultPrevented) return;
-    navigationHandle = showLoading({ message, scene, timeout: NAVIGATION_TIMEOUT });
+    // Legacy full-page navigation cannot render an in-place error page; keep
+    // the overlay until the page lifecycle (pagehide/pageshow) or Escape
+    // clears it instead of silently hiding while the load is still pending.
+    navigationHandle = showLoading({ message, scene });
   }, NAVIGATION_DELAY);
 }
 

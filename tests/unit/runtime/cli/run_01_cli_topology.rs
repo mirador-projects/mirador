@@ -1,7 +1,11 @@
 use clap::CommandFactory;
 use clap::error::ErrorKind;
 use mirador::cli::{Commands, DEFAULT_ARCHIVE_MAX_DEPTH, parse_size_for};
-use mirador::limits::{Limits, MAX_FORMAT_CONCURRENCY};
+use mirador::limits::{
+    DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY, DEFAULT_CONNECTION_READ_TIMEOUT_SECS,
+    DEFAULT_MAX_CONNECTIONS, DEFAULT_PACKAGE_CONCURRENCY, DEFAULT_SEARCH_CONCURRENCY,
+    DEFAULT_TASK_QUEUE_LIMIT, DEFAULT_TASK_WAIT_TIMEOUT_SECS, Limits, MAX_FORMAT_CONCURRENCY,
+};
 
 use super::support::{parse_cli, raw_args, root_cli, run_options, try_cli, try_root_cli};
 
@@ -14,6 +18,16 @@ const ALL_LIMIT_FLAGS: [&str; 8] = [
     "--folder-zip-max-bytes",
     "--format-max-output-bytes",
     "--format-max-concurrency",
+];
+
+const TRAFFIC_LIMIT_FLAGS: [&str; 7] = [
+    "--max-connections",
+    "--connection-read-timeout",
+    "--archive-extract-concurrency",
+    "--search-concurrency",
+    "--package-concurrency",
+    "--task-queue-limit",
+    "--task-wait-timeout",
 ];
 
 fn run_help() -> String {
@@ -215,6 +229,9 @@ fn help_and_version_expose_public_surface_and_consequence_notes() {
     for flag in ALL_LIMIT_FLAGS {
         assert!(run.contains(flag), "run help missing {flag}");
     }
+    for flag in TRAFFIC_LIMIT_FLAGS {
+        assert!(run.contains(flag), "run help missing {flag}");
+    }
     for default in [
         "[default: 127.0.0.1]",
         "[default: 8000]",
@@ -232,6 +249,18 @@ fn help_and_version_expose_public_surface_and_consequence_notes() {
         "[default: 32M]",
     ] {
         assert!(run.contains(default), "run help missing {default}");
+    }
+    for default in [
+        DEFAULT_MAX_CONNECTIONS,
+        DEFAULT_CONNECTION_READ_TIMEOUT_SECS,
+        DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY,
+        DEFAULT_SEARCH_CONCURRENCY,
+        DEFAULT_PACKAGE_CONCURRENCY,
+        DEFAULT_TASK_QUEUE_LIMIT,
+        DEFAULT_TASK_WAIT_TIMEOUT_SECS,
+    ] {
+        let expected = format!("[default: {default}]");
+        assert!(run.contains(&expected), "run help missing {expected}");
     }
     for note in [
         "无认证，所有根目录可读",
@@ -293,6 +322,19 @@ fn defaults_are_stable_for_every_server_option() {
     assert_eq!(cli.folder_zip_max_bytes, "256M");
     assert_eq!(cli.format_max_output_bytes, "32M");
     assert_eq!(cli.format_max_concurrency, 2);
+    assert_eq!(cli.max_connections, DEFAULT_MAX_CONNECTIONS);
+    assert_eq!(
+        cli.connection_read_timeout_secs,
+        DEFAULT_CONNECTION_READ_TIMEOUT_SECS
+    );
+    assert_eq!(
+        cli.archive_extract_concurrency,
+        DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY
+    );
+    assert_eq!(cli.search_concurrency, DEFAULT_SEARCH_CONCURRENCY);
+    assert_eq!(cli.package_concurrency, DEFAULT_PACKAGE_CONCURRENCY);
+    assert_eq!(cli.task_queue_limit, DEFAULT_TASK_QUEUE_LIMIT);
+    assert_eq!(cli.task_wait_timeout_secs, DEFAULT_TASK_WAIT_TIMEOUT_SECS);
     assert_eq!(cli.limits().unwrap(), Limits::default());
     assert!(cli.tls_files().unwrap().is_none());
 }
@@ -388,6 +430,20 @@ fn eight_resource_limits_accept_custom_values_and_parse_to_limits() {
         "16M",
         "--format-max-concurrency",
         "3",
+        "--max-connections",
+        "17",
+        "--connection-read-timeout",
+        "9",
+        "--archive-extract-concurrency",
+        "5",
+        "--search-concurrency",
+        "6",
+        "--package-concurrency",
+        "2",
+        "--task-queue-limit",
+        "0",
+        "--task-wait-timeout",
+        "0",
     ]);
     let limits = cli.limits().unwrap();
     assert_eq!(limits.archive.max_bytes, 150 * 1024 * 1024);
@@ -398,6 +454,13 @@ fn eight_resource_limits_accept_custom_values_and_parse_to_limits() {
     assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
     assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
     assert_eq!(limits.format.max_concurrency, 3);
+    assert_eq!(limits.traffic.connections.max_connections, 17);
+    assert_eq!(limits.traffic.connections.read_timeout_secs, 9);
+    assert_eq!(limits.traffic.tasks.archive_extract_concurrency, 5);
+    assert_eq!(limits.traffic.tasks.search_concurrency, 6);
+    assert_eq!(limits.traffic.tasks.package_concurrency, 2);
+    assert_eq!(limits.traffic.tasks.queue_limit, 0);
+    assert_eq!(limits.traffic.tasks.wait_timeout_secs, 0);
     assert_ne!(limits, Limits::default());
 
     let boundary = parse_cli(&[
@@ -417,8 +480,40 @@ fn eight_resource_limits_accept_custom_values_and_parse_to_limits() {
         "1",
         "--format-max-concurrency",
         &MAX_FORMAT_CONCURRENCY.to_string(),
+        "--max-connections",
+        "1",
+        "--connection-read-timeout",
+        "1",
+        "--archive-extract-concurrency",
+        "1",
+        "--search-concurrency",
+        "1",
+        "--package-concurrency",
+        "1",
+        "--task-queue-limit",
+        "0",
+        "--task-wait-timeout",
+        "0",
     ]);
     assert!(boundary.limits().is_ok());
+
+    // The u32 storage maximum is the only upper bound; queue/wait accept 0.
+    for flag in TRAFFIC_LIMIT_FLAGS {
+        let cli = parse_cli(&[flag, "4294967295"]);
+        assert!(cli.limits().is_ok(), "{flag} u32::MAX must be accepted");
+        assert!(
+            try_cli(&[&format!("{flag}=4294967296")]).is_err(),
+            "{flag} above u32::MAX must be rejected"
+        );
+        assert!(
+            try_cli(&[&format!("{flag}=-1")]).is_err(),
+            "{flag} negative must be rejected"
+        );
+        assert!(
+            try_cli(&[&format!("{flag}=abc")]).is_err(),
+            "{flag} non-integer must be rejected"
+        );
+    }
 }
 
 #[test]
@@ -455,6 +550,32 @@ fn resource_limits_reject_zero_malformed_and_upper_bounds() {
         let cli = parse_cli(&[flag, value]);
         let error = cli.limits().expect_err(flag).to_string();
         assert!(error.contains(expected), "{flag} {value}: {error}");
+    }
+
+    let traffic_zero_cases = [
+        ("--max-connections", "最大连接数必须是 1–4294967295 的整数"),
+        (
+            "--connection-read-timeout",
+            "连接读超时必须是 1–4294967295 的整数（秒）",
+        ),
+        (
+            "--archive-extract-concurrency",
+            "压缩包解压并发必须是 1–4294967295 的整数",
+        ),
+        ("--search-concurrency", "搜索并发必须是 1–4294967295 的整数"),
+        (
+            "--package-concurrency",
+            "打包与离线导出并发必须是 1–4294967295 的整数",
+        ),
+    ];
+    for (flag, expected) in traffic_zero_cases {
+        let cli = parse_cli(&[flag, "0"]);
+        let error = cli.limits().expect_err(flag).to_string();
+        assert!(error.contains(expected), "{flag}: {error}");
+    }
+    for flag in ["--task-queue-limit", "--task-wait-timeout"] {
+        let cli = parse_cli(&[flag, "0"]);
+        assert!(cli.limits().is_ok(), "{flag} 0 means no queue / no wait");
     }
 
     let malformed = parse_cli(&["--archive-max-bytes", "bad"]);
@@ -607,6 +728,13 @@ fn explicit_flags_maps_every_server_option_and_ignores_other_tokens() {
         "--format-max-output-bytes=16M",
         "--format-max-concurrency",
         "3",
+        "--max-connections=42",
+        "--connection-read-timeout=7",
+        "--archive-extract-concurrency=2",
+        "--search-concurrency=3",
+        "--package-concurrency=4",
+        "--task-queue-limit=5",
+        "--task-wait-timeout=6",
         "--archive-max-depth=5",
         "--tls-cert=cert.pem",
         "--tls-key",
@@ -641,6 +769,13 @@ fn explicit_flags_maps_every_server_option_and_ignores_other_tokens() {
         "folder_zip_max_bytes",
         "format_max_output_bytes",
         "format_max_concurrency",
+        "max_connections",
+        "connection_read_timeout_secs",
+        "archive_extract_concurrency",
+        "search_concurrency",
+        "package_concurrency",
+        "task_queue_limit",
+        "task_wait_timeout_secs",
         "archive_max_depth",
         "tls_cert",
         "tls_key",

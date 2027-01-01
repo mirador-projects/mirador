@@ -105,7 +105,9 @@ pub enum FormatEngine {
         fallback_args: Vec<Vec<String>>,
         /// Explicit environment overrides for the sandboxed process.
         env: Vec<(String, String)>,
-        timeout_ms: u64,
+        /// Fixed budget from an external manifest; `None` means a built-in
+        /// system tool uses the scaled `system_formatter_timeout_ms` budget.
+        timeout_ms: Option<u64>,
     },
 }
 
@@ -603,7 +605,7 @@ pub use config::{
 use discovery::*;
 pub use discovery::{PluginHostEnv, is_supported_system_tool};
 use format::FormatterProcessEnv;
-pub use format::{FormatFailure, execute_format_provider};
+pub use format::{FormatFailure, execute_format_provider, system_formatter_timeout_ms};
 pub use identity::{
     formatter_probe_marker, verify_formatter_identity, verify_formatter_identity_with_env,
 };

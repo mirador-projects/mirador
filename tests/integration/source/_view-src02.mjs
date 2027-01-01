@@ -1,13 +1,12 @@
 // SRC-02: large-file chunks, worker highlighting and soft wrap.
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fetchText, withServer } from '../../support/harness.mjs';
+import { fetchText, sleep, withServer } from '../../support/harness.mjs';
 import {
   addInitScript,
   codeOf,
   dataIslandsOf,
   metaLabelsOf,
-  near,
   numberedLines,
   wrapTagOf,
   writeGenerated,
@@ -242,17 +241,18 @@ export async function runSrc02(t, ctx) {
         t.eq('SRC-02 Worker page has no document-level horizontal overflow', result.docOverflow, true);
       });
 
-      // ---------- browser: Worker timeout (3s) falls back to plain text ----------
+      // ---------- browser: a silent Worker is no longer timed out ----------
       await ctx.withPage(async (page) => {
         await page.setViewport(1440, 900);
         await addInitScript(page, WORKER_BLOCK);
         await page.goto(`${server.url}/worker-big.rs`);
-        t.eq('SRC-02 silent Worker times out and marks the chunk skipped', await page.waitFor(`document.querySelector('.source-chunk .code code')?.dataset.highlightSkipped === '1'`, 12000), true);
+        await page.waitFor('window.__workerAt > 0', 4000);
+        await sleep(3300);
         const result = await page.evaluate(`(() => {
           const chunk = document.querySelector('.source-chunk');
           const code = chunk.querySelector('.code code');
           return {
-            skipped: code.dataset.highlightSkipped,
+            skipped: code.dataset.highlightSkipped || '',
             hljs: code.classList.contains('hljs'),
             spans: code.querySelectorAll('span').length,
             ready: chunk.dataset.highlightReady,
@@ -260,15 +260,14 @@ export async function runSrc02(t, ctx) {
             textLength: code.textContent.length,
           };
         })()`);
-        t.eq('SRC-02 timeout fallback keeps plain text and 3s timeout', [
+        t.eq('SRC-02 silent Worker stays plain without a 3s timeout or skipped marker', [
           result.skipped,
           result.hljs,
           result.spans,
           result.ready,
-          result.elapsed >= 2800 && result.elapsed <= 6000,
+          result.elapsed >= 3200,
           result.textLength > 256 * 1024,
-          near(Math.round(result.elapsed / 100), 30, 8),
-        ], ['1', false, 0, '1', true, true, true]);
+        ], ['', false, 0, '1', true, true]);
       });
 
       // ---------- browser: Worker error falls back to plain text ----------

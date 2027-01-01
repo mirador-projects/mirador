@@ -18,7 +18,7 @@ integration: tests/integration/browse/nav.mjs
 - children 缺失的目录在打开且无加载/错误状态时发起单层 `/_nav?...&dir=<path>`；同一目录的在途请求通过 `pendingRef` 合并（快速开/关/开只发一次）。根请求预取已含的 children 不重复请求。
 - 桌面（`matchMedia('(hover: hover)')` 成立）hover 目录行 150ms 后预热其 children（若已加载或出错则跳过）；150ms 内移出取消。触摸设备（`hover: none` 且存在 `ontouchstart`）不做 hover 预热；点按目录行仍通过正常 click 触发展开请求。
 - 展开集是**当前文档级的会话状态**（模块级保存；导航岛在应用壳客户端换页时重挂载后仍保持），不读取、不写入 `localStorage`；旧键 `mirador-nav-expanded`（含有效或损坏内容）被忽略。整页刷新/重新加载后全部收起。跨页不缓存已加载子树：同文档 SPA 换页保持展开集并重新请求缺失 children；整页刷新后展开集为空，只按需展开（根负载仍只到三层）。
-- 加载中（根或目录）显示 `.nav-status`「加载中…」；目录加载失败显示「加载失败」+ `.nav-retry`，点击重试重新请求该目录；根加载失败显示「导航加载失败」+ 重试，重试清空 payload/已加载 children/目录状态/在途引用后重新请求根。已加载的空目录显示 `.nav-empty`「空目录」；根负载 `partial` 或任一目录响应 `partial` 为真时显示 `.nav-note`「部分目录无法读取，内容未显示」。当前文件在树中可见时带 `.is-active` 与 `aria-current="page"`；用户手动展开其所在目录使其可见后自动滚入面板可视区（默认收起时隐藏的 active 不参与滚动）。
+- 加载中（根或目录）显示 `.nav-status`「加载中…」；根/目录请求**不设固定超时**，会一直等待到响应、真实失败或离开/刷新页面；离开/刷新触发的请求中止会让服务端阻塞建树通过取消标记在条目边界停止（不再后台跑完，`--verbose` 记录「nav: 请求已取消（客户端断开）」）；目录加载失败显示「加载失败」+ `.nav-retry`，点击重试重新请求该目录；根加载失败显示「导航加载失败」+ 重试，重试清空 payload/已加载 children/目录状态/在途引用后重新请求根。已加载的空目录显示 `.nav-empty`「空目录」；根负载 `partial` 或任一目录响应 `partial` 为真时显示 `.nav-note`「部分目录无法读取，内容未显示」。当前文件在树中可见时带 `.is-active` 与 `aria-current="page"`；用户手动展开其所在目录使其可见后自动滚入面板可视区（默认收起时隐藏的 active 不参与滚动）。
 - 移动端：≤900px 打开时抽屉从左侧覆盖，scrim 显示；点击 scrim 关闭；正文宽度不变。无 JS 降级已移除：禁用脚本不再承诺导航或正文可用。
 
 ## 分支矩阵
@@ -45,6 +45,7 @@ integration: tests/integration/browse/nav.mjs
 | 加载态 | 根慢响应 | 显示「加载中…」，随后出现树 | 浏览器 |
 | 目录失败重试 | failOnce 失败 → 点重试 | 显示「加载失败」+重试；重试成功后出现子项；共 2 次请求 | 浏览器 |
 | 根失败重试 | 根请求失败 → 清故障后重试 | 「导航加载失败」+重试；重试后树加载、无错误 | 浏览器 |
+| 服务端取消 | 大目录树 `/_nav` 构建期间客户端 abort 连接 | 服务端阻塞建树停止（`--verbose` 记录「nav: 请求已取消（客户端断开）」）、服务仍健康 | 集成 |
 | partial | 子目录 000 | `.nav-note` 提示；该目录节点保留、无 children | 浏览器 |
 | active 滚入 | 40 文件目录末尾文件，手动展开目录后 | active 文件在面板可视区内且 `scrollTop>0`（默认收起时不自动滚动找隐藏 active） | 浏览器 |
 | 移动抽屉 | 390px 打开/点 scrim | 宽 292 左侧抽屉 + scrim；点 scrim 关闭；正文宽度不变 | 浏览器 |
@@ -54,7 +55,7 @@ integration: tests/integration/browse/nav.mjs
 
 - 夹具：[`tests/fixtures/browse/nav/BRW-08/README.md`](../../../../tests/fixtures/browse/nav/BRW-08/README.md)（空目录、40 文件目录与不可读目录在临时副本生成）。
 - 单元测试：`tests/unit_browse.rs::nav::brw_08_nav_shell_contract`，覆盖各页面类型的外壳/岛清单、根名与构建后的 CSS 状态契约。
-- 集成测试：`tests/integration/browse/nav.mjs` 的 `BRW-08`，真实 Chrome 验证开合/焦点/aria、空闲预取、默认全收起、手动展开在文档内保持（SPA 换页）、整页刷新重新收起、旧 localStorage 忽略、懒加载合并、hover/触摸、错误重试、partial、active 展开后滚入、媒体文件点击（全局查看器、单条、焦点与无岛错误）与移动抽屉；使用注入的 fetch 探针记录并控制 `/_nav` 请求。
+- 集成测试：`tests/integration/browse/nav.mjs` 的 `BRW-08`，真实 Chrome 验证开合/焦点/aria、空闲预取、默认全收起、手动展开在文档内保持（SPA 换页）、整页刷新重新收起、旧 localStorage 忽略、懒加载合并、hover/触摸、错误重试、partial、active 展开后滚入、媒体文件点击（全局查看器、单条、焦点与无岛错误）与移动抽屉；使用注入的 fetch 探针记录并控制 `/_nav` 请求；共享辅助 `tests/integration/_server-cancel.mjs` 另生成 2 万文件的真实目录树，在 `/_nav` 构建期间中止连接，验证服务端阻塞建树停止、取消日志与服务健康。
 - 实现入口：[`web/src/islands/nav.tsx`](../../../../web/src/islands/nav.tsx)（`NavApp`、`useNavData`、`useNavExpansion`、`TreeNode`、`mountNav`、媒体点击派发 `mirador:media-open`）、[`web/src/islands/media.tsx`](../../../../web/src/islands/media.tsx)（`mountMediaViewer` 全局单例、`MediaViewer`）、[`web/src/islands/media-hooks.ts`](../../../../web/src/islands/media-hooks.ts)（`MEDIA_OPEN_EVENT`、`useMediaOpeners`）、[`web/src/ui/layers.ts`](../../../../web/src/ui/layers.ts)、[`web/src/app.ts`](../../../../web/src/app.ts)（启动时挂载全局媒体查看器）、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_islands`、`topbar_html`、`html_page`）、[`web/src/styles/shell.css`](../../../../web/src/styles/shell.css)。
 
 ## 已知边界

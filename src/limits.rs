@@ -27,6 +27,17 @@ pub const DEFAULT_FORMAT_MAX_UPLOAD_BYTES: u64 = 256 * 1024 * 1024;
 pub const DEFAULT_FORMAT_MAX_OUTPUT_BYTES: u64 = 32 * 1024 * 1024;
 /// System formatter concurrent process cap.
 pub const DEFAULT_FORMAT_MAX_CONCURRENCY: usize = 2;
+/// Connection and heavy-task limits. Defaults come from the minimum-supported
+/// configuration load test (2C/2G Docker Ubuntu; 1C/2G fails CPU); they are
+/// recommended starting values, not performance promises. The only upper
+/// bound is the u32 storage maximum (see docs/testing/README.md).
+pub const DEFAULT_MAX_CONNECTIONS: u32 = 256;
+pub const DEFAULT_CONNECTION_READ_TIMEOUT_SECS: u32 = 15;
+pub const DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY: u32 = 4;
+pub const DEFAULT_SEARCH_CONCURRENCY: u32 = 4;
+pub const DEFAULT_PACKAGE_CONCURRENCY: u32 = 1;
+pub const DEFAULT_TASK_QUEUE_LIMIT: u32 = 16;
+pub const DEFAULT_TASK_WAIT_TIMEOUT_SECS: u32 = 15;
 
 /// Hard upper bounds kept so a typo cannot effectively disable a safety cap.
 pub const MAX_FORMAT_CONCURRENCY: usize = 16;
@@ -89,11 +100,58 @@ impl Default for FormatLimits {
     }
 }
 
+/// Instance-wide connection protection. No per-IP limits are applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectionLimits {
+    pub max_connections: u32,
+    pub read_timeout_secs: u32,
+}
+
+impl Default for ConnectionLimits {
+    fn default() -> Self {
+        Self {
+            max_connections: DEFAULT_MAX_CONNECTIONS,
+            read_timeout_secs: DEFAULT_CONNECTION_READ_TIMEOUT_SECS,
+        }
+    }
+}
+
+/// Heavy-task hard caps (archive extraction, search, packaging/offline
+/// export) plus the shared bounded wait queue. All values are global; there
+/// is no per-IP accounting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TaskLimits {
+    pub archive_extract_concurrency: u32,
+    pub search_concurrency: u32,
+    pub package_concurrency: u32,
+    pub queue_limit: u32,
+    pub wait_timeout_secs: u32,
+}
+
+impl Default for TaskLimits {
+    fn default() -> Self {
+        Self {
+            archive_extract_concurrency: DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY,
+            search_concurrency: DEFAULT_SEARCH_CONCURRENCY,
+            package_concurrency: DEFAULT_PACKAGE_CONCURRENCY,
+            queue_limit: DEFAULT_TASK_QUEUE_LIMIT,
+            wait_timeout_secs: DEFAULT_TASK_WAIT_TIMEOUT_SECS,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TrafficLimits {
+    pub connections: ConnectionLimits,
+    pub tasks: TaskLimits,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Limits {
     pub archive: ArchiveLimits,
     pub folder_zip: FolderZipLimits,
     pub format: FormatLimits,
+    pub traffic: TrafficLimits,
 }
 
 impl Limits {
@@ -130,6 +188,32 @@ impl Limits {
             MAX_FORMAT_CONCURRENCY,
             "格式化并发数",
         )?;
+        let connections = &self.traffic.connections;
+        if connections.max_connections == 0 {
+            return Err("最大连接数必须是 1–4294967295 的整数".to_string());
+        }
+        if connections.read_timeout_secs == 0 {
+            return Err("连接读超时必须是 1–4294967295 的整数（秒）".to_string());
+        }
+        let tasks = &self.traffic.tasks;
+        for (value, message) in [
+            (
+                tasks.archive_extract_concurrency,
+                "压缩包解压并发必须是 1–4294967295 的整数",
+            ),
+            (
+                tasks.search_concurrency,
+                "搜索并发必须是 1–4294967295 的整数",
+            ),
+            (
+                tasks.package_concurrency,
+                "打包与离线导出并发必须是 1–4294967295 的整数",
+            ),
+        ] {
+            if value == 0 {
+                return Err(message.to_string());
+            }
+        }
         Ok(())
     }
 }
@@ -201,6 +285,27 @@ pub fn default_archive_max_entries() -> usize {
 }
 pub fn default_format_max_concurrency() -> usize {
     DEFAULT_FORMAT_MAX_CONCURRENCY
+}
+pub fn default_max_connections() -> u32 {
+    DEFAULT_MAX_CONNECTIONS
+}
+pub fn default_connection_read_timeout_secs() -> u32 {
+    DEFAULT_CONNECTION_READ_TIMEOUT_SECS
+}
+pub fn default_archive_extract_concurrency() -> u32 {
+    DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY
+}
+pub fn default_search_concurrency() -> u32 {
+    DEFAULT_SEARCH_CONCURRENCY
+}
+pub fn default_package_concurrency() -> u32 {
+    DEFAULT_PACKAGE_CONCURRENCY
+}
+pub fn default_task_queue_limit() -> u32 {
+    DEFAULT_TASK_QUEUE_LIMIT
+}
+pub fn default_task_wait_timeout_secs() -> u32 {
+    DEFAULT_TASK_WAIT_TIMEOUT_SECS
 }
 
 /// Parse a human-readable size such as `512K`, `20M` or `2G` into bytes.

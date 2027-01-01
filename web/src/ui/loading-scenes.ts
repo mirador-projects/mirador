@@ -2,9 +2,9 @@
  * Inline SVG scenes for the unified loading card.
  *
  * Only operations with a dedicated, recognisable scene get one: archive
- * extraction, source formatting, preview navigation and export.
- * Everything else (directory navigation, folder zip preparation, settings and
- * other same-origin submits) uses the restrained `generic` fallback. The
+ * extraction, folder compression, source formatting, preview navigation and
+ * export. Everything else (directory navigation, settings and other
+ * same-origin submits) uses the restrained `generic` fallback. The
  * `error` stage swaps in a static icon instead of a scene.
  *
  * Every scene is a 48×48 inline SVG bundled with the JS entry: no network
@@ -12,10 +12,11 @@
  * a readable static frame; keyframes only animate `transform` / `opacity`, so
  * `prefers-reduced-motion: reduce` can drop the animation and keep the frame.
  */
-export type LoadingScene = 'extract' | 'format' | 'preview' | 'export' | 'generic';
+export type LoadingScene = 'extract' | 'compress' | 'format' | 'preview' | 'export' | 'generic';
 
 export const LOADING_SCENES: readonly LoadingScene[] = [
   'extract',
+  'compress',
   'format',
   'preview',
   'export',
@@ -45,6 +46,32 @@ const SCENES: Record<LoadingScene, string> = {
         <rect class="ex-tooth ex-tooth-3" x="23.2" y="36.8" width="1.6" height="2.4" rx=".8"/>
       </g>
       <g class="ex-spark" fill="var(--md-sys-color-primary)">
+        <circle cx="36.6" cy="11.4" r="1.5"/>
+        <circle cx="31.4" cy="7.6" r="1"/>
+      </g>
+    </svg>`,
+
+  // Folder compression: the reverse of extraction — the same document slides
+  // down into the archive box while the teeth light up and a spark finishes the
+  // loop. No zipper pull, matching extraction.
+  compress: `
+    <svg class="scene sc-compress" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+      <ellipse cx="24" cy="42" rx="14" ry="1.8" fill="var(--md-sys-color-primary)" opacity=".16"/>
+      <rect x="10" y="22" width="28" height="19" rx="4.5" fill="var(--md-sys-color-primary)"/>
+      <g class="zip-doc">
+        <rect x="16.5" y="13.5" width="15" height="16" rx="2.6" fill="var(--md-sys-color-surface-container-lowest)"/>
+        <rect x="19.5" y="17.5" width="9" height="2" rx="1" fill="var(--md-sys-color-primary)"/>
+        <rect x="19.5" y="21.5" width="6.5" height="2" rx="1" fill="var(--md-sys-color-primary)" opacity=".55"/>
+        <rect x="19.5" y="25.5" width="8" height="2" rx="1" fill="var(--md-sys-color-primary)" opacity=".55"/>
+      </g>
+      <path d="M10 28.6 Q10 24.4 14.2 24.4 H33.8 Q38 24.4 38 28.6 V36.4 Q38 41 33.4 41 H14.6 Q10 41 10 36.4 Z" fill="var(--md-sys-color-primary)"/>
+      <rect x="13.5" y="26.2" width="9" height="1.8" rx=".9" fill="var(--md-sys-color-on-primary)" opacity=".22"/>
+      <g fill="var(--md-sys-color-on-primary)">
+        <rect class="zip-tooth zip-tooth-1" x="23.2" y="29.6" width="1.6" height="2.4" rx=".8" opacity=".66"/>
+        <rect class="zip-tooth zip-tooth-2" x="23.2" y="33.2" width="1.6" height="2.4" rx=".8" opacity=".66"/>
+        <rect class="zip-tooth zip-tooth-3" x="23.2" y="36.8" width="1.6" height="2.4" rx=".8" opacity=".66"/>
+      </g>
+      <g class="zip-spark" fill="var(--md-sys-color-primary)">
         <circle cx="36.6" cy="11.4" r="1.5"/>
         <circle cx="31.4" cy="7.6" r="1"/>
       </g>
@@ -117,7 +144,7 @@ const SCENES: Record<LoadingScene, string> = {
       </g>
     </svg>`,
 
-  // Fallback for directory navigation, folder zip and other plain waits.
+  // Fallback for directory navigation and other plain waits.
   generic: `
     <svg class="scene sc-generic" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
       <g fill="var(--md-sys-color-primary)">

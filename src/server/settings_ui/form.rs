@@ -105,6 +105,13 @@ pub(super) struct LimitFields {
     folder_zip_max_bytes: String,
     format_max_output_bytes: String,
     format_max_concurrency: usize,
+    max_connections: u32,
+    connection_read_timeout_secs: u32,
+    archive_extract_concurrency: u32,
+    search_concurrency: u32,
+    package_concurrency: u32,
+    task_queue_limit: u32,
+    task_wait_timeout_secs: u32,
 }
 
 /// Parse the `资源限制` form group. Missing fields fall back to defaults so a
@@ -125,6 +132,35 @@ pub(super) fn resource_limits_from_form(
                 .map_err(|_| SettingsFormError::field(format!("{label}必须是正整数"), name)),
         }
     };
+    // Connection/task limits: positive integer fields reject 0; queue/wait
+    // allow 0 (no queue / no wait). The only upper bound is the u32 storage
+    // maximum; there are no arbitrary small upper caps.
+    let numeric = |name: &str,
+                   label: &str,
+                   default: u32,
+                   allow_zero: bool,
+                   seconds: bool|
+     -> Result<u32, SettingsFormError> {
+        let suffix = if seconds { "（秒）" } else { "" };
+        let min = if allow_zero { 0 } else { 1 };
+        let range_message = format!("{label}必须是 {min}–4294967295 的整数{suffix}");
+        match form.get(name).map(|value| value.trim()) {
+            None => Ok(default),
+            Some("") => Err(SettingsFormError::field(format!("{label}不能为空"), name)),
+            Some(raw) => {
+                let parsed = raw
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit())
+                    .then(|| raw.parse::<u32>().ok())
+                    .flatten();
+                match parsed {
+                    Some(value) if value > 0 || allow_zero => Ok(value),
+                    _ => Err(SettingsFormError::field(range_message, name)),
+                }
+            }
+        }
+    };
+    let traffic = default_limits.traffic;
     Ok(LimitFields {
         archive_max_bytes: size(
             "archive_max_bytes",
@@ -165,6 +201,55 @@ pub(super) fn resource_limits_from_form(
             "format_max_concurrency",
             "格式化并发数",
             default_limits.format.max_concurrency,
+        )?,
+        max_connections: numeric(
+            "max_connections",
+            "最大连接数",
+            traffic.connections.max_connections,
+            false,
+            false,
+        )?,
+        connection_read_timeout_secs: numeric(
+            "connection_read_timeout_secs",
+            "连接读超时",
+            traffic.connections.read_timeout_secs,
+            false,
+            true,
+        )?,
+        archive_extract_concurrency: numeric(
+            "archive_extract_concurrency",
+            "压缩包解压并发",
+            traffic.tasks.archive_extract_concurrency,
+            false,
+            false,
+        )?,
+        search_concurrency: numeric(
+            "search_concurrency",
+            "搜索并发",
+            traffic.tasks.search_concurrency,
+            false,
+            false,
+        )?,
+        package_concurrency: numeric(
+            "package_concurrency",
+            "打包与离线导出并发",
+            traffic.tasks.package_concurrency,
+            false,
+            false,
+        )?,
+        task_queue_limit: numeric(
+            "task_queue_limit",
+            "重任务等待队列",
+            traffic.tasks.queue_limit,
+            true,
+            false,
+        )?,
+        task_wait_timeout_secs: numeric(
+            "task_wait_timeout_secs",
+            "最长排队等待",
+            traffic.tasks.wait_timeout_secs,
+            true,
+            true,
         )?,
     })
 }
@@ -240,6 +325,13 @@ pub(crate) fn settings_from_form(
         folder_zip_max_bytes: Some(limits.folder_zip_max_bytes),
         format_max_output_bytes: Some(limits.format_max_output_bytes),
         format_max_concurrency: Some(limits.format_max_concurrency),
+        max_connections: Some(limits.max_connections),
+        connection_read_timeout_secs: Some(limits.connection_read_timeout_secs),
+        archive_extract_concurrency: Some(limits.archive_extract_concurrency),
+        search_concurrency: Some(limits.search_concurrency),
+        package_concurrency: Some(limits.package_concurrency),
+        task_queue_limit: Some(limits.task_queue_limit),
+        task_wait_timeout_secs: Some(limits.task_wait_timeout_secs),
         archive_max_depth: Some(archive_max_depth),
         tls_cert: None,
         tls_key: None,

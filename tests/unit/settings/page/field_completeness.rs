@@ -116,6 +116,41 @@ const FIELD_COVERAGE: &[FieldCoverage] = &[
         baseline: "format_max_concurrency",
     },
     FieldCoverage {
+        field: "max_connections",
+        form_marker: "name=\"max_connections\"",
+        baseline: "max_connections",
+    },
+    FieldCoverage {
+        field: "connection_read_timeout_secs",
+        form_marker: "name=\"connection_read_timeout_secs\"",
+        baseline: "connection_read_timeout_secs",
+    },
+    FieldCoverage {
+        field: "archive_extract_concurrency",
+        form_marker: "name=\"archive_extract_concurrency\"",
+        baseline: "archive_extract_concurrency",
+    },
+    FieldCoverage {
+        field: "search_concurrency",
+        form_marker: "name=\"search_concurrency\"",
+        baseline: "search_concurrency",
+    },
+    FieldCoverage {
+        field: "package_concurrency",
+        form_marker: "name=\"package_concurrency\"",
+        baseline: "package_concurrency",
+    },
+    FieldCoverage {
+        field: "task_queue_limit",
+        form_marker: "name=\"task_queue_limit\"",
+        baseline: "task_queue_limit",
+    },
+    FieldCoverage {
+        field: "task_wait_timeout_secs",
+        form_marker: "name=\"task_wait_timeout_secs\"",
+        baseline: "task_wait_timeout_secs",
+    },
+    FieldCoverage {
         field: "archive_max_depth",
         form_marker: "name=\"archive_max_depth\"",
         baseline: "archive_max_depth",
@@ -167,6 +202,13 @@ fn full_stored() -> StoredSettings {
         folder_zip_max_bytes: Some("128M".to_string()),
         format_max_output_bytes: Some("16M".to_string()),
         format_max_concurrency: Some(3),
+        max_connections: Some(901),
+        connection_read_timeout_secs: Some(37),
+        archive_extract_concurrency: Some(11),
+        search_concurrency: Some(13),
+        package_concurrency: Some(7),
+        task_queue_limit: Some(19),
+        task_wait_timeout_secs: Some(23),
         archive_max_depth: Some(3),
         tls_cert: Some("/stored/cert.pem".to_string()),
         tls_key: Some("/stored/key.pem".to_string()),
@@ -334,6 +376,13 @@ async fn every_persisted_field_is_rendered_and_baselined() {
     assert_eq!(input_value(&html, "format_max_output_bytes_value"), "16");
     assert_eq!(selected_option(&html, "format_max_output_bytes_unit"), "M");
     assert_eq!(input_value(&html, "format_max_concurrency"), "3");
+    assert_eq!(input_value(&html, "max_connections"), "901");
+    assert_eq!(input_value(&html, "connection_read_timeout_secs"), "37");
+    assert_eq!(input_value(&html, "archive_extract_concurrency"), "11");
+    assert_eq!(input_value(&html, "search_concurrency"), "13");
+    assert_eq!(input_value(&html, "package_concurrency"), "7");
+    assert_eq!(input_value(&html, "task_queue_limit"), "19");
+    assert_eq!(input_value(&html, "task_wait_timeout_secs"), "23");
     assert_eq!(input_value(&html, "tls_cert_path"), "/stored/cert.pem");
     assert_eq!(input_value(&html, "tls_key_path"), "/stored/key.pem");
     assert!(is_checked(&html, "verbose"));
@@ -353,9 +402,16 @@ async fn every_persisted_field_is_rendered_and_baselined() {
         "folder_zip_max_bytes": "128M",
         "format_max_concurrency": "3",
         "format_max_output_bytes": "16M",
+        "archive_extract_concurrency": "11",
+        "connection_read_timeout_secs": "37",
         "host": "0.0.0.0",
         "max_preview": "7K",
+        "max_connections": "901",
+        "package_concurrency": "7",
         "port": "9100",
+        "search_concurrency": "13",
+        "task_queue_limit": "19",
+        "task_wait_timeout_secs": "23",
         "tls_cert_path": "/stored/cert.pem",
         "tls_key_path": "/stored/key.pem",
         "verbose": "true",
@@ -425,13 +481,20 @@ fn overlay_and_defaults_cover_every_persisted_field() {
 fn documented_field_list_matches_settings_structs() {
     let _ = RootEntry::new(RootName::parse("docs").unwrap(), "/stored/docs".into());
     let expected: BTreeSet<&str> = FIELD_COVERAGE.iter().map(|entry| entry.field).collect();
-    assert_eq!(expected.len(), 20);
+    assert_eq!(expected.len(), 27);
     for field in [
         "host",
         "port",
         "plugins",
         "roots",
         "archive_max_depth",
+        "max_connections",
+        "connection_read_timeout_secs",
+        "archive_extract_concurrency",
+        "search_concurrency",
+        "package_concurrency",
+        "task_queue_limit",
+        "task_wait_timeout_secs",
         "tls_cert",
         "tls_key",
         "verbose",

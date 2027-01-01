@@ -1,4 +1,4 @@
-// EXP-02: PNG/PDF export, loading dock, scaling degradation and print CSS.
+// EXP-02: PNG/PDF export, centered cancelable overlay, scaling degradation and print CSS.
 import { writeFile } from 'node:fs/promises';
 import { loadExportPure, assertExportRenderPure } from './_web-pure.mjs';
 import { join } from 'node:path';
@@ -109,69 +109,148 @@ async function pngFilename(t, page, server) {
   await waitRecovery(page, '#export-png');
 }
 
-async function pngSlowImageDockAndPrint(t, page, server) {
+async function pngStagesAndCenteredOverlay(t, page, server) {
+  await page.setViewport(1440, 900);
   await mountExport(page, `${server.url}/doc.md`);
   await installDownloadCapture(page);
-  let held = null;
-  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*slow.png*', requestStage: 'Request' }] });
-  page.cdp.on('Fetch.requestPaused', (params) => { held = params.requestId; });
-  await page.evaluate(`(() => { const img = document.createElement('img'); img.id = 'slow-img'; img.src = '/slow.png'; img.alt = 'slow'; document.querySelector('.markdown-body').appendChild(img); })()`);
   await page.evaluate(`(() => {
-    window.__dockSamples = [];
+    window.__overlaySamples = [];
     const record = () => {
       const overlay = document.querySelector('.loading-overlay');
       if (!overlay) return;
       const bar = overlay.querySelector('.loading-progress');
       const detail = overlay.querySelector('.loading-detail')?.textContent || '';
       const now = bar?.getAttribute('aria-valuenow');
-      window.__dockSamples.push({ detail, value: now === null ? null : Number(now) });
+      window.__overlaySamples.push({ detail, value: now === null ? null : Number(now), dock: overlay.dataset.dock || '' });
     };
     record();
-    window.__dockObserver = new MutationObserver(record);
-    window.__dockObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-valuenow', 'class', 'style'] });
+    window.__overlayObserver = new MutationObserver(record);
+    window.__overlayObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-valuenow', 'class', 'style'] });
   })()`);
-  const started = Date.now();
   await click(page, '#export-png');
-  const dock = await page.waitFor(`(() => {
+  const centered = await page.waitFor(`(() => {
     const overlay = document.querySelector('.loading-overlay');
+    const box = overlay?.getBoundingClientRect();
+    return Boolean(overlay && !overlay.dataset.dock && overlay.querySelector('.loading-stage')?.dataset.scene === 'export'
+      && overlay.querySelector('.loading-cancel')?.textContent === '取消'
+      && box && Math.abs(box.left) <= 1 && Math.abs(box.top) <= 1
+      && Math.abs(box.width - innerWidth) <= 1 && Math.abs(box.height - innerHeight) <= 1);
+  })()`, 3000);
+  t.eq('PNG export uses a centered full-screen overlay with a cancel button', centered, true);
+  t.eq('PNG overlay opens without focusing the cancel button', await page.evaluate(`document.activeElement?.classList.contains('loading-cancel') !== true`), true);
+  await waitForDownload(page, 1, 12000);
+  const samples = await page.evaluate(`(() => { window.__overlayObserver?.disconnect(); return window.__overlaySamples || []; })()`);
+  const details = [...new Set(samples.map((sample) => sample.detail).filter(Boolean))];
+  const values = samples.map((sample) => sample.value).filter((value) => typeof value === 'number');
+  const monotonic = values.every((value, index) => index === 0 || value >= values[index - 1]);
+  t.eq('PNG overlay walks through stages with monotonic progress and no bottom dock', [
+    samples.every((sample) => sample.dock === ''),
+    details.includes('等待图片'),
+    details.includes('编码图片'),
+    monotonic,
+    values.includes(4),
+    values.some((value) => value >= 50),
+  ], [true, true, true, true, true, true]);
+  t.eq('PNG overlay is removed after completion', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+  await waitRecovery(page, '#export-png');
+}
+
+async function pngSlowImageWaitAndCancel(t, page, server) {
+  await page.setViewport(1440, 900);
+  await mountExport(page, `${server.url}/doc.md`);
+  await installDownloadCapture(page);
+  let held = null;
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*slow.png*', requestStage: 'Request' }] });
+  page.cdp.on('Fetch.requestPaused', (params) => { held = params.requestId; });
+  await page.evaluate(`(() => { const img = document.createElement('img'); img.id = 'slow-img'; img.src = '/slow.png'; img.alt = 'slow'; document.querySelector('.markdown-body').appendChild(img); })()`);
+  await click(page, '#export-png');
+  const waiting = await page.waitFor(`(() => {
+    const overlay = document.querySelector('.loading-overlay');
+    const card = overlay?.querySelector('.loading-card');
+    const rect = card?.getBoundingClientRect();
     const bar = overlay?.querySelector('.loading-progress');
     const detail = overlay?.querySelector('.loading-detail')?.textContent || '';
-    return Boolean(overlay && overlay.dataset.dock === 'bottom' && overlay.querySelector('.loading-stage')?.dataset.scene === 'export' && detail === '等待图片' && bar && bar.getAttribute('aria-valuenow') === '4' && !bar.classList.contains('is-indeterminate'));
-  })()`, 3000);
-  t.eq('PNG shows a determinate bottom dock while waiting for images', [dock, await waitUntil(() => held !== null, 2500)], [true, true]);
+    return Boolean(overlay && !overlay.dataset.dock && overlay.querySelector('.loading-stage')?.dataset.scene === 'export'
+      && detail.includes('等待图片：') && detail.includes('/slow.png')
+      && bar && bar.getAttribute('aria-valuenow') === '4' && !bar.classList.contains('is-indeterminate')
+      && rect && Math.abs(rect.left + rect.width / 2 - innerWidth / 2) <= 2
+      && Math.abs(rect.top + rect.height / 2 - innerHeight / 2) <= 2);
+  })()`, 4000);
+  t.eq('PNG shows the current slow image while waiting', [waiting, await waitUntil(() => held !== null, 2500)], [true, true]);
   const busyState = await page.evaluate(`({ message: document.querySelector('.loading-overlay .loading-message')?.textContent, buttons: ['export-png','export-pdf','export-html'].map((id) => document.getElementById(id).disabled), fill: document.querySelector('.loading-progress-fill')?.style.width })`);
-  t.eq('PNG progress reports 4% with every export button disabled', [busyState.message, busyState.buttons, busyState.fill], ['正在导出… 4%', [true, true, true], '4%']);
+  t.eq('PNG wait reports 4% with every export button disabled', [busyState.message, busyState.buttons, busyState.fill], ['正在导出… 4%', [true, true, true], '4%']);
   await page.send('Emulation.setEmulatedMedia', { media: 'print' });
-  t.eq('print media hides the export loading dock', await page.evaluate(`getComputedStyle(document.querySelector('.loading-overlay')).display`), 'none');
+  t.eq('print media hides the export loading overlay', await page.evaluate(`getComputedStyle(document.querySelector('.loading-overlay')).display`), 'none');
   await page.send('Emulation.setEmulatedMedia', { media: '' });
-  await waitForDownload(page, 1, 10000);
-  const dockSamples = await page.evaluate(`(() => { window.__dockObserver?.disconnect(); return window.__dockSamples || []; })()`);
-  const dockDetails = [...new Set(dockSamples.map((sample) => sample.detail).filter(Boolean))];
-  const dockValues = dockSamples.map((sample) => sample.value).filter((value) => typeof value === 'number');
-  const dockMonotonic = dockValues.every((value, index) => index === 0 || value >= dockValues[index - 1]);
-  t.eq('PNG loading dock walks through stages with monotonic progress', [
-    dockDetails.includes('等待图片'),
-    dockDetails.includes('编码图片'),
-    dockMonotonic,
-    dockValues.includes(4),
-    dockValues.some((value) => value >= 50),
-  ], [true, true, true, true, true]);
-  const elapsed = Date.now() - started;
-  t.eq('image wait is capped at 3 seconds before PNG completes', [elapsed >= 2800 && elapsed <= 9000, (await downloadMeta(page, 0)).name], [true, 'doc.png']);
+  await new Promise((resolve) => setTimeout(resolve, 3300));
+  t.eq('PNG still waits past three seconds without timing out or downloading', await page.evaluate(`Boolean(document.querySelector('.loading-overlay')) && window.__downloads.length === 0`), true);
+  await click(page, '.loading-cancel');
+  t.eq('cancelling PNG wait removes the overlay, restores buttons and shows no toast', [
+    await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000),
+    await page.evaluate(`window.__downloads.length`),
+    await page.evaluate(`document.getElementById('mirador-toast') === null`),
+    await page.evaluate(`['export-png','export-pdf','export-html'].every((id) => document.getElementById(id).disabled === false)`),
+  ], [true, 0, true, true]);
   if (held) await page.send('Fetch.failRequest', { requestId: held, errorReason: 'Failed' }).catch(() => {});
   await page.send('Fetch.disable');
-  t.eq('PNG loading dock is removed after completion', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+  held = null;
+  await page.evaluate(`document.getElementById('slow-img')?.remove()`);
+  await click(page, '#export-png');
+  await waitForDownload(page, 1, 12000);
+  t.eq('retrying PNG after cancel completes doc.png', (await downloadMeta(page, 0)).name, 'doc.png');
   await waitRecovery(page, '#export-png');
 }
 
 async function pngMissingImage(t, page, server) {
+  await page.setViewport(1440, 900);
   await mountExport(page, `${server.url}/media.md`);
   await installDownloadCapture(page);
-  const started = Date.now();
   await click(page, '#export-png');
-  await waitForDownload(page, 1, 8000);
-  const elapsed = Date.now() - started;
-  t.eq('missing images resolve via load-error without waiting 3s', [elapsed < 2800, (await downloadMeta(page, 0)).name, await page.evaluate(`document.getElementById('mirador-toast') === null`)], [true, 'media.png', true]);
+  await page.waitFor(`document.querySelector('.export-confirm') !== null`, 8000);
+  const dialog = await page.evaluate(`(() => {
+    const root = document.querySelector('.export-confirm');
+    return {
+      title: root?.querySelector('#export-confirm-title')?.textContent || '',
+      subtitle: root?.querySelector('#export-confirm-subtitle')?.textContent || '',
+      message: root?.querySelector('#export-confirm-message')?.textContent || '',
+      focus: document.activeElement?.id || '',
+      copy: Boolean(document.getElementById('export-confirm-copy')),
+      overlayGone: document.querySelector('.loading-overlay') === null,
+      groups: Array.from(root?.querySelectorAll('.export-confirm-group') || []).map((group) => ({
+        title: group.querySelector('.export-confirm-group-title')?.textContent || '',
+        paths: Array.from(group.querySelectorAll('.export-confirm-paths li')).map((item) => item.textContent || ''),
+      })),
+      downloads: window.__downloads.length,
+      buttons: ['export-png','export-pdf','export-html'].map((id) => document.getElementById(id).disabled),
+    };
+  })()`);
+  t.eq('PNG missing images open a labelled confirmation listing the missing paths', [
+    dialog.title, dialog.subtitle, dialog.message, dialog.groups, dialog.copy, dialog.overlayGone,
+  ], [
+    '部分图片未能加载',
+    '有 2 张图片未能加载，导出后将不会显示。',
+    '继续导出会缺少这些图片，仍要导出吗？',
+    [{ title: '未能加载的图片（2）', paths: ['missing.png', 'missing.png'] }],
+    false,
+    true,
+  ]);
+  t.eq('PNG missing-image dialog focuses its container rather than the cancel button and downloads nothing yet', [dialog.focus, dialog.downloads, dialog.buttons], ['export-confirm', 0, [false, false, false]]);
+  await click(page, '#export-confirm-cancel');
+  t.eq('cancelling the missing-image dialog closes it without downloading or toasting', [
+    await page.waitFor(`document.querySelector('.export-confirm') === null`, 2000),
+    await page.evaluate(`window.__downloads.length`),
+    await page.evaluate(`document.getElementById('mirador-toast') === null`),
+    await page.evaluate(`document.getElementById('export-png').disabled`),
+  ], [true, 0, true, false]);
+  await click(page, '#export-png');
+  await page.waitFor(`document.querySelector('.export-confirm') !== null`, 8000);
+  await click(page, '#export-confirm-continue');
+  await waitForDownload(page, 1, 10000);
+  t.eq('continuing with missing images downloads media.png and leaves no toast', [
+    (await downloadMeta(page, 0)).name,
+    await page.evaluate(`document.getElementById('mirador-toast') === null`),
+    await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000),
+  ], ['media.png', true, true]);
   await waitRecovery(page, '#export-png');
 }
 
@@ -256,7 +335,7 @@ async function singleHtmlDoneLock(t, page, server) {
   await waitForDownload(page, 1, 12000);
   const meta = await downloadMeta(page, 0);
   t.eq('single HTML export downloads doc.html as text/html', [meta.name, meta.type.includes('text/html'), meta.size > 5000], ['doc.html', true, true]);
-  t.eq('single HTML export removes the loading dock and locks the button', [await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2500), await page.evaluate(`document.getElementById('export-html').classList.contains('is-done') && document.getElementById('export-html').disabled`)], [true, true]);
+  t.eq('single HTML export removes the export overlay and locks the button', [await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2500), await page.evaluate(`document.getElementById('export-html').classList.contains('is-done') && document.getElementById('export-html').disabled`)], [true, true]);
   const recovered = await waitRecovery(page, '#export-html');
   t.eq('single HTML button recovers after the done lock', recovered >= 400 && recovered <= 2500, true);
 }
@@ -376,7 +455,8 @@ export async function run(t, ctx) {
     await ctx.withPage(async (page) => {
       await pngPaletteProbe(t, page, server);
       await pngFilename(t, page, server);
-      await pngSlowImageDockAndPrint(t, page, server);
+      await pngStagesAndCenteredOverlay(t, page, server);
+      await pngSlowImageWaitAndCancel(t, page, server);
       await pngMissingImage(t, page, server);
       await pngScaling(t, page, server);
       await pngWideTable(t, page, server);

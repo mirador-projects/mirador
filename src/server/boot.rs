@@ -13,6 +13,7 @@ use crate::roots::RootSet;
 use crate::settings::EffectiveSettings;
 
 use super::addr::format_addr;
+use super::connections::{self, ConnectionConfig, ConnectionCounter, PlainListener};
 use super::tls::TlsListener;
 use super::{
     AppState, RunOutcome, RunningState, RuntimeSettings, RuntimeSnapshot, app, format_size,
@@ -109,6 +110,7 @@ async fn serve_until_stop(
     app: Router,
     listener: tokio::net::TcpListener,
     tls: Option<tokio_rustls::TlsAcceptor>,
+    connection_config: ConnectionConfig,
     restart_signal: Arc<tokio::sync::Notify>,
     instance_ctx: &RuntimeContext,
 ) -> anyhow::Result<(bool, Option<String>)> {
@@ -116,20 +118,19 @@ async fn serve_until_stop(
     let mut tasks = tokio::task::JoinSet::new();
     {
         let mut rx = shutdown_tx.subscribe();
-        let acceptor = tls.clone();
+        let acceptor = tls;
         tasks.spawn(async move {
+            let shutdown = async move {
+                let _ = rx.recv().await;
+            };
             if let Some(acceptor) = acceptor {
-                axum::serve(TlsListener::new(listener, acceptor), app)
-                    .with_graceful_shutdown(async move {
-                        let _ = rx.recv().await;
-                    })
-                    .await
+                let counter = Arc::new(ConnectionCounter::new(connection_config.max_connections));
+                let source = TlsListener::new(listener, acceptor, counter);
+                connections::serve(source, app, connection_config, shutdown).await
             } else {
-                axum::serve(listener, app)
-                    .with_graceful_shutdown(async move {
-                        let _ = rx.recv().await;
-                    })
-                    .await
+                let counter = Arc::new(ConnectionCounter::new(connection_config.max_connections));
+                let source = PlainListener::new(listener, counter);
+                connections::serve(source, app, connection_config, shutdown).await
             }
         });
     }
@@ -210,6 +211,7 @@ pub async fn run(
         .with_limits(limits)
         .with_archive_max_depth(cli.archive_max_depth)
         .with_plugins(plugins);
+    let connection_config = ConnectionConfig::from_limits(limits.traffic.connections);
 
     let (listener, port) = bind_main_listener(&cli).await?;
     state = state.with_listen_ports(port);
@@ -246,8 +248,15 @@ pub async fn run(
         instance_ctx.as_ref(),
     );
 
-    let (restart_requested, restart_profile) =
-        serve_until_stop(app, listener, tls, restart_signal, &instance_ctx).await?;
+    let (restart_requested, restart_profile) = serve_until_stop(
+        app,
+        listener,
+        tls,
+        connection_config,
+        restart_signal,
+        &instance_ctx,
+    )
+    .await?;
     drop(runtime_guard);
     Ok(if restart_requested {
         RunOutcome::Restart {

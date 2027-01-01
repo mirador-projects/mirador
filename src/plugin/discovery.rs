@@ -235,7 +235,7 @@ impl Plugin for SystemToolPlugin {
                     args: provider.args.clone(),
                     fallback_args: provider.fallback_args.clone(),
                     env: provider.env.clone(),
-                    timeout_ms: 5000,
+                    timeout_ms: None,
                 },
                 priority: 300,
             };
@@ -306,7 +306,7 @@ impl Plugin for ManifestPlugin {
                 args: self.args.clone(),
                 fallback_args: Vec::new(),
                 env: Vec::new(),
-                timeout_ms: self.timeout_ms,
+                timeout_ms: Some(self.timeout_ms),
             },
             priority: 100,
         };

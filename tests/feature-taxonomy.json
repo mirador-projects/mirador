@@ -227,6 +227,10 @@
             {
               "id": "SEC-09",
               "title": "TLS 服务、Secure Cookie 与同端口 308"
+            },
+            {
+              "id": "SEC-11",
+              "title": "连接保护与重任务并发"
             }
           ]
         }

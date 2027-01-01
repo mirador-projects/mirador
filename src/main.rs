@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use clap::Parser;
 use mirador::fsutil::{self, LockMode};
@@ -255,8 +255,9 @@ impl SettingsLinkScope<'_> {
 
 /// Launch the selected settings process and print its ready link. Both scopes
 /// share the config-dir lookup, stale-process stop, ready-file polling,
-/// `ERROR:` protocol, five-second deadline and cleanup; only the internal
-/// subcommand and the ``{}`` product label in messages differ.
+/// `ERROR:` protocol and cleanup; only the internal subcommand and the ``{}``
+/// product label in messages differ. Waiting has no fixed deadline: it ends
+/// when the ready file appears, the child exits or the user interrupts.
 fn settings_link_command(scope: SettingsLinkScope<'_>, host: &str) -> anyhow::Result<()> {
     let base = settings::prepare_config_dir().ok_or_else(|| anyhow::anyhow!("配置目录不可用"))?;
     let (key, stale_keys) = scope.resolve(&base)?;
@@ -281,7 +282,6 @@ fn settings_link_command(scope: SettingsLinkScope<'_>, host: &str) -> anyhow::Re
     let mut child = command
         .spawn()
         .map_err(|error| anyhow::anyhow!("无法启动{}进程: {error}", scope.label()))?;
-    let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if let Ok(text) = std::fs::read_to_string(&ready_file) {
             let _ = std::fs::remove_file(&ready_file);
@@ -298,11 +298,6 @@ fn settings_link_command(scope: SettingsLinkScope<'_>, host: &str) -> anyhow::Re
         }
         if let Ok(Some(status)) = child.try_wait() {
             anyhow::bail!("{}进程已退出（{status}）", scope.label());
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = std::fs::remove_file(&ready_file);
-            anyhow::bail!("等待{}进程启动超时", scope.label());
         }
         std::thread::sleep(Duration::from_millis(25));
     }
@@ -369,7 +364,6 @@ fn stop_existing_settings_process(base: &std::path::Path, code: &str) -> anyhow:
     if !lock_path.exists() {
         return Ok(());
     }
-    let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         let free = match fsutil::open_lock(&lock_path) {
             Ok(file) => match fsutil::acquire_lock(&file, LockMode::Immediate) {
@@ -386,9 +380,6 @@ fn stop_existing_settings_process(base: &std::path::Path, code: &str) -> anyhow:
             return Ok(());
         }
         let _ = std::fs::write(&stop_path, "");
-        if Instant::now() >= deadline {
-            anyhow::bail!("旧设置页进程未能及时退出");
-        }
         std::thread::sleep(Duration::from_millis(40));
     }
 }

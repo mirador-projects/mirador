@@ -1,6 +1,11 @@
 use std::path::PathBuf;
 
 use axum::http::StatusCode;
+use mirador::limits::{
+    DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY, DEFAULT_CONNECTION_READ_TIMEOUT_SECS,
+    DEFAULT_MAX_CONNECTIONS, DEFAULT_PACKAGE_CONCURRENCY, DEFAULT_SEARCH_CONCURRENCY,
+    DEFAULT_TASK_QUEUE_LIMIT, DEFAULT_TASK_WAIT_TIMEOUT_SECS,
+};
 
 use super::harness::{
     CLEAN, Harness, Options, has_input, help_trigger_keys, id_value, input_names, input_value,
@@ -43,6 +48,13 @@ const EXPECTED_FIELDS: &[&str] = &[
     "format_max_output_bytes_value",
     "format_max_output_bytes_unit",
     "format_max_concurrency",
+    "max_connections",
+    "connection_read_timeout_secs",
+    "archive_extract_concurrency",
+    "search_concurrency",
+    "package_concurrency",
+    "task_queue_limit",
+    "task_wait_timeout_secs",
     "tls_cert_path",
     "tls_cert_file",
     "tls_key_path",
@@ -91,6 +103,7 @@ async fn shell_headers_groups_and_field_exclusions() {
             "内容与预览",
             "导出",
             "资源限制",
+            "连接与并发",
             "TLS 与诊断",
             "插件与能力"
         ]
@@ -98,7 +111,7 @@ async fn shell_headers_groups_and_field_exclusions() {
     assert_eq!(
         html.matches("<details class=\"settings-group settings-disclosure")
             .count(),
-        6
+        7
     );
     for (index, _) in html.match_indices("<details class=\"settings-group settings-disclosure") {
         let tail = &html[index..];
@@ -109,6 +122,21 @@ async fn shell_headers_groups_and_field_exclusions() {
         );
     }
     assert!(!html.contains("data-help-trigger=\"tls_clear\""));
+    assert!(html.contains("连接数、读超时与重任务并发；修改后需保存并重启生效"));
+    for label in [
+        "最大连接数",
+        "连接读超时（秒）",
+        "压缩包解压并发",
+        "搜索并发",
+        "打包与离线导出并发",
+        "重任务等待队列",
+        "最长排队等待（秒）",
+    ] {
+        assert!(
+            html.contains(&format!("<span>{label}")),
+            "missing connection limit label {label}"
+        );
+    }
 
     let names = input_names(html);
     for field in EXPECTED_FIELDS {
@@ -231,6 +259,34 @@ async fn runtime_card_and_saved_root_after_save_only() {
     assert_eq!(input_value(&html, "archive_max_bytes_value"), "200");
     assert_eq!(selected_option(&html, "archive_max_bytes_unit"), "M");
     assert_eq!(input_value(&html, "format_max_concurrency"), "2");
+    assert_eq!(
+        input_value(&html, "max_connections"),
+        DEFAULT_MAX_CONNECTIONS.to_string()
+    );
+    assert_eq!(
+        input_value(&html, "connection_read_timeout_secs"),
+        DEFAULT_CONNECTION_READ_TIMEOUT_SECS.to_string()
+    );
+    assert_eq!(
+        input_value(&html, "archive_extract_concurrency"),
+        DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY.to_string()
+    );
+    assert_eq!(
+        input_value(&html, "search_concurrency"),
+        DEFAULT_SEARCH_CONCURRENCY.to_string()
+    );
+    assert_eq!(
+        input_value(&html, "package_concurrency"),
+        DEFAULT_PACKAGE_CONCURRENCY.to_string()
+    );
+    assert_eq!(
+        input_value(&html, "task_queue_limit"),
+        DEFAULT_TASK_QUEUE_LIMIT.to_string()
+    );
+    assert_eq!(
+        input_value(&html, "task_wait_timeout_secs"),
+        DEFAULT_TASK_WAIT_TIMEOUT_SECS.to_string()
+    );
     let baseline: serde_json::Value =
         serde_json::from_str(&id_value(&html, "settings-unit-baseline")).unwrap();
     assert_eq!(baseline["host"], "127.0.0.1");
@@ -249,6 +305,34 @@ async fn runtime_card_and_saved_root_after_save_only() {
     );
     assert_eq!(baseline["max_preview"], "20M");
     assert_eq!(baseline["archive_max_bytes"], "200M");
+    assert_eq!(
+        baseline["max_connections"],
+        DEFAULT_MAX_CONNECTIONS.to_string()
+    );
+    assert_eq!(
+        baseline["connection_read_timeout_secs"],
+        DEFAULT_CONNECTION_READ_TIMEOUT_SECS.to_string()
+    );
+    assert_eq!(
+        baseline["archive_extract_concurrency"],
+        DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY.to_string()
+    );
+    assert_eq!(
+        baseline["search_concurrency"],
+        DEFAULT_SEARCH_CONCURRENCY.to_string()
+    );
+    assert_eq!(
+        baseline["package_concurrency"],
+        DEFAULT_PACKAGE_CONCURRENCY.to_string()
+    );
+    assert_eq!(
+        baseline["task_queue_limit"],
+        DEFAULT_TASK_QUEUE_LIMIT.to_string()
+    );
+    assert_eq!(
+        baseline["task_wait_timeout_secs"],
+        DEFAULT_TASK_WAIT_TIMEOUT_SECS.to_string()
+    );
     for removed in [
         "no_search",
         "search_scan_files",

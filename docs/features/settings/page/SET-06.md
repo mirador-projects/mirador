@@ -47,7 +47,7 @@ integration: tests/integration/settings/page.mjs
 - 工具上传 `formatter_file_<command>`：仅受支持命令；非空且带文件名的字节写入
   `config_dir/tools/<command>-<sha256 前 6 字节>`（内容寻址、0755），并在同次保存内替换
   对应 formatter 路径；上传大小受 `format_max_upload_bytes` 限制（413
-  「可执行文件超过上传上限（N 字节）」）；空文件忽略；未知工具命令 400。
+  「可执行文件超过上传上限（N 字节）」）；设置保存的 multipart 请求体不继承 axum 默认 2 MiB 上限，因此默认 256MB 范围内的大文件（>2 MiB）也可上传；空文件忽略；未知工具命令 400。
 - 双值规则：同一格同时提交非空路径与新文件时，若路径等于 `plugins.toml` 中当前已保存值
   （旧页面/无 JS 的回显）则视为回显并由上传替换；若是不同新路径则 400
   `格式化器 {command} 不能既填路径又上传文件，请刷新页面后重试。`，不写工具与配置
@@ -139,6 +139,7 @@ integration: tests/integration/settings/page.mjs
 | 原地保存 | 确认后 | Toast ~1s、同节点、保持滚动、`plugins_revision` 刷新、无页面 flash | 集成 |
 | 不影响运行实例 | 全局保存 | `plugins.toml` 更新；不创建 `trust.toml`；运行实例 CSP 不变 | 集成 |
 | 工具上传 | 内容寻址、上限、提高上限、未知工具 | 工具文件与 plugins.toml 更新；413/400 不落盘；上传超限 `field=format_max_upload_bytes_value`、未知工具 `field=formatter_path_<command>` | 集成 |
+| 大文件上传 | 同一保存把上限调为 4M、上传 2.5 MiB 工具 | 303；工具写入且字节一致；不触发默认 2 MiB 请求体限制 | 集成（SET-03） |
 | formatter 路径校验 | 未知/相对/换行；整体替换 | 400 错误；只保留提交的非空路径 | 集成 |
 | revision 冲突/缺失 | 旧/缺 plugins revision | 旧 revision 409；缺 revision 400；配置与工具均不改（单元覆盖两类，集成在 SET-02/03） | 单元 + 集成 |
 | 事务顺序 | 旧 revision + 有效上传（当前值回显 / 无冲突路径） | 身份校验通过后 409，且不写工具、不改配置 | 集成 |
@@ -158,7 +159,7 @@ integration: tests/integration/settings/page.mjs
   与响应式/移动端换行、确认与原地保存、已选/移除/0 字节、已上传回显与再保存、上传内容
   寻址/上限/事务、双值 400 与当前值回显、revision 冲突、flash、无 Trust 字段；
   `_page-set06-validate.mjs`：9 格有效时的真实流式进度、9 格 3 错的汇总/定位/行内错误/
-  重试，不写盘与临时文件清理）。
+  重试，不写盘与临时文件清理；>2 MiB 的上传在 SET-03 覆盖）。
 - 实现入口：[`src/server/settings_ui/global.rs`](../../../../src/server/settings_ui/global.rs)（facade 与 `global/{app,commit,page,process,save,stream}.rs`）、
   [`plugins.rs`](../../../../src/server/settings_ui/plugins.rs)、
   [`save_form.rs`](../../../../src/server/settings_ui/save_form.rs)、

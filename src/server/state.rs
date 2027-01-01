@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
+use super::admission::{Busy, TaskKind, TaskPermit};
 use super::{AppState, random_nonce};
 
 const ZIP_TOKEN_TTL: Duration = Duration::from_secs(600);
@@ -166,6 +167,13 @@ fn lock_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AppState {
+    /// Take one instance-wide heavy-task slot (`Search` or `Package`), queueing
+    /// in the shared bounded wait queue when the category is full. `Err` means
+    /// the request must be answered with 503 + `Retry-After: 2`.
+    pub(super) async fn acquire_task(&self, kind: TaskKind) -> Result<TaskPermit, Busy> {
+        self.admission.acquire(kind).await
+    }
+
     /// Look up a rendered Markdown entry when the file identity still matches.
     pub(super) fn cached_markdown(
         &self,

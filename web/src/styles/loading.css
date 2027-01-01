@@ -1,10 +1,10 @@
 /* Unified loading surface: full-screen translucent scrim + compact status card.
    The stage is a 60px inline SVG scene (or a static error icon); dedicated
-   scenes cover archive extraction, formatting, preview navigation and
-   export. Other waits — directory navigation, folder zip preparation and plain
-   submits — use the restrained generic fallback. The card carries a short
+   scenes cover archive extraction, folder compression, formatting, preview
+   navigation and export. Other waits — directory navigation and plain submits
+   — use the restrained generic fallback. The card carries a short
    formal message, optional real progress (export) and an optional cancel
-   action; `[data-dock="bottom"]` keeps export docked and non-blocking. */
+   action; export progress uses the same centered scrim as every other wait. */
 .loading-overlay {
   position: fixed;
   inset: 0;
@@ -79,23 +79,6 @@
 .loading-cancel[hidden] { display: none; }
 .loading-cancel:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 2px; }
 .loading-overlay[data-tone="error"] .loading-message { color: var(--md-sys-color-error); }
-.loading-overlay[data-dock="bottom"] {
-  align-items: flex-end;
-  padding: 0 16px 20px;
-  background: transparent;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  pointer-events: none;
-  animation: none;
-}
-.loading-overlay[data-dock="bottom"] .loading-card {
-  width: min(400px, calc(100vw - 32px));
-  padding: 11px 14px;
-  border-radius: 18px;
-  pointer-events: none;
-}
-.loading-overlay[data-dock="bottom"] .loading-stage { width: 46px; height: 46px; }
-.loading-overlay[data-dock="bottom"] .loading-stage .scene { width: 36px; height: 36px; }
 @keyframes loading-overlay-in { from { opacity: 0; } }
 @keyframes loading-card-in { from { opacity: 0; transform: translateY(6px) scale(.985); } }
 @keyframes loading-progress-indeterminate {
@@ -129,7 +112,35 @@
   55% { opacity: 1; }
 }
 
-/* 2. Format: misaligned code lines settle onto the indent guides. */
+/* 2. Compress: the reverse of extraction — the document slides into the box. */
+.sc-compress .zip-doc { opacity: 1; transform: translateY(-10px) rotate(-3deg); transform-origin: 24px 29.5px; transform-box: view-box; animation: zip-doc 1.9s cubic-bezier(.3, .55, .2, 1) infinite; }
+.sc-compress .zip-spark { opacity: .9; transform-box: view-box; transform-origin: 34px 10px; animation: zip-spark 1.9s ease-out infinite; }
+.sc-compress .zip-tooth { transform-box: fill-box; transform-origin: center; animation: zip-tooth 1.9s ease-in-out infinite; }
+.sc-compress .zip-tooth-2 { animation-delay: .06s; }
+.sc-compress .zip-tooth-3 { animation-delay: .12s; }
+@keyframes zip-doc {
+  0% { opacity: 0; transform: translateY(-10px) rotate(-3deg) scaleY(1); }
+  7% { opacity: 1; transform: translateY(-10px) rotate(-3deg) scaleY(1); }
+  16% { opacity: 1; transform: translateY(-9px) rotate(-3.5deg) scaleY(1); }
+  38% { opacity: 1; transform: translateY(-2px) rotate(-.5deg) scaleY(1); }
+  49% { opacity: 1; transform: translateY(4px) rotate(1deg) scaleY(.72); }
+  59% { opacity: 0; transform: translateY(10px) rotate(1.5deg) scaleY(.45); }
+  60%, 100% { opacity: 0; transform: translateY(-10px) rotate(-3deg) scaleY(1); }
+}
+@keyframes zip-spark {
+  0%, 74% { opacity: 0; transform: scale(.5); }
+  82% { opacity: 1; transform: scale(1); }
+  94%, 100% { opacity: 0; transform: scale(.7); }
+}
+@keyframes zip-tooth {
+  0%, 36% { opacity: .32; transform: scaleY(.82); }
+  52% { opacity: .55; transform: scaleY(.95); }
+  66% { opacity: 1; transform: scaleY(1.14); }
+  82% { opacity: 1; transform: scaleY(1.14); }
+  92%, 100% { opacity: .32; transform: scaleY(.82); }
+}
+
+/* 3. Format: misaligned code lines settle onto the indent guides. */
 .sc-format .fm-1 { animation: fm-breathe 1.7s ease infinite; }
 .sc-format .fm-2 { animation: fm-l2 1.7s cubic-bezier(.2, .8, .2, 1) infinite; }
 .sc-format .fm-3 { animation: fm-l3 1.7s cubic-bezier(.2, .8, .2, 1) infinite; }
@@ -210,8 +221,8 @@
   90%, 100% { opacity: 0; }
 }
 
-/* Generic fallback (directory navigation, folder zip, plain submits): three
-   restrained dots. No dedicated scene or copy for these waits. */
+/* Generic fallback (directory navigation, plain submits): three restrained
+   dots. No dedicated scene or copy for these waits. */
 .sc-generic .gn-dot { transform-origin: 24px 24px; }
 .sc-generic .gn-dot-1 { opacity: .45; animation: gn-dot 1.3s ease-in-out infinite; }
 .sc-generic .gn-dot-2 { opacity: .7; animation: gn-dot 1.3s ease-in-out infinite .16s; }

@@ -84,6 +84,7 @@ export async function runSrc04(t, ctx) {
     'chunk.txt': numberedLines(1200, (index) => `chunk line ${String(index).padStart(4, '0')} ${'c'.repeat(280)}`),
     'highlight-big.rs': `${highlightLines.join('\n')}\n`,
     'find-doc.md': '# 文档页查找\n\nfind me in doc\n\nfind me second\n',
+    'find-big.md': `# 大匹配查找\n\n${Array.from({ length: 3000 }, () => 'needle').join(' ')}\n`,
   });
 
   await withServer(
@@ -196,15 +197,31 @@ export async function runSrc04(t, ctx) {
         await page.setViewport(1440, 900);
         await page.goto(`${server.url}/many.rs`);
         await waitIsland(page, 'filetools');
-        // Highlighting splits the tokens into per-token text nodes; the cap is
-        // still 2000 marks, but the run stays fast (see known boundary about a
-        // single unhighlighted text node being very slow at 2000 marks).
+        // Highlighting splits the tokens into per-token text nodes; every match
+        // is marked now that the 2000 cap is removed.
         t.eq('SRC-04 many-match source highlights before find', await page.waitFor(`document.querySelectorAll('code.hljs span').length > 100`, 8000), true);
         await openFind(page, 'needle');
-        t.eq('SRC-04 find caps marks at 2000', await page.waitFor(`document.getElementById('find-count')?.textContent === '1/2000'`, 6000), true);
-        t.eq('SRC-04 mark count matches the cap', (await markState(page)).marks, 2000);
+        t.eq('SRC-04 find marks all 2100 matches without a cap', await page.waitFor(`document.getElementById('find-count')?.textContent === '1/2100'`, 6000), true);
+        t.eq('SRC-04 mark count matches every highlighted match', (await markState(page)).marks, 2100);
         await realClick(page, '.find-close');
-        t.eq('SRC-04 closing clears the 2000 marks', await page.waitFor(`document.querySelectorAll('mark.find-hit').length === 0`, 3000), true);
+        t.eq('SRC-04 closing clears the 2100 marks', await page.waitFor(`document.querySelectorAll('mark.find-hit').length === 0`, 3000), true);
+      });
+
+      // A single unhighlighted text node used to be the worst case for find:
+      // 2000 marks took tens of seconds and cleanup even longer. The cap is
+      // gone, so a large single node must still finish promptly in one batch.
+      await ctx.withPage(async (page) => {
+        await page.setViewport(1440, 900);
+        await page.goto(`${server.url}/find-big.md`);
+        await waitIsland(page, 'filetools');
+        const started = Date.now();
+        await openFind(page, 'needle');
+        t.eq('SRC-04 unhighlighted single node finds all 3000 matches', await page.waitFor(`document.getElementById('find-count')?.textContent === '1/3000'`, 5000), true);
+        const state = await markState(page);
+        t.eq('SRC-04 unhighlighted single node marks the full match set', [state.marks, state.active, state.count], [3000, 0, '1/3000']);
+        t.eq('SRC-04 large single-node find stays responsive', Date.now() - started < 5000, true, `elapsed=${Date.now() - started}ms`);
+        await realClick(page, '.find-close');
+        t.eq('SRC-04 closing clears all 3000 single-node marks', await page.waitFor(`document.querySelectorAll('mark.find-hit').length === 0`, 3000), true);
       });
 
       // Document pages search the rendered prose (.markdown-body), not a

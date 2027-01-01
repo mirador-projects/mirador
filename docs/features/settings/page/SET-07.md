@@ -15,7 +15,7 @@ integration: tests/integration/settings/page.mjs
 `port`（u16，1–65535；`0`、越界与非数字统一报「监听端口必须是 1–65535 的整数」）、根列表行（`root_name_{id}`/`root_path_{id}`：名称按共享
 `RootName::parse`、路径非空且 canonicalize 后必须是可读目录；行排序、空行/至少 1 根、
 重名与结构化首错见 SET-11）、大小字段、导出页数/
-深度、8 项资源限制、嵌套深度、格式化器插件开关、TLS 路径/上传。已删除的 `html_port`/`safe` 与
+深度、8 项资源限制、连接与并发 7 项、嵌套深度、格式化器插件开关、TLS 路径/上传。已删除的 `html_port`/`safe` 与
 `no_search`/`search_*` 搜索表单键被忽略，不参与解析也不写回。大小字段优先读取 `{field}_value` + `{field}_unit`（值必须全
 数字，单位 `B/K/M/G`，`0` 仅对 `max_preview`/`export_max_bytes` 合法）；没有 `_value` 时兼容
 旧 flat 字段（如 `max_preview=11K`），两者同时存在时 `_value` 优先。缺失的资源限制字段与
@@ -25,7 +25,12 @@ integration: tests/integration/settings/page.mjs
 `settings.toml` 写回，仅由保存处理在 `action=restart` 时与当前在线运行码比对（见 SET-08/RUN-09）。
 
 资源限制必须 >0（0 不表示不限制）：数量项为空/非正整数拒绝；`format_max_concurrency`
-1–16；`archive_max_depth` 1–5；导出页数/深度为 u32 整数。监听预检：`lookup_host` 失败
+1–16；`archive_max_depth` 1–5；导出页数/深度为 u32 整数。连接与并发 7 项只接受纯数字文本：
+`max_connections`、`connection_read_timeout_secs`、`archive_extract_concurrency`、`search_concurrency`、
+`package_concurrency` 允许 1–4294967295；`task_queue_limit`、`task_wait_timeout_secs` 允许 0–4294967295
+（0 表示不排队/不等待）；上限只是 `u32` 存储最大值，没有 2048、16、60 秒等业务小上限。
+空值报「<标签>不能为空」；0（正数项）、负数、非整数（含 `+1`）、超过 4294967295 统一报
+「<标签>必须是 a–b 的整数」，连接读超时与最长排队等待末尾带「（秒）」。监听预检：`lookup_host` 失败
 返回 `监听地址无法解析：<host>`；端口为 0 直接以端口范围文案拒绝；提交时实时检测在线实例，
 端口等于当前在线主端口时跳过绑定，未运行或端口不同时试绑定，占用返回
 `无法监听 <host>:<port>，端口可能被占用`。没有第二 origin，因此不再有 `html_port` 预检或
@@ -38,6 +43,8 @@ integration: tests/integration/settings/page.mjs
 直接输出 `field`（不靠文案匹配）——host、port（含监听预检）、根列表动态字段
 （`root_name_{id}`/`root_path_{id}`/`root_rows`）、9 个大小字段（`*_value`）、
 `archive_max_entries`、`format_max_concurrency`、`export_max_pages`、`export_max_depth`、
+连接与并发 7 个字段（`max_connections`、`connection_read_timeout_secs`、`archive_extract_concurrency`、
+`search_concurrency`、`package_concurrency`、`task_queue_limit`、`task_wait_timeout_secs`）、
 `archive_max_depth`、TLS 路径/成对/材料/双值/写入错误（`tls_cert_path`/`tls_key_path`）。
 资源限制 6 个大小零值错误由 `stored.limits()` 报出后经 `limits_error_field` 按同一校验顺序
 回填字段。全局格式化器身份校验失败使用结构化 `errors:[{field,message}]` 数组与 `field`
@@ -51,7 +58,9 @@ integration: tests/integration/settings/page.mjs
 `SettingsController`/`SettingsSession` 在输入（字段已标错时）、`change`、`focusout` 与提交
 时校验：host 非空/无空白；端口 1–65535；`port_tries`/`settings_port`（兼容代码，页面当前
 不渲染）；大小值正整数/`0` 规则、单位 B/K/M/G、BigInt 溢出；正整数项与并发 1–16；导出页/
-深度非负整数；`archive_max_depth` 1–5；TLS 路径必须 `/` 或 Windows 盘符开头；格式化器路径
+深度非负整数；连接与并发 7 项（`RANGE_INTEGER_FIELDS`：5 个正数项 1–4294967295，队列/等待
+0–4294967295；空值「<标签>不能为空」，其余「<标签>必须是 a–b 的整数」，秒项带「（秒）」，
+与服务端同一句文案）；`archive_max_depth` 1–5；TLS 路径必须 `/` 或 Windows 盘符开头；格式化器路径
 绝对。不再校验 `html_port`、`trust_revision`、Trust 行或安全级别。`syncSizeInputs` 把值+单位
 合并写回隐藏基值；`validateAll` 追加兼容的 `settings_port == port` 跨端口校验（不再有
 `html_port == port` 或 HTML-设置端口冲突），展开首个错误所在的折叠组、滚动并聚焦；
@@ -82,7 +91,9 @@ integration: tests/integration/settings/page.mjs
 | 旧 flat 字段 | 无 `_value`，`max_preview=11K` | 正常解析；与 `_value` 并存时 `_value` 优先 | 单元 + 集成 |
 | 导出/嵌套深度 | 页数/深度非整数；depth 0/6/abc/缺省 | 400 或回退默认 2 | 单元 + 集成 |
 | 资源限制 | 缺省、全覆盖、零、并发 0/17、数量空/零 | 缺省=默认；合法值入 TOML；非法 400 且 `field` 指向对应 `*_value`/`archive_max_entries`/`format_max_concurrency`（零值也带字段） | 单元 + 集成 |
-| 服务端错误字段定位 | 任一可定位错误（host/port/根行/TLS/大小/计数/深度） | 400 JSON `field` 为对应输入 name（`host`/`port`/`root_*`/`tls_*`/`*_value`/`archive_max_entries`/`format_max_concurrency`/`export_max_*`/`archive_max_depth`），`error` 文案不变；普通表单 `data-confirm-field` 同步 | 单元 + 集成 |
+| 连接与并发限制 | 缺省、合法边界（1 / 4294967295；队列/等待 0 / 4294967295）、空值、正数项 0、负数、非整数（`abc`/`+1`）、超过 u32 | 缺省=默认；合法值入 TOML（队列/等待 0 保留）；非法 400 且 `field` 指向对应字段，文案与《文案清单》一致（两个秒项带「（秒）」）；部分表单缺字段回退默认 | 单元 + 集成 |
+| 连接与并发客户端校验 | 失焦/提交：`max_connections` 0、4294967296、空；`connection_read_timeout_secs` `abc`；`task_queue_limit` 0；`task_wait_timeout_secs` -1 | 失焦即显示与服务端相同的字段错误；合法值（含 0 队列）清除错误；提交前阻止非法值 | 集成（真实浏览器） |
+| 服务端错误字段定位 | 任一可定位错误（host/port/根行/TLS/大小/计数/深度/连接与并发） | 400 JSON `field` 为对应输入 name（`host`/`port`/`root_*`/`tls_*`/`*_value`/`archive_max_entries`/`format_max_concurrency`/连接与并发 7 字段/`export_max_*`/`archive_max_depth`），`error` 文案不变；普通表单 `data-confirm-field` 同步 | 单元 + 集成 |
 | 格式化器插件开关 | `plugins_form` 有/无、勾选/取消、core | 未勾=禁用；勾选=移除覆盖；无表单保留快照；core 跳过；只收集真实插件记录，不产生 `ext-*` 覆盖 | 单元 |
 | TLS 绝对性 | `certs/...`、Windows 盘符 | 客户端接受盘符；Unix 服务端拒绝并回填字段 | 单元 + 集成 |
 | TLS 成对/材料 | 仅证书/仅私钥/不存在/坏文件 | 400 对应字段与「启用 TLS…」「TLS 配置无效」 | 单元 |
@@ -95,11 +106,11 @@ integration: tests/integration/settings/page.mjs
 
 - 夹具：[`tests/fixtures/settings/page/SET-07/README.md`](../../../../tests/fixtures/settings/page/SET-07/README.md)。
 - 单元测试：`tests/unit_settings.rs::page::set_07_form_validation`（服务端字段解析/错误映射/
-  资源限制/缺省/格式化器插件开关（只收集真实记录、无 `ext-*`）/预检/TLS 路径与成对校验、
+  资源限制与连接/并发限制（7 字段默认/覆盖/边界/空值/0/负数/non-digit/超 u32）、缺省/格式化器插件开关（只收集真实记录、无 `ext-*`）/预检/TLS 路径与成对校验、
   TLS 选择器文案与双值字段映射/当前外部路径回显替换；提交含已删除字段的表单返回 200 且
   `settings.toml` 不写回这些键）。
-- 集成测试：`tests/integration/settings/page.mjs` 的 `SET-07`（真实二进制 HTTP 解析矩阵、
-  浏览器输入/失焦/提交/折叠组聚焦/TLS 盘符差异、监听范围单选组与自定义输入/空值报错/确认清单/
+- 集成测试：`tests/integration/settings/page.mjs` 的 `SET-07`（真实二进制 HTTP 解析矩阵（含连接/并发 7 字段非法值与覆盖落盘、缺字段回退默认）、
+  浏览器输入/失焦/提交/折叠组聚焦（含连接与并发客户端校验文案）、TLS 盘符差异、监听范围单选组与自定义输入/空值报错/确认清单/
   保存后重载/预设切换、已删除字段不渲染、真实 POST 携带已删除字段被忽略且不写回、根路径指向
   真实夹具文件 `sub/alt.md` 被拒）。
 - 实现入口：[`src/server/settings_ui/form.rs`](../../../../src/server/settings_ui/form.rs)、
@@ -146,5 +157,7 @@ integration: tests/integration/settings/page.mjs
   冲突规则中删除。
 - 输入事件只在字段已 `aria-invalid=true` 时即时复验；首次错误在失焦或提交时显示。
 - `archive_max_depth` 缺省按 2 处理；旧表单缺少资源限制字段时回退默认值而不是报错。
+- 连接与并发 7 项与旧字段一致：旧表单缺少这些键时回退默认值，不报错；显式空值/0/非整数仍拒绝。
+  两端文案由 SET-07 单测（服务端矩阵）与集成（客户端矩阵）保持同步；新增/调整字段时需同时更新两端。
 - 大小字段的隐藏 `name="<field>"` 基值由前端同步；服务端以 `_value` 为准，旧 flat 值仅在
   没有 `_value` 时生效。

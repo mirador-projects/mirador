@@ -7,21 +7,22 @@
 //! independently. Layer walking, the depth limit and page rendering stay in
 //! `server/browse.rs` and `server.rs`.
 
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File};
-use std::hash::{Hash, Hasher};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::limits::{ArchiveLimits, size_label};
+use crate::limits::{ArchiveLimits, TaskLimits, size_label};
+use crate::server::admission::Admission;
 use crate::util::sha256_hex;
 use zeroize::Zeroizing;
+
+use flight::Flight;
 
 const STALE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 const OWNER_LOCK_FILE: &str = ".mirador-owner.lock";
@@ -594,9 +595,11 @@ struct CacheState {
 struct StoreInner {
     temp: Mutex<Option<TempRoot>>,
     cache: Mutex<CacheState>,
-    extract_lock: Mutex<()>,
+    /// Active first-extraction flights, one per cache key (see `flight.rs`).
+    flights: Mutex<HashMap<CacheKey, Arc<Flight>>>,
     tick: AtomicU64,
     limits: ArchiveLimits,
+    admission: Admission,
 }
 
 #[derive(Clone)]
@@ -649,13 +652,21 @@ impl ArchiveStore {
     /// Build a store with explicit archive limits. Limits come from the
     /// effective CLI/profile configuration and are fixed for this process.
     pub fn with_limits(limits: ArchiveLimits) -> Self {
+        Self::with_limits_and_admission(limits, Admission::new(TaskLimits::default()))
+    }
+
+    /// Build a store with explicit archive limits and the instance-wide
+    /// admission controller shared with search and packaging. Limits come from
+    /// the effective CLI/profile configuration and are fixed for this process.
+    pub fn with_limits_and_admission(limits: ArchiveLimits, admission: Admission) -> Self {
         Self {
             inner: Arc::new(StoreInner {
                 temp: Mutex::new(None),
                 cache: Mutex::new(CacheState::default()),
-                extract_lock: Mutex::new(()),
+                flights: Mutex::new(HashMap::new()),
                 tick: AtomicU64::new(1),
                 limits,
+                admission,
             }),
         }
     }
@@ -677,78 +688,6 @@ impl ArchiveStore {
         password: &str,
     ) -> Result<Arc<Extracted>, ArchiveError> {
         self.get_with_access(request, Some(password))
-    }
-
-    /// Extract once with an optional password. The cache key separates
-    /// passwords so password scopes never alias each other; link handling is
-    /// always the archive-root containment rule.
-    pub fn get_with_access(
-        &self,
-        request: &ArchiveRequest,
-        password: Option<&str>,
-    ) -> Result<Arc<Extracted>, ArchiveError> {
-        let limits = self.inner.limits;
-        if request.size > limits.max_bytes {
-            return Err(ArchiveError::too_large(format!(
-                "压缩包超过 {} 上限",
-                size_label(limits.max_bytes)
-            )));
-        }
-        let key = CacheKey::new(request, password);
-        let tick = self.inner.tick.fetch_add(1, Ordering::Relaxed);
-
-        {
-            let mut cache = lock_recover(&self.inner.cache);
-            if let Some(entry) = cache.lookup(&key, tick) {
-                return Ok(entry);
-            }
-        }
-
-        // A single first-open extraction at a time keeps the cache simple and
-        // avoids two requests racing on the same archive.
-        let _extract_guard = lock_recover(&self.inner.extract_lock);
-        {
-            let mut cache = lock_recover(&self.inner.cache);
-            if let Some(entry) = cache.lookup(&key, tick) {
-                return Ok(entry);
-            }
-        }
-
-        let temp_root = self.temp_root()?;
-        let mut hasher = DefaultHasher::new();
-        key.hash(&mut hasher);
-        let dest = temp_root.join(format!("{:016x}", hasher.finish()));
-        if dest.exists() {
-            fs::remove_dir_all(&dest).ok();
-        }
-        create_private_dir(&dest)?;
-
-        let extracted = match extract_archive(request, &dest, limits, password) {
-            Ok(meta) => meta,
-            Err(error) => {
-                fs::remove_dir_all(&dest).ok();
-                return Err(error);
-            }
-        };
-        // Canonicalize once: on macOS the temp dir may be under `/var`,
-        // while canonicalizing an entry returns `/private/var`.
-        let root = fs::canonicalize(&dest).unwrap_or(dest);
-        let entry = Arc::new(Extracted {
-            root,
-            bytes: extracted.bytes,
-            entries: extracted.entries,
-            kind: request.kind,
-            skipped: extracted.skipped,
-            last_used: AtomicU64::new(tick),
-        });
-
-        {
-            let mut cache = lock_recover(&self.inner.cache);
-            cache.total_bytes = cache.total_bytes.saturating_add(entry.bytes);
-            cache.entries.insert(key, entry.clone());
-            evict(&mut cache, limits.cache_bytes);
-        }
-        Ok(entry)
     }
 
     fn temp_root(&self) -> Result<PathBuf, ArchiveError> {
@@ -913,5 +852,6 @@ impl Budget {
 }
 
 mod extract;
-use extract::extract_archive;
 pub use extract::safe_entry_path;
+mod flight;
+pub use flight::ArchiveExtractError;

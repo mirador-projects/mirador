@@ -48,6 +48,13 @@ fn full_stored() -> StoredSettings {
         folder_zip_max_bytes: Some("128M".to_string()),
         format_max_output_bytes: Some("16M".to_string()),
         format_max_concurrency: Some(3),
+        max_connections: Some(777),
+        connection_read_timeout_secs: Some(21),
+        archive_extract_concurrency: Some(6),
+        search_concurrency: Some(5),
+        package_concurrency: Some(3),
+        task_queue_limit: Some(17),
+        task_wait_timeout_secs: Some(12),
         archive_max_depth: Some(3),
         tls_cert: Some("/stored/cert.pem".to_string()),
         tls_key: Some("/stored/key.pem".to_string()),
@@ -179,6 +186,13 @@ fn startup_writeback_shape_and_corrupt_backup() {
         "folder_zip_max_bytes",
         "format_max_output_bytes",
         "format_max_concurrency",
+        "max_connections",
+        "connection_read_timeout_secs",
+        "archive_extract_concurrency",
+        "search_concurrency",
+        "package_concurrency",
+        "task_queue_limit",
+        "task_wait_timeout_secs",
         "archive_max_depth",
         "tls_cert",
         "tls_key",
@@ -259,6 +273,13 @@ fn explicit_flags_recognize_space_equals_and_bool_forms() {
         "--no-search",
         "--verbose",
         "--archive-max-depth=3",
+        "--max-connections=42",
+        "--connection-read-timeout=7",
+        "--archive-extract-concurrency=2",
+        "--search-concurrency=3",
+        "--package-concurrency=4",
+        "--task-queue-limit=5",
+        "--task-wait-timeout=6",
         "--search-max-groups=7",
         "--tls-cert=/c.pem",
         "--tls-key",
@@ -274,6 +295,13 @@ fn explicit_flags_recognize_space_equals_and_bool_forms() {
         "root",
         "verbose",
         "archive_max_depth",
+        "max_connections",
+        "connection_read_timeout_secs",
+        "archive_extract_concurrency",
+        "search_concurrency",
+        "package_concurrency",
+        "task_queue_limit",
+        "task_wait_timeout_secs",
         "tls_cert",
         "tls_key",
     ] {
@@ -332,6 +360,13 @@ fn apply_stored_fills_only_unset_fields_and_explicit_flags_win() {
     assert_eq!(target.folder_zip_max_bytes, "128M");
     assert_eq!(target.format_max_output_bytes, "16M");
     assert_eq!(target.format_max_concurrency, 3);
+    assert_eq!(target.max_connections, 777);
+    assert_eq!(target.connection_read_timeout_secs, 21);
+    assert_eq!(target.archive_extract_concurrency, 6);
+    assert_eq!(target.search_concurrency, 5);
+    assert_eq!(target.package_concurrency, 3);
+    assert_eq!(target.task_queue_limit, 17);
+    assert_eq!(target.task_wait_timeout_secs, 12);
     assert_eq!(target.archive_max_depth, 3);
     assert_eq!(
         target.tls_cert.as_deref(),
@@ -352,6 +387,7 @@ fn apply_stored_fills_only_unset_fields_and_explicit_flags_win() {
         "--max-preview",
         "3K",
         "--archive-max-depth=4",
+        "--search-concurrency=9",
         "--verbose",
         "--tls-cert",
         "/explicit/cert.pem",
@@ -364,6 +400,7 @@ fn apply_stored_fills_only_unset_fields_and_explicit_flags_win() {
     assert_eq!(explicit_target.root, vec!["/tmp/explicit".to_string()]);
     assert_eq!(explicit_target.max_preview, "3K");
     assert_eq!(explicit_target.archive_max_depth, 4);
+    assert_eq!(explicit_target.search_concurrency, 9);
     assert!(explicit_target.verbose);
     assert_eq!(
         explicit_target.tls_cert.as_deref(),
@@ -375,6 +412,8 @@ fn apply_stored_fills_only_unset_fields_and_explicit_flags_win() {
         Some(Path::new("/stored/key.pem"))
     );
     assert_eq!(explicit_target.export_max_pages, 11);
+    assert_eq!(explicit_target.max_connections, 777);
+    assert_eq!(explicit_target.task_queue_limit, 17);
 
     // Stored false never overrides an explicit switch, and stored true cannot
     // be negated because no flag exists for that direction.
@@ -520,6 +559,13 @@ fn stored_limits_validate_defaults_and_reject_invalid_values() {
         folder_zip_max_bytes: Some("128M".to_string()),
         format_max_output_bytes: Some("16M".to_string()),
         format_max_concurrency: Some(3),
+        max_connections: Some(777),
+        connection_read_timeout_secs: Some(21),
+        archive_extract_concurrency: Some(6),
+        search_concurrency: Some(5),
+        package_concurrency: Some(3),
+        task_queue_limit: Some(0),
+        task_wait_timeout_secs: Some(u32::MAX),
         ..Default::default()
     };
     let limits = valid.limits().unwrap();
@@ -528,8 +574,15 @@ fn stored_limits_validate_defaults_and_reject_invalid_values() {
     assert_eq!(limits.folder_zip.max_bytes, 128 * 1024 * 1024);
     assert_eq!(limits.format.max_output_bytes, 16 * 1024 * 1024);
     assert_eq!(limits.format.max_concurrency, 3);
+    assert_eq!(limits.traffic.connections.max_connections, 777);
+    assert_eq!(limits.traffic.connections.read_timeout_secs, 21);
+    assert_eq!(limits.traffic.tasks.archive_extract_concurrency, 6);
+    assert_eq!(limits.traffic.tasks.search_concurrency, 5);
+    assert_eq!(limits.traffic.tasks.package_concurrency, 3);
+    assert_eq!(limits.traffic.tasks.queue_limit, 0);
+    assert_eq!(limits.traffic.tasks.wait_timeout_secs, u32::MAX);
 
-    let cases: [(StoredSettings, &str); 4] = [
+    let cases: [(StoredSettings, &str); 9] = [
         (
             StoredSettings {
                 archive_max_bytes: Some("0".to_string()),
@@ -557,6 +610,41 @@ fn stored_limits_validate_defaults_and_reject_invalid_values() {
                 ..Default::default()
             },
             "无效的 --archive-max-bytes",
+        ),
+        (
+            StoredSettings {
+                max_connections: Some(0),
+                ..Default::default()
+            },
+            "最大连接数必须是 1–4294967295 的整数",
+        ),
+        (
+            StoredSettings {
+                connection_read_timeout_secs: Some(0),
+                ..Default::default()
+            },
+            "连接读超时必须是 1–4294967295 的整数（秒）",
+        ),
+        (
+            StoredSettings {
+                archive_extract_concurrency: Some(0),
+                ..Default::default()
+            },
+            "压缩包解压并发必须是 1–4294967295 的整数",
+        ),
+        (
+            StoredSettings {
+                search_concurrency: Some(0),
+                ..Default::default()
+            },
+            "搜索并发必须是 1–4294967295 的整数",
+        ),
+        (
+            StoredSettings {
+                package_concurrency: Some(0),
+                ..Default::default()
+            },
+            "打包与离线导出并发必须是 1–4294967295 的整数",
         ),
     ];
     for (stored, expected) in cases {

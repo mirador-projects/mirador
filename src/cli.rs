@@ -7,9 +7,12 @@ use clap::{Parser, Subcommand};
 
 pub use crate::limits::parse_size_for;
 use crate::limits::{
-    ArchiveLimits, FolderZipLimits, FormatLimits, Limits, TEXT_ARCHIVE_CACHE_BYTES,
-    TEXT_ARCHIVE_MAX_BYTES, TEXT_ARCHIVE_MAX_ENTRY_BYTES, TEXT_ARCHIVE_MAX_EXTRACTED_BYTES,
-    TEXT_FOLDER_ZIP_MAX_BYTES, TEXT_FORMAT_MAX_OUTPUT_BYTES,
+    ArchiveLimits, ConnectionLimits, DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY,
+    DEFAULT_CONNECTION_READ_TIMEOUT_SECS, DEFAULT_MAX_CONNECTIONS, DEFAULT_PACKAGE_CONCURRENCY,
+    DEFAULT_SEARCH_CONCURRENCY, DEFAULT_TASK_QUEUE_LIMIT, DEFAULT_TASK_WAIT_TIMEOUT_SECS,
+    FolderZipLimits, FormatLimits, Limits, TEXT_ARCHIVE_CACHE_BYTES, TEXT_ARCHIVE_MAX_BYTES,
+    TEXT_ARCHIVE_MAX_ENTRY_BYTES, TEXT_ARCHIVE_MAX_EXTRACTED_BYTES, TEXT_FOLDER_ZIP_MAX_BYTES,
+    TEXT_FORMAT_MAX_OUTPUT_BYTES, TaskLimits, TrafficLimits,
 };
 use crate::roots::{self, RootSet};
 
@@ -103,6 +106,34 @@ pub struct Cli {
     /// 系统格式化器的最大并发数（1–16）
     #[arg(global = true, long = "format-max-concurrency", default_value_t = 2)]
     pub format_max_concurrency: usize,
+
+    /// 同时连接本实例的最大连接数；必须是正整数
+    #[arg(global = true, long = "max-connections", default_value_t = DEFAULT_MAX_CONNECTIONS)]
+    pub max_connections: u32,
+
+    /// 连接建立后/长连接空闲时等待完整请求头的最大秒数；必须是正整数
+    #[arg(global = true, long = "connection-read-timeout", default_value_t = DEFAULT_CONNECTION_READ_TIMEOUT_SECS)]
+    pub connection_read_timeout_secs: u32,
+
+    /// 同时进行的压缩包首次解压数量；必须是正整数
+    #[arg(global = true, long = "archive-extract-concurrency", default_value_t = DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY)]
+    pub archive_extract_concurrency: u32,
+
+    /// 同时进行的全局搜索数量；必须是正整数
+    #[arg(global = true, long = "search-concurrency", default_value_t = DEFAULT_SEARCH_CONCURRENCY)]
+    pub search_concurrency: u32,
+
+    /// 同时进行的文件夹打包与离线导出数量；必须是正整数
+    #[arg(global = true, long = "package-concurrency", default_value_t = DEFAULT_PACKAGE_CONCURRENCY)]
+    pub package_concurrency: u32,
+
+    /// 重任务并发满后允许额外排队的请求数；0 表示不排队
+    #[arg(global = true, long = "task-queue-limit", default_value_t = DEFAULT_TASK_QUEUE_LIMIT)]
+    pub task_queue_limit: u32,
+
+    /// 重任务在队列中最多等待的秒数；0 表示不等待
+    #[arg(global = true, long = "task-wait-timeout", default_value_t = DEFAULT_TASK_WAIT_TIMEOUT_SECS)]
+    pub task_wait_timeout_secs: u32,
 
     /// TLS 证书链 PEM 文件；必须与 --tls-key 同时提供，启用后只监听 HTTPS
     #[arg(global = true, long = "tls-cert", value_name = "PEM")]
@@ -224,6 +255,19 @@ impl Cli {
                     "--format-max-output-bytes",
                 )?,
                 max_concurrency: self.format_max_concurrency,
+            },
+            traffic: TrafficLimits {
+                connections: ConnectionLimits {
+                    max_connections: self.max_connections,
+                    read_timeout_secs: self.connection_read_timeout_secs,
+                },
+                tasks: TaskLimits {
+                    archive_extract_concurrency: self.archive_extract_concurrency,
+                    search_concurrency: self.search_concurrency,
+                    package_concurrency: self.package_concurrency,
+                    queue_limit: self.task_queue_limit,
+                    wait_timeout_secs: self.task_wait_timeout_secs,
+                },
             },
         };
         limits.validate().map_err(anyhow::Error::msg)?;

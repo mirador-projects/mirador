@@ -236,16 +236,16 @@ async function exportConfirmModal(t, page, server) {
   t.eq('partial export confirm is a labelled aria-modal dialog with explanatory copy', [opened, dialog.title, dialog.modal, dialog.labelledby, dialog.describedby, dialog.overlay], [true, '部分内容未内嵌', 'true', 'export-confirm-title', 'export-confirm-subtitle export-confirm-message', true]);
   t.includes('partial export confirm names the missing link count', dialog.subtitle, '1 篇链接文档未内嵌');
   t.includes('partial export confirm lists the missing-document group', dialog.group, '文档不存在或已移动（1）');
-  t.eq('partial export confirm focuses the cancel action first', dialog.focus, 'export-confirm-cancel');
+  t.eq('partial export confirm focuses the dialog container instead of a button', dialog.focus, 'export-confirm');
 
-  // Tab is trapped inside the dialog and cycles through cancel → continue → info → copy.
+  // Tab is trapped inside the dialog and cycles through info → copy → cancel → continue.
   const trap = [];
   for (let i = 0; i < 5; i += 1) {
     await press(page, 'Tab');
     await sleep(45);
     trap.push(await page.evaluate(`document.activeElement?.id || document.activeElement?.className || document.activeElement?.tagName`));
   }
-  t.eq('Tab trap cycles through every control inside the export confirm dialog', trap, ['export-confirm-continue', 'export-confirm-info-0', 'export-confirm-copy', 'export-confirm-cancel', 'export-confirm-continue']);
+  t.eq('Tab trap cycles through every control inside the export confirm dialog', trap, ['export-confirm-info-0', 'export-confirm-copy', 'export-confirm-cancel', 'export-confirm-continue', 'export-confirm-info-0']);
   t.eq('Tab trap keeps focus inside the dialog', await page.evaluate(`Boolean(document.activeElement?.closest('.export-confirm'))`), true);
 
   // Help tip layer sits above the modal; clicking inside the dialog closes only the tip.

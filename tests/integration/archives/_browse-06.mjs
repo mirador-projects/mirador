@@ -1,5 +1,6 @@
 // ARC-06: archive-entry previews, nav boundaries and folder packaging.
 import { withServer } from '../../support/harness.mjs';
+import { assertFolderZipServerCancel } from '../_server-cancel.mjs';
 import {
   browserDownload,
   docRequest,
@@ -315,4 +316,8 @@ export async function arc06(t, ctx) {
     t.eq('real large folder zip keeps second.txt size, bytes and end marker', [secondEntry?.size, secondEntry?.data.equals(folderSecond), secondEntry?.text.includes('END LARGE_SECOND_TXT_END')], [folderSecond.length, true, true]);
     t.eq('real large folder zip contains only the large-folder subtree', entries.every((entry) => entry.name.startsWith('large-folder/')), true);
   });
+
+  // A client cancel during prepare must also stop the server-side blocking zip
+  // build and clean up its partial temp archive.
+  await assertFolderZipServerCancel(t, ctx);
 }

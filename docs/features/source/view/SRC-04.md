@@ -9,7 +9,7 @@ integration: tests/integration/source/view.mjs
 
 ## 行为
 
-- **页内查找（`filetools.ts`）**：查找根优先 `.markdown-body`，否则可见 `.source-wrap`（再否则任意 `.source-wrap`）。遍历文本节点时跳过 `.gutter`、`.code-bar`、`.copy-btn`、`.find-panel`、`.sr-only`、`script`、`style`；仅在单个文本节点内匹配（不跨节点），Unicode 大小写折叠通过逐码点 `toLowerCase` 并记录折叠前后偏移，因此 `İ` 展开为 `i`+组合点时仍能标回原文本。每页最多 2000 个 `mark.find-hit`；输入防抖 120ms；Enter 下一个、Shift+Enter 上一个、Esc 关闭；`find-prev/next` 与输入框上下循环；当前命中带 `.is-active` 并居中滚动到视口；关闭/切换清空所有标记并归零计数。`mirador:highlighted` 与 `mirador:source-format-change` 事件后会清理并重跑当前查询（格式化时对隐藏根也会清理）。输入值先 `trim()` 再匹配。轻量源码页没有查找面板或按钮。
+- **页内查找（`filetools.ts`）**：查找根优先 `.markdown-body`，否则可见 `.source-wrap`（再否则任意 `.source-wrap`）。遍历文本节点时跳过 `.gutter`、`.code-bar`、`.copy-btn`、`.find-panel`、`.sr-only`、`script`、`style`；仅在单个文本节点内匹配（不跨节点），Unicode 大小写折叠通过逐码点 `toLowerCase` 并记录折叠前后偏移，因此 `İ` 展开为 `i`+组合点时仍能标回原文本。**不设固定匹配上限**：每个匹配文本节点的全部命中一次性拼成 `DocumentFragment` 替换原节点（不再逐次 `Range.surroundContents`），关闭时先批量换回文本、再对每个父节点 `normalize()` 一次；计数显示全部命中（`当前/总数`）。输入防抖 120ms；Enter 下一个、Shift+Enter 上一个、Esc 关闭；`find-prev/next` 与输入框上下循环；当前命中带 `.is-active` 并居中滚动到视口；关闭/切换清空所有标记并归零计数。`mirador:highlighted` 与 `mirador:source-format-change` 事件后会清理并重跑当前查询（格式化时对隐藏根也会清理）。输入值先 `trim()` 再匹配。轻量源码页没有查找面板或按钮。
 - **复制（页头 `copy-file`）**：点击后进入 busy（`data-copy-state="busy"`、`aria-busy="true"`、文案「读取中…」），fetch 同源 `?download=1`，优先使用响应头 `charset`，无则用按钮 `data-charset`，再无则 `utf-8`；用 `TextDecoder` 解码，构造失败回退 UTF-8；写入剪贴板后进入 copied（图标 check、文案/标题/aria/tip「已复制」）；失败进入 failed（图标 close、文案「复制失败」）并弹出「复制失败：请允许剪贴板权限，或使用下载」toast。copied/failed 均约 3 秒后恢复 idle 的图标、文案、aria 与 tip；busy 状态下重复点击被忽略。
 - **下载**：普通源码页不渲染下载动作，但 `/rel?download=1` 始终返回原字节附件；轻量源码页渲染「下载」动作并链接到该地址。下载不设 CSP；文本下载带检测 charset，HTML 下载不带强制 charset。
 - **轻量与分块**：轻量源码页不挂 `source`/`minimap` 岛、无 `L` 锚点，且无查找面板/按钮与格式化控件，动作只有复制与下载（HTML 轻量源码页保留预览，见 SRC-03）；分块源码页服务端不输出 `L` 锚点，由 `source` 岛按邻近块懒生成 gutter，`filetools`/`source`/`minimap` 岛照常挂载。
@@ -32,7 +32,7 @@ integration: tests/integration/source/view.mjs
 | 关闭清标记 | 关闭按钮、Esc | 面板隐藏、标记 0、计数 `0/0` | 集成 |
 | 单文本节点 | 高亮后 `pub fn` / `add` | 跨 span 短语 0；节点内 `add` 命中 2 次 | 集成 |
 | 高亮事件重跑 | 输入变更后触发 `mirador:highlighted` | 重跑当前输入并更新标记 | 集成 |
-| 2000 上限 | 高亮后 2100 行 `many.rs` 查询 `needle` | `1/2000`、2000 标记，关闭清空 | 集成 |
+| 大匹配集（无上限） | 高亮后 2100 行 `many.rs` 查询 `needle`；未高亮单节点 `find-big.md`（3000 处）查询 `needle` | `1/2100`、2100 标记；`1/3000`、3000 标记；5s 内完成并在关闭后清空 | 集成 |
 | 复制 GBK | `gbk.txt`（fetch 延迟 600ms） | busy「读取中…」→ copied「已复制」→ idle，约 3s；clipboard 为解码中文 | 集成 |
 | 复制 UTF-16LE/UTF-8 | `utf16le.txt`、`utf8.txt` | 按检测 charset 解码；UTF-16LE BOM 文本正确 | 集成 |
 | 无 charset 复制 | HTML 源码页（下载头无 charset） | 先回退按钮 `data-charset= UTF-8`；移除按钮 charset 后回退 UTF-8 | 集成 |
@@ -61,16 +61,16 @@ integration: tests/integration/source/view.mjs
 - 夹具：[`tests/fixtures/source/view/SRC-04/README.md`](../../../../tests/fixtures/source/view/SRC-04/README.md)（`find.txt`、`demo.rs`、`gbk.txt`、`utf16le.txt`、`utf8.txt`、`page.html`、`format.json`；长源码/分块/Worker/大标记文件由集成在临时副本生成）。
 - 单元测试：[`tests/unit/source/view/src_04_copy_download_minimap_scroll_and_line_target.rs`](../../../../tests/unit/source/view/src_04_copy_download_minimap_scroll_and_line_target.rs)（`cargo test --test unit_source view::src_04`），覆盖复制 charset/下载策略、轻量/普通页的查找与岛屿标记、分块/轻量页的锚点与岛屿行为。
 - 长文件查找：`long.rs` 上查找远端命中 `value_690` 后，激活 mark 滚入卡片视口并居中（中心偏差 ≤35% 卡片高、`scrollTop>100`），另验证 hash 目标居中/对齐。
-- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定不可稳定观测的计时/缓存常量：输入防抖 `120ms`、复制反馈 `3000ms`、toast 默认 `2400ms`、minimap 分块 `1024` 行与最多 `8` 块缓存；查找上限 `2000`、复制反馈/wheel 淡出行为、minimap 宽度/900ms 淡出/900px 隐藏/轻量不预留列与滚动交互由本页集成观测（不再重复源码断言）。
-- 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-04`（`node tests/run-feature.mjs SRC-04`），真实 Chrome 验证查找基础/防抖/循环/上限/文档页查找/输入 trim、复制 busy 重复点击抑制/copied/failed 与编码、minimap 几何/缓存/交互/淡出/缩放/主题/高亮/格式化、轨道滑块拖动、无 context、小/高/分块目标与格式化联动；补充的 `find-doc.md` 在临时副本生成。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定不可稳定观测的计时/缓存常量：输入防抖 `120ms`、复制反馈 `3000ms`、toast 默认 `2400ms`、minimap 分块 `1024` 行与最多 `8` 块缓存；查找无上限与批量标记/清理、复制反馈/wheel 淡出行为、minimap 宽度/900ms 淡出/900px 隐藏/轻量不预留列与滚动交互由本页集成观测（不再重复源码断言）。
+- 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-04`（`node tests/run-feature.mjs SRC-04`），真实 Chrome 验证查找基础/防抖/循环/大匹配集无上限（2100 高亮节点与 3000 单节点）/文档页查找/输入 trim、复制 busy 重复点击抑制/copied/failed 与编码、minimap 几何/缓存/交互/淡出/缩放/主题/高亮/格式化、轨道滑块拖动、无 context、小/高/分块目标与格式化联动；补充的 `find-doc.md` 与 `find-big.md` 在临时副本生成。
 - 实现入口：[`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)（事件名经 `island-events.ts`）、[`web/src/islands/island-events.ts`](../../../../web/src/islands/island-events.ts)、[`web/src/islands/minimap.ts`](../../../../web/src/islands/minimap.ts)、[`web/src/islands/cardscroll.ts`](../../../../web/src/islands/cardscroll.ts)、[`web/src/islands/source.ts`](../../../../web/src/islands/source.ts)、[`web/src/copy-feedback.ts`](../../../../web/src/copy-feedback.ts)、[`web/src/utils.ts`](../../../../web/src/utils.ts)、[`web/src/styles/base.css`](../../../../web/src/styles/base.css)、[`src/server/source.rs`](../../../../src/server/source.rs)。
 
 ## 已知边界
 
 - **色板重绘**：`minimap.ts` 的 `themeObserver` 监听 `data-theme`、`data-theme-mode` 与 `data-palette`；直接修改 `data-palette` 或通过外观 UI 切色板都会重建模型/tile 并重绘纯文本颜色。高亮源码的 token 颜色来自固定 `--hl-*` 变量（仅随明暗变化），因此其像素不随色板改变；集成在动态生成的纯文本 `minimap.txt` 上断言重绘，并以高亮源码验证切暗色重绘。
 - **minimap 行数模型与可选块**：轻量源码不挂 minimap；无 `2d` context 时宿主被移除但 `window.__miradorIslands.mounted` 仍包含 `minimap`、无错误记录，桌面源码也没有通用轨道接管，原生滚动条可见。tile 缓存为 1024 行/块、最多 8 块；测试只验证 2500 行（3 块）的创建计数与复用，未覆盖超过 8 块的淘汰路径。
-- **查找 2000 上限性能**：在**未高亮**的纯文本源码上，一个代码文本节点内 2100 个匹配标记 2000 个 `mark.find-hit` 实测非常慢（headless Chrome 约 24s 完成标记、关闭清理约 49s）；高亮后的多节点源码（`many.rs`）完成同样上限只需约 0.5s。集成使用高亮后的多节点文件验证上限；这是当前实现的性能边界，建议后续优化标记/清理算法（该次只验证，不改生产代码）。
-- **查找语义**：只在单个文本节点内匹配，跨高亮 span/多节点的短语不命中；查询先 `trim()`；输入框的防抖固定 120ms；标记上限是全局 2000（计数显示为 `当前/2000`，不反映被截断的总匹配数）；对 `.markdown-body` 的查找同样受这些规则约束。
+- **大匹配集**：已移除 2000 上限并改为按文本节点一次性批量标记、批量清理；高亮后的 `many.rs`（2100 处）与未高亮单文本节点 `find-big.md`（3000 处）均在 5s 内完成并完整计数。极端超大匹配集（数万/数十万处）仍受浏览器 DOM 内存与布局性能约束，但不再有代码级固定截断；若需要更大规模，应先优化标记/清理算法而不是恢复上限。
+- **查找语义**：只在单个文本节点内匹配，跨高亮 span/多节点的短语不命中；查询先 `trim()`；输入框的防抖固定 120ms；匹配集不设固定上限（计数显示完整总数）；对 `.markdown-body` 的查找同样适用。
 - **复制失败路径**：`copyText` 先尝试 `navigator.clipboard.writeText`，失败会回退 `document.execCommand('copy')`；因此只有两者都失败才进入 failed。测试在失败页把 `execCommand` 固定为返回 false，并替换剪贴板对象以稳定触发失败路径。
 - **复制状态时长**：copied/failed 状态固定 3000ms 后恢复 idle；toast 固定 2400ms。测试通过状态轮询与时间戳验证约 3s 窗口，不使用固定 sleep。
 - **行定位偏移**：普通行 `scrollIntoView({block:"center"})` 叠加 `scroll-margin-top:74px` 后实测中心偏移约 +40px；高行 `block:"start"` 实测顶部距卡片顶部约 74px。测试以“可见且在容差内”断言，不承诺像素精确居中。

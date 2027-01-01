@@ -24,6 +24,41 @@ const POSITIVE_INTEGER_FIELDS: Record<string, { label: string; max?: number }> =
     format_max_concurrency: { label: "格式化并发数", max: 16 },
   };
 
+// Connection and heavy-task limits: the only bounds are the functional
+// minimum (1 for positive fields, 0 for the shared queue and wait time) and
+// the u32 storage maximum. Empty values and any out-of-range or non-integer
+// input show the same single range sentence the server uses.
+const RANGE_INTEGER_FIELDS: Record<
+  string,
+  { label: string; min: number; max: number; seconds?: boolean }
+> = {
+  max_connections: { label: "最大连接数", min: 1, max: 4294967295 },
+  connection_read_timeout_secs: {
+    label: "连接读超时",
+    min: 1,
+    max: 4294967295,
+    seconds: true,
+  },
+  archive_extract_concurrency: {
+    label: "压缩包解压并发",
+    min: 1,
+    max: 4294967295,
+  },
+  search_concurrency: { label: "搜索并发", min: 1, max: 4294967295 },
+  package_concurrency: {
+    label: "打包与离线导出并发",
+    min: 1,
+    max: 4294967295,
+  },
+  task_queue_limit: { label: "重任务等待队列", min: 0, max: 4294967295 },
+  task_wait_timeout_secs: {
+    label: "最长排队等待",
+    min: 0,
+    max: 4294967295,
+    seconds: true,
+  },
+};
+
 export interface SettingsValidationContext {
   form: HTMLFormElement | null;
   rootsEditor: RootsEditor | null;
@@ -71,6 +106,21 @@ export function validateFieldElement(
     : "";
   if (sizeBase && SIZE_FIELD_NAMES.includes(sizeBase))
     return validateSizeField(context.form, sizeBase);
+  const rangeSpec = RANGE_INTEGER_FIELDS[name];
+  if (rangeSpec) {
+    const rangeMessage = `${rangeSpec.label}必须是 ${rangeSpec.min}–${rangeSpec.max} 的整数${rangeSpec.seconds ? "（秒）" : ""}`;
+    if (!value) return `${rangeSpec.label}不能为空`;
+    if (!/^[0-9]+$/.test(value)) return rangeMessage;
+    const number = Number(value);
+    if (
+      !Number.isSafeInteger(number) ||
+      number < rangeSpec.min ||
+      number > rangeSpec.max
+    ) {
+      return rangeMessage;
+    }
+    return "";
+  }
   const integerSpec = POSITIVE_INTEGER_FIELDS[name];
   if (integerSpec) {
     if (!value) return `${integerSpec.label}不能为空`;

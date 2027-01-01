@@ -4,6 +4,8 @@ import { assetUrl, assetVersion } from '../../ui/asset-url';
 import {
   ExportBudget,
   ExportIssues,
+  ExportTask,
+  throwIfAborted,
   createExportIssues,
   createExportBudget,
   embedImages,
@@ -37,6 +39,7 @@ async function collectExportPages(
   budget: ExportBudget,
   issues: ExportIssues,
   advance: (value: number, label: string) => void,
+  task?: ExportTask,
 ): Promise<ExportDoc[]> {
   const base = window.location.origin + window.location.pathname;
   const rootKey = normalizeDocKey(new URL(base).pathname);
@@ -55,19 +58,22 @@ async function collectExportPages(
   const queue: ExportDoc[] = [pages[0]];
   let nextId = 2;
   let processedLinks = 0;
-  const bumpCollect = (): void => {
+  const bumpCollect = (path?: string): void => {
     processedLinks += 1;
     const ratio = processedLinks / (processedLinks + 8);
-    advance(0.1 + 0.25 * ratio, `收集链接文档（${Math.max(0, pages.length - 1)} 篇）`);
+    const label = `收集链接文档（${Math.max(0, pages.length - 1)} 篇）${path ? `：${path}` : ''}`;
+    advance(0.1 + 0.25 * ratio, label);
   };
 
   while (queue.length > 0) {
+    throwIfAborted(task?.signal);
     const current = queue.shift()!;
     const rootNode: ParentNode = current.kind === 'markdown' ? current.markdown! : current.htmlDoc!;
     const links = collectDocLinks(rootNode, current.base);
     for (const link of links) {
+      throwIfAborted(task?.signal);
       if (pageIds.has(link.key) || skipped.has(link.key)) continue;
-      bumpCollect();
+      bumpCollect(link.key);
       const nextDepth = current.depth + 1;
       if (maxDepth > 0 && nextDepth > maxDepth) {
         issues.limitReached = true;
@@ -84,7 +90,8 @@ async function collectExportPages(
         continue;
       }
       skipped.add(link.key);
-      const fetched = await fetchLinkedDoc(link, budget);
+      const fetched = await fetchLinkedDoc(link, budget, task);
+      throwIfAborted(task?.signal);
       if (!fetched.ok) {
         issues.pages += 1;
         issues.linkIssues.push({
@@ -118,15 +125,23 @@ async function embedPageResources(
   budget: ExportBudget,
   issues: ExportIssues,
   advance: (value: number, label: string) => void,
+  task?: ExportTask,
 ): Promise<void> {
   for (let pageIndex = 0; pageIndex < pages.length; pageIndex += 1) {
+    throwIfAborted(task?.signal);
     const page = pages[pageIndex];
     const pageLabel = `内嵌资源（${pageIndex + 1}/${pages.length}）`;
-    advance(0.36 + (0.42 * pageIndex) / pages.length, pageLabel);
+    const baseProgress = 0.36 + (0.42 * pageIndex) / pages.length;
+    const report = (path: string): void => {
+      advance(baseProgress, `内嵌资源（${pageIndex + 1}/${pages.length}）：${path}`);
+    };
+    advance(baseProgress, pageLabel);
+    const pageTask: ExportTask = { signal: task?.signal, onResource: report };
     if (page.kind === 'markdown') {
       const markdown = page.markdown!;
-      await highlightMarkdownCode(markdown);
-      await embedImages(markdown, page.base, budget, issues);
+      await highlightMarkdownCode(markdown, pageTask);
+      throwIfAborted(task?.signal);
+      await embedImages(markdown, page.base, budget, issues, pageTask);
       absolutizeAttributes(markdown, page.base, [
         'audio[src]',
         'video[src]',
@@ -144,10 +159,13 @@ async function embedPageResources(
       issues.media += countMediaElements(markdown);
     } else {
       const doc = page.htmlDoc!;
-      await embedImages(doc, page.base, budget, issues);
-      await embedStylesheets(doc, page.base, budget, issues);
-      await embedScripts(doc, page.base, budget, issues);
-      await rewriteStyleAttributes(doc, page.base, budget, issues);
+      await embedImages(doc, page.base, budget, issues, pageTask);
+      throwIfAborted(task?.signal);
+      await embedStylesheets(doc, page.base, budget, issues, pageTask);
+      throwIfAborted(task?.signal);
+      await embedScripts(doc, page.base, budget, issues, pageTask);
+      throwIfAborted(task?.signal);
+      await rewriteStyleAttributes(doc, page.base, budget, issues, pageTask);
       absolutizeAttributes(doc, page.base, [
         'audio[src]',
         'video[src]',
@@ -165,6 +183,7 @@ async function embedPageResources(
       rewriteDocLinks(doc, page.base, page.id, pageIdsFor(pages));
       issues.media += countMediaElements(doc);
     }
+    throwIfAborted(task?.signal);
     advance(0.36 + (0.42 * (pageIndex + 1)) / pages.length, pageLabel);
   }
 }
@@ -231,7 +250,9 @@ export async function buildStandaloneHtml(
   maxPages: number,
   maxDepth: number,
   onProgress?: (value: number, label: string) => void,
+  signal?: AbortSignal,
 ): Promise<BuildResult> {
+  const task: ExportTask = { signal };
   const issues = createExportIssues();
   const budget = createExportBudget(maxBytes, () => {
     issues.budgetExceeded = true;
@@ -245,8 +266,11 @@ export async function buildStandaloneHtml(
     onProgress(lastProgress, label);
   };
   advance(0.05, '读取正文');
-  const pages = await collectExportPages(article, maxPages, maxDepth, budget, issues, advance);
-  await embedPageResources(pages, budget, issues, advance);
+  throwIfAborted(signal);
+  const pages = await collectExportPages(article, maxPages, maxDepth, budget, issues, advance, task);
+  throwIfAborted(signal);
+  await embedPageResources(pages, budget, issues, advance, task);
+  throwIfAborted(signal);
 
   advance(0.8, '生成样式');
   const runtimePages = pages.map((page) => (
@@ -267,9 +291,10 @@ export async function buildStandaloneHtml(
   const css = collectExportCss({ root: cssScope, theme, palette });
   advance(0.86, '内嵌字体');
   const extra = await exportExtraCss(cssScope);
+  throwIfAborted(signal);
   const tableRuntime = await loadTableLayoutRuntime();
+  throwIfAborted(signal);
   const html = exportDocumentHtml(title, css, extra, scope, tableRuntime, runtimePages, theme, palette);
   advance(0.9, '组装文件');
   return { html, issues };
 }
-

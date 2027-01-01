@@ -21,6 +21,7 @@ use crate::settings::{EffectiveSettings, StoredSettings};
 use crate::util::random_hex;
 
 mod addr;
+pub mod admission;
 mod app_shell;
 mod archive_access;
 mod archive_unlock;
@@ -28,6 +29,7 @@ mod archive_walk;
 mod asset_routes;
 mod boot;
 mod browse;
+mod connections;
 mod content;
 mod dirzip;
 mod document;
@@ -146,6 +148,9 @@ pub struct AppState {
     pub export_max_depth: u32,
     /// User-tunable resource limits (#207), fixed for this process run.
     pub limits: Limits,
+    /// Instance-wide heavy-task admission (per-category hard concurrency caps
+    /// plus the shared bounded wait queue), fixed for this process run.
+    pub admission: admission::Admission,
     /// Maximum archive nesting layers, with the outermost archive counted as
     /// layer 1 (default 2 = one nested archive; configurable 1..=5).
     pub archive_max_depth: u32,
@@ -167,6 +172,8 @@ impl AppState {
     }
 
     pub fn with_roots(roots: RootSet, max_preview: u64) -> Self {
+        let limits = Limits::default();
+        let admission = admission::Admission::new(limits.traffic.tasks);
         Self {
             roots,
             runtime: None,
@@ -175,12 +182,13 @@ impl AppState {
             export_max_bytes: DEFAULT_EXPORT_MAX_BYTES,
             export_max_pages: DEFAULT_EXPORT_MAX_PAGES,
             export_max_depth: DEFAULT_EXPORT_MAX_DEPTH,
-            limits: Limits::default(),
+            limits,
+            admission: admission.clone(),
             archive_max_depth: crate::cli::DEFAULT_ARCHIVE_MAX_DEPTH,
             verbose: false,
             main_port: None,
             tls: false,
-            archives: ArchiveStore::new(),
+            archives: ArchiveStore::with_limits_and_admission(limits.archive, admission),
             archive_unlocks: archive::ArchiveUnlocks::new(),
             zip_tokens: state::ZipTokenPool::new(),
             cache: state::MarkdownCache::new(),
@@ -209,7 +217,9 @@ impl AppState {
     /// with the matching archive budget.
     pub fn with_limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
-        self.archives = ArchiveStore::with_limits(limits.archive);
+        self.admission = admission::Admission::new(limits.traffic.tasks);
+        self.archives =
+            ArchiveStore::with_limits_and_admission(limits.archive, self.admission.clone());
         self
     }
 

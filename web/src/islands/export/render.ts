@@ -1,38 +1,77 @@
 import {
-  IMAGE_WAIT_MS,
   MAX_AREA,
   MAX_SCALE,
   MAX_SIDE,
+  abortError,
   collectCss,
   embeddedExportFontFaces,
   needsItalicFont,
   needsMonoFont,
   paletteFor,
+  throwIfAborted,
 } from './embed';
 import { resolvedPalette } from '../../theme';
 import { expandTablesForImage, layoutMarkdownTables } from '../../table-layout';
 
 
-function waitForImages(root: HTMLElement): Promise<void> {
+function imageLabel(img: HTMLImageElement): string {
+  return img.getAttribute('src') || img.getAttribute('alt') || '未命名图片';
+}
+
+export async function waitForImages(
+  root: HTMLElement,
+  options: { signal?: AbortSignal; onWait?: (label: string) => void } = {},
+): Promise<string[]> {
+  const { signal, onWait } = options;
   const images = Array.from(root.querySelectorAll('img'));
-  return Promise.all(images.map((img) => new Promise<void>((resolve) => {
-    if (img.complete) {
-      resolve();
-      return;
-    }
-    let settled = false;
-    const finish = (): void => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timeout);
-      img.removeEventListener('load', finish);
-      img.removeEventListener('error', finish);
-      resolve();
-    };
-    const timeout = window.setTimeout(finish, IMAGE_WAIT_MS);
-    img.addEventListener('load', finish);
-    img.addEventListener('error', finish);
-  }))).then(() => undefined);
+  if (images.length === 0) return [];
+  throwIfAborted(signal);
+  const pending = images.filter((img) => !img.complete);
+  const updateWait = (): void => {
+    const first = images.find((img) => pending.includes(img));
+    if (!first) return;
+    onWait?.(`等待图片：${imageLabel(first)}（${images.indexOf(first) + 1}/${images.length}）`);
+  };
+  updateWait();
+  if (pending.length > 0) {
+    await new Promise<void>((resolve, reject) => {
+      let remaining = pending.length;
+      let settled = false;
+      const listeners: Array<{ img: HTMLImageElement; handler: () => void }> = [];
+      const finish = (error?: unknown): void => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener('abort', onAbort);
+        for (const { img, handler } of listeners) {
+          img.removeEventListener('load', handler);
+          img.removeEventListener('error', handler);
+        }
+        if (error) reject(error);
+        else resolve();
+      };
+      const onAbort = (): void => finish(abortError());
+      signal?.addEventListener('abort', onAbort, { once: true });
+      for (const img of pending) {
+        const handler = (): void => {
+          const index = pending.indexOf(img);
+          if (index >= 0) pending.splice(index, 1);
+          remaining -= 1;
+          if (remaining <= 0) {
+            finish();
+            return;
+          }
+          updateWait();
+        };
+        listeners.push({ img, handler });
+        img.addEventListener('load', handler, { once: true });
+        img.addEventListener('error', handler, { once: true });
+      }
+    });
+  }
+  throwIfAborted(signal);
+  return images
+    .filter((img) => !img.complete || !img.naturalWidth || !img.naturalHeight)
+    .map(imageLabel);
 }
 
 function inlineImages(source: HTMLElement, clone: HTMLElement): void {
@@ -132,12 +171,25 @@ async function renderCanvas(
   theme: 'light' | 'dark',
   maxScale: number,
   progress: Progress,
+  options: { signal?: AbortSignal; confirmMissing?: (missing: string[]) => Promise<boolean> } = {},
 ): Promise<Rendered> {
+  const { signal, confirmMissing } = options;
+  throwIfAborted(signal);
   progress(0.02, '准备字体');
   await document.fonts.ready;
+  throwIfAborted(signal);
   layoutMarkdownTables(article);
   progress(0.04, '等待图片');
-  await waitForImages(article);
+  const missing = await waitForImages(article, {
+    signal,
+    onWait: (label) => progress(0.04, label),
+  });
+  if (missing.length > 0 && confirmMissing) {
+    const proceed = await confirmMissing(missing);
+    throwIfAborted(signal);
+    if (!proceed) throw abortError();
+  }
+  throwIfAborted(signal);
 
   const rect = article.getBoundingClientRect();
   let width = Math.ceil(rect.width);
@@ -180,6 +232,7 @@ async function renderCanvas(
 
   progress(0.16, '收集样式');
   const fontFaces = await embeddedExportFontFaces(needsItalicFont(article), needsMonoFont(article));
+  throwIfAborted(signal);
   const style = document.createElement('style');
   style.textContent = `${fontFaces}\n${collectCss()}`;
 
@@ -201,7 +254,9 @@ async function renderCanvas(
     `</foreignObject></svg>`;
   progress(0.26, '绘制画布');
   await nextFrame();
+  throwIfAborted(signal);
   const image = await loadImage(svg);
+  throwIfAborted(signal);
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.round(width * scale);
@@ -214,6 +269,7 @@ async function renderCanvas(
   context.drawImage(image, 0, 0);
   progress(0.5, '排版分页');
   await nextFrame();
+  throwIfAborted(signal);
 
   return { canvas, width, height, background };
 }
@@ -222,13 +278,14 @@ export async function renderPng(
   article: HTMLElement,
   name: string,
   progress: Progress,
-  cancelled?: () => boolean,
+  options: { signal?: AbortSignal; confirmMissing?: (missing: string[]) => Promise<boolean> } = {},
 ): Promise<void> {
-  const { canvas } = await renderCanvas(article, 'light', MAX_SCALE, progress);
-  if (cancelled?.()) return;
+  const { signal } = options;
+  const { canvas } = await renderCanvas(article, 'light', MAX_SCALE, progress, options);
+  throwIfAborted(signal);
   progress(0.9, '编码图片');
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-  if (cancelled?.()) return;
+  throwIfAborted(signal);
   if (!blob) throw new Error('无法生成图片');
   download(blob, `${safeName(name)}.png`);
 }

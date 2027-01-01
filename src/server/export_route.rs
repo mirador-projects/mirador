@@ -11,7 +11,10 @@ use std::path::PathBuf;
 use axum::http::StatusCode;
 use axum::response::Response;
 
+use crate::cancel::CancelGuard;
+
 use super::AppState;
+use super::admission::{BUSY_PACKAGE_ERROR, TaskKind, busy_json};
 use super::dirzip::serve_dir_zip_token;
 use super::http::{json_response, plain_error};
 use super::url::RequestRoot;
@@ -67,8 +70,24 @@ pub(super) async fn offline_package_with_source(
         .get("palette")
         .cloned()
         .unwrap_or_else(|| crate::theme::default_palette().to_string());
+    let verbose = state.verbose;
+    let cancel_guard = CancelGuard::new();
+    let cancel = cancel_guard.token();
+    // Generating an offline package is a heavy package task; the permit stays
+    // with the blocking build until it finishes or stops on cancellation.
+    let permit = match state.acquire_task(TaskKind::Package).await {
+        Ok(permit) => permit,
+        Err(_) => return busy_json(BUSY_PACKAGE_ERROR),
+    };
     let built = match tokio::task::spawn_blocking(move || {
-        crate::offline::build_zip(&root, &entry_rel, &style, &theme, &palette)
+        let _permit = permit;
+        let result = crate::offline::build_zip_with_cancel(
+            &root, &entry_rel, &style, &theme, &palette, &cancel,
+        );
+        if verbose && cancel.is_cancelled() {
+            eprintln!("offline: 请求已取消（客户端断开）");
+        }
+        result
     })
     .await
     {

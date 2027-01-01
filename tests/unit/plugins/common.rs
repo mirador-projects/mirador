@@ -175,7 +175,7 @@ pub(crate) fn sys_provider(
                 .iter()
                 .map(|(key, value)| (key.to_string(), value.to_string()))
                 .collect(),
-            timeout_ms,
+            timeout_ms: Some(timeout_ms),
         },
         priority,
     }

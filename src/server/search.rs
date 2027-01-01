@@ -46,6 +46,7 @@ use tokio::sync::mpsc;
 
 use crate::file_types::FileClass;
 
+use super::admission::{BUSY_SEARCH_ERROR, TaskKind, busy_json};
 use super::http::{json_head_response, json_response, ndjson_head_response};
 use super::routing::handle;
 use super::url::{RouteTarget, UrlSpace, resolve_route};
@@ -100,6 +101,14 @@ pub(super) async fn search(
         // HEAD mirrors the stream response headers without starting a scan.
         return ndjson_head_response(StatusCode::OK);
     }
+    // A scan is a heavy task: take one global search slot (queueing in the
+    // shared wait queue when search concurrency is full). The permit is moved
+    // into the scan task so it stays held until the walk actually stops,
+    // including after a client disconnect.
+    let permit = match state.acquire_task(TaskKind::Search).await {
+        Ok(permit) => permit,
+        Err(_) => return busy_json(BUSY_SEARCH_ERROR),
+    };
     let root_path = root.entry.path.clone();
     let urls = root.urls.clone();
     let max_preview = state.max_preview;
@@ -110,6 +119,7 @@ pub(super) async fn search(
         run_scan(scan_tx, &root_path, &scan_query, scope, &urls, max_preview);
     });
     tokio::spawn(async move {
+        let _permit = permit;
         if job.await.is_err() {
             // Never log the query, matched content or the join error text.
             eprintln!("search: 扫描任务失败");

@@ -4,6 +4,24 @@ use std::ffi::{OsStr, OsString};
 
 use super::*;
 
+/// Base budget for PATH-probed system formatters, matching the former client
+/// formula: 8 seconds plus 2 seconds per 256 KiB of content, capped at 30.
+const SYSTEM_FORMAT_BASE_MS: u64 = 8_000;
+const SYSTEM_FORMAT_STEP_CHARS: usize = 256 * 1024;
+const SYSTEM_FORMAT_STEP_MS: u64 = 2_000;
+const SYSTEM_FORMAT_MAX_MS: u64 = 30_000;
+
+/// Wall-clock budget for PATH-probed system formatters.
+///
+/// The former browser-side formula (`8s + 2s` per 256 KiB, capped at 30s) is
+/// now enforced only by the server; the browser itself has no deadline and
+/// relies on user cancellation. External manifests keep their configurable
+/// `timeout_ms` instead of using this budget.
+pub fn system_formatter_timeout_ms(content: &str) -> u64 {
+    let steps = content.chars().count().div_ceil(SYSTEM_FORMAT_STEP_CHARS) as u64;
+    (SYSTEM_FORMAT_BASE_MS + steps * SYSTEM_FORMAT_STEP_MS).min(SYSTEM_FORMAT_MAX_MS)
+}
+
 /// PATH/HOME/SystemRoot snapshot passed to system formatter children.
 /// [`PluginHost::load_with_env`] and [`PluginHost::with_formatter_env`] fill
 /// it from the explicit [`PluginHostEnv`]; a host composed without a snapshot
@@ -292,6 +310,10 @@ pub async fn execute_format_provider(
         .map_err(|_| FormatFailure::new("unknown", "无法准备格式化环境。", "请稍后重试。"))?;
     let default_env = FormatterProcessEnv::default();
     let formatter_env = host.formatter_env.as_ref().unwrap_or(&default_env);
+    let timeout_ms = match timeout_ms {
+        Some(value) => *value,
+        None => system_formatter_timeout_ms(content),
+    };
     let mut first_failure: Option<FormatFailure> = None;
     let mut attempts = 0usize;
     let total = 1 + fallback_args.len();
@@ -306,7 +328,7 @@ pub async fn execute_format_provider(
             &resolved_args,
             env,
             formatter_env,
-            *timeout_ms,
+            timeout_ms,
             content,
             gate.output_limit,
             temp.path(),

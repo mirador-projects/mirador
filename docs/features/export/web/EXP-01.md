@@ -13,7 +13,7 @@ Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复�
 
 导出岛始终进入文档页的岛清单（`page_islands`），位于文档岛清单末尾（导出与 Markdown 渲染固定内置，无插件开关）。`?__mirador=export` 仅在目标为 Markdown 文件时返回渲染页；非 Markdown 文件返回 404。目录路径上的标记不参与该判断，仍渲染普通目录页（SEC-05）。
 
-有 JS 时点击 `#export-html` 打开 `#export-menu`（`role="menu"`、`aria-label="导出 HTML"`），按钮设置 `aria-haspopup="menu"`、`aria-controls="export-menu"` 与 `aria-expanded`。菜单包含 `#export-single`（单文件 HTML）与 `#export-offline`（离线包），均为 `role="menuitem"`。打开时聚焦首项；上下键在可用项间循环；Esc 关闭并把焦点还给导出按钮；外部点击、窗口 resize、页面滚动关闭菜单。服务端始终输出 `data-export-offline-url`，离线项始终可用，不再有「当前模式下不可用」的禁用分支。导出运行期间三个按钮全部禁用、菜单保持关闭，禁用按钮的程序化点击不能重新打开菜单；完成后 loading dock 移除，按钮恢复（HTML 按钮先进入 500ms 的 `is-done` 锁）。
+有 JS 时点击 `#export-html` 打开 `#export-menu`（`role="menu"`、`aria-label="导出 HTML"`），按钮设置 `aria-haspopup="menu"`、`aria-controls="export-menu"` 与 `aria-expanded`。菜单包含 `#export-single`（单文件 HTML）与 `#export-offline`（离线包），均为 `role="menuitem"`。打开时聚焦首项；上下键在可用项间循环；Esc 关闭并把焦点还给导出按钮；外部点击、窗口 resize、页面滚动关闭菜单。服务端始终输出 `data-export-offline-url`，离线项始终可用，不再有「当前模式下不可用」的禁用分支。导出运行期间三个按钮全部禁用、菜单保持关闭，禁用按钮的程序化点击不能重新打开菜单；导出显示居中全屏遮罩（可取消，不默认聚焦取消按钮），完成后遮罩移除，按钮恢复（HTML 按钮先进入 500ms 的 `is-done` 锁）。导出中点击遮罩的「取消」会 abort 在途请求、关闭遮罩、恢复按钮，不下载、不弹确认/失败提示，可立即重试。
 
 窄视口或动作放不下时，`islandhead` 岛把动作折叠进「更多」面板（`.island-head.is-collapsed`）。更多面板里：PNG 点击后保持面板打开以便完成态检查；PDF 关闭面板并调用 `window.print()`；`?download=1` 下载链接先闪 `is-done`，650ms 后关闭面板；其他动作立即关闭面板。
 
@@ -31,7 +31,8 @@ Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复�
 | 非 Markdown | 目录、HTML、文本、`?raw=1` | 无导出动作/岛；HTML 与文本导出标记 404；目录标记被忽略并渲染目录页 | 单元 + 浏览器 |
 | 格式化器全关 | 全部可选格式化器被禁用 | Markdown 仍渲染并挂导出岛；`?__mirador=export` 200、`?__mirador=offline&prepare=1` 返回 token | 单元 |
 | 菜单交互 | 打开、上下键、Esc、外点、resize、scroll | 首项聚焦、循环、Esc 回焦、其余关闭；`aria-expanded` 同步 | 浏览器 |
-| busy | 单文件导出挂起期间 | 三按钮禁用、菜单关闭、加载 dock 显示、禁用按钮不能重新打开 | 浏览器 |
+| busy | 单文件导出挂起期间 | 三按钮禁用、菜单关闭、居中可取消遮罩显示、不默认聚焦取消按钮、禁用按钮不能重新打开 | 浏览器 |
+| 导出取消重试 | 单文件导出持有 `guide.md` 请求时点「取消」，再重试 | 当前等待路径显示在 detail；取消后遮罩移除、0 下载、无确认/失败提示、按钮恢复；重试完成 `doc.html` | 浏览器 |
 | 更多面板 | 760px 折叠后 | PNG 保持打开；PDF 关闭并打印；下载 650ms 后关闭；普通动作关闭 | 浏览器 |
 | 导出子菜单（折叠态） | 760px 从更多面板点导出 HTML | 子菜单打开聚焦首项，更多面板保持打开、按钮可见、菜单定位在视口内；Esc 逐层关闭并回焦；外点两层一起关 | 浏览器 |
 | 导出命令完成（折叠态） | 从更多面板选择单文件导出 | 子菜单与更多面板一起关闭；导出完成下载 `doc.html`；折叠态回焦「更多」按钮 | 浏览器 |
@@ -41,7 +42,7 @@ Markdown 文档页由服务端按固定顺序渲染主岛动作：搜索、复�
 - 夹具：[`tests/fixtures/export/web/EXP-01/README.md`](../../../../tests/fixtures/export/web/EXP-01/README.md)，`doc.md`、`guide.md`、`notes.markdown`、`page.html`、`plain.txt`、`sub/` 与复制的 `pic.png` 等小样例。
 - 单元：`tests/unit_export.rs::web::exp_01_entry_menu_and_permissions`，覆盖动作顺序、data 属性（始终 follow-links=1，无 offline-open/disabled）、非 Markdown、格式化器全关仍可导出与 `?__mirador=export`；菜单角色/焦点/键盘/关闭行为由浏览器场景覆盖，不再逐字断言 `export/menu.ts`/`run.ts` 内部实现。
 - 跨层契约：A7 收敛后本页不再使用源码契约脚本；「离线项始终可用、无 disabled/aria-disabled 与『不可用』文案」由 EXP-01 浏览器场景直接断言（`menu.items[1].disabled === false`、`aria-disabled === null`、无「不可用」文案），trust 时代文案/字段由 UI-11 浏览器可见文本与设置页移除检查覆盖。
-- 集成：`tests/integration/export/web.mjs` 的 `EXP-01`（`_web-01.mjs`），真实二进制与 Chrome 中的菜单键盘/焦点、更多面板父子层（保留父面板、Esc 逐层关闭与回焦、外点两层关闭、选完导出后两层一起关闭并完成下载）、更多面板与 busy 阻止重开。
+- 集成：`tests/integration/export/web.mjs` 的 `EXP-01`（`_web-01.mjs`），真实二进制与 Chrome 中的菜单键盘/焦点、更多面板父子层（保留父面板、Esc 逐层关闭与回焦、外点两层关闭、选完导出后两层一起关闭并完成下载）、更多面板与 busy 阻止重开、单文件导出取消与重试。
 - 实现入口：[`src/server/content.rs`](../../../../src/server/content.rs)（`doc_page_head`）、[`src/server/export_route.rs`](../../../../src/server/export_route.rs)（`offline_package`）、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_islands`、`island_head_html`）、[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_special_queries`）、[`web/src/islands/export/menu.ts`](../../../../web/src/islands/export/menu.ts)（`createExportMenu`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`mountExport`）、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)。
 
 ## 已知边界

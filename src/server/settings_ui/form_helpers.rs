@@ -283,6 +283,56 @@ pub(super) fn resource_limits_fields_html(
         ),
     )
 }
+
+/// The `连接与并发` form group: connection protection and heavy-task
+/// concurrency. Queue/wait allow 0 (no queue / no wait); the other five are
+/// positive. Labels carry no inline range; the help panel and validation
+/// errors state the bounds.
+pub(super) fn connection_limits_fields_html(
+    form: Option<&HashMap<String, String>>,
+    effective: &EffectiveSettings,
+) -> String {
+    let count = |field: &'static str, label: &str, fallback: u32| {
+        limit_count_field_html(form, field, label, &fallback.to_string())
+    };
+    format!(
+        "\n         <h3 class=\"settings-subgroup\">连接保护</h3>\
+         {}{}\
+         <h3 class=\"settings-subgroup\">重任务并发</h3>\
+         {}{}{}{}{}",
+        count("max_connections", "最大连接数", effective.max_connections),
+        count(
+            "connection_read_timeout_secs",
+            "连接读超时（秒）",
+            effective.connection_read_timeout_secs
+        ),
+        count(
+            "archive_extract_concurrency",
+            "压缩包解压并发",
+            effective.archive_extract_concurrency
+        ),
+        count(
+            "search_concurrency",
+            "搜索并发",
+            effective.search_concurrency
+        ),
+        count(
+            "package_concurrency",
+            "打包与离线导出并发",
+            effective.package_concurrency
+        ),
+        count(
+            "task_queue_limit",
+            "重任务等待队列",
+            effective.task_queue_limit
+        ),
+        count(
+            "task_wait_timeout_secs",
+            "最长排队等待（秒）",
+            effective.task_wait_timeout_secs
+        ),
+    )
+}
 /// Baseline entries for the resource-limit fields used by the confirmation
 /// dialog's change collection. Stored values win, otherwise defaults, with
 /// equal sizes compared numerically.
@@ -359,6 +409,26 @@ pub(super) fn insert_limit_baselines(
     for (name, value) in [
         ("archive_max_entries", baseline.archive_max_entries),
         ("format_max_concurrency", baseline.format_max_concurrency),
+    ] {
+        map.insert(
+            name.to_string(),
+            value.map(|v| v.to_string()).unwrap_or_default(),
+        );
+    }
+    for (name, value) in [
+        ("max_connections", baseline.max_connections),
+        (
+            "connection_read_timeout_secs",
+            baseline.connection_read_timeout_secs,
+        ),
+        (
+            "archive_extract_concurrency",
+            baseline.archive_extract_concurrency,
+        ),
+        ("search_concurrency", baseline.search_concurrency),
+        ("package_concurrency", baseline.package_concurrency),
+        ("task_queue_limit", baseline.task_queue_limit),
+        ("task_wait_timeout_secs", baseline.task_wait_timeout_secs),
     ] {
         map.insert(
             name.to_string(),

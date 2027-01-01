@@ -204,6 +204,27 @@ async fn timeout_reports_configured_duration_and_aborts_child() {
     );
 }
 
+#[test]
+fn system_formatter_budget_matches_scaled_formula() {
+    use mirador::plugin::system_formatter_timeout_ms;
+
+    assert_eq!(system_formatter_timeout_ms(""), 8_000);
+    assert_eq!(system_formatter_timeout_ms(&"a".repeat(256 * 1024)), 10_000);
+    assert_eq!(
+        system_formatter_timeout_ms(&"a".repeat(256 * 1024 + 1)),
+        12_000
+    );
+    // 11 steps reach the 30-second cap (8s + 11 * 2s).
+    assert_eq!(
+        system_formatter_timeout_ms(&"a".repeat(11 * 256 * 1024)),
+        30_000
+    );
+    assert_eq!(
+        system_formatter_timeout_ms(&"a".repeat(32 * 1024 * 1024)),
+        30_000
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn busy_gate_rejects_second_request_without_queueing() {

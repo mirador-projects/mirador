@@ -5,14 +5,14 @@
 本目录是 mirador 的唯一功能台账：每个功能点对应一份规范、一份夹具、一个单元测试组和一条真实二进制/浏览器集成场景。
 测试与夹具也按同一「功能大类 → 功能小类 → 功能点」层级组织，详见 [`tests/README.md`](../../tests/README.md)。
 
-共 **96** 个功能点、**22** 个功能小类、**13** 个功能大类。
+共 **97** 个功能点、**22** 个功能小类、**13** 个功能大类。
 
 | 功能大类 | 功能小类数 | 功能点数 |
 |---|---:|---:|
 | 运行单元与启动（`runtime`） | 2 | 11 |
 | 设置页与配置（`settings`） | 2 | 11 |
 | 插件与格式化（`plugins`） | 2 | 10 |
-| 安全、HTTP 与 HTML（`security`） | 2 | 8 |
+| 安全、HTTP 与 HTML（`security`） | 2 | 9 |
 | 目录与导航（`browse`） | 3 | 12 |
 | Markdown 渲染（`markdown`） | 2 | 7 |
 | 源码与文本（`source`） | 1 | 4 |
@@ -110,6 +110,7 @@
 | **SEC-07** 子资源 MIME、SVG sandbox 与安全响应头 | [规范](security/http/SEC-07.md) | [夹具](../../tests/fixtures/security/http/SEC-07) | [单元](../../tests/unit_security.rs) | [集成](../../tests/integration/security/http.mjs) |
 | **SEC-08** 路由方法、错误页、状态码、缓存与压缩 | [规范](security/http/SEC-08.md) | [夹具](../../tests/fixtures/security/http/SEC-08) | [单元](../../tests/unit_security.rs) | [集成](../../tests/integration/security/http.mjs) |
 | **SEC-09** TLS 服务、Secure Cookie 与同端口 308 | [规范](security/http/SEC-09.md) | [夹具](../../tests/fixtures/security/http/SEC-09) | [单元](../../tests/unit_security.rs) | [集成](../../tests/integration/security/http.mjs) |
+| **SEC-11** 连接保护与重任务并发 | [规范](security/http/SEC-11.md) | [夹具](../../tests/fixtures/security/http/SEC-11) | [单元](../../tests/unit_security.rs) | [集成](../../tests/integration/security/http.mjs) |
 
 ## 目录与导航（`browse`）
 

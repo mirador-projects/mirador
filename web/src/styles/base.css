@@ -141,6 +141,8 @@ button.action { font-family: inherit; line-height: 1.2; }
   color: var(--md-sys-color-on-surface);
   box-shadow: var(--md-sys-elevation-3);
 }
+.export-confirm:focus,
+.export-confirm:focus-visible { outline: none; }
 .export-confirm-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
 .export-confirm-icon {
   display: inline-flex; align-items: center; justify-content: center;

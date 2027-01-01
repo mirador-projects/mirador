@@ -55,7 +55,7 @@
 
 图谱是开发流程的底座与门禁：改前查图、写时守卫、改后复核、提交后更新。完整说明、组件地图、初始化/重建、排障与配置模板统一归档在 [`tools/graph/README.md`](tools/graph/README.md)（子文档：[`repowise/README.md`](tools/graph/repowise/README.md)、[`arch-guard/README.md`](tools/graph/arch-guard/README.md)、[`arch-index/README.md`](tools/graph/arch-index/README.md)）。必须遵守的硬规则：
 
-- **改前**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价 `repowise context` / `repowise risk --target`）看全局、复用与影响面；涉及界面查 `node tools/graph/arch-index/css-map.mjs` + `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 反查关联四件套（96 个集成场景，22 个场景模块）；读规范/夹具/测试后写架构 brief。
+- **改前**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价 `repowise context` / `repowise risk --target`）看全局、复用与影响面；涉及界面查 `node tools/graph/arch-index/css-map.mjs` + `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 反查关联四件套（97 个集成场景，22 个场景模块）；读规范/夹具/测试后写架构 brief。
 - **写时**：写文件前，本会话必须已用 `mcp__repowise__get_context` / `mcp__repowise__get_risk`，或成功的命令行 `repowise context` / `repowise risk --target` 查过对应路径（目录/模块 target 覆盖其下文件，`path::Symbol` 只记 path）；否则 `write`/`edit`/`apply_patch` 及可识别 shell 写仓命令被 [`arch-guard`](tools/graph/arch-guard/README.md) 拒绝。**结果确认**：只记录请求中且返回结果确认已解析（无 `error`/`resolved:false`/空 targets/缺条目）的目标；CLI 仅认 `--format json`/`--full` 且 stdout 未截断的 JSON，默认表格/未解析不计。`exclude_patterns`（如 `tests/fixtures/**`）与 private 路径（如 `.repowise/**`）先显式查询并收到 excluded/private 错误后计覆盖；`get_risk` 对被排除目标返回空 targets、不授予覆盖（改夹具用 `get_context` 或 `repowise context <路径> --format json`）。**例外**：工作树干净（`git status --porcelain --untracked-files=normal` 为空）时 `git switch` / `git cherry-pick` 直接放行；脏工作树返回 `ARCH_GUARD_DIRTY_WORKTREE`，探针失败按不干净处理；其他未知 git 写命令（`checkout <branch>`、`merge`、`rebase`、`reset --hard`、`clean`、`stash` 等）仍拒绝，同命令的其他写目标仍需覆盖。工具/索引不可用时用 `ask_user_question` 说明阻塞，不得绕过；已查路径在会话内保留，**`git commit` 成功后自动重置**；不按用户消息重置。Repowise MCP 通过 DSH 内置 Plugins → 连接器直连（profile 行 `mcp-server-repowise`）；arch-guard 是唯一自定义 DSH 插件，升级维护见插件 README。
 - **改后**：正常由 `scripts/git-hooks/` 在 commit/merge/rebase 后自动 `repowise update`（未提交或提示 stale 时手动 `repowise update`；有 stale pages 或 `Full upgrade` 卡住时运行 `repowise update --full`，实测约 5–6 分钟）→ `get_change_risk`/`get_risk(changed_files)`、`get_context(..., include=["doc_drift"])` → `node tests/check-doc-drift.mjs` 必须通过 → `query.mjs source <path>` 找四件套/测试 → 更新规范/文档或说明不涉及 → 跑受影响测试。
 - **两条查法**：健康分固定 `scope: "production"`（CLI `repowise health --scope production`）并跳过十几行薄门面文件（`web/src/islands/export.ts`、`src/server/settings_ui.rs`、`src/server/settings_ui/global.rs`、`src/server/media_files.rs`、`tests/support/harness.mjs`）；`query.mjs source` 查不到时先 `get_context` 看 callers 找入口文件/入口集成，再反查四件套。详见 [`tools/graph/README.md`](tools/graph/README.md)。
@@ -63,7 +63,7 @@
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、96 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1704 分支行、96 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、97 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1739 分支行、97 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -81,7 +81,7 @@
 
 - **真实数据与真实工具**：大文件/归档/大条目/高字典等用例不得用空行填充、伪造大小头或假工具模拟；运行时把真实内容生成到临时目录（含结束标记以校验完整字节），仓库不提交 >1 MB 的测试数据。大归档/大文件夹通过测试参数压低阈值触发（如 `--archive-max-*`、`--folder-zip-max-bytes`、`--max-preview`），并在规范/夹具 README 写明数据大小、阈值和配置。真实工具（如 `rustfmt`）缺失时用例显式失败，不静默跳过。
 - **真实边界**：集成测试使用真实二进制、真实配置目录、真实 HTTP/PTY/Chrome，不 mock 业务实现。只允许对浏览器/网络边界使用 CDP 延迟、Fetch 拦截、计时器缩短、Worker 注入等探针，且不改变被验证的行为。
-- **等待与偶发**：时序等待以可观测状态轮询为主，不把单次固定 sleep 当同步手段；滚动/动画/副作用要等 DOM 与布局稳定。浏览器下载断言按预期文件名等待，不取临时下载目录里的第一份文件（Chrome 后台组件下载如 `downloads.html` 可能落入同一目录），统一用 `browserDownload({ expected })`。测试内加速真实定时器时，记录真实请求值并用单元/跨层契约测试固定真实常量（如 `ZIP_TIMEOUT = 120000`、`NAVIGATION_TIMEOUT = 15000`，见 `tests/check-source-contracts.mjs`）。偶发失败要修根因，并在验收说明/提交信息中保留失败与复跑记录（用户要求时写入报告/证据）。
+- **等待与偶发**：时序等待以可观测状态轮询为主，不把单次固定 sleep 当同步手段；滚动/动画/副作用要等 DOM 与布局稳定。浏览器下载断言按预期文件名等待，不取临时下载目录里的第一份文件（Chrome 后台组件下载如 `downloads.html` 可能落入同一目录），统一用 `browserDownload({ expected })`。测试内加速真实定时器时，记录真实请求值并用单元/跨层契约测试固定真实常量（如 `FORMAT_OVERLAY_DELAY = 180`、`COPY_FEEDBACK_MS = 3000`，见 `tests/check-source-contracts.mjs`）。偶发失败要修根因，并在验收说明/提交信息中保留失败与复跑记录（用户要求时写入报告/证据）。
 - **临时目录与下载**：测试不写仓库；使用 `ctx.fixtureRoot` 临时副本、临时配置目录与随机端口。浏览器下载由 harness 定向到系统临时目录并清理，不写入用户 `~/Downloads`；调试可设 `MIRADOR_KEEP_DOWNLOADS=1` 保留并打印路径。
 - **测试文件规模**：测试文件（`tests/**`，不含 `fixtures/`）≤1500 行；超出时把场景拆到同目录 `_` 前缀 helper（runner 与 feature-map 跳过），不要删断言或压缩可读性。生产文件/函数与基线规则见「跨切面硬约束」。
 
@@ -122,7 +122,7 @@
 - **HTML/XHTML**：主 origin 原字节、无外壳/CSP/强制 charset；`?raw=1` 是源码页；`?download=1` 是原字节附件；`?view=1` 无独立语义；归档内同规则；`.mf` 是源码，`.epub` 不是阅读器；SVG 直开始终 sandbox CSP。详见 SEC-06、SEC-07。
 - **内部 URL**：`/settings?__mirador=settings`、`/_format?__mirador=format`、`/_nav?__mirador=nav`、`/_search?__mirador=search`、`/_archive?__mirador=archive`、`/_assets/<name>?__mirador=asset`；无标记/错误标记是普通文件路径，真实文件/目录优先，缺失 404。详见 SEC-05、BRW-10。
 - **目录**：始终列目录，不自动找 `index.html`；缺尾斜杠 301，文件带尾斜杠 404；固定五列/排序/行操作/空态/返回定位见 BRW-01..06。目录列表与导航树默认显示全部条目（不隐藏、不过滤 `SKIP_DIRS`/`.DS_Store`；符号链接/特殊条目按文件行或文件节点显示，导航不展开链接目录；懒加载 `dir=` 只展开真实目录）。**全局搜索**（BRW-10/11/12）：搜索范围与目录列表一致（隐藏/生成目录纳入；符号链接/特殊条目/归档/二进制/媒体/PDF 仅按路径命中，文本文件不限大小读内容）；单一 NDJSON 流式 API `GET /_search?__mirador=search&q=…&scope=name|content`（名称范围全树排名、内容范围行级 hit；无分页/预算/自动停）；前端双范围独立结果页、显式提交（Enter/搜索按钮/重试）、两范围窗口化、切标签中止并保留已收结果、两页结果跨关闭/跳转保留、无键盘选行；`--max-preview` 超限行 `locate:false`。完整行为、边界与测试矩阵以 [`BRW-10`](docs/features/browse/search/BRW-10.md)、[`BRW-11`](docs/features/browse/search/BRW-11.md)、[`BRW-12`](docs/features/browse/search/BRW-12.md) 为准。
-- **源码/大文件**：>256 KB 且 >500 行才按 500 行分块；`--max-preview` 超限只给轻量源码（Markdown 直接源码、HTML 正常渲染而源码页轻量）；高亮每轮空闲只处理一个块、单块 >256K 字符交 Worker（3 秒超时回落纯文本）；`content-visibility` 必须与 `contain-intrinsic-*` 放在 `@supports` 中。详见 SRC-01..04。
+- **源码/大文件**：>256 KB 且 >500 行才按 500 行分块；`--max-preview` 超限只给轻量源码（Markdown 直接源码、HTML 正常渲染而源码页轻量）；高亮每轮空闲只处理一个块、单块 >256K 字符交 Worker（无固定超时；Worker 报错回落纯文本，导出取消可中止）；`content-visibility` 必须与 `contain-intrinsic-*` 放在 `@supports` 中。详见 SRC-01..04。
 - **压缩包**：虚拟路径第一个真实压缩包段是最外层，按需逐层进入，默认最多 2 层（1–5 可配）；每层独立预算；ZIP/tar/7z；加密密码只经 POST 体、不进入 URL/日志/配置/Cookie（Cookie 只存不透明会话）；相对且不越出归档根的软链接可物化浏览，绝对/越界链接与特殊条目跳过计数，硬链接只指向归档根内已解压普通文件；预算超限统一 `TooLarge`/413 并保留具体上限，内存/解码错误 400，不回显底层 decoder 文本；`.tar.xz` 与 7z 高字典有 128 MiB 解码内存限制；预算必须 >0。详见 ARC-01..06。
 - **编码**：BOM → 无 BOM UTF-16 启发式 → UTF-8 → chardetng；UTF-32 BOM 按二进制；HTML/XHTML 顶层/下载不转码、不强制 charset；非 HTML 文本 raw/下载用检测 charset；标签写“检测编码”。详见 ENC-01..02。
 - **中文 Markdown 扩展**：只有 `.md`/`.markdown` 渲染；`.mdx` 是源码；`<s>` 不是 `<del>`；表格对齐用 `style="text-align:…"`；front matter 空块消费为空；引用块首末元素收边距。详见 MD-01..04。

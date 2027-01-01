@@ -13,7 +13,7 @@ integration: tests/integration/source/view.mjs
 - **阈值与边界**：大小与行数都严格大于；恰好 256 KiB 不分块，多 1 字节且 >500 行才分块；>256 KiB 但 ≤500 行、>500 行但 ≤256 KiB 均不分块。500 行且带尾换行时 split 得到 501 行，因此分块为 500 + 1 行（末块只有一个空行）；499 行带尾换行或 500 行无尾换行时 split 均为 500 行，不分块。
 - **客户端分块增强**：`source.ts` 挂载后把分块源码交给 `source-highlight.ts` 的 `mountChunkedSource`，按“距视口（或桌面 `.content-card`）±1500px”的邻近判定懒生成某块的 gutter 锚点并加入高亮队列；高亮队列经 `requestIdleCallback`（不可用时 16ms 定时器）每次只取一块处理，滚动/缩放后重新扫描。快速跳到远处时中间块不会被高亮，滚回时才补齐。高亮成功后块标记 `data-highlight-ready="1"`。分块锚点只在客户端生成。
 - **Markdown 按行高亮**：`highlightMarkdownLines` 把代码文本按 `\n` 拆开逐行交给 highlight.js，避免 `_` 等强调标记跨行配对并吞掉后续 `**加粗**`；结果中不存在跨换行的 `<span>`。
-- **Worker 路径**：单块代码文本超过 `256 * 1024` 字符时交给 `worker-highlight.ts`；普通小源码超过同一字符阈值也走 Worker。请求串行化；成功时写回 `innerHTML` 并加 `hljs` 类；超时固定 3000ms（终止 Worker，后续请求使用新 Worker）或 Worker 报错时解析为 `null`，代码块保留纯文本并标记 `data-highlight-skipped="1"`；块本身仍为 `data-highlight-ready="1"`。
+- **Worker 路径**：单块代码文本超过 `256 * 1024` 字符时交给 `worker-highlight.ts`；普通小源码超过同一字符阈值也走 Worker。请求串行化；成功时写回 `innerHTML` 并加 `hljs` 类；**不设固定超时**：Worker 不回复时该块与队列保持等待（页面仍可滚动阅读纯文本，离开/刷新页面会终止 Worker），Worker 报错时解析为 `null`，代码块保留纯文本并标记 `data-highlight-skipped="1"`；块本身仍为 `data-highlight-ready="1"`。导出内的同源高亮复用该队列，但会传入导出的 `AbortSignal`；取消导出会终止当前 Worker 并让该任务以 `null` 结束。
 - **软换行**：任一行 `chars().count() > 4096` 且非轻量时 `source-wrap` 增加 `data-soft-wrap="1"`。`source-softwrap.ts` 在每次高亮/布局变化后把 `.code` 内的 HTML 按真实换行拆分，跨行 highlight.js span 在断点处闭合、下一行重新打开，并用 `.source-text-line` 块元素承载；gutter 锚点高度同步为对应换行行高，`#L` 目标覆盖层在高度变化后重算。视口宽度变化会重新换行并同步锚点与覆盖层。
 - **行定位（2027-01-01 起含命中范围）**：`#L<n>` 目标在小源码上由 `.gutter a[id]` 直接提供，普通行用 `scrollIntoView({block:"center"})` 居中；软换行后高度超过视口的高行改用 `block:"start"` 对齐到开始。**折行后高度 > 2 个视口**的超高行，直接 `#L<n>` 不再画整行覆盖层，只加 `a.target-start`（行号背景 100% 21px）并滚到行首；高度 ≤ 2 视口的行保持整行覆盖层与 `a.target`。**带命中范围** `#L<n>C<start>-<end>`：用 Range 求命中与 240 字符窗口的行矩形，画 `.source-target-line`（窗口蓝带，按 21px 行盒对齐，短行即 21px 整行）+ `.source-target-match`（命中黄底，21px 行盒，可跨折行），滚到首个命中行；带范围时不加 `a.target`（蓝带覆盖行号列）；非法/越界范围回退无范围行定位。分块源码由客户端按 `(n-1)/500` 定位到块、懒生成该块 gutter，再按同一规则画覆盖层并滚到命中/锚点；`hashchange` 重建唯一目标，越界/非数字 hash 清除目标与覆盖层；软换行/resize 重排后重算范围矩形与滚动位置。
 - **布局**：`#L<n>` 目标在小源码上由 `.gutter a[id]` 直接提供，普通行用 `scrollIntoView({block:"center"})` 居中；软换行后高度超过视口的高行改用 `block:"start"` 对齐到开始。分块源码由客户端按 `(n-1)/500` 定位到块、懒生成该块 gutter 并滚动到锚点；`hashchange` 重建唯一覆盖层，越界/非数字 hash 清除目标与覆盖层。
@@ -34,7 +34,7 @@ integration: tests/integration/source/view.mjs
 | 每轮空闲一块 | 多处块进入视口 | 每个空闲回调最多置 ready 一块；`worst=1` | 集成 |
 | 快速跳过 | 从首块跳到底部 | 中间块保持未高亮，滚回后再补齐 | 集成 |
 | Worker 成功 | 单块 >256K 字符 | 真实 Worker 高亮、hljs/span 存在、文本精确不变 | 集成 |
-| Worker 超时 | Worker 不回复 | 约 3000ms 后 `data-highlight-skipped=1`、纯文本保留 | 集成 |
+| Worker 静默不超时 | 注入不回复的 Worker，等待超过 3 秒 | 不设置 `data-highlight-skipped`、不写 `hljs`/span；`data-highlight-ready=1`、纯文本保留；无 3000ms 超时 | 集成 |
 | Worker 错误 | Worker 触发 onerror | 立即回落纯文本、无 hljs/span、文本保留 | 集成 |
 | Markdown 按行 | `emphasis.md` 代码块与 `_` 强调 | 实际 span 不含换行；对照整文件高亮会跨行 | 集成 |
 | 软换行阈值 | 4096/4097 字符、Unicode 字符计数 | 仅 4097 字符行触发；`é` 按字符而非字节 | 单元 |
@@ -52,7 +52,7 @@ integration: tests/integration/source/view.mjs
 
 - 夹具：[`tests/fixtures/source/view/SRC-02/README.md`](../../../../tests/fixtures/source/view/SRC-02/README.md)（`soft.rs`、`emphasis.md`；普通源码/超长行、大文件与分块/Worker/高行由测试在临时副本生成）。
 - 单元测试：[`tests/unit/source/view/src_02_chunked_source_worker_soft_wrap.rs`](../../../../tests/unit/source/view/src_02_chunked_source_worker_soft_wrap.rs)（`cargo test --test unit_source view::src_02`），覆盖阈值矩阵与 off-by-one、分块 markup 与软换行边界。
-- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定 `CHUNK_MARGIN = 1500`、`WORKER_TIMEOUT = 3000`、`MAX_HIGHLIGHT_CHARS = HIGHLIGHT_SKIP_CHARS`（共享 256K 阈值复用），校验 `content-visibility: auto` 与 `contain-intrinsic-*` 位于 `@supports` 块内、打印恢复 `visible`；分块/Worker 超时/软换行/目标行行为由本页集成覆盖（集成直接观测 3s 超时、content-visibility 启用路径、软换行无溢出与行对齐）。
+- 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定 `CHUNK_MARGIN = 1500`、`MAX_HIGHLIGHT_CHARS = HIGHLIGHT_SKIP_CHARS`（共享 256K 阈值复用），校验 `content-visibility: auto` 与 `contain-intrinsic-*` 位于 `@supports` 块内、打印恢复 `visible`；分块/Worker 静默等待与错误回落/软换行/目标行行为由本页集成覆盖（集成直接观测无 3s 超时、content-visibility 启用路径、软换行无溢出与行对齐）。
 - 集成测试：[`tests/integration/source/view.mjs`](../../../../tests/integration/source/view.mjs) 的 `SRC-02`（`node tests/run-feature.mjs SRC-02`），真实 Chrome 验证分块懒加载、逐空闲块高亮、快速跳过/补齐、真实 Worker 成功/超时/错误、Markdown 按行高亮、软换行 span 重开与 resize、行号对齐与 `#L` 定位。
 - 行目标范围/超高行降级（2027-01-01）：`_view-src02.mjs` 覆盖超高行直接 `#L` 降级（`a.target-start`、无整行覆盖层、背景 100% 21px）、超高行范围跳转（蓝带 ≤ 4 行、命中可见、无高 gutter 目标）、短行范围（21px 整行带 + 命中盒、无 gutter 目标）、包裹行范围（有界整行盒带、无整高 gutter 目标）、分块普通/超高行范围与降级、resize 后重排对齐；BRW-10/12 覆盖搜索内容行（行级 flat 行）的 href 与点击跳转：未超 `--max-preview` 精确跳转与范围高亮，超过 `--max-preview` 打开普通文件页不定位（`locate:false`，见 SRC-03），以及 flat 行窗口化与记录恢复。
 - 实现入口：[`src/server/source.rs`](../../../../src/server/source.rs)（`source_chunked`、`source_lines`、`CHUNKED_SOURCE_THRESHOLD`、`SOURCE_CHUNK_LINES`、`SOFT_WRAP_LINE_CHARS`）、[`web/src/islands/source.ts`](../../../../web/src/islands/source.ts)、[`web/src/islands/source-highlight.ts`](../../../../web/src/islands/source-highlight.ts)（`mountChunkedSource`、`ensureChunkGutter`、`goHash`、`lazyHighlightChunks`、`syncSourceLineTargets`）、[`web/src/islands/source-softwrap.ts`](../../../../web/src/islands/source-softwrap.ts)（重排后显式 `syncSourceLineTargets()` 同步，不再伪造 hashchange）、[`web/src/worker-highlight.ts`](../../../../web/src/worker-highlight.ts)、[`web/src/styles/base.css`](../../../../web/src/styles/base.css)、[`web/src/styles/shell.css`](../../../../web/src/styles/shell.css)。
@@ -65,7 +65,7 @@ integration: tests/integration/source/view.mjs
 - **超高行直接 `#L` 降级**：折行后高于 2 个视口的行，`#L<n>`（无范围）不整行高亮，只亮 21px 行号小条并滚到行首；带范围仍按 240 字符窗口 + 命中黄底滚到命中。命中在折行深处时左侧行号只在该物理行首行显示（不新增浮动标签）。
 - **软换行多一个尾行**：服务端每行末尾追加 `\n`，文件以换行结尾时 `.source-text-line` 数量比 gutter 锚点多 1（`soft.rs` 实测 8 个行包装 / 7 个锚点，最后一个包装为空行）；前 N 个锚点与行高度/位置一致，末尾无锚点的空行是当前实现边界。`#L` 覆盖层只跟随存在锚点的行。
 - **普通行居中偏移**：`scrollIntoView({block:"center"})` 与 `.gutter a[id] { scroll-margin-top: 74px }` 叠加后，实测目标行中心比卡片中心低约 40px；测试断言“目标可见且中心偏差 ≤90px”，高行顶端偏移约 74px。不要据此推断精确居中公式。
-- **Worker 检测阈值按字符数**：`MAX_HIGHLIGHT_CHARS = HIGHLIGHT_SKIP_CHARS`（`256 * 1024`）比较 `textContent.length`（UTF-16 码元），不是 UTF-8 字节；Worker 超时 3000ms、串行执行；超时/错误后只标记 `data-highlight-skipped="1"`，不会回退到主线程重试。
+- **Worker 检测阈值按字符数**：`MAX_HIGHLIGHT_CHARS = HIGHLIGHT_SKIP_CHARS`（`256 * 1024`）比较 `textContent.length`（UTF-16 码元），不是 UTF-8 字节；Worker 不设固定超时、串行执行；静默时保持等待，错误后只标记 `data-highlight-skipped="1"`，不会回退到主线程重试；离开/刷新页面会销毁 Worker，取消导出会中止当前 Worker 任务。
 - **测试注入 Worker**：超时/错误场景用页面初始化脚本替换 `window.Worker` 以稳定触发回落；成功场景使用真实 `hlworker.js`。这是对浏览器边界的探针，不修改生产实现。
 - **`content-visibility` 回退只做静态契约**：当前 Chromium 支持 `contain-intrinsic-*`，运行时只能验证启用路径；不支持长属性的浏览器回退由 `tests/check-source-contracts.mjs` 对 `@supports` 包裹的 authored CSS 块断言保证（脚本同时校验所有 `web/src/styles/*.css` 都被 `app.ts` 导入，规则会进入构建产物）。
 - **客户端内部实现不作为契约**：`source.ts`/`source-highlight.ts`/`source-softwrap.ts`/`worker-highlight.ts` 的内部函数名（如 `ensureChunkGutter`/`goHash`/`splitHighlightedLines`）、队列变量与 DOM 写入语句不再逐字断言；Worker 成功/超时/错误回落、懒高亮、软换行 span 重开与行定位均由集成行为覆盖，真实阈值/超时常量由脚本固定。

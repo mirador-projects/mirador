@@ -12,8 +12,11 @@
   `X-Frame-Options: DENY`、`Referrer-Policy: same-origin`。
 - 字段全集与排除项：无 `html_port`/`safe`/`trusted`/`security_level`/Trust 行/安全模式、
   无 `no_search`/`search_*`、无 `settings_port`/`port_tries`/`profile_name`、无全局格式化器路径与上传上限；
-  6 个折叠组初始收起；TLS 未配置时不渲染 `tls_clear`；TLS 两个 `.path-picker` 标题为
+  7 个折叠组（服务、内容与预览、导出、资源限制、连接与并发、TLS 与诊断、插件与能力）初始收起；TLS 未配置时不渲染 `tls_clear`；TLS 两个 `.path-picker` 标题为
   `TLS 证书`/`TLS 私钥`，路径态渲染输入框 +「上传文件」+ 移除动作。
+- 连接与并发分组：位于资源限制与 TLS 之间，摘要「连接数、读超时与重任务并发；修改后需保存并重启生效」，
+  子标题「连接保护」「重任务并发」；7 个字段标签不带括号范围、无 per-IP 字段/帮助；初始值为 `limits.rs`
+  实测默认常量（256 / 15 / 4 / 4 / 1 / 16 / 15）并与 baseline 一致（正数项 ≥1）；帮助「默认」为对应实测值。
 - 监听范围：三选一单选组 `host_choice`（`127.0.0.1`/`0.0.0.0`/`custom`）+ 条件显示的自定义地址输入
   （占位 `例如 192.168.1.20 或 localhost`、`aria-label="自定义监听地址"`）；预设选中时自定义输入 `hidden`；
   已存自定义 host 回显为 `custom` 选中 + 输入值；错误重渲染时自定义值实体编码、`custom` 保持选中；

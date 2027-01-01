@@ -34,6 +34,7 @@ import {
   renderStreaming,
   type FlatRow,
   type ResultsView,
+  type SearchFailure,
   type SearchNameItem,
   type SearchScope,
   type SearchShell,
@@ -52,6 +53,8 @@ interface SavedSearchBase {
   total: number;
   scrollTop: number;
   phase: ResultPhase;
+  /** Failure kind of a failed page (503 busy vs other), kept so reopened failures show the same copy. */
+  failure: SearchFailure;
 }
 
 /** Name-scope record: full hit items in arrival order. */
@@ -90,6 +93,8 @@ interface SearchSession {
   state: SessionState;
   /** Record phase: interrupted while streaming, done/failed once settled. */
   phase: ResultPhase | null;
+  /** Failure kind of the current failed page (503 busy vs other). */
+  failure: SearchFailure;
 }
 
 let active: SearchSession | null = null;
@@ -150,6 +155,7 @@ function cancelRequest(session: SearchSession): void {
   session.received = 0;
   session.state = 'empty';
   session.phase = null;
+  session.failure = 'generic';
   session.shell.results.style.minHeight = '';
 }
 
@@ -172,11 +178,15 @@ function closeSearch(session: SearchSession, restoreFocus: boolean): void {
   session.shell.overlay.remove();
 }
 
+/** Marks a search rejected with HTTP 503 (busy): shows the busy copy, not the generic failure. */
+class SearchBusyError extends Error {}
+
 /**
  * Run one NDJSON stream: read the body incrementally, parse one event per line
  * and append each hit immediately (the count grows as hits arrive). `done`
  * settles the list; an `error` event, a malformed line or a stream that ends
- * without `done` is a failure (received hits are kept). Aborts caused by a new
+ * without `done` is a failure (received hits are kept), and HTTP 503 before the
+ * stream is a busy failure (busy copy). Aborts caused by a new
  * explicit search/retry/close or clicking a result are silent.
  */
 async function runStream(session: SearchSession, query: string, seq: number): Promise<void> {
@@ -191,6 +201,7 @@ async function runStream(session: SearchSession, query: string, seq: number): Pr
       headers: { Accept: 'application/x-ndjson' },
       signal: controller.signal,
     });
+    if (response.status === 503) throw new SearchBusyError('search busy');
     if (!response.ok || response.body === null) throw new Error('search request failed');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -239,9 +250,9 @@ async function runStream(session: SearchSession, query: string, seq: number): Pr
     if (!finished) throw new Error('search stream ended without done');
     void reader.cancel().catch(() => undefined);
     settleSuccess(session, query);
-  } catch {
+  } catch (error) {
     if (controller.signal.aborted || isStale(session, seq, controller)) return;
-    settleFailure(session);
+    settleFailure(session, error instanceof SearchBusyError ? 'busy' : 'generic');
   }
 }
 
@@ -250,6 +261,7 @@ function settleSuccess(session: SearchSession, query: string): void {
   session.shell.results.style.minHeight = '';
   session.query = query;
   session.phase = 'done';
+  session.failure = 'generic';
   const view = session.view;
   if (session.received === 0) {
     // Only a stream that finished with zero hits shows the no-results copy;
@@ -263,22 +275,25 @@ function settleSuccess(session: SearchSession, query: string): void {
   if (view) finishStream(view, 'done', session.received);
 }
 
-function settleFailure(session: SearchSession): void {
+function settleFailure(session: SearchSession, failure: SearchFailure = 'generic'): void {
   session.controller = null;
   session.shell.results.style.minHeight = '';
   session.phase = 'failed';
+  session.failure = failure;
   const view = session.view;
   if (!view || session.received === 0) {
-    // Zero received hits: the whole-block failure state (with 重试).
+    // Zero received hits: the whole-block failure state (with 重试); HTTP 503
+    // uses the busy copy here too.
     releaseView(session);
     session.state = 'failed';
-    renderFailure(session.shell);
+    renderFailure(session.shell, failure);
     return;
   }
   // Partial failure: keep every received hit and the 已找到 N count; only the
-  // fixed bottom row switches to 搜索失败，请重试。+ 重试.
+  // fixed bottom row switches to the failure copy (搜索失败，请重试。 or the
+  // HTTP 503 busy copy 当前操作较多，请稍后重试。) + 重试.
   session.state = 'failed';
-  finishStream(view, 'failed', session.received);
+  finishStream(view, 'failed', session.received, failure);
 }
 
 /**
@@ -415,6 +430,7 @@ function snapshotResults(session: SearchSession): SavedSearch | null {
       total: rows.length,
       scrollTop: view ? view.body.scrollTop : 0,
       phase,
+      failure: session.failure,
     };
   }
   const items = view && view.scope === 'name'
@@ -428,6 +444,7 @@ function snapshotResults(session: SearchSession): SavedSearch | null {
     total: items.length,
     scrollTop: view ? view.body.scrollTop : 0,
     phase,
+    failure: session.failure,
   };
 }
 
@@ -468,20 +485,21 @@ function restoreSearch(session: SearchSession, saved: SavedSearch): void {
   session.query = saved.query;
   session.received = saved.total;
   session.phase = saved.phase;
+  session.failure = saved.failure;
   shell.results.style.minHeight = '';
   const count = saved.scope === 'content' ? saved.rows.length : saved.items.length;
   if (saved.total === 0 || count === 0) {
     session.view = null;
     shell.foot.hidden = true;
     shell.input.setAttribute('aria-expanded', 'false');
-    if (saved.phase === 'failed') renderFailure(shell);
+    if (saved.phase === 'failed') renderFailure(shell, saved.failure);
     else renderNoResults(shell, saved.scope);
     session.state = 'restored';
     return;
   }
   const view = saved.scope === 'content'
-    ? renderContentRestore(shell, saved.query, saved.rows, saved.total, saved.scrollTop, saved.phase)
-    : renderNameRestore(shell, saved.query, saved.items, saved.scrollTop, saved.phase);
+    ? renderContentRestore(shell, saved.query, saved.rows, saved.total, saved.scrollTop, saved.phase, saved.failure)
+    : renderNameRestore(shell, saved.query, saved.items, saved.scrollTop, saved.phase, saved.failure);
   session.view = view;
   shell.foot.hidden = false;
   shell.input.setAttribute('aria-expanded', 'true');
@@ -518,6 +536,7 @@ function openSearch(): void {
     received: 0,
     state: 'empty',
     phase: null,
+    failure: 'generic',
   };
   session.handle = openModal({
     id: 'global-search',

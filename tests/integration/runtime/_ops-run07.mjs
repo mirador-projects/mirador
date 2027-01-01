@@ -36,6 +36,7 @@ import {
   nonLoopbackIPv4s,
   releaseFlock,
   readRecords,
+  spawnCli,
   startRun,
   stat,
   stopChild,
@@ -476,7 +477,7 @@ export const feature = {
         await lanServer.stop();
       }
 
-      // --- failure: an existing settings process that will not exit ---
+      // --- waiting: an existing settings process keeps its lock, then exits ---
       const blockedConfig = join(temp, 'config-blocked');
       const blockedServer = await startServer({
         root: ctx.fixtureRoot,
@@ -491,20 +492,41 @@ export const feature = {
         await writeFile(fakeSettingsLock, '');
         const holder = await holdFlock(fakeSettingsLock);
         try {
-          const blockedLink = runCli(binary, ['settings-link', 'blocked'], { MIRADOR_CONFIG_DIR: blockedConfig });
-          t.eq('settings-link fails when the old settings process does not exit', blockedLink.status, 1);
-          t.includes(
-            'settings-link reports the old settings process timeout',
-            blockedLink.stderr,
-            '旧设置页进程未能及时退出',
+          const blockedLink = spawnCli(binary, ['settings-link', 'blocked'], { configDir: blockedConfig });
+          let exited = null;
+          blockedLink.child.once('exit', (code, signal) => {
+            exited = { code, signal };
+          });
+          await sleep(350);
+          t.eq(
+            'settings-link keeps waiting while the old settings process holds its lock',
+            [exited, existsSync(linkFileForUnit(blockedConfig, 'blocked'))],
+            [null, false],
+          );
+          await releaseFlock(holder);
+          const finished = await waitFor(() => exited, { timeout: 8000 });
+          t.eq(
+            'settings-link succeeds once the old settings process exits',
+            [Boolean(finished), finished?.code],
+            [true, 0],
           );
           t.eq(
-            'timed-out linked unit stays without a settings link',
-            existsSync(linkFileForUnit(blockedConfig, 'blocked')),
+            'waiting settings-link reports no timeout copy',
+            blockedLink.err().includes('旧设置页进程未能及时退出'),
             false,
           );
+          t.eq(
+            'linked unit gets a settings link after the old process exits',
+            existsSync(linkFileForUnit(blockedConfig, 'blocked')),
+            true,
+          );
+          await writeFile(settingsStopPath(blockedConfig, settingsUnitKey('blocked')), '').catch(() => {});
+          await waitFor(
+            async () => !existsSync(settingsProcessLockPath(blockedConfig, settingsUnitKey('blocked'))),
+            { timeout: 5000 },
+          );
         } finally {
-          await releaseFlock(holder);
+          await releaseFlock(holder).catch(() => {});
         }
       } finally {
         await blockedServer.stop();

@@ -11,7 +11,7 @@ integration: tests/integration/plugins/host.mjs
 
 系统格式化器是一个固定白名单：`SYSTEM_TOOLS` 共 10 个 provider 规格、9 个可执行 command——`biome`（web/docs/config，含 `js/mjs/cjs/jsx/ts/tsx/css/scss/md/markdown/yaml/yml/graphql/gql`）、`biome-json`（同一 `biome` 可执行，`json/jsonc` 且追加 `--expand=always`）、`rustfmt`（`rs`；`--emit stdout --edition 2024`，失败后回退 2021）、`gofmt`（`go`）、`ruff`（`py`）、`clang-format`（`c/h/cc/cpp/cxx/hpp/hh/java/cs/proto`）、`shfmt`（`sh/bash`）、`fish_indent`（`fish`）、`stylua`（`lua`）、`tombi`（`toml`，注入 `TOMBI_OFFLINE=true`）。`formatter_tool_commands()` 按首次出现顺序输出 9 个 command 及标签；`is_supported_system_tool` 只接受这 9 个精确 command。
 
-每个 command 组成一个 `format-system-<command>` 外部插件记录（即使缺失也保留为 `Unavailable`）。程序解析顺序：`plugins.toml` 的 `[formatter_paths]`（必须是绝对路径且为可执行普通文件）→ PATH 逐目录探测（Unix 要求可执行位）→ 无则缺失。`missing_system_tools` 按 command 顺序列出缺失项。每个 system provider 优先级 300，`timeout_ms=5000`，`effective_path` 为最终解析到的程序路径。
+每个 command 组成一个 `format-system-<command>` 外部插件记录（即使缺失也保留为 `Unavailable`）。程序解析顺序：`plugins.toml` 的 `[formatter_paths]`（必须是绝对路径且为可执行普通文件）→ PATH 逐目录探测（Unix 要求可执行位）→ 无则缺失。`missing_system_tools` 按 command 顺序列出缺失项。每个 system provider 优先级 300，超时由 `system_formatter_timeout_ms(content)` 动态计算（8 秒起、每 256KiB 加 2 秒、封顶 30 秒），不带 manifest 固定 `timeout_ms`；`effective_path` 为最终解析到的程序路径。
 
 外部 manifest 来自 `plugin_dirs()`：可执行文件同级 `plugins/`，随后配置目录 `plugins/`，去重保序。每个目录内只读取扩展名为 `.toml`（大小写不敏感）的普通文件，并按路径排序；跳过其他文件与读不到内容的文件。校验与规范化：
 
