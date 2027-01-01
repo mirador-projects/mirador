@@ -1,5 +1,5 @@
 use axum::http::StatusCode;
-use mirador::limits::Limits;
+use mirador::test_support::limits::Limits;
 
 use super::harness::{FormData, Harness, Options, generate_cert};
 
@@ -645,13 +645,14 @@ async fn plugin_switches_removal_preservation_and_core_skip() {
     );
 
     // Without plugins_form the snapshot's plugin overrides are preserved.
-    h.runtime
-        .snapshot
-        .lock()
-        .unwrap()
-        .effective
-        .plugins
-        .insert("format-prettier".to_string(), false);
+    {
+        let mut snapshot = h.runtime.snapshot().lock().unwrap();
+        let mut effective = snapshot.effective().clone();
+        effective
+            .plugins
+            .insert("format-prettier".to_string(), false);
+        snapshot.set_effective(effective);
+    }
     let mut form = h.valid_form();
     form.remove("plugins_form");
     let reply = h.post(&cookie, &form, true, &[]).await;

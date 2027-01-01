@@ -166,14 +166,16 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
           return {
             provider: source?.dataset.formatProvider || '',
             engine: source?.dataset.formatEngine || '',
+            family: source?.dataset.formatFamily || '',
             candidates: Array.from(JSON.parse(source?.dataset.formatCandidates || '[]')).map((item) => item.provider),
+            candidateFamilies: Array.from(JSON.parse(source?.dataset.formatCandidates || '[]')).map((item) => item.family),
             button: !!button,
             label: button?.querySelector('span:not(.icon)')?.textContent || '',
             sourceLines: Number(source?.dataset.sourceLines || 0),
             originalChunks: document.querySelectorAll('.source-wrap:not(.source-format-view) .source-chunk').length,
           };
         })()`);
-        t.eq('large source page exposes system-rustfmt', [entry.provider, entry.engine, entry.candidates], ['system-rustfmt', 'system', ['system-rustfmt']]);
+        t.eq('large source page exposes system-rustfmt with rust family', [entry.provider, entry.engine, entry.family, entry.candidates, entry.candidateFamilies], ['system-rustfmt', 'system', 'rust', ['system-rustfmt'], ['rust']]);
         t.eq('large source page renders the format button', [entry.button, entry.label], [true, '格式化']);
         t.eq(
           'large original source page is chunked as well',
@@ -224,7 +226,23 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
             rows: chunks.slice(0, 3).map((chunk) => chunk.dataset.rows),
             lastStart: chunks[chunks.length - 1]?.dataset.start,
             lastRows: chunks[chunks.length - 1]?.dataset.rows,
-            firstGutter: chunks[0].querySelector('.gutter')?.textContent || '',
+            firstGutterAnchors: chunks[0].querySelectorAll('.gutter a[id^="L"]').length,
+            firstAnchor: (() => {
+              const anchor = chunks[0].querySelector('.gutter a[id]');
+              return anchor ? [anchor.id, anchor.textContent, anchor.getAttribute('href')] : null;
+            })(),
+            firstChunkLastAnchor: (() => {
+              const list = chunks[0].querySelectorAll('.gutter a[id]');
+              const anchor = list[list.length - 1];
+              return anchor ? [anchor.id, anchor.textContent] : null;
+            })(),
+            firstAnchorGlobal: view.querySelector('.gutter a[id]')?.id || '',
+            lastAnchorGlobal: (() => {
+              const list = view.querySelectorAll('.gutter a[id]');
+              const anchor = list[list.length - 1];
+              return anchor ? [anchor.id, anchor.textContent] : null;
+            })(),
+            gutterReady: Array.from(view.querySelectorAll('.source-chunk')).every((chunk) => chunk.dataset.gutterReady === '1'),
             fullText,
             chars: fullText.length,
             lines: fullText.split('\\n').length,
@@ -252,8 +270,9 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
             String(formattedLines.length - (expectedChunks - 1) * LARGE_RESULT_CHUNK_LINES),
           ],
         );
-        t.eq('first formatted chunk gutter lists 500 line numbers', [largeInfo.firstGutter.split('\n').length, largeInfo.firstGutter.startsWith('1\n2\n3\n')], [500, true]);
-        t.eq('formatted chunked view has no anchor ids (known boundary)', largeInfo.anchors, 0);
+        t.eq('first formatted chunk gutter anchors 500 line numbers', [largeInfo.firstGutterAnchors, largeInfo.firstAnchor, largeInfo.firstChunkLastAnchor], [500, ['L1', '1', '#L1'], ['L500', '500']]);
+        t.eq('formatted view pre-generates an anchor for every formatted line', [largeInfo.anchors, largeInfo.firstAnchorGlobal, largeInfo.lastAnchorGlobal], [formattedLines.length, 'L1', [`L${formattedLines.length}`, String(formattedLines.length)]]);
+        t.eq('formatted chunk gutters are marked ready', largeInfo.gutterReady, true);
         t.eq('real formatted DOM exceeds 256 KiB and 5000 lines', [largeInfo.chars > LARGE_RESULT_MIN_CHARS, largeInfo.lines > LARGE_RESULT_MIN_LINES], [true, true]);
         t.eq('real formatted DOM matches the /_format rustfmt result completely', largeInfo.fullText, formattedBody);
         t.eq('real formatted DOM ends with the unique marker', largeInfo.fullText.endsWith(`\n// ${LARGE_FORMAT_MARKER}`), true);
@@ -297,6 +316,18 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
         );
         t.eq('large formatted view refreshes the minimap', await page.waitFor(`(document.querySelector('.minimap canvas')?.toDataURL() || '') !== ${JSON.stringify(beforeMini)}`, 5000), true);
 
+        // Large formatted view resolves #L hashes through its pre-built anchors.
+        await page.evaluate("location.hash = '#L2700'");
+        t.eq('large formatted view resolves a #L hash to its target anchor', await page.waitFor("document.querySelector('.source-format-view .gutter a.target')?.id === 'L2700'", 4000), true);
+        t.eq('large formatted view draws the target line overlay', await page.waitFor("document.querySelector('.source-format-view .source-target-line') !== null", 4000), true);
+        const targetInfo = await page.evaluate(`(() => ({
+          hash: window.location.hash,
+          target: document.querySelector('.source-format-view .gutter a.target')?.id || '',
+          overlayChunk: document.querySelector('.source-format-view .source-target-line')?.closest('.source-chunk')?.dataset.start || '',
+          originalTargets: document.querySelectorAll('.source-wrap:not(.source-format-view) .gutter a.target').length,
+        }))()`);
+        t.eq('large formatted target lands in the 2700 chunk', [targetInfo.hash, targetInfo.target, targetInfo.overlayChunk, targetInfo.originalTargets], ['#L2700', 'L2700', '2501', 0]);
+
         await clickFormat(page);
         t.eq(
           'large formatted view toggles back to the original source',
@@ -315,9 +346,12 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
             label: button?.querySelector('span:not(.icon)')?.textContent || '',
             pressed: button?.getAttribute('aria-pressed') || '',
             events: window.__formatEvents,
+            target: original.querySelector('.gutter a.target')?.id || '',
+            overlay: !!original.querySelector('.source-target-line'),
           };
         })()`);
         t.eq('toggling off clears formatted mode and restores the button', [restored.formatted, restored.label, restored.pressed, restored.events], ['', '格式化', 'false', 2]);
+        t.eq('hash target returns to the original large source', [restored.target, restored.overlay], ['L2700', true]);
         t.eq(
           'toggling off restores the original large source',
           [

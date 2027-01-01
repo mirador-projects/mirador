@@ -41,15 +41,15 @@ integration: tests/integration/security/http.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/security/http/SEC-11/README.md`](../../../../tests/fixtures/security/http/SEC-11/README.md)。
-- 单元：`tests/unit_security.rs::http::sec_11_connection_and_task_limits`（配置范围：正数项下限 1/队列与等待 0 合法/唯一上限 u32 最大值/无 per-IP 字段）；另有 Rust 模块内单元测试随 `cargo test --lib` 运行：`src/server/connections.rs`（连接计数/上限拒绝/空闲与半截请求头超时/活跃慢请求与慢响应不受读超时影响/优雅关闭/TLS 计数）、`src/server/tls.rs`（TLS 握手中计数与 308 名额释放）、`src/server/admission.rs`（三类独立硬上限/共用队列/等待超时/断线释放/运行中任务不被打断）、`src/archive/flight.rs`（缓存快路径/同包单飞成功与失败共享/等待者不占解压名额/发起方断开继续缓存/排队接管）。
+- 单元：`tests/unit_security.rs::http::sec_11_connection_and_task_limits`（配置范围：正数项下限 1/队列与等待 0 合法/唯一上限 u32 最大值/无 per-IP 字段）；另有 Rust 模块内单元测试随 `cargo test --lib --locked --features test-support` 运行：`src/http/connections.rs`（连接计数/上限拒绝/空闲与半截请求头超时/活跃慢请求与慢响应不受读超时影响/优雅关闭/TLS 计数）、`src/http/tls.rs`（TLS 握手中计数与 308 名额释放）、`src/core/admission.rs`（三类独立硬上限/共用队列/等待超时/断线释放/运行中任务不被打断）、`src/domain/archive/flight.rs`（缓存快路径/同包单飞成功与失败共享/等待者不占解压名额/发起方断开继续缓存/排队接管）。
 - 集成：`tests/integration/security/http.mjs` 的 `SEC-11`（真实二进制、真实原始 socket 与真实临时压缩包/搜索/打包数据）：最大连接数拒绝与释放、连接读超时关闭空闲/慢请求头但不切断活跃慢下载、文件夹打包并发 1/队列 0 + 搜索并发 1/队列 0 的 503+Retry-After 2+JSON 文案、归档解压并发 1/队列 0 的 503 HTML 忙页标题/正文/建议与 `X-Mirador-Page` 结构化 503 信封。归档解锁 JSON 503 分流与归档内部 prepare 阶段 503 转打包 JSON 由实现与手工验证覆盖。
-- 实现入口：`src/server/connections.rs`、`src/server/tls.rs`、`src/server/admission.rs`、`src/archive/flight.rs`、`src/server/boot.rs`、`src/server.rs`、`src/server/state.rs`、`src/server/search.rs`、`src/server/archive_walk.rs`、`src/archive.rs`、`src/server/archive_unlock.rs`、`src/server/dirzip.rs`、`src/server/export_route.rs`、`src/server/page/error.rs`、`src/server/routing.rs`；设置字段见 `src/limits.rs`、`src/server/settings_ui/**`、`src/server/settings_help.rs`。
+- 实现入口：`src/http/connections.rs`、`src/http/tls.rs`、`src/core/admission.rs`、`src/domain/archive/flight.rs`、`src/composition/boot.rs`、`src/http/routing.rs`、`src/http/state.rs`、`src/http/search/mod.rs`、`src/http/archive_walk.rs`、`src/domain/archive/mod.rs`、`src/http/archive_unlock.rs`、`src/http/dirzip.rs`、`src/http/export_route.rs`、`src/http/page/error.rs`、`src/http/routing.rs`；设置字段见 `src/core/limits.rs`、`src/http/settings_ui/**`、`src/http/settings_help.rs`。
 
-## 已知边界
+## 行为边界
 
 - 不做按 IP/用户/客户端公平限制：单个客户端可以占满全局连接、并发和排队名额；其他客户端会排队或被拒。
 - 不做热更新：所有限制保存并重启后生效；重启会中断在途请求与下载。
 - 连接读超时只约束请求头与空闲等待；不限制请求体读取、响应写入或慢下载；慢下载/慢上传由全局连接上限约束。
-- 导航建树暂不单独限并发；若最低配置压测发现大目录导航拖累查看，再单独设计。
+- 导航建树不单独限并发：沿用每请求构建与取消检查（SEC-08/BRW-10），大目录并发由全局连接上限与请求取消中止约束（行为边界）。
 - 设置进程本身不受这些限制；每个运行单元独立计数，多实例不共享限额。
 - 默认值是 2C/2G 最低支持配置的实测结论（256 / 15 秒 / 4 / 4 / 1 / 16 / 15 秒），只对约定数据集与该配置负责，不承诺更高配置或其他数据量；范围仅下限（功能）与存储上限；最低支持配置与默认值以实测为准（见 `docs/testing/README.md`）。

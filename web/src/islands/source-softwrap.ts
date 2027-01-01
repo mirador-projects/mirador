@@ -7,6 +7,7 @@
  */
 import type { IslandCleanup } from "../types";
 import { syncSourceLineTargets } from "./source-highlight";
+import { DOM_SELECTORS } from '../contracts/dom';
 
 const SOFT_WRAP_VOID_TAGS = new Set([
   "area",
@@ -70,6 +71,11 @@ function splitHighlightedLines(html: string): string[] {
     }
   }
   lines.push(current);
+  // The server terminates every rendered line with a newline, including the
+  // last one; that terminator produces a trailing empty segment, not an extra
+  // line. Gutter anchors exist only for physical lines, so drop it to keep one
+  // wrapper per anchor.
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
   return lines;
 }
 
@@ -80,17 +86,20 @@ function wrapSoftCode(code: HTMLElement): void {
   ) {
     return;
   }
-  const lines = splitHighlightedLines(code.innerHTML);
-  code.innerHTML = lines
-    .map((line) => `<span class="source-text-line">${line}</span>`)
-    .join("\n");
+  const html = code.innerHTML;
+  const lines = splitHighlightedLines(html);
+  // Keep the original trailing newline as a bare text node so textContent stays
+  // byte-identical to the source while block wrappers still match the anchors.
+  code.innerHTML =
+    lines.map((line) => `<span class="source-text-line">${line}</span>`).join("\n") +
+    (html.endsWith("\n") ? "\n" : "");
 }
 
 /** Give each gutter anchor the real height of its (possibly wrapped) line. */
 function syncSoftGutter(code: HTMLElement): boolean {
   if (!code.getClientRects().length) return false;
-  const host = code.closest<HTMLElement>(".source, .source-chunk");
-  const gutter = host?.querySelector<HTMLElement>(".gutter");
+  const host = code.closest<HTMLElement>(DOM_SELECTORS.sourceOrChunk);
+  const gutter = host?.querySelector<HTMLElement>(DOM_SELECTORS.gutter);
   if (!host || !gutter) return false;
   const anchors = Array.from(gutter.querySelectorAll<HTMLElement>("a"));
   const lines = Array.from(code.children).filter(
@@ -122,7 +131,7 @@ export function initSoftWrap(source: HTMLElement): IslandCleanup {
     if (disposed || !source.isConnected || source.hidden) return;
     let changed = false;
     source
-      .querySelectorAll<HTMLElement>(".source .code code, .source-chunk .code code")
+      .querySelectorAll<HTMLElement>(DOM_SELECTORS.sourceAnyCode)
       .forEach((code) => {
         wrapSoftCode(code);
         if (syncSoftGutter(code)) changed = true;

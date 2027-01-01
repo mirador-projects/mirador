@@ -95,6 +95,8 @@ export const set06 = {
             providerBlock: document.body.innerText.includes('插件提供者') || Boolean(document.querySelector('.plugin-provider-list')),
             dialogPresent: Boolean(document.getElementById('settings-confirm-dialog')),
             dialogTitle: document.getElementById('settings-confirm-title')?.textContent,
+            metadata: JSON.parse(document.getElementById('settings-field-metadata')?.value || '{}'),
+            sizePairInputs: [...document.querySelectorAll('#global-settings-form [name$="_value"]')].map((el) => el.name.replace(/_value$/, '')).sort(),
           };
         })()`);
         t.eq('global form posts multipart to /settings', [structure.formAction, structure.formEnctype], ['/settings?__mirador=settings', 'multipart/form-data']);
@@ -103,6 +105,12 @@ export const set06 = {
         t.eq('copy buttons target existing elements with labels', structure.copyButtons.every((button) => button.exists && button.label?.startsWith('复制')), true);
         t.includes('path card names the tools directory', structure.pathIds[1], join(configDir, 'tools'));
         t.eq('path card has no Trust row', [structure.hasTrustCopy, structure.trustText, structure.hasTrustUi], [false, false, false]);
+        const meta = structure.metadata || {};
+        t.eq('global page embeds the settings field metadata manifest', [meta.version, meta.platform], [1, process.platform === 'win32' ? 'windows' : 'unix']);
+        t.eq('global metadata marks the upload limit pair', ['kind', 'sizePair', 'messageStyle', 'storedKey'].map((key) => meta.fields?.format_max_upload_bytes?.[key]), ['size', true, 'size', null]);
+        t.eq('global metadata keeps formatter path pattern rules', [meta.patterns?.['formatter_path_*']?.validation, meta.patterns?.['formatter_path_*']?.messageStyle], ['absolute_path', 'formatter_path']);
+        t.eq('global metadata marks all nine size pairs (including the global upload limit)', Object.entries(meta.fields || {}).filter(([, field]) => field.sizePair).map(([name]) => name).sort(), ['archive_cache_bytes', 'archive_max_bytes', 'archive_max_entry_bytes', 'archive_max_extracted_bytes', 'export_max_bytes', 'folder_zip_max_bytes', 'format_max_output_bytes', 'format_max_upload_bytes', 'max_preview']);
+        t.eq('global form renders only the global upload size pair', structure.sizePairInputs, ['format_max_upload_bytes']);
         t.eq('nine formatter path pickers with file inputs', structure.formatterNames, [
           'formatter_path_biome', 'formatter_path_rustfmt', 'formatter_path_gofmt', 'formatter_path_ruff',
           'formatter_path_clang-format', 'formatter_path_shfmt', 'formatter_path_fish_indent',
@@ -396,12 +404,15 @@ export const set06 = {
       const stalePlugins = await postJson(current.clean, current.cookie, { ...current.values, action: 'save', plugins_revision: oldValues.plugins_revision, formatter_path_biome: '/tmp/stale-plugins' });
       t.eq('stale plugins revision answers 409', [stalePlugins.status, stalePlugins.body.error.includes('插件配置已被其他实例修改')], [409, true]);
       t.eq('stale global saves leave configs unchanged', await readFile(join(configDir, 'plugins.toml'), 'utf8') === beforeStale, true);
+      const toolsAfterStale = await readdir(join(configDir, 'tools')).catch(() => []);
 
+      const toolsBeforeRejected = (await readdir(join(configDir, 'tools')).catch(() => [])).sort();
       const uploadTooBig = await postJson(current.clean, current.cookie, {
         ...current.values, action: 'save', format_max_upload_bytes_value: '16', format_max_upload_bytes_unit: 'B',
       }, { files: [{ name: 'formatter_file_biome', filename: 'biome', bytes: `#!/bin/sh\n${'#'.repeat(64)}\n` }] });
       t.eq('oversized tool upload answers 413 with the limit field', [uploadTooBig.status, uploadTooBig.body.error, uploadTooBig.body.field], [413, '可执行文件超过上传上限（16 字节）', 'format_max_upload_bytes_value']);
-      t.eq('rejected upload writes no tool file', JSON.stringify(await readdir(join(configDir, 'tools')).catch(() => [])) === JSON.stringify(toolsBefore), true);
+      const toolsAfterRejected = (await readdir(join(configDir, 'tools')).catch(() => [])).sort();
+      t.eq('rejected upload writes no tool file', JSON.stringify(toolsAfterRejected) === JSON.stringify(toolsBeforeRejected), true, JSON.stringify({ toolsBeforeRejected, toolsAfterRejected }));
 
       const toolScript = formatterScript('biome', `printf '{"ok":true}'\n# ${Date.now()}`);
       const uploadOk = await postJson(current.clean, current.cookie, {
@@ -439,11 +450,13 @@ export const set06 = {
         files: [{ name: 'formatter_file_biome', filename: 'biome', bytes: echoBytes }],
       });
       t.eq('current saved path + file treats the path as echo and uploads', [echoSave.status, echoSave.body.uploaded], [200, { formatter_path_biome: echoTool }]);
-      t.eq('echo replacement writes the new tool and keeps the previous one', [
+      t.eq('echo replacement writes the new tool and reclaims the previous one', [
         await readFile(echoTool, 'utf8'),
         (await readFile(join(configDir, 'plugins.toml'), 'utf8')).includes(`biome = ${JSON.stringify(echoTool)}`),
         toolsBeforeDual.includes(`biome-${toolDigest(toolScript)}`),
-      ], [echoBytes, true, true]);
+        (await readdir(join(configDir, 'tools'))).includes(`biome-${toolDigest(echoBytes)}`),
+        (await readdir(join(configDir, 'tools'))).includes(`biome-${toolDigest(toolScript)}`),
+      ], [echoBytes, true, true, true, false]);
 
       current = await fresh();
       const toolsBeforeStaleUpload = await readdir(join(configDir, 'tools')).catch(() => []);

@@ -10,17 +10,15 @@ import https from 'node:https';
 import { sleep } from '../../support/harness.mjs';
 import { nonLoopbackIPv4s } from '../../support/harness/http.mjs';
 import {
-  parseArrayTableSection,
+  instanceRowToRecord,
   parseRootBlocks,
   parseTomlFlat,
-  parseTomlValue,
-  runtimeDir,
-  runtimeRecordPath,
+  readInstancesJson,
 } from '../../support/runtime-contract.mjs';
 
 export { sleep };
 export { nonLoopbackIPv4s };
-export { parseTomlFlat, parseTomlValue };
+export { parseTomlFlat };
 
 export function runCli(binary, args, env = {}) {
   return spawnSync(binary, args, {
@@ -83,49 +81,25 @@ export async function waitFor(probe, { timeout = 8000, interval = 50 } = {}) {
   return null;
 }
 
-export { parseRootBlocks, parseArrayTableSection } from '../../support/runtime-contract.mjs';
+export { parseRootBlocks } from '../../support/runtime-contract.mjs';
 
-export async function readRecords(configDir) {
-  let names = [];
-  try {
-    names = (await readdir(runtimeDir(configDir))).filter(
-      (name) => name.endsWith('.toml') && !name.endsWith('.link.toml') && !name.endsWith('.restart.toml'),
-    );
-  } catch {
-    return [];
-  }
-  const records = [];
-  for (const name of names) {
-    try {
-      const text = await readFile(join(runtimeDir(configDir), name), 'utf8');
-      const record = parseTomlFlat(text);
-      if (record.code) {
-        const roots = parseRootBlocks(text);
-        record.roots = roots;
-        record.effectiveRoots = parseArrayTableSection(text, 'effective.roots');
-        record.root = roots.length === 1 ? roots[0].path : null;
-        record.__file = name;
-        record.__text = text;
-        records.push(record);
-      }
-    } catch { /* raced with cleanup */ }
-  }
-  return records;
+/**
+ * Live instance rows from the public `mirador instances --json` protocol.
+ * Runtime scenarios assert these public fields and observable behavior; they
+ * never read the private `run/<code>.toml` records.
+ */
+export async function readInstanceRows(configDir, { binary } = {}) {
+  return readInstancesJson({ configDir, ...(binary ? { binary } : {}) });
 }
 
-export async function readRecord(configDir, code) {
-  try {
-    const text = await readFile(runtimeRecordPath(configDir, code), 'utf8');
-    const record = parseTomlFlat(text);
-    const roots = parseRootBlocks(text);
-    record.roots = roots;
-    record.effectiveRoots = parseArrayTableSection(text, 'effective.roots');
-    record.root = roots.length === 1 ? roots[0].path : null;
-    record.__text = text;
-    return record;
-  } catch {
-    return null;
-  }
+/** Live runtime records converted from the `mirador instances --json` rows. */
+export async function readRecords(configDir, { binary } = {}) {
+  return (await readInstanceRows(configDir, { binary })).map(instanceRowToRecord);
+}
+
+export async function readRecord(configDir, code, { binary } = {}) {
+  const records = await readRecords(configDir, { binary });
+  return records.find((record) => record.code === code) || null;
 }
 
 export async function readSettings(configDir, unit) {

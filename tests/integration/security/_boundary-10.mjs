@@ -110,11 +110,32 @@ export async function runSec10(t, ctx) {
     }
     const bypass = bypassSet.split(';')[0];
     t.eq('SEC-10 bypass token is 16 hex chars', /^mirador_shell_bypass=[0-9a-f]{16}$/.test(bypass), true);
+    const strictNav = { accept: 'text/html', 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
     const bypassed = await rawRequest(server.port, '/', {
-      headers: { accept: 'text/html', cookie: bypass, 'sec-fetch-site': 'same-origin' },
+      headers: { ...strictNav, cookie: bypass },
     });
     t.eq('SEC-10 bypass cookie yields the selection document', [bypassed.status, bypassed.text.includes('data-page="roots"')], [200, true]);
     t.includes('SEC-10 bypass cookie is cleared after the document', bypassed.headers['set-cookie'] || '', 'Max-Age=0');
+
+    // Strict top-level navigation enters the shell; missing dest and prefetch/
+    // prerender/iframe hints stay direct and never consume the bypass cookie.
+    const rootHomeUrl = prefix('文档');
+    const shelled = await rawRequest(server.port, rootHomeUrl, { headers: strictNav });
+    t.eq('SEC-10 strict top-level navigation enters the shell', shelled.status, 200);
+    t.includes('SEC-10 shelled root page carries the app shell', shelled.text, 'data-app-shell');
+    const noDest = { ...strictNav };
+    delete noDest['sec-fetch-dest'];
+    for (const [label, headers] of [
+      ['missing dest', noDest],
+      ['prefetch', { ...strictNav, 'sec-purpose': 'prefetch' }],
+      ['prerender', { ...strictNav, purpose: 'prerender' }],
+      ['iframe', { ...strictNav, 'sec-fetch-dest': 'iframe' }],
+    ]) {
+      const direct = await rawRequest(server.port, rootHomeUrl, { headers, fetchDefaults: false });
+      t.eq('SEC-10 ' + label + ' stays direct', [direct.status, direct.text.includes('data-app-shell')], [200, false]);
+      const notConsumed = await rawRequest(server.port, '/', { headers: { ...headers, cookie: bypass }, fetchDefaults: false });
+      t.eq('SEC-10 ' + label + ' does not consume the bypass cookie', notConsumed.headers['set-cookie'] || '', '');
+    }
 
     // ---------- Root routes, encoding and unknown roots ----------
     for (const [path, location] of [

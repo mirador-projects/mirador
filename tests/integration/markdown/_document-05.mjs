@@ -135,7 +135,7 @@ export async function runMd05(t, ctx) {
         };
       })()`);
       t.eq('MD-05 TOC target lands below the sticky island head', tocOffset.relTop >= tocOffset.headHeight - 2, true, JSON.stringify(tocOffset));
-      t.eq('MD-05 TOC click does not write a location hash', await page.evaluate(`location.hash`), '');
+      t.eq('MD-05 TOC click writes the heading hash', await page.evaluate(`location.hash`), '#section-b');
       await page.evaluate(`(() => {
         const card = document.querySelector('.content-card');
         const target = document.getElementById('section-c');

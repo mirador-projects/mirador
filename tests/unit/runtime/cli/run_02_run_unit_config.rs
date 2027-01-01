@@ -2,12 +2,12 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 #[cfg(unix)]
-use mirador::instance::RuntimeContext;
-use mirador::instance::{InstanceLocation, location_for_run_unit};
-use mirador::roots::RootMap;
+use mirador::test_support::instance::RuntimeContext;
+use mirador::test_support::instance::{InstanceLocation, location_for_run_unit};
+use mirador::test_support::roots::RootMap;
 #[cfg(unix)]
-use mirador::roots::RootSet;
-use mirador::settings::{
+use mirador::test_support::roots::RootSet;
+use mirador::test_support::settings::{
     EffectiveSettings, StoredSettings, apply_stored, effective_from_stored, explicit_flags,
     load_stored_from, save_stored_to,
 };
@@ -80,13 +80,26 @@ fn run_unit_names_trim_and_map_to_instances_directory() {
         "COM10",
         "LPT0",
         "LPT10",
-        "CON.txt",
         sixty_four.as_str(),
     ] {
         assert!(
             location_for_run_unit(base, valid).is_ok(),
             "expected {valid:?} to be accepted"
         );
+    }
+    // Windows device names are reserved with any extension form.
+    for reserved in [
+        "CON.txt",
+        "con.md",
+        "Prn.tar.gz",
+        "COM1.log",
+        "LPT9.txt",
+        "NUL",
+    ] {
+        let error = location_for_run_unit(base, reserved)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("不能使用系统保留名"), "{reserved}: {error}");
     }
 
     let empty = location_for_run_unit(base, "   ").unwrap_err().to_string();
@@ -283,7 +296,7 @@ fn apply_stored_fills_missing_flags_and_explicit_cli_wins() {
     let empty_args: Vec<String> = Vec::new();
     let mut cli = parse_cli(&[]);
     let explicit = explicit_flags(&empty_args);
-    apply_stored(&mut cli, &stored, &explicit);
+    apply_stored(&mut cli, &stored, &explicit).unwrap();
     assert_eq!(cli.host, "0.0.0.0");
     assert_eq!(cli.port, 9100);
     assert!(
@@ -323,7 +336,7 @@ fn apply_stored_fills_missing_flags_and_explicit_cli_wins() {
     // A single `--flag=value` explicitly overrides only that field.
     let mut cli = parse_cli(&["--port=9200"]);
     let explicit = explicit_flags(&raw_args(&["--port=9200"]));
-    apply_stored(&mut cli, &stored, &explicit);
+    apply_stored(&mut cli, &stored, &explicit).unwrap();
     assert_eq!(cli.port, 9200);
     assert_eq!(cli.host, "0.0.0.0");
     assert_eq!(cli.max_preview, "1K");
@@ -370,7 +383,7 @@ fn apply_stored_fills_missing_flags_and_explicit_cli_wins() {
     ];
     let mut cli = parse_cli(&args);
     let explicit = explicit_flags(&raw_args(&args));
-    apply_stored(&mut cli, &stored, &explicit);
+    apply_stored(&mut cli, &stored, &explicit).unwrap();
     assert_eq!(cli.host, "10.0.0.1");
     assert_eq!(cli.port, 9300);
     assert_eq!(cli.root, vec!["/cli/root".to_string()]);
@@ -401,7 +414,7 @@ fn stored_archive_depth_out_of_range_falls_back_to_default() {
         archive_max_depth: Some(9),
         ..Default::default()
     };
-    apply_stored(&mut cli, &stored, &explicit_flags(&[]));
+    apply_stored(&mut cli, &stored, &explicit_flags(&[])).unwrap();
     assert_eq!(cli.archive_max_depth, 2);
 
     let mut cli = parse_cli(&[]);
@@ -409,7 +422,7 @@ fn stored_archive_depth_out_of_range_falls_back_to_default() {
         archive_max_depth: Some(0),
         ..Default::default()
     };
-    apply_stored(&mut cli, &stored, &explicit_flags(&[]));
+    apply_stored(&mut cli, &stored, &explicit_flags(&[])).unwrap();
     assert_eq!(cli.archive_max_depth, 2);
 
     let mut cli = parse_cli(&[]);
@@ -417,7 +430,7 @@ fn stored_archive_depth_out_of_range_falls_back_to_default() {
         archive_max_depth: Some(4),
         ..Default::default()
     };
-    apply_stored(&mut cli, &stored, &explicit_flags(&[]));
+    apply_stored(&mut cli, &stored, &explicit_flags(&[])).unwrap();
     assert_eq!(cli.archive_max_depth, 4);
 }
 
@@ -425,7 +438,7 @@ fn stored_archive_depth_out_of_range_falls_back_to_default() {
 fn stored_limits_default_old_profiles_and_reject_invalid_values() {
     assert_eq!(
         StoredSettings::default().limits().unwrap(),
-        mirador::limits::Limits::default()
+        mirador::test_support::limits::Limits::default()
     );
     let defaults = StoredSettings::default();
     assert_eq!(defaults.max_preview, None);
@@ -520,8 +533,11 @@ fn stored_limits_default_old_profiles_and_reject_invalid_values() {
 
     let mut cli = parse_cli(&[]);
     let stored = StoredSettings::default();
-    apply_stored(&mut cli, &stored, &explicit_flags(&[]));
-    assert_eq!(cli.limits().unwrap(), mirador::limits::Limits::default());
+    apply_stored(&mut cli, &stored, &explicit_flags(&[])).unwrap();
+    assert_eq!(
+        cli.limits().unwrap(),
+        mirador::test_support::limits::Limits::default()
+    );
 }
 
 #[test]
@@ -535,7 +551,7 @@ fn effective_settings_defaults_and_stored_overlay_are_consistent() {
     assert_eq!(defaults.archive_max_depth, 2);
     assert_eq!(
         defaults.limits().unwrap(),
-        mirador::limits::Limits::default()
+        mirador::test_support::limits::Limits::default()
     );
     assert!(defaults.plugins.is_empty());
 
@@ -561,7 +577,10 @@ fn effective_settings_defaults_and_stored_overlay_are_consistent() {
     assert_eq!(merged.tls_key.as_deref(), Some(Path::new("/saved/key.pem")));
     assert_eq!(merged.archive_max_depth, 3);
     assert_eq!(merged.host, "127.0.0.1");
-    assert_eq!(merged.limits().unwrap(), mirador::limits::Limits::default());
+    assert_eq!(
+        merged.limits().unwrap(),
+        mirador::test_support::limits::Limits::default()
+    );
 
     let round_trip = defaults.to_stored();
     assert_eq!(round_trip.host.as_deref(), Some("127.0.0.1"));
@@ -578,7 +597,7 @@ fn effective_settings_defaults_and_stored_overlay_are_consistent() {
     assert_eq!(round_trip.archive_max_depth, Some(2));
     assert_eq!(
         round_trip.limits().unwrap(),
-        mirador::limits::Limits::default()
+        mirador::test_support::limits::Limits::default()
     );
 }
 

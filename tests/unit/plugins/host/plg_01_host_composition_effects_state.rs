@@ -319,8 +319,9 @@ fn snapshot_restore_matches_failed_activation_rollback_contract() {
 
 #[test]
 fn builtins_expose_no_failed_or_blocked_records() {
-    // PLG-01 known boundary: the Failed branch is defensive. Every plugin
-    // reachable through the public composition either passes `check` and
+    // PLG-01 defensive branch: `Failed` is only reachable when activation
+    // fails. Every plugin reachable through the public composition either
+    // passes `check` and
     // activates successfully (built-ins, resolved system tools, manifests
     // with a resolvable command) or stops before activation.
     let host = PluginHost::builtins();

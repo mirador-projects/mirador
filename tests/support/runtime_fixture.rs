@@ -1,25 +1,24 @@
 //! Shared in-process runtime construction for unit harnesses.
 //!
 //! The four unit harnesses build the same `RunningState` / `RuntimeSnapshot` /
-//! `RuntimeSettings` / `RuntimeContext` values that `server::boot::build_runtime`
+//! `RuntimeSettings` / `RuntimeContext` values that `composition::boot::build_runtime`
 //! assembles at process startup. This module centralizes that value
 //! construction so a new snapshot field only needs one default; each harness
 //! keeps its own roots, port, TLS flag, csrf and location choices.
 //!
 //! It only builds values from explicit inputs: no process environment, config
-//! directory discovery or file writes happen here. Production type fields stay
-//! `pub` for now (accepted-boundary documented in `src/lib.rs` and
-//! `.logs/audit/wave4b-harness-log.md`).
+//! directory discovery or file writes happen here. Production runtime types keep
+//! their fields private; harnesses build them through the narrow constructors
+//! and read them through accessors exposed by `test_support`.
 #![allow(dead_code)]
 
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use mirador::instance::{InstanceLocation, RuntimeContext};
-use mirador::roots::RootSet;
-use mirador::server::{RunningState, RuntimeSettings, RuntimeSnapshot};
-use mirador::settings::EffectiveSettings;
+use mirador::test_support::instance::{InstanceLocation, RuntimeContext};
+use mirador::test_support::roots::RootSet;
+use mirador::test_support::server::{RunningState, RuntimeSettings, RuntimeSnapshot};
+use mirador::test_support::settings::EffectiveSettings;
 
 /// Startup snapshot pair used by in-process test harnesses.
 ///
@@ -32,13 +31,13 @@ pub fn snapshot(
     main_port: u16,
     listening_tls: bool,
 ) -> RuntimeSnapshot {
-    RuntimeSnapshot {
-        startup: effective.clone(),
+    RuntimeSnapshot::new(
+        effective.clone(),
         effective,
-        running: RunningState { roots, main_port },
+        RunningState::new(roots, main_port),
         listening_tls,
-        default_root: None,
-    }
+        None,
+    )
 }
 
 /// Build `RuntimeSettings` around an already-built snapshot and runtime context.
@@ -47,14 +46,11 @@ pub fn runtime_settings(
     instance: RuntimeContext,
     csrf: &str,
 ) -> Arc<RuntimeSettings> {
-    Arc::new(RuntimeSettings {
-        snapshot: Arc::new(Mutex::new(snapshot)),
-        csrf: csrf.to_string(),
-        settings_sessions: Arc::new(Mutex::new(HashMap::new())),
-        restart: Arc::new(tokio::sync::Notify::new()),
-        instance: Arc::new(instance),
-        save_lock: Arc::new(tokio::sync::Mutex::new(())),
-    })
+    Arc::new(RuntimeSettings::new(
+        snapshot,
+        csrf.to_string(),
+        Arc::new(instance),
+    ))
 }
 
 /// Runtime context for one throwaway run unit.

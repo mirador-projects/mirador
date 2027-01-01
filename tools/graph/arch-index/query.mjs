@@ -236,7 +236,7 @@ function usage() {
   console.log('  refresh               重新运行 build.mjs 后返回');
   console.log('  help                  显示本帮助');
   console.log('例: node tools/graph/arch-index/query.mjs feature BRW-10');
-  console.log('    node tools/graph/arch-index/query.mjs source src/server/search.rs');
+  console.log('    node tools/graph/arch-index/query.mjs source src/http/search/mod.rs');
 }
 
 switch (cmd) {

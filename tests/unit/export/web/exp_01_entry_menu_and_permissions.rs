@@ -7,7 +7,7 @@
 use super::support::*;
 
 use axum::http::StatusCode;
-use mirador::server::app;
+use mirador::test_support::server::app;
 
 /// Collect `class="action…"` targets (button ids or link hrefs) in DOM order.
 fn action_targets(html: &str) -> Vec<String> {
@@ -90,7 +90,7 @@ async fn doc_page_keeps_action_order_and_export_attributes() {
         "{export_tag}"
     );
     assert!(
-        export_tag.contains("data-export-follow-links=\"1\""),
+        !export_tag.contains("data-export-follow-links=\"1\""),
         "{export_tag}"
     );
     assert!(

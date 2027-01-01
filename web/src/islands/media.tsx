@@ -14,7 +14,8 @@ import {
   useMediaPlaylist,
   useMediaTransform,
 } from "./media-hooks";
-import type { MediaItem } from "./media-hooks";
+import { DATA_ATTRS, DOM_SELECTORS } from "../contracts/dom";
+import type { MediaItem } from "../contracts/media-contract";
 
 function MediaImageControls({
   percent,
@@ -357,7 +358,7 @@ function MediaViewer() {
     useMediaGestures(item, dragRef, offset, zoom, setOffset);
 
   function onBackdrop(event: MouseEvent): void {
-    if (event.target === dialogRef.current) close(false);
+    if (event.target === dialogRef.current) close(true);
   }
 
   function keepDialogFocus(event: MouseEvent): void {
@@ -401,7 +402,7 @@ function MediaViewer() {
               onRotate={rotate}
               onWebFull={() => setWebFull((current) => !current)}
               onFullscreen={() => void toggleFullscreen()}
-              onClose={() => close(false)}
+              onClose={() => close(true)}
               onKeepFocus={keepDialogFocus}
             />
             <MediaStage
@@ -430,7 +431,7 @@ function MediaViewer() {
 }
 
 /** Selector/state hook for the single document-level media viewer host. */
-export const MEDIA_VIEWER_HOST_SELECTOR = ".media-viewer-host";
+export const MEDIA_VIEWER_HOST_SELECTOR = DOM_SELECTORS.mediaViewerHost;
 
 /**
  * Mount the document-level media viewer once per main page. All openers
@@ -446,7 +447,7 @@ export function mountMediaViewer(): IslandCleanup {
   if (document.querySelector(MEDIA_VIEWER_HOST_SELECTOR)) return () => {};
   const host = document.createElement("div");
   host.className = "media-viewer-host";
-  host.dataset.mediaViewerHost = "1";
+  host.setAttribute(DATA_ATTRS.mediaViewerHost, "1");
   document.body.appendChild(host);
   render(<MediaViewer />, host);
   return () => {

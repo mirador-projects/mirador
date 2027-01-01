@@ -206,7 +206,7 @@ async fn timeout_reports_configured_duration_and_aborts_child() {
 
 #[test]
 fn system_formatter_budget_matches_scaled_formula() {
-    use mirador::plugin::system_formatter_timeout_ms;
+    use mirador::test_support::plugin::system_formatter_timeout_ms;
 
     assert_eq!(system_formatter_timeout_ms(""), 8_000);
     assert_eq!(system_formatter_timeout_ms(&"a".repeat(256 * 1024)), 10_000);

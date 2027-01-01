@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use mirador::instance::{
+use mirador::test_support::instance::{
     InstanceLock, RunUnitLock, RuntimeRecord, find_live_run_unit, list_live_instances,
     location_for_run_unit, lock_path_for_code, read_runtime_record, read_runtime_record_unchecked,
     run_dir, runtime_lock_held, write_runtime,
 };
-use mirador::roots::{RootMap, RootSet};
-use mirador::settings::{
+use mirador::test_support::roots::{RootMap, RootSet};
+use mirador::test_support::settings::{
     EffectiveSettings, StoredSettings, apply_stored, explicit_flags, load_stored_from,
     save_stored_to,
 };
@@ -221,7 +221,7 @@ fn rerun_writeback_overwrites_explicit_values_and_keeps_plugins() {
     let args = ["--port", "9200", "--max-preview", "9K"];
     let mut cli = parse_cli(&args);
     let stored = load_stored_from(&location.settings_path());
-    apply_stored(&mut cli, &stored, &explicit_flags(&raw_args(&args)));
+    apply_stored(&mut cli, &stored, &explicit_flags(&raw_args(&args))).unwrap();
     let mut effective = EffectiveSettings::from_cli(&cli, &root);
     effective.plugins = stored.plugins.clone();
     save_stored_to(&location.settings_path(), &effective.to_stored()).unwrap();

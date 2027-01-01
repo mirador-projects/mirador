@@ -7,8 +7,10 @@
  * validation/error presentation remains in `settings-validation.ts` and
  * `settings-confirm.ts`.
  */
-import { SIZE_FIELD_NAMES, formatSizeDisplay } from "./settings-size";
+import { formatSizeDisplay } from "./settings-size";
+import { sizeFieldNames } from "./settings-metadata";
 import { isRootRowFieldName, type RootsEditor } from "./settings-roots";
+import { DATA_ATTRS, DOM_SELECTORS, attrSelector } from '../contracts/dom';
 
 export type SettingsFieldElement =
   HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -31,16 +33,24 @@ export type FieldEdit = {
 
 export type FinalChange = { label: string; value: string; section: string };
 
-const IGNORED_FIELD_NAMES = new Set([
+const BASE_IGNORED_FIELD_NAMES = [
   "csrf",
   "action",
   "plugins_revision",
   "plugins_form",
   "host_choice",
   "restart_code",
-  ...SIZE_FIELD_NAMES.map((name) => `${name}_value`),
-  ...SIZE_FIELD_NAMES.map((name) => `${name}_unit`),
-]);
+];
+
+/** Form names excluded from diffs: transport fields plus size value/unit parts. */
+function ignoredFieldNames(): Set<string> {
+  const names = new Set(BASE_IGNORED_FIELD_NAMES);
+  for (const name of sizeFieldNames()) {
+    names.add(`${name}_value`);
+    names.add(`${name}_unit`);
+  }
+  return names;
+}
 
 export function editableFields(
   form: HTMLFormElement | null,
@@ -48,6 +58,7 @@ export function editableFields(
   if (!form) return [];
   const elements = Array.from(form.elements);
   const fields: SettingsFieldElement[] = [];
+  const ignored = ignoredFieldNames();
   for (const element of elements) {
     if (!(
       element instanceof HTMLInputElement ||
@@ -56,7 +67,7 @@ export function editableFields(
     )) {
       continue;
     }
-    if (!element.name || IGNORED_FIELD_NAMES.has(element.name)) continue;
+    if (!element.name || ignored.has(element.name)) continue;
     if (isRootRowFieldName(element.name)) continue;
     // A `.path-picker` is one field: the path input represents the slot
     // (its picker-aware state below carries the selected/uploaded state), so
@@ -80,9 +91,9 @@ export function fieldState(element: SettingsFieldElement): FieldState {
     return { value: "", checked: element.checked };
   }
   if (isPickerInput(element)) {
-    const picker = element.closest<HTMLElement>(".path-picker");
+    const picker = element.closest<HTMLElement>(DOM_SELECTORS.pathPicker);
     const fileInput = picker?.querySelector<HTMLInputElement>(
-      ".path-picker-file",
+      DOM_SELECTORS.pathPickerFile,
     );
     return {
       value: element.value,
@@ -141,28 +152,28 @@ export function fieldDisplay(
     const text = option?.textContent?.trim();
     if (text) return text;
   }
-  if (SIZE_FIELD_NAMES.includes(element.name)) {
+  if (sizeFieldNames().includes(element.name)) {
     return formatSizeDisplay(state.value);
   }
   return state.value === "" ? "（空）" : state.value;
 }
 
 export function fieldLabel(element: HTMLElement): string {
-  const explicit = element.dataset.label?.trim();
+  const explicit = element.getAttribute(DATA_ATTRS.label)?.trim();
   if (explicit) return explicit;
-  const card = element.closest<HTMLElement>(".plugin-card");
+  const card = element.closest<HTMLElement>(DOM_SELECTORS.pluginCard);
   if (card) {
     const name = card
-      .querySelector<HTMLElement>(".plugin-name")
+      .querySelector<HTMLElement>(DOM_SELECTORS.pluginName)
       ?.textContent?.trim();
     if (name) return name;
   }
-  const label = element.closest<HTMLElement>("label, .settings-field");
+  const label = element.closest<HTMLElement>(DOM_SELECTORS.labelOrSettingsField);
   const span = label?.querySelector<HTMLElement>("span");
   if (span) {
     const clone = span.cloneNode(true) as HTMLElement;
     clone
-      .querySelectorAll(".field-help-trigger")
+      .querySelectorAll(DOM_SELECTORS.fieldHelpTrigger)
       .forEach((node) => node.remove());
     const text = clone.textContent?.trim();
     if (text) return text;
@@ -171,9 +182,9 @@ export function fieldLabel(element: HTMLElement): string {
 }
 
 export function fieldSection(element: SettingsFieldElement): string {
-  const group = element.closest<HTMLDetailsElement>("details.settings-group");
+  const group = element.closest<HTMLDetailsElement>(DOM_SELECTORS.settingsGroupDetails);
   const title = group
-    ?.querySelector<HTMLElement>(".settings-summary-title")
+    ?.querySelector<HTMLElement>(DOM_SELECTORS.settingsSummaryTitle)
     ?.textContent?.trim();
   return title || "其他";
 }
@@ -254,13 +265,13 @@ export function updateSummaryFlags(context: {
 }): void {
   const edits = collectFieldEdits(context.form, context.initialFields);
   for (const section of context.sections) {
-    const slot = section.querySelector<HTMLElement>("[data-summary-flags]");
+    const slot = section.querySelector<HTMLElement>(attrSelector(DATA_ATTRS.summaryFlags));
     if (!slot) continue;
     slot.replaceChildren();
     const editCount =
       edits.filter(
         (edit) =>
-          edit.element.closest<HTMLElement>("details.settings-group") ===
+          edit.element.closest<HTMLElement>(DOM_SELECTORS.settingsGroupDetails) ===
           section,
       ).length + context.extraEdits(section);
     if (editCount > 0) {

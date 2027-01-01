@@ -7,7 +7,7 @@
 //! manifests, rendered Markdown zoom wrappers and no-JS links.
 
 use axum::http::StatusCode;
-use mirador::render::render_markdown;
+use mirador::test_support::render::render_markdown;
 
 use super::common::*;
 

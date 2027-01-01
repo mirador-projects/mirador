@@ -2,8 +2,8 @@
 //! rendered Markdown lines and source lines targetable via `#L<n>`.
 
 use super::common::*;
-use mirador::render::{render_markdown, render_markdown_with_sourcepos};
-use mirador::server::app;
+use mirador::test_support::render::{render_markdown, render_markdown_with_sourcepos};
+use mirador::test_support::server::app;
 
 const RICH: &str = "\
 # H1

@@ -1,3 +1,4 @@
+import { DATA_ATTRS, DOM_SELECTORS } from '../contracts/dom';
 /**
  * Error presentation for the standalone settings page.
  *
@@ -19,7 +20,7 @@ export type ConfirmErrorHandlers = {
 function errorIcon(): HTMLSpanElement {
   const icon = document.createElement("span");
   icon.className = "icon material-symbols-rounded";
-  icon.dataset.icon = "error";
+  icon.setAttribute(DATA_ATTRS.icon, "error");
   icon.setAttribute("aria-hidden", "true");
   return icon;
 }
@@ -34,7 +35,7 @@ export function setInlineFieldError(
   element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
   message: string,
 ): void {
-  const picker = element.closest<HTMLElement>(".path-picker");
+  const picker = element.closest<HTMLElement>(DOM_SELECTORS.pathPicker);
   picker?.classList.toggle("is-invalid", Boolean(message));
   element.setAttribute("aria-invalid", message ? "true" : "false");
   const errorId = `settings-error-${element.name}`;
@@ -51,8 +52,8 @@ export function setInlineFieldError(
     errorEl.id = errorId;
     errorEl.className = "settings-field-error";
     errorEl.setAttribute("role", "alert");
-    const field = element.closest<HTMLElement>(".settings-field");
-    const check = element.closest<HTMLElement>(".settings-check");
+    const field = element.closest<HTMLElement>(DOM_SELECTORS.settingsField);
+    const check = element.closest<HTMLElement>(DOM_SELECTORS.settingsCheck);
     if (field) field.appendChild(errorEl);
     else if (check) check.insertAdjacentElement("afterend", errorEl);
     else element.insertAdjacentElement("afterend", errorEl);
@@ -67,8 +68,8 @@ export function setInlineFieldError(
  * path input and expose the file input through the wrapper instead. */
 export function focusFieldTarget(target: HTMLElement | null): void {
   if (!target) return;
-  const picker = target.closest<HTMLElement>(".path-picker");
-  const file = picker?.querySelector<HTMLInputElement>(".path-picker-file");
+  const picker = target.closest<HTMLElement>(DOM_SELECTORS.pathPicker);
+  const file = picker?.querySelector<HTMLInputElement>(DOM_SELECTORS.pathPickerFile);
   if (picker?.classList.contains("is-upload") && file) {
     file.focus();
     return;

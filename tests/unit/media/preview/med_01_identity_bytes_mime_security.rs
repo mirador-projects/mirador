@@ -457,8 +457,8 @@ async fn wildcard_accept_and_range_return_full_200_bytes() {
     assert_eq!(nav.status, StatusCode::OK);
     assert_eq!(nav.body, payload);
 
-    // Current boundary: no Range support. Range returns the full 200 body,
-    // never 206 and never advertises Accept-Ranges.
+    // MED-01 product behavior: no Range support. Range returns the full 200
+    // body, never 206 and never advertises Accept-Ranges.
     let range = ranged(&router, "/pixel.png", "bytes=0-9").await;
     assert_eq!(range.status, StatusCode::OK);
     assert_ne!(range.status, StatusCode::PARTIAL_CONTENT);
@@ -566,8 +566,8 @@ async fn registered_extensions_agree_across_registry_mime_media_and_nav() {
     use std::collections::BTreeMap;
     use std::path::Path;
 
-    use mirador::archive::ArchiveKind;
-    use mirador::file_types::{FileClass, class_for_name, entries};
+    use mirador::test_support::archive::ArchiveKind;
+    use mirador::test_support::file_types::{FileClass, class_for_name, entries};
 
     let media_mime: BTreeMap<&str, &str> = MEDIA_TABLE
         .iter()

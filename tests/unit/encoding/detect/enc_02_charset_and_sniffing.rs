@@ -651,21 +651,21 @@ async fn html_and_xhtml_never_force_charset_on_the_main_origin() {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn streaming_charset_reads_only_the_first_window_and_trims_a_cut_tail() {
+async fn charset_matches_full_detection_and_trims_a_cut_tail() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     write_base_fixture(root);
     write_large_fixture(root);
     let app = main_app(root, 0);
 
-    // 64 KiB ASCII prefix + GBK tail: downloads/subresources sample only the
-    // first 64 KiB and call it UTF-8, while the source page (full file decode
-    // with sampling around the first non-ASCII byte) labels GBK.
+    // 64 KiB ASCII prefix + GBK tail: the charset decision must match the
+    // full-file detection used by source/preview pages (GBK), so download and
+    // subresource headers agree with the page label and copy charset.
     let late_gbk = std::fs::read(root.join("late-gbk.txt")).unwrap();
     let (_, headers, body) = get_with(&app, "/late-gbk.txt?download=1", &[("Accept", "*/*")]).await;
     assert_eq!(
         header(&headers, "content-type"),
-        Some("text/plain; charset=utf-8")
+        Some("text/plain; charset=gbk")
     );
     assert_attachment(&headers);
     assert_eq!(body, late_gbk);
@@ -677,7 +677,7 @@ async fn streaming_charset_reads_only_the_first_window_and_trims_a_cut_tail() {
     .await;
     assert_eq!(
         header(&headers, "content-type"),
-        Some("text/plain; charset=utf-8")
+        Some("text/plain; charset=gbk")
     );
     let (_, _, body) = nav(&app, "/late-gbk.txt").await;
     let late_html = body_text(&body);

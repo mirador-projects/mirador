@@ -2,7 +2,8 @@ import { copyWithFeedback } from '../copy-feedback';
 import { showToast } from '../utils';
 import { saveReturnTarget } from '../return-position';
 import type { IslandCleanup } from '../types';
-import { HIGHLIGHTED_EVENT, SOURCE_FORMAT_CHANGE_EVENT } from './island-events';
+import { HIGHLIGHTED_EVENT, SOURCE_FORMAT_CHANGE_EVENT } from '../contracts/island-events';
+import { DATA_ATTRS, DOM_SELECTORS, queryDom, queryDomAll } from '../contracts/dom';
 
 /**
  * File tools in the island head: copy the whole file to the clipboard and
@@ -11,9 +12,9 @@ import { HIGHLIGHTED_EVENT, SOURCE_FORMAT_CHANGE_EVENT } from './island-events';
 
 function contentRoot(): HTMLElement | null {
   return (
-    document.querySelector<HTMLElement>('.markdown-body')
-    || document.querySelector<HTMLElement>('.source-wrap:not([hidden])')
-    || document.querySelector<HTMLElement>('.source-wrap')
+    queryDom<HTMLElement>(document, DOM_SELECTORS.markdownBody)
+    || queryDom<HTMLElement>(document, `${DOM_SELECTORS.sourceWrap}:not([hidden])`)
+    || queryDom<HTMLElement>(document, DOM_SELECTORS.sourceWrap)
   );
 }
 
@@ -21,7 +22,15 @@ function ignoredNode(node: Text): boolean {
   const el = node.parentElement;
   if (!el) return true;
   return !!el.closest(
-    '.gutter, .code-bar, .copy-btn, .find-panel, .sr-only, script, style',
+    [
+      DOM_SELECTORS.gutter,
+      DOM_SELECTORS.codeBar,
+      DOM_SELECTORS.copyButton,
+      DOM_SELECTORS.findPanel,
+      DOM_SELECTORS.srOnly,
+      'script',
+      'style',
+    ].join(', '),
   );
 }
 
@@ -29,7 +38,7 @@ function clearMarks(root: HTMLElement): void {
   // Replace all marks first and normalize each affected parent once: calling
   // normalize() per mark is quadratic on a large single text node.
   const parents = new Set<Node>();
-  for (const mark of Array.from(root.querySelectorAll('mark.find-hit'))) {
+  for (const mark of Array.from(root.querySelectorAll(DOM_SELECTORS.findHit))) {
     const parent = mark.parentNode;
     if (!parent) continue;
     parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
@@ -39,7 +48,9 @@ function clearMarks(root: HTMLElement): void {
 }
 
 function allContentRoots(): HTMLElement[] {
-  return Array.from(new Set(Array.from(document.querySelectorAll<HTMLElement>('.markdown-body, .source-wrap'))));
+  return Array.from(
+    new Set(queryDomAll<HTMLElement>(document, `${DOM_SELECTORS.markdownBody}, ${DOM_SELECTORS.sourceWrap}`)),
+  );
 }
 
 function headerCharset(response: Response): string {
@@ -68,7 +79,10 @@ function mountCopy(button: HTMLElement | null): IslandCleanup {
         signal: controller.signal,
       });
       if (!res.ok) throw new Error(`status ${res.status}`);
-      const charset = headerCharset(res) || button.dataset.charset || 'utf-8';
+      // The page label/copy charset comes from full-file detection; the
+      // download header can be based on a streaming window. Prefer the page's
+      // detected charset so copy matches the preview even when the header differs.
+      const charset = button.getAttribute(DATA_ATTRS.charset) || headerCharset(res) || 'utf-8';
       const buffer = await res.arrayBuffer();
       if (disposed) throw new Error('cancelled');
       return decodeCopiedBytes(buffer, charset);
@@ -274,9 +288,9 @@ function mountFind(): IslandCleanup {
     timer = window.setTimeout(run, 80);
   };
 
-  const closeButton = panel.querySelector('.find-close');
-  const prevButton = panel.querySelector('.find-prev');
-  const nextButton = panel.querySelector('.find-next');
+  const closeButton = panel.querySelector(DOM_SELECTORS.findClose);
+  const prevButton = panel.querySelector(DOM_SELECTORS.findPrev);
+  const nextButton = panel.querySelector(DOM_SELECTORS.findNext);
   openButton?.addEventListener('click', onOpenClick);
   closeButton?.addEventListener('click', close);
   prevButton?.addEventListener('click', onPrev);
@@ -314,7 +328,7 @@ function mountFind(): IslandCleanup {
  * the URL.
  */
 function mountCrumbReturn(): IslandCleanup {
-  const links = document.querySelectorAll<HTMLAnchorElement>('.gap-crumb .crumbs a[href]');
+  const links = document.querySelectorAll<HTMLAnchorElement>(DOM_SELECTORS.breadcrumbLinks);
   const parent = links[links.length - 1];
   if (!parent) return () => {};
   const onClick = (): void => {

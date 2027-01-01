@@ -5,9 +5,11 @@
  * The server renders the topbar, breadcrumb, TOC rail and main content for
  * both direct pages and the fast shell, and serializes every selector and
  * element spec the client needs into `data-shell-chrome` (see
- * `src/server/page/chrome.rs`). This module consumes that contract instead of
+ * `src/http/page/chrome.rs`). This module consumes that contract instead of
  * hard-coding the server markup, so class/id changes cannot silently drift.
  */
+
+import { DATA_ATTRS } from '../contracts/dom';
 
 export interface ChromeNodeSpec {
   tag: string;
@@ -107,7 +109,7 @@ function parseShellChrome(value: unknown): ShellChrome {
 /** Read and validate the server-emitted chrome contract (cached per document). */
 export function shellChrome(): ShellChrome {
   if (cached) return cached;
-  const raw = document.body.dataset.shellChrome || "";
+  const raw = document.body.getAttribute(DATA_ATTRS.shellChrome) || "";
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);

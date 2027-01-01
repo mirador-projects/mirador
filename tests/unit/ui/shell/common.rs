@@ -4,10 +4,10 @@
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Request, StatusCode};
 use clap::Parser as _;
-use mirador::cli::Cli;
-use mirador::roots::RootSet;
-use mirador::server::{AppState, app};
-use mirador::settings::EffectiveSettings;
+use mirador::test_support::cli::Cli;
+use mirador::test_support::roots::RootSet;
+use mirador::test_support::server::{AppState, app};
+use mirador::test_support::settings::EffectiveSettings;
 use std::path::{Path, PathBuf};
 use tower::ServiceExt;
 
@@ -34,7 +34,7 @@ pub fn state(id: &str) -> AppState {
 }
 
 pub fn state_with(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview)
+    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview).with_isolated_archive_temp()
 }
 
 /// A real runtime context (run-unit name + root set) for topbar instance info.
@@ -55,7 +55,9 @@ pub fn state_with_runtime(roots: RootSet, unit: &str) -> AppState {
         location,
     );
     let runtime = runtime_fixture::runtime_settings(snapshot, context, "ui-test-csrf");
-    AppState::with_roots(roots, 1024 * 1024).with_runtime(runtime)
+    AppState::with_roots(roots, 1024 * 1024)
+        .with_runtime(runtime)
+        .with_isolated_archive_temp()
 }
 
 pub struct Fetched {

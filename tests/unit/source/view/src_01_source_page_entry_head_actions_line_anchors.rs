@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use axum::http::StatusCode;
-use mirador::file_icons::file_icon_svg;
-use mirador::file_types::{
+use mirador::test_support::file_icons::file_icon_svg;
+use mirador::test_support::file_types::{
     FileClass, class_for_name, entries, highlight_for_path, html_mime_for_ext, icon_name,
     is_html_extension, is_image_extension, is_text_ext, is_text_name, label_for_path, lookup,
     media_kind,
@@ -126,7 +126,7 @@ async fn text_source_page_has_head_escaped_lines_and_language_classes() {
     let app = router(state(&root));
     let demo_bytes = std::fs::read(root.join("demo.rs")).unwrap();
     let demo = String::from_utf8(demo_bytes.clone()).unwrap();
-    let demo_lines = demo.split('\n').count();
+    let demo_lines = demo.strip_suffix('\n').unwrap_or(&demo).split('\n').count();
 
     let (status, headers, html) = page(&app, "/demo.rs").await;
     assert_eq!(status, StatusCode::OK);
@@ -224,17 +224,17 @@ async fn text_source_page_has_head_escaped_lines_and_language_classes() {
     assert_eq!(action_labels(&plain), ["搜索", "复制"]);
     assert!(source_wrap_tag(&plain) == "<div class=\"source-wrap\">");
     assert!(!code_inner(&plain).contains("language-"));
-    assert_eq!(count_occurrences(&plain, "<a id=\"L"), 4);
-    assert_eq!(code_body(&plain), "first line\nsecond line\nthird line\n\n");
+    assert_eq!(count_occurrences(&plain, "<a id=\"L"), 3);
+    assert_eq!(code_body(&plain), "first line\nsecond line\nthird line\n");
 
     // HTML escaping happens per line and never leaks raw tags into the code.
     let (_, _, escaped) = page(&app, "/escape.txt").await;
     assert_eq!(
         code_body(&escaped),
-        "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &lt;b&gt;bold&lt;/b&gt;\nline2\n\n"
+        "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &lt;b&gt;bold&lt;/b&gt;\nline2\n"
     );
     assert!(!code_body(&escaped).contains("<script"));
-    assert_eq!(count_occurrences(&escaped, "<a id=\"L"), 3);
+    assert_eq!(count_occurrences(&escaped, "<a id=\"L"), 2);
 
     // Empty file, no trailing newline, and long line markers.
     let (_, _, empty) = page(&app, "/empty.txt").await;
@@ -249,7 +249,7 @@ async fn text_source_page_has_head_escaped_lines_and_language_classes() {
     assert_eq!(code_body(&nonl), "no trailing newline\n");
 
     let (_, _, longline) = page(&app, "/longline.txt").await;
-    assert_eq!(meta_labels(&longline)[3], "4 行");
+    assert_eq!(meta_labels(&longline)[3], "3 行");
     assert!(source_wrap_tag(&longline).contains("data-soft-wrap=\"1\""));
     assert!(code_body(&longline).contains(&"x".repeat(5000)));
 
@@ -387,7 +387,7 @@ async fn page_head_meta_uses_detected_encoding_and_mtime_format() {
     assert_eq!(chips[2].title.as_deref(), Some("检测编码：GBK"));
     assert!(actions_block(&gbk).contains("data-charset=\"GBK\""));
     assert!(gbk.contains("编码测试 GBK 文本"));
-    assert_eq!(chips[3].label, "2 行");
+    assert_eq!(chips[3].label, "1 行");
 
     let (_, _, utf16) = page(&app, "/utf16.txt").await;
     let chips = metas(&utf16);
@@ -395,7 +395,7 @@ async fn page_head_meta_uses_detected_encoding_and_mtime_format() {
     assert_eq!(chips[2].title.as_deref(), Some("检测编码：UTF-16LE BOM"));
     assert!(actions_block(&utf16).contains("data-charset=\"UTF-16LE\""));
     assert!(utf16.contains("UTF-16LE 文本"), "{utf16}");
-    assert_eq!(chips[3].label, "2 行");
+    assert_eq!(chips[3].label, "1 行");
 
     for (name, expected) in [("size1536.txt", "1.5 KB"), ("size1024.txt", "1 KB")] {
         let (_, _, html) = page(&app, &format!("/{name}")).await;

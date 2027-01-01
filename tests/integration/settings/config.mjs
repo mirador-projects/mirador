@@ -22,13 +22,15 @@ import {
 } from '../../support/harness.mjs';
 import {
   globalSettingsStopPath,
-  parseSettingsLinkOutput,
+  parseSettingsLinkJson,
   settingsProcessLockPath,
   settingsStopPath,
   settingsUnitKey,
 } from '../../support/runtime-contract.mjs';
 
 const EMPTY_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+const MISSING_REVISION = 'missing';
+const UNREADABLE_REVISION = 'unreadable';
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -147,13 +149,13 @@ async function openGlobal(binary, configDir, env = {}) {
 
 /** Start a unit's on-demand settings process and open its session. */
 async function openUnitSettings({ binary, configDir, unitName, runtimeCode, env = {} }) {
-  const run = spawnSync(binary, ['settings-link', unitName], {
+  const run = spawnSync(binary, ['settings-link', unitName, '--json'], {
     env: { ...process.env, MIRADOR_CONFIG_DIR: configDir, ...env },
     encoding: 'utf8',
     timeout: 10000,
   });
   if (run.status !== 0) throw new Error(`settings-link ${unitName} failed: ${run.stderr || run.stdout}`);
-  const link = parseSettingsLinkOutput(run.stdout, { command: `mirador settings-link ${unitName}` }).link;
+  const link = parseSettingsLinkJson(run.stdout, { command: `mirador settings-link ${unitName} --json` }).link;
   const opened = await openSettingsLink(link);
   const stopPath = settingsStopPath(configDir, settingsUnitKey(unitName));
   return {
@@ -423,6 +425,9 @@ export const features = [
           unitName: 'set01-partial',
           args: [],
         }));
+        // The runtime record can appear before the child's stderr pipe has flushed the startup warning; wait for the observable line instead of racing the pipe.
+        const warningDeadline = Date.now() + 3000;
+        while (Date.now() < warningDeadline && !partial.output().stderr.includes('warning: could not parse settings')) await sleep(25);
         const partialLog = partial.output().stderr;
         t.eq('partial settings corruption warns on stderr', partialLog.includes('warning: could not parse settings') && partialLog.includes('ignored invalid field'), true, partialLog);
         const partialWritten = await readText(partialFile);
@@ -482,6 +487,18 @@ export const features = [
         t.eq('mixed TLS sources are persisted together', tlsWritten.includes(`tls_cert = ${JSON.stringify(certs.cert)}`) && tlsWritten.includes(`tls_key = ${JSON.stringify(certs.key)}`), true, tlsWritten);
         await tls.stop();
 
+        // Explicit empty TLS values clear both stored slots, restoring HTTP.
+        const cleared = track(await spawnUnit({
+          binary,
+          configDir: tlsConfig,
+          unitName: 'set01-tls',
+          args: ['--port', String(await freePort()), '--tls-cert', '', '--tls-key', ''],
+        }));
+        t.eq('CLI empty TLS values restart the stored TLS unit over HTTP', cleared.origin.startsWith('http://'), true, cleared.output().stderr);
+        const clearedText = await readText(tlsFile);
+        t.eq('CLI empty TLS values remove both stored TLS fields', !clearedText.includes('tls_cert') && !clearedText.includes('tls_key'), true, clearedText);
+        await cleared.stop();
+
         const halfTlsConfig = join(tmp, 'half-tls-config');
         const halfTlsDir = join(halfTlsConfig, 'instances', 'set01-half-tls');
         await mkdir(halfTlsDir, { recursive: true });
@@ -535,7 +552,7 @@ export const features = [
         t.eq('global page has no trust_revision hidden field', hidden(page.text, 'trust_revision'), '');
         t.eq('global page keeps only csrf and plugins_revision', Object.keys(revisionFields(page.text)).sort(), ['csrf', 'plugins_revision']);
         let revisions = revisionFields(page.text);
-        t.eq('missing plugins.toml revision is the empty hash', revisions.plugins_revision, EMPTY_SHA256);
+        t.eq('missing plugins.toml revision is the missing token (distinct from empty)', revisions.plugins_revision, MISSING_REVISION);
         t.eq('no trust.toml exists before saving', exists(trustFile), false);
 
         // 2) Successful save: plugins.toml (0600) + content-addressed tool (0755).
@@ -570,6 +587,7 @@ export const features = [
         const jsonBody = await jsonSave.json();
         t.eq('global JSON save returns ok/action/redirect and the plugins revision', [jsonSave.status, jsonBody.ok, jsonBody.action, jsonBody.redirect, jsonBody.plugins_revision === sha256(await readFile(pluginsFile))], [200, true, 'save', '/settings?__mirador=settings', true]);
         t.eq('global JSON save omits trust_revision', 'trust_revision' in jsonBody, false);
+        t.eq('global JSON save reclaims the tool it no longer references', await readdir(toolsDir), []);
 
         // 4) Revision conflicts write nothing: stale or missing plugins_revision.
         page = await global.get();
@@ -591,7 +609,7 @@ export const features = [
         t.includes('stale plugins revision explains the conflict', errorBody, '插件配置已被其他实例修改');
         t.includes('stale plugins error reopens the confirm dialog', errorBody, 'data-open-confirm="1"');
         t.eq('stale plugins save leaves plugins.toml untouched', Buffer.compare(await readFile(pluginsFile), commentedPlugins), 0);
-        t.eq('stale plugins save writes no tool file and keeps the earlier tool', [(await readdir(toolsDir)).sort(), exists(join(realConfig, 'tools', `biome-${staleDigest}`))], [[`biome-${toolDigest}`], false]);
+        t.eq('stale plugins save writes no tool file', [(await readdir(toolsDir)).sort(), exists(join(realConfig, 'tools', `biome-${staleDigest}`))], [[], false]);
 
         page = await global.get();
         revisions = revisionFields(page.text);
@@ -601,15 +619,14 @@ export const features = [
         t.includes('missing plugins_revision error explains the failure', errorBody, '全局设置页缺少配置版本');
         t.eq('missing revision writes nothing', [Buffer.compare(await readFile(pluginsFile), commentedPlugins), exists(join(realConfig, 'tools', `biome-${staleDigest}`))], [0, false]);
 
-        // 5) Transaction rollback: the plugins commit fails after the tool upload;
-        //    the previous plugins.toml is restored, temp files cleaned and the
-        //    newly uploaded tool removed while the earlier tool survives.
+        // 5) Unreadable plugins.toml target: prepare rejects the save before any
+        //    tool write; the directory target stays, no temp/tool file remains.
         const pluginsBackup = await readFile(pluginsFile);
         await rm(pluginsFile, { force: true });
         await mkdir(pluginsFile, { recursive: true });
         page = await global.get();
         revisions = revisionFields(page.text);
-        t.eq('directory plugins.toml hashes as the empty revision', revisions.plugins_revision, EMPTY_SHA256);
+        t.eq('directory plugins.toml reports the unreadable revision token', revisions.plugins_revision, UNREADABLE_REVISION);
         const rollbackUpload = Buffer.from(formatterProbeScript('rustfmt', 'rollback tool'));
         const rollbackDigest = sha256(rollbackUpload).slice(0, 12);
         const rollbackTool = join(realConfig, 'tools', `rustfmt-${rollbackDigest}`);
@@ -623,8 +640,8 @@ export const features = [
         t.includes('plugins commit failure names plugins.toml', errorBody, 'plugins.toml');
         t.eq('plugins.toml is still a directory after the failed commit', (await stat(pluginsFile)).isDirectory(), true);
         t.eq('failed global save cleans its temp file', exists(join(configDir, 'plugins.toml.tmp')), false);
-        t.eq('failed global save removes the newly uploaded tool', exists(rollbackTool), false);
-        t.eq('failed global save keeps the previously saved tool', exists(toolPath), true);
+        t.eq('failed global save leaves no newly uploaded tool', exists(rollbackTool), false);
+        t.eq('failed global save leaves no stale tool file', exists(toolPath), false);
         t.eq('failed global save does not create trust.toml', exists(trustFile), false);
 
         // Restore and verify the same session can save again after rollback.
@@ -681,7 +698,7 @@ export const features = [
         let page = await global.get();
         t.eq('global page loads on a fresh config dir', page.status, 200);
         let revisions = revisionFields(page.text);
-        t.eq('missing plugins.toml revision is the empty hash', revisions.plugins_revision, EMPTY_SHA256);
+        t.eq('missing plugins.toml revision is the missing token (distinct from empty)', revisions.plugins_revision, MISSING_REVISION);
         t.eq('default formatter upload limit is 256 MB', [uploadLimitValue(page.text), uploadLimitUnit(page.text)], ['256', 'M']);
         t.includes('global page renders formatter path rows', page.text, 'name="formatter_path_biome"');
         t.eq('missing plugins.toml disables no diagnostic on the global page', page.text.includes('plugin-diagnostics'), false);
@@ -696,6 +713,7 @@ export const features = [
           '[formatter_paths]',
           'black = "/opt/black"',
           'biome = "   "',
+          'gofmt = "relative/gofmt"',
           '',
         ].join('\n');
         await writeFile(pluginsFile, diagPlugins);
@@ -717,6 +735,7 @@ export const features = [
         const diagnosticsHtml = (/<ul class="plugin-diagnostics">([\s\S]*?)<\/ul>/.exec(settingsPage.text) || [])[1] || '';
         t.includes('settings page lists unknown formatter tool diagnostic', diagnosticsHtml, '未知的格式化器路径配置: black');
         t.includes('settings page lists zero upload limit diagnostic', diagnosticsHtml, '格式化器上传上限必须大于 0，已使用默认值');
+        t.includes('settings page lists relative formatter path diagnostic', diagnosticsHtml, '无效的格式化器路径配置: gofmt（必须是服务器上的绝对路径）');
         t.excludes('legacy shared [plugins] table is ignored without a diagnostic', diagnosticsHtml, '已不再生效');
         t.excludes('empty formatter path is ignored without diagnostic', diagnosticsHtml, 'biome');
         t.eq('plugins.toml [plugins] override does not reach the host', /name="plugin:format-prettier"[^>]*checked/.test(settingsPage.text), true);
@@ -878,7 +897,7 @@ export const features = [
           formatter_path_rustfmt: '',
           formatter_file_rustfmt: new Blob([rustBytes2]),
         });
-        t.eq('new bytes create a second content-addressed file', [saved.status, (await readdir(toolsDir)).sort()], [303, [`rustfmt-${rustDigest}`, `rustfmt-${rustDigest2}`].sort()]);
+        t.eq('new bytes create a new file and reclaim the unreferenced old one', [saved.status, (await readdir(toolsDir)).sort()], [303, [`rustfmt-${rustDigest2}`]]);
         t.eq('plugins.toml points at the newest upload path', (await readText(pluginsFile)).includes(`rustfmt = ${JSON.stringify(join(realConfig, 'tools', `rustfmt-${rustDigest2}`))}`), true);
 
         // Oversized upload is rejected against the file limit; same-save raise accepts it.
@@ -924,7 +943,7 @@ export const features = [
           Buffer.compare(await readFile(bigTool), bigBytes),
           writtenPlugins.includes(`biome = ${JSON.stringify(bigTool)}`),
         ], [true, 0o755, 0, true]);
-        t.eq('older tool files are kept alongside the new upload', (await readdir(toolsDir)).sort(), [`biome-${bigDigest}`, `rustfmt-${rustDigest}`, `rustfmt-${rustDigest2}`].sort());
+        t.eq('unreferenced tool files are reclaimed after the upload commit (including the cleared rustfmt path)', (await readdir(toolsDir)).sort(), [`biome-${bigDigest}`]);
         page = await global.get();
         t.eq('global page reflects the new upload limit and revision', [uploadLimitValue(page.text), uploadLimitUnit(page.text), hidden(page.text, 'plugins_revision')], ['1024', 'B', sha256(await readFile(pluginsFile))]);
 
@@ -958,12 +977,12 @@ export const features = [
         });
         t.eq('current managed path + file treats the path as echo and replaces it', saved.status, 303);
         writtenPlugins = await readText(pluginsFile);
-        t.eq('echo replacement points plugins.toml at the new tool and keeps the old one', [
+        t.eq('echo replacement points plugins.toml at the new tool and reclaims the old one', [
           exists(echoTool),
           Buffer.compare(await readFile(echoTool), echoBytes),
           writtenPlugins.includes(`biome = ${JSON.stringify(echoTool)}`),
           exists(bigTool),
-        ], [true, 0, true, true]);
+        ], [true, 0, true, false]);
 
         // The settings origin must not inherit the multipart extractor's 2 MiB
         // default body limit: a tool within the configured cap can be larger.

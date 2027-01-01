@@ -79,9 +79,23 @@ export async function runMd06(t, ctx) {
       t.eq('MD-06 paragraph target scrolls the content card', first.scroll > 0, true);
       t.eq('MD-06 paragraph target carries the line anchor', first.anchorInTarget, true);
       t.eq('MD-06 page load leaves exactly one line target', first.count, 1);
-      // The first landing may be overridden by the browser's own fragment
-      // scroll (see known boundaries); the sticky-head offset is asserted on
-      // hashchange targets below, where that race does not occur.
+      // The first landing can race with the browser's own fragment scroll; the
+      // island corrects it after load so the anchor still clears the sticky head.
+      const firstLanded = await page.waitFor(`(() => {
+        const t = document.querySelector('.line-target');
+        const card = document.querySelector('.content-card');
+        const head = document.querySelector('.island-head');
+        const match = /^#L(\\d+)$/.exec(location.hash);
+        const anchor = match ? document.getElementById('L' + match[1]) : null;
+        if (!t || !card || !head || !anchor) return false;
+        const top = anchor.getBoundingClientRect().top - card.getBoundingClientRect().top;
+        const headHeight = head.getBoundingClientRect().height;
+        return top >= headHeight + 2 && top <= headHeight + 24;
+      })()`, 3000);
+      const firstAfterLoad = await targetInfo();
+      t.eq('MD-06 first load lands the line target clear of the sticky island head',
+        [firstLanded, firstAfterLoad.anchorTop >= firstAfterLoad.headHeight - 2 && firstAfterLoad.anchorTop <= firstAfterLoad.headHeight + 24],
+        [true, true], JSON.stringify(firstAfterLoad));
       t.eq('MD-06 line hash matches location.hash', first.hash, `#L${L.alpha}`);
 
       // 2400ms highlight timer: wait for the class to disappear and use the
@@ -212,7 +226,7 @@ export async function runMd06(t, ctx) {
         2500,
       );
       t.eq('MD-06 TOC click works before line targeting', tocOk, true);
-      t.eq('MD-06 TOC click does not write a location hash', await page.evaluate(`location.hash`), '');
+      t.eq('MD-06 TOC click writes the heading hash', await page.evaluate(`location.hash`), '#section-one');
       await page.evaluate(`location.hash = '#L${L.alpha}'`);
       const afterToc = await page.waitFor(`document.querySelector('.line-target')?.tagName === 'P'`, 2500);
       t.eq('MD-06 hashchange after TOC click applies line target', afterToc, true);

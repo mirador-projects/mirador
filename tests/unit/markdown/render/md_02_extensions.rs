@@ -1,7 +1,7 @@
 //! MD-02: tables, strikethrough, tasks, footnotes, alerts, description lists,
 //! emoji/sup/sub/highlight/insert/spoiler and math placeholders.
 
-use mirador::render::render_markdown;
+use mirador::test_support::render::render_markdown;
 
 fn r(src: &str) -> String {
     render_markdown(src, "docs/a.md")

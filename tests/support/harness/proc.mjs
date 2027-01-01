@@ -1,10 +1,9 @@
 // Process/server lifecycle and fixture copying for integration scenarios.
 //
 // `startServer` discovers the running unit through `mirador instances --json`
-// (unit, main origin/port, config dir, settings origin) and reads the private
-// `run/<code>.toml` record only for fields the CLI does not expose (code,
-// pid, config_id, settings_path). Stop-file naming and the settings-link
-// protocol live in `runtime-contract.mjs`.
+// only: the public row carries identity (code/profile/pid), config/settings
+// paths, roots, origins and settings-process state. Stop-file naming and the
+// settings-link protocol live in `runtime-contract.mjs`.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -13,18 +12,17 @@ import { join } from 'node:path';
 import { REPO, sleep } from './common.mjs';
 import {
   RuntimeProtocolError,
-  assertRuntimeRecord,
   globalSettingsStopPath,
   instanceRowKey,
   instanceRowPort,
+  instanceRowToRecord,
   readInstancesJson,
-  readRuntimeTomlRecords,
   settingsStopPath,
   settingsProcessLockPath,
   settingsUnitKey,
   tryReadInstancesJson,
 } from '../runtime-contract.mjs';
-import { findInstanceRowForStart, findRuntimeRecordForInstance, refreshServerRecord } from './runtime.mjs';
+import { findInstanceRowForStart, refreshServerRecord } from './runtime.mjs';
 import { runSettingsLinkCommand, waitForSettingsProcessesGone } from './settings.mjs';
 import { freePort } from './http.mjs';
 
@@ -115,13 +113,7 @@ export async function startServer({ root, roots, extraArgs = [], env = {}, setup
           await sleep(50);
           continue;
         }
-        const records = await readRuntimeTomlRecords(configDir);
-        runtimeRecord = findRuntimeRecordForInstance(records, instanceRow);
-        if (!runtimeRecord) {
-          await sleep(50);
-          continue;
-        }
-        assertRuntimeRecord(runtimeRecord, { source: `runtime record ${runtimeRecord.code || '(missing code)'}` });
+        runtimeRecord = instanceRowToRecord(instanceRow);
         const mainPort = instanceRowPort(instanceRow);
         if (mainPort !== runtimeRecord.main_port) {
           throw new RuntimeProtocolError(

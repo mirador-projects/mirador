@@ -1,3 +1,6 @@
+import { isFormatFamily, type FormatFamily } from './format/families';
+import { DOM_SELECTORS } from './contracts/dom';
+
 export interface FormatFailureInfo {
   kind: string;
   message: string;
@@ -16,7 +19,8 @@ export type FormatAttempt =
  * island can show a product-language failure dialog instead of a bare null.
  * Cancelling through the caller's AbortSignal drops the worker or aborts the
  * server request and resolves with `{ ok: false, cancelled: true }` so the
- * page silently restores the original source.
+ * page silently restores the original source. There is no conservative
+ * layout fallback: content-changing or uncertain candidates keep the original.
  */
 
 const WORKER_UNAVAILABLE: FormatFailureInfo = {
@@ -37,6 +41,13 @@ const SERVER_FAILURE: FormatFailureInfo = {
   hint: '可在设置页检查工具配置。',
 };
 
+/** Approved product copy when candidates were produced but all rewrote content. */
+export const FORMAT_CONTENT_FAILURE: FormatFailureInfo = {
+  kind: 'content',
+  message: '格式化结果会改写文件内容，已保留原文。',
+  hint: '可换用其他格式化器，或保持原文。',
+};
+
 const FORMAT_WORKERS: Record<string, string> = {
   core: 'formatworker-core.js',
   java: 'formatworker-java.js',
@@ -44,13 +55,14 @@ const FORMAT_WORKERS: Record<string, string> = {
 
 function formatWorkerUrl(workerName: string): string | null {
   const file = FORMAT_WORKERS[workerName] || FORMAT_WORKERS.core;
-  const script = document.querySelector<HTMLScriptElement>('script[src*="/_assets/app.js"]');
+  const script = document.querySelector<HTMLScriptElement>(DOM_SELECTORS.appScript);
   if (!script || !file) return null;
   return script.src.replace('/_assets/app.js', `/_assets/${file}`);
 }
 
 export function formatInWorker(
   code: string,
+  family: FormatFamily,
   parser: string,
   worker = 'core',
   signal?: AbortSignal,
@@ -58,6 +70,10 @@ export function formatInWorker(
   return new Promise((resolve) => {
     if (signal?.aborted) {
       resolve({ ok: false, cancelled: true });
+      return;
+    }
+    if (!isFormatFamily(family)) {
+      resolve({ ok: false, failure: WORKER_PARSE });
       return;
     }
     const url = formatWorkerUrl(worker);
@@ -91,12 +107,14 @@ export function formatInWorker(
       const data = event.data || {};
       if (typeof data.formatted === 'string') {
         finish({ ok: true, text: data.formatted });
+      } else if (data.error && data.error.code === 'content') {
+        finish({ ok: false, failure: FORMAT_CONTENT_FAILURE });
       } else {
         finish({ ok: false, failure: WORKER_PARSE });
       }
     };
     workerInstance.onerror = () => finish({ ok: false, failure: WORKER_PARSE });
-    workerInstance.postMessage({ id: 1, code, parser });
+    workerInstance.postMessage({ id: 1, code, parser, family });
   });
 }
 

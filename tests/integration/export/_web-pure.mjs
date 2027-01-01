@@ -1,7 +1,8 @@
 // Export pure-function behaviour (EXP-02 filename/limits, EXP-03 embedding).
 //
 // The reachable cross-origin CORS-success image path cannot be exercised from
-// the headless Chrome page (see EXP-03 known boundary), so the real TS export
+// the headless Chrome page (EXP-03 documents this test-environment limit), so
+// the real TS export
 // modules are bundled and run in Node with only the network boundary stubbed.
 // This replaces source-literal contracts for image sniffing, embedding
 // fallback, script escaping and download filename sanitisation with executed
@@ -16,7 +17,17 @@ export async function loadExportPure(workDir) {
   const esbuild = await import(pathToFileURL(join(REPO, 'web/node_modules/esbuild/lib/main.js')).href);
   const result = await esbuild.build({
     stdin: {
-      contents: ["export * from './embed.ts';", "export * from './render.ts';"].join('\n'),
+      contents: [
+        "export * from './base.ts';",
+        "export * from './mime.ts';",
+        "export * from './images.ts';",
+        "export * from './runtime.ts';",
+        "export * from './issues.ts';",
+        "export * from './issue-groups.ts';",
+        "export * from './links.ts';",
+        "export * from './render.ts';",
+        "export * from '../../contracts/dom.ts';",
+      ].join('\n'),
       resolveDir: join(REPO, 'web/src/islands/export'),
       loader: 'ts',
     },
@@ -24,6 +35,7 @@ export async function loadExportPure(workDir) {
     format: 'esm',
     platform: 'neutral',
     target: 'es2022',
+    loader: { '.txt': 'text' },
     write: false,
   });
   const file = join(workDir, `export-pure-${Date.now()}-${Math.random().toString(36).slice(2)}.mjs`);
@@ -78,11 +90,12 @@ export function assertExportRenderPure(t, pure) {
     pure.DEFAULT_EXPORT_MAX_PAGES,
     pure.DEFAULT_EXPORT_MAX_DEPTH,
   ], [50 * 1024 * 1024, 200, 16, 50 * 1024 * 1024, 200, 16]);
+  const limitButton = (attr, value) => ({ getAttribute: (name) => (name === attr ? value : null) });
   t.eq('invalid export limits fall back while zero stays allowed', [
-    pure.readExportMaxBytes({ dataset: { exportMaxBytes: 'abc' } }),
-    pure.readExportMaxBytes({ dataset: { exportMaxBytes: '0' } }),
-    pure.readExportMaxPages({ dataset: { exportMaxPages: '-1' } }),
-    pure.readExportMaxDepth({ dataset: { exportMaxDepth: '7' } }),
+    pure.readExportMaxBytes(limitButton(pure.DATA_ATTRS.exportMaxBytes, 'abc')),
+    pure.readExportMaxBytes(limitButton(pure.DATA_ATTRS.exportMaxBytes, '0')),
+    pure.readExportMaxPages(limitButton(pure.DATA_ATTRS.exportMaxPages, '-1')),
+    pure.readExportMaxDepth(limitButton(pure.DATA_ATTRS.exportMaxDepth, '7')),
   ], [50 * 1024 * 1024, 0, 200, 7]);
   // Budget accounting: reserve/release and the over-limit callback.
   let exceeded = 0;
@@ -196,4 +209,165 @@ export async function assertExportEmbedPure(t, pure) {
     const overspent = await pure.rewriteImageUrl('/pic.png', 'http://site.invalid/doc.md', spent);
     t.eq('budget rejection leaves no partial usage', [overspent, spent.used], ['http://site.invalid/pic.png', 0]);
   });
+}
+
+/** Pure issue report composition: subtitles, group order, path labels and feedback. */
+export function assertExportIssuesPure(t, pure) {
+  const originalWindow = globalThis.window;
+  globalThis.window = { location: { origin: 'http://site.invalid', pathname: '/doc.md' } };
+  try {
+    const empty = pure.createExportIssues();
+    t.eq('no issues produces no confirmation report', pure.exportIssuesMessage(empty, 50 * 1024 * 1024, 200, 16), null);
+
+    const issues = pure.createExportIssues();
+    pure.recordResourceFailure(issues, 'image', 'assets/arch.png');
+    pure.recordResourceFailure(issues, 'image', 'assets/diagram.svg');
+    pure.recordResourceFailure(issues, 'script', 'assets/demo.js');
+    pure.recordLinkIssue(issues, { path: 'guide/missing.md', reason: 'http', status: 404 });
+    const report = pure.exportIssuesMessage(issues, 50 * 1024 * 1024, 200, 16);
+    t.eq('subtitle counts images, scripts and linked documents in order', report.subtitle, '有 2 张图片、1 个脚本、1 篇链接文档未内嵌。');
+    t.eq('approved message tells users skipped content keeps its original URL', report.message, '继续导出会跳过未内嵌内容并保留原地址，离线打开会缺失；也可改用导出离线包。仍要继续吗？');
+    t.eq('resource groups come before linked-document groups', report.groups.map((group) => `${group.label}（${group.count}）`), [
+      '未能内嵌的图片（2）',
+      '未能内嵌的脚本（1）',
+      '文档不存在或已移动（1）',
+    ]);
+    t.eq('resource group copy matches the approved help text', [
+      report.groups[0].reason,
+      report.groups[0].advice,
+      report.groups[0].code,
+      report.groups[0].pathLabel,
+    ], [
+      '导出时无法读取或内嵌这些图片。',
+      '请检查图片地址是否可以访问；继续导出会跳过这些图片并保留原地址。',
+      '',
+      '未内嵌内容：',
+    ]);
+    t.eq('linked-document groups keep the link path label', report.groups[2].pathLabel, '未内嵌链接：');
+    t.eq('copied feedback uses the new path labels', [
+      report.feedback.startsWith('单文件 HTML 导出未内嵌内容反馈'),
+      report.feedback.includes('【未能内嵌的图片】\n原因：导出时无法读取或内嵌这些图片。\n建议：请检查图片地址是否可以访问；继续导出会跳过这些图片并保留原地址。\n未内嵌内容：\n- assets/arch.png'),
+      report.feedback.includes('未内嵌链接：\n- guide/missing.md'),
+      report.feedback.includes('未内嵌汇总：2 张图片、1 个脚本、1 篇链接文档'),
+    ], [true, true, true, true]);
+
+    const media = pure.createExportIssues();
+    pure.recordResourceFailure(media, 'media', 'media/demo.mp4');
+    pure.recordResourceFailure(media, 'embed', 'sub/child.md');
+    pure.recordResourceFailure(media, 'style', 'styles/custom.css');
+    pure.recordResourceFailure(media, 'font', 'roboto-latin-wght-normal.woff2');
+    const mediaReport = pure.exportIssuesMessage(media, 50 * 1024 * 1024, 200, 16);
+    t.eq('media and iframe share one group and summary wording avoids calling iframe audio/video', [
+      mediaReport.subtitle,
+      mediaReport.groups.map((group) => group.label),
+      mediaReport.groups[1].paths,
+    ], [
+      '有 1 项样式资源、2 个媒体或嵌入内容、1 个字体资源未内嵌。',
+      ['未能内嵌的样式资源', '无法离线内嵌的媒体或 iframe', '未能内嵌的字体'],
+      ['media/demo.mp4', 'sub/child.md'],
+    ]);
+    t.eq('media/iframe and font help copy matches the approved text', [
+      mediaReport.groups[1].reason,
+      mediaReport.groups[1].advice,
+      mediaReport.groups[2].reason,
+      mediaReport.groups[2].advice,
+    ], [
+      '音视频、iframe、frame、object、embed 等外部内容无法在单文件 HTML 中离线内嵌。',
+      '请改为普通链接或移除后重试；继续导出会保留原地址。',
+      '导出时无法读取或内嵌正文所需的字体。',
+      '请检查字体资源是否可以访问；继续导出会改用系统字体显示。',
+    ]);
+    t.eq('audio/video-only summaries keep the original wording', pure.exportIssuesMessage(
+      Object.assign(pure.createExportIssues(), { media: 2 }), 50 * 1024 * 1024, 200, 16,
+    ).subtitle, '有 2 个音视频未内嵌。');
+
+    const budgeted = pure.createExportIssues();
+    pure.recordResourceFailure(budgeted, 'image', 'pic.png', { budget: true });
+    budgeted.budgetExceeded = true;
+    const budgetReport = pure.exportIssuesMessage(budgeted, 1, 200, 16);
+    t.eq('budget-caused resources are attributed to the budget group only', [
+      budgetReport.subtitle,
+      budgetReport.groups.map((group) => `${group.label}（${group.count}）`),
+      budgetReport.groups[0].paths,
+      budgetReport.groups[0].pathLabel,
+      budgetReport.groups[0].hint,
+    ], [
+      '有 1 张图片未内嵌（超出导出大小上限）。',
+      ['部分资源超出导出资源上限（1）'],
+      ['pic.png'],
+      '未内嵌内容：',
+      '导出资源上限：当前 1 B（可在设置页「导出」分组调整）',
+    ]);
+    t.eq('budgeted feedback lists the resource under the content label', budgetReport.feedback.includes('未内嵌内容：\n- pic.png'), true);
+
+    const budgetLink = pure.createExportIssues();
+    pure.recordLinkIssue(budgetLink, { path: '/chain2.md', reason: 'budget' });
+    budgetLink.budgetExceeded = true;
+    const budgetLinkReport = pure.exportIssuesMessage(budgetLink, 1, 200, 16);
+    t.eq('budget-caused linked documents stay in the link budget group', [
+      budgetLinkReport.groups.map((group) => `${group.label}（${group.count}）`),
+      budgetLinkReport.groups[0].pathLabel,
+    ], [['超出导出资源上限（1）'], '未内嵌链接：']);
+
+    const pageLimit = pure.createExportIssues();
+    pure.recordLinkIssue(pageLimit, { path: '/chain3.md', reason: 'page-limit' });
+    pageLimit.limitReached = true;
+    const pageLimitReport = pure.exportIssuesMessage(pageLimit, 50 * 1024 * 1024, 1, 16);
+    t.eq('page-limit report keeps the existing group copy, hint and reason', [
+      pageLimitReport.subtitle,
+      pageLimitReport.groups[0].label,
+      pageLimitReport.groups[0].hint,
+      pageLimitReport.feedback.includes('未内嵌链接：\n- /chain3.md'),
+    ], [
+      '有 1 篇链接文档未内嵌（超过链接文档页数或深度限制）。',
+      '超过单文件页数上限',
+      '导出最大页数：当前 1（可在设置页「导出」分组调整）',
+      true,
+    ]);
+  } finally {
+    globalThis.window = originalWindow;
+  }
+}
+
+/** Pure link classification/key normalization: shared contract and page mapping. */
+export function assertExportLinksPure(t, pure) {
+  const originalWindow = globalThis.window;
+  globalThis.window = { location: { origin: 'http://site.invalid', pathname: '/doc.md' } };
+  try {
+    t.eq('doc keys normalize percent-encoding and a leading slash', [
+      pure.normalizeDocKey('/docs/%E4%B8%AD.md'),
+      pure.normalizeDocKey('docs/a.md'),
+      pure.normalizeDocKey('/bad/%E0%A4%A'),
+    ], ['/docs/中.md', '/docs/a.md', '/bad/%E0%A4%A']);
+    t.eq('doc kinds follow the shared extension contract', [
+      pure.docKindFromPath('/a.md'),
+      pure.docKindFromPath('/a.MARKDOWN'),
+      pure.docKindFromPath('/a.html'),
+      pure.docKindFromPath('/a.HTM'),
+      pure.docKindFromPath('/a.txt'),
+    ], ['markdown', 'markdown', 'html', 'html', null]);
+    t.eq('page hashes encode fragments and preserve anchors', [
+      pure.pageHash(1), pure.pageHash(2, 'details'), pure.pageHash(2, 'a b'), pure.pageHash(2, '%E4%B8%AD'),
+    ], ['#p1', '#p2-details', '#p2-a%20b', '#p2-%E4%B8%AD']);
+    const short = pure.parseDocLink('guide.md', 'http://site.invalid/sub/doc.md');
+    t.eq('same-origin document links classify with normalized keys',
+      [short.kind, short.key, short.docKind, short.fragment], ['doc', '/sub/guide.md', 'markdown', '']);
+    const anchored = pure.parseDocLink('guide.md#a%20b', 'http://site.invalid/sub/doc.md');
+    t.eq('document fragments are kept for page-hash mapping',
+      [anchored.fragment, pure.pageHash(3, anchored.fragment || '')], ['a%20b', '#p3-a%20b']);
+    const dir = pure.parseDocLink('sub', 'http://site.invalid/doc.md');
+    const dirSlash = pure.parseDocLink('sub/', 'http://site.invalid/doc.md');
+    t.eq('extensionless and trailing-slash links share one directory key',
+      [dir.kind, dir.key, dirSlash.kind, dirSlash.key], ['directory', '/sub/', 'directory', '/sub/']);
+    t.eq('root link is not followed as a directory', pure.parseDocLink('/', 'http://site.invalid/doc.md').kind, 'url');
+    t.eq('internal query markers stay external URLs',
+      ['?raw=1', '?download=1', '?view=1', '?__mirador=export'].map((query) => pure.parseDocLink(`guide.md${query}`, 'http://site.invalid/doc.md').kind),
+      ['url', 'url', 'url', 'url']);
+    t.eq('external and non-http links keep browser semantics', [
+      pure.parseDocLink('https://example.com/x', 'http://site.invalid/doc.md').kind,
+      pure.parseDocLink('mailto:a@b.c', 'http://site.invalid/doc.md').kind,
+    ], ['url', 'keep']);
+  } finally {
+    globalThis.window = originalWindow;
+  }
 }

@@ -2,9 +2,11 @@
 
 use std::path::Path;
 
-use mirador::instance::RuntimeRecord;
-use mirador::instances_cli::{OutputOptions, render_instances};
-use mirador::roots::RootSet;
+use mirador::test_support::instance::RuntimeRecord;
+use mirador::test_support::instances_cli::{
+    OutputOptions, WidthSource, render_instances, resolve_terminal_width,
+};
+use mirador::test_support::roots::RootSet;
 
 use crate::shared::{RecordSpec, TTY_HEADERS, display_width, parse_stacked, parse_table_cells};
 
@@ -245,7 +247,68 @@ mod run_10_instances_output {
             item["settings_link_command"],
             "mirador settings-link team-alpha"
         );
+        // Stable public identity/path fields the harness consumes instead of
+        // reading the private run/<code>.toml record.
+        assert_eq!(item["code"], "wxyz6789");
+        assert_eq!(item["profile"], "team-alpha");
+        assert_eq!(item["pid"], 4242);
+        assert_eq!(item["config_id"], "team-alpha");
+        assert_eq!(item["main_port"], 8000);
+        assert_eq!(item["settings_port"], serde_json::Value::Null);
+        assert_eq!(item["settings_path"], format!("{long_dir}/settings.toml"));
+        assert_eq!(item["lock_path"], "/tmp/run/locks/test.lock");
+        assert_eq!(item["version"], "test");
+        assert!(item["started_unix"].is_u64());
+        // Removed legacy record keys never appear in the public JSON protocol.
+        for removed in ["html_port", "trusted", "security_level", "root_legacy"] {
+            assert!(item.get(removed).is_none(), "unexpected {removed}");
+        }
         assert!(item.get("kind").is_none());
+    }
+
+    #[test]
+    fn tty_width_fallback_sources_are_distinct_and_clamped() {
+        assert_eq!(
+            resolve_terminal_width(Some("80"), Some(120)),
+            (80, WidthSource::Columns)
+        );
+        assert_eq!(
+            resolve_terminal_width(Some("30"), Some(120)),
+            (40, WidthSource::Columns),
+            "COLUMNS is clamped to the 40-column floor"
+        );
+        // Invalid COLUMNS falls back to the ioctl width, not to the default.
+        assert_eq!(
+            resolve_terminal_width(Some("abc"), Some(80)),
+            (80, WidthSource::Ioctl)
+        );
+        assert_eq!(
+            resolve_terminal_width(Some("0"), Some(80)),
+            (80, WidthSource::Ioctl)
+        );
+        // Missing COLUMNS also uses the ioctl width when the terminal has one.
+        assert_eq!(
+            resolve_terminal_width(None, Some(60)),
+            (60, WidthSource::Ioctl)
+        );
+        assert_eq!(
+            resolve_terminal_width(None, Some(30)),
+            (40, WidthSource::Ioctl),
+            "ioctl width is clamped to the floor"
+        );
+        // No usable COLUMNS or ioctl width uses the fixed 100-column default.
+        assert_eq!(
+            resolve_terminal_width(Some("abc"), None),
+            (100, WidthSource::Default)
+        );
+        assert_eq!(
+            resolve_terminal_width(Some("0"), Some(0)),
+            (100, WidthSource::Default)
+        );
+        assert_eq!(
+            resolve_terminal_width(None, None),
+            (100, WidthSource::Default)
+        );
     }
 }
 

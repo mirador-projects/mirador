@@ -1,12 +1,13 @@
-// Settings-page link helpers: run `settings-link`, parse its protocol line
-// through runtime-contract, and wait for on-demand settings processes to exit.
+// Settings-page link helpers: run `settings-link` (always with `--json`), parse
+// its machine protocol through runtime-contract, and wait for on-demand
+// settings processes to exit.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { sleep } from './common.mjs';
 import {
   RuntimeProtocolError,
   globalSettingsProcessLockPath,
-  parseSettingsLinkOutput,
+  parseSettingsLinkJson,
   settingsProcessLockPath,
   settingsUnitKey,
 } from '../runtime-contract.mjs';
@@ -18,7 +19,10 @@ import { refreshServerRecord } from './runtime.mjs';
  * explicit RuntimeProtocolError from the shared parser.
  */
 export function runSettingsLinkCommand({ binary, configDir, env = {}, args, label }) {
-  const result = spawnSync(binary, args, {
+  // Callers pass the human-facing arguments; the harness always consumes the
+  // machine JSON protocol so Chinese TTY wording is never parsed.
+  const commandArgs = args.includes('--json') ? args : [...args, '--json'];
+  const result = spawnSync(binary, commandArgs, {
     env: { ...process.env, MIRADOR_CONFIG_DIR: configDir, ...env },
     encoding: 'utf8',
     timeout: 10000,
@@ -29,7 +33,7 @@ export function runSettingsLinkCommand({ binary, configDir, env = {}, args, labe
   if (result.status !== 0) {
     return { ok: false, error: `${result.stderr || ''}${result.stdout || ''}` };
   }
-  const parsed = parseSettingsLinkOutput(result.stdout, { command: label });
+  const parsed = parseSettingsLinkJson(result.stdout, { command: label });
   return { ok: true, ...parsed, stdout: result.stdout, stderr: result.stderr };
 }
 

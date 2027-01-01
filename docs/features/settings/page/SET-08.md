@@ -92,17 +92,17 @@ SET-11；修改/新增/删除/重排都计入）。无改动时直接按被点�
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-08`（含慢速保存的等待行文案/显示时机/按钮变淡/完成隐藏；无改动/有改动确认、清单分组（含连接与并发字段归组与标签）与
   路径断行、保存中禁用、400/403/404/409/413/500/离线/重试、`data-open-confirm` 恢复、
   保存并重启、无改动重启与并发保存）。
-- 实现入口：[`src/server/settings_ui/save.rs`](../../../../src/server/settings_ui/save.rs)、
-  [`save_form.rs`](../../../../src/server/settings_ui/save_form.rs)、
-  [`page_form.rs`](../../../../src/server/settings_ui/page_form.rs)、
-  [`editor.rs`](../../../../src/server/settings_ui/editor.rs) 的
+- 实现入口：[`src/http/settings_ui/save.rs`](../../../../src/http/settings_ui/save.rs)、
+  [`save_form.rs`](../../../../src/http/settings_ui/save_form.rs)、
+  [`page_form.rs`](../../../../src/http/settings_ui/page_form.rs)、
+  [`editor.rs`](../../../../src/http/settings_ui/editor.rs) 的
   `settings_dialogs_html`、[`web/src/islands/settings-session.ts`](../../../../web/src/islands/settings-session.ts)、
   [`web/src/islands/settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)、
-  [`src/settings.rs`](../../../../src/settings.rs)（`SettingsWriteLock`）。
+  [`src/domain/settings/store.rs`](../../../../src/domain/settings/store.rs)（`SettingsWriteLock`）。
 
-- 设置页前端模块（A6a 拆分）：[`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)（挂载/help/选择控制器）、[`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)/[`global-settings-controller.ts`](../../../../web/src/islands/global-settings-controller.ts)（表单 wiring、保存、生命周期）、[`settings-session.ts`](../../../../web/src/islands/settings-session.ts)（会话状态/确认弹窗/服务端错误/保存编排）、[`settings-dom.ts`](../../../../web/src/islands/settings-dom.ts)（一次解析注入）、[`settings-fields.ts`](../../../../web/src/islands/settings-fields.ts)、[`settings-size.ts`](../../../../web/src/islands/settings-size.ts)、[`settings-validation.ts`](../../../../web/src/islands/settings-validation.ts)、[`settings-confirm.ts`](../../../../web/src/islands/settings-confirm.ts)、[`settings-session-lock.ts`](../../../../web/src/islands/settings-session-lock.ts)、[`settings-transport.ts`](../../../../web/src/islands/settings-transport.ts)、[`settings-errors.ts`](../../../../web/src/islands/settings-errors.ts)、[`settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、[`settings-help.ts`](../../../../web/src/islands/settings-help.ts)。
+- 设置页前端模块（A6a 拆分）：[`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)（挂载/help/选择控制器）、[`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)（组合入口：按 `#global-settings-form` 选择运行单元/全局配置并装配状态、对话框、保存与会话）、[`settings-config.ts`](../../../../web/src/islands/settings-config.ts)（`RUN_SETTINGS_CONFIG`/`GLOBAL_SETTINGS_CONFIG`、确认说明与 `settingsLinkCommand`）、[`settings-types.ts`](../../../../web/src/islands/settings-types.ts)/[`settings-state.ts`](../../../../web/src/islands/settings-state.ts)/[`settings-dialog.ts`](../../../../web/src/islands/settings-dialog.ts)/[`settings-pickers.ts`](../../../../web/src/islands/settings-pickers.ts)/[`settings-save.ts`](../../../../web/src/islands/settings-save.ts)/[`settings-events.ts`](../../../../web/src/islands/settings-events.ts)（类型、表单状态、确认/错误对话框、路径与根编辑器、保存编排、事件绑定）、[`settings-session.ts`](../../../../web/src/islands/settings-session.ts)（`showSessionEnded` 与会话生命周期）、[`settings-dom.ts`](../../../../web/src/islands/settings-dom.ts)（一次解析注入）、[`settings-fields.ts`](../../../../web/src/islands/settings-fields.ts)、[`settings-size.ts`](../../../../web/src/islands/settings-size.ts)、[`settings-validation.ts`](../../../../web/src/islands/settings-validation.ts)、[`settings-confirm.ts`](../../../../web/src/islands/settings-confirm.ts)、[`settings-session-lock.ts`](../../../../web/src/islands/settings-session-lock.ts)、[`settings-transport.ts`](../../../../web/src/islands/settings-transport.ts)、[`settings-errors.ts`](../../../../web/src/islands/settings-errors.ts)、[`settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、[`settings-help.ts`](../../../../web/src/islands/settings-help.ts)。
 
-## 已知边界
+## 行为边界
 
 - **路径选择器按一格一项计数**：已选文件值为 `上传 {文件名}`、移除已上传项为 `已移除`、
   清空手填路径为 `（空）`；基线记录 `data-uploaded` + 隐藏托管路径，上传后原地切为
@@ -121,6 +121,6 @@ SET-11；修改/新增/删除/重排都计入）。无改动时直接按被点�
 - 前端字段错误与确认弹窗错误分离：弹窗打开时错误只进弹窗（`showConfirmError`），不显示
   页面顶部条；弹窗关闭后的服务端错误才落到 `#settings-inline-error`。
 - 并发保存由服务端 `save_lock` 串行化 + revision 检查保证一成一败；顺序由到达锁的顺序决定。
-- 确认清单收集当前表单字段与根列表一项；保存成功后刷新扁平基线、根列表基线（当前行成为新基线）与「已修改」计数；已删除的 `safe`/`html_port` 不再出现。全局设置页复用同一控制器，确认说明由 `GlobalSettingsController` 覆盖为「确认后保存到全局配置。」（见 SET-06）。
+- 确认清单收集当前表单字段与根列表一项；保存成功后刷新扁平基线、根列表基线（当前行成为新基线）与「已修改」计数；已删除的 `safe`/`html_port` 不再出现。全局设置页复用同一控制器，确认说明由 `GLOBAL_SETTINGS_CONFIG`（`settings-config.ts`）覆盖为「确认后保存到全局配置。」（见 SET-06）。
 - 扁平基线包含连接与并发 7 项（`max_connections`、`connection_read_timeout_secs`、`archive_extract_concurrency`、
   `search_concurrency`、`package_concurrency`、`task_queue_limit`、`task_wait_timeout_secs`）；它们是普通单行数字字段，确认清单沿用字段标签（秒项带「（秒）」），不新增弹窗文案。

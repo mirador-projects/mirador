@@ -14,7 +14,7 @@ import zlib from 'node:zlib';
 import { freePort, readRuntimeRecords, sleep } from '../../support/harness.mjs';
 import {
   globalSettingsStopPath,
-  parseSettingsLinkOutput,
+  parseSettingsLinkJson,
   settingsStopPath,
   settingsUnitKey,
 } from '../../support/runtime-contract.mjs';
@@ -239,11 +239,11 @@ export function runCli(binary, args, { env = {}, timeout = 15000 } = {}) {
 
 /** Generate a settings link for a running TLS/HTTP unit and return URL parts. */
 export function settingsLink(binary, configDir, unitName) {
-  const result = runCli(binary, ['settings-link', unitName], { env: { MIRADOR_CONFIG_DIR: configDir } });
+  const result = runCli(binary, ['settings-link', unitName, '--json'], { env: { MIRADOR_CONFIG_DIR: configDir } });
   if (result.status !== 0) {
     throw new Error(`settings-link failed: ${result.stderr || result.stdout}`);
   }
-  const parsed = parseSettingsLinkOutput(result.stdout, { command: 'mirador settings-link' });
+  const parsed = parseSettingsLinkJson(result.stdout, { command: 'mirador settings-link --json' });
   const url = parsed.url;
   return {
     link: parsed.link,

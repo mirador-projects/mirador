@@ -96,7 +96,7 @@ export const feature = {
       t.eq('--port 0 writes no settings', existsSync(join(cfgZero, 'instances', 'zero', 'settings.toml')), false);
       t.eq('--port 0 writes no runtime record', (await readRecords(cfgZero)).length, 0);
 
-      // --- occupied main port: error, config side effects, no record ---
+      // --- occupied main port: error, no settings persisted, no record ---
       const cfgConflict = join(temp, 'cfg-conflict');
       const occupied = await occupyPort(await freePort());
       const occupiedPort = occupied.address().port;
@@ -108,10 +108,8 @@ export const feature = {
       await closeServer(occupied);
       t.eq('occupied main port fails startup', conflict.status, 1);
       t.includes('occupied main port error text', conflict.stderr, `端口 ${occupiedPort} 已被占用，请用 --port 换一个端口`);
-      settings = await readSettings(cfgConflict, 'conflict');
-      t.eq('occupied main port still writes settings', settings.fields.port, occupiedPort);
-      t.eq('occupied main port persists explicit options', settings.fields.max_preview, '6K');
-      t.eq('occupied main port persists root', firstRoot(settings), canonicalRoot);
+      t.eq('occupied main port leaves run.lock residue', existsSync(join(cfgConflict, 'instances', 'conflict', 'run.lock')), true);
+      t.eq('occupied main port writes no settings', existsSync(join(cfgConflict, 'instances', 'conflict', 'settings.toml')), false);
       t.eq('occupied main port writes no trust config', existsSync(join(cfgConflict, 'trust.toml')), false);
       t.eq('occupied main port writes no runtime record', (await readRecords(cfgConflict)).length, 0);
       const freeAfterConflict = await freePort();
@@ -120,7 +118,7 @@ export const feature = {
         cfgConflict,
       );
       t.eq('failed port start releases its run-unit lock', recovered.record.main_port, freeAfterConflict);
-      t.eq('failed port start does not overwrite saved options', (await readSettings(cfgConflict, 'conflict')).fields.max_preview, '6K');
+      t.eq('failed port start does not persist the failed options', (await readSettings(cfgConflict, 'conflict')).fields.max_preview, '20M');
       await stopChild(recovered.child);
 
       // --- a busy main+1 port no longer affects startup ---
@@ -168,6 +166,24 @@ export const feature = {
       t.eq('TLS HTML is served directly on the main origin', tlsHtml.status, 200);
       t.includes('TLS HTML response is raw', tlsHtml.body, 'RUN-06 HTML');
       await stopChild(tls.child);
+      await waitFor(async () => (await readRecords(cfgTls)).length === 0, { timeout: 5000 });
+
+      // Explicit empty TLS values clear the stored certificate/key so the unit
+      // can be restarted over HTTP without editing settings.toml by hand.
+      const clearPort = await freePort();
+      const cleared = await start(
+        [
+          'run', 'tls-unit', '--root', root, '--host', '127.0.0.1', '--port', String(clearPort),
+          '--tls-cert', '', '--tls-key', '',
+        ],
+        cfgTls,
+      );
+      const clearedSettings = await readSettings(cfgTls, 'tls-unit');
+      t.eq('CLI empty TLS values clear tls_cert', 'tls_cert' in clearedSettings.fields, false);
+      t.eq('CLI empty TLS values clear tls_key', 'tls_key' in clearedSettings.fields, false);
+      t.eq('cleared TLS unit serves plain HTTP', cleared.record.main_origin, `http://127.0.0.1:${clearPort}`);
+      t.eq('cleared TLS unit responds over HTTP', (await fetch(`http://127.0.0.1:${clearPort}/`)).status, 200);
+      await stopChild(cleared.child);
       await waitFor(async () => (await readRecords(cfgTls)).length === 0, { timeout: 5000 });
 
       // --- 0.0.0.0 warning ---

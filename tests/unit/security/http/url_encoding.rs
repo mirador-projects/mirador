@@ -12,7 +12,7 @@
 //!   spaces, `%`, `/`, `\` and the HTML/query delimiters are percent-encoded;
 //! - `&`, `'`, `|`, `+`, `,`, `;`, `=`, `@`, `~`, `(`, `)` stay literal.
 
-use mirador::server::{encode_path, encode_segment};
+use mirador::test_support::server::{encode_path, encode_segment};
 
 #[test]
 fn encode_segment_matches_legacy_output() {

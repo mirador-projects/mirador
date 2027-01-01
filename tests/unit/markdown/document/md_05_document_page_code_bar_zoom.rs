@@ -6,7 +6,7 @@
 //! browser scenario.
 
 use super::common::*;
-use mirador::server::app;
+use mirador::test_support::server::app;
 
 const DOC_MD: &str = "\
 # 文档页布局
@@ -161,7 +161,11 @@ async fn doc_page_meta_and_action_order() {
     let app = app(state(root, 0));
     let (_, _, html) = get(&app, "/doc.md").await;
     let source = std::fs::read_to_string(root.join("doc.md")).unwrap();
-    let lines = source.split('\n').count();
+    let lines = source
+        .strip_suffix('\n')
+        .unwrap_or(&source)
+        .split('\n')
+        .count();
     let bytes = source.len();
 
     assert_eq!(
@@ -195,7 +199,7 @@ async fn doc_page_meta_and_action_order() {
     );
     assert!(html.contains("data-export-max-pages=\"200\""), "{html}");
     assert!(html.contains("data-export-max-depth=\"16\""), "{html}");
-    assert!(html.contains("data-export-follow-links=\"1\""), "{html}");
+    assert!(!html.contains("data-export-follow-links=\"1\""), "{html}");
     assert!(
         html.contains("data-export-offline-url=\"/doc.md?__mirador=offline\""),
         "{html}"

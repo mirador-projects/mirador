@@ -1,4 +1,4 @@
-import { pushLayer } from '../ui/layers';
+import { pushLayer, restoreTriggerFocus } from '../ui/layers';
 import type { IslandCleanup } from '../types';
 import {
   actionMenus,
@@ -6,7 +6,8 @@ import {
   revealActionMenuBody,
   setActionMenuOpen,
   type ActionMenu,
-} from './action-menu';
+} from '../ui/action-menu';
+import { DOM_SELECTORS } from '../contracts/dom';
 
 function mountMenu(menu: ActionMenu, id: string): IslandCleanup {
   const { wrap, button, panel } = menu;
@@ -27,7 +28,10 @@ function mountMenu(menu: ActionMenu, id: string): IslandCleanup {
     offLayer = pushLayer({
       id,
       contains: (target) => wrap.contains(target),
-      onDismiss: () => close(),
+      onDismiss: (reason) => {
+        close();
+        restoreTriggerFocus(button, panel, reason);
+      },
     });
   }
 
@@ -38,7 +42,7 @@ function mountMenu(menu: ActionMenu, id: string): IslandCleanup {
   };
 
   const onPanelClick = (event: MouseEvent): void => {
-    const action = (event.target as Element | null)?.closest<HTMLElement>('.action, .dl');
+    const action = (event.target as Element | null)?.closest<HTMLElement>(DOM_SELECTORS.actionOrDownload);
     if (!action) return;
     if (action.id === 'export-png') return; // keep open for the completion check
     // A menu trigger owns its own child layer; the parent stays open until the

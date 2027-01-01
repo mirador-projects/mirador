@@ -11,9 +11,9 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::plugin::PluginHost;
-use mirador::server::AppState;
-pub(super) use mirador::server::app as router;
+use mirador::test_support::plugin::PluginHost;
+use mirador::test_support::server::AppState;
+pub(super) use mirador::test_support::server::app as router;
 use tower::ServiceExt as _;
 
 #[path = "../../../support/plugin_host.rs"]
@@ -63,7 +63,7 @@ pub(super) fn root_of(dir: &tempfile::TempDir) -> PathBuf {
 }
 
 pub(super) fn state_with(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview)
+    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview).with_isolated_archive_temp()
 }
 
 pub(super) fn state(root: &Path) -> AppState {

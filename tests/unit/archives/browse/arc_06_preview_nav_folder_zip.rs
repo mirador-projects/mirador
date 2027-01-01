@@ -3,7 +3,7 @@
 use super::support::*;
 
 use axum::http::StatusCode;
-use mirador::archive::ArchiveKind;
+use mirador::test_support::archive::ArchiveKind;
 
 fn flatten_nav(nodes: &[serde_json::Value], out: &mut Vec<serde_json::Value>) {
     for node in nodes {
@@ -49,7 +49,7 @@ async fn archive_entries_render_markdown_html_media_source_and_lightweight_limit
     // --max-preview applies to archive entries too: oversized Markdown turns
     // into the lightweight source page instead of forcing a download.
     let mut limited = state(&root);
-    limited.max_preview = 20;
+    limited.set_max_preview(20);
     let limited = app(limited);
     let (status, headers, html) = get_doc(&limited, "/sample.zip/docs/a.md").await;
     assert_eq!(status, StatusCode::OK);
@@ -574,7 +574,7 @@ async fn folder_zip_tokens_are_single_use_bound_and_share_the_pool() {
 async fn folder_zip_size_limit_and_virtual_path_errors() {
     let root = fixture_root("ARC-06");
     let mut limited_state = state(&root);
-    limited_state.limits.folder_zip.max_bytes = 1;
+    limited_state.set_folder_zip_max_bytes(1);
     let limited = app(limited_state);
 
     // Direct download: 413 error page; prepare: 413 JSON.

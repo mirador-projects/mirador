@@ -1,4 +1,4 @@
-import { pushLayer } from '../ui/layers';
+import { pushLayer, restoreTriggerFocus } from '../ui/layers';
 import {
   applyPalette,
   applyThemeMode,
@@ -11,6 +11,7 @@ import {
   saveThemeMode,
   type ThemeMode,
 } from '../theme';
+import { DATA_ATTRS, attrSelector } from '../contracts/dom';
 
 const modeLabels: Record<ThemeMode, string> = {
   system: '跟随系统',
@@ -21,11 +22,11 @@ const modeLabels: Record<ThemeMode, string> = {
 function syncChoices(pop: HTMLElement, mode: ThemeMode, palette: string): void {
   applyThemeMode(mode);
   applyPalette(palette);
-  for (const option of Array.from(pop.querySelectorAll<HTMLElement>('[data-theme-opt]'))) {
-    option.setAttribute('aria-checked', String(option.dataset.themeOpt === mode));
+  for (const option of Array.from(pop.querySelectorAll<HTMLElement>(attrSelector(DATA_ATTRS.themeOpt)))) {
+    option.setAttribute('aria-checked', String(option.getAttribute(DATA_ATTRS.themeOpt) === mode));
   }
-  for (const option of Array.from(pop.querySelectorAll<HTMLElement>('[data-palette-opt]'))) {
-    option.setAttribute('aria-checked', String(option.dataset.paletteOpt === palette));
+  for (const option of Array.from(pop.querySelectorAll<HTMLElement>(attrSelector(DATA_ATTRS.paletteOpt)))) {
+    option.setAttribute('aria-checked', String(option.getAttribute(DATA_ATTRS.paletteOpt) === palette));
   }
 }
 
@@ -53,7 +54,7 @@ export function mountAppearance(): void {
     const paletteText = paletteLabel(palette);
     const label = `外观：Material 3，${paletteText}，${modeLabels[mode]}`;
     button!.setAttribute('aria-label', label);
-    button!.dataset.tip = `${paletteText} · ${modeLabels[mode]}`;
+    button!.setAttribute(DATA_ATTRS.tip, `${paletteText} · ${modeLabels[mode]}`);
   }
 
   syncChoices(pop, mode, palette);
@@ -73,7 +74,7 @@ export function mountAppearance(): void {
           contains: (target) => instanceButton.contains(target) || instancePop.contains(target),
           onDismiss: (reason) => {
             setInstanceOpen(false);
-            if (reason === 'escape') instanceButton.focus();
+            restoreTriggerFocus(instanceButton, instancePop, reason);
           },
         });
       }
@@ -94,7 +95,7 @@ export function mountAppearance(): void {
           contains: (target) => button!.contains(target) || pop!.contains(target),
           onDismiss: (reason) => {
             setOpen(false);
-            if (reason === 'escape') button!.focus();
+            restoreTriggerFocus(button, pop, reason);
           },
         });
       }
@@ -116,9 +117,9 @@ export function mountAppearance(): void {
   });
 
   pop.addEventListener('click', (event) => {
-    const paletteOption = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-palette-opt]');
+    const paletteOption = (event.target as HTMLElement | null)?.closest<HTMLElement>(attrSelector(DATA_ATTRS.paletteOpt));
     if (paletteOption) {
-      const next = paletteOption.dataset.paletteOpt ?? '';
+      const next = paletteOption.getAttribute(DATA_ATTRS.paletteOpt) ?? '';
       if (!isPalette(next)) return;
       palette = next;
       savePalette(palette);
@@ -127,9 +128,9 @@ export function mountAppearance(): void {
       syncButton();
       return;
     }
-    const target = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-theme-opt]');
+    const target = (event.target as HTMLElement | null)?.closest<HTMLElement>(attrSelector(DATA_ATTRS.themeOpt));
     if (!target) return;
-    const next = target.dataset.themeOpt ?? '';
+    const next = target.getAttribute(DATA_ATTRS.themeOpt) ?? '';
     mode = isThemeMode(next) ? next : 'system';
     saveThemeMode(mode);
     syncChoices(pop, mode, palette);

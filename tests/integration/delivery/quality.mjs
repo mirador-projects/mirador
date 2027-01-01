@@ -51,6 +51,10 @@ export const features = [
       expectExit(t, 'doc drift gate exits 0', drift);
       t.includes('doc drift gate reports success', drift.stdout, 'doc drift: ok');
 
+      const consistency = run(process.execPath, ['tests/check-doc-consistency.mjs']);
+      expectExit(t, 'doc consistency gate exits 0', consistency);
+      t.includes('doc consistency gate reports success', consistency.stdout, 'doc consistency: ok');
+
       const contracts = run(process.execPath, ['tests/check-source-contracts.mjs']);
       expectExit(t, 'source contracts gate exits 0', contracts);
       t.includes(
@@ -59,28 +63,64 @@ export const features = [
         'source contracts OK',
       );
 
+      const architecture = run(process.execPath, ['tests/check-architecture.mjs'], { timeout: 180000 });
+      expectExit(t, 'architecture gate exits 0', architecture);
+      t.includes('architecture gate reports success', architecture.stdout, 'architecture OK');
+      t.excludes('architecture gate has no warning tier', architecture.stdout, 'WARN');
+      t.excludes('architecture gate has no skipped rules', architecture.stdout, 'SKIP');
+
+      const archIndex = run(process.execPath, ['tools/graph/arch-index/selftest.mjs'], { timeout: 120000 });
+      expectExit(t, 'arch-index selftest exits 0', archIndex);
+      t.includes('arch-index selftest reports success', archIndex.stdout, 'selftest OK');
+
       const standards = run(process.execPath, ['tests/check-code-standards.mjs']);
       expectExit(t, 'code standards gate exits 0', standards);
+      t.includes('code standards gate reports success', standards.stdout, 'code standards: ok');
+      const standardsSource = await readFile(join(REPO, 'tests/check-code-standards.mjs'), 'utf8');
+      t.excludes('code standards has no baseline file', standardsSource, 'code-size-baseline.json');
+      t.excludes('code standards has no update switch', standardsSource, '--update');
+      t.excludes('code standards has no growth allowance', standardsSource, '--allow-growth');
+      t.eq('code size baseline file is gone', existsSync(join(REPO, 'tests/code-size-baseline.json')), false);
 
       const runAll = await readFile(join(REPO, 'tests/run-all.sh'), 'utf8');
-      t.includes('run-all runs clippy', runAll, 'cargo clippy --all-targets --locked -- -D warnings');
+      t.includes('run-all runs clippy', runAll, 'cargo clippy --all-targets --locked --features test-support -- -D warnings');
+      t.includes('run-all runs tests with test-support', runAll, 'cargo test --locked --features test-support');
       t.includes('run-all runs audit', runAll, 'cargo audit');
       t.includes('run-all runs deny', runAll, 'cargo deny check advisories licenses bans sources');
       t.includes('run-all runs feature suites', runAll, 'node tests/run-feature.mjs');
       t.includes('run-all runs source contracts', runAll, 'node tests/check-source-contracts.mjs');
       t.includes('run-all runs doc drift', runAll, 'node tests/check-doc-drift.mjs');
+      t.includes('run-all runs doc consistency', runAll, 'node tests/check-doc-consistency.mjs');
+      t.includes('run-all runs architecture rules', runAll, 'node tests/check-architecture.mjs');
+      t.includes('run-all runs arch-index selftest', runAll, 'node tools/graph/arch-index/selftest.mjs');
+      t.excludes('run-all has no removed graph write guard', runAll, 'arch-guard');
+      t.excludes('run-all has no baseline file', runAll, 'code-size-baseline.json');
+      t.excludes('run-all has no growth switch', runAll, '--allow-growth');
       t.includes('run-all writes a fixed local log', runAll, '.logs/run-all.log');
       t.includes('run-all log path is overridable', runAll, 'MIRADOR_RUN_ALL_LOG');
+      const devFast = await readFile(join(REPO, 'scripts/dev-fast.sh'), 'utf8');
+      t.includes('dev-fast runs doc consistency', devFast, 'node tests/check-doc-consistency.mjs');
+      t.includes('dev-fast runs architecture rules', devFast, 'node tests/check-architecture.mjs');
+      t.excludes('dev-fast has no removed graph write guard', devFast, 'arch-guard');
+      t.excludes('dev-fast has no gate skip switch', devFast, 'MIRADOR_DEV_SKIP_GATES');
       const gitignore = await readFile(join(REPO, '.gitignore'), 'utf8');
       t.includes('.gitignore excludes local logs', gitignore, '/.logs/');
       t.excludes('.gitignore does not exclude evidence', gitignore, '/docs/testing/evidence/');
       const ci = await readFile(join(REPO, '.github/workflows/ci.yml'), 'utf8');
-      t.includes('CI runs clippy', ci, 'cargo clippy --all-targets --locked -- -D warnings');
+      t.includes('CI runs clippy', ci, 'cargo clippy --all-targets --locked --features test-support -- -D warnings');
+      t.includes('CI runs tests with test-support', ci, 'cargo test --locked --features test-support');
       t.includes('CI runs audit', ci, 'cargo audit');
       t.includes('CI runs deny', ci, 'cargo deny check advisories licenses bans sources');
       t.includes('CI runs feature map', ci, 'node tests/check-feature-map.mjs');
       t.includes('CI runs source contracts', ci, 'node tests/check-source-contracts.mjs');
       t.includes('CI runs doc drift', ci, 'node tests/check-doc-drift.mjs');
+      t.includes('CI runs doc consistency', ci, 'node tests/check-doc-consistency.mjs');
+      t.includes('CI runs architecture rules', ci, 'node tests/check-architecture.mjs');
+      t.includes('CI runs arch-index selftest', ci, 'node tools/graph/arch-index/selftest.mjs');
+      t.excludes('CI has no removed graph write guard', ci, 'arch-guard');
+      t.eq('removed graph write guard directory is gone', existsSync(join(REPO, 'tools/graph/arch-guard')), false);
+      t.excludes('CI has no baseline file', ci, 'code-size-baseline.json');
+      t.excludes('CI has no growth switch', ci, '--allow-growth');
       const deny = await readFile(join(REPO, 'deny.toml'), 'utf8');
       t.includes('deny policy covers advisories', deny, '[advisories]');
       t.includes('deny policy covers licenses', deny, '[licenses]');

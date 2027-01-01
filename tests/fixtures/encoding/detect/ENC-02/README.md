@@ -12,7 +12,7 @@
 - **二进制/媒体**：`real.png`、`real.pdf`、`fake.elf`、`fake.macho`（历史小样例规范化复制，样例头部含 NUL）、`icon.svg`。
 - **HTML/XHTML 顶层原文**：`gbk.html`、`gbk.xhtml`、`gbk.xht`；`<meta charset>` 与 XML 声明保持原样。
 - **`--max-preview` 大子资源**：集成/单元场景在临时夹具副本动态生成 `big.css`、`big.js`、`big.json`、`big.md`、`big.txt`、`big.html`、`big.png`（均大于 1024 字节），验证子资源/图片不受限制、直接导航轻量。
-- **64 KiB 流式窗口**：运行期动态生成 `late-gbk.txt`（前 64 KiB ASCII + GBK 尾）、`boundary-utf8.css`（UTF-8 字符跨 64 KiB 边界）、`large-gbk.css`（从头部即 GBK 且 >64 KiB）、`large-utf16.txt`（UTF-16LE BOM 且 >64 KiB）。
+- **charset 决策**：运行期动态生成 `late-gbk.txt`（前 64 KiB ASCII + GBK 尾；下载/子资源/源码统一报告 GBK）、`boundary-utf8.css`（UTF-8 字符跨 64 KiB 边界）、`large-gbk.css`（从头部即 GBK 且 >64 KiB）、`large-utf16.txt`（UTF-16LE BOM 且 >64 KiB）。
 
 ## 动态生成 / 临时改写
 

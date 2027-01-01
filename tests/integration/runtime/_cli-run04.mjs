@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createSelfSignedCert } from '../../support/harness.mjs';
 import {
@@ -12,6 +12,7 @@ import {
   runCli,
   startRun,
   stopChild,
+  waitFor,
 } from './_runtime-helpers.mjs';
 
 export const feature = {
@@ -238,22 +239,25 @@ export const feature = {
       t.eq('target with external TLS starts over HTTPS', (await httpsRequest(`https://127.0.0.1:${portExtDst}/`)).status, 200);
       await stopChild(extDst.child);
 
-      // --- non-canonical managed TLS spelling is treated as external (lexical prefix) ---
+      // --- non-canonical managed TLS spelling is canonicalized and treated as managed ---
       const cfgNon = join(temp, 'cfg-noncanonical');
       await mkdir(cfgNon, { recursive: true });
       const rawCfgNon = cfgNon;
       const canonicalCfgNon = await realpath(cfgNon);
-      const src3TlsCanonical = join(canonicalCfgNon, 'instances', 'src3', 'tls');
-      await mkdir(src3TlsCanonical, { recursive: true });
-      await copyFile(selfSigned.cert, join(src3TlsCanonical, 'cert.pem'));
-      await copyFile(selfSigned.key, join(src3TlsCanonical, 'key.pem'));
-      let nonCanonicalCert = join(rawCfgNon, 'instances', 'src3', 'tls', 'cert.pem');
-      let nonCanonicalKey = join(rawCfgNon, 'instances', 'src3', 'tls', 'key.pem');
-      if (nonCanonicalCert === join(src3TlsCanonical, 'cert.pem')) {
+      // The source unit's own tls/ directory, reached through a non-canonical
+      // spelling (/var vs /private/var or a symlink alias); canonicalizing the
+      // stored path must still recognize it as managed by the source.
+      const srcNonTlsCanonical = join(canonicalCfgNon, 'instances', 'src-noncanon', 'tls');
+      await mkdir(srcNonTlsCanonical, { recursive: true });
+      await copyFile(selfSigned.cert, join(srcNonTlsCanonical, 'cert.pem'));
+      await copyFile(selfSigned.key, join(srcNonTlsCanonical, 'key.pem'));
+      let nonCanonicalCert = join(rawCfgNon, 'instances', 'src-noncanon', 'tls', 'cert.pem');
+      let nonCanonicalKey = join(rawCfgNon, 'instances', 'src-noncanon', 'tls', 'key.pem');
+      if (nonCanonicalCert === join(srcNonTlsCanonical, 'cert.pem')) {
         // On platforms where the temp path is already canonical, use a symlink alias
-        // to the very same tls directory: the lexical prefix still differs.
+        // to the very same tls directory so the stored spelling is non-canonical.
         const alias = join(rawCfgNon, 'tls-alias');
-        await symlinkDir(src3TlsCanonical, alias);
+        await symlinkDir(srcNonTlsCanonical, alias);
         nonCanonicalCert = join(alias, 'cert.pem');
         nonCanonicalKey = join(alias, 'key.pem');
       }
@@ -274,9 +278,18 @@ export const feature = {
         cfgNon,
       );
       const nonDstSettings = await readSettings(cfgNon, 'dst-noncanon');
-      t.eq('non-canonical TLS cert path is preserved as external', nonDstSettings.fields.tls_cert, nonCanonicalCert);
-      t.eq('non-canonical TLS key path is preserved as external', nonDstSettings.fields.tls_key, nonCanonicalKey);
-      t.eq('non-canonical TLS files are not copied', existsSync(join(cfgNon, 'instances', 'dst-noncanon', 'tls')), false);
+      t.eq(
+        'non-canonical TLS cert path is recognized as managed and rewritten',
+        nonDstSettings.fields.tls_cert,
+        join(canonicalCfgNon, 'instances', 'dst-noncanon', 'tls', 'cert.pem'),
+      );
+      t.eq(
+        'non-canonical TLS key path is recognized as managed and rewritten',
+        nonDstSettings.fields.tls_key,
+        join(canonicalCfgNon, 'instances', 'dst-noncanon', 'tls', 'key.pem'),
+      );
+      t.eq('non-canonical TLS files are copied', existsSync(join(cfgNon, 'instances', 'dst-noncanon', 'tls', 'cert.pem')) && existsSync(join(cfgNon, 'instances', 'dst-noncanon', 'tls', 'key.pem')), true);
+      t.eq('canonicalized TLS copy keeps bytes', (await readFile(nonDstSettings.fields.tls_cert)).equals(await readFile(selfSigned.cert)), true);
       t.eq('target using non-canonical TLS starts over HTTPS', (await httpsRequest(`https://127.0.0.1:${portNonDst}/`)).status, 200);
       await stopChild(nonDst.child);
 
@@ -303,9 +316,9 @@ export const feature = {
       t.eq('--from a missing source fails', missing.status, 1);
       t.includes('--from missing source error text', missing.stderr, '找不到运行单元：nosuch');
       t.eq(
-        'failed --from leaves only run.lock in the target',
-        JSON.stringify((await readdir(join(cfgErr, 'instances', 'missing-dst'))).sort()),
-        JSON.stringify(['run.lock']),
+        'failed --from cleans its newly created target directory',
+        existsSync(join(cfgErr, 'instances', 'missing-dst')),
+        false,
       );
       t.eq('failed --from writes no target settings', existsSync(join(cfgErr, 'instances', 'missing-dst', 'settings.toml')), false);
       t.eq('failed --from writes no trust config', existsSync(join(cfgErr, 'trust.toml')), false);
@@ -319,18 +332,28 @@ export const feature = {
       t.eq('--from source equal to a fresh target fails', selfCopy.status, 1);
       t.includes('--from self source reports the missing source', selfCopy.stderr, '找不到运行单元：selfcopy');
       t.eq(
-        'self --from leaves only run.lock',
-        JSON.stringify((await readdir(join(cfgErr, 'instances', 'selfcopy'))).sort()),
-        JSON.stringify(['run.lock']),
+        'self --from cleans its newly created target directory',
+        existsSync(join(cfgErr, 'instances', 'selfcopy')),
+        false,
       );
 
-      const leftoverTarget = runCli(
-        ctx.binary,
-        ['run', 'missing-dst', '--from', 'src1', '--root', rootA, '--port', String(await freePort())],
-        { MIRADOR_CONFIG_DIR: cfgErr },
+      // Retrying the same target after a failed --from succeeds once the
+      // source exists: no residual run.lock blocks it.
+      const retrySource = join(cfgErr, 'instances', 'retry-src');
+      await mkdir(retrySource, { recursive: true });
+      await writeFile(
+        join(retrySource, 'settings.toml'),
+        `host = "127.0.0.1"\nport = 0\n\n[roots]\ndefault = ${JSON.stringify(rootA)}\n`,
       );
-      t.eq('--from to a directory with only run.lock is rejected as existing', leftoverTarget.status, 1);
-      t.includes('leftover target explains the conflict', leftoverTarget.stderr, '运行单元已存在：missing-dst');
+      const retryPort = await freePort();
+      const retried = await start(
+        ['run', 'missing-dst', '--from', 'retry-src', '--root', rootA, '--host', '127.0.0.1', '--port', String(retryPort)],
+        cfgErr,
+      );
+      t.eq('retried --from starts after the earlier failure was cleaned', (await fetch(`http://127.0.0.1:${retryPort}/`)).status, 200);
+      await stopChild(retried.child);
+      await waitFor(async () => (await readRecords(cfgErr)).length === 0, { timeout: 5000 });
+      await rm(join(cfgErr, 'instances', 'missing-dst'), { recursive: true, force: true });
 
       const invalidSource = runCli(
         ctx.binary,
@@ -340,9 +363,9 @@ export const feature = {
       t.eq('--from an invalid source name fails', invalidSource.status, 1);
       t.includes('--from invalid source name error', invalidSource.stderr, '运行单元名只能包含');
       t.eq(
-        'invalid source leaves only run.lock',
-        JSON.stringify((await readdir(join(cfgErr, 'instances', 'invsrc'))).sort()),
-        JSON.stringify(['run.lock']),
+        'invalid source cleans its newly created target directory',
+        existsSync(join(cfgErr, 'instances', 'invsrc')),
+        false,
       );
 
       const errCanonical = await realpath(cfgErr);
@@ -367,8 +390,11 @@ export const feature = {
       );
       t.eq('failed managed TLS copy fails the start', brokenCopy.status, 1);
       t.includes('failed TLS copy surfaces the OS error', brokenCopy.stderr, 'No such file or directory');
-      const brokenEntries = (await readdir(join(cfgErr, 'instances', 'broken-dst'))).sort();
-      t.eq('failed TLS copy leaves run.lock residue', brokenEntries.includes('run.lock'), true);
+      t.eq(
+        'failed TLS copy cleans its newly created target directory',
+        existsSync(join(cfgErr, 'instances', 'broken-dst')),
+        false,
+      );
       t.eq('failed TLS copy leaves no target settings', existsSync(join(cfgErr, 'instances', 'broken-dst', 'settings.toml')), false);
       t.eq('failed TLS copy leaves no runtime record', (await readRecords(cfgErr)).filter((record) => record.profile === 'broken-dst').length, 0);
 

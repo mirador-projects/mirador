@@ -19,7 +19,7 @@ function previewHref(html) {
 export async function runSrc01(t, ctx) {
   const root = ctx.fixtureRoot;
   const demo = await readFile(join(root, 'demo.rs'), 'utf8');
-  const demoLines = demo.split('\n').length;
+  const demoLines = demo.replace(/\n$/, '').split('\n').length;
   const pageHtmlBytes = await readFile(join(root, 'page.html'));
   const notesMdBytes = await readFile(join(root, 'notes.md'));
 
@@ -37,7 +37,7 @@ export async function runSrc01(t, ctx) {
     t.eq('SRC-01 source islands mount filetools/source/minimap without doc, directory or media islands', normalSourceIslands(html), true);
     t.excludes('SRC-01 no TOC rail on source pages', html, 'toc-rail');
     t.excludes('SRC-01 no export actions on source pages', html, 'export-png');
-    t.eq('SRC-01 gutter marks every split line', (html.match(/<a id="L/g) || []).length, demoLines);
+    t.eq('SRC-01 gutter marks every physical line', (html.match(/<a id="L/g) || []).length, demoLines);
     t.includes('SRC-01 L1 anchor exact', html, '<a id="L1" href="#L1">1</a>');
     t.includes('SRC-01 last line anchor exact', html, `<a id="L${demoLines}" href="#L${demoLines}">${demoLines}</a>`);
     t.includes('SRC-01 code language class', codeOf(html), '<code class="language-rust">');
@@ -56,10 +56,10 @@ export async function runSrc01(t, ctx) {
     const plain = await fetchText(`${server.url}/plain.txt`);
     t.eq('SRC-01 plain text label and actions', [metaLabelsOf(plain.text)[0], actionsOf(plain.text)], ['文本', ['搜索', '复制']]);
     t.eq('SRC-01 plain text has no language class', /language-/.test(codeOf(plain.text)), false);
-    t.eq('SRC-01 plain text body round-trips plus render newline', sourceCodeText(plain.text), 'first line\nsecond line\nthird line\n\n');
+    t.eq('SRC-01 plain text body round-trips the source bytes', sourceCodeText(plain.text), 'first line\nsecond line\nthird line\n');
 
     const escaped = await fetchText(`${server.url}/escape.txt`);
-    t.includes('SRC-01 HTML escape of script tags and ampersand', codeOf(escaped.text), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &lt;b&gt;bold&lt;/b&gt;\nline2\n\n');
+    t.includes('SRC-01 HTML escape of script tags and ampersand', codeOf(escaped.text), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &lt;b&gt;bold&lt;/b&gt;\nline2\n');
     t.eq('SRC-01 raw script tags do not leak into code', codeOf(escaped.text).includes('<script'), false);
 
     const empty = await fetchText(`${server.url}/empty.txt`);

@@ -7,10 +7,10 @@ use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use clap::Parser as _;
-use mirador::cli::Cli;
-use mirador::server::{AppState, settings_app};
-use mirador::settings::EffectiveSettings;
-use mirador::settings_link;
+use mirador::test_support::cli::Cli;
+use mirador::test_support::server::{AppState, settings_app};
+use mirador::test_support::settings::EffectiveSettings;
+use mirador::test_support::settings_link;
 use tower::ServiceExt as _;
 
 #[path = "../../../support/plugin_host.rs"]
@@ -64,7 +64,7 @@ pub(super) fn root_of(dir: &tempfile::TempDir) -> PathBuf {
 }
 
 pub(super) fn state_with(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview)
+    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview).with_isolated_archive_temp()
 }
 
 pub(super) fn state(root: &Path) -> AppState {
@@ -194,7 +194,7 @@ pub(super) fn settings_test_app(root: &Path, config_dir: &Path, tls: bool) -> (R
     let instance_dir = config_dir.join("instances").join("unit");
     let location = runtime_fixture::location("unit", instance_dir.clone(), "unit");
     let generated = settings_link::generate_in_dir(&instance_dir).unwrap();
-    let roots = mirador::roots::RootSet::single_default(root.to_path_buf());
+    let roots = mirador::test_support::roots::RootSet::single_default(root.to_path_buf());
     let context = runtime_fixture::runtime_context(
         config_dir.to_path_buf(),
         roots.clone(),
@@ -206,6 +206,8 @@ pub(super) fn settings_test_app(root: &Path, config_dir: &Path, tls: bool) -> (R
     let runtime = runtime_fixture::runtime_settings(snapshot, context, "unit-csrf");
     // The settings process only binds loopback and always serves plain HTTP;
     // `tls` describes the main listener reported in the editor status.
-    let state = AppState::new(root.to_path_buf(), 0).with_runtime(runtime);
+    let state = AppState::new(root.to_path_buf(), 0)
+        .with_runtime(runtime)
+        .with_isolated_archive_temp();
     (settings_app(state), generated.token)
 }

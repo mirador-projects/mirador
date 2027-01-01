@@ -29,13 +29,13 @@ integration: tests/integration/encoding/detect.mjs
 
 ### 解码的消费入口
 
-- **Markdown 预览**：`load_rendered_doc` 以 `decode(bytes, true)` 解码；正文进入 `render_markdown_with_sourcepos`；页头 `.doc-encoding` 文案为 `Decoded::label()`，`title="检测编码：<label>"`；复制按钮 `data-charset="<检测 charset>"`；行数为 `decoded.text.split('\n').count()`（结尾换行会额外算一行）。UTF-32 BOM 的 `.md` 在 `classify` 阶段已降为二进制，不走预览。超过 `--max-preview` 的 Markdown 直接显示轻量源码页（`data-source-lite="1"`、无 `markdown-body`、无高亮资产、保留 `检测编码` 标签与完整行数），不再渲染、不强制下载；`?download=1` 仍返回原始字节。
-- **源码页 / 文本**：`source_page` 同样 `decode(bytes, true)`；页头 `.source-encoding` 与复制按钮规则同预览页；行数同为 `split('\n').count()`，行号由解码后的文本生成。`.mdx`、`.mf` 只走源码页（`.mdx` 不渲染 Markdown），仍解码并显示编码标签。
+- **Markdown 预览**：`load_rendered_doc` 以 `decode(bytes, true)` 解码；正文进入 `render_markdown_with_sourcepos`；页头 `.doc-encoding` 文案为 `Decoded::label()`，`title="检测编码：<label>"`；复制按钮 `data-charset="<检测 charset>"`；行数为物理行数（结尾换行不额外算一行；空文件为 1 行；不产生末尾空行）。UTF-32 BOM 的 `.md` 在 `classify` 阶段已降为二进制，不走预览。超过 `--max-preview` 的 Markdown 直接显示轻量源码页（`data-source-lite="1"`、无 `markdown-body`、无高亮资产、保留 `检测编码` 标签与完整行数），不再渲染、不强制下载；`?download=1` 仍返回原始字节。
+- **源码页 / 文本**：`source_page` 同样 `decode(bytes, true)`；页头 `.source-encoding` 与复制按钮规则同预览页；行数同为物理行数（结尾换行不额外算一行，空文件 1 行；gutter/行锚点同步不生成末尾空行），行号由解码后的文本生成。`.mdx`、`.mf` 只走源码页（`.mdx` 不渲染 Markdown），仍解码并显示编码标签。
 - **HTML/XHTML 顶层**：主 origin 直接返回原始字节（`text/html` / `application/xhtml+xml`），不强制 charset、不套外壳、不改写 `<meta charset>` 或 XML 声明；`?raw=1` 才在主 origin 走源码页并解码、标注 `检测编码`。`?download=1` 返回原字节附件、无 charset。
 - **渲染缓存**：`AppState.cache` 以规范化后的文件路径为键，条目保存 `(mtime, size, rel, encoding, charset, lines, html)`；命中要求 `mtime`、`size`、`rel` 三者都相同。修改内容并改变 mtime 或 size 会重新检测编码并生成页面；同一文件经 symlink 别名访问时 `rel` 不同导致缓存未命中，从而按别名的相对路径重写图片等链接。缓存超过 128 条会整体清空。
 - **归档内文本**：解压条目的虚拟路径进入同一 `handle_file`/`source_page`/`render_page` 流程；GBK Markdown 渲染并标注 GBK、GBK 文本/源码解码、HTML 条目保持原始顶层语义；`?download=1` 按检测 charset 返回原字节附件。
-- **离线包**：`src/offline.rs::read_decoded` 用 `decode(bytes, true)` 读取入口 Markdown、链接 Markdown、链接 HTML 与 CSS；GBK 文档/CSS 在离线包内已解码为 UTF-8 文本（无 U+FFFD），链接文档始终按根内链接图收集（不读根外）。
-- **文案与覆盖**：所有编码标签统一写“检测编码：…”，只是检测结果提示，不承诺是文件真实编码；界面没有手动指定/覆盖编码的控件。复制按钮读取 `?download=1` 响应的 `Content-Type` charset，缺失时使用按钮 `data-charset`，再回退 UTF-8，用 `TextDecoder` 解码后写入剪贴板。
+- **离线包**：`src/domain/offline/mod.rs::read_decoded` 用 `decode(bytes, true)` 读取入口 Markdown、链接 Markdown、链接 HTML 与 CSS；GBK 文档/CSS 在离线包内已解码为 UTF-8 文本（无 U+FFFD），链接文档始终按根内链接图收集（不读根外）。
+- **文案与覆盖**：所有编码标签统一写“检测编码：…”，只是检测结果提示，不承诺是文件真实编码；界面没有手动指定/覆盖编码的控件。复制按钮优先读取按钮 `data-charset`（页面整文件检测结果，权威），缺失时回退 `?download=1` 响应 `Content-Type` charset，再回退 UTF-8，用 `TextDecoder` 解码后写入剪贴板；下载/子资源/raw 的 charset 与页面整文件检测一致（见 ENC-02）。
 
 ## 分支矩阵
 
@@ -48,16 +48,16 @@ integration: tests/integration/encoding/detect.mjs
 | 无 BOM UTF-16 阈值 | 20 字节中奇位 NUL 3/10、4/10，偶位污染 1/10；BE 镜像 | 3/10（恰 0.30）不猜；4/10 且无污染 → UTF-16LE；有偶位 NUL → 不猜；BE 同理 | 单元 |
 | 无 BOM UTF-16 窗口 | 前 4096 字节为 `A\0` 对、其后 4096 个 0 | 只看前 4096 字节，仍判 UTF-16LE | 单元 |
 | ASCII-heavy 无 BOM | `A\0B\0C\0D\0`、`\0A\0B\0C\0D`，`allow=true/false` | `allow=true` → UTF-16LE/BE、来源 `Utf16Heuristic`；`allow=false` → UTF-8 | 单元 |
-| 中文为主无 BOM UTF-16 | “中文内容测试文本” LE/BE，无 BOM | 启发式失败；chardetng 分别给出 `windows-1252` / `windows-1250`（已知边界） | 单元 |
+| 中文为主无 BOM UTF-16 | “中文内容测试文本” LE/BE，无 BOM | 启发式失败；chardetng 分别给出 `windows-1252` / `windows-1250`（行为边界） | 单元 |
 | UTF-8 合法/非法 | 空、短 ASCII、中文 UTF-8；GBK/Shift_JIS 字节 | 合法 → `Utf8` 来源；非法 → `Detector` 来源，GBK / Shift_JIS 解码正确 | 单元 |
-| ISO-2022-JP | ISO-2022-JP 全 7-bit 字节 | 先通过 UTF-8 校验，标签 UTF-8，转义序列保持字面（已知边界） | 单元 |
+| ISO-2022-JP | ISO-2022-JP 全 7-bit 字节 | 先通过 UTF-8 校验，标签 UTF-8，转义序列保持字面（行为边界） | 单元 |
 | chardetng 采样 | ≤64 KiB；64 KiB ASCII + GBK 尾；70 KiB 处 GBK + 150 KiB 处 Shift_JIS；100 字节处 GBK + 70 KiB 处 Shift_JIS | 小文件全采样；长 ASCII 前缀从首个非 ASCII 前 4096 起采样，能识别 GBK；窗口外冲突字节不影响；首非 ASCII <4096 时从 0 起取 64 KiB | 单元 |
 | 全 ASCII 大文件 | 128 KiB ASCII | UTF-8 校验先通过；chardetng 的“无首非 ASCII”分支在 `detect` 中不可达 | 单元 |
 | 前缀截断 | 64 KiB 边界截断 `中` 的第 1/2 字节，`truncated=true/false`；末尾 `0xFF` | 仅截断且尾部不完整时裁剪 → UTF-8；`truncated=false` 或无效字节不裁 → `windows-1252`；完整字符不受影响 | 单元 |
 | 标签与 charset | BOM、`（有替换）`、纯编码 | label 含 BOM/替换后缀；charset 永不含 BOM/替换；来源枚举 `Bom/Utf8/Utf16Heuristic/Detector` 均覆盖 | 单元 |
 | Markdown 预览标签/行数/复制 | `/gbk.md`、`/sjis.md`、`/utf16le.md`、`/bom_invalid.md` | 正文解码；`.doc-encoding` 文案与 `title="检测编码：…"` 精确；`data-charset` 为无 BOM charset；行数为 `split('\n').count()`；复制内容解码正确并进入已复制状态 | 单元 + 集成 + 浏览器 |
 | 源码标签与复制 | `/gbk.txt`、`/gbk.mdx`、`/gbk.mf`、`?raw=1` | `.source-encoding` 与 `data-charset` 正确；`.mdx/.mf` 仅源码；源码页显示 `检测编码：…` 且无手动覆盖控件 | 单元 + 集成 + 浏览器 |
-| 复制契约 | 点击 `#copy-file` | 请求 `?download=1`，优先响应 charset（GBK/UTF-16LE 均可解码），缺省用 `data-charset`；剪贴板为解码文本 | 集成 + 浏览器 |
+| 复制契约 | 点击 `#copy-file` | 优先按钮 `data-charset`（整文件检测），缺省回退 `?download=1` 响应 charset/UTF-8；剪贴板为解码文本 | 集成 + 浏览器 |
 | HTML/XHTML 顶层 | `/gbk.html`、`/gbk.xhtml` | `text/html` / `application/xhtml+xml`、无 charset、无外壳；浏览器按 `<meta charset="gbk">`/XML 声明解码；`<meta charset>` 原样保留；下载原字节无 charset | 单元 + 集成 + 浏览器 |
 | HTML/XHTML 源码页 | `/gbk.html?raw=1`、`/gbk.xhtml?raw=1` | 主 origin 源码页（页面 charset UTF-8）解码并标注 GBK，原 HTML 文本转义展示 | 单元 + 集成 + 浏览器 |
 | UTF-32 回退 | `/utf32le.md`、`?download=1` | 顶层 `application/octet-stream`、原字节、无 `Content-Disposition`；下载才加 attachment | 单元 + 集成 |
@@ -70,28 +70,28 @@ integration: tests/integration/encoding/detect.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/encoding/detect/ENC-01/README.md`](../../../../tests/fixtures/encoding/detect/ENC-01/README.md)。`root/` 提供可直接启动的 GBK/Shift_JIS/UTF-16/UTF-32/替换字符/`.mdx`/`.mf`/归档/离线入口样例；64 KiB 大文件、缓存改写与离线 zip 在临时副本/运行期生成，不写入仓库。
-- 单元测试：`tests/unit_encoding.rs::detect::enc_01_detection_and_consumption`（`cargo test --test unit_encoding`），覆盖检测顺序、BOM/启发式阈值/采样窗口/前缀裁剪、标签与 charset、预览/源码/缓存/超限/归档/离线。
+- 单元测试：`tests/unit_encoding.rs::detect::enc_01_detection_and_consumption`（`cargo test --test unit_encoding --locked --features test-support`），覆盖检测顺序、BOM/启发式阈值/采样窗口/前缀裁剪、标签与 charset、预览/源码/缓存/超限/归档/离线。
 - 集成测试：`tests/integration/encoding/detect.mjs` 的 `ENC-01`（实现于 `_detect-01.mjs`），用真实二进制、真实 HTTP 与 headless Chrome 验证标签、复制、HTML/XHTML 顶层原文与源码页、下载、缓存/symlink、BOM-only/空文件、剩余编码样例矩阵、bundle.zip 归档样例、超限与离线包。
-- 实现入口：[`src/encoding.rs`](../../../../src/encoding.rs)（`detect`、`decode`、`detect_prefix`、`detection_sample`、`utf16_without_bom`、`Detected`、`Decoded`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`load_rendered_doc`、`doc_page_head`、`serve_file`）、[`src/server/source.rs`](../../../../src/server/source.rs)（`source_page`、`source_page_head`）、[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`、`sniff_text`）；归档 `/bundle.zip/*` 走 [`src/server/file_service.rs`](../../../../src/server/file_service.rs) 的 `handle_file` 与 [`src/server/browse.rs`](../../../../src/server/browse.rs)，离线读取在 [`src/offline.rs`](../../../../src/offline.rs)（`read_decoded`、`build_page_entries`），复制在 [`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)（`mountCopy`、`headerCharset`、`decodeCopiedBytes`）。
+- 实现入口：[`src/core/encoding.rs`](../../../../src/core/encoding.rs)（`detect`、`decode`、`detect_prefix`、`detection_sample`、`utf16_without_bom`、`Detected`、`Decoded`）、[`src/http/content.rs`](../../../../src/http/content.rs)（`load_rendered_doc`、`doc_page_head`、`serve_file`）、[`src/http/source.rs`](../../../../src/http/source.rs)（`source_page`、`source_page_head`）、[`src/http/mime.rs`](../../../../src/http/mime.rs)（`classify`、`sniff_text`）；归档 `/bundle.zip/*` 走 [`src/http/file_service.rs`](../../../../src/http/file_service.rs) 的 `handle_file` 与 [`src/http/browse/mod.rs`](../../../../src/http/browse/mod.rs)，离线读取在 [`src/domain/offline/plan.rs`](../../../../src/domain/offline/plan.rs)（`read_decoded`、`build_page_entries`），复制在 [`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)（`mountCopy`、`headerCharset`、`decodeCopiedBytes`）。
 - 前端：`web/src/islands/filetools.ts` 的复制逻辑只消费 HTTP charset/`data-charset`，不单独推断编码。
 
 ## 实现入口
 
-- 检测/解码：`src/encoding.rs`。
-- 预览与源码：`src/server/content.rs`、`src/server/source.rs`、`src/server/routing.rs`。
-- 分类/嗅探：`src/server/mime.rs`。
-- 归档：`src/server/browse.rs`、`src/server/routing.rs`。
-- 离线：`src/offline.rs`。
+- 检测/解码：`src/core/encoding.rs`。
+- 预览与源码：`src/http/content.rs`、`src/http/source.rs`、`src/http/routing.rs`。
+- 分类/嗅探：`src/http/mime.rs`。
+- 归档：`src/http/browse/mod.rs`、`src/http/routing.rs`。
+- 离线：`src/domain/offline/mod.rs`。
 - 复制：`web/src/islands/filetools.ts`。
 
-## 已知边界
+## 行为边界
 
 - **无 BOM UTF-16 启发式很保守**：只有 ASCII-heavy 且 NUL 集中在同一奇偶位才识别；中文为主的 UTF-16 没有 BOM 时不会被识别，实测 LE 误判为 `windows-1252`、BE 误判为 `windows-1250`，页面按单字节编码显示乱码。如需可靠结果，源文件应带 BOM 或使用 UTF-8。
 - **BOM-less UTF-32 不保证**：只拒绝显式 UTF-32 BOM；`A\0\0\0B\0\0\0` 这类字节本身是合法 UTF-8（含 NUL），会被当作 UTF-8 源码页。UTF-32 的实际支持范围仅限“带 BOM 时按二进制处理”。
 - **ISO-2022-JP 不会被解码**：它全为 7-bit ASCII，UTF-8 校验先通过，标签为 UTF-8，转义序列原样展示。`Iso2022JpDetection::Allow` 只在输入含非法 UTF-8 字节时可能参与猜测，此时 chardetng 通常落到单字节编码。
 - **检测是启发式，短样本可能误判**：同一编码的短内容（例如很短的 GBK XML/JSON/MDX）chardetng 可能给出 `windows-1251`、`windows-1254` 等；标签只承诺“检测编码”，不承诺真实编码。夹具与测试使用信息量足够的中文样例。界面没有手动覆盖编码的入口，误判时只能改文件或换编码另存。
 - **UTF-32 的“回退二进制”是内联 `application/octet-stream`**：主 origin 顶层响应无 `Content-Disposition`，由浏览器自行决定下载/显示；只有 `?download=1` 才强制 `attachment`。`load_rendered_doc`/`source_page` 中 `decode` 返回 `None` 时还有一层 `attachment` 回退，但正常路由在 `classify`/嗅探阶段已把 UTF-32 BOM 归为二进制，通常不会走到。
-- **复制依赖下载头**：复制按钮优先用 `?download=1` 响应头里的 charset，而该 charset 来自 64 KiB 流式窗口（见 ENC-02）；当 GBK 文件前 64 KiB 全为 ASCII、GBK 正文在后面时，响应头是 `utf-8`，复制会把原始 GBK 字节按 UTF-8 解码而乱码，尽管预览/源码标签正确显示 GBK。这是当前实现的不一致，测试按实测锁定。
+- **charset 决策一致性**：页面 `data-charset` 使用整文件检测；复制优先该值；当文件前 64 KiB 全为 ASCII 而后部出现非 ASCII 字节时，下载/子资源/raw 也改用整文件检测（与预览/源码标签一致），不再出现“下载头 utf-8、页面标签 GBK、复制乱码”的不一致（见 ENC-02）。
 - **缓存键不含内容哈希**：仅 `(rel, mtime, size)`；若内容被改写但 mtime 与 size 恰好不变，会继续复用旧的编码标签与 HTML。缓存超过 128 条整体清空。
 - **超限 Markdown 仍整文件解码**：轻量源码模式只关闭渲染/高亮/行锚点等增强，仍完整 `decode` 并输出全文；超大 GBK 文件的解码成本与体积成正比。
 - **离线包会改写生成页的 charset**：离线 HTML/页面统一为 UTF-8 输出（`normalize_html_charset`），因此“顶层 HTML 不改写 charset”只适用于在线服务，不适用于离线导出。

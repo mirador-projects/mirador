@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use axum::http::StatusCode;
-use mirador::settings::{self, StoredSettings};
+use mirador::test_support::settings::{self, StoredSettings};
 
 use super::harness::{
     CLEAN, Harness, Options, generate_cert, id_value, input_value, read_dir_names,
@@ -115,11 +115,11 @@ async fn tls_pending_removal_survives_a_new_settings_page() {
     assert!(baseline.get("tls_cert_path__uploaded").is_none());
     assert!(baseline.get("tls_key_path__uploaded").is_none());
 
-    let snapshot = h.runtime.snapshot.lock().unwrap();
-    assert_eq!(snapshot.effective.tls_cert, None);
-    assert_eq!(snapshot.effective.tls_key, None);
+    let snapshot = h.runtime.snapshot().lock().unwrap();
+    assert_eq!(snapshot.effective().tls_cert, None);
+    assert_eq!(snapshot.effective().tls_key, None);
     assert!(
-        snapshot.listening_tls,
+        snapshot.listening_tls(),
         "the live listener stays HTTPS until restart"
     );
 }
@@ -295,11 +295,11 @@ async fn tls_upload_managed_mixed_manual_and_clear_lifecycle() {
         );
     }
     {
-        let snapshot = h.runtime.snapshot.lock().unwrap();
-        assert!(snapshot.effective.tls_cert.is_some());
-        assert!(snapshot.effective.tls_key.is_some());
+        let snapshot = h.runtime.snapshot().lock().unwrap();
+        assert!(snapshot.effective().tls_cert.is_some());
+        assert!(snapshot.effective().tls_key.is_some());
         assert!(
-            !snapshot.listening_tls,
+            !snapshot.listening_tls(),
             "saving TLS must not switch the listener"
         );
     }
@@ -480,7 +480,7 @@ async fn tls_managed_echo_status_lines_and_dual_value_rules() {
     );
 
     // Live HTTPS with both files managed: uploaded echo, status line, markers.
-    h.runtime.snapshot.lock().unwrap().listening_tls = true;
+    h.runtime.snapshot().lock().unwrap().set_listening_tls(true);
     let html = h.page_html(&cookie).await;
     assert!(!html.contains("当前监听"));
     assert_eq!(input_value(&html, "tls_cert_path"), managed_cert);

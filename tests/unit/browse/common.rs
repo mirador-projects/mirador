@@ -7,12 +7,12 @@ use std::path::{Path, PathBuf};
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::limits::Limits;
-use mirador::server::search::{
+use mirador::test_support::limits::Limits;
+use mirador::test_support::server::search::{
     LineHit, PROGRESS_EVERY_FILES, ScanHit, StreamHit, StreamSink, StreamSummary, stream_content,
     stream_names,
 };
-use mirador::server::{AppState, app};
+use mirador::test_support::server::{AppState, app};
 use tower::ServiceExt;
 
 /// A temporary root directory that keeps its `TempDir` alive.
@@ -90,18 +90,20 @@ pub fn canonical(root: &Path) -> PathBuf {
 
 /// Default app state: no preview limit, built-in plugins.
 pub fn app_state(root: &Path) -> AppState {
-    AppState::new(canonical(root), 0)
+    AppState::new(canonical(root), 0).with_isolated_archive_temp()
 }
 
 /// Exact sandbox CSP carried by every `image/svg+xml` response.
 pub const SVG_SANDBOX_CSP: &str = "sandbox allow-top-navigation-by-user-activation";
 
 pub fn with_max_preview(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(canonical(root), max_preview)
+    AppState::new(canonical(root), max_preview).with_isolated_archive_temp()
 }
 
 pub fn with_limits(root: &Path, limits: Limits) -> AppState {
-    app_state(root).with_limits(limits)
+    app_state(root)
+        .with_limits(limits)
+        .with_isolated_archive_temp()
 }
 
 /// A full HTTP reply captured from a one-shot router call.

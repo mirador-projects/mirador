@@ -2,7 +2,7 @@
 //!
 //! Fixtures are read from `tests/fixtures/export/web/<EXP-ID>/root`; the
 //! repository fixture stays read-only and dynamic inputs are built in temp
-//! directories. HTTP calls go through the public `mirador::server::app`
+//! directories. HTTP calls go through the public `mirador::test_support::server::app`
 //! router so route/status/header contracts are asserted directly.
 
 use std::fs;
@@ -13,7 +13,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::server::AppState;
+use mirador::test_support::server::AppState;
 use tower::ServiceExt;
 
 #[path = "../../../support/plugin_host.rs"]
@@ -27,7 +27,7 @@ pub(super) fn fixture_root(id: &str) -> PathBuf {
 }
 
 pub(super) fn state(root: &Path) -> AppState {
-    AppState::new(fs::canonicalize(root).unwrap(), 0)
+    AppState::new(fs::canonicalize(root).unwrap(), 0).with_isolated_archive_temp()
 }
 
 /// State whose plugin host has every optional formatter switched off.

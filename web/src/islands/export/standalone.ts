@@ -1,123 +1,27 @@
+/** Single-file HTML export orchestration around linked pages and embedded resources. */
 import { resolvedPalette, resolvedTheme } from '../../theme';
 import { escapeHtml } from '../../utils';
 import { assetUrl, assetVersion } from '../../ui/asset-url';
 import {
-  ExportBudget,
-  ExportIssues,
-  ExportTask,
-  throwIfAborted,
-  createExportIssues,
-  createExportBudget,
-  embedImages,
-  collectExportCss,
-  embeddedExportFontFaces,
-  needsItalicFont,
-  needsMonoFont,
-  exportRuntimeScript,
-  prepareCodeBlocks,
-} from './embed';
+  createExportBudget, throwIfAborted,
+  type ExportBudget, type ExportTask,
+} from './base';
+import { createExportIssues, type ExportIssues } from './issues';
+import { embedImages } from './images';
 import {
-  BuildResult,
-  ExportDoc,
-  normalizeDocKey,
-  collectDocLinks,
-  rewriteDocLinks,
-  embedStylesheets,
-  embedScripts,
-  absolutizeAttributes,
-  rewriteStyleAttributes,
-  highlightMarkdownCode,
-  countMediaElements,
-  serializeHtmlDocument,
-  fetchLinkedDoc,
-} from './assets';
-
-async function collectExportPages(
-  article: HTMLElement,
-  maxPages: number,
-  maxDepth: number,
-  budget: ExportBudget,
-  issues: ExportIssues,
-  advance: (value: number, label: string) => void,
-  task?: ExportTask,
-): Promise<ExportDoc[]> {
-  const base = window.location.origin + window.location.pathname;
-  const rootKey = normalizeDocKey(new URL(base).pathname);
-  const rootClone = article.cloneNode(true) as HTMLElement;
-  rootClone.querySelectorAll('.media-viewer, .totop').forEach((node) => node.remove());
-  const pages: ExportDoc[] = [{
-    id: 1,
-    key: rootKey,
-    kind: 'markdown',
-    base,
-    depth: 0,
-    markdown: rootClone,
-  }];
-  const pageIds = new Map<string, number>([[rootKey, 1]]);
-  const skipped = new Set<string>();
-  const queue: ExportDoc[] = [pages[0]];
-  let nextId = 2;
-  let processedLinks = 0;
-  const bumpCollect = (path?: string): void => {
-    processedLinks += 1;
-    const ratio = processedLinks / (processedLinks + 8);
-    const label = `收集链接文档（${Math.max(0, pages.length - 1)} 篇）${path ? `：${path}` : ''}`;
-    advance(0.1 + 0.25 * ratio, label);
-  };
-
-  while (queue.length > 0) {
-    throwIfAborted(task?.signal);
-    const current = queue.shift()!;
-    const rootNode: ParentNode = current.kind === 'markdown' ? current.markdown! : current.htmlDoc!;
-    const links = collectDocLinks(rootNode, current.base);
-    for (const link of links) {
-      throwIfAborted(task?.signal);
-      if (pageIds.has(link.key) || skipped.has(link.key)) continue;
-      bumpCollect(link.key);
-      const nextDepth = current.depth + 1;
-      if (maxDepth > 0 && nextDepth > maxDepth) {
-        issues.limitReached = true;
-        issues.pages += 1;
-        issues.linkIssues.push({ path: link.key, reason: 'depth-limit' });
-        skipped.add(link.key);
-        continue;
-      }
-      if (maxPages > 0 && pages.length - 1 >= maxPages) {
-        issues.limitReached = true;
-        issues.pages += 1;
-        issues.linkIssues.push({ path: link.key, reason: 'page-limit' });
-        skipped.add(link.key);
-        continue;
-      }
-      skipped.add(link.key);
-      const fetched = await fetchLinkedDoc(link, budget, task);
-      throwIfAborted(task?.signal);
-      if (!fetched.ok) {
-        issues.pages += 1;
-        issues.linkIssues.push({
-          path: link.key,
-          reason: fetched.reason,
-          ...(fetched.status === undefined ? {} : { status: fetched.status }),
-        });
-        continue;
-      }
-      const entry: ExportDoc = {
-        id: nextId,
-        key: link.key,
-        kind: link.kind === 'html' ? 'html' : 'markdown',
-        base: fetched.base,
-        depth: nextDepth,
-        markdown: fetched.markdown,
-        htmlDoc: fetched.htmlDoc,
-      };
-      nextId += 1;
-      pageIds.set(link.key, entry.id);
-      pages.push(entry);
-      queue.push(entry);
-    }
-  }
-  return pages;
-}
+  collectExportCss, embedStylesheets, rewriteStyleAttributes,
+} from './css';
+import { embeddedExportFontFaces, needsItalicFont, needsMonoFont } from './fonts';
+import { exportRuntimeScript } from './runtime';
+import { prepareCodeBlocks } from './code-blocks';
+import {
+  absolutizeAttributes, embedScripts, highlightMarkdownCode, recordMediaIssues,
+} from './resources';
+import { rewriteDocLinks } from './links';
+import {
+  collectExportPages, serializeHtmlDocument, type BuildResult, type ExportDoc,
+} from './docs';
+import { DATA_ATTRS } from '../../contracts/dom';
 
 /** Embed images/styles/scripts for every collected page. */
 async function embedPageResources(
@@ -142,6 +46,7 @@ async function embedPageResources(
       await highlightMarkdownCode(markdown, pageTask);
       throwIfAborted(task?.signal);
       await embedImages(markdown, page.base, budget, issues, pageTask);
+      recordMediaIssues(markdown, issues);
       absolutizeAttributes(markdown, page.base, [
         'audio[src]',
         'video[src]',
@@ -156,7 +61,6 @@ async function embedPageResources(
       ]);
       rewriteDocLinks(markdown, page.base, page.id, pageIdsFor(pages));
       prepareCodeBlocks(markdown);
-      issues.media += countMediaElements(markdown);
     } else {
       const doc = page.htmlDoc!;
       await embedImages(doc, page.base, budget, issues, pageTask);
@@ -166,6 +70,7 @@ async function embedPageResources(
       await embedScripts(doc, page.base, budget, issues, pageTask);
       throwIfAborted(task?.signal);
       await rewriteStyleAttributes(doc, page.base, budget, issues, pageTask);
+      recordMediaIssues(doc, issues);
       absolutizeAttributes(doc, page.base, [
         'audio[src]',
         'video[src]',
@@ -181,7 +86,6 @@ async function embedPageResources(
         'area[href]',
       ]);
       rewriteDocLinks(doc, page.base, page.id, pageIdsFor(pages));
-      issues.media += countMediaElements(doc);
     }
     throwIfAborted(task?.signal);
     advance(0.36 + (0.42 * (pageIndex + 1)) / pages.length, pageLabel);
@@ -226,8 +130,8 @@ async function loadTableLayoutRuntime(): Promise<string> {
 }
 
 /** Print-oriented styles and embedded font faces for the exported file. */
-async function exportExtraCss(cssScope: HTMLElement): Promise<string> {
-  const fontFaces = await embeddedExportFontFaces(needsItalicFont(cssScope), needsMonoFont(cssScope));
+async function exportExtraCss(cssScope: HTMLElement, issues: ExportIssues): Promise<string> {
+  const fontFaces = await embeddedExportFontFaces(needsItalicFont(cssScope), needsMonoFont(cssScope), issues);
   return `
 ${fontFaces}
 html, body { height: auto; overflow: visible; }
@@ -281,7 +185,7 @@ export async function buildStandaloneHtml(
 
   const scope = document.createElement('div');
   scope.className = 'doc-prose';
-  scope.setAttribute('data-mirador-markdown', '1');
+  scope.setAttribute(DATA_ATTRS.miradorMarkdown, '1');
   scope.appendChild(pages[0].markdown!.cloneNode(true));
   const cssScope = document.createElement('div');
   cssScope.className = 'doc-prose';
@@ -290,7 +194,7 @@ export async function buildStandaloneHtml(
   }
   const css = collectExportCss({ root: cssScope, theme, palette });
   advance(0.86, '内嵌字体');
-  const extra = await exportExtraCss(cssScope);
+  const extra = await exportExtraCss(cssScope, issues);
   throwIfAborted(signal);
   const tableRuntime = await loadTableLayoutRuntime();
   throwIfAborted(signal);

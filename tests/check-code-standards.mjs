@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 代码规模门禁：文件行数与生产函数长度，只许下降的基线 ratchet。
+// 代码规模门禁：文件行数与生产函数长度，超限直接失败（无基线、无更新开关、无增长许可）。
 //
 // 阈值：
 //   - 生产文件 1000 行：src/**/*.rs、build.rs、web/src/**/*.{ts,tsx,css}、assets/*.css
@@ -7,50 +7,36 @@
 //   - 生产函数 150 行：Rust 非测试 fn（去注释/字符串后花括号配平）、
 //     TS 函数/方法/箭头函数（TypeScript AST）；测试文件不做函数长度检查
 //
-// 基线 tests/code-size-baseline.json 只记录当前超限项，键是相对仓库根、用 `/` 分隔的路径；
-// 函数键是 `路径::函数名`（类方法为 `路径::类名.方法名`，同名且都超限时加 `#1`/`#2` 后缀）。
-// 普通检查要求当前值与基线完全一致：
-//   - 新超限、比基线大、比基线小（已缩小但未收紧基线）都失败
-//   - 拆分/缩小后运行 `--update` 收紧基线；`--update` 默认拒绝新增或抬高峰值
-//   - 首次建立基线或有评审可见的合法增长时，显式运行 `--update --allow-growth`
+// 超限只能拆分代码；本门禁不读取任何基线/豁免文件，也没有增长或更新开关。
 //
 // Usage:
 //   node tests/check-code-standards.mjs
-//   node tests/check-code-standards.mjs --update
-//   node tests/check-code-standards.mjs --update --allow-growth
+//   node tests/check-code-standards.mjs --help
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
 const ROOT = process.cwd();
-const BASELINE_REL = 'tests/code-size-baseline.json';
 const FILE_THRESHOLD = 1000;
 const TEST_FILE_THRESHOLD = 1500;
 const FUNCTION_THRESHOLD = 150;
 
 const args = new Set(process.argv.slice(2));
-const UPDATE = args.has('--update');
-const ALLOW_GROWTH = args.has('--allow-growth');
 const HELP = args.has('--help') || args.has('-h');
 for (const arg of args) {
-  if (!['--update', '--allow-growth', '--help', '-h'].includes(arg)) {
-    console.error(`code standards: 未知参数 ${arg}`);
-    console.error('用法：node tests/check-code-standards.mjs [--update [--allow-growth]]');
+  if (!['--help', '-h'].includes(arg)) {
+    console.error(`code standards: 未知参数 ${arg}（不支持基线/增长/更新开关）`);
+    console.error('用法：node tests/check-code-standards.mjs [--help]');
     process.exit(2);
   }
 }
 if (HELP) {
-  console.log('用法：node tests/check-code-standards.mjs [--update [--allow-growth]]');
-  console.log('  （无参数）检查当前工作树与 tests/code-size-baseline.json 是否一致');
-  console.log('  --update              只收紧基线：接受变小/移除，拒绝新增或抬高峰值');
-  console.log('  --update --allow-growth  首次建立基线，或显式接受新增债务/增长');
+  console.log('用法：node tests/check-code-standards.mjs [--help]');
+  console.log('  检查超过阈值的文件/函数：超限直接失败；没有基线、更新或增长开关');
+  console.log(`  阈值：生产文件 ${FILE_THRESHOLD} 行、测试文件 ${TEST_FILE_THRESHOLD} 行、生产函数 ${FUNCTION_THRESHOLD} 行`);
   process.exit(0);
-}
-if (ALLOW_GROWTH && !UPDATE) {
-  console.error('code standards: --allow-growth 只能与 --update 一起使用');
-  process.exit(2);
 }
 
 function fail(message) {
@@ -537,7 +523,7 @@ function scanTsFunctions(ts, rel, text) {
 }
 
 // ---------------------------------------------------------------------------
-// 扫描与基线比较
+// 扫描与阈值比较
 // ---------------------------------------------------------------------------
 
 function buildCurrentState(ts) {
@@ -614,209 +600,19 @@ function sortObject(object) {
   return Object.fromEntries(Object.entries(object).sort(([a], [b]) => compareKeys(a, b)));
 }
 
-function loadBaseline() {
-  const path = join(ROOT, BASELINE_REL);
-  if (!existsSync(path)) return null;
-  let data;
-  try {
-    data = JSON.parse(readFileSync(path, 'utf8'));
-  } catch (error) {
-    fail(`${BASELINE_REL} 不是合法 JSON：${error.message}`);
-  }
-  if (
-    !data ||
-    typeof data !== 'object' ||
-    Array.isArray(data) ||
-    !data.files ||
-    typeof data.files !== 'object' ||
-    Array.isArray(data.files) ||
-    !data.functions ||
-    typeof data.functions !== 'object' ||
-    Array.isArray(data.functions)
-  ) {
-    fail(`${BASELINE_REL} 格式无效：需要 { "files": {...}, "functions": {...} }`);
-  }
-  for (const [section, entries] of [
-    ['files', data.files],
-    ['functions', data.functions],
-  ]) {
-    for (const [key, value] of Object.entries(entries)) {
-      if (key.includes('\\')) {
-        fail(`${BASELINE_REL} 的 ${section} 键必须使用 / 分隔：${key}`);
-      }
-      if (!Number.isInteger(value) || value < 0) {
-        fail(`${BASELINE_REL} 的 ${section}.${key} 必须是非负整数，实际为 ${JSON.stringify(value)}`);
-      }
-    }
-  }
-  return { files: { ...data.files }, functions: { ...data.functions } };
-}
-
-function baselineText(baseline) {
-  return `${JSON.stringify(
-    {
-      files: sortObject(baseline.files),
-      functions: sortObject(baseline.functions),
-    },
-    null,
-    2,
-  )}\n`;
-}
-
-function functionLabel(fn) {
-  return fn.key.slice(fn.rel.length + 2);
-}
-
-function findFunctionForBaselineKey(key, allFunctions) {
-  const separator = key.indexOf('::');
-  if (separator < 0) return { rel: key, baseName: key, candidate: null };
-  const rel = key.slice(0, separator);
-  let baseName = key.slice(separator + 2);
-  let ordinal = 0;
-  const numbered = /^(.*)#(\d+)$/.exec(baseName);
-  if (numbered) {
-    baseName = numbered[1];
-    ordinal = Number(numbered[2]);
-  }
-  const candidates = allFunctions
-    .filter((fn) => fn.rel === rel && fn.baseName === baseName)
-    .sort((a, b) => a.startLine - b.startLine);
-  if (candidates.length === 0) return { rel, baseName, candidate: null };
-  const overCandidates = candidates.filter((fn) => fn.lines > FUNCTION_THRESHOLD);
-  let candidate;
-  if (ordinal > 0) {
-    candidate = (overCandidates.length >= ordinal ? overCandidates : candidates)[ordinal - 1] || null;
-  } else {
-    candidate = overCandidates[0] || candidates[0];
-  }
-  return { rel, baseName, candidate };
-}
-
-function checkAgainstBaseline(baseline, state) {
+function checkAgainstThresholds(state) {
   const problems = [];
-  const currentFileByRel = new Map(state.files.map((file) => [file.rel, file]));
-  const overFileByRel = new Map(
-    state.files.filter((file) => file.lines > file.threshold).map((file) => [file.rel, file]),
-  );
-  const overFunctionByKey = new Map(state.functionEntries.map((fn) => [fn.key, fn]));
-
-  for (const file of overFileByRel.values()) {
-    const base = baseline.files[file.rel];
-    if (base === undefined) {
-      problems.push(
-        `[新超限] ${file.rel}:1 文件 ${file.lines} 行 > 阈值 ${file.threshold} 行（未登记基线）`,
-      );
-    } else if (file.lines > base) {
-      problems.push(
-        `[超出基线] ${file.rel}:1 文件 ${file.lines} 行 > 阈值 ${file.threshold} 行，基线 ${base} 行`,
-      );
-    } else if (file.lines < base) {
-      problems.push(
-        `[低于基线] ${file.rel}:1 文件 ${file.lines} 行 > 阈值 ${file.threshold} 行，基线 ${base} 行（已缩小但未收紧基线）`,
-      );
+  for (const file of state.files) {
+    if (file.lines > file.threshold) {
+      problems.push(`[超限] ${file.rel}:1 文件 ${file.lines} 行 > 阈值 ${file.threshold} 行`);
     }
   }
-  for (const [rel, base] of Object.entries(baseline.files)) {
-    if (overFileByRel.has(rel)) continue;
-    const file = currentFileByRel.get(rel);
-    if (!file) {
-      problems.push(`[基线失效] ${rel}：基线 ${base} 行，文件已删除或改名（需清理基线）`);
-    } else {
-      problems.push(
-        `[低于基线] ${rel}:1 当前 ${file.lines} 行 ≤ 阈值 ${file.threshold} 行，基线 ${base} 行（已回到阈值内但未收紧基线）`,
-      );
+  for (const fn of state.productionFunctions) {
+    if (fn.lines > FUNCTION_THRESHOLD) {
+      problems.push(`[超限] ${fn.rel}:${fn.startLine}-${fn.endLine} ${fn.baseName} 当前 ${fn.lines} 行 > 阈值 ${FUNCTION_THRESHOLD} 行`);
     }
   }
-
-  for (const fn of state.functionEntries) {
-    const base = baseline.functions[fn.key];
-    const label = `${fn.rel}:${fn.startLine}-${fn.endLine} ${functionLabel(fn)}`;
-    if (base === undefined) {
-      problems.push(
-        `[新超限] ${label} 当前 ${fn.lines} 行 > 阈值 ${FUNCTION_THRESHOLD} 行（未登记基线）`,
-      );
-    } else if (fn.lines > base) {
-      problems.push(
-        `[超出基线] ${label} 当前 ${fn.lines} 行 > 阈值 ${FUNCTION_THRESHOLD} 行，基线 ${base} 行`,
-      );
-    } else if (fn.lines < base) {
-      problems.push(
-        `[低于基线] ${label} 当前 ${fn.lines} 行 > 阈值 ${FUNCTION_THRESHOLD} 行，基线 ${base} 行（已缩小但未收紧基线）`,
-      );
-    }
-  }
-  for (const [key, base] of Object.entries(baseline.functions)) {
-    if (overFunctionByKey.has(key)) continue;
-    const { rel, candidate } = findFunctionForBaselineKey(key, state.productionFunctions);
-    if (!candidate) {
-      problems.push(`[基线失效] ${key}：基线 ${base} 行，当前未找到该函数（需清理基线）`);
-    } else {
-      const where = `${rel}:${candidate.startLine}-${candidate.endLine} ${key.slice(rel.length + 2)}`;
-      const detail =
-        candidate.lines > FUNCTION_THRESHOLD
-          ? `当前 ${candidate.lines} 行 > 阈值 ${FUNCTION_THRESHOLD} 行，基线 ${base} 行（键已变化但未收紧）`
-          : `当前 ${candidate.lines} 行 ≤ 阈值 ${FUNCTION_THRESHOLD} 行，基线 ${base} 行（已回到阈值内但未收紧基线）`;
-      problems.push(`[低于基线] ${where} ${detail}`);
-    }
-  }
-
   return problems;
-}
-
-function updateBaseline(previous, state) {
-  const current = state.current;
-  if (previous === null && !ALLOW_GROWTH) {
-    console.error(`code standards: 缺少 ${BASELINE_REL}；首次建立基线请显式运行：`);
-    console.error('  node tests/check-code-standards.mjs --update --allow-growth');
-    process.exit(1);
-  }
-
-  const added = [];
-  const raised = [];
-  const lowered = [];
-  const removed = [];
-  if (previous) {
-    for (const section of ['files', 'functions']) {
-      for (const [key, value] of Object.entries(current[section])) {
-        const old = previous[section][key];
-        if (old === undefined) added.push({ section, key, from: null, to: value });
-        else if (value > old) raised.push({ section, key, from: old, to: value });
-        else if (value < old) lowered.push({ section, key, from: old, to: value });
-      }
-      for (const [key, old] of Object.entries(previous[section])) {
-        if (!(key in current[section])) removed.push({ section, key, from: old, to: null });
-      }
-    }
-  }
-  const growth = [...added, ...raised];
-  if (growth.length > 0 && !ALLOW_GROWTH) {
-    console.error('code standards: 基线只允许收紧，拒绝写入（新增或抬高峰值需要显式确认）：');
-    for (const item of growth) {
-      const scope = item.section === 'files' ? '文件' : '函数';
-      const change = item.from === null ? `新增 ${item.to} 行` : `${item.from} → ${item.to} 行`;
-      console.error(`  ${scope} ${item.key}：${change}`);
-    }
-    console.error('  如确需接受新增债务/增长，显式运行：');
-    console.error('  node tests/check-code-standards.mjs --update --allow-growth');
-    process.exit(1);
-  }
-
-  writeFileSync(join(ROOT, BASELINE_REL), baselineText(current));
-  const summary =
-    `文件 ${Object.keys(current.files).length} 项、函数 ${Object.keys(current.functions).length} 项`;
-  if (!previous) {
-    console.log(`code standards: 已建立基线 ${BASELINE_REL}（${summary}）`);
-  } else {
-    console.log(`code standards: 已更新基线 ${BASELINE_REL}（${summary}）`);
-    console.log(
-      `  降低 ${lowered.length} 项、移除 ${removed.length} 项、新增 ${added.length} 项、抬高 ${raised.length} 项`,
-    );
-  }
-  for (const item of growth) {
-    const scope = item.section === 'files' ? '文件' : '函数';
-    const change = item.from === null ? `新增 ${item.to} 行` : `${item.from} → ${item.to} 行`;
-    console.log(`  [允许增长] ${scope} ${item.key}：${change}`);
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -825,39 +621,18 @@ function updateBaseline(previous, state) {
 
 const ts = loadTypeScript();
 const state = buildCurrentState(ts);
-
-if (UPDATE) {
-  const previous = loadBaseline();
-  updateBaseline(previous, state);
-  process.exit(0);
-}
-
-const baseline = loadBaseline();
-if (baseline === null) {
-  console.error(`code standards: 缺少 ${BASELINE_REL}；首次建立基线请显式运行：`);
-  console.error('  node tests/check-code-standards.mjs --update --allow-growth');
-  process.exit(1);
-}
-
-const problems = checkAgainstBaseline(baseline, state);
+const problems = checkAgainstThresholds(state);
+const overFiles = state.files.filter((file) => file.lines > file.threshold).length;
+const overFunctions = state.productionFunctions.filter((fn) => fn.lines > FUNCTION_THRESHOLD).length;
 if (problems.length > 0) {
-  console.error(
-    `code standards: ${problems.length} 个问题（阈值：生产文件 ${FILE_THRESHOLD} 行、测试文件 ${TEST_FILE_THRESHOLD} 行、生产函数 ${FUNCTION_THRESHOLD} 行）`,
-  );
+  console.error(`code standards: ${problems.length} 个问题（阈值：生产文件 ${FILE_THRESHOLD} 行、测试文件 ${TEST_FILE_THRESHOLD} 行、生产函数 ${FUNCTION_THRESHOLD} 行）`);
   for (const problem of problems) console.error(`  ${problem}`);
-  console.error('');
-  console.error('  新超限/增长需要拆分代码；仅“低于基线”可通过收紧基线解决：');
-  console.error('  node tests/check-code-standards.mjs --update');
-  console.error('  如确需接受新增债务/增长，显式运行：');
-  console.error('  node tests/check-code-standards.mjs --update --allow-growth');
+  console.error('  超限必须拆分代码；本门禁没有基线/增长/更新开关。');
   process.exit(1);
 }
-
-const fileOver = Object.keys(state.current.files).length;
-const functionOver = Object.keys(state.current.functions).length;
 console.log(
   `code standards: ok（生产文件${state.files.filter((f) => f.kind === 'production').length}个、` +
     `测试文件${state.files.filter((f) => f.kind === 'test').length}个、` +
     `生产函数${state.productionFunctions.length}个；` +
-    `超限文件${fileOver}项、超限函数${functionOver}项，与基线一致）`,
+    `超限文件${overFiles}项、超限函数${overFunctions}项）`,
 );

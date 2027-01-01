@@ -10,7 +10,7 @@ use std::time::SystemTime;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderMap, Method, Request, StatusCode};
-use mirador::server::AppState;
+use mirador::test_support::server::AppState;
 use tower::ServiceExt as _;
 
 pub(super) fn temp_root() -> tempfile::TempDir {
@@ -31,7 +31,7 @@ pub(super) fn write_text(root: &Path, rel: &str, text: &str) {
 
 /// A state over the canonical root with the given preview limit.
 pub(super) fn state(root: &Path, max_preview: u64) -> AppState {
-    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview)
+    AppState::new(std::fs::canonicalize(root).unwrap(), max_preview).with_isolated_archive_temp()
 }
 
 pub(super) async fn call(

@@ -11,7 +11,7 @@ integration: tests/integration/settings/config.mjs
 
 `settings.toml` 是运行单元的持久配置，位于 `<配置目录>/instances/<运行单元>/settings.toml`。启动顺序为：解析配置目录 → 获取运行单元锁 →（可选）`--from` 复制 → 读取 stored → 用显式 CLI 覆盖 → 解析根目录、资源限制（含连接与并发 7 项）与 TLS → 构造 `EffectiveSettings` → 把生效配置写回 `settings.toml` → 启动服务。写回发生在根目录/限制/TLS 校验之后，任何一步校验失败都不会改写文件。
 
-**配置目录。** `MIRADOR_CONFIG_DIR` 去除空白后非空则使用该路径，否则使用 `ProjectDirs::from("", "", "mirador").config_dir()`（macOS 为 `$HOME/Library/Application Support/mirador`，Linux 为 `$XDG_CONFIG_HOME/mirador` 或 `$HOME/.config/mirador`）。已有目录会被 `canonicalize`，不存在的目录在 `config_dir()` 中保留原始拼写，在 `prepare_config_dir()` 中 `create_dir_all` 后 canonicalize；`run` 使用 `prepare_config_dir`，因此符号链接配置目录在运行记录、`settings.toml` 路径与锁路径上统一为真实路径。空白 `MIRADOR_CONFIG_DIR` 回退 ProjectDirs。
+**配置目录。** `MIRADOR_CONFIG_DIR` 去除空白后非空则使用该路径，否则使用 `ProjectDirs::from("", "", "mirador").config_dir()`（macOS 为 `$HOME/Library/Application Support/mirador`，Linux 为 `$XDG_CONFIG_HOME/mirador` 或 `$HOME/.config/mirador`）。`config_dir()/config_dir_from` 会对最深的已存在祖先做 canonicalize 并保留缺失的尾部，因此不存在的目录也得到规范拼写（符号链接父目录、`/var`↔`/private/var` 均被解析）；`prepare_config_dir()` 仍创建全部缺失层级并返回规范路径。`run` 使用 `prepare_config_dir`，因此配置目录在 banner、运行记录、`instances --json`、`settings.toml` 路径与锁路径上统一为真实路径。空白 `MIRADOR_CONFIG_DIR` 回退 ProjectDirs。
 
 **字段与容错。** `StoredSettings` 除 `plugins` 外全部是 `Option`，缺失字段不落盘（`skip_serializing_if`）；根集合由 `roots: Option<RootMap>`（`[roots]` 名称→路径表，保留顺序）表示，不再有 `root` 字段。启动路径使用严格加载 `load_stored_checked`（旧 `root`、损坏 TOML、`[roots]` 结构错误均启动失败且不改写原文件）；设置页快照等容忍读取仍使用 `load_stored_from`。读取行为：
 
@@ -37,7 +37,7 @@ integration: tests/integration/settings/config.mjs
 
 - `archive_max_depth`：stored 仅在 `1..=5` 内生效；`0`、`6`、`99`、`u32::MAX` 等越界值被忽略，保留 CLI 默认值 2 或显式值。
 - 布尔值：`verbose` 只有开启型 flag。stored 为 `true` 时命令行无法反向关闭；stored 为 `false` 也不会取消显式 `--verbose`。
-- TLS：`tls_cert` 与 `tls_key` 按字段独立应用，可混合 stored 与显式来源（例如 stored 证书 + 显式 `--tls-key`），并一起写回；只给出一侧时启动报 `TLS 启动信息不完整：必须同时指定 --tls-cert 和 --tls-key，只提供其中一个无法启动`；证书与私钥不匹配或格式无效时 `load_tls` 失败，均发生在写回之前；CLI 没有清除已存 TLS 的 flag。
+- TLS：`tls_cert` 与 `tls_key` 按字段独立应用，可混合 stored 与显式来源（例如 stored 证书 + 显式 `--tls-key`），并一起写回；只给出一侧时启动报 `TLS 启动信息不完整：必须同时指定 --tls-cert 和 --tls-key，只提供其中一个无法启动`；证书与私钥不匹配或格式无效时 `load_tls` 失败，均发生在写回之前。CLI 用空值清除已存 TLS 槽：`--tls-cert ""` 清除证书槽、`--tls-key ""` 清除私钥槽（空值不是路径，不触发文件加载）；两侧同时显式空值即清空 TLS 并回到 HTTP；只清一侧且另一侧无值/未显式时仍按不完整成对报错。
 - 资源限制：`StoredSettings::limits()` 缺失字段回退内置默认，显式 0、非法大小或越界（如 `format_max_concurrency > 16`）报错；启动在写回前失败并保持 `settings.toml` 不变。`archive_max_depth` 是特例：越界被忽略而不是启动失败。
 - 连接与并发（7 项，`limits.traffic`）：`max_connections`、`connection_read_timeout_secs`、`archive_extract_concurrency`、`search_concurrency`、`package_concurrency` 缺失回退内置默认、显式 0 报对应「必须是 1–4294967295 的整数（秒）」；`task_queue_limit`、`task_wait_timeout_secs` 允许 0（不排队/不等待），只受 `u32` 存储上限约束。`settings.toml` 里超过 `u32` 或负数的值不是合法整数，按「字段类型不符」只丢弃该字段并输出 `ignored invalid field` warning，写回时回退默认值。
 
@@ -46,8 +46,8 @@ integration: tests/integration/settings/config.mjs
 - 临时文件固定为 `<settings>.toml.tmp`；成功后 rename 到目标并删除临时文件。
 - rename 失败时按 `ReadTempOrEmpty` 回退：读回临时文件内容覆盖目标，读不到则写空内容。该回退失败时目标不变，临时文件保留在磁盘上。
 - 权限与锁：Unix 下以 **0600** 写入（含已有文件的收紧）；锁文件 `settings.toml.lock` 创建后不会删除；锁在 `write` 返回或 `SettingsWriteLock` 丢弃时释放。
-- `settings_revision(path)` 是对文件**原始字节**做 SHA-256 的小写十六进制；文件缺失、不可读或是目录时返回空内容的哈希 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`；非 UTF-8 字节按原始字节哈希（而加载器此时会 warning 并回退缺省）。
-- `save_stored_to_if_revision(path, settings, expected)` 在写锁内检查 `expected == settings_revision(path)`；不匹配返回 `配置已被其他实例修改，请刷新设置页后重试` 且不写文件；`expected = None` 跳过检查；缺失文件的期望值为空 hash。两个线程以同一 revision 并发保存时，恰好一个成功，另一个得到冲突错误。
+- `settings_revision(path)` 对可读文件的**原始字节**做 SHA-256 小写十六进制；文件缺失返回 `missing`，文件存在但不可读或是目录返回 `unreadable`；空文件才是空内容哈希 `e3b0c442...`；非 UTF-8 字节按原始字节哈希（加载器此时会 warning 并回退缺省）。三态互不相同。
+- `save_stored_to_if_revision(path, settings, expected)` 在写锁内检查 `expected == settings_revision(path)`；不匹配返回 `配置已被其他实例修改，请刷新设置页后重试` 且不写文件；当前文件为 `unreadable` 时返回 `无法读取运行单元配置：<路径>（无法读取文件内容）` 而不是把它当空文件覆盖；`expected = None` 跳过检查；缺失文件以 `missing` 期望值保存，若页面打开后文件变为空文件则旧 `missing` 令牌冲突。两个线程以同一 revision 并发保存时，恰好一个成功，另一个得到冲突错误。
 - 写失败路径：父路径是普通文件 → `无法创建实例配置目录`；锁路径是目录 → `无法打开配置写锁`；目标是目录 → `无法写入` 且保留 `.tmp`。
 - `effective_from_stored(stored, defaults)` 用于设置页编辑器快照：把 stored 中非空的字段覆盖到 defaults 上（重新经 serde 反序列化），不做 `archive_max_depth` 范围过滤。
 
@@ -56,7 +56,7 @@ integration: tests/integration/settings/config.mjs
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
 | 配置目录符号链接 | `MIRADOR_CONFIG_DIR` 指向已有目录的符号链接 | `config_dir`/`prepare_config_dir` 与运行记录使用 canonical 真实路径；`settings.toml` 位于其下 | 单元 + 集成 |
-| 配置目录不存在 | `MIRADOR_CONFIG_DIR` 指向多层不存在路径 | `config_dir` 返回原始拼写；`prepare_config_dir` 创建并 canonicalize；`run` 正常启动 | 单元 + 集成 |
+| 配置目录不存在 | `MIRADOR_CONFIG_DIR` 指向多层不存在路径/符号链接父目录下的缺失叶子 | `config_dir` 规范已存在祖先并保留缺失尾部；`prepare_config_dir` 创建并 canonicalize；`run` 的 banner/记录/`instances --json` 使用规范路径 | 单元 + 集成 |
 | ProjectDirs 回退 | `MIRADOR_CONFIG_DIR` 为空白，`HOME` 指向临时目录 | 配置落在 `$HOME/.../mirador`，运行单元正常启动 | 单元 + 集成 |
 | 缺失/空文件 | `settings.toml` 不存在或为空 | 全部缺省、无 warning；启动写回规范形状 | 单元 + 集成（空文件另由单元覆盖） |
 | 未知字段/表/注释 | 合法 TOML 含未知键、旧 `safe`/`html_port` 与 `[weird]` 表 | 已知字段生效；写回时未知键、旧键与注释被丢弃 | 单元 + 集成 |
@@ -85,7 +85,8 @@ integration: tests/integration/settings/config.mjs
 | 原子写失败 | 缺父目录；目标为目录；`publish_temp_file` 缺临时文件 | 分别为 `Temp`/`Target`/`ReadTemp` 错误；目标目录场景保留 `.tmp` | 单元 |
 | 锁语义 | 两个 `OpenOptions` 句柄；`Immediate`/`Retry`/`Blocking` | `Immediate` 立即 WouldBlock；小预算重试超时；`Blocking` 等释放后获取；锁文件不删除 | 单元 |
 | 写锁并发 | 持有 `SettingsWriteLock` 时另一线程保存；持锁超过重试预算 | 前者阻塞到释放后成功；超时返回 `等待设置文件写锁超时` | 单元 |
-| revision 冲突 | 外部追加注释/字段后以旧 revision 保存；缺文件以空 hash 保存 | 旧 revision 冲突且不改写；缺文件空 hash 可写入；`None` 跳过检查 | 单元 |
+| revision 冲突 | 外部追加注释/字段后以旧 revision 保存；缺文件以 `missing` 保存；缺/空/不可读三态；Unreadable 目标 | 旧 revision 冲突且不改写；缺文件以 `missing` 可写入，空文件以空内容哈希区分，Unreadable 报读取错误；`None` 跳过检查 | 单元 |
+| CLI 清除 TLS | stored 含证书+私钥；`--tls-cert "" --tls-key ""`；只清一侧；`--from` 新单元 | 双空清除两槽并回 HTTP；只清一侧且无另一侧报不完整；一侧显式+另一侧 stored 可混合；成对校验/`load_tls` 失败均不写回 | 单元 + 集成 |
 | 并发 if_revision | 两线程携带同一 revision 同时保存 | 恰好一个成功，另一个报 `配置已被其他实例修改` | 单元 |
 | 编辑器覆盖 | `effective_from_stored` 合并 `archive_max_depth = 9` | 返回 effective 保留 9（不做范围过滤），但启动路径忽略该值 | 单元 |
 
@@ -94,28 +95,31 @@ integration: tests/integration/settings/config.mjs
 - 夹具：[`tests/fixtures/settings/config/SET-01/README.md`](../../../../tests/fixtures/settings/config/SET-01/README.md)。`root/` 只含可启动的 `doc.md`、`notes.txt`；所有配置、损坏文件、自签证书与并发状态都在临时目录生成。
 - 单元测试：`tests/unit_settings.rs::config::set_01_settings_priority_tolerance_and_atomic_save`，位于 [`tests/unit/settings/config/set_01_settings_priority_tolerance_and_atomic_save.rs`](../../../../tests/unit/settings/config/set_01_settings_priority_tolerance_and_atomic_save.rs)。覆盖配置目录解析与创建、缺省/未知/逐字段容错/`[plugins]` 部分非法、严格加载（损坏 TOML、非 UTF-8、旧 `root`、`[roots]` 结构）与容忍读取回退、`[roots]` 规范写回与顺序、写路径备份与不覆盖旧备份、`explicit_flags` 与 `apply_stored` 全字段优先级（含 `--root` 与连接/并发 7 个 flag）、已删除 flag 不识别、`archive_max_depth`/布尔/TLS 边界、资源限制与连接/并发限制校验（正数项 0 报错、队列/等待 0 与 `u32::MAX` 合法）、`effective_from_stored`、revision 原始字节与空 hash、0600 权限与锁文件/临时文件、失败注入、Retry 超时、并发写锁与并发 if_revision、`fsutil` 原子写/publish/锁模式。symlink 与缺失嵌套目录用例直接调用显式 `config_dir_from`/`prepare_config_dir_from`/`plugins_path_display_in`；只有空白 `MIRADOR_CONFIG_DIR` 回退 `ProjectDirs` 依赖进程级 `HOME`/`XDG_CONFIG_HOME`，由父测试启动同一测试二进制的唯一 `#[ignore]` helper 子进程验证。
 - 集成测试：`tests/integration/settings/config.mjs` 的 `SET-01`（`browser: false`），使用真实二进制、临时配置目录、临时自签证书，验证配置目录符号链接/创建/ProjectDirs、stored 启动（`[roots]`）与规范写回（含连接/并发 7 项，队列/等待 0 保留）、旧 `safe`/`html_port`/`no_search`/`search_*` 被忽略且不再写回、显式 `--flag=value` 覆盖、布尔不可反向关闭、损坏 TOML 与旧 `root` 启动失败且原文件不变、字段级容错与字节备份（含超 u32/负数的连接限制回落默认）、非法 stored 限制快速失败（`archive_max_bytes = 0` 与 `max_connections = 0`）、TLS 混合与不完整配置、0600 权限。
-- 相关源码内建测试：`src/fsutil.rs` 的 `write_atomic_with` 注入 rename 失败用例覆盖 `Memory`/`ReadTempOrEmpty` 回退成功路径与读回失败写空行为；这些私有注入点不通过库公开 API 暴露。
+- 相关源码内建测试：`src/core/fsutil.rs` 的 `write_atomic_with` 注入 rename 失败用例覆盖 `Memory`/`ReadTempOrEmpty` 回退成功路径与读回失败写空行为；这些私有注入点不通过库公开 API 暴露。
 
 ## 实现入口
 
-- [`src/config_dir.rs`](../../../../src/config_dir.rs)：`config_dir`/`config_dir_from`、`prepare_config_dir`/`prepare_config_dir_from`（`src/settings.rs` 保留兼容重导出）；
-- [`src/settings.rs`](../../../../src/settings.rs)：`plugins_path_display_in`、`StoredSettings`（`roots: Option<RootMap>`）、`EffectiveSettings::{from_cli,from_cli_roots,to_stored}`、`effective_from_stored`、`root_set_from_map`、`StoredSettings::limits`、`load_stored_checked`、`analyze_stored_text`、`load_stored_from`、`resolve_run_roots`、`settings_revision`、`save_stored_to`、`save_stored_to_if_revision`、`SettingsWriteLock`、`explicit_flags`、`apply_stored`。
-- [`src/roots.rs`](../../../../src/roots.rs)：`RootMap`、`RootSet`、根名/路径校验与 `[roots]` 反序列化。
-- [`src/fsutil.rs`](../../../../src/fsutil.rs)：`WriteMode`、`AtomicFallback`、`WriteError`、`atomic_temp_path`、`write_file`/`write_private`/`write_atomic`、`publish_temp_file`、`LockMode`、`open_lock`/`acquire_lock`/`retry_lock`。
-- [`src/main.rs`](../../../../src/main.rs)：`run` 的配置目录准备、stored 加载、`apply_stored`、根目录/限制/TLS 解析与写回顺序。
-- [`src/limits.rs`](../../../../src/limits.rs)：`parse_size_for`（大小语法解析，`src/cli.rs` 保留兼容重导出）；[`src/cli.rs`](../../../../src/cli.rs)：flag 定义、`Cli::limits`、`Cli::tls_files`。
-- [`src/server/settings_ui/save.rs`](../../../../src/server/settings_ui/save.rs)：设置页保存复用 `SettingsWriteLock` 做 revision 校验与锁内写入（字段解析见 SET-07，冲突反馈见 SET-08，TLS 上传见 SET-10）。
+- [`src/core/config_dir.rs`](../../../../src/core/config_dir.rs)：`config_dir`/`config_dir_from`、`prepare_config_dir`/`prepare_config_dir_from`；
+- [`src/domain/settings/mod.rs`](../../../../src/domain/settings/mod.rs)：`StoredSettings`（`roots: Option<RootMap>`）、`EffectiveSettings`、`to_stored`、`StoredSettings::limits`、`explicit_flags`；
+- [`src/domain/settings/merge.rs`](../../../../src/domain/settings/merge.rs)：`effective_from_stored`、`root_set_from_map`、`resolve_run_roots`、`apply_stored`；
+- [`src/domain/settings/store.rs`](../../../../src/domain/settings/store.rs)：`plugins_path_display_in`、`load_stored_checked`、`load_stored_from`、`settings_revision`、`save_stored_to`、`save_stored_to_if_revision`、`SettingsWriteLock`；
+- [`src/domain/settings/input.rs`](../../../../src/domain/settings/input.rs)：`ConfigInput`（`resolve_roots`/`limits`/`tls_files`/`export_max_bytes_value`）；[`src/runtime/cli.rs`](../../../../src/runtime/cli.rs)：clap 定义与 `Cli::into_input`/`EffectiveSettings::from_cli`/`from_cli_roots`；
+- [`src/core/roots.rs`](../../../../src/core/roots.rs)：`RootMap`、`RootSet`、根名/路径校验与 `[roots]` 反序列化。
+- [`src/core/fsutil.rs`](../../../../src/core/fsutil.rs)：`WriteMode`、`AtomicFallback`、`WriteError`、`atomic_temp_path`、`write_file`/`write_private`/`write_atomic`、`publish_temp_file`、`LockMode`、`open_lock`/`acquire_lock`/`retry_lock`。
+- [`src/composition/entry.rs`](../../../../src/composition/entry.rs)：`run` 的配置目录准备、stored 加载、`apply_stored`、根目录/限制/TLS 解析与写回顺序。
+- [`src/core/limits.rs`](../../../../src/core/limits.rs)：`parse_size_for`（大小语法解析）；[`src/runtime/cli.rs`](../../../../src/runtime/cli.rs)：flag 定义与 `Cli::into_input`；[`src/domain/settings/input.rs`](../../../../src/domain/settings/input.rs)：`ConfigInput::limits`/`tls_files`。
+- [`src/http/settings_ui/save.rs`](../../../../src/http/settings_ui/save.rs)：设置页保存复用 `SettingsWriteLock` 做 revision 校验与锁内写入（字段解析见 SET-07，冲突反馈见 SET-08，TLS 上传见 SET-10）。
 
-## 已知边界
+## 行为边界
 
 - `settings.toml` 的损坏保护只在写入路径保留 `.bak` 原始字节：非根字段类型非法（启动容错）或设置页保存覆盖已损坏文件时，先备份再写规范内容；被丢弃的非法字段不会写回，合法字段与 CLI 覆盖后的生效配置会成为新的规范内容。启动写回对合法文件仍会抹掉注释与未知键，不提供注释保留或结构诊断文件。
 - 启动路径不再对语法无法解析、非 UTF-8、旧 `root` 或 `[roots]` 结构错误回退缺省，也不改写/备份原文件；这些文件必须先修复（旧 `root` 需手动改为 `[roots]` 表）。只有非根字段类型错误才做逐字段恢复；容忍读取器（设置页快照）仍回退缺省。备份文件本身不参与 revision 计算。
 - `verbose` 无反向 CLI flag：stored 为 `true` 时命令行不能关闭，只能改设置页或直接改文件。旧 `settings.toml` 中的 `safe`/`html_port`/`no_search`/`search_*` 视为未知键被忽略，不告警也不触发备份保护，下次写回不再出现。
 - `archive_max_depth` 的范围过滤只存在于 `apply_stored`（启动路径）；`effective_from_stored` 会把 stored 的越界值（如 9）原样带入设置页快照，而运行时仍按默认 2 生效。设置页保存会按 1–5 重新校验（SET-07）。
 - 根集合的优先级、校验与旧运行记录不兼容见 RUN-11；`StoredSettings` 不再读取或写回顶层 `root`，旧格式启动即失败并提示手动改为 `[roots]` 表。
-- CLI 无法清除已存储的 TLS 配置；只给出一侧或匹配失败时启动失败且不改写 settings。
-- 公开 API 无法在 Unix 上构造“rename 失败但目标重写成功”的场景；`Memory`/`ReadTempOrEmpty` 回退成功路径由 `src/fsutil.rs` 的注入式内建测试覆盖。公开 API 可达的失败路径中，目标为目录时回退失败会留下 `settings.toml.tmp`；成功路径会清理临时文件。
+- CLI 以空值清除已存 TLS 槽（`--tls-cert ""`/`--tls-key ""`）；两侧都显式空值即清空 TLS 回到 HTTP，只给出一侧且合并后不成对、或证书/私钥不匹配时启动失败且不改写 settings。
+- 公开 API 无法在 Unix 上构造“rename 失败但目标重写成功”的场景；`Memory`/`ReadTempOrEmpty` 回退成功路径由 `src/core/fsutil.rs` 的注入式内建测试覆盖。公开 API 可达的失败路径中，目标为目录时回退失败会留下 `settings.toml.tmp`；成功路径会清理临时文件。
 - 文件锁是进程/句柄级 advisory lock：锁文件不删除、不记录持有者；写锁重试预算约 2 秒（400×5ms）后报超时。并发安全依赖锁内 revision 比对，而不是禁止并发写入。
-- 缺失文件与不可读/目录路径的 `settings_revision` 都是空内容哈希；空文件的 revision 也相同。设置页只能通过 revision 判断“文件字节是否变化”，无法区分文件缺失与空文件。
-- `apply_stored` 不校验大小/范围（`archive_max_depth` 除外）；资源限制在后续 `limits()` 中统一校验，非法值导致启动失败而不写回。`StoredSettings::limits` 对缺失字段回退默认，但显式 0 一律报错（0 不代表不限制）。
-- `config_dir` 对不存在目录返回原始拼写而非 canonical 路径，只有 `prepare_config_dir` 与运行记录路径保证 canonical；直接调用 `config_dir` 拼出的显示字符串（如传给 `plugins_path_display_in` 的目录）在目录尚未创建时可能是原始拼写。
+- `settings_revision` 对缺失/空/不可读三态分别返回 `missing`/空内容哈希/`unreadable`；设置页据此区分文件缺失、空文件与不可读目标，Unreadable 保存被拒绝而不是按空文件覆盖。
+- `apply_stored` 在合并后立即校验：端口 0、`max_preview`/`export_max_bytes` 大小与 `limits()`（含资源限制/连接并发）；非法 stored 或显式值在合并时即报错，不等到后续消费者。`archive_max_depth` 越界仍忽略回落到默认/显式值；`StoredSettings::limits` 对缺失字段回退默认，但显式 0 一律报错（0 不代表不限制）。
+- `config_dir` 对不存在目录也已规范化（canonicalize 最深的已存在祖先并保留缺失尾部），只有最深的已存在祖先都不可 canonicalize 时才保留原始拼写；`prepare_config_dir` 创建后同样返回规范路径。

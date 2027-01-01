@@ -48,9 +48,9 @@ integration: tests/integration/browse/directory.mjs
 - 夹具：[`tests/fixtures/browse/directory/BRW-04/README.md`](../../../../tests/fixtures/browse/directory/BRW-04/README.md)（40 个 `row-*.md` 与 `bundle.zip` 在临时副本生成）。
 - 单元测试：`tests/unit_browse.rs::directory::brw_04_crumbs`，覆盖目录/文件/源码/Other/归档虚拟路径的面包屑标记与编码。
 - 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-04`，真实 Chrome 历史前进/后退、面包屑点击与 sessionStorage 语义；全局搜索名称范围文件行/目录行写入该记录的目录定位/高亮由 BRW-10/11/12 浏览器集成覆盖（`_search-11-ui.mjs`：目录行 `docs`→`/`、`docs/features`→`/docs/`、空目录 `docs/empty`→`/docs/`、中文目录、长路径目录、远端 `m-35` 居中高亮、约 2.2s 后清除、记录消费，同查询名称文件行仍高亮文件行；`_search-12-ui.mjs`：名称范围点击文件行定位并高亮其父目录行；`_search-10-ui.mjs`：内容行打开源码页行（未超限，`#L<n>C<a>-<b>`）或普通文件页（超 `--max-preview`，`locate:false`，不定位、不写记录）；`_search-10-stream-ui.mjs`：流式中点击结果（或原生激活）立即中断当前流、关闭浮层并保存记录后导航，输入/清空/切标签不中止不清结果不改记录，输入框 Enter 只搜索、不写记录，重开按数据快照恢复（无选中）不重搜；名称范围窗口化不改变父目录高亮/记录消费；最终覆盖以 integration-tests 落地断言为准）。
-- 实现入口：[`src/server/page.rs`](../../../../src/server/page.rs)（`page_crumbs`、`crumbs_html`、`gap_crumb_html`；根名用 `root.display_name`）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`list_dir_with` 的空态父链）、[`web/src/return-position.ts`](../../../../web/src/return-position.ts)、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)（`rememberRowPosition`、`applyReturnTarget`、`flashRow`）、[`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)（`mountCrumbReturn`）、[`web/src/global-search/index.ts`](../../../../web/src/global-search/index.ts)（`rememberDirectoryTarget`：搜索结果名称文件行/目录行写入 `{dir,file}` 记录）。
+- 实现入口：[`src/http/page/mod.rs`](../../../../src/http/page/mod.rs)（`page_crumbs`、`crumbs_html`、`gap_crumb_html`；根名用 `root.display_name`）、[`src/http/browse/mod.rs`](../../../../src/http/browse/mod.rs)（`list_dir_with` 的空态父链）、[`web/src/return-position.ts`](../../../../web/src/return-position.ts)、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)（`rememberRowPosition`、`applyReturnTarget`、`flashRow`）、[`web/src/islands/filetools.ts`](../../../../web/src/islands/filetools.ts)（`mountCrumbReturn`）、[`web/src/global-search/index.ts`](../../../../web/src/global-search/index.ts)（`rememberDirectoryTarget`：搜索结果名称文件行/目录行写入 `{dir,file}` 记录）。
 
-## 已知边界
+## 行为边界
 
 - 返回定位只依赖 `sessionStorage`，跨标签页不共享；同一标签页内不同目录的记录并存，读取时只剔除过期与当前目录。
 - 当前段永远是文本而非可点击链接；要回到当前目录只能点祖先或浏览器前进/后退。

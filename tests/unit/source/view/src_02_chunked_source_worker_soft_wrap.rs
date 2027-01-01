@@ -83,7 +83,7 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
         wrap.contains("class=\"source-wrap source-chunked\""),
         "{wrap}"
     );
-    assert!(wrap.contains("data-source-lines=\"1201\""), "{wrap}");
+    assert!(wrap.contains("data-source-lines=\"1200\""), "{wrap}");
     assert!(wrap.contains("data-chunk-lines=\"500\""), "{wrap}");
     assert!(
         wrap.contains("style=\"--gutter-width: calc(26px + 4ch)\""),
@@ -91,7 +91,7 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
     );
     assert!(!wrap.contains("data-source-lite"));
     let tags = chunk_tags(&big);
-    assert_eq!(chunk_start_rows(&tags), [(1, 500), (501, 500), (1001, 201)]);
+    assert_eq!(chunk_start_rows(&tags), [(1, 500), (501, 500), (1001, 200)]);
     assert!(
         tags.iter()
             .all(|tag| tag.starts_with("<section class=\"source-chunk\""))
@@ -105,8 +105,8 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
     );
     assert!(big.contains("已分块加载完整内容"));
     assert!(big.contains("文件较大（"));
-    assert!(big.contains("1201 行）"));
-    assert_eq!(meta_labels(&big)[3], "1201 行");
+    assert!(big.contains("1200 行）"));
+    assert_eq!(meta_labels(&big)[3], "1200 行");
     // 500 lines x 8 digits plus two newlines per chunk boundary; the server
     // never emits line anchors in chunked mode.
     assert!(
@@ -128,27 +128,32 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
     // document, directory and media islands.
     assert_normal_source_islands(&rs);
 
-    // Exactly 500 lines + trailing newline -> split yields 501, so the page is
-    // chunked with a final one-row (empty) chunk. Record the off-by-one.
+    // Exactly 500 lines + trailing newline: physical line count is 500 (no
+    // phantom trailing empty line), so the chunk threshold (>500 lines) is not
+    // reached and the page stays un-chunked with 500 anchors.
     let exact500 = std::fs::read_to_string(root.join("exact500.txt")).unwrap();
     assert_eq!(exact500.lines().count(), 500);
     let (_, _, exact) = page(&app, "/exact500.txt").await;
-    let tags = chunk_tags(&exact);
-    assert_eq!(chunk_start_rows(&tags), [(1, 500), (501, 1)]);
-    assert!(exact.contains("data-source-lines=\"501\""));
-    assert!(exact.contains("style=\"--gutter-width: calc(26px + 3ch)\""));
-    assert!(exact.contains("已分块加载完整内容"));
-    assert!(exact.contains("501 行）"));
-    assert_eq!(meta_labels(&exact)[3], "501 行");
+    assert!(
+        !exact.contains("source-chunked"),
+        "500 physical lines stay un-chunked"
+    );
+    assert!(!exact.contains("data-source-lines="));
+    assert_eq!(meta_labels(&exact)[3], "500 行");
+    assert_eq!(count_occurrences(&exact, "<a id=\"L"), 500);
+    assert_eq!(
+        count_occurrences(&exact, "<a id=\"L"),
+        exact.matches("<a id=\"L").count()
+    );
 
     // 499 lines + trailing newline, 500 lines without trailing newline, a large
     // file with only 450 lines, and a small file with 2000 lines all stay
-    // un-chunked.
+    // un-chunked; the trailing newline never adds a phantom line.
     for (name, expected_lines) in [
-        ("lines499.txt", 500),
+        ("lines499.txt", 499),
         ("lines500-nonl.txt", 500),
-        ("large450.txt", 451),
-        ("smallmany.txt", 2001),
+        ("large450.txt", 450),
+        ("smallmany.txt", 2000),
     ] {
         let (_, _, html) = page(&app, &format!("/{name}")).await;
         assert!(
@@ -181,15 +186,15 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
         "256 KiB exactly is not chunked"
     );
     assert!(at_limit.contains("<a id=\"L1\" href=\"#L1\">1</a>"));
-    assert_eq!(meta_labels(&at_limit)[3], "513 行");
+    assert_eq!(meta_labels(&at_limit)[3], "512 行");
 
     let (_, _, over_limit) = page(&app, "/exact256k-plus.txt").await;
     assert!(over_limit.contains("class=\"source-wrap source-chunked\""));
     assert_eq!(
         chunk_start_rows(&chunk_tags(&over_limit)),
-        [(1, 500), (501, 13)]
+        [(1, 500), (501, 12)]
     );
-    assert!(over_limit.contains("data-source-lines=\"513\""));
+    assert!(over_limit.contains("data-source-lines=\"512\""));
     assert!(!over_limit.contains("<a id=\"L"));
 }
 

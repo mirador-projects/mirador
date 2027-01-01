@@ -1,4 +1,4 @@
-import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, stat } from 'node:fs/promises';
 import http from 'node:http';
 import { join } from 'node:path';
 import {
@@ -8,7 +8,6 @@ import {
   newSettingsLink,
   openSettingsLink,
   readRuntimeRecords,
-  REPO,
   withServer,
 } from '../../support/harness.mjs';
 import {
@@ -37,7 +36,8 @@ import {
 } from './_support.mjs';
 import { runLargeFormatScenario } from './_format-06-large.mjs';
 import { runStalledWorkerCancelScenario, runSystemFormatCancelScenario } from './_format-cancel.mjs';
-import { assertContentFamilyMatrix, assertFormatPolicyMatrix } from './_format-09-pure.mjs';
+import { assertContentFamilyMatrix, assertContentGateMatrix, assertFormatPolicyMatrix } from './_format-09-pure.mjs';
+import { runPlg09ServerScenarios } from './_format-09-servers.mjs';
 
 const NAV = {
   accept: 'text/html',
@@ -169,6 +169,11 @@ export const features = [
       await writeManifest(plugins, 'xhtmlfmt.toml', {
         id: 'xhtmlfmt', name: 'XHTML Manifest', extensions: ['xhtml'], command: 'bin/xhtmlfmt',
       });
+      await writeExecutable(join(plugins, 'bin', 'batfmt'), "#!/bin/sh\nprintf 'BATFMT:'; /bin/cat");
+      await writeManifest(plugins, 'batfmt.toml', {
+        id: 'batfmt', name: 'Unknown Family Manifest', extensions: ['bat'], command: 'bin/batfmt',
+      });
+      await writeText(join(root, 'script.bat'), 'echo off\r\n');
       const env = { PATH: bin };
       const candidates = (html) => (sourceFormatAttrs(html)?.candidates || []).map((item) => item.provider);
 
@@ -177,33 +182,48 @@ export const features = [
         const attrs = sourceFormatAttrs(json.text);
         t.eq('json primary provider is PATH biome', attrs?.provider, 'system-biome-json');
         t.eq('json primary engine is system', attrs?.engine, 'system');
+        t.eq('json page exposes the json format family', attrs?.family, 'json');
         t.eq('json candidate chain is system > prettier > manifest', candidates(json.text), ['system-biome-json', 'prettier-json', 'plugin-jsonfmt']);
         const first = attrs.candidates[0];
-        t.eq('system candidate carries system worker/language', [first.engine, first.worker, first.language, first.filename], ['system', 'system', 'json', 'data.json']);
+        t.eq('system candidate carries system worker/language/family', [first.engine, first.worker, first.language, first.family, first.filename], ['system', 'system', 'json', 'json', 'data.json']);
         const second = attrs.candidates[1];
-        t.eq('prettier candidate carries core worker and parser', [second.engine, second.worker, second.language], ['prettier', 'core', 'json']);
-        t.eq('manifest candidate carries system worker', [attrs.candidates[2].engine, attrs.candidates[2].worker], ['system', 'system']);
+        t.eq('prettier candidate carries core worker, parser and family', [second.engine, second.worker, second.language, second.family], ['prettier', 'core', 'json', 'json']);
+        t.eq('manifest candidate carries system worker and json family', [attrs.candidates[2].engine, attrs.candidates[2].worker, attrs.candidates[2].family], ['system', 'system', 'json']);
 
         const json5 = await fetchText(`${server.url}/data.json5`);
-        t.eq('json5 has no system provider', sourceFormatAttrs(json5.text)?.provider, 'prettier-json5');
+        const json5Attrs = sourceFormatAttrs(json5.text);
+        t.eq('json5 has no system provider', json5Attrs?.provider, 'prettier-json5');
+        t.eq('json5 exposes its own family on the page and every candidate', [json5Attrs?.family, ...json5Attrs.candidates.map((item) => item.family)], ['json5', 'json5', 'json5']);
         t.eq('json5 multi-extension manifest follows prettier', candidates(json5.text), ['prettier-json5', 'plugin-jsonfmt']);
 
         const java = await fetchText(`${server.url}/Sample.java`);
-        t.eq('java primary provider is clang-format', sourceFormatAttrs(java.text)?.provider, 'system-clang-format');
+        const javaAttrs = sourceFormatAttrs(java.text);
+        t.eq('java primary provider is clang-format', javaAttrs?.provider, 'system-clang-format');
+        t.eq('java family is shared by clang, prettier and manifest candidates', [javaAttrs?.family, ...javaAttrs.candidates.map((item) => item.family)], ['java', 'java', 'java', 'java']);
         t.eq('java candidate chain is clang > prettier-java > manifest', candidates(java.text), ['system-clang-format', 'prettier-java', 'plugin-javafmt']);
 
         const xhtml = await fetchText(`${server.url}/page.xhtml?raw=1`);
-        t.eq('xhtml primary is prettier html', sourceFormatAttrs(xhtml.text)?.provider, 'prettier-html');
+        const xhtmlAttrs = sourceFormatAttrs(xhtml.text);
+        t.eq('xhtml primary is prettier html', xhtmlAttrs?.provider, 'prettier-html');
+        t.eq('xhtml family maps both prettier html and manifest to html', [xhtmlAttrs?.family, ...xhtmlAttrs.candidates.map((item) => item.family)], ['html', 'html', 'html']);
         t.eq('xhtml chain is prettier > manifest', candidates(xhtml.text), ['prettier-html', 'plugin-xhtmlfmt']);
 
         const markdown = await fetchText(`${server.url}/notes.md?raw=1`);
-        t.eq('markdown primary provider is PATH biome', sourceFormatAttrs(markdown.text)?.provider, 'system-biome');
+        const markdownAttrs = sourceFormatAttrs(markdown.text);
+        t.eq('markdown primary provider is PATH biome', markdownAttrs?.provider, 'system-biome');
+        t.eq('markdown family covers system and prettier candidates', [markdownAttrs?.family, ...markdownAttrs.candidates.map((item) => item.family)], ['markdown', 'markdown', 'markdown']);
         t.eq('markdown chain is system > prettier', candidates(markdown.text), ['system-biome', 'prettier-markdown']);
 
         const plain = await fetchText(`${server.url}/plain.txt`);
-        t.eq('plain text has no provider attributes', sourceFormatAttrs(plain.text)?.provider ?? null, null);
+        const plainAttrs = sourceFormatAttrs(plain.text);
+        t.eq('plain text has no provider or family attributes', [plainAttrs?.provider ?? null, plainAttrs?.family ?? null, plainAttrs?.candidates ?? []], [null, null, []]);
         t.excludes('plain text has no format button', plain.text, 'id="format-toggle"');
         t.excludes('plain text has no missing formatter notice', plain.text, 'source-format-note');
+
+        const unknown = await fetchText(`${server.url}/script.bat`);
+        const unknownAttrs = sourceFormatAttrs(unknown.text);
+        t.eq('unknown manifest extension exposes no provider, family or candidates', [unknownAttrs?.provider ?? null, unknownAttrs?.family ?? null, unknownAttrs?.candidates ?? []], [null, null, []]);
+        t.excludes('unknown manifest extension has no format button', unknown.text, 'id="format-toggle"');
 
         const biome = await postFormat(server, { provider: 'system-biome-json', filename: 'data.json', content: '{}' });
         t.eq('system provider executes the PATH biome', biome.text, 'BIOME:{}');
@@ -219,17 +239,23 @@ export const features = [
         { root, configDir, env, unitName: 'plg05off', noSettings: true },
         async (server) => {
           const json = await fetchText(`${server.url}/data.json`);
-          t.eq('prettier disabled keeps system primary', sourceFormatAttrs(json.text)?.provider, 'system-biome-json');
+          const jsonOff = sourceFormatAttrs(json.text);
+          t.eq('prettier disabled keeps system primary', jsonOff?.provider, 'system-biome-json');
           t.eq('prettier disabled drops prettier candidate', candidates(json.text), ['system-biome-json', 'plugin-jsonfmt']);
+          t.eq('json family survives disabling prettier', [jsonOff?.family, ...jsonOff.candidates.map((item) => item.family)], ['json', 'json', 'json']);
           const json5 = await fetchText(`${server.url}/data.json5`);
-          t.eq('manifest takes over when prettier is disabled', sourceFormatAttrs(json5.text)?.provider, 'plugin-jsonfmt');
+          const json5Off = sourceFormatAttrs(json5.text);
+          t.eq('manifest takes over when prettier is disabled', json5Off?.provider, 'plugin-jsonfmt');
           t.eq('manifest-only chain for json5', candidates(json5.text), ['plugin-jsonfmt']);
+          t.eq('json5 manifest family comes from the extension map', [json5Off?.family, json5Off?.candidates[0]?.family], ['json5', 'json5']);
           const java = await fetchText(`${server.url}/Sample.java`);
           t.eq('java prettier disabled keeps clang primary', sourceFormatAttrs(java.text)?.provider, 'system-clang-format');
           t.eq('java prettier disabled removes prettier-java', candidates(java.text), ['system-clang-format', 'plugin-javafmt']);
           const xhtml = await fetchText(`${server.url}/page.xhtml?raw=1`);
-          t.eq('xhtml falls to manifest when prettier is disabled', sourceFormatAttrs(xhtml.text)?.provider, 'plugin-xhtmlfmt');
+          const xhtmlOff = sourceFormatAttrs(xhtml.text);
+          t.eq('xhtml falls to manifest when prettier is disabled', xhtmlOff?.provider, 'plugin-xhtmlfmt');
           t.eq('xhtml manifest-only chain', candidates(xhtml.text), ['plugin-xhtmlfmt']);
+          t.eq('xhtml manifest family comes from the extension map', [xhtmlOff?.family, xhtmlOff?.candidates[0]?.family], ['html', 'html']);
           const markdown = await fetchText(`${server.url}/notes.md?raw=1`);
           t.eq('markdown disabled prettier leaves system tool', sourceFormatAttrs(markdown.text)?.provider, 'system-biome');
           t.eq('markdown chain loses prettier candidate', candidates(markdown.text), ['system-biome']);
@@ -262,6 +288,15 @@ case "$input" in
 esac`,
       );
       await writeExecutable(join(bin, 'biome'), "#!/bin/sh\nprintf ' '; /bin/cat");
+      await writeExecutable(
+        join(bin, 'ruff'),
+        `#!/bin/sh
+input=$(/bin/cat)
+case "$*" in
+  *dedent.py*) printf 'def f():\\nif True:\\nreturn 1\\nreturn 2\\n';;
+  *) printf '%s\\n' "$input";;
+esac`,
+      );
       const env = { PATH: bin };
 
       await withServer({ root, configDir, env, unitName: 'plg06', noSettings: true }, async (server) => {
@@ -281,6 +316,8 @@ esac`,
           await page.goto(`${server.url}/demo.rs#L2`);
           await page.waitFor("document.querySelector('.source-wrap #L2.target') !== null", 4000);
           t.eq('original line anchor is targeted before formatting', await page.evaluate("!!document.querySelector('.source-wrap:not(.source-format-view) #L2.target')"), true);
+          const demoAttrs = sourceFormatAttrs(await page.html());
+          t.eq('demo.rs exposes system-rustfmt with rust family', [demoAttrs?.provider, demoAttrs?.family, ...demoAttrs.candidates.map((item) => item.family)], ['system-rustfmt', 'rust', 'rust']);
           await installFetchLog(page);
           await installOverlayRecorder(page);
           await page.evaluate(`(() => {
@@ -417,8 +454,9 @@ esac`,
           t.excludes('failure dialog hides raw stderr', failure.text, 'rustfmt exploded');
           t.excludes('failure dialog hides stderr token', failure.text, 'SECRET-TOKEN');
           t.excludes('failure dialog has no settings command or long hint', failure.text, '设置页');
-          t.eq('failure dialog offers keep and optional conservative actions', failure.buttons.map(([kind]) => kind).sort(), ['conservative', 'keep']);
-          t.eq('failure dialog focuses a dialog action', ['keep', 'conservative'].includes(failure.active), true);
+          t.eq('failure dialog offers only 确定', failure.buttons, [['keep', '确定']]);
+          t.eq('failure dialog focuses 确定', failure.active, 'keep');
+          t.eq('failure dialog has no conservative action', await page.evaluate(`!!document.querySelector('[data-format-failure="conservative"]')`), false);
           t.eq('failed attempt issues one request', (await formatFetchLog(page)).length, 1);
 
           await page.evaluate("document.querySelector('[data-format-failure=\"keep\"]').click()");
@@ -430,6 +468,45 @@ esac`,
           t.eq('retry issues a fresh request', (await formatFetchLog(page)).length, 2);
           await page.evaluate("document.querySelector('[data-format-failure=\"keep\"]').click()");
           await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
+
+          // Python indentation-sensitive gate: a preserving formatter succeeds;
+          // a formatter that dedents the file is rejected with the content copy.
+          await page.goto(`${server.url}/demo.py`);
+          await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
+          const pythonAttrs = sourceFormatAttrs(await page.html());
+          t.eq('python page exposes system-ruff with python family', [pythonAttrs?.provider, pythonAttrs?.engine, pythonAttrs?.family, pythonAttrs?.candidates[0]?.family], ['system-ruff', 'system', 'python', 'python']);
+          await clickFormat(page);
+          t.eq('python formatting that preserves indentation succeeds', await waitFormatted(page, 6000), true);
+          // PLG-06: the formatted view drops the formatter's single trailing newline
+          // (the same rule as HEAD's buildFormattedView and the spec) so the line
+          // count and anchors do not gain an extra empty line.
+          t.eq('python formatted output keeps the original indentation', await page.evaluate("document.querySelector('.source-format-view code')?.textContent || ''"), 'def f():\n    x = 1\n    return x');
+          t.eq('python success opens no failure dialog', await page.evaluate("document.getElementById('format-failure-dialog') === null"), true);
+
+          await page.goto(`${server.url}/dedent.py`);
+          await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
+          await clickFormat(page);
+          t.eq('dedenting formatter opens the content-failure dialog', await page.waitFor("document.getElementById('format-failure-dialog')?.open === true", 6000), true);
+          const pythonFailure = await page.evaluate(`(() => {
+            const dialog = document.getElementById('format-failure-dialog');
+            const original = document.querySelector('.source-wrap:not(.source-format-view)');
+            return {
+              desc: dialog?.querySelector('#format-failure-desc')?.textContent || '',
+              buttons: Array.from(dialog?.querySelectorAll('.format-failure-actions button') || []).map((entry) => [entry.dataset.formatFailure, entry.textContent]),
+              focused: document.activeElement?.dataset?.formatFailure || '',
+              conservative: !!dialog?.querySelector('[data-format-failure="conservative"]'),
+              view: !!document.querySelector('.source-format-view'),
+              originalVisible: original?.hidden === false,
+              originalText: original?.querySelector('.source .code code')?.textContent || '',
+              formatted: document.body.dataset.sourceFormatted || '',
+            };
+          })()`);
+          t.eq('python dedent failure uses the content-failure copy', pythonFailure.desc, '格式化结果会改写文件内容，已保留原文。');
+          t.eq('python dedent failure offers only 确定 and focuses it', [pythonFailure.buttons, pythonFailure.focused, pythonFailure.conservative], [[['keep', '确定']], 'keep', false]);
+          t.eq('python dedent failure keeps the original visible', [pythonFailure.view, pythonFailure.originalVisible, pythonFailure.formatted], [false, true, '']);
+          t.eq('python dedent failure leaves the indented source untouched', stripSpace(pythonFailure.originalText), stripSpace('def f():\n    if True:\n        return 1\n    return 2\n'));
+          await page.evaluate(`document.querySelector('[data-format-failure="keep"]').click()`);
+          t.eq('python dedent failure closes to the original', await page.waitFor("document.getElementById('format-failure-dialog') === null && document.querySelector('.source-wrap:not(.source-format-view)')?.hidden === false && !!document.querySelector('.source-format-view') === false", 3000), true);
         }, { width: 1440, height: 900 });
       });
 
@@ -726,20 +803,21 @@ printf 'FALLBACK:'
 
           // Language coverage: real browser Prettier output and content gate.
           const languages = [
-            ['/format/page.xhtml?raw=1', 'prettier-html', 'html', 'core', 'page.xhtml', 'xmlns="http://www.w3.org/1999/xhtml"'],
-            ['/format/notes.md?raw=1', 'prettier-markdown', 'markdown', 'core', 'notes.md', '# Format Markdown'],
-            ['/format/doc.mdx', 'prettier-mdx', 'mdx', 'core', 'doc.mdx', '# MDX Fixture'],
-            ['/format/schema.xsd', 'prettier-xml', 'xml', 'core', 'schema.xsd', '<xs:schema'],
-            ['/format/clean.ts', 'prettier-typescript', 'typescript', 'core', 'clean.ts', 'export interface User {'],
-            ['/format/config.yaml', 'prettier-yaml', 'yaml', 'core', 'config.yaml', 'name: mirador'],
-            ['/format/styles.css', 'prettier-css', 'css', 'core', 'styles.css', '@media'],
-            ['/format/.editorconfig', 'prettier-ini', 'ini', 'core', '.editorconfig', 'indent_style'],
+            ['/format/page.xhtml?raw=1', 'prettier-html', 'html', 'core', 'page.xhtml', 'xmlns="http://www.w3.org/1999/xhtml"', 'html'],
+            ['/format/notes.md?raw=1', 'prettier-markdown', 'markdown', 'core', 'notes.md', '# Format Markdown', 'markdown'],
+            ['/format/doc.mdx', 'prettier-mdx', 'mdx', 'core', 'doc.mdx', '# MDX Fixture', 'markdown'],
+            ['/format/schema.xsd', 'prettier-xml', 'xml', 'core', 'schema.xsd', '<xs:schema', 'xml'],
+            ['/format/clean.ts', 'prettier-typescript', 'typescript', 'core', 'clean.ts', 'export interface User {', 'clike'],
+            ['/format/config.yaml', 'prettier-yaml', 'yaml', 'core', 'config.yaml', 'name: mirador', 'yaml'],
+            ['/format/styles.css', 'prettier-css', 'css', 'core', 'styles.css', '@media', 'css'],
+            ['/format/.editorconfig', 'prettier-ini', 'ini', 'core', '.editorconfig', 'indent_style', 'ini'],
           ];
-          for (const [url, provider, language, worker, file, expected] of languages) {
+          for (const [url, provider, language, worker, file, expected, family] of languages) {
             await page.goto(`${server.url}${url}`);
             await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
             const attrs = sourceFormatAttrs(await page.html());
             t.eq(`${file} provider`, [attrs?.provider, attrs?.language, attrs?.worker], [provider, language, worker]);
+            t.eq(`${file} family`, [attrs?.family, ...attrs.candidates.map((item) => item.family)], [family, family]);
             await installWorkerLog(page);
             await clickFormat(page);
             const done = await waitFormatted(page, 10000);
@@ -753,15 +831,38 @@ printf 'FALLBACK:'
           }
 
           // Real content-gate rejection: Prettier rewrites the colon separator,
-          // the candidate is rejected and the conservative layout keeps it.
+          // so the candidate is rejected and the page keeps the original with a
+          // content failure (no conservative layout fallback).
           await page.goto(`${server.url}/format/app.env`);
           await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
+          const envAttrs = sourceFormatAttrs(await page.html());
+          t.eq('dot-properties uses the properties family', [envAttrs?.provider, envAttrs?.language, envAttrs?.family, envAttrs?.candidates[0]?.family], ['prettier-dot-properties', 'dot-properties', 'properties', 'properties']);
+          await installFetchLog(page);
           await clickFormat(page);
-          t.eq('dot-properties formats in browser', await waitFormatted(page, 9000), true);
-          const envText = await formattedText(page);
-          t.includes('dot-properties conservative output keeps colon separator', envText, 'APP_PORT: 8000');
-          t.excludes('dot-properties output is not prettier colon rewrite', envText, 'APP_PORT = 8000');
-          t.eq('dot-properties output preserves tokens', stripSpace(envText), stripSpace(await readSource('app.env')));
+          t.eq('dot-properties content-changing rewrite opens the failure dialog', await page.waitFor("document.getElementById('format-failure-dialog')?.open === true", 9000), true);
+          const envFailure = await page.evaluate(`(() => {
+            const dialog = document.getElementById('format-failure-dialog');
+            const original = document.querySelector('.source-wrap:not(.source-format-view)');
+            return {
+              desc: dialog?.querySelector('#format-failure-desc')?.textContent || '',
+              buttons: Array.from(dialog?.querySelectorAll('.format-failure-actions button') || []).map((entry) => [entry.dataset.formatFailure, entry.textContent]),
+              focused: document.activeElement?.dataset?.formatFailure || '',
+              conservative: !!dialog?.querySelector('[data-format-failure="conservative"]'),
+              view: !!document.querySelector('.source-format-view'),
+              originalVisible: original?.hidden === false,
+              originalText: original?.querySelector('.source .code code')?.textContent || '',
+              formatted: document.body.dataset.sourceFormatted || '',
+            };
+          })()`);
+          t.eq('dot-properties rewrite uses the content-failure copy', envFailure.desc, '格式化结果会改写文件内容，已保留原文。');
+          t.eq('dot-properties failure offers only 确定 and focuses it', [envFailure.buttons, envFailure.focused, envFailure.conservative], [[['keep', '确定']], 'keep', false]);
+          t.eq('dot-properties failure keeps the original visible', [envFailure.view, envFailure.originalVisible, envFailure.formatted], [false, true, '']);
+          t.includes('dot-properties original keeps colon separator', envFailure.originalText, 'APP_PORT: 8000');
+          t.excludes('dot-properties failure never shows the prettier colon rewrite', envFailure.originalText, 'APP_PORT = 8000');
+          t.eq('dot-properties original bytes are kept', stripSpace(envFailure.originalText), stripSpace(await readSource('app.env')));
+          t.eq('dot-properties failure never calls the server endpoint', (await formatFetchLog(page)).length, 0);
+          await page.evaluate(`document.querySelector('[data-format-failure="keep"]').click()`);
+          await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
 
           // No built-in provider: silent pages.
           for (const name of ['deploy.sh', 'legacy.dtd', 'script.bat', 'plain.txt']) {
@@ -769,7 +870,7 @@ printf 'FALLBACK:'
             t.eq(`${name} has no format toggle`, await page.evaluate("document.getElementById('format-toggle') === null"), true);
             t.eq(`${name} shows no missing-formatter notice`, await page.evaluate("document.querySelector('.source-format-note, [data-format-unsupported]') === null && !document.body.innerText.includes('无内置格式化器')"), true);
             const attrs = sourceFormatAttrs(await page.html());
-            t.eq(`${name} has no provider attr`, attrs?.provider ?? null, null);
+            t.eq(`${name} has no provider or family attr`, [attrs?.provider ?? null, attrs?.family ?? null, attrs?.candidates ?? []], [null, null, []]);
           }
 
           // Worker script failure surfaces the failure dialog; retry recovers.
@@ -834,397 +935,16 @@ printf 'FALLBACK:'
   },
   {
     id: 'PLG-09',
-    title: '内容保持门、保守兜底与失败恢复',
+    title: '内容保持门、无兜底失败与恢复',
     browser: true,
     async run(t, ctx) {
       const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg09-work'));
       const root = ctx.fixtureRoot;
-      // Use the real repository build script as a mixed trailing-comma sample:
-      // it must format through Prettier, not fall back to conservative layout.
-      const buildSource = await readFile(join(REPO, 'web/build.mjs'), 'utf8');
-      await writeFile(join(root, 'build.mjs'), buildSource);
       const pure = await loadFormatPure(tmp);
       assertContentFamilyMatrix(t, pure);
+      assertContentGateMatrix(t, pure);
       assertFormatPolicyMatrix(t, pure);
-      // Content-preservation gate: whitespace-only candidates pass.
-      const accepted = [
-        ['const x = 1\n', 'const   x  =  1\n', 'babel'],
-        ['const x = 1\n', '\nconst x = 1\n', 'babel'],
-        ['{"a":1}', '{\n  "a": 1\n}', 'json'],
-        ['.a{color:red}', '.a {\n  color: red\n}', 'css'],
-        ['a: 1\n', 'a:   1\n', 'yaml'],
-        ['<div><p>hi</p></div>', '<div>\n  <p>hi</p>\n</div>', 'html'],
-        ['fn main(){}', 'fn main() {\n}\n', 'java'],
-        ['A=1\n', 'A = 1\n', 'properties'],
-        ['#!/bin/sh\necho hi\n', '#!/bin/sh\n  echo hi\n', 'shell'],
-        ['const a = [1, 2];\n', 'const a = [1, 2,];\n', 'babel'],
-        ['f(a, b)', 'f(a, b,)', 'typescript'],
-      ];
-      for (const [source, candidate, parser] of accepted) {
-        t.eq(`whitespace-only change passes (${parser})`, pure.preservesContent(source, candidate, parser), true);
-      }
-      // Every forbidden mutation is rejected by the shared gate.
-      const rejected = [
-        ['adds semicolon', 'const x = 1\n', 'const x = 1;\n', 'babel'],
-        ['changes quotes', 'const s = "hi";\n', "const s = 'hi';\n", 'babel'],
-        ['adds non-trailing comma', 'const a = [1, 2];\n', 'const a = [1, , 2];\n', 'babel'],
-        ['adds parentheses', 'const y = a + b;\n', 'const y = (a + b);\n', 'babel'],
-        ['reflows comment', '// hello world\nconst x = 1;\n', '// hello\n// world\nconst x = 1;\n', 'babel'],
-        ['changes literal', 'const n = 1.0;\n', 'const n = 1;\n', 'babel'],
-        ['reorders tokens', 'const a = 1;\nconst b = 2;\n', 'const b = 2;\nconst a = 1;\n', 'babel'],
-        ['json trailing comma', '{"a":1}', '{"a":1,}', 'json'],
-        ['css comment reflow', '/* a b */ .x{}', '/* a\nb */ .x{}', 'css'],
-        ['yaml comment edit', '# hello world\na: 1\n', '# hello\na: 1\n', 'yaml'],
-        ['markdown fenced code edit', '```js\nfunction demo(){return 1}\n```\n', '```js\nfunction demo() { return 1 }\n```\n', 'markdown'],
-        ['html quote change', '<div class="a">x</div>', "<div class='a'>x</div>", 'html'],
-        ['java literal change', 'class A { void f() { System.out.println("hi"); } }', 'class A { void f() { System.out.println("bye"); } }', 'java'],
-        ['properties comment edit', '# old\nA=1\n', '# new\nA=1\n', 'properties'],
-        ['shell comment edit', '# old\necho hi\n', '# new\necho hi\n', 'shell'],
-      ];
-      for (const [label, source, candidate, parser] of rejected) {
-        t.eq(`gate rejects ${label}`, pure.preservesContent(source, candidate, parser), false);
-      }
-      t.eq('identical source passes', pure.preservesContent('const x = 1\n', 'const x = 1\n', 'babel'), true);
-      t.eq('single trailing newline difference passes', pure.preservesContent('const x = 1\n', 'const x = 1', 'babel'), true);
-
-      // Shared JS/TS trailing-comma analysis + per-family equivalence rules.
-      t.eq('web/build.mjs mixed trailing comma style is es5', pure.detectJsStyle(buildSource).trailingComma, 'es5');
-      const trailingStyles = [
-        ['array/object context is es5', 'const a = [1, 2, ];\nconst o = { k: 1, };\n', 'es5'],
-        ['call/param context is all', 'f(a, b, );\nfunction g(x, y, ) {}\n', 'all'],
-        ['no trailing comma is none', 'const a = [1, 2];\nf(a, b);\n', 'none'],
-        ['call context wins over array/object', 'const a = [1, 2,];\nf(a,);\n', 'all'],
-      ];
-      for (const [label, text, expected] of trailingStyles) {
-        t.eq(`trailing comma style: ${label}`, pure.trailingCommaStyle(text), expected);
-      }
-      for (const [style, expected] of [['none', ['none', 'es5', 'all']], ['es5', ['es5', 'all', 'none']], ['all', ['all', 'es5', 'none']]]) {
-        t.eq(`trailing comma candidates from ${style}`, pure.trailingCommaCandidates(style), expected);
-      }
-      const tailArray = 'const a = [1, 2, ];';
-      const tailCall = 'f(a, b, )';
-      const nonTail = 'const a = [1, , 2];';
-      t.eq('isTrailingCommaAt recognizes trailing commas before ] and )', [pure.isTrailingCommaAt(tailArray, tailArray.lastIndexOf(',')), pure.isTrailingCommaAt(tailCall, tailCall.lastIndexOf(','))], [true, true]);
-      t.eq('isTrailingCommaAt rejects non-trailing commas and non-comma positions', [pure.isTrailingCommaAt(nonTail, nonTail.indexOf(',')), pure.isTrailingCommaAt(tailArray, 0)], [false, false]);
-      const rawCommas = 'const s = "a,}";\n// b,)\nconst r = /c,]/;\nconst t = `d,}`;\nconst x = 1;\n';
-      t.eq('trailing comma analysis ignores commas in strings/comments/regex/templates', pure.detectJsStyle(rawCommas).trailingComma, 'none');
-      t.eq('clike equivalence rule ids', pure.equivalenceRuleIds('clike'), ['js-trailing-comma']);
-      t.eq('only clike declares formatting equivalence rules', Object.entries(pure.EQUIVALENCE_RULES).filter(([, rules]) => rules.length > 0).map(([family]) => family), ['clike']);
-      for (const family of ['java', 'json', 'json5', 'jsonc', 'generic', 'css', 'scss', 'less', 'html', 'xml', 'yaml', 'properties', 'ini', 'markdown', 'graphql', 'shell']) {
-        t.eq(`${family} has no formatting equivalence rules`, pure.equivalenceRuleIds(family), []);
-      }
-      const trailingSource = 'const a = [1, 2, ];\n';
-      const jsonTrailing = '{"a": 1,}';
-      t.eq('clike equivalence allows a JS trailing comma', pure.isFormattingEquivalent('clike', trailingSource, trailingSource.lastIndexOf(',')), true);
-      t.eq('clike equivalence rejects a non-trailing comma', pure.isFormattingEquivalent('clike', nonTail, nonTail.indexOf(',')), false);
-      t.eq('clike equivalence rejects non-comma tokens', pure.isFormattingEquivalent('clike', trailingSource, 0), false);
-      t.eq('json equivalence rejects a trailing comma', pure.isFormattingEquivalent('json', jsonTrailing, jsonTrailing.indexOf(',')), false);
-      t.eq('canonicalContent applies JS trailing commas through the rule table', pure.canonicalContent('const a = [1, 2,];\n', 'babel'), pure.canonicalContent('const a = [1, 2];\n', 'babel'));
-      t.eq('canonicalContent keeps JSON trailing commas distinct', pure.canonicalContent('{"a":1,}', 'json') === pure.canonicalContent('{"a":1}', 'json'), false);
-
-      // Conservative layout is whitespace-only, idempotent, and falls back to source.
-      const conservativeSamples = [
-        ['babel', 'const a = 1;\nfunction f(){return 2}\n'],
-        ['json', '{"a":1,"b":[1,2]}'],
-        ['css', '.a{color:red;margin:0}'],
-        ['html', '<div><p>hi</p></div>'],
-        ['xml', '<r><a x="1"/></r>'],
-        ['yaml', 'a: 1\nb:\n  - x\n'],
-        ['properties', 'A=1\n'],
-        ['ini', 'root=true\n[*]\nindent_size=2\n'],
-        ['markdown', '# T\n\n\n\n## S  \n'],
-        ['shell', '#!/bin/sh\necho hi\n'],
-      ];
-      for (const [parser, source] of conservativeSamples) {
-        const once = pure.conservativeFormat(source, parser);
-        const twice = pure.conservativeFormat(once, parser);
-        t.eq(`conservative is idempotent (${parser})`, twice, once);
-        t.eq(`conservative passes the gate (${parser})`, pure.preservesContent(source, once, parser), true);
-      }
-      t.eq('conservative returns original bytes for shell', pure.conservativeFormat('#!/bin/sh\necho hi\n', 'shell'), '#!/bin/sh\necho hi\n');
-      t.eq('conservative keeps markdown fence untouched', pure.conservativeFormat('# T\n\n```js\nfunction demo(){return 1}\n```\n', 'markdown'), '# T\n\n```js\nfunction demo(){return 1}\n```\n');
-      const badCode = 'const x = 1\n';
-      t.eq('conservative result can be re-fed without changing content', pure.preservesContent(badCode, pure.conservativeFormat(badCode, 'babel'), 'babel'), true);
-
-      // JS style option candidates follow the source style first.
-      const style = pure.detectJsStyle("const x = 'a'\n");
-      t.eq('detected JS style', [style.semi, style.singleQuote, style.trailingComma, style.arrowParens, style.jsxSingleQuote], [false, true, 'none', 'always', true]);
-      const jsOptions = pure.prettierOptionCandidates("const x = 'a'\n", 'babel');
-      t.eq('clike offers five style candidates', jsOptions.length, 5);
-      t.eq('first candidate keeps original semi/quote style', [jsOptions[0].semi, jsOptions[0].singleQuote, jsOptions[0].trailingComma], [false, true, 'none']);
-      t.eq('second candidate flips semicolons only', [jsOptions[1].semi, jsOptions[1].singleQuote, jsOptions[1].trailingComma], [true, true, 'none']);
-      t.eq('third candidate flips quotes only', [jsOptions[2].singleQuote, jsOptions[2].jsxSingleQuote, jsOptions[2].trailingComma], [false, false, 'none']);
-      t.eq('fourth candidate tries es5 trailing commas with base options', [jsOptions[3].semi, jsOptions[3].singleQuote, jsOptions[3].trailingComma], [false, true, 'es5']);
-      t.eq('fifth candidate tries all trailing commas with base options', [jsOptions[4].semi, jsOptions[4].singleQuote, jsOptions[4].trailingComma], [false, true, 'all']);
-      t.eq('es5 source orders trailing comma candidates es5→all→none', pure.prettierOptionCandidates('const a = [1, 2,];\n', 'babel').map((o) => o.trailingComma), ['es5', 'es5', 'es5', 'all', 'none']);
-      t.eq('all source orders trailing comma candidates all→es5→none', pure.prettierOptionCandidates('f(a,);\n', 'babel').map((o) => o.trailingComma), ['all', 'all', 'all', 'es5', 'none']);
-      t.eq('web/build.mjs first candidate keeps its es5 trailing commas', pure.prettierOptionCandidates(buildSource, 'babel')[0].trailingComma, 'es5');
-      t.eq('json offers one option set', pure.prettierOptionCandidates('{}', 'json').length, 1);
-      t.eq('properties uses a huge print width', pure.prettierOptionCandidates('A=1\n', 'properties')[0].printWidth, 1_000_000);
-      t.eq('xml offers whitespace sensitivity candidates', pure.prettierOptionCandidates('<a/>', 'xml').map((o) => o.xmlWhitespaceSensitivity), ['ignore', 'strict']);
-      t.eq('svelte has an embedded-formatting fallback candidate', pure.prettierOptionCandidates('<script>let a=1;</script>', 'svelte').length, 3);
-
-      // Server A: mutated system candidates are rejected; conservative view wins.
-      const configA = join(tmp, 'config-a');
-      const pluginsA = join(configA, 'plugins');
-      await writeExecutable(
-        join(pluginsA, 'bin', 'mutfmt'),
-        `#!/bin/sh
-case "$1" in
-  semi.js) /bin/cat >/dev/null; printf 'const x = 1;\\n';;
-  quote.js) /bin/cat >/dev/null; printf "const s = 'hi';\\n";;
-  comma.js) /bin/cat >/dev/null; printf 'const a = [1, 2,];\\n';;
-  paren.js) /bin/cat >/dev/null; printf 'const y = (a + b);\\n';;
-  comment.js) /bin/cat >/dev/null; printf '// hello\\n// world\\nconst x = 1;\\n';;
-  literal.js) /bin/cat >/dev/null; printf 'const n = 1;\\n';;
-  reorder.js) /bin/cat >/dev/null; printf 'const b = 2;\\nconst a = 1;\\n';;
-esac`,
-      );
-      await writeManifest(pluginsA, 'mutfmt.toml', {
-        id: 'mutfmt', name: 'Mutation Formatter', extensions: ['js'],
-        command: 'bin/mutfmt', args: ['{filename}'],
-      });
-      await writeUnitSettings(configA, 'mut', [['format-prettier', false]]);
-      const mutations = [
-        ['semi.js', 'const x = 1\n', 'const x = 1\n'],
-        ['quote.js', 'const s = "hi";\n', 'const s = "hi";\n'],
-        ['comma.js', 'const a = [1, 2];\n', 'const a = [1, 2,];\n'],
-        ['paren.js', 'const y = a + b;\n', 'const y = a + b;\n'],
-        ['comment.js', '// hello world\nconst x = 1;\n', '// hello world\nconst x = 1;\n'],
-        ['literal.js', 'const n = 1.0;\n', 'const n = 1.0;\n'],
-        ['reorder.js', 'const a = 1;\nconst b = 2;\n', 'const a = 1;\nconst b = 2;\n'],
-      ];
-      await withServer(
-        { root, configDir: configA, env: { PATH: join(tmp, 'empty') }, unitName: 'mut', noSettings: true },
-        async (server) => {
-          await ctx.withPage(async (page) => {
-            for (const [file, original, expected] of mutations) {
-              const commaAccepted = file === 'comma.js';
-              await page.goto(`${server.url}/mut/${file}`);
-              await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
-              const attrs = sourceFormatAttrs(await page.html());
-              t.eq(`${file} uses manifest candidate`, attrs?.provider, 'plugin-mutfmt');
-              await installFetchLog(page);
-              await clickFormat(page);
-              const done = await waitFormatted(page, 6000);
-              t.eq(`${file} shows a formatted view${commaAccepted ? ' (JS trailing comma accepted)' : ' (conservative fallback)'}`, done, true);
-              if (!done) continue;
-              const text = await formattedText(page);
-              if (commaAccepted) {
-                t.includes(`${file} accepted trailing comma output is delivered`, text, 'const a = [1, 2,];');
-                t.eq(`${file} accepted mutation is not reverted to original`, stripSpace(text) !== stripSpace(original), true);
-              } else {
-                t.eq(`${file} rejected mutation is not delivered`, stripSpace(text), stripSpace(original));
-              }
-              t.eq(`${file} opens no failure dialog`, await page.evaluate("document.getElementById('format-failure-dialog') === null"), true);
-              const formatRequests = await formatFetchLog(page);
-              if (formatRequests.length !== 1) console.error(`[PLG-09] ${file} unexpected format requests`, JSON.stringify(formatRequests));
-              t.eq(`${file} issues one format request`, formatRequests.length, 1);
-              // Toggle off/on is cached and idempotent.
-              await clickFormat(page);
-              await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
-              await clickFormat(page);
-              await waitFormatted(page, 4000);
-              t.eq(`${file} cached result is stable`, stripSpace(await formattedText(page)), stripSpace(expected));
-              t.eq(`${file} cached toggle issues no new request`, (await formatFetchLog(page)).length, 1);
-              await clickFormat(page);
-              await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
-            }
-          });
-        },
-      );
-
-      // Server B: a content-changing system candidate falls through to Prettier.
-      const configB = join(tmp, 'config-b');
-      const pluginsB = join(configB, 'plugins');
-      const binB = join(tmp, 'bin-b');
-      await makeDir(binB);
-      await writeExecutable(join(pluginsB, 'bin', 'rewrite'), "#!/bin/sh\n/bin/cat\nprintf '\\n/* BAD rewrote */\\n'");
-      await writeExecutable(
-        join(binB, 'biome'),
-        "#!/bin/sh\n/bin/cat\nprintf '\\n/* BAD biome */\\n'",
-      );
-      await writeManifest(pluginsB, 'rewrite.toml', {
-        id: 'rewrite', name: 'Rewrite Formatter', extensions: ['rewrite'],
-        command: 'bin/rewrite', args: ['{filename}'],
-      });
-      await withServer(
-        { root, configDir: configB, env: { PATH: binB }, unitName: 'plg09b', noSettings: true },
-        async (server) => {
-          await ctx.withPage(async (page) => {
-            await page.goto(`${server.url}/fallback.js`);
-            await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
-            const attrs = sourceFormatAttrs(await page.html());
-            t.eq('system candidate is primary for fallback.js', attrs?.provider, 'system-biome');
-            t.eq('fallback chain has prettier as second candidate', attrs?.candidates.map((c) => c.provider), ['system-biome', 'prettier-babel']);
-            await installFetchLog(page);
-            await clickFormat(page);
-            t.eq('content-changing primary falls through to prettier', await waitFormatted(page, 9000), true);
-            const text = await formattedText(page);
-            t.excludes('rejected system output is never shown', text, 'BAD');
-            t.includes('prettier fallback output is shown', text, 'console.log(items);');
-            t.eq('fallback success shows no failure toast', await page.evaluate("document.getElementById('mirador-toast') === null"), true);
-            t.eq('fallback success shows no failure dialog', await page.evaluate("document.getElementById('format-failure-dialog') === null"), true);
-            t.eq('fallback candidate issues only the system request once', (await formatFetchLog(page)).length, 1);
-          });
-        },
-      );
-
-      // Server C: failure dialog, conservative availability, retry recovery.
-      const configC = join(tmp, 'config-c');
-      const pluginsC = join(configC, 'plugins');
-      const onceMarker = join(tmp, 'fail-once.marker');
-      await writeExecutable(
-        join(pluginsC, 'bin', 'failonce'),
-        `#!/bin/sh
-if [ -f "${onceMarker}" ]; then
-  printf '\\n'; /bin/cat
-else
-  : > "${onceMarker}"
-  /bin/cat >/dev/null
-  printf 'rustfmt exploded SECRET-TOKEN' >&2
-  exit 2
-fi`,
-      );
-      await writeExecutable(
-        join(pluginsC, 'bin', 'failcss'),
-        "#!/bin/sh\n/bin/cat >/dev/null\nprintf 'cssfmt exploded SECRET-TOKEN' >&2\nexit 2",
-      );
-      await writeExecutable(
-        join(pluginsC, 'bin', 'failsh'),
-        "#!/bin/sh\n/bin/cat >/dev/null\nprintf 'shfmt exploded SECRET-TOKEN' >&2\nexit 2",
-      );
-      await writeManifest(pluginsC, 'failonce.toml', {
-        id: 'failonce', name: 'Fail Once', extensions: ['rs'], command: 'bin/failonce',
-      });
-      await writeManifest(pluginsC, 'failcss.toml', {
-        id: 'failcss', name: 'Fail CSS', extensions: ['css'], command: 'bin/failcss',
-      });
-      await writeManifest(pluginsC, 'failsh.toml', {
-        id: 'failsh', name: 'Fail Shell', extensions: ['sh'], command: 'bin/failsh',
-      });
-      await writeUnitSettings(configC, 'plg09c', [['format-prettier', false]]);
-      await withServer(
-        { root, configDir: configC, env: { PATH: join(tmp, 'empty') }, unitName: 'plg09c', noSettings: true },
-        async (server) => {
-          await ctx.withPage(async (page) => {
-            // Failure -> keep -> focus -> retry succeeds.
-            await page.goto(`${server.url}/recover.rs`);
-            await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
-            await installFetchLog(page);
-            await clickFormat(page);
-            t.eq('failing rs formatter opens dialog', await page.waitFor("document.getElementById('format-failure-dialog')?.open === true", 6000), true);
-            const dialogInfo = await page.evaluate(`(() => {
-              const dialog = document.getElementById('format-failure-dialog');
-              return {
-                text: dialog.textContent || '',
-                desc: dialog.querySelector('#format-failure-desc')?.textContent || '',
-                conservative: !!dialog.querySelector('[data-format-failure="conservative"]'),
-                focused: document.activeElement?.dataset?.formatFailure || '',
-                originalVisible: document.querySelector('.source-wrap:not(.source-format-view)')?.hidden !== true,
-                view: !!document.querySelector('.source-format-view'),
-              };
-            })()`);
-            t.eq('failure message is product classified', dialogInfo.desc, '格式化器没有返回结果。');
-            t.eq('conservative action is offered when layout would change', dialogInfo.conservative, true);
-            t.eq('conservative action is focused when available', dialogInfo.focused, 'conservative');
-            t.eq('failure keeps original visible', [dialogInfo.originalVisible, dialogInfo.view], [true, false]);
-            t.excludes('failure hides raw stderr', dialogInfo.text, 'SECRET-TOKEN');
-            t.excludes('failure hides tool name', dialogInfo.text, 'rustfmt exploded');
-            t.includes('failure dialog offers keep', dialogInfo.text, '确定');
-            await page.evaluate("document.querySelector('[data-format-failure=\"keep\"]').click()");
-            await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
-            t.eq('focus returns to format button after keep', await page.waitFor("document.activeElement?.id === 'format-toggle'", 2000), true);
-            await clickFormat(page);
-            t.eq('retry succeeds after one-off failure', await waitFormatted(page, 6000), true);
-            const recovered = await formattedText(page);
-            t.eq('retry output is whitespace-only formatted source', stripSpace(recovered), stripSpace('fn main() {\n    println!("recover");\n}\n'));
-            t.eq('retry issued a second request', (await formatFetchLog(page)).length, 2);
-
-            // Conservative action applies even when the formatter always fails.
-            await page.goto(`${server.url}/fail.css`);
-            await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
-            await clickFormat(page);
-            t.eq('failing css opens dialog', await page.waitFor("document.getElementById('format-failure-dialog')?.open === true", 6000), true);
-            t.eq('css conservative action exists', await page.evaluate("!!document.querySelector('[data-format-failure=\"conservative\"]')"), true);
-            await page.evaluate("document.querySelector('[data-format-failure=\"conservative\"]').click()");
-            t.eq('conservative action renders a formatted view', await waitFormatted(page, 4000), true);
-            t.eq('conservative action marks formatted mode', await page.evaluate("document.body.dataset.sourceFormatted === '1' && document.querySelector('.source-wrap:not(.source-format-view)')?.hidden === true"), true);
-            t.includes('conservative css layout keeps declarations', await formattedText(page), 'color:red');
-            t.eq('conservative action closes the dialog', await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000), true);
-
-            // Shell has no safe whitespace reflow: no "simple format" action.
-            await page.goto(`${server.url}/fail.sh`);
-            await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
-            await clickFormat(page);
-            t.eq('failing shell opens dialog', await page.waitFor("document.getElementById('format-failure-dialog')?.open === true", 6000), true);
-            const shellDialog = await page.evaluate(`(() => {
-              const dialog = document.getElementById('format-failure-dialog');
-              return {
-                text: dialog.textContent || '',
-                conservative: !!dialog.querySelector('[data-format-failure="conservative"]'),
-                focused: document.activeElement?.dataset?.formatFailure || '',
-                originalVisible: document.querySelector('.source-wrap:not(.source-format-view)')?.hidden !== true,
-                view: !!document.querySelector('.source-format-view'),
-              };
-            })()`);
-            t.eq('shell failure omits conservative action', shellDialog.conservative, false);
-            t.eq('shell failure focuses keep', shellDialog.focused, 'keep');
-            t.eq('shell failure keeps original', [shellDialog.originalVisible, shellDialog.view], [true, false]);
-            t.excludes('shell failure hides raw stderr', shellDialog.text, 'SECRET-TOKEN');
-            await page.evaluate("document.querySelector('[data-format-failure=\"keep\"]').click()");
-            await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
-            t.eq('shell failure keeps original source after closing', await page.evaluate("!!document.querySelector('.source-format-view') === false && document.querySelector('.source-wrap')?.hidden === false"), true);
-
-          }, { width: 1440, height: 900 });
-        },
-      );
-
-      // Server D: malformed JSON reaches the Prettier worker, which fails to parse.
-      const configD = join(tmp, 'config-d');
-      await makeDir(configD);
-      await withServer(
-        { root, configDir: configD, env: { PATH: join(tmp, 'empty') }, unitName: 'plg09d', noSettings: true },
-        async (server) => {
-          await ctx.withPage(async (page) => {
-            await page.goto(`${server.url}/bad.json`);
-            await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
-            const attrs = sourceFormatAttrs(await page.html());
-            t.eq('bad json uses built-in prettier', attrs?.provider, 'prettier-json');
-            await clickFormat(page);
-            t.eq('worker parse failure opens dialog', await page.waitFor("document.getElementById('format-failure-dialog')?.open === true", 9000), true);
-            t.eq('worker parse failure message is product copy', await page.evaluate("document.getElementById('format-failure-desc')?.textContent || ''"), '当前格式化器无法解析这个文件。');
-            t.eq('worker parse failure keeps original', await page.evaluate("!!document.querySelector('.source-format-view') === false && document.querySelector('.source-wrap')?.hidden === false"), true);
-            await page.evaluate("document.querySelector('[data-format-failure=\"keep\"]').click()");
-            await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
-
-            // Mixed trailing-comma JS (web/build.mjs) must use Prettier output.
-            await page.goto(`${server.url}/build.mjs`);
-            await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
-            const buildAttrs = sourceFormatAttrs(await page.html());
-            t.eq('build.mjs uses built-in prettier', buildAttrs?.provider, 'prettier-babel');
-            await clickFormat(page);
-            t.eq('build.mjs formats through prettier instead of conservative fallback', await waitFormatted(page, 9000), true);
-            const buildText = await formattedText(page);
-            t.eq(
-              'build.mjs formatted import stays on one line',
-              buildText.startsWith("import { build, transform } from 'esbuild';\n"),
-              true,
-            );
-            t.includes(
-              'build.mjs mixed trailing-comma plugins array is formatted by prettier',
-              buildText,
-              "plugins: [\n      {\n        name: 'prettier-node-to-standalone',",
-            );
-            t.includes(
-              'build.mjs prefers its es5 trailing commas over removing them',
-              buildText,
-              "  target: ['chrome111'],\n  outdir,\n  entryNames: 'app',",
-            );
-            t.eq('build.mjs formatting opens no failure dialog', await page.evaluate("document.getElementById('format-failure-dialog') === null"), true);
-          }, { width: 1440, height: 900 });
-        },
-      );
+      await runPlg09ServerScenarios(t, ctx, { tmp, root });
     },
   },
   {

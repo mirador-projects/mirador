@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { restartRequestPath } from '../../support/runtime-contract.mjs';
 import {
   existsSync,
   freePort,
@@ -136,7 +137,7 @@ export const feature = {
       await writeFile(join(canonicalCfg, 'run', 'orphan.link.lock'), 'orphan');
       await writeFile(join(canonicalCfg, 'run', 'orphan.lock'), 'orphan');
       await writeFile(join(canonicalCfg, 'run', 'orphan-note.txt'), 'keep');
-      await writeFile(join(canonicalCfg, 'run', 'dead2345.restart.toml'), 'profile = "dead"\n');
+      await writeFile(restartRequestPath(canonicalCfg, 'dead2345'), 'profile = "dead"\n');
 
       const cleaned = runCli(ctx.binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: cfg });
       t.eq('instances after cleanup exits 0', cleaned.status, 0);
@@ -150,7 +151,7 @@ export const feature = {
       t.eq('orphan link sibling lock is removed', existsSync(join(canonicalCfg, 'run', 'orphan.link.lock')), false);
       t.eq('orphan plain lock is kept', existsSync(join(canonicalCfg, 'run', 'orphan.lock')), true);
       t.eq('unrelated run file is kept', existsSync(join(canonicalCfg, 'run', 'orphan-note.txt')), true);
-      t.eq('dead-code restart request is removed even though its TOML is valid', existsSync(join(canonicalCfg, 'run', 'dead2345.restart.toml')), false);
+      t.eq('dead-code restart request is removed even though its TOML is valid', existsSync(restartRequestPath(canonicalCfg, 'dead2345')), false);
       t.eq('live runtime record is kept', existsSync(join(canonicalCfg, 'run', `${liveCode}.toml`)), true);
       t.eq('live legacy link is kept', existsSync(join(canonicalCfg, 'run', `${liveCode}.link.toml`)), true);
       t.eq('live legacy link lock is kept', existsSync(join(canonicalCfg, 'run', `${liveCode}.link.lock`)), true);

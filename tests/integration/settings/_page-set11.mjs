@@ -618,22 +618,27 @@ export const set11 = {
           await closePage(page);
         }
 
-        // New session: both the form and the runtime card read saved 默认/资料.
+        // New session after save-only: the form echoes the saved 默认/资料,
+        // while the runtime card still reports the live serving roots 默认/文档.
         const second = await openRunSession(server);
         const page2 = await openPage(ctx.browser, second.link);
         try {
           await waitMounted(page2);
           const html = (await fetchText(second.clean, { headers: { cookie: second.cookie } })).text;
-          t.eq('rename-only save updates the form and runtime card to the saved names', {
+          t.eq('rename-only save updates the form while the runtime card keeps the live serving roots', {
             pending: html.includes('已保存待重启'),
             savedCard: html.includes('settings-saved-root'),
             runningChips: runningChipsOf(html),
+            runningPaths: [html.includes(`id="settings-running-root" title="${root}"`), html.includes(`id="settings-running-root-1" title="${secondRoot}"`)],
             formNames: [formValues(html).root_name_0, formValues(html).root_name_1],
+            formPaths: [formValues(html).root_path_0, formValues(html).root_path_1],
           }, {
             pending: false,
             savedCard: false,
-            runningChips: ['默认', '资料'],
+            runningChips: ['默认', '文档'],
+            runningPaths: [true, true],
             formNames: ['默认', '资料'],
+            formPaths: [root, secondRoot],
           });
 
           // UI reorder: delete row 0 and append it again at the end.
@@ -672,16 +677,18 @@ export const set11 = {
 
         const third = await openRunSession(server);
         const afterReorder = (await fetchText(third.clean, { headers: { cookie: third.cookie } })).text;
-        t.eq('reordered save updates the runtime card to the saved order', {
+        t.eq('reordered save updates the form while the runtime card keeps the live serving order', {
           pending: afterReorder.includes('已保存待重启'),
           savedCard: afterReorder.includes('settings-saved-root'),
           runningChips: runningChipsOf(afterReorder),
           formNames: [formValues(afterReorder).root_name_0, formValues(afterReorder).root_name_1],
+          formPaths: [formValues(afterReorder).root_path_0, formValues(afterReorder).root_path_1],
         }, {
           pending: false,
           savedCard: false,
-          runningChips: ['资料', '默认'],
+          runningChips: ['默认', '文档'],
           formNames: ['资料', '默认'],
+          formPaths: [secondRoot, root],
         });
       },
     );

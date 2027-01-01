@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "exportDefaults": {
+    "maxBytes": 52428800,
+    "maxPages": 200,
+    "maxDepth": 16
+  },
+  "highlightSkipChars": 262144,
+  "copyFeedbackMs": 3000,
+  "docExtensions": {
+    "markdown": [
+      "md",
+      "markdown"
+    ],
+    "html": [
+      "html",
+      "htm"
+    ]
+  },
+  "queryMarkers": {
+    "internal": "__mirador",
+    "values": [
+      "asset",
+      "export",
+      "offline",
+      "format",
+      "nav",
+      "search",
+      "archive",
+      "settings"
+    ],
+    "reserved": [
+      "raw",
+      "download",
+      "view"
+    ],
+    "shellExcluded": [
+      "__mirador",
+      "download",
+      "prepare",
+      "token"
+    ]
+  }
+}

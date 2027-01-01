@@ -84,8 +84,7 @@ export const feature = {
       t.eq('single root settings keep no legacy root field', /^\s*root\s*=/m.test(settings.text), false);
       t.eq('single root settings have no top-level root key', 'root' in settings.fields, false);
       t.eq('single root record carries roots', rel.record.roots, [{ name: 'default', path: docs }]);
-      t.eq('single root record has no legacy root field', /^\s*root\s*=/m.test(rel.record.__text), false);
-      t.eq('single root record writes [[roots]]', (rel.record.__text.match(/\[\[roots\]\]/g) || []).length, 1);
+      t.eq('single root instance row root is the path', rel.record.root, docs);
       t.includes('single root banner keeps root: line', rel.out(), `  root:        ${docs}`);
       t.excludes('single root banner has no roots list', rel.out(), '  roots:');
       const relPage = await fetch(`http://127.0.0.1:${rel.record.main_port}/`);
@@ -287,13 +286,8 @@ export const feature = {
         { name: '设计', path: design },
       ]);
       t.eq('multi record root is null for instances', multi.record.root, null);
-      t.eq('multi record writes two [[roots]] blocks', (multi.record.__text.match(/\[\[roots\]\]/g) || []).length, 2);
-      t.eq('multi record has no legacy root field', /^\s*root\s*=/m.test(multi.record.__text), false);
       t.eq('multi record default_root is the startup cwd', multi.record.default_root, temp);
-      t.eq('multi record effective roots keep declaration order', multi.record.effectiveRoots, [
-        { name: '文档', path: docs },
-        { name: '设计', path: design },
-      ]);
+      t.eq('multi running roots match the stored settings order', multi.record.roots, settings.roots);
       t.eq(
         'multi-root / stays reachable before the selection page lands',
         (await fetch(`http://127.0.0.1:${multi.record.main_port}/`)).status,

@@ -106,17 +106,17 @@ TLS 只写入配置，不切换当前监听：保存后主 origin 保持原协�
   `tls_clear` 联动芯片与单选一项、双值 400 与当前值回显替换、上传与清除、重启后主 origin/
   设置/全局协议切换（含主 origin HTML 直出，无第二 origin）、
   `--from` 外部路径边界、切换外部/混合路径后的托管文件清理与新设置进程待移除重启；不渲染「当前监听」状态行）。
-- 实现入口：[`src/server/settings_ui/form.rs`](../../../../src/server/settings_ui/form.rs) 的
+- 实现入口：[`src/http/settings_ui/form.rs`](../../../../src/http/settings_ui/form.rs) 的
   `resolve_tls_settings`/`prune_managed_tls_files`、
-  [`save_form.rs`](../../../../src/server/settings_ui/save_form.rs)、
-  [`save.rs`](../../../../src/server/settings_ui/save.rs)、
-  [`page_form.rs`](../../../../src/server/settings_ui/page_form.rs) 的 `tls_editor_state`、
-  [`editor.rs`](../../../../src/server/settings_ui/editor.rs) 的 `editor_setup`（TLS 基线以已保存配置为准）、
-  [`process.rs`](../../../../src/server/settings_ui/process.rs)（设置进程启动失败清理）、
-  [`src/server/tls.rs`](../../../../src/server/tls.rs)、
-  [`src/main.rs`](../../../../src/main.rs) 的 `copy_tls_for_run_unit`。
+  [`save_form.rs`](../../../../src/http/settings_ui/save_form.rs)、
+  [`save.rs`](../../../../src/http/settings_ui/save.rs)、
+  [`page_form.rs`](../../../../src/http/settings_ui/page_form.rs) 的 `tls_editor_state`、
+  [`editor.rs`](../../../../src/http/settings_ui/editor.rs) 的 `editor_setup`（TLS 基线以已保存配置为准）、
+  [`process.rs`](../../../../src/http/settings_ui/process.rs)（设置进程启动失败清理）、
+  [`src/http/tls.rs`](../../../../src/http/tls.rs)、
+  [`src/composition/entry.rs`](../../../../src/composition/entry.rs) 的 `copy_tls_for_run_unit`。
 
-## 已知边界
+## 行为边界
 
 - **设置页 TLS 基线与状态文案**：TLS 证书/私钥的表单值与基线只从 `settings.toml` 的已保存
   （或模板默认）值构造，不读取运行记录的 TLS 值；TLS 分组不再显示「当前监听」状态行。
@@ -137,10 +137,8 @@ TLS 只写入配置，不切换当前监听：保存后主 origin 保持原协�
   已上传态保留托管值）；服务端仍忽略空上传。保存后只显示「已上传」，不保留原文件名
   （托管文件固定为 `tls/cert.pem`/`key.pem`）。
 - `tls_clear` + 文件上传在 UI 中因输入被禁用而不可同时提交；服务端仍以 400 防御。
-- 1MB 以上 TLS 上传返回 413，错误 `field` 为 `null`（`settings_error_field` 没有
-  `TLS 文件` 映射），弹窗只显示文案；成对/路径/不匹配错误映射到 `tls_cert_path`/`tls_key_path`。
+- 1MB 以上 TLS 上传为请求级 413，错误 `field` 为 `null`，弹窗只显示文案；成对/路径/不匹配错误结构化映射到 `tls_cert_path`/`tls_key_path`。
 - 任何保存都只删除实例 `tls/` 下不再被引用的托管文件，外部路径证书/私钥始终保留；目录仅在为空时删除。
 - 启用 TLS 后明文 HTTP 访问 TLS 端口返回 308（保留 Host/路径/查询串）；没有第二 origin。
 - 设置页与设置链接始终是 HTTP（默认绑定 `127.0.0.1`；`settings-link --host 0.0.0.0` 或指定本机地址时可 LAN 访问，但不使用 TLS）；只有主 origin 按 TLS 使用 HTTPS。默认回环访问不出现自签证书警告，设置会话 Cookie 始终不带 `Secure`。
-- 证书/私钥路径不做 canonicalize，按用户输入的绝对路径字符串保存与回显；`--from` 只复制
-  位于源实例 `tls/` 下的文件，外部路径保持共享。
+- 证书/私钥路径在设置页保存时不做 canonicalize，按用户输入的合法绝对路径字符串保存与回显；`--from` 以 canonicalize 后的源 `tls/` 目录判定托管文件并复制到目标 `tls/`（源配置字符串保留），指向其他单元 `tls/` 或单元外路径按外部路径共享；CLI 可用 `--tls-cert ""`/`--tls-key ""` 清除已存 TLS 槽，两侧同空回到 HTTP（设置页仍用 `tls_clear` 或清空路径）。

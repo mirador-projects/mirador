@@ -13,7 +13,8 @@
  */
 import type { IslandCleanup } from '../types';
 import { FloatingTooltip } from '../ui/tooltip';
-import { ROUTE_CHANGE_EVENT } from '../islands/island-events';
+import { ROUTE_CHANGE_EVENT } from '../contracts/island-events';
+import { DATA_ATTRS, DOM_SELECTORS, attrSelector } from '../contracts/dom';
 
 const TITLE_TOOLTIP_QUERY = '(hover: hover) and (min-width: 901px)';
 const TITLE_TOOLTIP_GAP = 8;
@@ -21,7 +22,7 @@ const TITLE_TOOLTIP_MARGIN = 8;
 
 function titleOf(target: EventTarget | null): { host: HTMLElement; heading: HTMLElement } | null {
   if (!(target instanceof Element)) return null;
-  const host = target.closest<HTMLElement>('.topbar-title');
+  const host = target.closest<HTMLElement>(DOM_SELECTORS.topbarTitle);
   if (!host) return null;
   const heading = host.querySelector<HTMLElement>('h1');
   return heading ? { host, heading } : null;
@@ -32,16 +33,16 @@ function isTruncated(heading: HTMLElement): boolean {
 }
 
 export function mountTitleTooltip(): IslandCleanup {
-  if (document.querySelector('[data-title-tooltip]')) return () => {};
+  if (document.querySelector(attrSelector(DATA_ATTRS.titleTooltip))) return () => {};
   const tooltip = new FloatingTooltip({
     id: 'title-tooltip',
     className: 'ui-tooltip title-tooltip',
-    marker: 'data-title-tooltip',
+    marker: DATA_ATTRS.titleTooltip,
     hoverQuery: TITLE_TOOLTIP_QUERY,
     side: 'below',
     gap: TITLE_TOOLTIP_GAP,
     margin: TITLE_TOOLTIP_MARGIN,
-    belowContainer: '.topbar',
+    belowContainer: DOM_SELECTORS.topbar,
   });
   const controller = new AbortController();
   const { signal } = controller;

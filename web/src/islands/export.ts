@@ -4,7 +4,8 @@
  * and the export menu.
  */
 export { buildStandaloneHtml } from './export/standalone';
-export { exportIssuesMessage, dismissExportConfirm, confirmPartialExport, confirmMissingImages } from './export/confirm';
+export { exportIssuesMessage } from './export/issue-groups';
+export { dismissExportConfirm, confirmPartialExport, confirmMissingImages } from './export/confirm';
 export { safeName, flashDone, download, renderPng } from './export/render';
 export type { Progress } from './export/render';
 export { createExportMenu } from './export/menu';

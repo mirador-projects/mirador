@@ -1,17 +1,31 @@
 /**
- * Prettier 选项候选：先按原文风格生成候选（分号、引号、尾逗号、箭头括号），
- * 再交给内容保持门校验。clike 共 5 组：原文风格 → 翻转分号 → 翻转引号 →
- * 尾逗号候选第 2 个 → 尾逗号候选第 3 个（覆盖 `none`/`es5`/`all` 三种模式，
- * 最贴近原文的排在前面）。选项只影响排版；任何仍会改写内容的候选都会被
- * `preservesContent` 拦下，由 Worker 继续尝试下一个候选或走保守排版。
+ * Prettier option candidates: derive candidates from the original style
+ * (semicolons, quotes, trailing commas, arrow parens), then let the shared
+ * content-preservation gate validate each one. `clike` has 5 groups: original
+ * style → flipped semicolons → flipped quotes → trailing-comma candidates 2/3
+ * (covering `none`/`es5`/`all`, closest to the original first). Options only
+ * affect layout; any candidate that still rewrites content is rejected by
+ * `preservesContent`, and the worker keeps trying the next candidate. There is
+ * no conservative fallback: when every candidate is rejected the caller keeps
+ * the original text and reports a content failure.
  *
- * properties/ini 用超大 printWidth，避免社区插件把长注释 URL（含 `.aspx`）或
- * 长属性值按 100 列折断——折行会改变注释原文与属性值 token。
+ * The lexical family is supplied explicitly by the caller (never inferred from
+ * the parser/extension). properties/ini use a huge printWidth so community
+ * plugins never wrap long comment URLs or values.
  */
-import { contentFamily, detectJsStyle, rawSpans } from './content';
-import { trailingCommaCandidates } from './trailing-comma';
+import { isFormatFamily, type FormatFamily } from './families';
+import { rawSpans, type RawSpan } from './content';
+import { trailingCommaCandidates, trailingCommaStyle } from './trailing-comma';
 
 export type PrettierOptions = Record<string, unknown>;
+
+export interface JsStyle {
+  semi: boolean;
+  singleQuote: boolean;
+  trailingComma: 'none' | 'es5' | 'all';
+  arrowParens: 'always' | 'avoid';
+  jsxSingleQuote: boolean;
+}
 
 const BASE: PrettierOptions = {
   printWidth: 100,
@@ -24,10 +38,10 @@ const BASE: PrettierOptions = {
 // properties/ini 的注释与值不允许折行，宽度放到足够大（相当于关闭自动换行）。
 const WIDE_PRINT_WIDTH = 1_000_000;
 
-export function singleQuotePreferred(source: string, parser: string): boolean {
+export function singleQuotePreferred(source: string, family: FormatFamily): boolean {
   let single = 0;
   let double = 0;
-  for (const span of rawSpans(source, parser)) {
+  for (const span of rawSpans(source, family)) {
     if (span.kind !== 'literal') continue;
     const raw = source.slice(span.start, span.end);
     if (raw.startsWith("'")) single += 1;
@@ -36,9 +50,64 @@ export function singleQuotePreferred(source: string, parser: string): boolean {
   return single > 0 && double === 0;
 }
 
-/** 按 parser 返回候选选项（从最贴近原文风格到兜底），由调用方逐个校验。 */
-export function prettierOptionCandidates(source: string, parser: string): PrettierOptions[] {
-  const family = contentFamily(parser);
+function maskRaw(text: string, spans: RawSpan[], fill = ' '): string {
+  const chars = text.split('');
+  for (const span of spans) {
+    for (let i = span.start; i < span.end; i += 1) {
+      if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = fill;
+    }
+  }
+  return chars.join('');
+}
+
+/** Infer Prettier's JS style options from the original source. */
+export function detectJsStyle(source: string): JsStyle {
+  const spans = rawSpans(source, 'clike');
+  // Trailing-comma analysis must treat a raw span as an existing token: filling
+  // with spaces would make a trailing string/template argument disappear and a
+  // separator comma look like a trailing comma before `)`.
+  const masked = maskRaw(source, spans, '\u0001');
+  const codeMasked = maskRaw(source, spans);
+  let single = 0;
+  let double = 0;
+  for (const span of spans) {
+    if (span.kind !== 'literal') continue;
+    const raw = source.slice(span.start, span.end);
+    if (raw.startsWith("'")) single += 1;
+    else if (raw.startsWith('"')) double += 1;
+  }
+  let semi = false;
+  let paren = 0;
+  for (let i = 0; i < codeMasked.length; i += 1) {
+    const ch = codeMasked[i];
+    if (ch === '(') paren += 1;
+    else if (ch === ')') paren = Math.max(0, paren - 1);
+    else if (ch === ';' && paren === 0) {
+      semi = true;
+      break;
+    }
+  }
+  const trailing = trailingCommaStyle(masked);
+  const avoidArrow = /(?:^|[=(,:;!&|?{}\s])([A-Za-z_$][\w$]*)\s*=>/.test(codeMasked);
+  const quote = single > 0 && double === 0;
+  return {
+    semi,
+    singleQuote: quote,
+    trailingComma: trailing,
+    arrowParens: avoidArrow ? 'avoid' : 'always',
+    jsxSingleQuote: quote,
+  };
+}
+
+/** Return candidate options from closest-to-source style to later fallbacks. */
+export function prettierOptionCandidates(
+  source: string,
+  family: FormatFamily,
+  parser: string,
+): PrettierOptions[] {
+  if (!isFormatFamily(family)) {
+    throw new Error(`unknown format family: ${String(family)}`);
+  }
   switch (family) {
     case 'clike': {
       const style = detectJsStyle(source);
@@ -65,20 +134,25 @@ export function prettierOptionCandidates(source: string, parser: string): Pretti
     case 'jsonc':
     case 'java':
     case 'graphql':
-    case 'generic':
     case 'shell':
+    case 'rust':
+    case 'go':
+    case 'python':
+    case 'c-family':
+    case 'lua':
+    case 'toml':
       return [BASE];
     case 'css':
     case 'scss':
     case 'less': {
-      const quote = singleQuotePreferred(source, parser);
+      const quote = singleQuotePreferred(source, family);
       return [
         { ...BASE, singleQuote: quote },
         { ...BASE, singleQuote: !quote },
       ];
     }
     case 'html': {
-      const quote = singleQuotePreferred(source, parser);
+      const quote = singleQuotePreferred(source, family);
       const list: PrettierOptions[] = [
         { ...BASE, singleQuote: quote },
         { ...BASE, singleQuote: !quote },
@@ -93,7 +167,7 @@ export function prettierOptionCandidates(source: string, parser: string): Pretti
     case 'markdown':
       return [BASE];
     case 'yaml': {
-      const quote = singleQuotePreferred(source, parser);
+      const quote = singleQuotePreferred(source, family);
       return [
         { ...BASE, singleQuote: quote },
         { ...BASE, singleQuote: !quote },
@@ -107,5 +181,9 @@ export function prettierOptionCandidates(source: string, parser: string): Pretti
     case 'properties':
     case 'ini':
       return [{ ...BASE, printWidth: WIDE_PRINT_WIDTH }];
+    default: {
+      const exhaustive: never = family;
+      return exhaustive;
+    }
   }
 }

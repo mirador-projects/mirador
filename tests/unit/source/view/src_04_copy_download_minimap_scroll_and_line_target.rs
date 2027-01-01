@@ -180,8 +180,8 @@ async fn line_anchors_and_filetools_island_follow_chunk_and_lite_mode() {
 
     // Non-chunked source exposes gutter anchors with matching ids and hrefs.
     let (_, _, small) = page(&app, "/small.rs").await;
-    assert_eq!(count_occurrences(&small, "<a id=\"L"), 4);
-    assert!(small.contains("<a id=\"L4\" href=\"#L4\">4</a>"));
+    assert_eq!(count_occurrences(&small, "<a id=\"L"), 3);
+    assert!(small.contains("<a id=\"L3\" href=\"#L3\">3</a>"));
 
     // Lightweight source: no anchors and no find panel; toolbar keeps copy and
     // the dedicated download action.

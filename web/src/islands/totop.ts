@@ -1,5 +1,7 @@
+import { DATA_ATTRS, DOM_SELECTORS, queryDom } from '../contracts/dom';
+
 export function mountBackToTop(): void {
-  if (!document.body.hasAttribute('data-totop')) return;
+  if (!document.body.hasAttribute(DATA_ATTRS.toTop)) return;
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'totop';
@@ -7,7 +9,7 @@ export function mountBackToTop(): void {
   button.setAttribute('aria-label', '回到顶部');
   button.textContent = '↑';
   button.addEventListener('click', () => {
-    const card = document.querySelector<HTMLElement>('.content-card');
+    const card = queryDom<HTMLElement>(document, DOM_SELECTORS.contentCard);
     if (card && getComputedStyle(card).overflowY === 'auto') {
       card.scrollTo({ top: 0, behavior: 'auto' });
     } else {

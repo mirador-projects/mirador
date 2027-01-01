@@ -188,11 +188,13 @@ export async function dialogSnapshot(page) {
       describedby: dialog.getAttribute('aria-describedby'),
       focus: document.activeElement?.id || '',
       copy: Boolean(document.getElementById('export-confirm-copy')),
+      buttons: Array.from(dialog.querySelectorAll('.export-confirm-actions button')).map((button) => [button.id, button.textContent || '']),
       groups: Array.from(dialog.querySelectorAll('.export-confirm-group')).map((group) => ({
         title: group.querySelector('.export-confirm-group-title')?.textContent || '',
         paths: Array.from(group.querySelectorAll('.export-confirm-paths li')).map((item) => item.textContent || ''),
         hint: group.querySelector('.export-confirm-hint')?.textContent || '',
         infoId: group.querySelector('.export-confirm-info')?.id || '',
+        help: group.querySelector('.help-tip')?.textContent || '',
       })),
     };
   })()`);

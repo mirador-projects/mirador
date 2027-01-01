@@ -35,17 +35,19 @@ HTML/Markdown 的导出入口：`?__mirador=export` / `?__mirador=offline` 是�
 
 HTML 即使带 `?raw=1` 或子资源请求头（如 `Sec-Fetch-Dest: script`），只要查询带 `export` / `offline` 标记仍按非 Markdown 返回 404：特殊查询在源码页与子资源分派之前处理。
 
+**严格顶层导航分类（已批准）。** 仅当 `Sec-Fetch-Site` 存在、`Sec-Fetch-Mode: navigate`、`Sec-Fetch-Dest: document` 且 `Sec-Purpose`/`Purpose` 不含 prefetch/prerender 时，才判定为顶层文档导航：可进入应用外壳并消耗一次性 shell bypass Cookie。缺少 `Sec-Fetch-Dest`、目标为 iframe/frame/object/embed 或带 prefetch/prerender 提示的请求直出（不套壳、不消耗 bypass）。归档密码门禁仍将 document/iframe/frame（及缺 dest 的非浏览器客户端）视为文档请求，不放宽归档与 HTML 的安全边界；HTML 的 FetchKind 分流（顶层原字节 / iframe sandbox CSP / 子资源）保持 SEC-06/SEC-07 语义。
+
 ## 分支矩阵
 
 | 分支 | 输入/状态 | 期望 | 自动化 |
 |---|---|---|---|
-| 搜索页路径已移除 | `/search`、`/search?__mirador=search&q=...`、`/search?__mirador=wrong`、`/search?__mirador=`（干净根） | 404「页面不存在」，无搜索表单 | 单元 + 集成 |
+| 搜索页路径已移除 | `/search`、`/search?__mirador=search&q=...`、`/search?__mirador=settings`、`/search?__mirador=`（干净根） | 404「页面不存在」，无搜索表单 | 单元 + 集成 |
 | 真实文件抢占搜索 | 根含真实 `search`；`GET /search` 及带 `__mirador=search`/`wrong`/`q` | 200 真实文件页面，无搜索表单；旧标记与参数被忽略 | 单元 + 集成 |
 | 导航标记生效 | `/_nav?__mirador=nav` | 200 `application/json`，含 `tree` | 单元 + 集成 |
 | 搜索标记生效 | `/_search?__mirador=search&q=...`（单根） | 200 `application/x-ndjson; charset=utf-8` 单条流（`hit`/`done` 事件，无分页字段）；无/错标记回退真实文件/404 | 单元 + 集成 |
-| 导航无/错标记 | `/_nav`、`/_nav?__mirador=wrong`（无真实文件） | 404 | 单元 + 集成 |
+| 导航无/错标记 | `/_nav`、`/_nav?__mirador=settings`（无真实文件） | 404 | 单元 + 集成 |
 | 资产标记与白名单 | `/_assets/app.css?__mirador=asset`、`app.js`、`highlight.css`、`hlworker.js`、wasm、woff2 | 200 对应 MIME；`immutable`；`v=` 字节不变 | 单元 + 集成 |
-| 未知资产名/无标记/错标记 | `/_assets/unknown.js?__mirador=asset`、`/_assets/app.css`、`?__mirador=wrong`（无真实文件） | 404 | 单元 + 集成 |
+| 未知资产名/无标记/错标记 | `/_assets/unknown.js?__mirador=asset`、`/_assets/app.css`、`?__mirador=settings`（无真实文件） | 404 | 单元 + 集成 |
 | 真实文件抢占导航 | 根含真实 `_nav`；`GET /_nav` | 200 真实文件页面；带标记返回 JSON | 单元 + 集成 |
 | 真实文件抢占搜索端点 | 根含真实 `_search`；`GET /_search` 无/错标记与带标记 | 无/错标记 200 真实文件页面；带标记返回搜索 NDJSON 流（真实文件仍可被搜到） | 单元 + 集成 |
 | 真实文件/目录抢占资产 | 根含真实 `_assets/app.css`、`_assets/`；无标记/错标记 | 真实文件页面或目录页；带标记返回嵌入资产 | 单元 + 集成 |
@@ -67,9 +69,9 @@ HTML 即使带 `?raw=1` 或子资源请求头（如 `Sec-Fetch-Dest: script`）�
 - 夹具：[`tests/fixtures/security/boundary/SEC-05/README.md`](../../../../tests/fixtures/security/boundary/SEC-05/README.md)（干净的最小根 `doc.md` / `page.html` / `sub/child.md`，不带与内部路径同名的真实文件；抢占场景在临时根生成 `search`、`_nav`、`_format`、`_archive`、`settings` 与真实 `_assets/` 目录）。
 - 单元测试：`tests/unit_security.rs::boundary::sec_05_internal_markers_and_real_files`，覆盖干净根的 `/search` 普通路径与标记路由、`/_search` 标记端点与真实文件抢占、错误/缺失标记回退、POST 路径、真实文件/真实 `_assets` 目录抢占、未知资产名回退、设置页在主 origin 的 404 与导出/离线入口。
 - 集成测试：[`tests/integration/security/boundary.mjs`](../../../../tests/integration/security/boundary.mjs) 的 `SEC-05`，用真实二进制验证标记路由、`/search` 普通路径与 POST 回退、真实文件/目录抢占、`v=` 缓存键、设置页独立 origin 的标记+会话要求与设置页资产子集，以及无门禁的导出/离线入口。
-- 实现入口：[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_inner`）、[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_special_queries`、`serve_by_kind`）；[`src/server.rs`](../../../../src/server.rs)（路由注册与 `internal_marker`）；[`src/server/asset_routes.rs`](../../../../src/server/asset_routes.rs)（资产白名单与两 origin 注册）；[`src/server/nav.rs`](../../../../src/server/nav.rs)（标记回退）；[`src/server/format_route.rs`](../../../../src/server/format_route.rs)（`format_source`）；[`src/server/archive_unlock.rs`](../../../../src/server/archive_unlock.rs)（`archive_unlock_route`）；[`src/server/settings_ui/editor.rs`](../../../../src/server/settings_ui/editor.rs) 与 [`src/server/settings_ui/global.rs`](../../../../src/server/settings_ui/global.rs)（设置页标记与会话）。
+- 实现入口：[`src/http/routing.rs`](../../../../src/http/routing.rs)（`handle_inner`）、[`src/http/file_service.rs`](../../../../src/http/file_service.rs)（`handle_special_queries`、`serve_by_kind`）；[`src/http/routing.rs`](../../../../src/http/routing.rs)（路由注册）与 [`src/http/security.rs`](../../../../src/http/security.rs)（`internal_marker`）；[`src/http/asset_routes.rs`](../../../../src/http/asset_routes.rs)（资产白名单与两 origin 注册）；[`src/http/nav.rs`](../../../../src/http/nav.rs)（标记回退）；[`src/http/format_route.rs`](../../../../src/http/format_route.rs)（`format_source`）；[`src/http/archive_unlock.rs`](../../../../src/http/archive_unlock.rs)（`archive_unlock_route`）；[`src/http/settings_ui/editor.rs`](../../../../src/http/settings_ui/editor.rs) 与 [`src/http/settings_ui/global/mod.rs`](../../../../src/http/settings_ui/global/mod.rs)（设置页标记与会话）。
 
-## 已知边界
+## 行为边界
 
 - `/search` 已不注册路由：`GET /search` 走普通文件路径（真实 `search` 文件或 404），`POST /search` 走 fallback 得到 HTML 405 错误页。`/_nav` 与 `/_search` 只注册 GET（含 HEAD），POST 在 axum 路由层直接得到 405（空响应），带不带标记都不会进入内部处理或普通文件处理器；`/_format` 与 `/_archive` 注册为 any 方法，带标记时由处理器自己返回 405/400，无标记时才回退到普通文件处理器。GET 的普通文件/404 语义由单元与集成断言，`POST /search` 的 HTML 405 由集成断言；`/_search` 的 HEAD 例外（校验 q/scope 后返回 NDJSON 头、不扫描、`Content-Length: 0`）见 SEC-08 与 BRW-10。
 - `/_assets/<name>` 只注册白名单内的精确名称；白名单外路径不是「内部 404」而是普通文件路径，真实文件可以胜出。`v=` 不参与校验，仅作为缓存键出现在 URL 中。

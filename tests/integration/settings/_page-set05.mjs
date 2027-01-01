@@ -152,6 +152,20 @@ export const set05 = {
       t.eq('run-unit formatter switches include both built-in Prettier cards', [html.includes('name="plugin:format-prettier"'), html.includes('name="plugin:format-prettier-java"')], [true, true]);
       t.eq('core plugins are listed without switches', html.includes('plugin:core-fs'), false);
 
+      // --- metadata manifest consumed by client validation -------------------
+      const manifestAttr = /<input[^>]*id="settings-field-metadata"[^>]*value="([^"]*)"/.exec(html)?.[1] || '';
+      const manifest = manifestAttr ? JSON.parse(decodeEntities(manifestAttr)) : { fields: {}, patterns: {} };
+      t.eq('run-unit page embeds the settings field metadata manifest', [manifest.version, manifest.platform], [1, process.platform === 'win32' ? 'windows' : 'unix']);
+      const metaFields = manifest.fields || {};
+      const controlExclusions = ['tls_cert_file', 'tls_key_file', 'plugins_form', 'csrf', 'settings_revision', 'restart_code'];
+      t.eq('run-unit metadata omits the global upload limit', 'format_max_upload_bytes' in metaFields, false);
+      t.eq('run-unit metadata covers every rendered value field', ALLOWED_FIELDS.filter((name) => !/_(value|unit)$/.test(name) && !name.startsWith('root_') && !controlExclusions.includes(name) && !metaFields[name]), []);
+      t.eq('metadata carries message styles instead of client field tables', ['host', 'port', 'max_preview', 'archive_max_entries', 'format_max_concurrency', 'max_connections', 'task_queue_limit', 'export_max_pages', 'tls_cert_path'].map((name) => metaFields[name]?.messageStyle), ['host', 'range', 'size', 'positive', 'bounded', 'range', 'range', 'non_negative', 'path']);
+      t.eq('metadata labels match the visible field labels', ['host', 'port', 'max_preview', 'tls_cert_path'].map((name) => metaFields[name]?.label), ['监听地址', '监听端口', '预览上限', 'TLS 证书路径']);
+      t.eq('metadata marks the eight size pairs', Object.entries(metaFields).filter(([, meta]) => meta.sizePair).map(([name]) => name).sort(), ['archive_cache_bytes', 'archive_max_bytes', 'archive_max_entry_bytes', 'archive_max_extracted_bytes', 'export_max_bytes', 'folder_zip_max_bytes', 'format_max_output_bytes', 'max_preview']);
+      t.eq('metadata marks TLS paths absolute and not required', ['tls_cert_path', 'tls_key_path'].map((name) => [metaFields[name]?.validation, metaFields[name]?.required, metaFields[name]?.messageStyle]), [['absolute_path', false, 'path'], ['absolute_path', false, 'path']]);
+      t.eq('run-unit metadata has root patterns but no formatter pattern', [Boolean(manifest.patterns?.['root_rows']), Boolean(manifest.patterns?.['root_name_*']), Boolean(manifest.patterns?.['root_path_*']), 'formatter_path_*' in (manifest.patterns || {})], [true, true, true, false]);
+
       // --- buttons, form wiring, TLS absence ----------------------------------
       t.includes('form posts multipart to the clean route', html, '<form class="settings-form" method="post" enctype="multipart/form-data" action="/settings?__mirador=settings">');
       t.eq('save and save-and-restart buttons are present', [...html.matchAll(/<button class="action[^"]*" type="submit" name="action" value="(save|restart)">([^<]+)<\/button>/g)].map((m) => [m[1], m[2]]), [['save', '保存'], ['restart', '保存并重启']]);
@@ -286,8 +300,9 @@ export const set05 = {
       t.excludes('save-only root change renders no saved root row', pending.text, 'settings-saved-root');
       t.excludes('save-only page has no saved main port row', pending.text, 'settings-saved-main-port');
       t.excludes('save-only page has no HTML second origin text', pending.text, 'HTML 第二 origin');
-      t.includes('runtime card follows the saved root from settings.toml', pending.text, `id="settings-running-root" title="${altRoot}"`);
-      t.excludes('runtime card no longer shows the old root', pending.text, `id="settings-running-root" title="${root}"`);
+      const pendingRunningRoot = /id="settings-running-root"[^>]*title="([^"]*)"/.exec(pending.text)?.[1] || '';
+      t.eq('runtime card keeps the live serving root after a save-only root change', pendingRunningRoot, await realpath(root));
+      t.excludes('runtime card does not present the pending saved root as serving', pending.text, `id="settings-running-root" title="${altRoot}"`);
       t.eq('form fields echo the saved root', [formValues(pending.text).root_name_0, formValues(pending.text).root_path_0], ['default', altRoot]);
       t.eq('save-only does not switch the running main service', (await fetchText(`${server.url}/doc.md`)).status, 200);
       t.eq('save-only root is not served before restart', (await fetch(`${server.url}/only-alt.txt`)).status, 404);

@@ -2,7 +2,7 @@
 
 use crate::common::*;
 use axum::http::{Method, StatusCode};
-use mirador::limits::{FolderZipLimits, Limits};
+use mirador::test_support::limits::{FolderZipLimits, Limits};
 
 fn zip_fixture() -> Fixture {
     let fixture = Fixture::new("root");

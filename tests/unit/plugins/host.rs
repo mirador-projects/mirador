@@ -10,12 +10,12 @@ use std::path::Path;
 #[cfg(unix)]
 use std::path::PathBuf;
 
-use mirador::plugin::{
+use mirador::test_support::plugin::{
     Context, Effect, FormatEngine, Plugin, PluginDescriptor, PluginHost, PluginHostEnv, PluginKind,
     PluginStatus, is_supported_system_tool,
 };
 #[cfg(unix)]
-use mirador::plugin::{FormatProvider, execute_format_provider};
+use mirador::test_support::plugin::{FormatProvider, execute_format_provider};
 
 use crate::common::*;
 

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use axum::http::StatusCode;
-use mirador::limits::{
+use mirador::test_support::limits::{
     DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY, DEFAULT_CONNECTION_READ_TIMEOUT_SECS,
     DEFAULT_MAX_CONNECTIONS, DEFAULT_PACKAGE_CONCURRENCY, DEFAULT_SEARCH_CONCURRENCY,
     DEFAULT_TASK_QUEUE_LIMIT, DEFAULT_TASK_WAIT_TIMEOUT_SECS,
@@ -351,8 +351,8 @@ async fn runtime_card_and_saved_root_after_save_only() {
         );
     }
 
-    // A changed root is saved and echoed by the form; the runtime card reads
-    // the saved roots from settings.toml (file is the single source).
+    // A changed root is saved and echoed by the form; while the unit runs, the
+    // runtime card keeps showing the root the live service actually serves.
     let alt = h.base_dir.join("alt-root");
     std::fs::create_dir_all(&alt).unwrap();
     let mut pending_form = h.valid_form();
@@ -365,14 +365,20 @@ async fn runtime_card_and_saved_root_after_save_only() {
     assert!(!pending_html.contains("settings-saved-root"));
     assert!(!pending_html.contains("settings-saved-main-port"));
     assert!(!pending_html.contains("HTML 第二 origin"));
-    assert!(pending_html.contains(&format!(
-        "id=\"settings-running-root\" title=\"{}\"",
-        alt.display()
-    )));
-    assert!(!pending_html.contains(&format!(
-        "id=\"settings-running-root\" title=\"{}\"",
-        h.root.display()
-    )));
+    assert!(
+        pending_html.contains(&format!(
+            "id=\"settings-running-root\" title=\"{}\"",
+            h.root.display()
+        )),
+        "running status card reports the serving root, not the pending saved root"
+    );
+    assert!(
+        !pending_html.contains(&format!(
+            "id=\"settings-running-root\" title=\"{}\"",
+            alt.display()
+        )),
+        "newly saved root must not appear as the serving root before restart"
+    );
     assert_eq!(input_value(&pending_html, "root_name_0"), "default");
     assert_eq!(
         input_value(&pending_html, "root_path_0"),
@@ -406,31 +412,37 @@ async fn runtime_status_and_roots_are_dynamic_and_file_driven() {
     assert!(html.contains("value=\"restart\">保存并重启<"));
     assert_eq!(input_value(&html, "restart_code"), "abcd2345");
 
-    // External file edit: the next render reflects settings.toml alone and the
-    // runtime card root follows the file, not the live record.
+    // External file edit: the next render echoes the file in the form, while
+    // the running status card still reports the live record's serving root.
     let alt = h.base_dir.join("file-root");
     std::fs::create_dir_all(&alt).unwrap();
     let mut stored = h.stored();
     stored.max_preview = Some("9K".to_string());
-    stored.roots = Some(mirador::roots::RootMap::single(
+    stored.roots = Some(mirador::test_support::roots::RootMap::single(
         "alt",
         alt.to_string_lossy(),
     ));
-    mirador::settings::save_stored_to(&h.settings_path, &stored).unwrap();
+    mirador::test_support::settings::save_stored_to(&h.settings_path, &stored).unwrap();
     let html = h.page_html(&cookie).await;
     assert_eq!(input_value(&html, "max_preview_value"), "9");
     assert_eq!(selected_option(&html, "max_preview_unit"), "K");
+    assert_eq!(
+        input_value(&html, "root_path_0"),
+        alt.to_string_lossy(),
+        "the form follows the saved file root"
+    );
     assert!(html.contains(&format!(
-        "id=\"settings-running-root\" title=\"{}\"",
-        alt.display()
-    )));
-    assert!(!html.contains(&format!(
         "id=\"settings-running-root\" title=\"{}\"",
         h.root.display()
     )));
+    assert!(!html.contains(&format!(
+        "id=\"settings-running-root\" title=\"{}\"",
+        alt.display()
+    )));
 
-    // Stop the live unit: the same page turns red/stopped on refresh, keeps
-    // the file root row with its copy button, and offers only 保存.
+    // Stop the live unit: the same page turns red/stopped on refresh and the
+    // status card falls back to the saved file root with its copy button;
+    // only 保存 remains.
     h.stop_unit();
     let html = h.page_html(&cookie).await;
     assert!(html.contains("class=\"settings-config-status is-stopped\""));

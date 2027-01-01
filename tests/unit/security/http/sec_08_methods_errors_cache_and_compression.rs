@@ -4,8 +4,8 @@ use std::io::Read as _;
 
 use axum::http::{Method, StatusCode};
 use flate2::read::GzDecoder;
-use mirador::limits::{ArchiveLimits, FolderZipLimits, Limits};
-use mirador::server::{AppState, app as make_app};
+use mirador::test_support::limits::{ArchiveLimits, FolderZipLimits, Limits};
+use mirador::test_support::server::{AppState, app as make_app};
 
 use super::common::*;
 
@@ -754,10 +754,12 @@ async fn error_statuses_pages_and_boundaries() {
     assert_eq!(json["status"], "error");
     assert_eq!(json["message"], "请求体过大");
 
-    let limit_state = AppState::new(root.clone(), 0).with_limits(Limits {
-        folder_zip: FolderZipLimits { max_bytes: 10 },
-        ..Limits::default()
-    });
+    let limit_state = AppState::new(root.clone(), 0)
+        .with_limits(Limits {
+            folder_zip: FolderZipLimits { max_bytes: 10 },
+            ..Limits::default()
+        })
+        .with_isolated_archive_temp();
     let limited = make_app(limit_state);
     let (status, _, body) = get(&limited, "/docs/?download=zip").await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
@@ -769,21 +771,24 @@ async fn error_statuses_pages_and_boundaries() {
         &root.join("many.zip"),
         &[("a.txt", b"a\n"), ("b.txt", b"b\n")],
     );
-    let archive_limit_state = AppState::new(root.clone(), 0).with_limits(Limits {
-        archive: ArchiveLimits {
-            max_entries: 1,
-            ..ArchiveLimits::default()
-        },
-        ..Limits::default()
-    });
+    let archive_limit_state = AppState::new(root.clone(), 0)
+        .with_limits(Limits {
+            archive: ArchiveLimits {
+                max_entries: 1,
+                ..ArchiveLimits::default()
+            },
+            ..Limits::default()
+        })
+        .with_isolated_archive_temp();
     let archive_limited = make_app(archive_limit_state);
     let (status, _, body) = get(&archive_limited, "/many.zip/").await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
     let html = body_text(&body);
     assert!(html.contains("<h1>压缩包超出资源限制</h1>"), "{html}");
 
-    // 500: nav payload fails when the root directory is gone; nav errors are
-    // plain text without cache/security headers (known boundary).
+    // 500: nav payload fails when the root directory is gone; per SEC-08 and
+    // BRW-07, `/_nav` error responses are plain text without cache/security
+    // headers.
     let nav_dir = tempfile::tempdir().unwrap();
     let nav_root = nav_dir.path().join("root");
     write_files(&nav_root, &[("doc.md", "# doc\n"), ("docs/a.md", "# a\n")]);

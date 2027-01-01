@@ -14,21 +14,21 @@ mod brw_10_global_search {
     use axum::Router;
     use axum::http::{Method, StatusCode};
     use encoding_rs::GBK;
-    use mirador::roots::{RESERVED_ROOT_NAMES, RootEntry, RootName, RootSet};
-    use mirador::server::search::{
+    use mirador::test_support::roots::{RESERVED_ROOT_NAMES, RootEntry, RootName, RootSet};
+    use mirador::test_support::server::search::{
         HitKind, PROGRESS_EVERY_FILES, SearchQueryError, SearchScope, parse_query, parse_scope,
         stream_content, stream_names,
     };
-    use mirador::server::{AppState, app};
+    use mirador::test_support::server::{AppState, app};
 
     use crate::common::*;
 
     fn search_app(root: &Path) -> Router {
-        app(AppState::new(canonical(root), 0))
+        app(AppState::new(canonical(root), 0).with_isolated_archive_temp())
     }
 
     fn search_app_with_max_preview(root: &Path, max_preview: u64) -> Router {
-        app(AppState::new(canonical(root), max_preview))
+        app(AppState::new(canonical(root), max_preview).with_isolated_archive_temp())
     }
 
     fn multi_app(entries: &[(&str, &Path)]) -> Router {
@@ -39,7 +39,7 @@ mod brw_10_global_search {
             })
             .collect();
         let set = RootSet::from_entries(roots).expect("root set");
-        app(AppState::with_roots(set, 0))
+        app(AppState::with_roots(set, 0).with_isolated_archive_temp())
     }
 
     fn utf16le(text: &str) -> Vec<u8> {

@@ -75,10 +75,11 @@ function markState(page) {
 
 export async function runSrc04(t, ctx) {
   const root = ctx.fixtureRoot;
-  const highlightLines = Array.from({ length: 500 }, (_, index) => `const token_${index} = "${'w'.repeat(560)}";`);
+  const highlightLines = Array.from({ length: 520 }, (_, index) => `const token_${index} = "${'w'.repeat(560)}";`);
   await writeGenerated(root, {
     'long.rs': numberedLines(700, (index) => `const value_${index} = ${index}; // line ${index}`),
     'minimap.txt': numberedLines(2500, (index) => `line ${index} text`),
+    'minimap-big.txt': numberedLines(9 * 1024 + 100, (index) => `line ${index} text`),
     'many.rs': numberedLines(2100, (index) => `let needle_${index} = ${index};`),
     'tall.txt': `${'x'.repeat(30000)}\nsecond line\nthird line\n`,
     'chunk.txt': numberedLines(1200, (index) => `chunk line ${String(index).padStart(4, '0')} ${'c'.repeat(280)}`),
@@ -356,7 +357,7 @@ export async function runSrc04(t, ctx) {
           };
         })()`);
         t.eq('SRC-04 source page mounts source/minimap/filetools islands', [initial.mounted.includes('source'), initial.mounted.includes('minimap'), initial.mounted.includes('filetools')], [true, true, true]);
-        t.eq('SRC-04 minimap is aria-hidden with a title and non-blank canvas', [initial.aria, initial.title, initial.nonzero > 0, initial.lines, initial.fit, initial.start], ['true', '缩略图：点击或拖动定位', true, '2501', 'proportional', '0']);
+        t.eq('SRC-04 minimap is aria-hidden with a title and non-blank canvas', [initial.aria, initial.title, initial.nonzero > 0, initial.lines, initial.fit, initial.start], ['true', '缩略图：点击或拖动定位', true, '2500', 'proportional', '0']);
         t.eq('SRC-04 minimap and rail stay inside the content island', [
           initial.minimap.left > initial.card.left,
           initial.minimap.right <= initial.card.right - 20,
@@ -480,7 +481,7 @@ export async function runSrc04(t, ctx) {
           const visible = Array.from(document.querySelectorAll('.card-scrollbar')).filter((rail) => getComputedStyle(rail).display !== 'none');
           return getComputedStyle(minimap).display !== 'none' && visible.length === 1 && getComputedStyle(document.querySelector('.source-wrap')).marginRight === '156px' && document.documentElement.style.getPropertyValue('--minimap-reserve') === '156px';
         })()`, 4000), true);
-        await page.waitFor(`document.querySelector('.minimap')?.dataset.lines === '2501'`, 3000);
+        await page.waitFor(`document.querySelector('.minimap')?.dataset.lines === '2500'`, 3000);
 
         // Palette/theme redraw. The observer watches data-theme, data-theme-mode
         // and data-palette, so a direct palette attribute change redraws the
@@ -512,7 +513,28 @@ export async function runSrc04(t, ctx) {
         await realClick(page, '[data-palette-opt="tide"]');
         await page.waitFor(`document.documentElement.dataset.palette === 'tide'`, 2000);
         t.eq('SRC-04 UI palette switch while dark also redraws plain-text minimap colors', await waitUntil(page, `document.querySelector('.minimap-canvas')?.toDataURL() !== ${JSON.stringify(darkData)}`, { timeout: 3000 }), true);
-        t.eq('SRC-04 minimap line model survives theme/palette changes', await page.evaluate(`document.querySelector('.minimap').dataset.lines`), '2501');
+        t.eq('SRC-04 minimap line model survives theme/palette changes', await page.evaluate(`document.querySelector('.minimap').dataset.lines`), '2500');
+
+        // More than eight 1024-line tiles: the LRU cache evicts the oldest tile;
+        // revisiting the top renders tile 0 again instead of reusing it.
+        const bigLines = 9 * 1024 + 100;
+        await page.goto(`${server.url}/minimap-big.txt`);
+        await waitIsland(page, 'minimap');
+        await page.waitFor(`document.querySelector('.minimap')?.dataset.lines`, 6000);
+        await page.waitFor(`window.__canvasCreated >= 2`, 4000);
+        const bigStart = await page.evaluate(`window.__canvasCreated`);
+        for (let tile = 1; tile <= 8; tile += 1) {
+          await page.evaluate(`(() => { const card = document.querySelector('.content-card'); const max = card.scrollHeight - card.clientHeight; card.scrollTop = max * ${((tile * 1024 + 512) / (9 * 1024 + 100))}; })()`);
+          await page.waitFor(`window.__canvasCreated >= ${2 + tile}`, 4000);
+        }
+        const visited = await page.evaluate(`window.__canvasCreated`);
+        await page.evaluate(`document.querySelector('.content-card').scrollTop = 0`);
+        const backTop = await page.waitFor(`document.querySelector('.minimap').dataset.windowStart === '0'`, 3000);
+        await page.waitFor(`window.__canvasCreated > ${visited}`, 3000);
+        const afterRevisit = await page.evaluate(`window.__canvasCreated`);
+        t.eq('SRC-04 minimap evicts the oldest tile after eight cached tiles and rebuilds it on revisit',
+          [bigStart, visited, backTop, afterRevisit],
+          [2, 10, true, 11], JSON.stringify({ bigLines, bigStart, visited, afterRevisit }));
       });
 
       // ---------- minimap: missing 2d context removes the host; no rail ----------
@@ -650,10 +672,10 @@ export async function runSrc04(t, ctx) {
       // marks all rebind; toggling back restores the original anchors.
       await ctx.withPage(async (page) => {
         await page.setViewport(1440, 900);
-        await page.goto(`${server.url}/format.json#L2`);
+        await page.goto(`${server.url}/format.json#L1`);
         await waitIsland(page, 'minimap');
         await page.waitFor(`document.querySelector('.minimap')?.dataset.lines`, 5000);
-        t.eq('SRC-04 format fixture target L2 active', await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L2' && document.querySelector('.source-target-line') !== null`, 4000), true);
+        t.eq('SRC-04 format fixture target L1 active', await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L1' && document.querySelector('.source-target-line') !== null`, 4000), true);
         const before = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source .gutter a').length })`);
         await openFind(page, 'name');
         t.eq('SRC-04 find marks original formatted fixture', await page.waitFor(`document.querySelectorAll('mark.find-hit').length === 1`, 3000), true);
@@ -666,7 +688,7 @@ export async function runSrc04(t, ctx) {
           const overlay = view?.querySelector('.source-target-line');
           const anchor = target?.getBoundingClientRect();
           const overlayBox = overlay?.getBoundingClientRect();
-          return target?.id === 'L2' && !!overlay && Math.abs(overlayBox.top - anchor.top) <= 1 && Math.abs(overlayBox.height - anchor.height) <= 1
+          return target?.id === 'L1' && !!overlay && Math.abs(overlayBox.top - anchor.top) <= 1 && Math.abs(overlayBox.height - anchor.height) <= 1
             && anchors.length > 1 && document.querySelector('.minimap')?.dataset.lines === String(anchors.length)
             && view.querySelectorAll('mark.find-hit').length === 1;
         })()`, 8000), true);
@@ -682,7 +704,7 @@ export async function runSrc04(t, ctx) {
           const anchor = target?.getBoundingClientRect();
           const overlayBox = overlay?.getBoundingClientRect();
           return document.querySelector('.minimap')?.dataset.lines === String(anchors.length)
-            && target?.id === 'L2' && !!overlay && Math.abs(overlayBox.top - anchor.top) <= 1
+            && target?.id === 'L1' && !!overlay && Math.abs(overlayBox.top - anchor.top) <= 1
             && document.querySelectorAll('mark.find-hit').length === 1;
         })()`, 6000), true);
         const restored = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source .gutter a').length })`);

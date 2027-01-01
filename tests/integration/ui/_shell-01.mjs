@@ -357,7 +357,6 @@ export async function runUi01(t, ctx) {
           searchTrigger: Boolean(document.getElementById('gs-trigger')),
           copyCharset: document.getElementById('copy-file')?.getAttribute('data-charset'),
           exportOffline: document.getElementById('export-html')?.getAttribute('data-export-offline-url'),
-          exportFollow: document.getElementById('export-html')?.getAttribute('data-export-follow-links'),
         };
       })()`);
       t.eq('UI-01 doc actions stay in order 搜索/复制/下载/源码/导出*',
@@ -371,8 +370,7 @@ export async function runUi01(t, ctx) {
         && head.actionsLeft <= head.metaLeft && head.metaRight <= head.cardRight - 16
         && head.findOpen === true && head.findPanelHidden === true && head.findPanelRole === 'search'
         && head.searchTrigger === true
-        && head.copyCharset === 'UTF-8' && head.exportOffline === '/plain.md?__mirador=offline'
-        && head.exportFollow === '1', true);
+        && head.copyCharset === 'UTF-8' && head.exportOffline === '/plain.md?__mirador=offline', true);
 
       const wide = await shellGeometry(page);
       const island = await page.evaluate(`(() => {

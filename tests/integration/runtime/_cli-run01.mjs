@@ -142,7 +142,6 @@ export const feature = {
         [['settings-link', 'unit', '--port', '9000'], 'settings-link --port'],
         [['settings-link', 'unit', '--root', '/tmp'], 'settings-link --root'],
         [['settings-link', 'unit', '--from', 'base'], 'settings-link --from'],
-        [['settings-link', '--global', '--json'], 'settings-link --global --json'],
         [['--port', '9000', 'run', 'unit'], 'top-level --port'],
         [['run', 'unit', '--json'], 'run --json'],
         [['run', 'unit', '--bogus'], 'run --bogus'],
@@ -301,26 +300,23 @@ export const feature = {
       t.eq('format concurrency 16 run serves the fixture document', (await fetch(`http://127.0.0.1:${boundaryPort}/hello.md`)).status, 200);
       await stopChild(boundary.child);
 
-      // 0 values for preview/export are accepted and persisted.
+      // 0 values for preview/export are accepted, persisted and served.
       const cfgZero = join(temp, 'cfg-zero-size');
-      const occupied = await occupyPort(await freePort());
-      const occupiedPort = occupied.address().port;
-      result = runCli(
-        ctx.binary,
+      const zeroPort = await freePort();
+      const zeros = await start(
         [
-          'run', 'zeros', '--root', root, '--port', String(occupiedPort),
+          'run', 'zeros', '--root', root, '--port', String(zeroPort),
           '--max-preview', '0', '--export-max-bytes', '0', '--export-max-pages', '0', '--export-max-depth', '0',
         ],
-        { MIRADOR_CONFIG_DIR: cfgZero },
+        cfgZero,
       );
-      await closeServer(occupied);
-      t.eq('zero preview/export values reach port binding', result.status, 1);
-      t.includes('zero-value run fails at port binding after saving settings', result.stderr, `端口 ${occupiedPort} 已被占用`);
       settings = await readSettings(cfgZero, 'zeros');
       t.eq('zero preview is stored as 0', settings.fields.max_preview, '0');
       t.eq('zero export bytes is stored as 0', settings.fields.export_max_bytes, '0');
       t.eq('zero export pages is stored as 0', settings.fields.export_max_pages, 0);
       t.eq('zero export depth is stored as 0', settings.fields.export_max_depth, 0);
+      t.eq('zero-value run serves on a free port', zeros.record.main_port, zeroPort);
+      await stopChild(zeros.child);
 
       // --- invalid sizes, limits and numeric arguments ---
       const cfgBad = join(temp, 'cfg-bad');

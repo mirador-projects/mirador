@@ -122,6 +122,11 @@ async function exclusions(t, page, server) {
     <a id="probe-zip" href="/folder/?download=zip" data-zip="1" data-loading-scene="preview">zip</a>
     <a id="probe-guard" href="/next.md" data-loading-scene="preview">guard</a>
     <a id="probe-no-loading" href="/next.md" data-loading-scene="preview" data-no-loading>no-loading</a>
+    <a id="probe-prefetch" href="/next.md" rel="prefetch" data-loading-scene="preview">prefetch</a>
+    <a id="probe-prerender" href="/next.md" rel="prerender" data-loading-scene="preview">prerender</a>
+    <a id="probe-internal" href="/next.md?__mirador=export" data-loading-scene="preview">internal</a>
+    <a id="probe-prepare" href="/next.md?prepare=1" data-loading-scene="preview">prepare</a>
+    <a id="probe-asset" href="/_assets/app.js" data-loading-scene="preview">asset</a>
   `);
   await installLoadingRecorder(page);
   for (const id of ['probe-blank', 'probe-download-attr', 'probe-download-query']) {
@@ -174,6 +179,10 @@ async function exclusions(t, page, server) {
     modified.push([label, await guardClick('probe-guard', init)]);
   }
   const noLoading = await guardClick('probe-no-loading');
+  const strictExcluded = [];
+  for (const id of ['probe-prefetch', 'probe-prerender', 'probe-internal', 'probe-prepare', 'probe-asset']) {
+    strictExcluded.push([id, await guardClick(id)]);
+  }
   await sleep(260);
   const guardPath = await page.evaluate(`location.pathname + location.hash`);
   log = await readLoadingEvents(page);
@@ -182,6 +191,10 @@ async function exclusions(t, page, server) {
     [modified.map(([label]) => [label, false, 0]), '/doc.md#section-b', 0], JSON.stringify({ modified, guardPath }));
   t.eq('data-no-loading links are excluded from loading and client routing',
     [noLoading.before, noLoading.timers, guardPath], [false, 0, '/doc.md#section-b'], JSON.stringify(noLoading));
+  log = await readLoadingEvents(page);
+  t.eq('prefetch/prerender and internal-marker or asset links never trigger loading or client routing',
+    [strictExcluded.map(([id, result]) => [id, result.before, result.timers]), guardPath, showsOf(log).length],
+    [strictExcluded.map(([id]) => [id, false, 0]), '/doc.md#section-b', 0], JSON.stringify({ strictExcluded, guardPath }));
 
   // Removed search entry, form and continue-search link are gone from pages.
   t.eq('removed search entry, search form and continue-search link are absent',

@@ -89,8 +89,8 @@ integration: tests/integration/settings/page.mjs
   `settings-running-root`、后续 `settings-running-root-{index}`。
 - **不再渲染「已保存待重启」卡**：页面不比较 `[roots]` 保存值与运行中 `RootSet`，也不生成
   `settings-saved-root`/`settings-saved-root-{index}`。save-only 更新已保存配置、基线与
-  `snapshot.effective.roots`，不改 `running.roots`、路由或主服务；运行卡根目录立即跟随新保存
-  的文件值，实际运行中的根要等「保存并重启」后才切换。
+  `snapshot.effective.roots`，不改 `running.roots`、路由或主服务；表单回显新保存的根名与顺序，
+  运行中运行卡根目录仍显示实际服务中的 live roots（旧名/旧顺序），停止后回退到文件 roots；实际运行中的根要等「保存并重启」后才切换。
 - 保存并重启沿用 revision 冲突、写锁、TLS、确认弹窗与链接撤销流程；根集合从 1 变 2 时重启后
   首页为选择页、根 URL 加 `/<name>/` 前缀（旧无前缀链接 404）；从 2 变 1 时重启后恢复单根
   直达。`instances`/启动 banner 不变。
@@ -104,7 +104,7 @@ integration: tests/integration/settings/page.mjs
 不能是 . 或 ..，不能包含 /、\、: 或控制字符，不能使用 _assets、_format、_nav、_archive、_search
 这些保留名称，也不能重名；长度不超过 24 个字符。` 监听范围备注改为 `无登录认证；对外开放
 （0.0.0.0）时，局域网设备可读取所有根目录（含隐藏文件与 .git）。` 其余帮助/摘要/运行状态
-文案不变。删除按钮使用 Material Symbols `delete` 图标（UI 子集新增该字形，见已知边界）。
+文案不变。删除按钮使用 Material Symbols `delete` 图标（UI 子集新增该字形，见行为边界）。
 
 ## 分支矩阵
 
@@ -124,8 +124,8 @@ integration: tests/integration/settings/page.mjs
 | 基线/确认弹窗 | 单根改名；多根改名/新增/删除/重排 | `#settings-roots-baseline` 有序行；一个 `根目录` 项 `名称：路径`（`；` 连接）；确认/取消/保存 | 单元 + 集成 |
 | 失败恢复 | 对话框内 400 根路径错误 | 弹窗保留、行下错误、`定位到「根目录」` 可关闭弹窗展开服务并聚焦行输入 | 集成 |
 | 运行状态多根 | 多根 GET/停止态 | 第一行状态（绿点/红点），第二行起 chip + 路径 + 复制；`title` 完整路径；复制 aria-label 按根名；无单根复制标签 | 单元 + 集成 |
-| 保存但不重启 | 仅改名单根/多根；改路径；改顺序 | 运行卡根目录改为文件中的新保存根；表单回显保存值；页面不出现「已保存待重启」或 `settings-saved-root*`；save-only 不改 `running.roots`/路由 | 单元 + 集成 |
-| 动态运行态 | 运行卡打开后手动停止/启动单元并刷新 | 状态行绿点 `运行中`/红点 `未运行` 切换；根目录始终取文件；按钮随状态（`保存并重启` 仅运行中）；无监听端口行 | 单元 + 集成（RUN-07） |
+| 保存但不重启 | 仅改名单根/多根；改路径；改顺序 | 表单回显新保存的根名/顺序；运行中运行卡仍显示实际服务中的旧 roots，停止后回退到文件 roots；页面不出现「已保存待重启」或 `settings-saved-root*`；save-only 不改 `running.roots`/路由 | 单元 + 集成 |
+| 动态运行态 | 运行卡打开后手动停止/启动单元并刷新 | 状态行绿点 `运行中`/红点 `未运行` 切换；运行中根目录取 live roots，停止后取文件 roots；按钮随状态（`保存并重启` 仅运行中）；无监听端口行 | 单元 + 集成（RUN-07） |
 | 保存并重启 | 1→2 / 2→1 根 | 旧链接失效并进入结束页；重启后前缀根生效/恢复单根直达；`[roots]` 保序且无旧 `root` | 集成（+单元重启写盘） |
 | 保存失败不写 | 根路径错误（save / restart） | 400；`settings.toml` 不变；restart 不产生重启请求、不撤销链接 | 单元 |
 | 帮助文案 | 根目录/监听范围帮助 | 多根含义、默认名、建议、备注规则与「所有根目录」 | 单元 + 集成 |
@@ -134,31 +134,31 @@ integration: tests/integration/settings/page.mjs
 
 - 夹具：[`tests/fixtures/settings/page/SET-11/README.md`](../../../../tests/fixtures/settings/page/SET-11/README.md)。
 - 单元测试：`tests/unit_settings.rs::page::set_11_root_list_editor`（编辑器/基线/多根运行状态、
-  save-only 改名与重排后运行卡跟随文件根/无待重启卡、id 数值排序与计数忽略、名称/重名/路径矩阵、空行/零根/组级错误、
+  save-only 改名与重排后表单跟随文件、运行卡保持 live roots/停止后回退文件根、无待重启卡、id 数值排序与计数忽略、名称/重名/路径矩阵、空行/零根/组级错误、
   旧 `root` 兼容与优先级、首错顺序、失败 restart 不写盘/有效 restart 写序并撤销链接）。
   受影响的既有 SET 断言已同步更新（SET-05/07/09）。
 - 集成测试：`tests/integration/settings/page.mjs` 的 `SET-11`（真实二进制 + Chrome：单根与多根
   编辑器、增删/末行禁用/聚焦、实时校验与行下错误、空行阻断、确认弹窗根列表与失败恢复定位、
-  单根改名/多根改名/删除+追加重排后运行卡跟随文件根且无待重启卡、运行状态 chip/复制标签、1→2 与 2→1 保存并重启；
+  单根改名/多根改名/删除+追加重排后表单跟随文件、运行卡保持实际服务 roots 且无待重启卡、运行状态 chip/复制标签、1→2 与 2→1 保存并重启；
   帮助文案（多根含义/默认名/只读资料目录/24 字符规则/所有根目录监听备注）、零根
   `root_rows` 组级错误、旧 `root` 表单兼容与 `root_path_0` 字段映射由真实 HTTP POST 覆盖）。
   SET-05/07/08/09 更新为新行字段与根基线，SET-10 无需改动。
-- 实现入口：[`src/server/settings_ui/roots.rs`](../../../../src/server/settings_ui/roots.rs)、
-  [`form.rs`](../../../../src/server/settings_ui/form.rs)、
-  [`save.rs`](../../../../src/server/settings_ui/save.rs)、
-  [`page_form.rs`](../../../../src/server/settings_ui/page_form.rs)、
-  [`editor.rs`](../../../../src/server/settings_ui/editor.rs)、
-  [`form_helpers.rs`](../../../../src/server/settings_ui/form_helpers.rs)、
-  [`../settings_runtime.rs`](../../../../src/server/settings_runtime.rs)、
-  [`../settings_help.rs`](../../../../src/server/settings_help.rs)、
+- 实现入口：[`src/http/settings_ui/roots.rs`](../../../../src/http/settings_ui/roots.rs)、
+  [`form.rs`](../../../../src/http/settings_ui/form.rs)、
+  [`save.rs`](../../../../src/http/settings_ui/save.rs)、
+  [`page_form.rs`](../../../../src/http/settings_ui/page_form.rs)、
+  [`editor.rs`](../../../../src/http/settings_ui/editor.rs)、
+  [`form_helpers.rs`](../../../../src/http/settings_ui/form_helpers.rs)、
+  [`../settings_runtime.rs`](../../../../src/http/settings_runtime.rs)、
+  [`../settings_help.rs`](../../../../src/http/settings_help.rs)、
   [`web/src/islands/settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、
   [`settings-session.ts`](../../../../web/src/islands/settings-session.ts)、
   [`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)、
   [`web/src/styles/settings.css`](../../../../web/src/styles/settings.css)。
 
-- 设置页前端模块（A6a 拆分）：[`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)（挂载/help/选择控制器）、[`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)/[`global-settings-controller.ts`](../../../../web/src/islands/global-settings-controller.ts)（表单 wiring、保存、生命周期）、[`settings-session.ts`](../../../../web/src/islands/settings-session.ts)（会话状态/确认弹窗/服务端错误/保存编排）、[`settings-dom.ts`](../../../../web/src/islands/settings-dom.ts)（一次解析注入）、[`settings-fields.ts`](../../../../web/src/islands/settings-fields.ts)、[`settings-size.ts`](../../../../web/src/islands/settings-size.ts)、[`settings-validation.ts`](../../../../web/src/islands/settings-validation.ts)、[`settings-confirm.ts`](../../../../web/src/islands/settings-confirm.ts)、[`settings-session-lock.ts`](../../../../web/src/islands/settings-session-lock.ts)、[`settings-transport.ts`](../../../../web/src/islands/settings-transport.ts)、[`settings-errors.ts`](../../../../web/src/islands/settings-errors.ts)、[`settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、[`settings-help.ts`](../../../../web/src/islands/settings-help.ts)。
+- 设置页前端模块（A6a 拆分）：[`web/src/islands/settings.ts`](../../../../web/src/islands/settings.ts)（挂载/help/选择控制器）、[`settings-controller.ts`](../../../../web/src/islands/settings-controller.ts)（组合入口：按 `#global-settings-form` 选择运行单元/全局配置并装配状态、对话框、保存与会话）、[`settings-config.ts`](../../../../web/src/islands/settings-config.ts)（`RUN_SETTINGS_CONFIG`/`GLOBAL_SETTINGS_CONFIG`、确认说明与 `settingsLinkCommand`）、[`settings-types.ts`](../../../../web/src/islands/settings-types.ts)/[`settings-state.ts`](../../../../web/src/islands/settings-state.ts)/[`settings-dialog.ts`](../../../../web/src/islands/settings-dialog.ts)/[`settings-pickers.ts`](../../../../web/src/islands/settings-pickers.ts)/[`settings-save.ts`](../../../../web/src/islands/settings-save.ts)/[`settings-events.ts`](../../../../web/src/islands/settings-events.ts)（类型、表单状态、确认/错误对话框、路径与根编辑器、保存编排、事件绑定）、[`settings-session.ts`](../../../../web/src/islands/settings-session.ts)（`showSessionEnded` 与会话生命周期）、[`settings-dom.ts`](../../../../web/src/islands/settings-dom.ts)（一次解析注入）、[`settings-fields.ts`](../../../../web/src/islands/settings-fields.ts)、[`settings-size.ts`](../../../../web/src/islands/settings-size.ts)、[`settings-validation.ts`](../../../../web/src/islands/settings-validation.ts)、[`settings-confirm.ts`](../../../../web/src/islands/settings-confirm.ts)、[`settings-session-lock.ts`](../../../../web/src/islands/settings-session-lock.ts)、[`settings-transport.ts`](../../../../web/src/islands/settings-transport.ts)、[`settings-errors.ts`](../../../../web/src/islands/settings-errors.ts)、[`settings-roots.ts`](../../../../web/src/islands/settings-roots.ts)、[`settings-help.ts`](../../../../web/src/islands/settings-help.ts)。
 
-## 已知边界
+## 行为边界
 
 - **没有拖拽重排控件**：行的显示/保存顺序由行 id 升序决定；界面上的「重排」通过删除后追加
   实现（新 id 追加到末尾），基线 diff 按 DOM 行顺序比较，因此重排会被确认弹窗计入。手工
@@ -170,10 +170,10 @@ integration: tests/integration/settings/page.mjs
   `chars().count()` 对 BMP 与代理对一致）；组合字符不归一化，与 CLI/已存 `[roots]` 相同。
 - **空 `[roots]`/外部损坏配置**：设置页每次渲染从 `settings.toml` 读取根列表回显（缺/空时用回退
   根补位），保存任何字段都会校验完整根列表；如果根目录被删除或外部配置不可解析，需先修复/
-  移除该行再保存。运行状态卡根目录始终显示文件值，不显示实际运行 roots（与保存值一致）。
+  移除该行再保存。运行状态卡在运行中显示实际服务中的 live roots，停止后回退到文件 roots；表单始终回显文件值。
 - **删除图标进入 UI 子集**：`delete` 已加入 Material Symbols UI 子集；当前子集为 64 个图标
   56,532 字节（含此前加入的 `open_in_full`/`house`/`swap_vert`），并同步
-  `src/server/page_icon.rs` 与 `web/src/styles/m3.css` 选择器；UI-10 规范与
+  `src/http/page_icon.rs` 与 `web/src/styles/m3.css` 选择器；UI-10 规范与
   `tests/unit/ui/interaction/ui_10_assets.rs` 已同步该数字。
 - **无 JS 降级**：设置页仍以 `js` 外壳输出（无 JS 降级已移除）。原生表单提交带有一行
   `root_name_0`/`root_path_0` 初始行可提交；没有 JS 时不能增删行，错误依赖脚本加载后的

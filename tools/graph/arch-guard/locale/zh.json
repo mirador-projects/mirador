@@ -1,7 +1,0 @@
-{
-  "meta": {
-    "title": "架构守卫",
-    "description": "在 agent 写入工作区路径前要求先用 repowise 查询：write、edit、apply_patch 以及可识别的 shell 写命令，只有路径被 mcp__repowise__get_context 或 mcp__repowise__get_risk 覆盖时才放行；被阻塞时可用 ask_user_question 说明原因获得豁免。已查路径在会话内跨用户消息保留，git commit 成功后重置。仅工具层门禁，不是 OS 沙箱。",
-    "detail": "docs/DETAIL.zh.md"
-  }
-}

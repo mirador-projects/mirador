@@ -9,7 +9,7 @@ integration: tests/integration/browse/nav.mjs
 
 ## 行为
 
-`GET /_nav?__mirador=nav` 是固定内置能力（无能力开关）；面包屑仍由核心导航提供。正常调用返回 `application/json` 的 `{root, partial, tree}`，`Cache-Control: no-store`（无 `X-Content-Type-Options`，见已知边界）。节点为 `{name, path, type, href?, file_kind?, loading_scene?, media?, children?}`：目录节点 `type="dir"` 无 `href/file_kind/loading_scene/media`；文件节点 `type="file"` 带 `href`；`children` 缺失表示“尚未加载”，`children: []` 表示已加载的空目录，二者严格区分。`root` 为 root 目录基名（缺失 `docs`）。
+`GET /_nav?__mirador=nav` 是固定内置能力（无能力开关）；面包屑仍由核心导航提供。正常调用返回 `application/json` 的 `{root, partial, tree}`，`Cache-Control: no-store`（无 `X-Content-Type-Options`，见行为边界）。节点为 `{name, path, type, href?, file_kind?, loading_scene?, media?, children?}`：目录节点 `type="dir"` 无 `href/file_kind/loading_scene/media`；文件节点 `type="file"` 带 `href`；`children` 缺失表示“尚未加载”，`children: []` 表示已加载的空目录，二者严格区分。`root` 为 root 目录基名（缺失 `docs`）。
 
 预载与排序：
 - 根请求预载 3 层：root 子项（层 1）→ 其目录子项（层 2）→ 再下一层目录以占位节点出现（无 `children`）；层 4 不出现。
@@ -19,7 +19,7 @@ integration: tests/integration/browse/nav.mjs
 
 懒加载：`GET /_nav?__mirador=nav&dir=<相对目录>` 返回 `{root, dir, partial, nodes}`，`dir` 为规范化后的相对路径（每段不解码两次，query 已解码）。隐藏目录与 `node_modules` 等真实目录可正常懒加载；只返回该目录的直接子项：目录子项一律为占位（无 `children`），不递归；`dir` 本身不可读返回 500「导航加载失败」；不可读子目录只让父级 `partial=true` 且该目录节点无 `children`。响应同样 `no-store`。
 
-安全校验（逐段）：`dir` 先经 `nav_path_parts(raw)`：空或长度 >4096、含 NUL/反斜杠、以 `/` 开头、任一段为 `..` → 拒绝（最终 404「目录不存在」）；隐藏段与 `SKIP_DIRS` 名称不再被名称规则拒绝（可懒加载）。随后逐段 `symlink_metadata`：符号链接或非目录 → 404；全部通过后 `canonicalize` 必须仍在 root 内，否则 403「目录不可访问」；`read_dir` 失败 → 500。`../`、绝对路径、编码反斜杠、编码 NUL、普通文件、symlink 目录/文件、root 外 symlink 均 404；真实二进制启动时 root 已规范化且必须可读（CLI/旧配置统一校验，见 RUN-02），不可读根在启动阶段即失败，因此「根请求 read_dir 失败 → 500」在实际运行中不可达，仅 unit 仍覆盖该分支；逐段 symlink 检查先于 canonicalize，因此 403 分支只在 unit 以非规范 root 路径构造时可达（见已知边界）。链接/特殊文件作为 `file` 节点出现在树中，但懒加载只展开真实目录。
+安全校验（逐段）：`dir` 先经 `nav_path_parts(raw)`：空或长度 >4096、含 NUL/反斜杠、以 `/` 开头、任一段为 `..` → 拒绝（最终 404「目录不存在」）；隐藏段与 `SKIP_DIRS` 名称不再被名称规则拒绝（可懒加载）。随后逐段 `symlink_metadata`：符号链接或非目录 → 404；全部通过后 `canonicalize` 必须仍在 root 内，否则 403「目录不可访问」；`read_dir` 失败 → 500。`../`、绝对路径、编码反斜杠、编码 NUL、普通文件、symlink 目录/文件、root 外 symlink 均 404；真实二进制启动时 root 已规范化且必须可读（CLI/旧配置统一校验，见 RUN-02），不可读根在启动阶段即失败，因此「根请求 read_dir 失败 → 500」在实际运行中不可达，仅 unit 仍覆盖该分支；逐段 symlink 检查先于 canonicalize，因此 403 分支只在 unit 以非规范 root 路径构造时可达（见行为边界）。链接/特殊文件作为 `file` 节点出现在树中，但懒加载只展开真实目录。
 
 真实文件/目录优先：`/_nav` 无 marker 或错误 marker 时回退普通处理；真实 `_nav` 文件按源码页返回，真实 `_nav` 目录 301 到 `/_nav/` 并列出内容，`/_nav/` 忽略 marker；带正确 `nav` marker 的 `/_nav` 才返回导航 JSON。真实 `_nav` 文件带尾斜杠 → 404。
 
@@ -47,19 +47,19 @@ integration: tests/integration/browse/nav.mjs
 | 媒体节点 | `image.png` / `clip.mp4` / `sample.pdf` | 图片 `media=image`、视频 `media=video`，非媒体与目录省略 `media`；节点与场景仍在 | 单元 + HTTP |
 | 格式化器全关 | 全部可选格式化器被禁用 | 节点仍列出，`loading_scene` 与 `media` 不变（preview/extract/image/video） | 单元 |
 | 无 marker | 真实 `_nav` 文件 / 缺失 | 文件源码页 / 404 | 单元 + HTTP |
-| 错误 marker | `__mirador=wrong`/`search` 等 | 回退真实文件/目录 | 单元 + HTTP |
+| 错误 marker | `__mirador=settings`/`search` 等（非本端点标记） | 回退真实文件/目录 | 单元 + HTTP |
 | 真实 `_nav` 目录 | 无 marker、`/_nav/`、带 marker | 301 列表 / 列表忽略 marker / JSON 路由 | 单元 + HTTP |
 | 真实 `_nav` 文件 + `/` | `/_nav/` | 404 | 单元 + HTTP |
-| 部分不可读子项 | 条目读取失败 | `partial=true`；具体条目错误依赖竞态（见已知边界） | 单元（逻辑） |
+| 部分不可读子项 | 条目读取失败 | `partial=true`；具体条目错误依赖竞态（见行为边界） | 单元（逻辑） |
 
 ## 验证映射
 
 - 夹具：[`tests/fixtures/browse/nav/BRW-07/README.md`](../../../../tests/fixtures/browse/nav/BRW-07/README.md)（`.DS_Store`、隐藏目录、归档、symlink、权限目录在临时副本生成）。
 - 单元测试：`tests/unit_browse.rs::nav::brw_07_nav_payload_security`，覆盖 payload/预载/排序/默认全显示（隐藏目录、`node_modules`、`.DS_Store`）/链接与特殊文件作为 file 节点/隐藏目录懒加载/脊柱/安全拒绝/403 防御/partial/500/媒体节点与场景映射（含全部格式化器关闭时不变）/真实路径优先。
 - 集成测试：`tests/integration/browse/nav.mjs` 的 `BRW-07`（`browser:false`），真实二进制 HTTP 验证 JSON、节点字段（含 `media`）、默认全显示（隐藏目录/`node_modules`/`.DS_Store`/符号链接与特殊文件为 file 节点）、隐藏目录懒加载、active 脊柱、安全拒绝、真实文件优先与 partial/500。
-- 实现入口：[`src/server/nav.rs`](../../../../src/server/nav.rs)（`nav`、`nav_payload`、`nav_dir_payload`、`nav_children`、`read_nav_entries`、`nav_path_parts`、`nav_active_spine`、`nav_file_kind`、`nav_link_scene`）、[`src/server/routing.rs`](../../../../src/server/routing.rs)、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_crumbs`，根名用 `root.display_name`）。
+- 实现入口：[`src/http/nav.rs`](../../../../src/http/nav.rs)（`nav`、`nav_payload`、`nav_dir_payload`、`nav_children`、`read_nav_entries`、`nav_path_parts`、`nav_active_spine`、`nav_file_kind`、`nav_link_scene`）、[`src/http/routing.rs`](../../../../src/http/routing.rs)、[`src/http/page/mod.rs`](../../../../src/http/page/mod.rs)（`page_crumbs`，根名用 `root.display_name`）。
 
-## 已知边界
+## 行为边界
 
 - `/_nav` 成功 JSON 只设置 `Cache-Control: no-store`，没有 `X-Content-Type-Options: nosniff`；错误响应（404/500）是 axum 默认纯文本，同样既无 `no-store` 也无 `nosniff`。这是当前实现的实测头部行为。
 - 403「目录不可访问」的 canonicalize 出根检查在真实二进制中不可达：启动时 root 已规范化，且逐段 `symlink_metadata` 会对符号链接先返回 404。单元测试通过把非规范 symlink 路径作为 root 传入来覆盖该防御分支。

@@ -1,7 +1,7 @@
 use super::support::*;
 
 use axum::http::StatusCode;
-use mirador::server::app;
+use mirador::test_support::server::app;
 
 /// The one strict policy every main-origin page shell carries. There are no
 /// relaxation levels and no safe mode: the policy is fixed.

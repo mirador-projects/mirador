@@ -69,6 +69,14 @@ export async function runMed03(t, ctx) {
       await openAt(page, '/f-large.png');
       let initial = await viewerState(page);
       const fit0 = expectedFit(initial.image, initial.stage);
+      // The fit is measured again after the 220ms opening animation settles, so
+      // the initial scale must match the final layout stage exactly.
+      await page.waitFor(`(() => {
+        const img = document.querySelector('dialog.media-viewer .media-image');
+        const match = /scale\\(([-0-9.]+)\\)/.exec(img?.style.transform || '');
+        return Boolean(match) && Math.abs(Number(match[1]) - ${fit0}) / ${fit0} < 0.002;
+      })()`, 3000);
+      initial = await viewerState(page);
       const initialTransform = parseInlineTransform(initial.image.inline);
       t.eq('MED-03 large image loads with natural size 1200x900', initial.image.naturalWidth === 1200 && initial.image.naturalHeight === 900, true);
       const toolbarIcons = await page.evaluate(`(() => {
@@ -78,7 +86,7 @@ export async function runMed03(t, ctx) {
       })()`);
       t.eq('MED-03 image toolbar icons distinguish fit, rotate, web fullscreen and native fullscreen', toolbarIcons, { fit: 'fit_screen', rotate: 'refresh', webfull: 'open_in_full', fullscreen: 'fullscreen' });
       t.eq('MED-03 initial fit scale stays inside 0.1..1', initialTransform.scale >= 0.1 && initialTransform.scale <= 1, true);
-      t.eq('MED-03 initial fit is within 3% of the measured stage fit', Math.abs(initialTransform.scale - fit0) / fit0 < 0.03, true);
+      t.eq('MED-03 initial fit matches the measured stage fit after the opening animation', Math.abs(initialTransform.scale - fit0) / fit0 < 0.002, true, `${initialTransform.scale} vs ${fit0}`);
       t.eq('MED-03 initial image fits inside the stage and is centred',
         initial.image.rect.width <= initial.stage.width + 1 && initial.image.rect.height <= initial.stage.height + 1
         && Math.abs(initial.image.rect.cx - initial.stage.cx) <= 1 && Math.abs(initial.image.rect.cy - initial.stage.cy) <= 1, true);
@@ -542,9 +550,9 @@ export async function runMed03(t, ctx) {
         && closing.animations.some((a) => a.duration === 140 && a.state === 'running')
         && closing.backdropName === 'media-backdrop-out' && closing.backdropDuration === '0.14s', true);
       t.eq('MED-03 close animation finishes and clears is-closing', await waitClosed(page) && await page.evaluate(`!document.querySelector('dialog.media-viewer').classList.contains('is-closing')`), true);
-      t.eq('MED-03 close button does not restore row focus (body)', await page.waitFor(`document.activeElement === document.body`, 3000), true);
+      t.eq('MED-03 close button restores focus to the current row link', await focusHref(page, '/f-large.png'), true);
 
-      // Real close-button click path also closes eventually (focus not restored).
+      // Real close-button click path also closes and restores row focus.
       await openAt(page, '/f-large.png');
       await clickControl(page, 'close');
       t.eq('MED-03 real close button closes the viewer', await waitClosed(page), true);
@@ -581,7 +589,7 @@ export async function runMed03(t, ctx) {
       const backdrop = await page.evaluate(`(() => { const d = document.querySelector('dialog.media-viewer'); const r = d.getBoundingClientRect(); const x = r.left > 6 ? 4 : (innerWidth - 4); return { x, y: 4 }; })()`);
       await clickPoint(page, backdrop.x, backdrop.y);
       t.eq('MED-03 backdrop click closes the viewer', await waitClosed(page), true);
-      t.eq('MED-03 backdrop close leaves focus on body (no row restore)', await page.waitFor(`document.activeElement === document.body`, 3000), true);
+      t.eq('MED-03 backdrop close restores focus to the current row link', await focusHref(page, '/f-large.png'), true);
 
       // Reduced motion: no entry/close animation and backdrop CSS animation off.
       await setReducedMotion(page, true);

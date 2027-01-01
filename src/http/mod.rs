@@ -1,0 +1,41 @@
+//! HTTP layer: state, security, navigation, formatting, error and request modules.
+//! Module root only declares the tree; wiring lives in `crate::composition`.
+
+pub(crate) mod addr;
+pub(crate) mod admission_http;
+pub(crate) mod app_shell;
+pub(crate) mod archive_access;
+pub(crate) mod archive_unlock;
+pub(crate) mod archive_walk;
+pub(crate) mod asset_routes;
+pub(crate) mod browse;
+pub(crate) mod connections;
+pub(crate) mod content;
+pub(crate) mod dirzip;
+pub(crate) mod document;
+pub(crate) mod error;
+pub(crate) mod export_route;
+pub(crate) mod file_service;
+pub(crate) mod format;
+pub(crate) mod format_route;
+pub(crate) mod html_files;
+pub(crate) mod media_files;
+pub(crate) mod mime;
+pub(crate) mod nav;
+pub(crate) mod navigation;
+pub(crate) mod ndjson;
+pub(crate) mod page;
+pub(crate) mod page_icon;
+pub(crate) mod paths;
+pub(crate) mod respond;
+pub(crate) mod root_page;
+pub(crate) mod routing;
+pub(crate) mod search;
+pub(crate) mod security;
+pub(crate) mod settings_help;
+pub(crate) mod settings_runtime;
+pub(crate) mod settings_ui;
+pub(crate) mod source;
+pub(crate) mod state;
+pub(crate) mod tls;
+pub(crate) mod url;

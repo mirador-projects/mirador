@@ -71,12 +71,12 @@ mod dlv_01_build_and_assets {
             build.contains("npm ci"),
             "build.rs must tell the user to run npm ci when node_modules is missing"
         );
-        let assets = text("src/assets.rs");
+        let assets = text("src/core/assets.rs");
         for asset in PREBUILT_ASSETS {
             let embedded = format!("\"OUT_DIR\"), \"/{asset}\"");
             assert!(
                 assets.contains(&embedded) || assets.contains(&format!("OUT_DIR\"), \"/{asset}")),
-                "src/assets.rs does not include {asset}"
+                "src/core/assets.rs does not include {asset}"
             );
         }
         assert!(assets.contains("include_bytes!"));
@@ -106,7 +106,7 @@ mod dlv_01_build_and_assets {
 
     #[test]
     fn runtime_asset_routes_require_internal_marker_and_serve_embedded_bytes() {
-        let routes = text("src/server/asset_routes.rs");
+        let routes = text("src/http/asset_routes.rs");
         assert!(routes.contains("__mirador=asset") || routes.contains("internal_marker"));
         assert!(routes.contains("app.js"));
         assert!(routes.contains("app.css"));
@@ -116,7 +116,7 @@ mod dlv_01_build_and_assets {
         assert!(routes.contains("web-tree-sitter.wasm"));
         assert!(routes.contains("tree-sitter-java_orchard.wasm"));
         assert!(routes.contains("material-symbols-rounded"));
-        assert!(!text("src/server/page.rs").contains("https://fonts.googleapis"));
+        assert!(!text("src/http/page/mod.rs").contains("https://fonts.googleapis"));
         assert!(!text("web/src/app.ts").contains("https://fonts.googleapis"));
     }
 }
@@ -156,7 +156,13 @@ mod dlv_02_toolchain_and_ci {
         assert!(ci.contains("toolchain: 1.101.0"));
         assert!(ci.contains("toolchain: 1.93.0"));
         assert!(ci.contains("node-version-file: .node-version"));
-        assert!(ci.contains("cargo +1.93.0 check --locked --all-targets"));
+        assert!(ci.contains("cargo +1.93.0 check --locked --all-targets --features test-support"));
+        assert!(ci.contains(
+            "cargo clippy --all-targets --locked --features test-support -- -D warnings"
+        ));
+        assert!(ci.contains("cargo test --locked --features test-support"));
+        assert!(ci.contains("cargo build --release --locked"));
+        assert!(!ci.contains("cargo build --release --locked --features test-support"));
         assert!(ci.contains("ubuntu-24.04"));
         assert!(ci.contains("windows-latest"));
         assert!(ci.contains("Feature traceability"));

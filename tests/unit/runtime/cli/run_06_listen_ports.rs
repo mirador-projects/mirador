@@ -2,12 +2,12 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 
 use clap::Parser;
-use mirador::cli::{Cli, RUN_PORT_RANGE_MESSAGE};
-use mirador::net_addr::{
+use mirador::test_support::cli::{Cli, RUN_PORT_RANGE_MESSAGE};
+use mirador::test_support::net_addr::{
     Ipv4Interface, NoIpv4, is_loopback_host, resolve_output_host, select_ipv4, server_ipv4,
 };
-use mirador::server::load_tls;
-use mirador::settings::{
+use mirador::test_support::server::load_tls;
+use mirador::test_support::settings::{
     EffectiveSettings, StoredSettings, apply_stored, explicit_flags, load_stored_from,
     save_stored_to,
 };
@@ -89,14 +89,14 @@ fn run_port_zero_is_rejected_and_valid_port_round_trips() {
 
     // Stored valid port is applied when no flag is given.
     let mut applied = parse_cli(&[]);
-    apply_stored(&mut applied, &stored, &explicit_flags(&[]));
+    apply_stored(&mut applied, &stored, &explicit_flags(&[])).unwrap();
     assert_eq!(applied.port, 9000);
     assert_eq!(applied.host, "0.0.0.0");
 
     // Explicit flags override stored values.
     let args = ["--port", "9001", "--host", "127.0.0.1"];
     let mut applied = parse_cli(&args);
-    apply_stored(&mut applied, &stored, &explicit_flags(&raw_args(&args)));
+    apply_stored(&mut applied, &stored, &explicit_flags(&raw_args(&args))).unwrap();
     assert_eq!(applied.port, 9001);
     assert_eq!(applied.host, "127.0.0.1");
 
@@ -110,7 +110,8 @@ fn run_port_zero_is_rejected_and_valid_port_round_trips() {
         &mut applied,
         &stored_port,
         &explicit_flags(&raw_args(&["--port=9000"])),
-    );
+    )
+    .unwrap();
     assert_eq!(applied.port, 9000);
 }
 
@@ -123,7 +124,10 @@ fn startup_validation_helpers_cover_root_sizes_limits_and_tls() {
     assert_eq!(valid.resolve_roots().unwrap().primary_path().unwrap(), root);
     assert_eq!(valid.max_preview_bytes().unwrap(), 20 * 1024 * 1024);
     assert_eq!(valid.export_max_bytes_value().unwrap(), 50 * 1024 * 1024);
-    assert_eq!(valid.limits().unwrap(), mirador::limits::Limits::default());
+    assert_eq!(
+        valid.limits().unwrap(),
+        mirador::test_support::limits::Limits::default()
+    );
     assert!(valid.tls_files().unwrap().is_none());
 
     let missing = parse_cli(&["--root", dir.path().join("missing").to_str().unwrap()]);

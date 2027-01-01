@@ -41,37 +41,6 @@ function runCli(binary, args, { env = {}, encoding = 'utf8' } = {}) {
   });
 }
 
-// Run a command under a real PTY with optional COLUMNS control. `runPty`
-// always exports a valid COLUMNS; this helper covers the missing/invalid
-// width fallback paths (ioctl / 100 default) without changing the harness.
-function runPtyRaw(binary, args, { env = {}, columns, rows = 40, timeoutMs = 30000 } = {}) {
-  const quote = (value) => `{${String(value).replaceAll('\\', '\\\\').replaceAll('}', '\\}')}}`;
-  const prefix = columns === undefined ? '' : `env COLUMNS=${columns} LINES=${rows} `;
-  const script = [
-    'log_user 0',
-    `set timeout ${Math.max(1, Math.ceil(timeoutMs / 1000))}`,
-    `spawn ${prefix}${quote(binary)} ${args.map(quote).join(' ')}`,
-    'set output ""',
-    'expect {',
-    '  -re {(.|\\n)+} { append output $expect_out(0,string); exp_continue }',
-    '  eof {}',
-    '  timeout { exit 124 }',
-    '}',
-    'puts -nonewline $output',
-  ].join('\n');
-  const baseEnv = { ...process.env, ...env };
-  if (columns === undefined) {
-    delete baseEnv.COLUMNS;
-    delete baseEnv.LINES;
-  }
-  const result = spawnSync('expect', ['-c', script], { env: baseEnv, encoding: 'utf8', timeout: timeoutMs });
-  const text = String(result.stdout || '')
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
-    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '');
-  return { ...result, text };
-}
-
 function firstColumnText(text) {
   return text
     .split('\n')
@@ -180,34 +149,37 @@ export const features = [
                 true,
               );
 
-              // Invalid/missing COLUMNS fall back to the terminal ioctl or the
-              // 100-column default; both must still render a usable table.
-              for (const [label, fallback] of [
-                ['invalid COLUMNS', runPty(team.binary, ['instances'], { cols: 'abc', env: { MIRADOR_CONFIG_DIR: configDir } })],
-                ['missing COLUMNS', runPtyRaw(team.binary, ['instances'], { env: { MIRADOR_CONFIG_DIR: configDir } })],
+              // Invalid/missing COLUMNS fall back to the PTY ioctl width (or
+              // the fixed 100-column default when no ioctl width exists).
+              const explicit80 = runPty(team.binary, ['instances'], { cols: 80, env: { MIRADOR_CONFIG_DIR: configDir } });
+              const explicit100 = runPty(team.binary, ['instances'], { cols: 100, env: { MIRADOR_CONFIG_DIR: configDir } });
+              const explicit40 = runPty(team.binary, ['instances'], { cols: 40, env: { MIRADOR_CONFIG_DIR: configDir } });
+              t.eq('80- and 100-column layouts differ for the team rows', explicit80.text !== explicit100.text, true);
+              for (const [label, options, expectedText, expectedWidth] of [
+                ['invalid COLUMNS uses ioctl width', { columns: 'abc', ptyCols: 80 }, explicit80.text, 80],
+                ['missing COLUMNS uses ioctl width', { columns: null, ptyCols: 80 }, explicit80.text, 80],
+                ['invalid COLUMNS without ioctl uses the 100 default', { columns: 'abc' }, explicit100.text, 100],
+                ['missing COLUMNS without ioctl uses the 100 default', { columns: null }, explicit100.text, 100],
+                ['ioctl width below the floor clamps to 40', { columns: 'abc', ptyCols: 30 }, explicit40.text, 40],
               ]) {
-                t.eq(`${label} fallback exits 0`, fallback.status, 0);
+                const fallback = runPty(team.binary, ['instances'], { ...options, env: { MIRADOR_CONFIG_DIR: configDir } });
+                t.eq(label + ' exits 0', fallback.status, 0);
+                t.eq(label + ' matches the explicit width layout', fallback.text, expectedText);
                 const fallbackLines = fallback.text.trimEnd().split('\n');
                 t.eq(
-                  `${label} fallback keeps a single header row`,
-                  fallbackLines[0].includes('运行单元') && fallbackLines[0].includes('主地址') && fallbackLines[0].includes('设置页地址') && fallbackLines[0].includes('根目录') && fallbackLines[0].includes('配置目录'),
-                  true,
-                );
-                t.eq(
-                  `${label} fallback stays within the default width`,
-                  fallbackLines.every((line) => displayWidth(line) <= 100),
+                  label + ' stays within its resolved width',
+                  fallbackLines.every((line) => displayWidth(line) <= expectedWidth),
                   true,
                 );
                 t(
-                  `${label} fallback lists both instances`,
+                  label + ' lists both instances',
                   showsInstance(fallback.text, 'team-alpha') && showsInstance(fallback.text, 'beta'),
                   JSON.stringify({ tail: fallback.text.slice(0, 400) }),
                 );
                 for (const forbidden of FORBIDDEN) {
-                  t.excludes(`${label} fallback has no ${forbidden}`, fallback.text, forbidden);
+                  t.excludes(label + ' has no ' + forbidden, fallback.text, forbidden);
                 }
               }
-
               const tsv = runCli(team.binary, ['instances'], {
                 env: { MIRADOR_CONFIG_DIR: configDir },
               });

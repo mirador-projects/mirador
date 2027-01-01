@@ -35,7 +35,7 @@ export async function runMd07(t, ctx) {
   for (let i = 0; i < 600; i += 1) chunkedLines.push(`line ${String(i).padStart(3, '0')} ${'x'.repeat(430)}`);
   chunkedLines.push('CHUNK_END_MARKER');
   const chunkedText = `${chunkedLines.join('\n')}\n`;
-  const chunkedSplitLines = chunkedText.split('\n').length;
+  const chunkedLineCount = chunkedLines.length;
   const wideText = `# Wide\n\n${'x'.repeat(270000)}\nWIDE_END_MARKER\n`;
   const tallLines = ['# Tall'];
   for (let i = 0; i < 700; i += 1) tallLines.push(`line ${String(i).padStart(3, '0')} ${'y'.repeat(80)}`);
@@ -135,7 +135,7 @@ export async function runMd07(t, ctx) {
     t.includes('MD-07 oversized HTML source is light', htmlRaw.text, 'data-source-lite="1"');
     t.eq('MD-07 oversized HTML source islands keep filetools without source/minimap/document/media', lightSourceIslands(htmlRaw.text), [true, true]);
     t.includes('MD-07 oversized HTML source keeps full text', htmlRaw.text, 'HTML_END_MARKER');
-    t.includes('MD-07 oversized HTML source still offers preview', htmlRaw.text, 'aria-label="预览"');
+    t.excludes('MD-07 oversized HTML source has no preview action', htmlRaw.text, 'aria-label="预览"');
     t.includes('MD-07 oversized HTML source still offers download', htmlRaw.text, 'href="/page-big.html?download=1"');
     t.excludes('MD-07 oversized HTML source has no highlight assets', htmlRaw.text, 'highlight.js');
 
@@ -166,8 +166,8 @@ export async function runMd07(t, ctx) {
     const chunked = await fetchText(`${server.url}/chunked.md`);
     t.includes('MD-07 chunked light source is marked', chunked.text, 'data-source-lite="1"');
     t.includes('MD-07 chunked light source uses source-chunked', chunked.text, 'source-wrap source-chunked');
-    t.eq('MD-07 chunked light source has two chunks', (chunked.text.match(/class="source-chunk"/g) || []).length, Math.ceil(chunkedSplitLines / 500));
-    t.includes('MD-07 chunked light source reports total lines', chunked.text, `data-source-lines="${chunkedSplitLines}"`);
+    t.eq('MD-07 chunked light source has two chunks', (chunked.text.match(/class="source-chunk"/g) || []).length, Math.ceil(chunkedLineCount / 500));
+    t.includes('MD-07 chunked light source reports total lines', chunked.text, `data-source-lines="${chunkedLineCount}"`);
     t.includes('MD-07 chunked light source reports chunk lines', chunked.text, 'data-chunk-lines="500"');
     t.includes('MD-07 chunked light source keeps full text', chunked.text, 'CHUNK_END_MARKER');
     t.excludes('MD-07 chunked light source has no line anchors', chunked.text, 'id="L1"');

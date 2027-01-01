@@ -36,7 +36,8 @@ fn toc_modes_and_island_rules_css() {
         ".toc-link.toc-h5 { padding-left: 52px; font-size: 12px; } .toc-link.toc-h6 { padding-left: 64px; font-size: 12px; }",
         ".toc-rail { display: none; position: sticky; top: var(--shell-top); width: var(--toc-rail); min-height: 220px; padding: 2px 0; }",
         ".toc-rail[hidden] { display: none; }",
-        ".toc-rail-btn { position: relative; z-index: 2; display: grid; place-items: center; width: 24px; height: 28px;",
+        ".toc-rail-btn { z-index: 2; display: grid; place-items: center; width: 24px; height: 28px; padding: 0; background: transparent; }",
+        ".icon-btn, .action, .nav-row, .dir-sort, .appearance-opt, .export-choice, .media-btn, .toc-link, .toc-top, .toc-rail-btn, .toc-close, .dir-row .dl { position: relative; isolation: isolate; }",
         ".toc-ticks { position: relative; display: flex; flex-direction: column; align-items: center; max-height: calc(100vh - 136px); max-height: calc(100dvh - 136px); overflow-y: auto; overscroll-behavior: contain; padding-top: 8px; }",
         ".toc-tick.is-h1::before { width: 13px; } .toc-tick.is-h2::before { width: 11px; } .toc-tick.is-h3::before { width: 6px; } .toc-tick.is-h4::before { width: 5px; } .toc-tick.is-h5::before { width: 4px; } .toc-tick.is-h6::before { width: 3px; }",
         ".toc-pop { position: absolute; top: 0; right: calc(100% + 9px); z-index: 20; width: 238px; max-height: min(62vh, 520px); overflow: auto;",
@@ -54,7 +55,8 @@ fn toc_modes_and_island_rules_css() {
     ] {
         assert!(css.contains(needle), "CSS missing {needle}");
     }
-    assert!(css.contains(".toc-island-list { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 10px 8px 8px; }"));
+    assert!(css.contains(".toc-island-list { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; overflow: auto; }"));
+    assert!(css.contains("@media screen and (min-width: 1280px) { .toc-island-list { padding: 10px 8px 8px; gap: 2px; } }"));
     assert!(css.contains(
         ".toc-top { flex: 0 0 auto; display: flex; align-items: center; justify-content: center;"
     ));
@@ -185,7 +187,7 @@ async fn heading_ids_are_preserved_generated_or_deduplicated() {
 #[test]
 fn toc_scroll_spy_and_back_to_top_contract_static() {
     // The client runtime constants and selectors the browser scenario asserts.
-    let js = String::from_utf8_lossy(mirador::assets::APP_JS).into_owned();
+    let js = String::from_utf8_lossy(mirador::test_support::assets::APP_JS).into_owned();
     for needle in [
         "toc-rail",
         "toc-island",

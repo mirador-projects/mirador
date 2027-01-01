@@ -6,7 +6,7 @@
 
 - `doc.md`：h1–h6 标题、引用（首末元素边距）、表格、裸 HTML 表格与已有 id 标题、python/无语言/未知语言围栏与裸 `<pre><code>`、行内代码、Markdown 图片与裸 `<img>`、末尾标记；用于代码条、TOC 与动作顺序断言。
 - `notoc.md`：无标题文档；服务端仍输出 TOC 占位，`toc` 岛在浏览器里隐藏它们。
-- `toc-auto.md`：无 id 裸 HTML 标题与既有 `toc-3` 元素冲突；浏览器 TOC 为无 id 标题生成唯一 `toc-2`/`toc-3-2`（`doc.md` 用于 TOC 点击不写 hash 与手动滚动 scroll-spy）。
+- `toc-auto.md`：无 id 裸 HTML 标题与既有 `toc-3` 元素冲突；浏览器 TOC 为无 id 标题生成唯一 `toc-2`/`toc-3-2`（`doc.md` 用于 TOC 点击写标题 hash 与手动滚动 scroll-spy）。
 - `wide-table.md`：短列 + 长 URL 列；短列 96px 保持窄，长列拿剩余宽度并在列内换行，表格铺满正文且页面不溢出。
 - `many-columns.md`：12 列表格；实际总宽超过正文，仅 `.table-scroll` 横向滚动。
 - `tables.md`：与原型/证据截图同源的四组合并演示页（普通短列、长说明、长网址、12 列横向滚动），便于手工对照。

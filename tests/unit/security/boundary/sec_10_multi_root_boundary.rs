@@ -10,7 +10,7 @@ use super::support::*;
 use std::path::Path;
 
 use axum::http::{Method, StatusCode};
-use mirador::roots::{RootEntry, RootName, RootNameError, RootSet};
+use mirador::test_support::roots::{RootEntry, RootName, RootNameError, RootSet};
 
 #[tokio::test]
 async fn selection_page_root_routing_encoding_and_root_names() {

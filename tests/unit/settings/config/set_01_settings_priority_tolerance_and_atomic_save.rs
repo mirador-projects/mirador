@@ -8,14 +8,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use mirador::cli::Cli;
-use mirador::fsutil::{
+use mirador::test_support::cli::Cli;
+use mirador::test_support::fsutil::{
     self, AtomicFallback, LockMode, WriteError, WriteMode, atomic_temp_path, open_lock,
     publish_temp_file, retry_lock, write_atomic, write_file, write_private,
 };
-use mirador::limits::Limits;
-use mirador::roots::RootMap;
-use mirador::settings::{
+use mirador::test_support::limits::Limits;
+use mirador::test_support::roots::RootMap;
+use mirador::test_support::settings::{
     EffectiveSettings, SettingsWriteLock, StoredSettings, apply_stored, config_dir_from,
     effective_from_stored, explicit_flags, load_stored_checked, load_stored_from,
     plugins_path_display_in, prepare_config_dir_from, save_stored_to, save_stored_to_if_revision,
@@ -341,7 +341,7 @@ fn explicit_flags_recognize_space_equals_and_bool_forms() {
 fn apply_stored_fills_only_unset_fields_and_explicit_flags_win() {
     let stored = full_stored();
     let mut target = cli(&["mirador"]);
-    apply_stored(&mut target, &stored, &HashSet::new());
+    apply_stored(&mut target, &stored, &HashSet::new()).unwrap();
     assert_eq!(target.host, "0.0.0.0");
     assert_eq!(target.port, 9100);
     assert!(
@@ -394,7 +394,7 @@ fn apply_stored_fills_only_unset_fields_and_explicit_flags_win() {
     ]);
     let mut explicit_target = cli_owned(&args);
     let explicit = explicit_flags(&args);
-    apply_stored(&mut explicit_target, &stored, &explicit);
+    apply_stored(&mut explicit_target, &stored, &explicit).unwrap();
     assert_eq!(explicit_target.host, "127.0.0.1");
     assert_eq!(explicit_target.port, 9123);
     assert_eq!(explicit_target.root, vec!["/tmp/explicit".to_string()]);
@@ -426,11 +426,12 @@ fn apply_stored_fills_only_unset_fields_and_explicit_flags_win() {
         &mut explicit_bool,
         &false_stored,
         &explicit_flags(&arg_list(&["mirador", "--verbose"])),
-    );
+    )
+    .unwrap();
     assert!(explicit_bool.verbose);
     false_stored.verbose = Some(true);
     let mut no_flag = cli(&["mirador"]);
-    apply_stored(&mut no_flag, &false_stored, &HashSet::new());
+    apply_stored(&mut no_flag, &false_stored, &HashSet::new()).unwrap();
     assert!(
         no_flag.verbose,
         "stored true stays on without any CLI switch"
@@ -445,7 +446,7 @@ fn stored_archive_max_depth_outside_range_is_ignored() {
             ..Default::default()
         };
         let mut target = cli(&["mirador"]);
-        apply_stored(&mut target, &stored, &HashSet::new());
+        apply_stored(&mut target, &stored, &HashSet::new()).unwrap();
         assert_eq!(target.archive_max_depth, 2, "depth {invalid}");
     }
     for valid in 1..=5u32 {
@@ -454,7 +455,7 @@ fn stored_archive_max_depth_outside_range_is_ignored() {
             ..Default::default()
         };
         let mut target = cli(&["mirador"]);
-        apply_stored(&mut target, &stored, &HashSet::new());
+        apply_stored(&mut target, &stored, &HashSet::new()).unwrap();
         assert_eq!(target.archive_max_depth, valid);
     }
     let stored = StoredSettings {
@@ -463,7 +464,7 @@ fn stored_archive_max_depth_outside_range_is_ignored() {
     };
     let args = arg_list(&["mirador", "--archive-max-depth=4"]);
     let mut target = cli_owned(&args);
-    apply_stored(&mut target, &stored, &explicit_flags(&args));
+    apply_stored(&mut target, &stored, &explicit_flags(&args)).unwrap();
     assert_eq!(target.archive_max_depth, 4);
 }
 
@@ -476,7 +477,8 @@ fn tls_fields_mix_stored_and_explicit_sources() {
         &mut cert_only,
         &stored,
         &explicit_flags(&arg_list(&["mirador", "--tls-cert", "/explicit/cert.pem"])),
-    );
+    )
+    .unwrap();
     assert_eq!(
         cert_only.tls_cert.as_deref(),
         Some(Path::new("/explicit/cert.pem"))
@@ -493,7 +495,8 @@ fn tls_fields_mix_stored_and_explicit_sources() {
         &mut key_only,
         &stored,
         &explicit_flags(&arg_list(&["mirador", "--tls-key", "/explicit/key.pem"])),
-    );
+    )
+    .unwrap();
     assert_eq!(
         key_only.tls_cert.as_deref(),
         Some(Path::new("/stored/cert.pem"))
@@ -508,7 +511,7 @@ fn tls_fields_mix_stored_and_explicit_sources() {
         ..Default::default()
     };
     let mut missing_key = cli(&["mirador"]);
-    apply_stored(&mut missing_key, &cert_only_stored, &HashSet::new());
+    apply_stored(&mut missing_key, &cert_only_stored, &HashSet::new()).unwrap();
     let error = missing_key.tls_files().unwrap_err().to_string();
     assert!(
         error.contains("--tls-cert") && error.contains("--tls-key"),
@@ -520,7 +523,8 @@ fn tls_fields_mix_stored_and_explicit_sources() {
         &mut completed,
         &cert_only_stored,
         &explicit_flags(&key_args),
-    );
+    )
+    .unwrap();
     let (cert, key) = completed.tls_files().unwrap().unwrap();
     assert_eq!(cert, Path::new("/stored/cert.pem"));
     assert_eq!(key, Path::new("/explicit/key.pem"));
@@ -534,13 +538,71 @@ fn tls_fields_mix_stored_and_explicit_sources() {
         "/explicit/key.pem",
     ]);
     let mut both = cli_owned(&both_args);
-    apply_stored(&mut both, &stored, &explicit_flags(&both_args));
+    apply_stored(&mut both, &stored, &explicit_flags(&both_args)).unwrap();
     assert_eq!(
         both.tls_files().unwrap().unwrap(),
         (
             Path::new("/explicit/cert.pem"),
             Path::new("/explicit/key.pem")
         )
+    );
+}
+
+#[test]
+fn apply_stored_validates_merged_sizes_and_limits() {
+    for stored in [
+        StoredSettings {
+            max_preview: Some("not-a-size".to_string()),
+            ..Default::default()
+        },
+        StoredSettings {
+            export_max_bytes: Some("nope".to_string()),
+            ..Default::default()
+        },
+        StoredSettings {
+            archive_max_bytes: Some("0".to_string()),
+            ..Default::default()
+        },
+        StoredSettings {
+            max_connections: Some(0),
+            ..Default::default()
+        },
+        StoredSettings {
+            port: Some(0),
+            ..Default::default()
+        },
+    ] {
+        let mut target = cli(&["mirador"]);
+        let error = apply_stored(&mut target, &stored, &HashSet::new())
+            .expect_err("invalid merged stored values must fail during apply_stored");
+        assert!(!error.to_string().is_empty());
+    }
+}
+
+#[test]
+fn apply_stored_clears_tls_with_explicit_empty_cli_values() {
+    let stored = full_stored();
+    let args = arg_list(&["mirador", "--tls-cert", "", "--tls-key", ""]);
+    let mut cleared = cli_owned(&args);
+    apply_stored(&mut cleared, &stored, &explicit_flags(&args)).unwrap();
+    assert!(cleared.tls_cert.is_none());
+    assert!(cleared.tls_key.is_none());
+    assert!(cleared.tls_files().unwrap().is_none());
+
+    // Clearing only one side leaves the stored other side and therefore fails
+    // the pair check instead of silently clearing or reusing a stale pair.
+    let cert_only_args = arg_list(&["mirador", "--tls-cert", ""]);
+    let mut cert_cleared = cli_owned(&cert_only_args);
+    apply_stored(&mut cert_cleared, &stored, &explicit_flags(&cert_only_args)).unwrap();
+    assert!(cert_cleared.tls_cert.is_none());
+    assert_eq!(
+        cert_cleared.tls_key.as_deref(),
+        Some(Path::new("/stored/key.pem"))
+    );
+    let error = cert_cleared.tls_files().unwrap_err().to_string();
+    assert!(
+        error.contains("--tls-cert") && error.contains("--tls-key"),
+        "{error}"
     );
 }
 
@@ -699,14 +761,19 @@ fn effective_from_stored_overlays_without_range_filtering() {
 }
 
 #[test]
-fn revision_hashes_raw_bytes_and_missing_file_is_empty_hash() {
+fn revision_distinguishes_missing_empty_unreadable_and_raw_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.toml");
-    assert_eq!(settings_revision(&path), EMPTY_SHA256);
-    assert_eq!(settings_revision(dir.path()), EMPTY_SHA256);
+    assert_eq!(settings_revision(&path), MISSING_REVISION);
+    assert_eq!(settings_revision(dir.path()), UNREADABLE_REVISION);
 
     std::fs::write(&path, "").unwrap();
     assert_eq!(settings_revision(&path), EMPTY_SHA256);
+    assert_ne!(
+        settings_revision(&path),
+        MISSING_REVISION,
+        "an empty file is not the same state as a missing file"
+    );
 
     let text = "max_preview = \"20M\"\n# comment\n";
     std::fs::write(&path, text).unwrap();
@@ -821,7 +888,15 @@ fn save_if_revision_accepts_current_and_rejects_stale_or_missing() {
         ..Default::default()
     };
     let missing_revision = settings_revision(&path);
-    assert_eq!(missing_revision, EMPTY_SHA256);
+    assert_eq!(missing_revision, MISSING_REVISION);
+    // Creating an empty file changes the state from missing to the empty-byte
+    // hash, so the stale "missing" token is rejected instead of overwriting it.
+    std::fs::write(&path, "").unwrap();
+    let conflict = save_stored_to_if_revision(&path, &first, Some(&missing_revision))
+        .unwrap_err()
+        .to_string();
+    assert!(conflict.contains("配置已被其他实例修改"), "{conflict}");
+    std::fs::remove_file(&path).unwrap();
     save_stored_to_if_revision(&path, &first, Some(&missing_revision)).unwrap();
     assert_eq!(load_stored_from(&path).max_preview.as_deref(), Some("30M"));
 
@@ -1176,16 +1251,21 @@ fn config_dir_env_canonicalizes_symlinked_directory() {
 
 #[test]
 fn config_dir_env_creates_missing_nested_directories() {
-    // Missing nested directory: config_dir_from keeps the raw spelling;
-    // prepare_config_dir_from creates it and returns the canonical path, and
-    // the next config_dir_from sees the now-existing canonical directory.
+    // Missing nested directory: config_dir_from canonicalizes the deepest
+    // existing ancestor and keeps the missing tail, so display paths are
+    // canonical even before prepare creates the directory.
     let nested_parent = tempfile::tempdir().unwrap();
     let nested = nested_parent.path().join("a").join("b").join("config");
+    let canonical_nested = std::fs::canonicalize(nested_parent.path())
+        .unwrap()
+        .join("a")
+        .join("b")
+        .join("config");
     assert!(!nested.exists());
     assert_eq!(
         config_dir_from(Some(nested.as_os_str())).expect("config dir"),
-        nested,
-        "missing dirs stay raw"
+        canonical_nested,
+        "missing tail follows the canonical existing ancestor"
     );
     let prepared = prepare_config_dir_from(Some(nested.as_os_str())).expect("prepared config dir");
     assert!(prepared.is_dir(), "the nested config dir was created");
@@ -1194,6 +1274,24 @@ fn config_dir_env_creates_missing_nested_directories() {
         config_dir_from(Some(nested.as_os_str())).expect("config dir"),
         prepared
     );
+
+    // A missing leaf below a symlinked parent resolves the parent before
+    // creation, so display paths never keep the symlink spelling.
+    #[cfg(unix)]
+    {
+        let real_parent = tempfile::tempdir().unwrap();
+        let real_parent_canonical = std::fs::canonicalize(real_parent.path()).unwrap();
+        let alias_parent = real_parent.path().join("alias");
+        std::os::unix::fs::symlink(&real_parent_canonical, &alias_parent).unwrap();
+        let leaf = alias_parent.join("new-config");
+        let expected = real_parent_canonical.join("new-config");
+        assert_eq!(
+            config_dir_from(Some(leaf.as_os_str())).expect("config dir"),
+            expected,
+            "the existing symlinked parent is canonical while the leaf stays missing"
+        );
+        assert!(!leaf.exists());
+    }
 }
 
 #[cfg(not(windows))]

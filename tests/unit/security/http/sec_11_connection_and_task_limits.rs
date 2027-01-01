@@ -2,7 +2,7 @@
 //! 503 error-page title table. Runtime socket/task behavior lives in the
 //! SEC-11 integration scenario.
 
-use mirador::limits::{ConnectionLimits, Limits, TaskLimits, TrafficLimits};
+use mirador::test_support::limits::{ConnectionLimits, Limits, TaskLimits, TrafficLimits};
 
 #[test]
 fn sec_11_limit_bounds_are_storage_typed_and_positive_below() {
@@ -84,7 +84,7 @@ fn sec_11_limit_bounds_are_storage_typed_and_positive_below() {
 #[test]
 fn sec_11_no_per_ip_limit_fields_exist() {
     // The contract is instance-global only: no per-IP limits are accepted.
-    let source = include_str!("../../../../src/limits.rs");
+    let source = include_str!("../../../../src/core/limits.rs");
     assert!(!source.contains("max_connections_per_ip"));
     assert!(!source.contains("per_ip_task_concurrency"));
 }

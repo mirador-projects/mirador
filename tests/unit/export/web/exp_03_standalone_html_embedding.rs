@@ -8,8 +8,8 @@
 use super::support::*;
 
 use axum::http::StatusCode;
-use mirador::server::app;
-use mirador::theme::{
+use mirador::test_support::server::app;
+use mirador::test_support::theme::{
     default_palette, export_default_theme, normalize_export_theme, normalize_palette, palettes,
 };
 

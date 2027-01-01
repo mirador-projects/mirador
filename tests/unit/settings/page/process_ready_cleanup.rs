@@ -12,11 +12,13 @@
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
-use mirador::cli::Cli;
-use mirador::instance::{self, RuntimeRecord};
-use mirador::roots::RootSet;
-use mirador::server::{GLOBAL_SETTINGS_CODE, run_global_settings_process, run_settings_process};
-use mirador::settings::EffectiveSettings;
+use mirador::test_support::cli::Cli;
+use mirador::test_support::instance::{self, RuntimeRecord};
+use mirador::test_support::roots::RootSet;
+use mirador::test_support::server::{
+    GLOBAL_SETTINGS_CODE, run_global_settings_process, run_settings_process,
+};
+use mirador::test_support::settings::EffectiveSettings;
 
 fn runtime_record(
     code: &str,
@@ -76,12 +78,19 @@ async fn run_unit_settings_ready_failure_cleans_every_startup_artifact() {
     std::fs::write(&record_path, toml::to_string(&record).unwrap()).unwrap();
     let cli = Cli::try_parse_from(["mirador"]).expect("built-in CLI defaults must parse");
     let effective = EffectiveSettings::from_cli(&cli, &root);
-    mirador::settings::save_stored_to(&instance_dir.join("settings.toml"), &effective.to_stored())
-        .unwrap();
+    mirador::test_support::settings::save_stored_to(
+        &instance_dir.join("settings.toml"),
+        &effective.to_stored(),
+    )
+    .unwrap();
     // The unit is live while the settings process starts, so the failed startup
     // must clear the settings origin it published.
-    let lock_file = mirador::fsutil::open_lock(Path::new(&record.lock_path)).unwrap();
-    mirador::fsutil::acquire_lock(&lock_file, mirador::fsutil::LockMode::Immediate).unwrap();
+    let lock_file = mirador::test_support::fsutil::open_lock(Path::new(&record.lock_path)).unwrap();
+    mirador::test_support::fsutil::acquire_lock(
+        &lock_file,
+        mirador::test_support::fsutil::LockMode::Immediate,
+    )
+    .unwrap();
 
     // A directory at the ready path makes the atomic publish fail after link
     // generation and origin publication, matching an early child exit.
@@ -178,12 +187,19 @@ fn settings_serve_child_ready_failure_leaves_no_ready_temp_or_stale_state() {
     std::fs::write(&record_path, toml::to_string(&record).unwrap()).unwrap();
     let cli = Cli::try_parse_from(["mirador"]).expect("built-in CLI defaults must parse");
     let effective = EffectiveSettings::from_cli(&cli, &root);
-    mirador::settings::save_stored_to(&instance_dir.join("settings.toml"), &effective.to_stored())
-        .unwrap();
+    mirador::test_support::settings::save_stored_to(
+        &instance_dir.join("settings.toml"),
+        &effective.to_stored(),
+    )
+    .unwrap();
     // `read_runtime_record` requires the main instance lock to be held.
     let lock_path = run_dir.join("locks").join(format!("{code}.lock"));
-    let lock_file = mirador::fsutil::open_lock(&lock_path).unwrap();
-    mirador::fsutil::acquire_lock(&lock_file, mirador::fsutil::LockMode::Immediate).unwrap();
+    let lock_file = mirador::test_support::fsutil::open_lock(&lock_path).unwrap();
+    mirador::test_support::fsutil::acquire_lock(
+        &lock_file,
+        mirador::test_support::fsutil::LockMode::Immediate,
+    )
+    .unwrap();
     let key = instance::settings_unit_key(unit);
     let ready_file = run_dir.join(format!("{key}.settings.ready"));
     std::fs::create_dir_all(&ready_file).unwrap();

@@ -380,10 +380,21 @@ export async function runUi13(t, ctx) {
       await waitUntil(page0, `document.querySelector('[data-roots-tooltip]')?.textContent === ${JSON.stringify(ROOT_NAMES[0])}`, { timeout: 2000 });
       tip = await tooltipState(page0);
       t.eq('UI-13 short root names also show the full-name tooltip on hover', [tip.hidden, tip.text], [false, ROOT_NAMES[0]]);
+      await page0.evaluate(`(() => {
+        window.__tooltipHideTiming = { leave: 0, hidden: 0 };
+        const card = document.querySelectorAll('[data-root-card]')[0];
+        const tip = document.querySelector('[data-roots-tooltip]');
+        card.addEventListener('pointerleave', () => { window.__tooltipHideTiming.leave = performance.now(); }, { once: true });
+        new MutationObserver(() => {
+          if (tip.hidden && !window.__tooltipHideTiming.hidden) window.__tooltipHideTiming.hidden = performance.now();
+        }).observe(tip, { attributes: true, attributeFilter: ['hidden'] });
+      })()`);
       await moveMouse(page0, 3, 3);
       await waitUntil(page0, `document.querySelector('[data-roots-tooltip]')?.hidden === true`, { timeout: 2000 });
       tip = await tooltipState(page0);
       t.eq('UI-13 pointer leave hides the tooltip', tip.hidden, true);
+      const tooltipHideDelay = await page0.evaluate(`window.__tooltipHideTiming.hidden - window.__tooltipHideTiming.leave`);
+      t.eq('UI-13 tooltip hide waits the shared 170ms grace instead of hiding immediately', tooltipHideDelay >= 140 && tooltipHideDelay <= 700, true, `${Math.round(tooltipHideDelay)}ms`);
 
       // Keyboard focus shows it; Escape/blur hide it.
       await page0.evaluate(`document.querySelectorAll('[data-root-card]')[1].focus()`);

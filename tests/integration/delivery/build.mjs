@@ -118,7 +118,11 @@ export const features = [
       const ci = await readFile(join(REPO, '.github/workflows/ci.yml'), 'utf8');
       t.includes('CI pins 1.101.0', ci, 'toolchain: 1.101.0');
       t.includes('CI keeps MSRV 1.93.0', ci, 'toolchain: 1.93.0');
-      t.includes('MSRV check uses +1.93.0', ci, 'cargo +1.93.0 check --locked --all-targets');
+      t.includes('MSRV check uses +1.93.0 with test-support', ci, 'cargo +1.93.0 check --locked --all-targets --features test-support');
+      t.includes('CI clippy uses test-support', ci, 'cargo clippy --all-targets --locked --features test-support -- -D warnings');
+      t.includes('CI tests use test-support', ci, 'cargo test --locked --features test-support');
+      t.includes('CI release build stays without test-support', ci, 'cargo build --release --locked');
+      t.excludes('CI release build has no test-support feature', ci, 'cargo build --release --locked --features test-support');
       t.includes('CI tests Linux', ci, 'ubuntu-24.04');
       t.includes('CI tests Windows', ci, 'windows-latest');
       t.includes('CI has baseline job', ci, 'baseline (chromium 111/109/105)');

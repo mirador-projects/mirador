@@ -7,7 +7,7 @@
 use super::support::*;
 
 use axum::http::StatusCode;
-use mirador::server::app;
+use mirador::test_support::server::app;
 
 #[tokio::test]
 async fn markup_exposes_print_targets_and_wide_table_for_pdf() {

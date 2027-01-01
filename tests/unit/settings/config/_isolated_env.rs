@@ -15,7 +15,7 @@ use super::probe::helper_path;
 #[test]
 #[ignore = "invoked by config_dir_env_blank_falls_back_to_project_dirs"]
 fn helper_project_dirs_fallback() {
-    use mirador::settings::{config_dir, prepare_config_dir};
+    use mirador::test_support::settings::{config_dir, prepare_config_dir};
     let home = std::fs::canonicalize(helper_path("HOME")).unwrap();
     let dir = prepare_config_dir().expect("project config dir");
     assert!(

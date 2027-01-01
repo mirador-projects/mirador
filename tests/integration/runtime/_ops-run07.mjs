@@ -4,7 +4,7 @@ import { createSelfSignedCert, startServer } from '../../support/harness.mjs';
 import {
   instanceLockPath,
   runtimeLockDir,
-  runtimeRecordPath,
+  restartRequestPath,
   settingsProcessLockPath,
   settingsReadyPath,
   settingsStopPath,
@@ -78,7 +78,7 @@ export const feature = {
         join(configDir, 'instances', stoppedUnit, 'settings.toml'),
         `host = "127.0.0.1"\nport = 8000\n\n[roots]\ndefault = ${JSON.stringify(ctx.fixtureRoot)}\n`,
       );
-      const stoppedLinkRun = runCli(binary, ['settings-link', stoppedUnit], { MIRADOR_CONFIG_DIR: configDir });
+      const stoppedLinkRun = runCli(binary, ['settings-link', stoppedUnit, '--json'], { MIRADOR_CONFIG_DIR: configDir });
       t.eq('settings-link opens a configured stopped unit', stoppedLinkRun.status, 0, stoppedLinkRun.stderr);
       const stoppedLink = parseLinkOutput(stoppedLinkRun.stdout).link;
       const stoppedOpened = await openLink(stoppedLink);
@@ -96,20 +96,27 @@ export const feature = {
       await waitFor(async () => !existsSync(settingsProcessLockPath(configDir, settingsUnitKey(stoppedUnit))), { timeout: 5000 });
 
       // --- link output, TTL and hash persistence ---
-      const linkRun = runCli(binary, ['settings-link', unit], { MIRADOR_CONFIG_DIR: configDir });
+      const linkRun = runCli(binary, ['settings-link', unit, '--json'], { MIRADOR_CONFIG_DIR: configDir });
       t.eq('settings-link exits 0 for a live unit', linkRun.status, 0);
-      const { link, expiryLine } = parseLinkOutput(linkRun.stdout);
+      const { link, expiresUnix, expiresLabel } = parseLinkOutput(linkRun.stdout);
       t.eq('settings-link prints a loopback link with a 64-hex token', LINK_PATTERN.test(link), true, link);
       const linkUrl = new URL(link);
       const origin = linkUrl.origin;
       const token = linkUrl.searchParams.get('access');
       t.eq('link origin is loopback with an ephemeral port', linkUrl.hostname === '127.0.0.1' && Number(linkUrl.port) > 0, true);
       t.eq('link carries the settings marker', linkUrl.searchParams.get('__mirador'), 'settings');
+      const parseNow = Math.floor(Date.now() / 1000);
       t.eq(
-        'settings-link prints the 10-minute expiry hint',
-        /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}（10 分钟内有效，可重复打开；保存并重启后失效）$/.test(expiryLine),
+        'settings-link JSON reports a local expiry label',
+        /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(expiresLabel),
         true,
-        expiryLine,
+        expiresLabel,
+      );
+      t.eq(
+        'settings-link JSON expires_unix is about ten minutes away',
+        expiresUnix > parseNow + 590 && expiresUnix <= parseNow + 602,
+        true,
+        String(expiresUnix),
       );
 
       const linkFile = linkFileForUnit(configDir, unit);
@@ -209,7 +216,7 @@ export const feature = {
       const oldOrigin = origin;
       const oldCookie = afterLock.cookie;
       const oldHash = recordFile.fields.hash;
-      const relinked = runCli(binary, ['settings-link', unit], { MIRADOR_CONFIG_DIR: configDir });
+      const relinked = runCli(binary, ['settings-link', unit, '--json'], { MIRADOR_CONFIG_DIR: configDir });
       t.eq('second settings-link exits 0', relinked.status, 0);
       const newLink = parseLinkOutput(relinked.stdout).link;
       const newUrl = new URL(newLink);
@@ -244,7 +251,7 @@ export const feature = {
         configDir,
         noSettings: true,
       });
-      const otherLinkRun = runCli(binary, ['settings-link', 'other-unit'], { MIRADOR_CONFIG_DIR: configDir });
+      const otherLinkRun = runCli(binary, ['settings-link', 'other-unit', '--json'], { MIRADOR_CONFIG_DIR: configDir });
       t.eq('settings-link for the second unit exits 0', otherLinkRun.status, 0);
       const otherLink = parseLinkOutput(otherLinkRun.stdout).link;
       const otherUrl = new URL(otherLink);
@@ -270,7 +277,7 @@ export const feature = {
 
       // --- browser opens the standalone settings page ---
       const browserLink = parseLinkOutput(
-        runCli(binary, ['settings-link', unit], { MIRADOR_CONFIG_DIR: configDir }).stdout,
+        runCli(binary, ['settings-link', unit, '--json'], { MIRADOR_CONFIG_DIR: configDir }).stdout,
       ).link;
       const browserOrigin = new URL(browserLink).origin;
       await ctx.withPage(async (page) => {
@@ -307,7 +314,7 @@ export const feature = {
       server = null;
       const recordsGone = await waitFor(async () => (await readRecords(configDir)).length === 0, { timeout: 5000 });
       t.eq('stopping the main process clears runtime records', recordsGone !== null, true);
-      const afterStopLinkRun = runCli(binary, ['settings-link', unit], { MIRADOR_CONFIG_DIR: configDir });
+      const afterStopLinkRun = runCli(binary, ['settings-link', unit, '--json'], { MIRADOR_CONFIG_DIR: configDir });
       t.eq('settings-link works for the stopped unit after main exit', afterStopLinkRun.status, 0, afterStopLinkRun.stderr);
       const afterStopLink = parseLinkOutput(afterStopLinkRun.stdout).link;
       const afterStopOrigin = new URL(afterStopLink).origin;
@@ -350,6 +357,15 @@ export const feature = {
       t.includes('refresh after manual start keeps the saved root copy row', resumedPage.text, 'data-copy-config="#settings-running-root"');
       const resumedRestartCode = /name="restart_code" value="([^"]*)"/.exec(resumedPage.text)?.[1] || '';
       t.eq('refreshed page targets the currently live code', resumedRestartCode, restartedRecord.code);
+      // The settings origin published while the unit was stopped becomes
+      // visible in instances as soon as the main instance exists; no new link
+      // or restart is needed.
+      const resumedRows = JSON.parse(runCli(binary, ['instances', '--json'], { MIRADOR_CONFIG_DIR: configDir }).stdout);
+      const resumedRow = resumedRows.find((row) => row.unit === unit);
+      t.eq('instances reports the stopped-state settings origin after manual start', resumedRow?.settings_started, true);
+      t.eq('instances settings_origin matches the running settings process', resumedRow?.settings_origin, afterStopOrigin);
+      t.eq('instances settings_port matches the running settings process', resumedRow?.settings_port, Number(new URL(afterStopOrigin).port));
+      t.eq('instances row carries the new live code', resumedRow?.code, restartedRecord.code);
 
       // Stale 保存并重启 from the pre-stop running page: the config is saved,
       // no restart request is written for the newly started instance, and the
@@ -358,7 +374,7 @@ export const feature = {
       t.eq('stale save-and-restart redirects after saving', staleReply.status, 303, staleReply.text);
       t.includes('stale save-and-restart saves the config', await readFile(join(configDir, 'instances', unit, 'settings.toml'), 'utf8'), 'max_preview = "35M"');
       t.eq('stale save-and-restart leaves the new instance running with its own code', (await readUnitRecord(configDir, unit))?.code, restartedRecord.code);
-      t.eq('stale save-and-restart writes no restart request for the new instance', existsSync(join(configDir, 'run', `${restartedRecord.code}.restart.toml`)), false);
+      t.eq('stale save-and-restart writes no restart request for the new instance', existsSync(restartRequestPath(configDir, restartedRecord.code)), false);
       t.eq('new instance still serves after the stale restart submit', (await fetch(`http://127.0.0.1:${startedPort}/`)).status, 200);
       const staleSettingsGone = await waitFor(async () => !existsSync(settingsProcessLockPath(configDir, settingsUnitKey(unit))), { timeout: 5000 });
       t.eq('stale save-and-restart ends the old settings page as usual', staleSettingsGone !== null, true);
@@ -382,7 +398,7 @@ export const feature = {
         { configDir: tlsConfig },
       );
       tlsChildren.push(tlsServer.child);
-      const tlsLinkRun = runCli(binary, ['settings-link', tlsUnit], { MIRADOR_CONFIG_DIR: tlsConfig });
+      const tlsLinkRun = runCli(binary, ['settings-link', tlsUnit, '--json'], { MIRADOR_CONFIG_DIR: tlsConfig });
       t.eq('settings-link works for a TLS unit', tlsLinkRun.status, 0);
       const tlsLink = parseLinkOutput(tlsLinkRun.stdout).link;
       t.eq('TLS unit settings link stays loopback HTTP', tlsLink.startsWith('http://127.0.0.1:'), true, tlsLink);
@@ -420,7 +436,7 @@ export const feature = {
       try {
         const lanIPv4s = nonLoopbackIPv4s();
         t.eq('test host has a non-loopback IPv4 for settings-link', lanIPv4s.length > 0, true, JSON.stringify(lanIPv4s));
-        const lanRun = runCli(binary, ['settings-link', lanUnit, '--host', '0.0.0.0'], { MIRADOR_CONFIG_DIR: lanConfig });
+        const lanRun = runCli(binary, ['settings-link', lanUnit, '--host', '0.0.0.0', '--json'], { MIRADOR_CONFIG_DIR: lanConfig });
         t.eq('settings-link --host 0.0.0.0 exits 0', lanRun.status, 0, lanRun.stderr);
         const lan = parseLinkOutput(lanRun.stdout);
         const lanUrl = new URL(lan.link);
@@ -459,7 +475,7 @@ export const feature = {
         t.eq('LAN settings page does not serve root files', await statusOnly(`${lanUrl.origin}/hello.md`), 404);
 
         const pinned = lanIPv4s[0];
-        const pinnedRun = runCli(binary, ['settings-link', lanUnit, '--host', pinned], { MIRADOR_CONFIG_DIR: lanConfig });
+        const pinnedRun = runCli(binary, ['settings-link', lanUnit, '--host', pinned, '--json'], { MIRADOR_CONFIG_DIR: lanConfig });
         t.eq('settings-link accepts a specific local IPv4', pinnedRun.status, 0, pinnedRun.stderr);
         const pinnedUrl = new URL(parseLinkOutput(pinnedRun.stdout).link);
         t.eq('specific IPv4 is printed as-is', [pinnedUrl.hostname, pinnedUrl.protocol], [pinned, 'http:']);
@@ -492,7 +508,7 @@ export const feature = {
         await writeFile(fakeSettingsLock, '');
         const holder = await holdFlock(fakeSettingsLock);
         try {
-          const blockedLink = spawnCli(binary, ['settings-link', 'blocked'], { configDir: blockedConfig });
+          const blockedLink = spawnCli(binary, ['settings-link', 'blocked', '--json'], { configDir: blockedConfig });
           let exited = null;
           blockedLink.child.once('exit', (code, signal) => {
             exited = { code, signal };
@@ -543,7 +559,7 @@ export const feature = {
       const errorLegacyText = `root = ${JSON.stringify(ctx.fixtureRoot)}\n`;
       await writeFile(join(errorUnitDir, 'settings.toml'), errorLegacyText);
       const errorKey = settingsUnitKey(errorUnit);
-      const errorLink = runCli(binary, ['settings-link', errorUnit], { MIRADOR_CONFIG_DIR: errorConfig });
+      const errorLink = runCli(binary, ['settings-link', errorUnit, '--json'], { MIRADOR_CONFIG_DIR: errorConfig });
       t.eq('settings-link fails when the stopped config is invalid', errorLink.status, 1);
       t.includes(
         'stopped config ERROR text is surfaced by settings-link',

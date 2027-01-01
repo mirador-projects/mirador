@@ -42,22 +42,25 @@ section "rust fmt"
 cargo fmt --all --check
 
 section "rust clippy"
-cargo clippy --all-targets --locked -- -D warnings
+cargo clippy --all-targets --locked --features test-support -- -D warnings
 
 section "rust tests"
-cargo test --locked
+cargo test --locked --features test-support
 
 section "feature traceability"
 node tests/check-feature-map.mjs
 
+section "doc consistency"
+node tests/check-doc-consistency.mjs
+
 section "source contracts"
 node tests/check-source-contracts.mjs
 
+section "architecture rules"
+node tests/check-architecture.mjs
+
 section "test harness selftest"
 node tests/support/harness-selftest.mjs
-
-section "graph guard tests"
-node --test tools/graph/arch-guard/test/*.test.mjs
 
 section "arch-index selftest"
 node tools/graph/arch-index/selftest.mjs

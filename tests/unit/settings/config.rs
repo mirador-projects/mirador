@@ -40,6 +40,8 @@
 use std::path::{Path, PathBuf};
 
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+const MISSING_REVISION: &str = "missing";
+const UNREADABLE_REVISION: &str = "unreadable";
 
 fn sha256_bytes(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};

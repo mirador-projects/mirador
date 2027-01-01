@@ -147,16 +147,18 @@ export const set04 = {
       const lockClean = cleanUrl(lockOrigin);
       const lockCookie = (await openSettingsLink(lockLink)).cookie;
       const lockPing = async () => (await fetchText(`${lockClean}&ping=1`, { headers: { cookie: lockCookie } })).status;
-      // Send the lock immediately after the exchange: the 150 ms throttle is
-      // measured from the session's last page GET, so an extra ping round trip
-      // must not delay this POST. The ping below both proves the session is
-      // still valid and that `ping` did not refresh `last_seen`.
-      t.eq('immediate lock after page load is throttled', (await lock(lockCookie, lockOrigin)).status, 204);
+      // Every lock schedules removal after ~300 ms; a page GET during that
+      // delay advances last_seen and cancels the pending removal. Send the
+      // lock immediately after the exchange, then load the page inside the
+      // delay window: the session must survive even after the window passes.
+      t.eq('immediate lock is accepted', (await lock(lockCookie, lockOrigin)).status, 204);
+      const touched = await fetchText(lockClean, { headers: { cookie: lockCookie } });
+      t.eq('page GET during the lock delay answers 200', touched.status, 200);
       await sleepFor(420);
-      t.eq('throttled lock did not remove the session', await lockPing(), 200);
+      t.eq('page GET during the lock delay cancels pending removal', await lockPing(), 200);
       t.eq('idle lock is accepted', (await lock(lockCookie, lockOrigin)).status, 204);
       const removed = await waitUntil(async () => (await lockPing()) === 404, { timeout: 2500 });
-      t.eq('accepted lock removes the session after the delay', removed, true);
+      t.eq('accepted lock removes the session after the delay when no page GET follows', removed, true);
       t.eq('locked session cannot open the page again', (await fetchText(lockClean, { headers: { cookie: lockCookie } })).status, 404);
 
       // --- browser: pagehide/sendBeacon, reload, bfcache, timer, keepUnlocked ---

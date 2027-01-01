@@ -5,15 +5,15 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use clap::CommandFactory;
-use mirador::cli::RootCli;
-use mirador::instance::{RuntimeRecord, cleanup_stale_runtime, run_dir};
-use mirador::instances_cli::{OutputOptions, render_instances};
-use mirador::roots::{
+use mirador::test_support::cli::RootCli;
+use mirador::test_support::instance::{RuntimeRecord, cleanup_stale_runtime, run_dir};
+use mirador::test_support::instances_cli::{OutputOptions, render_instances};
+use mirador::test_support::roots::{
     CliRootError, DEFAULT_ROOT_NAME, MAX_ROOT_NAME_CHARS, RESERVED_ROOT_NAMES, RootEntry, RootMap,
     RootName, RootNameError, RootPathError, RootSet, RootSetError, RootValueKind, default_root_set,
     parse_root_value, resolve_root_path, roots_from_cli_values,
 };
-use mirador::settings::{
+use mirador::test_support::settings::{
     EffectiveSettings, StoredSettings, apply_stored, effective_from_stored, explicit_flags,
     load_stored_checked, load_stored_from, resolve_run_roots, root_set_from_map, save_stored_to,
 };
@@ -1002,7 +1002,7 @@ fn resolve_run_roots_prefers_explicit_then_stored_then_cwd() {
     // Stored `[roots]` are used in order when no `--root` is passed, and
     // `apply_stored` never copies them into `--root`.
     let mut cli = parse_cli(&[]);
-    apply_stored(&mut cli, &multi_stored, &no_explicit);
+    apply_stored(&mut cli, &multi_stored, &no_explicit).unwrap();
     assert!(cli.root.is_empty());
     assert_eq!(cli.host, "0.0.0.0");
     let roots = resolve_run_roots(&cli, &multi_stored, &no_explicit).unwrap();

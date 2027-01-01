@@ -1,7 +1,7 @@
 use super::support::*;
 
 use axum::http::StatusCode;
-use mirador::server::app;
+use mirador::test_support::server::app;
 
 #[tokio::test]
 async fn resolve_path_normalizes_and_rejects_escapes() {

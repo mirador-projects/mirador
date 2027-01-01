@@ -57,9 +57,9 @@ integration: tests/integration/browse/directory.mjs
 - 夹具：[`tests/fixtures/browse/directory/BRW-06/README.md`](../../../../tests/fixtures/browse/directory/BRW-06/README.md)（元字符文件名、真实 `search`/`_nav`/`_assets` 优先文件在临时副本生成）。
 - 单元测试：`tests/unit_browse.rs::directory::brw_06_routes_mime_downloads`，覆盖重定向/穿越/尾斜杠、raw/download/view/标记、MIME 与嗅探、媒体原字节、HEAD、Disposition 净化、真实文件优先、方法错误与 `--max-preview`。
 - 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-06`（`browser:false`），真实二进制 HTTP 验证路由、Disposition、MIME、HEAD 与 `--max-preview`。
-- 实现入口：[`src/server/routing.rs`](../../../../src/server/routing.rs)（`handle_inner`）、[`src/server/file_service.rs`](../../../../src/server/file_service.rs)（`handle_file`、`serve_by_kind`）、[`src/server/paths.rs`](../../../../src/server/paths.rs)（`resolve_path`）、[`src/server/mime.rs`](../../../../src/server/mime.rs)（`classify`、`raw_mime`、`content_disposition`）、[`src/server/content.rs`](../../../../src/server/content.rs)（`serve_file`、`serve_raw`、`stream_file`）、[`src/server/page.rs`](../../../../src/server/page.rs)（`error_page`）。
+- 实现入口：[`src/http/routing.rs`](../../../../src/http/routing.rs)（`handle_inner`）、[`src/http/file_service.rs`](../../../../src/http/file_service.rs)（`handle_file`、`serve_by_kind`）、[`src/http/paths.rs`](../../../../src/http/paths.rs)（`resolve_path`）、[`src/http/mime.rs`](../../../../src/http/mime.rs)（`classify`、`raw_mime`、`content_disposition`）、[`src/http/content.rs`](../../../../src/http/content.rs)（`serve_file`、`serve_raw`、`stream_file`）、[`src/http/page/mod.rs`](../../../../src/http/page/mod.rs)（`error_page`）。
 
-## 已知边界
+## 行为边界
 
 - Unix 允许文件名包含反斜杠，但路由在解码阶段把任何 `\` 视为非法路径并返回 400，因此这类文件无法经 URL 访问；`content_disposition` 内对反斜杠的净化在该场景下观察不到。
 - 子资源判定依赖请求头；普通 Node `fetch` 发送 `Sec-Fetch-Mode: cors`，会被当作子资源。集成与调用方若需要“导航”语义必须显式带文档头（如 `fetchText`）。

@@ -1,30 +1,43 @@
 // Test-facing runtime/settings process protocol contract.
 //
-// Single place for the private runtime record layout, the Chinese
-// `settings-link` stdout protocol and the stop/lock/restart/ready path naming
-// used by feature integration tests.
+// Single place for the runtime/settings process protocols and path naming used
+// by feature integration tests: the public `mirador instances --json` row
+// schema, the `mirador settings-link --json` machine protocol, and the
+// stop/lock/restart/ready path naming.
 //
-// Normal runtime discovery goes through `mirador instances --json`
-// (`readInstancesJson`): it exposes unit, roots, main_origin, settings_origin,
-// settings_started and config_dir. The TOML record parser is retained only for
-// fields that `instances --json` does not expose (pid, code/profile,
-// config_id, settings_path and raw-record assertions such as the absence of
-// `html_port`); all record parsing and path naming stays in this module.
+// Runtime discovery, refresh and scenario assertions read the public
+// `mirador instances --json` rows (`readInstancesJson`): unit/code/profile/
+// pid/started_unix/version, main_origin/main_port, settings_origin/
+// settings_port/settings_started/settings_link_command, config_dir/config_id/
+// settings_path/lock_path, default_root/root/roots. Tests never parse the
+// private `run/<code>.toml` record. The generic flat TOML/root helpers remain
+// only for the user-facing `settings.toml` and `settings-link.toml` documents;
+// `settings-link --json` is the only link protocol consumed by tests and the
+// harness.
 //
 // Protocol mismatches throw `RuntimeProtocolError` with an explicit message so
 // a layout or copy change surfaces as a contract failure instead of a generic
 // startup timeout.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
-import { readFile, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { REPO } from './harness/common.mjs';
 
 export const GLOBAL_SETTINGS_CODE = 'global-settings';
 export const RUNTIME_RUN_DIR = 'run';
 export const RUNTIME_LOCK_DIR = 'locks';
-export const SETTINGS_LINK_LABEL = '设置页链接：';
-export const SETTINGS_EXPIRY_LABEL = '有效期至：';
+
+/** Resolve the built mirador binary for helpers that do not receive one. */
+export function defaultBinary() {
+  if (process.env.MIRADOR_BIN) return process.env.MIRADOR_BIN;
+  const exe = process.platform === 'win32' ? '.exe' : '';
+  for (const profile of ['release', 'debug']) {
+    const candidate = join(REPO, 'target', profile, `mirador${exe}`);
+    if (existsSync(candidate)) return candidate;
+  }
+  throw new Error('mirador binary not found (build target/release/mirador or set MIRADOR_BIN)');
+}
 
 export class RuntimeProtocolError extends Error {
   constructor(message) {
@@ -34,7 +47,7 @@ export class RuntimeProtocolError extends Error {
 }
 
 // ---------------------------------------------------------------------------
-// Paths (mirror `src/instance.rs` / `src/server/settings_ui/process.rs`)
+// Paths (mirror `src/runtime/instance.rs` / `src/http/settings_ui/process.rs`)
 // ---------------------------------------------------------------------------
 
 export function runtimeDir(configDir) {
@@ -101,7 +114,7 @@ export function restartRequestPath(configDir, code) {
 }
 
 // ---------------------------------------------------------------------------
-// TOML parsing (private runtime record fields not exposed by instances --json)
+// Flat TOML parsing (`settings.toml` / `settings-link.toml` fields)
 // ---------------------------------------------------------------------------
 
 export function parseTomlValue(raw) {
@@ -138,85 +151,6 @@ export function parseTomlFlat(text) {
   return out;
 }
 
-/**
- * Parse top-level runtime scalars plus the `[[roots]]` array of tables.
- *
- * These fields are intentionally a boundary: `mirador instances --json` has no
- * pid/code/profile/config_id/settings_path. Scenarios that assert restart
- * codes, pid correlation or the absence of old fields still read this record.
- */
-export function parseRuntimeToml(text) {
-  const record = {};
-  const roots = [];
-  let currentRoot = null;
-  let inNestedTable = false;
-  for (const rawLine of String(text).split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    if (line === '[[roots]]') {
-      currentRoot = {};
-      roots.push(currentRoot);
-      inNestedTable = false;
-      continue;
-    }
-    if (line.startsWith('[')) {
-      currentRoot = null;
-      inNestedTable = true;
-      continue;
-    }
-    const match = /^([a-z_]+)\s*=\s*(.*)$/.exec(line);
-    if (!match) continue;
-    if (currentRoot) {
-      currentRoot[match[1]] = parseTomlValue(match[2]);
-    } else if (!inNestedTable) {
-      record[match[1]] = parseTomlValue(match[2]);
-    }
-  }
-  if (roots.length > 0) {
-    record.roots = roots;
-    record.root = roots.length === 1 ? roots[0].path : null;
-  }
-  return record;
-}
-
-export async function readRuntimeTomlRecords(configDir) {
-  const dir = runtimeDir(configDir);
-  let names;
-  try {
-    names = await readdir(dir);
-  } catch {
-    return [];
-  }
-  const records = [];
-  for (const name of names) {
-    if (!name.endsWith('.toml')) continue;
-    try {
-      const text = await readFile(join(dir, name), 'utf8');
-      const record = parseRuntimeToml(text);
-      if (record.code) records.push(record);
-    } catch { /* raced with cleanup */ }
-  }
-  return records;
-}
-
-export function readRuntimeTomlRecordsSync(configDir) {
-  const dir = runtimeDir(configDir);
-  let names = [];
-  try {
-    names = readdirSync(dir).filter((name) => name.endsWith('.toml') && !name.endsWith('.link.toml'));
-  } catch {
-    names = [];
-  }
-  const records = [];
-  for (const name of names) {
-    try {
-      const record = parseRuntimeToml(readFileSync(join(dir, name), 'utf8'));
-      if (record.code) records.push(record);
-    } catch { /* ignore stale */ }
-  }
-  return records;
-}
-
 function isHttpUrl(value) {
   if (typeof value !== 'string' || !value) return false;
   try {
@@ -227,40 +161,41 @@ function isHttpUrl(value) {
   }
 }
 
-/** Validate the private record fields the harness needs for identity/correlation. */
-export function assertRuntimeRecord(record, { source = 'runtime record' } = {}) {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) {
-    throw new RuntimeProtocolError(`${source} protocol mismatch: expected a TOML table object`);
-  }
-  const invalid = [];
-  if (typeof record.code !== 'string' || !record.code) invalid.push('code');
-  if (!Number.isInteger(record.pid)) invalid.push('pid');
-  if (!Number.isInteger(record.main_port) || record.main_port < 0 || record.main_port > 65535) {
-    invalid.push('main_port');
-  }
-  if (!isHttpUrl(record.main_origin)) invalid.push('main_origin');
-  if (typeof record.config_dir !== 'string' || !record.config_dir) invalid.push('config_dir');
-  if (invalid.length > 0) {
-    throw new RuntimeProtocolError(`${source} protocol mismatch: missing/invalid ${invalid.join(', ')}`);
-  }
-  return record;
-}
-
 // ---------------------------------------------------------------------------
 // `mirador instances --json`
 // ---------------------------------------------------------------------------
 
-/** Validate one JSON row from `mirador instances --json`. */
+/** Validate one JSON row from `mirador instances --json`.
+ *
+ * The row is the public runtime-record protocol used by the harness: identity
+ * (unit/code/profile/pid), paths (config/settings/lock), roots, origins and
+ * settings-process state are all stable fields, so no test needs the private
+ * `run/<code>.toml` file.
+ */
 export function assertInstanceRow(row, { source = 'mirador instances --json' } = {}) {
   if (!row || typeof row !== 'object' || Array.isArray(row)) {
     throw new RuntimeProtocolError(`${source} protocol mismatch: entry is not an object`);
   }
   const invalid = [];
-  if (typeof row.unit !== 'string' || !row.unit) invalid.push('unit');
+  const nonEmptyString = (value) => typeof value === 'string' && value.length > 0;
+  const nullableString = (value) => typeof value === 'string' || value === null;
+  if (!nonEmptyString(row.unit)) invalid.push('unit');
+  if (!nonEmptyString(row.code)) invalid.push('code');
+  if (!nullableString(row.profile)) invalid.push('profile');
+  if (!Number.isInteger(row.pid) || row.pid <= 0) invalid.push('pid');
+  if (!Number.isInteger(row.started_unix) || row.started_unix < 0) invalid.push('started_unix');
+  if (typeof row.version !== 'string') invalid.push('version');
   if (!isHttpUrl(row.main_origin)) invalid.push('main_origin');
+  if (!Number.isInteger(row.main_port) || row.main_port < 0 || row.main_port > 65535) invalid.push('main_port');
   if (typeof row.settings_origin !== 'string') invalid.push('settings_origin');
+  if (row.settings_port !== null && (!Number.isInteger(row.settings_port) || row.settings_port < 0 || row.settings_port > 65535)) invalid.push('settings_port');
   if (typeof row.settings_started !== 'boolean') invalid.push('settings_started');
+  if (typeof row.settings_link_command !== 'string') invalid.push('settings_link_command');
   if (typeof row.config_dir !== 'string') invalid.push('config_dir');
+  if (!nullableString(row.config_id)) invalid.push('config_id');
+  if (!nullableString(row.settings_path)) invalid.push('settings_path');
+  if (!nonEmptyString(row.lock_path)) invalid.push('lock_path');
+  if (!nullableString(row.default_root)) invalid.push('default_root');
   if (typeof row.root !== 'string' && row.root !== null) invalid.push('root');
   if (
     !Array.isArray(row.roots)
@@ -272,6 +207,33 @@ export function assertInstanceRow(row, { source = 'mirador instances --json' } =
     throw new RuntimeProtocolError(`${source} protocol mismatch: missing/invalid ${invalid.join(', ')}`);
   }
   return row;
+}
+
+/** Convert one validated `instances --json` row into the runtime-record shape
+ * used by harness discovery and runtime scenarios. */
+export function instanceRowToRecord(row) {
+  assertInstanceRow(row, { source: 'mirador instances --json' });
+  return {
+    code: row.code,
+    profile: row.profile,
+    pid: row.pid,
+    started_unix: row.started_unix,
+    version: row.version,
+    roots: row.roots,
+    root: row.root,
+    default_root: row.default_root,
+    config_id: row.config_id,
+    config_dir: row.config_dir,
+    settings_path: row.settings_path,
+    lock_path: row.lock_path,
+    main_origin: row.main_origin,
+    main_port: row.main_port,
+    settings_origin: row.settings_origin,
+    settings_port: row.settings_port,
+    settings_started: row.settings_started,
+    settings_link_command: row.settings_link_command,
+    unit: row.unit,
+  };
 }
 
 export function parseInstancesJsonOutput(stdout, { command = 'mirador instances --json' } = {}) {
@@ -290,7 +252,7 @@ export function parseInstancesJsonOutput(stdout, { command = 'mirador instances 
 }
 
 /** Run `mirador instances --json` for one config dir (synchronous by design). */
-export function readInstancesJson({ binary, configDir, env = {}, timeoutMs = 10000 } = {}) {
+export function readInstancesJson({ binary = defaultBinary(), configDir, env = {}, timeoutMs = 10000 } = {}) {
   const result = spawnSync(binary, ['instances', '--json'], {
     env: { ...process.env, MIRADOR_CONFIG_DIR: configDir, ...env },
     encoding: 'utf8',
@@ -307,8 +269,8 @@ export function readInstancesJson({ binary, configDir, env = {}, timeoutMs = 100
 }
 
 /**
- * Best-effort variant for refresh paths where a transient CLI failure should
- * fall back to the TOML record, while a protocol mismatch must stay loud.
+ * Best-effort variant for refresh paths where a transient CLI failure returns
+ * no rows, while a protocol mismatch must stay loud.
  */
 export function tryReadInstancesJson(options) {
   try {
@@ -332,47 +294,50 @@ export function instanceRowPort(row) {
 }
 
 // ---------------------------------------------------------------------------
-// `mirador settings-link` stdout protocol
+// `mirador settings-link --json` protocol
 // ---------------------------------------------------------------------------
 
 /**
- * Extract the link from `mirador settings-link` output. The CLI has no
- * `--json` yet, so the Chinese protocol line is parsed only here; a missing or
- * malformed line is a RuntimeProtocolError naming the command.
+ * Parse and validate `mirador settings-link --json` output. Tests and the
+ * harness use this machine protocol; there is no parser for the human TTY
+ * output, and every test/harness call site passes `--json`.
  */
-export function parseSettingsLinkOutput(stdout, { command = 'mirador settings-link' } = {}) {
-  const text = String(stdout ?? '');
-  const match = new RegExp(`${SETTINGS_LINK_LABEL}(\\S+)`).exec(text);
-  if (!match) {
-    throw new RuntimeProtocolError(
-      `${command} output protocol mismatch: expected "${SETTINGS_LINK_LABEL}<url>" in stdout, got ${JSON.stringify(text)}`,
-    );
-  }
-  let url;
+export function parseSettingsLinkJson(stdout, { command = 'mirador settings-link --json' } = {}) {
+  let value;
   try {
-    url = new URL(match[1]);
+    value = JSON.parse(String(stdout ?? ''));
   } catch (error) {
     throw new RuntimeProtocolError(
-      `${command} output protocol mismatch: invalid link ${JSON.stringify(match[1])} (${error.message})`,
+      `${command} protocol mismatch: invalid JSON (${error.message}): ${JSON.stringify(String(stdout ?? '').slice(0, 500))}`,
     );
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new RuntimeProtocolError(`${command} protocol mismatch: expected a JSON object`);
+  }
+  const invalid = [];
+  if (!isHttpUrl(value.link)) invalid.push('link');
+  if (!isHttpUrl(value.origin)) invalid.push('origin');
+  if (!Number.isInteger(value.expires_unix) || value.expires_unix <= 0) invalid.push('expires_unix');
+  if (typeof value.expires_label !== 'string' || !value.expires_label) invalid.push('expires_label');
+  if (invalid.length > 0) {
+    throw new RuntimeProtocolError(`${command} protocol mismatch: missing/invalid ${invalid.join(', ')}`);
+  }
+  const url = new URL(value.link);
+  if (url.origin !== value.origin) {
     throw new RuntimeProtocolError(
-      `${command} output protocol mismatch: link must be http(s), got ${JSON.stringify(match[1])}`,
+      `${command} protocol mismatch: origin ${JSON.stringify(value.origin)} does not match link origin ${JSON.stringify(url.origin)}`,
     );
   }
-  const expiry = new RegExp(`${SETTINGS_EXPIRY_LABEL}(.+)`).exec(text);
   return {
-    link: match[1],
+    link: value.link,
     url,
-    origin: url.origin,
-    expiryLine: expiry ? expiry[1].trim() : '',
+    origin: value.origin,
+    expiresUnix: value.expires_unix,
+    expiresLabel: value.expires_label,
   };
 }
 
-// Ordered [[roots]] / [roots] and array-of-table section parsers used by both
-// the runtime harness and scenarios asserting persisted records/settings.
-/** Parse ordered roots from either `[roots]` (settings) or `[[roots]]` (runtime records). */
+/** Parse ordered roots from the `[roots]` table in `settings.toml`. */
 export function parseRootBlocks(text) {
   const roots = [];
   let mode = null;
@@ -408,33 +373,4 @@ export function parseRootBlocks(text) {
     }
   }
   return roots;
-}
-
-/** Parse an array-of-tables section such as `[[effective.roots]]` in order. */
-export function parseArrayTableSection(text, section) {
-  const entries = [];
-  let current = null;
-  for (const rawLine of String(text).split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const arrayHeader = /^\[\[([^\[\]]+)\]\]$/.exec(line);
-    if (arrayHeader) {
-      if (arrayHeader[1] === section) {
-        current = {};
-        entries.push(current);
-      } else {
-        current = null;
-      }
-      continue;
-    }
-    if (/^\[[^\[\]]+\]$/.test(line)) {
-      current = null;
-      continue;
-    }
-    if (current) {
-      const match = /^([A-Za-z0-9_-]+)\s*=\s*(.*)$/.exec(line);
-      if (match) current[match[1]] = parseTomlValue(match[2].trim());
-    }
-  }
-  return entries;
 }

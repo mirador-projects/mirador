@@ -3,21 +3,27 @@
  * legacy page-loading overlay.
  *
  * Both paths inspect the same server-rendered markers (`data-loading`,
- * `data-loading-scene`, `data-no-loading`, `data-zip`, `target`/`formtarget`)
- * and the same same-origin rules, but do different things once a navigation
- * is accepted: the app shell intercepts and routes it in-app (`router`
- * mode), while the legacy overlay only schedules loading feedback and lets the
- * browser navigate (`overlay` mode). The mode parameter keeps the intentional
- * exclusion differences explicit:
+ * `data-loading-scene`, `data-no-loading`, `data-zip`, `target`/`formtarget`,
+ * `rel`) and the same same-origin rules, but do different things once a
+ * navigation is accepted: the app shell intercepts and routes it in-app
+ * (`router` mode), while the legacy overlay only schedules loading feedback
+ * and lets the browser navigate (`overlay` mode). Only real top-level
+ * document navigations take part: iframe/frame/object/embed navigations are
+ * initiated by the browser and never pass through these anchor/form rules
+ * (the server's strict navigation rule serves them without the shell and
+ * without consuming the bypass cookie).
  *
- * - `router` excludes `/_assets/` and the internal query markers (`__mirador`,
- *   `download`, `prepare`, `token`) and is not gated on `data-loading*`;
- * - `overlay` accepts only explicitly marked links/forms and excludes the
- *   `download` query parameter (it does not know the router's internal URLs).
+ * Both modes exclude the same internal URL families (`/_assets/` and the
+ * internal query markers `__mirador`, `download`, `prepare`, `token`), the
+ * same-page URL, and links whose `rel` marks prefetch/prerender. `overlay`
+ * additionally keeps its explicit opt-in: only links/forms marked with
+ * `data-loading-scene` or a `data-loading` copy participate; `router` handles
+ * every eligible same-origin link and treats `data-loading="off|none"` as
+ * "use the scene copy".
  *
- * Form submissions follow the same opt-in/target/method/origin rules in both
- * modes, so `resolveFormIntent` needs no mode parameter; callers keep their
- * own post-accept action (preventDefault + route vs. schedule overlay).
+ * Form submissions follow the same target/method/origin/exclusion rules in
+ * both modes, so `resolveFormIntent` needs no mode parameter; callers keep
+ * their own post-accept action (preventDefault + route vs. schedule overlay).
  */
 import {
   isLoadingScene,
@@ -29,6 +35,7 @@ import {
   INTERNAL_QUERY_MARKERS,
   isAssetPath,
 } from "./asset-url";
+import { DATA_ATTRS } from '../contracts/dom';
 
 export type NavigationIntentMode = "router" | "overlay";
 
@@ -60,15 +67,22 @@ function allowsTarget(target: string | null | undefined): boolean {
   return !target || BROWSABLE_TARGETS.has(target);
 }
 
+/** `rel=prefetch`/`rel=prerender` links keep native browser handling. */
+function isPrefetchLink(anchor: HTMLAnchorElement): boolean {
+  const rel = anchor.getAttribute("rel") || "";
+  return rel.split(/\s+/).some((token) => {
+    const value = token.toLowerCase();
+    return value === "prefetch" || value === "prerender";
+  });
+}
+
 /**
- * Resolve an anchor href and apply the mode's same-origin exclusions. Both
- * modes require http(s) and exclude same-page/hash-only targets; only the
- * internal-URL exclusions differ.
+ * Resolve an anchor or form action URL and apply the shared same-origin
+ * exclusions: http(s) only, same origin, no `/_assets/`, no internal query
+ * markers (`__mirador`, `download`, `prepare`, `token`), and not the same
+ * page/hash-only target.
  */
-function resolveAnchorUrl(
-  rawHref: string,
-  mode: NavigationIntentMode,
-): URL | null {
+function resolveNavigationUrl(rawHref: string): URL | null {
   let url: URL;
   try {
     url = new URL(rawHref, location.href);
@@ -77,13 +91,10 @@ function resolveAnchorUrl(
   }
   if (url.origin !== location.origin) return null;
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-  if (mode === "router") {
-    if (isAssetPath(url.pathname)) return null;
-    if (INTERNAL_QUERY_MARKERS.some((key) => url.searchParams.has(key)))
-      return null;
-  } else if (url.searchParams.has(DOWNLOAD_QUERY)) {
+  if (isAssetPath(url.pathname)) return null;
+  if (url.searchParams.has(DOWNLOAD_QUERY)) return null;
+  if (INTERNAL_QUERY_MARKERS.some((key) => url.searchParams.has(key)))
     return null;
-  }
   if (url.pathname === location.pathname && url.search === location.search)
     return null;
   return url;
@@ -93,8 +104,8 @@ function resolveAnchorHint(
   anchor: HTMLAnchorElement,
   mode: NavigationIntentMode,
 ): { scene: LoadingScene; message?: string } | null {
-  const raw = anchor.getAttribute("data-loading");
-  const sceneRaw = anchor.getAttribute("data-loading-scene");
+  const raw = anchor.getAttribute(DATA_ATTRS.loading);
+  const sceneRaw = anchor.getAttribute(DATA_ATTRS.loadingScene);
   if (mode === "router") {
     // The router intercepts every eligible same-origin link on its own; an
     // explicit "off"/"none" copy simply falls back to the scene copy.
@@ -126,13 +137,14 @@ export function resolveAnchorIntent(
   if (!isPrimaryClick(event)) return null;
   if (
     anchor.hasAttribute("download") ||
-    anchor.hasAttribute("data-no-loading") ||
-    anchor.hasAttribute("data-zip")
+    anchor.hasAttribute(DATA_ATTRS.noLoading) ||
+    anchor.hasAttribute(DATA_ATTRS.zip)
   ) {
     return null;
   }
+  if (isPrefetchLink(anchor)) return null;
   if (!allowsTarget(anchor.getAttribute("target"))) return null;
-  const url = resolveAnchorUrl(anchor.href, mode);
+  const url = resolveNavigationUrl(anchor.href);
   if (!url) return null;
   const hint = resolveAnchorHint(anchor, mode);
   if (!hint) return null;
@@ -151,19 +163,19 @@ export function resolveFormIntent(
   submitter: HTMLElement | null,
 ): FormNavigationIntent | null {
   if (
-    form.hasAttribute("data-no-loading") ||
-    submitter?.hasAttribute("data-no-loading")
+    form.hasAttribute(DATA_ATTRS.noLoading) ||
+    submitter?.hasAttribute(DATA_ATTRS.noLoading)
   ) {
     return null;
   }
   const raw =
-    submitter?.getAttribute("data-loading") ??
-    form.getAttribute("data-loading") ??
+    submitter?.getAttribute(DATA_ATTRS.loading) ??
+    form.getAttribute(DATA_ATTRS.loading) ??
     "";
   if (raw === "off" || raw === "none") return null;
   const sceneRaw =
-    submitter?.getAttribute("data-loading-scene") ??
-    form.getAttribute("data-loading-scene");
+    submitter?.getAttribute(DATA_ATTRS.loadingScene) ??
+    form.getAttribute(DATA_ATTRS.loadingScene);
   const explicit = raw.trim();
   if (!isLoadingScene(sceneRaw) && !explicit) return null;
   const target =
@@ -186,6 +198,10 @@ export function resolveFormIntent(
     return null;
   }
   if (url.origin !== location.origin) return null;
+  if (isAssetPath(url.pathname)) return null;
+  if (url.searchParams.has(DOWNLOAD_QUERY)) return null;
+  if (INTERNAL_QUERY_MARKERS.some((key) => url.searchParams.has(key)))
+    return null;
   return {
     url,
     scene: resolveLoadingScene(sceneRaw),

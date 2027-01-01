@@ -99,7 +99,7 @@ export async function runSrc03(t, ctx) {
       t.eq('SRC-03 oversized chunked file is chunked and lightweight', [
         wrapTagOf(chunk.text).includes('source-chunked'),
         wrapTagOf(chunk.text).includes('data-source-lite="1"'),
-        /data-source-lines="601"/.test(chunk.text),
+        /data-source-lines="600"/.test(chunk.text),
         /data-chunk-lines="500"/.test(chunk.text),
         (chunk.text.match(/<section class="source-chunk"/g) || []).length,
         chunk.text.includes('lite chunk 0600'),
@@ -127,7 +127,7 @@ export async function runSrc03(t, ctx) {
       t.eq('SRC-03 Markdown under the limit is not lite', guide.text.includes('data-source-lite'), false);
 
       // HTML over the limit renders normally; its source page is lightweight and
-      // keeps the preview action.
+      // uses the unified copy + download actions (no preview in lightweight mode).
       const htmlDirect = await navFetch(`${server.url}/page.html`);
       const htmlDirectBytes = Buffer.from(await htmlDirect.arrayBuffer());
       t.eq('SRC-03 oversized HTML direct open is raw original bytes', [
@@ -136,13 +136,13 @@ export async function runSrc03(t, ctx) {
         htmlDirectBytes.equals(media['page.html']),
       ], [200, 'text/html', true]);
       const htmlSource = await fetchText(`${server.url}/page.html?raw=1`);
-      t.eq('SRC-03 oversized HTML source page is lightweight with preview', [
+      t.eq('SRC-03 oversized HTML source page is lightweight without a preview action', [
         htmlSource.text.includes('data-source-lite="1"'),
         htmlSource.text.includes('language-xml'),
         htmlSource.text.includes('id="L1"'),
         actionsOf(htmlSource.text),
-        /href="\/page\.html"[^>]*data-tip="预览"/.test(htmlSource.text),
-      ], [true, false, false, ['复制', '下载', '预览'], true]);
+        /data-tip="预览"/.test(htmlSource.text),
+      ], [true, false, false, ['复制', '下载'], false]);
 
       // Media ignores --max-preview: original bytes inline, attachment only on download.
       const mediaMime = { 'img.png': 'image/png', 'clip.mp4': 'video/', 'tone.wav': 'audio/' };

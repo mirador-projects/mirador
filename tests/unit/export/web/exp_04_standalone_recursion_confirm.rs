@@ -8,7 +8,7 @@
 use super::support::*;
 
 use axum::http::StatusCode;
-use mirador::server::app;
+use mirador::test_support::server::app;
 
 #[tokio::test]
 async fn fixture_exposes_recursion_targets_and_non_dir_html_sources() {

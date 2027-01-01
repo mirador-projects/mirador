@@ -5,6 +5,7 @@
  * inside the open dialog so the reader never loses the prompt context.
  */
 import type { IslandCleanup } from '../types';
+import { DATA_ATTRS, DOM_SELECTORS } from '../contracts/dom';
 
 type UnlockPayload = {
   status?: string;
@@ -65,16 +66,16 @@ function applyUnlockResult(result: UnlockPayload, ctx: UnlockContext): void {
 export function mountArchiveUnlock(): IslandCleanup {
   const dialog = document.getElementById('archive-unlock-dialog') as HTMLDialogElement | null;
   if (!dialog) return () => {};
-  const form = dialog.querySelector<HTMLFormElement>('#archive-unlock-form');
-  const input = dialog.querySelector<HTMLInputElement>('#archive-unlock-password');
-  const error = dialog.querySelector<HTMLElement>('#archive-unlock-error');
-  const layer = dialog.querySelector<HTMLElement>('#archive-unlock-layer');
-  const submit = dialog.querySelector<HTMLButtonElement>('#archive-unlock-submit');
-  const cancel = dialog.querySelector<HTMLAnchorElement>('#archive-unlock-cancel');
+  const form = dialog.querySelector<HTMLFormElement>(DOM_SELECTORS.archiveUnlockForm);
+  const input = dialog.querySelector<HTMLInputElement>(DOM_SELECTORS.archiveUnlockPassword);
+  const error = dialog.querySelector<HTMLElement>(DOM_SELECTORS.archiveUnlockError);
+  const layer = dialog.querySelector<HTMLElement>(DOM_SELECTORS.archiveUnlockLayer);
+  const submit = dialog.querySelector<HTMLButtonElement>(DOM_SELECTORS.archiveUnlockSubmit);
+  const cancel = dialog.querySelector<HTMLAnchorElement>(DOM_SELECTORS.archiveUnlockCancel);
   if (!form || !input || !error || !submit) return () => {};
 
-  const endpoint = dialog.dataset.archiveEndpoint || '/_archive?__mirador=archive';
-  const cancelHref = dialog.dataset.archiveCancel || '/';
+  const endpoint = dialog.getAttribute(DATA_ATTRS.archiveEndpoint) || '/_archive?__mirador=archive';
+  const cancelHref = dialog.getAttribute(DATA_ATTRS.archiveCancel) || '/';
   const idleLabel = submit.textContent || '解锁预览';
   let busy = false;
   let disposed = false;
@@ -136,8 +137,8 @@ export function mountArchiveUnlock(): IslandCleanup {
     }
     setBusy(true);
     const body = new URLSearchParams();
-    body.set('path', dialog.dataset.archivePath || '');
-    body.set('query', dialog.dataset.archiveQuery || '');
+    body.set('path', dialog.getAttribute(DATA_ATTRS.archivePath) || '');
+    body.set('query', dialog.getAttribute(DATA_ATTRS.archiveQuery) || '');
     body.set('password', input.value);
     void fetch(endpoint, {
       method: 'POST',

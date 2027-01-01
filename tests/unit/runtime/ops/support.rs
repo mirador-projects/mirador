@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::Parser;
-use mirador::cli::Cli;
-use mirador::instance::InstanceLocation;
-use mirador::roots::RootSet;
-use mirador::server::RuntimeSettings;
-use mirador::settings::EffectiveSettings;
+use mirador::test_support::cli::Cli;
+use mirador::test_support::instance::InstanceLocation;
+use mirador::test_support::roots::RootSet;
+use mirador::test_support::server::RuntimeSettings;
+use mirador::test_support::settings::EffectiveSettings;
 
 #[path = "../../../support/runtime_fixture.rs"]
 mod runtime_fixture;

@@ -159,7 +159,6 @@ export async function runMd04(t, ctx) {
 
     // Markdown export follows in-root links and is never disabled.
     const docPage = await fetchText(`${server.url}/doc.md`);
-    t.includes('MD-04 doc export enables link following', docPage.text, 'data-export-follow-links="1"');
     t.excludes('MD-04 doc export is never disabled', docPage.text, 'data-export-offline-disabled');
     const rawMdSource = await fetchText(`${server.url}/doc.md?raw=1`);
     t.includes('MD-04 raw=1 source page has line anchors', rawMdSource.text, 'id="L1"');

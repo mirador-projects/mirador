@@ -52,10 +52,13 @@ fn custom_scrollbar_track_thumb_and_fade_css() {
     for needle in [
         ".card-scrollbar { position: absolute; z-index: 4; width: 10px; opacity: 0; transition: opacity .12s ease; touch-action: none; }",
         ".card-scrollbar.is-scrolling, .card-scrollbar.is-dragging { opacity: 1; }",
-        ".card-scrollbar-thumb { position: absolute; left: 2px; width: 6px; min-height: 24px; border-radius: 999px; background: var(--border-strong); }",
+        ".card-scrollbar-thumb { position: absolute; left: 2px; width: 6px; min-height: 24px; border-radius: 999px; }",
+        ".card-scrollbar-thumb { background: var(--md-sys-color-outline-variant); }",
         ".card-scrollbar.is-dragging .card-scrollbar-thumb { background: var(--md-sys-color-outline); }",
         "body.has-card-scrollbar .content-card { scrollbar-width: none; } body.has-card-scrollbar .content-card::-webkit-scrollbar { width: 0; height: 0; }",
-        ".totop { position: fixed; right: 22px; bottom: 22px; width: 38px; height: 38px;",
+        ".totop { right: 22px; bottom: 22px; cursor: pointer; line-height: 1; }",
+        ".totop { position: fixed; width: 44px; height: 44px; }",
+        ".totop { border: 0; border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); box-shadow: var(--md-sys-elevation-2); }",
         "@media (hover: hover) { .card-scrollbar:hover { opacity: 1; } }",
     ] {
         assert!(css.contains(needle), "CSS missing {needle}");
@@ -73,7 +76,8 @@ fn back_to_top_and_toc_rail_rules() {
     assert!(css.contains(
         ".toc-top { flex: 0 0 auto; display: flex; align-items: center; justify-content: center;"
     ));
-    assert!(css.contains(".toc-island-list { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 10px 8px 8px; }"));
+    assert!(css.contains(".toc-island-list { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; overflow: auto; }"));
+    assert!(css.contains("@media screen and (min-width: 1280px) { .toc-island-list { padding: 10px 8px 8px; gap: 2px; } }"));
 }
 
 #[test]
@@ -107,7 +111,7 @@ fn print_and_component_boundaries_css() {
 
 #[test]
 fn old_search_tokens_are_absent_new_gs_runtime_is_bundled_and_find_runtime_is_kept() {
-    let js = String::from_utf8_lossy(mirador::assets::APP_JS);
+    let js = String::from_utf8_lossy(mirador::test_support::assets::APP_JS);
     for gone in [
         "search-pop",
         "search-open",

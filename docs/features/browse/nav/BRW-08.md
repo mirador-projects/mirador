@@ -12,7 +12,7 @@ integration: tests/integration/browse/nav.mjs
 外壳：全站导航固定内置（无插件开关），所有页面（含错误页）服务端输出 `#nav-toggle` 按钮（`aria-label="打开全站导航"`、`aria-expanded="false"`）、`#nav-panel` 空容器（`data-root="<根名>"`、`aria-hidden="true"`）与 `#nav-scrim`；`html` 初始为 `class="js"` 且**没有** `data-nav-open` 属性。`body[data-islands]` 在 `appearance nav …` 顺序中挂载 `nav`；`body[data-current-path]` 与 `data-current-dir` 提供当前路径（目录含自身，文件为文件路径）。CSS 契约：`.nav-panel` 默认 `display:none; position:fixed`，`html[data-nav-open="1"] .nav-panel` 才 `display:flex`；≤900px 时面板贴左成抽屉且 `data-nav-open=1` 时显示 `.nav-scrim`。导航为 fixed 浮层，打开不改变正文宽度。面包屑始终可用；无 JS 降级已移除。
 
 交互：
-- 点击 toggle 切换开合：打开时 `aria-hidden=false`、`aria-expanded=true`、`html[data-nav-open="1"]`，并在下一帧聚焦 `#nav-close`；再次点击 toggle 关闭并回焦 toggle。Esc 由共享层栈关闭并回焦 toggle；点击面板/触发按钮以外区域关闭，但**不**回焦 toggle（焦点留在被点元素或 body）；`#nav-close` 按钮关闭并回焦 toggle。
+- 点击 toggle 切换开合：打开时 `aria-hidden=false`、`aria-expanded=true`、`html[data-nav-open="1"]`，并在下一帧聚焦 `#nav-close`；再次点击 toggle 关闭并回焦 toggle。Esc 由共享层栈关闭并回焦 toggle；点击面板/触发按钮以外区域同样关闭并回焦 toggle（统一焦点策略：若外点已把焦点落到其他可交互控件，则保留该控件焦点）；`#nav-close` 按钮关闭并回焦 toggle。
 - 文件链接点击导航到该文件并关闭导航（`onNavigate=close`）；目录行只展开/收起（`aria-expanded`），不导航。媒体文件（节点始终带 `media`）在浏览器支持 `showModal` 时改为打开媒体查看器：关闭导航浮层、保持在当前页面与 URL，不触发文件导航；导航通过 `mirador:media-open` 事件把单条条目交给主站页面启动时挂载的全局媒体查看器（`.media-viewer-host` 单例，不在页面岛清单中；源码页、错误页同样可用，跨客户端路由保持同一实例）。导航打开的媒体查看器始终是单条播放列表（无上一项/下一项与计数）；`Esc` 关闭后焦点回到导航按钮。带 Ctrl/Cmd/Shift/Alt 的点击、中键/右键以及不支持 `showModal` 时不被拦截，保持原链接语义。
 - 挂载时在空闲回调（`requestIdleCallback`，无则 200ms 定时器）请求 `/_nav?__mirador=nav&active=<当前路径>`；即使未打开面板也会预取根 + 三层 + 当前脊柱（服务端预载数据，不改变展开状态）。打开时**所有目录默认收起**：不把当前路径祖先（文件取目录部分、目录含自身）加入展开集，也不自动展开当前文件所在目录。
 - children 缺失的目录在打开且无加载/错误状态时发起单层 `/_nav?...&dir=<path>`；同一目录的在途请求通过 `pendingRef` 合并（快速开/关/开只发一次）。根请求预取已含的 children 不重复请求。
@@ -29,7 +29,7 @@ integration: tests/integration/browse/nav.mjs
 | 默认收起 | 页面加载 | `aria-hidden=true`、`display:none`、toggle `aria-expanded=false` | 浏览器 |
 | 打开 | 真实点击 toggle | `data-nav-open=1`、焦点 `nav-close`、`position:fixed`、正文宽度不变 | 浏览器 |
 | Esc / toggle 关闭 | Esc、再次点 toggle | 关闭并回焦 toggle | 浏览器 |
-| 外点关闭 | 点击正文 | 关闭；焦点不在 toggle（当前边界） | 浏览器 |
+| 外点关闭 | 点击正文 / 移动端 scrim | 关闭并回焦 toggle；外点落在其他可交互控件时保留该控件焦点 | 浏览器 |
 | 空闲预取 | 文件页加载后不打开面板 | 发出带 `active` 的根请求 | 浏览器 |
 | 默认全收起 | 深层文件页/当前目录页 | 打开导航时所有目录收起（不展开祖先或当前目录自身）；当前文件在子目录中时初始不可见 | 浏览器 |
 | 手动展开当前目录 | 深层文件/当前目录 | 点击目录后展开；当前文件出现时 active；目录页需手动逐级展开 | 浏览器 |
@@ -56,11 +56,11 @@ integration: tests/integration/browse/nav.mjs
 - 夹具：[`tests/fixtures/browse/nav/BRW-08/README.md`](../../../../tests/fixtures/browse/nav/BRW-08/README.md)（空目录、40 文件目录与不可读目录在临时副本生成）。
 - 单元测试：`tests/unit_browse.rs::nav::brw_08_nav_shell_contract`，覆盖各页面类型的外壳/岛清单、根名与构建后的 CSS 状态契约。
 - 集成测试：`tests/integration/browse/nav.mjs` 的 `BRW-08`，真实 Chrome 验证开合/焦点/aria、空闲预取、默认全收起、手动展开在文档内保持（SPA 换页）、整页刷新重新收起、旧 localStorage 忽略、懒加载合并、hover/触摸、错误重试、partial、active 展开后滚入、媒体文件点击（全局查看器、单条、焦点与无岛错误）与移动抽屉；使用注入的 fetch 探针记录并控制 `/_nav` 请求；共享辅助 `tests/integration/_server-cancel.mjs` 另生成 2 万文件的真实目录树，在 `/_nav` 构建期间中止连接，验证服务端阻塞建树停止、取消日志与服务健康。
-- 实现入口：[`web/src/islands/nav.tsx`](../../../../web/src/islands/nav.tsx)（`NavApp`、`useNavData`、`useNavExpansion`、`TreeNode`、`mountNav`、媒体点击派发 `mirador:media-open`）、[`web/src/islands/media.tsx`](../../../../web/src/islands/media.tsx)（`mountMediaViewer` 全局单例、`MediaViewer`）、[`web/src/islands/media-hooks.ts`](../../../../web/src/islands/media-hooks.ts)（`MEDIA_OPEN_EVENT`、`useMediaOpeners`）、[`web/src/ui/layers.ts`](../../../../web/src/ui/layers.ts)、[`web/src/app.ts`](../../../../web/src/app.ts)（启动时挂载全局媒体查看器）、[`src/server/page.rs`](../../../../src/server/page.rs)（`page_islands`、`topbar_html`、`html_page`）、[`web/src/styles/shell.css`](../../../../web/src/styles/shell.css)。
+- 实现入口：[`web/src/islands/nav.tsx`](../../../../web/src/islands/nav.tsx)（`NavApp`、`useNavData`、`useNavExpansion`、`TreeNode`、`mountNav`、媒体点击派发 `mirador:media-open`）、[`web/src/islands/media.tsx`](../../../../web/src/islands/media.tsx)（`mountMediaViewer` 全局单例、`MediaViewer`）、[`web/src/islands/media-hooks.ts`](../../../../web/src/islands/media-hooks.ts)（`MEDIA_OPEN_EVENT`、`useMediaOpeners`）、[`web/src/ui/layers.ts`](../../../../web/src/ui/layers.ts)、[`web/src/app.ts`](../../../../web/src/app.ts)（启动时挂载全局媒体查看器）、[`src/http/page/mod.rs`](../../../../src/http/page/mod.rs)（`page_islands`、`topbar_html`、`html_page`）、[`web/src/styles/shell.css`](../../../../web/src/styles/shell.css)。
 
-## 已知边界
+## 行为边界
 
-- 点击外部关闭导航面板时焦点不会回到 toggle；只有 Esc、`nav-close` 与再次点击 toggle 会回焦。这是 `NavApp.applyOpen(false, reason === 'escape')` 的实测行为。
+- 点击外部关闭导航面板时与 Esc、`nav-close`、再次点击 toggle 一样回焦 toggle；唯一例外是外点已把焦点落到其他可交互控件时保留该控件焦点（共享 `layers.ts::restoreTriggerFocus` 统一焦点策略，见 UI-06）。
 - `html[data-nav-open]` 初始不存在（不是 `"0"`）；首次开合后才写入 `"1"`/`"0"`。
 - 根加载失败后的“整树重试清缓存”逻辑（清空 loadedChildren/dirStatus/pendingRef）只在根请求失败时可见，此时尚无子目录可加载；因此该清空在浏览器里无法通过已加载子树观察，属于防御性实现。目录级重试只清该目录状态。
 - hover 预热门槛是 `(hover:hover)` 或窗口没有 `ontouchstart`；在带触摸能力但仍报告 hover:hover 的混合设备上仍会预热。触摸模拟下不会预热，但点按仍按正常 click 加载。

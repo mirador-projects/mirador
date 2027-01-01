@@ -17,6 +17,7 @@ import {
   exportLinks,
   captureRequests,
   fixtureBytes,
+  installClipboardMock,
 } from './_web-helpers.mjs';
 
 async function mountExport(page, url) {
@@ -334,13 +335,38 @@ async function htmlPageExport(t, ctx, server) {
     await startSingleExport(page);
     await waitForExportDialog(page, 12000);
     const dialog = await dialogSnapshot(page);
-    t.eq('HTML page export warns about external scripts and media before downloading', [
+    t.eq('HTML page export warns about scripts and media/iframe before downloading', [
       dialog.subtitle.includes('2 个脚本'),
-      dialog.subtitle.includes('2 个音视频'),
-      dialog.groups.length,
+      dialog.subtitle.includes('3 个媒体或嵌入内容'),
+      dialog.groups.map((group) => group.title),
       dialog.copy,
+      dialog.buttons.find(([id]) => id === 'export-confirm-continue')?.[1],
+      dialog.message,
       await page.evaluate(`window.__downloads.length`),
-    ], [true, true, 0, false, 0]);
+    ], [
+      true,
+      true,
+      ['未能内嵌的脚本（2）', '无法离线内嵌的媒体或 iframe（3）'],
+      true,
+      '跳过并导出',
+      '继续导出会跳过未内嵌内容并保留原地址，离线打开会缺失；也可改用导出离线包。仍要继续吗？',
+      0,
+    ]);
+    t.eq('HTML page export groups list their paths and approved help copy', [
+      dialog.groups[0].paths,
+      dialog.groups[1].paths,
+      dialog.groups[0].help.includes('这些脚本无法在单文件 HTML 中内嵌'),
+      dialog.groups[0].help.includes('继续导出会跳过这些脚本并保留原地址。'),
+      dialog.groups[1].help.includes('音视频、iframe、frame、object、embed 等外部内容无法在单文件 HTML 中离线内嵌。'),
+      dialog.groups[1].help.includes('继续导出会保留原地址。'),
+    ], [
+      ['assets/module.js', 'assets/data.json'],
+      ['anim.gif', 'anim.gif', 'sub/child.md'],
+      true,
+      true,
+      true,
+      true,
+    ]);
     await click(page, '#export-confirm-continue');
     await waitForDownload(page, 1, 15000);
     const html = await downloadText(page, 0);
@@ -427,7 +453,7 @@ async function missingMediaExport(t, ctx, server) {
     await startSingleExport(page);
     await waitForExportDialog(page, 12000);
     const dialog = await dialogSnapshot(page);
-    t.eq('missing image and video trigger the partial-export dialog', [dialog.subtitle.includes('1 张图片'), dialog.subtitle.includes('1 个音视频'), dialog.groups.length, await page.evaluate(`window.__downloads.length`)], [true, true, 0, 0]);
+    t.eq('missing image and video trigger per-item partial-export groups', [dialog.subtitle.includes('1 张图片'), dialog.subtitle.includes('1 个音视频'), dialog.groups.map((group) => group.title), dialog.groups.map((group) => group.paths), await page.evaluate(`window.__downloads.length`)], [true, true, ['未能内嵌的图片（1）', '无法离线内嵌的媒体或 iframe（1）'], [['missing.png'], ['anim.gif']], 0]);
     await click(page, '#export-confirm-continue');
     await waitForDownload(page, 1, 15000);
     const html = await downloadText(page, 0);
@@ -444,13 +470,14 @@ async function externalImages(t, ctx, server) {
     await mountExport(page, `${server.url}/doc.md`);
     await installDownloadCapture(page);
     // Unreachable external URLs exercise the "best effort CORS/fetch fails"
-    // branch portably. A reachable CORS-enabled cross-origin fetch is recorded
-    // as a known test-environment boundary in the spec.
+    // branch portably. The reachable CORS-enabled cross-origin success branch
+    // runs in `_web-pure.mjs`; EXP-03 documents why headless Chrome cannot
+    // exercise it here.
     await page.evaluate(`(() => { const article = document.querySelector('.markdown-body'); article.insertAdjacentHTML('beforeend', '<img id="ext-ok" src="http://127.0.0.1:1/ok.png" alt="ok"><img id="ext-no" src="http://127.0.0.1:1/nocors.png" alt="no">'); })()`);
     await startSingleExport(page);
     await waitForExportDialog(page, 12000);
     const dialog = await dialogSnapshot(page);
-    t.eq('unreachable external images stay outside the package and count as missing', [dialog.subtitle.includes('2 张图片'), dialog.groups.length, await page.evaluate(`window.__downloads.length`)], [true, 0, 0]);
+    t.eq('unreachable external images stay outside the package and appear in the image group', [dialog.subtitle.includes('2 张图片'), dialog.groups.map((group) => group.title), dialog.groups[0]?.paths, await page.evaluate(`window.__downloads.length`)], [true, ['未能内嵌的图片（2）'], ['http://127.0.0.1:1/ok.png', 'http://127.0.0.1:1/nocors.png'], 0]);
     await click(page, '#export-confirm-continue');
     await waitForDownload(page, 1, 15000);
     const html = await downloadText(page, 0);
@@ -493,8 +520,28 @@ async function budgetExport(t, ctx) {
         dialog.subtitle.includes('超出导出大小上限'),
         dialog.groups.length,
         dialog.groups[0]?.title,
+        dialog.groups[0]?.paths,
         dialog.groups[0]?.hint,
-      ], [true, true, 1, '部分资源超出导出资源上限', '导出资源上限：当前 1 B（可在设置页「导出」分组调整）']);
+        dialog.copy,
+      ], [
+        true,
+        true,
+        1,
+        '部分资源超出导出资源上限（1）',
+        ['/pic.png'],
+        '导出资源上限：当前 1 B（可在设置页「导出」分组调整）',
+        true,
+      ]);
+      await installClipboardMock(page);
+      await click(page, '#export-confirm-copy');
+      await page.waitFor(`window.__copied.length > 0`, 3000);
+      const feedback = await page.evaluate(`window.__copied`);
+      t.eq('budget-caused image is attributed to the budget group only and uses the content path label', [
+        feedback.includes('【部分资源超出导出资源上限】'),
+        feedback.includes('未内嵌内容：\n- /pic.png'),
+        feedback.includes('【未能内嵌的图片】'),
+        feedback.includes('未内嵌汇总：1 张图片'),
+      ], [true, true, false, true]);
       await click(page, '#export-confirm-continue');
       await waitForDownload(page, 1, 15000);
       const html = await downloadText(page, 0);
@@ -504,6 +551,49 @@ async function budgetExport(t, ctx) {
         !html.includes(`data:image/png;base64,${pic}`),
       ], [true, true]);
     });
+  });
+}
+
+async function fontFailureExport(t, ctx, server) {
+  await ctx.withPage(async (page) => {
+    await page.setViewport(1440, 900);
+    // Intercept before page load so neither the page font cache nor a cached
+    // same-origin response can satisfy the export's font fetch.
+    await page.send('Fetch.enable', { patterns: [{ urlPattern: '*roboto-latin-wght-normal.woff2*', requestStage: 'Request' }] });
+    page.cdp.on('Fetch.requestPaused', (params) => {
+      page.send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'Failed' }).catch(() => {});
+    });
+    await mountExport(page, `${server.url}/doc.md`);
+    await installDownloadCapture(page);
+    await installClipboardMock(page);
+    await startSingleExport(page);
+    await waitForExportDialog(page, 12000);
+    const dialog = await dialogSnapshot(page);
+    t.eq('missing required font surfaces as a font group with approved copy', [
+      dialog.subtitle.includes('1 个字体资源'),
+      dialog.groups.map((group) => group.title),
+      dialog.groups[0]?.paths,
+      dialog.groups[0]?.help.includes('原因：导出时无法读取或内嵌正文所需的字体。'),
+      dialog.groups[0]?.help.includes('建议：请检查字体资源是否可以访问；继续导出会改用系统字体显示。'),
+      dialog.buttons.find(([id]) => id === 'export-confirm-continue')?.[1],
+    ], [true, ['未能内嵌的字体（1）'], ['roboto-latin-wght-normal.woff2'], true, true, '跳过并导出']);
+    await click(page, '#export-confirm-copy');
+    await page.waitFor(`window.__copied.length > 0`, 3000);
+    const feedback = await page.evaluate(`window.__copied`);
+    t.eq('font feedback uses the content path label and approved help', [
+      feedback.includes('【未能内嵌的字体】'),
+      feedback.includes('未内嵌内容：\n- roboto-latin-wght-normal.woff2'),
+      feedback.includes('未内嵌汇总：1 个字体资源'),
+    ], [true, true, true]);
+    await click(page, '#export-confirm-continue');
+    await waitForDownload(page, 1, 15000);
+    const html = await downloadText(page, 0);
+    t.eq('export without the required font falls back to system fonts and still downloads', [
+      fontFaces(html).length,
+      html.includes('data:font/woff2;base64,'),
+      (parseRuntimePages(html)?.length || 0) >= 1,
+    ], [0, false, true]);
+    await page.send('Fetch.disable').catch(() => {});
   });
 }
 
@@ -518,6 +608,7 @@ export async function run(t, ctx) {
     await missingMediaExport(t, ctx, server);
     await externalImages(t, ctx, server);
     await hugeCodeExport(t, ctx, server);
+    await fontFailureExport(t, ctx, server);
   });
   await budgetExport(t, ctx);
 }

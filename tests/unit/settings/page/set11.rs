@@ -54,11 +54,11 @@ fn multi_root_options(docs: &Path, design: &Path) -> Options {
 
 fn running_root_pairs(h: &Harness) -> Vec<(String, String)> {
     h.runtime
-        .snapshot
+        .snapshot()
         .lock()
         .unwrap()
-        .running
-        .roots
+        .running()
+        .roots()
         .iter()
         .map(|entry| {
             (
@@ -71,10 +71,10 @@ fn running_root_pairs(h: &Harness) -> Vec<(String, String)> {
 
 fn effective_root_pairs(h: &Harness) -> Vec<(String, String)> {
     h.runtime
-        .snapshot
+        .snapshot()
         .lock()
         .unwrap()
-        .effective
+        .effective()
         .roots
         .iter()
         .map(|entry| {
@@ -202,8 +202,8 @@ async fn save_only_persists_ordered_roots_without_pending_card() {
     let html = h.page_html(&cookie).await;
     assert!(!html.contains("已保存待重启"));
     assert!(!html.contains("settings-saved-root"));
-    // The runtime card reads the saved roots from settings.toml, so it shows
-    // the new order even though the running instance still serves the old one.
+    // The running status card reports the roots the live instance serves
+    // (文档,设计) even after the save-only reorder; the form echoes the new order.
     assert!(html.contains("id=\"settings-running-status\">运行中<"));
     let running_doc = html
         .find("<span class=\"settings-root-chip\">文档</span>")
@@ -211,13 +211,13 @@ async fn save_only_persists_ordered_roots_without_pending_card() {
     let running_design = html
         .find("<span class=\"settings-root-chip\">设计</span>")
         .unwrap();
-    assert!(running_design < running_doc, "{html}");
+    assert!(running_doc < running_design, "{html}");
     let running_first = html.find("id=\"settings-running-root\"").unwrap();
     let running_second = html.find("id=\"settings-running-root-1\"").unwrap();
     assert!(
-        running_design < running_first
-            && running_first < running_doc
-            && running_doc < running_second,
+        running_doc < running_first
+            && running_first < running_design
+            && running_design < running_second,
         "{html}"
     );
     assert_eq!(html.matches("<dt>根目录</dt>").count(), 1);
@@ -236,7 +236,8 @@ async fn save_only_persists_ordered_roots_without_pending_card() {
     assert!(!html.contains("已保存待重启"), "{html}");
     assert!(!html.contains("settings-saved-root"));
 
-    // Rename only: the saved name changes and the runtime card follows the file.
+    // Rename only: the form echoes the new saved name, while the running
+    // status card keeps the live serving root names until restart.
     let mut form = h.valid_form();
     form.set("port", "8000");
     form.remove_roots();
@@ -247,8 +248,8 @@ async fn save_only_persists_ordered_roots_without_pending_card() {
     let html = h.page_html(&cookie).await;
     assert!(!html.contains("已保存待重启"));
     assert!(!html.contains("settings-saved-root"));
-    assert!(html.contains("<span class=\"settings-root-chip\">设计稿</span>"));
-    assert!(!html.contains("<span class=\"settings-root-chip\">设计</span>"));
+    assert!(html.contains("<span class=\"settings-root-chip\">设计</span>"));
+    assert!(!html.contains("<span class=\"settings-root-chip\">设计稿</span>"));
     assert_eq!(input_value(&html, "root_name_1"), "设计稿");
     assert_eq!(
         running_root_pairs(&h),

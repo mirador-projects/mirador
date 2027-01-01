@@ -6,7 +6,7 @@
 
 - 标题采集 h1–h6、已有 id、缺失生成、冲突 id 跳过、重复后缀、无标题降级 `.no-toc`。
 - 常驻岛 ≥1280、细轨 1100–1279、内联 <1100；细轨刻度/tip/popover/Esc/外点/关闭回焦/触摸无悬停。
-- scroll-spy 随 `.content-card`、scroll-spy 的 `visibilitychange` 布局重算、跨 900 断点重绑、页底真实活动项与滚动位置、pendingSelect、点击滚动与 sticky offset；**点击不改 `location.hash`**（当前行为）。
+- scroll-spy 随 `.content-card`、scroll-spy 的 `visibilitychange` 布局重算、跨 900 断点重绑、页底真实活动项与滚动位置、pendingSelect、点击滚动与 sticky offset；**点击写入标题 `location.hash`**，首次深链与历史后退/前进按同一偏移定位，回顶清空 hash。
 - 常驻岛回顶与全局回顶显隐、240ms 淡入、减动效、源码/目录/错误页不挂 TOC。
 
 ## 运行

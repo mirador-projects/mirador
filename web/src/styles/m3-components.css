@@ -823,7 +823,18 @@ body[data-page="dir"] .content-card > .island-head + .dir-toolbar {
 
 /* Mobile: keep every field reachable; collapse operations into a labeled menu. */
 @media screen and (max-width: 900px) {
-  .island-more .more-btn,
+    .island-more .more-btn {
+    width: auto;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 10px 0 8px;
+    border-radius: var(--md-sys-shape-corner-full);
+    background: var(--md-sys-color-surface-container-high);
+    color: var(--md-sys-color-on-surface-variant);
+    font: var(--md-sys-typescale-label-large);
+    font-size: 12px;
+    font-weight: 500;
+  }
   .island-meta-menu .more-btn {
     width: auto;
     height: 36px;

@@ -14,6 +14,7 @@
  * with the desktop topbar title tooltip (UI-01).
  */
 import type { IslandCleanup } from '../types';
+import { DATA_ATTRS, DOM_SELECTORS, attrSelector, queryDom, queryDomAll } from '../contracts/dom';
 import { bindFloatingTooltip, FloatingTooltip } from '../ui/tooltip';
 
 const TOOLTIP_QUERY = '(hover: hover) and (min-width: 641px)';
@@ -24,22 +25,22 @@ const VIEWPORT_MARGIN = 8;
 const HOVER_LIFT = 3;
 
 function rootNameOf(card: HTMLAnchorElement): string {
-  return card.dataset.rootName ?? card.querySelector('.root-card-name')?.textContent ?? '';
+  return card.getAttribute(DATA_ATTRS.rootName) ?? queryDom(card, DOM_SELECTORS.rootCardName)?.textContent ?? '';
 }
 
 export function mountRoots(): IslandCleanup {
-  const grid = document.querySelector<HTMLElement>('[data-roots-grid]');
+  const grid = queryDom<HTMLElement>(document, DOM_SELECTORS.rootsGrid);
   if (!grid) return () => {};
   // The roots island is page-scoped (not a singleton); guard a double mount
   // so only one portal exists.
-  if (document.querySelector('[data-roots-tooltip]')) return () => {};
-  const cards = Array.from(grid.querySelectorAll<HTMLAnchorElement>('[data-root-card]'));
+  if (queryDom(document, attrSelector(DATA_ATTRS.rootsTooltip))) return () => {};
+  const cards = queryDomAll<HTMLAnchorElement>(grid, attrSelector(DATA_ATTRS.rootCard));
   if (cards.length === 0) return () => {};
 
   const tooltip = new FloatingTooltip({
     id: 'roots-tooltip',
     className: 'ui-tooltip roots-tooltip',
-    marker: 'data-roots-tooltip',
+    marker: DATA_ATTRS.rootsTooltip,
     hoverQuery: TOOLTIP_QUERY,
     side: 'above',
     gap: TOOLTIP_GAP,

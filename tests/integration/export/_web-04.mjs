@@ -19,6 +19,7 @@ import {
   parseRuntimePages,
   exportLinks,
 } from './_web-helpers.mjs';
+import { loadExportPure, assertExportIssuesPure, assertExportLinksPure } from './_web-pure.mjs';
 
 async function mountExport(page, url) {
   await page.goto(url);
@@ -174,7 +175,12 @@ async function issuesDialogAndCopy(t, ctx, server) {
     const dialog = await dialogSnapshot(page);
     t.eq('confirmation is a labelled aria-modal dialog focused on its container', [dialog.title, dialog.role, dialog.modal, dialog.labelledby, dialog.describedby, dialog.focus, dialog.copy], ['部分内容未内嵌', 'dialog', 'true', 'export-confirm-title', 'export-confirm-subtitle export-confirm-message', 'export-confirm', true]);
     t.eq('subtitle counts all eight failed link documents', dialog.subtitle, '有 8 篇链接文档未内嵌。');
-    t.eq('dialog keeps the explanatory message and offline-package suggestion', [dialog.message.includes('离线打开会缺失'), dialog.message.includes('也可改用导出离线包'), dialog.message.includes('仍要继续吗')], [true, true, true]);
+    t.eq('dialog uses the approved skip-and-export message', dialog.message, '继续导出会跳过未内嵌内容并保留原地址，离线打开会缺失；也可改用导出离线包。仍要继续吗？');
+    t.eq('dialog actions are copy feedback, cancel and skip-and-export', dialog.buttons, [
+      ['export-confirm-copy', '复制反馈信息'],
+      ['export-confirm-cancel', '取消'],
+      ['export-confirm-continue', '跳过并导出'],
+    ]);
     t.eq('issue groups cover 404/403/500/418/network/no-content/not-directory in order', dialog.groups.map((group) => group.title), [
       '文档不存在或已移动（2）',
       '没有访问权限（1）',
@@ -220,8 +226,13 @@ async function issuesDialogAndCopy(t, ctx, server) {
     await page.waitFor(`document.querySelector('.export-confirm-info')?.classList.contains('is-open') === true`, 2000);
     const tip = await page.evaluate(`(() => { const host = document.querySelector('.export-confirm-info'); const tip = host?.querySelector('.help-tip'); return { role: tip?.getAttribute('role'), described: host?.getAttribute('aria-describedby') === tip?.id, text: tip?.textContent || '' }; })()`);
     t.eq('404 help tip explains cause, advice and diagnostic code', [tip.role, tip.described, tip.text.includes('服务器上没有找到它'), tip.text.includes('请检查文档中的链接是否正确'), tip.text.includes('与导出设置无关'), tip.text.includes('诊断信息：HTTP 404'), tip.text.includes('建议：')], ['tooltip', true, true, true, true, true, true]);
+    // Rapidly moving between info icons never leaves the previous help layer on
+    // the stack: one active tip only, and a single Escape closes it.
+    await page.evaluate(`document.getElementById('export-confirm-info-1')?.focus()`);
+    t.eq('rapidly switching help tips keeps exactly the current tip open', await page.waitFor(`document.querySelectorAll('.export-confirm-info.is-open').length === 1 && document.getElementById('export-confirm-info-1')?.classList.contains('is-open')`, 2000), true);
     await press(page, 'Escape');
-    t.eq('first Escape closes only the help tip', await page.evaluate(`document.querySelector('.export-confirm-info')?.classList.contains('is-open') !== true && document.querySelector('.export-confirm') !== null`), true);
+    t.eq('first Escape closes the current help tip and leaves the dialog open', await page.evaluate(`document.querySelectorAll('.export-confirm-info.is-open').length === 0 && document.querySelector('.export-confirm') !== null`), true);
+    t.eq('no stale help layer blocks the next dialog dismissal', await page.evaluate(`document.querySelector('.export-confirm-info')?.classList.contains('is-open') !== true`), true);
     t.eq('no download happened while the dialog was open', await page.evaluate(`window.__downloads.length`), 0);
 
     await installClipboardMock(page);
@@ -237,7 +248,7 @@ async function issuesDialogAndCopy(t, ctx, server) {
       feedback.includes('原因：导出时需要读取该链接指向的文档，但服务器上没有找到它。该情况与导出设置无关。'),
       feedback.includes('建议：请检查文档中的链接是否正确。如果这是站点内容问题，可反馈给文档维护者或站点管理员。'),
       feedback.includes('诊断信息：HTTP 404'),
-      feedback.includes('- /missing-a.md') && feedback.includes('- /missing-b.md'),
+      feedback.includes('未内嵌链接：\n- /missing-a.md') && feedback.includes('- /missing-b.md'),
       feedback.includes('诊断信息：HTTP 403') && feedback.includes('诊断信息：HTTP 500') && feedback.includes('诊断信息：HTTP 418'),
       feedback.includes('【网络连接失败】'),
       feedback.includes('【页面中没有可导出的正文】'),
@@ -435,9 +446,28 @@ async function failureAndCancelStates(t, ctx, server) {
     await waitForDownload(page, 1, 12000);
     t.eq('continuing the missing-link export downloads once and clears the export overlay', [await downloadMeta(page, 0).then((meta) => meta.name), await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2500), await page.evaluate(`document.getElementById('mirador-toast') === null`)], ['missing-only.html', true, true]);
   });
+
+  // Missing export trigger: returnFocus is disconnected, so closing the dialog
+  // does not restore focus to a control that no longer exists.
+  await ctx.withPage(async (page) => {
+    await page.setViewport(1440, 900);
+    await mountExport(page, `${server.url}/missing-only.md`);
+    await installDownloadCapture(page);
+    await startSingleExport(page);
+    await waitForExportDialog(page, 12000);
+    await page.evaluate(`document.getElementById('export-html')?.remove()`);
+    await click(page, '#export-confirm-cancel');
+    const closed = await page.waitFor(`document.querySelector('.export-confirm') === null`, 2000);
+    t.eq('cancelling after the export trigger is removed closes without restoring the removed control',
+      [closed, await page.evaluate(`document.getElementById('export-html') === null && document.activeElement?.id !== 'export-html' && window.__downloads.length === 0`)],
+      [true, true]);
+  });
 }
 
 export async function run(t, ctx) {
+  const pure = await loadExportPure(ctx.fixtureTempDir);
+  assertExportIssuesPure(t, pure);
+  assertExportLinksPure(t, pure);
   await withServer({ root: ctx.fixtureRoot }, async (server) => {
     await recursionAndOfflinePage(t, ctx, server);
     await issuesDialogAndCopy(t, ctx, server);

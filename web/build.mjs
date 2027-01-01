@@ -18,7 +18,7 @@ await build({
   assetNames: 'app',
   jsx: 'automatic',
   jsxImportSource: 'preact',
-  loader: { '.css': 'css' },
+  loader: { '.css': 'css', '.txt': 'text' },
   legalComments: 'none',
   define: { 'process.env.NODE_ENV': '"production"' },
   logLevel: 'info',

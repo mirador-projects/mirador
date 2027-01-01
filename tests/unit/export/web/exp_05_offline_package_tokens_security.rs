@@ -10,9 +10,9 @@ use std::collections::BTreeSet;
 use std::fs;
 
 use axum::http::{Method, StatusCode};
-use mirador::limits::{FolderZipLimits, Limits};
-use mirador::offline::build_zip;
-use mirador::server::app;
+use mirador::test_support::limits::{FolderZipLimits, Limits};
+use mirador::test_support::offline::build_zip;
+use mirador::test_support::server::app;
 
 fn names_set(bytes: &[u8]) -> BTreeSet<String> {
     zip_names(bytes).into_iter().collect()
@@ -194,7 +194,7 @@ fn build_zip_rewrites_links_css_encoding_and_collisions() {
     assert!(css.contains(".markdown-body col{width:auto!important}"));
     assert_eq!(
         zip_bytes(&bytes, "_mirador/highlight.min.js"),
-        mirador::assets::HIGHLIGHT_JS
+        mirador::test_support::assets::HIGHLIGHT_JS
     );
     let all_entries = zip_names(&bytes);
     assert_eq!(

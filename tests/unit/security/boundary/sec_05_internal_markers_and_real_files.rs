@@ -1,7 +1,7 @@
 use super::support::*;
 
 use axum::http::{Method, StatusCode};
-use mirador::server::app;
+use mirador::test_support::server::app;
 
 fn marker_root() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -452,4 +452,98 @@ async fn real_files_and_directories_win_without_the_marker() {
     assert!(!settings.contains("settings-form"));
     let (_, _, settings_no_marker) = get_text(&router, "/settings").await;
     assert!(settings_no_marker.contains("real_settings_file_marker"));
+}
+
+#[test]
+fn navigation_classifier_header_matrix() {
+    use axum::http::{HeaderMap, HeaderValue};
+    use mirador::test_support::navigation::{is_browser_navigation, is_document_request};
+
+    fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for (name, value) in pairs {
+            map.insert(
+                axum::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+                HeaderValue::from_str(value).unwrap(),
+            );
+        }
+        map
+    }
+    let strict = headers(&[
+        ("sec-fetch-site", "same-origin"),
+        ("sec-fetch-mode", "navigate"),
+        ("sec-fetch-dest", "document"),
+    ]);
+    assert!(is_browser_navigation(&strict));
+    assert!(is_document_request(&strict));
+
+    // Missing Fetch Metadata site, mode or destination never enters the shell.
+    for pairs in [
+        vec![
+            ("sec-fetch-mode", "navigate"),
+            ("sec-fetch-dest", "document"),
+        ],
+        vec![
+            ("sec-fetch-site", "same-origin"),
+            ("sec-fetch-dest", "document"),
+        ],
+        vec![
+            ("sec-fetch-site", "same-origin"),
+            ("sec-fetch-mode", "cors"),
+            ("sec-fetch-dest", "document"),
+        ],
+        vec![
+            ("sec-fetch-site", "same-origin"),
+            ("sec-fetch-mode", "navigate"),
+        ],
+        vec![
+            ("sec-fetch-site", "same-origin"),
+            ("sec-fetch-mode", "navigate"),
+            ("sec-fetch-dest", "empty"),
+        ],
+        vec![
+            ("sec-fetch-site", "same-origin"),
+            ("sec-fetch-mode", "navigate"),
+            ("sec-fetch-dest", "script"),
+        ],
+    ] {
+        assert!(!is_browser_navigation(&headers(&pairs)), "{pairs:?}");
+    }
+    // Missing dest still counts as a document request for archive prompts.
+    assert!(is_document_request(&headers(&[(
+        "sec-fetch-mode",
+        "navigate"
+    )])));
+    // Frame-like destinations are document requests but never top-level navs.
+    for (dest, document) in [
+        ("iframe", true),
+        ("frame", true),
+        ("object", false),
+        ("embed", false),
+    ] {
+        let map = headers(&[
+            ("sec-fetch-site", "same-origin"),
+            ("sec-fetch-mode", "navigate"),
+            ("sec-fetch-dest", dest),
+        ]);
+        assert!(!is_browser_navigation(&map), "{dest}");
+        assert_eq!(is_document_request(&map), document, "{dest}");
+    }
+    // Prefetch/prerender hints are direct responses and never top-level navs.
+    for (name, value) in [
+        ("sec-purpose", "prefetch"),
+        ("sec-purpose", "prefetch;prerender"),
+        ("purpose", "prefetch"),
+        ("purpose", "prerender"),
+    ] {
+        let mut map = strict.clone();
+        map.insert(
+            axum::http::HeaderName::from_bytes(name.as_bytes()).unwrap(),
+            HeaderValue::from_str(value).unwrap(),
+        );
+        assert!(!is_browser_navigation(&map), "{name}: {value}");
+    }
+    let mut other_purpose = strict.clone();
+    other_purpose.insert("sec-purpose", HeaderValue::from_static("other"));
+    assert!(is_browser_navigation(&other_purpose));
 }

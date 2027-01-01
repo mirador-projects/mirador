@@ -5,8 +5,8 @@
 
 use std::path::PathBuf;
 
-use mirador::instances_cli::{OutputOptions, render_instances};
-use mirador::roots::RootSet;
+use mirador::test_support::instances_cli::{OutputOptions, render_instances};
+use mirador::test_support::roots::RootSet;
 
 use super::run_11_multi_root_cli::{entry, instance_record};
 

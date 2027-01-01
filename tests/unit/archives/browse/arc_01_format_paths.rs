@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use axum::http::StatusCode;
-use mirador::archive::{self, ArchiveKind};
+use mirador::test_support::archive::{self, ArchiveKind};
 
 const ZIP_CONTAINERS: [&str; 15] = [
     "zip", "jar", "war", "ear", "apk", "aar", "whl", "nupkg", "vsix", "xpi", "ipa", "aab", "epub",

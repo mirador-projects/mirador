@@ -9,7 +9,7 @@ use std::io::Write;
 use std::path::Path;
 
 use axum::http::StatusCode;
-use mirador::archive::{ArchiveStore, SkippedEntries};
+use mirador::test_support::archive::{ArchiveStore, SkippedEntries};
 
 #[cfg(unix)]
 fn raw_tar_header(
@@ -168,7 +168,7 @@ fn redirected_to(location: &str, expected: &str) {
 #[test]
 fn unified_containment_materializes_in_root_links_and_skips_the_rest() {
     let root = fixture_root("ARC-04");
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
 
     for (name, skipped, entries, notice) in FIXTURES {
         let extracted = store.get(&archive_request(&root.join(name))).unwrap();
@@ -285,7 +285,7 @@ fn unified_containment_materializes_in_root_links_and_skips_the_rest() {
 #[test]
 fn non_unix_skips_symlinks_but_keeps_in_root_hardlinks() {
     let root = fixture_root("ARC-04");
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
     let extracted = store
         .get(&archive_request(&root.join("trusted-links.tar.gz")))
         .unwrap();
@@ -310,7 +310,7 @@ fn non_unix_skip_counts_cover_zip_and_7z() {
     // The Windows integration branch cannot run in CI (Windows job only runs
     // cargo test); assert the same ZIP/7z skip counters in the unit target.
     let root = fixture_root("ARC-04");
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
     for (name, skipped, entries) in [
         (
             "trusted-links.zip",
@@ -421,7 +421,7 @@ fn tar_symlinks_are_relative_to_the_entry_parent_and_stay_in_root() {
         append_tar(builder, tar::EntryType::Fifo, "pipe", b"", None);
     });
 
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
     let extracted = store.get(&archive_request(&archive)).unwrap();
     assert_eq!(extracted.entries, 11);
     assert_eq!(
@@ -571,7 +571,7 @@ fn hardlinks_only_point_at_already_extracted_regular_files_in_root() {
         );
     });
 
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
     let extracted = store.get(&archive_request(&archive)).unwrap();
     assert_eq!(extracted.entries, 15);
     assert_eq!(
@@ -675,7 +675,7 @@ fn zip_symlink_targets_are_validated_against_the_archive_root() {
         writer.start_file("socket", socket).unwrap();
     });
 
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
     let extracted = store.get(&archive_request(&archive)).unwrap();
     assert_eq!(extracted.entries, 12);
     assert_eq!(
@@ -730,7 +730,7 @@ fn writes_refuse_to_traverse_or_overwrite_materialized_symlinks() {
     let dir = tempfile::tempdir().unwrap();
     let outside = dir.path().join("outside");
     fs::create_dir_all(&outside).unwrap();
-    let store = ArchiveStore::new();
+    let store = ArchiveStore::isolated();
 
     // Parent path through a materialized symlink: regular files/dirs are a hard
     // error (the whole archive is rejected); hardlinks/symlinks are skipped.
@@ -942,7 +942,10 @@ async fn walk_blocks_indirect_escapes_and_lists_links_without_following() {
     // Share one store between the direct extraction and the router so the
     // crafted tree is the one the HTTP walk serves.
     let state = state(&root);
-    let extracted = state.archives.get(&archive_request(&archive)).unwrap();
+    let extracted = state
+        .archive_store()
+        .get(&archive_request(&archive))
+        .unwrap();
     assert_eq!(
         extracted.skipped,
         SkippedEntries::default(),

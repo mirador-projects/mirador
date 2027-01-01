@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use super::common::*;
 use axum::http::Method;
-use mirador::server::app;
+use mirador::test_support::server::app;
 
 fn sized_markdown(bytes: usize) -> String {
     assert!(bytes >= 12);
@@ -35,7 +35,7 @@ async fn oversized_markdown_uses_light_source_page() {
     assert!(big.len() > 1024);
     write_text(root, "big.md", &big);
     let app = app(state(root, 1024));
-    let lines = big.split('\n').count();
+    let lines = big.strip_suffix('\n').unwrap_or(&big).split('\n').count();
 
     let (status, headers, html) = get(&app, "/big.md").await;
     assert_eq!(status, 200);
@@ -209,7 +209,11 @@ async fn light_source_chunking_requires_both_size_and_line_thresholds() {
         "chunked fixture size {}",
         chunked.len()
     );
-    let chunked_lines = chunked.split('\n').count();
+    let chunked_lines = chunked
+        .strip_suffix('\n')
+        .unwrap_or(&chunked)
+        .split('\n')
+        .count();
     assert!(chunked_lines > 500);
 
     // > 256 KB but only a handful of lines: not chunked.
@@ -257,7 +261,7 @@ async fn light_source_chunking_requires_both_size_and_line_thresholds() {
         "{chunked_html}"
     );
     assert!(
-        chunked_html.contains("data-source-lines=\"603\""),
+        chunked_html.contains("data-source-lines=\"602\""),
         "{chunked_html}"
     );
     assert!(
@@ -269,7 +273,7 @@ async fn light_source_chunking_requires_both_size_and_line_thresholds() {
         "{chunked_html}"
     );
     assert!(
-        chunked_html.contains("data-start=\"501\" data-rows=\"103\""),
+        chunked_html.contains("data-start=\"501\" data-rows=\"102\""),
         "{chunked_html}"
     );
     assert!(chunked_html.contains("CHUNK_END_MARKER"), "{chunked_html}");
@@ -321,17 +325,12 @@ async fn html_renders_normally_while_its_source_page_is_light() {
     assert!(raw.contains("HTML_END_MARKER"), "{raw}");
     assert!(!raw.contains("highlight.js"), "{raw}");
     assert!(!raw.contains("id=\"find-open\""), "{raw}");
-    // HTML keeps a preview action back to the raw top-level document.
-    assert_eq!(
-        action_labels(&raw),
-        vec!["复制全文", "下载", "预览"],
-        "{raw}"
-    );
+    // Lightweight source pages (Markdown and HTML alike) do not render a
+    // preview action; only copy and download remain.
+    assert_eq!(action_labels(&raw), vec!["复制全文", "下载"], "{raw}");
     assert!(raw.contains("href=\"/page.html?download=1\""), "{raw}");
-    assert!(
-        raw.contains("href=\"/page.html\" data-loading-scene=\"preview\""),
-        "{raw}"
-    );
+    assert!(!raw.contains("aria-label=\"预览\""), "{raw}");
+    assert!(!raw.contains("data-loading-scene=\"preview\""), "{raw}");
 }
 
 #[tokio::test]

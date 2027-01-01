@@ -91,12 +91,14 @@ jobs:
         run: node tests/check-code-standards.mjs
       - name: Feature traceability
         run: node tests/check-feature-map.mjs
+      - name: Documentation consistency
+        run: node tests/check-doc-consistency.mjs
       - name: Source contracts
         run: node tests/check-source-contracts.mjs
+      - name: Architecture rules
+        run: node tests/check-architecture.mjs
       - name: Test harness selftest
         run: node tests/support/harness-selftest.mjs
-      - name: Graph guard tests
-        run: node --test "tools/graph/arch-guard/test/*.test.mjs"
       - name: Architecture index selftest
         run: node tools/graph/arch-index/selftest.mjs
       # UI integration asserts CJK long-name wrapping/clamping geometry; without
@@ -124,9 +126,9 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --all-targets --locked --features test-support -- -D warnings
       - name: Unit and integration tests
-        run: cargo test --locked
+        run: cargo test --locked --features test-support
       - name: Build release binary
         run: cargo build --release --locked
       - name: Artifact smoke
@@ -166,7 +168,7 @@ jobs:
       - name: Check minimum Rust version
         env:
           MIRADOR_WEB_PREBUILT: web/dist
-        run: cargo +1.93.0 check --locked --all-targets
+        run: cargo +1.93.0 check --locked --all-targets --features test-support
 
   baseline:
     name: baseline (chromium 111/109/105)
@@ -234,6 +236,10 @@ jobs:
           node-version-file: .node-version
       - name: Check documentation links
         run: node tests/check-doc-links.mjs
+      - name: Feature traceability
+        run: node tests/check-feature-map.mjs
+      - name: Documentation consistency
+        run: node tests/check-doc-consistency.mjs
       - name: Install Repowise
         run: |
           curl -LsSf https://astral.sh/uv/install.sh | sh

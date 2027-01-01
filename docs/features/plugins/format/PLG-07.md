@@ -56,7 +56,7 @@ stderr 分类为：含 `let chains`/`unsupported edition`/`edition`/`unsupported
 - 单元测试：`tests/unit_plugins.rs::format::plg_07_format_contract_errors`（`tests/unit/plugins/format/plg_07_format_contract_errors.rs`）：stderr 分类按 parse/offline/incompatible/unknown 各自独立并校验脱敏，invalid/unavailable（缺失命令、浏览器 provider）各自独立；输出上限、超时、busy gate、双槽并发各自独立；`system_formatter_timeout_ms` 预算边界（8000/10000/12000/30000）独立；fallback 按成功回退、全失败保首因、output/timeout/unavailable 不可重试、invalid 可重试各自独立；临时 cwd 与最小环境（含无工具 env 时不注入 `TOMBI_OFFLINE`）和 `{filename}` basename/空文件名回退各自独立；`FormatFailure` 序列化固定恒为 `kind`/`message`/`hint` 三字段。
 - 集成测试：`tests/integration/plugins/format.mjs` 的 `PLG-07`：真实二进制验证方法/标记/JSON 字段、成功与 422 分类、busy、超时、rustfmt 回退、max-preview/输出上限/硬上限/body 上限区分；body 上限用 `node:http` 原始请求分阶段发送以避开提前关闭连接的 TCP RST 竞态。
 - 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 的 PLG-07 组（A7 收敛后 1 项）只固定 33 MiB 请求体与 32 MiB 内容硬上限，防止资源上限静默放宽；`/_format` 路由挂载与 `format` 标记、仅 POST、请求字段 `provider`/`filename`/`content`、422 失败字段 `kind`/`message`/`hint` 与 `web/src/format.ts` 的 POST/同源/失败字段校验/取消中止由 PLG-07 HTTP 与浏览器集成覆盖。
-- 实现入口：[`src/server/format_route.rs`](../../../../src/server/format_route.rs)（`format_source`）、[`src/plugin/format.rs`](../../../../src/plugin/format.rs)（`execute_format_provider`、`run_system_formatter`、`apply_formatter_env` 共享沙箱环境、`FormatFailure`）、[`src/plugin.rs`](../../../../src/plugin.rs)（`FormatGate`）、[`web/src/format.ts`](../../../../web/src/format.ts)（客户端请求与失败解析）。
+- 实现入口：[`src/http/format_route.rs`](../../../../src/http/format_route.rs)（`format_source`）、[`src/domain/plugin/format.rs`](../../../../src/domain/plugin/format.rs)（`execute_format_provider`、`run_system_formatter`、`apply_formatter_env` 共享沙箱环境、`FormatFailure`）、[`src/domain/plugin/mod.rs`](../../../../src/domain/plugin/mod.rs)（`FormatGate`）、[`web/src/format.ts`](../../../../web/src/format.ts)（客户端请求与失败解析）。
 
 ## 实现入口
 
@@ -66,7 +66,7 @@ stderr 分类为：含 `let chains`/`unsupported edition`/`edition`/`unsupported
 - `FormatFailure::{from_stderr,busy,timeout,output_too_large,invalid_output,unavailable,unknown}`：分类与产品文案。
 - `FormatGate::new`：并发信号量与输出上限（`FormatLimits`）。
 
-## 已知边界
+## 行为边界
 
 - **并发 gate 是立即拒绝**：`FormatGate` 使用 `try_acquire`，没有 5ms 等待/重试；槽位占满时当次请求立刻返回 `busy`，不会排队或等待前一个完成。旧描述里的「5ms」在当前实现中不存在（实测立即返回）。
 - **瞬态 spawn 忙会短暂重试**：系统格式化器启动遇到 `ExecutableFileBusy`（Linux 上刚写入或仍被打开的可执行文件会返回 `ETXTBSY`）、`Interrupted` 或 `WouldBlock` 时，最多重试 9 次 × 10ms；仍失败才归 `unavailable`。`NotFound`/权限等其余启动错误不重试；`fallback_args` 语义不变（`unavailable` 不触发回退）。定向测试 `formatter_output_survives_a_transiently_open_executable` 在 Linux 覆盖该窗口，macOS 走直接成功路径。
@@ -79,3 +79,4 @@ stderr 分类为：含 `let chains`/`unsupported edition`/`edition`/`unsupported
 - 超时只到毫秒精度且不重试；外部 manifest 的超时固定、系统工具按 8–30 秒动态预算；`kill_on_drop` 依赖子进程句柄释放，无法在单元测试里直接断言信号类型，自动化以「响应在超时附近返回且后续尝试计数为 1」验证未重试/未等待完整休眠。系统工具预算公式由 `system_formatter_timeout_ms` 单元边界测试覆盖；浏览器取消会中断请求，由 PLG-06/PLG-08 浏览器场景验证。
 - 系统格式化器执行时 cwd 是 `tempfile::tempdir()` 创建的临时目录（每次请求一个），测试无法预知具体路径；环境变量白名单意味着代理、locale、自定义工具 env 不会继承，只有 provider 显式 `env` 与 tombi 内置 `TOMBI_OFFLINE=true` 可见。通用执行环境契约（临时 cwd、env 白名单、`{filename}` basename 与空文件名回退）的单元断言归 PLG-07（吸收原 PLG-03 `manifest_execution_*` 中的等价断言）；PLG-03 单元保留 manifest 命令解析/参数透传与内置 tombi env、rustfmt 回退，manifest `{filename}` 的集成断言保留在 PLG-03 场景。
 - manifest 没有 `fallback_args`；只有 rustfmt 系统工具有 2021 回退。自定义 manifest 若需多尝试只能拆多个 provider/候选链。
+- 内容保持门拒绝（前端 `preservesContent`/Worker `content` 错误）不是 `/_format` 失败：服务端仍返回 200 文本，由浏览器侧判定并显示内容失败弹窗（见 PLG-09）；本页的失败分类只覆盖服务端执行与校验错误。

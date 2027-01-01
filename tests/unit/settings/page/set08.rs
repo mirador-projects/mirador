@@ -234,7 +234,7 @@ async fn stale_restart_never_targets_a_later_instance() {
     let orphan = h.base_dir.join("run").join("abcd2345.restart.toml");
     std::fs::write(&orphan, "").unwrap();
     h.start_unit("fresh999");
-    assert!(mirador::instance::find_live_run_unit(&h.base_dir, "unit-a").is_some());
+    assert!(mirador::test_support::instance::find_live_run_unit(&h.base_dir, "unit-a").is_some());
     assert!(!orphan.exists());
     assert!(restart_requests(&h).is_empty());
 }

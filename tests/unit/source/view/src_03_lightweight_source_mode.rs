@@ -197,7 +197,7 @@ async fn lightweight_chunked_markdown_html_media_and_downloads() {
     let wrap = source_wrap_tag(&chunk);
     assert!(wrap.contains("source-chunked"), "{wrap}");
     assert!(wrap.contains("data-source-lite=\"1\""), "{wrap}");
-    assert!(wrap.contains("data-source-lines=\"601\""), "{wrap}");
+    assert!(wrap.contains("data-source-lines=\"600\""), "{wrap}");
     assert!(wrap.contains("data-chunk-lines=\"500\""), "{wrap}");
     assert_eq!(chunk.matches("<section class=\"source-chunk\"").count(), 2);
     assert!(
@@ -255,7 +255,8 @@ async fn lightweight_chunked_markdown_html_media_and_downloads() {
     assert!(!guide.contains("data-source-lite"));
 
     // Oversized HTML still renders as a raw top-level document; its source page
-    // (raw=1) is lightweight. A lite HTML source page keeps its preview action.
+    // (raw=1) is lightweight. Lightweight source pages (HTML and Markdown) do
+    // not render a preview action.
     let (status, headers, raw_html) = get_nav(&app, "/page.html").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(header(&headers, "content-type"), Some("text/html"));
@@ -270,11 +271,9 @@ async fn lightweight_chunked_markdown_html_media_and_downloads() {
     assert!(!html_source.contains("language-xml"));
     assert!(!html_source.contains("id=\"L1\""));
     assert!(!html_source.contains("/_assets/highlight.js"));
-    assert_eq!(action_labels(&html_source), ["复制", "下载", "预览"]);
-    assert_eq!(
-        actions(&html_source).last().unwrap().href.as_deref(),
-        Some("/page.html")
-    );
+    assert_eq!(action_labels(&html_source), ["复制", "下载"]);
+    assert!(!html_source.contains("aria-label=\"预览\""));
+    assert!(!html_source.contains("data-loading-scene=\"preview\""));
     assert!(html_source.contains("&lt;h1&gt;Page&lt;/h1&gt;"));
 
     // Media is not limited by --max-preview: original bytes inline, attachment

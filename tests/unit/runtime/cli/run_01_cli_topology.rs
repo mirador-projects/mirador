@@ -1,7 +1,7 @@
 use clap::CommandFactory;
 use clap::error::ErrorKind;
-use mirador::cli::{Commands, DEFAULT_ARCHIVE_MAX_DEPTH, parse_size_for};
-use mirador::limits::{
+use mirador::test_support::cli::{Commands, DEFAULT_ARCHIVE_MAX_DEPTH, parse_size_for};
+use mirador::test_support::limits::{
     DEFAULT_ARCHIVE_EXTRACT_CONCURRENCY, DEFAULT_CONNECTION_READ_TIMEOUT_SECS,
     DEFAULT_MAX_CONNECTIONS, DEFAULT_PACKAGE_CONCURRENCY, DEFAULT_SEARCH_CONCURRENCY,
     DEFAULT_TASK_QUEUE_LIMIT, DEFAULT_TASK_WAIT_TIMEOUT_SECS, Limits, MAX_FORMAT_CONCURRENCY,
@@ -31,7 +31,7 @@ const TRAFFIC_LIMIT_FLAGS: [&str; 7] = [
 ];
 
 fn run_help() -> String {
-    let mut command = mirador::cli::RootCli::command();
+    let mut command = mirador::test_support::cli::RootCli::command();
     command
         .find_subcommand_mut("run")
         .unwrap()
@@ -40,7 +40,7 @@ fn run_help() -> String {
 }
 
 fn subcommand_help(name: &str) -> String {
-    let mut command = mirador::cli::RootCli::command();
+    let mut command = mirador::test_support::cli::RootCli::command();
     command
         .find_subcommand_mut(name)
         .unwrap()
@@ -81,6 +81,7 @@ fn root_cli_requires_a_subcommand_and_parses_every_command() {
             name: Some("abcd2345".to_string()),
             global: false,
             host: "127.0.0.1".to_string(),
+            json: false,
         })
     );
     assert_eq!(
@@ -89,6 +90,7 @@ fn root_cli_requires_a_subcommand_and_parses_every_command() {
             name: None,
             global: true,
             host: "127.0.0.1".to_string(),
+            json: false,
         })
     );
     // The parser accepts a missing name; main turns it into a user error.
@@ -98,6 +100,7 @@ fn root_cli_requires_a_subcommand_and_parses_every_command() {
             name: None,
             global: false,
             host: "127.0.0.1".to_string(),
+            json: false,
         })
     );
     assert_eq!(
@@ -106,6 +109,7 @@ fn root_cli_requires_a_subcommand_and_parses_every_command() {
             name: Some("docs".to_string()),
             global: false,
             host: "0.0.0.0".to_string(),
+            json: false,
         })
     );
     assert_eq!(
@@ -114,6 +118,7 @@ fn root_cli_requires_a_subcommand_and_parses_every_command() {
             name: None,
             global: true,
             host: "192.168.1.20".to_string(),
+            json: false,
         })
     );
     assert_eq!(
@@ -142,7 +147,7 @@ fn root_cli_requires_a_subcommand_and_parses_every_command() {
         })
     );
 
-    let root = mirador::cli::RootCli::command();
+    let root = mirador::test_support::cli::RootCli::command();
     assert!(root.find_subcommand("run").is_some());
     assert!(root.find_subcommand("settings-link").is_some());
     assert!(root.find_subcommand("instances").is_some());
@@ -162,7 +167,24 @@ fn root_cli_rejects_unknown_commands_and_top_level_server_flags() {
     assert!(try_root_cli(&["settings-link", "docs", "--port", "9000"]).is_err());
     assert!(try_root_cli(&["settings-link", "docs", "--root", "/tmp"]).is_err());
     assert!(try_root_cli(&["settings-link", "docs", "--from", "base"]).is_err());
-    assert!(try_root_cli(&["settings-link", "--global", "--json"]).is_err());
+    assert_eq!(
+        root_cli(&["settings-link", "--global", "--json"]).command,
+        Some(Commands::SettingsLink {
+            name: None,
+            global: true,
+            host: "127.0.0.1".to_string(),
+            json: true,
+        })
+    );
+    assert_eq!(
+        root_cli(&["settings-link", "docs", "--json", "--host", "0.0.0.0"]).command,
+        Some(Commands::SettingsLink {
+            name: Some("docs".to_string()),
+            global: false,
+            host: "0.0.0.0".to_string(),
+            json: true,
+        })
+    );
     assert!(try_root_cli(&["run", "docs", "--no-search"]).is_err());
     assert!(try_root_cli(&["run", "docs", "--search-max-groups", "5"]).is_err());
     assert!(try_cli(&["--port", "9000"]).is_ok());
@@ -170,7 +192,7 @@ fn root_cli_rejects_unknown_commands_and_top_level_server_flags() {
 
 #[test]
 fn help_and_version_expose_public_surface_and_consequence_notes() {
-    let root_help = mirador::cli::RootCli::command()
+    let root_help = mirador::test_support::cli::RootCli::command()
         .render_long_help()
         .to_string();
     for public in ["run", "settings-link", "instances"] {
@@ -752,7 +774,7 @@ fn explicit_flags_maps_every_server_option_and_ignores_other_tokens() {
         "--global",
         "--unknown",
     ]);
-    let flags = mirador::settings::explicit_flags(&args);
+    let flags = mirador::test_support::settings::explicit_flags(&args);
     let expected: std::collections::BTreeSet<&str> = [
         "host",
         "port",
@@ -806,7 +828,11 @@ fn explicit_flags_maps_every_server_option_and_ignores_other_tokens() {
         assert!(!flags.contains(ignored), "{ignored} must not be explicit");
     }
 
-    let simple = mirador::settings::explicit_flags(&raw_args(&["--port=9000", "--root", "/tmp"]));
+    let simple = mirador::test_support::settings::explicit_flags(&raw_args(&[
+        "--port=9000",
+        "--root",
+        "/tmp",
+    ]));
     assert!(simple.contains("port"));
     assert!(simple.contains("root"));
     assert!(!simple.contains("host"));

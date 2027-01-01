@@ -8,7 +8,7 @@ import {
   readRailParts,
   releaseRail,
   type RailParts,
-} from './scroll-rail';
+} from '../ui/scroll-rail';
 
 const SCROLL_MIN = 24;
 const SCROLL_FADE_MS = 900;

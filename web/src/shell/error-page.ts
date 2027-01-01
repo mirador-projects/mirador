@@ -2,12 +2,14 @@
  * Client error-page fallback built from the server shell's contract.
  *
  * The status→heading table, error card markup, network-failure copy and the
- * error-page island manifest are owned by `src/server/page/error.rs` and
+ * error-page island manifest are owned by `src/http/page/error.rs` and
  * serialized into the shell body (`data-error-*` plus the inert
  * `<template id="error-page-template">`). The client only clones the template
  * and fills in the heading/message; it keeps no second list of islands,
  * titles or markup.
  */
+
+import { DATA_ATTRS } from '../contracts/dom';
 
 export interface ErrorPageContract {
   islands: string[];
@@ -46,17 +48,17 @@ export function errorPageContract(): ErrorPageContract {
   if (!(template instanceof HTMLTemplateElement)) {
     throw new Error("error page template is missing from the app shell");
   }
-  const islands = (body.dataset.errorIslands || "").split(/\s+/).filter(Boolean);
+  const islands = (body.getAttribute(DATA_ATTRS.errorIslands) || "").split(/\s+/).filter(Boolean);
   if (islands.length === 0) {
     throw new Error("error page island manifest is missing from the app shell");
   }
-  const networkMessage = body.dataset.errorNetworkMessage || "";
+  const networkMessage = body.getAttribute(DATA_ATTRS.errorNetworkMessage) || "";
   if (!networkMessage) {
     throw new Error("error page network message is missing from the app shell");
   }
   cached = {
     islands,
-    titles: readTitles(body.dataset.errorTitles || ""),
+    titles: readTitles(body.getAttribute(DATA_ATTRS.errorTitles) || ""),
     networkMessage,
     template,
   };

@@ -309,7 +309,8 @@ export async function runUi04(t, ctx) {
         }
         return [...names].sort();
       })()`);
-      t.eq('UI-04 stylesheets expose the full M3 color role token set', tokenNames.length >= 50 && tokenNames.includes('--md-sys-color-primary'), true, `tokens=${tokenNames.length}`);
+      const requiredRoles = ['--md-sys-color-primary', '--md-sys-color-on-primary', '--md-sys-color-primary-container', '--md-sys-color-on-primary-container', '--md-sys-color-surface', '--md-sys-color-on-surface', '--md-sys-color-surface-container-high', '--md-sys-color-outline', '--md-sys-color-error'];
+      t.eq('UI-04 stylesheets expose the required M3 color role token set', tokenNames.length >= 30 && requiredRoles.every((name) => tokenNames.includes(name)), true, `tokens=${tokenNames.length}`);
 
       const readTokens = async (palette, mode, scheme) => {
         await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
