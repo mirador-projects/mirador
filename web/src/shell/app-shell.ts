@@ -11,7 +11,6 @@
 import { installTableLayout } from '../table-layout';
 import {
   NAVIGATION_DELAY,
-  NAVIGATION_TIMEOUT,
   loadingSceneMessage,
   showLoading,
 } from '../ui/loading';
@@ -345,7 +344,6 @@ async function loadRoute(url: string, options: NavigateOptions): Promise<void> {
     scene,
     message: options.message || loadingSceneMessage(scene),
     delay: NAVIGATION_DELAY,
-    timeout: NAVIGATION_TIMEOUT,
   });
   let response: PageApiResponse;
   try {

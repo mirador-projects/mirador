@@ -65,26 +65,46 @@ async function slowPreview(t, page, server) {
   t.eq('restored page does not re-show the overlay', showsOf(restored).length, 1);
 }
 
-async function timeoutRecovery(t, page, server) {
+async function slowNavigationWithoutTimeout(t, page, server) {
   await page.goto(`${server.url}/doc.md`);
   await page.waitFor(`window.__miradorIslands?.mounted.includes('nav')`, 3000);
-  await inject(page, '<a id="probe-timeout" href="/next.md" data-loading-scene="preview">timeout</a>');
+  await inject(page, '<a id="probe-timeout" href="/next.md" data-loading-scene="preview">slow</a>');
   await installLoadingRecorder(page);
   await setNetworkLatency(page, 900);
   await page.evaluate(`(() => {
     const real = window.setTimeout.bind(window);
-    window.setTimeout = (fn, ms, ...args) => real(fn, ms === 15000 ? 450 : ms, ...args);
-    sessionStorage.setItem('__loadingClickAt', String(Math.round(performance.now())));
+    window.__navTimerRequests = [];
+    window.setTimeout = (fn, ms, ...args) => {
+      if (ms === 15000) window.__navTimerRequests.push(ms);
+      return real(fn, ms, ...args);
+    };
     document.getElementById('probe-timeout').click();
   })()`);
-  t.eq('stalled navigation still lands', await page.waitFor(`location.pathname === '/next.md' && document.readyState === 'complete'`, 9000), true);
+  await page.mustWaitFor(`document.querySelector('.loading-overlay') !== null`, 2500, 'slow navigation overlay');
+  await sleep(450);
+  t.eq(
+    'slow navigation keeps the overlay while the request is still pending',
+    await page.evaluate(`document.querySelector('.loading-overlay') !== null && location.pathname === '/doc.md'`),
+    true,
+  );
+  t.eq(
+    'slow navigation lands without a client timeout or error page',
+    await page.waitFor(`location.pathname === '/next.md' && document.querySelector('.markdown-body') !== null && document.querySelector('.loading-overlay') === null && document.querySelector('[data-error-page]') === null`, 6000),
+    true,
+  );
   await setNetworkLatency(page, 0);
   const log = await readLoadingEvents(page);
   const show = showsOf(log)[0] || null;
   const hide = log.events.find((event) => event.type === 'hide') || null;
+  const timers = await page.evaluate(`window.__navTimerRequests || []`);
   t.eq(
-    'stalled navigation overlay auto-recovers on the 15s fallback timeout',
-    Boolean(show && hide && hide.t - show.t >= 200 && hide.t - show.t <= 900) &&
+    'navigation schedules no 15000ms client timeout',
+    timers,
+    [],
+  );
+  t.eq(
+    'slow navigation overlay stays until the page lands',
+    Boolean(show && hide && hide.t - show.t >= 200) &&
       (await page.evaluate(`document.querySelector('.loading-overlay') === null`)),
     true,
   );
@@ -544,7 +564,7 @@ export async function run(t, ctx) {
     await withPage(ctx.browser, async (page) => {
       await page.setViewport(1440, 900);
       await slowPreview(t, page, server);
-      await timeoutRecovery(t, page, server);
+      await slowNavigationWithoutTimeout(t, page, server);
       await exclusions(t, page, server);
       await formLoading(t, page, server);
       await operationScenes(t, page, server);

@@ -13,10 +13,12 @@
  *   determinate/indeterminate).
  *
  * The overlay is feedback only: it never calls preventDefault on navigation.
- * A pending delayed show can always be cancelled by close(); a fallback timeout
- * plus pagehide/pageshow cleanup keeps it from sticking across cancelled
- * loads and bfcache restores. Escape cancels cancellable operations through the
- * shared dismiss layer stack.
+ * A pending delayed show can always be cancelled by close(); pagehide/pageshow
+ * cleanup keeps it from sticking across cancelled loads and bfcache restores.
+ * Escape cancels cancellable operations through the shared dismiss layer
+ * stack. Navigation overlay lifetime is owned by the caller and has no fixed
+ * timeout: the app shell closes it when the request settles (success or
+ * failure), while the legacy overlay waits for the page lifecycle or Escape.
  */
 import { pushLayer } from './layers';
 import {
@@ -27,7 +29,6 @@ import {
 import { resolveAnchorIntent, resolveFormIntent } from './navigation-intent';
 
 export const NAVIGATION_DELAY = 180;
-export const NAVIGATION_TIMEOUT = 15000;
 
 export interface LoadingProgress {
   /** 0..1; omit for an indeterminate bar. */
@@ -50,8 +51,6 @@ export interface LoadingOptions {
   cancelLabel?: string;
   onCancel?: () => void;
   tone?: 'busy' | 'error';
-  /** Auto-close after this many milliseconds; 0 disables the fallback. */
-  timeout?: number;
 }
 
 export interface LoadingHandle {
@@ -125,18 +124,15 @@ let active: LoadingController | null = null;
 
 class LoadingController implements LoadingHandle {
   private readonly elements: LoadingElements;
-  private readonly timeoutMs: number;
   private readonly scene: LoadingScene;
   private closed = false;
   private visible = false;
   private delayTimer = 0;
-  private timeoutTimer = 0;
   private offLayer: (() => void) | null = null;
   private cancelHandler: (() => void) | null = null;
   private returnFocus: HTMLElement | null = null;
 
   constructor(options: LoadingOptions) {
-    this.timeoutMs = options.timeout ?? 0;
     this.scene = options.scene ?? 'generic';
     this.elements = buildElements();
     this.elements.message.textContent = options.message;
@@ -228,10 +224,6 @@ class LoadingController implements LoadingHandle {
       window.clearTimeout(this.delayTimer);
       this.delayTimer = 0;
     }
-    if (this.timeoutTimer) {
-      window.clearTimeout(this.timeoutTimer);
-      this.timeoutTimer = 0;
-    }
     this.offLayer?.();
     this.offLayer = null;
     this.cancelHandler = null;
@@ -262,12 +254,6 @@ class LoadingController implements LoadingHandle {
     document.body.appendChild(this.elements.root);
     this.elements.cancel.addEventListener('click', () => this.cancel());
     this.syncLayer();
-    if (this.timeoutMs > 0) {
-      this.timeoutTimer = window.setTimeout(() => {
-        this.timeoutTimer = 0;
-        this.close();
-      }, this.timeoutMs);
-    }
   }
 
   private syncLayer(): void {
@@ -332,7 +318,10 @@ function scheduleNavigation(event: Event, message: string, scene: LoadingScene):
   navigationDelay = window.setTimeout(() => {
     navigationDelay = 0;
     if (event.defaultPrevented) return;
-    navigationHandle = showLoading({ message, scene, timeout: NAVIGATION_TIMEOUT });
+    // Legacy full-page navigation cannot render an in-place error page; keep
+    // the overlay until the page lifecycle (pagehide/pageshow) or Escape
+    // clears it instead of silently hiding while the load is still pending.
+    navigationHandle = showLoading({ message, scene });
   }, NAVIGATION_DELAY);
 }
 

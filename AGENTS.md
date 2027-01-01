@@ -63,7 +63,7 @@
 
 ## 功能树与测试产物（唯一口径）
 
-功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、96 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1716 分支行、96 个集成场景）。每个功能点固定四份产物：
+功能树是 [`tests/feature-taxonomy.json`](tests/feature-taxonomy.json)（当前 13 个大类、22 个小类、96 个功能点；分支矩阵与场景数以 `node tests/check-feature-map.mjs` 输出为准，最近一次为 1718 分支行、96 个集成场景）。每个功能点固定四份产物：
 
 | 产物 | 路径 |
 |---|---|
@@ -81,7 +81,7 @@
 
 - **真实数据与真实工具**：大文件/归档/大条目/高字典等用例不得用空行填充、伪造大小头或假工具模拟；运行时把真实内容生成到临时目录（含结束标记以校验完整字节），仓库不提交 >1 MB 的测试数据。大归档/大文件夹通过测试参数压低阈值触发（如 `--archive-max-*`、`--folder-zip-max-bytes`、`--max-preview`），并在规范/夹具 README 写明数据大小、阈值和配置。真实工具（如 `rustfmt`）缺失时用例显式失败，不静默跳过。
 - **真实边界**：集成测试使用真实二进制、真实配置目录、真实 HTTP/PTY/Chrome，不 mock 业务实现。只允许对浏览器/网络边界使用 CDP 延迟、Fetch 拦截、计时器缩短、Worker 注入等探针，且不改变被验证的行为。
-- **等待与偶发**：时序等待以可观测状态轮询为主，不把单次固定 sleep 当同步手段；滚动/动画/副作用要等 DOM 与布局稳定。浏览器下载断言按预期文件名等待，不取临时下载目录里的第一份文件（Chrome 后台组件下载如 `downloads.html` 可能落入同一目录），统一用 `browserDownload({ expected })`。测试内加速真实定时器时，记录真实请求值并用单元/跨层契约测试固定真实常量（如 `NAVIGATION_TIMEOUT = 15000`、`FORMAT_OVERLAY_DELAY = 180`，见 `tests/check-source-contracts.mjs`）。偶发失败要修根因，并在验收说明/提交信息中保留失败与复跑记录（用户要求时写入报告/证据）。
+- **等待与偶发**：时序等待以可观测状态轮询为主，不把单次固定 sleep 当同步手段；滚动/动画/副作用要等 DOM 与布局稳定。浏览器下载断言按预期文件名等待，不取临时下载目录里的第一份文件（Chrome 后台组件下载如 `downloads.html` 可能落入同一目录），统一用 `browserDownload({ expected })`。测试内加速真实定时器时，记录真实请求值并用单元/跨层契约测试固定真实常量（如 `FORMAT_OVERLAY_DELAY = 180`、`COPY_FEEDBACK_MS = 3000`，见 `tests/check-source-contracts.mjs`）。偶发失败要修根因，并在验收说明/提交信息中保留失败与复跑记录（用户要求时写入报告/证据）。
 - **临时目录与下载**：测试不写仓库；使用 `ctx.fixtureRoot` 临时副本、临时配置目录与随机端口。浏览器下载由 harness 定向到系统临时目录并清理，不写入用户 `~/Downloads`；调试可设 `MIRADOR_KEEP_DOWNLOADS=1` 保留并打印路径。
 - **测试文件规模**：测试文件（`tests/**`，不含 `fixtures/`）≤1500 行；超出时把场景拆到同目录 `_` 前缀 helper（runner 与 feature-map 跳过），不要删断言或压缩可读性。生产文件/函数与基线规则见「跨切面硬约束」。
 

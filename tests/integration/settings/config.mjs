@@ -945,6 +945,31 @@ export const features = [
           exists(bigTool),
         ], [true, 0, true, true]);
 
+        // The settings origin must not inherit the multipart extractor's 2 MiB
+        // default body limit: a tool within the configured cap can be larger.
+        page = await global.get();
+        revisions = revisionFields(page.text);
+        const largeBytes = paddedFormatterScript('biome', 2 * 1024 * 1024 + 512 * 1024, 'large upload');
+        const largeDigest = sha256(largeBytes).slice(0, 12);
+        const largeTool = join(realConfig, 'tools', `biome-${largeDigest}`);
+        saved = await global.post({
+          csrf: revisions.csrf,
+          plugins_revision: revisions.plugins_revision,
+          formatter_path_biome: hidden(page.text, 'formatter_path_biome'),
+          format_max_upload_bytes_value: '4',
+          format_max_upload_bytes_unit: 'M',
+          formatter_file_biome: new Blob([largeBytes]),
+        });
+        t.eq('global save accepts a formatter upload larger than 2 MiB under the configured cap', [
+          saved.status,
+          exists(largeTool),
+          await modeOf(largeTool),
+          Buffer.compare(await readFile(largeTool), largeBytes),
+        ], [303, true, 0o755, 0], largeBytes.length);
+        page = await global.get();
+        t.eq('same-save cap raise for the large upload is persisted', [uploadLimitValue(page.text), uploadLimitUnit(page.text)], ['4', 'M']);
+        t.eq('large upload is registered in plugins.toml', (await readText(pluginsFile)).includes(`biome = ${JSON.stringify(largeTool)}`), true);
+
         // 5) formatter_paths are shared and take effect at host start, not per request.
         await writeFile(pluginsFile, `[formatter_paths]\nbiome = ${JSON.stringify(await realpath(fakeBiome))}\n`);
         const pathUnitA = await startUnit('set03-path-a');

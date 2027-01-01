@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware;
 use axum::response::Response;
@@ -346,7 +347,10 @@ pub(super) async fn bind_settings(host: &str) -> Option<(tokio::net::TcpListener
 pub fn settings_app(state: AppState) -> Router {
     let router = Router::new()
         .route(SETTINGS_PATH, get(settings_page).post(settings_save))
-        .route(SETTINGS_LOCK_PATH, any(settings_lock));
+        .route(SETTINGS_LOCK_PATH, any(settings_lock))
+        // TLS uploads are validated at 1 MB per file after the session check;
+        // the extractor default would reject otherwise valid cert+key pairs.
+        .layer(DefaultBodyLimit::disable());
     with_settings_assets(router)
         .fallback(settings_not_found)
         .with_state(state.clone())

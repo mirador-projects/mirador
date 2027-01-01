@@ -8,7 +8,7 @@
 
 ## 覆盖分支
 
-- 页内查找（`filetools.ts`）：源码页与文档页（`find-doc.md` 的 `.markdown-body`）查找根、忽略 gutter/code-bar/copy-btn/find-panel/script/style、Unicode 大小写折叠与偏移、单文本节点匹配不跨节点、最多 2000 标记、上下循环、Enter/Shift+Enter/Esc、120ms 防抖、查询前后空白 `trim`、关闭清标记、高亮与格式化后重跑、轻量页无查找面板。
+- 页内查找（`filetools.ts`）：源码页与文档页（`find-doc.md` 的 `.markdown-body`）查找根、忽略 gutter/code-bar/copy-btn/find-panel/script/style、Unicode 大小写折叠与偏移、单文本节点匹配不跨节点、完整匹配集无上限（2100 高亮节点与 3000 单节点）、上下循环、Enter/Shift+Enter/Esc、120ms 防抖、查询前后空白 `trim`、关闭清标记、高亮与格式化后重跑、轻量页无查找面板。
 - 复制：fetch `?download=1` + charset 解析 + TextDecoder 回退（GBK、UTF-16LE BOM、UTF-8、下载头无 charset 时回退按钮 `data-charset`）、busy/`已复制`/失败 3 秒状态、busy 期间重复点击忽略、失败 toast。
 - 下载：仅轻量模式显示下载动作，普通源码无下载按钮但 `?download=1` 可用。
 - 轻量与分块：轻量源码页不挂 `source`/`minimap` 岛、无 `L` 锚点、无查找面板/按钮，动作仅复制 + 下载；分块源码页无服务端锚点、由客户端懒生成 gutter，`filetools`/`source`/`minimap` 岛照常挂载。
@@ -22,4 +22,4 @@
 - `gbk.txt`、`utf16le.txt`：复制 charset 样例（本夹具自带字节，语义与 ENC 夹具一致）。
 - `utf8.txt`：UTF-8 复制基线；`page.html`：下载头无 charset 的 HTML 源码页。
 - `format.json`：格式化视图与 minimap/find/行定位重绑样例。
-- 测试期临时生成：`long.rs`（700 行）、`minimap.txt`（2500 行）、`many.rs`（2100 行高亮多节点，用于 2000 标记上限）、`tall.txt`（30000 字符高行）、`chunk.txt`（1200 行长行分块）、`highlight-big.rs`（>256K 字符块及延迟 Worker 高亮重绘）、`find-doc.md`（文档页查找根与 `trim` 样例）。
+- 测试期临时生成：`long.rs`（700 行）、`minimap.txt`（2500 行）、`many.rs`（2100 行高亮多节点，用于无上限完整标记）、`find-big.md`（3000 处匹配的单文本节点）、`tall.txt`（30000 字符高行）、`chunk.txt`（1200 行长行分块）、`highlight-big.rs`（>256K 字符块及延迟 Worker 高亮重绘）、`find-doc.md`（文档页查找根与 `trim` 样例）。

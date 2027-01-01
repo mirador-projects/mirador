@@ -116,7 +116,7 @@ async function firstLoadDirectoryAndDocument(t, ctx, server) {
   });
 }
 
-async function timeoutFallback(t, ctx, server) {
+async function slowNavigationWithoutTimeout(t, ctx, server) {
   await withPage(ctx.browser, async (page) => {
     await page.setViewport(1440, 900);
     await page.goto(`${server.url}/home.md`);
@@ -127,15 +127,16 @@ async function timeoutFallback(t, ctx, server) {
       const real = window.setTimeout.bind(window);
       window.__navTimerRequests = [];
       window.setTimeout = (fn, ms, ...args) => {
-        if (ms === 15000) {
-          window.__navTimerRequests.push(ms);
-          return real(fn, 450, ...args);
-        }
+        if (ms === 15000) window.__navTimerRequests.push(ms);
         return real(fn, ms, ...args);
       };
       window.__miradorShell.navigate('/notes.txt', 'generic');
     })()`);
-    await page.mustWaitFor(`location.pathname === '/notes.txt' && document.documentElement.dataset.appReady === '1' && Boolean(document.querySelector('.source-wrap'))`, 9000, 'source route landed');
+    await page.mustWaitFor(`document.querySelector('.loading-overlay') !== null`, 2500, 'slow navigation overlay');
+    t.eq('UI-12 slow navigation keeps the loading overlay while the request is pending',
+      await page.evaluate(`document.querySelector('.loading-overlay') !== null && document.documentElement.dataset.appReady === undefined`),
+      true);
+    await page.mustWaitFor(`location.pathname === '/notes.txt' && document.documentElement.dataset.appReady === '1' && Boolean(document.querySelector('.source-wrap')) && document.querySelector('.loading-overlay') === null`, 6000, 'source route landed');
     await setNetworkLatency(page, 0);
     const log = await readLoadingEvents(page);
     const show = log.events.find((event) => event.type === 'show') || null;
@@ -143,11 +144,16 @@ async function timeoutFallback(t, ctx, server) {
     const state = await page.evaluate(`({
       overlay: document.querySelector('.loading-overlay') !== null,
       requests: window.__navTimerRequests || [],
-      page: document.body.dataset.page,
+      error: document.querySelector('[data-error-page]') !== null,
+      source: document.querySelector('.source-wrap') !== null,
     })`);
-    t.eq('UI-12 navigation overlay auto-hides on the shortened 15s fallback while the page still lands',
-      [Boolean(show && hide), Boolean(hide && show && hide.t - show.t >= 200 && hide.t - show.t <= 900), state.overlay, state.requests, state.page],
-      [true, true, false, [15000], 'source'], JSON.stringify({ state, show: show && { t: show.t }, hide: hide && { t: hide.t } }));
+    t.eq('UI-12 slow navigation schedules no 15000ms client timeout and lands without an error page',
+      [state.overlay, state.error, state.source, state.requests],
+      [false, false, true, []],
+      JSON.stringify({ state, show: show && { t: show.t }, hide: hide && { t: hide.t } }));
+    t.eq('UI-12 slow navigation keeps the overlay until the page lands',
+      [Boolean(show && hide), Boolean(hide && show && hide.t - show.t >= 200)],
+      [true, true], JSON.stringify({ show: show && { t: show.t }, hide: hide && { t: hide.t } }));
   });
 }
 
@@ -517,7 +523,7 @@ export async function run(t, ctx) {
   await withServer({ root: ctx.fixtureRoot, noSettings: true, unitName: 'ui12-main' }, async (server) => {
     await firstLoad(t, ctx, server);
     await firstLoadDirectoryAndDocument(t, ctx, server);
-    await timeoutFallback(t, ctx, server);
+    await slowNavigationWithoutTimeout(t, ctx, server);
     await inAppRouting(t, ctx, server);
     await nativeDocumentsAndErrors(t, ctx, server);
     await errorPageFallback(t, ctx, server);

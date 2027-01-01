@@ -26,12 +26,16 @@ function ignoredNode(node: Text): boolean {
 }
 
 function clearMarks(root: HTMLElement): void {
+  // Replace all marks first and normalize each affected parent once: calling
+  // normalize() per mark is quadratic on a large single text node.
+  const parents = new Set<Node>();
   for (const mark of Array.from(root.querySelectorAll('mark.find-hit'))) {
     const parent = mark.parentNode;
     if (!parent) continue;
     parent.replaceChild(document.createTextNode(mark.textContent || ''), mark);
-    parent.normalize();
+    parents.add(parent);
   }
+  for (const parent of parents) parent.normalize();
 }
 
 function allContentRoots(): HTMLElement[] {
@@ -115,7 +119,7 @@ function foldWithOffsets(text: string): FoldedText {
   return { folded, starts, ends };
 }
 
-function markQuery(root: HTMLElement, query: string, limit: number): HTMLElement[] {
+function markQuery(root: HTMLElement, query: string): HTMLElement[] {
   const needle = foldedNeedle(query);
   const nodes: Text[] = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -125,32 +129,38 @@ function markQuery(root: HTMLElement, query: string, limit: number): HTMLElement
     if (!foldWithOffsets(value).folded.includes(needle) || ignoredNode(node)) continue;
     nodes.push(node);
   }
-  let total = 0;
+  // Build each matched text node's replacement in one fragment and swap it in
+  // once. Wrapping every match with Range.surroundContents() mutates and
+  // reflows the live DOM per hit, which made a few thousand hits take seconds.
+  const marks: HTMLElement[] = [];
   for (const node of nodes) {
-    if (total >= limit) break;
     const value = node.nodeValue || '';
     const { folded, starts, ends } = foldWithOffsets(value);
     const ranges: Array<[number, number]> = [];
     let from = 0;
-    while (ranges.length < limit) {
+    while (true) {
       const index = folded.indexOf(needle, from);
       if (index < 0) break;
       const last = index + needle.length - 1;
       ranges.push([starts[index], ends[last]]);
       from = index + needle.length;
     }
-    const allowed = Math.min(ranges.length, limit - total);
-    for (let i = allowed - 1; i >= 0; i--) {
-      const scheme = document.createRange();
-      scheme.setStart(node, ranges[i][0]);
-      scheme.setEnd(node, ranges[i][1]);
+    if (ranges.length === 0) continue;
+    const fragment = document.createDocumentFragment();
+    let cursor = 0;
+    for (const [start, end] of ranges) {
+      if (start > cursor) fragment.appendChild(document.createTextNode(value.slice(cursor, start)));
       const mark = document.createElement('mark');
       mark.className = 'find-hit';
-      scheme.surroundContents(mark);
+      mark.textContent = value.slice(start, end);
+      fragment.appendChild(mark);
+      marks.push(mark);
+      cursor = end;
     }
-    total += allowed;
+    if (cursor < value.length) fragment.appendChild(document.createTextNode(value.slice(cursor)));
+    node.replaceWith(fragment);
   }
-  return Array.from(root.querySelectorAll<HTMLElement>('mark.find-hit'));
+  return marks;
 }
 
 function mountFind(): IslandCleanup {
@@ -196,8 +206,7 @@ function mountFind(): IslandCleanup {
       paintCount();
       return;
     }
-    const limit = 2000;
-    marks = markQuery(activeRoot()!, query, limit);
+    marks = markQuery(activeRoot()!, query);
     if (marks.length) activate(0);
     else paintCount();
   }

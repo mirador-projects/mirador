@@ -18,7 +18,7 @@ format_max_upload_bytes = "256M"
 biome = "/opt/homebrew/bin/biome"
 ```
 
-`format_max_upload_bytes` 是全局保存时上传格式化器可执行文件的上限（字符串大小，默认 `256M`）；`[formatter_paths]` 是工具命令名到绝对路径的映射。两者缺失都取默认（`[formatter_paths]` 为空、上传上限 `256M`），未知顶层键被忽略。旧版本写入的 `[plugins]` 表已废弃：与其他未知顶层键一样被静默忽略（不进入 `PluginConfig`、不产生诊断、不参与宿主组合），也不在保存时写回（见下）；旧表即使值类型非法也不会导致整份配置解析失败。
+`format_max_upload_bytes` 是全局保存时上传格式化器可执行文件的上限（字符串大小，默认 `256M`）；`[formatter_paths]` 是工具命令名到绝对路径的映射。两者缺失都取默认（`[formatter_paths]` 为空、上传上限 `256M`），未知顶层键被忽略。旧版本写入的 `[plugins]` 表已废弃：与其他未知顶层键一样被静默忽略（不进入 `PluginConfig`、不产生诊断、不参与宿主组合），也不在保存时写回（见下）；旧表即使值类型非法也不会导致整份配置解析失败。设置保存先校验会话再读取 multipart；全局/运行单元设置路由显式关闭 axum 默认 2 MiB 请求体限制，上传大小分别由 `format_max_upload_bytes` 与 TLS 每文件 1 MB 校验。
 
 **读取与诊断。** `load_plugin_config()` 每次调用都重新读取磁盘，返回 `(PluginConfig, Vec<String> diagnostics)`：
 
@@ -97,7 +97,7 @@ biome = "/opt/homebrew/bin/biome"
 
 - 夹具：[`tests/fixtures/settings/config/SET-03/README.md`](../../../../tests/fixtures/settings/config/SET-03/README.md)。`root/` 含 `doc.md`、`script.js`、`data.json`；`plugins.toml`、`plugins.lock`、`tools/`、可执行假工具、运行单元与全局设置进程均在临时配置目录生成。
 - 单元测试：`tests/unit_settings.rs::config::set_03_plugins_shared_diagnostics_and_revision`，位于 [`tests/unit/settings/config/set_03_plugins_shared_diagnostics_and_revision.rs`](../../../../tests/unit/settings/config/set_03_plugins_shared_diagnostics_and_revision.rs)。覆盖默认值、工具白名单/命令列表、合法与未知/空/相对路径、非法与 0 上传上限、损坏/非 UTF-8 读取与原始字节 revision、prepare 暂存/阻塞锁/revision/闭包失败/整体重写/清空路径、旧 `[plugins]`（含非法值类型）静默忽略且不进入 `PluginConfig`、产生零诊断、重写后不写 `[plugins]`、宿主只消费传入 overrides、路径在宿主启动时生效、诊断并入宿主。测试直接向显式临时目录调用 `load_plugin_config_in`/`format_max_upload_limit_in`/`plugin_config_revision_in`/`prepare_plugin_config_update_in`/`update_plugin_config_in`，宿主消费用例用 `PluginHostEnv::default().with_config_dir(...).with_path_dirs(...)` + `PluginHost::load_with_env` 注入，不改进程环境、不启动 helper 子进程。
-- 集成测试：`tests/integration/settings/config.mjs` 的 `SET-03`（`browser: false`），使用真实二进制、受控 `PATH`、临时配置目录与工具文件（假工具脚本会响应 `--version` 工具名探测；上传上限场景使用 128B 基础上限），覆盖全局页默认上限/revision、运行单元设置页诊断、旧 `[plugins]` 静默忽略且不生效（页面不出现旧表诊断）、原始字节 revision 与 409、缺 revision 400、旧 revision + 错文件身份校验 400 先于 409、缺 revision + 错文件缺版本 400、全局保存新形状（丢弃旧 `[plugins]`）、内容寻址上传与 0755、`tools/` 目录 0755 与 `plugins.lock` 保留、上传上限拒绝/同保存提升、双值 400 与当前值回显替换、路径跨进程生效时机。
+- 集成测试：`tests/integration/settings/config.mjs` 的 `SET-03`（`browser: false`），使用真实二进制、受控 `PATH`、临时配置目录与工具文件（假工具脚本会响应 `--version` 工具名探测；上传上限场景使用 128B 基础上限），覆盖全局页默认上限/revision、运行单元设置页诊断、旧 `[plugins]` 静默忽略且不生效（页面不出现旧表诊断）、原始字节 revision 与 409、缺 revision 400、旧 revision + 错文件身份校验 400 先于 409、缺 revision + 错文件缺版本 400、全局保存新形状（丢弃旧 `[plugins]`）、内容寻址上传与 0755、`tools/` 目录 0755 与 `plugins.lock` 保留、上传上限拒绝/同保存提升、双值 400 与当前值回显替换、路径跨进程生效时机；另上传 2.5 MiB 工具（同一保存把上限调为 4M），验证设置保存不被 axum 默认 2 MiB multipart 请求体上限拦截。
 - 提交失败回滚、0600 权限与临时文件清理在 SET-02 集成场景与 config 单元测试中断言；工具上传 UI/字段校验属于 SET-06/SET-07，本功能只覆盖配置持久化与共享边界。
 
 ## 实现入口
