@@ -49,6 +49,19 @@ node tools/arch-index/query.mjs refresh                    # 重建后返回
 - `source web/src/global-search/index.ts` → 列出 **BRW-04 / BRW-10 / BRW-11 / BRW-12**。
 - `feature BRW-10` → 分类、规范行数、夹具文件数、单元 `mod`、集成路径、5 项产物 `OK/MISS`、规范提及的源文件/路径。
 
+### `source` 查不到时：先找上一层入口
+
+`source` 只按规范正文提及与四件套产物路径匹配；模块拆分后的子模块可能查不到（退出 2）。此时先用 Repowise `get_context`（CLI 等价：`repowise context <path>`；成功后同样被 arch-guard 记为覆盖）看该文件的 callers，找上一层调用它的入口文件或入口集成测试，再对入口反查。验证命令（仓库根执行，结果见行内注释）：
+
+```bash
+repowise context web/src/islands/source-highlight.ts                        # callers: source.ts / source-softwrap.ts
+node tools/arch-index/query.mjs source web/src/islands/source-highlight.ts     # 查不到（退出 2）
+node tools/arch-index/query.mjs source web/src/islands/source.ts               # PLG-06/PLG-09、SRC-02/03/04、UI-07
+node tools/arch-index/query.mjs source tests/integration/source/view.mjs       # SRC-01..04
+```
+
+入口文件取 callers 中实际使用该模块的页面/交互入口（上例为 `source.ts`）；入口集成测试即该功能大类在 `tests/integration/<category>/<subcategory>.mjs` 的场景入口。
+
 ### 刷新时机
 
 | 改动 | 命令 |
@@ -98,7 +111,7 @@ node tools/arch-index/css-map.mjs usages .gs-flat-row --json
 ## 推荐开发循环（轻量、无强制预检）
 
 1. 功能点：`node tools/arch-index/query.mjs feature <ID>` 拿四件套与规范提及源文件。
-2. 找落点：本机 `rg` 精确字面盘点；已知文件用 `node tools/arch-index/query.mjs source <path>` 反查相关功能点与四件套。
+2. 找落点：本机 `rg` 精确字面盘点；已知文件用 `node tools/arch-index/query.mjs source <path>` 反查相关功能点与四件套，查不到时按上文先对上一层入口文件/入口集成反查。
 3. 样式/HTML：`css-map.mjs usages <类|--变量>` 看定义与使用点，`search` 找相关类/变量；动态拼接用 `rg` 与测试/浏览器核对。
 4. 只读候选文件，对照规范/测试；不靠工具猜结论。
 5. 改完：功能树/frontmatter/夹具/集成变化后 `node tools/arch-index/build.mjs`；跑局部验证与相关门禁。
@@ -130,5 +143,6 @@ node tools/arch-index/selftest.mjs                   # 快速自检
 ## 与仓库规则的关系
 
 - 遵循 `AGENTS.md`：功能变化仍更新四件套并运行相应门禁；本工具不替代 `node tests/check-feature-map.mjs`、`tests/run-all.sh`、源码契约与 CSS/JS 基线检查。
+- 健康分与风险用 Repowise：`get_health` 固定 `scope: "production"`（CLI `repowise health --scope production`）并跳过薄门面文件，见 [`tools/repowise/README.md`](../repowise/README.md)。
 - 工具只做本地只读查询与 `.arch-index/` 生成，不改产品代码、规范或测试。
 - `.arch-index/` 由 `.gitignore` 的 `/.arch-index/` 忽略；旧 `/.cocoindex_code/` 条目已随退役移除。

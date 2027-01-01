@@ -1,6 +1,6 @@
 # DSH arch-guard（改文件前强制门禁）
 
-`@local/dsh-arch-guard` 是一个 DSH Host 插件 bundle：在一个会话内记住已经通过 `mcp__repowise__get_context` / `mcp__repowise__get_risk` 查过的路径，并在 `write` / `edit` / `apply_patch` 以及可识别的 shell 写仓命令执行前检查这些路径是否已被覆盖。状态只在成功的 `git commit`（或检测到 HEAD 变化）后重置，**不按用户消息或 turn 重置**。
+`@local/dsh-arch-guard` 是一个 DSH Host 插件 bundle：在一个会话内记住已经通过 `mcp__repowise__get_context` / `mcp__repowise__get_risk`，或成功的命令行 `repowise context` / `repowise risk --target` 查过的路径，并在 `write` / `edit` / `apply_patch` 以及可识别的 shell 写仓命令执行前检查这些路径是否已被覆盖。状态只在成功的 `git commit`（或检测到 HEAD 变化）后重置，**不按用户消息或 turn 重置**。
 
 按当前安装的 DSH `0.4.1-alpha.1` 源码实现：
 
@@ -29,7 +29,7 @@
 
    - `plugin_manager` `list_bundles` / `list_plugins` 出现 `@local/dsh-arch-guard` 与行 id `arch-guard`；
    - `cordis_inspect` 的 `Config.listConfigs` 能查到 `arch-guard`（如显示 `unsupported` 或 `absent`，见下方 Config 说明；功能不依赖该状态）；
-   - 新建会话：直接 `write` 一个仓库文件应被拒绝；调用 `mcp__repowise__get_context`（targets 包含该路径）后再写应通过；`git commit` 成功后再次写应被拒绝；
+   - 新建会话：直接 `write` 一个仓库文件应被拒绝；调用 `mcp__repowise__get_context`（targets 包含该路径）或成功运行 `repowise context <路径>` / `repowise risk --target <路径>` 后再写应通过；`git commit` 成功后再次写应被拒绝；
    - 子 agent 的查询不应放行父 agent 的写入；
    - `run_code` 内部调用 `write` 应被同样拦截；
    - `ask_user_question` 提问中明确说明阻塞原因（如 `repowise 索引不可用`）后，写入应被豁免，commit 后重新被拦截。
@@ -60,6 +60,8 @@ state = {
 |---|---|---|
 | `tools/result` 的查询工具 | 工具名在 `queryTools`、`result.isError !== true`、`targets`/`changed_files` 至少有一个有效目标 | 先做 HEAD 变化检查；把归一化后的路径加入 `covered`（目录/模块前缀覆盖其下文件） |
 | `tools/result` 的查询工具 | 调用失败、目标为空、目标全部无效 | 不记录、不重置 |
+| `tools/result` 的 bash 工具 | 成功的前台执行且命令含 `repowise context <targets...>` 或 `repowise risk --target/-t`（含配套 `--changed-file`），解析出至少一个有效路径目标，且同一命令不触发 commit 重置 | 先做 HEAD 变化检查；把归一化后的路径加入 `covered`（与 MCP 查询相同的归一化/前缀覆盖） |
+| `tools/result` 的 bash 工具 | CLI 查询失败、后台/`promoted`、裸 `repowise risk`（无显式 path target）或没有有效目标 | 不记录、不重置 |
 | `tools/result` 的 ask 工具 | 工具名在 `askTools`、调用成功、`questions[].question` 命中任一关键词 | 先做 HEAD 变化检查；设置 `exempt`（整个会话域，直到重置） |
 | `tools/result` 的 ask 工具 | 调用失败、问题文本未命中关键词（`header`/`options` 不算） | 不豁免、不重置 |
 | `tools/result` 的 bash 工具 | 成功且命令含 `git commit`（排除 `--dry-run`/`--help`/`-h`），且 bash 结果为成功的前台执行（`exitCode === 0` 且未 `timedOut`/`aborted`） | 清空 `covered` 与 `exempt`；记录新的 HEAD |
@@ -72,10 +74,11 @@ state = {
 
 ### 覆盖语义
 
-- 查询工具默认 `mcp__repowise__get_context`（`targets`）与 `mcp__repowise__get_risk`（`targets` / `changed_files`）；可配置。实际工具名来自 DSH MCP 桥的 `mcp__<serverName>__<rawName>`（见 `dsh-mcp-client/src/tools.ts::publicToolName`）；当前会话中实际工具名为 `mcp__repowise__get_context` / `mcp__repowise__get_risk`，参数与默认一致。若名称被截断/哈希或服务器名不同，把实际 `exec.name` 配进 `queryTools`。
-- 目标归一化：去掉 `path::Symbol` 的 `::...` 后缀，只记 path；`module:<x>` / `package:<x>` 取 `<x>` 作工作区相对路径前缀；`component:` / `change:` 不是路径目标，不产生覆盖；绝对路径与相对路径都按查询时的会话工作区根解析，工作区外目标忽略；空字符串、空数组不记录。
+- 查询工具默认 `mcp__repowise__get_context`（`targets`）与 `mcp__repowise__get_risk`（`targets` / `changed_files`）；可配置。
+- **命令行查询**（内置识别，无需配置开关）：成功的**前台** bash 执行中，`repowise context <targets...>` 取位置参数 targets；`repowise risk --target/-t <path>` 与配套 `--changed-file <path>` 记录覆盖。支持绝对路径可执行文件、`env`/`sudo`/`command`/`nohup`/`time`/`exec` 包装、`bash -c`/`sh -lc`、`&&` 命令链与管道，嵌套最多 4 层；`--include`/`--symptom`/`--path`/`--repo`/`--format`/`--exclude` 等选项值不会被当作 target。裸 `repowise risk`（仅评分变更、无显式 path target）不授予覆盖，必须带 `--target`；失败、后台/`promoted` 结果不记录。实际工具名来自 DSH MCP 桥的 `mcp__<serverName>__<rawName>`（见 `dsh-mcp-client/src/tools.ts::publicToolName`）；当前会话中实际工具名为 `mcp__repowise__get_context` / `mcp__repowise__get_risk`，参数与默认一致。若名称被截断/哈希或服务器名不同，把实际 `exec.name` 配进 `queryTools`。
+- 目标归一化（MCP 与 CLI 查询共用同一规则）：去掉 `path::Symbol` 的 `::...` 后缀，只记 path；`module:<x>` / `package:<x>` 取 `<x>` 作工作区相对路径前缀；`component:` / `change:` 不是路径目标，不产生覆盖；绝对路径与相对路径都按查询时的会话工作区根解析，工作区外目标忽略；空字符串、空数组不记录。
 - 匹配是**字典序路径前缀**：文件等于条目，或位于 `条目/` 之下；`src/feat` 不会覆盖 `src/features2`；目录 target 覆盖其下所有文件；`.` / 工作区根覆盖整个工作区。
-- 只根据**请求里的 targets/changed_files** 记录覆盖，不解析 repowise 返回的正文；一次查询目录即视为查过该目录下的文件；未在请求中出现的路径不自动覆盖。
+- 只根据**请求里的 targets/changed_files 或 CLI 显式参数**记录覆盖，不解析 repowise 返回的正文；一次查询目录即视为查过该目录下的文件；未在请求中出现的路径不自动覆盖；裸 `repowise risk` 不解析变更文件、不授予覆盖。
 - 不解析符号链接（`realpath`）；见边界。
 
 ### 写入拦截
@@ -151,7 +154,7 @@ bash 识别下列**明显写仓**形式，并尽量提取目标：
 - **不是 OS 沙箱**：只覆盖 DSH 工具管线内的 `write`/`edit`/`apply_patch` 和可识别的 `bash`。`run_code` 里直接 `node:fs`/`child_process` 写文件、`bash script.sh` 内部写入、`python`/`node`/`cargo fmt`/`rustfmt`/`npm run` 等外部程序、`find -exec`/`xargs` 的间接写入、shell 函数/别名/unknown 包装、`bash` 从 stdin 读脚本等无法保证拦住；`plugin_manager`、CUA 等其他工具写文件也不在守卫范围。
 - **bash 解析是启发式**：处理常见重定向、命令、`sed -i`/`perl -i`、`cd`、子 shell、`bash -c`、heredoc；不完整的 shell 语法、反引号/复杂命令替换、`eval` 之外的动态构造可能漏判或误判。无法安全判断时保守拒绝（可用提问豁免）。
 - **路径是字典序判断**：不调用 `realpath`。工作区外但指向工作区内的符号链接会被当作「工作区外」放行；工作区内指向外部的符号链接仍按仓内路径要求覆盖。以实际写入路径落在 `resolve` 后的词法工作区内为准。
-- **覆盖键是请求 target**：`component:`/`change:` 不授予覆盖；`module:`/`package:`/裸模块名按工作区相对路径前缀处理，若实际包目录不在该前缀下需改查显式路径；查询返回内容不参与匹配。只要求「查过路径」，不判断查询是否 stale。
+- **覆盖键是请求 target**：`component:`/`change:` 不授予覆盖；`module:`/`package:`/裸模块名按工作区相对路径前缀处理，若实际包目录不在该前缀下需改查显式路径；查询返回内容不参与匹配。只要求「查过路径」，不判断查询是否 stale。CLI 查询只认成功前台执行；裸 `repowise risk`、失败或后台命令不授予覆盖；CLI 目标参数同样不解析回显正文。
 - **ask 豁免是会话级**：一次说明阻塞的提问会放行该会话直到重置的所有写入；不按单路径或单次写入绑定。问题文本必须在 `questions[].question` 中说明原因。
 - **commit 识别**：只认 `git commit` 前台成功；后台任务中的 commit 依赖下一次守卫的 HEAD 兜底；git 不可用/非仓库/HEAD 读取失败时不重置；在别处（其他仓库、外部终端）commit 也会使本会话在下一次写前重置（保守）。`git add` 不拦截（只改索引）；`git commit` 放行。
 - **状态是进程内内存**：DSH 重启、插件重载、agent 重建后覆盖与豁免丢失；无跨进程协调；agentless 调用共享 `global` 桶；插件不写自己的持久化状态。
@@ -166,7 +169,7 @@ bash 识别下列**明显写仓**形式，并尽量提取目标：
 node --test tools/dsh-arch-guard/test/*.test.mjs
 ```
 
-当前结果：**47 tests / 47 pass / 0 fail**（2027-01-01，Node v22.22.3 本地）。测试从 Host 入口 `../index.js` 导入 `decide`、`handleToolResult` 等，并用 mock ctx 验证 `apply()` 注册与接线。覆盖：
+当前结果：**58 tests / 58 pass / 0 fail**（2027-01-01，Node v22.22.3 本地）。测试从 Host 入口 `../index.js` 导入 `decide`、`handleToolResult` 等，并用 mock ctx 验证 `apply()` 注册与接线。覆盖：
 
 - 无查询写拒绝（write/edit/apply_patch）；`get_context` 精确路径放行；目录前缀覆盖；兄弟路径/相似前缀拒绝；`path::Symbol`、`module:`/`package:`、`component:`/`change:`；`get_risk` 的 `changed_files` 与 `targets`；失败调用/空 targets 不记录。
 - `apply_patch` Add/Update/Delete/Move 多目标全部覆盖才放行、部分覆盖拒绝、Move 目标单独检查、畸形 patch 拒绝、工作区外目标不拦。
@@ -174,6 +177,7 @@ node --test tools/dsh-arch-guard/test/*.test.mjs
 - `ask_user_question` 成功+关键词豁免、未说明原因/失败/仅 header 不豁免。
 - 会话内跨任意调用与无关结果不重置（只由 commit/HEAD 重置）；成功 commit 清空覆盖与豁免；失败 commit、`--dry-run`、回显字符串不重置；后台 commit 由 HEAD 兜底；无提交仓库（`null` HEAD）首次 commit 重置；HEAD 变化兜底重置；子 agent/不同会话隔离。
 - 配置覆盖（工具名、关键词、`guardBash`、`resetOnCommit`、`resetOnHeadChange`、workdir、workspace 外 workdir）；Host 入口 `apply()` 的 guard 与全局 `tools/result` 监听注册。
+- **命令行查询**：`repowise context` 位置参数与 `--include`/`--symptom`/`--format` 等选项值；`repowise risk --target/-t`、`--changed-file`、`--target=`；绝对路径 `repowise`、`env`/`sudo`、`&&` 链、`bash -c`/`sh -lc`、管道；裸 `repowise risk`、失败/后台/`promoted`、无有效目标不记录；目录/`path::Symbol`/`module:` 归一化；commit 重置优先于同命令 CLI 查询；会话隔离与 HEAD 变化重置。
 
 ## 文件清单与源码布局
 
@@ -183,13 +187,14 @@ node --test tools/dsh-arch-guard/test/*.test.mjs
 | `cordis.patch.yml` | 插入 `arch-guard` 行，指向 `@local/dsh-arch-guard` |
 | `index.js` | Host 入口：`Config`、`inject = ['tools']`、`apply()`（`ctx.tools.guard` + `tools/result` 全局监听 + HEAD 探测） |
 | `lib/guard.js` | 纯状态机：`createSessionState`、`decide`、`handleToolResult`、`sessionKey`、重置与理由生成 |
+| `lib/repowise-cli.js` | 纯解析：识别 bash 命令中的 `repowise context` / `repowise risk`，提取显式 target（不执行命令、不解析输出） |
 | `lib/shell.js` | 纯 shell 词法/命令分析：写目标提取、`git` 写子命令、`git commit` 检测、heredoc/`cd`/嵌套 shell |
 | `lib/paths.js` | 路径归一化、覆盖匹配、`apply_patch` 解析 |
 | `lib/config.js` | 默认配置、归一化、零依赖 Standard Schema 校验 |
 | `locale/en.json`、`locale/zh.json` | 插件标题/描述/detail 路径 |
 | `docs/DETAIL.md`、`docs/DETAIL.zh.md`、`docs/preview.svg` | 插件详情页单图与说明 |
 | `icon.svg` | 36×36 原创盾牌勾选图标 |
-| `test/*.test.mjs` | node:test 纯逻辑与 Host mock 测试 |
+| `test/*.test.mjs` | node:test 纯逻辑与 Host mock 测试（含 `cli-query.test.mjs`） |
 
 ## 实机验证清单（需 lead 在 DSH 中完成）
 

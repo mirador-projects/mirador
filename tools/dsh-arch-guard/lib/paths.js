@@ -95,71 +95,97 @@ export function isPatchToolName(name) {
  * @param {unknown} input
  * @returns {{ ok: true, paths: string[] } | { ok: false, error: string }}
  */
-export function parseApplyPatch(input) {
-  if (typeof input !== 'string') return { ok: false, error: 'apply_patch 缺少字符串 input' };
-  let lines = input.replace(/\r\n?/g, '\n').split('\n');
-  while (lines.length > 0 && lines[0].trim() === '') lines.shift();
-  while (lines.length > 0 && lines[lines.length - 1].trim() === '') lines.pop();
-  if (lines.length >= 4 && /^<<(['"]?)EOF\1$/.test(lines[0].trim()) && lines[lines.length - 1].trim().endsWith('EOF')) {
-    lines = lines.slice(1, -1);
-  }
+function trimBlankPatchLines(lines) {
+  let trimmed = lines;
+  while (trimmed.length > 0 && trimmed[0].trim() === '') trimmed = trimmed.slice(1);
+  while (trimmed.length > 0 && trimmed[trimmed.length - 1].trim() === '') trimmed = trimmed.slice(0, -1);
+  return trimmed;
+}
+
+function isHeredocWrappedPatch(lines) {
+  return lines.length >= 4
+    && /^<<(['"]?)EOF\1$/.test(lines[0].trim())
+    && lines[lines.length - 1].trim().endsWith('EOF');
+}
+
+function validatePatchEnvelope(lines) {
   if (lines.length < 2 || lines[0].trim() !== PATCH_BEGIN) {
     return { ok: false, error: "缺少 '*** Begin Patch'" };
   }
   if (lines[lines.length - 1].trim() !== PATCH_END) {
     return { ok: false, error: "缺少 '*** End Patch'" };
   }
+  return { ok: true };
+}
+
+function preparePatchLines(input) {
+  if (typeof input !== 'string') return { ok: false, error: 'apply_patch 缺少字符串 input' };
+  let lines = trimBlankPatchLines(input.replace(/\r\n?/g, '\n').split('\n'));
+  if (isHeredocWrappedPatch(lines)) lines = lines.slice(1, -1);
+  const envelope = validatePatchEnvelope(lines);
+  if (!envelope.ok) return envelope;
+  return { ok: true, lines };
+}
+function patchHeaderTarget(kind, header, marker, lineNo, label) {
+  const target = header.slice(marker.length).trim();
+  if (target === '') return { error: `第 ${lineNo} 行 ${label} 缺少路径` };
+  return { kind, target };
+}
+
+function parsePatchHeader(header, operation, lineNo) {
+  if (header === PATCH_END) return { kind: 'end' };
+  if (header.startsWith(PATCH_ADD)) return patchHeaderTarget('add', header, PATCH_ADD, lineNo, 'Add File');
+  if (header.startsWith(PATCH_DELETE)) return patchHeaderTarget('delete', header, PATCH_DELETE, lineNo, 'Delete File');
+  if (header.startsWith(PATCH_UPDATE)) return patchHeaderTarget('update', header, PATCH_UPDATE, lineNo, 'Update File');
+  if (header.startsWith(PATCH_MOVE)) {
+    if (operation !== 'update') return { error: `第 ${lineNo} 行 Move to 不在 Update File 中` };
+    return patchHeaderTarget('move', header, PATCH_MOVE, lineNo, 'Move to');
+  }
+  return { kind: 'content' };
+}
+
+function validatePatchContent(line, operation, lineNo) {
+  if (operation === 'add') {
+    return line.startsWith('+') ? undefined : `第 ${lineNo} 行不是 Add File 的 '+' 内容`;
+  }
+  if (operation === 'update') {
+    const first = line[0];
+    if (line === '' || line === '@@' || line.startsWith('@@ ') || line === '*** End of File'
+      || first === ' ' || first === '+' || first === '-') return undefined;
+    return `第 ${lineNo} 行不是合法的 Update hunk 内容`;
+  }
+  if (operation === 'delete') {
+    return line.trim() === '' ? undefined : `第 ${lineNo} 行不是 Delete File 之后允许的内容`;
+  }
+  return `第 ${lineNo} 行不是合法的 patch 操作头`;
+}
+
+/**
+ * Extract every write target from a Codex-style apply_patch input, including
+ * Add/Delete/Update headers and Update `*** Move to:` destination paths.
+ * Mirrors the installed parser's header rules closely enough to be conservative.
+ * @param {unknown} input
+ * @returns {{ ok: true, paths: string[] } | { ok: false, error: string }}
+ */
+export function parseApplyPatch(input) {
+  const prepared = preparePatchLines(input);
+  if (!prepared.ok) return prepared;
+  const { lines } = prepared;
   const paths = [];
   let operation = null;
   for (let index = 1; index < lines.length - 1; index++) {
     const line = lines[index];
     const header = operation === 'update' ? line.replace(/[ \t]+$/, '') : line.trim();
-    if (header === PATCH_END) {
-      return { ok: false, error: `第 ${index + 1} 行提前出现 '*** End Patch'` };
-    }
-    if (header.startsWith(PATCH_ADD)) {
-      const target = header.slice(PATCH_ADD.length).trim();
-      if (target === '') return { ok: false, error: `第 ${index + 1} 行 Add File 缺少路径` };
-      paths.push(target);
-      operation = 'add';
+    const parsed = parsePatchHeader(header, operation, index + 1);
+    if (parsed.error !== undefined) return { ok: false, error: parsed.error };
+    if (parsed.kind === 'end') return { ok: false, error: `第 ${index + 1} 行提前出现 '*** End Patch'` };
+    if (parsed.kind !== 'content') {
+      paths.push(parsed.target);
+      if (parsed.kind !== 'move') operation = parsed.kind;
       continue;
     }
-    if (header.startsWith(PATCH_DELETE)) {
-      const target = header.slice(PATCH_DELETE.length).trim();
-      if (target === '') return { ok: false, error: `第 ${index + 1} 行 Delete File 缺少路径` };
-      paths.push(target);
-      operation = 'delete';
-      continue;
-    }
-    if (header.startsWith(PATCH_UPDATE)) {
-      const target = header.slice(PATCH_UPDATE.length).trim();
-      if (target === '') return { ok: false, error: `第 ${index + 1} 行 Update File 缺少路径` };
-      paths.push(target);
-      operation = 'update';
-      continue;
-    }
-    if (header.startsWith(PATCH_MOVE)) {
-      if (operation !== 'update') return { ok: false, error: `第 ${index + 1} 行 Move to 不在 Update File 中` };
-      const target = header.slice(PATCH_MOVE.length).trim();
-      if (target === '') return { ok: false, error: `第 ${index + 1} 行 Move to 缺少路径` };
-      paths.push(target);
-      continue;
-    }
-    if (operation === 'add') {
-      if (line.startsWith('+')) continue;
-      return { ok: false, error: `第 ${index + 1} 行不是 Add File 的 '+' 内容` };
-    }
-    if (operation === 'update') {
-      const first = line[0];
-      if (line === '' || line === '@@' || line.startsWith('@@ ') || line === '*** End of File'
-        || first === ' ' || first === '+' || first === '-') continue;
-      return { ok: false, error: `第 ${index + 1} 行不是合法的 Update hunk 内容` };
-    }
-    if (operation === 'delete') {
-      if (line.trim() === '') continue;
-      return { ok: false, error: `第 ${index + 1} 行不是 Delete File 之后允许的内容` };
-    }
-    return { ok: false, error: `第 ${index + 1} 行不是合法的 patch 操作头` };
+    const contentError = validatePatchContent(line, operation, index + 1);
+    if (contentError !== undefined) return { ok: false, error: contentError };
   }
   return { ok: true, paths };
 }

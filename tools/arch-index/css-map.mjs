@@ -73,50 +73,54 @@ function lineOf(starts, offset) {
 }
 
 // ---------- CSS 解析：注释/字符串掩码 + 选择器/声明 ----------
+function blankNonNewlines(out, from, to) {
+  for (let k = from; k < to && k < out.length; k += 1) {
+    if (out[k] !== '\n' && out[k] !== '\r') out[k] = ' ';
+  }
+}
+
+function blankNonNestedBlockComment(text, out, start) {
+  let j = start + 2;
+  while (j < text.length && !(text[j] === '*' && text[j + 1] === '/')) j += 1;
+  const end = j < text.length ? j + 2 : text.length;
+  blankNonNewlines(out, start, end);
+  return end;
+}
+
+function maskCssEscape(text, out, start) {
+  if (text[start] !== '\n' && text[start] !== '\r') out[start] = ' ';
+  if (start + 1 < text.length && text[start + 1] !== '\n' && text[start + 1] !== '\r') out[start + 1] = ' ';
+  return start + 2;
+}
+
+function maskCssString(text, out, start, quote) {
+  out[start] = ' ';
+  let i = start + 1;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === quote) {
+      out[i] = ' ';
+      return i + 1;
+    }
+    if (ch === '\\') {
+      i = maskCssEscape(text, out, i);
+      continue;
+    }
+    if (ch !== '\n' && ch !== '\r') out[i] = ' ';
+    i += 1;
+  }
+  return i;
+}
+
 function maskCss(text) {
   const out = text.split('');
-  const n = text.length;
   let i = 0;
-  while (i < n) {
+  while (i < text.length) {
     const c = text[i];
     const next = text[i + 1];
-    if (c === '/' && next === '*') {
-      out[i] = ' ';
-      out[i + 1] = ' ';
-      i += 2;
-      while (i < n && !(text[i] === '*' && text[i + 1] === '/')) {
-        if (text[i] !== '\n' && text[i] !== '\r') out[i] = ' ';
-        i += 1;
-      }
-      if (i < n) {
-        out[i] = ' ';
-        out[i + 1] = ' ';
-        i += 2;
-      }
-      continue;
-    }
-    if (c === '"' || c === "'") {
-      const quote = c;
-      out[i] = ' ';
-      i += 1;
-      while (i < n) {
-        if (text[i] === '\\') {
-          if (text[i] !== '\n' && text[i] !== '\r') out[i] = ' ';
-          if (i + 1 < n && text[i + 1] !== '\n' && text[i + 1] !== '\r') out[i + 1] = ' ';
-          i += 2;
-          continue;
-        }
-        if (text[i] === quote) {
-          out[i] = ' ';
-          i += 1;
-          break;
-        }
-        if (text[i] !== '\n' && text[i] !== '\r') out[i] = ' ';
-        i += 1;
-      }
-      continue;
-    }
-    i += 1;
+    if (c === '/' && next === '*') i = blankNonNestedBlockComment(text, out, i);
+    else if (c === '"' || c === "'") i = maskCssString(text, out, i, c);
+    else i += 1;
   }
   return out.join('');
 }
@@ -258,6 +262,15 @@ function loadStyles() {
 }
 
 // ---------- 源码扫描范围与 rg 字面匹配 ----------
+function visitScanEntry(scope, dir, entry, files, stack) {
+  const full = join(dir, entry.name);
+  if (entry.isDirectory()) {
+    if (!scope.skip.has(entry.name)) stack.push(full);
+    return;
+  }
+  if (scope.exts.has(extname(entry.name))) files.push({ abs: full, rel: toRel(full) });
+}
+
 function walkScanFiles() {
   const files = [];
   for (const scope of SCAN_SCOPES) {
@@ -272,20 +285,12 @@ function walkScanFiles() {
         continue;
       }
       entries.sort((a, b) => a.name.localeCompare(b.name));
-      for (const entry of entries) {
-        const full = join(dir, entry.name);
-        if (entry.isDirectory()) {
-          if (!scope.skip.has(entry.name)) stack.push(full);
-        } else if (scope.exts.has(extname(entry.name))) {
-          files.push({ abs: full, rel: toRel(full) });
-        }
-      }
+      for (const entry of entries) visitScanEntry(scope, dir, entry, files, stack);
     }
   }
   files.sort((a, b) => a.rel.localeCompare(b.rel));
   return files;
 }
-
 function detectRg() {
   const result = spawnSync('rg', ['--version'], { encoding: 'utf8' });
   if (result.error || result.status !== 0) return { available: false, version: '' };
@@ -294,80 +299,81 @@ function detectRg() {
 }
 
 // ---------- 注释掩码（只抹掉注释，保留字符串中的字面使用） ----------
+function blankLineComment(text, out, start) {
+  let j = start;
+  while (j < text.length && text[j] !== '\n') j += 1;
+  blankNonNewlines(out, start, j);
+  return j;
+}
+
+function skipQuotedString(text, start, quote, stopAtNewline) {
+  let j = start + 1;
+  while (j < text.length) {
+    if (text[j] === '\\') {
+      j += 2;
+      continue;
+    }
+    if (text[j] === quote) return j + 1;
+    if (stopAtNewline && (text[j] === '\n' || text[j] === '\r')) return j;
+    j += 1;
+  }
+  return j;
+}
+
+function stepTsTemplateMode(state, text, start) {
+  const c = text[start];
+  const next = text[start + 1];
+  if (c === '\\') return start + 2;
+  if (c === '\x60') {
+    state.modes.pop();
+    return start + 1;
+  }
+  if (c === '$' && next === '{') {
+    state.templateStack.push(state.braceDepth);
+    state.braceDepth = 0;
+    state.modes.push('code');
+    return start + 2;
+  }
+  return start + 1;
+}
+
+function stepTsTemplateBrace(state, text, start) {
+  const c = text[start];
+  if (c === '{') {
+    state.braceDepth += 1;
+    return start + 1;
+  }
+  if (c !== '}') return start + 1;
+  if (state.braceDepth > 0) {
+    state.braceDepth -= 1;
+    return start + 1;
+  }
+  state.templateStack.pop();
+  state.modes.pop();
+  return start + 1;
+}
+
+function stepTsCodeMode(state, text, out, start) {
+  const c = text[start];
+  const next = text[start + 1];
+  if (c === '/' && next === '/') return blankLineComment(text, out, start);
+  if (c === '/' && next === '*') return blankNonNestedBlockComment(text, out, start);
+  if (c === "'" || c === '"') return skipQuotedString(text, start, c, true);
+  if (c === '\x60') {
+    state.modes.push('template');
+    return start + 1;
+  }
+  if (state.templateStack.length > 0) return stepTsTemplateBrace(state, text, start);
+  return start + 1;
+}
+
 function maskTsComments(text) {
   const out = text.split('');
-  const n = text.length;
-  const blank = (from, to) => {
-    for (let k = from; k < to && k < n; k += 1) {
-      if (out[k] !== '\n' && out[k] !== '\r') out[k] = ' ';
-    }
-  };
-  const modes = ['code'];
-  const templateStack = [];
-  let braceDepth = 0;
+  const state = { modes: ['code'], templateStack: [], braceDepth: 0 };
   let i = 0;
-  while (i < n) {
-    const mode = modes[modes.length - 1];
-    const c = text[i];
-    const next = text[i + 1];
-    if (mode === 'template') {
-      if (c === '\\') { i += 2; continue; }
-      if (c === '\x60') { modes.pop(); i += 1; continue; }
-      if (c === '$' && next === '{') {
-        templateStack.push(braceDepth);
-        braceDepth = 0;
-        modes.push('code');
-        i += 2;
-        continue;
-      }
-      i += 1;
-      continue;
-    }
-    if (c === '/' && next === '/') {
-      let j = i;
-      while (j < n && text[j] !== '\n') j += 1;
-      blank(i, j);
-      i = j;
-      continue;
-    }
-    if (c === '/' && next === '*') {
-      let j = i + 2;
-      while (j < n && !(text[j] === '*' && text[j + 1] === '/')) j += 1;
-      const end = j < n ? j + 2 : n;
-      blank(i, end);
-      i = end;
-      continue;
-    }
-    if (c === "'" || c === '"') {
-      let j = i + 1;
-      while (j < n) {
-        if (text[j] === '\\') { j += 2; continue; }
-        if (text[j] === c) { j += 1; break; }
-        if (text[j] === '\n' || text[j] === '\r') break;
-        j += 1;
-      }
-      i = j;
-      continue;
-    }
-    if (c === '\x60') {
-      modes.push('template');
-      i += 1;
-      continue;
-    }
-    if (templateStack.length > 0) {
-      if (c === '{') {
-        braceDepth += 1;
-      } else if (c === '}') {
-        if (braceDepth === 0) {
-          templateStack.pop();
-          modes.pop();
-          i += 1;
-          continue;
-        }
-        braceDepth -= 1;
-      }
-    }
-    i += 1;
+  while (i < text.length) {
+    const mode = state.modes[state.modes.length - 1];
+    i = mode === 'template' ? stepTsTemplateMode(state, text, i) : stepTsCodeMode(state, text, out, i);
   }
   return out.join('');
 }
@@ -509,30 +515,46 @@ function isWordChar(ch) {
   return !!ch && /[A-Za-z0-9_-]/.test(ch);
 }
 
-function rgMatchKeys(token, scanFiles, rgInfo) {
-  const keys = new Map();
-  if (rgInfo.available) {
-    const rgArgs = ['--json', '--color', 'never', '--fixed-strings', '--', token, ...scanFiles.map((file) => file.rel)];
-    const result = spawnSync('rg', rgArgs, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-    if (result.error || result.status === 2) {
-      throw new Error('rg 执行失败: ' + (result.stderr || (result.error && result.error.message) || 'unknown'));
+function parseRgJsonLines(stdout) {
+  const messages = [];
+  for (const rawLine of String(stdout || '').split('\n')) {
+    if (!rawLine.trim()) continue;
+    try {
+      messages.push(JSON.parse(rawLine));
+    } catch {
+      // 忽略 rg 输出中的非 JSON 行
     }
-    for (const rawLine of String(result.stdout || '').split('\n')) {
-      if (!rawLine.trim()) continue;
-      let msg;
-      try { msg = JSON.parse(rawLine); } catch { continue; }
-      if (msg.type !== 'match') continue;
-      keys.set(msg.data.path.text + '\0' + msg.data.line_number, true);
-    }
-    return { matcher: 'rg', keys };
   }
+  return messages;
+}
+
+function rgLineKeys(token, scanFiles) {
+  const keys = new Map();
+  const rgArgs = ['--json', '--color', 'never', '--fixed-strings', '--', token, ...scanFiles.map((file) => file.rel)];
+  const result = spawnSync('rg', rgArgs, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (result.error || result.status === 2) {
+    throw new Error('rg 执行失败: ' + (result.stderr || (result.error && result.error.message) || 'unknown'));
+  }
+  for (const msg of parseRgJsonLines(result.stdout)) {
+    if (msg.type === 'match') keys.set(msg.data.path.text + '\0' + msg.data.line_number, true);
+  }
+  return keys;
+}
+
+function fallbackLineKeys(scanFiles, token) {
+  const keys = new Map();
   for (const file of scanFiles) {
     let text;
     try { text = readFileSync(file.abs, 'utf8'); } catch { continue; }
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i += 1) if (lines[i].includes(token)) keys.set(file.rel + '\0' + (i + 1), true);
   }
-  return { matcher: 'fallback', keys };
+  return keys;
+}
+
+function rgMatchKeys(token, scanFiles, rgInfo) {
+  if (rgInfo.available) return { matcher: 'rg', keys: rgLineKeys(token, scanFiles) };
+  return { matcher: 'fallback', keys: fallbackLineKeys(scanFiles, token) };
 }
 
 function collectLiteralUsages(token, scanFiles, rgInfo, ctxCache) {
@@ -571,10 +593,7 @@ function findDynamicSites(scanFiles, rgInfo) {
   const result = spawnSync('rg', rgArgs, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (result.error || result.status === 2) return [];
   const seen = new Map();
-  for (const rawLine of String(result.stdout || '').split('\n')) {
-    if (!rawLine.trim()) continue;
-    let msg;
-    try { msg = JSON.parse(rawLine); } catch { continue; }
+  for (const msg of parseRgJsonLines(result.stdout)) {
     if (msg.type !== 'match') continue;
     const file = msg.data.path.text;
     const lineNo = msg.data.line_number;
@@ -680,63 +699,98 @@ function doSearch(model, keyword) {
   console.log('用 usages <类名或--变量> 查看定义与使用文件:行。');
 }
 
-function doUsages(model, rawName) {
+function parseUsagesQuery(rawName) {
   let name = String(rawName || '').trim();
   if (!name) fail('usages 需要类名（如 gs-flat-row）或 --变量（如 --gs-flat-row-h）');
   if (name.startsWith('.')) name = name.slice(1);
   const isVar = name.startsWith('--');
   const body = isVar ? name.slice(2) : name;
   if (!/^[A-Za-z0-9_-]+$/.test(body)) fail('usages 参数只接受类名（如 gs-flat-row）或 --变量（如 --gs-flat-row-h）');
-  let definitions = [];
-  let cssUsages = [];
-  let literal;
-  if (isVar) {
-    const entry = model.vars.get(name);
-    definitions = entry ? entry.definitions : [];
-    cssUsages = entry ? entry.cssUsages : [];
-    literal = collectLiteralUsages(name, model.scanFiles, model.rgInfo, model.ctxCache);
-  } else {
-    definitions = model.classes.get(name) || [];
-    literal = collectLiteralUsages(name, model.scanFiles, model.rgInfo, model.ctxCache);
-  }
+  return { name, isVar };
+}
+
+function resolveUsageDefinitions(model, name, isVar) {
+  if (!isVar) return { definitions: model.classes.get(name) || [], cssUsages: [] };
+  const entry = model.vars.get(name);
+  return {
+    definitions: entry ? entry.definitions : [],
+    cssUsages: entry ? entry.cssUsages : [],
+  };
+}
+
+function buildUsageRows(model, cssUsages, literal) {
   const cssRows = cssUsages.map((def) => {
     const lines = model.lineCache.get(def.file) || [];
     return { file: def.file, line: def.line, text: clip(lines[def.line - 1] || ''), via: 'css' };
   });
   const codeRows = literal.usages.map((usage) => ({ ...usage, via: 'literal' }));
-  const usages = [...cssRows, ...codeRows].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
-  if (json) {
-    console.log(JSON.stringify({
-      query: name,
-      kind: isVar ? 'variable' : 'class',
-      definitions,
-      usages,
-      counts: { definitions: definitions.length, usages: usages.length },
-      matcher: literal.matcher,
-      boundary: { literalOnly: true, note: BOUNDARY_NOTE },
-    }, null, 2));
-    return;
-  }
+  return [...cssRows, ...codeRows].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+}
+
+function emitUsagesJson(name, isVar, definitions, usages, literal) {
+  console.log(JSON.stringify({
+    query: name,
+    kind: isVar ? 'variable' : 'class',
+    definitions,
+    usages,
+    counts: { definitions: definitions.length, usages: usages.length },
+    matcher: literal.matcher,
+    boundary: { literalOnly: true, note: BOUNDARY_NOTE },
+  }, null, 2));
+}
+
+function printUsageDefinitions(model, name, isVar, definitions) {
   console.log(name + '  ' + (isVar ? 'CSS 自定义属性' : 'CSS 类选择器'));
   console.log('定义 (' + definitions.length + '):');
-  if (!definitions.length) console.log('  (未在 web/src/styles/*.css 找到定义；可能是动态拼接、内联样式或未定义)');
-  else formatDefinitionList(definitions, model, showLimit);
+  if (!definitions.length) {
+    console.log('  (未在 web/src/styles/*.css 找到定义；可能是动态拼接、内联样式或未定义)');
+    return;
+  }
+  formatDefinitionList(definitions, model, showLimit);
+}
+
+function printUsageList(isVar, usages) {
   console.log('');
   console.log('使用 (' + usages.length + '，' + (isVar ? 'CSS var() 引用 + ' : '') + '本机 rg 字面匹配；已排除注释与子串边界):');
-  if (!usages.length) console.log('  (无字面使用；' + (isVar ? '可能仅在动态变量名/内联样式中使用' : '可能由动态拼接产生') + '，见下方边界)');
+  if (!usages.length) {
+    console.log(isVar ? '  (无字面使用；可能仅在动态变量名/内联样式中使用，见下方边界)' : '  (无字面使用；可能由动态拼接产生，见下方边界)');
+  }
   const shown = usages.slice(0, showLimit);
   for (const usage of shown) console.log('  ' + usage.file + ':' + usage.line + (usage.via === 'css' ? '  [css]' : '') + '  ' + clip(usage.text));
   if (usages.length > shown.length) console.log('  … 仅显示前 ' + shown.length + ' 条（共 ' + usages.length + '；--limit N 或 --all 查看全部）');
-  if (!isVar && !model.classes.has(name) && model.vars.has('--' + name)) {
-    console.log('');
-    console.log('提示: 未定义同名类；存在自定义属性 --' + name + '，请用 usages --' + name + ' 查询。');
-  }
-  if (!isVar && model.classes.has(name) && !usages.length) {
-    console.log('');
-    console.log('提示: 该类有 CSS 定义但无源码字面使用；请核对是否由模板字符串/变量动态拼接。');
-  }
+}
+
+function maybePrintVarHint(model, name, isVar) {
+  if (isVar || model.classes.has(name) || !model.vars.has('--' + name)) return;
+  console.log('');
+  console.log('提示: 未定义同名类；存在自定义属性 --' + name + '，请用 usages --' + name + ' 查询。');
+}
+
+function maybePrintUnusedHint(model, name, isVar, usages) {
+  if (isVar || !model.classes.has(name) || usages.length) return;
+  console.log('');
+  console.log('提示: 该类有 CSS 定义但无源码字面使用；请核对是否由模板字符串/变量动态拼接。');
+}
+
+function printUsagesText(model, name, isVar, definitions, usages) {
+  printUsageDefinitions(model, name, isVar, definitions);
+  printUsageList(isVar, usages);
+  maybePrintVarHint(model, name, isVar);
+  maybePrintUnusedHint(model, name, isVar, usages);
   console.log('');
   console.log(BOUNDARY_NOTE);
+}
+
+function doUsages(model, rawName) {
+  const { name, isVar } = parseUsagesQuery(rawName);
+  const { definitions, cssUsages } = resolveUsageDefinitions(model, name, isVar);
+  const literal = collectLiteralUsages(name, model.scanFiles, model.rgInfo, model.ctxCache);
+  const usages = buildUsageRows(model, cssUsages, literal);
+  if (json) {
+    emitUsagesJson(name, isVar, definitions, usages, literal);
+    return;
+  }
+  printUsagesText(model, name, isVar, definitions, usages);
   if (!definitions.length && !usages.length) process.exitCode = 1;
 }
 

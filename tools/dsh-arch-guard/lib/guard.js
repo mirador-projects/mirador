@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { normalizeConfig } from './config.js';
 import { collectQueryTargets, displayPath, isCovered, isInside, isPatchToolName, normalizeQueryTarget, parseApplyPatch } from './paths.js';
+import { collectRepowiseCliQueries } from './repowise-cli.js';
 import { analyzeBashCommand, isCommitCommand } from './shell.js';
 
 /** Stable per-agent/session key; agentless calls share a single fallback bucket. */
@@ -123,7 +124,10 @@ function extractWritePaths(exec, config) {
 }
 
 function queryHint(config) {
-  return config.queryTools.length > 0 ? config.queryTools.join(' / ') : 'mcp__repowise__get_context / mcp__repowise__get_risk';
+  const tools = config.queryTools.length > 0
+    ? config.queryTools.join(' / ')
+    : 'mcp__repowise__get_context / mcp__repowise__get_risk';
+  return `${tools}（或命令行 repowise context / repowise risk --target）`;
 }
 
 function askHint(config) {
@@ -158,6 +162,58 @@ function denyDecision(reason, code, extra = {}) {
   return { allow: false, code, reason, ...extra };
 }
 
+function collectWriteToolTargets(exec, config, cwd, root) {
+  const extracted = extractWritePaths(exec, config);
+  if (extracted.error !== undefined) return { error: extracted.error };
+  const inside = [];
+  const unknown = [];
+  for (const raw of extracted.paths) {
+    if (typeof raw !== 'string' || raw.trim() === '') { unknown.push('写入路径为空'); continue; }
+    const abs = path.resolve(cwd, raw);
+    if (isInside(root, abs)) inside.push(abs);
+  }
+  return { inside, unknown };
+}
+
+function resolveBashDir(args, cwd) {
+  const workdir = args.workdir;
+  if (typeof workdir === 'string' && workdir.trim() !== '') {
+    if (/[$`*?[\]]/.test(workdir) || workdir.startsWith('~')) {
+      return { effectiveCwd: cwd, cwdUnknown: true };
+    }
+    return { effectiveCwd: path.resolve(cwd, workdir), cwdUnknown: false };
+  }
+  if (workdir !== undefined && workdir !== null) return { effectiveCwd: cwd, cwdUnknown: true };
+  return { effectiveCwd: cwd, cwdUnknown: false };
+}
+
+function collectBashWriteTargets(exec, config, cwd, root, runtime) {
+  const args = exec.arguments;
+  const command = args !== null && typeof args === 'object' ? args.command : undefined;
+  if (typeof command !== 'string' || command.trim() === '') return { error: 'bash 缺少 command' };
+  const { effectiveCwd, cwdUnknown } = resolveBashDir(args, cwd);
+  const analysis = analyzeBashCommand(command, {
+    cwd: effectiveCwd,
+    root,
+    cwdUnknown,
+    platform: runtime.platform,
+    homeDir: runtime.homeDir,
+  });
+  return { inside: analysis.inside, unknown: analysis.unknown };
+}
+
+function gateTargets(state, config, runtime, root, inside, unknown) {
+  // HEAD is compared only when a gate is actually needed, so read-only bash stays cheap.
+  refreshHead(state, config, runtime, root);
+  if (state.exempt !== null) return allowDecision({ exempt: true });
+  const uncovered = inside.filter(abs => !isCovered(state.covered, abs));
+  if (uncovered.length === 0 && unknown.length === 0) return allowDecision();
+  return denyDecision(uncoveredReason(config, root, uncovered, unknown), 'ARCH_GUARD_UNCOVERED', {
+    uncovered: uncovered.map(abs => displayPath(root, abs)),
+    unknown: [...unknown],
+  });
+}
+
 /**
  * Decide one pending tool call. Pure and synchronous so it can run inside ctx.tools.guard().
  * @param {any} exec tool execution (name, arguments, agent, ...)
@@ -174,52 +230,67 @@ export function decide(exec, state, configInput, runtime = {}) {
 
   const cwd = resolveCwd(exec, runtime);
   const root = resolveRoot(runtime, cwd);
-  let inside = [];
-  let unknown = [];
-
+  let targets;
   if (isWriteTool) {
-    const extracted = extractWritePaths(exec, config);
-    if (extracted.error !== undefined) return denyDecision(parseDenyReason(config, extracted.error), 'ARCH_GUARD_UNPARSEABLE');
-    for (const raw of extracted.paths) {
-      if (typeof raw !== 'string' || raw.trim() === '') { unknown.push('写入路径为空'); continue; }
-      const abs = path.resolve(cwd, raw);
-      if (isInside(root, abs)) inside.push(abs);
-    }
-    if (inside.length === 0 && unknown.length === 0) return allowDecision();
+    targets = collectWriteToolTargets(exec, config, cwd, root);
   } else {
     if (config.guardBash !== true) return allowDecision();
-    const args = exec.arguments;
-    const command = args !== null && typeof args === 'object' ? args.command : undefined;
-    if (typeof command !== 'string' || command.trim() === '') {
-      return denyDecision(parseDenyReason(config, 'bash 缺少 command'), 'ARCH_GUARD_UNPARSEABLE');
-    }
-    let effectiveCwd = cwd;
-    let cwdUnknown = false;
-    const workdir = args.workdir;
-    if (typeof workdir === 'string' && workdir.trim() !== '') {
-      if (/[$`*?[\]]/.test(workdir) || workdir.startsWith('~')) {
-        cwdUnknown = true;
-      } else {
-        effectiveCwd = path.resolve(cwd, workdir);
-      }
-    } else if (workdir !== undefined && workdir !== null) {
-      cwdUnknown = true;
-    }
-    const analysis = analyzeBashCommand(command, { cwd: effectiveCwd, root, cwdUnknown, platform: runtime.platform, homeDir: runtime.homeDir });
-    inside = analysis.inside;
-    unknown = analysis.unknown;
-    if (inside.length === 0 && unknown.length === 0) return allowDecision();
+    targets = collectBashWriteTargets(exec, config, cwd, root, runtime);
   }
+  if (targets.error !== undefined) {
+    return denyDecision(parseDenyReason(config, targets.error), 'ARCH_GUARD_UNPARSEABLE');
+  }
+  if (targets.inside.length === 0 && targets.unknown.length === 0) return allowDecision();
+  return gateTargets(state, config, runtime, root, targets.inside, targets.unknown);
+}
 
-  // HEAD is compared only when a gate is actually needed, so read-only bash stays cheap.
+function recordCoverage(state, config, runtime, root, rawTargets) {
   refreshHead(state, config, runtime, root);
-  if (state.exempt !== null) return allowDecision({ exempt: true });
-  const uncovered = inside.filter(abs => !isCovered(state.covered, abs));
-  if (uncovered.length === 0 && unknown.length === 0) return allowDecision();
-  return denyDecision(uncoveredReason(config, root, uncovered, unknown), 'ARCH_GUARD_UNCOVERED', {
-    uncovered: uncovered.map(abs => displayPath(root, abs)),
-    unknown: [...unknown],
-  });
+  const added = [];
+  for (const raw of rawTargets) {
+    const abs = normalizeQueryTarget(raw, root);
+    if (abs !== undefined) {
+      state.covered.add(abs);
+      added.push(abs);
+    }
+  }
+  return added;
+}
+
+function handleQueryResult(args, state, config, runtime, root) {
+  const rawTargets = collectQueryTargets(args, config);
+  if (rawTargets.length === 0) return { action: 'none' };
+  const added = recordCoverage(state, config, runtime, root, rawTargets);
+  if (added.length === 0) return { action: 'none' };
+  return { action: 'recorded', added };
+}
+
+function handleAskResult(args, state, config, runtime, root) {
+  const keyword = findExemptionKeyword(args, config);
+  if (keyword === undefined) return { action: 'none' };
+  refreshHead(state, config, runtime, root);
+  state.exempt = { keyword, questions: questionTexts(args) };
+  return { action: 'exempted', keyword };
+}
+
+function resetAfterCommit(state, config, runtime, root) {
+  resetSessionState(state, 'commit');
+  if (config.resetOnHeadChange === true) state.lastHead = readHead(runtime, root);
+  return { action: 'reset', reason: 'commit' };
+}
+
+function handleBashResult(args, result, state, config, runtime, root) {
+  if (!bashCommandSucceeded(result)) return { action: 'none' };
+  const command = args.command;
+  if (typeof command !== 'string' || command.trim() === '') return { action: 'none' };
+  if (config.resetOnCommit === true && isCommitCommand(command)) {
+    return resetAfterCommit(state, config, runtime, root);
+  }
+  const rawTargets = collectRepowiseCliQueries(command);
+  if (rawTargets.length === 0) return { action: 'none' };
+  const added = recordCoverage(state, config, runtime, root, rawTargets);
+  if (added.length === 0) return { action: 'none' };
+  return { action: 'recorded', added, source: 'cli' };
 }
 
 /**
@@ -233,45 +304,16 @@ export function decide(exec, state, configInput, runtime = {}) {
  */
 export function handleToolResult(exec, result, state, configInput, runtime = {}) {
   const config = normalizeConfig(configInput);
-  const name = exec?.name;
-  const args = exec?.arguments !== null && typeof exec?.arguments === 'object' ? exec.arguments : {};
-  const success = result !== null && result !== undefined && result.isError !== true;
   if (state === null || state === undefined) return { action: 'none' };
+  const success = result !== null && result !== undefined && result.isError !== true;
+  if (!success) return { action: 'none' };
+  const name = exec?.name;
+  if (typeof name !== 'string') return { action: 'none' };
+  const args = exec?.arguments !== null && typeof exec?.arguments === 'object' ? exec.arguments : {};
   const cwd = resolveCwd(exec, runtime);
   const root = resolveRoot(runtime, cwd);
-
-  if (success && typeof name === 'string' && config.queryTools.includes(name)) {
-    const rawTargets = collectQueryTargets(args, config);
-    if (rawTargets.length === 0) return { action: 'none' };
-    refreshHead(state, config, runtime, root);
-    const added = [];
-    for (const raw of rawTargets) {
-      const abs = normalizeQueryTarget(raw, root);
-      if (abs !== undefined) {
-        state.covered.add(abs);
-        added.push(abs);
-      }
-    }
-    if (added.length === 0) return { action: 'none' };
-    return { action: 'recorded', added };
-  }
-
-  if (success && typeof name === 'string' && config.askTools.includes(name)) {
-    const keyword = findExemptionKeyword(args, config);
-    if (keyword === undefined) return { action: 'none' };
-    refreshHead(state, config, runtime, root);
-    state.exempt = { keyword, questions: questionTexts(args) };
-    return { action: 'exempted', keyword };
-  }
-
-  if (success && config.resetOnCommit === true && typeof name === 'string' && config.bashTools.includes(name)) {
-    const command = args.command;
-    if (typeof command === 'string' && isCommitCommand(command) && bashCommandSucceeded(result)) {
-      resetSessionState(state, 'commit');
-      if (config.resetOnHeadChange === true) state.lastHead = readHead(runtime, root);
-      return { action: 'reset', reason: 'commit' };
-    }
-  }
-
+  if (config.queryTools.includes(name)) return handleQueryResult(args, state, config, runtime, root);
+  if (config.askTools.includes(name)) return handleAskResult(args, state, config, runtime, root);
+  if (config.bashTools.includes(name)) return handleBashResult(args, result, state, config, runtime, root);
   return { action: 'none' };
 }
