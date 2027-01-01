@@ -13,7 +13,7 @@ integration: tests/integration/runtime/cli.mjs
 
 每个运行单元独占 `<配置目录>/instances/<名字>/`：`settings.toml`（权限模式由原子写决定，含锁文件 `settings.toml.lock`）、`settings-link.toml`（设置链接）、`tls/`（设置页上传/托管 TLS）、`run.lock`（运行单元锁，文件保留、锁释放即失效）。配置目录来自 `MIRADOR_CONFIG_DIR`（非空且 trim 后非空），否则使用平台配置目录（如 macOS `~/Library/Application Support/mirador`）；`prepare_config_dir` 会创建目录并返回规范路径，符号链接被解析为真实目录。已存在的运行单元目录在定位时也会被 canonicalize。
 
-首次 `run` 用默认值加本次选项生成 `settings.toml`。之后的 `run` 从该文件读出 `StoredSettings`，对本次命令行未显式给出的服务选项采用已存值；显式给出的参数（含 `--flag=value` 形式）覆盖已存值。`--from`、子命令名、位置参数不在映射表中。Trust、安全模式、安全级别与 HTML 第二 origin 已移除：配置不再包含 `safe`/`html_port`，也不再读写 `trust.toml`；搜索功能已移除，配置不再包含 `no_search` 与 `search_*`。旧 `settings.toml` 中的 `safe`、`html_port`、`no_search`、`search_*` 等键按未知键忽略，下一次保存后不再写出。`[plugins]` 开关保存在各运行单元内，运行启动时 `effective.plugins = stored.plugins` 并随写回保留。
+首次 `run` 用默认值加本次选项生成 `settings.toml`。之后的 `run` 从该文件读出 `StoredSettings`，对本次命令行未显式给出的服务选项采用已存值；显式给出的参数（含 `--flag=value` 形式）覆盖已存值。`--from`、子命令名、位置参数不在映射表中。Trust、安全模式、安全级别与 HTML 第二 origin 已移除：配置不再包含 `safe`/`html_port`，也不再读写 `trust.toml`；旧搜索配置项/模式已移除：配置不再包含 `no_search` 与 `search_*`。旧 `settings.toml` 中的 `safe`、`html_port`、`no_search`、`search_*` 等键按未知键忽略，下一次保存后不再写出。`[plugins]` 开关保存在各运行单元内，运行启动时 `effective.plugins = stored.plugins` 并随写回保留。
 
 启动成功后会把本次生效配置（含默认值与显式覆盖）完整写回 `settings.toml`：根集合只写 `[roots]` 名称→路径表（保留声明顺序、写回 canonical 路径），不再写顶层 `root`；标量字段在前，表区先写 `[roots]`、再接非空 `[plugins]`（如有）；未知顶层键被忽略并在写回时丢弃。旧格式顶层 `root`、损坏 TOML 与 `[roots]` 结构错误使启动失败（见下）；非根字段类型非法（如 `port = "x"`、`archive_max_depth = "abc"`）或 `[plugins]` 个别项非布尔仍逐项容错：stderr 告警 `warning: could not parse settings ... ignored invalid field`，只丢弃非法项，合法字段与根继续生效，写回前把原文件字节备份为 `.bak`。已存资源限制为 0、越界或格式非法时在写配置前失败；已存 `archive_max_depth` 不在 1–5 时被忽略并回落到默认 2，随后写回规范化值。
 

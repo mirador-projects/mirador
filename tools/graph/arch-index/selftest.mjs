@@ -145,20 +145,24 @@ if (stats) {
 
 // 5) css-map：文件、定义/使用示例、注释与边界
 const cssOnDisk = readdirSync(join(ROOT, 'web/src/styles')).filter((name) => name.endsWith('.css')).sort().map((name) => 'web/src/styles/' + name);
+const assetCssOnDisk = readdirSync(join(ROOT, 'assets')).filter((name) => name.endsWith('.css')).sort().map((name) => 'assets/' + name);
+const allCssOnDisk = [...cssOnDisk, ...assetCssOnDisk].sort();
 const cssFilesRes = runNode(['tools/graph/arch-index/css-map.mjs', 'files', '--json']);
 const cssFilesJson = parseJsonResult(cssFilesRes, 'css-map files --json');
 const cssFilesText = runNode(['tools/graph/arch-index/css-map.mjs', 'files']);
 check('css-map files 退出码 0', cssFilesText.status === 0);
 if (cssFilesJson) {
   const scanned = cssFilesJson.cssFiles.map((file) => file.file).sort();
-  check('16 个 CSS 文件基线', cssOnDisk.length === 16, '磁盘=' + cssOnDisk.length);
-  check('全部 CSS 文件都被扫描（' + cssOnDisk.length + '）', JSON.stringify(scanned) === JSON.stringify(cssOnDisk));
-  check('files 文本列出每个 CSS 文件', cssOnDisk.every((file) => (cssFilesText.stdout || '').includes(file)));
+  check('16 个 web/src/styles CSS 文件基线', cssOnDisk.length === 16, '磁盘=' + cssOnDisk.length);
+  check('2 个 assets CSS 样式表基线', assetCssOnDisk.length === 2, '磁盘=' + assetCssOnDisk.length);
+  check('全部 18 个样式表都被扫描', JSON.stringify(scanned) === JSON.stringify(allCssOnDisk), 'scanned=' + scanned.length + ' disk=' + allCssOnDisk.length);
+  check('files 文本列出每个 CSS 文件', allCssOnDisk.every((file) => (cssFilesText.stdout || '').includes(file)));
   check('类与自定义属性均有定义', cssFilesJson.counts.classes > 0 && cssFilesJson.counts.classDefinitions > 0 && cssFilesJson.counts.variables > 0 && cssFilesJson.counts.varDefinitions > 0);
-  check('扫描范围含 web/src TS/TSX/HTML 与 src Rust', cssFilesJson.scan.files > 0 && Array.isArray(cssFilesJson.scan.scopes) && cssFilesJson.scan.scopes.some((scope) => scope.includes('web/src/**/*.{ts,tsx,html}')) && cssFilesJson.scan.scopes.some((scope) => scope === 'src/**/*.rs'));
+  check('扫描范围含 web/src TS/TSX/HTML、src Rust、assets SVG 与 tests', cssFilesJson.scan.files > 0 && Array.isArray(cssFilesJson.scan.scopes) && cssFilesJson.scan.scopes.some((scope) => scope.includes('web/src/**/*.{ts,tsx,html}')) && cssFilesJson.scan.scopes.some((scope) => scope === 'src/**/*.rs') && cssFilesJson.scan.scopes.some((scope) => scope === 'assets/**/*.svg') && cssFilesJson.scan.scopes.some((scope) => scope.startsWith('tests/**')));
   const rgAvailable = spawnSync('rg', ['--version'], { encoding: 'utf8' }).status === 0;
   check('字面匹配使用本机 rg', cssFilesJson.scan.matcher === 'rg' || !rgAvailable, 'matcher=' + cssFilesJson.scan.matcher);
   check('动态拼接边界线索已列出', Array.isArray(cssFilesJson.dynamicSites) && cssFilesJson.dynamicSites.length > 0);
+  check('动态线索含 el() 模板拼接', cssFilesJson.dynamicSites.some((site) => site.file === 'web/src/global-search/view.ts' && site.text.includes("el('div'")), JSON.stringify(cssFilesJson.dynamicSites.slice(0, 3)));
   check('动态拼接边界提示存在', typeof cssFilesJson.boundary.note === 'string' && cssFilesJson.boundary.note.includes('字面匹配边界'));
 }
 
@@ -199,6 +203,17 @@ const searchExactJson = parseJsonResult(runNode(['tools/graph/arch-index/css-map
 if (searchExactJson) {
   check('search gs-flat-row 命中类 gs-flat-row 与变量 --gs-flat-row-h', searchExactJson.classes.some((item) => item.name === 'gs-flat-row') && searchExactJson.variables.some((item) => item.name === '--gs-flat-row-h'));
 }
+const assetUsageJson = parseJsonResult(runNode(['tools/graph/arch-index/css-map.mjs', 'usages', 'file-type-icon', '--json']), 'usages file-type-icon --json');
+if (assetUsageJson) {
+  check('file-type-icon 定义来自样式表', assetUsageJson.definitions.some((def) => def.file.startsWith('web/src/styles/')));
+  const svgUsages = assetUsageJson.usages.filter((usage) => usage.file.startsWith('assets/file-icons/') && usage.file.endsWith('.svg'));
+  check('file-type-icon 使用点含 assets/**/*.svg', svgUsages.length === 40 && svgUsages.every((usage) => lineAt(usage.file, usage.line).includes('file-type-icon')), 'svg=' + svgUsages.length);
+  check('file-type-icon 使用点含 tests/**', assetUsageJson.usages.some((usage) => usage.file.startsWith('tests/')));
+}
+const testOnlyUsageJson = parseJsonResult(runNode(['tools/graph/arch-index/css-map.mjs', 'usages', 'contains-task-list', '--json']), 'usages contains-task-list --json');
+if (testOnlyUsageJson) {
+  check('仅在 tests/ 出现的类被识别为已使用', testOnlyUsageJson.definitions.length > 0 && testOnlyUsageJson.usages.length > 0 && testOnlyUsageJson.usages.every((usage) => usage.file.startsWith('tests/')), 'defs=' + testOnlyUsageJson.definitions.length + ' usages=' + testOnlyUsageJson.usages.length);
+}
 const missingVar = parseJsonResult(runNode(['tools/graph/arch-index/css-map.mjs', 'usages', '--definitely-not-a-token', '--json']), 'usages 未命中变量 --json');
 if (missingVar) check('未命中变量返回空定义/使用', missingVar.definitions.length === 0 && missingVar.usages.length === 0);
 
@@ -208,4 +223,4 @@ if (failures.length) {
   console.error('selftest failed: ' + failures.length + ' 项失败: ' + failures.join('; '));
   process.exit(1);
 }
-console.log('selftest OK: ' + index.counts.features + ' features (check-feature-map ' + gateFeatures + '); CSS ' + cssOnDisk.length + ' files, ' + (cssFilesJson ? cssFilesJson.counts.classes : '?') + ' classes, ' + (cssFilesJson ? cssFilesJson.counts.variables : '?') + ' variables; gs-flat-row 与 --gs-flat-row-h 定义/使用通过; 退役项已清理。');
+console.log('selftest OK: ' + index.counts.features + ' features (check-feature-map ' + gateFeatures + '); CSS ' + allCssOnDisk.length + ' stylesheets, ' + (cssFilesJson ? cssFilesJson.counts.classes : '?') + ' classes, ' + (cssFilesJson ? cssFilesJson.counts.variables : '?') + ' variables; gs-flat-row 与 --gs-flat-row-h 定义/使用通过; 退役项已清理。');

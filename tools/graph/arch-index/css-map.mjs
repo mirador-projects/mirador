@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // 薄 CSS/HTML 使用表（无第三方依赖）：
-//   定义：解析 web/src/styles/*.css 的类选择器与 --* 自定义属性声明（含 file:line），排除注释/字符串。
-//   使用：用本机 rg 扫描 web/src/**/*.{ts,tsx,html} 与 src/**/*.rs 的字面使用点（排除注释、做词边界），
-//         CSS 变量额外收录 styles 内的 var(--x) 引用；动态拼接的 class/变量列为字面匹配边界。
+//   定义：解析 web/src/styles/*.css 与 assets/*.css（共 18 个样式表）的类选择器与 --* 自定义属性声明（含 file:line），排除注释/字符串。
+//   使用：用本机 rg（缺失时回退 JS 字面扫描）扫描 web/src/**/*.{ts,tsx,html}、src/**/*.rs、
+//         assets/**/*.svg 与 tests/**/*.{mjs,js,html,xhtml,rs,json} 的字面使用点（排除注释、做词边界），
+//         CSS 变量额外收录样式表内的 var(--x) 引用；动态拼接的 class/变量列为字面匹配边界。
 // 用法：node tools/graph/arch-index/css-map.mjs <files|search <关键词>|usages <类名|--变量>> [--json] [--limit N] [--all]
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -12,12 +13,14 @@ import { fileURLToPath } from 'node:url';
 process.on('warning', () => {});
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
-const STYLES_DIR = join(ROOT, 'web/src/styles');
+const STYLE_DIRS = ['web/src/styles', 'assets'];
 const SCAN_SCOPES = [
-  { label: 'web/src/**/*.{ts,tsx,html}', dir: join(ROOT, 'web/src'), exts: new Set(['.ts', '.tsx', '.html']), skip: new Set(['node_modules', 'dist']) },
-  { label: 'src/**/*.rs', dir: join(ROOT, 'src'), exts: new Set(['.rs']), skip: new Set([]) },
+  { label: 'web/src/**/*.{ts,tsx,html}', dir: join(ROOT, 'web/src'), exts: new Set(['.ts', '.tsx', '.html']), skip: new Set(['node_modules', 'dist']), dynamic: true },
+  { label: 'src/**/*.rs', dir: join(ROOT, 'src'), exts: new Set(['.rs']), skip: new Set([]), dynamic: true },
+  { label: 'assets/**/*.svg', dir: join(ROOT, 'assets'), exts: new Set(['.svg']), skip: new Set([]), dynamic: true },
+  { label: 'tests/**/*.{mjs,js,html,xhtml,rs,json}', dir: join(ROOT, 'tests'), exts: new Set(['.mjs', '.js', '.html', '.xhtml', '.rs', '.json']), skip: new Set(['node_modules']), dynamic: false },
 ];
-const BOUNDARY_NOTE = '字面匹配边界：动态拼接的 class/变量（模板字符串插值、变量传入 className/classList、Rust class="...{x}"、运行时 setProperty/getPropertyValue 变量名）无法覆盖；files 命令列出动态拼接线索。';
+const BOUNDARY_NOTE = '字面匹配边界：动态拼接的 class/变量（模板字符串插值、el() 的模板/变量参数、变量传入 className/classList、Rust class="...{x}"、运行时 setProperty/getPropertyValue 变量名）无法覆盖；files 命令列出动态拼接线索。';
 const DYNAMIC_PATTERNS = [
   '(?:class|className)\\s*=\\s*\\{',
   'className\\s*=\\s*(?:\\x60[^\\x60\\n]*\\$\\{|[A-Za-z_$])',
@@ -27,6 +30,8 @@ const DYNAMIC_PATTERNS = [
   '\\.class\\([^"\'\\n]',
   '(?:getPropertyValue|setProperty|removeProperty)\\(\\s*[A-Za-z_$]',
   '--\\$\\{',
+  '\\bel\\(\\s*[^,\\n]+,\\s*\\x60[^\\x60\\n]*\\$\\{',
+  '\\bel\\(\\s*[^,\\n]+,\\s*[A-Za-z_$]',
 ];
 
 const rawArgs = process.argv.slice(2);
@@ -51,6 +56,14 @@ function fail(message) {
 }
 function toRel(abs) {
   return relative(ROOT, abs).split(sep).join('/');
+}
+function normalizeRgPath(value) {
+  return String(value || '').split('\\').join('/');
+}
+function chunkList(list, size) {
+  const chunks = [];
+  for (let i = 0; i < list.length; i += size) chunks.push(list.slice(i, i + size));
+  return chunks;
 }
 function clip(text, max = 170) {
   const value = String(text || '').trim();
@@ -205,7 +218,6 @@ function parseCssFile(rel, text) {
 }
 
 function loadStyles() {
-  const names = existsSync(STYLES_DIR) ? readdirSync(STYLES_DIR).filter((name) => name.endsWith('.css')).sort() : [];
   const styles = [];
   const classes = new Map();
   const vars = new Map();
@@ -214,9 +226,14 @@ function loadStyles() {
     if (!vars.has(name)) vars.set(name, { definitions: [], cssUsages: [] });
     return vars.get(name);
   };
-  for (const name of names) {
-    const file = 'web/src/styles/' + name;
-    const text = readFileSync(join(STYLES_DIR, name), 'utf8');
+  const files = [];
+  for (const dirName of STYLE_DIRS) {
+    const dir = join(ROOT, dirName);
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir).filter((entry) => entry.endsWith('.css')).sort()) files.push(dirName + '/' + name);
+  }
+  for (const file of files) {
+    const text = readFileSync(join(ROOT, file), 'utf8');
     lineCache.set(file, text.split(/\r?\n/));
     const parsed = parseCssFile(file, text);
     let classDefCount = 0;
@@ -268,7 +285,7 @@ function visitScanEntry(scope, dir, entry, files, stack) {
     if (!scope.skip.has(entry.name)) stack.push(full);
     return;
   }
-  if (scope.exts.has(extname(entry.name))) files.push({ abs: full, rel: toRel(full) });
+  if (scope.exts.has(extname(entry.name))) files.push({ abs: full, rel: toRel(full), dynamic: scope.dynamic === true });
 }
 
 function walkScanFiles() {
@@ -502,7 +519,7 @@ function makeContextCache() {
       const text = readFileSync(abs, 'utf8');
       let masked;
       if (file.endsWith('.rs')) masked = maskRustComments(text);
-      else if (file.endsWith('.html')) masked = maskHtmlComments(text);
+      else if (file.endsWith('.html') || file.endsWith('.xhtml') || file.endsWith('.svg')) masked = maskHtmlComments(text);
       else masked = maskTsComments(text);
       const ctx = { rawLines: text.split(/\r?\n/), maskedLines: masked.split(/\r?\n/) };
       cache.set(file, ctx);
@@ -530,13 +547,15 @@ function parseRgJsonLines(stdout) {
 
 function rgLineKeys(token, scanFiles) {
   const keys = new Map();
-  const rgArgs = ['--json', '--color', 'never', '--fixed-strings', '--', token, ...scanFiles.map((file) => file.rel)];
-  const result = spawnSync('rg', rgArgs, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (result.error || result.status === 2) {
-    throw new Error('rg 执行失败: ' + (result.stderr || (result.error && result.error.message) || 'unknown'));
-  }
-  for (const msg of parseRgJsonLines(result.stdout)) {
-    if (msg.type === 'match') keys.set(msg.data.path.text + '\0' + msg.data.line_number, true);
+  for (const chunk of chunkList(scanFiles, 200)) {
+    const rgArgs = ['--json', '--color', 'never', '--fixed-strings', '--', token, ...chunk.map((file) => file.rel)];
+    const result = spawnSync('rg', rgArgs, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    if (result.error || result.status === 2) {
+      throw new Error('rg 执行失败: ' + (result.stderr || (result.error && result.error.message) || 'unknown'));
+    }
+    for (const msg of parseRgJsonLines(result.stdout)) {
+      if (msg.type === 'match') keys.set(normalizeRgPath(msg.data.path.text) + '\0' + msg.data.line_number, true);
+    }
   }
   return keys;
 }
@@ -585,20 +604,39 @@ function collectLiteralUsages(token, scanFiles, rgInfo, ctxCache) {
   return { matcher, usages };
 }
 
-function findDynamicSites(scanFiles, rgInfo) {
-  if (!rgInfo.available || !scanFiles.length) return [];
-  const rgArgs = ['--json', '--color', 'never'];
-  for (const pattern of DYNAMIC_PATTERNS) rgArgs.push('-e', pattern);
-  rgArgs.push(...scanFiles.map((file) => file.rel));
-  const result = spawnSync('rg', rgArgs, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  if (result.error || result.status === 2) return [];
+function findDynamicSitesFallback(scanFiles, ctxCache) {
+  const patterns = DYNAMIC_PATTERNS.map((pattern) => new RegExp(pattern));
   const seen = new Map();
-  for (const msg of parseRgJsonLines(result.stdout)) {
-    if (msg.type !== 'match') continue;
-    const file = msg.data.path.text;
-    const lineNo = msg.data.line_number;
-    const key = file + '\0' + lineNo;
-    if (!seen.has(key)) seen.set(key, { file, line: lineNo, text: clip(msg.data.lines.text, 180) });
+  for (const file of scanFiles) {
+    const ctx = ctxCache.get(file.rel);
+    if (!ctx) continue;
+    for (let i = 0; i < ctx.maskedLines.length; i += 1) {
+      if (!patterns.some((pattern) => pattern.test(ctx.maskedLines[i]))) continue;
+      const key = file.rel + '\0' + (i + 1);
+      if (!seen.has(key)) seen.set(key, { file: file.rel, line: i + 1, text: clip(ctx.rawLines[i], 180) });
+    }
+  }
+  return [...seen.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+}
+
+function findDynamicSites(scanFiles, rgInfo, ctxCache) {
+  const productionFiles = scanFiles.filter((file) => file.dynamic === true);
+  if (!productionFiles.length) return [];
+  if (!rgInfo.available) return findDynamicSitesFallback(productionFiles, ctxCache);
+  const seen = new Map();
+  for (const chunk of chunkList(productionFiles, 200)) {
+    const rgArgs = ['--json', '--color', 'never'];
+    for (const pattern of DYNAMIC_PATTERNS) rgArgs.push('-e', pattern);
+    rgArgs.push(...chunk.map((file) => file.rel));
+    const result = spawnSync('rg', rgArgs, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    if (result.error || result.status === 2) return [];
+    for (const msg of parseRgJsonLines(result.stdout)) {
+      if (msg.type !== 'match') continue;
+      const file = normalizeRgPath(msg.data.path.text);
+      const lineNo = msg.data.line_number;
+      const key = file + '\0' + lineNo;
+      if (!seen.has(key)) seen.set(key, { file, line: lineNo, text: clip(msg.data.lines.text, 180) });
+    }
   }
   return [...seen.values()].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }
@@ -633,7 +671,7 @@ function summaryOf(model) {
 
 function doFiles(model) {
   const counts = summaryOf(model);
-  const dynamicSites = findDynamicSites(model.scanFiles, model.rgInfo);
+  const dynamicSites = findDynamicSites(model.scanFiles, model.rgInfo, model.ctxCache);
   const matcher = model.rgInfo.available ? 'rg' : 'fallback';
   if (json) {
     console.log(JSON.stringify({
@@ -652,6 +690,7 @@ function doFiles(model) {
   console.log('');
   console.log('合计: 类选择器 ' + counts.classes + ' 个（定义 ' + counts.classDefinitions + ' 处）；自定义属性 ' + counts.variables + ' 个（定义 ' + counts.varDefinitions + ' 处；CSS var() 引用 ' + counts.cssVarUsages + ' 处）');
   console.log('使用扫描范围: ' + SCAN_SCOPES.map((scope) => scope.label).join(' + ') + '（' + model.scanFiles.length + ' 文件）；字面匹配引擎: ' + (model.rgInfo.available ? model.rgInfo.version + ' (rg)' : '未找到 rg，已回退到 JS 字面扫描'));
+  if (!model.rgInfo.available) console.log('提示: 未找到 rg；usages/search 的字面扫描已回退到 JS 字面扫描（安装 ripgrep 可恢复 rg 加速）。');
   console.log('');
   console.log('动态拼接边界线索 (' + dynamicSites.length + ' 条，字面匹配无法覆盖):');
   if (!dynamicSites.length) console.log('  (无)');
@@ -683,8 +722,15 @@ function doSearch(model, keyword) {
       keyword: kw,
       classes: classHits.map((name) => ({ name, definitions: model.classes.get(name) })),
       variables: varHits.map((name) => ({ name, definitions: model.vars.get(name).definitions })),
+      matcher: model.rgInfo.available ? 'rg' : 'fallback',
+      rgVersion: model.rgInfo.version,
+      scan: { scopes: SCAN_SCOPES.map((scope) => scope.label), files: model.scanFiles.length },
     }, null, 2));
     return;
+  }
+  if (!model.rgInfo.available) {
+    console.log('提示: 未找到 rg；本命令只查 CSS 定义，不依赖 rg；usages 的字面使用扫描会回退到 JS 字面扫描。');
+    console.log('');
   }
   console.log('关键词: ' + kw);
   console.log('');
@@ -749,9 +795,10 @@ function printUsageDefinitions(model, name, isVar, definitions) {
   formatDefinitionList(definitions, model, showLimit);
 }
 
-function printUsageList(isVar, usages) {
+function printUsageList(isVar, usages, matcher) {
   console.log('');
-  console.log('使用 (' + usages.length + '，' + (isVar ? 'CSS var() 引用 + ' : '') + '本机 rg 字面匹配；已排除注释与子串边界):');
+  const engine = matcher === 'rg' ? '本机 rg 字面匹配' : '未找到 rg，已回退到 JS 字面扫描';
+  console.log('使用 (' + usages.length + '，' + (isVar ? 'CSS var() 引用 + ' : '') + engine + '；已排除注释与子串边界):');
   if (!usages.length) {
     console.log(isVar ? '  (无字面使用；可能仅在动态变量名/内联样式中使用，见下方边界)' : '  (无字面使用；可能由动态拼接产生，见下方边界)');
   }
@@ -772,9 +819,13 @@ function maybePrintUnusedHint(model, name, isVar, usages) {
   console.log('提示: 该类有 CSS 定义但无源码字面使用；请核对是否由模板字符串/变量动态拼接。');
 }
 
-function printUsagesText(model, name, isVar, definitions, usages) {
+function printUsagesText(model, name, isVar, definitions, usages, matcher) {
+  if (!model.rgInfo.available) {
+    console.log('提示: 未找到 rg，字面使用扫描已回退到 JS 字面扫描（安装 ripgrep 可恢复 rg 加速）。');
+    console.log('');
+  }
   printUsageDefinitions(model, name, isVar, definitions);
-  printUsageList(isVar, usages);
+  printUsageList(isVar, usages, matcher);
   maybePrintVarHint(model, name, isVar);
   maybePrintUnusedHint(model, name, isVar, usages);
   console.log('');
@@ -790,7 +841,7 @@ function doUsages(model, rawName) {
     emitUsagesJson(name, isVar, definitions, usages, literal);
     return;
   }
-  printUsagesText(model, name, isVar, definitions, usages);
+  printUsagesText(model, name, isVar, definitions, usages, literal.matcher);
   if (!definitions.length && !usages.length) process.exitCode = 1;
 }
 

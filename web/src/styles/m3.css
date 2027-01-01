@@ -149,7 +149,6 @@ svg.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
 @media (hover: hover) {
   .island-actions .action:hover { background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); border-color: transparent; }
 }
-.island-meta-sep { color: var(--md-sys-color-outline); opacity: .6; }
 .topbar .icon-btn[data-tip]::after,
 .island-actions .action::after,
 .island-more .more-btn::after,
@@ -197,11 +196,6 @@ svg.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
 .action.is-done { pointer-events: none; cursor: default; }
 .empty-state:not([data-empty-kind]) .action { padding: 8px 20px; min-height: 40px; font-size: 14px; }
 .empty-state:not([data-empty-kind]) { color: var(--md-sys-color-on-surface-variant); }
-/* 页面头 */
-.page-head, .doc-head {
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
-  background: linear-gradient(180deg, var(--md-sys-color-surface-container-low), var(--md-sys-color-surface));
-}
 .dir-row {
   border-radius: var(--md-sys-shape-corner-medium);
   border-color: transparent;
@@ -562,7 +556,6 @@ svg.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
 .export-choice:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: -2px; }
 .export-choice-title { font: var(--md-sys-typescale-label-large); }
 .export-choice-desc { color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); }
-.export-status { color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); }
 .toast {
   border: 0;
   border-radius: var(--md-sys-shape-corner-small);
@@ -594,6 +587,6 @@ svg.icon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
   .empty-state .action span:not(.icon) { display: inline; }
 }
 @media print {
-    .topbar, .nav-panel, .nav-scrim, .page-head, .doc-head, .island-head, .gap-crumb, .find-panel, .toc-rail, .toc-inline, .media-viewer, .totop, .code-bar, .card-scrollbar { display: none !important; }
+    .topbar, .nav-panel, .nav-scrim, .island-head, .gap-crumb, .find-panel, .toc-rail, .toc-inline, .media-viewer, .totop, .code-bar, .card-scrollbar { display: none !important; }
     a { color: var(--accent); }
 }

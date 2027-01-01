@@ -1,6 +1,13 @@
+import path from 'node:path';
 import { decide, handleToolResult } from '../index.js';
 
-export const ROOT = '/repo';
+export const ROOT = path.resolve('/repo');
+export const HOME = path.resolve('/home/tester');
+
+/** Expected absolute path under the fake workspace root (cross-platform). */
+export function repoPath(...parts) {
+  return path.join(ROOT, ...parts);
+}
 
 export function makeExec(name, args = {}, agentId = 'session-1') {
   return {
@@ -14,7 +21,7 @@ export function makeRuntime(overrides = {}) {
   return {
     cwd: ROOT,
     platform: 'linux',
-    homeDir: '/home/tester',
+    homeDir: HOME,
     readHead: () => 'head-1',
     ...overrides,
   };
@@ -24,12 +31,48 @@ export function okResult(value = {}) {
   return { isError: false, value, content: [] };
 }
 
+export function resolvedTargets(targets) {
+  const map = {};
+  for (const target of targets) map[target] = { type: 'file', path: target };
+  return map;
+}
+
+/** Successful MCP/custom query payload with a targets map in both structured and text form. */
+export function mcpResult(targetsMap) {
+  return okResult({
+    content: [{ type: 'text', text: JSON.stringify({ targets: targetsMap, _meta: {} }) }],
+    structuredContent: { result: { targets: targetsMap, _meta: {} } },
+  });
+}
+
+export function cliResult(targetsMap, { exitCode = 0, truncated = false } = {}) {
+  return okResult({
+    kind: 'foreground',
+    cwd: ROOT,
+    exitCode,
+    timedOut: false,
+    aborted: false,
+    signal: null,
+    stdout: { text: JSON.stringify({ targets: targetsMap }), truncated },
+    stderr: { text: '', truncated: false },
+  });
+}
+
 export function failResult() {
   return { isError: true, error: { message: 'failed' }, content: [] };
 }
 
 export function foregroundResult(exitCode = 0) {
-  return okResult({ kind: 'foreground', cwd: ROOT, exitCode, timedOut: false, aborted: false, signal: null });
+  return okResult({
+    kind: 'foreground',
+    cwd: ROOT,
+    exitCode,
+    timedOut: false,
+    aborted: false,
+    signal: null,
+    stdout: { text: '', truncated: false },
+    stderr: { text: '', truncated: false },
+  });
 }
 
 export function query(state, targets, {
@@ -37,10 +80,11 @@ export function query(state, targets, {
   key = 'targets',
   agentId = 'session-1',
   runtime = makeRuntime(),
-  result = okResult({}),
+  result,
   config,
 } = {}) {
-  return handleToolResult(makeExec(tool, { [key]: targets }, agentId), result, state, config, runtime);
+  const defaultResult = mcpResult(resolvedTargets(Array.isArray(targets) ? targets : [targets]));
+  return handleToolResult(makeExec(tool, { [key]: targets }, agentId), result ?? defaultResult, state, config, runtime);
 }
 
 export function ask(state, question, {

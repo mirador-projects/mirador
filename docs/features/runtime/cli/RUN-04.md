@@ -13,7 +13,7 @@ integration: tests/integration/runtime/cli.mjs
 
 复制时读取源 `settings.toml` 原文，对 `tls_cert` 与 `tls_key` 做托管文件处理：当已存路径的词法前缀是源单元的 `tls/` 目录（`source.config_dir` 已存在时其规范路径 + `tls/`）时，按文件名复制到目标单元 `tls/`，并把 `settings.toml` 中的路径改写为目标 `tls/<文件名>`；复制失败（如源文件缺失）使命令失败，不写目标 `settings.toml`。不在源 `tls/` 词法前缀下的路径（外部路径、通过符号链接或非规范拼写/`/var` 别名访问的同一目录）原样保留，不复制文件，目标不创建 `tls/`。
 
-随后目标运行单元按普通 `run` 流程继续：读取刚写入的配置，应用本次显式 CLI 参数（显式覆盖复制来的值，未显式部分继承源配置，包括 `[plugins]` 开关、`[roots]` 根集合与顺序、host、预览/导出/资源限制等），写回生效配置并启动。复制来的 `[roots]` 按顺序继承；本次显式 `--root`（一个或多个值）整体替换复制来的根集合；托管 TLS 路径改写保留 `[roots]` 的顺序。Trust、安全模式、安全级别与 HTML 第二 origin 已移除：`settings.toml` 不含 `safe`/`html_port`，复制过程不读取也不写入 `trust.toml`；搜索功能已移除，源配置中的 `no_search`/`search_*` 键按未知键在写回时丢弃。复制到任何 root 后 HTML/XHTML 都在主 origin 直接交付（200 原文，不重定向）。
+随后目标运行单元按普通 `run` 流程继续：读取刚写入的配置，应用本次显式 CLI 参数（显式覆盖复制来的值，未显式部分继承源配置，包括 `[plugins]` 开关、`[roots]` 根集合与顺序、host、预览/导出/资源限制等），写回生效配置并启动。复制来的 `[roots]` 按顺序继承；本次显式 `--root`（一个或多个值）整体替换复制来的根集合；托管 TLS 路径改写保留 `[roots]` 的顺序。Trust、安全模式、安全级别与 HTML 第二 origin 已移除：`settings.toml` 不含 `safe`/`html_port`，复制过程不读取也不写入 `trust.toml`；旧搜索配置项/模式已移除：源配置中的 `no_search`/`search_*` 键按未知键在写回时丢弃。复制到任何 root 后 HTML/XHTML 都在主 origin 直接交付（200 原文，不重定向）。
 
 失败残留：源不存在或 TLS 复制失败后，目标目录已由锁创建，保留 `run.lock`（TLS 复制部分开始后还可能保留空的/部分 `tls/` 目录），但不写 `settings.toml`、不写运行记录；再次对同一目标使用 `--from` 会因目录已存在而报「运行单元已存在」。源配置含旧 `root`、损坏 TOML、`[roots]` 结构错误或非法根时，副本已复制到目标 `settings.toml`，目标随后按 RUN-02 的严格加载/校验失败：不写运行记录、不启动、不改写副本（文件保持复制来的原样）；目标目录因此保留，无法再用 `--from` 重试，需修复或换目标名。
 

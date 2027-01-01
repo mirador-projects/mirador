@@ -74,7 +74,7 @@ for (const name of ['sleep', 'createChecker', 'findBinary', 'freePort', 'waitHtt
 }
 t.eq('REPO resolves to the repository root', existsSync(join(harness.REPO, 'tests', 'feature-taxonomy.json')), true, harness.REPO);
 
-// --- 2. Wave 1 assertion diagnostics ----------------------------------------
+// --- 2. Assertion diagnostics -------------------------------------------------
 const captured = [];
 const originalLog = console.log;
 console.log = (line) => { captured.push(String(line)); };

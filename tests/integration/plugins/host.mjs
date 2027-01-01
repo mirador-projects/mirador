@@ -95,7 +95,7 @@ function cardSnapshotScript(ids) {
 export const features = [
   {
     id: 'PLG-01',
-    title: '核心能力与格式化器宿主的组合、状态与诊断',
+    title: '插件宿主组合、依赖、Effect 回滚与状态机',
     browser: false,
     async run(t, ctx) {
       const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg01-work'));
@@ -220,7 +220,7 @@ export const features = [
   },
   {
     id: 'PLG-02',
-    title: '内置功能常开与格式化器开关隔离',
+    title: '核心能力与格式化器贡献、禁用回退',
     browser: false,
     async run(t, ctx) {
       const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg02-work'));
@@ -494,7 +494,7 @@ export const features = [
   },
   {
     id: 'PLG-04',
-    title: '核心能力与格式化器开关、作用域、设置页卡片与诊断',
+    title: '插件开关、作用域、设置页卡片与诊断',
     browser: true,
     async run(t, ctx) {
       const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg04-work'));

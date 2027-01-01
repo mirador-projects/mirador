@@ -20,12 +20,13 @@ integration: tests/integration/delivery/quality.mjs
 | 功能可追踪 | `node tests/check-feature-map.mjs` | 功能树、规范、夹具、单元、集成一一对应 |
 | 源码契约 | `node tests/check-source-contracts.mjs` | 跨层真实常量、回退/资源嵌入/安全不变量与固定文案；跨平台（Node `fs`/`path`），逐项 PASS/FAIL |
 | 文档链接 | `node tests/check-doc-links.mjs` | 内部 Markdown 链接可解析 |
-| 文档引用漂移 | `node tests/check-doc-drift.mjs` | 调用 Repowise `doc-drift --check`（直接读工作树，无需索引或模型）；路径/链接/锚点/命令漂移失败；缺失 Repowise 显式失败并提示安装 |
+| 文档引用漂移 | `node tests/check-doc-drift.mjs` | 调用 Repowise `doc-drift --check`（直接读工作树，无需索引或模型）；只检查可解析的路径/链接/锚点/命令且置信度 ≥0.70，不查符号与散文；漂移失败；缺失 Repowise 显式失败并提示安装 |
+| 图谱自检 | `node --test tools/graph/arch-guard/test/*.test.mjs`、`node tools/graph/arch-index/selftest.mjs` | 守卫结果确认/覆盖语义、功能映射与 18 个 authored CSS 表自检通过；接入 `run-all.sh` 与 CI |
 | 代码规模 | `node tests/check-code-standards.mjs` | 生产文件 ≤1000 行、测试文件 ≤1500 行、生产函数 ≤150 行；超限登记且只许下降 |
 | 依赖审计 | `cargo audit`；`cargo deny check advisories licenses bans sources` | 漏洞、许可证、禁用源 |
 | 产物冒烟 | `bash tests/smoke-artifact.sh target/release/mirador` | 无仓库依赖的发布二进制基础行为 |
 
-`tests/run-all.sh` 依次执行上述门禁、构建 release、运行全部功能集成套件、111 基线探针、源码性能预算和产物冒烟。脚本同时把完整输出写入固定的 `.logs/run-all.log`（可用 `MIRADOR_RUN_ALL_LOG` 覆盖路径），终端仍实时显示；`.logs/` 已在 `.gitignore` 中排除，验收日志不进入 Git，也不写入证据目录。CI 的 `test` job 在 Linux 跑完整链路（Windows 同跑 typecheck、文档链接、源码契约、基线/规模/功能追踪、Rust 测试与构建），`msrv`、`baseline`、`audit` 独立 job 分别验证最低 Rust、旧 Chromium 与依赖审计。`deny.toml` 定义许可证/禁用项策略。
+`tests/run-all.sh` 依次执行上述门禁（含图谱守卫测试与 arch-index 自检）、构建 release、运行全部功能集成套件、111 基线探针、源码性能预算和产物冒烟。脚本同时把完整输出写入固定的 `.logs/run-all.log`（可用 `MIRADOR_RUN_ALL_LOG` 覆盖路径），终端仍实时显示；`.logs/` 已在 `.gitignore` 中排除，验收日志不进入 Git，也不写入证据目录。CI 的 `test` job 在 Linux 跑完整链路（Windows 同跑 typecheck、文档链接、源码契约、图谱守卫测试/arch-index 自检、基线/规模/功能追踪、Rust 测试与构建），`msrv`、`baseline`、`audit` 独立 job 分别验证最低 Rust、旧 Chromium 与依赖审计。`deny.toml` 定义许可证/禁用项策略。
 
 ## 分支矩阵
 
@@ -54,6 +55,6 @@ integration: tests/integration/delivery/quality.mjs
 - `cargo audit`/`cargo deny` 需要已安装对应工具和可用的漏洞库/registry 数据；本地 run-all 与 CI audit job 都显式执行，功能集成场景不重复拉取漏洞库，只验证接线与配置。
 - 代码规模门禁允许测试文件最多 1500 行；新功能按小类拆分文件，避免单文件继续膨胀。
 - 旧的按模块聚合套件、golden、旧内联测试和大段历史文档已移除；门禁不再为旧资产保留豁免。
-- `check-feature-map.mjs` 校验四份产物、ID 与分支矩阵；Wave 5 起同时校验“自动化”列（4 列表头/转义、受控词表与括号限定、`单元`→单元模块测试数、`集成`/`浏览器`→场景及 browser 标志、`跨层契约脚本`→真实 check/group 组名）并报实际行号；`HTTP`/`静态`/`CI`/`纯函数`/`真实运行`/`启动失败`/`播放条件`/`手动探针` 只做词表结构校验，不假装验证。
+- `check-feature-map.mjs` 校验四份产物、ID 与分支矩阵；同时校验“自动化”列（4 列表头/转义、受控词表与括号限定、`单元`→单元模块测试数、`集成`/`浏览器`→场景及 browser 标志、`跨层契约脚本`→真实 check/group 组名）并报实际行号；`HTTP`/`静态`/`CI`/`纯函数`/`真实运行`/`启动失败`/`播放条件`/`手动探针` 只做词表结构校验，不假装验证。
 - 源码契约脚本只读仓库内 authored 源码（`web/src/**`、`src/server.rs` 等）与 `web/build.mjs`，不读取构建产物或浏览器状态；因此它在 CI 的 Ubuntu 与 Windows `test` job 中都能先于构建运行。行为可观测的页面/HTTP/导出交互不进入该脚本，仍由 Rust 行为测试与真实 Chrome 集成覆盖。
-- `check-doc-drift.mjs` 依赖本机 Repowise（固定 0.66.0）；CI 在 Linux `test` job 与 docs job 安装并运行，Windows `test` job 不运行（与功能集成一致）。`doc-drift --check` 只校验可解析的路径/链接/锚点/命令，不证明散文为真；示例或历史引用使用 `<!-- repowise-drift-ignore -->`，真实过期引用必须修复。
+- `check-doc-drift.mjs` 依赖本机 Repowise（固定 0.66.0）；CI 在 Linux `test` job 与 docs job 安装并运行，Windows `test` job 不运行（与功能集成一致）。`doc-drift --check` 只校验可解析的路径/链接/锚点/命令且置信度 ≥0.70，不查反引号符号名、不证明散文为真；示例或历史引用使用 `<!-- repowise-drift-ignore -->`，真实过期引用必须修复。图谱守卫测试与 arch-index 自检在 Linux/Windows `test` job 均运行；arch-index selftest 在 `rg` 缺失时回退 JS 扫描并提示。

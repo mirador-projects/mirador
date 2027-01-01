@@ -96,7 +96,7 @@ integration: tests/integration/settings/config.mjs
 ## 实现入口
 
 - [`src/config_dir.rs`](../../../../src/config_dir.rs)：`config_dir`/`config_dir_from`、`prepare_config_dir`/`prepare_config_dir_from`（`src/settings.rs` 保留兼容重导出）；
-- [`src/settings.rs`](../../../../src/settings.rs)：`plugins_path_display`/`plugins_path_display_in`、`StoredSettings`（`roots: Option<RootMap>`）、`EffectiveSettings::{from_cli,from_cli_roots,to_stored}`、`effective_from_stored`、`root_set_from_map`、`StoredSettings::limits`、`load_stored_checked`、`analyze_stored_text`、`load_stored_from`、`resolve_run_roots`、`settings_revision`、`save_stored_to`、`save_stored_to_if_revision`、`SettingsWriteLock`、`explicit_flags`、`apply_stored`。
+- [`src/settings.rs`](../../../../src/settings.rs)：`plugins_path_display_in`、`StoredSettings`（`roots: Option<RootMap>`）、`EffectiveSettings::{from_cli,from_cli_roots,to_stored}`、`effective_from_stored`、`root_set_from_map`、`StoredSettings::limits`、`load_stored_checked`、`analyze_stored_text`、`load_stored_from`、`resolve_run_roots`、`settings_revision`、`save_stored_to`、`save_stored_to_if_revision`、`SettingsWriteLock`、`explicit_flags`、`apply_stored`。
 - [`src/roots.rs`](../../../../src/roots.rs)：`RootMap`、`RootSet`、根名/路径校验与 `[roots]` 反序列化。
 - [`src/fsutil.rs`](../../../../src/fsutil.rs)：`WriteMode`、`AtomicFallback`、`WriteError`、`atomic_temp_path`、`write_file`/`write_private`/`write_atomic`、`publish_temp_file`、`LockMode`、`open_lock`/`acquire_lock`/`retry_lock`。
 - [`src/main.rs`](../../../../src/main.rs)：`run` 的配置目录准备、stored 加载、`apply_stored`、根目录/限制/TLS 解析与写回顺序。
@@ -115,4 +115,4 @@ integration: tests/integration/settings/config.mjs
 - 文件锁是进程/句柄级 advisory lock：锁文件不删除、不记录持有者；写锁重试预算约 2 秒（400×5ms）后报超时。并发安全依赖锁内 revision 比对，而不是禁止并发写入。
 - 缺失文件与不可读/目录路径的 `settings_revision` 都是空内容哈希；空文件的 revision 也相同。设置页只能通过 revision 判断“文件字节是否变化”，无法区分文件缺失与空文件。
 - `apply_stored` 不校验大小/范围（`archive_max_depth` 除外）；资源限制在后续 `limits()` 中统一校验，非法值导致启动失败而不写回。`StoredSettings::limits` 对缺失字段回退默认，但显式 0 一律报错（0 不代表不限制）。
-- `config_dir` 对不存在目录返回原始拼写而非 canonical 路径，只有 `prepare_config_dir` 与运行记录路径保证 canonical；直接调用 `config_dir` 的显示字符串（如 `plugins_path_display`）在目录尚未创建时可能是原始拼写。
+- `config_dir` 对不存在目录返回原始拼写而非 canonical 路径，只有 `prepare_config_dir` 与运行记录路径保证 canonical；直接调用 `config_dir` 拼出的显示字符串（如传给 `plugins_path_display_in` 的目录）在目录尚未创建时可能是原始拼写。

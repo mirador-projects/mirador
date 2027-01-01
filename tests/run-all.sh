@@ -56,6 +56,12 @@ node tests/check-source-contracts.mjs
 section "test harness selftest"
 node tests/support/harness-selftest.mjs
 
+section "graph guard tests"
+node --test tools/graph/arch-guard/test/*.test.mjs
+
+section "arch-index selftest"
+node tools/graph/arch-index/selftest.mjs
+
 section "doc links"
 node tests/check-doc-links.mjs
 

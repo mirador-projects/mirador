@@ -45,7 +45,7 @@ fn css_contract_for_focus_ring_reduced_motion_and_print() {
         "@media(prefers-reduced-motion:reduce){.loading-overlay,.loading-overlay *{animation:none!important;transition:none!important}",
         "@media(prefers-reduced-motion:reduce){.media-viewer::backdrop,.media-viewer.is-closing::backdrop{animation:none}}",
         "@media print{html{color-scheme:light}html,body{background:#fff!important;color:var(--fg)!important",
-        ".topbar,.nav-panel,.nav-scrim,.page-head,.doc-head,.island-head,.gap-crumb,.find-panel,.toc-rail,.toc-inline,.media-viewer,.totop,.code-bar,.card-scrollbar{display:none!important}",
+        ".topbar,.nav-panel,.nav-scrim,.island-head,.gap-crumb,.find-panel,.toc-rail,.toc-inline,.media-viewer,.totop,.code-bar,.card-scrollbar{display:none!important}",
         ".toc-rail,.toc-island,.toc-inline,.media-viewer,.totop,.code-bar,.card-scrollbar{display:none!important}",
         ".markdown-body .table-scroll{overflow:visible!important;background:transparent!important}",
         ".markdown-body table,.markdown-body .table-scroll>table{display:table!important;width:100%!important;min-width:0!important;max-width:100%!important;table-layout:fixed!important;overflow:visible!important;break-inside:auto}",

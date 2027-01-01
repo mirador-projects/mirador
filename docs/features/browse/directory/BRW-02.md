@@ -52,7 +52,7 @@ integration: tests/integration/browse/directory.mjs
 - 夹具：[`tests/fixtures/browse/directory/BRW-02/README.md`](../../../../tests/fixtures/browse/directory/BRW-02/README.md)。
 - 单元测试：`tests/unit_browse.rs::directory::brw_02_row_actions_icons`，覆盖 40 图标映射（含 `.gitignore`/`.gitmodules`/`.gitattributes`→settings、`Cargo.lock`→toml 等登记表映射）、图标模板、文件大小格式、行操作/媒体属性、文件页元数据。
 - 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-02`，真实 Chrome 操作行点击、触屏、媒体查看器、页头/行内菜单与图标底块。
-- 实现入口：[`src/file_types.rs`](../../../../src/file_types.rs)（类型到图标名的映射）、[`src/file_icons.rs`](../../../../src/file_icons.rs)（SVG 资产与图标查找）、[`src/server/browse.rs`](../../../../src/server/browse.rs)（`file_row_html`、`dir_row_html`）、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)。
+- 实现入口：[`src/file_types.rs`](../../../../src/file_types.rs)（类型到图标名的映射）、[`src/file_icons.rs`](../../../../src/file_icons.rs)（SVG 资产与图标查找）、[`src/server/browse/rows.rs`](../../../../src/server/browse/rows.rs)（`file_row_html`、`dir_row_html`）、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)。
 
 ## 已知边界
 

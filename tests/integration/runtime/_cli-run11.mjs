@@ -26,7 +26,7 @@ function tsvRowFor(stdout, unit) {
 
 export const feature = {
   id: 'RUN-11',
-  title: '多根 --root 单/多根、[roots] 持久化与严格加载',
+  title: '多根 --root、[roots] 持久化与严格加载',
   browser: false,
   async run(t, ctx) {
     const children = [];

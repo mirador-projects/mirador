@@ -1,4 +1,4 @@
-// Assertion checker with Wave 1 failure diagnostics (`t.eq`/`t.includes`/
+// Assertion checker with failure diagnostics (`t.eq`/`t.includes`/
 // `t.excludes` keep the optional detail payload in the printed FAIL line).
 
 export function createChecker(suite) {

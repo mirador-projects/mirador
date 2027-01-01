@@ -104,10 +104,6 @@ pub fn with_limits(root: &Path, limits: Limits) -> AppState {
     app_state(root).with_limits(limits)
 }
 
-pub fn with_archive_depth(root: &Path, depth: u32) -> AppState {
-    app_state(root).with_archive_max_depth(depth)
-}
-
 /// A full HTTP reply captured from a one-shot router call.
 pub struct Reply {
     pub status: StatusCode,

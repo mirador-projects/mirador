@@ -211,18 +211,6 @@ impl UrlSpace {
             "/_archive".to_string()
         }
     }
-
-    /// Root-scoped global search endpoint (`/_search` in single-root,
-    /// `/<name>/_search` in multi-root). Clients derive the same endpoint from
-    /// the root prefix; the handler routes by the `_search` rel plus marker.
-    #[allow(dead_code)]
-    pub(super) fn search_api(&self) -> String {
-        if self.multi {
-            format!("{}_search", self.prefix)
-        } else {
-            "/_search".to_string()
-        }
-    }
 }
 
 /// Request-scoped root context: the ordered root entry plus its URL space and

@@ -9,7 +9,7 @@
 //! protocol: the `data-media` action names and the accessible labels that CSS,
 //! browser assertions and assistive technology depend on. Key handling, timers,
 //! minified CSS rules and implementation expressions are intentionally not
-//! locked here (Wave 4.6 A7: they are behaviour covered by the browser scenario).
+//! locked here (they are behaviour covered by the browser scenario).
 
 use axum::http::StatusCode;
 

@@ -173,7 +173,7 @@ fn source_page_head(input: SourceHeadInputs<'_>) -> PageHead {
         ))
         .meta(PageMeta::with_icon("schedule", mtime_label.clone()));
     // Order: search, copy, then the remaining actions. Source pages keep the
-    // ?download=1 route but do not render a download action (F-29).
+    // ?download=1 route but do not render a download action.
     if !input.source_lite {
         head = head.action(PageAction::button("find-open", "搜索", "search").aria("在文件中搜索"));
     }

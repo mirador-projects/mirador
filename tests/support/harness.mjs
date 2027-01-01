@@ -3,7 +3,7 @@
 // Compatibility facade: scenarios keep importing from `tests/support/harness.mjs`.
 // The implementation is split by responsibility under `tests/support/harness/`:
 //   common.mjs   repo/fixture paths, sleep, hasCommand
-//   checker.mjs  createChecker + Wave 1 `t.eq`/`t.includes`/`t.excludes` diagnostics
+//   checker.mjs  createChecker + `t.eq`/`t.includes`/`t.excludes` diagnostics
 //   http.mjs     freePort/waitHttp/fetchText/fetchStatus
 //   runtime.mjs  readRuntimeRecords/refreshServerRecord (instances --json first)
 //   proc.mjs     findBinary/startServer/copyFixture/withTempRoot/withServer

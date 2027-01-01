@@ -3,7 +3,7 @@
 // 真实常量、安全不变量、资源嵌入/构建接线、旧内核回退规则、模块依赖门禁与少量
 // 行为测试覆盖不到的用户可见文案。
 //
-// 分层原则（Wave 4.6 A7 收敛后）：
+// 分层原则：
 //   - 行为可观测的 DOM/HTTP/路由/导出行为与文案由 Rust 单元/HTTP、Node 纯函数
 //     行为断言与真实 Chrome 集成覆盖，不在本脚本重复；
 //   - 保留项必须同时满足「重构可自由改实现」与「跨层事实不能漂移」：
@@ -898,7 +898,7 @@ excludes('PLG-10', 'src/settings_link.rs', [
 ]);
 
 // ---------------------------------------------------------------------------
-// ARCH — server module dependency invariants (Wave 4 A2b)
+// ARCH — server module dependency invariants
 //
 // 只锁架构不变量，不锁私有函数签名或实现表达式：
 //   - `src/server/**`（含 `src/server.rs`）不再新增 `use super::*` glob；
