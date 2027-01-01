@@ -3,7 +3,7 @@
 `tools/graph/arch-index/` 是 mirador 的本地轻量开发辅助，只有两块能力：
 
 1. **确定性功能映射**：功能点 ↔ 规范/夹具/单元/集成四件套，并支持从源文件反查相关功能点。
-2. **CSS/HTML 使用表**：`web/src/styles/*.css` 的类选择器与 `--*` 自定义属性定义，以及 TS/TSX/HTML/Rust 中的字面使用点。
+2. **CSS/HTML 使用表**：`web/src/styles/*.css` 与 `assets/*.css` 的类选择器与 `--*` 自定义属性定义，以及 TS/TSX/HTML/SVG/Rust/测试中的字面使用点。
 
 精确字面检索继续用本机 `rg`。工具**不依赖外部服务、网络、语义 embedding、符号索引、cargo 或第三方 npm 包**；生成物在 `.arch-index/`（`.gitignore` 已忽略 `/.arch-index/`，不入库）。
 
@@ -16,10 +16,10 @@
 | `build.mjs` | 重建 `.arch-index/{features.json,features.jsonl,ARCHITECTURE_INDEX.md}` |
 | `query.mjs` | 查询功能映射：`feature` / `source`（`impact` 别名）/ `fixture` / `artifact` / `stats` / `refresh` |
 | `css-map.mjs` | 类选择器与 `--*` 变量的定义/使用查询：`files` / `search` / `usages` |
-| `selftest.mjs` | 快速自检（重建 + 目标查询 + CSS 示例 + 退役项检查；不替代门禁） |
+| `selftest.mjs` | 快速自检（重建 + 目标查询 + CSS 示例 + 退役项检查；已接入 `tests/run-all.sh` 与 CI，仍不替代正式门禁） |
 | `README.md` | 本说明 |
 
-前置：Node.js 22+、本机 `rg`（ripgrep；`css-map.mjs` 在 `rg` 缺失时回退到 JS 字面扫描并在输出中提示）。
+前置：Node.js 22+、本机 `rg`（ripgrep；`css-map.mjs` 在 `rg` 缺失时回退到 JS 字面扫描，`files`/`usages`/`search` 的输出都会明确提示已回退；`usages` 的 JSON 输出 `matcher` 为 `fallback`）。
 
 ## 功能映射（确定性）
 
@@ -81,12 +81,12 @@ node tools/graph/arch-index/query.mjs source tests/integration/source/view.mjs  
 
 ## CSS/HTML 使用表（css-map.mjs）
 
-- **定义**：解析 `web/src/styles/*.css`（当前 16 个文件）的类选择器（含多行、`@media`/`@supports` 内部、`:is()`/`:not()` 中的 `.class`）与 `--*` 自定义属性声明（含 `@property`），排除注释与字符串；同时收集 CSS 内 `var(--x)` 引用。
-- **使用**：用本机 `rg` 扫描 `web/src/**/*.{ts,tsx,html}` 与 `src/**/*.rs` 中的字面使用点（词边界 + 排除注释）；CSS 变量额外合并 CSS `var()` 引用。类名/变量名在字符串字面量中的出现算使用（如 `el('a', 'gs-item gs-flat-row')`、`getPropertyValue('--gs-flat-row-h')`）。
+- **定义（18 个样式表，16 vs 18 的口径）**：解析 `web/src/styles/*.css`（当前 16 个）与 `assets/*.css`（`highlight.css`、`markdown.css` 2 个），共 **18 个样式表**的类选择器（含多行、`@media`/`@supports` 内部、`:is()`/`:not()` 中的 `.class`）与 `--*` 自定义属性声明（含 `@property`），排除注释与字符串；同时收集样式表内 `var(--x)` 引用。`tests/check-css-baseline.mjs` 同样扫描 `web/src/styles` + `assets` 这 18 个文件；旧文档说“16 个 CSS 类选择器”有误，16 是 `web/src/styles` 的文件数，类选择器数量以 `files` 输出为准。
+- **使用**：用本机 `rg`（缺失时回退 JS 字面扫描）扫描 `web/src/**/*.{ts,tsx,html}`、`src/**/*.rs`、`assets/**/*.svg` 与 `tests/**/*.{mjs,js,html,xhtml,rs,json}` 中的字面使用点（词边界 + 排除注释）；CSS 变量额外合并样式表内 `var()` 引用。`assets/**/*.svg`（文件图标自带 `file-type-icon-*` 类）与 `tests/**`（集成/单元断言与渲染输出里的类名，如 `contains-task-list`）用于避免“只在测试或图标资源中使用”的类被误报为未使用；`tests/fixtures` 中的 `.md`/`.txt`/`.css` 夹具内容不当作源码使用点。类名/变量名在字符串字面量中的出现算使用（如 `el('a', 'gs-item gs-flat-row')`、`getPropertyValue('--gs-flat-row-h')`）。
 - 类名参数可带前导点（`.gs-flat-row`）；变量以 `--` 开头（`--gs-flat-row-h`）。类匹配只取选择器前导里的 `.ident`，**不会把 `--*` 变量误当 class**。
 
 ```bash
-node tools/graph/arch-index/css-map.mjs files                    # 16 个 CSS 计数、扫描范围、动态拼接边界线索
+node tools/graph/arch-index/css-map.mjs files                    # 18 个样式表计数、扫描范围、动态拼接边界线索
 node tools/graph/arch-index/css-map.mjs search gs-flat           # 按关键词找类与 --* 变量定义
 node tools/graph/arch-index/css-map.mjs usages gs-flat-row       # 定义（file:line）+ 使用（file:line + 行片段）
 node tools/graph/arch-index/css-map.mjs usages --gs-flat-row-h   # --* 变量：定义 + CSS var() + 源码字面使用
@@ -95,17 +95,18 @@ node tools/graph/arch-index/css-map.mjs usages .gs-flat-row --json
 
 当前基线真实示例：
 
-- `usages gs-flat-row`：定义 `web/src/styles/search.css`（`.gs-flat-row {` 等 9 处），使用 `web/src/global-search/view.ts:553`（`el('a', 'gs-item gs-flat-row')`）。
+- `usages gs-flat-row`：定义 `web/src/styles/search.css`（`.gs-flat-row {` 等 9 处），源码使用 `web/src/global-search/view.ts:553`（`el('a', 'gs-item gs-flat-row')`）；`usages` 同时列出测试里的字面引用（如 `tests/check-source-contracts.mjs`、`tests/integration/browse/_search-10-*.mjs`），便于区分源码使用与测试断言。
 - `usages --gs-flat-row-h`：定义 `web/src/styles/search.css:219`（44px）与 `:330`（≤600px 48px），使用 `web/src/styles/search.css:261/:275`（`var(--gs-flat-row-h)`）与 `web/src/global-search/view.ts:462`（`getPropertyValue('--gs-flat-row-h')`）；`view.ts` 中提及该变量的注释行（89、113）不计入。
-- `files` 列出全部 16 个 CSS 与各自类/变量定义、CSS `var()` 引用计数、扫描文件数与动态拼接线索。
+- `files` 列出全部 18 个样式表与各自类/变量定义、CSS `var()` 引用计数、扫描文件数与动态拼接线索。
 
 ### CSS 表边界（必读）
 
-- **字面匹配边界**：动态拼接的 class/变量无法由字面匹配覆盖，包括模板字符串插值、变量传入 `className`/`classList`、Rust 格式化 `class="...{x}"`、运行时 `getPropertyValue`/`setProperty` 变量名、CSS `--${...}`。`files` 输出「动态拼接边界线索」（如 `media-kind-${kind}`、`toc-h${level}`、`chrome.states.*`），`usages` 也会打印边界提示。
+- **字面匹配边界**：动态拼接的 class/变量无法由字面匹配覆盖，包括模板字符串插值、``el('div', `...${}`)`` 这类 `el()` 模板/变量参数、变量传入 `className`/`classList`、Rust 格式化 `class="...{x}"`、运行时 `getPropertyValue`/`setProperty` 变量名、CSS `--${...}`。`files` 输出「动态拼接边界线索」（如 `view.ts` 的 ``el('div', `gs-state gs-state-${...}`)``、`media-kind-${kind}`、`toc-h${level}`、`chrome.states.*`），`usages` 也会打印边界提示；无 `rg` 时同一组模式用 JS 回退扫描，结果等价。
 - 短/通用类名（如 `icon`、`action`）会字面命中同名标识符或其他文本上下文，需人工判断。
-- CSS 定义只来自 `web/src/styles/`：不解析 Rust/TS 内联 `<style>` 或 HTML 内联样式；CSS 内 `:not(.x)` 等选择器引用也计为定义；TS/HTML/Rust 的 `style="--x: ..."` 字符串按字面使用计入变量。
+- CSS 定义只来自 `web/src/styles/` 与 `assets/` 的 `.css`：不解析 Rust/TS 内联 `<style>` 或 HTML 内联样式；CSS 内 `:not(.x)` 等选择器引用也计为定义；TS/HTML/Rust 的 `style="--x: ..."` 字符串按字面使用计入变量。
 - 注释排除：TS/TSX 的 `//`/`/* */`（含模板字符串中的代码）、Rust 的 `//`/嵌套 `/* */`/字符串/原始字符串/字符、HTML `<!-- -->`、CSS 注释与字符串。已知边界：TS 正则字面量内含 `//` 的极罕见写法未专门识别。
 - 默认最多显示 80 条（`--limit N` 或 `--all` 调整；`--json` 输出全部）。
+- **无批量 unused/undefined 报告**：本工具不提供“一次列出全部未使用类/未定义类”的批量命令（批量最容易把动态拼接、测试引用和第三方/内联样式误报成死代码，暂不做）。请按类名/变量逐个 `usages <name>` 并核对动态线索与测试；需要盘点时可用 `files` 的计数结合 `search` 与 `rg`。
 - 不替代 `tests/check-css-baseline.mjs` 等门禁。
 
 ## 推荐开发循环（轻量、无强制预检）
@@ -116,6 +117,13 @@ node tools/graph/arch-index/css-map.mjs usages .gs-flat-row --json
 4. 只读候选文件，对照规范/测试；不靠工具猜结论。
 5. 改完：功能树/frontmatter/夹具/集成变化后 `node tools/graph/arch-index/build.mjs`；跑局部验证与相关门禁。
 6. 自检：`node tools/graph/arch-index/selftest.mjs`（快速；不替代门禁）。
+
+自检与守卫测试已接入 `tests/run-all.sh` 与 CI 的 `test` job（Ubuntu + Windows，Windows 用 Node 自带 glob 展开 `node --test "tools/graph/arch-guard/test/*.test.mjs"`）；本地可直接运行：
+
+```bash
+node --test tools/graph/arch-guard/test/*.test.mjs
+node tools/graph/arch-index/selftest.mjs
+```
 
 常用字面检索：
 

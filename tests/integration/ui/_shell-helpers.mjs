@@ -250,7 +250,6 @@ export async function shellGeometry(page) {
       cardScrollTop: card ? card.scrollTop : null,
       windowScrollY: window.scrollY,
       readWidth: html.getPropertyValue('--read-width').trim(),
-      docGroup: html.getPropertyValue('--doc-group').trim(),
       hasCardScrollbarClass: document.body.classList.contains('has-card-scrollbar'),
     };
   })()`);

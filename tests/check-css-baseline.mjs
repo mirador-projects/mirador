@@ -571,10 +571,13 @@ const layerOverrides = (() => {
   }
   return overridden;
 })();
-// 596 = 594 (existing) + 2 intentional 100vh→100dvh fallbacks in search.css
-// (desktop dialog max-height and mobile dialog height); search.css adds no
-// cross-layer override of existing selectors.
-const LAYER_OVERRIDE_BUDGET = 596;
+// 578 = 550 cross-layer overrides (a later stylesheet wins for the same
+// selector/context/property) + 28 same-file overrides (a later rule in the
+// same file wins). The same-file 28 include 12 intentional vh→dvh fallbacks
+// (2 in base.css, 4 in shell.css, 1 in m3.css, 1 in m3-components.css,
+// 2 in search.css, 2 in roots.css) plus 16 other same-file overrides; all of
+// them are counted, so the budget can only tighten.
+const LAYER_OVERRIDE_BUDGET = 578;
 if (layerOverrides > LAYER_OVERRIDE_BUDGET) {
   violations.push({
     file: 'web/src/styles',

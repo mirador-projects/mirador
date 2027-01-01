@@ -1,4 +1,4 @@
-//! Server URL encoding contract (Wave 4b F-06).
+//! Server URL encoding contract.
 //!
 //! The server path/segment encoder is shared by page/directory/navigation URLs,
 //! root-selector cards, archive target paths and asset routes. These table rows

@@ -40,11 +40,11 @@
 ## 核心规则（必须遵守）
 
 - **改前**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价）看全局、复用与影响面；涉及界面查 `node tools/graph/arch-index/css-map.mjs` + `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 找关联四件套；读规范/夹具/测试后写架构 brief。
-- **写时门禁**：写文件前，本会话必须已用 `mcp__repowise__get_context` / `mcp__repowise__get_risk`，或成功的命令行 `repowise context <path>` / `repowise risk --target <path>` 查过对应路径；目录/模块 target 覆盖其下文件，`path::Symbol` 只记 path。否则 `write` / `edit` / `apply_patch` 及可识别 shell 写仓命令被 `arch-guard` 拒绝。工具/索引不可用时用 `ask_user_question` 说明阻塞原因并等待，不得绕过。已查路径在会话内保留，**`git commit` 成功后自动重置**；不按用户消息重置。
+- **写时门禁**：写文件前，本会话必须已用 `mcp__repowise__get_context` / `mcp__repowise__get_risk`，或带 `--format json` / `--full` 的成功命令行 `repowise context <path>` / `repowise risk --target <path>` 查过对应路径，**且返回结果确认该目标已解析**；目录/模块 target 覆盖其下文件，`path::Symbol` 只记 path。查询成功但目标不存在、`resolved:false`、被 exclude 且未返回条目、或 stdout 不是完整 JSON 时不会记录覆盖；被 `exclude_patterns` 排除的 `tests/fixtures/**` 与 private path（`.repowise/**`）在显式查询并收到对应 error 后计为覆盖例外（改夹具前先查夹具路径；详见 [`arch-guard/README.md`](arch-guard/README.md)）。否则 `write` / `edit` / `apply_patch` 及可识别 shell 写仓命令被 `arch-guard` 拒绝。工具/索引不可用时用 `ask_user_question` 说明阻塞原因并等待，不得绕过。已查路径在会话内保留，**`git commit` 成功后自动重置**；不按用户消息重置。
   - **迁移命令例外**：工作树干净（`git status --porcelain --untracked-files=normal` 为空，含已暂存/未暂存/未跟踪改动）时，`git switch` 与 `git cherry-pick` 直接放行、不要求路径覆盖；脏工作树返回 `ARCH_GUARD_DIRTY_WORKTREE` 并提示清理/提交或提问豁免，探针失败按不干净处理（fail closed）。这只放宽这两条命令；`git checkout <branch>`、`merge`、`rebase`、`reset --hard`、`clean`、`stash` 等仍拒绝，同一命令里的其他写目标仍需覆盖。细节见 [`arch-guard/README.md`](arch-guard/README.md)。
-- **改后**：hooks 已更新（或 `repowise update`）→ `get_change_risk`/`get_risk(changed_files)` → `doc-drift`（`node tests/check-doc-drift.mjs` 必须通过）→ `query.mjs source` 找四件套/测试 → 更新规范/文档或说明不涉及 → 跑受影响的测试。
+- **改后**：hooks 已更新（或 `repowise update`）→ MCP `get_change_risk` / `get_risk(changed_files)`（CLI `risk --full --format json` 只是变更排序载荷，不等价）→ `doc-drift`（`node tests/check-doc-drift.mjs` 必须通过；只查可解析的 path/link/anchor/command 引用，不查符号与散文真伪）→ `query.mjs source` 找四件套/测试 → 更新规范/文档或说明不涉及 → 跑受影响的测试。
 - **两条查法**：
-  1. 健康分固定 `scope: "production"`（CLI `repowise health --scope production`），并跳过十几行薄门面文件（`web/src/islands/export.ts`、`src/server/settings_ui.rs`、`src/server/settings_ui/global.rs`、`src/server/media_files.rs`、`tests/support/harness.mjs`）：它们是转发/再导出/薄封装，churn 与健康分被行数放大。
+  1. 健康分固定 `scope: "production"`（CLI `repowise health --scope production`）；`get_health` 默认是 `all`，非法 scope 会静默回退到 `all` 并返回 `ignored_arguments`，不能靠默认值或拼错 scope。并跳过十几行薄门面文件（`web/src/islands/export.ts`、`src/server/settings_ui.rs`、`src/server/settings_ui/global.rs`、`src/server/media_files.rs`、`tests/support/harness.mjs`）：它们是转发/再导出/薄封装，churn 与健康分被行数放大。
   2. `query.mjs source <path>` 查不到时，先用 `get_context` 看 callers 找上一层调用它的入口文件/入口集成测试，再对入口反查四件套。例如 `web/src/islands/source-highlight.ts` → `web/src/islands/source.ts` → `node tools/graph/arch-index/query.mjs source web/src/islands/source.ts`。
 - **字面检索**仍用 `rg`；Repowise 不解析 CSS、`arch-index` 不做调用图，二者都不替代四件套、测试与 `tests/run-all.sh`。
 
@@ -77,8 +77,9 @@ node tools/graph/arch-index/build.mjs
 
 - **新会话没有 `mcp__repowise__*`**：先看连接器页“测试连接”是否返回 10 个工具、Host 是否有常驻 `repowise mcp` 子进程（`pgrep -fl 'repowise mcp'`）。测试成功但无常驻进程说明活实例已退出或重连预算耗尽；在连接器页关闭再启用 `repowise`（或 `plugin_manager` 对 `include:mcp-server-repowise` 先禁用再启用）重建该行，然后新开会话。
 - **健康规则不生效**：确认 `.repowise/health-rules.json` 已写入；修改后重新 `repowise init` 或 `repowise update`。
-- **索引滞后**：提交/合并后 hooks 自动更新；提示 stale 时手动 `repowise update`（约 3 秒）。
-- 更多细节见 [`repowise/README.md`](repowise/README.md) 与 [`arch-guard/README.md`](arch-guard/README.md)。
+- **索引滞后 / Full upgrade 卡住**：提交/合并后 hooks 自动更新；提示 stale 或 `Full upgrade: running` 时手动 `repowise update --full`（无模型调用；2027-01-01 实测 331.7 秒/约 5 分 34 秒，`repowise update` 实测约 8.9–45 秒，不是旧文档的 3 秒）。结束后用 `repowise status` 确认 `Stale pages 0` 且不再 running。
+- **工具误判**：`get_context` 默认不含 callers/references，需要时传 `include`；`include: ["decisions"]` 无效；`search_codebase` 语义检索不可用（mock embedder），中文自然语言可能空；`get_answer` 无模型时只给 `best_guesses`；`get_dead_code` 的 low 条目有假阳性；`setup` 长期 open 是覆盖率/forge 账号未接，不影响门禁。详见 [`repowise/README.md`](repowise/README.md)。
+- **守卫与 selftest 门禁**：`node --test tools/graph/arch-guard/test/*.test.mjs` 与 `node tools/graph/arch-index/selftest.mjs` 已接入 `tests/run-all.sh` 与 CI `test` job（Ubuntu + Windows）。更多细节见 [`repowise/README.md`](repowise/README.md) 与 [`arch-guard/README.md`](arch-guard/README.md)。
 
 ## 归档边界
 

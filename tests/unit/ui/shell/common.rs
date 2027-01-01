@@ -283,33 +283,6 @@ pub fn tips_in(fragment: &str) -> Vec<String> {
     out
 }
 
-/// Extract outer text of elements matching a literal `<tag ... class="...">`.
-/// Only used for simple, server-rendered chip spans/buttons without nested tags.
-pub fn texts_of(body: &str, open_marker: &str, close: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = body;
-    while let Some(index) = rest.find(open_marker) {
-        let after_open = &rest[index..];
-        let Some(tag_end) = after_open.find('>') else {
-            break;
-        };
-        let content = &after_open[tag_end + 1..];
-        let Some(close_at) = content.find(close) else {
-            break;
-        };
-        out.push(
-            content[..close_at]
-                .split('<')
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .to_string(),
-        );
-        rest = &content[close_at + close.len()..];
-    }
-    out
-}
-
 pub fn count(haystack: &str, needle: &str) -> usize {
     haystack.matches(needle).count()
 }

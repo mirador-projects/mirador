@@ -157,7 +157,6 @@
   --md-sys-motion-easing-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
   --md-sys-layout-content-radius: 28px;
   /* 兼容别名 */
-  --bg: var(--md-sys-color-background);
   --surface: var(--md-sys-color-surface);
   --surface-2: var(--md-sys-color-surface-container-low);
   --fg: var(--md-sys-color-on-surface);
@@ -176,8 +175,6 @@
   --media-bg: rgba(255, 255, 255, 0.18);
   --media-scrim: rgba(0, 0, 0, 0.48);
   --accent-wash: rgba(79, 95, 115, 0.10);
-  --hover: var(--md-sys-color-surface-container-high);
-  --hover-state: rgba(27, 28, 30, 0.08);
   --vscode-editor-foreground: var(--fg);
   --vscode-editor-background: var(--surface);
   --vscode-textCodeBlock-background: var(--code-bg);
@@ -185,7 +182,6 @@
   --vscode-editor-font-family: var(--md-ref-typeface-code);
   --vscode-toolbar-hoverBackground: rgba(90, 93, 94, .2);
   --vscode-toolbar-activeBackground: rgba(99, 102, 103, .28);
-  --vscode-textLink-foreground: var(--accent);
   --vscode-testing-iconPassed: #73c991;
   --vscode-editorError-foreground: #f48771;
   --vscode-inputValidation-errorBackground: rgba(244, 135, 113, .1);
@@ -480,7 +476,6 @@ html[data-palette="rose"] {
     --media-bg: rgba(18, 20, 23, 0.35);
     --media-scrim: rgba(0, 0, 0, 0.56);
     --accent-wash: rgba(185, 200, 221, 0.14);
-    --hover-state: rgba(227, 230, 234, 0.08);
   }
 }
 
@@ -555,8 +550,6 @@ html[data-theme="dark"] {
   --media-bg: rgba(18, 20, 23, 0.35);
   --media-scrim: rgba(0, 0, 0, 0.56);
   --accent-wash: rgba(185, 200, 221, 0.14);
-  --hover-state: rgba(227, 230, 234, 0.08);
-
 }
 }
 html[data-theme="light"] { color-scheme: light; }
@@ -571,7 +564,6 @@ html[data-theme="light"] { color-scheme: light; }
     --surface-translucent: color-mix(in srgb, var(--md-sys-color-surface-container-lowest) 94%, transparent);
     --media-bg: color-mix(in srgb, #FFFFFF 18%, transparent);
     --media-scrim: color-mix(in srgb, #000000 48%, transparent);
-    --hover-state: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
   }
   @media screen and (prefers-color-scheme: dark) {
     html:not([data-theme="light"]) {
@@ -581,7 +573,6 @@ html[data-theme="light"] { color-scheme: light; }
       --surface-translucent: color-mix(in srgb, var(--md-sys-color-surface-container) 92%, transparent);
       --media-bg: color-mix(in srgb, var(--md-sys-color-surface) 35%, transparent);
       --media-scrim: color-mix(in srgb, #000000 56%, transparent);
-      --hover-state: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
     }
   }
   @media screen {
@@ -592,7 +583,6 @@ html[data-theme="light"] { color-scheme: light; }
       --surface-translucent: color-mix(in srgb, var(--md-sys-color-surface-container) 92%, transparent);
       --media-bg: color-mix(in srgb, var(--md-sys-color-surface) 35%, transparent);
       --media-scrim: color-mix(in srgb, #000000 56%, transparent);
-      --hover-state: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
     }
   }
 }

@@ -119,11 +119,6 @@ pub fn plugins_path_display_in(dir: Option<&Path>) -> String {
         .unwrap_or_else(|| "(配置目录不可用)".to_string())
 }
 
-pub fn plugins_path_display() -> String {
-    let dir = config_dir();
-    plugins_path_display_in(dir.as_deref())
-}
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StoredSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]

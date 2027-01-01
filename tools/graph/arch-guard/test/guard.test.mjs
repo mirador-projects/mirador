@@ -12,9 +12,11 @@ import {
   foregroundResult,
   makeExec,
   makeRuntime,
+  mcpResult,
   observe,
   okResult,
   query,
+  repoPath,
 } from './helpers.mjs';
 
 test('fresh session: write, edit, and apply_patch are denied with actionable guidance', () => {
@@ -82,6 +84,125 @@ test('failed queries and empty targets record nothing', () => {
   assert.equal(state.covered.size, 0);
   assert.equal(decideWrite(state, 'src/a.ts').allow, false);
   assert.equal(decideWrite(state, 'src/b.ts').allow, false);
+});
+
+test('successful query result with unresolved target records no coverage', () => {
+  const state = createSessionState();
+  const observed = query(state, ['src/missing.ts'], {
+    result: mcpResult({ 'src/missing.ts': { error: "Target not found: 'src/missing.ts'" } }),
+  });
+  assert.equal(observed.action, 'none');
+  assert.deepEqual(observed.skipped, ['src/missing.ts']);
+  assert.equal(state.covered.size, 0);
+  assert.equal(decideWrite(state, 'src/missing.ts').allow, false);
+});
+
+test('query result with an empty or missing targets map records no coverage', () => {
+  const cases = [
+    mcpResult({}),
+    okResult({ content: [{ type: 'text', text: '{"targets":{}}' }] }),
+    okResult({}),
+    okResult({ content: [{ type: 'text', text: 'not json' }] }),
+    okResult({ error: 'targets or changed_files is required' }),
+    okResult({ structuredContent: { result: { error: 'targets or changed_files is required' } } }),
+  ];
+  for (const result of cases) {
+    const state = createSessionState();
+    const observed = query(state, ['src/a.ts'], { result });
+    assert.equal(observed.action, 'none');
+    assert.equal(state.covered.size, 0);
+    assert.equal(decideWrite(state, 'src/a.ts').allow, false);
+  }
+});
+
+test('only targets resolved in the result are recorded; mixed batches skip unresolved entries', () => {
+  const state = createSessionState();
+  const observed = query(state, ['src/a.ts', 'src/missing.ts'], {
+    result: mcpResult({
+      'src/a.ts': { type: 'file', path: 'src/a.ts' },
+      'src/missing.ts': { error: "Target not found: 'src/missing.ts'" },
+    }),
+  });
+  assert.equal(observed.action, 'recorded');
+  assert.deepEqual(observed.added, [repoPath('src/a.ts')]);
+  assert.deepEqual(observed.skipped, ['src/missing.ts']);
+  assert.equal(decideWrite(state, 'src/a.ts').allow, true);
+  assert.equal(decideWrite(state, 'src/missing.ts').allow, false);
+});
+
+test('get_risk resolved:false and dropped targets record no coverage', () => {
+  const unresolved = createSessionState();
+  const observed = query(unresolved, ['src/missing.ts'], {
+    tool: 'mcp__repowise__get_risk',
+    key: 'targets',
+    result: mcpResult({ 'src/missing.ts': { resolved: false, unresolved_reason: 'no_such_path' } }),
+  });
+  assert.equal(observed.action, 'none');
+  assert.equal(unresolved.covered.size, 0);
+  assert.equal(decideWrite(unresolved, 'src/missing.ts').allow, false);
+
+  const dropped = createSessionState();
+  const droppedObserved = query(dropped, ['tests/fixtures/runtime/boot/RUN-01'], {
+    tool: 'mcp__repowise__get_risk',
+    key: 'targets',
+    result: mcpResult({}),
+  });
+  assert.equal(droppedObserved.action, 'none');
+  assert.equal(dropped.covered.size, 0);
+});
+
+test('explicitly excluded and private paths count as covered after a successful query', () => {
+  const state = createSessionState();
+  const fixture = 'tests/fixtures/runtime/boot/RUN-01/README.md';
+  const excluded = query(state, [fixture], {
+    result: mcpResult({ [fixture]: { error: `'${fixture}' is excluded by exclude_patterns configuration` } }),
+  });
+  assert.equal(excluded.action, 'recorded');
+  assert.equal(decideWrite(state, fixture).allow, true);
+
+  const privatePath = '.repowise/config.yaml';
+  const privateResult = query(state, [privatePath], {
+    result: mcpResult({ [privatePath]: { error: `'${privatePath}' is a private path (credentials, or git and repowise data), which repowise tools do not read.` } }),
+  });
+  assert.equal(privateResult.action, 'recorded');
+  assert.equal(decideWrite(state, privatePath).allow, true);
+  assert.equal(decideWrite(state, 'src/other.ts').allow, false);
+});
+
+test('excluded exception still requires an explicit query; plain Target not found stays uncovered', () => {
+  const state = createSessionState();
+  const fixture = 'tests/fixtures/runtime/boot/RUN-01';
+  const observed = query(state, [fixture], {
+    result: mcpResult({ [fixture]: { error: `Target not found: '${fixture}'` } }),
+  });
+  assert.equal(observed.action, 'none');
+  assert.equal(decideWrite(state, fixture).allow, false);
+});
+
+test('query payloads without structuredContent fall back to the JSON text block', () => {
+  const state = createSessionState();
+  const observed = query(state, ['src/a.ts'], {
+    result: okResult({ content: [{ type: 'text', text: JSON.stringify({ targets: { 'src/a.ts': { type: 'file' } } }) }] }),
+  });
+  assert.equal(observed.action, 'recorded');
+  assert.equal(decideWrite(state, 'src/a.ts').allow, true);
+});
+
+test('get_risk changed_files only count when repowise resolves them into targets', () => {
+  const changedOnly = createSessionState();
+  query(changedOnly, ['src/a.ts'], {
+    tool: 'mcp__repowise__get_risk',
+    key: 'changed_files',
+    result: mcpResult({ 'src/a.ts': { dependents_count: 1 } }),
+  });
+  assert.equal(decideWrite(changedOnly, 'src/a.ts').allow, true);
+
+  const withTargets = createSessionState();
+  observe(withTargets, 'mcp__repowise__get_risk', { targets: ['src/a.ts'], changed_files: ['src/b.ts'] }, {
+    result: mcpResult({ 'src/a.ts': { dependents_count: 1 } }),
+  });
+  assert.equal(decideWrite(withTargets, 'src/a.ts').allow, true);
+  assert.equal(decideWrite(withTargets, 'src/b.ts').allow, false);
 });
 
 test('apply_patch requires every Add/Update/Delete/Move target to be covered', () => {

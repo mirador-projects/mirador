@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // 文档引用漂移门禁：调用本机 Repowise 的 doc-drift --check（直接读工作树，无需索引或模型）。
-// 路径/链接/锚点/命令在规范或文档中失效时失败；示例或历史引用用 <!-- repowise-drift-ignore --> 标记。
+// 只校验可解析的路径/链接/锚点/命令引用（置信度约 >=0.70 才报），不检查符号、代码行为或散文真伪；
+// 失效引用失败；示例或历史引用用 <!-- repowise-drift-ignore --> 标记。
 
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';

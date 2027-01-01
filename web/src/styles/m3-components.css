@@ -20,7 +20,6 @@ a { color: var(--md-sys-color-link); }
   font-optical-sizing: auto;
   font-variation-settings: "FILL" var(--icon-fill, 0), "wght" var(--icon-weight, 500), "GRAD" 0;
 }
-.icon-24 { font-size: 24px; width: 24px; height: 24px; }
 .icon--filled { --icon-fill: 1; }
 
 /* ---- Top app bar ---- */
@@ -139,7 +138,6 @@ a { color: var(--md-sys-color-link); }
 .instance-head-icon .icon.material-symbols-rounded { width: 20px; height: 20px; font-size: 20px; }
 .instance-heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .instance-title { color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-title-medium); }
-.instance-subtitle { color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-small); }
 .instance-rows { display: grid; gap: 4px; padding: 10px 2px 4px; }
 .instance-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -151,12 +149,6 @@ a { color: var(--md-sys-color-link); }
   color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-body-medium);
 }
 .instance-profile { font: var(--md-sys-typescale-label-large); }
-.instance-code {
-  display: inline-block;
-  color: var(--md-sys-color-on-surface);
-  font-family: var(--md-ref-typeface-code); font-size: 12px; font-weight: 500; letter-spacing: .02em;
-  user-select: all;
-}
 .appearance-label { margin: 0; padding: 8px 12px 4px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-medium); }
 .appearance-group + .appearance-group { margin-top: 2px; padding-top: 2px; border-top: 0; }
 .appearance-options { display: flex; flex-direction: column; gap: 2px; }
@@ -261,13 +253,12 @@ body[data-page="dir"] .island-head { background: var(--md-sys-color-surface-cont
 .island-meta-item.doc-kind,
 .island-meta-item.source-kind,
 .meta-chip--primary { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
-.island-meta-sep { display: none; }
 .island-head .island-more { display: none; }
 .island-head.is-collapsed .island-actions { display: none; }
 .island-head.is-collapsed .island-more { display: flex; }
 .island-head .island-meta-menu { display: none; }
 .island-head.is-meta-collapsed .island-meta-menu { display: flex; }
-.more-panel, .menu-panel {
+.more-panel {
   padding: 6px;
   border: 0;
   border-radius: var(--md-sys-shape-corner-large);
@@ -317,7 +308,7 @@ body[data-page="dir"] .island-head { background: var(--md-sys-color-surface-cont
 .find-panel .icon-btn .icon.material-symbols-rounded { width: 18px; height: 18px; font-size: 18px; }
 
 /* ---- Generic buttons ---- */
-.action, .btn {
+.action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -336,9 +327,9 @@ body[data-page="dir"] .island-head { background: var(--md-sys-color-surface-cont
 @media (hover: hover) {
   .action:hover { border-color: var(--md-sys-color-outline); background: transparent; color: var(--md-sys-color-primary); }
 }
-.action.primary, .btn-filled { border-color: transparent; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+.action.primary { border-color: transparent; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
 @media (hover: hover) {
-  .action.primary:hover, .btn-filled:hover { border-color: transparent; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); box-shadow: var(--md-sys-elevation-1); filter: none; }
+  .action.primary:hover { border-color: transparent; background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); box-shadow: var(--md-sys-elevation-1); filter: none; }
 }
 .action .icon.material-symbols-rounded { width: 18px; height: 18px; font-size: 18px; }
 /* ---- Directory list ---- */
@@ -533,26 +524,6 @@ body[data-page="dir"] .content-card > .island-head + .dir-toolbar {
 .archive-notice-title { margin: 0; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-label-large); font-weight: 600; }
 .archive-notice-body { margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); line-height: 1.55; }
 
-/* ---- Page head ---- */
-.page-head { border-bottom: 0; background: transparent; }
-.page-head h1 { margin: 0 0 8px; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-headline-small); font-weight: 500; border-bottom: 0; }
-.page-subtitle { color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-medium); }
-.page-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 24px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--md-sys-shape-corner-small);
-  background: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface-variant);
-  font: var(--md-sys-typescale-label-medium);
-  white-space: nowrap;
-}
-.badge .icon.material-symbols-rounded, .page-meta .icon.material-symbols-rounded { width: 16px; height: 16px; font-size: 16px; }
-.page-meta .badge.doc-kind, .page-meta .badge.source-kind, .page-meta .badge-doc { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
 /* ---- TOC ---- */
 .toc-rail-btn { border: 0; border-radius: var(--md-sys-shape-corner-full); color: var(--md-sys-color-on-surface-variant); }
 .toc-rail-btn[aria-expanded="true"] { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); border-color: transparent; }
@@ -676,8 +647,7 @@ body[data-page="dir"] .content-card > .island-head + .dir-toolbar {
 .markdown-body figcaption { margin-top: 6px; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-small); text-align: center; }
 .markdown-body .anchor { display: none; }
 .markdown-body a.zoom { display: inline-block; border-radius: var(--md-sys-shape-corner-medium); }
-.markdown-body .markdown-alert,
-.markdown-body .callout { display: block; margin: 16px 0; padding: 14px 16px; border: 0; border-left: 0; border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+.markdown-body .markdown-alert { display: block; margin: 16px 0; padding: 14px 16px; border: 0; border-left: 0; border-radius: var(--md-sys-shape-corner-large); background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
 .markdown-body .markdown-alert-note { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
 .markdown-body .markdown-alert-tip { background: var(--md-sys-color-success-container); color: var(--md-sys-color-on-success-container); }
 .markdown-body .markdown-alert-important { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
@@ -710,7 +680,7 @@ body[data-page="dir"] .content-card > .island-head + .dir-toolbar {
 @media (hover: hover) {
   .source .gutter a:hover, .source-chunk .gutter a:hover { color: var(--md-sys-color-primary); }
 }
-.source-line:target, .source .gutter a:target { background: var(--md-sys-color-primary-container); }
+.source .gutter a:target { background: var(--md-sys-color-primary-container); }
 .source-target-line { background: var(--md-sys-color-primary-container); }
 /* 内容命中的精确范围（BRW-10/SRC-01）：命中文字黄底（与搜索 <mark> 同色），
    #L<n>C<a>-<b> 的 240 字符上下文带复用 .source-target-line，按 21px 行盒对齐并

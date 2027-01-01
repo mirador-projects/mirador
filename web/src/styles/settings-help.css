@@ -26,7 +26,6 @@
 .field-help-trigger:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: 2px; }
 .settings-field > span > .field-help-trigger,
 .settings-check > span > .field-help-trigger { margin-left: 6px; }
-.plugin-config-body .settings-field > span > .field-help-trigger { width: 18px; height: 18px; font-size: 12px; margin-left: 5px; }
 
 /* 说明面板：桌面浮层贴在当前字段控件下方（上方空间不足时翻转），窄屏内联展开。 */
 .field-help {
@@ -125,7 +124,6 @@
 @media (max-width: 720px) {
   .field-help-trigger { width: 28px; height: 28px; font-size: 14px; }
   .field-help-trigger::after { inset: -7px; }
-  .plugin-config-body .settings-field > span > .field-help-trigger { width: 22px; height: 22px; font-size: 12px; }
   .field-help.is-inline {
     width: 100%;
     max-width: none;
@@ -215,7 +213,6 @@
   line-height: 1;
 }
 .empty-state.empty-a .empty-chip .icon.material-symbols-rounded { width: 15px; height: 15px; margin: 0; font-size: 15px; color: inherit; opacity: 1; }
-.empty-state.empty-a .empty-chip.is-safe { background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container); }
 .empty-state.empty-a h1 { margin: 0 0 8px; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-headline-small); font-weight: 500; line-height: 32px; }
 .empty-state.empty-a .empty-desc { max-width: 460px; margin: 0 auto; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-medium); line-height: 22px; overflow-wrap: anywhere; }
 .empty-state.empty-a[data-empty-root="1"] .empty-desc { max-width: 380px; }

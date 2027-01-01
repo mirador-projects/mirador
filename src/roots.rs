@@ -167,10 +167,6 @@ impl RootSet {
         &self.0
     }
 
-    pub fn into_entries(self) -> Vec<RootEntry> {
-        self.0
-    }
-
     pub fn len(&self) -> usize {
         self.0.len()
     }

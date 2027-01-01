@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { parseApplyPatch } from '../lib/paths.js';
 import { analyzeBashCommand, isCommitCommand } from '../lib/shell.js';
 
-const OPTIONS = { cwd: '/repo', root: '/repo', homeDir: '/home/tester', platform: 'linux' };
+const REPO = path.resolve('/repo');
+const OUTSIDE = path.resolve('/tmp');
+const R = (...parts) => path.join(REPO, ...parts);
+const OPTIONS = { cwd: REPO, root: REPO, homeDir: path.resolve('/home/tester'), platform: 'linux' };
 
 test('parseApplyPatch extracts Add, Update, Delete and Move paths', () => {
   const patch = [
@@ -37,15 +41,15 @@ test('parseApplyPatch rejects malformed bodies instead of returning a partial li
 
 test('analyzeBashCommand detects redirection, tee, cp, mv, rm, mkdir, touch, ln', () => {
   const cases = [
-    ['echo hi > src/a.ts', ['/repo/src/a.ts']],
-    ['echo hi >> src/a.ts', ['/repo/src/a.ts']],
-    ['tee -a src/a.ts', ['/repo/src/a.ts']],
-    ['cp /tmp/x src/a.ts', ['/repo/src/a.ts']],
-    ['mv src/a.ts src/b.ts', ['/repo/src/a.ts', '/repo/src/b.ts']],
-    ['rm -rf src/a.ts', ['/repo/src/a.ts']],
-    ['mkdir -p src/newdir', ['/repo/src/newdir']],
-    ['touch -d "2027-01-01" src/a.ts', ['/repo/src/a.ts']],
-    ['ln -s src/a.ts src/link', ['/repo/src/link']],
+    ['echo hi > src/a.ts', [R('src/a.ts')]],
+    ['echo hi >> src/a.ts', [R('src/a.ts')]],
+    ['tee -a src/a.ts', [R('src/a.ts')]],
+    ['cp /tmp/x src/a.ts', [R('src/a.ts')]],
+    ['mv src/a.ts src/b.ts', [R('src/a.ts'), R('src/b.ts')]],
+    ['rm -rf src/a.ts', [R('src/a.ts')]],
+    ['mkdir -p src/newdir', [R('src/newdir')]],
+    ['touch -d "2027-01-01" src/a.ts', [R('src/a.ts')]],
+    ['ln -s src/a.ts src/link', [R('src/link')]],
   ];
   for (const [command, expected] of cases) {
     const result = analyzeBashCommand(command, OPTIONS);
@@ -55,17 +59,17 @@ test('analyzeBashCommand detects redirection, tee, cp, mv, rm, mkdir, touch, ln'
 });
 
 test('analyzeBashCommand detects sed -i and perl -i operands', () => {
-  assert.deepEqual(analyzeBashCommand('sed -i "s/a/b/" src/a.ts', OPTIONS).inside, ['/repo/src/a.ts']);
-  assert.deepEqual(analyzeBashCommand('sed -i -e "s/a/b/" src/a.ts src/b.ts', OPTIONS).inside, ['/repo/src/a.ts', '/repo/src/b.ts']);
-  assert.deepEqual(analyzeBashCommand("sed -i '' 's/a/b/' src/a.ts", OPTIONS).inside, ['/repo/src/a.ts']);
-  assert.deepEqual(analyzeBashCommand('perl -pi -e "s/a/b/" src/a.ts', OPTIONS).inside, ['/repo/src/a.ts']);
-  assert.deepEqual(analyzeBashCommand('perl -i -pe "s/a/b/" src/a.ts', OPTIONS).inside, ['/repo/src/a.ts']);
+  assert.deepEqual(analyzeBashCommand('sed -i "s/a/b/" src/a.ts', OPTIONS).inside, [R('src/a.ts')]);
+  assert.deepEqual(analyzeBashCommand('sed -i -e "s/a/b/" src/a.ts src/b.ts', OPTIONS).inside, [R('src/a.ts'), R('src/b.ts')]);
+  assert.deepEqual(analyzeBashCommand("sed -i '' 's/a/b/' src/a.ts", OPTIONS).inside, [R('src/a.ts')]);
+  assert.deepEqual(analyzeBashCommand('perl -pi -e "s/a/b/" src/a.ts', OPTIONS).inside, [R('src/a.ts')]);
+  assert.deepEqual(analyzeBashCommand('perl -i -pe "s/a/b/" src/a.ts', OPTIONS).inside, [R('src/a.ts')]);
   assert.deepEqual(analyzeBashCommand('sed "s/a/b/" src/a.ts', OPTIONS).inside, []);
 });
 
 test('analyzeBashCommand distinguishes inside, outside, and unknown targets', () => {
   assert.deepEqual(analyzeBashCommand('echo hi > /tmp/out.txt', OPTIONS).inside, []);
-  assert.deepEqual(analyzeBashCommand('echo hi > src/a.ts', OPTIONS).inside, ['/repo/src/a.ts']);
+  assert.deepEqual(analyzeBashCommand('echo hi > src/a.ts', OPTIONS).inside, [R('src/a.ts')]);
   assert.equal(analyzeBashCommand('echo hi > "$TARGET"', OPTIONS).unknown.length, 1);
   assert.equal(analyzeBashCommand('git apply x.diff', OPTIONS).unknown.length, 1);
   assert.equal(analyzeBashCommand('sed -i "s/a/b/" src/*.ts', OPTIONS).unknown.length, 1);
@@ -74,23 +78,23 @@ test('analyzeBashCommand distinguishes inside, outside, and unknown targets', ()
 });
 
 test('analyzeBashCommand tracks cd, subshells, and nested shells', () => {
-  assert.deepEqual(analyzeBashCommand('cd src && echo hi > a.ts', OPTIONS).inside, ['/repo/src/a.ts']);
-  assert.deepEqual(analyzeBashCommand('(cd src && echo hi > a.ts) && echo hi > b.ts', OPTIONS).inside, ['/repo/src/a.ts', '/repo/b.ts']);
-  assert.deepEqual(analyzeBashCommand('bash -c "echo hi > src/a.ts"', OPTIONS).inside, ['/repo/src/a.ts']);
-  assert.deepEqual(analyzeBashCommand('sh -lc "cd src && echo hi > a.ts"', OPTIONS).inside, ['/repo/src/a.ts']);
+  assert.deepEqual(analyzeBashCommand('cd src && echo hi > a.ts', OPTIONS).inside, [R('src/a.ts')]);
+  assert.deepEqual(analyzeBashCommand('(cd src && echo hi > a.ts) && echo hi > b.ts', OPTIONS).inside, [R('src/a.ts'), R('b.ts')]);
+  assert.deepEqual(analyzeBashCommand('bash -c "echo hi > src/a.ts"', OPTIONS).inside, [R('src/a.ts')]);
+  assert.deepEqual(analyzeBashCommand('sh -lc "cd src && echo hi > a.ts"', OPTIONS).inside, [R('src/a.ts')]);
 });
 
 test('heredoc bodies are not parsed as commands', () => {
   const command = "cat <<'EOF' > src/a.ts\necho hi > src/inside-heredoc.ts\nEOF";
   const result = analyzeBashCommand(command, OPTIONS);
-  assert.deepEqual(result.inside, ['/repo/src/a.ts']);
+  assert.deepEqual(result.inside, [R('src/a.ts')]);
   assert.deepEqual(result.unknown, []);
 });
 
 test('git write subcommands: checkout/restore paths are extracted, switch/reset/apply are unknown', () => {
-  assert.deepEqual(analyzeBashCommand('git checkout -- src/a.ts', OPTIONS).inside, ['/repo/src/a.ts']);
-  assert.deepEqual(analyzeBashCommand('git restore src/a.ts', OPTIONS).inside, ['/repo/src/a.ts']);
-  assert.deepEqual(analyzeBashCommand('git reset HEAD -- src/a.ts', OPTIONS).inside, ['/repo/src/a.ts']);
+  assert.deepEqual(analyzeBashCommand('git checkout -- src/a.ts', OPTIONS).inside, [R('src/a.ts')]);
+  assert.deepEqual(analyzeBashCommand('git restore src/a.ts', OPTIONS).inside, [R('src/a.ts')]);
+  assert.deepEqual(analyzeBashCommand('git reset HEAD -- src/a.ts', OPTIONS).inside, [R('src/a.ts')]);
   assert.equal(analyzeBashCommand('git checkout main', OPTIONS).unknown.length, 1);
   const switchResult = analyzeBashCommand('git switch main', OPTIONS);
   assert.deepEqual(switchResult.unknown, []);
@@ -133,8 +137,8 @@ test('git commit detection handles wrappers, -C, chained commands and exclusions
 });
 
 test('analyzeBashCommand respects workdir and unknown workdir', () => {
-  assert.deepEqual(analyzeBashCommand('echo hi > a.ts', { ...OPTIONS, cwd: '/repo/src' }).inside, ['/repo/src/a.ts']);
-  assert.deepEqual(analyzeBashCommand('echo hi > a.ts', { ...OPTIONS, cwd: '/tmp' }).inside, []);
+  assert.deepEqual(analyzeBashCommand('echo hi > a.ts', { ...OPTIONS, cwd: path.join(REPO, 'src') }).inside, [R('src/a.ts')]);
+  assert.deepEqual(analyzeBashCommand('echo hi > a.ts', { ...OPTIONS, cwd: OUTSIDE }).inside, []);
   const unknown = analyzeBashCommand('echo hi > a.ts', { ...OPTIONS, cwdUnknown: true });
   assert.equal(unknown.inside.length, 0);
   assert.equal(unknown.unknown.length, 1);

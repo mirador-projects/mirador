@@ -394,23 +394,9 @@ impl PluginHostEnv {
         self
     }
 
-    /// Set the raw `PATH` value and derive the lookup directories from it.
-    pub fn with_path_value(mut self, value: impl AsRef<OsStr>) -> Self {
-        let value = value.as_ref().to_os_string();
-        self.path_dirs = split_path_value(Some(&value));
-        self.path_value = Some(value);
-        self
-    }
-
     /// Set the `HOME` value passed to formatter children.
     pub fn with_home(mut self, home: impl AsRef<OsStr>) -> Self {
         self.home = Some(home.as_ref().to_os_string());
-        self
-    }
-
-    /// Set the Windows `SystemRoot` value passed to formatter children.
-    pub fn with_system_root(mut self, root: impl AsRef<OsStr>) -> Self {
-        self.system_root = Some(root.as_ref().to_os_string());
         self
     }
 

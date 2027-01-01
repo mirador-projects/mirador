@@ -95,6 +95,10 @@ jobs:
         run: node tests/check-source-contracts.mjs
       - name: Test harness selftest
         run: node tests/support/harness-selftest.mjs
+      - name: Graph guard tests
+        run: node --test "tools/graph/arch-guard/test/*.test.mjs"
+      - name: Architecture index selftest
+        run: node tools/graph/arch-index/selftest.mjs
       # UI integration asserts CJK long-name wrapping/clamping geometry; without
       # a CJK font Linux renders narrower missing-glyph boxes and those layout
       # assertions become environment-dependent.

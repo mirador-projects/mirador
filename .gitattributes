@@ -38,5 +38,3 @@ tests/fixtures/markdown/render/MD-04/root/frontmatter-crlf.md -text
 tests/fixtures/markdown/render/MD-01/root/nul-char.md binary
 *.elf binary
 *.macho binary
-
-docs/preview/large/* -text

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { normalizeConfig } from './config.js';
 import { collectQueryTargets, displayPath, isCovered, isInside, isPatchToolName, normalizeQueryTarget, parseApplyPatch } from './paths.js';
 import { collectRepowiseCliQueries } from './repowise-cli.js';
+import { extractCliTargetsMap, extractMcpTargetsMap, resolveQueryTargets } from './repowise-result.js';
 import { analyzeBashCommand, isCommitCommand } from './shell.js';
 
 /** Stable per-agent/session key; agentless calls share a single fallback bucket. */
@@ -136,7 +137,7 @@ function queryHint(config) {
   const tools = config.queryTools.length > 0
     ? config.queryTools.join(' / ')
     : 'mcp__repowise__get_context / mcp__repowise__get_risk';
-  return `${tools}（或命令行 repowise context / repowise risk --target）`;
+  return `${tools}（或命令行 repowise context <路径> / repowise risk --target <路径>，并加 --format json 或 --full；结果中不存在、被排除或未返回 targets 的路径不计覆盖）`;
 }
 
 function askHint(config) {
@@ -297,12 +298,16 @@ function recordCoverage(state, config, runtime, root, rawTargets) {
   return added;
 }
 
-function handleQueryResult(args, state, config, runtime, root) {
+function handleQueryResult(args, result, state, config, runtime, root) {
   const rawTargets = collectQueryTargets(args, config);
   if (rawTargets.length === 0) return { action: 'none' };
-  const added = recordCoverage(state, config, runtime, root, rawTargets);
+  const targetsMap = extractMcpTargetsMap(result?.value);
+  const { resolved, skipped } = resolveQueryTargets(rawTargets, targetsMap, root);
+  const skippedRaw = skipped.map(item => item.raw);
+  if (resolved.length === 0) return { action: 'none', skipped: skippedRaw };
+  const added = recordCoverage(state, config, runtime, root, resolved.map(item => item.raw));
   if (added.length === 0) return { action: 'none' };
-  return { action: 'recorded', added };
+  return { action: 'recorded', added, skipped: skippedRaw };
 }
 
 function handleAskResult(args, state, config, runtime, root) {
@@ -328,9 +333,13 @@ function handleBashResult(args, result, state, config, runtime, root) {
   }
   const rawTargets = collectRepowiseCliQueries(command);
   if (rawTargets.length === 0) return { action: 'none' };
-  const added = recordCoverage(state, config, runtime, root, rawTargets);
+  const targetsMap = extractCliTargetsMap(result?.value);
+  const { resolved, skipped } = resolveQueryTargets(rawTargets, targetsMap, root);
+  const skippedRaw = skipped.map(item => item.raw);
+  if (resolved.length === 0) return { action: 'none', skipped: skippedRaw };
+  const added = recordCoverage(state, config, runtime, root, resolved.map(item => item.raw));
   if (added.length === 0) return { action: 'none' };
-  return { action: 'recorded', added, source: 'cli' };
+  return { action: 'recorded', added, source: 'cli', skipped: skippedRaw };
 }
 
 /**
@@ -352,7 +361,7 @@ export function handleToolResult(exec, result, state, configInput, runtime = {})
   const args = exec?.arguments !== null && typeof exec?.arguments === 'object' ? exec.arguments : {};
   const cwd = resolveCwd(exec, runtime);
   const root = resolveRoot(runtime, cwd);
-  if (config.queryTools.includes(name)) return handleQueryResult(args, state, config, runtime, root);
+  if (config.queryTools.includes(name)) return handleQueryResult(args, result, state, config, runtime, root);
   if (config.askTools.includes(name)) return handleAskResult(args, state, config, runtime, root);
   if (config.bashTools.includes(name)) return handleBashResult(args, result, state, config, runtime, root);
   return { action: 'none' };

@@ -1,4 +1,4 @@
-//! Configuration field-completeness guard (Wave 4 A2b / F-03 residual).
+//! Configuration field-completeness guard.
 //!
 //! Adding a field to `StoredSettings`/`EffectiveSettings` must not silently
 //! bypass the settings editor. This test derives the expected field set from

@@ -232,7 +232,7 @@
 | 功能点 | 规范 | 夹具 | 单元测试 | 集成测试 |
 |---|---|---|---|---|
 | **UI-06** 导航浮层、更多/信息菜单、层叠与焦点 | [规范](ui/interaction/UI-06.md) | [夹具](../../tests/fixtures/ui/interaction/UI-06) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
-| **UI-07** Loading 遮罩、场景、生命周期与首访/导航 loading | [规范](ui/interaction/UI-07.md) | [夹具](../../tests/fixtures/ui/interaction/UI-07) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
+| **UI-07** Loading 遮罩、场景、生命周期与导航 loading | [规范](ui/interaction/UI-07.md) | [夹具](../../tests/fixtures/ui/interaction/UI-07) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
 | **UI-09** 可访问性、键盘、减少动态效果与打印 | [规范](ui/interaction/UI-09.md) | [夹具](../../tests/fixtures/ui/interaction/UI-09) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
 | **UI-10** 字体、图标、资产按需加载、压缩与零外链 | [规范](ui/interaction/UI-10.md) | [夹具](../../tests/fixtures/ui/interaction/UI-10) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
 | **UI-11** 文案与信息架构 | [规范](ui/interaction/UI-11.md) | [夹具](../../tests/fixtures/ui/interaction/UI-11) | [单元](../../tests/unit_ui.rs) | [集成](../../tests/integration/ui/interaction.mjs) |
