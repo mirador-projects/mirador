@@ -13,7 +13,7 @@
 
 单元/HTTP 在临时目录动态生成空目录、55 目录、真实 `.zip` 目录、符号链接目录与多根，验证全局排名期望重算、父目录 href、空目录、符号链接/二进制/归档仅名称范围路径命中、目录不计 `scannedFiles`、内容范围无目录行/文件头；浏览器生成 `m-00`..`m-54` 长列表/55 目录与长目录名，验证点击目录行（或原生激活）定位高亮、长路径 12/160 窗口命中可见 + `title` 完整路径、流式暂停 10 条→放行 55 条（「已找到 10 个结果」→「找到 55 个结果」、固定 loading 行、只追加、无停止/继续按钮、一次请求无分页/游标字段）、名称窗口化 DOM 恒定/无选中行、显式提交与零请求（输入/清空不中止不清当前结果）、标签页独立结果页/流式中切标签缓存已收 partial/两页跨关闭保留、记录恢复（`items` 快照、无 `selected`）；名称范围目录行的路由记录恢复见 BRW-12 浏览器场景；`tests/perf-search.mjs` 的 `small` 根含 `node_modules` 目录命中。
 
-**测试规模与证据（2027-01-01 复核 4 冻结）**：本夹具对应 `_search-11-http.mjs`（143 行、贡献 28 断言）+ `_search-11-ui.mjs`（410 行 / 40 断言，本轮无改动）→ BRW-11 **68 passed / 0 failed**；release 二进制 2027-01-01 04:29:56；`node tests/run-feature.mjs BRW-10 BRW-11 BRW-12 --jobs 1` 三次干净复跑（180.5s / 180.6s / 181.2s）→ BRW-10 312 / BRW-11 68 / BRW-12 73，合计 **453 passed / 0 failed / 0 zero-assertions**。证据：[最终实现证据](../../../../../docs/testing/evidence/2027-01-01/search-line-streaming/final/README.md)（`build.mjs` 2811 行；**85/85 checks、74 张截图**＝桌面 69 + 移动 5；稳定性复跑 85/85；`generatedAt` 04:49:56 +08；本轮新增 62–74 共 13 张、旧 43/44/60/61 替换）。标签页重开恢复判定（`restoreScope` 只看 `savedPages` 是否存在；活跃标签有旧缓存页即恢复该页，即使当前显示空态；「当前为空态但仍有旧 `savedPages` 页」子分支由实现/源码契约固定、最终证据检查 31 覆盖）见 BRW-10/12 规范已知边界。
+**测试规模（2027-01-01 复核 4 冻结）**：本夹具对应 `_search-11-http.mjs`（143 行、贡献 28 断言）+ `_search-11-ui.mjs`（410 行 / 40 断言，复核 4 无改动）→ BRW-11 **68 passed / 0 failed**；release 二进制 2027-01-01 04:29:56；`node tests/run-feature.mjs BRW-10 BRW-11 BRW-12 --jobs 1` 三次干净复跑（180.5s / 180.6s / 181.2s）→ BRW-10 312 / BRW-11 68 / BRW-12 73，合计 **453 passed / 0 failed / 0 zero-assertions**。
 
 运行：
 

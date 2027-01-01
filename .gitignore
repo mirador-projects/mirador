@@ -43,5 +43,7 @@ env/
 
 # 本地测试运行日志（tests/run-all.sh 默认写入 .logs/run-all.log，不入库）
 /.logs/
-# CocoIndex Code (ccc)
-/.cocoindex_code/
+# Repowise 本地索引与文档漂移/健康分析生成物（hooks 在 scripts/git-hooks/ 入库）
+/.repowise/
+# tools/graph/arch-index 轻量功能映射的本地生成物
+/.arch-index/

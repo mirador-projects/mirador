@@ -81,4 +81,4 @@ else
 fi
 
 echo
-echo "quick loop done in $((SECONDS - STARTED_AT))s. 交付前仍需：bash tests/run-all.sh → ALL LOCAL CHECKS PASSED（全量验收不因本脚本省略）。"
+echo "quick loop done in $((SECONDS - STARTED_AT))s. 下一步：停下交用户验收（AGENTS.md 验收门）；验收通过后按需运行 MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh。"

@@ -53,7 +53,7 @@ integration: tests/integration/browse/directory.mjs
 | nav 客户端请求 | 多根页面打开/展开导航 | 所有 `/_nav` 请求使用 `/<prefix>_nav`；懒加载 `dir=` 根内相对 | 集成（浏览器） |
 | nav 根名非链接 | 多根面板头 | `.nav-root` 为 span 文本根显示名；无链接 | 集成（浏览器） |
 | Markdown 根相对 | `/文档/README.md` 的 `[x](/guide.md)`、`[home](/)` | `href="/文档/guide.md"`、`href="/文档/"`、图片 `src="/文档/media/pic.png"` | 单元 + 集成 |
-| Markdown 相对 | `docs/intro.md` 的 `../README.md`、`/guide.md` | `href="/文档/README.md"`、`href="/文档/guide.md"` | 单元 + 集成 |
+| Markdown 相对 | `docs/intro.md` 的 `../README.md`、`/guide.md` | `href="/文档/README.md"`、`href="/文档/guide.md"` <!-- repowise-drift-ignore --> | 单元 + 集成 |
 | 原始 HTML 边界 | 文档中 `<img src="media/pic.png">`、`<script>` | 原样保留、不被加上根前缀；脚本无 nonce 不改写 | 单元 + 集成 |
 | 缓存隔离 | 同一物理目录挂 `文档`/`副本`，交替请求 `doc.md`/`README.md` | 各自 HTML 前缀为当前根，不串；再次请求仍正确 | 单元 + 集成 |
 | 文档动作链接 | 多根文档/文本页 | 下载/源码/导出离线 URL 带前缀；单根无前缀 | 单元 |

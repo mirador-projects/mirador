@@ -1,0 +1,4 @@
+- insert:
+    - id: arch-guard
+      name: '@local/dsh-arch-guard'
+      config: {}

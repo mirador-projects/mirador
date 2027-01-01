@@ -1,9 +1,0 @@
-restart cleanup window (real binary, SIGSTOP to hold the poll window)
-
-initial runtime code: fn43c4tc
-request written while main is paused: true
-instances --json exit: 0
-request still present after instances cleanup: true
-runtime code after restart: xnh3mfyf
-restart request consumed: true
-code rotated: true

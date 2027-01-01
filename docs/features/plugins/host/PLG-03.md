@@ -47,7 +47,7 @@ integration: tests/integration/plugins/host.mjs
 ## 实现入口
 
 - `SYSTEM_TOOLS` / `formatter_tool_commands` / `is_supported_system_tool`：唯一允许列表。
-- `executable_path` / `resolve_program` / `resolve_manifest_program`：配置、PATH 与 manifest 相对路径解析。
+- `executable_path` / `resolve_program_in` / `resolve_manifest_program_in`：配置、PATH 与 manifest 相对路径解析。
 - `load_manifest_plugins`：目录扫描、排序、TOML 解析、规范化与诊断。
 - `SystemToolPlugin` / `ManifestPlugin`：descriptor、check、activate、effective_path；`tool_env`/`tool_fallback_args`。
 

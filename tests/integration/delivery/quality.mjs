@@ -47,6 +47,10 @@ export const features = [
       expectExit(t, 'doc link gate exits 0', docs);
       t.includes('doc link gate reports checked links', docs.stdout, 'doc links: ok');
 
+      const drift = run(process.execPath, ['tests/check-doc-drift.mjs']);
+      expectExit(t, 'doc drift gate exits 0', drift);
+      t.includes('doc drift gate reports success', drift.stdout, 'doc drift: ok');
+
       const contracts = run(process.execPath, ['tests/check-source-contracts.mjs']);
       expectExit(t, 'source contracts gate exits 0', contracts);
       t.includes(
@@ -64,17 +68,19 @@ export const features = [
       t.includes('run-all runs deny', runAll, 'cargo deny check advisories licenses bans sources');
       t.includes('run-all runs feature suites', runAll, 'node tests/run-feature.mjs');
       t.includes('run-all runs source contracts', runAll, 'node tests/check-source-contracts.mjs');
+      t.includes('run-all runs doc drift', runAll, 'node tests/check-doc-drift.mjs');
       t.includes('run-all writes a fixed local log', runAll, '.logs/run-all.log');
       t.includes('run-all log path is overridable', runAll, 'MIRADOR_RUN_ALL_LOG');
       const gitignore = await readFile(join(REPO, '.gitignore'), 'utf8');
       t.includes('.gitignore excludes local logs', gitignore, '/.logs/');
-      t.excludes('.gitignore does not exclude table-width evidence', gitignore, '/docs/testing/evidence/2026-12-27/table-width/');
+      t.excludes('.gitignore does not exclude evidence', gitignore, '/docs/testing/evidence/');
       const ci = await readFile(join(REPO, '.github/workflows/ci.yml'), 'utf8');
       t.includes('CI runs clippy', ci, 'cargo clippy --all-targets --locked -- -D warnings');
       t.includes('CI runs audit', ci, 'cargo audit');
       t.includes('CI runs deny', ci, 'cargo deny check advisories licenses bans sources');
       t.includes('CI runs feature map', ci, 'node tests/check-feature-map.mjs');
       t.includes('CI runs source contracts', ci, 'node tests/check-source-contracts.mjs');
+      t.includes('CI runs doc drift', ci, 'node tests/check-doc-drift.mjs');
       const deny = await readFile(join(REPO, 'deny.toml'), 'utf8');
       t.includes('deny policy covers advisories', deny, '[advisories]');
       t.includes('deny policy covers licenses', deny, '[licenses]');
