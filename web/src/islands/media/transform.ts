@@ -1,7 +1,8 @@
 // Image transform state for the media viewer: fit measurement (compensating
-// the dialog opening animation), zoom around a pointer anchor and 90° rotation.
+// the dialog opening animation), zoom around a pointer anchor, 90° rotation
+// and the rule that late auto-fit never overwrites an explicit user change.
 
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { DOM_SELECTORS } from "../../contracts/dom";
 
 const MIN_SCALE = 0.1;
@@ -16,10 +17,13 @@ export function useMediaTransform(
   stageRef: { current: HTMLDivElement | null },
   imageRef: { current: HTMLImageElement | null },
 ) {
-  const [scale, setScale] = useState(1);
+  const [scale, setScaleState] = useState(1);
   const [rotation, setRotation] = useState(0);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [offset, setOffsetState] = useState({ x: 0, y: 0 });
   const [fitScale, setFitScale] = useState(1);
+  // Set when the user explicitly changes the view; late auto-fit (opening
+  // animation end, image load) must not overwrite it. Explicit resets clear it.
+  const userAdjustedRef = useRef(false);
 
   function measureFit(): number {
     const stage = stageRef.current;
@@ -56,13 +60,34 @@ export function useMediaTransform(
   function reset(): void {
     const fit = measureFit();
     setFitScale(fit);
-    setScale(fit);
+    setScaleState(fit);
     setRotation(0);
-    setOffset({ x: 0, y: 0 });
+    setOffsetState({ x: 0, y: 0 });
+    userAdjustedRef.current = false;
+  }
+
+  /** Re-fit after the opening animation or image load unless the user moved the view. */
+  function resetAuto(): void {
+    if (!userAdjustedRef.current) reset();
+  }
+
+  function markUser(): void {
+    userAdjustedRef.current = true;
+  }
+
+  function setScale(value: number): void {
+    markUser();
+    setScaleState(value);
+  }
+
+  function setOffset(value: { x: number; y: number }): void {
+    markUser();
+    setOffsetState(value);
   }
 
   function zoom(factor: number, anchor?: { x: number; y: number }): void {
-    setScale((current) => {
+    markUser();
+    setScaleState((current) => {
       const next = clamp(current * factor, MIN_SCALE, MAX_SCALE);
       if (next === current) return current;
       const stage = stageRef.current;
@@ -71,7 +96,7 @@ export function useMediaTransform(
         const px = anchor.x - rect.left - rect.width / 2;
         const py = anchor.y - rect.top - rect.height / 2;
         const ratio = next / current;
-        setOffset((currentOffset) => ({
+        setOffsetState((currentOffset) => ({
           x: px - (px - currentOffset.x) * ratio,
           y: py - (py - currentOffset.y) * ratio,
         }));
@@ -81,8 +106,9 @@ export function useMediaTransform(
   }
 
   function rotate(): void {
+    markUser();
     setRotation((current) => (current + 90) % 360);
-    setOffset({ x: 0, y: 0 });
+    setOffsetState({ x: 0, y: 0 });
   }
 
   return {
@@ -91,6 +117,7 @@ export function useMediaTransform(
     offset,
     fitScale,
     reset,
+    resetAuto,
     zoom,
     rotate,
     setScale,

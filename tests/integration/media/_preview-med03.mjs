@@ -309,6 +309,20 @@ export async function runMed03(t, ctx) {
       t.eq('MED-03 tiny image can zoom above fit to 125%', tiny.scaleText === '125%' && Math.abs(tiny.image.rect.width - 40) <= 1, true);
       await closeViaButton(page);
 
+      // A user transform made during the opening animation must survive the
+      // automatic fit applied when the animation and image load settle.
+      await openRow(page, '/h-tiny.png');
+      await focusedDialog(page);
+      await pressKey(page, '+', 'Equal', 187);
+      await waitSettled(page);
+      await waitInlineTransform(page, { scale: 1.25, x: 0, y: 0, rotation: 0 });
+      t.eq(
+        'MED-03 user zoom during opening is not reset by the late auto-fit',
+        (await viewerState(page)).scaleText === '125%',
+        true,
+      );
+      await closeViaButton(page);
+
       await openAt(page, '/d-extreme.png');
       await focusedDialog(page);
       await pressKey(page, '0', 'Digit0', 48);

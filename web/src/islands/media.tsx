@@ -301,6 +301,7 @@ function MediaViewer() {
     offset,
     fitScale,
     reset,
+    resetAuto,
     zoom,
     rotate,
     setScale,
@@ -332,7 +333,7 @@ function MediaViewer() {
 
   const { fullscreen, toggleFullscreen } = useFullscreen(panelRef);
 
-  useMediaDialog(item, dialogRef, innerRef, reset, setPlaylist);
+  useMediaDialog(item, dialogRef, innerRef, resetAuto, setPlaylist);
   useMediaOpeners(open, canShowModal);
   useMediaKeys(item, playlist, index, {
     dialogRef,
@@ -421,7 +422,7 @@ function MediaViewer() {
                 setScale(Math.abs(scale - 1) < 0.01 ? fitScale : 1);
                 setOffset({ x: 0, y: 0 });
               }}
-              onLoad={reset}
+              onLoad={resetAuto}
             />
           </div>
         </div>

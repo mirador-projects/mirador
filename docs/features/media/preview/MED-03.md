@@ -9,7 +9,7 @@ integration: tests/integration/media/preview.mjs
 
 ## 行为
 
-图片条目拥有完整查看器状态：`scale` 限制在 `[0.1, 8]`，初始/适应窗口按 `min(stageWidth/naturalWidth, stageHeight/naturalHeight, 1)` 计算并夹取；`rotation` 为 0/90/180/270；`offset` 为屏幕像素平移。图片用绝对定位居中（`left/top:50%`、`translate(-50%,-50%)`）并叠加 `translate(offset) scale(scale) rotate(deg)`，中心始终在舞台中心加偏移处。初始打开、`0`/适应窗口按钮、窗口 `resize`、进入/退出原生全屏与网页全屏都会重算 fit 并清空旋转/偏移（打开动画期间 `dialog` 的 `scale(.985)` 会在 `measureFit` 中补偿除回；动画 `finished` 后再测一次，使初始 fit 与静止后的精确 fit 一致）；`1` 与「1:1」切到 100% 且偏移归零；旋转 90° 每次清空偏移；切换播放列表条目同样重置。
+图片条目拥有完整查看器状态：`scale` 限制在 `[0.1, 8]`，初始/适应窗口按 `min(stageWidth/naturalWidth, stageHeight/naturalHeight, 1)` 计算并夹取；`rotation` 为 0/90/180/270；`offset` 为屏幕像素平移。图片用绝对定位居中（`left/top:50%`、`translate(-50%,-50%)`）并叠加 `translate(offset) scale(scale) rotate(deg)`，中心始终在舞台中心加偏移处。初始打开、`0`/适应窗口按钮、窗口 `resize`、进入/退出原生全屏与网页全屏都会重算 fit 并清空旋转/偏移（打开动画期间 `dialog` 的 `scale(.985)` 会在 `measureFit` 中补偿除回；动画 `finished` 后再测一次，使初始 fit 与静止后的精确 fit 一致）；用户手动缩放/旋转/平移后，开启动画结束或图片 `load` 触发的自动 fit 不再覆盖用户变换（`0`/适应窗口、窗口 `resize`、进入/退出原生全屏与网页全屏仍显式重置）；`1` 与「1:1」切到 100% 且偏移归零；旋转 90° 每次清空偏移；切换播放列表条目同样重置。
 
 媒体查看器是主站文档级全局单例（首屏目录页即挂载 `.media-viewer-host` 与 `dialog.media-viewer` 各 1 个，页面清单不含 `media`；无媒体插件关闭分支），以下交互均在全局查看器上验证。
 
