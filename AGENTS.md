@@ -6,18 +6,18 @@
 
 ## 工作流程（必须遵守）
 
-**强制前置：先复述理解，再确认是否执行。** 用户每提出一个需求或指令（含补充、修改意见，以及只问原因/可行性时）：
+**强制前置：先复述理解；开发阶段自主推进。** 用户每提出一个需求或指令（含补充、修改意见，以及只问原因/可行性时）：
 1. 回复开头必须先用**自己的话重复一次理解**：要做什么、范围与边界、明确不做什么；有歧义时先校准理解。
-2. 复述后必须用**提问功能**（`ask_user_question`，带明确的“执行/不执行”选项）向用户确认是否执行；只有当前 Agent/环境不支持提问功能时，才退回普通对话文字询问。
-3. 只有用户明确回答“执行”或明确同意继续后，才能进入需求分析、改文件、跑测试、提交、推送等后续操作；不得把笼统授权当作立即执行，不得省略确认。该要求长期生效。
+2. 常规开发阶段（全量测试前）的需求：复述后可直接进入需求分析、方案、改文件、局部验证、收尾审计与提交，不逐次等待用户“执行/验收”确认；提交由执行者按实际状态判断（见「提交」）。
+3. 需要用户决定时，必须用**提问功能**（`ask_user_question`，带明确选项）确认并等待回复：需求有歧义或边界/范围需要变更、界面文案或页面原型审核、无法实现或需要越界、运行全量测试、push/PR/合并/发布，或用户明确要求确认；只有当前环境不支持提问功能时才退回普通对话文字询问。用户只问原因或可行性时只回答，不自动开发。该要求长期生效。
 
-**强制收尾：clean 状态。** 改动任务在验收通过、合成一个 commit 后必须 clean；验收前只保留本次要求的改动待验收，不混入无关改动或临时文件。只读任务（含收尾审计）不得修改、新增、删除、暂存或提交文件，结束时保持开始时的既有工作树状态。过时、被替代或不再成立的说明、路径、数字、报告、证据、生成物与旧副本直接删除，不保留“兼容旧内容/旧链接”的副本（需要追溯时看 Git 历史）；不把临时文件、无用本地产物或无关改动留在工作树；改动任务提交后 `git status` 干净。
+**强制收尾：clean 状态。** 改动任务在合成一个 commit 后必须 clean；提交前只保留本次要求的改动待提交，不混入无关改动或临时文件。只读任务（含子智能体收尾审计）不得修改、新增、删除、暂存或提交文件，结束时保持开始时的既有工作树状态。过时、被替代或不再成立的说明、路径、数字、报告、证据、生成物与旧副本直接删除，不保留“兼容旧内容/旧链接”的副本（需要追溯时看 Git 历史）；不把临时文件、无用本地产物或无关改动留在工作树；改动任务提交后 `git status` 干净。
 
 **分支先行：** 每次需要动手修改文件前，先从最新 `main` 新建分支（`feat/`、`fix/`、`docs/`、`refactor/`、`style/`、`test/`、`chore/`、`release/`），不在 `main` 直接改文件；只读任务不建分支。
 
-主流程固定为（顺序不可跳、门不可越）：**需求分析 → 方案确认（含界面/文案审核）→ 开发与局部验证 → 收尾审计 → 验收门 → 提交**；全量验收、发布与 GitHub 流程按需（见「按需：全量验收、发布与 GitHub」）。分析、方案、验收三处必须停下等用户明确回复，不得自行往下走；用户只问原因或可行性时只回答，不自动开发。
+主流程固定为（顺序不可跳、门不可越）：**需求分析 → 方案确认（含界面/文案审核）→ 开发与局部验证 → 收尾审计 → 提交**；全量验收、发布与 GitHub 流程按需（见「按需：全量验收、发布与 GitHub」）。开发阶段（全量测试前）由执行者按实际状态自主推进；只有存在待确认问题、需要界面文案/原型审核、范围边界变化或无法实现等需要用户决定的节点才停下等待。用户只问原因或可行性时只回答，不自动开发。
 
-### 1. 需求分析（收到执行确认后的第一步）
+### 1. 需求分析（第一步）
 
 先分析，不改代码、不跑测试、不提交。
 
@@ -25,11 +25,11 @@
 - 用**人话**说明：这条需求要做什么、为什么、会牵动哪些地方、用户能看到什么变化、有什么风险、哪些明确不做（不堆代码术语）。
 - 扫出需求里没说清的地方（边界、默认值、异常/失败行为、兼容性、性能预期、界面与文案），把不确定项变成具体编号问题向用户提问；未得到答复前不进入方案与开发。
 - 边界在设计阶段定清（见「边界与性能」）；开发中按已确认边界实现，不临时新增限制/特判或放宽边界。
-- 完成标准：回复包含「关联点 / 人话解释 / 待确认问题 / 边界清单」四部分，并发完等待用户回复。
+- 完成标准：需求分析覆盖「关联点 / 人话解释 / 待确认问题 / 边界清单」四部分；有待确认问题或需用户决定的事项时发完等待用户回复，否则直接进入方案与开发。
 
 ### 2. 方案确认（含界面/文案审核）
 
-根据用户回答给出整体方案、改动范围、边界清单、验证方式；只改用户点名的范围，发现相邻问题先报告、不顺手扩展；用户明确允许后才写代码。
+给出整体方案、改动范围、边界清单、验证方式；只改用户点名的范围，发现相邻问题先报告、不顺手扩展；常规开发阶段按方案直接实施，涉及界面文案/页面原型或需要用户决定的范围/边界变化先交用户审核通过后再落代码。
 
 - **界面文案**：凡是界面文案（新增/改写/删除/统一措辞，含页面、弹窗、按钮、提示、CLI/TTY 文案）都先提交逐项清单（位置、原文、新文或删除项）给用户审核，通过前不落代码；文案用产品语言、短句、主动语态，同一事实只说一次。
 - **页面原型**：凡是新增页面或改动页面组件（布局、区块、控件、交互、样式等前端内容），动手前先生成原型图（含关键状态）交用户审核；不得用实现后的截图代替原型审核。两项同时触发时一起提交原型与文案清单。
@@ -44,24 +44,22 @@
 
 ### 4. 收尾审计（改动仓库或产出交付物的任务）
 
-开发与局部验证完成后、交用户验收前，必须派**独立智能体**（不能由执行者自查）做收尾审计；分配审计任务时按「智能体分工」写明要求；当前环境无法派独立智能体时，必须明确告知用户并等待指示，不得静默省略审计。
+开发与局部验证完成后、提交前，必须做收尾审计；由执行者**按实际状态自行分配处理**：改动复杂、涉及多模块/多文件或需要独立视角时优先派子智能体审计，简单改动可自行逐项核对（不得省略审计）。派子智能体审计时按「智能体分工」写明要求。
 
 - **逐项核对**：对照用户需求、已确认方案与任务说明，逐项检查实际改动与验证结果，排查遗漏、未执行的尾巴、待办项、与方案不符或未验证项。
 - **文档检查**：检查本次涉及的规范、夹具/测试说明、README、`AGENTS.md`、`docs/`、`CHANGELOG.md`（按需）等是否已同步更新、只描述当前有效状态、有无过时或互相矛盾的说明；文档类修改是否按「文档类修改」整篇通读、去重并删除过时信息。
-- **处理**：审计发现的问题回到「开发与局部验证」修复后复审，直到清零；确实无法实现、任务说明有矛盾或需要越界时，如实向用户报告并等待决定，不得静默放过或留尾巴。审计结论写入验收说明与提交信息。
+- **处理**：审计发现的问题回到「开发与局部验证」修复后复审，直到清零；确实无法实现、任务说明有矛盾或需要越界时，如实向用户报告并等待决定，不得静默放过或留尾巴。审计结论写入提交信息与交付说明。
 - 纯问答、纯讨论等不改动仓库、不产出交付物的任务不做收尾审计。
 
-### 5. 验收门（硬停）
+### 5. 提交（每个要求一次，开发阶段自主）
 
-**收尾审计通过后**立即停下，交用户验收：说明改了什么、审计结论、怎么预览/自己验证、行为边界/非目标与未覆盖项（性能敏感改动附实测数据）。**在用户明确说“验收通过 / 可以提交 / 继续”（或直接给出下一项要求且未对本次提出修改）之前：禁止运行 `bash tests/run-all.sh`（脚本会拒绝）、禁止生成截图/证据或报告、禁止写 `CHANGELOG.md`、禁止提交；也不得用 goal 自动续跑越过此门（见「Goal 模式与人工审核门禁」）。** 用户提出修改就回到「开发与局部验证」（重新审计）；验收通过后进入「提交」。
+开发阶段（全量测试前）由执行者按实际状态判断提交时机：本次要求改动完成、局部验证与收尾审计通过后，即可把相关改动合成**一个 commit** 提交，无需逐次向用户征求“验收/可以提交”意见。提交信息用中文 + 前缀 `feat:`/`fix:`/`docs:`/`refactor:`/`style:`/`test:`/`chore:`；正文写清改动、边界、定向验证结果与收尾审计结论（性能敏感附压测数据；必要时写预检结论）。工作树有无关改动时只暂存本次范围。**只 commit，不 push、不开 PR、不打 tag、不发 Release**；这些动作只在用户明确要求时执行（见「按需：全量验收、发布与 GitHub」）。
 
-### 6. 提交（每个要求一次）
-
-用户验收通过后，把本次要求相关改动合成**一个 commit** 立即提交：中文信息 + 前缀 `feat:`/`fix:`/`docs:`/`refactor:`/`style:`/`test:`/`chore:`；正文写清改动、边界、定向验证结果与收尾审计结论（性能敏感附压测数据；必要时写预检结论）。工作树有无关改动时只暂存本次范围。**只 commit，不 push、不开 PR、不打 tag、不发 Release**；这些动作只在用户明确要求时执行（见「按需：全量验收、发布与 GitHub」）。
+运行全量测试、生成截图/证据/报告、更新 `CHANGELOG.md` 与全量计数，以及 push/PR/合并/发布，仍按「按需：全量验收、发布与 GitHub」在用户明确要求或确认后进行；开发阶段的提交不需要这些前置。
 
 ### 按需：全量验收、发布与 GitHub
 
-- **全量验收与证据（按需）**：`bash tests/run-all.sh` 只在用户明确要求全量验收、或准备合并/发布代码类改动时运行（须先过验收门），运行方式 `MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh`；不在每次改完代码后自动跑。全量失败先区分本次改动与既有偶发：本次导致的直接修；既有偶发记录复现、单独复跑、修根因、再复跑，不得只靠重试或放宽断言过关。文档类修改不跑全量测试，按「文档类修改」只跑文档检查。
+- **全量验收与证据（按需）**：`bash tests/run-all.sh` 只在用户明确要求全量验收、或准备合并/发布代码类改动时运行（准备合并/发布时须用户明确要求或确认），运行方式 `MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh`；不在每次改完代码后自动跑。全量失败先区分本次改动与既有偶发：本次导致的直接修；既有偶发记录复现、单独复跑、修根因、再复跑，不得只靠重试或放宽断言过关。文档类修改不跑全量测试，按「文档类修改」只跑文档检查。
   - **默认不留截图/证据、不写报告**：不再要求每轮用 `visual-story` 截图或生成 GIF，也不把报告/证据写入仓库；历史报告/证据已删除，追溯看 Git 历史。只有用户明确要证据或报告时才按用户指定位置生成（如 `node tests/visual-story.mjs --out <目录>` 或真实浏览器截图），是否入库由用户决定。
   - `CHANGELOG.md` 与全量计数（功能点/断言/Rust 测试/分支行/文档链接）在发布批量或用户要求时更新；历史批次保留当时数值。验收说明或提交信息写清实际跑过的门禁与结果即可。
 - **发布按需批量**：累计一组 feature/fix 后，用户明确要求发布时发 release PR，更新版本号、`CHANGELOG.md`；合并后打 annotated tag（必须与 `Cargo.toml` 版本一致）；Release workflow 构建 4 个目标（`aarch64-apple-darwin`、`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-musl`、`x86_64-pc-windows-msvc`）、生成 `SHA256SUMS` 并用 GitHub 生成式 release notes 发布。
@@ -87,7 +85,7 @@
 
 ### 图谱索引更新（每次完成需求后）
 
-每次完成需求后，在 PR 合并到主分支之前（无 PR 的本地任务在验收前）判断并更新图谱流程涉及的全部索引；有全量测试的在全量测试通过后执行，文档类修改在文档检查通过后、合并前执行；无 PR 的本地任务若验收后才跑全量，则在全量通过后确认/刷新涉及的索引。只更新实际涉及的索引，都不涉及则跳过并说明。
+每次完成需求后，在 PR 合并到主分支之前判断并更新图谱流程涉及的全部索引（无 PR 的本地任务在提交前完成；提交后由 hook 自动同步的需核对 `repowise status` 已到最新提交且 `Stale pages 0`）；有全量测试的在全量测试通过后执行，文档类修改在文档检查通过后、提交/合并前执行；若在全量测试前已提交、全量测试后再确认/刷新涉及的索引。只更新实际涉及的索引，都不涉及则跳过并说明。
 
 - **Repowise（`.repowise/`）**：索引代码（进入代码图/符号索引，部分生成 file page）与文档（`AGENTS.md`、`docs/`、`tools/graph/` 等 Markdown 生成可检索的文档 section，不是 file page；`tests/fixtures/` 被排除；目录名为 `build`/`coverage`/`dist`/`target` 且无手写源码的目录会被当作输出目录跳过，当前 `docs/features/delivery/build/` 下的 DLV-01/02/03 规范即未入索引，详见 [`tools/graph/repowise/README.md`](tools/graph/repowise/README.md)）。代码、测试、脚本、配置或文档改动后运行 `repowise update`（未提交改动加 `--working-tree`；`scripts/git-hooks/` 的 commit/merge/rebase hook 也会自动更新）；`repowise status` 显示有 stale pages 时运行 `repowise update --full`，并用 `repowise status` 确认。`Stale pages 0` 以 HEAD 为基准，不代表未提交文档改动已同步；未提交时用增量 `repowise update --working-tree` 并核对文档 section 新文案已入索引（见 [`tools/graph/repowise/README.md`](tools/graph/repowise/README.md)）。
 - **arch-index（`.arch-index/`）**：索引功能映射与 CSS/HTML 使用表。改动 `tests/feature-taxonomy.json`、`docs/features/**` 规范（frontmatter/正文路径提及）、夹具 `README`/`root` 布局、单元/集成模块导出时运行 `node tools/graph/arch-index/build.mjs`（必要时 `node tools/graph/arch-index/selftest.mjs`）；普通文档或代码改动不涉及。
@@ -96,15 +94,15 @@
 ### 智能体分工
 
 - 分配任务给任何智能体（子智能体、团队成员）时，任务说明必须明确写明：**严格按任务说明执行，不得留下未执行的尾巴、待办项或半成品；任务说明有问题、矛盾或无法实现时，及时向分配者/用户报告并等待指示，不得擅自留下未完成项。**
-- 收尾审计必须由独立智能体执行（执行者不能自查），审计任务同样按「智能体分工」第一条写明要求；审计者发现自身无法完成或任务说明有问题时，同样及时报告。
+- 收尾审计按实际状态自行分配（子智能体或自行核对均可，见「收尾审计」）；派子智能体时审计任务同样按「智能体分工」第一条写明要求；审计者发现自身无法完成或任务说明有问题时，同样及时报告。
 
 ### Goal 模式与人工审核门禁（DSH 运行约定）
 
-人工审核门禁（方案确认、界面与文案审核、验收门，以及任何需要用户确认才能继续的节点）与 goal 自动续跑互斥。
+人工审核门禁（需求待确认项、界面与文案审核、全量验收/合并/发布确认，以及任何需要用户确认才能继续的节点）与 goal 自动续跑互斥。
 
 - 只要任务可能触发人工审核/确认，**默认不创建 goal**，除非用户明确要求（强制开启）；开启前先识别是否存在这类门禁并说明风险。
-- goal 处于 active 时，**不要提出或停在需要人工审核/确认才能继续的问题上**（包括 `ask_user_question`、把审核清单或验收留给自动续跑）；不要让 goal 在等待用户期间保持 active；不得用 goal 自动越过验收门去跑全量或提交。
-- 若用户强制在带审核门禁的任务上开启 goal，或执行中不可避免遇到人工审核节点：先暂停 goal（`paused`/disarmed，或按用户要求退出 goal），再提交审核/验收并等待用户明确回复；得到回复前不得继续自动执行或恢复 goal。
+- goal 处于 active 时，**不要提出或停在需要人工审核/确认才能继续的问题上**（包括 `ask_user_question`、把审核清单或验收/合并确认留给自动续跑）；不要让 goal 在等待用户期间保持 active；不得用 goal 自动越过全量/合并/发布确认去跑全量、push 或合并。
+- 若用户强制在带审核门禁的任务上开启 goal，或执行中不可避免遇到人工审核节点：先暂停 goal（`paused`/disarmed，或按用户要求退出 goal），再提交审核/全量或合并确认并等待用户明确回复；得到回复前不得继续自动执行或恢复 goal。
 
 ### 架构先行与影响检查
 
@@ -147,13 +145,13 @@
 
 ## 验收与 CI（当前）
 
-- **本地全量（按需）**：仅在用户验收通过且明确要求全量验收、或准备合并/发布代码类改动时运行 [`tests/run-all.sh`](tests/run-all.sh)：`MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh`（验收门：未带该环境变量会直接退出并提示）。依次执行 web typecheck → rust fmt → clippy（`--features test-support`）→ `cargo test --locked --features test-support` → 功能追踪 → 文档一致性 → 源码契约 → 架构规则 → harness 自检 → arch-index 自检 → 文档链接 → 文档引用漂移（Repowise `doc-drift --check`）→ CSS/JS 基线 → 代码规模 → `cargo audit` + `cargo deny` → release 构建 → 功能集成 → `baseline-probe --profile=111` → 源码性能 → 产物冒烟；全绿输出 `ALL LOCAL CHECKS PASSED`（本地数分钟，主要耗时在功能集成；可用 `MIRADOR_FEATURE_JOBS` 调整并行度）。文档类修改不跑全量，按「文档类修改」只跑文档检查。
+- **本地全量（按需）**：仅在用户明确要求全量验收、或准备合并/发布代码类改动时运行 [`tests/run-all.sh`](tests/run-all.sh)：`MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh`（脚本门禁：未带该环境变量会直接退出并提示）。依次执行 web typecheck → rust fmt → clippy（`--features test-support`）→ `cargo test --locked --features test-support` → 功能追踪 → 文档一致性 → 源码契约 → 架构规则 → harness 自检 → arch-index 自检 → 文档链接 → 文档引用漂移（Repowise `doc-drift --check`）→ CSS/JS 基线 → 代码规模 → `cargo audit` + `cargo deny` → release 构建 → 功能集成 → `baseline-probe --profile=111` → 源码性能 → 产物冒烟；全绿输出 `ALL LOCAL CHECKS PASSED`（本地数分钟，主要耗时在功能集成；可用 `MIRADOR_FEATURE_JOBS` 调整并行度）。文档类修改不跑全量，按「文档类修改」只跑文档检查。
 - **CI**（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）：`pull_request` 与 `workflow_dispatch` 触发，`main` 合并后不重复跑。仅改动文档类路径（任意 `*.md`、`docs/`、`tests/fixtures/**` 夹具数据，见「文档类修改」）的 PR 走 docs-only 路径（文档链接、功能追踪、文档一致性、文档引用漂移）；代码、`tests/` 测试脚本/单测、`scripts/`、workflow 与配置改动按代码 PR 跑完整 CI。
   - `test`（Ubuntu 24.04 + Windows）：typecheck、文档链接、文档一致性、源码契约、架构规则、arch-index 自检、CSS/JS 基线、代码规模、功能追踪、clippy（`--features test-support`）、`cargo test --locked --features test-support`、release 构建（不带该 feature）；Linux 另跑 fmt、文档引用漂移（安装固定版本 Repowise）、产物冒烟、功能集成与源码性能；Windows 不跑功能集成与文档引用漂移。
   - `msrv`：Rust 1.93 构建 web 并 `cargo +1.93.0 check --locked --all-targets --features test-support`；`baseline`：固定 Chromium 111 门禁 + 109/105 兼容诊断；`audit`：`cargo audit` + `cargo deny`；`docs`：文档链接、功能追踪、文档一致性与文档引用漂移（安装固定版本 Repowise）。
   - PR 不跑 macOS；macOS 由本地验收与 Release 构建覆盖。
 - **工具链**：`rust-toolchain.toml` 固定 Rust 1.101.0，`.node-version` 固定 Node 22.23.5，`Cargo.toml` 的 `rust-version = "1.93"` 是 MSRV；CSS/JS 构建 target 固定 `chrome111`；文档引用漂移门禁需要 Repowise 0.66.0（`$HOME/.local/bin/repowise`，安装见 [`tools/graph/repowise/README.md`](tools/graph/repowise/README.md)），CI 的 Linux `test` 与 `docs` job 会安装；本机功能集成前置工具：`expect`（RUN-10 TTY）、`7z`/p7zip-full（ARC-03 真实归档生成）、CJK 字体（中文长名布局断言；Linux 需中文字体，CI 安装 `fonts-noto-cjk`）、Chrome/Chromium（`CHROME` 可指定路径），缺失时用例显式失败。
-- **当前验收状态**：全量验收只在用户验收通过后按需运行，最近一次本机结果见 `.logs/run-all.log`（不入库）与 CI；不在 AGENTS 维护固定耗时/历史数字。当前门禁计数与文档事实以 `node tests/check-feature-map.mjs`、`node tests/check-doc-links.mjs`、`node tests/check-doc-consistency.mjs`、`node tests/check-source-contracts.mjs`、`node tests/check-architecture.mjs`、`node tests/check-code-standards.mjs` 的实际输出为准。历史报告/证据已删除，追溯看 Git 历史。
+- **当前验收状态**：全量验收只在用户明确要求或准备合并/发布时按需运行，最近一次本机结果见 `.logs/run-all.log`（不入库）与 CI；不在 AGENTS 维护固定耗时/历史数字。当前门禁计数与文档事实以 `node tests/check-feature-map.mjs`、`node tests/check-doc-links.mjs`、`node tests/check-doc-consistency.mjs`、`node tests/check-source-contracts.mjs`、`node tests/check-architecture.mjs`、`node tests/check-code-standards.mjs` 的实际输出为准。历史报告/证据已删除，追溯看 Git 历史。
 
 ## 代码地图（按功能大类）
 
@@ -231,7 +229,7 @@ node tests/visual-story.mjs --out <目录>  # 仅用户明确要证据时；缺�
 bash tests/smoke-artifact.sh target/release/mirador
 cargo audit
 cargo deny check advisories licenses bans sources
-MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh  # 仅用户验收通过后按需/发布前（验收门）
+MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh  # 仅用户明确要求全量验收或准备合并/发布时（脚本门禁）
 ```
 
 `scripts/git-hooks/post-merge` 在合并或 `git pull` 后当 `target/debug` 超过阈值（默认 2048 MB，`MIRADOR_CLEAN_THRESHOLD_MB` 可调）时清理它；同一 `core.hooksPath`（`scripts/git-hooks/`）下的 `post-commit`/`post-merge`/`post-rewrite` 还会自动运行 Repowise 增量更新（见 [`tools/graph/repowise/README.md`](tools/graph/repowise/README.md)）。`bash scripts/install-git-hooks.sh` 设置 hooksPath；`MIRADOR_NO_AUTO_CLEAN=1` 只关闭清理，不关闭 Repowise 更新。重跑 `repowise hook install` 会重写 hooks，需重新检查本机路径与 post-merge 顺序修正。`target/`、`web/dist/`、`web/node_modules/`、`.chrome-for-testing/` 是本地副产物，不交付。
