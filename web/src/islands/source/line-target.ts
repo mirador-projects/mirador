@@ -17,7 +17,7 @@ const layoutSyncHandlers = new Set<() => void>();
 
 /**
  * Re-run mounted `#L` target overlays after soft-wrap relayout resized the
- * gutter anchors. Called explicitly by `source-softwrap.ts` instead of a
+ * gutter line numbers. Called explicitly by `source-softwrap.ts` instead of a
  * synthetic `hashchange` event so only the line-target overlays resync.
  */
 /** Register a layout-sync handler (for example a chunked target); returns its unregister. */

@@ -3,7 +3,7 @@
 
 import { DOM_SELECTORS, queryDom } from "../../contracts/dom";
 
-/** Center ordinary line anchors; a soft-wrapped line taller than the viewport
+/** Center ordinary line-number positions; a soft-wrapped line taller than the viewport
  *  must align to its start instead, or its first row would scroll offscreen. */
 export function scrollAnchorIntoView(anchor: HTMLElement): void {
   const card = queryDom<HTMLElement>(document, DOM_SELECTORS.contentCard);
@@ -15,7 +15,7 @@ export function scrollAnchorIntoView(anchor: HTMLElement): void {
   anchor.scrollIntoView({ block });
 }
 
-export interface TargetRange {
+interface TargetRange {
   line: number;
   /** 0-based, end-exclusive char span inside the displayed physical line. */
   match: { start: number; end: number } | null;
@@ -35,7 +35,7 @@ interface RowRect {
 }
 
 /** Parse `#L<n>` or `#L<n>C<start>-<end>` (1-based inclusive columns). */
-export function parseTargetHash(hash: string): TargetRange | null {
+function parseTargetHash(hash: string): TargetRange | null {
   const parts = /^#L(\d+)(?:C(\d+)-(\d+))?$/.exec(hash);
   if (!parts) return null;
   const line = Number.parseInt(parts[1], 10);
@@ -72,7 +72,7 @@ function stripTargetHash(): void {
 }
 
 /** Active one-shot range target while its highlight window is still open. */
-export function activeRangeTarget(): TargetRange | null {
+function activeRangeTarget(): TargetRange | null {
   if (!activeTarget) return null;
   if (activeTarget.key !== locationKey() || Date.now() >= activeTarget.expiresAt) {
     activeTarget = null;
@@ -82,24 +82,15 @@ export function activeRangeTarget(): TargetRange | null {
 }
 
 /** Remaining highlight time for the active one-shot range target. */
-export function activeRangeTargetRemaining(): number {
+function activeRangeTargetRemaining(): number {
   const target = activeRangeTarget();
   if (!target || !activeTarget) return 0;
   return Math.max(0, activeTarget.expiresAt - Date.now());
 }
 
 /** Forget the one-shot range target (plain `#L<n>` or another non-range hash took over). */
-export function clearActiveRangeTarget(): void {
+function clearActiveRangeTarget(): void {
   activeTarget = null;
-}
-
-/**
- * Drop a persistent plain `#L<n>` target: forget any one-shot range state and
- * strip the fragment with replaceState (no reload, scroll or new history entry).
- */
-export function clearPlainLineTargetHash(): void {
-  clearActiveRangeTarget();
-  stripTargetHash();
 }
 
 /**
@@ -107,7 +98,7 @@ export function clearPlainLineTargetHash(): void {
  * the URL with replaceState and remember it for the highlight window. Plain
  * `#L<n>` targets keep their current persistent hash behaviour.
  */
-export function consumeRangeTargetHash(): { target: TargetRange; remaining: number } | null {
+function consumeRangeTargetHash(): { target: TargetRange; remaining: number } | null {
   const target = parseTargetHash(window.location.hash);
   if (!target?.match) return null;
   stripTargetHash();
@@ -252,7 +243,7 @@ export function appendRangeTarget(
   if (!windowRects.length || !matchRects.length) return null;
   const box = container.getBoundingClientRect();
   const overlays: HTMLElement[] = [];
-  // Snap boxes to whole line boxes (the same 21px rows the gutter anchors use):
+  // Snap boxes to whole line boxes (the same 21px rows the gutter line numbers use):
   // Range rects are glyph rows (~18px, slightly inset), which made the band
   // shorter than the line-number row. Every visual row is `lineHeight` tall
   // starting at the anchor's top, so the band covers the gutter row exactly and

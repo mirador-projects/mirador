@@ -399,12 +399,12 @@ async fn lightweight_markup_is_readable_without_javascript() {
     assert!(!over.contains("source-chunk"));
 
     // Chunked lightweight markup also embeds every row in the document; JS
-    // only enhances scrolling, so `#L` anchors do not exist without JS.
+    // only enhances scrolling, so `#L` positioning points do not exist.
     let (_, _, chunk) = page(&app, "/chunk-lite.rs").await;
     assert!(chunk.contains("// line 0001 "));
     assert!(chunk.contains("// line 0600 "));
     assert_eq!(chunk.matches("class=\"source-chunk\"").count(), 2);
-    assert!(!chunk.contains("<a id=\"L"));
+    assert!(!chunk.contains("<span id=\"L") && !chunk.contains("<a id=\"L"));
     assert!(!chunk.contains("<script src=\"/_assets/highlight"));
 }
 

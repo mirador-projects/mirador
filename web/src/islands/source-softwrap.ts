@@ -73,8 +73,8 @@ function splitHighlightedLines(html: string): string[] {
   lines.push(current);
   // The server terminates every rendered line with a newline, including the
   // last one; that terminator produces a trailing empty segment, not an extra
-  // line. Gutter anchors exist only for physical lines, so drop it to keep one
-  // wrapper per anchor.
+  // line. Gutter line numbers exist only for physical lines, so drop it to keep
+  // one wrapper per line number.
   if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
   return lines;
 }
@@ -89,27 +89,27 @@ function wrapSoftCode(code: HTMLElement): void {
   const html = code.innerHTML;
   const lines = splitHighlightedLines(html);
   // Keep the original trailing newline as a bare text node so textContent stays
-  // byte-identical to the source while block wrappers still match the anchors.
+  // byte-identical to the source while block wrappers still match the line numbers.
   code.innerHTML =
     lines.map((line) => `<span class="source-text-line">${line}</span>`).join("\n") +
     (html.endsWith("\n") ? "\n" : "");
 }
 
-/** Give each gutter anchor the real height of its (possibly wrapped) line. */
+/** Give each gutter line number the real height of its (possibly wrapped) line. */
 function syncSoftGutter(code: HTMLElement): boolean {
   if (!code.getClientRects().length) return false;
   const host = code.closest<HTMLElement>(DOM_SELECTORS.sourceOrChunk);
   const gutter = host?.querySelector<HTMLElement>(DOM_SELECTORS.gutter);
   if (!host || !gutter) return false;
-  const anchors = Array.from(gutter.querySelectorAll<HTMLElement>("a"));
+  const numbers = Array.from(gutter.querySelectorAll<HTMLElement>("span"));
   const lines = Array.from(code.children).filter(
     (child): child is HTMLElement => child.classList.contains("source-text-line"),
   );
   let changed = false;
-  for (let i = 0; i < anchors.length && i < lines.length; i += 1) {
+  for (let i = 0; i < numbers.length && i < lines.length; i += 1) {
     const height = `${Math.round(lines[i].getBoundingClientRect().height)}px`;
-    if (anchors[i].style.height !== height) {
-      anchors[i].style.height = height;
+    if (numbers[i].style.height !== height) {
+      numbers[i].style.height = height;
       changed = true;
     }
   }
@@ -118,9 +118,9 @@ function syncSoftGutter(code: HTMLElement): boolean {
 
 /**
  * Long source lines get per-line block wrappers after each (lazy) highlight
- * pass, and their gutter anchors are resized to keep numbers aligned. A
- * MutationObserver catches the async worker/highlight rewrites; a changed
- * line anchor explicitly notifies the mounted #L target overlays so they stay
+ * pass, and their gutter line numbers are resized to keep numbers aligned. A
+ * MutationObserver catches the async worker/highlight rewrites; changed line
+ * numbers explicitly notify the mounted #L target overlays so they stay
  * accurate after relayout.
  */
 export function initSoftWrap(source: HTMLElement): IslandCleanup {

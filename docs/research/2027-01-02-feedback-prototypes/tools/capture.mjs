@@ -41,9 +41,6 @@ const list = [
   ['media-unsupported-dark-1440', 'media-notice.html', 'state=unsupported&theme=dark', 1440, 900],
   ['media-failed-1440', 'media-notice.html', 'state=failed', 1440, 900],
   ['media-rows-1440', 'media-notice.html', 'state=rows', 1440, 900],
-  ['source-selected-1440', 'source-line-toggle.html', 'state=selected', 1440, 900],
-  ['source-deselected-1440', 'source-line-toggle.html', 'state=deselected', 1440, 900],
-  ['source-selected-390', 'source-line-toggle.html', 'state=selected', 390, 844],
   ['markdown-ref-1440', 'markdown-line-ref.html', '', 1440, 900],
 ];
 

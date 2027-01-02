@@ -45,10 +45,7 @@ fn source_lines(text: &str, limit: usize) -> (String, String, usize) {
             break;
         }
         let number = index + 1;
-        let _ = write!(
-            gutter,
-            "<a id=\"L{number}\" href=\"#L{number}\">{number}</a>"
-        );
+        let _ = write!(gutter, "<span id=\"L{number}\">{number}</span>");
         escape_html_into(&mut code, line);
         code.push('\n');
         shown = number;
@@ -56,7 +53,7 @@ fn source_lines(text: &str, limit: usize) -> (String, String, usize) {
     (gutter, code, shown)
 }
 
-/// 轻量源码模式：行号只是纯文本，不生成 #L 锚点，也不交给 source 岛增强。
+/// 轻量源码模式：行号只是纯文本，不生成 #L 行定位点，也不交给 source 岛增强。
 fn source_lines_plain(text: &str) -> (String, String, usize) {
     let text = text.strip_suffix('\n').unwrap_or(text);
     let mut gutter = String::new();

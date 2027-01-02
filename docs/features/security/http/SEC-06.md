@@ -13,7 +13,7 @@ integration: tests/integration/security/http.mjs
 
 - **顶层文档**：`/index.html` 直接以原始字节、`text/html` 顶层返回，不套 mirador 外壳、不加 CSP、不强制 charset；`.xhtml`/`.xht` 以 `application/xhtml+xml` 顶层返回。模块脚本、`localStorage`、同源 `fetch` 与 CSS/JS 子资源照常运行。响应带 `Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff`，无 `Content-Disposition`、无 `Location`。
 - **所有请求形式一致**：`Sec-Fetch-Dest: script/iframe/object/embed/fetch` 或 `Accept` 不同都不改变 HTML 的顶层原字节行为（HTML 不进入子资源 MIME 分支）；`?view=1` 无独立语义，仍为原文。
-- **源码页**：`?raw=1` 留在主 origin，渲染 mirador 源码页（`no-store`、`nosniff`、页面 CSP、行锚点 `#L<n>`）。预览链接始终是同源相对地址 `/{encoded}`（包括归档虚拟路径），不再出现第二 origin 绝对地址；目录行提供 `?raw=1` 源码入口。
+- **源码页**：`?raw=1` 留在主 origin，渲染 mirador 源码页（`no-store`、`nosniff`、页面 CSP、行号定位点 `#L<n>`）。预览链接始终是同源相对地址 `/{encoded}`（包括归档虚拟路径），不再出现第二 origin 绝对地址；目录行提供 `?raw=1` 源码入口。
 - **下载**：`?download=1` 返回原字节附件，HTML 为 `text/html`、XHTML 为 `application/xhtml+xml`，均不带 charset、无 CSP，`Content-Disposition: attachment; filename="…"; filename*=UTF-8''…`。优先级为 `download=1` > `raw=1` > 顶层原文。
 - **归档内 HTML/XHTML**：`/bundle.zip/docs/page.html` 等条目按同样的原字节顶层/源码/下载规则处理；加密条目（`/locked.zip/`、`/locked.zip/secret.txt`）在同源渲染密码弹窗并返回 200，不泄露内容、不 302。
 - **兼容与特殊扩展名**：`.mf` 仍只是文本源码页；`.epub` 只按 ZIP 归档容器浏览，不提供阅读器 UI，其 XHTML 章节按 HTML 规则处理。
@@ -27,7 +27,7 @@ integration: tests/integration/security/http.mjs
 | HTML 原文 | `GET /index.html` 或 `?view=1` | 200、`text/html`、无 CSP/无 charset/无外壳、字节与磁盘一致、无 Location；脚本/存储/fetch 可运行 | 单元 + 集成 + 浏览器 |
 | XHTML 原文 | `GET /page.xhtml`、`/page.xht`、`UPPER.XHTML` | 200、`application/xhtml+xml`、无 CSP、脚本与存储/fetch 正常 | 单元 + 集成 + 浏览器 |
 | 大小写扩展名 | `.HTML` / `.XHTML` | 与对应小写扩展名相同 MIME 与行为 | 单元 + 集成 |
-| 源码页与预览链接 | `?raw=1`（磁盘或归档） | 主 origin 源码页、行锚点、同源相对预览链 `/{encoded}`、无 iframe/无绝对 origin | 单元 + 集成 |
+| 源码页与预览链接 | `?raw=1`（磁盘或归档） | 主 origin 源码页、行号定位点、同源相对预览链 `/{encoded}`、无 iframe/无绝对 origin | 单元 + 集成 |
 | 下载原字节 | `?download=1`、`?raw=1&download=1` | 附件、原字节、无 charset/无 CSP、`download` 优先 | 单元 + 集成 |
 | 子资源元数据不影响 HTML | `Sec-Fetch-Dest: script/iframe/object/embed/fetch`、`Accept: */*` | 仍是原字节顶层文档，无 CSP、无 Location | 单元 + 集成 |
 | 格式化器全关 | 全部可选格式化器被禁用 | `/index.html` 顶层原字节、`?raw=1` 源码页、`?view=1`、`?download=1` 附件保持；无附件回退 | 单元 |

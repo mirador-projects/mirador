@@ -1,4 +1,4 @@
-// Chunked source views: lazy gutter anchors, chunk highlighting and `#L`
+// Chunked source views: lazy gutter line numbers, chunk highlighting and `#L`
 // target overlays for server-chunked source and the large formatted view.
 
 import type { IslandCleanup } from "../../types";
@@ -30,11 +30,10 @@ function ensureChunkGutter(chunk: HTMLElement): void {
   const fragment = document.createDocumentFragment();
   for (let i = 0; i < rows; i += 1) {
     const line = start + i;
-    const anchor = document.createElement("a");
-    anchor.id = `L${line}`;
-    anchor.href = `#L${line}`;
-    anchor.textContent = String(line);
-    fragment.appendChild(anchor);
+    const marker = document.createElement("span");
+    marker.id = `L${line}`;
+    marker.textContent = String(line);
+    fragment.appendChild(marker);
   }
   if (typeof gutter.replaceChildren === "function") {
     gutter.replaceChildren(fragment);
@@ -144,7 +143,7 @@ function createChunkLineTarget(
 /**
  * Target overlay for a chunked view whose chunks already exist (for example
  * the large formatted view): resolves `#L<n>` / `#L<n>C<start>-<end>`, lazily
- * materializes the target chunk gutter anchors and scrolls to the line.
+ * materializes the target chunk gutter line numbers and scrolls to the line.
  */
 export function mountChunkedLineTarget(wrap: HTMLElement): IslandCleanup {
   let disposed = false;

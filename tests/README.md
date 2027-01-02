@@ -21,6 +21,7 @@ node tests/run-feature.mjs runtime/ops
 node tests/run-feature.mjs runtime
 node tests/run-feature.mjs
 node tests/run-feature.mjs --list
+node tests/run-feature.mjs RUN-10 --jobs 1   # 复现行为或偶发问题时单并发
 
 # 一条命令：静态门禁 → release 构建（--build 时）→ 局部单测 → 功能集成（<ID> 可换功能点/小类/大类；不带 --build 时只使用已有的 target/release/mirador）
 bash scripts/dev-fast.sh <ID> --build

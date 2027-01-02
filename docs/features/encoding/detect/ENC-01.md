@@ -30,7 +30,7 @@ integration: tests/integration/encoding/detect.mjs
 ### 解码的消费入口
 
 - **Markdown 预览**：`load_rendered_doc` 以 `decode(bytes, true)` 解码；正文进入 `render_markdown_with_sourcepos`；页头 `.doc-encoding` 文案为 `Decoded::label()`，`title="检测编码：<label>"`；复制按钮 `data-charset="<检测 charset>"`；行数为物理行数（结尾换行不额外算一行；空文件为 1 行；不产生末尾空行）。UTF-32 BOM 的 `.md` 在 `classify` 阶段已降为二进制，不走预览。超过 `--max-preview` 的 Markdown 直接显示轻量源码页（`data-source-lite="1"`、无 `markdown-body`、无高亮资产、保留 `检测编码` 标签与完整行数），不再渲染、不强制下载；`?download=1` 仍返回原始字节。
-- **源码页 / 文本**：`source_page` 同样 `decode(bytes, true)`；页头 `.source-encoding` 与复制按钮规则同预览页；行数同为物理行数（结尾换行不额外算一行，空文件 1 行；gutter/行锚点同步不生成末尾空行），行号由解码后的文本生成。`.mdx`、`.mf` 只走源码页（`.mdx` 不渲染 Markdown），仍解码并显示编码标签。
+- **源码页 / 文本**：`source_page` 同样 `decode(bytes, true)`；页头 `.source-encoding` 与复制按钮规则同预览页；行数同为物理行数（结尾换行不额外算一行，空文件 1 行；gutter/行号定位点同步不生成末尾空行），行号由解码后的文本生成。`.mdx`、`.mf` 只走源码页（`.mdx` 不渲染 Markdown），仍解码并显示编码标签。
 - **HTML/XHTML 顶层**：主 origin 直接返回原始字节（`text/html` / `application/xhtml+xml`），不强制 charset、不套外壳、不改写 `<meta charset>` 或 XML 声明；`?raw=1` 才在主 origin 走源码页并解码、标注 `检测编码`。`?download=1` 返回原字节附件、无 charset。
 - **渲染缓存**：`AppState.cache` 以规范化后的文件路径为键，条目保存 `(mtime, size, rel, encoding, charset, lines, html)`；命中要求 `mtime`、`size`、`rel` 三者都相同。修改内容并改变 mtime 或 size 会重新检测编码并生成页面；同一文件经 symlink 别名访问时 `rel` 不同导致缓存未命中，从而按别名的相对路径重写图片等链接。缓存超过 128 条会整体清空。
 - **归档内文本**：解压条目的虚拟路径进入同一 `handle_file`/`source_page`/`render_page` 流程；GBK Markdown 渲染并标注 GBK、GBK 文本/源码解码、HTML 条目保持原始顶层语义；`?download=1` 按检测 charset 返回原字节附件。
@@ -93,5 +93,5 @@ integration: tests/integration/encoding/detect.mjs
 - **UTF-32 的“回退二进制”是内联 `application/octet-stream`**：主 origin 顶层响应无 `Content-Disposition`，由浏览器自行决定下载/显示；只有 `?download=1` 才强制 `attachment`。`load_rendered_doc`/`source_page` 中 `decode` 返回 `None` 时还有一层 `attachment` 回退，但正常路由在 `classify`/嗅探阶段已把 UTF-32 BOM 归为二进制，通常不会走到。
 - **charset 决策一致性**：页面 `data-charset` 使用整文件检测；复制优先该值；当文件前 64 KiB 全为 ASCII 而后部出现非 ASCII 字节时，下载/子资源/raw 也改用整文件检测（与预览/源码标签一致），不再出现“下载头 utf-8、页面标签 GBK、复制乱码”的不一致（见 ENC-02）。
 - **缓存键不含内容哈希**：仅 `(rel, mtime, size)`；若内容被改写但 mtime 与 size 恰好不变，会继续复用旧的编码标签与 HTML。缓存超过 128 条整体清空。
-- **超限 Markdown 仍整文件解码**：轻量源码模式只关闭渲染/高亮/行锚点等增强，仍完整 `decode` 并输出全文；超大 GBK 文件的解码成本与体积成正比。
+- **超限 Markdown 仍整文件解码**：轻量源码模式只关闭渲染/高亮/行号定位点等增强，仍完整 `decode` 并输出全文；超大 GBK 文件的解码成本与体积成正比。
 - **离线包会改写生成页的 charset**：离线 HTML/页面统一为 UTF-8 输出（`normalize_html_charset`），因此“顶层 HTML 不改写 charset”只适用于在线服务，不适用于离线导出。

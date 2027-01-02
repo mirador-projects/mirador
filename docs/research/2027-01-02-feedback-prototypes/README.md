@@ -1,21 +1,20 @@
-# 2027-01-02 反馈原型：打包预检确认 · 媒体不支持/失败提示 · 源码行号反选
+# 2027-01-02 反馈原型：打包预检确认 · 媒体不支持/失败提示
 
-> **状态**：原型已确认（用户 2027-01-02：看起来没什么问题；补充「正在检查文件夹」的取消必须同步取消后端）。随后已按确认方案实现；同日追加反馈：媒体提示移除独立背景与边框，与媒体舞台背景融为一体（原型 CSS 与截图已同步）。本目录仅保留原型资产，不参与产品运行与测试。
+> **状态**：原型已确认（用户 2027-01-02：看起来没什么问题；补充「正在检查文件夹」的取消必须同步取消后端）。随后已按确认方案实现；同日追加反馈：媒体提示移除独立背景与边框，与媒体舞台背景融为一体（原型 CSS 与截图已同步）。**源码页行号反选已于后续反馈移除**，对应原型与截图不再保留（当前源码页行号为不可点击展示，定位仍由搜索/链接 hash 驱动，见 SRC-01/SRC-02）。本目录仅保留仍有效的原型资产，不参与产品运行与测试。
 > **审阅入口**：[index.html](index.html)。
 > **范围**：原型阶段只新增本目录；实现阶段的产品代码 / 测试 / 规范 / 夹具改动见第 3 节映射与对应功能规范。
 
 ## 1. 怎么审阅
 
-四个审阅页（另有总览 `index.html`）都是纯静态 HTML/CSS/JS（无构建、无外部请求；字体与 app.css 拷贝自当前仓库），底部审阅条可切状态与深色；截图模式加 `?capture=1` 会隐藏审阅条。截图由 `node docs/research/2027-01-02-feedback-prototypes/tools/capture.mjs` 重新生成（真实 Chrome for Testing + CDP 视口模拟，390px 为真实移动视口）。
+三个审阅页（另有总览 `index.html`）都是纯静态 HTML/CSS/JS（无构建、无外部请求；字体与 app.css 拷贝自当前仓库），底部审阅条可切状态与深色；截图模式加 `?capture=1` 会隐藏审阅条。截图由 `node docs/research/2027-01-02-feedback-prototypes/tools/capture.mjs` 重新生成（真实 Chrome for Testing + CDP 视口模拟，390px 为真实移动视口）。
 
 | 看什么 | 打开 | 关键状态 |
 |---|---|---|
 | 打包预检确认 | [folder-zip-precheck.html](folder-zip-precheck.html) | 确认窗 / 检查中 loading / 压缩中 loading / 长列表（内部滚动）；深色与 390px |
 | 媒体查看器提示 | [media-notice.html](media-notice.html) | 类型不支持 / 加载失败 / 图标行（目录行图标保持现状）；深色与 390px |
-| 源码页行号反选 | [source-line-toggle.html](source-line-toggle.html) | 已选中（蓝条 + #L4）/ 反选后（无蓝条、地址栏净） |
 | Markdown 渲染页现状 | [markdown-line-ref.html](markdown-line-ref.html) | 无可点行号；#L 高亮 2.4 秒自动消失、地址栏保留 hash、刷新仍定位（本次不改） |
 
-截图清单（`shots/`）：`folder-confirm-1440`、`folder-confirm-390`、`folder-confirm-dark-1440`、`folder-checking-1440`、`folder-compress-1440`、`folder-long-1440`、`media-unsupported-1440`、`media-unsupported-390`、`media-unsupported-dark-1440`、`media-failed-1440`、`media-rows-1440`、`source-selected-1440`、`source-deselected-1440`、`source-selected-390`、`markdown-ref-1440`。
+截图清单（`shots/`）：`folder-confirm-1440`、`folder-confirm-390`、`folder-confirm-dark-1440`、`folder-checking-1440`、`folder-compress-1440`、`folder-long-1440`、`media-unsupported-1440`、`media-unsupported-390`、`media-unsupported-dark-1440`、`media-failed-1440`、`media-rows-1440`、`markdown-ref-1440`。
 
 ## 2. 已确认的行为与文案
 
@@ -36,18 +35,11 @@
 - 提示不自动消失、不自动聚焦、不叠第二个 dialog；工具条/关闭/焦点归还/播放列表规则不变（不支持项与支持媒体共用播放列表、计数、上一项/下一项、PageUp/PageDown；导航入口仍单条）。
 - 保留行内下载、忽略区、修饰键/中键直达原文件、无 showModal 回退；直接 URL 仍由浏览器原生处理。
 
-### 源码页行号反选
-
-- 再次点击当前持久普通行号：`preventDefault` → 清范围目标 → `history.replaceState` 去掉地址栏 hash（保留 `?raw=1` 等 query 与 history.state；不刷新、不新增历史、不调用 back）→ 清蓝条/行号高亮与计时；滚动位置与焦点不变。
-- 覆盖普通源码、分块源码、小/大格式化视图；未命中（其他行号、修饰键、中键）放行原生行为。
-- 搜索范围目标 `#L<n>C<a>-<b>` 保持一次性；Markdown 渲染页保持现状（无点击行号；现有高亮 2.4s、hash 保留、刷新定位）；轻量源码无锚点不适用。
-- 格式化是临时视图、刷新回原文；刷新后 `#L<n>` 按原文行号解析：原文存在的行照常定位，格式化后新增的行号（如单行 `format.json` 格式化后的第 4 行）越界不定位。
-
 ## 3. 实现映射（已按此落地）
 
 - 打包：`src/http/dirzip.rs`（check 预检接口 + 跳过判定共享 + Cancellation/准入）、`src/http/routing.rs`（归档繁忙时 check 也转 busy JSON）、`web/src/islands/dirzip.ts`、`web/src/styles/base.css`；规范 BRW-05/ARC-04/ARC-06/UI-07/SEC-11，四件套与 UI-07/BRW-05 浏览器场景、`_server-cancel.mjs`。
 - 媒体：`src/http/media_files.rs`（`media_open_kind`，不改 `file_types.rs`）、`src/http/browse/rows.rs`、`src/http/nav.rs`、`web/src/contracts/media-contract.ts`、`web/src/islands/media.tsx`（就绪门控）、`web/src/islands/media/notice.tsx`（共享提示与按访问代次的就绪/失败状态）、`web/src/icons.tsx`、`web/src/styles/media.css`（就绪/失败隐藏、无背景提示）；规范 MED-01/02/03、BRW-02/07/08、MD-05、UI-09、`docs/architecture.md`。
-- 源码：`web/src/islands/source/line-toggle.ts`（行号点击委托，清除 `:target` 时同位置替换当前行号节点）、`web/src/islands/source/target-range.ts`（`clearPlainLineTargetHash`）、`web/src/islands/source-highlight.ts`、`web/src/islands/source.ts`；规范 SRC-01/02/03/04、PLG-06、MD-06、BRW-10/12；无新增视觉/服务端改动。格式化临时性与刷新锚点边界已写入 PLG-06/SRC-04，并由 SRC-04 `_view-src04.mjs` 覆盖。
+- 源码：本批行号反选原型已随功能移除一并删除；当前源码页行为（行号不可点击、`#L`/范围定位仍由搜索与链接驱动）见规范 SRC-01/02/03/04、PLG-06、MD-06、BRW-10/12。
 - UI-11 文案清单已统一同步；原型文件不参与产品运行与测试。
 
 ## 4. 原型资产说明
