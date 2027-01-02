@@ -163,6 +163,19 @@ pub(crate) fn guess_binary_mime(ext: &str) -> String {
         .to_string()
 }
 
+/// Viewer-only media MIME fallback for a binary extension outside the
+/// `file_types` registry (e.g. `.tif`, `.heic`, `.avi`, `.mkv`, `.wma`,
+/// `.m4b`). `media_files::media_open_kind` asks this only after
+/// `file_types::class_for_name` says `Binary`, so text extensions that
+/// `mime_guess` maps to video (`.ts`/`.mts`) never reach it. Keeping the
+/// `mime_guess` lookup here preserves the module boundary documented in
+/// `file_types`.
+pub(crate) fn is_media_mime_guess(path: &Path) -> bool {
+    mime_guess::from_path(path).first_raw().is_some_and(|mime| {
+        mime.starts_with("image/") || mime.starts_with("audio/") || mime.starts_with("video/")
+    })
+}
+
 pub(crate) fn content_type_with_charset(info: &FileInfo, charset: Option<&str>) -> String {
     // HTML/XHTML files keep their own BOM/meta/XML declaration encoding;
     // never force a charset on raw documents or their downloads/subresources.

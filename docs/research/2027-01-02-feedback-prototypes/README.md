@@ -6,7 +6,7 @@
 
 ## 1. 怎么审阅
 
-三页都是纯静态 HTML/CSS/JS（无构建、无外部请求；字体与 app.css 拷贝自当前仓库），底部审阅条可切状态与深色；截图模式加 `?capture=1` 会隐藏审阅条。截图由 `node docs/research/2027-01-02-feedback-prototypes/tools/capture.mjs` 重新生成（真实 Chrome for Testing + CDP 视口模拟，390px 为真实移动视口）。
+四个审阅页（另有总览 `index.html`）都是纯静态 HTML/CSS/JS（无构建、无外部请求；字体与 app.css 拷贝自当前仓库），底部审阅条可切状态与深色；截图模式加 `?capture=1` 会隐藏审阅条。截图由 `node docs/research/2027-01-02-feedback-prototypes/tools/capture.mjs` 重新生成（真实 Chrome for Testing + CDP 视口模拟，390px 为真实移动视口）。
 
 | 看什么 | 打开 | 关键状态 |
 |---|---|---|
@@ -54,5 +54,5 @@
 
 - `assets/app.css` 拷贝自当前 `web/dist/app.css`，仅把字体 URL 改为本地 `assets/fonts/*`，并移除原型未使用的全量字体 face（UI 子集已含所有使用图标）。
 - `assets/proto.css` 仅含审阅条、URL 标注、新确认窗与提示样式（提示直接落在舞台背景上，无独立背景/边框）；`assets/proto.js` 仅含状态/深色切换与截图辅助。
-- 基础页面 DOM 由当前 release 二进制对本地临时演示根（`资料库 / 项目资料`）真实渲染后静态化；示例跳过项 `latest`/`old-link`/`pipe.fifo` 与长列表为原型演示数据。
+- 基础页面 DOM 由当前 release 二进制对本地临时演示根（`资料库 / 项目资料`）真实渲染后静态化；不支持媒体行按当前 `media_open_kind` 规则带 `data-media="unsupported"`/`data-media-src`/`data-media-name` 且不设 `data-loading-scene`（`media-notice.html` 的脚本只做旧原型兜底）；示例跳过项 `latest`/`old-link`/`pipe.fifo` 与长列表为原型演示数据。
 - 原型不加载产品 `app.js`，不复现真实后端逻辑；交互仅用于审阅状态与视觉。

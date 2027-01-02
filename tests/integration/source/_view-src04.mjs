@@ -728,6 +728,10 @@ export async function runSrc04(t, ctx) {
           marks: styledAfter.marks,
           marker: styledAfter.marker,
         }, { hash: '', scroll: true, history: true, target: '', overlay: 0, focus: 'L1', formatted: '1', marks: 1, marker: 'formatted' });
+        await realClick(page, '#format-toggle');
+        t.eq('SRC-04 toggling format off after a line-number toggle leaves no target on the original', await page.waitFor(`document.querySelector('.source-format-view') === null && document.body.dataset.sourceFormatted === undefined && location.hash === '' && document.querySelectorAll('.source-wrap:not([hidden]) .gutter a.target, .source-wrap:not([hidden]) .gutter a.target-start, .source-wrap:not([hidden]) .source-target-line, .source-wrap:not([hidden]) .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 5000), true);
+        await realClick(page, '#format-toggle');
+        t.eq('SRC-04 formatting again after the empty-hash toggle restores the formatted view', await page.waitFor(`document.body.dataset.sourceFormatted === '1' && document.querySelector('.source-format-view') !== null && location.hash === ''`, 8000), true);
         await page.evaluate(`location.hash = '#L1'`);
         t.eq('SRC-04 re-setting #L1 re-targets the small formatted view', await page.waitFor(`location.hash === '#L1' && document.querySelector('.source-format-view .gutter a.target')?.id === 'L1' && document.querySelectorAll('.source-format-view .source-target-line').length === 1`, 4000), true);
         await realClick(page, '#format-toggle');

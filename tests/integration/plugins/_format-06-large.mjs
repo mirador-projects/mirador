@@ -345,7 +345,11 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
 
         // Clicking the current formatted line number again clears the persistent
         // target; the formatted view is not left and scroll/history stay put.
-        await page.mustWaitFor(`(() => { const a = document.querySelector('.source-format-view .gutter a#L2700'); const c = document.querySelector('.content-card').getBoundingClientRect(); if (!a) return false; const r = a.getBoundingClientRect(); return r.top >= c.top && r.bottom <= c.bottom; })()`, 4000, 'large formatted L2700 visible');
+        // Native hash navigation scrolls the target into view first; the
+        // product's rAF then centers it. Wait for the settled centered state
+        // (and aligned overlay) before computing the click point, otherwise a
+        // click issued in between hits a neighbouring line after the re-center.
+        await page.mustWaitFor(`(() => { const a = document.querySelector('.source-format-view .gutter a#L2700'); const c = document.querySelector('.content-card'); if (!a || !c) return false; const r = a.getBoundingClientRect(); const box = c.getBoundingClientRect(); const o = document.querySelector('.source-format-view .source-target-line')?.getBoundingClientRect(); return r.top >= box.top && r.bottom <= box.bottom && Math.abs((r.top + r.height / 2) - (box.top + box.height / 2)) <= 90 && !!o && Math.abs(o.top - r.top) <= 1; })()`, 4000, 'large formatted L2700 centered');
         await page.evaluate(`window.__largeToggleMarker = 'kept'`);
         const largeToggleBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length }; })()`);
         await realClick(page, '.source-format-view .gutter a#L2700');
