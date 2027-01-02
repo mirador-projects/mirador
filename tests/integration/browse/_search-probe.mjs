@@ -319,7 +319,6 @@ export const SEARCH_SNAPSHOT = `(() => {
   return {
     state: results?.dataset.state ?? null,
     summary: document.querySelector('.gs-summary')?.textContent ?? null,
-    min: results?.style.minHeight ?? '',
     dialog: document.querySelector('.gs-dialog') ? Math.round(document.querySelector('.gs-dialog').getBoundingClientRect().height) : -1,
     stateText: document.querySelector('.gs-state-text')?.textContent ?? null,
     value: input?.value ?? null,
@@ -381,14 +380,6 @@ export const SEARCH_SNAPSHOT = `(() => {
     bodyOverflowY: body ? getComputedStyle(body).overflowY : '',
     inputPlaceholder: input?.getAttribute('placeholder') ?? '',
     inputLabel: input?.getAttribute('aria-label') ?? '',
-    searchButton: Boolean(document.querySelector('.gs-submit')),
-    searchButtonLabel: document.querySelector('.gs-submit')?.getAttribute('aria-label') ?? null,
-    searchButtonTitle: document.querySelector('.gs-submit')?.getAttribute('title') ?? null,
-    searchButtonIcon: document.querySelector('.gs-submit .icon')?.getAttribute('data-icon') ?? null,
-    searchButtonType: document.querySelector('.gs-submit')?.getAttribute('type') ?? null,
-    searchButtonTag: document.querySelector('.gs-submit')?.tagName ?? null,
-    searchButtonInField: Boolean(document.querySelector('.gs-field > .gs-submit')),
-    searchButtonData: document.querySelector('.gs-submit')?.hasAttribute('data-gs-search') ?? false,
     searchTextButton: Boolean(document.querySelector('.gs-submit-text')),
     searchTextLabel: document.querySelector('.gs-submit-text')?.textContent ?? null,
     searchTextClass: document.querySelector('.gs-submit-text')?.className ?? null,
@@ -475,6 +466,40 @@ export const WINDOW_CHECK = `(() => {
   };
 })()`;
 
+/** Dialog geometry/state shared by layout, responsive and fixed-height scenarios. */
+export const DIALOG_METRICS = `(() => {
+  const rect = (el) => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom), width: Math.round(r.width), height: Math.round(r.height) };
+  };
+  const list = document.querySelector('.gs-list');
+  const body = document.querySelector('.gs-body');
+  const results = document.querySelector('.gs-results');
+  const rowH = list ? Number.parseFloat(getComputedStyle(list).getPropertyValue('--gs-flat-row-h')) || 0 : 0;
+  const foot = document.querySelector('.gs-foot');
+  return {
+    dialog: rect(document.querySelector('.gs-dialog')),
+    overlay: rect(document.querySelector('.gs-overlay')),
+    state: results?.dataset.state ?? null,
+    rowH,
+    rowCount: document.querySelectorAll('.gs-list [role=option]').length,
+    moreHidden: document.querySelector('.gs-more-wrap')?.hidden ?? null,
+    bodyClient: body ? Math.round(body.clientHeight) : null,
+    bodyScroll: body ? Math.round(body.scrollHeight) : null,
+    visibleRows: body && rowH > 0 ? body.clientHeight / rowH : null,
+    footDisplay: foot ? getComputedStyle(foot).display : null,
+    minHeightStyle: results?.style.minHeight ?? '',
+    close: rect(document.querySelector('[data-gs-close]')),
+    submit: rect(document.querySelector('.gs-submit-text')),
+    tabHeights: Array.from(document.querySelectorAll('.gs-tab')).map((b) => Math.round(b.getBoundingClientRect().height)),
+    retry: rect(document.querySelector('[data-gs-retry]')),
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth,
+  };
+})()`;
+export const dialogMetrics = (page) => page.evaluate(DIALOG_METRICS);
+
 export const viewSnapshot = (page) => page.evaluate(SEARCH_SNAPSHOT);
 export const rowsSnapshot = (page) => page.evaluate(ROWS_SNAPSHOT);
 export const windowCheck = (page) => page.evaluate(WINDOW_CHECK);
@@ -506,18 +531,7 @@ export async function searchWithEnter(page, value) {
   await submitSearchEnter(page);
 }
 
-/** Type a draft query and submit it by clicking the leading magnifier icon button. */
-export async function searchWithButton(page, value) {
-  await typeSearchQuery(page, value);
-  await realClick(page, '.gs-submit');
-}
-
-/** Click the leading magnifier icon button without changing the input draft. */
-export async function clickSearchButton(page) {
-  await realClick(page, '.gs-submit');
-}
-
-/** Click the visible right-side 搜索 text button without changing the input draft. */
+/** Click the visible 搜索 text button without changing the input draft. */
 export async function clickSearchTextButton(page) {
   await realClick(page, '.gs-submit-text');
 }

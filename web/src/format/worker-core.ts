@@ -4,10 +4,9 @@
  * plugins such as Java so one adapter can be upgraded without touching others.
  *
  * The lexical `family` arrives with the request (never inferred from the
- * parser). Every candidate goes through the shared content-preservation gate;
- * the first passing candidate is returned. Failure is structured: `parse` when
- * Prettier produced nothing, `content` when candidates were produced but all
- * rewritten content. There is no conservative fallback.
+ * parser). The first candidate that Prettier formats successfully is returned;
+ * failure is structured (`parse` when Prettier produced nothing). There is no
+ * runtime content gate and no generic/conservative fallback.
  */
 import * as prettier from 'prettier/standalone';
 import * as pluginBabel from 'prettier/plugins/babel';
@@ -22,7 +21,6 @@ import * as pluginSvelte from 'prettier-plugin-svelte/browser';
 import * as pluginXml from '@prettier/plugin-xml';
 import * as pluginIni from 'prettier-plugin-ini';
 import * as pluginProperties from 'prettier-plugin-properties';
-import { preservesContent } from './content';
 import { isFormatFamily, type FormatFamily } from './families';
 import { prettierOptionCandidates } from './prettier-options';
 import { FormatWorkerError, runFormatWorker } from './worker-runtime';
@@ -70,15 +68,9 @@ async function prettierCandidate(
 runFormatWorker(async (code, family, parser) => {
   if (!isFormatFamily(family)) throw new FormatWorkerError('unsupported');
   const typedFamily: FormatFamily = family;
-  let produced = false;
   for (const options of prettierOptionCandidates(code, typedFamily, parser)) {
     const candidate = await prettierCandidate(code, parser, options);
-    if (candidate == null) continue;
-    produced = true;
-    if (preservesContent(code, candidate, typedFamily)) return candidate;
+    if (candidate != null) return candidate;
   }
-  // Prettier parse failure (syntax error, ...) keeps the existing failure copy;
-  // only candidates that were produced but all rejected are a content failure.
-  if (!produced) throw new FormatWorkerError('parse');
-  throw new FormatWorkerError('content');
+  throw new FormatWorkerError('parse');
 });

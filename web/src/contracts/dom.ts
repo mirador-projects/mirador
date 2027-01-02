@@ -255,7 +255,6 @@ export const DATA_ATTRS = {
   noLoading: 'data-no-loading',
   gsTrigger: 'data-gs-trigger',
   gsOverlay: 'data-gs-overlay',
-  gsSearch: 'data-gs-search',
   gsSubmitText: 'data-gs-submit-text',
   gsScope: 'data-gs-scope',
   gsClose: 'data-gs-close',

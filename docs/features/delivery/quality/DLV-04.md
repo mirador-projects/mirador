@@ -19,7 +19,7 @@ integration: tests/integration/delivery/quality.mjs
 | Rust 测试 | `cargo test --locked --features test-support` | 新功能单元/契约测试 + 剩余纯工程单测；生产 `cargo build --release --locked` 不带该 feature |
 | 功能可追踪 | `node tests/check-feature-map.mjs` | 功能树、规范、夹具、单元、集成一一对应 |
 | 文档一致性 | `node tests/check-doc-consistency.mjs` | 全局入口文档的计数/版本/契约示例/命令引用与遗留措辞；事实来自 feature-map、`web/src/contracts/*.json` 与实际脚本/文件；不依赖 Repowise |
-| 源码契约 | `node tests/check-source-contracts.mjs` | 跨层真实常量、回退/资源嵌入/安全不变量与固定文案；当前 65 项检查；跨平台（Node `fs`/`path`），逐项 PASS/FAIL |
+| 源码契约 | `node tests/check-source-contracts.mjs` | 跨层真实常量、回退/资源嵌入/安全不变量与固定文案；当前 66 项检查；跨平台（Node `fs`/`path`），逐项 PASS/FAIL |
 | 架构规则 | `node tests/check-architecture.mjs` | 确定性分层/依赖/兄弟环/禁止反向边/glob/重导出/AppState 访问、TS 分层/严格零环/入口可达/CSS 所有权与共享契约词汇；零违规、无基线/无例外/无警告放行；跨平台 |
 | 文档链接 | `node tests/check-doc-links.mjs` | 内部 Markdown 链接可解析 |
 | 文档引用漂移 | `node tests/check-doc-drift.mjs` | 调用 Repowise `doc-drift --check`（直接读工作树，无需索引或模型）；只检查可解析的路径/链接/锚点/命令且置信度 ≥0.70，不查符号与散文；漂移失败；缺失 Repowise 显式失败并提示安装 |

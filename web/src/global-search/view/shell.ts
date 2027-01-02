@@ -29,13 +29,6 @@ export function createSearchShell(): SearchShell {
   dialog.appendChild(head);
 
   const field = el('div', 'gs-field');
-  const searchButton = el('button', 'gs-submit');
-  searchButton.type = 'button';
-  searchButton.setAttribute('aria-label', SEARCH_COPY.title);
-  searchButton.setAttribute('title', SEARCH_COPY.title);
-  searchButton.setAttribute(DATA_ATTRS.gsSearch, '');
-  searchButton.appendChild(icon('search'));
-  field.appendChild(searchButton);
   const input = el('input', 'gs-input');
   input.id = 'gs-input';
   input.type = 'search';
@@ -84,7 +77,7 @@ export function createSearchShell(): SearchShell {
   foot.hidden = true;
   dialog.appendChild(foot);
   overlay.appendChild(dialog);
-  const shell: SearchShell = { overlay, dialog, input, tabs, scopeButtons, results, foot, searchButton, searchTextButton };
+  const shell: SearchShell = { overlay, dialog, input, tabs, scopeButtons, results, foot, searchTextButton };
   applyScope(shell, 'name');
   return shell;
 }
@@ -105,9 +98,6 @@ export function applyScope(shell: SearchShell, scope: SearchScope): void {
 }
 
 function resetState(shell: SearchShell, kind: string): { body: HTMLDivElement; state: HTMLDivElement } {
-  // A streaming/loading state may carry a temporary min-height to keep the panel
-  // steady; every settled state (empty/no-results/failure) drops it again.
-  shell.results.style.minHeight = '';
   shell.results.replaceChildren();
   shell.results.removeAttribute('aria-busy');
   shell.results.setAttribute(DATA_ATTRS.state, kind);

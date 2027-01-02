@@ -36,7 +36,7 @@ import {
 } from './_support.mjs';
 import { runLargeFormatScenario } from './_format-06-large.mjs';
 import { runStalledWorkerCancelScenario, runSystemFormatCancelScenario } from './_format-cancel.mjs';
-import { assertContentFamilyMatrix, assertContentGateMatrix, assertFormatPolicyMatrix } from './_format-09-pure.mjs';
+import { assertFormatFamilyMatrix, assertPrettierOptionMatrix } from './_format-09-pure.mjs';
 import { runPlg09ServerScenarios } from './_format-09-servers.mjs';
 
 const NAV = {
@@ -169,6 +169,11 @@ export const features = [
       await writeManifest(plugins, 'xhtmlfmt.toml', {
         id: 'xhtmlfmt', name: 'XHTML Manifest', extensions: ['xhtml'], command: 'bin/xhtmlfmt',
       });
+      await writeExecutable(join(plugins, 'bin', 'markdownfmt'), `#!/bin/sh
+printf 'MARKDOWNFMT:'; /bin/cat`);
+      await writeManifest(plugins, 'markdownfmt.toml', {
+        id: 'markdownfmt', name: 'Markdown Manifest', extensions: ['md'], command: 'bin/markdownfmt',
+      });
       await writeExecutable(join(plugins, 'bin', 'batfmt'), "#!/bin/sh\nprintf 'BATFMT:'; /bin/cat");
       await writeManifest(plugins, 'batfmt.toml', {
         id: 'batfmt', name: 'Unknown Family Manifest', extensions: ['bat'], command: 'bin/batfmt',
@@ -183,36 +188,37 @@ export const features = [
         t.eq('json primary provider is PATH biome', attrs?.provider, 'system-biome-json');
         t.eq('json primary engine is system', attrs?.engine, 'system');
         t.eq('json page exposes the json format family', attrs?.family, 'json');
-        t.eq('json candidate chain is system > prettier > manifest', candidates(json.text), ['system-biome-json', 'prettier-json', 'plugin-jsonfmt']);
+        t.eq('json candidate chain is system > manifest > prettier', candidates(json.text), ['system-biome-json', 'plugin-jsonfmt', 'prettier-json']);
         const first = attrs.candidates[0];
         t.eq('system candidate carries system worker/language/family', [first.engine, first.worker, first.language, first.family, first.filename], ['system', 'system', 'json', 'json', 'data.json']);
         const second = attrs.candidates[1];
-        t.eq('prettier candidate carries core worker, parser and family', [second.engine, second.worker, second.language, second.family], ['prettier', 'core', 'json', 'json']);
-        t.eq('manifest candidate carries system worker and json family', [attrs.candidates[2].engine, attrs.candidates[2].worker, attrs.candidates[2].family], ['system', 'system', 'json']);
+        t.eq('manifest candidate carries system worker and json family', [second.engine, second.worker, second.language, second.family], ['system', 'system', 'json', 'json']);
+        const third = attrs.candidates[2];
+        t.eq('prettier candidate carries core worker, parser and family', [third.engine, third.worker, third.language, third.family], ['prettier', 'core', 'json', 'json']);
 
         const json5 = await fetchText(`${server.url}/data.json5`);
         const json5Attrs = sourceFormatAttrs(json5.text);
-        t.eq('json5 has no system provider', json5Attrs?.provider, 'prettier-json5');
+        t.eq('json5 primary is the external manifest', json5Attrs?.provider, 'plugin-jsonfmt');
         t.eq('json5 exposes its own family on the page and every candidate', [json5Attrs?.family, ...json5Attrs.candidates.map((item) => item.family)], ['json5', 'json5', 'json5']);
-        t.eq('json5 multi-extension manifest follows prettier', candidates(json5.text), ['prettier-json5', 'plugin-jsonfmt']);
+        t.eq('json5 multi-extension manifest precedes prettier', candidates(json5.text), ['plugin-jsonfmt', 'prettier-json5']);
 
         const java = await fetchText(`${server.url}/Sample.java`);
         const javaAttrs = sourceFormatAttrs(java.text);
         t.eq('java primary provider is clang-format', javaAttrs?.provider, 'system-clang-format');
-        t.eq('java family is shared by clang, prettier and manifest candidates', [javaAttrs?.family, ...javaAttrs.candidates.map((item) => item.family)], ['java', 'java', 'java', 'java']);
-        t.eq('java candidate chain is clang > prettier-java > manifest', candidates(java.text), ['system-clang-format', 'prettier-java', 'plugin-javafmt']);
+        t.eq('java family is shared by clang, manifest and prettier candidates', [javaAttrs?.family, ...javaAttrs.candidates.map((item) => item.family)], ['java', 'java', 'java', 'java']);
+        t.eq('java candidate chain is clang > manifest > prettier', candidates(java.text), ['system-clang-format', 'plugin-javafmt', 'prettier-java']);
 
         const xhtml = await fetchText(`${server.url}/page.xhtml?raw=1`);
         const xhtmlAttrs = sourceFormatAttrs(xhtml.text);
-        t.eq('xhtml primary is prettier html', xhtmlAttrs?.provider, 'prettier-html');
-        t.eq('xhtml family maps both prettier html and manifest to html', [xhtmlAttrs?.family, ...xhtmlAttrs.candidates.map((item) => item.family)], ['html', 'html', 'html']);
-        t.eq('xhtml chain is prettier > manifest', candidates(xhtml.text), ['prettier-html', 'plugin-xhtmlfmt']);
+        t.eq('xhtml primary is the external manifest', xhtmlAttrs?.provider, 'plugin-xhtmlfmt');
+        t.eq('xhtml family maps both manifest and prettier html', [xhtmlAttrs?.family, ...xhtmlAttrs.candidates.map((item) => item.family)], ['html', 'html', 'html']);
+        t.eq('xhtml chain is manifest > prettier', candidates(xhtml.text), ['plugin-xhtmlfmt', 'prettier-html']);
 
         const markdown = await fetchText(`${server.url}/notes.md?raw=1`);
         const markdownAttrs = sourceFormatAttrs(markdown.text);
         t.eq('markdown primary provider is PATH biome', markdownAttrs?.provider, 'system-biome');
-        t.eq('markdown family covers system and prettier candidates', [markdownAttrs?.family, ...markdownAttrs.candidates.map((item) => item.family)], ['markdown', 'markdown', 'markdown']);
-        t.eq('markdown chain is system > prettier', candidates(markdown.text), ['system-biome', 'prettier-markdown']);
+        t.eq('markdown family covers system, manifest and prettier candidates', [markdownAttrs?.family, ...markdownAttrs.candidates.map((item) => item.family)], ['markdown', 'markdown', 'markdown', 'markdown']);
+        t.eq('markdown chain is system > manifest > prettier', candidates(markdown.text), ['system-biome', 'plugin-markdownfmt', 'prettier-markdown']);
 
         const plain = await fetchText(`${server.url}/plain.txt`);
         const plainAttrs = sourceFormatAttrs(plain.text);
@@ -230,6 +236,25 @@ export const features = [
         const manifest = await postFormat(server, { provider: 'plugin-jsonfmt', filename: 'data.json5', content: '{}' });
         t.eq('manifest provider executes', manifest.text, 'JSONFMT:{}');
       });
+
+      // No external provider: built-in Prettier is the only candidate.
+      const builtinOnlyConfig = join(tmp, 'config-builtin');
+      await makeDir(builtinOnlyConfig);
+      await withServer(
+        { root, configDir: builtinOnlyConfig, env: { PATH: join(tmp, 'empty') }, unitName: 'plg05builtin', noSettings: true },
+        async (server) => {
+          for (const [path, expected] of [
+            ['/data.json', ['prettier-json']],
+            ['/data.json5', ['prettier-json5']],
+            ['/Sample.java', ['prettier-java']],
+            ['/page.xhtml?raw=1', ['prettier-html']],
+            ['/notes.md?raw=1', ['prettier-markdown']],
+          ]) {
+            const page = await fetchText(`${server.url}${path}`);
+            t.eq(`${path} has only the built-in prettier candidate without external providers`, candidates(page.text), expected);
+          }
+        },
+      );
 
       await writeUnitSettings(configDir, 'plg05off', [
         ['format-prettier', false],
@@ -258,7 +283,30 @@ export const features = [
           t.eq('xhtml manifest family comes from the extension map', [xhtmlOff?.family, xhtmlOff?.candidates[0]?.family], ['html', 'html']);
           const markdown = await fetchText(`${server.url}/notes.md?raw=1`);
           t.eq('markdown disabled prettier leaves system tool', sourceFormatAttrs(markdown.text)?.provider, 'system-biome');
-          t.eq('markdown chain loses prettier candidate', candidates(markdown.text), ['system-biome']);
+          t.eq('markdown chain loses prettier candidate but keeps manifest', candidates(markdown.text), ['system-biome', 'plugin-markdownfmt']);
+        },
+      );
+
+      // Disabling both the external manifest and Prettier removes the entry.
+      await writeUnitSettings(configDir, 'plg05none', [
+        ['format-prettier', false],
+        ['format-prettier-java', false],
+        ['"plugin.jsonfmt"', false],
+        ['"plugin.xhtmlfmt"', false],
+      ]);
+      await withServer(
+        { root, configDir, env, unitName: 'plg05none', noSettings: true },
+        async (server) => {
+          const json5 = await fetchText(`${server.url}/data.json5`);
+          const json5Attrs = sourceFormatAttrs(json5.text);
+          t.eq('json5 has no provider when both manifest and prettier are disabled', [json5Attrs?.provider ?? null, json5Attrs?.family ?? null, json5Attrs?.candidates ?? []], [null, null, []]);
+          t.excludes('json5 has no format button when both manifest and prettier are disabled', json5.text, 'id="format-toggle"');
+          const xhtml = await fetchText(`${server.url}/page.xhtml?raw=1`);
+          const xhtmlAttrs = sourceFormatAttrs(xhtml.text);
+          t.eq('xhtml has no provider when both manifest and prettier are disabled', [xhtmlAttrs?.provider ?? null, xhtmlAttrs?.family ?? null, xhtmlAttrs?.candidates ?? []], [null, null, []]);
+          t.excludes('xhtml has no format button when both manifest and prettier are disabled', xhtml.text, 'id="format-toggle"');
+          const json = await fetchText(`${server.url}/data.json`);
+          t.eq('json still exposes the PATH system tool when manifest and prettier are disabled', candidates(json.text), ['system-biome-json']);
         },
       );
 
@@ -389,6 +437,19 @@ esac`,
           t.eq('cached toggle issues no new request', (await formatFetchLog(page)).length, 1);
           await clickFormat(page);
           await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
+
+          // One-shot search range targets survive a format toggle inside the 2.4s
+          // highlight window and clear afterwards (hash already stripped).
+          await page.evaluate(`location.hash = '#L2C5-9'`);
+          await page.waitFor(`document.querySelectorAll('.source-target-match').length === 1 && location.hash === ''`, 4000);
+          await clickFormat(page);
+          t.eq('formatted view inherits the one-shot range highlight inside its 2.4s window', await waitFormatted(page), true);
+          const formattedRange = await page.evaluate(`(() => ({ hash: location.hash, bands: document.querySelectorAll('.source-format-view .source-target-line').length, matches: document.querySelectorAll('.source-format-view .source-target-match').length }))()`);
+          t.eq('the formatted view draws the range band and match with the hash already stripped', [formattedRange.hash, formattedRange.bands, formattedRange.matches], ['', 1, 1]);
+          await clickFormat(page);
+          await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
+          t.eq('the one-shot range highlight clears after 2.4s once the original view is back', await page.waitFor(`document.querySelectorAll('.source-target-line, .source-target-match').length === 0`, 5000), true);
+
           await page.evaluate("document.getElementById('find-open').click()");
 
           // Slow formatter: delayed overlay, busy button, no duplicate request.
@@ -469,8 +530,9 @@ esac`,
           await page.evaluate("document.querySelector('[data-format-failure=\"keep\"]').click()");
           await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
 
-          // Python indentation-sensitive gate: a preserving formatter succeeds;
-          // a formatter that dedents the file is rejected with the content copy.
+          // Python: no indentation-sensitive content gate. A formatter that
+          // preserves indentation succeeds; one that dedents the file is
+          // adopted directly as the formatter output, and the original stays.
           await page.goto(`${server.url}/demo.py`);
           await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
           const pythonAttrs = sourceFormatAttrs(await page.html());
@@ -478,35 +540,33 @@ esac`,
           await clickFormat(page);
           t.eq('python formatting that preserves indentation succeeds', await waitFormatted(page, 6000), true);
           // PLG-06: the formatted view drops the formatter's single trailing newline
-          // (the same rule as HEAD's buildFormattedView and the spec) so the line
-          // count and anchors do not gain an extra empty line.
+          // so the line count and anchors do not gain an extra empty line.
           t.eq('python formatted output keeps the original indentation', await page.evaluate("document.querySelector('.source-format-view code')?.textContent || ''"), 'def f():\n    x = 1\n    return x');
           t.eq('python success opens no failure dialog', await page.evaluate("document.getElementById('format-failure-dialog') === null"), true);
 
           await page.goto(`${server.url}/dedent.py`);
           await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
+          const dedentAttrs = sourceFormatAttrs(await page.html());
+          t.eq('dedent page exposes system-ruff with python family', [dedentAttrs?.provider, dedentAttrs?.family, dedentAttrs?.candidates[0]?.family], ['system-ruff', 'python', 'python']);
           await clickFormat(page);
-          t.eq('dedenting formatter opens the content-failure dialog', await page.waitFor("document.getElementById('format-failure-dialog')?.open === true", 6000), true);
-          const pythonFailure = await page.evaluate(`(() => {
-            const dialog = document.getElementById('format-failure-dialog');
+          t.eq('dedenting formatter output is adopted', await waitFormatted(page, 6000), true);
+          const dedentInfo = await page.evaluate(`(() => {
+            const view = document.querySelector('.source-format-view');
             const original = document.querySelector('.source-wrap:not(.source-format-view)');
             return {
-              desc: dialog?.querySelector('#format-failure-desc')?.textContent || '',
-              buttons: Array.from(dialog?.querySelectorAll('.format-failure-actions button') || []).map((entry) => [entry.dataset.formatFailure, entry.textContent]),
-              focused: document.activeElement?.dataset?.formatFailure || '',
-              conservative: !!dialog?.querySelector('[data-format-failure="conservative"]'),
-              view: !!document.querySelector('.source-format-view'),
-              originalVisible: original?.hidden === false,
+              text: view?.querySelector('code')?.textContent || '',
+              originalHidden: original?.hidden === true,
               originalText: original?.querySelector('.source .code code')?.textContent || '',
               formatted: document.body.dataset.sourceFormatted || '',
+              dialog: document.getElementById('format-failure-dialog') === null,
             };
           })()`);
-          t.eq('python dedent failure uses the content-failure copy', pythonFailure.desc, '格式化结果会改写文件内容，已保留原文。');
-          t.eq('python dedent failure offers only 确定 and focuses it', [pythonFailure.buttons, pythonFailure.focused, pythonFailure.conservative], [[['keep', '确定']], 'keep', false]);
-          t.eq('python dedent failure keeps the original visible', [pythonFailure.view, pythonFailure.originalVisible, pythonFailure.formatted], [false, true, '']);
-          t.eq('python dedent failure leaves the indented source untouched', stripSpace(pythonFailure.originalText), stripSpace('def f():\n    if True:\n        return 1\n    return 2\n'));
-          await page.evaluate(`document.querySelector('[data-format-failure="keep"]').click()`);
-          t.eq('python dedent failure closes to the original', await page.waitFor("document.getElementById('format-failure-dialog') === null && document.querySelector('.source-wrap:not(.source-format-view)')?.hidden === false && !!document.querySelector('.source-format-view') === false", 3000), true);
+          t.eq('python dedent output is shown without a content failure', [dedentInfo.dialog, dedentInfo.text], [true, 'def f():\nif True:\nreturn 1\nreturn 2']);
+          t.eq('python dedent formatted view hides the original', [dedentInfo.originalHidden, dedentInfo.formatted], [true, '1']);
+          t.eq('python dedent keeps the original source intact', stripSpace(dedentInfo.originalText), stripSpace('def f():\n    if True:\n        return 1\n    return 2\n'));
+          t.eq('python dedent never shows the removed content-failure copy', await page.evaluate("!document.body.innerText.includes('改写文件内容')"), true);
+          await clickFormat(page);
+          t.eq('python dedent toggling back restores the original indentation', await page.waitFor("document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap:not(.source-format-view)')?.hidden === false", 3000), true);
         }, { width: 1440, height: 900 });
       });
 
@@ -801,7 +861,7 @@ printf 'FALLBACK:'
           t.eq('java formatting does not load the core worker', javaWorkers.some((worker) => worker.url.includes('formatworker-core.js')), false);
           t.eq('java formatting does not hit /_format', (await formatFetchLog(page)).length, 0);
 
-          // Language coverage: real browser Prettier output and content gate.
+          // Language coverage: real browser Prettier output for layout-only samples.
           const languages = [
             ['/format/page.xhtml?raw=1', 'prettier-html', 'html', 'core', 'page.xhtml', 'xmlns="http://www.w3.org/1999/xhtml"', 'html'],
             ['/format/notes.md?raw=1', 'prettier-markdown', 'markdown', 'core', 'notes.md', '# Format Markdown', 'markdown'],
@@ -830,39 +890,27 @@ printf 'FALLBACK:'
             t.includes(`${file} uses core worker`, (await workerLog(page))[0]?.url || '', 'formatworker-core.js');
           }
 
-          // Real content-gate rejection: Prettier rewrites the colon separator,
-          // so the candidate is rejected and the page keeps the original with a
-          // content failure (no conservative layout fallback).
+          // Dot-properties separator normalization is adopted directly: the
+          // content gate is gone, so Prettier's colon → equals rewrite is shown
+          // in the formatted view while the original keeps its colon bytes.
           await page.goto(`${server.url}/format/app.env`);
           await page.waitFor("document.getElementById('format-toggle') !== null", 4000);
           const envAttrs = sourceFormatAttrs(await page.html());
           t.eq('dot-properties uses the properties family', [envAttrs?.provider, envAttrs?.language, envAttrs?.family, envAttrs?.candidates[0]?.family], ['prettier-dot-properties', 'dot-properties', 'properties', 'properties']);
           await installFetchLog(page);
           await clickFormat(page);
-          t.eq('dot-properties content-changing rewrite opens the failure dialog', await page.waitFor("document.getElementById('format-failure-dialog')?.open === true", 9000), true);
-          const envFailure = await page.evaluate(`(() => {
-            const dialog = document.getElementById('format-failure-dialog');
-            const original = document.querySelector('.source-wrap:not(.source-format-view)');
-            return {
-              desc: dialog?.querySelector('#format-failure-desc')?.textContent || '',
-              buttons: Array.from(dialog?.querySelectorAll('.format-failure-actions button') || []).map((entry) => [entry.dataset.formatFailure, entry.textContent]),
-              focused: document.activeElement?.dataset?.formatFailure || '',
-              conservative: !!dialog?.querySelector('[data-format-failure="conservative"]'),
-              view: !!document.querySelector('.source-format-view'),
-              originalVisible: original?.hidden === false,
-              originalText: original?.querySelector('.source .code code')?.textContent || '',
-              formatted: document.body.dataset.sourceFormatted || '',
-            };
-          })()`);
-          t.eq('dot-properties rewrite uses the content-failure copy', envFailure.desc, '格式化结果会改写文件内容，已保留原文。');
-          t.eq('dot-properties failure offers only 确定 and focuses it', [envFailure.buttons, envFailure.focused, envFailure.conservative], [[['keep', '确定']], 'keep', false]);
-          t.eq('dot-properties failure keeps the original visible', [envFailure.view, envFailure.originalVisible, envFailure.formatted], [false, true, '']);
-          t.includes('dot-properties original keeps colon separator', envFailure.originalText, 'APP_PORT: 8000');
-          t.excludes('dot-properties failure never shows the prettier colon rewrite', envFailure.originalText, 'APP_PORT = 8000');
-          t.eq('dot-properties original bytes are kept', stripSpace(envFailure.originalText), stripSpace(await readSource('app.env')));
-          t.eq('dot-properties failure never calls the server endpoint', (await formatFetchLog(page)).length, 0);
-          await page.evaluate(`document.querySelector('[data-format-failure="keep"]').click()`);
-          await page.waitFor("document.getElementById('format-failure-dialog') === null", 3000);
+          t.eq('dot-properties colon rewrite formats successfully', await waitFormatted(page, 9000), true);
+          const envFormatted = await formattedText(page);
+          t.includes('dot-properties formatted output uses the equals separator', envFormatted, 'APP_PORT = 8000');
+          t.excludes('dot-properties formatted output no longer uses the colon separator', envFormatted, 'APP_PORT: 8000');
+          t.eq('dot-properties formatting opens no failure dialog', await page.evaluate("document.getElementById('format-failure-dialog') === null"), true);
+          t.eq('dot-properties formatting never shows the removed content-failure copy', await page.evaluate("!document.body.innerText.includes('改写文件内容')"), true);
+          t.eq('dot-properties formatting never calls the server endpoint', (await formatFetchLog(page)).length, 0);
+          await clickFormat(page);
+          await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
+          const envOriginal = await page.evaluate("document.querySelector('.source-wrap:not(.source-format-view) .source .code code')?.textContent || ''");
+          t.includes('dot-properties original keeps the colon separator', envOriginal, 'APP_PORT: 8000');
+          t.eq('dot-properties original bytes are kept', stripSpace(envOriginal), stripSpace(await readSource('app.env')));
 
           // No built-in provider: silent pages.
           for (const name of ['deploy.sh', 'legacy.dtd', 'script.bat', 'plain.txt']) {
@@ -935,15 +983,14 @@ printf 'FALLBACK:'
   },
   {
     id: 'PLG-09',
-    title: '内容保持门、无兜底失败与恢复',
+    title: '格式化器选择、回退与失败恢复',
     browser: true,
     async run(t, ctx) {
       const tmp = await makeDir(join(ctx.fixtureTempDir, 'plg09-work'));
       const root = ctx.fixtureRoot;
       const pure = await loadFormatPure(tmp);
-      assertContentFamilyMatrix(t, pure);
-      assertContentGateMatrix(t, pure);
-      assertFormatPolicyMatrix(t, pure);
+      assertFormatFamilyMatrix(t, pure);
+      assertPrettierOptionMatrix(t, pure);
       await runPlg09ServerScenarios(t, ctx, { tmp, root });
     },
   },

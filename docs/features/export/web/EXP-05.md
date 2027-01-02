@@ -27,7 +27,7 @@ integration: tests/integration/export/web.mjs
 
 ### 客户端
 
-点击「离线包」后关闭导出菜单、全部导出按钮禁用，居中全屏导出遮罩显示不确定进度：消息「正在导出…」、详情「生成离线包」、场景 export、`aria-valuenow` 省略、`aria-valuetext="生成离线包"`、右侧「取消」按钮（不默认聚焦）。先 `fetch` prepare URL（带当前 theme/palette、导出 abort 信号；`runOfflineExport` 已删除 open-token 读取与 `prepare.searchParams.set('open', …)`），成功且 `size > 1 GiB` 时弹原生确认「离线包约 X.X GB，是否继续导出？」；取消则不下载并恢复按钮，继续则用 `<a download>` 指向 `?__mirador=offline&token=…` 下载 ZIP。遮罩「取消」/Esc 会 abort 在途 prepare 请求、关闭遮罩、恢复按钮，不下载、不弹错误 toast，可立即重试；连接断开还会让服务端阻塞构建在安全点停止并清理临时 ZIP。完成后 `flashDone` 按钮（500ms），失败（HTTP 错误/无 token/网络）显示 toast：优先使用响应 JSON 的 `error`，否则「导出离线包失败，请重试」。过程中按钮禁用，结束恢复。
+点击「离线包」后关闭导出菜单、全部导出按钮禁用，居中全屏导出遮罩显示不确定进度：消息「正在导出…」、详情「生成离线包」、场景 export、`aria-valuenow` 省略、`aria-valuetext="生成离线包"`、右侧「取消」按钮（不默认聚焦）。离线包进度仍是一次不确定进度更新（`run.update(0, '生成离线包', { indeterminate: true })`），不产生单文件导出的资源路径长 detail；detail 固定为「生成离线包」，不随页面长路径图片/内联 data URI 变化，也不出现 `…` 截断（仍共用 `.loading-detail` 单行省略样式与单行固定高度卡片）。先 `fetch` prepare URL（带当前 theme/palette、导出 abort 信号；`runOfflineExport` 已删除 open-token 读取与 `prepare.searchParams.set('open', …)`），成功且 `size > 1 GiB` 时弹原生确认「离线包约 X.X GB，是否继续导出？」；取消则不下载并恢复按钮，继续则用 `<a download>` 指向 `?__mirador=offline&token=…` 下载 ZIP。遮罩「取消」/Esc 会 abort 在途 prepare 请求、关闭遮罩、恢复按钮，不下载、不弹错误 toast，可立即重试；连接断开还会让服务端阻塞构建在安全点停止并清理临时 ZIP。完成后 `flashDone` 按钮（500ms），失败（HTTP 错误/无 token/网络）显示 toast：优先使用响应 JSON 的 `error`，否则「导出离线包失败，请重试」。过程中按钮禁用，结束恢复。
 
 ## 分支矩阵
 
@@ -51,6 +51,7 @@ integration: tests/integration/export/web.mjs
 | 共享池/数量 | 9 次 offline prepare；再 mint 文件夹 zip | 第 1 个被淘汰、第 9 个有效；文件夹 token 继续淘汰最旧 offline；文件夹 token 可下载 | 单元 + 集成 |
 | 总大小/TTL | 小限制 `folder_zip_max_bytes`、`--folder-zip-max-bytes 1` | 总量超限淘汰最旧；单包超限 413；跨层契约固定 `ZIP_TOKEN_TTL=600`、`MAX_ZIP_TOKENS=8` | 单元 + 集成 + 跨层契约脚本 |
 | 客户端进度/完成 | 真实 prepare 挂起 | 居中不确定动画（无底部 dock、不默认聚焦取消按钮）、按钮禁用、菜单关闭；释放后 anchor 带 token 下载 `doc.zip`，遮罩移除、done 锁与恢复 | 集成 |
+| 离线长内容进度 | 临时生成含长路径图片的 `progress-offline-long.md`，挂起 prepare | 仍是不确定进度（`aria-valuenow` 缺失、`aria-valuetext="生成离线包"`）与固定 detail「生成离线包」，不出现长路径/数据 URI/`…`；间隔采样保持一致；释放后正常下载 `progress-offline-long.zip` 并移除遮罩 | 浏览器 |
 | 取消与重试 | 真实 prepare 挂起时点「取消」，再重试 | 遮罩移除、0 anchor 下载、无 toast、按钮恢复；重试出现居中遮罩并完成下载 | 集成 |
 | 服务端取消 | 大离线包 prepare 期间客户端 abort 连接 | 服务端阻塞构建停止（`--verbose` 记录「offline: 请求已取消（客户端断开）」）、临时 `mirador-offline-*` 删除、服务仍健康 | 集成 |
 | >1GiB 确认 | 拦截 prepare 返回 1073741825 字节 | 确认文案「离线包约 1.0 GB，是否继续导出？」；取消 0 下载；继续下载带 token/名称 | 集成 |
@@ -64,10 +65,10 @@ integration: tests/integration/export/web.mjs
 
 ## 验证映射
 
-- 夹具：[`tests/fixtures/export/web/EXP-05/README.md`](../../../../tests/fixtures/export/web/EXP-05/README.md)，含 `doc.md`（长网址表）、`simple.md`、`guide.md`、`nested/`、`sub/`（隐藏项与 `a#b&c.md`）、`page.html`+`assets/`、`collision.md`+`index.html`、`dir-conflict.md`+`pages/`、`encoding.md`+GBK `gbk.*`、小图片；`sample.zip` 由集成场景动态生成（含入口 Markdown、链接文档、HTML、CSS 与图片）。
+- 夹具：[`tests/fixtures/export/web/EXP-05/README.md`](../../../../tests/fixtures/export/web/EXP-05/README.md)，含 `doc.md`（长网址表）、`simple.md`、`guide.md`、`nested/`、`sub/`（隐藏项与 `a#b&c.md`）、`page.html`+`assets/`、`collision.md`+`index.html`、`dir-conflict.md`+`pages/`、`encoding.md`+GBK `gbk.*`、小图片；`sample.zip` 由集成场景动态生成（含入口 Markdown、链接文档、HTML、CSS 与图片）；离线长内容进度场景在临时 root 动态生成 `progress-offline-long.md` 与 `progress-long-assets/`（不写入仓库）。
 - 单元：`tests/unit_export.rs::web::exp_05_offline_package_tokens_security`，覆盖 `build_zip` 全部布局/改写/冲突/字体/编码/路径穿越、共享文档链接规则边界（尾斜杠、反斜杠、`.`/`..`、编码越根、query-only、外部 scheme）、离线页内联表格运行时与共享 CSS 规则、始终跟随根内链接文档与软链接、根外目标不读取、`files` 实际条目数（含多 CSS 与 CSS 冲突改名）、prepare 与 token 生命周期/入口门禁/共享池/总大小、格式化器全关仍可 prepare、归档入口（解压树为 root、嵌套最内层树、真实 root 隔离、非 Markdown 门禁）。
 - 跨层契约：[`tests/check-source-contracts.mjs`](../../../../tests/check-source-contracts.mjs) 固定 `src/http/state.rs` 的 `ZIP_TOKEN_TTL = 600s` 与 `MAX_ZIP_TOKENS = 8`；池满淘汰、单次使用、路径绑定、离线包共享池与总大小上限由 BRW-05 单元/集成行为覆盖（TTL 时长无法用行为等待覆盖）。
-- 集成：`tests/integration/export/web.mjs` 的 `EXP-05`（`_web-05.mjs`），真实二进制 HTTP、ZIP 读写、`files` 实际条目数、归档离线入口/资源/嵌套、浏览器进度/确认/错误、`file://` 离线运行与表格列宽布局；共享辅助 `tests/integration/_server-cancel.mjs` 另生成真实大离线包并在 prepare 期间中止连接，验证服务端阻塞构建停止、取消日志、临时 ZIP 清理与服务健康。
+- 集成：`tests/integration/export/web.mjs` 的 `EXP-05`（`_web-05.mjs`），真实二进制 HTTP、ZIP 读写、`files` 实际条目数、归档离线入口/资源/嵌套、浏览器进度/确认/错误、`file://` 离线运行与表格列宽布局；`_web-05.mjs` 另调用 `_web-progress.mjs::runOfflineProgressDetail` 验证长内容页面离线进度仍为不确定进度与固定 detail「生成离线包」；共享辅助 `tests/integration/_server-cancel.mjs` 另生成真实大离线包并在 prepare 期间中止连接，验证服务端阻塞构建停止、取消日志、临时 ZIP 清理与服务健康。
 - 实现入口：[`src/domain/offline/mod.rs`](../../../../src/domain/offline/mod.rs)（`build_zip`、`collect_package_sources`、`package_link_target`、`package_path_map`、`build_page_entries`、`offline_page_html`、`write_package_zip`）、[`src/domain/offline/html.rs`](../../../../src/domain/offline/html.rs)、[`src/domain/offline/rewrite.rs`](../../../../src/domain/offline/rewrite.rs)（`rewrite_url` 经共享 `path_policy::resolve_doc_link` 解析）、[`src/core/path_policy.rs`](../../../../src/core/path_policy.rs)（`resolve_doc_link`、`LinkRules::OFFLINE`）、[`src/http/export_route.rs`](../../../../src/http/export_route.rs)（`offline_package`/`offline_package_with_source`）、[`src/http/browse/archive_offline.rs`](../../../../src/http/browse/archive_offline.rs)（归档内 Markdown 的离线入口与解压树映射）、[`src/http/dirzip.rs`](../../../../src/http/dirzip.rs)（token 下载）、[`src/http/state.rs`](../../../../src/http/state.rs)（`ZipTokenPool`/`store_zip_token`）、[`web/src/islands/export/run.ts`](../../../../web/src/islands/export/run.ts)（`runOfflineExport`）、[`web/src/table-layout.ts`](../../../../web/src/table-layout.ts)、[`web/src/styles/tables.css`](../../../../web/src/styles/tables.css)。
 
 ## 行为边界
@@ -77,4 +78,5 @@ integration: tests/integration/export/web.mjs
 - `_mirador/offline.css` 保留完整 app.css 的色板与大部分样式（只重写 `@font-face`、追加 Markdown/Highlight/离线补充），不按主题/色板裁剪；主题/色板通过 html 属性选择，体积大于单文件导出。
 - TTL（600s）与池上限（8）由 `tests/check-source-contracts.mjs` 固定；10 分钟真实到期等待不在自动化范围（非目标），过期路径由单元 `retain(expires > now)` 覆盖。总大小默认 256MB 的精确池行为在单元用 `with_limits` 验证，集成用 `--folder-zip-max-bytes 1` 验证 413。
 - 客户端 >1GiB 确认通过拦截 prepare 响应触发，真实服务器不会在测试中生成 1GiB 包；提示按 `(size/1024^3).toFixed(1)` 显示，实测 1073741825 字节显示「1.0 GB」。
+- 离线包导出不使用单文件导出的资源级 detail（`等待图片`/`内嵌资源（i/n）：路径`/`收集链接文档` 等），prepare 期间 detail 始终为「生成离线包」；页面含长路径图片或内联 data URI 也不会改变离线进度文案、出现 `…` 或暴露 data URI。进度合并/截断与单行卡片规则见 EXP-02（离线包只复用遮罩与 `.loading-detail` 样式）。
 - 离线页复制按钮在 `file://` 下依赖 `execCommand` 回退（或安全上下文 Clipboard API）；自动化通过覆盖 `execCommand` 验证状态与动画，不验证系统剪贴板实际内容。

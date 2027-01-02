@@ -21,8 +21,6 @@ export function validateFormatFamilies(families) {
   if (!families || typeof families !== 'object' || families.schemaVersion !== 1) throw new UsageError('format-families.json schemaVersion must be 1');
   if (!Array.isArray(families.families) || families.families.length === 0 || families.families.some((f) => typeof f !== 'string')) throw new UsageError('format-families.json families must be a non-empty string array');
   if (new Set(families.families).size !== families.families.length) throw new UsageError('format-families.json families contains duplicates');
-  if (!Array.isArray(families.indentationSensitive)) throw new UsageError('format-families.json indentationSensitive must be an array');
-  for (const f of families.indentationSensitive) if (!families.families.includes(f)) throw new UsageError('format-families.json indentationSensitive contains unknown family: ' + f);
   return families;
 }
 

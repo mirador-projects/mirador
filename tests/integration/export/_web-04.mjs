@@ -20,6 +20,7 @@ import {
   exportLinks,
 } from './_web-helpers.mjs';
 import { loadExportPure, assertExportIssuesPure, assertExportLinksPure } from './_web-pure.mjs';
+import { runConfirmResumeProgress } from './_web-progress.mjs';
 
 async function mountExport(page, url) {
   await page.goto(url);
@@ -472,6 +473,7 @@ export async function run(t, ctx) {
     await recursionAndOfflinePage(t, ctx, server);
     await issuesDialogAndCopy(t, ctx, server);
     await failureAndCancelStates(t, ctx, server);
+    await runConfirmResumeProgress(t, ctx, server);
   });
   await limitsAndUnlimited(t, ctx);
 }

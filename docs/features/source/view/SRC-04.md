@@ -76,7 +76,7 @@ integration: tests/integration/source/view.mjs
 - **复制失败路径**：`copyText` 先尝试 `navigator.clipboard.writeText`，失败会回退 `document.execCommand('copy')`；因此只有两者都失败才进入 failed。测试在失败页把 `execCommand` 固定为返回 false，并替换剪贴板对象以稳定触发失败路径。
 - **复制状态时长**：copied/failed 状态固定 3000ms 后恢复 idle；toast 固定 2400ms。测试通过状态轮询与时间戳验证约 3s 窗口，不使用固定 sleep。
 - **行定位偏移**：普通行 `scrollIntoView({block:"center"})` 叠加 `scroll-margin-top:74px` 后实测中心偏移约 +40px；高行 `block:"start"` 实测顶部距卡片顶部约 74px。测试以“可见且在容差内”断言，不承诺像素精确居中。
-- **格式化视图**：`FormatController` 隐藏原 `.source-wrap` 并移除其 `id="L…"`，新视图重建锚点；大格式化视图构建时预生成全部行锚点（覆盖层与滚动由 `mountChunkedLineTarget` 处理，见 PLG-06）；minimap/find/行定位均按可见根重绑。`source-format-view` 自身不参与 `data-soft-wrap` 的软换行包装；本类只验证短行与联动，大视图锚点/长行格式化/内容保持规则属于 PLG。
+- **格式化视图**：`FormatController` 隐藏原 `.source-wrap` 并移除其 `id="L…"`，新视图重建锚点；大格式化视图构建时预生成全部行锚点（覆盖层与滚动由 `mountChunkedLineTarget` 处理，见 PLG-06）；minimap/find/行定位均按可见根重绑。`source-format-view` 自身不参与 `data-soft-wrap` 的软换行包装；本类只验证短行与联动，大视图锚点/长行格式化/格式化选项与失败恢复属于 PLG。
 - **桌面源码轨道归属**：普通源码 ≥901px 只有 minimap 创建的 `.card-scrollbar`（`scrollbar` 岛让位）；≤900px minimap 隐藏后由 `scrollbar` 岛创建自己的轨道，DOM 中可能同时存在两条但只有一条可见。`find-panel` 与 `.totop` 的内联 `right` 仅在 JS 运行期由 minimap/cardscroll 计算。
 - **源码页不挂 TOC**：源码页不挂 TOC 岛；标题 hash 的写入/历史/深链行为属于 UI-05 文档页范围。
 - **客户端内部实现不作为契约**：`minimap/view.ts`、`minimap/painter.ts` 的 private 方法签名（`tileAt`/`scrollToPointer`/`scrollToRail`/`refreshColors`）、`cardscroll.ts` 的内部字段与 `source.ts` 的行定位内部函数名/变量不再逐字断言；这些模块的可观察行为由 `SRC-04` 集成场景覆盖，真实常量与布局 CSS 由脚本固定。

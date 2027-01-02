@@ -88,7 +88,7 @@
 | **PLG-06** 源码页格式化入口与临时格式化 UI | [规范](plugins/format/PLG-06.md) | [夹具](../../tests/fixtures/plugins/format/PLG-06) | [单元](../../tests/unit_plugins.rs) | [集成](../../tests/integration/plugins/format.mjs) |
 | **PLG-07** /_format 契约、系统格式化与错误分类 | [规范](plugins/format/PLG-07.md) | [夹具](../../tests/fixtures/plugins/format/PLG-07) | [单元](../../tests/unit_plugins.rs) | [集成](../../tests/integration/plugins/format.mjs) |
 | **PLG-08** Prettier Worker、Java 与语言覆盖 | [规范](plugins/format/PLG-08.md) | [夹具](../../tests/fixtures/plugins/format/PLG-08) | [单元](../../tests/unit_plugins.rs) | [集成](../../tests/integration/plugins/format.mjs) |
-| **PLG-09** 内容保持门、无兜底失败与恢复 | [规范](plugins/format/PLG-09.md) | [夹具](../../tests/fixtures/plugins/format/PLG-09) | [单元](../../tests/unit_plugins.rs) | [集成](../../tests/integration/plugins/format.mjs) |
+| **PLG-09** 格式化器选择、回退与失败恢复 | [规范](plugins/format/PLG-09.md) | [夹具](../../tests/fixtures/plugins/format/PLG-09) | [单元](../../tests/unit_plugins.rs) | [集成](../../tests/integration/plugins/format.mjs) |
 | **PLG-10** 格式化输出、并发、超时与上传限制 | [规范](plugins/format/PLG-10.md) | [夹具](../../tests/fixtures/plugins/format/PLG-10) | [单元](../../tests/unit_plugins.rs) | [集成](../../tests/integration/plugins/format.mjs) |
 
 ## 安全、HTTP 与 HTML（`security`）

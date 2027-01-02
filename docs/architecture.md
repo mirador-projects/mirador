@@ -43,14 +43,14 @@
 - **路由与安全**：`src/composition/app.rs` 装配主 origin 路由；`src/http/routing.rs` 做入口/页面 API 与原生文档分派；`src/http/url.rs` 提供 `UrlSpace`/`RequestRoot`/`resolve_route`，请求入口一次性解码并解析目标（单根不解析根名，多根按首段根名挂载、`/` 为选择页、`/<name>` 301、未知根 404）；`src/http/security.rs` 固定 CSP、nonce、缓存与安全头（`script-src` 只信任 per-response nonce、`worker-src 'self'`、`connect-src 'self'`、`frame-src`/`object-src`/`base-uri` 收紧；SVG 直开/下载带独立 `sandbox` CSP；设置页额外 `frame-ancestors 'none'` 与 `X-Frame-Options: DENY`）；`src/http/tls.rs` 使用 rustls（ring），主监听与设置进程共用证书，明文请求在监听层 308 到 https。
 - **连接与并发**：`src/http/connections.rs` 承载自定义 accept、全局最大连接数与连接读超时；`src/http/admission_http.rs` 与 `src/core/admission.rs` 提供压缩包解压/搜索/打包与离线导出的独立并发上限、共用有界等待队列与忙时 `503 + Retry-After`；`src/domain/archive/flight.rs` 实现按压缩包键的单飞；`AppState.admission` 由启动装配注入。
 - **目录与导航**：`src/http/browse/`、`src/http/navigation.rs`、`src/http/nav.rs`、`src/http/dirzip.rs` 生成目录、导航树、行操作与文件夹打包；`web/src/islands/dirrows.ts`/`dirrows/**`、`web/src/islands/nav.tsx`/`nav/**` 负责客户端排序、导航树与懒加载。目录始终列出全部条目（不忽略隐藏/生成目录），不自动寻找 `index.html`，缺尾斜杠 301、文件带尾斜杠 404。
-- **全局搜索**：`src/http/search/mod.rs` 与 `query.rs`/`scan.rs`/`text.rs`/`snippet.rs` 承载唯一一条 `application/x-ndjson` 流（`GET /_search`，多根 `/<name>/_search`，仅 `__mirador=search` 且命中当前根时进入）；事件为 `hit`/`progress`（每 500 个普通文件）/`done`/`error`；`scope` 缺省 `name`，未知或 `all` 为 `400 invalid_scope`；无分页/游标/文件与时间预算/结果上限/查询长度等搜索侧限制，无自动停，只在自然扫完或客户端断开时结束；内容范围发**行级** `hit`（`kind:"line"`，完整物理行与 `locate`），`--max-preview` 超限行 `locate:false`。`src/http/ndjson.rs` 统一 NDJSON 响应头与流包装。前端在 `web/src/global-search/**`（`index.ts`、`stream.ts`、`saved.ts`、`session-types.ts`、`state.ts`、`trigger.ts`、`view.ts`、`view/**`），只由显式提交（Enter/左侧图标/右侧「搜索」/重试）发起，两个范围标签是独立结果页（数据快照 + 跨关闭保留）。
+- **全局搜索**：`src/http/search/mod.rs` 与 `query.rs`/`scan.rs`/`text.rs`/`snippet.rs` 承载唯一一条 `application/x-ndjson` 流（`GET /_search`，多根 `/<name>/_search`，仅 `__mirador=search` 且命中当前根时进入）；事件为 `hit`/`progress`（每 500 个普通文件）/`done`/`error`；`scope` 缺省 `name`，未知或 `all` 为 `400 invalid_scope`；无分页/游标/文件与时间预算/结果上限/查询长度等搜索侧限制，无自动停，只在自然扫完或客户端断开时结束；内容范围发**行级** `hit`（`kind:"line"`，完整物理行与 `locate`），`--max-preview` 超限行 `locate:false`。`src/http/ndjson.rs` 统一 NDJSON 响应头与流包装。前端在 `web/src/global-search/**`（`index.ts`、`stream.ts`、`saved.ts`、`session-types.ts`、`state.ts`、`trigger.ts`、`view.ts`、`view/**`）：只由显式提交（Enter/右侧「搜索」/重试）发起；一个共享输入草稿，输入/清空/切标签不改结果；名称、内容标签各自保存上一次结果页（数据快照，含流式中断页），切标签只切换显示该标签的页，不按搜索词过滤缓存页；关闭/重开保留两页并恢复最后停留标签。
 
 - **Markdown 与文档**：`src/domain/render.rs` 使用 comrak + 自定义 formatter；`src/core/path_policy.rs::resolve_doc_link`（`LinkRules::MARKDOWN`/`OFFLINE`）统一链接目标分类、两次解码、`.`/`..` 折叠与根相对判定；`src/http/document.rs` 负责文档页输出与 `data-sourcepos`/代码行锚点；`src/http/content.rs` 负责 Markdown 渲染流与文件/HTML 流式服务。
 - **源码与文本**：`src/http/source.rs` 生成行号/高亮类名、分块与轻量模式；`src/core/file_types.rs` 是标签、高亮语言、图标、文本判定与扩展分类的唯一登记表，`src/core/file_icons.rs` 保留 40 个内嵌 SVG 资产并委托登记表；`web/src/islands/source/**`、`web/src/islands/minimap/**`、`web/src/islands/source-highlight.ts`、`web/src/islands/filetools.ts` 提供懒高亮、Worker、软换行、行定位、查找、复制与 minimap。
 - **编码**：`src/core/encoding.rs` 顺序为 UTF-32 BOM 拒绝 → BOM → 无 BOM UTF-16 启发式 → UTF-8 校验 → chardetng；`src/http/content.rs::streaming_charset` 为预览/源码与子资源提供检测 charset；HTML/XHTML 顶层与下载不转码、不强制 charset。
 - **压缩包**：`src/domain/archive/`（`mod.rs`/`types.rs`/`error.rs`/`extract.rs`/`flight.rs`/`unlock.rs`）负责解压、缓存、单飞与解锁；`src/http/archive_access.rs`、`archive_walk.rs`、`archive_unlock.rs` 负责 HTTP 侧授权/遍历/解锁；每个嵌套层独立预算；相对且不越界软链接可物化浏览，绝对/越界链接与特殊条目跳过并计数，硬链接只指向归档根内已解压普通文件。
-- **媒体与导出**：媒体查看器是文档级全局服务（`web/src/islands/media.tsx` + `media/**`）；`src/domain/offline/`（`refs`/`plan`/`template`/`zip`/`html`/`rewrite`）构建离线包；`web/src/islands/export.ts` 是公开 facade，`export/**` 负责单文件 HTML、PNG、资源/字体内嵌、链接抓取、确认与导出编排；导出高亮跳过阈值与默认值统一来自 `web/src/contracts/export-rules.json`；递归只跟随 root/归档根内链接文档。
-- **插件与格式化**：`src/domain/plugin/` 提供 `host`/`config`/`discovery`/`format`/`format_env`/`identity`/`types`；`src/domain/plugins/` 只有核心能力记录与内置 Prettier 插件声明；`src/composition/plugins.rs` 组合核心能力、系统工具与外部 manifest；`src/http/format_route.rs` 承载 `/_format?__mirador=format` 的系统格式化与上传上限；`web/src/format.ts` 与 `web/src/format/**` 负责 Worker/服务端候选链、内容保持门、等价规则与尾逗号分析。所有内置页面功能编译进程序并始终启用，只有格式化器可关闭；格式化不写回磁盘。
+- **媒体与导出**：媒体查看器是文档级全局服务（`web/src/islands/media.tsx` + `media/**`）；`src/domain/offline/`（`refs`/`plan`/`template`/`zip`/`html`/`rewrite`）构建离线包；`web/src/islands/export.ts` 是公开 facade，`export/**` 负责单文件 HTML、PNG、资源/字体内嵌、链接抓取、确认与导出编排；导出高亮跳过阈值与默认值统一来自 `web/src/contracts/export-rules.json`；递归只跟随 root/归档根内链接文档；导出进度由单一报告器合并更新、截断过长说明文字，加载卡片以固定单行布局显示，确认继续沿用当前进度。
+- **插件与格式化**：`src/domain/plugin/` 提供 `host`/`config`/`discovery`/`format`/`format_env`/`identity`/`types`；`src/domain/plugins/` 只有核心能力记录与内置 Prettier 插件声明；`src/composition/plugins.rs` 组合核心能力、系统工具与外部 manifest；`src/http/format_route.rs` 承载 `/_format?__mirador=format` 的系统格式化与上传上限；`web/src/format.ts` 与 `web/src/format/**` 负责浏览器内 Prettier Worker、逐格式风格选项与服务端候选链；外部格式化器（系统工具/外部 manifest）优先，内置 Prettier 与逐格式实现兜底；无内容保持门、无通用格式化器。所有内置页面功能编译进程序并始终启用，只有格式化器可关闭；格式化不写回磁盘。
 - **设置页前端**：`web/src/islands/settings.ts` 挂载，`settings-*.ts` 拆分表单 wiring、字段元数据、校验、确认、会话锁、传输与根/路径选择器；`web/src/ui/*` 提供弹窗、浮层、提示、滚动轨、资源 URL 等共享 UI 原语。
 
 ## 前端分层与依赖规则
@@ -78,7 +78,7 @@
 | 事实 | 单一来源 | 消费方 |
 |---|---|---|
 | 导出默认值、高亮跳过阈值（256K 字符）、复制反馈（3000ms）、文档扩展与内部查询标记 | `web/src/contracts/export-rules.json` + `export-rules.ts` | Rust `src/core/export_rules.rs`、导出/源码/复制前端、`check-architecture.mjs` 与 `check-doc-consistency.mjs` |
-| 格式化语言家族 | `web/src/contracts/format-families.json` + `format-families.ts` | 前端格式化候选/内容保持门、Rust `src/core/format_family.rs` |
+| 格式化语言家族 | `web/src/contracts/format-families.json` + `format-families.ts` | 前端格式化候选与风格选项、Rust `src/core/format_family.rs` 的 family/provider 映射 |
 | 文件类型：标签、高亮语言、图标、文本判定、扩展分类 | `src/core/file_types.rs` | `src/http/source.rs`、`src/http/mime.rs`、`src/core/file_icons.rs`、`src/http/nav.rs`、`src/http/html_files.rs`、`src/http/media_files.rs` |
 | 链接目标分类与根相对判定 | `src/core/path_policy.rs::resolve_doc_link` | Markdown 渲染、离线包与导出 |
 | 根集合与根名规则 | `src/core/roots.rs` | CLI、设置页、已存 `[roots]` |
@@ -99,7 +99,7 @@
 - 目录始终列出全部条目，不自动寻找 `index.html`，不按 `SKIP_DIRS`/`.DS_Store` 隐藏；全局搜索范围与目录一致。
 - 全局搜索不设查询/文件/行数/片段限制、无分页/游标/预算/自动停；只在自然扫完或客户端断开时结束。
 - 内置页面功能（Markdown、源码、高亮、媒体、压缩包、HTML、导出、外观、导航、TOC、查找/复制、文件夹打包）始终启用，不是插件开关；只有格式化器可关闭。
-- 格式化不写回磁盘；无内容保持失败后的保守排版兜底，被拒或失败时保留原文。
+- 格式化不写回磁盘；不设内容保持门或通用/保守排版兜底；外部格式化器失败时回退内置实现（若有），全部失败才保留原文并提示。
 - 运行期页面零外部请求；Web 资产全部编译/嵌入。
 - 旧配置不兼容：顶层 `root` 启动失败并提示改为 `[roots]` 表，不提供自动迁移脚本。
 

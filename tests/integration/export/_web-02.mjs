@@ -1,6 +1,6 @@
 // EXP-02: PNG/PDF export, centered cancelable overlay, scaling degradation and print CSS.
 import { writeFile } from 'node:fs/promises';
-import { loadExportPure, assertExportRenderPure } from './_web-pure.mjs';
+import { loadExportPure, assertExportProgressPure, assertExportRenderPure } from './_web-pure.mjs';
 import { join } from 'node:path';
 import { withServer } from '../../support/harness.mjs';
 import {
@@ -13,6 +13,7 @@ import {
   startSingleExport,
   waitUntil,
 } from './_web-helpers.mjs';
+import { prepareProgressFixtures, runSingleFileProgressDetail } from './_web-progress.mjs';
 
 async function mountExport(page, url) {
   await page.goto(url);
@@ -113,7 +114,26 @@ async function pngStagesAndCenteredOverlay(t, page, server) {
   await page.setViewport(1440, 900);
   await mountExport(page, `${server.url}/doc.md`);
   await installDownloadCapture(page);
+  // The progress reporter coalesces intermediate paints (~80ms). Hold a real
+  // image request (anim.gif) so the 4%/等待图片 frame stays observable, and
+  // delay canvas.toBlob's callback so the 90%/编码图片 frame is painted before
+  // the export finishes.
+  let held = null;
+  await page.send('Network.enable');
+  await page.send('Network.setCacheDisabled', { cacheDisabled: true });
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*anim.gif*', requestStage: 'Request' }] });
+  page.cdp.on('Fetch.requestPaused', (params) => {
+    if (params.request.url.includes('/anim.gif') && !held) { held = params.requestId; return; }
+    page.send('Fetch.continueRequest', { requestId: params.requestId }).catch(() => {});
+  });
+  await page.evaluate(`(() => { const img = document.createElement('img'); img.id = 'stage-held-img'; img.src = '/anim.gif'; img.alt = 'held'; document.querySelector('.markdown-body').appendChild(img); })()`);
   await page.evaluate(`(() => {
+    window.__toBlobOriginal = HTMLCanvasElement.prototype.toBlob;
+    window.__toBlobCalls = 0;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+      window.__toBlobCalls += 1;
+      return window.__toBlobOriginal.call(this, (blob) => { window.setTimeout(() => callback(blob), 250); }, type, quality);
+    };
     window.__overlaySamples = [];
     const record = () => {
       const overlay = document.querySelector('.loading-overlay');
@@ -138,6 +158,17 @@ async function pngStagesAndCenteredOverlay(t, page, server) {
   })()`, 3000);
   t.eq('PNG export uses a centered full-screen overlay with a cancel button', centered, true);
   t.eq('PNG overlay opens without focusing the cancel button', await page.evaluate(`document.activeElement?.classList.contains('loading-cancel') !== true`), true);
+  const waiting = await page.waitFor(`(() => {
+    const overlay = document.querySelector('.loading-overlay');
+    const detail = overlay?.querySelector('.loading-detail')?.textContent || '';
+    const bar = overlay?.querySelector('.loading-progress');
+    return Boolean(detail.includes('等待图片：') && detail.includes('/anim.gif')
+      && bar && bar.getAttribute('aria-valuenow') === '4' && !bar.classList.contains('is-indeterminate'));
+  })()`, 5000);
+  t.eq('throttled PNG progress still exposes the held 等待图片 4% stage', waiting, true);
+  if (held) { await page.send('Fetch.continueRequest', { requestId: held }); held = null; }
+  await page.send('Fetch.disable').catch(() => {});
+  t.eq('released held image loads as a real image before rendering continues', await page.waitFor(`(() => { const img = document.getElementById('stage-held-img'); return Boolean(img && img.complete && img.naturalWidth > 0); })()`, 4000), true);
   await waitForDownload(page, 1, 12000);
   const samples = await page.evaluate(`(() => { window.__overlayObserver?.disconnect(); return window.__overlaySamples || []; })()`);
   const details = [...new Set(samples.map((sample) => sample.detail).filter(Boolean))];
@@ -145,13 +176,19 @@ async function pngStagesAndCenteredOverlay(t, page, server) {
   const monotonic = values.every((value, index) => index === 0 || value >= values[index - 1]);
   t.eq('PNG overlay walks through stages with monotonic progress and no bottom dock', [
     samples.every((sample) => sample.dock === ''),
-    details.includes('等待图片'),
+    details.some((detail) => detail.includes('等待图片')),
     details.includes('编码图片'),
     monotonic,
     values.includes(4),
     values.some((value) => value >= 50),
-  ], [true, true, true, true, true, true]);
+    samples.every((sample) => Array.from(sample.detail).length <= 72),
+  ], [true, true, true, true, true, true, true]);
   t.eq('PNG overlay is removed after completion', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+  await page.evaluate(`(() => {
+    if (window.__toBlobOriginal) { HTMLCanvasElement.prototype.toBlob = window.__toBlobOriginal; window.__toBlobOriginal = null; }
+    document.getElementById('stage-held-img')?.remove();
+  })()`);
+  await page.send('Network.setCacheDisabled', { cacheDisabled: false }).catch(() => {});
   await waitRecovery(page, '#export-png');
 }
 
@@ -449,8 +486,11 @@ async function printPdf(t, page, server) {
 }
 
 export async function run(t, ctx) {
-  assertExportRenderPure(t, await loadExportPure(ctx.fixtureTempDir));
+  const pure = await loadExportPure(ctx.fixtureTempDir);
+  assertExportRenderPure(t, pure);
+  assertExportProgressPure(t, pure);
   await writeLongDocs(ctx.fixtureRoot);
+  await prepareProgressFixtures(ctx);
   await withServer({ root: ctx.fixtureRoot, }, async (server) => {
     await ctx.withPage(async (page) => {
       await pngPaletteProbe(t, page, server);
@@ -464,5 +504,6 @@ export async function run(t, ctx) {
       await singleHtmlDoneLock(t, page, server);
       await printPdf(t, page, server);
     });
+    await runSingleFileProgressDetail(t, ctx, server);
   });
 }

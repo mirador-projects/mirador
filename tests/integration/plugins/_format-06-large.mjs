@@ -328,6 +328,16 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
         }))()`);
         t.eq('large formatted target lands in the 2700 chunk', [targetInfo.hash, targetInfo.target, targetInfo.overlayChunk, targetInfo.originalTargets], ['#L2700', 'L2700', '2501', 0]);
 
+        // One-shot search range targets on the large formatted view: the range hash is
+        // stripped, band + match land in the target chunk and clear after 2.4s.
+        await page.evaluate("location.hash = '#L2700C1-2'");
+        t.eq('large formatted view resolves a range hash once, strips it and paints band + match', await page.waitFor("location.hash === '' && document.querySelectorAll('.source-format-view .source-target-line').length === 1 && document.querySelectorAll('.source-format-view .source-target-match').length === 1", 4000), true);
+        const rangeInfo = await page.evaluate(`(() => ({ hash: location.hash, bands: document.querySelectorAll('.source-format-view .source-target-line').length, matches: document.querySelectorAll('.source-format-view .source-target-match').length, gutterTargets: document.querySelectorAll('.source-format-view .gutter a.target').length, overlayChunk: document.querySelector('.source-format-view .source-target-line')?.closest('.source-chunk')?.dataset.start || '' }))()`);
+        t.eq('large formatted range target lands in the 2700 chunk without a plain gutter target', [rangeInfo.hash, rangeInfo.bands, rangeInfo.matches, rangeInfo.gutterTargets, rangeInfo.overlayChunk], ['', 1, 1, 0, '2501']);
+        t.eq('large formatted range highlight auto-clears after 2.4s', await page.waitFor("document.querySelectorAll('.source-format-view .source-target-line, .source-format-view .source-target-match').length === 0", 4000), true);
+        await page.evaluate("location.hash = '#L2700'");
+        await page.waitFor("document.querySelector('.source-format-view .gutter a.target')?.id === 'L2700'", 4000);
+
         await clickFormat(page);
         t.eq(
           'large formatted view toggles back to the original source',

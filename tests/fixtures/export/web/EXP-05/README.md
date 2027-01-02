@@ -10,7 +10,7 @@
 - 链接/资源改写：`page.html` 的 CSS 链接、`@import`、`url()`、脚本、图片与视频；`sub/` 目录页隐藏 `.hidden.md`、`node_modules`、`target`，编码 `a#b&c.md` 链接；`encoding.md` 的 GBK Markdown/HTML/CSS 转 UTF-8。
 - `nested/entry.md` 入口位于子目录时的 `index.html` 与相对链接；`simple.md` 单页包。
 - Token/安全：prepare JSON、单次/路径绑定、与文件夹 zip 共用 8 个 token 池、TTL 600s、总大小上限、缺 prepare 400、HEAD prepare 405、无 trust/safe/open 门禁、非 Markdown 404（导出与 Markdown 渲染固定内置，无插件开关）。
-- 客户端：底部不确定进度、按钮禁用、完成态与 `.is-done`、错误 toast、>1GiB 确认（取消/继续，CDP 拦截响应触发）。
+- 客户端：居中不确定进度卡片、按钮禁用、完成态与 `.is-done`、错误 toast、>1GiB 确认（取消/继续，CDP 拦截响应触发）。
 - 归档离线：`sample.zip/docs/a.md` 以归档解压树为 root 打包，ZIP 含入口 `index.html`、链接文档（`docs/guide.md.html`、`docs/page.html`）、资源（`docs/pic.png`、`docs/style.css`）与 `_mirador/*`，`files` 等于实际条目数；嵌套归档（单元临时生成 `outer.zip/inner.zip/doc.md`）取最内层解压树；真实 root/未引用条目不混入；始终跟随解压根内链接文档，根外链接不读取；非 Markdown 404。
 - `files` 统计：等于 ZIP 实际条目数；改写后的 CSS 资产（含多 CSS、`@import` 与冲突改名）只写/计一次，prepare 与 builder 一致。
 

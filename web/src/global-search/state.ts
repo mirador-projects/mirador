@@ -7,8 +7,8 @@ import type { SearchScope } from './view';
 export const searchState = {
   active: null as SearchSession | null,
   mounted: false,
-  /** Result pages kept for the next open, one per tab (memory only). */
+  /** Last result page of each scope (memory only); switching tabs never hides or rewrites them. */
   savedPages: {} as Partial<Record<SearchScope, SavedSearch>>,
-  /** Tab to restore on the next open (the tab the user was on, or the other tab if it was empty). */
-  restoreScope: null as SearchScope | null,
+  /** Last active tab; reopening restores this tab and keeps the other tab's page available. */
+  lastScope: null as SearchScope | null,
 };

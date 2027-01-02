@@ -44,14 +44,15 @@ pub struct PluginHost {
 }
 
 impl PluginHost {
-    /// Select the highest-priority matching provider: system/PATH/manifest
-    /// command providers and built-in Prettier candidates compete by priority.
+    /// Select the first matching provider: available external tools/plugins
+    /// (system/PATH and manifests) first, then built-in Prettier fallbacks.
     pub fn format_provider(&self, path: &Path) -> Option<&FormatProvider> {
         self.format_providers(path).into_iter().next()
     }
 
-    /// All matching providers in fallback order: highest priority first, with
-    /// registration order preserved for equal priorities.
+    /// All matching providers in fallback order: external providers before
+    /// built-in Prettier implementations; within each layer higher priority
+    /// wins and registration order is preserved for equal priorities.
     pub fn format_providers(&self, path: &Path) -> Vec<&FormatProvider> {
         let mut matches: Vec<(usize, &FormatProvider)> = self
             .providers
@@ -60,9 +61,11 @@ impl PluginHost {
             .filter(|(_, provider)| provider.matches(path))
             .collect();
         matches.sort_by(|(left_index, left), (right_index, right)| {
-            right
-                .priority
-                .cmp(&left.priority)
+            // External providers sort before built-in Prettier (false < true);
+            // within a layer higher priority wins, then registration order.
+            left.is_builtin()
+                .cmp(&right.is_builtin())
+                .then_with(|| right.priority.cmp(&left.priority))
                 .then_with(|| left_index.cmp(right_index))
         });
         matches.into_iter().map(|(_, provider)| provider).collect()

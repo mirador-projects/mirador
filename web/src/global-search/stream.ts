@@ -28,7 +28,6 @@ export function cancelRequest(session: SearchSession): void {
   session.state = 'empty';
   session.phase = null;
   session.failure = 'generic';
-  session.shell.results.style.minHeight = '';
 }
 
 /** Marks a search rejected with HTTP 503 (busy): shows the busy copy, not the generic failure. */
@@ -111,7 +110,6 @@ export async function runStream(session: SearchSession, query: string, seq: numb
 
 export function settleSuccess(session: SearchSession, query: string): void {
   session.controller = null;
-  session.shell.results.style.minHeight = '';
   session.query = query;
   session.phase = 'done';
   session.failure = 'generic';
@@ -121,7 +119,7 @@ export function settleSuccess(session: SearchSession, query: string): void {
     // while it is running the list simply shows 已找到 0 … + the bottom row.
     releaseView(session);
     session.state = 'done';
-    renderNoResults(session.shell, session.lastScope);
+    renderNoResults(session.shell, session.scope);
     return;
   }
   session.state = 'done';
@@ -130,7 +128,6 @@ export function settleSuccess(session: SearchSession, query: string): void {
 
 export function settleFailure(session: SearchSession, failure: SearchFailure = 'generic'): void {
   session.controller = null;
-  session.shell.results.style.minHeight = '';
   session.phase = 'failed';
   session.failure = failure;
   const view = session.view;

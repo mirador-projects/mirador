@@ -180,7 +180,7 @@ export function runSelftest(root) {
   });
   test('vocab export rules / format families / island-media consistency', () => {
     const exportRules = { schemaVersion: 1, exportDefaults: { maxBytes: 52428800, maxPages: 200, maxDepth: 16 }, highlightSkipChars: 262144, copyFeedbackMs: 3000, docExtensions: { markdown: ['md', 'markdown'], html: ['html', 'htm'] }, queryMarkers: { internal: '__mirador', values: ['asset', 'export', 'offline', 'format', 'nav', 'search', 'archive', 'settings'], reserved: ['raw', 'download', 'view'], shellExcluded: ['__mirador', 'download', 'prepare', 'token'] } };
-    const families = { schemaVersion: 1, families: ['clike', 'json'], indentationSensitive: [] };
+    const families = { schemaVersion: 1, families: ['clike', 'json'] };
     const filesObj = {
       'web/build.mjs': "await build({ entryPoints: ['src/app.ts'] });\n",
       'web/src/contracts/export-rules.json': JSON.stringify(exportRules),

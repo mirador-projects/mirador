@@ -11,6 +11,7 @@ import { showLoading, type LoadingHandle } from '../../ui/loading';
 import { INTERNAL_MARKERS, withInternalMarker } from '../../ui/asset-url';
 import type { IslandCleanup } from '../../types';
 import { DATA_ATTRS, DOM_SELECTORS } from '../../contracts/dom';
+import { PROGRESS_MIN_INTERVAL_MS, progressDetail, progressMessage } from './progress';
 
 interface ExportRun {
   update: Progress;
@@ -24,6 +25,118 @@ interface ExportRun {
 interface ExportProgress {
   begin: (label: string) => ExportRun | null;
   dispose: () => void;
+}
+
+/** Owns the loading overlay and writes changed progress fields at a bounded rate. */
+function createProgressPainter(canUpdate: () => boolean, onCancel: () => void) {
+  let handle: LoadingHandle | null = null;
+  let lastValue = 0;
+  let indeterminate = false;
+  let pending: { detail: string; indeterminate: boolean } | null = null;
+  let timer = 0;
+  let painted = { message: '', detail: '', value: -1, indeterminate: false };
+
+  const resetPainted = (): void => {
+    painted = { message: '', detail: '', value: -1, indeterminate: false };
+  };
+
+  const clearTimer = (): void => {
+    if (!timer) return;
+    window.clearTimeout(timer);
+    timer = 0;
+  };
+
+  /** Write only changed fields; the detail slot is single-line fixed height. */
+  const paint = (): void => {
+    if (!handle || !pending) return;
+    const { detail, indeterminate: nextIndeterminate } = pending;
+    pending = null;
+    const message = progressMessage(nextIndeterminate, lastValue);
+    if (message !== painted.message) {
+      handle.setMessage(message);
+      painted.message = message;
+    }
+    if (detail !== painted.detail) {
+      handle.setDetail(detail);
+      painted.detail = detail;
+    }
+    if (nextIndeterminate !== painted.indeterminate || (!nextIndeterminate && lastValue !== painted.value)) {
+      handle.setProgress(
+        nextIndeterminate
+          ? { indeterminate: true, label: '导出进度' }
+          : { value: lastValue, label: '导出进度' },
+      );
+      painted.indeterminate = nextIndeterminate;
+      painted.value = nextIndeterminate ? -1 : lastValue;
+    }
+  };
+
+  const schedule = (detail: string, nextIndeterminate: boolean, immediate: boolean): void => {
+    pending = { detail, indeterminate: nextIndeterminate };
+    if (immediate) {
+      clearTimer();
+      paint();
+      return;
+    }
+    if (timer) return;
+    timer = window.setTimeout(() => {
+      timer = 0;
+      paint();
+    }, PROGRESS_MIN_INTERVAL_MS);
+  };
+
+  const update: Progress = (value, nextLabel, options) => {
+    if (!canUpdate() || !handle) return;
+    const detail = progressDetail(nextLabel);
+    if (options?.indeterminate) {
+      const modeChanged = !indeterminate;
+      indeterminate = true;
+      schedule(detail, true, modeChanged);
+      return;
+    }
+    const wasIndeterminate = indeterminate;
+    lastValue = Math.max(lastValue, Math.max(0, Math.min(1, value)));
+    indeterminate = false;
+    // Both mode transitions (determinate -> indeterminate and back) paint
+    // immediately; steady-state updates stay coalesced.
+    schedule(detail, false, wasIndeterminate);
+  };
+
+  const start = (nextLabel: string): void => {
+    if (!canUpdate()) return;
+    const detail = progressDetail(nextLabel);
+    if (!handle) {
+      handle = showLoading({
+        scene: 'export',
+        message: progressMessage(indeterminate, lastValue),
+        detail,
+        progress: indeterminate
+          ? { indeterminate: true, label: '导出进度' }
+          : { value: lastValue, label: '导出进度' },
+        cancelLabel: '取消',
+        onCancel,
+      });
+      resetPainted();
+    }
+    // Resuming after a confirm reuses the last progress value instead of
+    // restarting at 0%; a fresh run starts from the initial 0.
+    schedule(detail, indeterminate, true);
+  };
+
+  const clear = (): void => {
+    clearTimer();
+    pending = null;
+    handle?.close();
+    handle = null;
+    resetPainted();
+  };
+
+  const flush = (): void => {
+    clearTimer();
+    paint();
+  };
+
+  return { update, start, flush, clear };
 }
 
 function createExportProgress(
@@ -49,32 +162,16 @@ function createExportProgress(
     const abort = new AbortController();
     let active = true;
     let cancelledFlag = false;
-    let handle: LoadingHandle | null = null;
-
-    const update: Progress = (value, nextLabel, options) => {
-      if (!handle) return;
-      if (options?.indeterminate) {
-        handle.setMessage('正在导出…');
-        handle.setDetail(nextLabel);
-        handle.setProgress({ indeterminate: true, label: '导出进度' });
-        return;
-      }
-      const pct = Math.round(Math.max(0, Math.min(1, value)) * 100);
-      handle.setMessage(`正在导出… ${pct}%`);
-      handle.setDetail(nextLabel);
-      handle.setProgress({ value, label: '导出进度' });
-    };
-
-    const closeOverlay = (): void => {
-      handle?.close();
-      handle = null;
-    };
+    const painter = createProgressPainter(
+      () => active && !cancelledFlag && !disposed,
+      () => cancelRun(),
+    );
 
     const cancelRun = (): void => {
       if (!active || cancelledFlag) return;
       cancelledFlag = true;
       abort.abort();
-      closeOverlay();
+      painter.clear();
       if (current?.id === id) {
         current = null;
         busy = false;
@@ -84,22 +181,13 @@ function createExportProgress(
 
     const start = (nextLabel: string): void => {
       if (!active || cancelledFlag) return;
-      if (!handle) {
-        handle = showLoading({
-          scene: 'export',
-          message: '正在导出…',
-          detail: nextLabel,
-          progress: { value: 0, label: '导出进度' },
-          cancelLabel: '取消',
-          onCancel: () => cancelRun(),
-        });
-      }
-      update(0, nextLabel);
       for (const button of buttons) button.disabled = true;
+      painter.start(nextLabel);
     };
 
     const end = (): void => {
-      closeOverlay();
+      painter.flush();
+      painter.clear();
       restoreButtons();
     };
 
@@ -111,12 +199,13 @@ function createExportProgress(
       if (current?.id !== id) return;
       current = null;
       busy = false;
-      closeOverlay();
+      painter.flush();
+      painter.clear();
       restoreButtons();
     };
 
     const run: ExportRun = {
-      update,
+      update: painter.update,
       signal: abort.signal,
       cancelled: () => cancelledFlag || disposed,
       start,
@@ -228,7 +317,6 @@ async function runOfflineExport(
       if (!window.confirm(`离线包约 ${gb} GB，是否继续导出？`)) return;
     }
     if (run.cancelled()) return;
-    run.update(0.9, '下载离线包');
     const target = new URL(baseUrl, location.href);
     withInternalMarker(target, INTERNAL_MARKERS.offline);
     target.searchParams.set('token', data.token);

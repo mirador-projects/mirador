@@ -1,5 +1,5 @@
 /** Typed message contract between the format worker and `format.ts`. */
-export type WorkerFormatFailureCode = 'parse' | 'content' | 'unsupported';
+export type WorkerFormatFailureCode = 'parse' | 'unsupported';
 
 export interface WorkerFormatError {
   code: WorkerFormatFailureCode;

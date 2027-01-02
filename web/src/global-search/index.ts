@@ -36,8 +36,9 @@ import {
  * Close and interrupt the current stream. Both tabs' result pages are kept for
  * the next open: the searchState.active tab's page (including a stream interrupted by a
  * result click/Esc/close/route change, with its received data and scroll
- * position) is refreshed here, while the other tab's page stays as it was. An
- * unfinished stream with no hits or an empty query adds no page.
+ * position) is refreshed here, while the other tab's page stays as it was. A
+ * query submitted before any hit is still kept as an interrupted page; only an
+ * empty input adds no page.
  */
 function closeSearch(session: SearchSession, restoreFocus: boolean): void {
   if (session.closed) return;
@@ -56,25 +57,17 @@ function closeSearch(session: SearchSession, restoreFocus: boolean): void {
  * search button and Retry call this. Any previous stream is aborted, this tab's
  * saved page is replaced (the other tab's page is kept), and the results area switches to a fresh list
  * (已找到 0 …) with the fixed bottom loading row. Editing the input or
- * switching tabs never comes here. The dialog height is kept through the reset
- * so starting a new search does not collapse the panel.
+ * switching tabs never comes here. The dialog height is fixed by CSS across
+ * every state, so the reset cannot collapse the panel.
  */
 function startRequest(session: SearchSession, query: string): void {
-  const keepHeight = session.shell.dialog.getBoundingClientRect().height;
   cancelRequest(session);
   delete searchState.savedPages[session.scope];
-  delete session.pages[session.scope];
-  session.lastScope = session.scope;
   session.state = 'streaming';
   session.query = query;
   session.phase = 'interrupted';
   const view = renderStreaming(session.shell, session.scope, query);
   session.view = view;
-  if (keepHeight > 0) {
-    const results = session.shell.results;
-    const grow = keepHeight - session.shell.dialog.getBoundingClientRect().height;
-    if (grow > 0) results.style.minHeight = `${Math.ceil(results.getBoundingClientRect().height + grow)}px`;
-  }
   const seq = session.seq;
   void runStream(session, query, seq);
 }
@@ -88,7 +81,6 @@ function retrySearch(session: SearchSession): void {
   const query = session.shell.input.value.trim();
   if (!query) {
     delete searchState.savedPages[session.scope];
-    delete session.pages[session.scope];
     cancelRequest(session);
     renderEmpty(session.shell, session.scope);
     return;
@@ -139,23 +131,19 @@ function switchScope(session: SearchSession, scope: SearchScope): void {
     return;
   }
   const previous = session.scope;
-  const query = session.shell.input.value.trim();
-  // Tabs are separate result pages. Cache whatever was already received
-  // (completed or partial), then terminate the live stream. Switching back
-  // restores those rows as 已找到 N … (no loading, no auto-resume). A search
-  // with zero received hits has no content to keep.
+  // Tabs are independent result pages backed by one shared input draft.
+  // Switching never reads or rewrites the shared draft: it snapshots the
+  // current tab's page (including an interrupted stream), aborts the live
+  // request, then shows the target tab's own last page regardless of what
+  // the input currently contains.
   const saved = snapshotResults(session);
-  if (saved) {
-    session.pages[previous] = saved;
-    searchState.savedPages[previous] = saved;
-  }
+  if (saved) searchState.savedPages[previous] = saved;
   cancelRequest(session);
   session.scope = scope;
-  const cached = session.pages[scope];
-  if (cached && cached.query === query) {
+  const cached = searchState.savedPages[scope];
+  if (cached) {
     restoreSearch(session, cached);
   } else {
-    session.lastScope = scope;
     applyScope(session.shell, scope);
     renderEmpty(session.shell, scope);
   }
@@ -166,14 +154,8 @@ function openSearch(): void {
   if (searchState.active || hasOpenNativeDialog()) return;
   const trigger = triggerElement();
   if (!trigger) return;
-  const restore = searchState.restoreScope && searchState.savedPages[searchState.restoreScope]
-    ? searchState.restoreScope
-    : searchState.savedPages.name
-      ? 'name'
-      : searchState.savedPages.content
-        ? 'content'
-        : null;
-  const saved = restore ? searchState.savedPages[restore] ?? null : null;
+  const scope: SearchScope = searchState.lastScope ?? 'name';
+  const saved = searchState.savedPages[scope] ?? null;
   const shell = createSearchShell();
   document.body.appendChild(shell.overlay);
   trigger.setAttribute('aria-expanded', 'true');
@@ -181,18 +163,16 @@ function openSearch(): void {
     shell,
     handle: null,
     prefix: document.body.getAttribute(DATA_ATTRS.rootPrefix) || '/',
-    scope: saved?.scope ?? 'name',
-    lastScope: saved?.scope ?? 'name',
+    scope,
     controller: null,
     seq: 0,
     view: null,
-    pages: { ...searchState.savedPages },
     closed: false,
-    query: '',
-    received: 0,
+    query: saved?.query ?? '',
+    received: saved?.total ?? 0,
     state: 'empty',
-    phase: null,
-    failure: 'generic',
+    phase: saved?.phase ?? null,
+    failure: saved?.failure ?? 'generic',
   };
   session.handle = openModal({
     id: 'global-search',
@@ -202,8 +182,6 @@ function openSearch(): void {
     onDismiss: () => closeSearch(session, true),
   });
   searchState.active = session;
-  shell.searchButton.addEventListener('mousedown', (event) => event.preventDefault());
-  shell.searchButton.addEventListener('click', () => submitSearch(session));
   shell.searchTextButton.addEventListener('mousedown', (event) => event.preventDefault());
   shell.searchTextButton.addEventListener('click', () => submitSearch(session));
   shell.input.addEventListener('keydown', (event) => onInputKeydown(session, event));
@@ -244,8 +222,14 @@ function openSearch(): void {
       closeSearch(session, false);
     }
   });
+  // The shared draft starts from the restored tab's own search query; after
+  // that, switching tabs never changes the input.
+  shell.input.value = saved?.query ?? '';
   if (saved) restoreSearch(session, saved);
-  else renderEmpty(shell, session.scope);
+  else {
+    applyScope(shell, session.scope);
+    renderEmpty(shell, session.scope);
+  }
 }
 
 function onDocumentClick(event: MouseEvent): void {

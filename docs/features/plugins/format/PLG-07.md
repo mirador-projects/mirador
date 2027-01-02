@@ -79,4 +79,4 @@ stderr 分类为：含 `let chains`/`unsupported edition`/`edition`/`unsupported
 - 超时只到毫秒精度且不重试；外部 manifest 的超时固定、系统工具按 8–30 秒动态预算；`kill_on_drop` 依赖子进程句柄释放，无法在单元测试里直接断言信号类型，自动化以「响应在超时附近返回且后续尝试计数为 1」验证未重试/未等待完整休眠。系统工具预算公式由 `system_formatter_timeout_ms` 单元边界测试覆盖；浏览器取消会中断请求，由 PLG-06/PLG-08 浏览器场景验证。
 - 系统格式化器执行时 cwd 是 `tempfile::tempdir()` 创建的临时目录（每次请求一个），测试无法预知具体路径；环境变量白名单意味着代理、locale、自定义工具 env 不会继承，只有 provider 显式 `env` 与 tombi 内置 `TOMBI_OFFLINE=true` 可见。通用执行环境契约（临时 cwd、env 白名单、`{filename}` basename 与空文件名回退）的单元断言归 PLG-07（吸收原 PLG-03 `manifest_execution_*` 中的等价断言）；PLG-03 单元保留 manifest 命令解析/参数透传与内置 tombi env、rustfmt 回退，manifest `{filename}` 的集成断言保留在 PLG-03 场景。
 - manifest 没有 `fallback_args`；只有 rustfmt 系统工具有 2021 回退。自定义 manifest 若需多尝试只能拆多个 provider/候选链。
-- 内容保持门拒绝（前端 `preservesContent`/Worker `content` 错误）不是 `/_format` 失败：服务端仍返回 200 文本，由浏览器侧判定并显示内容失败弹窗（见 PLG-09）；本页的失败分类只覆盖服务端执行与校验错误。
+- 格式化结果不做二次内容校验：成功返回的文本由浏览器直接采用（前端候选链与失败弹窗见 PLG-06/PLG-09）；解析失败、外部工具失败、超时等仍经本页的失败分类返回 422，再由前端显示简短失败弹窗并保留原文。本页的失败分类只覆盖服务端执行与校验错误。

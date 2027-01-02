@@ -37,16 +37,12 @@ export interface SearchSession {
   shell: SearchShell;
   handle: ModalHandle | null;
   prefix: string;
-  /** Active tab / scope of the next explicit search; switching never starts or aborts one. */
+  /** Active tab / scope of the next explicit search; switching only swaps the displayed page. */
   scope: SearchScope;
   controller: AbortController | null;
   seq: number;
   view: ResultsView | null;
-  /** Result page per tab; switching swaps these and closing keeps them for the next open. */
-  pages: Partial<Record<SearchScope, SavedSearch>>;
   closed: boolean;
-  /** Scope of the last explicitly started search (the displayed stream/results). */
-  lastScope: SearchScope;
   /** Trimmed query of the last explicitly started search (not the input draft). */
   query: string;
   /** Hits received by the current stream (the summary count). */

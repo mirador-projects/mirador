@@ -1,5 +1,6 @@
 import type { IslandCleanup } from '../types';
 import { attrSelector, DATA_ATTRS, DOM_SELECTORS, queryDom } from '../contracts/dom';
+import { TARGET_HIGHLIGHT_MS } from './source/target-range';
 
 interface SourceRange {
   start: number;
@@ -146,7 +147,7 @@ export function mountLineTarget(): IslandCleanup {
     const lineAnchor = document.getElementById(`L${line}`);
     const scrollTarget = lineAnchor && target.contains(lineAnchor) ? lineAnchor : target;
     target.classList.add('line-target');
-    highlightTimer = window.setTimeout(() => target.classList.remove('line-target'), 2400);
+    highlightTimer = window.setTimeout(() => target.classList.remove('line-target'), TARGET_HIGHLIGHT_MS);
     activeTarget = { target, scrollTarget };
     scheduleScroll();
   }

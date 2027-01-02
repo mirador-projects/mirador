@@ -1,12 +1,11 @@
 /**
  * Java Prettier worker: pinned prettier-plugin-java + tree-sitter WASM.
  * Kept in its own worker bundle so Java plugin upgrades cannot affect the core
- * Prettier worker or other language adapters. Like the core worker, every
- * candidate must pass the shared content-preservation gate; failure is
- * structured (`parse`/`content`) and never falls back to conservative layout.
+ * Prettier worker or other language adapters. Like the core worker, the first
+ * candidate Prettier formats successfully is returned; failure is structured
+ * (`parse`) and never falls back to a generic/conservative layout.
  */
 import * as prettier from 'prettier/standalone';
-import { preservesContent } from './content';
 import { isFormatFamily, type FormatFamily } from './families';
 import { prettierOptionCandidates } from './prettier-options';
 import { FormatWorkerError, runFormatWorker } from './worker-runtime';
@@ -41,11 +40,9 @@ runFormatWorker(async (code, family, parser) => {
   if (!isFormatFamily(family)) throw new FormatWorkerError('unsupported');
   const typedFamily: FormatFamily = family;
   const plugins: any[] = [await javaPlugin()];
-  let produced = false;
   for (const options of prettierOptionCandidates(code, typedFamily, parser)) {
-    let candidate: string;
     try {
-      candidate = await prettier.format(code, {
+      return await prettier.format(code, {
         ...options,
         parser,
         plugins,
@@ -53,9 +50,6 @@ runFormatWorker(async (code, family, parser) => {
     } catch {
       continue;
     }
-    produced = true;
-    if (preservesContent(code, candidate, typedFamily)) return candidate;
   }
-  if (!produced) throw new FormatWorkerError('parse');
-  throw new FormatWorkerError('content');
+  throw new FormatWorkerError('parse');
 });

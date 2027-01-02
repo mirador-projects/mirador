@@ -136,7 +136,9 @@ export function initSoftWrap(source: HTMLElement): IslandCleanup {
         wrapSoftCode(code);
         if (syncSoftGutter(code)) changed = true;
       });
-    if (changed && window.location.hash) syncSourceLineTargets();
+    // Re-align plain `#L<n>` targets and unexpired one-shot range targets
+    // even after the range hash has been removed from the address bar.
+    if (changed) syncSourceLineTargets();
   };
   const schedule = (): void => {
     if (!disposed && !scheduled) scheduled = window.setTimeout(refresh, 0);
