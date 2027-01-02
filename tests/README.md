@@ -22,7 +22,7 @@ node tests/run-feature.mjs runtime
 node tests/run-feature.mjs
 node tests/run-feature.mjs --list
 
-# 一条命令：静态门禁 + 局部单测 + release 构建 + 功能集成（<ID> 可换功能点/小类/大类；不带 --build 时只使用已有的 target/release/mirador）
+# 一条命令：静态门禁 → release 构建（--build 时）→ 局部单测 → 功能集成（<ID> 可换功能点/小类/大类；不带 --build 时只使用已有的 target/release/mirador）
 bash scripts/dev-fast.sh <ID> --build
 
 # 只跑某个功能大类的 Rust 测试
