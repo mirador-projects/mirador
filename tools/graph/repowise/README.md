@@ -14,6 +14,7 @@ repowise hook install                           # --no-editor-setup 会跳过 ho
 
 - 生成物 `/.repowise/` 不入库（约 170MB、随索引变化；首次索引约 45 秒）。`repowise update` **不是 3 秒**：2027-01-01 实测约 8.9–45 秒（本次 44.9 秒，随改动面、钩子与并发查询波动）；`repowise update --full` 重建 stale 页更慢：2027-01-01 实测 **331.7 秒（约 5 分 34 秒，306 页，health 阶段占大头）**，期间 `get_context`/`get_health` 仍可用。
 - 排除项：上面四条 `--exclude` 把夹具（`tests/fixtures/`）、`vendor/`、`examples/`、`format-tools/` 排除出索引；`init` 会把它们写入 `.repowise/config.yaml` 的 `exclude_patterns`，后续 `repowise update` 沿用。别漏掉任一项，否则夹具与历史证据会把概览和健康分搅成测试噪声、拖慢刷新。当前 `.repowise/config.yaml` 只保留这四个仍存在的排除项；已不存在的 `docs/testing/evidence/`、`docs/testing/reports/` 已清理，不要恢复不存在路径（`repowise doctor` 只校验配置形状，不校验路径是否存在）。
+- 重新包含规则：仓库根 `.repowiseIgnore` 已入库，内容是 `!docs/features/delivery/build/`（配注释说明）。Repowise 会把 `build`/`coverage`/`dist`/`target` 目录名当作输出目录剪枝，即使目录里只有 Markdown；根 `.repowiseIgnore` 的 `!` 取反规则会重新包含该目录。`repowise init`/`update` 自动读取，无需额外参数，不要删除该文件；修改或新增规则后提交并运行 `repowise update`（post-commit hook 会自动执行），再用 `node tools/graph/repowise/check-coverage.mjs` 核对覆盖。
 - 健康规则 `.repowise/health-rules.json`（仓库浏览器测试跨进程，Repowise 不接覆盖率时会把正常代码误报成没有测试到达；先关掉两个假阳性指标再重建；入库种子见本目录 [`health-rules.json`](health-rules.json)，重建前复制到 `.repowise/health-rules.json`）：
   ```json
   {"profile":"small-team","disabled_biomarkers":["untested_hotspot","untested_complexity"]}
@@ -24,7 +25,8 @@ repowise hook install                           # --no-editor-setup 会跳过 ho
   1. 不写本机绝对路径：优先 `$HOME/.local/bin/repowise`，其次 `command -v repowise`。
   2. `post-merge` 的 Mirador 清理逻辑已函数化，避免提前 `exit 0` 跳过末尾的 Repowise 更新块。
 - 提交、合并/拉取、rebase 后 hooks 尝试后台自动更新（仅本地存在 `.repowise/state.json` 且 repowise 可执行时生效；GitHub 合并/拉取后可能未触发，按 `repowise status`/`doctor` 检查并手动 `repowise update`）；未提交改动期间 `doc-drift --check` 直接读工作树，其余查询若提示索引过期，按需运行 `repowise update`。
-- Repowise 会索引文档：`AGENTS.md`、`docs/`、`tools/graph/` 等 Markdown 以可检索的**文档 section** 进入索引（`file_page` 只给代码且并非所有代码文件都生成 file page，Markdown 不是 file page）。**已知覆盖缺口**：目录名属于 `build`/`coverage`/`dist`/`target` 且无手写源码的目录会被 Repowise 视为输出目录剪枝；当前 `docs/features/delivery/build/` 下的 DLV-01/02/03 规范未入索引（2027-01-02 实测 `docs/features` 94/97、全部文档 109/112 入索引，`repowise status` 的 `Stale pages 0` 不覆盖该缺口，`repowise context` 对未入索引文件显示 `live_file_without_index_record`）。文档改动仍需要更新索引；每次需求完成后的索引更新范围、时机（全量测试通过后；文档修改在文档检查通过后、提交/合并前；无 PR 的本地任务在提交前后）与 stale 处理见 [tools/graph/README.md](../README.md)「图谱索引更新」；是否处理该目录命名或上游限制另行向用户汇报决定。**注意**：`Stale pages 0` 以 HEAD 为基准，不代表未提交文档改动已同步；未提交时运行增量 `repowise update --working-tree` 并核对 `wiki_pages` 中文档 section 的新文案已刷新（2027-01-02 实测仅跑 `--full` 可能只重建页面而不刷新 document section）。
+- Repowise 会索引文档：`AGENTS.md`、`docs/`、`tools/graph/` 等 Markdown 以可检索的**文档 section** 进入索引（`file_page` 只给代码且并非所有代码文件都生成 file page，Markdown 不是 file page）。**输出目录剪枝与重新包含**：目录名属于 `build`/`coverage`/`dist`/`target` 且无手写源码的目录会被 Repowise 视为输出目录剪枝；本仓库用根 `.repowiseIgnore` 的 `!docs/features/delivery/build/` 重新包含该目录，DLV-01/02/03 已入索引（2027-01-02 在 Repowise 0.66.0 实测 `repowise context` 不再显示 `live_file_without_index_record`，tracked Markdown 116/116、`docs/features` 规范 97/97 入索引）。0.66.0 源码注释仍称 ignore 不能重新包含被剪枝目录，与实测行为不一致；升级 Repowise 后必须运行 `node tools/graph/repowise/check-coverage.mjs` 复验。`repowise status` 的 `Stale pages 0` 不表示文档覆盖完整，覆盖不足时用该脚本定位。
+- 文档改动更新索引：每次需求完成后的索引更新范围、时机（全量测试通过后；文档修改在文档检查通过后、提交/合并前；无 PR 的本地任务在提交前后）与 stale 处理见 [tools/graph/README.md](../README.md)「图谱索引更新」。**注意**：`Stale pages 0` 以 HEAD 为基准，不代表未提交文档改动已同步；未提交时运行增量 `repowise update --working-tree` 并核对 `wiki_pages` 中文档 section 的新文案已刷新（2027-01-02 实测仅跑 `--full` 可能只重建页面而不刷新 document section）。
 
 ## DSH 接入（直连，不需要本地插件或配置包）
 

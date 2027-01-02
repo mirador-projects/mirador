@@ -15,7 +15,7 @@
 
 **图谱索引更新（每次完成需求后）**：在 PR 合并到主分支之前判断并更新涉及的索引（无 PR 的本地任务在提交前后完成；提交后由 hook 自动同步的需核对 `repowise status` 已到最新提交且 `Stale pages 0`）。有全量测试的在全量测试通过后执行；文档类修改在文档检查通过后、提交/合并前执行；若在全量测试前已提交，全量测试后再确认/刷新涉及的索引。只更新实际涉及的索引，都不涉及则跳过并说明。
 
-- **Repowise（`.repowise/`）**：索引代码（代码图/符号索引，部分 file page）与文档（`AGENTS.md`、`docs/`、`tools/graph/` 等 Markdown 生成可检索的文档 section，不是 file page；`tests/fixtures/` 被排除；目录剪枝等已知覆盖缺口见 [`repowise/README.md`](repowise/README.md)）。代码、测试、脚本、配置或文档改动后运行 `repowise update`（未提交改动加 `--working-tree`；`scripts/git-hooks/` 的 commit/merge/rebase hook 也会自动更新）；`repowise status` 显示有 stale pages 时运行 `repowise update --full`，并用 `repowise status` 确认。`Stale pages 0` 以 HEAD 为基准，不代表未提交文档改动已同步；未提交时用增量 `repowise update --working-tree` 并核对文档 section 新文案已入索引（见 [`repowise/README.md`](repowise/README.md)）。
+- **Repowise（`.repowise/`）**：索引代码（代码图/符号索引，部分 file page）与文档（`AGENTS.md`、`docs/`、`tools/graph/` 等 Markdown 生成可检索的文档 section，不是 file page；`tests/fixtures/` 被排除；输出目录剪枝与根 `.repowiseIgnore` 重新包含规则见 [`repowise/README.md`](repowise/README.md)）。代码、测试、脚本、配置或文档改动后运行 `repowise update`（未提交改动加 `--working-tree`；`scripts/git-hooks/` 的 commit/merge/rebase hook 也会自动更新）；`repowise status` 显示有 stale pages 时运行 `repowise update --full`，并用 `repowise status` 确认。`Stale pages 0` 以 HEAD 为基准，不代表未提交文档改动已同步，也不表示文档覆盖完整；未提交时用增量 `repowise update --working-tree` 并核对文档 section 新文案已入索引，用 `node tools/graph/repowise/check-coverage.mjs` 核对文档覆盖（见 [`repowise/README.md`](repowise/README.md)）。
 - **arch-index（`.arch-index/`）**：索引功能映射与 CSS/HTML 使用表。改动 `tests/feature-taxonomy.json`、`docs/features/**` 规范（frontmatter/正文路径提及）、夹具 `README`/`root` 布局、单元/集成模块导出时运行 `node tools/graph/arch-index/build.mjs`（必要时 `node tools/graph/arch-index/selftest.mjs`）；普通文档或代码改动不涉及。
 - 生成物 `.repowise/`、`.arch-index/` 不入库。
 
@@ -26,6 +26,7 @@
 | 组件 | 位置 | 作用 |
 |---|---|---|
 | Repowise 说明 | [`repowise/README.md`](repowise/README.md) | 安装/初始化、排除项、`health-rules.json`、两条查法、CLI 等价、DSH 接入 |
+| 文档索引覆盖检查 | [`repowise/check-coverage.mjs`](repowise/check-coverage.mjs) | 校验 tracked Markdown 文档 section 覆盖；需本地索引，不替代 `repowise update` 与确定性门禁 |
 | 健康规则种子 | [`repowise/health-rules.json`](repowise/health-rules.json) | 复制到 `.repowise/health-rules.json`；关闭跨进程浏览器测试的两个假阳性指标 |
 | DSH 连接器模板 | [`repowise/mcp-server-repowise.example.yml`](repowise/mcp-server-repowise.example.yml) | profile 行 `mcp-server-repowise` 的占位模板（不含本机路径） |
 | 轻量功能映射与 CSS 表 | [`arch-index/README.md`](arch-index/README.md) | 确定性功能映射、CSS 类/变量使用表、`source` 反查四件套 |
@@ -69,10 +70,11 @@ node tools/graph/arch-index/build.mjs
 - 自动更新 hooks 还会在合并/拉取后清理 `target/debug`：默认阈值 2048 MB，可用 `MIRADOR_CLEAN_THRESHOLD_MB` 调整；`MIRADOR_NO_AUTO_CLEAN=1` 只关闭清理，不关闭 Repowise 更新（细节见 [`scripts/git-hooks/`](../../scripts/git-hooks/)）。
 - 索引重建前若 `.repowise/.commit_health.lock` 残留且 pid 已退出，先删锁再重建。
 - 换机只需要 Repowise（可选）+ arch-index 脚本，无需安装任何本地 DSH 插件。
+- 仓库根 `.repowiseIgnore` 已入库（`!docs/features/delivery/build/`），`repowise init`/`update` 自动读取，无需额外参数；首次建索引或升级 Repowise 后运行 `node tools/graph/repowise/check-coverage.mjs` 复验文档覆盖（当前 tracked Markdown 116/116、`docs/features` 规范 97/97）。
 
 ## 归档边界
 
-- **入库**：`tools/graph/`（本目录，含说明、健康规则/连接器模板与映射脚本）、`scripts/git-hooks/`、`tests/check-doc-drift.mjs`、CI 文档漂移 job、`AGENTS.md` 与 `docs/README.md` 的入口。
+- **入库**：`tools/graph/`（本目录，含说明、健康规则/连接器模板与映射脚本）、仓库根 `.repowiseIgnore`、`scripts/git-hooks/`、`tests/check-doc-drift.mjs`、CI 文档漂移 job、`AGENTS.md` 与 `docs/README.md` 的入口。
 - **不入库**：`.repowise/` 索引/缓存/锁、`.arch-index/` 生成物、DSH profile 与本机路径；它们由本目录的种子文件与初始化步骤重建。
 
 ## 验证
@@ -82,5 +84,6 @@ node tools/graph/arch-index/selftest.mjs             # 映射 + CSS 表自检
 node tests/check-doc-links.mjs
 node tests/check-doc-drift.mjs
 node tests/check-feature-map.mjs
+node tools/graph/repowise/check-coverage.mjs     # 文档 section 覆盖（需本地索引；覆盖不足退出 1，环境/调用错误退出 2）
 repowise health --scope production --format json
 ```
