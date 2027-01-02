@@ -418,13 +418,12 @@ check('BRW-10', 'pagination, cursors, file/time budgets, query_too_long and the 
   expect(query.includes('InvalidScope => "invalid_scope"'), 'scope 错误码必须保持 invalid_scope');
   expect(!query.includes('query_too_long'), 'query_too_long 必须保持删除');
 });
-check('BRW-10', 'client searches only on explicit Enter/search-button submit; typing never searches; tab switches abort and keep received pages; both tabs survive close/reopen', () => {
+check('BRW-10', 'client searches only on explicit Enter/right-button submit with one shared draft; each tab keeps its own last page; tab switches never read or rewrite the draft', () => {
   const { text: client } = globalSearchCorpus();
   const css = read('web/src/styles/search.css');
   for (const removed of [
     'SEARCH_DEBOUNCE_MS',
     "addEventListener('input'",
-    'session.timer',
     'window.setTimeout',
     'explicitSelection',
     'session.selected',
@@ -434,48 +433,55 @@ check('BRW-10', 'client searches only on explicit Enter/search-button submit; ty
     'lastSnapshot',
     'saveSnapshot',
     'view.selected',
+    'restoreScope',
+    'session.pages',
+    'session.lastScope',
+    'cached.query === query',
+    'searchButton',
+    'DATA_ATTRS.gsSearch',
+    'data-gs-search',
   ]) {
-    expect(!client.includes(removed), `web/src/global-search/** 仍包含自动搜索/键盘选中残留 ${removed}`);
+    expect(!client.includes(removed), `web/src/global-search/** 仍包含旧状态/左侧图标残留 ${removed}`);
   }
   for (const needle of [
     'function submitSearch(',
-    "shell.searchButton.addEventListener('click'",
     "shell.searchTextButton.addEventListener('click'",
     "shell.input.addEventListener('keydown'",
     "if (event.key !== 'Enter') return;",
     'startRequest(session, query);',
-    'pages: Partial<Record<SearchScope, SavedSearch>>;',
-    'delete session.pages[session.scope];',
     'savedPages: {} as Partial<Record<SearchScope, SavedSearch>>',
-    'restoreScope: null as SearchScope | null',
+    'lastScope: null as SearchScope | null',
     'persistForReopen(session);',
     'function persistForReopen(',
     'savedPages[session.scope] = saved;',
     'delete searchState.savedPages[session.scope];',
-    'pages: { ...searchState.savedPages },',
-    'searchState.restoreScope && searchState.savedPages[searchState.restoreScope]',
+    "const scope: SearchScope = searchState.lastScope ?? 'name';",
+    "shell.input.value = saved?.query ?? '';",
   ]) {
-    expect(client.includes(needle), `web/src/global-search/** 缺少显式搜索/分页缓存入口 ${needle}`);
+    expect(client.includes(needle), `web/src/global-search/** 缺少显式搜索/缓存入口 ${needle}`);
   }
   const sw = functionBody(client, 'switchScope');
   expect(sw.length > 0, 'switchScope missing');
-  for (const needle of ['cancelRequest(session);', 'snapshotResults(session)', 'session.pages[previous] = saved;', 'searchState.savedPages[previous] = saved;', 'cached.query === query', 'restoreSearch(session, cached);', 'renderEmpty(session.shell, scope);']) {
-    expect(sw.includes(needle), `switchScope 必须中止当前搜索并按标签分开结果：缺少 ${needle}`);
+  for (const needle of ['cancelRequest(session);', 'snapshotResults(session)', 'searchState.savedPages[previous] = saved;', 'const cached = searchState.savedPages[scope];', 'restoreSearch(session, cached);', 'renderEmpty(session.shell, scope);']) {
+    expect(sw.includes(needle), `switchScope 必须中止当前搜索并按标签恢复各自结果：缺少 ${needle}`);
   }
+  expect(!sw.includes('shell.input.value') && !sw.includes('cached.query'), 'switchScope 不得读取/改写共享输入框或按搜索词过滤缓存页');
   expect(!sw.includes('startRequest('), 'switchScope 不得自动发起搜索');
+  const saved = read('web/src/global-search/saved.ts');
+  const snapshot = functionBody(saved, 'snapshotResults');
+  expect((snapshot.match(/return null/g) || []).length === 1 && !snapshot.includes("phase === 'interrupted'"), '流式中断也必须保留为该标签的页');
+  expect(!snapshot.includes('session.lastScope'), '快照身份必须来自当前 scope，不得依赖 lastScope');
   const reopen = functionBody(client, 'persistForReopen');
-  expect(reopen.includes('savedPages[session.scope] = saved;') && reopen.includes('restoreScope = searchState.savedPages[session.scope]'), 'persistForReopen 必须保存活跃页并在活跃页为空时回退到另一页');
+  expect(reopen.includes('savedPages[session.scope] = saved;') && reopen.includes('searchState.lastScope = session.scope;'), 'persistForReopen 必须保存活跃页并记录最后停留的标签');
   expect(!reopen.includes('delete '), '关闭/重开不得清空另一标签页的结果页');
   const dom = read('web/src/contracts/dom.ts');
-  expect(dom.includes("gsSearch: 'data-gs-search'") && dom.includes("gsSubmitText: 'data-gs-submit-text'"), 'web/src/contracts/dom.ts 的 data-gs-* 属性名漂移');
-  expect(client.includes('DATA_ATTRS.gsSearch') && client.includes("searchButton.setAttribute('aria-label', SEARCH_COPY.title)"), 'global-search 缺少可点击搜索图标按钮/无障碍名');
+  expect(!dom.includes('data-gs-search') && dom.includes("gsSubmitText: 'data-gs-submit-text'"), '左侧图标按钮契约必须删除，右侧文字按钮契约保持');
   expect(client.includes('action primary gs-submit-text') && client.includes("searchTextButton.textContent = SEARCH_COPY.title") && client.includes('DATA_ATTRS.gsSubmitText'), 'global-search 缺少右侧可见「搜索」文字按钮');
-  expect(client.includes("foot: 'Enter 搜索 · Esc 关闭'"), '键盘提示必须改为 Enter 搜索 · Esc 关闭');
+  expect(client.includes("foot: 'Enter 搜索 · Esc 关闭'"), '键盘提示必须为 Enter 搜索 · Esc 关闭');
   expect(!client.includes('↑↓') && !client.includes('Enter 打开') && !client.includes('Enter 定位'), 'global-search 仍包含 ↑↓/Enter 打开提示');
   expect(client.includes('按 Enter 或点击搜索，'), '空态文案需说明按 Enter 或点击搜索');
-  for (const needle of ['.gs-submit {', '.gs-submit:focus-visible', '.gs-submit .icon.material-symbols-rounded', '.gs-field .gs-submit-text {']) {
-    expect(css.includes(needle), `web/src/styles/search.css 缺少搜索按钮样式 ${needle}`);
-  }
+  expect(!css.includes('.gs-submit {') && !css.includes('.gs-submit:focus-visible'), 'search.css 仍保留左侧磁镜按钮样式');
+  expect(css.includes('.gs-field .gs-submit-text {'), 'search.css 缺少右侧「搜索」按钮样式');
 });
 check('BRW-10', 'client reads one NDJSON stream incrementally, appends below existing rows and disables scroll anchoring', () => {
   const { files: searchFiles, text: client } = globalSearchCorpus();
@@ -598,7 +604,7 @@ check('BRW-10', 'Enter always submits a search; there is no keyboard row selecti
   expect(enter.includes('startRequest(session, query);'), 'Enter 必须触发搜索');
   expect(!enter.includes('ArrowDown') && !enter.includes('ArrowUp') && !enter.includes('option.click()'), '输入框不得再用 ↑/↓ 选中或用 Enter 打开行');
   expect(!client.includes('explicitSelection') && !client.includes('syncSelection') && !client.includes('option.click()'), 'global-search 仍包含键盘选中/Enter 打开逻辑');
-  expect(client.includes('function submitSearch(') && client.includes("shell.searchButton.addEventListener('click'") && client.includes("shell.searchTextButton.addEventListener('click'"), '搜索图标与右侧「搜索」按钮必须与 Enter 共用 submitSearch');
+  expect(client.includes('function submitSearch(') && !client.includes('shell.searchButton') && client.includes("shell.searchTextButton.addEventListener('click'"), 'Enter 与右侧「搜索」按钮必须共用 submitSearch，左侧搜索图标已删除');
   expect(!client.match(/selected:\s*view/), '记录不得再保存/恢复选中行');
   const restore = functionBody(client, 'restoreSearch');
   expect(restore.length > 0 && !restore.includes('selected'), 'restoreSearch 不得恢复选中行');
@@ -624,6 +630,15 @@ check('EXP-02', 'PNG export limits are MAX_SIDE 16000, MAX_AREA 120000000 and MA
 includes('EXP-02', 'web/src/islands/export/render.ts', [
   ['done lock is 500ms', 'const DONE_MS = 500;'],
 ]);
+check('EXP-02', 'export progress timing and detail bounds keep their shared constants', () => {
+  const progress = read('web/src/islands/export/progress.ts');
+  for (const needle of [
+    'export const PROGRESS_MIN_INTERVAL_MS = 80;',
+    'export const PROGRESS_DETAIL_MAX_CHARS = 72;',
+  ]) {
+    expect(progress.includes(needle), `export/progress.ts 缺少跨层进度常量 ${needle}`);
+  }
+});
 cssBlockChecks('EXP-02', 'web/src/styles/shell.css', '@media print', [
   ['print keeps code/quote/table/image unsplit', 'pre, blockquote, table, img { break-inside: avoid; }'],
   ['print keeps rows and list items unsplit', 'tr, li { break-inside: avoid; }'],
@@ -887,9 +902,10 @@ check('PLG-08', 'unavailable worker copy is product language and asks for a refr
 });
 
 // ---------------------------------------------------------------------------
-// PLG-09：17 个内容家族的 contentFamily/保守排版/候选选项、等价规则、尾逗号分析
-// 与失败弹窗由 PLG-09 的 Node 纯函数行为矩阵（`_format-09-pure.mjs`）与浏览器
-// 集成覆盖；本脚本不再锁定 family switch 字面量，故无 PLG-09 契约组。
+// PLG-09：格式化器选择/回退/失败恢复（无内容门禁）由 PLG-09 的 Node 纯函数
+// 行为矩阵（`_format-09-pure.mjs`）与浏览器集成覆盖；外部格式化器优先、
+// 内置 Prettier 兜底的顺序由插件单元与集成覆盖，本脚本不锁定 family switch
+// 字面量，故无 PLG-09 契约组。
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------

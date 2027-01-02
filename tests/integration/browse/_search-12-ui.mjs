@@ -1,12 +1,12 @@
 // BRW-12: search scopes in the browser — default name scope, global name
-// ranking, explicit submit only (Enter, the leading .gs-submit icon or the
-// visible 搜索 .gs-submit-text button; typing never requests/aborts/clears),
-// per-tab result pages (switching aborts the live stream but caches the rows
-// already received; a page is restored only when its query matches the current
-// draft; both tabs' pages survive close/click-jump; switching never searches),
-// content-only flat line
-// rows, per-scope copy, route-change record restore, Enter re-search and mobile
-// row heights, with no keyboard row selection — real Chrome.
+// ranking, explicit submit only (Enter or the visible 搜索 .gs-submit-text
+// button; the leading icon button is gone and typing never requests/aborts/clears),
+// per-tab result pages backed by one shared input (switching aborts the live
+// stream and restores the target tab's own last page regardless of the input,
+// keeping the input unchanged; both tabs' pages survive close/click-jump;
+// switching never searches), content-only flat line rows, per-scope copy,
+// route-change record restore, Enter re-search and mobile row heights, with no
+// keyboard row selection — real Chrome.
 import { withServer } from '../../support/harness.mjs';
 import { settle } from './_helpers.mjs';
 import {
@@ -45,6 +45,7 @@ const ariaDesc = (page) => page.evaluate(`document.getElementById('gs-input')?.g
 const activeTab = (page) => page.evaluate(`document.querySelector('.gs-tab.is-active')?.textContent || ''`);
 const selectedCount = (page) => page.evaluate(`document.querySelectorAll('.gs-list [aria-selected="true"]').length`);
 const noSelection = (view, rows, win) => [view.selectedId, view.selectedLabel, view.active, view.ariaActiveDescendant, rows.every((row) => row.selected === 'false'), win.selectedIndex, win.hasSelectedRow];
+const rowLabels = (rows) => rows.map((row) => row.label);
 const rowInView = (name) => `(() => { const row = Array.from(document.querySelectorAll('.dir-row.is-return')).find((r) => (r.dataset.file || r.dataset.name) === ${JSON.stringify(name)}); if (!row) return false; const rect = row.getBoundingClientRect(); return rect.top >= 0 && rect.bottom <= innerHeight; })()`;
 const dirRows = (page) => page.evaluate(`(() => Array.from(document.querySelectorAll('.gs-dir')).map((a) => [a.getAttribute('data-gs-path'), a.querySelector('.gs-file-path')?.textContent, a.getAttribute('aria-label'), a.getAttribute('href'), a.getAttribute('title')]))()`);
 
@@ -70,8 +71,8 @@ export async function runBrw12Ui(t, ctx) {
     await ctx.withPage(async (page) => {
       // ---------- Default name scope: tabs, new copy, no hint line, explicit Enter only ----------
       await openAt(page, server, '/notes.md');
-      const emptyCopy = await page.evaluate(`(() => { const field = document.querySelector('.gs-field').getBoundingClientRect(); const input = document.getElementById('gs-input').getBoundingClientRect(); const text = document.querySelector('.gs-submit-text').getBoundingClientRect(); return { tabs: Array.from(document.querySelectorAll('.gs-tab')).map((b) => [b.textContent, b.getAttribute('role'), b.getAttribute('aria-selected'), b.getAttribute('aria-controls')]), tablist: [document.querySelector('.gs-tabs')?.getAttribute('role'), document.querySelector('.gs-tabs')?.getAttribute('aria-label')], hint: Boolean(document.querySelector('.gs-scope')), placeholder: document.getElementById('gs-input')?.getAttribute('placeholder'), maxlength: document.getElementById('gs-input')?.getAttribute('maxlength'), text: document.querySelector('.gs-state-text')?.textContent, footHidden: document.querySelector('.gs-foot')?.hidden, footText: document.querySelector('.gs-foot')?.textContent, submit: Boolean(document.querySelector('.gs-submit')), submitText: [document.querySelector('.gs-submit-text')?.textContent, document.querySelector('.gs-submit-text')?.getAttribute('type'), document.querySelector('.gs-submit-text')?.className, document.querySelector('.gs-submit-text')?.hasAttribute('data-gs-submit-text')], textH: Math.round(text.height), textInside: text.left >= field.left - 0.5 && text.right <= field.right + 0.5 && text.top >= field.top - 0.5 && text.bottom <= field.bottom + 0.5, textAfterInput: text.left >= input.right - 0.5, ariaDesc: document.getElementById('gs-input')?.getAttribute('aria-activedescendant') }; })()`);
-      t.eq('BRW-12 default is the name scope with two tabs, the new Enter/click-search empty copy, the Enter 搜索 hint, both search buttons and no hint line or maxlength', [emptyCopy.tabs, emptyCopy.tablist, emptyCopy.hint, emptyCopy.placeholder, emptyCopy.maxlength, emptyCopy.text, emptyCopy.footHidden, emptyCopy.footText, emptyCopy.submit, emptyCopy.submitText, emptyCopy.textH, emptyCopy.textInside, emptyCopy.textAfterInput, emptyCopy.ariaDesc], [[['名称', 'tab', 'true', 'gs-results'], ['内容', 'tab', 'false', 'gs-results']], ['tablist', '搜索范围'], false, '搜索文件名或目录名', null, NAME_EMPTY, true, FOOT, true, ['搜索', 'button', 'action primary gs-submit-text', true], 40, true, true, null]);
+      const emptyCopy = await page.evaluate(`(() => { const field = document.querySelector('.gs-field').getBoundingClientRect(); const input = document.getElementById('gs-input').getBoundingClientRect(); const text = document.querySelector('.gs-submit-text').getBoundingClientRect(); return { tabs: Array.from(document.querySelectorAll('.gs-tab')).map((b) => [b.textContent, b.getAttribute('role'), b.getAttribute('aria-selected'), b.getAttribute('aria-controls')]), tablist: [document.querySelector('.gs-tabs')?.getAttribute('role'), document.querySelector('.gs-tabs')?.getAttribute('aria-label')], hint: Boolean(document.querySelector('.gs-scope')), placeholder: document.getElementById('gs-input')?.getAttribute('placeholder'), maxlength: document.getElementById('gs-input')?.getAttribute('maxlength'), text: document.querySelector('.gs-state-text')?.textContent, footHidden: document.querySelector('.gs-foot')?.hidden, footText: document.querySelector('.gs-foot')?.textContent, leadingIcon: Boolean(document.querySelector('.gs-submit')) || Boolean(document.querySelector('[data-gs-search]')), submitText: [document.querySelector('.gs-submit-text')?.textContent, document.querySelector('.gs-submit-text')?.getAttribute('type'), document.querySelector('.gs-submit-text')?.className, document.querySelector('.gs-submit-text')?.hasAttribute('data-gs-submit-text')], textH: Math.round(text.height), textInside: text.left >= field.left - 0.5 && text.right <= field.right + 0.5 && text.top >= field.top - 0.5 && text.bottom <= field.bottom + 0.5, textAfterInput: text.left >= input.right - 0.5, ariaDesc: document.getElementById('gs-input')?.getAttribute('aria-activedescendant') }; })()`);
+      t.eq('BRW-12 default is the name scope with two tabs, the new Enter/click-search empty copy, the Enter 搜索 hint and only the right 搜索 text button (no leading icon button), with no hint line or maxlength', [emptyCopy.tabs, emptyCopy.tablist, emptyCopy.hint, emptyCopy.placeholder, emptyCopy.maxlength, emptyCopy.text, emptyCopy.footHidden, emptyCopy.footText, emptyCopy.leadingIcon, emptyCopy.submitText, emptyCopy.textH, emptyCopy.textInside, emptyCopy.textAfterInput, emptyCopy.ariaDesc], [[['名称', 'tab', 'true', 'gs-results'], ['内容', 'tab', 'false', 'gs-results']], ['tablist', '搜索范围'], false, '搜索文件名或目录名', null, NAME_EMPTY, true, FOOT, false, ['搜索', 'button', 'action primary gs-submit-text', true], 40, true, true, null]);
 
       await typeSearchQuery(page, 'fixture');
       await settle(page);
@@ -160,7 +161,7 @@ export async function runBrw12Ui(t, ctx) {
       ]]);
       t.eq('BRW-12 content scope tabs reflect 内容 active and the content placeholder', await page.evaluate(`Array.from(document.querySelectorAll('.gs-tab')).map((b) => [b.textContent, b.getAttribute('aria-selected'), b.tabIndex])`), [['名称', 'false', -1], ['内容', 'true', 0]]);
 
-      // ---------- Per-scope results for a content-only word; changed draft mismatches cached pages; switching back restores the cached content page ----------
+      // ---------- Per-scope results for a content-only word; each tab restores its own last page regardless of the shared input ----------
       await typeSearchQuery(page, '内容关键词');
       await settle(page);
       t.eq('BRW-12 typing the content-only word with content results shown sends no request and keeps the 2 old rows', [(await readSearchProbe(page)).calls.length, (await viewSnapshot(page)).summary, (await viewSnapshot(page)).flatRows, (await readSearchProbe(page)).aborts], [2, '找到 2 条匹配', 2, 0]);
@@ -171,8 +172,10 @@ export async function runBrw12Ui(t, ctx) {
       t.eq('BRW-12 the content scope finds a content-only word in docs/guide.md as one flat line row', [contentWordRows.map((row) => [row.label, row.href, row.snippetText, row.marks])], [[['打开 docs/guide.md 第 1 行', '/docs/guide.md?raw=1#L1C1-5', '内容关键词在这里。', ['内容关键词']]]]);
       await switchTab(page, 'name');
       await settle(page);
-      const nameMismatch = await viewSnapshot(page);
-      t.eq('BRW-12 switching to 名称 after the draft changed shows the name empty state with the new draft kept: the cached name query (fixture) does not match 内容关键词, with no request or abort', [nameMismatch.activeTab, nameMismatch.inputPlaceholder, nameMismatch.state, nameMismatch.stateText, nameMismatch.value, nameMismatch.summary, nameMismatch.flatRows, nameMismatch.nameRows, nameMismatch.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', '搜索文件名或目录名', 'empty', NAME_EMPTY, '内容关键词', null, 0, 0, 'gs-input', 3, 0]);
+      await waitWindowStable(page);
+      const nameRestored = await viewSnapshot(page);
+      const nameRestoredRows = await rowsSnapshot(page);
+      t.eq('BRW-12 switching to 名称 restores its own last page for fixture (4 rows, 找到 4 个结果) even though the input now reads 内容关键词; the input is unchanged and no request or abort happens', [nameRestored.activeTab, nameRestored.state, nameRestored.summary, nameRestored.value, nameRestored.inputPlaceholder, nameRestored.nameRows, nameRestored.flatRows, nameRestored.focus, rowLabels(nameRestoredRows), (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, ...noSelection(nameRestored, nameRestoredRows, await windowCheck(page))], ['名称', 'results', '找到 4 个结果', '内容关键词', '搜索文件名或目录名', 4, 0, 'gs-input', ['打开 fixture 的上级目录', '打开 tests/fixtures 的上级目录', '打开 fixture/readme.md 所在目录', '打开 tests/fixtures/a.txt 所在目录'], 3, 0, '', '', '', null, true, -1, false]);
       await pressEnter(page);
       await resultsStateIs(page, 'no-results', 4000);
       const nameNone = await viewSnapshot(page);
@@ -187,26 +190,26 @@ export async function runBrw12Ui(t, ctx) {
       const contentNone = await viewSnapshot(page);
       t.eq('BRW-12 content no-results uses the content copy and hides the footer, with no selection', [contentNone.stateText, contentNone.footHidden, contentNone.inputAriaExpanded, contentNone.state, contentNone.selectedId, contentNone.active, contentNone.ariaActiveDescendant, (await readSearchProbe(page)).calls.length], ['没有找到匹配的内容。', true, 'false', 'no-results', '', '', null, 5]);
 
-      // ---------- Starting a content search keeps the panel height (temporary min-height); a settled content page is cached; switching during a stream aborts the stream, caches the received partial and restores the cached target; switching back restores the partial and Enter restarts from 0 ----------
+      // ---------- Starting a content search keeps the fixed 520px panel height (no temporary min-height); a settled content page is cached; switching restores each tab's own cached page regardless of the input; switching during a stream aborts it, caches the partial and restores the partial on return; Enter restarts from 0 ----------
       await typeSearchQuery(page, 'fixture');
       await switchTab(page, 'name');
       await settle(page);
       const nameCachedStale = await viewSnapshot(page);
-      t.eq('BRW-12 switching to 名称 with the draft fixture shows the name empty state: the cached name page is for 内容关键词 (mismatch) and no request or abort happens', [nameCachedStale.activeTab, nameCachedStale.state, nameCachedStale.stateText, nameCachedStale.value, nameCachedStale.flatRows, nameCachedStale.nameRows, nameCachedStale.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', 'empty', NAME_EMPTY, 'fixture', 0, 0, 'gs-input', 5, 0]);
+      t.eq('BRW-12 switching to 名称 with the draft fixture restores its cached no-results page for 内容关键词 (name copy) and keeps the input fixture, with no request or abort', [nameCachedStale.activeTab, nameCachedStale.state, nameCachedStale.stateText, nameCachedStale.value, nameCachedStale.flatRows, nameCachedStale.nameRows, nameCachedStale.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', 'no-results', '没有找到匹配的文件或目录。', 'fixture', 0, 0, 'gs-input', 5, 0]);
       await switchTab(page, 'content');
       await settle(page);
       const contentFresh = await viewSnapshot(page);
-      t.eq('BRW-12 switching to 内容 with the draft fixture shows the content empty state: the cached content no-results page is for 不存在的内容zz (mismatch), with no request or abort', [contentFresh.activeTab, contentFresh.state, contentFresh.stateText, contentFresh.value, contentFresh.flatRows, contentFresh.nameRows, contentFresh.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'empty', CONTENT_EMPTY, 'fixture', 0, 0, 'gs-input', 5, 0]);
+      t.eq('BRW-12 switching to 内容 with the draft fixture restores its cached no-results page for 不存在的内容zz (content copy) and keeps the input fixture, with no request or abort', [contentFresh.activeTab, contentFresh.state, contentFresh.stateText, contentFresh.value, contentFresh.flatRows, contentFresh.nameRows, contentFresh.focus, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['内容', 'no-results', '没有找到匹配的内容。', 'fixture', 0, 0, 'gs-input', 5, 0]);
       await setProbeConfig(page, { holdAfterHits: 0 });
       await pressEnter(page);
       await waitLatestHeldZero(page);
       await waitSummary(page, '已找到 0 条匹配');
       await settle(page);
-      const beforeSwitch = await page.evaluate(`(() => ({ dialog: Math.round(document.querySelector('.gs-dialog').getBoundingClientRect().height), min: document.querySelector('.gs-results').style.minHeight, state: document.querySelector('.gs-results')?.dataset.state, summary: document.querySelector('.gs-summary')?.textContent, wrapHidden: document.querySelector('.gs-more-wrap')?.hidden, spinner: Boolean(document.querySelector('.gs-more-wrap .gs-spinner')), busy: document.querySelector('.gs-body')?.getAttribute('aria-busy') || '', flatRows: document.querySelectorAll('.gs-flat-row').length, nameRows: document.querySelectorAll('.gs-name-row').length, focus: document.activeElement?.id || '' }))()`);
-      t.eq('BRW-12 starting a content search keeps the panel height with a temporary min-height and shows the streaming shell (已找到 0 条匹配 + loading row, no old rows)', [
+      const beforeSwitch = await page.evaluate(`(() => ({ dialog: Math.round(document.querySelector('.gs-dialog').getBoundingClientRect().height), minHeight: document.querySelector('.gs-results').style.minHeight, state: document.querySelector('.gs-results')?.dataset.state, summary: document.querySelector('.gs-summary')?.textContent, wrapHidden: document.querySelector('.gs-more-wrap')?.hidden, spinner: Boolean(document.querySelector('.gs-more-wrap .gs-spinner')), busy: document.querySelector('.gs-body')?.getAttribute('aria-busy') || '', flatRows: document.querySelectorAll('.gs-flat-row').length, nameRows: document.querySelectorAll('.gs-name-row').length, focus: document.activeElement?.id || '' }))()`);
+      t.eq('BRW-12 starting a content search keeps the fixed 520px panel height with no inline min-height workaround and shows the streaming shell (已找到 0 条匹配 + loading row, no old rows)', [
         beforeSwitch.state, beforeSwitch.summary, beforeSwitch.wrapHidden, beforeSwitch.spinner, beforeSwitch.busy, beforeSwitch.flatRows, beforeSwitch.nameRows, beforeSwitch.focus,
-        beforeSwitch.min.length > 0, beforeSwitch.dialog > 0,
-      ], ['results', '已找到 0 条匹配', false, true, 'true', 0, 0, 'gs-input', true, true]);
+        beforeSwitch.minHeight, beforeSwitch.dialog,
+      ], ['results', '已找到 0 条匹配', false, true, 'true', 0, 0, 'gs-input', '', 520]);
       await resetProbeConfig(page);
       await releaseProbeAll(page);
       await waitSummary(page, '找到 2 条匹配');
@@ -216,14 +219,14 @@ export async function runBrw12Ui(t, ctx) {
       await waitWindowStable(page);
       const afterStream = await viewSnapshot(page);
       const afterStreamRows = await rowsSnapshot(page);
-      t.eq('BRW-12 once the content stream is done the temporary min-height clears, 2 rows stay with no selection and the panel keeps its height', [
-        afterStream.activeTab, afterStream.summary, afterStream.min, afterStream.wrapHidden, afterStream.busy, afterStream.focus, afterStream.flatRows, afterStream.rowH,
+      t.eq('BRW-12 once the content stream is done 2 rows stay with no selection and the dialog keeps the same fixed 520px height with no inline min-height', [
+        afterStream.activeTab, afterStream.summary, afterStream.dialog, afterStream.wrapHidden, afterStream.busy, afterStream.focus, afterStream.flatRows, afterStream.rowH,
         (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, ...noSelection(afterStream, afterStreamRows, await windowCheck(page)),
-      ], ['内容', '找到 2 条匹配', '', true, '', 'gs-input', 2, 44, 6, 0, '', '', '', null, true, -1, false]);
+      ], ['内容', '找到 2 条匹配', 520, true, '', 'gs-input', 2, 44, 6, 0, '', '', '', null, true, -1, false]);
       await switchTab(page, 'name');
       await settle(page);
       const nameMismatchFixture = await viewSnapshot(page);
-      t.eq('BRW-12 switching to 名称 with the draft fixture still shows empty (cached name query is 内容关键词), while the settled content page is cached', [nameMismatchFixture.activeTab, nameMismatchFixture.state, nameMismatchFixture.stateText, nameMismatchFixture.value, nameMismatchFixture.flatRows, nameMismatchFixture.nameRows, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', 'empty', NAME_EMPTY, 'fixture', 0, 0, 6, 0]);
+      t.eq('BRW-12 switching to 名称 with the draft fixture restores its cached no-results page for 内容关键词 (name copy) while the settled content page stays cached, with no request or abort', [nameMismatchFixture.activeTab, nameMismatchFixture.state, nameMismatchFixture.stateText, nameMismatchFixture.value, nameMismatchFixture.flatRows, nameMismatchFixture.nameRows, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', 'no-results', '没有找到匹配的文件或目录。', 'fixture', 0, 0, 6, 0]);
       await pressEnter(page);
       await waitCalls(page, 7);
       await waitSummary(page, '找到 4 个结果');
@@ -265,11 +268,11 @@ export async function runBrw12Ui(t, ctx) {
       const abortedSwitch = await viewSnapshot(page);
       const abortedSwitchRows = await rowsSnapshot(page);
       const abortedSwitchWindow = await windowCheck(page);
-      t.eq('BRW-12 switching tabs during a held content stream with 1 received hit aborts it (aborts 1), caches that partial content page and restores the cached 名称 page for the matching draft (4 name rows, no request)', [
-        abortedSwitch.activeTab, abortedSwitch.state, abortedSwitch.summary, abortedSwitch.value, abortedSwitch.nameRows, abortedSwitch.flatRows, abortedSwitch.min, abortedSwitch.focus,
+      t.eq('BRW-12 switching tabs during a held content stream with 1 received hit aborts it (aborts 1), caches that partial content page and restores the cached 名称 page (4 name rows, input unchanged, no request)', [
+        abortedSwitch.activeTab, abortedSwitch.state, abortedSwitch.summary, abortedSwitch.value, abortedSwitch.nameRows, abortedSwitch.flatRows, abortedSwitch.dialog, abortedSwitch.focus,
         abortedSwitchWindow.matches, abortedSwitchWindow.total, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts, (await readSearchProbe(page)).streams[7].aborted, (await readSearchProbe(page)).streams[7].held,
         ...noSelection(abortedSwitch, abortedSwitchRows, abortedSwitchWindow),
-      ], ['名称', 'results', '找到 4 个结果', 'fixture', 4, 0, '', 'gs-input', true, 4, 8, 1, true, false, '', '', '', null, true, -1, false]);
+      ], ['名称', 'results', '找到 4 个结果', 'fixture', 4, 0, 520, 'gs-input', true, 4, 8, 1, true, false, '', '', '', null, true, -1, false]);
       await releaseProbeAll(page);
       await settle(page);
       t.eq('BRW-12 releasing the aborted stream adds nothing to the name page and does not auto-resume the cached content partial', [(await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).summary, (await viewSnapshot(page)).nameRows, (await readSearchProbe(page)).calls.length, (await readSearchProbe(page)).aborts], ['名称', '找到 4 个结果', 4, 8, 1]);
@@ -420,8 +423,8 @@ export async function runBrw12Ui(t, ctx) {
     await ctx.withPage(async (page) => {
       await page.setViewport(390, 844);
       await openAt(page, server, '/notes.md');
-      const tabs390 = await page.evaluate(`(() => { const b = document.querySelector('.gs-submit').getBoundingClientRect(); const t = document.querySelector('.gs-submit-text').getBoundingClientRect(); const f = document.querySelector('.gs-field').getBoundingClientRect(); const i = document.getElementById('gs-input').getBoundingClientRect(); return { labels: Array.from(document.querySelectorAll('.gs-tab')).map((x) => x.textContent), heights: Array.from(document.querySelectorAll('.gs-tab')).map((x) => Math.round(x.getBoundingClientRect().height)), overflow: document.documentElement.scrollWidth > innerWidth, submit: [Math.round(b.width), Math.round(b.height), b.left >= f.left - 0.5 && b.right <= f.right + 0.5], text: [Math.round(t.height), document.querySelector('.gs-submit-text')?.textContent, t.left >= f.left - 0.5 && t.right <= f.right + 0.5, t.left >= i.right - 0.5] }; })()`);
-      t.eq('BRW-12 390px scope tabs are 44px tall, the 32×40 icon button and the 44px-tall 搜索 text button stay inside the field after the input, and nothing overflows horizontally', [tabs390.labels, tabs390.heights.every((h) => h >= 44), tabs390.overflow, tabs390.submit, tabs390.text], [['名称', '内容'], true, false, [32, 40, true], [44, '搜索', true, true]]);
+      const tabs390 = await page.evaluate(`(() => { const t = document.querySelector('.gs-submit-text').getBoundingClientRect(); const f = document.querySelector('.gs-field').getBoundingClientRect(); const i = document.getElementById('gs-input').getBoundingClientRect(); return { labels: Array.from(document.querySelectorAll('.gs-tab')).map((x) => x.textContent), heights: Array.from(document.querySelectorAll('.gs-tab')).map((x) => Math.round(x.getBoundingClientRect().height)), overflow: document.documentElement.scrollWidth > innerWidth, leadingIcon: Boolean(document.querySelector('.gs-submit')) || Boolean(document.querySelector('[data-gs-search]')), text: [Math.round(t.height), document.querySelector('.gs-submit-text')?.textContent, t.left >= f.left - 0.5 && t.right <= f.right + 0.5, t.left >= i.right - 0.5] }; })()`);
+      t.eq('BRW-12 390px scope tabs are 44px tall, only the 44px-tall 搜索 text button stays inside the field after the input (no leading icon button), and nothing overflows horizontally', [tabs390.labels, tabs390.heights.every((h) => h >= 44), tabs390.overflow, tabs390.leadingIcon, tabs390.text], [['名称', '内容'], true, false, false, [44, '搜索', true, true]]);
       await typeSearchQuery(page, 'fixture');
       await settle(page);
       t.eq('BRW-12 at 390px typing the name query sends no request', [(await viewSnapshot(page)).state, (await readSearchProbe(page)).calls.length], ['empty', 0]);
@@ -451,8 +454,8 @@ export async function runBrw12Ui(t, ctx) {
       await page.setViewport(320, 720);
       await page.waitFor(`innerWidth === 320`, 2000);
       await settle(page);
-      const mobile320 = await page.evaluate(`(() => { const f = document.querySelector('.gs-field').getBoundingClientRect(); const t = document.querySelector('.gs-submit-text').getBoundingClientRect(); const b = document.querySelector('.gs-submit').getBoundingClientRect(); return { scrollWidth: document.documentElement.scrollWidth, innerWidth, listOverflow: document.querySelector('.gs-list').scrollWidth > document.querySelector('.gs-list').clientWidth + 1, tabsOverflow: Array.from(document.querySelectorAll('.gs-tab')).some((x) => x.getBoundingClientRect().right > innerWidth + 0.5), flatRows: document.querySelectorAll('.gs-flat-row').length, rowH: Number.parseFloat(getComputedStyle(document.querySelector('.gs-list')).getPropertyValue('--gs-flat-row-h')), textHeight: Math.round(t.height), textInside: t.left >= f.left - 0.5 && t.right <= f.right + 0.5 && t.width > 0, iconInside: b.left >= f.left - 0.5 && b.right <= f.right + 0.5, fieldInside: f.left >= 0 && f.right <= innerWidth + 0.5 }; })()`);
-      t.eq('BRW-12 320px content results, tabs and both search buttons stay inside the sheet with no horizontal overflow (48px rows, 44px 搜索 button)', mobile320, { scrollWidth: 320, innerWidth: 320, listOverflow: false, tabsOverflow: false, flatRows: 2, rowH: 48, textHeight: 44, textInside: true, iconInside: true, fieldInside: true });
+      const mobile320 = await page.evaluate(`(() => { const f = document.querySelector('.gs-field').getBoundingClientRect(); const t = document.querySelector('.gs-submit-text').getBoundingClientRect(); return { scrollWidth: document.documentElement.scrollWidth, innerWidth, listOverflow: document.querySelector('.gs-list').scrollWidth > document.querySelector('.gs-list').clientWidth + 1, tabsOverflow: Array.from(document.querySelectorAll('.gs-tab')).some((x) => x.getBoundingClientRect().right > innerWidth + 0.5), flatRows: document.querySelectorAll('.gs-flat-row').length, rowH: Number.parseFloat(getComputedStyle(document.querySelector('.gs-list')).getPropertyValue('--gs-flat-row-h')), textHeight: Math.round(t.height), textInside: t.left >= f.left - 0.5 && t.right <= f.right + 0.5 && t.width > 0, leadingIcon: Boolean(document.querySelector('.gs-submit')) || Boolean(document.querySelector('[data-gs-search]')), fieldInside: f.left >= 0 && f.right <= innerWidth + 0.5 }; })()`);
+      t.eq('BRW-12 320px content results, tabs and the 搜索 text button stay inside the sheet with no horizontal overflow and no leading icon (48px rows, 44px 搜索 button)', mobile320, { scrollWidth: 320, innerWidth: 320, listOverflow: false, tabsOverflow: false, flatRows: 2, rowH: 48, textHeight: 44, textInside: true, leadingIcon: false, fieldInside: true });
       await realClick(page, '[data-gs-close]');
       t.eq('BRW-12 mobile close button dismisses the sheet', await overlayClosed(page), true);
     });

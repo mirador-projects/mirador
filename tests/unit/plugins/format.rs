@@ -1,10 +1,10 @@
 //! PLG-05..10: format providers, source-page formatting contract, /_format
-//! error classification, Prettier workers, content-preservation gate and
+//! error classification, Prettier workers, formatter selection/fallback and
 //! formatter limits/uploads.
 //!
-//! Front-end pure functions (content gate, conservative layout, Prettier
-//! options) cannot run inside Rust; their contract is pinned against the
-//! actual TypeScript sources and exercised for real by the browser scenario.
+//! Front-end pure functions (family contract, source-style detection, Prettier
+//! options and raw-span scanning) cannot run inside Rust; their contract is
+//! exercised for real by the Node pure-function matrix and browser scenario.
 //! Server-side formatter execution is covered with throwaway scripts only;
 //! shared harness lives in `common.rs`.
 
@@ -36,7 +36,7 @@ mod plg_06_source_format_entry_contract;
 mod plg_07_format_contract_errors;
 #[path = "format/plg_08_prettier_workers_languages.rs"]
 mod plg_08_prettier_workers_languages;
-#[path = "format/plg_09_content_gate_fallbacks.rs"]
-mod plg_09_content_gate_fallbacks;
+#[path = "format/plg_09_formatter_selection_fallback_recovery.rs"]
+mod plg_09_formatter_selection_fallback_recovery;
 #[path = "format/plg_10_limits_upload_scope.rs"]
 mod plg_10_limits_upload_scope;

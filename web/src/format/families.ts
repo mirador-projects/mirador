@@ -1,16 +1,14 @@
 /**
- * Format-family contract used by the content-preservation gate, equivalence
- * rules, option candidates and workers.
+ * Format-family contract shared by option candidates, workers and the server
+ * provider mapping (which file formats have which formatter implementations).
  *
- * The 22-family list and the indentation-sensitive set live in
+ * The 22-family list lives in
  * `web/src/contracts/format-families.json` (shared with Rust); this module is
  * the format-domain facade and never infers a family from parser names or
  * file extensions.
  */
 export {
   FORMAT_FAMILIES,
-  INDENTATION_SENSITIVE_FAMILIES,
   isFormatFamily,
-  isIndentationSensitive,
   type FormatFamily,
 } from '../contracts/format-families';

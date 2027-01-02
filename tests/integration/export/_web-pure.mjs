@@ -26,6 +26,7 @@ export async function loadExportPure(workDir) {
         "export * from './issue-groups.ts';",
         "export * from './links.ts';",
         "export * from './render.ts';",
+        "export * from './progress.ts';",
         "export * from '../../contracts/dom.ts';",
       ].join('\n'),
       resolveDir: join(REPO, 'web/src/islands/export'),
@@ -110,6 +111,18 @@ export function assertExportRenderPure(t, pure) {
   t.eq('PNG export limits keep their real values and no timeout constants remain', [
     pure.MAX_SIDE, pure.MAX_AREA, pure.MAX_SCALE, pure.IMAGE_WAIT_MS, pure.EXPORT_FETCH_TIMEOUT_MS,
   ], [16000, 120_000_000, 2, undefined, undefined]);
+}
+
+export function assertExportProgressPure(t, pure) {
+  t.eq('progress constants keep the 80ms coalescing window and the 72-code-point detail bound', [pure.PROGRESS_MIN_INTERVAL_MS, pure.PROGRESS_DETAIL_MAX_CHARS], [80, 72]);
+  t.eq('progressDetail collapses whitespace, trims and keeps short labels intact', [pure.progressDetail('  等待   图片： a.png  '), pure.progressDetail('收集样式')], ['等待 图片： a.png', '收集样式']);
+  const longLabel = '资源'.repeat(50);
+  const truncated = pure.progressDetail(longLabel);
+  t.eq('progressDetail bounds long labels to 72 code points and ends with an ellipsis', [Array.from(truncated).length, truncated.endsWith('…'), truncated.startsWith('资源资源')], [72, true, true]);
+  const inline = pure.progressDetail('内嵌资源（1/1）：data:image/png;base64,QUJDRA==');
+  t.eq('progressDetail folds an inline data URI to data:… without exposing prefix or payload', [inline, inline.includes('image/png'), inline.includes('base64'), inline.includes('QUJDRA')], ['内嵌资源（1/1）：data:…', false, false, false]);
+  t.eq('progressDetail folds a bare shorter-than-cap data URI to data:…', pure.progressDetail('data:text/plain;base64,QUJD'), 'data:…');
+  t.eq('progressMessage keeps the approved determinate and indeterminate copy', [pure.progressMessage(false, 0.36), pure.progressMessage(true, 0.36), pure.progressMessage(false, 0)], ['正在导出… 36%', '正在导出…', '正在导出… 0%']);
 }
 
 export async function assertExportEmbedPure(t, pure) {

@@ -108,13 +108,20 @@ pub struct FormatProvider {
     pub extensions: Vec<String>,
     pub file_names: Vec<String>,
     pub engine: FormatEngine,
-    /// Higher wins when multiple providers match the same file. PATH-probed
-    /// native tools (300) take precedence over built-in Prettier (200), which
-    /// in turn takes precedence over optional manifest plugins (100).
+    /// Higher wins within the same layer when multiple providers match the
+    /// same file. External providers (PATH tools 300, manifest plugins 100)
+    /// are tried before built-in Prettier implementations (200); see
+    /// `PluginHost::format_providers`.
     pub priority: u16,
 }
 
 impl FormatProvider {
+    /// Built-in Prettier implementations form the fallback layer; every other
+    /// provider (PATH tools and external manifests) is external and sorts first.
+    pub fn is_builtin(&self) -> bool {
+        matches!(self.engine, FormatEngine::Prettier { .. })
+    }
+
     pub fn matches(&self, path: &Path) -> bool {
         let name = path
             .file_name()

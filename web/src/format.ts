@@ -19,8 +19,9 @@ export type FormatAttempt =
  * island can show a product-language failure dialog instead of a bare null.
  * Cancelling through the caller's AbortSignal drops the worker or aborts the
  * server request and resolves with `{ ok: false, cancelled: true }` so the
- * page silently restores the original source. There is no conservative
- * layout fallback: content-changing or uncertain candidates keep the original.
+ * page silently restores the original source. Prettier is the built-in
+ * default implementation and is used directly; there is no runtime content
+ * gate or generic/conservative fallback.
  */
 
 const WORKER_UNAVAILABLE: FormatFailureInfo = {
@@ -39,13 +40,6 @@ const SERVER_FAILURE: FormatFailureInfo = {
   kind: 'unknown',
   message: '格式化器没有返回结果。',
   hint: '可在设置页检查工具配置。',
-};
-
-/** Approved product copy when candidates were produced but all rewrote content. */
-export const FORMAT_CONTENT_FAILURE: FormatFailureInfo = {
-  kind: 'content',
-  message: '格式化结果会改写文件内容，已保留原文。',
-  hint: '可换用其他格式化器，或保持原文。',
 };
 
 const FORMAT_WORKERS: Record<string, string> = {
@@ -107,8 +101,6 @@ export function formatInWorker(
       const data = event.data || {};
       if (typeof data.formatted === 'string') {
         finish({ ok: true, text: data.formatted });
-      } else if (data.error && data.error.code === 'content') {
-        finish({ ok: false, failure: FORMAT_CONTENT_FAILURE });
       } else {
         finish({ ok: false, failure: WORKER_PARSE });
       }

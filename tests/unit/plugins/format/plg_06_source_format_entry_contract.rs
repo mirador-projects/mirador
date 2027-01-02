@@ -36,6 +36,17 @@ fn format_candidates_include_system_manifests_and_prettier() {
         100,
     ));
     host.providers.push(sys_provider(
+        "plugin-xhtml",
+        "plugin.xhtml",
+        &["xhtml"],
+        Path::new("/bin/true"),
+        &[],
+        &[],
+        &[],
+        5000,
+        100,
+    ));
+    host.providers.push(sys_provider(
         "system-rustfmt",
         "format-system-rustfmt",
         &["rs"],
@@ -48,13 +59,20 @@ fn format_candidates_include_system_manifests_and_prettier() {
     ));
     assert_eq!(
         chain(&host, "notes.md"),
-        vec!["system-biome", "prettier-markdown", "plugin-markdown"]
+        vec!["system-biome", "plugin-markdown", "prettier-markdown"]
     );
     assert_eq!(
         host.format_provider(Path::new("notes.md"))
             .map(|p| p.id.as_str()),
         Some("system-biome")
     );
+    // An external manifest precedes built-in Prettier even without a system
+    // tool, and a file with no external provider keeps Prettier alone.
+    assert_eq!(
+        chain(&host, "page.xhtml"),
+        vec!["plugin-xhtml", "prettier-html"]
+    );
+    assert_eq!(chain(&host, "Sample.java"), vec!["prettier-java"]);
     // A Rust source page (demo.rs) gets the system rustfmt provider only.
     assert_eq!(chain(&host, "demo.rs"), vec!["system-rustfmt"]);
     let demo = host

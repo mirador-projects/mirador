@@ -1,14 +1,13 @@
-// Format toggle controller: swaps the original source with a formatted view,
-// keeps the loading overlay and enforces the content-preservation gate.
+// Format toggle controller: swaps the original source with a formatted view
+// and keeps the loading overlay; formatting correctness belongs to each
+// formatter implementation (no runtime content gate).
 
 import {
-  FORMAT_CONTENT_FAILURE,
   formatInWorker,
   formatOnServer,
   type FormatAttempt,
   type FormatFailureInfo,
 } from "../../format";
-import { preservesContent } from "../../format/content";
 import { isFormatFamily, type FormatFamily } from "../../format/families";
 import { showLoading, type LoadingHandle } from "../../ui/loading";
 import { SOURCE_FORMAT_CHANGE_EVENT } from "../../contracts/island-events";
@@ -20,7 +19,7 @@ import { buildFormattedView, sourceText } from "./format-view";
 const FORMAT_OVERLAY_DELAY = 180;
 
 /** Format toggle on a source page: swap between the original and a
- * formatted view, keeping the loading overlay and content-preservation gate. */
+ * formatted view while keeping the loading overlay. */
 export class FormatController {
   private readonly source: HTMLElement;
   private readonly button: HTMLElement;
@@ -112,11 +111,10 @@ export class FormatController {
     this.notifyFormatChange();
   }
 
-  /** Run the candidates through the content-preservation gate; never fall back. */
+  /** Try candidates in order (external first, built-in fallback); first success wins. */
   private async requestFormat(signal: AbortSignal): Promise<FormatAttempt | null> {
     const text = sourceText(this.source);
     if (this.disposed || signal.aborted) return null;
-    let contentRejected = false;
     let firstFailure: FormatFailureInfo | null = null;
     for (const candidate of this.candidates) {
       if (this.disposed || signal.aborted) return null;
@@ -138,23 +136,10 @@ export class FormatController {
       if (this.disposed || signal.aborted) return null;
       if (!result.ok) {
         if ("cancelled" in result) return null;
-        if (result.failure.kind === "content") {
-          contentRejected = true;
-          continue;
-        }
         firstFailure ??= result.failure;
         continue;
       }
-      // 所有候选（含系统工具）都过同一道内容保持门：只要改写了非空白内容或
-      // 不确定，就丢弃该候选，继续下一个；绝不把改写结果交给用户。
-      if (preservesContent(text, result.text, candidate.family)) {
-        return { ok: true, text: result.text };
-      }
-      contentRejected = true;
-    }
-    // 候选产出但都被内容门拒绝：保持原文并报 content 失败，绝不展示兜底排版。
-    if (contentRejected) {
-      return { ok: false, failure: FORMAT_CONTENT_FAILURE };
+      return { ok: true, text: result.text };
     }
     return {
       ok: false,

@@ -1,10 +1,12 @@
-// BRW-10: streaming line-level search UI — explicit submit only (Enter, the
-// leading .gs-submit icon or the visible 搜索 .gs-submit-text button); typing and
-// clearing never search/abort/clear; tabs are separate result pages (switching
-// aborts the live stream but caches the received rows/items as an interrupted
-// page; both tabs' pages survive close/click-jump/route changes in memory);
-// no keyboard row selection, windowed flat/name lists (viewport ±6, no selected
-// row), append-not-push, data-snapshot restore, failure/retry, locate:false open
+// BRW-10: streaming line-level search UI — explicit submit only (Enter or the
+// visible 搜索 .gs-submit-text button); typing and clearing never
+// search/abort/clear; tabs are independent result pages backed by one shared
+// input (switching snapshots the current page — including an interrupted stream
+// with 0 or more hits — aborts the live stream and restores the target tab's
+// own last page regardless of the input, keeping the input unchanged; both
+// tabs' pages survive close/click-jump/route changes in memory); no keyboard
+// row selection, windowed flat/name lists (viewport ±6, no selected row),
+// append-not-push, data-snapshot restore, failure/retry, locate:false open
 // mode, fixed three-column geometry and mobile 48px rows in real Chrome. The
 // explicit-submit/page-cache lifecycle lives in _search-10-stream-lifecycle.mjs.
 //
@@ -19,6 +21,7 @@ import { withServer } from '../../support/harness.mjs';
 import { settle } from './_helpers.mjs';
 import { explicitSubmitLifecycle } from './_search-10-stream-lifecycle.mjs';
 import {
+  dialogMetrics,
   installSearchProbe,
   overlayClosed,
   overlayOpen,
@@ -616,11 +619,10 @@ async function interruptionAndFailures(t, ctx) {
       await overlayClosed(page);
       await reopenSearch(page);
       await settle(page);
-      t.eq('BRW-10 reopening after an empty-query retry starts fresh in the default name empty state (the cleared record is not restored)', [
+      t.eq('BRW-10 reopening after an empty-query retry restores the last active 内容 tab (its cleared page shows the content empty state and the input is initialized to empty)', [
         (await viewSnapshot(page)).state, (await viewSnapshot(page)).stateText, (await viewSnapshot(page)).activeTab, (await viewSnapshot(page)).value,
         (await readSearchProbe(page)).calls.length,
-      ], ['empty', NAME_EMPTY, '名称', '', 3]);
-      await switchTab(page, 'content');
+      ], ['empty', CONTENT_EMPTY, '内容', '', 3]);
 
       await setProbeConfig(page, { reject: true });
       await typeSearchQuery(page, '星舟');
@@ -1097,8 +1099,9 @@ async function columnLayout(t, ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// Mobile 390: the held content stream keeps the 48px rows, loading row and
-// 32×40 search button inside the full-screen sheet with no selection/overflow.
+// Mobile 390: the held content stream keeps the 48px rows, loading row and the
+// 44px 搜索 text button inside the full-screen sheet with no leading icon,
+// selection or overflow.
 // ---------------------------------------------------------------------------
 async function mobileStreaming(t, ctx) {
   const root = ctx.fixtureRoot;
@@ -1118,14 +1121,14 @@ async function mobileStreaming(t, ctx) {
       await waitWindowStable(page);
       const streaming = await viewSnapshot(page);
       const streamingWindow = await windowCheck(page);
-      const layout = await page.evaluate(`(() => { const overlay = document.querySelector('.gs-overlay').getBoundingClientRect(); const dialog = document.querySelector('.gs-dialog').getBoundingClientRect(); const list = document.querySelector('.gs-list'); const body = document.querySelector('.gs-body'); const wrap = document.querySelector('.gs-more-wrap').getBoundingClientRect(); const field = document.querySelector('.gs-field').getBoundingClientRect(); const submit = document.querySelector('.gs-submit').getBoundingClientRect(); return { overlay: [Math.round(overlay.width), Math.round(overlay.height)], dialog: [Math.round(dialog.width), Math.round(dialog.height)], scrollWidth: document.documentElement.scrollWidth, innerWidth, bodyOverflow: body.scrollWidth > body.clientWidth + 1, listOverflow: list.scrollWidth > list.clientWidth + 1, wrap: [Math.round(wrap.left), Math.round(wrap.top), Math.round(wrap.right), Math.round(wrap.bottom)], submit: [Math.round(submit.width), Math.round(submit.height)], submitInside: submit.left >= field.left - 0.5 && submit.right <= field.right + 0.5, foot: getComputedStyle(document.querySelector('.gs-foot')).display }; })()`);
-      t.eq('BRW-10 at 390px the held content stream shows 48px rows, list height 96, the fixed loading row inside the full-screen sheet and the 32×40 search button, with no selection or overflow', [
+      const layout = await page.evaluate(`(() => { const overlay = document.querySelector('.gs-overlay').getBoundingClientRect(); const dialog = document.querySelector('.gs-dialog').getBoundingClientRect(); const list = document.querySelector('.gs-list'); const body = document.querySelector('.gs-body'); const wrap = document.querySelector('.gs-more-wrap').getBoundingClientRect(); const field = document.querySelector('.gs-field').getBoundingClientRect(); const text = document.querySelector('.gs-submit-text').getBoundingClientRect(); return { overlay: [Math.round(overlay.width), Math.round(overlay.height)], dialog: [Math.round(dialog.width), Math.round(dialog.height)], scrollWidth: document.documentElement.scrollWidth, innerWidth, bodyOverflow: body.scrollWidth > body.clientWidth + 1, listOverflow: list.scrollWidth > list.clientWidth + 1, wrap: [Math.round(wrap.left), Math.round(wrap.top), Math.round(wrap.right), Math.round(wrap.bottom)], text: [Math.round(text.width), Math.round(text.height)], textInside: text.left >= field.left - 0.5 && text.right <= field.right + 0.5 && text.width > 0, leadingIcon: Boolean(document.querySelector('.gs-submit')) || Boolean(document.querySelector('[data-gs-search]')), foot: getComputedStyle(document.querySelector('.gs-foot')).display }; })()`);
+      t.eq('BRW-10 at 390px the held content stream shows 48px rows, list height 96, the fixed loading row inside the full-screen sheet and the 44px 搜索 text button (no leading icon), with no selection or overflow', [
         streaming.state, streaming.summary, streaming.flatRows, streaming.rowH, streaming.listHeight, streaming.listInlineHeight,
         streaming.wrapHidden, streaming.spinner, streaming.statusText, streaming.footHidden,
         ...noSelection(streaming, await rowsSnapshot(page), streamingWindow),
         layout.overlay, layout.dialog, layout.scrollWidth, layout.innerWidth, layout.bodyOverflow, layout.listOverflow,
-        layout.wrap[0] >= 0 && layout.wrap[2] <= 390 && layout.wrap[1] >= 0 && layout.wrap[3] <= 844, layout.submit, layout.submitInside, layout.foot,
-      ], ['results', '已找到 2 条匹配', 2, 48, 96, '96px', false, true, '正在搜索…', false, '', '', '', null, true, -1, false, [390, 844], [390, 844], 390, 390, false, false, true, [32, 40], true, 'none']);
+        layout.wrap[0] >= 0 && layout.wrap[2] <= 390 && layout.wrap[1] >= 0 && layout.wrap[3] <= 844, layout.text[1], layout.textInside, layout.leadingIcon, layout.foot,
+      ], ['results', '已找到 2 条匹配', 2, 48, 96, '96px', false, true, '正在搜索…', false, '', '', '', null, true, -1, false, [390, 844], [390, 844], 390, 390, false, false, true, 44, true, false, 'none']);
       await releaseProbeAll(page);
       await waitSummary(page, '找到 10 条匹配', 8000);
       await waitRows(page, '.gs-flat-row', 10, 5000);
@@ -1141,6 +1144,127 @@ async function mobileStreaming(t, ctx) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Dialog height + responsive layout: desktop (>900px) fixes the dialog at
+// 520px across empty/1/none/failure/streaming/done with no inline min-height
+// (searching shows 5 full rows + the 6th peeking; done shows 6 + the 7th),
+// while a short desktop window clamps to viewport-104 and still shows 5 rows
+// while searching at 600px tall. ≤900px sheets stay full-screen (tablet 44px
+// rows, phone 48px rows); short landscape (≤520px tall) switches to the
+// compact 40px-row mode with 44px touch targets. Every viewport shows >=5
+// rows and never overflows horizontally.
+// ---------------------------------------------------------------------------
+async function layoutAndResponsive(t, ctx) {
+  const root = ctx.fixtureRoot;
+  await withServer({ root, unitName: 'brw10-layout' }, async (server) => {
+    await ctx.withPage(async (page) => {
+      await page.setViewport(1440, 900);
+      await openSearchAt(page, server, '/docs/guide.md');
+      const empty = await dialogMetrics(page);
+      await typeSearchQuery(page, '星舟');
+      await settle(page);
+      await enterSearch(page);
+      await waitSummary(page, '找到 1 个结果', 6000);
+      await waitRows(page, '.gs-name-row', 1, 4000);
+      await settle(page);
+      await waitWindowStable(page);
+      const one = await dialogMetrics(page);
+      await switchTab(page, 'content');
+      await setProbeConfig(page, { holdAfterHits: 5 });
+      await typeSearchQuery(page, '星舟');
+      await enterSearch(page);
+      await waitLatestHeld(page, 5);
+      await waitSummary(page, '已找到 5 条匹配');
+      await waitWindowStable(page);
+      const streaming = await dialogMetrics(page);
+      await resetProbeConfig(page);
+      await releaseProbeAll(page);
+      await waitSummary(page, '找到 10 条匹配', 8000);
+      await waitRows(page, '.gs-flat-row', 10, 5000);
+      await page.waitFor("document.querySelector('.gs-more-wrap')?.hidden === true", 3000);
+      await settle(page);
+      await waitWindowStable(page);
+      const done = await dialogMetrics(page);
+      await typeSearchQuery(page, 'zzq不存在');
+      await enterSearch(page);
+      await resultsStateIs(page, 'no-results', 5000);
+      await settle(page);
+      const none = await dialogMetrics(page);
+      await setProbeConfig(page, { reject: true });
+      await typeSearchQuery(page, 'failzz');
+      await enterSearch(page);
+      await resultsStateIs(page, 'failure', 5000);
+      await page.waitFor("document.querySelector('[data-gs-retry]') !== null", 2000);
+      await settle(page);
+      const failure = await dialogMetrics(page);
+      const retryRect = failure.retry;
+      const retryInside = Boolean(retryRect && failure.dialog
+        && retryRect.top >= failure.dialog.top - 0.5 && retryRect.bottom <= failure.dialog.bottom + 0.5
+        && retryRect.left >= failure.dialog.left - 0.5 && retryRect.right <= failure.dialog.right + 0.5);
+      t.eq('BRW-10 desktop dialog stays 520px across empty/1 result/streaming/done/no-results/failure with no inline min-height workaround', [
+        empty.dialog.height, one.dialog.height, streaming.dialog.height, done.dialog.height, none.dialog.height, failure.dialog.height,
+        empty.minHeightStyle, one.minHeightStyle, streaming.minHeightStyle, done.minHeightStyle, none.minHeightStyle, failure.minHeightStyle,
+      ], [520, 520, 520, 520, 520, 520, '', '', '', '', '', '']);
+      t.eq('BRW-10 desktop empty and single-result pages keep the 720px-wide dialog, one row and no body scroll', [empty.state, empty.dialog.width, one.state, one.rowCount, one.bodyScroll <= one.bodyClient], ['empty', 720, 'results', 1, true]);
+      t.eq('BRW-10 desktop streaming at 520px shows 5 full 44px rows plus the loading row inside a fixed-height body', [streaming.state, streaming.rowH, Math.floor(streaming.visibleRows), streaming.rowCount, streaming.moreHidden, streaming.bodyClient], ['results', 44, 5, 5, false, 252]);
+      t.eq('BRW-10 desktop done at 520px shows 6 full 44px rows + the 7th peeking, with the list scrolling inside the card', [done.state, done.rowH, Math.floor(done.visibleRows), done.rowCount, done.moreHidden, done.bodyScroll > done.bodyClient], ['results', 44, 6, 10, true, true]);
+      t.eq('BRW-10 desktop no-results keeps the 520px card and 0 hits; failure keeps it with the retry button fully inside the dialog', [none.state, none.dialog.height, failure.state, failure.dialog.height, retryInside, failure.retry.height], ['no-results', 520, 'failure', 520, true, 40]);
+    });
+    await ctx.withPage(async (page) => {
+      await page.setViewport(1440, 600);
+      await openSearchAt(page, server, '/docs/guide.md');
+      await switchTab(page, 'content');
+      await setProbeConfig(page, { holdAfterHits: 5 });
+      await typeSearchQuery(page, '星舟');
+      await enterSearch(page);
+      await waitLatestHeld(page, 5);
+      await waitSummary(page, '已找到 5 条匹配');
+      await waitWindowStable(page);
+      const shortStreaming = await dialogMetrics(page);
+      await resetProbeConfig(page);
+      await releaseProbeAll(page);
+      await waitSummary(page, '找到 10 条匹配', 8000);
+      await waitRows(page, '.gs-flat-row', 10, 5000);
+      await page.waitFor("document.querySelector('.gs-more-wrap')?.hidden === true", 3000);
+      await settle(page);
+      await waitWindowStable(page);
+      const shortDone = await dialogMetrics(page);
+      t.eq('BRW-10 a 600px-tall desktop window clamps the dialog to 496px (viewport-104) yet still shows 5 rows while searching and 6 when done', [shortStreaming.dialog.height, shortDone.dialog.height, shortStreaming.rowH, Math.floor(shortStreaming.visibleRows), Math.floor(shortDone.visibleRows), shortStreaming.minHeightStyle, shortDone.minHeightStyle], [496, 496, 44, 5, 6, '', '']);
+    }, { width: 1440, height: 600 });
+    const viewports = [
+      { name: 'tablet portrait 768×1024', width: 768, height: 1024, dialog: [768, 1024], rowH: 44, minVisible: 18, footDisplay: 'none' },
+      { name: 'tablet landscape 1024×768', width: 1024, height: 768, dialog: [720, 520], rowH: 44, minVisible: 6, footDisplay: 'block' },
+      { name: 'phone 390×844', width: 390, height: 844, dialog: [390, 844], rowH: 48, minVisible: 13, footDisplay: 'none' },
+      { name: 'small phone 320×568', width: 320, height: 568, dialog: [320, 568], rowH: 48, minVisible: 7, footDisplay: 'none' },
+      { name: 'phone landscape 844×390', width: 844, height: 390, dialog: [844, 390], rowH: 40, minVisible: 5, footDisplay: 'none' },
+    ];
+    const metricsByViewport = {};
+    for (const vp of viewports) {
+      await ctx.withPage(async (page) => {
+        await page.setViewport(vp.width, vp.height);
+        await openSearchAt(page, server, '/docs/guide.md');
+        await switchTab(page, 'content');
+        await typeSearchQuery(page, '星舟');
+        await enterSearch(page);
+        await waitSummary(page, '找到 10 条匹配', 8000);
+        await waitRows(page, '.gs-flat-row', 10, 5000);
+        await page.waitFor("document.querySelector('.gs-more-wrap')?.hidden === true", 3000);
+        await settle(page);
+        await waitWindowStable(page);
+        const m = await dialogMetrics(page);
+        metricsByViewport[vp.name] = m;
+        t.eq(`BRW-10 ${vp.name} keeps >=5 rows visible (${vp.rowH}px rows), dialog ${vp.dialog[0]}×${vp.dialog[1]}, no horizontal overflow or inline min-height`, [m.dialog.width, m.dialog.height, m.rowH, Math.floor(m.visibleRows), m.footDisplay, m.bodyClient >= 5 * m.rowH, m.scrollWidth <= m.innerWidth, m.minHeightStyle], [vp.dialog[0], vp.dialog[1], vp.rowH, vp.minVisible, vp.footDisplay, true, true, '']);
+      }, { width: vp.width, height: vp.height });
+    }
+    const touch = (name) => {
+      const m = metricsByViewport[name];
+      return [m.close.height, m.submit.height, Math.min(...m.tabHeights)];
+    };
+    t.eq('BRW-10 ≤900px sheets keep 44px touch targets (close, 搜索, tabs) including tablet portrait and phone landscape, while the >900px dialog keeps its 40px controls', ['tablet portrait 768×1024', 'phone 390×844', 'small phone 320×568', 'phone landscape 844×390', 'tablet landscape 1024×768'].map(touch), [[44, 44, 44], [44, 44, 44], [44, 44, 44], [44, 44, 44], [40, 40, 37]]);
+    t.eq('BRW-10 the compact phone-landscape mode uses 40px rows and fits at least 5 full rows with no horizontal overflow', [metricsByViewport['phone landscape 844×390'].rowH, metricsByViewport['phone landscape 844×390'].bodyClient >= 5 * metricsByViewport['phone landscape 844×390'].rowH, metricsByViewport['phone landscape 844×390'].scrollWidth <= metricsByViewport['phone landscape 844×390'].innerWidth], [40, true, true]);
+  });
+}
+
 export async function runBrw10Stream(t, ctx) {
   await explicitSubmitLifecycle(t, ctx);
   await windowingAndRestore(t, ctx);
@@ -1149,4 +1273,5 @@ export async function runBrw10Stream(t, ctx) {
   await domScale(t, ctx);
   await columnLayout(t, ctx);
   await mobileStreaming(t, ctx);
+  await layoutAndResponsive(t, ctx);
 }

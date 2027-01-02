@@ -11,7 +11,6 @@ use serde::Deserialize;
 struct FormatFamiliesRaw {
     schema_version: u32,
     families: Vec<String>,
-    indentation_sensitive: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -19,7 +18,6 @@ struct FormatFamiliesRaw {
 pub(crate) struct FormatFamilies {
     pub(crate) schema_version: u32,
     pub(crate) families: Vec<String>,
-    pub(crate) indentation_sensitive: Vec<String>,
 }
 
 static FAMILIES: OnceLock<FormatFamilies> = OnceLock::new();
@@ -32,18 +30,12 @@ fn registry() -> &'static FormatFamilies {
         FormatFamilies {
             schema_version: raw.schema_version,
             families: raw.families,
-            indentation_sensitive: raw.indentation_sensitive,
         }
     })
 }
 
 pub(crate) fn families() -> &'static [String] {
     registry().families.as_slice()
-}
-
-#[allow(dead_code)]
-pub(crate) fn indentation_sensitive() -> &'static [String] {
-    registry().indentation_sensitive.as_slice()
 }
 
 /// Validate against the contract list and return the canonical static name.

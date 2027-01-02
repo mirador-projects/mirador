@@ -16,6 +16,7 @@ import {
   waitForToast,
   fixtureBytes,
 } from './_web-helpers.mjs';
+import { prepareProgressFixtures, runOfflineProgressDetail } from './_web-progress.mjs';
 
 async function mountExport(page, url) {
   await page.goto(url);
@@ -408,6 +409,7 @@ async function entryAndLimits(t, ctx) {
 
 export async function run(t, ctx) {
   const pic = await fixtureBytes(ctx, 'pic.png');
+  await prepareProgressFixtures(ctx);
   await writeFile(join(ctx.fixtureRoot, 'sample.zip'), writeZip([
     ['docs/a.md', '# Archive A\n\n[Guide](guide.md) · [Page](page.html) · ![pic](pic.png)\n'],
     ['docs/guide.md', '# Archive Guide\n\n[Back](a.md)\n'],
@@ -420,6 +422,7 @@ export async function run(t, ctx) {
     await tokenAndArchiveChecks(t, ctx, server);
     await offlineBrowserFlow(t, ctx, server);
     await clientConfirmAndError(t, ctx, server);
+    await runOfflineProgressDetail(t, ctx, server);
   });
   await entryAndLimits(t, ctx);
   await assertOfflineServerCancel(t, ctx);

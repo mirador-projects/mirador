@@ -133,6 +133,16 @@ fn builtin_prettier_extension_and_file_name_matrix() {
         "helper.cmd",
         "archive.unknown",
         ".env.example",
+        "demo.rs",
+        "sample.go",
+        "demo.py",
+        "legacy.c",
+        "legacy.cpp",
+        "legacy.cs",
+        "legacy.proto",
+        "helper.fish",
+        "script.lua",
+        "config.toml",
     ] {
         assert!(host.format_provider(Path::new(name)).is_none(), "{name}");
     }
@@ -154,7 +164,7 @@ fn builtin_prettier_extension_and_file_name_matrix() {
 }
 
 #[test]
-fn priority_is_system_then_prettier_then_manifest() {
+fn external_providers_precede_builtin_prettier() {
     let env = ControlEnv::new();
     let mut host = default_host(&env);
     host.providers.push(sys_provider(
@@ -181,7 +191,7 @@ fn priority_is_system_then_prettier_then_manifest() {
     ));
     assert_eq!(
         chain(&host, "data.json"),
-        vec!["system-biome-json", "prettier-json", "plugin-json"]
+        vec!["system-biome-json", "plugin-json", "prettier-json"]
     );
     assert_eq!(
         host.format_provider(Path::new("data.json"))
@@ -189,7 +199,7 @@ fn priority_is_system_then_prettier_then_manifest() {
         Some("system-biome-json")
     );
 
-    // Java: clang-format (300) > Prettier Java (200) > manifest (100).
+    // Java: clang-format (300) > manifest (100) > Prettier Java (200).
     host.providers.push(sys_provider(
         "system-clang-format",
         "format-system-clang-format",
@@ -214,10 +224,11 @@ fn priority_is_system_then_prettier_then_manifest() {
     ));
     assert_eq!(
         chain(&host, "Sample.java"),
-        vec!["system-clang-format", "prettier-java", "plugin-java"]
+        vec!["system-clang-format", "plugin-java", "prettier-java"]
     );
 
-    // XHTML: Prettier HTML (200) > manifest (100); no system tool matches.
+    // XHTML: manifest (100) > Prettier HTML (200); no system tool matches but
+    // the external layer still precedes built-in Prettier.
     host.providers.push(sys_provider(
         "plugin-xhtml",
         "plugin.xhtml",
@@ -231,7 +242,35 @@ fn priority_is_system_then_prettier_then_manifest() {
     ));
     assert_eq!(
         chain(&host, "page.xhtml"),
-        vec!["prettier-html", "plugin-xhtml"]
+        vec!["plugin-xhtml", "prettier-html"]
+    );
+
+    // Markdown: system biome (300) > manifest (100) > Prettier (200).
+    host.providers.push(sys_provider(
+        "system-biome",
+        "format-system-biome",
+        &["md"],
+        Path::new("/bin/true"),
+        &[],
+        &[],
+        &[],
+        5000,
+        300,
+    ));
+    host.providers.push(sys_provider(
+        "plugin-markdown",
+        "plugin.md",
+        &["md"],
+        Path::new("/bin/true"),
+        &[],
+        &[],
+        &[],
+        5000,
+        100,
+    ));
+    assert_eq!(
+        chain(&host, "notes.md"),
+        vec!["system-biome", "plugin-markdown", "prettier-markdown"]
     );
 
     // Rust has no built-in provider; only the system tool matches.
@@ -271,6 +310,53 @@ fn equal_priority_preserves_registration_order() {
     assert_eq!(
         chain(&host, "data.json"),
         vec!["prettier-json", "p-200-late"]
+    );
+
+    // The external layer wins over built-in Prettier regardless of the
+    // built-in provider's numeric priority.
+    let mut external = default_host(&env);
+    external.providers.push(sys_provider(
+        "system-zzz",
+        "format-system-zzz",
+        &["zzz"],
+        Path::new("/bin/true"),
+        &[],
+        &[],
+        &[],
+        5000,
+        300,
+    ));
+    external
+        .providers
+        .push(prettier_provider("p-high", "p-high", &["zzz"], 300));
+    assert_eq!(chain(&external, "file.zzz"), vec!["system-zzz", "p-high"]);
+    // Equal priority in the external layer preserves registration order, and
+    // the system tool still precedes the manifests inside that layer.
+    external.providers.push(sys_provider(
+        "plugin-early",
+        "plugin.early",
+        &["zzz"],
+        Path::new("/bin/true"),
+        &[],
+        &[],
+        &[],
+        5000,
+        100,
+    ));
+    external.providers.push(sys_provider(
+        "plugin-late",
+        "plugin.late",
+        &["zzz"],
+        Path::new("/bin/true"),
+        &[],
+        &[],
+        &[],
+        5000,
+        100,
+    ));
+    assert_eq!(
+        chain(&external, "file.zzz"),
+        vec!["system-zzz", "plugin-early", "plugin-late", "p-high"]
     );
 }
 
@@ -332,11 +418,11 @@ fn manifest_multi_extension_candidates_and_overrides_via_load() {
     let host = PluginHost::load_with_env(&env.host_env(), &BTreeMap::new());
     assert_eq!(
         chain(&host, "data.json"),
-        vec!["prettier-json", "plugin-multi"]
+        vec!["plugin-multi", "prettier-json"]
     );
     assert_eq!(
         chain(&host, "data.json5"),
-        vec!["prettier-json5", "plugin-multi"]
+        vec!["plugin-multi", "prettier-json5"]
     );
     assert_eq!(
         chain(&host, "specialfile"),

@@ -288,21 +288,20 @@ export function stripSpace(text) {
 }
 
 /**
- * Bundle the pure formatting TypeScript helpers (content gate, shared
- * trailing-comma analysis, per-family equivalence rules, the family contract,
+ * Bundle the pure formatting TypeScript helpers (source-style detection,
+ * trailing-comma style analysis, raw-span scanning, the family contract and
  * Prettier option candidates) so the browser scenario can assert the exact
- * function matrix that runs inside the page and workers. There is no
- * conservative layout fallback.
+ * function matrix that runs inside the page and workers. There is no content
+ * gate and no conservative layout fallback.
  */
 export async function loadFormatPure(workDir) {
   const esbuild = await import(pathToFileURL(join(REPO, 'web/node_modules/esbuild/lib/main.js')).href);
   const result = await esbuild.build({
     stdin: {
       contents: [
-        "export * from './content.ts';",
         "export * from './prettier-options.ts';",
         "export * from './trailing-comma.ts';",
-        "export * from './equivalence.ts';",
+        "export * from './raw-spans.ts';",
         "export * from './families.ts';",
       ].join('\n'),
       resolveDir: join(REPO, 'web/src/format'),

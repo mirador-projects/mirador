@@ -42,8 +42,6 @@ export interface SearchShell {
   scopeButtons: Record<SearchScope, HTMLButtonElement>;
   results: HTMLDivElement;
   foot: HTMLDivElement;
-  /** Leading magnifier button; clicking it submits the current query. */
-  searchButton: HTMLButtonElement;
   /** Visible primary 搜索 button at the end of the field; same submit action. */
   searchTextButton: HTMLButtonElement;
 }

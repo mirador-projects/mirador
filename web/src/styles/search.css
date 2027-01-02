@@ -20,8 +20,9 @@
   display: flex;
   flex-direction: column;
   width: min(720px, 100%);
-  max-height: min(780px, calc(100vh - 104px));
-  max-height: min(780px, calc(100dvh - 104px));
+  height: 520px;
+  max-height: min(520px, calc(100vh - 104px));
+  max-height: min(520px, calc(100dvh - 104px));
   overflow: hidden;
   border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: 20px;
@@ -86,30 +87,6 @@
   border-color: transparent;
   outline: 2px solid var(--md-sys-color-focus-ring);
   outline-offset: 1px;
-}
-.gs-submit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 32px;
-  height: 40px;
-  margin: 0 -6px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--md-sys-shape-corner-full);
-  background: transparent;
-  color: var(--md-sys-color-on-surface-variant);
-  cursor: pointer;
-}
-.gs-submit .icon.material-symbols-rounded {
-  width: 20px;
-  height: 20px;
-  font-size: 20px;
-}
-.gs-submit:focus-visible { outline: 2px solid var(--md-sys-color-focus-ring); outline-offset: -2px; }
-@media (hover: hover) {
-  .gs-submit:hover { background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface); }
 }
 .gs-field .gs-submit-text {
   flex: 0 0 auto;
@@ -335,7 +312,6 @@
   .gs-flat-row { padding: 0 10px 0 12px; }
   .gs-flat-row .gs-file-name,
   .gs-flat-row .gs-line-number { font-size: 11px; }
-  .gs-field .gs-submit-text { height: 44px; min-height: 44px; padding: 0 16px; }
 }
 
 /* ---- 固定底部状态行：流式搜索中显示 spinner +「正在搜索…」，失败时显示
@@ -458,6 +434,7 @@
   .gs-close { width: 44px; height: 44px; }
   .gs-close .icon.material-symbols-rounded { width: 24px; height: 24px; font-size: 24px; }
   .gs-field { margin: 6px 12px 0; }
+  .gs-field .gs-submit-text { height: 44px; min-height: 44px; padding: 0 16px; }
   .gs-tabs { margin: 8px 12px 0; }
   .gs-tab { min-height: 44px; padding: 10px 12px; }
   .gs-status { padding: 12px 16px 6px; }
@@ -470,6 +447,30 @@
   .gs-foot { display: none; }
   .gs-state { padding: 40px 20px 48px; }
   .gs-retry { min-height: 44px; }
+}
+
+/* ---- 手机横屏 / 极矮屏（≤900px 宽且 ≤520px 高）：紧凑模式 ----
+   只收紧上下间距和结果行高（44→40px），关闭/标签/搜索按钮仍 44px、输入框 48→44px（字段仍 48px），
+   使 844×390 这类横屏也能完整显示 5 条结果；底部安全区仍用 env(safe-area-inset-bottom)。 */
+@media screen and (max-width: 900px) and (max-height: 520px) {
+  .gs-head {
+    padding: 2px 10px 0 16px;
+    padding-top: max(2px, env(safe-area-inset-top));
+  }
+  .gs-field {
+    height: 48px;
+    min-height: 48px;
+    margin: 2px 12px 0;
+  }
+  .gs-input { height: 44px; }
+  .gs-tabs { margin: 2px 12px 0; }
+  .gs-status { padding: 4px 16px 2px; }
+  .gs-more-wrap {
+    padding: 2px 12px;
+    padding-bottom: max(2px, env(safe-area-inset-bottom));
+  }
+  .gs-flat-list { --gs-flat-row-h: 40px; }
+  .gs-state { padding: 16px 20px; }
 }
 
 @media print {

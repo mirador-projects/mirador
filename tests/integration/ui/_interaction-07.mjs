@@ -367,6 +367,18 @@ async function operationScenes(t, page, server) {
       window.__exportPngLive = {
         message: o.querySelector('.loading-message')?.textContent || '',
         detail: o.querySelector('.loading-detail')?.textContent || '',
+        detailStyle: (() => {
+          const detail = o.querySelector('.loading-detail');
+          if (!detail) return null;
+          const style = getComputedStyle(detail);
+          return {
+            whiteSpace: style.whiteSpace,
+            textOverflow: style.textOverflow,
+            overflow: style.overflow,
+            overflowWrap: style.overflowWrap,
+            minHeight: style.minHeight,
+          };
+        })(),
         now: p.getAttribute('aria-valuenow'),
         hidden: p.hidden,
         scene: o.querySelector('.loading-stage')?.dataset.scene || '',
@@ -395,6 +407,15 @@ async function operationScenes(t, page, server) {
   const dock = await page.waitFor(`window.__exportPngLive !== null`, 3000);
   const exportLive = await page.evaluate(`(() => { window.__exportPngObserver?.disconnect(); return window.__exportPngLive || {}; })()`);
   t.eq('PNG export shows the centered export overlay with a determinate progress bar and cancel', [dock, exportLive.message.startsWith('正在导出…'), exportLive.scene, exportLive.hidden, /^\d+$/.test(exportLive.now || ''), exportLive.valueMin, exportLive.valueMax, exportLive.cancel, exportLive.cancelFocused, exportLive.scrim, exportLive.centered], [true, true, 'export', false, true, '0', '100', '取消', false, true, true]);
+  t.eq('export progress detail renders as a single fixed-height ellipsized line', [
+    exportLive.detail.length > 0,
+    Array.from(exportLive.detail).length <= 72,
+    exportLive.detailStyle?.whiteSpace,
+    exportLive.detailStyle?.textOverflow,
+    exportLive.detailStyle?.overflow,
+    exportLive.detailStyle?.minHeight,
+    exportLive.detailStyle?.overflowWrap !== 'anywhere',
+  ], [true, true, 'nowrap', 'ellipsis', 'hidden', '18px', true]);
   t.eq('PNG export completes and removes the overlay', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 10000), true);
   await page.waitFor(`(() => { const btn = document.getElementById('export-png'); return btn && !btn.disabled && !btn.classList.contains('is-done'); })()`, 2500);
 

@@ -23,8 +23,5 @@
     "c-family",
     "lua",
     "toml"
-  ],
-  "indentationSensitive": [
-    "python"
   ]
 }

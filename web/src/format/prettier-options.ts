@@ -1,21 +1,13 @@
 /**
- * Prettier option candidates: derive candidates from the original style
- * (semicolons, quotes, trailing commas, arrow parens), then let the shared
- * content-preservation gate validate each one. `clike` has 5 groups: original
- * style → flipped semicolons → flipped quotes → trailing-comma candidates 2/3
- * (covering `none`/`es5`/`all`, closest to the original first). Options only
- * affect layout; any candidate that still rewrites content is rejected by
- * `preservesContent`, and the worker keeps trying the next candidate. There is
- * no conservative fallback: when every candidate is rejected the caller keeps
- * the original text and reports a content failure.
- *
- * The lexical family is supplied explicitly by the caller (never inferred from
- * the parser/extension). properties/ini use a huge printWidth so community
- * plugins never wrap long comment URLs or values.
+ * Prettier option candidates: infer the source style (semicolons, quotes,
+ * trailing commas, arrow parens) so the built-in formatter keeps the author's
+ * style where possible. Each format has its own parser/worker registration; the
+ * worker uses the first candidate that formats successfully. There is no
+ * runtime content gate and no generic formatter.
  */
 import { isFormatFamily, type FormatFamily } from './families';
-import { rawSpans, type RawSpan } from './content';
-import { trailingCommaCandidates, trailingCommaStyle } from './trailing-comma';
+import { rawSpans, type RawSpan } from './raw-spans';
+import { trailingCommaStyle } from './trailing-comma';
 
 export type PrettierOptions = Record<string, unknown>;
 
@@ -99,7 +91,10 @@ export function detectJsStyle(source: string): JsStyle {
   };
 }
 
-/** Return candidate options from closest-to-source style to later fallbacks. */
+/**
+ * Candidate option sets for one format, closest to the source style first.
+ * Only Svelte keeps a compatibility fallback; all other formats have one set.
+ */
 export function prettierOptionCandidates(
   source: string,
   family: FormatFamily,
@@ -111,8 +106,7 @@ export function prettierOptionCandidates(
   switch (family) {
     case 'clike': {
       const style = detectJsStyle(source);
-      const trailing = trailingCommaCandidates(style.trailingComma);
-      const base: PrettierOptions = {
+      return [{
         ...BASE,
         semi: style.semi,
         singleQuote: style.singleQuote,
@@ -120,14 +114,7 @@ export function prettierOptionCandidates(
         trailingComma: style.trailingComma,
         arrowParens: style.arrowParens,
         quoteProps: 'preserve',
-      };
-      return [
-        base,
-        { ...base, semi: !style.semi },
-        { ...base, singleQuote: !style.singleQuote, jsxSingleQuote: !style.jsxSingleQuote },
-        { ...base, trailingComma: trailing[1] },
-        { ...base, trailingComma: trailing[2] },
-      ];
+      }];
     }
     case 'json':
     case 'json5':
@@ -144,40 +131,23 @@ export function prettierOptionCandidates(
       return [BASE];
     case 'css':
     case 'scss':
-    case 'less': {
-      const quote = singleQuotePreferred(source, family);
-      return [
-        { ...BASE, singleQuote: quote },
-        { ...BASE, singleQuote: !quote },
-      ];
-    }
+    case 'less':
+    case 'markdown':
+      return [{ ...BASE, singleQuote: singleQuotePreferred(source, family) }];
     case 'html': {
       const quote = singleQuotePreferred(source, family);
-      const list: PrettierOptions[] = [
-        { ...BASE, singleQuote: quote },
-        { ...BASE, singleQuote: !quote },
-      ];
+      const list: PrettierOptions[] = [{ ...BASE, singleQuote: quote }];
       if (parser === 'svelte') {
-        // Svelte 4 插件在 embeddedLanguageFormatting=off 时可能抛错；再给一个默认候选，
-        // 它改写了脚本内容的话同样会被内容保持门拦下。
+        // Svelte 4 插件在 embeddedLanguageFormatting=off 时可能抛错；仅作为
+        // 解析失败后的兼容候选，不做内容判定。
         list.push({ ...BASE, singleQuote: quote, embeddedLanguageFormatting: 'auto' });
       }
       return list;
     }
-    case 'markdown':
-      return [BASE];
-    case 'yaml': {
-      const quote = singleQuotePreferred(source, family);
-      return [
-        { ...BASE, singleQuote: quote },
-        { ...BASE, singleQuote: !quote },
-      ];
-    }
+    case 'yaml':
+      return [{ ...BASE, singleQuote: singleQuotePreferred(source, family) }];
     case 'xml':
-      return [
-        { ...BASE, xmlWhitespaceSensitivity: 'ignore' },
-        { ...BASE, xmlWhitespaceSensitivity: 'strict' },
-      ];
+      return [{ ...BASE, xmlWhitespaceSensitivity: 'ignore' }];
     case 'properties':
     case 'ini':
       return [{ ...BASE, printWidth: WIDE_PRINT_WIDTH }];

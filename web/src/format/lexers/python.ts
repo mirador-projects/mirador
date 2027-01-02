@@ -26,7 +26,7 @@ function pythonStringStart(text: string, index: number): PythonStringStart | nul
 /**
  * Python raw spans: `#` comments, single/double quoted strings and triple-quoted
  * strings with optional `r`/`b`/`f`/`u` prefixes. Unterminated literals are
- * kept to end of line/input so the gate never accepts a rewritten literal.
+ * kept to end of line/input so style scanning never splits a literal.
  */
 export function readPythonRaw(text: string, index: number): RawMatch | null {
   const ch = text[index];

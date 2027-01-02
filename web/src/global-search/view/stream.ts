@@ -15,10 +15,9 @@ export function disposeResultsView(view: ResultsView | null): void {
  * Render the streaming results shell before the first hit: summary 已找到 0 …, an
  * empty list and the fixed bottom loading row. No overlay and no whole-block
  * loading state: the results area stays a normal list whose count grows as hits
- * arrive. The caller may pin a temporary min-height to keep the panel steady.
+ * arrive. The fixed-height dialog keeps the panel steady across states.
  */
 export function renderStreaming(shell: SearchShell, scope: SearchScope, query: string): ResultsView {
-  shell.results.style.minHeight = '';
   shell.results.removeAttribute('aria-busy');
   const view = buildResultsFrame(shell, scope, query);
   setStreamRow(view, 'searching');
@@ -44,7 +43,6 @@ function restoreWindow(
   phase: 'done' | 'interrupted' | 'failed',
   failure: SearchFailure = 'generic',
 ): ResultsView {
-  shell.results.style.minHeight = '';
   shell.results.removeAttribute('aria-busy');
   const view = buildResultsFrame(shell, scope, query);
   view.items = items;
