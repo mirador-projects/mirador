@@ -42,7 +42,7 @@ integration: tests/integration/security/http.mjs
 
 - 夹具：[`tests/fixtures/security/http/SEC-11/README.md`](../../../../tests/fixtures/security/http/SEC-11/README.md)。
 - 单元：`tests/unit_security.rs::http::sec_11_connection_and_task_limits`（配置范围：正数项下限 1/队列与等待 0 合法/唯一上限 u32 最大值/无 per-IP 字段）；另有 Rust 模块内单元测试随 `cargo test --lib --locked --features test-support` 运行：`src/http/connections.rs`（连接计数/上限拒绝/空闲与半截请求头超时/活跃慢请求与慢响应不受读超时影响/优雅关闭/TLS 计数）、`src/http/tls.rs`（TLS 握手中计数与 308 名额释放）、`src/core/admission.rs`（三类独立硬上限/共用队列/等待超时/断线释放/运行中任务不被打断）、`src/domain/archive/flight.rs`（缓存快路径/同包单飞成功与失败共享/等待者不占解压名额/发起方断开继续缓存/排队接管）。
-- 集成：`tests/integration/security/http.mjs` 的 `SEC-11`（真实二进制、真实原始 socket 与真实临时压缩包/搜索/打包数据）：最大连接数拒绝与释放、连接读超时关闭空闲/慢请求头但不切断活跃慢下载、文件夹打包并发 1/队列 0 + 搜索并发 1/队列 0 的 503+Retry-After 2+JSON 文案、归档解压并发 1/队列 0 的 503 HTML 忙页标题/正文/建议与 `X-Mirador-Page` 结构化 503 信封。归档解锁 JSON 503 分流与归档内部 prepare 阶段 503 转打包 JSON 由实现与手工验证覆盖。
+- 集成：`tests/integration/security/http.mjs` 的 `SEC-11`（真实二进制、真实原始 socket 与真实临时压缩包/搜索/打包数据）：最大连接数拒绝与释放、连接读超时关闭空闲/慢请求头但不切断活跃慢下载、文件夹打包并发 1/队列 0 + 搜索并发 1/队列 0 的 503+Retry-After 2+JSON 文案、归档解压并发 1/队列 0 的 503 HTML 忙页标题/正文/建议与 `X-Mirador-Page` 结构化 503 信封；归档繁忙时 `?download=zip&check=1` 与 `prepare=1` 一样返回打包 busy JSON（`{error:"当前操作较多，请稍后重试。"}` + `Retry-After: 2`）。归档解锁 JSON 503 分流由实现与手工验证覆盖。
 - 实现入口：`src/http/connections.rs`、`src/http/tls.rs`、`src/core/admission.rs`、`src/domain/archive/flight.rs`、`src/composition/boot.rs`、`src/http/routing.rs`、`src/http/state.rs`、`src/http/search/mod.rs`、`src/http/archive_walk.rs`、`src/domain/archive/mod.rs`、`src/http/archive_unlock.rs`、`src/http/dirzip.rs`、`src/http/export_route.rs`、`src/http/page/error.rs`、`src/http/routing.rs`；设置字段见 `src/core/limits.rs`、`src/http/settings_ui/**`、`src/http/settings_help.rs`。
 
 ## 行为边界

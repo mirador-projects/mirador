@@ -10,7 +10,7 @@ integration: tests/integration/source/view.mjs
 ## 行为
 
 - **判定**：`--max-preview > 0` 且文件字节数 **严格大于** 上限时进入轻量源码模式。`--max-preview=0` 表示不限制；空文件（0 字节）永不轻量；大小恰好等于上限仍为普通源码。`--max-preview` 根据解码后的文件字节数判断，与内容是否为 UTF-8 无关。
-- **轻量标记**：`<body … data-source-lite="1">` 与源码容器 `data-source-lite="1"` 同时出现。源码页通知文案为「文件超过预览上限（<size>），已改用轻量源码模式：关闭语法高亮、缩略图、页内搜索和行锚点。」；容器仍为 `.source-wrap`，但不再输出 `language-*`、`data-format-*`、`data-soft-wrap`、`<a id="L<n>">` 或格式化/查找控件。
+- **轻量标记**：`<body … data-source-lite="1">` 与源码容器 `data-source-lite="1"` 同时出现。源码页通知文案为「文件超过预览上限（<size>），已改用轻量源码模式：关闭语法高亮、缩略图、页内搜索和行锚点。」；容器仍为 `.source-wrap`，但不再输出 `language-*`、`data-format-*`、`data-soft-wrap`、`<a id="L<n>">` 或格式化/查找控件；无可点行号锚点、不挂 `source` 岛，因此不参与源码页行号反选（见 SRC-01/SRC-02）。
 - **内容与操作**：轻量页仍输出解码后的完整文本、纯数字 gutter（无锚点）、复制按钮（带检测 `data-charset`）与「下载」链接 `/rel?download=1`。动作统一为「复制 → 下载」；**轻量模式一律不显示「预览」动作**（超限 HTML 源码页与超限 Markdown 相同，`source_page_head` 仅在非轻量时输出预览）。普通源码页没有下载动作，HTML 普通源码页保留「预览」。
 - **高亮与岛屿**：轻量模式不加载 `/_assets/highlight.js` 与 `highlight.css`，`data-islands` 为 `appearance nav islandhead more totop scrollbar filetools`，不挂 `source`/`minimap` 岛；无 `find-open`/`find-panel`/`format-toggle`。
 - **同时分块**：若文件同时满足 `>256 KiB` 且物理行数 `>500`（见 SRC-02），仍按 SRC-02 的分块规则输出完整文本（每块纯数字 gutter、`source-chunked`、`data-source-lines` 为物理行数），并同时带 `data-source-lite="1"`；提示同时包含轻量通知与「文件较大（…）」分块说明，但无锚点、语言类、高亮或格式化。
@@ -52,5 +52,5 @@ integration: tests/integration/source/view.mjs
 - **HTML 直开/下载的 charset**：`streaming_charset` 只处理 Text/Markdown，HTML 直开与 HTML `?download=1` 都不强制 charset；这是 SRC-01/SEC-06 的既定边界。
 - **`--max-preview` 与格式化上传上限是两套限制**：本类只验证源码页轻量判定；格式化上传/输出限制由 PLG 负责。
 - **`data-source-lite` 的页面级检测**：`page.rs` 通过页面正文是否包含 `data-source-lite="1"` 字符串判定轻量，从而剔除 source/minimap 岛与高亮资产；没有单独的 Page 标记。该实现依赖字符串出现，不影响当前页面结构。
-- **分块轻量没有 `#L`**：与 SRC-02 相同，分块锚点只在客户端生成；轻量页无法通过 `#L` 定位，这是客户端增强边界。
+- **分块轻量没有 `#L`**：与 SRC-02 相同，分块锚点只在客户端生成；轻量页无法通过 `#L` 定位，也没有可点行号可供反选（无锚点、无 `source` 岛），这是客户端增强边界。
 - **搜索不改变轻量页**：轻量源码页仍不支持行定位；搜索端在超 `--max-preview` 时只给普通文件页链接并 `locate:false`（打开文件、不定位），不向轻量页传锚点、不新增提示；未超限的搜索内容行仍用 `#L<n>C<start>-<end>` 精确跳转，且为一次性范围目标（源码页落地去 hash、2.4 秒清高亮、刷新不重播，见 SRC-01/SRC-02）。

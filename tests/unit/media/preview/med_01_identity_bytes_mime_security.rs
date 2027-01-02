@@ -638,10 +638,23 @@ async fn registered_extensions_agree_across_registry_mime_media_and_nav() {
     };
 
     for (file, ext, class, bytes) in &probes {
-        // Directory row: only media classes get `data-media`; only main-origin
-        // HTML/XHTML rows expose the `?raw=1` source entry.
+        // Directory row: supported media classes and Binary-class files whose
+        // extension MIME is image/audio/video (`unsupported` viewer entries)
+        // get `data-media`; only main-origin HTML/XHTML rows expose the
+        // `?raw=1` source entry.
         let row = row_for(&chunks, file).unwrap_or_else(|| panic!("listing missing {file}"));
-        let expected_media = media_name(*class);
+        let guessed_mime = mime_guess::from_path(file).first_raw();
+        let unsupported = matches!(class, FileClass::Binary)
+            && guessed_mime.is_some_and(|mime| {
+                mime.starts_with("image/")
+                    || mime.starts_with("audio/")
+                    || mime.starts_with("video/")
+            });
+        let expected_media = if unsupported {
+            Some("unsupported")
+        } else {
+            media_name(*class)
+        };
         assert_eq!(
             attr(row, "data-media").as_deref(),
             expected_media,
@@ -654,7 +667,8 @@ async fn registered_extensions_agree_across_registry_mime_media_and_nav() {
         );
 
         // Navigation: file_kind, media and loading_scene all follow the same
-        // registry class (archives keep their extract scene).
+        // registry class (archives keep their extract scene; `unsupported`
+        // viewer entries stay Binary and keep no loading scene).
         let node = node_for(file);
         let expected_kind = match class {
             FileClass::Markdown => "doc",
@@ -761,6 +775,21 @@ async fn registered_extensions_agree_across_registry_mime_media_and_nav() {
                 assert_eq!(&download.body, bytes, "{file}: download bytes");
             }
             FileClass::Binary => {
+                if unsupported {
+                    let expected_mime = guessed_mime.unwrap_or_else(|| {
+                        panic!("{file}: unsupported viewer entry without a MIME")
+                    });
+                    assert_eq!(
+                        reply.content_type(),
+                        expected_mime,
+                        "{file}: unsupported MIME"
+                    );
+                    assert!(
+                        !reply.content_type().contains("charset"),
+                        "{file}: {}",
+                        reply.content_type()
+                    );
+                }
                 assert_eq!(&reply.body, bytes, "{file}: binary bytes");
                 assert!(
                     !reply.content_type().contains("charset"),
@@ -848,4 +877,138 @@ async fn registered_extensions_agree_across_registry_mime_media_and_nav() {
     assert_eq!(prefix_reply.status, StatusCode::OK);
     assert_eq!(prefix_reply.content_type(), "video/mp4");
     assert_eq!(prefix_reply.body, b"plain text media prefix\n");
+}
+
+#[tokio::test]
+async fn unsupported_media_extensions_become_viewer_entries_without_changing_class_bytes_or_mime() {
+    use std::path::Path;
+
+    use mirador::test_support::file_types::{FileClass, class_for_name, media_kind};
+
+    // Binary-class extensions whose MIME guess is image/audio/video keep their
+    // registry class, icon, MIME and raw-byte response, and become `unsupported`
+    // viewer entries on rows and in the nav payload.
+    let cases = [
+        ("scan.tif", "image/tiff", "image"),
+        ("photo.heic", "image/heic", "image"),
+        ("clip.avi", "video/x-msvideo", "video"),
+        ("clip.mkv", "video/x-matroska", "video"),
+        ("tone.wma", "audio/x-ms-wma", "audio"),
+        ("book.m4b", "audio/m4b", "audio"),
+    ];
+    let fixture = Fixture::new("root");
+    let payload = |file: &str| {
+        let mut bytes = format!("\0unsupported-{file}").into_bytes();
+        bytes.extend([1, 2, 255]);
+        bytes
+    };
+    for (file, _, _) in cases {
+        fixture.write_bytes(file, &payload(file));
+    }
+    fixture.write("notes.txt", "notes\n");
+    fixture.write_bytes("sample.pdf", b"%PDF-1.4\n\0binary");
+    fixture.write("note.ts", "const value: number = 1;\n");
+    fixture.write("note.mts", "const value: number = 2;\n");
+    let router = router(state(fixture.root()));
+
+    let listing = page(&router, "/").await;
+    assert_eq!(listing.status, StatusCode::OK);
+    let chunks = row_chunks(&listing.text());
+    let nav_reply = get(&router, "/_nav?__mirador=nav").await;
+    assert_eq!(nav_reply.status, StatusCode::OK);
+    let nav: serde_json::Value = serde_json::from_str(&nav_reply.text()).expect("nav JSON");
+    let nodes = nav["tree"].as_array().expect("nav tree");
+    let node_for = |file: &str| {
+        nodes
+            .iter()
+            .find(|node| node["name"] == file)
+            .unwrap_or_else(|| panic!("nav missing {file}"))
+    };
+
+    for (file, mime, icon) in cases {
+        assert_eq!(class_for_name(file), FileClass::Binary, "{file}: class");
+        assert_eq!(
+            media_kind(Path::new(file)),
+            None,
+            "{file}: supported media kind stays unchanged"
+        );
+        // Row: unsupported viewer entry, icon unchanged, inline download kept,
+        // no source entry.
+        let row = row_for(&chunks, file).unwrap_or_else(|| panic!("listing missing {file}"));
+        assert_eq!(
+            attr(row, "data-media").as_deref(),
+            Some("unsupported"),
+            "{file}"
+        );
+        assert_eq!(
+            attr(row, "data-media-src"),
+            Some(format!("/{file}")),
+            "{file}"
+        );
+        assert_eq!(
+            attr(row, "data-media-name"),
+            Some(file.to_string()),
+            "{file}"
+        );
+        assert_eq!(attr(row, "data-kind").as_deref(), Some("file"), "{file}");
+        assert!(
+            row.contains(&format!("file-type-icon-{icon}")),
+            "{file}: icon unchanged: {row}"
+        );
+        assert!(!row.contains("?raw=1"), "{file}: no source entry");
+        assert!(
+            row.contains(&format!("href=\"/{file}?download=1\"")),
+            "{file}: download action"
+        );
+        // Nav: file_kind stays binary, media is unsupported, no loading scene.
+        let node = node_for(file);
+        assert_eq!(node["file_kind"], "binary", "{file}: nav file_kind");
+        assert_eq!(node["media"], "unsupported", "{file}: nav media");
+        assert!(
+            node.get("loading_scene").is_none(),
+            "{file}: nav scene stays absent"
+        );
+        // Direct response: raw bytes and extension MIME unchanged.
+        let expected = payload(file);
+        let reply = nav_page(&router, &format!("/{file}")).await;
+        assert_eq!(reply.status, StatusCode::OK, "{file}");
+        assert_eq!(reply.content_type(), *mime, "{file}: MIME");
+        assert!(!reply.content_type().contains("charset"), "{file}");
+        assert_eq!(reply.body, expected, "{file}: raw bytes");
+        assert_eq!(reply.disposition(), "", "{file}: inline");
+        assert!(!reply.text().contains("source-wrap"), "{file}");
+        let download = get(&router, &format!("/{file}?download=1")).await;
+        assert_eq!(download.status, StatusCode::OK, "{file}: download");
+        assert!(
+            download.disposition().starts_with("attachment;"),
+            "{file}: {}",
+            download.disposition()
+        );
+        assert_eq!(download.content_type(), *mime, "{file}: download MIME");
+        assert_eq!(download.body, expected, "{file}: download bytes");
+    }
+
+    // Non-media entries stay unmarked: text, PDF and TypeScript `.ts`/`.mts`
+    // (mime_guess maps them to a video MIME, but the registry class is Text).
+    for file in ["notes.txt", "sample.pdf", "note.ts", "note.mts"] {
+        let row = row_for(&chunks, file).unwrap_or_else(|| panic!("listing missing {file}"));
+        assert!(attr(row, "data-media").is_none(), "{file}: no data-media");
+        let node = node_for(file);
+        assert!(
+            node.get("media").is_none(),
+            "{file}: nav media absent: {node}"
+        );
+    }
+    assert_eq!(class_for_name("note.ts"), FileClass::Text);
+    assert_eq!(class_for_name("note.mts"), FileClass::Text);
+    for file in ["notes.txt", "note.ts", "note.mts"] {
+        let node = node_for(file);
+        assert_eq!(node["file_kind"], "text", "{file}: nav file_kind");
+        assert_eq!(node["loading_scene"], "preview", "{file}: nav scene");
+    }
+    assert_eq!(node_for("sample.pdf")["file_kind"], "pdf");
+    assert_eq!(node_for("sample.pdf")["loading_scene"], "preview");
+    let pdf = nav_page(&router, "/sample.pdf").await;
+    assert_eq!(pdf.content_type(), "application/pdf");
+    assert_eq!(pdf.body, b"%PDF-1.4\n\0binary");
 }

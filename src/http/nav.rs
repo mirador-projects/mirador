@@ -60,7 +60,8 @@ struct NavNode {
     file_kind: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     loading_scene: Option<&'static str>,
-    /// Media viewer kind (`image`/`video`/`audio`); absent for non-media files.
+    /// Media viewer kind (`image`/`video`/`audio`/`unsupported`); absent for
+    /// non-media files.
     #[serde(skip_serializing_if = "Option::is_none")]
     media: Option<&'static str>,
     /// `None` means "not loaded yet"; `Some([])` is a loaded empty directory.
@@ -98,6 +99,8 @@ fn nav_link_scene(path: &Path) -> Option<&'static str> {
     match nav_file_kind(path) {
         "doc" => Some("preview"),
         "text" | "image" | "pdf" => Some("preview"),
+        // 只有支持媒体（`media_kind`）使用 preview 场景；`unsupported` 只是
+        // 查看器入口提示，文件本身按普通二进制处理，保持无 loading_scene。
         _ if media_plugin::media_kind(path).is_some() => Some("preview"),
         _ => None,
     }
@@ -265,7 +268,7 @@ fn nav_children(
                 } else {
                     None
                 },
-                media: media_plugin::media_kind(&entry.path),
+                media: media_plugin::media_open_kind(&entry.path),
                 children: None,
             });
         }

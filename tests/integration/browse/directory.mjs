@@ -39,7 +39,6 @@ export const features = [
   {
     id: 'BRW-05',
     title: '文件夹打包下载与 token',
-    browser: false,
     async run(t, ctx) {
       await runBrw05(t, ctx);
     },

@@ -105,6 +105,55 @@ export async function assertFolderZipServerCancel(t, ctx) {
   }
 }
 
+/** Real directory with 20k subdirectories (40k entries) so a preflight walk takes measurable time. */
+async function createManyEntriesRoot(parent) {
+  const root = await freshDir(parent, 'many-entries-root');
+  const many = await freshDir(root, 'many');
+  const pending = [];
+  for (let d = 0; d < 20000; d += 1) {
+    const dir = join(many, `d${String(d).padStart(5, '0')}`);
+    await mkdir(dir);
+    pending.push(writeFile(join(dir, 'f.txt'), 'x'));
+    if (pending.length >= 500) await Promise.all(pending.splice(0));
+  }
+  await Promise.all(pending);
+  return root;
+}
+
+export async function assertFolderZipCheckServerCancel(t, ctx) {
+  const work = await freshDir(ctx.fixtureTempDir, 'folder-zip-check-server-cancel');
+  const root = await createManyEntriesRoot(work);
+  const tmpDir = await freshDir(work, 'tmp');
+  try {
+    await startVerboseServer(root, tmpDir, async (server) => {
+      // Measure a full preflight first so the abort lands while the walk is still running.
+      const started = performance.now();
+      const full = await fetch(`${server.url}/many/?download=zip&check=1`);
+      const fullJson = await full.json();
+      const fullMs = Math.round(performance.now() - started);
+      t.eq('folder zip preflight walk is slow enough to abort mid-flight', [full.status, Array.isArray(fullJson.skipped), fullMs > 20], [200, true, true], `fullMs=${fullMs}`);
+      const from = server.log().length;
+      const delay = Math.min(30, Math.max(4, Math.floor(fullMs / 6)));
+      const cancelStarted = performance.now();
+      await abortFetch(`${server.url}/many/?download=zip&check=1`, delay);
+      const cancelled = await waitForLog(server, from, 'directory_zip_check: 请求已取消（客户端断开）');
+      t.eq('folder zip preflight cancels the blocking walk when the client aborts', cancelled, true, server.log().slice(from));
+      // A walk that ignored the token would log at about fullMs; stopping at
+      // entry boundaries returns far sooner than a full traversal.
+      const cancelMs = Math.round(performance.now() - cancelStarted);
+      t.eq('folder zip preflight cancellation stops before the full walk finishes', cancelled && cancelMs < Math.floor(fullMs * 0.75), true, `fullMs=${fullMs} cancelMs=${cancelMs} delay=${delay}`);
+      t.eq('cancelled preflight creates no temp zip archive', await waitForNoTemp(tmpDir, 'mirador-zip-'), true);
+      t.eq('server stays healthy after a cancelled preflight walk', await assertServerHealthy(server), true);
+      // A cancelled walk must not wedge the route: a later check still succeeds.
+      const retry = await fetch(`${server.url}/many/?download=zip&check=1`);
+      const retryJson = await retry.json();
+      t.eq('folder zip preflight still answers after a cancelled walk', [retry.status, Array.isArray(retryJson.skipped)], [200, true]);
+    });
+  } finally {
+    await rm(work, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 export async function assertOfflineServerCancel(t, ctx) {
   const work = await freshDir(ctx.fixtureTempDir, 'offline-server-cancel');
   const root = await createZipRoot(work);

@@ -666,6 +666,21 @@ export async function runSrc04(t, ctx) {
         })()`);
         t.eq('SRC-04 chunked target scrolls into its chunk with overlay', [chunk.start, chunk.overlay, chunk.visible, chunk.scrollTop > 0], ['501', true, true, true]);
         t.eq('SRC-04 chunked target only generates nearby gutters', chunk.anchors, [500, 500, 0]);
+        // Clicking the current chunked line number again clears hash/target/overlay
+        // without moving scroll or adding history.
+        const chunkToggleBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length }; })()`);
+        await page.evaluate(`window.__lineToggleMarker = 'chunk'`);
+        await realClick(page, '.gutter a.target#L750');
+        t.eq('SRC-04 chunked line number toggles off with hash, target and overlay cleared', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const chunkToggleAfter = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length, marker: window.__lineToggleMarker || '', focus: document.activeElement?.id || document.activeElement?.tagName || '', path: location.pathname }; })()`);
+        t.eq('SRC-04 chunked toggle keeps scroll, history, focus, path and no-reload marker', {
+          hash: chunkToggleAfter.hash,
+          scroll: chunkToggleAfter.scrollTop === chunkToggleBefore.scrollTop,
+          history: chunkToggleAfter.historyLength === chunkToggleBefore.historyLength,
+          focus: chunkToggleAfter.focus,
+          path: chunkToggleAfter.path,
+          marker: chunkToggleAfter.marker,
+        }, { hash: '', scroll: true, history: true, focus: 'L750', path: '/chunk.txt', marker: 'chunk' });
       });
 
       // Formatting swaps the active view: minimap lines, target overlay and find
@@ -695,6 +710,30 @@ export async function runSrc04(t, ctx) {
         const formatted = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source-format-view .gutter a').length, originalAnchors: document.querySelectorAll('.source-wrap[hidden] [id^="L"]').length, marksInHidden: document.querySelectorAll('.source-wrap[hidden] mark.find-hit').length, marksInView: document.querySelectorAll('.source-format-view mark.find-hit').length, count: document.getElementById('find-count')?.textContent })`);
         t.eq('SRC-04 formatted view rebinds minimap, find and hides original anchors', [formatted.lines, formatted.lines === String(formatted.anchors), formatted.originalAnchors, formatted.marksInHidden, formatted.marksInView, formatted.count], [String(formatted.anchors), true, 0, 0, 1, '1/1']);
         t.eq('SRC-04 formatted view leaves the original view hidden', await page.evaluate(`document.querySelector('.source-wrap[hidden]') !== null`), true);
+        // Clicking the current line number in the small formatted view clears the
+        // persistent target; re-setting #L1 targets the view again before toggling back.
+        const styledBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length }; })()`);
+        await page.evaluate(`window.__lineToggleMarker = 'formatted'`);
+        await realClick(page, '.source-format-view .gutter a#L1');
+        t.eq('SRC-04 small formatted view line number toggles off hash, target and overlay', await page.waitFor(`location.hash === '' && document.querySelectorAll('.source-format-view .gutter a.target, .source-format-view .source-target-line, .source-format-view .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const styledAfter = await page.evaluate(`(() => { const view = document.querySelector('.source-format-view'); const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length, marker: window.__lineToggleMarker || '', focus: document.activeElement?.id || document.activeElement?.tagName || '', formatted: document.body.dataset.sourceFormatted || '', marks: view?.querySelectorAll('mark.find-hit').length ?? -1, target: view?.querySelector('.gutter a.target')?.id || '', overlay: view?.querySelectorAll('.source-target-line').length ?? -1 }; })()`);
+        t.eq('SRC-04 small formatted view toggle keeps scroll, history, find marks, focus and formatted mode', {
+          hash: styledAfter.hash,
+          scroll: styledAfter.scrollTop === styledBefore.scrollTop,
+          history: styledAfter.historyLength === styledBefore.historyLength,
+          target: styledAfter.target,
+          overlay: styledAfter.overlay,
+          focus: styledAfter.focus,
+          formatted: styledAfter.formatted,
+          marks: styledAfter.marks,
+          marker: styledAfter.marker,
+        }, { hash: '', scroll: true, history: true, target: '', overlay: 0, focus: 'L1', formatted: '1', marks: 1, marker: 'formatted' });
+        await realClick(page, '#format-toggle');
+        t.eq('SRC-04 toggling format off after a line-number toggle leaves no target on the original', await page.waitFor(`document.querySelector('.source-format-view') === null && document.body.dataset.sourceFormatted === undefined && location.hash === '' && document.querySelectorAll('.source-wrap:not([hidden]) .gutter a.target, .source-wrap:not([hidden]) .gutter a.target-start, .source-wrap:not([hidden]) .source-target-line, .source-wrap:not([hidden]) .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 5000), true);
+        await realClick(page, '#format-toggle');
+        t.eq('SRC-04 formatting again after the empty-hash toggle restores the formatted view', await page.waitFor(`document.body.dataset.sourceFormatted === '1' && document.querySelector('.source-format-view') !== null && location.hash === ''`, 8000), true);
+        await page.evaluate(`location.hash = '#L1'`);
+        t.eq('SRC-04 re-setting #L1 re-targets the small formatted view', await page.waitFor(`location.hash === '#L1' && document.querySelector('.source-format-view .gutter a.target')?.id === 'L1' && document.querySelectorAll('.source-format-view .source-target-line').length === 1`, 4000), true);
         await realClick(page, '#format-toggle');
         t.eq('SRC-04 toggling format off restores original view', await page.waitFor(`document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap[hidden]') === null`, 5000), true);
         t.eq('SRC-04 original view gets minimap, target and find marks back', await page.waitFor(`(() => {
@@ -709,6 +748,23 @@ export async function runSrc04(t, ctx) {
         })()`, 6000), true);
         const restored = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source .gutter a').length })`);
         t.eq('SRC-04 restored minimap lines match the original anchors', restored, before);
+
+        // Formatting is temporary: reloading returns to the original source.
+        // Formatted anchors index the formatted text, so a formatted-only line
+        // (the one-line format.json becomes 11 lines; L4 has no original line)
+        // has no target after reload, while original #L1 still targets.
+        await realClick(page, '#format-toggle');
+        t.eq('SRC-04 formatting again creates the small formatted view', await page.waitFor(`document.body.dataset.sourceFormatted === '1' && document.querySelector('.source-format-view') !== null`, 8000), true);
+        await page.evaluate(`document.querySelector('.source-format-view .gutter a#L4').click()`);
+        t.eq('SRC-04 formatted-only line L4 selects the formatted view', await page.waitFor(`location.hash === '#L4' && document.querySelector('.source-format-view .gutter a.target')?.id === 'L4' && document.querySelectorAll('.source-format-view .source-target-line').length === 1`, 4000), true);
+        await page.evaluate(`window.__formatReloadMarker = 'kept'`);
+        await page.reload();
+        await waitIsland(page, 'source');
+        t.eq('SRC-04 reload leaves the formatted view and returns to the original source', await page.waitFor(`typeof window.__formatReloadMarker === 'undefined' && document.body.dataset.sourceFormatted === undefined && document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap:not([hidden]) .gutter a')?.id === 'L1'`, 6000), true);
+        const afterFormatReload = await page.evaluate(`({ hash: location.hash, lines: document.querySelectorAll('.source-wrap:not([hidden]) .gutter a[id]').length, target: document.querySelector('.gutter a.target')?.id || null, overlay: document.querySelectorAll('.source-target-line').length })`);
+        t.eq('SRC-04 formatted-only #L4 does not target the shorter original after reload', afterFormatReload, { hash: '#L4', lines: 1, target: null, overlay: 0 });
+        await page.evaluate(`location.hash = '#L1'`);
+        t.eq('SRC-04 original line anchors still work after a formatted reload', await page.waitFor(`location.hash === '#L1' && document.querySelector('.gutter a.target')?.id === 'L1' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
       });
     },
   );

@@ -314,7 +314,9 @@ pub(crate) async fn handle_inner(
         // Folder-zip and offline-package clients parse `{error}` from the
         // response body. A busy answer produced by the archive extraction
         // stage before packaging starts must keep that JSON shape.
-        if response.status() == StatusCode::SERVICE_UNAVAILABLE && query.contains_key("prepare") {
+        if response.status() == StatusCode::SERVICE_UNAVAILABLE
+            && (query.contains_key("prepare") || query.contains_key("check"))
+        {
             return busy_json(BUSY_PACKAGE_ERROR);
         }
         return response;

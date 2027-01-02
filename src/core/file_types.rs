@@ -7,6 +7,10 @@
 //! derives the shared HTTP/navigation/media class from the same keys, so MIME
 //! detection, rows, navigation and media handling query this module; sniffing,
 //! archive detection and `mime_guess` fallbacks stay in `src/http/mime.rs`.
+//! The viewer-only `unsupported` media entry fallback
+//! (`media_files::media_open_kind` -> `http::mime::is_media_mime_guess`) combines
+//! `class_for_name` with that `mime.rs` fallback for binary extensions outside
+//! this registry; it does not change the classes declared here.
 
 use std::ffi::OsStr;
 use std::path::Path;

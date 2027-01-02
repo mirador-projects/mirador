@@ -2,7 +2,8 @@ import { DATA_ATTRS } from './dom';
 /**
  * Explicit DOM protocol between media entries and the global media viewer.
  *
- * A media entry is any element that carries `data-media` (image|video|audio)
+ * A media entry is any element that carries `data-media`
+ * (image|video|audio|unsupported)
  * plus `data-media-src`; `data-media-name` supplies the display name. The
  * element's primary control is marked `data-media-trigger` and becomes the
  * focus-return target; subtrees marked `data-media-ignore` (for example a
@@ -18,7 +19,7 @@ import { DATA_ATTRS } from './dom';
  * the media viewer listens, so neither island imports the other's internals.
  */
 
-export type MediaKind = "image" | "video" | "audio";
+export type MediaKind = "image" | "video" | "audio" | "unsupported";
 
 export const MEDIA_KIND_ATTR = "data-media";
 export const MEDIA_SRC_ATTR = "data-media-src";
@@ -39,7 +40,13 @@ export interface MediaEntry {
 /** Read one media entry from its protocol attributes; null for non-media nodes. */
 export function readMediaEntry(element: Element): MediaEntry | null {
   const kind = element.getAttribute(MEDIA_KIND_ATTR);
-  if (kind !== "image" && kind !== "video" && kind !== "audio") return null;
+  if (
+    kind !== "image" &&
+    kind !== "video" &&
+    kind !== "audio" &&
+    kind !== "unsupported"
+  )
+    return null;
   const src = element.getAttribute(MEDIA_SRC_ATTR);
   if (!src) return null;
   return {

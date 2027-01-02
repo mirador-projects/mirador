@@ -206,6 +206,9 @@ async function archiveBusy(t) {
       const apiJson = await api.json().catch(() => ({}));
       t.eq('SEC-11 page API busy returns a structured 503 envelope', [api.status, apiJson.kind, apiJson.status], [503, 'error', 503]);
       t.eq('SEC-11 page API busy keeps the busy message', apiJson.message, '正在处理的任务已满，请稍后重试。');
+      const checkBusy = await fetch(`${url}?download=zip&check=1`);
+      const checkBusyJson = await checkBusy.json().catch(() => ({}));
+      t.eq('SEC-11 archive busy folder-zip preflight keeps the busy JSON shape', [checkBusy.status, checkBusy.headers.get('retry-after'), checkBusyJson.error], [503, '2', '当前操作较多，请稍后重试。']);
       const firstResponse = await first;
       t.eq('SEC-11 the first archive request still completes', firstResponse.status, 200);
     });

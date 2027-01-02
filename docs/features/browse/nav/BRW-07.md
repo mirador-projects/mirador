@@ -14,7 +14,7 @@ integration: tests/integration/browse/nav.mjs
 预载与排序：
 - 根请求预载 3 层：root 子项（层 1）→ 其目录子项（层 2）→ 再下一层目录以占位节点出现（无 `children`）；层 4 不出现。
 - 目录优先、文件跟随，组内按名称小写升序；默认不按名称过滤任何真实条目：隐藏目录/文件（`.env` 等）、`SKIP_DIRS` 名称（`node_modules` 等）与 `.DS_Store` 都正常出现；符号链接（文件或目录）与 FIFO/socket 等非真实目录条目以 `type="file"` 节点列出（不展开、不跟随链接目录），保留 `file_kind` 与 `media`，但不设 `loading_scene`（与目录行一致）。
-- 文件 `file_kind`：`md/markdown`→`doc`；图片→`image`；`pdf`→`pdf`；文本扩展名/特殊文本名（含 `html`/`xhtml`/`Dockerfile`/`.env`）→`text`；其余→`binary`。真实普通文件的 `loading_scene` 按文件类型固定决定：归档文件为 `extract`；HTML/XHTML、`doc`、`text`/`image`/`pdf` 与媒体扩展名（视频/音频，即使 `file_kind=binary`）为 `preview`；其余二进制无 `loading_scene`。符号链接与特殊文件节点不设 `loading_scene`。`media` 始终在图片/视频/音频文件节点输出：图片→`image`，视频→`video`，音频→`audio`；其他文件与目录省略该字段。
+- 文件 `file_kind`：`md/markdown`→`doc`；图片→`image`；`pdf`→`pdf`；文本扩展名/特殊文本名（含 `html`/`xhtml`/`Dockerfile`/`.env`）→`text`；其余→`binary`。真实普通文件的 `loading_scene` 按文件类型固定决定：归档文件为 `extract`；HTML/XHTML、`doc`、`text`/`image`/`pdf` 与支持媒体扩展名（视频/音频，即使 `file_kind=binary`）为 `preview`；其余二进制无 `loading_scene`。符号链接与特殊文件节点不设 `loading_scene`。`media` 使用 `media_files::media_open_kind`，始终在支持媒体与不支持媒体类文件节点输出：图片→`image`，视频→`video`，音频→`audio`；Binary 类且扩展 MIME 为 image/audio/video 的媒体类扩展（`tif/tiff/heic/heif/jfif`、`m4b/wma/aif/aiff/mid/midi`、`avi/mkv/wmv/flv/mpg/mpeg/mpe/3gp`）→`unsupported`；其他文件与目录省略该字段。`unsupported` 只是查看器入口标记：`file_kind` 仍为 `binary`，且与普通二进制一样不设 `loading_scene`；文本类型 `.ts`/`.mts`（`mime_guess` 映射为视频 MIME）仍是 `text`/`preview` 且无 `media`。
 - `active=<path>` 生成当前路径脊柱：`nav_path_parts(raw)` 接受隐藏目录与隐藏文件段（如 `…/.env`、`.hidden-dir/secret.md`），沿路径前缀展开到当前文件/目录（可超过 3 层）；off-spine 兄弟目录保持占位。非法/含 `..`/超 4096 的 `active` 被忽略（仍 200，按无脊柱返回）。
 
 懒加载：`GET /_nav?__mirador=nav&dir=<相对目录>` 返回 `{root, dir, partial, nodes}`，`dir` 为规范化后的相对路径（每段不解码两次，query 已解码）。隐藏目录与 `node_modules` 等真实目录可正常懒加载；只返回该目录的直接子项：目录子项一律为占位（无 `children`），不递归；`dir` 本身不可读返回 500「导航加载失败」；不可读子目录只让父级 `partial=true` 且该目录节点无 `children`。响应同样 `no-store`。
@@ -43,8 +43,9 @@ integration: tests/integration/browse/nav.mjs
 | 不可读目标 | `dir=locked` | 500「导航加载失败」 | 单元 + HTTP |
 | 不可读根 | root 000 | 真实二进制启动失败（`根目录无法读取（权限不足）`，不进入 `/_nav`）；unit 仍覆盖 500「导航加载失败」分支 | 单元 + 集成（启动失败） |
 | 隐藏目录不可读 | 隐藏目录 000 | 读取失败：节点保留且无 `children`，根树 `partial=true`；`dir=` 500 | 单元 + HTTP |
-| 文件 kind/scene | md/html/xhtml/image/pdf/text/media/archive/bin/.env | 见行为映射 | 单元 + HTTP |
-| 媒体节点 | `image.png` / `clip.mp4` / `sample.pdf` | 图片 `media=image`、视频 `media=video`，非媒体与目录省略 `media`；节点与场景仍在 | 单元 + HTTP |
+| 文件 kind/scene | md/html/xhtml/image/pdf/text/media/archive/bin/.env/不支持媒体扩展/ts | 见行为映射；`unsupported` 保持 `binary` 且无场景 | 单元 + HTTP |
+| 媒体节点 | `image.png` / `clip.mp4` / `sample.pdf` / `scan.tif` | 图片 `media=image`、视频 `media=video`、tif 等 `media=unsupported`（`file_kind=binary`、无 `loading_scene`）；非媒体与目录省略 `media`；节点与场景仍在 | 单元 + HTTP |
+| 不支持媒体扩展 | `tif/heic/avi/mkv/wma/m4b`；`page.ts`/`page.mts` | tif 等 `media=unsupported`、`file_kind=binary`、无 `loading_scene`；`ts/mts` 是 `text`/`preview` 且无 `media` | 单元 + 集成 |
 | 格式化器全关 | 全部可选格式化器被禁用 | 节点仍列出，`loading_scene` 与 `media` 不变（preview/extract/image/video） | 单元 |
 | 无 marker | 真实 `_nav` 文件 / 缺失 | 文件源码页 / 404 | 单元 + HTTP |
 | 错误 marker | `__mirador=settings`/`search` 等（非本端点标记） | 回退真实文件/目录 | 单元 + HTTP |
@@ -55,8 +56,8 @@ integration: tests/integration/browse/nav.mjs
 ## 验证映射
 
 - 夹具：[`tests/fixtures/browse/nav/BRW-07/README.md`](../../../../tests/fixtures/browse/nav/BRW-07/README.md)（`.DS_Store`、隐藏目录、归档、symlink、权限目录在临时副本生成）。
-- 单元测试：`tests/unit_browse.rs::nav::brw_07_nav_payload_security`，覆盖 payload/预载/排序/默认全显示（隐藏目录、`node_modules`、`.DS_Store`）/链接与特殊文件作为 file 节点/隐藏目录懒加载/脊柱/安全拒绝/403 防御/partial/500/媒体节点与场景映射（含全部格式化器关闭时不变）/真实路径优先。
-- 集成测试：`tests/integration/browse/nav.mjs` 的 `BRW-07`（`browser:false`），真实二进制 HTTP 验证 JSON、节点字段（含 `media`）、默认全显示（隐藏目录/`node_modules`/`.DS_Store`/符号链接与特殊文件为 file 节点）、隐藏目录懒加载、active 脊柱、安全拒绝、真实文件优先与 partial/500。
+- 单元测试：`tests/unit_browse.rs::nav::brw_07_nav_payload_security`，覆盖 payload/预载/排序/默认全显示（隐藏目录、`node_modules`、`.DS_Store`）/链接与特殊文件作为 file 节点/隐藏目录懒加载/脊柱/安全拒绝/403 防御/partial/500/媒体节点与场景映射（含全部格式化器关闭时不变）/真实路径优先；不支持媒体类（`media=unsupported`、`file_kind=binary`、无 `loading_scene`）与文本 `.ts`/`.mts` 的排除由 MED-01 单元（表驱动 + 显式用例）与 MED-02 集成（`unsupported/` 导航）覆盖。
+- 集成测试：`tests/integration/browse/nav.mjs` 的 `BRW-07`（`browser:false`），真实二进制 HTTP 验证 JSON、节点字段（含 `media`）、默认全显示（隐藏目录/`node_modules`/`.DS_Store`/符号链接与特殊文件为 file 节点）、隐藏目录懒加载、active 脊柱、安全拒绝、真实文件优先与 partial/500；不支持媒体类的导航节点由 MED-01 集成 HTTP 断言（`/_nav` 预载 `unsupported/`）覆盖。
 - 实现入口：[`src/http/nav.rs`](../../../../src/http/nav.rs)（`nav`、`nav_payload`、`nav_dir_payload`、`nav_children`、`read_nav_entries`、`nav_path_parts`、`nav_active_spine`、`nav_file_kind`、`nav_link_scene`）、[`src/http/routing.rs`](../../../../src/http/routing.rs)、[`src/http/page/mod.rs`](../../../../src/http/page/mod.rs)（`page_crumbs`，根名用 `root.display_name`）。
 
 ## 行为边界
@@ -67,7 +68,7 @@ integration: tests/integration/browse/nav.mjs
 - `active` 接受任意段隐藏名称（目录或文件），隐藏目录与隐藏文件都可出现在树与脊柱中；非法 active 被静默忽略而非报错。
 - 条目读取失败（`read_dir` 迭代错误、`file_type`/条目读取错误）会把 `partial` 置真；其中部分错误依赖竞态或文件系统权限，难以稳定构造，自动化以不可读子目录覆盖 `partial` 主路径。
 - 导航默认不按名称过滤任何真实条目；只有 `read_dir`/条目读取失败或不可读目录被跳过并置 `partial`。`loading_scene` 对真实普通文件固定由文件类型决定，链接/特殊文件不设 `loading_scene`。
-- `nav_file_kind` 把 HTML/XHTML 归类为 `text`（不是独立 `html` 类型）；音频/视频文件 `file_kind` 为 `binary`、`loading_scene` 为 `preview`、`media` 为 `video`/`audio`；图片 `file_kind` 为 `image` 且 `media` 为 `image`。`media` 只表示媒体查看器可用，不改变 `loading_scene`。
+- `nav_file_kind` 把 HTML/XHTML 归类为 `text`（不是独立 `html` 类型）；音频/视频文件 `file_kind` 为 `binary`、`loading_scene` 为 `preview`、`media` 为 `video`/`audio`；图片 `file_kind` 为 `image` 且 `media` 为 `image`。`media` 表示查看器入口（支持媒体或 `unsupported` 提示），不改变 `file_kind`/`loading_scene`；`unsupported` 与普通 Binary 一样没有 `loading_scene`，仅支持媒体（`media_kind`）给 `preview`。
 - `dir` 与 `active` 都受 4096 字节总长限制；`dir` 超限 404，`active` 超限静默忽略。
 - 真实 `_nav` 目录存在时，带 marker 的 `/_nav` 仍命中导航路由；只有 `/_nav/` 才回退目录。这是“真实路径优先”在精确路由上的例外。
 - 当前不提供忽略/过滤设置：导航树与目录列表默认显示全部条目。

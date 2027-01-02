@@ -30,6 +30,17 @@ const AUDIO_MEDIA = [
 const MEDIA_FILES = [...IMAGE_MEDIA, ...VIDEO_MEDIA, ...AUDIO_MEDIA];
 const NON_MEDIA = ['sample.pdf', 'embed.xhtml', 'notes.txt', 'readme.md', 'big.md', 'big.txt', 'svg-embed.md', 'bundle.zip'];
 
+// Binary-class extensions with image/audio/video MIME guesses: viewer entries
+// marked `unsupported`; their class, icon, MIME and raw bytes stay unchanged.
+const UNSUPPORTED = [
+  ['book.m4b', 'audio/m4b', 'audio'],
+  ['clip.avi', 'video/x-msvideo', 'video'],
+  ['clip.mkv', 'video/x-matroska', 'video'],
+  ['photo.heic', 'image/heic', 'image'],
+  ['scan.tif', 'image/tiff', 'image'],
+  ['tone.wma', 'audio/x-ms-wma', 'audio'],
+];
+
 const MIME_BY_FILE = [
   ['pixel.png', 'image/png'], ['sample.gif', 'image/gif'], ['sample.jpg', 'image/jpeg'],
   ['sample.jpeg', 'image/jpeg'], ['sample.webp', 'image/webp'], ['sample.avif', 'image/avif'],
@@ -95,6 +106,70 @@ export async function runMed01(t, ctx) {
     t.includes('MED-01 special name is HTML-escaped', dir.text, 'data-media-name="A&amp;B 图.png"');
     t.includes('MED-01 special src encodes space and CJK but not &', dir.text, 'data-media-src="/A&amp;B%20%E5%9B%BE.png"');
     t.eq('MED-01 special row decodes back to its real name', byFile.get('A&B 图.png')?.['data-media-name'], 'A&B 图.png');
+
+    // Unsupported viewer entries live in `unsupported/` so the root media-row
+    // count stays unchanged. Rows/nav mark `unsupported`; icons, class, MIME,
+    // raw bytes, download and security headers are untouched.
+    const unsupportedDir = await fetchHtml(`${server.url}/unsupported/`);
+    t.eq('MED-01 unsupported directory answers 200 HTML', unsupportedDir.status === 200 && (unsupportedDir.headers.get('content-type') || '').startsWith('text/html'), true);
+    const unsupportedRows = parseDirRows(unsupportedDir.text);
+    const unsupportedByFile = new Map(unsupportedRows.map((row) => [row['data-file'], row]));
+    const unsupportedMediaRows = unsupportedRows.filter((row) => row['data-media']);
+    t.eq('MED-01 unsupported directory media rows are the six media-class files in display order',
+      unsupportedMediaRows.map((row) => row['data-file']), UNSUPPORTED.map(([file]) => file));
+    for (const [file, mime, icon] of UNSUPPORTED) {
+      const row = unsupportedByFile.get(file);
+      t.eq(`MED-01 unsupported row ${file} is marked data-media=unsupported`, row?.['data-media'], 'unsupported');
+      t.eq(`MED-01 unsupported row ${file} carries its own src/name/kind`,
+        [row?.['data-media-src'], row?.['data-media-name'], row?.['data-kind']],
+        [`/unsupported/${file}`, file, 'file']);
+      const at = unsupportedDir.text.indexOf(`data-file="${file}"`);
+      const nextAt = unsupportedDir.text.indexOf('<div class="dir-row" ', at + 10);
+      const chunk = unsupportedDir.text.slice(at, nextAt > 0 ? nextAt : unsupportedDir.text.length);
+      t.eq(`MED-01 unsupported row ${file} keeps its file icon, download and no source entry`,
+        [chunk.includes(`file-type-icon-${icon}`), chunk.includes(`href="/unsupported/${file}?download=1"`), chunk.includes('?raw=1')],
+        [true, true, false]);
+      const expected = await fixtureBytes(root, `unsupported/${file}`);
+      const reply = await fetchBytes(`${server.url}/unsupported/${file}`);
+      t.eq(`MED-01 unsupported ${file} still serves ${mime} raw bytes`,
+        [reply.status, reply.headers.get('content-type'), sameBytes(reply.bytes, expected)], [200, mime, true]);
+      t.eq(`MED-01 unsupported ${file} keeps inline/no-charset/no-store/no-range headers`,
+        [reply.headers.get('content-disposition'), /charset/i.test(reply.headers.get('content-type') || ''), reply.headers.get('cache-control'), reply.headers.get('accept-ranges')],
+        [null, false, 'no-store', null]);
+      const dl = await fetchBytes(`${server.url}/unsupported/${file}?download=1`);
+      t.eq(`MED-01 unsupported ${file} download keeps attachment, MIME and bytes`,
+        [dl.status, dl.headers.get('content-type'), (dl.headers.get('content-disposition') || '').startsWith('attachment;'), sameBytes(dl.bytes, expected)],
+        [200, mime, true, true]);
+    }
+    for (const file of ['notes.txt', 'sample.pdf', 'note.ts', 'note.mts']) {
+      t.eq(`MED-01 non-media ${file} has no data-media`, unsupportedByFile.get(file)?.['data-media'] ?? null, null);
+    }
+    t.eq('MED-01 unsupported PDF stays non-media and application/pdf',
+      [unsupportedByFile.get('sample.pdf')?.['data-media'] ?? null, (await fetchBytes(`${server.url}/unsupported/sample.pdf`)).headers.get('content-type')],
+      [null, 'application/pdf']);
+    for (const file of ['note.ts', 'note.mts']) {
+      const reply = await fetchHtml(`${server.url}/unsupported/${file}`);
+      t.eq(`MED-01 ${file} stays a non-media text source page (mime_guess video is ignored for Text)`,
+        [reply.status, (reply.headers.get('content-type') || '').startsWith('text/html'), reply.text.includes('source-wrap')], [200, true, true]);
+    }
+    const navReply = await fetchBytes(`${server.url}/_nav?__mirador=nav`);
+    const nav = JSON.parse(Buffer.from(navReply.bytes).toString('utf8'));
+    const unsupportedDirNode = nav.tree?.find((node) => node.name === 'unsupported');
+    t.eq('MED-01 nav preloads the unsupported directory children',
+      unsupportedDirNode?.type === 'dir' && Array.isArray(unsupportedDirNode.children), true);
+    const navByFile = new Map((unsupportedDirNode?.children || []).map((node) => [node.name, node]));
+    for (const [file] of UNSUPPORTED) {
+      const node = navByFile.get(file);
+      t.eq(`MED-01 nav ${file} keeps binary kind, marks unsupported media and adds no loading scene`,
+        { fileKind: node?.file_kind, media: node?.media ?? null, scene: node?.loading_scene ?? null },
+        { fileKind: 'binary', media: 'unsupported', scene: null });
+    }
+    for (const [file, kind, scene] of [['notes.txt', 'text', 'preview'], ['sample.pdf', 'pdf', 'preview'], ['note.ts', 'text', 'preview'], ['note.mts', 'text', 'preview']]) {
+      const node = navByFile.get(file);
+      t.eq(`MED-01 nav non-media ${file} keeps its kind/scene and omits media`,
+        { fileKind: node?.file_kind, media: node?.media ?? null, scene: node?.loading_scene ?? null },
+        { fileKind: kind, media: null, scene });
+    }
 
     // Raw bytes and extension MIME: no sniffing, no transcoding, no charset.
     for (const [file, mime] of MIME_BY_FILE) {

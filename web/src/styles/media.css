@@ -3,6 +3,46 @@
 .media-count { min-width: 42px; text-align: center; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-label-medium); font-variant-numeric: tabular-nums; }
 .media-btn:disabled { opacity: 0.38; cursor: default; }
 
+/* Unsupported type / load failure: the stage shows one centred notice and the
+   media content stays mounted but visually hidden. Media content is also
+   hidden until it is ready (image decoded, audio/video metadata loaded) so
+   switching never flashes a default-sized black video box, broken-image alt
+   text or audio card before the notice/real media appears. Disable the
+   stage's image-grab cursor because there is nothing to drag; unsupported
+   entries also have no media element at all. */
+.media-stage.media-kind-unsupported,
+.media-stage.media-kind-unsupported:active,
+.media-stage.has-notice,
+.media-stage.has-notice:active { cursor: default; }
+.media-stage:not(.is-media-ready) .media-image,
+.media-stage:not(.is-media-ready) .media-video,
+.media-stage:not(.is-media-ready) .media-audio-card,
+.media-stage.has-notice .media-image,
+.media-stage.has-notice .media-video,
+.media-stage.has-notice .media-audio-card { visibility: hidden; }
+
+/* The notice sits directly on the stage background: no own background, border
+   or card radius. Only the icon chip keeps its M3 container tint. */
+.media-notice {
+  position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  max-width: min(420px, calc(100% - 48px)); max-height: calc(100% - 48px); overflow: auto;
+  padding: 28px 30px; box-sizing: border-box; text-align: center;
+  color: var(--md-sys-color-on-surface);
+}
+.media-notice-icon {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 56px; height: 56px; margin-bottom: 4px; border-radius: 50%;
+  background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container);
+}
+.media-notice.media-notice-error .media-notice-icon { background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container); }
+.media-notice-icon .icon.material-symbols-rounded { width: 30px; height: 30px; font-size: 30px; }
+.media-notice-title { margin: 0; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-title-medium); font-weight: 600; overflow-wrap: anywhere; }
+.media-notice-desc { margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-medium); line-height: 22px; overflow-wrap: anywhere; }
+
+@media (max-width: 640px) {
+  .media-notice { max-width: calc(100% - 32px); padding: 22px 20px; }
+}
+
 /* Markdown image zoom wrapper and the media stage keep their own layers
    (base.css / m3.css / m3-components.css); this file owns the playlist
    controls that sit above the stage. */

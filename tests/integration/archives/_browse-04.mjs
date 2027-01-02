@@ -46,6 +46,11 @@ export async function arc04(t, ctx) {
       t.eq(`in-root hardlink ${name}/${path} is readable`, [hard.status, hard.text.includes('Safe entry')], [200, true]);
     }
 
+    // Folder-zip preflight lists only links materialized in the extraction cache;
+    // links/specials rejected during extraction are never repeated as skipped.
+    const linksCheck = await rawFetch(`${server.url}/links.tar.gz/?download=zip&check=1`);
+    t.eq('folder-zip check does not repeat extraction-skipped links', { status: linksCheck.status, body: JSON.parse(linksCheck.text) }, { status: 200, body: { skipped: [] } });
+
     if (!IS_WINDOWS) {
       // In-root relative and directory symlinks render and browse through the
       // virtual prefix in every container.
@@ -61,6 +66,21 @@ export async function arc04(t, ctx) {
         const relMd = await fetchText(`${server.url}/${name}/docs/rel.md`);
         t.eq(`${name} sibling-relative symlink reads its target`, [relMd.status, relMd.text.includes('Safe entry')], [200, true]);
       }
+
+      // Preflight lists the materialized links (files and directory links,
+      // sorted, relative to the selected folder, no trailing slash) and the
+      // folder-zip path still skips exactly those entries.
+      for (const [name, expected] of [
+        ['trusted-links.tar.gz', [{ path: 'alias.md', reason: '链接文件' }, { path: 'docs/rel.md', reason: '链接文件' }, { path: 'docs/sub-link', reason: '链接文件' }]],
+        ['trusted-links.tar.xz', [{ path: 'alias.md', reason: '链接文件' }, { path: 'docs/rel.md', reason: '链接文件' }, { path: 'docs/sub-link', reason: '链接文件' }]],
+        ['trusted-links.zip', [{ path: 'alias.md', reason: '链接文件' }, { path: 'docs/sub-link', reason: '链接文件' }]],
+        ['trusted-links.7z', [{ path: 'alias.md', reason: '链接文件' }, { path: 'docs/sub-link', reason: '链接文件' }]],
+      ]) {
+        const check = await rawFetch(`${server.url}/${name}/?download=zip&check=1`);
+        t.eq(`${name} folder-zip check lists only the materialized links`, { status: check.status, skipped: JSON.parse(check.text).skipped }, { status: 200, skipped: expected });
+      }
+      const docsCheck = await rawFetch(`${server.url}/trusted-links.tar.gz/docs/?download=zip&check=1`);
+      t.eq('folder-zip check paths are relative to the archive virtual folder', { status: docsCheck.status, skipped: JSON.parse(docsCheck.text).skipped }, { status: 200, skipped: [{ path: 'rel.md', reason: '链接文件' }, { path: 'sub-link', reason: '链接文件' }] });
 
       // Listings use non-following metadata: directory symlinks are rows
       // without a trailing slash and the slash URL redirects.
@@ -124,6 +144,10 @@ export async function arc04(t, ctx) {
         '/trusted-links.7z/alias.md',
       ]) {
         t.eq(`windows skips ${uri}`, (await rawFetch(`${server.url}${uri}`)).status, 404);
+      }
+      for (const name of ['trusted-links.tar.gz', 'trusted-links.tar.xz', 'trusted-links.zip', 'trusted-links.7z']) {
+        const check = await rawFetch(`${server.url}/${name}/?download=zip&check=1`);
+        t.eq(`windows ${name} folder-zip check has no materialized links`, [check.status, JSON.parse(check.text).skipped], [200, []]);
       }
     }
 

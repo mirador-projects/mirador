@@ -328,7 +328,7 @@ export const DATA_ATTRS = {
 export const DATA_VALUES = {
   page: { dir: 'dir', doc: 'doc', source: 'source', other: 'other', settings: 'settings', roots: 'roots' },
   toggle: { on: '1', off: '0' },
-  mediaKind: { image: 'image', video: 'video', audio: 'audio' },
+  mediaKind: { image: 'image', video: 'video', audio: 'audio', unsupported: 'unsupported' },
   formatEngine: { prettier: 'prettier', system: 'system' },
 } as const;
 
