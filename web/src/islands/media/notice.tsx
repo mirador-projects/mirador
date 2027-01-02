@@ -1,13 +1,16 @@
-// Shared media notice card for unsupported file types and load failures.
+// Shared media notice for unsupported file types and load failures, plus the
+// per-item ready/failure state that drives both the notice and the visibility
+// gate for not-yet-ready media elements.
 
 import { Icon } from "../../icons";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { MediaItem } from "../../contracts/media-contract";
 
 export type MediaNoticeKind = "unsupported" | "error";
 
-// 提示卡文案与图标：类型不支持是普通状态说明（status/info），加载失败是
-// 错误（alert/error）。两者共用同一张居中提示卡样式，见 styles/media.css。
+// 提示文案与图标：类型不支持是普通状态说明（status/info），加载失败是
+// 错误（alert/error）。两者共用同一居中提示样式，直接落在舞台背景上，见
+// styles/media.css。
 const MEDIA_NOTICE_COPY: Record<
   MediaNoticeKind,
   { title: string; description: string; icon: "info" | "error" }
@@ -41,43 +44,71 @@ export function MediaNotice({ notice }: { notice: MediaNoticeKind }) {
   );
 }
 
+type Failure = { key: string; visit: number };
+
 /**
- * Derive the notice for the active item and the shared media error handler.
- * Failure state is keyed by the current item (`kind:src`), so switching to
- * another item (including same-type media reusing an element with a new src)
- * clears the failure; stale error events are ignored unless the element is
- * actually in an error state.
+ * Per-item readiness and failure state for the shared viewer. Each item visit
+ * gets a generation number: switching to another item (including same-type
+ * media reusing an element with a new src) invalidates the previous visit's
+ * failure and readiness immediately during render, and late events from the
+ * previous element are ignored. Failure is recorded under the visit that saw
+ * the error, so an error arriving before the post-render effect is never wiped
+ * by a cleanup; a cached/blocked image or already-settled media element is
+ * also detected after commit.
  */
-export function useMediaNotice(
+export function useMediaState(
   item: MediaItem | null,
   stageRef: { current: HTMLDivElement | null },
 ): {
   notice: MediaNoticeKind | null;
+  ready: boolean;
   onMediaError: (event: Event) => void;
+  onMediaReady: () => void;
 } {
   const itemKey = item ? `${item.kind}:${item.src}` : "";
-  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const visitRef = useRef({ key: itemKey, visit: 0 });
+  if (visitRef.current.key !== itemKey) {
+    visitRef.current = { key: itemKey, visit: visitRef.current.visit + 1 };
+  }
+  const visit = visitRef.current.visit;
+  const [failure, setFailure] = useState<Failure | null>(null);
+  const [readyVisit, setReadyVisit] = useState<number | null>(null);
   useEffect(() => {
-    setFailedKey(null);
-    // A cached/blocked image can fail before its error listener is attached;
-    // detect an already-errored image element after commit as well.
-    const image = stageRef.current?.querySelector("img");
-    if (image && image.complete && image.naturalWidth === 0) {
-      setFailedKey(itemKey);
+    const stage = stageRef.current;
+    if (!stage || !item) return;
+    // A cached/blocked image can fail (or finish decoding) before its listener
+    // runs. Media readiness itself is event-driven (`loadedmetadata`), so a
+    // reused node cannot inherit the previous src's readyState here.
+    const image = stage.querySelector("img");
+    if (image && image.complete) {
+      if (image.naturalWidth > 0) setReadyVisit(visit);
+      else setFailure({ key: itemKey, visit });
     }
-  }, [itemKey]);
+    const media = stage.querySelector<HTMLMediaElement>("video, audio");
+    if (media?.error) setFailure({ key: itemKey, visit });
+  }, [itemKey, visit]);
   function onMediaError(event: Event): void {
     const target = event.currentTarget;
     if (target instanceof HTMLMediaElement && target.error === null) return;
     if (target instanceof HTMLImageElement && target.naturalWidth > 0) return;
-    setFailedKey(itemKey);
+    setFailure({ key: itemKey, visit });
   }
+  function onMediaReady(): void {
+    setReadyVisit(visit);
+  }
+  const failed =
+    failure !== null && failure.visit === visit && failure.key === itemKey;
   const notice: MediaNoticeKind | null = !item
     ? null
     : item.kind === "unsupported"
       ? "unsupported"
-      : failedKey === itemKey
+      : failed
         ? "error"
         : null;
-  return { notice, onMediaError };
+  return {
+    notice,
+    ready: readyVisit === visit && notice === null,
+    onMediaError,
+    onMediaReady,
+  };
 }

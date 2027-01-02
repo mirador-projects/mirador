@@ -92,11 +92,12 @@ html.capture .media-viewer, html.capture .media-viewer * { animation: none !impo
 .media-stage.has-notice .media-image,
 .media-stage.has-notice .media-video,
 .media-stage.has-notice .media-audio-card { visibility: hidden; }
+/* Notice sits directly on the stage background: no own background, border or
+   card radius; only the icon chip keeps its M3 container tint. */
 .media-notice {
   position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 8px;
   max-width: min(420px, calc(100% - 48px)); padding: 28px 30px; box-sizing: border-box; text-align: center;
-  border: 1px solid var(--md-sys-color-outline-variant); border-radius: 28px;
-  background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface);
+  color: var(--md-sys-color-on-surface);
 }
 .media-notice-icon {
   display: inline-flex; align-items: center; justify-content: center; width: 56px; height: 56px;
@@ -108,7 +109,7 @@ html.capture .media-viewer, html.capture .media-viewer * { animation: none !impo
 .media-notice-title { margin: 0; color: var(--md-sys-color-on-surface); font: var(--md-sys-typescale-title-medium); font-weight: 600; }
 .media-notice-desc { margin: 0; color: var(--md-sys-color-on-surface-variant); font: var(--md-sys-typescale-body-medium); line-height: 22px; }
 @media (max-width: 640px) {
-  .media-notice { max-width: calc(100% - 32px); padding: 22px 20px; border-radius: 24px; }
+  .media-notice { max-width: calc(100% - 32px); padding: 22px 20px; }
 }
 
 /* ---- Prototype-only note card (Markdown reference) ---- */

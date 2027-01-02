@@ -744,6 +744,23 @@ export async function runSrc04(t, ctx) {
         })()`, 6000), true);
         const restored = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source .gutter a').length })`);
         t.eq('SRC-04 restored minimap lines match the original anchors', restored, before);
+
+        // Formatting is temporary: reloading returns to the original source.
+        // Formatted anchors index the formatted text, so a formatted-only line
+        // (the one-line format.json becomes 11 lines; L4 has no original line)
+        // has no target after reload, while original #L1 still targets.
+        await realClick(page, '#format-toggle');
+        t.eq('SRC-04 formatting again creates the small formatted view', await page.waitFor(`document.body.dataset.sourceFormatted === '1' && document.querySelector('.source-format-view') !== null`, 8000), true);
+        await page.evaluate(`document.querySelector('.source-format-view .gutter a#L4').click()`);
+        t.eq('SRC-04 formatted-only line L4 selects the formatted view', await page.waitFor(`location.hash === '#L4' && document.querySelector('.source-format-view .gutter a.target')?.id === 'L4' && document.querySelectorAll('.source-format-view .source-target-line').length === 1`, 4000), true);
+        await page.evaluate(`window.__formatReloadMarker = 'kept'`);
+        await page.reload();
+        await waitIsland(page, 'source');
+        t.eq('SRC-04 reload leaves the formatted view and returns to the original source', await page.waitFor(`typeof window.__formatReloadMarker === 'undefined' && document.body.dataset.sourceFormatted === undefined && document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap:not([hidden]) .gutter a')?.id === 'L1'`, 6000), true);
+        const afterFormatReload = await page.evaluate(`({ hash: location.hash, lines: document.querySelectorAll('.source-wrap:not([hidden]) .gutter a[id]').length, target: document.querySelector('.gutter a.target')?.id || null, overlay: document.querySelectorAll('.source-target-line').length })`);
+        t.eq('SRC-04 formatted-only #L4 does not target the shorter original after reload', afterFormatReload, { hash: '#L4', lines: 1, target: null, overlay: 0 });
+        await page.evaluate(`location.hash = '#L1'`);
+        t.eq('SRC-04 original line anchors still work after a formatted reload', await page.waitFor(`location.hash === '#L1' && document.querySelector('.gutter a.target')?.id === 'L1' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
       });
     },
   );

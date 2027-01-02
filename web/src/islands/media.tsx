@@ -18,7 +18,7 @@ import { DATA_ATTRS, DOM_SELECTORS } from "../contracts/dom";
 import type { MediaItem } from "../contracts/media-contract";
 import {
   MediaNotice,
-  useMediaNotice,
+  useMediaState,
   type MediaNoticeKind,
 } from "./media/notice";
 
@@ -217,6 +217,7 @@ function MediaToolbar({
 function MediaStage({
   item,
   notice,
+  ready,
   scale,
   rotation,
   offset,
@@ -228,10 +229,12 @@ function MediaStage({
   onPointerUp,
   onDoubleClick,
   onLoad,
+  onMediaReady,
   onMediaError,
 }: {
   item: MediaItem;
   notice: MediaNoticeKind | null;
+  ready: boolean;
   scale: number;
   rotation: number;
   offset: { x: number; y: number };
@@ -243,11 +246,12 @@ function MediaStage({
   onPointerUp: () => void;
   onDoubleClick: () => void;
   onLoad: () => void;
+  onMediaReady: () => void;
   onMediaError: (event: Event) => void;
 }) {
   return (
     <div
-      class={`media-stage media-kind-${item.kind}${notice ? " has-notice" : ""}`}
+      class={`media-stage media-kind-${item.kind}${notice ? " has-notice" : ""}${ready ? " is-media-ready" : ""}`}
       ref={stageRef}
       onWheel={onWheel}
       onPointerDown={onPointerDown}
@@ -264,7 +268,10 @@ function MediaStage({
           src={item.src}
           alt={item.name}
           draggable={false}
-          onLoad={onLoad}
+          onLoad={() => {
+            onMediaReady();
+            onLoad();
+          }}
           onError={onMediaError}
           style={{
             transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${scale}) rotate(${rotation}deg)`,
@@ -277,7 +284,7 @@ function MediaStage({
           controls
           playsinline
           preload="metadata"
-          onLoadedMetadata={() => undefined}
+          onLoadedMetadata={onMediaReady}
           onError={onMediaError}
         />
       ) : item.kind === "audio" ? (
@@ -289,6 +296,7 @@ function MediaStage({
             src={item.src}
             controls
             preload="metadata"
+            onLoadedMetadata={onMediaReady}
             onError={onMediaError}
           />
         </div>
@@ -307,7 +315,6 @@ function MediaViewer() {
   const stageRef = useRef<HTMLDivElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const [webFull, setWebFull] = useState(false);
-
   const canShowModal = (): boolean => dialogSupportsModal(dialogRef);
 
   const {
@@ -334,7 +341,7 @@ function MediaViewer() {
     open,
     go,
   } = useMediaPlaylist(dialogRef, panelRef, canShowModal, reset);
-  const { notice, onMediaError } = useMediaNotice(item, stageRef);
+  const { notice, ready, onMediaError, onMediaReady } = useMediaState(item, stageRef);
   const close = useMediaClose({
     dialogRef,
     panelRef,
@@ -425,6 +432,7 @@ function MediaViewer() {
             <MediaStage
               item={item}
               notice={notice}
+              ready={ready}
               scale={scale}
               rotation={rotation}
               offset={offset}
@@ -440,6 +448,7 @@ function MediaViewer() {
                 setOffset({ x: 0, y: 0 });
               }}
               onLoad={resetAuto}
+              onMediaReady={onMediaReady}
               onMediaError={onMediaError}
             />
           </div>

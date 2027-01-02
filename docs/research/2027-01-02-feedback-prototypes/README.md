@@ -1,6 +1,6 @@
 # 2027-01-02 反馈原型：打包预检确认 · 媒体不支持/失败提示 · 源码行号反选
 
-> **状态**：原型已确认（用户 2027-01-02：看起来没什么问题；补充「正在检查文件夹」的取消必须同步取消后端）。随后已按确认方案实现；本目录仅保留原型资产，不参与产品运行与测试。
+> **状态**：原型已确认（用户 2027-01-02：看起来没什么问题；补充「正在检查文件夹」的取消必须同步取消后端）。随后已按确认方案实现；同日追加反馈：媒体提示移除独立背景与边框，与媒体舞台背景融为一体（原型 CSS 与截图已同步）。本目录仅保留原型资产，不参与产品运行与测试。
 > **审阅入口**：[index.html](index.html)。
 > **范围**：原型阶段只新增本目录；实现阶段的产品代码 / 测试 / 规范 / 夹具改动见第 3 节映射与对应功能规范。
 
@@ -30,9 +30,10 @@
 ### 媒体查看器
 
 - 图标保持现状（不按图标判断支持性；目录/导航图标不变）。
-- 图片/音视频类文件不在查看器支持格式内 → 舞台内提示卡：info 图标 +「暂不支持预览这种文件类型」/「可以下载后使用其他应用打开。」（`role=status` / `aria-live=polite`）。
+- 图片/音视频类文件不在查看器支持格式内 → 舞台内居中提示（无独立背景、边框或圆角，直接落在舞台背景上；仅图标圆底保留 M3 容器色）：info 图标 +「暂不支持预览这种文件类型」/「可以下载后使用其他应用打开。」（`role=status` / `aria-live=polite`）。
 - 支持格式加载/解码失败（坏文件、编码不支持、外链图片失败等）→ error 图标 +「无法预览这个文件」/「文件可能已损坏，或使用了当前浏览器不支持的格式。」（`role=alert`）；原生媒体元素保留挂载、视觉隐藏，切换条目后提示重置。
-- 提示卡不自动消失、不自动聚焦、不叠第二个 dialog；工具条/关闭/焦点归还/播放列表规则不变（不支持项与支持媒体共用播放列表、计数、上一项/下一项、PageUp/PageDown；导航入口仍单条）。
+- 媒体内容在就绪前（图片解码完成、音视频元数据就绪）不显示；坏文件直接出现提示，不先闪出默认尺寸视频黑框、破图或音频卡片；直接打开坏文件也稳定显示提示。
+- 提示不自动消失、不自动聚焦、不叠第二个 dialog；工具条/关闭/焦点归还/播放列表规则不变（不支持项与支持媒体共用播放列表、计数、上一项/下一项、PageUp/PageDown；导航入口仍单条）。
 - 保留行内下载、忽略区、修饰键/中键直达原文件、无 showModal 回退；直接 URL 仍由浏览器原生处理。
 
 ### 源码页行号反选
@@ -40,17 +41,18 @@
 - 再次点击当前持久普通行号：`preventDefault` → 清范围目标 → `history.replaceState` 去掉地址栏 hash（保留 `?raw=1` 等 query 与 history.state；不刷新、不新增历史、不调用 back）→ 清蓝条/行号高亮与计时；滚动位置与焦点不变。
 - 覆盖普通源码、分块源码、小/大格式化视图；未命中（其他行号、修饰键、中键）放行原生行为。
 - 搜索范围目标 `#L<n>C<a>-<b>` 保持一次性；Markdown 渲染页保持现状（无点击行号；现有高亮 2.4s、hash 保留、刷新定位）；轻量源码无锚点不适用。
+- 格式化是临时视图、刷新回原文；刷新后 `#L<n>` 按原文行号解析：原文存在的行照常定位，格式化后新增的行号（如单行 `format.json` 格式化后的第 4 行）越界不定位。
 
 ## 3. 实现映射（已按此落地）
 
 - 打包：`src/http/dirzip.rs`（check 预检接口 + 跳过判定共享 + Cancellation/准入）、`src/http/routing.rs`（归档繁忙时 check 也转 busy JSON）、`web/src/islands/dirzip.ts`、`web/src/styles/base.css`；规范 BRW-05/ARC-04/ARC-06/UI-07/SEC-11，四件套与 UI-07/BRW-05 浏览器场景、`_server-cancel.mjs`。
-- 媒体：`src/http/media_files.rs`（`media_open_kind`，不改 `file_types.rs`）、`src/http/browse/rows.rs`、`src/http/nav.rs`、`web/src/contracts/media-contract.ts`、`web/src/islands/media.tsx`、`web/src/islands/media/notice.tsx`、`web/src/icons.tsx`、`web/src/styles/media.css`；规范 MED-01/02/03、BRW-02/07/08、MD-05、UI-09、`docs/architecture.md`。
-- 源码：`web/src/islands/source/line-toggle.ts`（行号点击委托，清除 `:target` 时同位置替换当前行号节点）、`web/src/islands/source/target-range.ts`（`clearPlainLineTargetHash`）、`web/src/islands/source-highlight.ts`、`web/src/islands/source.ts`；规范 SRC-01/02/03/04、PLG-06、MD-06、BRW-10/12；无新增视觉/服务端改动。
+- 媒体：`src/http/media_files.rs`（`media_open_kind`，不改 `file_types.rs`）、`src/http/browse/rows.rs`、`src/http/nav.rs`、`web/src/contracts/media-contract.ts`、`web/src/islands/media.tsx`（就绪门控）、`web/src/islands/media/notice.tsx`（共享提示与按访问代次的就绪/失败状态）、`web/src/icons.tsx`、`web/src/styles/media.css`（就绪/失败隐藏、无背景提示）；规范 MED-01/02/03、BRW-02/07/08、MD-05、UI-09、`docs/architecture.md`。
+- 源码：`web/src/islands/source/line-toggle.ts`（行号点击委托，清除 `:target` 时同位置替换当前行号节点）、`web/src/islands/source/target-range.ts`（`clearPlainLineTargetHash`）、`web/src/islands/source-highlight.ts`、`web/src/islands/source.ts`；规范 SRC-01/02/03/04、PLG-06、MD-06、BRW-10/12；无新增视觉/服务端改动。格式化临时性与刷新锚点边界已写入 PLG-06/SRC-04，并由 SRC-04 `_view-src04.mjs` 覆盖。
 - UI-11 文案清单已统一同步；原型文件不参与产品运行与测试。
 
 ## 4. 原型资产说明
 
 - `assets/app.css` 拷贝自当前 `web/dist/app.css`，仅把字体 URL 改为本地 `assets/fonts/*`，并移除原型未使用的全量字体 face（UI 子集已含所有使用图标）。
-- `assets/proto.css` 仅含审阅条、URL 标注、新确认窗与提示卡样式；`assets/proto.js` 仅含状态/深色切换与截图辅助。
+- `assets/proto.css` 仅含审阅条、URL 标注、新确认窗与提示样式（提示直接落在舞台背景上，无独立背景/边框）；`assets/proto.js` 仅含状态/深色切换与截图辅助。
 - 基础页面 DOM 由当前 release 二进制对本地临时演示根（`资料库 / 项目资料`）真实渲染后静态化；示例跳过项 `latest`/`old-link`/`pipe.fifo` 与长列表为原型演示数据。
 - 原型不加载产品 `app.js`，不复现真实后端逻辑；交互仅用于审阅状态与视觉。

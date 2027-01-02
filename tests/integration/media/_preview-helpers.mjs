@@ -399,6 +399,7 @@ export async function viewerState(page) {
       media: media ? { paused: media.paused, currentTime: media.currentTime } : null,
       stage: sr ? { x: sr.x, y: sr.y, width: sr.width, height: sr.height, cx: sr.x + sr.width / 2, cy: sr.y + sr.height / 2 } : null,
       stageClass: stage?.className ?? null,
+      stageBackground: stage ? getComputedStyle(stage).backgroundColor : null,
       stageCursor: stage ? getComputedStyle(stage).cursor : null,
       imageDisplay: img ? getComputedStyle(img).display : null,
       videoDisplay: video ? getComputedStyle(video).display : null,
@@ -418,6 +419,10 @@ export async function viewerState(page) {
           desc: el.querySelector('.media-notice-desc')?.textContent ?? null,
           icon: el.querySelector('.icon')?.getAttribute('data-icon') ?? null,
           tabindex: el.getAttribute('tabindex'),
+          background: getComputedStyle(el).backgroundColor,
+          borderTop: getComputedStyle(el).borderTopWidth + ' ' + getComputedStyle(el).borderTopStyle,
+          radius: getComputedStyle(el).borderRadius,
+          iconBackground: el.querySelector('.media-notice-icon') ? getComputedStyle(el.querySelector('.media-notice-icon')).backgroundColor : null,
           rect: { x: r.x, y: r.y, width: r.width, height: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 },
         };
       })(),

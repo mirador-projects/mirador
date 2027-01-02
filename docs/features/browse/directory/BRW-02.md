@@ -9,7 +9,7 @@ integration: tests/integration/browse/directory.mjs
 
 ## 行为
 
-每一行只有名称是真正的导航链接（`a.nm`），但非媒体行的图标、名称、大小、时间与行空白都由 `dirrows` 的点击委托跟随名称链接；点击行内 `a`/`button`/`.row-actions`/`.more-panel` 不触发整行导航。鼠标修饰键（Meta/Ctrl/Shift/Alt）与非左键不接管；存在非空文本选区时不触发；媒体行（`data-media`，支持媒体 `image/video/audio` 与不支持媒体类 `unsupported`）由全局媒体查看器的点击委托接管（打开查看器；`unsupported` 行显示类型不支持提示卡，见 MED-01/MED-02），`dirrows` 不触发行导航，也不记录返回定位。媒体行的下载操作仍只下载、不打开查看器。图标照常按文件类型显示，不按“有没有媒体图标”判断支持性。
+每一行只有名称是真正的导航链接（`a.nm`），但非媒体行的图标、名称、大小、时间与行空白都由 `dirrows` 的点击委托跟随名称链接；点击行内 `a`/`button`/`.row-actions`/`.more-panel` 不触发整行导航。鼠标修饰键（Meta/Ctrl/Shift/Alt）与非左键不接管；存在非空文本选区时不触发；媒体行（`data-media`，支持媒体 `image/video/audio` 与不支持媒体类 `unsupported`）由全局媒体查看器的点击委托接管（打开查看器；`unsupported` 行显示类型不支持提示，见 MED-01/MED-02），`dirrows` 不触发行导航，也不记录返回定位。媒体行的下载操作仍只下载、不打开查看器。图标照常按文件类型显示，不按“有没有媒体图标”判断支持性。
 
 触屏：`pointerdown` 落在非 `.row-actions` 的行区域时加 `.is-pressed`（整行高亮），移动超过 8px 取消，`pointerup` 后约 450ms 清除；动作区按下不标记行。操作图标始终可见（不靠 hover 才显示）；工具提示只在 `@media (hover:hover)` 的 hover 或 `:focus-visible` 时显示，因此触摸点按后 `::after` 透明度保持 0，不留下粘性提示。
 
@@ -28,7 +28,7 @@ integration: tests/integration/browse/directory.mjs
 |---|---|---|---|
 | 行点击跟随 | 点击图标/名称/大小/时间/空白 | 打开 `.nm` 目标 | 浏览器 |
 | 行操作不导航 | 下载、源码、更多按钮 | 不触发行导航；源码到 `?raw=1`；下载留在当前页 | 浏览器 |
-| 媒体行 | 点击图标/时间；点击下载（支持与不支持媒体行） | 图标/时间打开查看器；下载不打开也不导航；不支持行显示提示卡 | 浏览器 |
+| 媒体行 | 点击图标/时间；点击下载（支持与不支持媒体行） | 图标/时间打开查看器；下载不打开也不导航；不支持行显示提示 | 浏览器 |
 | 修饰键/中键 | Meta 点击元数据、中键点击元数据、Meta 点击名称 | 当前页不导航；名称保留新标签页语义 | 浏览器 |
 | 文本选择 | 选中名称后点击元数据 | 不导航；清除选区后再点则导航 | 浏览器 |
 | 触屏按压 | 触摸行元数据 / 动作区 | 行 `is-pressed` 高亮约 450ms；动作区不标记 | 浏览器 |
@@ -36,7 +36,7 @@ integration: tests/integration/browse/directory.mjs
 | 来源入口 | HTML/XHTML 行 | 始终有 `?raw=1` 与 `?download=1`；非 HTML 行只有下载 | 单元 + HTTP |
 | 目录 zip 入口 | 所有目录行（含归档虚拟目录） | 始终出现 `?download=zip`/`data-zip` | 单元 + HTTP |
 | 媒体行入口 | 图片/音频/视频与不支持媒体类（tif/heic/avi/mkv/wma/m4b 等） | 有 `data-media`（`image/video/audio/unsupported`）/`data-media-src`/`data-media-name`，无 `?raw=1`；图标与行结构不变 | 单元 + HTTP |
-| 不支持媒体行 | 点击 tif/avi/wma 等行的图标/时间/名称、下载与操作区 | 图标照常显示；点击打开同一查看器并显示类型不支持提示卡；下载/忽略区/修饰键/无 `showModal` 保持原语义（MED-02 覆盖浏览器路径） | 浏览器 |
+| 不支持媒体行 | 点击 tif/avi/wma 等行的图标/时间/名称、下载与操作区 | 图标照常显示；点击打开同一查看器并显示类型不支持提示；下载/忽略区/修饰键/无 `showModal` 保持原语义（MED-02 覆盖浏览器路径） | 浏览器 |
 | 槽位整理 | 行只有 1/2 项；注入第 3 项 | 1/2 项全部内联且“更多”隐藏；>2 时 1 内联 + 其余入面板 | 浏览器 |
 | 行内菜单可见性 | 注入第 3 项后打开菜单；Esc 关闭 | 面板打开、`.page-actions` 可见（`display:flex`）且不隐藏、两个条目宽度 >0 可点；面板高度 >20px；`data-menu-open` 随打开/关闭为 `true`/`false`，关闭后条目仍在、触发按钮 `aria-expanded="false"` | 浏览器 |
 | 页头菜单 | Esc / 外点 / 下载 / 复制 / fake export-png | Esc 回焦；外点关闭不回焦；下载约 650ms 后关闭；复制立即关闭；export-png 保持打开 | 浏览器 |
@@ -52,7 +52,7 @@ integration: tests/integration/browse/directory.mjs
 
 - 夹具：[`tests/fixtures/browse/directory/BRW-02/README.md`](../../../../tests/fixtures/browse/directory/BRW-02/README.md)。
 - 单元测试：`tests/unit_browse.rs::directory::brw_02_row_actions_icons`，覆盖 40 图标映射（含 `.gitignore`/`.gitmodules`/`.gitattributes`→settings、`Cargo.lock`→toml 等登记表映射）、图标模板、文件大小格式、行操作/媒体属性、文件页元数据。
-- 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-02`，真实 Chrome 操作行点击、触屏、媒体查看器、页头/行内菜单与图标底块；不支持媒体行的行标记/原字节/MIME 由 MED-01 单元与集成覆盖，其浏览器入口/提示卡/忽略区/修饰键由 MED-02 集成覆盖，本场景确认既有媒体行行为不回归。
+- 集成测试：`tests/integration/browse/directory.mjs` 的 `BRW-02`，真实 Chrome 操作行点击、触屏、媒体查看器、页头/行内菜单与图标底块；不支持媒体行的行标记/原字节/MIME 由 MED-01 单元与集成覆盖，其浏览器入口/提示/忽略区/修饰键由 MED-02 集成覆盖，本场景确认既有媒体行行为不回归。
 - 实现入口：[`src/core/file_types.rs`](../../../../src/core/file_types.rs)（类型到图标名的映射）、[`src/core/file_icons.rs`](../../../../src/core/file_icons.rs)（SVG 资产与图标查找）、[`src/http/browse/rows.rs`](../../../../src/http/browse/rows.rs)（`file_row_html`、`dir_row_html`）、[`web/src/islands/dirrows.ts`](../../../../web/src/islands/dirrows.ts)、[`web/src/islands/more.ts`](../../../../web/src/islands/more.ts)、[`web/src/islands/islandhead.ts`](../../../../web/src/islands/islandhead.ts)。
 
 ## 行为边界

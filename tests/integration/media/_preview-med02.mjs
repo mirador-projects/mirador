@@ -709,6 +709,19 @@ export async function runMed02(t, ctx) {
         desc: '可以下载后使用其他应用打开。',
         icon: 'info',
       });
+      t.eq('MED-02 unsupported notice has no own background, border or radius and keeps only the icon tint', {
+        background: unsupportedStart.notice?.background,
+        border: unsupportedStart.notice?.borderTop,
+        radius: unsupportedStart.notice?.radius,
+        stageOpaque: unsupportedStart.stageBackground !== 'rgba(0, 0, 0, 0)',
+        iconTinted: unsupportedStart.notice?.iconBackground !== 'rgba(0, 0, 0, 0)',
+      }, {
+        background: 'rgba(0, 0, 0, 0)',
+        border: '0px none',
+        radius: '0px',
+        stageOpaque: true,
+        iconTinted: true,
+      });
       const unsupportedControls = await page.evaluate(`Array.from(document.querySelectorAll('dialog.media-viewer [data-media]')).map((el) => el.getAttribute('data-media')).filter((action) => ['out', 'in', 'fit', 'actual', 'rotate'].includes(action))`);
       t.eq('MED-02 unsupported stage has no media element, default cursor and no zoom/rotate controls', {
         hasMedia: Boolean(unsupportedStart.image || unsupportedStart.video || unsupportedStart.audio),

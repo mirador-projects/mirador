@@ -35,7 +35,7 @@
     </div>
 
     <h2>2. 媒体查看器：类型不支持 / 加载失败提示</h2>
-    <p>图标照常显示，不按图标判断支持性。图片/音视频类文件不在媒体查看器支持范围时显示「暂不支持预览这种文件类型」；支持类型但加载/解码失败时显示「无法预览这个文件」。提示卡在查看器舞台内，不弹第二个对话框、不自动消失；保留工具条/播放列表/关闭与焦点归还；不支持类型也加入播放列表。</p>
+    <p>图标照常显示，不按图标判断支持性。图片/音视频类文件不在媒体查看器支持范围时显示「暂不支持预览这种文件类型」；支持类型但加载/解码失败时显示「无法预览这个文件」。提示直接显示在查看器舞台背景上（无独立背景与边框），不弹第二个对话框、不自动消失；切换或直接打开坏文件时媒体在就绪前不显示，不会先闪出默认尺寸黑框、破图或音频卡片；保留工具条/播放列表/关闭与焦点归还；不支持类型也加入播放列表。</p>
     <div class="proto-grid">
       <a class="proto-card" href="media-notice.html?state=unsupported">
         <img src="shots/media-unsupported-1440.png" alt="媒体类型不支持提示">
@@ -51,7 +51,7 @@
       </a>
       <a class="proto-card" href="media-notice.html?state=unsupported&theme=dark">
         <img src="shots/media-unsupported-dark-1440.png" alt="深色媒体提示">
-        <div class="proto-card-body"><span class="proto-card-title">深色</span><span class="proto-card-desc">提示卡与图标使用现有 M3 容器色。</span></div>
+        <div class="proto-card-body"><span class="proto-card-title">深色</span><span class="proto-card-desc">提示直接使用舞台背景色，不再有独立卡片背景；仅图标圆底使用现有 M3 容器色。</span></div>
       </a>
     </div>
 
@@ -80,7 +80,7 @@
       </a>
       <a class="proto-card" href="media-notice.html?state=unsupported">
         <img src="shots/media-unsupported-390.png" alt="媒体提示移动端">
-        <div class="proto-card-body"><span class="proto-card-title">媒体提示 390px</span><span class="proto-card-desc">工具条按现有 760px 断点折行，提示卡自适应。</span></div>
+        <div class="proto-card-body"><span class="proto-card-title">媒体提示 390px</span><span class="proto-card-desc">工具条按现有 760px 断点折行，提示自适应。</span></div>
       </a>
       <a class="proto-card" href="source-line-toggle.html?state=selected">
         <img src="shots/source-selected-390.png" alt="源码页反选移动端">
@@ -98,14 +98,14 @@
         <tr><td>打包确认窗说明</td><td>以下 N 个文件未能加入压缩包，其余内容不受影响。</td><td>新增；N 为全量列表数量</td></tr>
         <tr><td>打包确认窗按钮</td><td>取消 / 继续下载</td><td>取消不下载；继续下载进入原流程</td></tr>
         <tr><td>跳过原因</td><td>链接文件 / 特殊文件</td><td>与现有归档跳过提示用语一致</td></tr>
-        <tr><td>媒体类型不支持</td><td>暂不支持预览这种文件类型 / 可以下载后使用其他应用打开。</td><td>新增；提示卡 role=status，info 图标</td></tr>
-        <tr><td>媒体加载失败</td><td>无法预览这个文件 / 文件可能已损坏，或使用了当前浏览器不支持的格式。</td><td>新增；提示卡 role=alert，error 图标</td></tr>
+        <tr><td>媒体类型不支持</td><td>暂不支持预览这种文件类型 / 可以下载后使用其他应用打开。</td><td>新增；舞台内提示 role=status，info 图标</td></tr>
+        <tr><td>媒体加载失败</td><td>无法预览这个文件 / 文件可能已损坏，或使用了当前浏览器不支持的格式。</td><td>新增；舞台内提示 role=alert，error 图标</td></tr>
         <tr><td>源码页行号反选</td><td>无新增文案</td><td>纯交互；Markdown 渲染页保持现状</td></tr>
       </tbody>
     </table>
 
     <h2>如何看</h2>
-    <p>直接打开各 HTML 即可交互；底部审阅条可切状态与深色，URL 加 <code>?capture=1</code> 隐藏审阅条（截图模式）。截图由 <code>node docs/research/2027-01-02-feedback-prototypes/tools/capture.mjs</code> 重新生成。原型资产（<code>assets/app.css</code>、字体、页面基础 DOM）取自当前产品构建，仅用于还原现有视觉；新的确认窗、提示卡样式为原型拟定。详细说明见 <a href="README.md">README.md</a>。</p>
+    <p>直接打开各 HTML 即可交互；底部审阅条可切状态与深色，URL 加 <code>?capture=1</code> 隐藏审阅条（截图模式）。截图由 <code>node docs/research/2027-01-02-feedback-prototypes/tools/capture.mjs</code> 重新生成。原型资产（<code>assets/app.css</code>、字体、页面基础 DOM）取自当前产品构建，仅用于还原现有视觉；新的确认窗与提示样式为原型拟定。详细说明见 <a href="README.md">README.md</a>。</p>
   </main>
 </body>
 </html>

@@ -25,6 +25,52 @@ async function waitNotice(page, role, title) {
   );
 }
 
+// Sample every frame while bad media is opened or good/bad items are switched:
+// media content must never be visible unless the stage is ready and no notice
+// is showing. This catches the default 300x150 black video box (readyState 0),
+// broken-image alt text and audio-card flash before the real media/notice.
+async function startMediaReadinessProbe(page) {
+  await page.evaluate(`(() => {
+    window.__mediaReadiness = { frames: 0, violations: [] };
+    window.__mediaReadinessRunning = true;
+    const sample = () => {
+      if (!window.__mediaReadinessRunning) return;
+      const d = document.querySelector('dialog.media-viewer');
+      if (d && d.open) {
+        const rec = window.__mediaReadiness;
+        rec.frames += 1;
+        const stage = d.querySelector('.media-stage');
+        const ready = stage?.classList.contains('is-media-ready') === true;
+        const notice = stage?.classList.contains('has-notice') === true;
+        const video = d.querySelector('.media-video');
+        const audio = d.querySelector('.media-audio');
+        const card = d.querySelector('.media-audio-card');
+        const img = d.querySelector('.media-image');
+        const visible = (el) => (el ? getComputedStyle(el).visibility : '');
+        const bad = [];
+        if (video && visible(video) === 'visible' && (video.readyState < 1 || !ready || notice)) bad.push('video');
+        if (audio && visible(audio) === 'visible' && (audio.readyState < 1 || !ready || notice)) bad.push('audio');
+        if (card && visible(card) === 'visible' && ((audio && audio.readyState < 1) || !ready || notice)) bad.push('audio-card');
+        if (img && visible(img) === 'visible' && (!img.complete || img.naturalWidth === 0 || !ready || notice)) bad.push('image');
+        if (bad.length) rec.violations.push({ name: d.querySelector('.media-name')?.textContent || '', bad });
+      }
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  })()`);
+}
+
+async function stopMediaReadinessProbe(page) {
+  return page.evaluate(`new Promise((resolve) => {
+    window.__mediaReadinessRunning = false;
+    requestAnimationFrame(() => {
+      const rec = window.__mediaReadiness;
+      delete window.__mediaReadiness;
+      resolve({ frames: rec.frames, violations: rec.violations.slice(0, 10), total: rec.violations.length });
+    });
+  })`);
+}
+
 async function openAt(page, src) {
   await openRow(page, src);
   await waitSettled(page);
@@ -444,8 +490,15 @@ export async function runMed03(t, ctx) {
       await closeViaButton(page);
 
       // Error sources: invalid video/audio bytes and a broken image keep the
-      // viewer usable and show the load-failure notice card.
-      await openAt(page, '/a-broken.mp4');
+      // viewer usable and show the load-failure notice.
+      await startMediaReadinessProbe(page);
+      // Direct opens must always surface the error notice: a failure event that
+      // arrives before the post-render effect must not be cleared again.
+      for (const attempt of [1, 2, 3]) {
+        await openAt(page, '/a-broken.mp4');
+        t.eq(`MED-03 direct open of an undecodable video shows the failure notice (attempt ${attempt})`, await waitNotice(page, 'alert', FAILED_TITLE), true);
+        if (attempt < 3) await closeViaButton(page);
+      }
       const brokenError = await page.waitFor(`(() => { const v = document.querySelector('dialog.media-viewer video'); return !!v && v.error !== null; })()`, 5000);
       t.eq('MED-03 load failure notice appears for an undecodable video', await waitNotice(page, 'alert', FAILED_TITLE), true);
       const broken = await viewerState(page);
@@ -472,14 +525,35 @@ export async function runMed03(t, ctx) {
         focused: 'DIALOG',
         centred: true,
       });
+      t.eq('MED-03 load failure notice has no own background, border or radius and keeps only the icon tint', {
+        background: broken.notice?.background,
+        border: broken.notice?.borderTop,
+        radius: broken.notice?.radius,
+        stageOpaque: broken.stageBackground !== 'rgba(0, 0, 0, 0)',
+        iconTinted: broken.notice?.iconBackground !== 'rgba(0, 0, 0, 0)',
+      }, {
+        background: 'rgba(0, 0, 0, 0)',
+        border: '0px none',
+        radius: '0px',
+        stageOpaque: true,
+        iconTinted: true,
+      });
       await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 300))`);
       t.eq('MED-03 load failure notice does not auto-dismiss while the dialog stays open',
         (await viewerState(page)).notice?.title === FAILED_TITLE && (await viewerState(page)).open === true, true);
       await pressKey(page, 'PageDown', 'PageDown', 34);
       t.eq('MED-03 switching away from a broken video still works', await page.waitFor(`document.querySelector('dialog.media-viewer .media-name')?.textContent === 'b-clip.webm'`, 3000), true);
+      const goodVideoReady = await page.waitFor(`(() => { const d = document.querySelector('dialog.media-viewer'); const v = d.querySelector('.media-video'); return !!v && d.querySelector('.media-stage')?.classList.contains('is-media-ready') === true && getComputedStyle(v).visibility !== 'hidden' && d.querySelector('.media-stage')?.classList.contains('has-notice') === false; })()`, 4000);
       const afterBrokenVideo = await viewerState(page);
-      t.eq('MED-03 switching from a broken video to a good video clears the failure notice and unhides media',
-        afterBrokenVideo.notice === null && afterBrokenVideo.stageClass.includes('has-notice') === false && afterBrokenVideo.video?.src === '/b-clip.webm' && afterBrokenVideo.videoVisibility !== 'hidden', true);
+      t.eq('MED-03 switching from a broken video to a good video clears the failure notice and shows the video once ready',
+        goodVideoReady && afterBrokenVideo.notice === null && afterBrokenVideo.stageClass.includes('has-notice') === false && afterBrokenVideo.video?.src === '/b-clip.webm' && afterBrokenVideo.videoVisibility !== 'hidden', true);
+      // Switching from a good video back to the broken one is the reported
+      // flash path: the notice appears without a visible default-size video box.
+      await pressKey(page, 'PageUp', 'PageUp', 33);
+      t.eq('MED-03 switching from a good video back to a broken video shows the failure notice', await waitNotice(page, 'alert', FAILED_TITLE), true);
+      const backBroken = await viewerState(page);
+      t.eq('MED-03 broken video reached by switching stays hidden behind the notice and not marked ready',
+        backBroken.name === 'a-broken.mp4' && backBroken.stageClass.includes('has-notice') && backBroken.stageClass.includes('is-media-ready') === false && backBroken.videoVisibility === 'hidden', true);
       await closeViaButton(page);
 
       await openAt(page, '/k-bad.png');
@@ -499,9 +573,10 @@ export async function runMed03(t, ctx) {
         (await viewerState(page)).notice?.role === 'alert' && (await viewerState(page)).image?.naturalWidth === 0, true);
       await pressKey(page, 'PageUp', 'PageUp', 33);
       await page.waitFor(`document.querySelector('dialog.media-viewer .media-name')?.textContent === 'j-tone.mp3'`, 3000);
+      const imageToAudioReady = await page.waitFor(`(() => { const d = document.querySelector('dialog.media-viewer'); const a = d.querySelector('.media-audio'); const card = d.querySelector('.media-audio-card'); return !!a && !!card && d.querySelector('.media-stage')?.classList.contains('is-media-ready') === true && getComputedStyle(card).visibility !== 'hidden'; })()`, 4000);
       const afterBadImage = await viewerState(page);
-      t.eq('MED-03 switching from a failed image to a good audio clears the notice and unhides media',
-        afterBadImage.notice === null && afterBadImage.stageClass.includes('has-notice') === false && afterBadImage.audio?.src === '/j-tone.mp3', true);
+      t.eq('MED-03 switching from a failed image to a good audio clears the notice and shows the card once ready',
+        imageToAudioReady && afterBadImage.notice === null && afterBadImage.stageClass.includes('has-notice') === false && afterBadImage.audio?.src === '/j-tone.mp3' && afterBadImage.audioCardVisibility !== 'hidden', true);
       await closeViaButton(page);
 
       await openAt(page, '/l-bad.mp3');
@@ -546,13 +621,20 @@ export async function runMed03(t, ctx) {
         nextFailedNotice && (await viewerState(page)).notice?.role === 'alert' && (await viewerState(page)).name === 'k-bad.png', true);
       await pressKey(page, 'PageUp', 'PageUp', 33);
       await page.waitFor(`document.querySelector('dialog.media-viewer .media-name')?.textContent === 'j-tone.mp3'`, 3000);
+      const goodAudioReady = await page.waitFor(`(() => { const d = document.querySelector('dialog.media-viewer'); const a = d.querySelector('.media-audio'); const card = d.querySelector('.media-audio-card'); return !!a && !!card && d.querySelector('.media-stage')?.classList.contains('is-media-ready') === true && getComputedStyle(card).visibility !== 'hidden'; })()`, 4000);
       const afterBadAudio = await viewerState(page);
-      t.eq('MED-03 switching from a failed audio to a good audio clears the notice and unhides the card', {
+      t.eq('MED-03 switching from a failed audio to a good audio clears the notice and shows the card once ready', {
+        ready: goodAudioReady,
         notice: afterBadAudio.notice,
         hasNotice: afterBadAudio.stageClass.includes('has-notice'),
         src: afterBadAudio.audio?.src,
         cardHidden: afterBadAudio.audioCardVisibility === 'hidden',
-      }, { notice: null, hasNotice: false, src: '/j-tone.mp3', cardHidden: false });
+      }, { ready: true, notice: null, hasNotice: false, src: '/j-tone.mp3', cardHidden: false });
+      const readiness = await stopMediaReadinessProbe(page);
+      t.eq('MED-03 media never shows before it is ready and never shows beside an error notice', {
+        sampled: readiness.frames > 10,
+        violations: readiness.total,
+      }, { sampled: true, violations: 0 }, JSON.stringify(readiness.violations));
       await closeViaButton(page);
 
       // Unsupported type: no media element, status notice, no zoom controls,
