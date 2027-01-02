@@ -437,6 +437,19 @@ esac`,
           t.eq('cached toggle issues no new request', (await formatFetchLog(page)).length, 1);
           await clickFormat(page);
           await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
+
+          // One-shot search range targets survive a format toggle inside the 2.4s
+          // highlight window and clear afterwards (hash already stripped).
+          await page.evaluate(`location.hash = '#L2C5-9'`);
+          await page.waitFor(`document.querySelectorAll('.source-target-match').length === 1 && location.hash === ''`, 4000);
+          await clickFormat(page);
+          t.eq('formatted view inherits the one-shot range highlight inside its 2.4s window', await waitFormatted(page), true);
+          const formattedRange = await page.evaluate(`(() => ({ hash: location.hash, bands: document.querySelectorAll('.source-format-view .source-target-line').length, matches: document.querySelectorAll('.source-format-view .source-target-match').length }))()`);
+          t.eq('the formatted view draws the range band and match with the hash already stripped', [formattedRange.hash, formattedRange.bands, formattedRange.matches], ['', 1, 1]);
+          await clickFormat(page);
+          await page.waitFor("document.querySelector('.source-format-view') === null", 3000);
+          t.eq('the one-shot range highlight clears after 2.4s once the original view is back', await page.waitFor(`document.querySelectorAll('.source-target-line, .source-target-match').length === 0`, 5000), true);
+
           await page.evaluate("document.getElementById('find-open').click()");
 
           // Slow formatter: delayed overlay, busy button, no duplicate request.

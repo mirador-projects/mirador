@@ -7,7 +7,7 @@ import type { IslandCleanup } from "../../types";
 import {
   appendRangeTarget,
   codeRow,
-  parseTargetHash,
+  resolveLineTarget,
   scrollAnchorIntoView,
   scrollMatchIntoView,
   targetViewport,
@@ -35,6 +35,7 @@ export function mountSmallLineTarget(source: HTMLElement): IslandCleanup {
   let anchorMark: "target" | "target-start" | null = null;
   let overlays: HTMLElement[] = [];
   let frame = 0;
+  let clearTimer = 0;
   let disposed = false;
 
   function activeRoot(): HTMLElement {
@@ -45,6 +46,10 @@ export function mountSmallLineTarget(source: HTMLElement): IslandCleanup {
   }
 
   function clear(): void {
+    if (clearTimer) {
+      window.clearTimeout(clearTimer);
+      clearTimer = 0;
+    }
     if (frame) {
       window.cancelAnimationFrame(frame);
       frame = 0;
@@ -64,8 +69,9 @@ export function mountSmallLineTarget(source: HTMLElement): IslandCleanup {
 
   function apply(): void {
     clear();
-    const target = parseTargetHash(window.location.hash);
-    if (!target) return;
+    const resolved = resolveLineTarget();
+    if (!resolved) return;
+    const target = resolved.target;
     const root = activeRoot();
     const next = root.querySelector<HTMLElement>(`#L${target.line}`);
     const lines = root.querySelector<HTMLElement>(DOM_SELECTORS.source);
@@ -99,6 +105,12 @@ export function mountSmallLineTarget(source: HTMLElement): IslandCleanup {
         overlays.push(lineOverlay);
         mark(next, "target");
       }
+    }
+    if (resolved.transient) {
+      clearTimer = window.setTimeout(() => {
+        clearTimer = 0;
+        clear();
+      }, resolved.remaining);
     }
     frame = window.requestAnimationFrame(() => {
       frame = 0;

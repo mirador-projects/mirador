@@ -15,7 +15,7 @@ export function scrollAnchorIntoView(anchor: HTMLElement): void {
   anchor.scrollIntoView({ block });
 }
 
-interface TargetRange {
+export interface TargetRange {
   line: number;
   /** 0-based, end-exclusive char span inside the displayed physical line. */
   match: { start: number; end: number } | null;
@@ -51,6 +51,88 @@ export function parseTargetHash(hash: string): TargetRange | null {
   return { line, match: { start: start - 1, end } };
 }
 
+/** Highlight window for one-shot range targets (same 2400ms as document line targets). */
+export const TARGET_HIGHLIGHT_MS = 2400;
+
+interface ActiveRangeTarget {
+  target: TargetRange;
+  expiresAt: number;
+  key: string;
+}
+
+let activeTarget: ActiveRangeTarget | null = null;
+
+function locationKey(): string {
+  return `${window.location.pathname}${window.location.search}`;
+}
+
+/** Drop the target fragment from the address bar without reloading or scrolling. */
+function stripTargetHash(): void {
+  window.history.replaceState(window.history.state, "", locationKey());
+}
+
+/** Active one-shot range target while its highlight window is still open. */
+export function activeRangeTarget(): TargetRange | null {
+  if (!activeTarget) return null;
+  if (activeTarget.key !== locationKey() || Date.now() >= activeTarget.expiresAt) {
+    activeTarget = null;
+    return null;
+  }
+  return activeTarget.target;
+}
+
+/** Remaining highlight time for the active one-shot range target. */
+export function activeRangeTargetRemaining(): number {
+  const target = activeRangeTarget();
+  if (!target || !activeTarget) return 0;
+  return Math.max(0, activeTarget.expiresAt - Date.now());
+}
+
+/** Forget the one-shot range target (plain `#L<n>` or another non-range hash took over). */
+export function clearActiveRangeTarget(): void {
+  activeTarget = null;
+}
+
+/**
+ * Consume a search/jump range `#L<n>C<start>-<end>` hash once: strip it from
+ * the URL with replaceState and remember it for the highlight window. Plain
+ * `#L<n>` targets keep their current persistent hash behaviour.
+ */
+export function consumeRangeTargetHash(): { target: TargetRange; remaining: number } | null {
+  const target = parseTargetHash(window.location.hash);
+  if (!target?.match) return null;
+  stripTargetHash();
+  activeTarget = { target, expiresAt: Date.now() + TARGET_HIGHLIGHT_MS, key: locationKey() };
+  return { target, remaining: TARGET_HIGHLIGHT_MS };
+}
+
+export interface ResolvedLineTarget {
+  target: TargetRange;
+  /** True only for range targets that auto-clear and leave the URL clean. */
+  transient: boolean;
+  /** Milliseconds left until a transient highlight clears. */
+  remaining: number;
+}
+
+/**
+ * Resolve the line target for a mounted view. A range hash is consumed and
+ * removed from the URL; a plain `#L<n>` hash stays; with no hash an unexpired
+ * range target is reused so layout/format changes keep the highlight aligned.
+ */
+export function resolveLineTarget(): ResolvedLineTarget | null {
+  const hash = window.location.hash;
+  if (hash) {
+    const parsed = parseTargetHash(hash);
+    if (parsed?.match) {
+      const consumed = consumeRangeTargetHash();
+      return consumed ? { target: consumed.target, transient: true, remaining: consumed.remaining } : null;
+    }
+    clearActiveRangeTarget();
+    return parsed ? { target: parsed, transient: false, remaining: 0 } : null;
+  }
+  const target = activeRangeTarget();
+  return target ? { target, transient: true, remaining: activeRangeTargetRemaining() } : null;
+}
 export function targetViewport(): number {
   const card = queryDom<HTMLElement>(document, DOM_SELECTORS.contentCard);
   return card && getComputedStyle(card).overflowY === "auto"
