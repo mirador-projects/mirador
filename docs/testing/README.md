@@ -38,6 +38,8 @@ Rust 单测/契约测试、clippy 与 msrv check 统一带 `--features test-supp
 
 `bash tests/run-all.sh` 在实时输出到终端的同时，把完整日志写入固定的 `.logs/run-all.log`；`.logs/` 已在 `.gitignore` 中排除，验收日志不进入 Git。需要改路径时可设置 `MIRADOR_RUN_ALL_LOG`，并发度可用 `MIRADOR_FEATURE_JOBS` 调整。全量验收只在用户验收通过且明确要求、或准备合并/发布代码类改动时运行：未带 `MIRADOR_USER_ACCEPTED=1` 会直接退出并提示；不在每次改完代码后自动跑。文档类修改不跑全量，只跑文档检查。
 
+全量失败时先区分本次改动与既有偶发：本次导致的问题直接修；既有偶发记录复现、单独复跑、修根因、再复跑，不得只靠重试或放宽断言过关。
+
 CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁，Windows 跑 Rust 测试、类型检查与构建。PR 不跑 macOS，macOS 由本地与 Release 构建覆盖；最低 Rust 1.93、固定 Chromium 111/109/105、依赖审计各自是独立 job。CI 绿灯不替代 PR 前全量审计与发布前全量审计。工具链固定版本与 CI 矩阵细节见 [DLV-02](../features/delivery/build/DLV-02.md)；本机测试前置工具见 [`tests/README.md`](../../tests/README.md)；Repowise 安装与路径见 [`tools/graph/repowise/README.md`](../../tools/graph/repowise/README.md)。
 
 ## 通用测试规则
@@ -50,6 +52,7 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
 ## 验收、证据与压测（按需）
 
 - **流程与审计**：主流程见 [AGENTS.md](../../AGENTS.md)；PR 前全量审计见 [docs/audit/README.md](../audit/README.md)；发布前全量审计见 [docs/release/README.md](../release/README.md)。本文件只保留测试、验收准备、验收步骤与压测细则。
+- **开发阶段无对应测试时**：先构建并启动服务给用户看效果；仅本地查看，不生成截图/证据/报告，不作为验收证据。
 - **证据与报告（仅按需，不留历史）**：默认不生成、不写入仓库；用户明确要求时才生成，按用户指定位置输出（如 `node tests/visual-story.mjs --out <目录>`），是否入库由用户决定。历史批次报告与证据已删除，需要追溯时看 Git 历史。
 - **性能压测（小规则）**：功能可能影响性能时，功能跑通后先用真实数据压测（真实 release 二进制 + 真实临时根，如 `node tests/perf-search.mjs`；记录首条延迟、总耗时、命中/扫描量、内存等），再按实测数据逐步优化并复测对比；优化前后数据写进验收说明或提交信息。
 

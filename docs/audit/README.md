@@ -2,6 +2,8 @@
 
 本文件维护代码/文档规范、收尾审计、PR 前全量审计、智能体分工与 Goal/人工门禁。主流程与方案确认见 [AGENTS.md](../../AGENTS.md)；验收准备与验收步骤见 [docs/testing/README.md](../testing/README.md)；发布前全量审计与发版流程见 [docs/release/README.md](../release/README.md)；架构、行为边界与硬约束见 [docs/architecture.md](../architecture.md)；图谱工具见 [tools/graph/README.md](../../tools/graph/README.md)。
 
+本文件是收尾审计与 PR 前全量审计的共同判据；仓库确定性门禁、静态检查与测试是必须通过的下限，门禁通过不等于审计通过；收尾审计不能替代 PR 前全量审计。
+
 ## 代码规范
 
 - **架构先行**：先判断模块归属、分层与依赖方向、复用与单一来源、接口/边界与契约，再动手；满足 [`tests/check-architecture.mjs`](../../tests/check-architecture.mjs) 强制的架构规范。改动前按 [tools/graph/README.md](../../tools/graph/README.md) 做只读影响检查，并在方案中写清架构 brief（项目见 [AGENTS.md](../../AGENTS.md)「方案确认门」）。架构是否合格由确定性门禁、静态检查与测试判定，不以图谱工具结论作为证明。
@@ -9,7 +11,7 @@
 - **设计模式与复用**：优先复用仓库已有原语、共享实现与协作模式（组合根、窄接口、单一来源、依赖注入/委托）；确有稳定变化轴或重复消除点时才抽象，并在方案/提交中说明收益。避免为假设的未来泛化、为模式而模式、过度分层/间接层与不必要的全局可变状态；新增抽象必须降低理解与修改成本，不能只增加跳转。
 - **可维护性**：命名表达意图，函数短小、单一职责，控制流直白；与周围代码的术语、结构和风格一致。不再需要的代码、导出、样式、token、测试数据与配置开关直接删除（追溯看 Git 历史），不留死代码、注释掉的实现或临时绕过。错误显式处理并保留上下文，不静默吞错；成功、失败、超限、权限与取消路径按同等标准检查。遵守 [`tests/check-code-standards.mjs`](../../tests/check-code-standards.mjs) 的文件/函数规模上限。
 - **成熟代码规范**：Rust 遵循 Rust Style Guide 与 `rustfmt`、Clippy `-D warnings`，并借鉴 Rust API Guidelines 的可预测性、灵活性、类型安全与可靠性检查清单；TypeScript 遵守现有类型检查（`tsc --noEmit`），并借鉴 Google TypeScript Style Guide 的类型安全、一致性与清晰命名原则；HTML/CSS 遵守既有 DOM 契约、CSS 级联/声明所有权、JS 基线与 Chromium 111 约束。仓库既有配置与门禁是执行口径，不因引入外部风格批量改写无关代码。
-- **边界与测试**：范围、限制、默认值、失败行为与非目标在需求/方案阶段定清并落入规范与实现，不在编码中临时加特判、放宽或绕过边界；发现边界缺口先停下说明并请用户确认。行为变化同步规范、夹具、单元、集成四份产物；变更分支与失败/边界路径必须有真实数据、真实边界的断言，不删断言、不弱化断言、不用 mock 业务替代真实集成；测试与夹具规则见 [`tests/README.md`](../../tests/README.md)。
+- **边界与测试**：范围、限制、默认值、失败行为与非目标在需求/方案阶段定清并由用户确认，落入规范与实现；不在编码中临时新增限制（长度/大小/条数/超时等）、特判或兜底，也不放宽或绕过既有边界；发现边界缺口先停下说明并请用户确认。行为变化同步规范、夹具、单元、集成四份产物；变更分支与失败/边界路径必须有真实数据、真实边界的断言，不删断言、不弱化断言、不用 mock 业务替代真实集成；测试与夹具规则见 [`tests/README.md`](../../tests/README.md)。
 - **硬约束**：[docs/architecture.md](../architecture.md) 与对应功能规范中的安全、URL、HTML、目录与搜索、源码、压缩包、编码、Markdown、Chromium 111、资源图标、弹窗、CSS 级联与代码规模约束均为审计必查项，不因“既有实现”或历史门禁通过而跳过。
 
 **外部规范依据（原则参考；与仓库门禁、架构文档或本文件冲突时以仓库为准）**：[Google 工程实践：代码评审标准](https://google.github.io/eng-practices/review/reviewer/standard.html)、[What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html)、[Azure 架构中心：为演进设计](https://learn.microsoft.com/en-us/azure/architecture/guide/design-principles/design-for-evolution)、[Rust API Guidelines](https://rust-lang.github.io/api-guidelines/)、[Rust Style Guide](https://doc.rust-lang.org/stable/style-guide/)、[Google TypeScript Style Guide](https://google.github.io/styleguide/tsguide.html)、[Google 开发者文档风格指南](https://developers.google.com/style)、[Diátaxis](https://diataxis.fr/)。
@@ -32,7 +34,7 @@
 
 ## 收尾审计
 
-开发与局部验证完成后、进入验收阶段前必须做收尾审计；由执行者按实际状态自行核对或派子智能体，不得省略。
+开发与局部验证完成后、进入验收阶段前必须做收尾审计；由执行者按实际状态自行核对或派子智能体（改动复杂、涉及多模块/多文件或需要独立视角时优先派子智能体），不得省略。
 
 - **逐项核对**：对照用户需求、已确认方案、本文件规范与任务说明，逐项检查实际改动、影响面与验证结果，排查遗漏、未执行的尾巴、与方案不符或未验证项；核对边界、错误/失败路径、共享契约、测试夹具与规范是否同步。
 - **文档检查**：核对本次涉及的规范、夹具/测试说明、README、`AGENTS.md`、`docs/`、`CHANGELOG.md`（按需）等是否准确、当前、一致、完整；文档类修改是否按「文档规范」整篇通读、去重并删除过时信息。
