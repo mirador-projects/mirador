@@ -1,0 +1,3 @@
+# Repowise 将 build/coverage/dist/target 目录名视为输出目录并剪枝；
+# 取反重新包含交付/构建规范目录（issue #306）。
+!docs/features/delivery/build/
