@@ -86,7 +86,7 @@ node tests/check-feature-map.mjs       # 功能-规范-夹具-测试追踪
 node tests/check-doc-consistency.mjs   # 文档计数/版本/示例/遗留措辞一致性
 node tests/check-source-contracts.mjs  # 跨层源码契约（常量/安全不变量/嵌入接线）
 node tests/check-architecture.mjs      # 架构规则（分层/依赖/环/共享词汇；零违规）
-MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh  # 仅用户明确要求全量验收或准备合并/发布时（脚本门禁，见 AGENTS.md）
+MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh  # 仅用户验收通过且明确要求全量验收或准备合并/发布时（脚本门禁，见 AGENTS.md）
 ```
 
 测试按「功能大类 → 功能小类 → 功能点」组织，每个功能点固定拥有规范、夹具、单元测试与集成场景；旧的按模块聚合套件、golden、旧内联测试和旧文档已移除。细节见 [`tests/README.md`](tests/README.md)；验收方式与按需全量说明见 [`docs/testing/README.md`](docs/testing/README.md)。

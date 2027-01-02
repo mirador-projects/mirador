@@ -30,19 +30,19 @@ node tests/check-architecture.mjs        # 架构规则（分层/依赖/环/共�
 node tests/check-doc-links.mjs            # 相对 Markdown 链接
 node tests/support/harness-selftest.mjs  # harness 兼容/协议解析与布局规则离线自测
 node tools/graph/arch-index/selftest.mjs # 功能映射 + CSS 使用表自检
-MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh  # 用户明确要求全量验收或准备合并/发布时（脚本门禁，见 AGENTS.md）
+MIRADOR_USER_ACCEPTED=1 bash tests/run-all.sh  # 用户验收通过且明确要求全量验收或准备合并/发布时（脚本门禁，见 AGENTS.md）
 node tests/visual-story.mjs --out <目录> # 仅用户明确要证据时；缺省写临时目录
 ```
 
 Rust 单测/契约测试、clippy 与 msrv check 统一带 `--features test-support`；生产 `cargo build --release --locked` 不带该 feature。
 
-`bash tests/run-all.sh` 在实时输出到终端的同时，把完整日志写入固定的 `.logs/run-all.log`；`.logs/` 已在 `.gitignore` 中排除，验收日志不进入 Git。需要改路径时可设置 `MIRADOR_RUN_ALL_LOG`。全量验收只在用户明确要求、或准备合并/发布代码类改动时运行：未带 `MIRADOR_USER_ACCEPTED=1` 会直接退出并提示；文档类修改不跑全量，只跑文档检查。开发阶段（全量测试前）改完代码（或文档检查通过）并通过收尾审计后，可自行提交一次 commit（不 push），无需逐次等待用户验收；准备跑全量测试、push/PR、合并或发布时再按需等用户明确要求/确认。
+`bash tests/run-all.sh` 在实时输出到终端的同时，把完整日志写入固定的 `.logs/run-all.log`；`.logs/` 已在 `.gitignore` 中排除，验收日志不进入 Git。需要改路径时可设置 `MIRADOR_RUN_ALL_LOG`。全量验收只在用户验收通过且明确要求、或准备合并/发布代码类改动时运行：未带 `MIRADOR_USER_ACCEPTED=1` 会直接退出并提示；文档类修改不跑全量，只跑文档检查。开发阶段（全量测试前）可随时提交一次 commit（不 push），无需逐次等待用户验收；收尾审计后进入验收阶段，验收通过或用户明确要求后再进入测试阶段（全量测试）与发布阶段（push/PR/合并/发布）。
 
 CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁，Windows 跑 Rust 测试、类型检查与构建。PR 不跑 macOS，macOS 由本地与 Release 构建覆盖；最低 Rust 1.93、固定 Chromium 111/109/105、依赖审计各自是独立 job。
 
 ## 验收、证据与压测（按需）
 
-- **默认流程**：动手改文件前先按「分支先行」从最新 `main` 建分支；先复述理解 → 需求分析 → 方案确认（含界面/文案审核）→ 开发与局部验证 → 收尾审计（按实际状态自行分配处理：子智能体或自行核对）→ 提交（每个要求一次，不 push；开发阶段（全量测试前）按实际状态自主提交，无需逐次等待用户“执行/验收”确认）；需要用户决定时停下确认（需求歧义/边界变化、界面文案与原型审核、无法实现/越界、全量测试、push/PR/合并、发布）。全量验收 `run-all.sh`、截图/证据、报告、`CHANGELOG.md` 与全量计数只在用户要求或发布前更新，不在每次改完代码后自动跑。文档类修改（所有 `*.md`、`docs/` 与 `tests/fixtures/**` 夹具数据）不跑全量测试，整篇通读、去重并删除过时信息，只跑文档检查并走 CI docs-only；每次需求完成后按 AGENTS.md「图谱索引更新」在 PR 合并前（无 PR 的本地任务在提交前后）刷新涉及的 Repowise / arch-index。改动任务提交后保持 clean：过时信息与临时产物不保留，工作树无未提交改动；只读任务不改动既有工作树。
+- **默认流程**：动手改文件前先按「分支先行」从最新 `main` 建分支；先复述理解 → **开发阶段**：需求分析 → 方案确认（含界面/文案审核）→ 开发与局部验证 → 收尾审计（按实际状态自行分配处理：子智能体或自行核对）→ 可随时提交（不 push；不逐次等待用户“执行/验收”确认）→ **验收阶段**（等用户验收）→ **测试阶段**（用户验收通过/明确要求后 `run-all.sh`）→ **发布阶段**（按需）。需要用户决定时停下确认（需求歧义/边界变化、界面文案与原型审核、无法实现/越界、验收、全量测试、push/PR/合并、发布）。全量验收 `run-all.sh`、截图/证据、报告、`CHANGELOG.md` 与全量计数只在用户要求或发布前更新，不在每次改完代码后自动跑。文档类修改（所有 `*.md`、`docs/` 与 `tests/fixtures/**` 夹具数据）不跑全量测试，整篇通读、去重并删除过时信息，只跑文档检查并走 CI docs-only；每次需求完成后按 AGENTS.md「图谱索引更新」在 PR 合并前（无 PR 的本地任务在提交前后）刷新涉及的 Repowise / arch-index。改动任务提交后保持 clean：过时信息与临时产物不保留，工作树无未提交改动；只读任务不改动既有工作树。
 - **证据与报告（仅按需，不留历史）**：默认不生成、不写入仓库；用户明确要求时才生成，按用户指定位置输出（如 `node tests/visual-story.mjs --out <目录>`），是否入库由用户决定。历史批次报告与证据已删除，需要追溯时看 Git 历史。
 - **性能压测（小规则）**：功能可能影响性能时，功能跑通后先用真实数据压测（真实 release 二进制 + 真实临时根，如 `node tests/perf-search.mjs`；记录首条延迟、总耗时、命中/扫描量、内存等），再按实测数据逐步优化并复测对比；优化前后数据写进验收说明或提交信息。
 
@@ -74,7 +74,7 @@ CI 在 PR 上运行 Linux/Windows；Linux 跑浏览器/PTY 集成与全部门禁
   - **搜索总耗时相对门在 2C/2G 接近合格线**：空载 `search.content` p95 约 198–200ms（2× 目标约 396–400ms），混合负载 search 总耗时 p95 实测 314–528ms，约 1.57–2.65× 基线（候选轮 316ms≈1.60×、默认构建复跑 314ms≈1.57× 均通过；默认构建首轮 528ms≈2.65× 未过，复跑即通过）；其余门在各轮稳定通过。
   - **1C/2G 与 1C/4G 不达标**（同默认值，仅 baseline+mixed）：CPU 平均 98.3% / 98.4% 饱和；view p95 945ms / 294ms、p99 2.74s / 2.55s；search p95 17.93s / 14.25s（1C/2G 有 5 个搜索 503）；archive first p95 1.92s / 1.89s；package prepare p95 1.89s / 1.72s。两者 anon 峰值 <80MB、无 OOM，增加内存不改变 CPU 瓶颈，故 1C/4G 不能作为最低配置。
   - 说明：主实例 `--archive-cache-bytes` 调为 16 个中等包解压总量的 3/4（825,753,600 B）以复现方案 5.2 的 1/3 首次解压比例；结果只对应该数据集与 Docker Desktop 环境（磁盘 I/O 为虚拟化值），搜索总耗时相对门接近线时需真 Linux 复测；明细见 `.logs/perf-limits/result-2c2g.*` 与 `manifest.json`。
-- **全量验收记录**：全量只在用户明确要求或准备合并/发布时按需运行；最近一次本机运行日志见 `.logs/run-all.log`（gitignored，不入库），耗时与计数随代码变化，不在此维护固定值；当前门禁计数以各脚本实际输出为准。
+- **全量验收记录**：全量只在用户验收通过且明确要求或准备合并/发布时按需运行；最近一次本机运行日志见 `.logs/run-all.log`（gitignored，不入库），耗时与计数随代码变化，不在此维护固定值；当前门禁计数以各脚本实际输出为准。
 
 ## 旧文档与旧测试
 

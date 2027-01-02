@@ -19,8 +19,8 @@
 2 方案确认（含界面/文案审核） ── 可写架构 brief（影响面、复用、需要同步的文档）
 3 开发与局部验证        ── rg + 功能/CSS 映射 + Repowise；改后 get_change_risk / doc-drift / 四件套反查
 4 收尾审计              ── 用图谱辅助复核影响面与文档漂移；审计结论写入提交信息与交付说明（见 AGENTS.md）
-5 提交（开发阶段自主）  ── commit 后 hooks 尝试自动更新图谱（若索引滞后可手动复核）
-按需：全量验收、发布与 GitHub ── 按需触发；图谱不参与发布动作
+5 提交（开发阶段可随时）── commit 后 hooks 尝试自动更新图谱（若索引滞后可手动复核）
+验收 → 测试 → 发布阶段   ── 等用户验收 → 全量测试 → 按需发布；图谱不参与发布动作
 ```
 
 **图谱索引更新（每次完成需求后）**：在 PR 合并到主分支之前（无 PR 的本地任务在提交前后）按 AGENTS.md「图谱索引更新」判断并更新涉及的索引——Repowise（`.repowise/`，索引代码（代码图/符号索引，部分 file page）与文档 section；有 stale pages 时 `repowise update --full`；已知覆盖缺口见 [`repowise/README.md`](repowise/README.md)）与 arch-index（`.arch-index/`，仅功能映射/规范/夹具布局/模块导出等映射输入变化时 `node tools/graph/arch-index/build.mjs`）；生成物不入库。
