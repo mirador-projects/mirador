@@ -41,6 +41,24 @@ async function clickNavFile(page, name) {
   await realClick(page, '#nav-panel .nav-file', index);
 }
 
+async function expandNavDir(page, name) {
+  const selector = '#nav-panel .nav-dir > .nav-row';
+  const visible = await page.waitFor(
+    `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).some((el) => el.textContent.trim() === ${JSON.stringify(name)})`,
+    4000,
+  );
+  if (!visible) throw new Error(`nav dir not found: ${name}`);
+  const index = await page.evaluate(
+    `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).findIndex((el) => el.textContent.trim() === ${JSON.stringify(name)})`,
+  );
+  await realClick(page, selector, index);
+  const expanded = await page.waitFor(
+    `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).some((el) => el.textContent.trim() === ${JSON.stringify(name)} && el.getAttribute('aria-expanded') === 'true')`,
+    4000,
+  );
+  if (!expanded) throw new Error(`nav dir did not expand: ${name}`);
+}
+
 async function playlistState(page) {
   return page.evaluate(`(() => {
     const d = document.querySelector('dialog.media-viewer');
@@ -481,6 +499,29 @@ export async function runMed02(t, ctx) {
       await waitSettled(page);
       const externalView = await viewerState(page);
       t.eq('MED-02 external image URL opens in the viewer unchanged', externalView.name === 'external alt' && externalView.image?.src === 'https://example.invalid/ext.png', true);
+      const externalNoticeShown = await page.waitFor(`document.querySelector('dialog.media-viewer .media-notice')?.getAttribute('role') === 'alert'`, 4000);
+      const externalFailed = await viewerState(page);
+      t.eq('MED-02 blocked external image shows the load-failure notice with the image still mounted and hidden', {
+        shown: externalNoticeShown,
+        role: externalFailed.notice?.role,
+        title: externalFailed.notice?.title,
+        desc: externalFailed.notice?.desc,
+        icon: externalFailed.notice?.icon,
+        imageMounted: externalFailed.image !== null,
+        hidden: externalFailed.imageVisibility === 'hidden',
+        src: externalFailed.image?.src,
+        open: externalFailed.open,
+      }, {
+        shown: true,
+        role: 'alert',
+        title: '无法预览这个文件',
+        desc: '文件可能已损坏，或使用了当前浏览器不支持的格式。',
+        icon: 'error',
+        imageMounted: true,
+        hidden: true,
+        src: 'https://example.invalid/ext.png',
+        open: true,
+      });
       await clickControl(page, 'close');
       await waitClosed(page);
 
@@ -620,11 +661,212 @@ export async function runMed02(t, ctx) {
       await waitClosed(page);
       t.eq('MED-02 Esc after an error-page nav preview returns focus to the nav toggle', await page.waitFor(`document.activeElement?.id === 'nav-toggle'`, 2500), true);
 
+      // ---------------------------------------------------------------------
+      // Unsupported media rows: same playlist/opener protocol, notice card,
+      // row actions/ignore region/modifiers and single-item nav entry.
+      // ---------------------------------------------------------------------
+      await navigate(page, `${server.url}/unsupported/`, '/unsupported/');
+      await waitMediaMounted(page);
+      const unsupportedDom = await mediaDomOrder(page);
+      t.eq('MED-02 unsupported directory mixes one supported image with three unsupported rows', [
+        unsupportedDom.map((row) => row.file),
+        unsupportedDom.map((row) => row.kind),
+      ], [
+        ['a-ok.png', 'b-scan.tif', 'c-clip.avi', 'd-tone.wma'],
+        ['image', 'unsupported', 'unsupported', 'unsupported'],
+      ]);
+      t.eq('MED-02 non-media files in the unsupported directory never join the playlist',
+        unsupportedDom.some((row) => row.file === 'notes.txt' || row.file === 'module.ts'), false);
+      const unsupportedIcons = await page.evaluate(`Array.from(document.querySelectorAll('.dir-row[data-media]')).map((row) => !!row.querySelector('.file-icon .file-type-icon'))`);
+      t.eq('MED-02 unsupported rows keep their file icons', unsupportedIcons, [true, true, true, true]);
+      const unsupportedProtocol = await page.evaluate(`(() => {
+        const rows = Array.from(document.querySelectorAll('.dir-row[data-media]'));
+        return {
+          rows: rows.length,
+          triggers: rows.filter((row) => row.querySelector('a.nm')?.hasAttribute('data-media-trigger')).length,
+          ignored: rows.filter((row) => row.querySelector('.row-actions')?.hasAttribute('data-media-ignore')).length,
+        };
+      })()`);
+      t.eq('MED-02 unsupported rows declare the opener trigger and ignored action region',
+        unsupportedProtocol, { rows: 4, triggers: 4, ignored: 4 });
+
+      await realClick(page, '.dir-row[data-media-src="/unsupported/b-scan.tif"] a.nm');
+      t.eq('MED-02 clicking an unsupported row name opens the viewer', await waitOpen(page), true);
+      await waitSettled(page);
+      const unsupportedStart = await viewerState(page);
+      t.eq('MED-02 unsupported row starts the playlist at the clicked item',
+        unsupportedStart.name === 'b-scan.tif' && unsupportedStart.count === '2 / 4' && unsupportedStart.ariaLabel === '预览 b-scan.tif', true);
+      t.eq('MED-02 unsupported notice is a status card with the approved copy and info icon', {
+        role: unsupportedStart.notice?.role,
+        ariaLive: unsupportedStart.notice?.ariaLive,
+        title: unsupportedStart.notice?.title,
+        desc: unsupportedStart.notice?.desc,
+        icon: unsupportedStart.notice?.icon,
+      }, {
+        role: 'status',
+        ariaLive: 'polite',
+        title: '暂不支持预览这种文件类型',
+        desc: '可以下载后使用其他应用打开。',
+        icon: 'info',
+      });
+      const unsupportedControls = await page.evaluate(`Array.from(document.querySelectorAll('dialog.media-viewer [data-media]')).map((el) => el.getAttribute('data-media')).filter((action) => ['out', 'in', 'fit', 'actual', 'rotate'].includes(action))`);
+      t.eq('MED-02 unsupported stage has no media element, default cursor and no zoom/rotate controls', {
+        hasMedia: Boolean(unsupportedStart.image || unsupportedStart.video || unsupportedStart.audio),
+        stageClass: [unsupportedStart.stageClass.includes('media-kind-unsupported'), unsupportedStart.stageClass.includes('has-notice')],
+        cursor: unsupportedStart.stageCursor,
+        zoomControls: unsupportedControls,
+      }, { hasMedia: false, stageClass: [true, true], cursor: 'default', zoomControls: [] });
+      t.eq('MED-02 unsupported notice is centred and does not take focus', [
+        Math.abs((unsupportedStart.notice?.rect.cx ?? -1) - unsupportedStart.stage.cx) <= 1.5,
+        Math.abs((unsupportedStart.notice?.rect.cy ?? -1) - unsupportedStart.stage.cy) <= 1.5,
+        unsupportedStart.activeElement.tag === 'DIALOG',
+        unsupportedStart.notice?.tabindex ?? null,
+      ], [true, true, true, null]);
+      await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 300))`);
+      const unsupportedAfterWait = await viewerState(page);
+      t.eq('MED-02 unsupported notice does not auto-dismiss and keeps the dialog open',
+        unsupportedAfterWait.open === true && unsupportedAfterWait.notice?.title === '暂不支持预览这种文件类型' && unsupportedAfterWait.name === 'b-scan.tif', true);
+
+      await page.evaluate(`document.querySelector('dialog.media-viewer').focus()`);
+      await pressKey(page, 'PageDown', 'PageDown', 34);
+      await waitName(page, 'c-clip.avi');
+      const nextUnsupported = await viewerState(page);
+      t.eq('MED-02 PageDown switches to the next unsupported item and updates the count',
+        nextUnsupported.name === 'c-clip.avi' && nextUnsupported.count === '3 / 4' && nextUnsupported.notice?.role === 'status', true);
+      await pressKey(page, 'PageDown', 'PageDown', 34);
+      await waitName(page, 'd-tone.wma');
+      const lastUnsupported = await viewerState(page);
+      t.eq('MED-02 last unsupported item disables next and keeps the notice',
+        lastUnsupported.count === '4 / 4' && lastUnsupported.next?.disabled === true && lastUnsupported.prev?.disabled === false && lastUnsupported.notice?.title === '暂不支持预览这种文件类型', true);
+      await page.evaluate(`document.querySelector('dialog.media-viewer').focus()`);
+      await pressKey(page, 'PageUp', 'PageUp', 33);
+      await waitName(page, 'c-clip.avi');
+      t.eq('MED-02 PageUp moves back through unsupported items', (await playlistState(page)).count === '3 / 4', true);
+      await clickControl(page, 'prev');
+      await waitName(page, 'b-scan.tif');
+      t.eq('MED-02 previous button moves back to the unsupported item', (await playlistState(page)).count === '2 / 4', true);
+      await clickControl(page, 'prev');
+      await waitName(page, 'a-ok.png');
+      await page.waitFor(`(() => { const img = document.querySelector('dialog.media-viewer .media-image'); return !!img && img.complete && img.naturalWidth > 0; })()`, 3000);
+      const supportedAgain = await viewerState(page);
+      t.eq('MED-02 switching from unsupported to supported clears the notice and restores image controls',
+        supportedAgain.notice === null && supportedAgain.count === '1 / 4' && supportedAgain.image?.naturalWidth === 64 && supportedAgain.stageClass.includes('has-notice') === false && supportedAgain.stageCursor === 'grab', true);
+      await clickControl(page, 'next');
+      await waitName(page, 'b-scan.tif');
+      const noticeBack = await viewerState(page);
+      t.eq('MED-02 switching back to an unsupported item shows the notice again',
+        noticeBack.notice?.role === 'status' && noticeBack.notice?.title === '暂不支持预览这种文件类型' && noticeBack.image === null, true);
+      await pressEscape(page);
+      t.eq('MED-02 Esc closes an unsupported item and restores focus to the current row link',
+        await waitClosed(page) && await waitFocusHref(page, '/unsupported/b-scan.tif'), true);
+      await page.evaluate(`document.querySelector('.dir-row[data-media-src="/unsupported/a-ok.png"] a.nm').click()`);
+      t.eq('MED-02 reopening a supported row after an unsupported close shows no stale notice',
+        await waitOpen(page) && await page.waitFor(`(() => { const img = document.querySelector('dialog.media-viewer .media-image'); return !!img && img.complete && img.naturalWidth > 0; })()`, 3000) && (await viewerState(page)).notice === null, true);
+      await clickControl(page, 'close');
+      await waitClosed(page);
+
+      // Unsupported row icon opens the viewer; the ignored action region and
+      // the inline download stay outside it.
+      await clickInRow(page, '/unsupported/b-scan.tif', '.file-icon');
+      t.eq('MED-02 clicking an unsupported row icon opens the viewer at that row', await waitOpen(page), true);
+      await waitSettled(page);
+      t.eq('MED-02 unsupported row icon open starts at the clicked item',
+        (await playlistState(page)).name === 'b-scan.tif' && (await playlistState(page)).count === '2 / 4', true);
+      await pressEscape(page);
+      await waitClosed(page);
+      await installClickRecorder(page);
+      await clearClickRecorder(page);
+      await page.evaluate('window.__mediaPreventDefault = true');
+      await realClick(page, '.dir-row[data-media-src="/unsupported/b-scan.tif"] .dl[href*="download=1"]');
+      await page.waitFor(`(window.__mediaClicks || []).length > 0`, 1500);
+      const unsupportedClicks = await page.evaluate('window.__mediaClicks || []');
+      t.eq('MED-02 unsupported row download is not intercepted by the media opener',
+        unsupportedClicks.length > 0 && unsupportedClicks[unsupportedClicks.length - 1].defaultPrevented === false
+        && (await page.evaluate(`document.querySelector('dialog.media-viewer')?.open === true`)) === false
+        && (await page.evaluate('location.pathname')) === '/unsupported/', true);
+      await page.evaluate('window.__mediaPreventDefault = false');
+      const unsupportedActionsBox = await rectOf(page, '.dir-row[data-media-src="/unsupported/b-scan.tif"] .row-actions');
+      await clickPoint(page, unsupportedActionsBox.left + 2, unsupportedActionsBox.top + unsupportedActionsBox.height / 2);
+      await page.waitFor(`true`, 100);
+      t.eq('MED-02 unsupported row ignored action region never opens the viewer or navigates',
+        await page.evaluate(`document.querySelector('dialog.media-viewer')?.open !== true && location.pathname === '/unsupported/'`), true);
+
+      const modifiers = [['ctrl', { ctrlKey: true }], ['meta', { metaKey: true }], ['shift', { shiftKey: true }], ['alt', { altKey: true }]];
+      const unsupportedModifiers = await page.evaluate(`(() => {
+        const results = [];
+        for (const [name, init] of ${JSON.stringify(modifiers)}) {
+          let prevented = null;
+          const handler = (event) => { prevented = event.defaultPrevented; event.preventDefault(); };
+          window.addEventListener('click', handler, { once: true });
+          const anchor = document.querySelector('.dir-row[data-media-src="/unsupported/b-scan.tif"] a.nm');
+          anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, ...init }));
+          results.push({ name, prevented, dialog: document.querySelector('dialog.media-viewer')?.open === true, path: location.pathname });
+        }
+        return results;
+      })()`);
+      t.eq('MED-02 modifier clicks on an unsupported media row keep normal link semantics',
+        unsupportedModifiers.map(({ prevented, dialog, path }) => [prevented, dialog, path]),
+        [[false, false, '/unsupported/'], [false, false, '/unsupported/'], [false, false, '/unsupported/'], [false, false, '/unsupported/']]);
+
+      await page.evaluate(`HTMLDialogElement.prototype.showModal = undefined`);
+      const unsupportedFallback = await page.evaluate(`(() => {
+        let prevented = null;
+        // Observe only the document-level handlers (the media opener) and stop
+        // before the window-level SPA router, so SPA navigation cannot mask
+        // whether the viewer intercepted the click.
+        const handler = (event) => { prevented = event.defaultPrevented; event.preventDefault(); event.stopPropagation(); };
+        document.addEventListener('click', handler, { once: true });
+        document.querySelector('.dir-row[data-media-src="/unsupported/b-scan.tif"] a.nm').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+        return { prevented, dialog: document.querySelector('dialog.media-viewer')?.open === true, path: location.pathname };
+      })()`);
+      t.eq('MED-02 without showModal the media opener leaves an unsupported row link to default navigation and opens no viewer',
+        unsupportedFallback, { prevented: false, dialog: false, path: '/unsupported/' });
+
+      // Navigation: an unsupported item opens the single-item global viewer
+      // with the status notice and returns focus to the nav toggle on Esc.
+      await navigate(page, `${server.url}/unsupported/`, '/unsupported/');
+      await waitMediaMounted(page);
+      await openNav(page);
+      await expandNavDir(page, 'unsupported');
+      await clickNavFile(page, 'b-scan.tif');
+      t.eq('MED-02 nav unsupported item opens the shared global viewer', await waitOpen(page), true);
+      await waitSettled(page);
+      const navUnsupported = await viewerState(page);
+      t.eq('MED-02 nav unsupported item is a single-item playlist with the unsupported notice', {
+        name: navUnsupported.name,
+        count: navUnsupported.count,
+        hasNav: navUnsupported.hasNav,
+        toolbarHasNav: navUnsupported.toolbarHasNav,
+        noticeRole: navUnsupported.notice?.role,
+        noticeTitle: navUnsupported.notice?.title,
+        noticeDesc: navUnsupported.notice?.desc,
+        noticeIcon: navUnsupported.notice?.icon,
+        kind: navUnsupported.stageClass.includes('media-kind-unsupported'),
+      }, {
+        name: 'b-scan.tif',
+        count: null,
+        hasNav: false,
+        toolbarHasNav: false,
+        noticeRole: 'status',
+        noticeTitle: '暂不支持预览这种文件类型',
+        noticeDesc: '可以下载后使用其他应用打开。',
+        noticeIcon: 'info',
+        kind: true,
+      });
+      t.eq('MED-02 nav unsupported viewer stays on the page, closes the drawer and keeps one host', await page.evaluate(`({
+        path: location.pathname,
+        navHidden: document.getElementById('nav-panel').getAttribute('aria-hidden'),
+        hosts: document.querySelectorAll('.media-viewer-host').length,
+        errors: window.__miradorIslands.errors,
+      })`), { path: '/unsupported/', navHidden: 'true', hosts: 1, errors: [] });
+      await pressEscape(page);
+      t.eq('MED-02 Esc after a nav unsupported preview returns focus to the nav toggle',
+        await waitClosed(page) && await page.waitFor(`document.activeElement?.id === 'nav-toggle'`, 2500), true);
+
       // Modifier clicks keep the normal link semantics (no viewer, no preventDefault).
       await navigate(page, `${server.url}/`, '/');
       await waitMediaMounted(page);
       await openNav(page);
-      const modifiers = [['ctrl', { ctrlKey: true }], ['meta', { metaKey: true }], ['shift', { shiftKey: true }], ['alt', { altKey: true }]];
       const navModifiers = await page.evaluate(`(() => {
         const results = [];
         for (const [name, init] of ${JSON.stringify(modifiers)}) {

@@ -1397,8 +1397,10 @@ fn file_class_queries_match_registry_entries_and_spec_tables() {
         }
     }
 
-    // Icon-only image/audio/video types outside MED-01 stay binary: they keep
-    // their icon and MIME guess fallback but are never media rows.
+    // Icon-only image/audio/video types outside MED-01 stay Binary in the
+    // registry (`media_kind` is None): they keep their icon and MIME guess
+    // fallback and only become `unsupported` viewer entries, not supported
+    // media rows.
     for ext in [
         "tif", "tiff", "heic", "heif", "jfif", "m4b", "wma", "avi", "mkv",
     ] {

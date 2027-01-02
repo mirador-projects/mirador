@@ -46,6 +46,9 @@ pub(crate) async fn directory_zip(
     let zip_rel = normalize_dir_rel(rel.trim_end_matches('/'));
     let root_key = root.entry.name.as_str().to_string();
     let folder = folder_zip_name(root, &zip_rel);
+    if query.contains_key("check") {
+        return check_dir_zip(state, path, is_head).await;
+    }
     if query.contains_key("prepare") {
         return prepare_dir_zip(state, root, path, &zip_rel, &folder, is_head).await;
     }
@@ -124,6 +127,46 @@ pub(crate) fn folder_zip_name(root: &RequestRoot, rel: &str) -> String {
         root.display_name.clone()
     } else {
         name.to_string()
+    }
+}
+
+/// Preflight for a folder zip: walk the same tree `build_dir_zip` packs and
+/// list every entry it would skip, without compressing or opening any file.
+/// JSON shape: `{"skipped":[{"path":"…","reason":"链接文件"|"特殊文件"}]}`.
+pub(crate) async fn check_dir_zip(state: &AppState, path: &Path, is_head: bool) -> Response {
+    if is_head {
+        return plain_error(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed", true);
+    }
+    let permit = match state.acquire_task(TaskKind::Package).await {
+        Ok(permit) => permit,
+        Err(_) => return busy_json(BUSY_PACKAGE_ERROR),
+    };
+    let source_root = path.to_path_buf();
+    let verbose = state.verbose();
+    let cancel_guard = CancelGuard::new();
+    let cancel = cancel_guard.token();
+    match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let result = preflight_dir_zip(&source_root, &cancel);
+        if verbose && cancel.is_cancelled() {
+            eprintln!("directory_zip_check: 请求已取消（客户端断开）");
+        }
+        result
+    })
+    .await
+    {
+        Ok(Ok(skipped)) => json_response(StatusCode::OK, serde_json::json!({ "skipped": skipped })),
+        Ok(Err(error)) => {
+            eprintln!("check_dir_zip: 检查失败: {error}");
+            json_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                serde_json::json!({ "error": "无法压缩这个文件夹，请稍后重试" }),
+            )
+        }
+        Err(_) => json_response(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            serde_json::json!({ "error": "无法压缩这个文件夹，请稍后重试" }),
+        ),
     }
 }
 
@@ -268,6 +311,71 @@ impl Drop for CleanupFile {
     }
 }
 
+/// Why `build_dir_zip` leaves an entry out of the archive. The preflight scan
+/// and the zip builder share this decision so the confirmation list matches
+/// the skipped entries exactly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SkippedKind {
+    Link,
+    Special,
+}
+
+impl SkippedKind {
+    fn reason(self) -> &'static str {
+        match self {
+            SkippedKind::Link => "链接文件",
+            SkippedKind::Special => "特殊文件",
+        }
+    }
+}
+
+fn skipped_kind(file_type: walkdir::FileType) -> Option<SkippedKind> {
+    if file_type.is_symlink() {
+        Some(SkippedKind::Link)
+    } else if !file_type.is_dir() && !file_type.is_file() {
+        Some(SkippedKind::Special)
+    } else {
+        None
+    }
+}
+
+/// List every entry `build_dir_zip` would skip. Paths are relative to `root`,
+/// use `/` separators, keep no top-level prefix and sort by path. The scan
+/// reads metadata only (never file contents) and stops at entry boundaries
+/// when `cancel` is set, so FIFOs/sockets never block and the same read or
+/// traversal errors as the zip builder surface as an error.
+pub(crate) fn preflight_dir_zip(
+    root: &Path,
+    cancel: &CancelToken,
+) -> std::io::Result<Vec<serde_json::Value>> {
+    if cancel.is_cancelled() {
+        return Err(cancelled_error());
+    }
+    let mut skipped: Vec<(String, &'static str)> = Vec::new();
+    for entry in WalkDir::new(root).follow_links(false) {
+        if cancel.is_cancelled() {
+            return Err(cancelled_error());
+        }
+        let entry = entry.map_err(std::io::Error::other)?;
+        let path = entry.path();
+        if path == root {
+            continue;
+        }
+        let Some(kind) = skipped_kind(entry.file_type()) else {
+            continue;
+        };
+        let Ok(relative) = path.strip_prefix(root) else {
+            continue;
+        };
+        skipped.push((relative.to_string_lossy().replace('\\', "/"), kind.reason()));
+    }
+    skipped.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(skipped
+        .into_iter()
+        .map(|(path, reason)| serde_json::json!({ "path": path, "reason": reason }))
+        .collect())
+}
+
 /// Build `<folder>/…` into a temp zip. Symlinks and special files are skipped
 /// so a folder download cannot escape the served root.
 pub(crate) fn build_dir_zip(
@@ -302,7 +410,7 @@ pub(crate) fn build_dir_zip(
                 continue;
             }
             let file_type = entry.file_type();
-            if file_type.is_symlink() {
+            if skipped_kind(file_type).is_some() {
                 continue;
             }
             let Ok(relative) = path.strip_prefix(root) else {
@@ -313,9 +421,6 @@ pub(crate) fn build_dir_zip(
                 writer
                     .add_directory(format!("{name}/"), dir_options)
                     .map_err(zip_error)?;
-                continue;
-            }
-            if !file_type.is_file() {
                 continue;
             }
             let mut file = std::fs::File::open(path)?;

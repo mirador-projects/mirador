@@ -2,7 +2,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { symlink } from 'node:fs/promises';
-import { withServer, fetchText } from '../../support/harness.mjs';
+import { withServer, fetchText, sleep } from '../../support/harness.mjs';
 import {
   rawRequest,
   zipNames,
@@ -11,7 +11,11 @@ import {
   seedTree,
   seedEmptyDirs,
   encodePath,
+  realClickAt,
+  pressEscape,
+  waitForMounted,
 } from './_helpers.mjs';
+import { browserDownload } from '../archives/_browse-helpers.mjs';
 
 async function jsonReply(url, opts) {
   const response = await fetch(url, opts);
@@ -27,6 +31,73 @@ async function prepareFolder(base, rel) {
   return { ...reply, token: reply.json?.token, name: reply.json?.name };
 }
 
+function zipLinkSelector(folder) {
+  return `.dir-row[data-name="${folder}"] a[data-zip]`;
+}
+
+async function clickZipLink(page, folder) {
+  return page.evaluate(`(() => {
+    const link = document.querySelector(${JSON.stringify(zipLinkSelector(folder))});
+    if (!link) return false;
+    link.click();
+    return true;
+  })()`);
+}
+
+// Observe the zip island's fetches, token-download anchors and confirm dialogs
+// without changing the flow (browser boundary probe).
+async function installZipProbe(page) {
+  await page.evaluate(`(() => {
+    window.__zipRequests = [];
+    window.__zipTokenAnchors = [];
+    window.__zipConfirmSeen = 0;
+    const realFetch = window.fetch.bind(window);
+    window.fetch = (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      if (url.includes('download=zip')) window.__zipRequests.push(url);
+      return realFetch(input, init);
+    };
+    const realClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (String(this.href).includes('token=')) window.__zipTokenAnchors.push(this.href);
+      return realClick.apply(this, arguments);
+    };
+    const observer = new MutationObserver(() => {
+      if (document.querySelector('.zip-confirm-overlay')) window.__zipConfirmSeen += 1;
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    window.__zipConfirmObserver = observer;
+  })()`);
+}
+
+async function installZipLoadingProbe(page) {
+  await page.evaluate(`(() => {
+    window.__zipLoadingMessages = [];
+    const observer = new MutationObserver(() => {
+      const message = document.querySelector('.loading-overlay .loading-message')?.textContent;
+      if (message && window.__zipLoadingMessages[window.__zipLoadingMessages.length - 1] !== message) {
+        window.__zipLoadingMessages.push(message);
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    window.__zipLoadingObserver = observer;
+  })()`);
+}
+
+async function zipProbeState(page, folder) {
+  return page.evaluate(`(() => ({
+    requests: window.__zipRequests.slice(),
+    tokenAnchors: window.__zipTokenAnchors.slice(),
+    confirmSeen: window.__zipConfirmSeen,
+    focusOnTrigger: document.activeElement?.matches(${JSON.stringify(zipLinkSelector(folder))}) === true,
+    dialog: document.querySelector('.zip-confirm-overlay') !== null,
+    loading: document.querySelector('.loading-overlay') !== null,
+    errorTone: document.querySelector('.loading-overlay[data-tone="error"]') !== null,
+  }))()`);
+}
+
+const nonCheckRequests = (requests) => requests.filter((url) => !url.includes('check=1'));
+
 export async function runBrw05(t, ctx) {
   const root = ctx.fixtureRoot;
 
@@ -39,6 +110,7 @@ export async function runBrw05(t, ctx) {
     'docs/.hidden-dir/h.md': '# hidden\n',
     'docs/node_modules/pkg/index.js': 'module.exports = 1;\n',
     'docs/.git/config': '[core]\n',
+    'clean/note.md': '# clean\n',
     'q"x;y/z.txt': 'z\n',
   });
   await seedEmptyDirs(root, ['docs/empty', 'empty-root', 'void']);
@@ -51,6 +123,21 @@ export async function runBrw05(t, ctx) {
     linksOk = false;
   }
   const fifoOk = spawnSync('mkfifo', [join(root, 'docs', 'pipe.fifo')], { encoding: 'utf8' }).status === 0;
+  const isWindows = process.platform === 'win32';
+
+  // The skipped list the preflight must return for the generated fixture. The
+  // confirmation dialog lists exactly this full, sorted, folder-relative list.
+  const expectedDocsSkipped = [];
+  if (linksOk) {
+    expectedDocsSkipped.push({ path: 'link-dir', reason: '链接文件' }, { path: 'link-file', reason: '链接文件' });
+  }
+  if (fifoOk) expectedDocsSkipped.push({ path: 'pipe.fifo', reason: '特殊文件' });
+  const byPath = (left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+  expectedDocsSkipped.sort(byPath);
+  const expectedRootSkipped = [
+    ...expectedDocsSkipped.map((entry) => ({ path: `docs/${entry.path}`, reason: entry.reason })),
+    ...(linksOk ? [{ path: 'root-link', reason: '链接文件' }] : []),
+  ].sort(byPath);
 
   const innerZip = makeZip([
     { name: 'docs/a.md', data: '# Inner A\n' },
@@ -124,7 +211,7 @@ export async function runBrw05(t, ctx) {
       prefix: names.every((name) => name.startsWith('docs/')),
       traversal: names.every((name) => !name.includes('..') && !name.startsWith('/')),
     }, { prefix: true, traversal: true });
-    t.eq('BRW-05 symlink/fifo setup was exercised', linksOk && fifoOk, true);
+    t.eq('BRW-05 symlink/fifo setup was exercised', isWindows || (linksOk && fifoOk), true);
 
     // Root zip uses the served root name as prefix and includes root hidden content.
     const rootZip = await fetch(`${base}/?download=zip`);
@@ -198,6 +285,64 @@ export async function runBrw05(t, ctx) {
     const prepareZero = await jsonReply(`${base}/docs/?download=zip&prepare=0`);
     t.eq('BRW-05 any prepare key (not only =1) prepares a token', [prepareZero.status, typeof prepareZero.json?.token], [200, 'string']);
     t.eq('BRW-05 unknown token is rejected', (await fetch(`${base}/docs/?download=zip&token=bogus`)).status, 410);
+
+    // ---------- Preflight check: skipped list, sorting, priority, HEAD ----------
+    const checkDocs = await jsonReply(`${base}/docs/?download=zip&check=1`);
+    t.eq('BRW-05 check lists skipped paths and reasons sorted relative to the folder', {
+      status: checkDocs.status,
+      type: checkDocs.headers.get('content-type'),
+      noStore: checkDocs.headers.get('cache-control'),
+      nosniff: checkDocs.headers.get('x-content-type-options'),
+      shape: checkDocs.json && Object.keys(checkDocs.json).join(','),
+      skipped: checkDocs.json?.skipped,
+    }, {
+      status: 200,
+      type: 'application/json; charset=utf-8',
+      noStore: 'no-store',
+      nosniff: 'nosniff',
+      shape: 'skipped',
+      skipped: expectedDocsSkipped,
+    });
+    t.eq('BRW-05 check paths are folder-relative with no host path, prefix, recursion or trailing slash', {
+      noHostPath: !checkDocs.text.includes(root),
+      noPrefix: !checkDocs.text.includes('docs/'),
+      noTrailingSlash: !checkDocs.text.includes('link-dir/'),
+      noRecursion: !checkDocs.text.includes('b.md'),
+      relative: (checkDocs.json?.skipped || []).every((entry) => !entry.path.startsWith('/') && !entry.path.includes('\\')),
+    }, { noHostPath: true, noPrefix: true, noTrailingSlash: true, noRecursion: true, relative: true });
+    const checkRoot = await jsonReply(`${base}/?download=zip&check=1`);
+    t.eq('BRW-05 root check keeps the docs/ segment and lists root links', {
+      status: checkRoot.status,
+      skipped: checkRoot.json?.skipped,
+      noHostPath: !checkRoot.text.includes(root),
+    }, { status: 200, skipped: expectedRootSkipped, noHostPath: true });
+    const checkClean = await jsonReply(`${base}/clean/?download=zip&check=1`);
+    const checkVoid = await jsonReply(`${base}/void/?download=zip&check=1`);
+    t.eq('BRW-05 check returns an empty skipped array for clean and empty folders', [checkClean.status, checkClean.json, checkVoid.status, checkVoid.json], [200, { skipped: [] }, 200, { skipped: [] }]);
+    const checkBoth = await jsonReply(`${base}/docs/?download=zip&check=1&prepare=1`);
+    t.eq('BRW-05 check wins over prepare in the same request', {
+      status: checkBoth.status,
+      skipped: checkBoth.json?.skipped,
+      hasToken: typeof checkBoth.json?.token === 'string',
+    }, { status: 200, skipped: expectedDocsSkipped, hasToken: false });
+    const checkTokenPrepared = await prepareFolder(base, 'docs');
+    t.eq('BRW-05 prepare still returns {token,name} without skipped', Object.keys(checkTokenPrepared.json || {}).sort().join(','), 'name,token');
+    const checkWithToken = await jsonReply(`${base}/docs/?download=zip&check=0&token=${encodeURIComponent(checkTokenPrepared.token)}`);
+    t.eq('BRW-05 check=0 still triggers preflight and ignores the token', {
+      status: checkWithToken.status,
+      skipped: checkWithToken.json?.skipped,
+      hasToken: typeof checkWithToken.json?.token === 'string',
+    }, { status: 200, skipped: expectedDocsSkipped, hasToken: false });
+    const tokenAfterCheck = await fetch(`${base}/docs/?download=zip&token=${encodeURIComponent(checkTokenPrepared.token)}`);
+    t.eq('BRW-05 a token passed with check is not consumed', [tokenAfterCheck.status, Buffer.from(await tokenAfterCheck.arrayBuffer()).subarray(0, 2).toString('latin1')], [200, 'PK']);
+    const headCheck = await fetch(`${base}/docs/?download=zip&check=1`, { method: 'HEAD' });
+    t.eq('BRW-05 HEAD check returns 405 without a body', [headCheck.status, headCheck.headers.get('content-type'), headCheck.headers.get('content-length'), await headCheck.text()], [405, 'text/plain; charset=utf-8', '18', '']);
+    const headCheckVirtual = await fetch(`${base}/bundle.zip/docs/?download=zip&check=1`, { method: 'HEAD' });
+    t.eq('BRW-05 HEAD check on a virtual folder returns 405', [headCheckVirtual.status, await headCheckVirtual.text()], [405, '']);
+    const checkVirtual = await jsonReply(`${base}/bundle.zip/docs/?download=zip&check=1`);
+    t.eq('BRW-05 archive virtual folder check returns folder-relative skips', [checkVirtual.status, checkVirtual.json], [200, { skipped: [] }]);
+    const checkVirtualRoot = await jsonReply(`${base}/bundle.zip/?download=zip&check=1`);
+    t.eq('BRW-05 archive virtual root check returns folder-relative skips', [checkVirtualRoot.status, checkVirtualRoot.json], [200, { skipped: [] }]);
 
     // Path normalization: /docs/../ normalizes to the root folder.
     const rawPrepared = await rawRequest(server, '/docs/../?download=zip&prepare=1');
@@ -323,6 +468,203 @@ export async function runBrw05(t, ctx) {
       const listing = await fetchText(`${base}${uri}`);
       t.eq(`BRW-05 ${uri} stays a directory listing`, { status: listing.status, html: listing.text.includes('class="dir-head"'), pk: listing.text.startsWith('PK') }, { status: 200, html: true, pk: false });
     }
+
+    // ---------- Real Chrome: precheck confirm, cancel/Esc/backdrop, continue download ----------
+    await ctx.withPage(async (page) => {
+      await page.setViewport(1440, 900);
+
+      // 1) A folder with zero skipped entries downloads directly with no dialog.
+      await page.goto(`${base}/`);
+      await waitForMounted(page, 'dirzip');
+      await installZipProbe(page);
+      await installZipLoadingProbe(page);
+      const cleanDownload = await browserDownload(ctx.browser, page, { click: zipLinkSelector('clean'), expected: 'clean.zip' });
+      const cleanNames = zipNames(cleanDownload.buffer);
+      const cleanState = await page.evaluate(`(() => {
+        window.__zipLoadingObserver?.disconnect();
+        return {
+          messages: window.__zipLoadingMessages.slice(),
+          requests: window.__zipRequests.slice(),
+          tokenAnchors: window.__zipTokenAnchors.slice(),
+          confirmSeen: window.__zipConfirmSeen,
+          dialog: document.querySelector('.zip-confirm-overlay') !== null,
+          loading: document.querySelector('.loading-overlay') !== null,
+        };
+      })()`);
+      t.eq('BRW-05 zero-skip folder downloads directly without a confirm dialog', {
+        name: cleanDownload.name,
+        names: cleanNames,
+        confirmSeen: cleanState.confirmSeen,
+        dialog: cleanState.dialog,
+      }, { name: 'clean.zip', names: ['clean/', 'clean/note.md'], confirmSeen: 0, dialog: false });
+      const cleanCheckAt = cleanState.requests.findIndex((url) => url.includes('clean/?download=zip&check=1'));
+      const cleanPrepareAt = cleanState.requests.findIndex((url) => url.includes('clean/?download=zip&prepare=1'));
+      const cleanCheckMessageAt = cleanState.messages.indexOf('正在检查文件夹…');
+      const cleanCompressMessageAt = cleanState.messages.indexOf('正在压缩文件夹…');
+      t.eq('BRW-05 zero-skip folder runs check then prepare, shows the compress loading and downloads with a token', {
+        checkThenPrepare: cleanCheckAt >= 0 && cleanPrepareAt > cleanCheckAt,
+        compressMessage: cleanCompressMessageAt >= 0 && (cleanCheckMessageAt < 0 || cleanCheckMessageAt < cleanCompressMessageAt),
+        loadingGone: cleanState.loading === false,
+        token: cleanState.tokenAnchors.some((url) => url.includes('clean/') && url.includes('token=')),
+      }, { checkThenPrepare: true, compressMessage: true, loadingGone: true, token: true });
+      await cleanDownload.cleanup();
+
+      if (expectedDocsSkipped.length > 0) {
+        // 2) Skipped folder: dialog lists every skip; cancel/Esc/backdrop never download.
+        await page.goto(`${base}/`);
+        await waitForMounted(page, 'dirzip');
+        await installZipProbe(page);
+        const openDocsDialog = async () => {
+          const clicked = await clickZipLink(page, 'docs');
+          const opened = await page.waitFor(`document.querySelector('.zip-confirm-overlay .zip-confirm') !== null`, 4000);
+          return clicked && opened;
+        };
+        t.eq('BRW-05 clicking a folder with skipped entries opens the confirmation dialog', await openDocsDialog(), true);
+        const dialogState = await page.evaluate(`(() => {
+          const overlay = document.querySelector('.zip-confirm-overlay');
+          const dialog = overlay?.querySelector('.zip-confirm');
+          const list = dialog?.querySelector('.zip-confirm-list');
+          return {
+            role: dialog?.getAttribute('role'),
+            modal: dialog?.getAttribute('aria-modal'),
+            labelledby: dialog?.getAttribute('aria-labelledby'),
+            describedby: dialog?.getAttribute('aria-describedby'),
+            title: dialog?.querySelector('.zip-confirm-title')?.textContent,
+            desc: dialog?.querySelector('.zip-confirm-desc')?.textContent,
+            items: Array.from(dialog?.querySelectorAll('.zip-confirm-item') || []).map((item) => [item.querySelector('.zip-confirm-path')?.textContent, item.querySelector('.zip-confirm-reason')?.textContent]),
+            buttons: Array.from(dialog?.querySelectorAll('.zip-confirm-actions button') || []).map((button) => [button.textContent, button.className]),
+            focusDialog: document.activeElement === dialog,
+            focusButton: document.activeElement?.tagName === 'BUTTON',
+            listOverflow: list ? getComputedStyle(list).overflowY : '',
+            listMaxHeight: list ? getComputedStyle(list).maxHeight : '',
+            loadingClosed: document.querySelector('.loading-overlay') === null,
+            requests: window.__zipRequests.slice(),
+            tokenAnchors: window.__zipTokenAnchors.slice(),
+          };
+        })()`);
+        t.eq('BRW-05 confirm dialog is labelled, lists every skipped path and reason, and focuses its container', {
+          role: dialogState.role,
+          modal: dialogState.modal,
+          labelledby: dialogState.labelledby,
+          describedby: dialogState.describedby,
+          title: dialogState.title,
+          desc: dialogState.desc,
+          items: dialogState.items,
+          focusDialog: dialogState.focusDialog,
+          focusButton: dialogState.focusButton,
+        }, {
+          role: 'dialog',
+          modal: 'true',
+          labelledby: 'zip-confirm-title',
+          describedby: 'zip-confirm-desc',
+          title: '部分文件未打包',
+          desc: `以下 ${expectedDocsSkipped.length} 个文件未能加入压缩包，其余内容不受影响。`,
+          items: expectedDocsSkipped.map((entry) => [entry.path, entry.reason]),
+          focusDialog: true,
+          focusButton: false,
+        });
+        t.eq('BRW-05 confirm dialog buttons keep the approved order and the list scrolls internally', {
+          buttons: dialogState.buttons,
+          listOverflow: dialogState.listOverflow,
+          listMaxHeight: dialogState.listMaxHeight,
+          loadingClosed: dialogState.loadingClosed,
+        }, {
+          buttons: [['取消', 'action'], ['继续下载', 'action primary']],
+          listOverflow: 'auto',
+          listMaxHeight: '216px',
+          loadingClosed: true,
+        });
+        t.eq('BRW-05 opening the dialog sends only the check request (no prepare, no token download)', {
+          checks: dialogState.requests.filter((url) => url.includes('/docs/?download=zip&check=1')).length,
+          extra: nonCheckRequests(dialogState.requests),
+          tokenAnchors: dialogState.tokenAnchors,
+        }, { checks: 1, extra: [], tokenAnchors: [] });
+
+        await page.evaluate(`document.querySelector('.zip-confirm-actions button:not(.primary)').click()`);
+        t.eq('BRW-05 取消 closes the confirm dialog and loading without error', await page.waitFor(`document.querySelector('.zip-confirm-overlay') === null && document.querySelector('.loading-overlay') === null`, 2000), true);
+        await sleep(250);
+        const afterCancel = await zipProbeState(page, 'docs');
+        t.eq('BRW-05 取消 does not prepare, download or show an error and returns focus to the trigger', {
+          focusOnTrigger: afterCancel.focusOnTrigger,
+          extra: nonCheckRequests(afterCancel.requests),
+          tokenAnchors: afterCancel.tokenAnchors,
+          dialog: afterCancel.dialog,
+          loading: afterCancel.loading,
+          errorTone: afterCancel.errorTone,
+        }, { focusOnTrigger: true, extra: [], tokenAnchors: [], dialog: false, loading: false, errorTone: false });
+
+        t.eq('BRW-05 confirm dialog reopens after cancel', await openDocsDialog(), true);
+        await pressEscape(page);
+        t.eq('BRW-05 Escape closes the confirm dialog', await page.waitFor(`document.querySelector('.zip-confirm-overlay') === null && document.querySelector('.loading-overlay') === null`, 2000), true);
+        await sleep(200);
+        const afterEsc = await zipProbeState(page, 'docs');
+        t.eq('BRW-05 Escape cancels without prepare/download and returns focus to the trigger', {
+          focusOnTrigger: afterEsc.focusOnTrigger,
+          extra: nonCheckRequests(afterEsc.requests),
+          tokenAnchors: afterEsc.tokenAnchors,
+          dialog: afterEsc.dialog,
+          loading: afterEsc.loading,
+          errorTone: afterEsc.errorTone,
+        }, { focusOnTrigger: true, extra: [], tokenAnchors: [], dialog: false, loading: false, errorTone: false });
+
+        t.eq('BRW-05 confirm dialog reopens for the backdrop check', await openDocsDialog(), true);
+        await realClickAt(page, { x: 8, y: 8 });
+        t.eq('BRW-05 clicking the backdrop closes the confirm dialog', await page.waitFor(`document.querySelector('.zip-confirm-overlay') === null && document.querySelector('.loading-overlay') === null`, 2000), true);
+        await sleep(200);
+        const afterBackdrop = await zipProbeState(page, 'docs');
+        t.eq('BRW-05 backdrop cancel does not prepare/download and returns focus to the trigger', {
+          focusOnTrigger: afterBackdrop.focusOnTrigger,
+          extra: nonCheckRequests(afterBackdrop.requests),
+          tokenAnchors: afterBackdrop.tokenAnchors,
+          dialog: afterBackdrop.dialog,
+          loading: afterBackdrop.loading,
+          errorTone: afterBackdrop.errorTone,
+        }, { focusOnTrigger: true, extra: [], tokenAnchors: [], dialog: false, loading: false, errorTone: false });
+
+        // 3) Continue: closes the dialog, shows the compress loading, downloads the real zip.
+        t.eq('BRW-05 confirm dialog reopens before continuing', await openDocsDialog(), true);
+        await installZipLoadingProbe(page);
+        const docsDownload = await browserDownload(ctx.browser, page, { click: '.zip-confirm-actions .action.primary', expected: 'docs.zip' });
+        const docsNames = zipNames(docsDownload.buffer);
+        const continueState = await page.evaluate(`(() => {
+          window.__zipLoadingObserver?.disconnect();
+          return {
+            messages: window.__zipLoadingMessages.slice(),
+            requests: window.__zipRequests.slice(),
+            tokenAnchors: window.__zipTokenAnchors.slice(),
+            dialog: document.querySelector('.zip-confirm-overlay') !== null,
+            loading: document.querySelector('.loading-overlay') !== null,
+          };
+        })()`);
+        t.eq('BRW-05 继续下载 compresses and downloads the real zip after the dialog closes', {
+          name: docsDownload.name,
+          hasA: docsNames.includes('docs/a.md'),
+          hasSubB: docsNames.includes('docs/sub/b.md'),
+          skipped: docsNames.some((name) => name.includes('link-') || name.includes('pipe.fifo')),
+          dialog: continueState.dialog,
+          loadingGone: continueState.loading === false,
+        }, { name: 'docs.zip', hasA: true, hasSubB: true, skipped: false, dialog: false, loadingGone: true });
+        t.eq('BRW-05 继续下载 shows the compress loading and performs check, prepare and token download in order', {
+          checks: continueState.requests.filter((url) => url.includes('/docs/?download=zip&check=1')).length,
+          prepares: continueState.requests.filter((url) => url.includes('/docs/?download=zip&prepare=1')).length,
+          token: continueState.tokenAnchors.some((url) => url.includes('/docs/?download=zip&token=')),
+          compressMessage: continueState.messages.includes('正在压缩文件夹…'),
+        }, { checks: 4, prepares: 1, token: true, compressMessage: true });
+        await docsDownload.cleanup();
+      } else {
+        // Platforms without symlink/FIFO support have no skipped entries: the
+        // same folder must go straight to compress/download without a dialog.
+        const docsDownload = await browserDownload(ctx.browser, page, { click: zipLinkSelector('docs'), expected: 'docs.zip' });
+        const state = await zipProbeState(page, 'docs');
+        t.eq('BRW-05 folder without skips downloads directly without a confirm dialog', {
+          name: docsDownload.name,
+          dialog: state.dialog,
+          confirmSeen: state.confirmSeen,
+          token: state.tokenAnchors.length > 0,
+        }, { name: 'docs.zip', dialog: false, confirmSeen: 0, token: true });
+        await docsDownload.cleanup();
+      }
+    });
   });
 
   // ---------- --folder-zip-max-bytes cap ----------
@@ -338,5 +680,7 @@ export async function runBrw05(t, ctx) {
     }, { status: 413, html: true, message: true, pk: false });
     const prepared = await jsonReply(`${base}/docs/?download=zip&prepare=1`);
     t.eq('BRW-05 --folder-zip-max-bytes caps prepare with a 413 JSON error', [prepared.status, prepared.headers.get('content-type')?.startsWith('application/json'), prepared.json?.error], [413, true, '文件夹过大，无法打包下载']);
+    const checkTight = await jsonReply(`${base}/docs/?download=zip&check=1`);
+    t.eq('BRW-05 check ignores --folder-zip-max-bytes (preflight never builds a zip)', [checkTight.status, checkTight.json?.skipped], [200, expectedDocsSkipped]);
   });
 }

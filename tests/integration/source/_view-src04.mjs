@@ -666,6 +666,21 @@ export async function runSrc04(t, ctx) {
         })()`);
         t.eq('SRC-04 chunked target scrolls into its chunk with overlay', [chunk.start, chunk.overlay, chunk.visible, chunk.scrollTop > 0], ['501', true, true, true]);
         t.eq('SRC-04 chunked target only generates nearby gutters', chunk.anchors, [500, 500, 0]);
+        // Clicking the current chunked line number again clears hash/target/overlay
+        // without moving scroll or adding history.
+        const chunkToggleBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length }; })()`);
+        await page.evaluate(`window.__lineToggleMarker = 'chunk'`);
+        await realClick(page, '.gutter a.target#L750');
+        t.eq('SRC-04 chunked line number toggles off with hash, target and overlay cleared', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const chunkToggleAfter = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length, marker: window.__lineToggleMarker || '', focus: document.activeElement?.id || document.activeElement?.tagName || '', path: location.pathname }; })()`);
+        t.eq('SRC-04 chunked toggle keeps scroll, history, focus, path and no-reload marker', {
+          hash: chunkToggleAfter.hash,
+          scroll: chunkToggleAfter.scrollTop === chunkToggleBefore.scrollTop,
+          history: chunkToggleAfter.historyLength === chunkToggleBefore.historyLength,
+          focus: chunkToggleAfter.focus,
+          path: chunkToggleAfter.path,
+          marker: chunkToggleAfter.marker,
+        }, { hash: '', scroll: true, history: true, focus: 'L750', path: '/chunk.txt', marker: 'chunk' });
       });
 
       // Formatting swaps the active view: minimap lines, target overlay and find
@@ -695,6 +710,26 @@ export async function runSrc04(t, ctx) {
         const formatted = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source-format-view .gutter a').length, originalAnchors: document.querySelectorAll('.source-wrap[hidden] [id^="L"]').length, marksInHidden: document.querySelectorAll('.source-wrap[hidden] mark.find-hit').length, marksInView: document.querySelectorAll('.source-format-view mark.find-hit').length, count: document.getElementById('find-count')?.textContent })`);
         t.eq('SRC-04 formatted view rebinds minimap, find and hides original anchors', [formatted.lines, formatted.lines === String(formatted.anchors), formatted.originalAnchors, formatted.marksInHidden, formatted.marksInView, formatted.count], [String(formatted.anchors), true, 0, 0, 1, '1/1']);
         t.eq('SRC-04 formatted view leaves the original view hidden', await page.evaluate(`document.querySelector('.source-wrap[hidden]') !== null`), true);
+        // Clicking the current line number in the small formatted view clears the
+        // persistent target; re-setting #L1 targets the view again before toggling back.
+        const styledBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length }; })()`);
+        await page.evaluate(`window.__lineToggleMarker = 'formatted'`);
+        await realClick(page, '.source-format-view .gutter a#L1');
+        t.eq('SRC-04 small formatted view line number toggles off hash, target and overlay', await page.waitFor(`location.hash === '' && document.querySelectorAll('.source-format-view .gutter a.target, .source-format-view .source-target-line, .source-format-view .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const styledAfter = await page.evaluate(`(() => { const view = document.querySelector('.source-format-view'); const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length, marker: window.__lineToggleMarker || '', focus: document.activeElement?.id || document.activeElement?.tagName || '', formatted: document.body.dataset.sourceFormatted || '', marks: view?.querySelectorAll('mark.find-hit').length ?? -1, target: view?.querySelector('.gutter a.target')?.id || '', overlay: view?.querySelectorAll('.source-target-line').length ?? -1 }; })()`);
+        t.eq('SRC-04 small formatted view toggle keeps scroll, history, find marks, focus and formatted mode', {
+          hash: styledAfter.hash,
+          scroll: styledAfter.scrollTop === styledBefore.scrollTop,
+          history: styledAfter.historyLength === styledBefore.historyLength,
+          target: styledAfter.target,
+          overlay: styledAfter.overlay,
+          focus: styledAfter.focus,
+          formatted: styledAfter.formatted,
+          marks: styledAfter.marks,
+          marker: styledAfter.marker,
+        }, { hash: '', scroll: true, history: true, target: '', overlay: 0, focus: 'L1', formatted: '1', marks: 1, marker: 'formatted' });
+        await page.evaluate(`location.hash = '#L1'`);
+        t.eq('SRC-04 re-setting #L1 re-targets the small formatted view', await page.waitFor(`location.hash === '#L1' && document.querySelector('.source-format-view .gutter a.target')?.id === 'L1' && document.querySelectorAll('.source-format-view .source-target-line').length === 1`, 4000), true);
         await realClick(page, '#format-toggle');
         t.eq('SRC-04 toggling format off restores original view', await page.waitFor(`document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap[hidden]') === null`, 5000), true);
         t.eq('SRC-04 original view gets minimap, target and find marks back', await page.waitFor(`(() => {

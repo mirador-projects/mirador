@@ -1,13 +1,17 @@
 // SRC-02: large-file chunks, worker highlighting and soft wrap.
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fetchText, sleep, withServer } from '../../support/harness.mjs';
+import { writeZipFile } from '../browse/_helpers.mjs';
 import {
   addInitScript,
   codeOf,
   dataIslandsOf,
   metaLabelsOf,
+  moveMouse,
   numberedLines,
+  pressEnter,
+  realClick,
   wrapTagOf,
   writeGenerated,
 } from './_view-helpers.mjs';
@@ -60,6 +64,81 @@ const WORKER_ERROR = `(() => {
 
 const CHUNK_TAGS = /<section class="source-chunk" data-start="(\d+)" data-rows="(\d+)" style="--rows:\d+">/g;
 
+const MODIFIER_BITS = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
+
+/** Top-biased anchor point so tall wrapped gutter anchors stay clickable. */
+async function anchorPoint(page, selector) {
+  const point = await page.evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(r.height / 2, 10)) };
+  })()`);
+  if (!point) throw new Error(`anchorPoint: missing ${selector}`);
+  return point;
+}
+
+/** Real pointer click on a gutter anchor (top-biased; optional modifiers/button). */
+async function clickAnchor(page, selector, { modifiers = 0, button = 'left', buttons = 1 } = {}) {
+  const point = await anchorPoint(page, selector);
+  await moveMouse(page, point.x, point.y);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button, buttons, clickCount: 1, modifiers });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button, buttons: 0, clickCount: 1, modifiers });
+  return point;
+}
+
+/**
+ * Real modified/middle/right click with a late window guard that records whether
+ * the app prevented default and cancels native new-tab/window/download/menu effects.
+ */
+async function guardedAnchorClick(page, selector, { modifiers = 0, button = 'left', buttons = 1 } = {}) {
+  const point = await anchorPoint(page, selector);
+  await page.evaluate(`(() => {
+    if (!window.__lineClickGuardInstalled) {
+      window.__lineClickGuardInstalled = true;
+      window.__lineClickGuard = null;
+      window.__lineClickGuardArmed = false;
+      const record = (event) => {
+        if (!window.__lineClickGuardArmed || window.__lineClickGuard) return;
+        window.__lineClickGuard = { type: event.type, button: event.button, prevented: event.defaultPrevented };
+        event.preventDefault();
+      };
+      for (const type of ['click', 'auxclick', 'contextmenu']) window.addEventListener(type, record);
+    }
+    window.__lineClickGuard = null;
+    window.__lineClickGuardArmed = true;
+  })()`);
+  await moveMouse(page, point.x, point.y);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button, buttons, clickCount: 1, modifiers });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button, buttons: 0, clickCount: 1, modifiers });
+  const seen = await page.waitFor('window.__lineClickGuard !== null', 1500);
+  await page.evaluate('window.__lineClickGuardArmed = false');
+  const guard = await page.evaluate('window.__lineClickGuard');
+  return { point, seen, guard };
+}
+
+/** Observable state for the line-toggle assertions. */
+function toggleSnapshot(page) {
+  return page.evaluate(`(() => {
+    const card = document.querySelector('.content-card');
+    const pseudo = document.querySelector('.gutter a:target');
+    return {
+      hash: location.hash,
+      path: location.pathname + location.search,
+      historyLength: history.length,
+      scrollTop: card ? Math.round(card.scrollTop) : Math.round(window.scrollY),
+      targets: document.querySelectorAll('.gutter a.target').length,
+      starts: document.querySelectorAll('.gutter a.target-start').length,
+      overlays: document.querySelectorAll('.source-target-line').length,
+      matches: document.querySelectorAll('.source-target-match').length,
+      pseudo: pseudo ? (pseudo.id || '(no-id)') : null,
+      marker: window.__lineToggleMarker || null,
+      activeId: document.activeElement?.id || document.activeElement?.tagName || '',
+      readyState: document.readyState,
+    };
+  })()`);
+}
+
 function chunkStarts(html) {
   return [...html.matchAll(CHUNK_TAGS)].map((match) => [Number(match[1]), Number(match[2])]);
 }
@@ -83,7 +162,11 @@ export async function runSrc02(t, ctx) {
     'tall.txt': tall,
     'chunk-long.txt': numberedLines(600, (index) => (index === 550 ? 'x'.repeat(30000) : `line ${String(index).padStart(4, '0')} ${'y'.repeat(400)}`)),
     'long.rs': numberedLines(700, (index) => `const value_${index} = ${index}; // line ${index}`),
+    'page.html': '<!doctype html>\n<html>\n<body>\n<p>line 2</p>\n<p>line 5</p>\n</body>\n</html>\n',
   });
+  await writeZipFile(join(root, 'bundle.zip'), [
+    { name: 'inside.txt', data: numberedLines(8, (index) => `archive line ${index}`) },
+  ]);
   const softSource = await readFile(join(root, 'soft.rs'), 'utf8');
   const workerExpected = `${workerLines.slice(0, 500).join('\n')}\n`;
 
@@ -543,8 +626,458 @@ export async function runSrc02(t, ctx) {
         await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L750' && document.querySelectorAll('.source-target-line').length === 1`, 4000);
         const reloaded = await page.evaluate(`(() => ({ hash: location.hash, bands: document.querySelectorAll('.source-target-line').length, targets: document.querySelectorAll('.gutter a.target').length }))()`);
         t.eq('SRC-02 plain #L line-number targets keep their hash, persistent highlight and reload targeting (not one-shot)', [initial.hash, later.hash, later.bands, later.targets, reloaded.hash, reloaded.bands, reloaded.targets], ['#L750', '#L750', 1, 1, '#L750', 1, 1]);
+        // Clicking the current #L750 line number again clears the persistent
+        // chunked target without touching scroll, history or the lazy gutter.
+        await page.waitFor(`(() => { const a = document.getElementById('L750'); const c = document.querySelector('.content-card').getBoundingClientRect(); if (!a) return false; const r = a.getBoundingClientRect(); return r.top >= c.top && r.bottom <= c.bottom; })()`, 4000);
+        await page.evaluate(`window.__lineToggleMarker = 'chunk'`);
+        const chunkToggleBefore = await toggleSnapshot(page);
+        const chunkAnchorsBefore = await page.evaluate(`Array.from(document.querySelectorAll('.source-chunk')).map((chunk) => chunk.querySelectorAll('.gutter a').length)`);
+        await realClick(page, '.gutter a.target#L750');
+        t.eq('SRC-02 toggle: clicking the current chunked line number again clears hash, target, overlay and :target', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const chunkToggleAfter = await toggleSnapshot(page);
+        const chunkAnchorsAfter = await page.evaluate(`Array.from(document.querySelectorAll('.source-chunk')).map((chunk) => chunk.querySelectorAll('.gutter a').length)`);
+        t.eq('SRC-02 toggle: chunked toggle keeps scroll, focus, history, marker and the generated gutter anchors', {
+          hash: chunkToggleAfter.hash,
+          scroll: chunkToggleAfter.scrollTop === chunkToggleBefore.scrollTop,
+          focus: chunkToggleAfter.activeId,
+          history: chunkToggleAfter.historyLength === chunkToggleBefore.historyLength,
+          marker: chunkToggleAfter.marker,
+          pseudo: chunkToggleAfter.pseudo,
+          anchors: chunkAnchorsAfter.join(',') === chunkAnchorsBefore.join(','),
+        }, {
+          hash: '',
+          scroll: true,
+          focus: 'L750',
+          history: true,
+          marker: 'chunk',
+          pseudo: null,
+          anchors: true,
+        });
       });
 
+      // ---------- browser: clicking the current plain line number again clears the target ----------
+      await ctx.withPage(async (page) => {
+        await page.setViewport(1440, 900);
+        await page.goto(`${server.url}/long.rs#L350`);
+        await page.mustWaitFor(`document.querySelector('.gutter a.target')?.id === 'L350' && document.querySelectorAll('.source-target-line').length === 1`, 5000, 'long.rs deep link target');
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L350').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom && Math.abs((a.top + a.height / 2) - (card.top + card.height / 2)) <= 90; })()`, 4000);
+        await page.evaluate(`window.__lineToggleMarker = 'deep'; history.replaceState({ lineToggle: 'deep' }, '', location.href)`);
+        const deepBefore = await toggleSnapshot(page);
+        await realClick(page, '#L350');
+        t.eq('SRC-02 toggle: deep-linked plain #L350 toggles off on a second real click', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const deepAfter = await toggleSnapshot(page);
+        t.eq('SRC-02 toggle: deep link stays on the source page with hash cleared, no reload, no new history, unchanged scroll and focus kept on the line number', {
+          hash: deepAfter.hash,
+          path: deepAfter.path,
+          ready: deepAfter.readyState,
+          history: deepAfter.historyLength === deepBefore.historyLength,
+          scroll: deepAfter.scrollTop === deepBefore.scrollTop,
+          focus: deepAfter.activeId,
+          marker: deepAfter.marker,
+          target: deepAfter.targets + deepAfter.starts,
+          overlay: deepAfter.overlays + deepAfter.matches,
+          pseudo: deepAfter.pseudo,
+          state: await page.evaluate(`JSON.stringify(history.state)`),
+          href: await page.evaluate(`document.querySelector('.gutter a[href="#L350"]')?.getAttribute('href') || ''`),
+        }, {
+          hash: '',
+          path: '/long.rs',
+          ready: 'complete',
+          history: true,
+          scroll: true,
+          focus: 'L350',
+          marker: 'deep',
+          target: 0,
+          overlay: 0,
+          pseudo: null,
+          state: '{"lineToggle":"deep"}',
+          href: '#L350',
+        });
+
+        // The replacement line number still selects natively; selecting it and
+        // clicking it again keeps focus on the line number while toggling off.
+        await realClick(page, '#L350');
+        t.eq('SRC-02 toggle: clicking the cleared line number selects the plain target again', await page.waitFor(`location.hash === '#L350' && document.querySelector('.gutter a.target')?.id === 'L350' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L350').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom && Math.abs((a.top + a.height / 2) - (card.top + card.height / 2)) <= 90; })()`, 4000);
+        await page.evaluate(`window.__lineToggleMarker = 'select'`);
+        const selectBefore = await toggleSnapshot(page);
+        const selectFocus = await page.evaluate(`document.activeElement === document.getElementById('L350')`);
+        await realClick(page, '.gutter a.target#L350');
+        t.eq('SRC-02 toggle: clicking the selected line number again clears the target', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const selectAfter = await toggleSnapshot(page);
+        const selectFocusAfter = await page.evaluate(`document.activeElement === document.getElementById('L350')`);
+        t.eq('SRC-02 toggle: select then toggle keeps focus on the line number, scroll unchanged, one history entry and no reload', {
+          hash: selectAfter.hash,
+          history: selectAfter.historyLength === selectBefore.historyLength && selectBefore.historyLength === deepAfter.historyLength + 1,
+          scroll: selectAfter.scrollTop === selectBefore.scrollTop,
+          focus: selectFocus && selectFocusAfter,
+          marker: selectAfter.marker,
+          pseudo: selectAfter.pseudo,
+          targets: selectAfter.targets + selectAfter.starts,
+          overlays: selectAfter.overlays + selectAfter.matches,
+        }, {
+          hash: '',
+          history: true,
+          scroll: true,
+          focus: true,
+          marker: 'select',
+          pseudo: null,
+          targets: 0,
+          overlays: 0,
+        });
+        t.eq('SRC-02 toggle: the source page is still loaded after selecting and toggling', [await page.evaluate(`location.pathname`), await page.evaluate(`document.readyState`)], ['/long.rs', 'complete']);
+      });
+
+      // ---------- browser: another line still pushes history; back/forward follow replaceState semantics ----------
+      await ctx.withPage(async (page) => {
+        await page.setViewport(1440, 900);
+        await page.goto(`${server.url}/long.rs`);
+        await page.mustWaitFor(`document.documentElement.dataset.islandsReady === 'ready' && document.getElementById('L5') !== null`, 6000, 'long.rs clean ready');
+        await page.evaluate(`window.__lineToggleMarker = 'history'; window.__linePop = 0; window.addEventListener('popstate', () => { window.__linePop += 1; })`);
+        const historyStart = await page.evaluate(`history.length`);
+        await realClick(page, '#L5');
+        t.eq('SRC-02 toggle: selecting a line number pushes one history entry', await page.waitFor(`location.hash === '#L5' && document.querySelector('.gutter a.target')?.id === 'L5' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
+        t.eq('SRC-02 toggle: selection adds exactly one history entry', await page.evaluate(`history.length`), historyStart + 1);
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L5').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom && Math.abs((a.top + a.height / 2) - (card.top + card.height / 2)) <= 90; })()`, 4000);
+        await realClick(page, '.gutter a.target#L5');
+        t.eq('SRC-02 toggle: toggling the selected #L5 clears it', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        t.eq('SRC-02 toggle: toggle-off does not add a history entry', await page.evaluate(`history.length`), historyStart + 1);
+
+        await realClick(page, '#L6');
+        t.eq('SRC-02 toggle: clicking another line switches to it and pushes history', await page.waitFor(`location.hash === '#L6' && document.querySelector('.gutter a.target')?.id === 'L6' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
+        t.eq('SRC-02 toggle: another line adds one history entry', await page.evaluate(`history.length`), historyStart + 2);
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L6').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom && Math.abs((a.top + a.height / 2) - (card.top + card.height / 2)) <= 90; })()`, 4000);
+        await realClick(page, '.gutter a.target#L6');
+        t.eq('SRC-02 toggle: toggling #L6 off clears it without adding history', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .source-target-line').length === 0`, 4000), true);
+        t.eq('SRC-02 toggle: #L6 toggle-off keeps history at two entries above the start', await page.evaluate(`history.length`), historyStart + 2);
+
+        // Both toggled entries were replaced with clean URLs: back then forward
+        // traverse clean entries without resurrecting the cleared highlight.
+        await page.evaluate(`history.back()`);
+        t.eq('SRC-02 toggle: back after toggle-off stays on the clean source page with no target', await page.waitFor(`window.__linePop >= 1 && location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        t.eq('SRC-02 toggle: back does not add or drop history entries', await page.evaluate(`history.length`), historyStart + 2);
+        await page.evaluate(`history.forward()`);
+        t.eq('SRC-02 toggle: forward after toggle-off stays clean (replaced entries do not revive the cleared target)', await page.waitFor(`window.__linePop >= 2 && location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0`, 4000), true);
+
+        // A live history entry with a hash target restores and clears through back/forward.
+        await realClick(page, '#L7');
+        t.eq('SRC-02 toggle: selecting #L7 after back/forward works', await page.waitFor(`location.hash === '#L7' && document.querySelector('.gutter a.target')?.id === 'L7' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
+        t.eq('SRC-02 toggle: #L7 pushes one history entry', await page.evaluate(`history.length`), historyStart + 3);
+        await page.evaluate(`history.back()`);
+        t.eq('SRC-02 toggle: back to the clean entry clears the persistent #L7 target', await page.waitFor(`window.__linePop >= 3 && location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        await page.evaluate(`history.forward()`);
+        t.eq('SRC-02 toggle: forward to #L7 restores the persistent target', await page.waitFor(`window.__linePop >= 4 && location.hash === '#L7' && document.querySelector('.gutter a.target')?.id === 'L7' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L7').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom && Math.abs((a.top + a.height / 2) - (card.top + card.height / 2)) <= 90; })()`, 4000);
+        await page.evaluate(`window.__lineToggleMarker = 'forward'`);
+        const forwardBefore = await toggleSnapshot(page);
+        await realClick(page, '.gutter a.target#L7');
+        t.eq('SRC-02 toggle: the restored #L7 target can be toggled off again', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0`, 4000), true);
+        const forwardAfter = await toggleSnapshot(page);
+        t.eq('SRC-02 toggle: toggle-off after forward keeps scroll, focus, history and marker', {
+          hash: forwardAfter.hash,
+          scroll: forwardAfter.scrollTop === forwardBefore.scrollTop,
+          focus: forwardAfter.activeId,
+          history: forwardAfter.historyLength === forwardBefore.historyLength,
+          marker: forwardAfter.marker,
+          pseudo: forwardAfter.pseudo,
+        }, { hash: '', scroll: true, focus: 'L7', history: true, marker: 'forward', pseudo: null });
+      });
+
+      // ---------- browser: keyboard Enter selects and toggles off the current line number ----------
+      await ctx.withPage(async (page) => {
+        await page.setViewport(1440, 900);
+        await page.goto(`${server.url}/long.rs`);
+        await page.mustWaitFor(`document.documentElement.dataset.islandsReady === 'ready' && document.getElementById('L5') !== null`, 6000, 'long.rs keyboard ready');
+        await page.evaluate(`window.__lineToggleMarker = 'keyboard'`);
+        await page.evaluate(`document.getElementById('L5').focus({ preventScroll: true })`);
+        t.eq('SRC-02 toggle: keyboard focus lands on the line number', await page.waitFor(`document.activeElement?.id === 'L5'`, 2000), true);
+        await page.evaluate(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+        const keyboardStart = await toggleSnapshot(page);
+        await pressEnter(page);
+        t.eq('SRC-02 toggle: Enter on a focused line number selects the plain target', await page.waitFor(`location.hash === '#L5' && document.querySelector('.gutter a.target')?.id === 'L5' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L5').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom && Math.abs((a.top + a.height / 2) - (card.top + card.height / 2)) <= 90; })()`, 4000);
+        const keyboardSelected = await toggleSnapshot(page);
+        const keyboardFocusSelected = await page.evaluate(`document.activeElement === document.getElementById('L5')`);
+        await pressEnter(page);
+        t.eq('SRC-02 toggle: pressing Enter on the selected line number again toggles it off', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const keyboardAfter = await toggleSnapshot(page);
+        const keyboardFocusAfter = await page.evaluate(`document.activeElement === document.getElementById('L5')`);
+        t.eq('SRC-02 toggle: keyboard select/toggle keeps focus on the line number, scroll unchanged, history pushed once and no reload', {
+          selectHash: keyboardSelected.hash,
+          hash: keyboardAfter.hash,
+          focusSelected: keyboardFocusSelected,
+          focusAfter: keyboardFocusAfter && keyboardAfter.activeId === 'L5',
+          scroll: keyboardAfter.scrollTop === keyboardSelected.scrollTop,
+          history: keyboardSelected.historyLength === keyboardStart.historyLength + 1 && keyboardAfter.historyLength === keyboardSelected.historyLength,
+          marker: keyboardAfter.marker,
+          targets: keyboardAfter.targets + keyboardAfter.starts,
+          overlays: keyboardAfter.overlays + keyboardAfter.matches,
+          pseudo: keyboardAfter.pseudo,
+        }, {
+          selectHash: '#L5',
+          hash: '',
+          focusSelected: true,
+          focusAfter: true,
+          scroll: true,
+          history: true,
+          marker: 'keyboard',
+          targets: 0,
+          overlays: 0,
+          pseudo: null,
+        });
+      });
+
+      // ---------- browser: range targets stay one-shot; invalid/out-of-range hashes keep native/toggle semantics ----------
+      await ctx.withPage(async (page) => {
+        await page.setViewport(1440, 900);
+        await page.goto(`${server.url}/long.rs#L350C1-2`);
+        await page.mustWaitFor(`location.hash === '' && document.querySelectorAll('.source-target-match').length === 1 && document.querySelectorAll('.source-target-line').length === 1`, 6000, 'range target landed');
+        // Re-arm the 2.4s highlight right before clicking so the range target is active at click time.
+        await page.evaluate(`location.hash = '#L350C1-2'`);
+        await page.mustWaitFor(`location.hash === '' && document.querySelectorAll('.source-target-match').length === 1`, 4000, 'range target re-armed');
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L350').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom; })()`, 4000);
+        await page.evaluate(`window.__lineToggleMarker = 'range'; window.__rangeMatchAtClick = null; document.addEventListener('click', () => { if (window.__rangeMatchAtClick === null) window.__rangeMatchAtClick = document.querySelectorAll('.source-target-match').length; }, { once: true })`);
+        const rangeHistory = await page.evaluate(`history.length`);
+        await realClick(page, '#L350');
+        t.eq('SRC-02 toggle: the click that converts the range target happens while the range match is still active', await page.evaluate(`window.__rangeMatchAtClick`), 1);
+        t.eq('SRC-02 toggle: clicking the line number during an active range target follows native navigation to a persistent plain #L350', await page.waitFor(`location.hash === '#L350' && document.querySelector('.gutter a.target')?.id === 'L350' && document.querySelectorAll('.source-target-line').length === 1 && document.querySelectorAll('.source-target-match').length === 0`, 4000), true);
+        t.eq('SRC-02 toggle: converting the range target to plain #L350 pushes one history entry', await page.evaluate(`history.length`), rangeHistory + 1);
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L350').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom && Math.abs((a.top + a.height / 2) - (card.top + card.height / 2)) <= 90; })()`, 4000);
+        const converted = await toggleSnapshot(page);
+        await realClick(page, '.gutter a.target#L350');
+        t.eq('SRC-02 toggle: the converted persistent plain target toggles off on the next click', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const convertedAfter = await toggleSnapshot(page);
+        t.eq('SRC-02 toggle: converted-target toggle keeps scroll, focus, history and marker', {
+          hash: convertedAfter.hash,
+          scroll: convertedAfter.scrollTop === converted.scrollTop,
+          focus: convertedAfter.activeId,
+          history: convertedAfter.historyLength === converted.historyLength,
+          marker: convertedAfter.marker,
+          pseudo: convertedAfter.pseudo,
+        }, { hash: '', scroll: true, focus: 'L350', history: true, marker: 'range', pseudo: null });
+
+        // Invalid range fallbacks keep the hash as a plain target and can be toggled off.
+        await page.goto(`${server.url}/long.rs#L4C0-5`);
+        t.eq('SRC-02 toggle: invalid range #L4C0-5 keeps its hash as a plain L4 target', await page.waitFor(`location.hash === '#L4C0-5' && document.querySelector('.gutter a.target')?.id === 'L4' && document.querySelectorAll('.source-target-line').length === 1 && document.querySelectorAll('.source-target-match').length === 0`, 4000), true);
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L4').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom; })()`, 4000);
+        await page.evaluate(`window.__lineToggleMarker = 'invalid-range'`);
+        const invalidBefore = await toggleSnapshot(page);
+        await realClick(page, '#L4');
+        t.eq('SRC-02 toggle: clicking L4 clears the invalid-range fallback hash and target', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const invalidAfter = await toggleSnapshot(page);
+        t.eq('SRC-02 toggle: invalid-range toggle keeps scroll, focus, history and marker', {
+          hash: invalidAfter.hash,
+          scroll: invalidAfter.scrollTop === invalidBefore.scrollTop,
+          focus: invalidAfter.activeId,
+          history: invalidAfter.historyLength === invalidBefore.historyLength,
+          marker: invalidAfter.marker,
+        }, { hash: '', scroll: true, focus: 'L4', history: true, marker: 'invalid-range' });
+
+        await page.evaluate(`location.hash = '#L4C5-2'`);
+        t.eq('SRC-02 toggle: reversed invalid range #L4C5-2 also keeps its hash as a plain L4 target', await page.waitFor(`location.hash === '#L4C5-2' && document.querySelector('.gutter a.target')?.id === 'L4' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L4').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom; })()`, 4000);
+        const reversedBefore = await toggleSnapshot(page);
+        await realClick(page, '.gutter a.target#L4');
+        t.eq('SRC-02 toggle: clicking L4 clears the reversed invalid-range fallback', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0`, 4000), true);
+        const reversedAfter = await toggleSnapshot(page);
+        t.eq('SRC-02 toggle: reversed invalid-range toggle keeps history and scroll', [reversedAfter.hash, reversedAfter.scrollTop === reversedBefore.scrollTop, reversedAfter.historyLength === reversedBefore.historyLength], ['', true, true]);
+
+        // Out-of-range and non-numeric hashes never intercept a real line click.
+        await page.evaluate(`location.hash = '#L99999'`);
+        await page.waitFor(`location.hash === '#L99999' && document.querySelectorAll('.gutter a.target, .source-target-line').length === 0`, 3000);
+        const outOfRangeHistory = await page.evaluate(`history.length`);
+        await realClick(page, '#L6');
+        t.eq('SRC-02 toggle: an out-of-range hash does not intercept clicking a real line number', await page.waitFor(`location.hash === '#L6' && document.querySelector('.gutter a.target')?.id === 'L6' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
+        t.eq('SRC-02 toggle: out-of-range hash click pushes one history entry', await page.evaluate(`history.length`), outOfRangeHistory + 1);
+        await page.evaluate(`location.hash = '#Lfoo'`);
+        await page.waitFor(`location.hash === '#Lfoo' && document.querySelectorAll('.gutter a.target, .source-target-line').length === 0`, 3000);
+        await realClick(page, '#L7');
+        t.eq('SRC-02 toggle: a non-numeric hash does not intercept clicking a real line number', await page.waitFor(`location.hash === '#L7' && document.querySelector('.gutter a.target')?.id === 'L7' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
+      });
+
+      // ---------- browser: modified, middle and right clicks keep their native behavior ----------
+      await ctx.withPage(async (page) => {
+        await page.setViewport(1440, 900);
+        await page.goto(`${server.url}/long.rs#L350`);
+        await page.mustWaitFor(`document.querySelector('.gutter a.target')?.id === 'L350' && document.querySelectorAll('.source-target-line').length === 1`, 5000, 'modifier target ready');
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L350').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom; })()`, 4000);
+        await page.evaluate(`window.__lineToggleMarker = 'modifiers'; window.__lineClickGuard = null; window.__lineClickGuardArmed = false; window.__lineClickGuardInstalled = false`);
+        const modifierStart = await toggleSnapshot(page);
+        const anchorAttrs = await page.evaluate(`(() => { const a = document.getElementById('L350'); return { href: a?.getAttribute('href') || '', target: a?.getAttribute('target') || '' }; })()`);
+        const modifierResults = [];
+        for (const [label, modifiers] of [['meta', MODIFIER_BITS.meta], ['ctrl', MODIFIER_BITS.ctrl], ['shift', MODIFIER_BITS.shift], ['alt', MODIFIER_BITS.alt]]) {
+          const clicked = await guardedAnchorClick(page, '.gutter a.target#L350', { modifiers });
+          const snapshot = await toggleSnapshot(page);
+          modifierResults.push({
+            label,
+            seen: clicked.seen,
+            prevented: clicked.guard?.prevented ?? null,
+            event: ['click', 'auxclick', 'contextmenu'].includes(clicked.guard?.type || ''),
+            hash: snapshot.hash,
+            targets: snapshot.targets,
+            overlays: snapshot.overlays,
+          });
+        }
+        t.eq('SRC-02 toggle: ctrl/meta/shift/alt clicks are never prevented by the line toggle', modifierResults.map(({ label, seen, prevented, event }) => ({ label, seen, prevented, event })), [
+          { label: 'meta', seen: true, prevented: false, event: true },
+          { label: 'ctrl', seen: true, prevented: false, event: true },
+          { label: 'shift', seen: true, prevented: false, event: true },
+          { label: 'alt', seen: true, prevented: false, event: true },
+        ]);
+        t.eq('SRC-02 toggle: modified clicks keep the current hash, target and overlay', modifierResults.map(({ hash, targets, overlays }) => ({ hash, targets, overlays })), [
+          { hash: '#L350', targets: 1, overlays: 1 },
+          { hash: '#L350', targets: 1, overlays: 1 },
+          { hash: '#L350', targets: 1, overlays: 1 },
+          { hash: '#L350', targets: 1, overlays: 1 },
+        ]);
+        t.eq('SRC-02 toggle: modified clicks keep the anchor href and add no history', [anchorAttrs.href, anchorAttrs.target, (await toggleSnapshot(page)).historyLength === modifierStart.historyLength], ['#L350', '', true]);
+
+        const middle = await guardedAnchorClick(page, '.gutter a.target#L350', { button: 'middle', buttons: 4 });
+        const afterMiddle = await toggleSnapshot(page);
+        t.eq('SRC-02 toggle: middle click is not intercepted and opens no in-page clearing', [
+          middle.seen,
+          middle.guard?.prevented ?? null,
+          ['click', 'auxclick', 'contextmenu'].includes(middle.guard?.type || ''),
+          afterMiddle.hash,
+          afterMiddle.targets,
+          afterMiddle.overlays,
+          afterMiddle.historyLength === modifierStart.historyLength,
+        ], [true, false, true, '#L350', 1, 1, true]);
+
+        const right = await guardedAnchorClick(page, '.gutter a.target#L350', { button: 'right', buttons: 2 });
+        const afterRight = await toggleSnapshot(page);
+        t.eq('SRC-02 toggle: right click is not intercepted and keeps the target', [
+          right.seen,
+          right.guard?.prevented ?? null,
+          ['click', 'auxclick', 'contextmenu'].includes(right.guard?.type || ''),
+          afterRight.hash,
+          afterRight.targets,
+          afterRight.overlays,
+          afterRight.historyLength === modifierStart.historyLength,
+        ], [true, false, true, '#L350', 1, 1, true]);
+
+        await realClick(page, '.gutter a.target#L350');
+        t.eq('SRC-02 toggle: a normal click still toggles after modified/middle/right probes', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        t.eq('SRC-02 toggle: toggling after probes keeps the marker and history', [(await toggleSnapshot(page)).marker, (await toggleSnapshot(page)).historyLength === modifierStart.historyLength], ['modifiers', true]);
+      });
+
+      // ---------- browser: tall target-start and soft-wrapped targets toggle off with scroll kept ----------
+      await ctx.withPage(async (page) => {
+        await page.setViewport(1440, 900);
+        await page.goto(`${server.url}/tall.txt#L1`);
+        await page.mustWaitFor(`document.querySelector('.gutter a.target-start')?.id === 'L1' && document.querySelectorAll('.source-target-line, .source-target-match').length === 0`, 7000, 'tall target-start');
+        await page.waitFor(`document.querySelectorAll('.source-text-line').length >= 3`, 5000);
+        await page.waitFor(`(() => { const a = document.getElementById('L1').getBoundingClientRect(); const c = document.querySelector('.content-card').getBoundingClientRect(); return a.top >= c.top && a.top <= c.top + 140; })()`, 4000);
+        await page.evaluate(`window.__lineToggleMarker = 'tall'`);
+        const tallBefore = await toggleSnapshot(page);
+        await clickAnchor(page, '#L1');
+        t.eq('SRC-02 toggle: a tall target-start line toggles off on its line number', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target-start, .gutter a.target, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const tallAfter = await toggleSnapshot(page);
+        t.eq('SRC-02 toggle: tall target-start toggle keeps scroll, focus, history, marker and path', {
+          hash: tallAfter.hash,
+          scroll: tallAfter.scrollTop === tallBefore.scrollTop,
+          focus: tallAfter.activeId,
+          history: tallAfter.historyLength === tallBefore.historyLength,
+          marker: tallAfter.marker,
+          path: tallAfter.path,
+          pseudo: tallAfter.pseudo,
+        }, { hash: '', scroll: true, focus: 'L1', history: true, marker: 'tall', path: '/tall.txt', pseudo: null });
+
+        await page.goto(`${server.url}/soft.rs#L3`);
+        await page.mustWaitFor(`document.querySelector('.gutter a.target')?.id === 'L3' && document.querySelectorAll('.source-target-line').length === 1`, 6000, 'soft target ready');
+        await page.waitFor(`document.querySelectorAll('.source-text-line').length >= 6`, 5000);
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L3').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom; })()`, 4000);
+        await page.evaluate(`window.__lineToggleMarker = 'soft'`);
+        const softBefore = await toggleSnapshot(page);
+        await realClick(page, '.gutter a.target#L3');
+        t.eq('SRC-02 toggle: a soft-wrapped line target toggles off on its line number', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const softAfter = await toggleSnapshot(page);
+        t.eq('SRC-02 toggle: soft-wrap toggle keeps scroll, focus, history, marker and the wrapped lines', {
+          hash: softAfter.hash,
+          scroll: softAfter.scrollTop === softBefore.scrollTop,
+          focus: softAfter.activeId,
+          history: softAfter.historyLength === softBefore.historyLength,
+          marker: softAfter.marker,
+          path: softAfter.path,
+          pseudo: softAfter.pseudo,
+          lines: await page.evaluate(`document.querySelectorAll('.source-text-line').length`),
+          anchors: await page.evaluate(`document.querySelectorAll('.source .gutter a').length`),
+        }, { hash: '', scroll: true, focus: 'L3', history: true, marker: 'soft', path: '/soft.rs', pseudo: null, lines: 6, anchors: 6 });
+      });
+
+      // ---------- browser: Markdown/HTML ?raw=1 queries and archive source pages toggle off ----------
+      await ctx.withPage(async (page) => {
+        await page.setViewport(1440, 900);
+        for (const [label, path, line, expectedPath] of [
+          ['Markdown ?raw=1', '/emphasis.md?raw=1#L2', 2, '/emphasis.md?raw=1'],
+          ['HTML ?raw=1', '/page.html?raw=1#L2', 2, '/page.html?raw=1'],
+          ['archive text', '/bundle.zip/inside.txt#L3', 3, '/bundle.zip/inside.txt'],
+        ]) {
+          await page.goto(`${server.url}${path}`);
+          await page.mustWaitFor(`document.querySelector('.gutter a.target')?.id === 'L${line}' && document.querySelectorAll('.source-target-line').length === 1`, 6000, `${label} target ready`);
+          await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L${line}').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom; })()`, 4000);
+          await page.evaluate(`window.__lineToggleMarker = '${label}'`);
+          const before = await toggleSnapshot(page);
+          await realClick(page, `#L${line}`);
+          t.eq(`SRC-02 toggle: ${label} line number toggles off`, await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+          const after = await toggleSnapshot(page);
+          t.eq(`SRC-02 toggle: ${label} keeps the query/path, history, scroll and marker`, {
+            hash: after.hash,
+            path: after.path,
+            scroll: after.scrollTop === before.scrollTop,
+            history: after.historyLength === before.historyLength,
+            marker: after.marker,
+            pseudo: after.pseudo,
+            pathMatches: after.path === expectedPath,
+          }, {
+            hash: '',
+            path: expectedPath,
+            scroll: true,
+            history: true,
+            marker: label,
+            pseudo: null,
+            pathMatches: true,
+          });
+        }
+      });
+
+    },
+  );
+
+  // Multi-root source pages use the same source island and document-level toggle.
+  const multiAlpha = join(ctx.fixtureTempDir, 'multi-alpha');
+  const multiBeta = join(ctx.fixtureTempDir, 'multi-beta');
+  await mkdir(multiAlpha, { recursive: true });
+  await mkdir(multiBeta, { recursive: true });
+  await writeFile(join(multiAlpha, 'note.txt'), numberedLines(12, (index) => `alpha note ${index}`));
+  await writeFile(join(multiBeta, 'note.txt'), numberedLines(12, (index) => `beta note ${index}`));
+  await withServer(
+    {
+      roots: [{ name: 'alpha', path: multiAlpha }, { name: 'beta', path: multiBeta }],
+      noSettings: true,
+      env: { PATH: '' },
+    },
+    async (server) => {
+      await ctx.withPage(async (page) => {
+        await page.setViewport(1440, 900);
+        await page.goto(`${server.url}/alpha/note.txt#L4`);
+        t.eq('SRC-02 toggle: multi-root source target L4 activates under the root prefix', await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L4' && document.querySelectorAll('.source-target-line').length === 1`, 5000), true);
+        await page.waitFor(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L4').getBoundingClientRect(); return a.top >= card.top && a.bottom <= card.bottom; })()`, 4000);
+        await page.evaluate(`window.__lineToggleMarker = 'multi-root'`);
+        const before = await toggleSnapshot(page);
+        await realClick(page, '#L4');
+        t.eq('SRC-02 toggle: multi-root line number toggles off with the root prefix preserved', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const after = await toggleSnapshot(page);
+        t.eq('SRC-02 toggle: multi-root keeps the root-prefixed path, history, scroll, focus and marker', {
+          hash: after.hash,
+          path: after.path,
+          history: after.historyLength === before.historyLength,
+          scroll: after.scrollTop === before.scrollTop,
+          focus: after.activeId,
+          marker: after.marker,
+          pseudo: after.pseudo,
+        }, { hash: '', path: '/alpha/note.txt', history: true, scroll: true, focus: 'L4', marker: 'multi-root', pseudo: null });
+      });
     },
   );
 }

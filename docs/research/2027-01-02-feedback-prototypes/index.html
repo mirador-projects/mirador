@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>2027-01-02 反馈原型 · mirador</title>
+  <link rel="stylesheet" href="assets/app.css">
+  <link rel="stylesheet" href="assets/proto.css">
+</head>
+<body>
+  <main class="proto-index">
+    <h1>2027-01-02 反馈原型</h1>
+    <p class="lede">三块改动的前置原型：打包下载预检确认、媒体查看器不支持/加载失败提示、源码页行号反选。原型只用于审核交互与视觉；产品实现见对应功能规范。</p>
+    <div class="status">原型已确认 · 进入实现（检查中取消须同步取消后端）</div>
+
+    <h2>1. 打包下载：先检查 → 确认窗 → 取消/继续下载</h2>
+    <p>点击文件夹打包后先显示「正在检查文件夹…」（可取消）。若存在会被跳过的条目，弹出确认窗列出全部路径和原因，按钮「取消」「继续下载」；取消不下载，继续后才进入原来的压缩 loading 与下载；无跳过项直接进入原流程。长列表在列表区内部滚动。</p>
+    <div class="proto-grid">
+      <a class="proto-card" href="folder-zip-precheck.html?state=confirm">
+        <img src="shots/folder-confirm-1440.png" alt="打包预检确认窗桌面截图">
+        <div class="proto-card-body"><span class="proto-card-title">确认窗（桌面）</span><span class="proto-card-desc">标题「部分文件未打包」；路径 + 原因（链接文件/特殊文件）；「取消」/「继续下载」。</span></div>
+      </a>
+      <a class="proto-card" href="folder-zip-precheck.html?state=checking">
+        <img src="shots/folder-checking-1440.png" alt="正在检查文件夹 loading">
+        <div class="proto-card-body"><span class="proto-card-title">检查中 loading</span><span class="proto-card-desc">「正在检查文件夹…」+ 取消；取消会中止请求并同步取消后端遍历。</span></div>
+      </a>
+      <a class="proto-card" href="folder-zip-precheck.html?state=long">
+        <img src="shots/folder-long-1440.png" alt="长列表确认窗">
+        <div class="proto-card-body"><span class="proto-card-title">长列表</span><span class="proto-card-desc">全量列表，不封顶；列表区内部滚动，说明行显示实际总数。</span></div>
+      </a>
+      <a class="proto-card" href="folder-zip-precheck.html?state=confirm&theme=dark">
+        <img src="shots/folder-confirm-dark-1440.png" alt="深色确认窗">
+        <div class="proto-card-body"><span class="proto-card-title">深色</span><span class="proto-card-desc">沿用现有 M3 token 与对话框视觉。</span></div>
+      </a>
+    </div>
+
+    <h2>2. 媒体查看器：类型不支持 / 加载失败提示</h2>
+    <p>图标照常显示，不按图标判断支持性。图片/音视频类文件不在媒体查看器支持范围时显示「暂不支持预览这种文件类型」；支持类型但加载/解码失败时显示「无法预览这个文件」。提示卡在查看器舞台内，不弹第二个对话框、不自动消失；保留工具条/播放列表/关闭与焦点归还；不支持类型也加入播放列表。</p>
+    <div class="proto-grid">
+      <a class="proto-card" href="media-notice.html?state=unsupported">
+        <img src="shots/media-unsupported-1440.png" alt="媒体类型不支持提示">
+        <div class="proto-card-body"><span class="proto-card-title">类型不支持</span><span class="proto-card-desc">示例 photo.heic，2 / 6；info 图标 + 「暂不支持预览这种文件类型」/「可以下载后使用其他应用打开。」</span></div>
+      </a>
+      <a class="proto-card" href="media-notice.html?state=failed">
+        <img src="shots/media-failed-1440.png" alt="媒体加载失败提示">
+        <div class="proto-card-body"><span class="proto-card-title">加载失败</span><span class="proto-card-desc">示例 broken.mp4，4 / 6；error 图标 + 「无法预览这个文件」/「文件可能已损坏，或使用了当前浏览器不支持的格式。」</span></div>
+      </a>
+      <a class="proto-card" href="media-notice.html?state=rows">
+        <img src="shots/media-rows-1440.png" alt="目录行图标保持现状">
+        <div class="proto-card-body"><span class="proto-card-title">图标行保持现状</span><span class="proto-card-desc">photo.heic / scan.tif / video.avi / voice.wma 仍显示原图片/视频/音频图标。</span></div>
+      </a>
+      <a class="proto-card" href="media-notice.html?state=unsupported&theme=dark">
+        <img src="shots/media-unsupported-dark-1440.png" alt="深色媒体提示">
+        <div class="proto-card-body"><span class="proto-card-title">深色</span><span class="proto-card-desc">提示卡与图标使用现有 M3 容器色。</span></div>
+      </a>
+    </div>
+
+    <h2>3. 源码页：点击行号反选</h2>
+    <p>无新增视觉样式。再次点击当前持久普通行号：蓝条与行号高亮消失，地址栏 hash 用 replaceState 清掉；不刷新、不新增历史、滚动与焦点不变。普通/分块/大小格式化视图行为一致；搜索范围目标保持一次性；Markdown 渲染页没有可点行号，保持现状。</p>
+    <div class="proto-grid">
+      <a class="proto-card" href="source-line-toggle.html?state=selected">
+        <img src="shots/source-selected-1440.png" alt="源码页行号选中">
+        <div class="proto-card-body"><span class="proto-card-title">① 点击第 4 行行号</span><span class="proto-card-desc">整行蓝条 + 行号高亮；地址栏带 #L4（现有行为）。</span></div>
+      </a>
+      <a class="proto-card" href="source-line-toggle.html?state=deselected">
+        <img src="shots/source-deselected-1440.png" alt="源码页行号反选">
+        <div class="proto-card-body"><span class="proto-card-title">② 再次点击第 4 行行号</span><span class="proto-card-desc">蓝条消失、地址栏清掉 #L4；不刷新、不新增历史、滚动/焦点不变。</span></div>
+      </a>
+      <a class="proto-card" href="markdown-line-ref.html">
+        <img src="shots/markdown-ref-1440.png" alt="Markdown 渲染页现状">
+        <div class="proto-card-body"><span class="proto-card-title">Markdown 渲染页（本次不改）</span><span class="proto-card-desc">没有可点行号；#L 高亮 2.4 秒自动消失，地址栏保留 hash，刷新仍定位。</span></div>
+      </a>
+    </div>
+
+    <h2>移动端</h2>
+    <div class="proto-grid">
+      <a class="proto-card" href="folder-zip-precheck.html?state=confirm">
+        <img src="shots/folder-confirm-390.png" alt="打包确认窗移动端">
+        <div class="proto-card-body"><span class="proto-card-title">打包确认窗 390px</span><span class="proto-card-desc">按钮改纵向排列，主操作「继续下载」在上。</span></div>
+      </a>
+      <a class="proto-card" href="media-notice.html?state=unsupported">
+        <img src="shots/media-unsupported-390.png" alt="媒体提示移动端">
+        <div class="proto-card-body"><span class="proto-card-title">媒体提示 390px</span><span class="proto-card-desc">工具条按现有 760px 断点折行，提示卡自适应。</span></div>
+      </a>
+      <a class="proto-card" href="source-line-toggle.html?state=selected">
+        <img src="shots/source-selected-390.png" alt="源码页反选移动端">
+        <div class="proto-card-body"><span class="proto-card-title">源码页 390px</span><span class="proto-card-desc">行号与蓝条移动端保持同样行为。</span></div>
+      </a>
+    </div>
+
+    <h2>文案逐项清单</h2>
+    <table class="proto-copy-table">
+      <thead><tr><th>位置</th><th>文案</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>打包检查 loading</td><td>正在检查文件夹…</td><td>新增；取消按钮沿用「取消」；后端同步取消</td></tr>
+        <tr><td>打包压缩 loading</td><td>正在压缩文件夹…</td><td>沿用现有</td></tr>
+        <tr><td>打包确认窗标题</td><td>部分文件未打包</td><td>新增</td></tr>
+        <tr><td>打包确认窗说明</td><td>以下 N 个文件未能加入压缩包，其余内容不受影响。</td><td>新增；N 为全量列表数量</td></tr>
+        <tr><td>打包确认窗按钮</td><td>取消 / 继续下载</td><td>取消不下载；继续下载进入原流程</td></tr>
+        <tr><td>跳过原因</td><td>链接文件 / 特殊文件</td><td>与现有归档跳过提示用语一致</td></tr>
+        <tr><td>媒体类型不支持</td><td>暂不支持预览这种文件类型 / 可以下载后使用其他应用打开。</td><td>新增；提示卡 role=status，info 图标</td></tr>
+        <tr><td>媒体加载失败</td><td>无法预览这个文件 / 文件可能已损坏，或使用了当前浏览器不支持的格式。</td><td>新增；提示卡 role=alert，error 图标</td></tr>
+        <tr><td>源码页行号反选</td><td>无新增文案</td><td>纯交互；Markdown 渲染页保持现状</td></tr>
+      </tbody>
+    </table>
+
+    <h2>如何看</h2>
+    <p>直接打开各 HTML 即可交互；底部审阅条可切状态与深色，URL 加 <code>?capture=1</code> 隐藏审阅条（截图模式）。截图由 <code>node docs/research/2027-01-02-feedback-prototypes/tools/capture.mjs</code> 重新生成。原型资产（<code>assets/app.css</code>、字体、页面基础 DOM）取自当前产品构建，仅用于还原现有视觉；新的确认窗、提示卡样式为原型拟定。详细说明见 <a href="README.md">README.md</a>。</p>
+  </main>
+</body>
+</html>

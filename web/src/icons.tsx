@@ -20,7 +20,9 @@ type IconName =
   | 'fit'
   | 'expand'
   | 'open-in-full'
-  | 'audio';
+  | 'audio'
+  | 'info'
+  | 'error';
 
 const symbols: Record<IconName, string> = {
   list: 'list',
@@ -43,6 +45,8 @@ const symbols: Record<IconName, string> = {
   expand: 'fullscreen',
   'open-in-full': 'open_in_full',
   audio: 'music_note',
+  info: 'info',
+  error: 'error',
 };
 
 export function Icon({ name, class: className }: { name: IconName; class?: string }): JSX.Element {

@@ -399,6 +399,28 @@ export async function viewerState(page) {
       media: media ? { paused: media.paused, currentTime: media.currentTime } : null,
       stage: sr ? { x: sr.x, y: sr.y, width: sr.width, height: sr.height, cx: sr.x + sr.width / 2, cy: sr.y + sr.height / 2 } : null,
       stageClass: stage?.className ?? null,
+      stageCursor: stage ? getComputedStyle(stage).cursor : null,
+      imageDisplay: img ? getComputedStyle(img).display : null,
+      videoDisplay: video ? getComputedStyle(video).display : null,
+      audioDisplay: audio ? getComputedStyle(audio).display : null,
+      audioCardDisplay: d.querySelector('.media-audio-card') ? getComputedStyle(d.querySelector('.media-audio-card')).display : null,
+      imageVisibility: img ? getComputedStyle(img).visibility : null,
+      videoVisibility: video ? getComputedStyle(video).visibility : null,
+      audioCardVisibility: d.querySelector('.media-audio-card') ? getComputedStyle(d.querySelector('.media-audio-card')).visibility : null,
+      notice: (() => {
+        const el = d.querySelector('.media-notice');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return {
+          role: el.getAttribute('role'),
+          ariaLive: el.getAttribute('aria-live'),
+          title: el.querySelector('.media-notice-title')?.textContent ?? null,
+          desc: el.querySelector('.media-notice-desc')?.textContent ?? null,
+          icon: el.querySelector('.icon')?.getAttribute('data-icon') ?? null,
+          tabindex: el.getAttribute('tabindex'),
+          rect: { x: r.x, y: r.y, width: r.width, height: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 },
+        };
+      })(),
       dialogOpen: d.open,
       closing: d.classList.contains('is-closing'),
       webFull: d.classList.contains('is-web-full'),

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>源码页行号反选 · mirador 原型</title>
+  <link rel="stylesheet" href="assets/app.css">
+  <link rel="stylesheet" href="assets/highlight.css">
+  <link rel="stylesheet" href="assets/proto.css">
+  <script src="assets/proto.js"></script>
+</head>
+<body data-totop="1" data-page="source" data-islands="appearance nav islandhead more totop scrollbar filetools source minimap" data-current-path="项目资料/src/demo.rs" data-current-dir="0" data-root-name="资料库" data-root-prefix="/" data-root-home="/" data-multi-root="0" data-nav-api="/_nav">
+<div class="app has-gap-crumb"><header class="topbar"><a class="icon-btn brand" href="/" aria-label="返回首页" data-tip="返回首页" data-loading-scene="generic"><span class="icon material-symbols-rounded" data-icon="house" aria-hidden="true"></span></a><button class="icon-btn nav-toggle" id="nav-toggle" type="button" aria-label="打开全站导航" data-tip="全站导航" aria-expanded="false"><span class="icon material-symbols-rounded" data-icon="menu" aria-hidden="true"></span></button><div class="topbar-title"><h1>demo.rs</h1></div><div class="topbar-actions"><button class="icon-btn gs-trigger" id="gs-trigger" type="button" data-gs-trigger aria-label="搜索" data-tip="搜索" aria-haspopup="dialog" aria-expanded="false"><span class="icon material-symbols-rounded" data-icon="search" aria-hidden="true"></span></button><div class="appearance-wrap"><button class="icon-btn appearance-toggle" id="appearance-toggle" type="button" aria-label="外观：Material 3，跟随系统" aria-expanded="false" aria-controls="appearance-pop" data-tip="Material 3 · 跟随系统"><span class="icon material-symbols-rounded" data-icon="palette" aria-hidden="true"></span></button><div class="appearance-pop" id="appearance-pop" hidden><div class="appearance-group"><div class="appearance-label" id="appearance-palette-label">色板</div><div class="appearance-options palette-options" role="radiogroup" aria-labelledby="appearance-palette-label"><button class="appearance-opt palette-opt" type="button" role="radio" aria-checked="true" data-palette-opt="tide"><span class="palette-dot" aria-hidden="true"></span>潮蓝</button><button class="appearance-opt palette-opt" type="button" role="radio" aria-checked="false" data-palette-opt="fog"><span class="palette-dot" aria-hidden="true"></span>雾蓝灰</button><button class="appearance-opt palette-opt" type="button" role="radio" aria-checked="false" data-palette-opt="moss"><span class="palette-dot" aria-hidden="true"></span>苔绿</button><button class="appearance-opt palette-opt" type="button" role="radio" aria-checked="false" data-palette-opt="clay"><span class="palette-dot" aria-hidden="true"></span>暖陶</button><button class="appearance-opt palette-opt" type="button" role="radio" aria-checked="false" data-palette-opt="dusk"><span class="palette-dot" aria-hidden="true"></span>暮紫</button><button class="appearance-opt palette-opt" type="button" role="radio" aria-checked="false" data-palette-opt="rose"><span class="palette-dot" aria-hidden="true"></span>玫灰</button></div></div><div class="appearance-group"><div class="appearance-label" id="appearance-theme-label">明暗</div><div class="appearance-options" role="radiogroup" aria-labelledby="appearance-theme-label"><button class="appearance-opt" type="button" role="radio" aria-checked="true" data-theme-opt="system"><span class="icon material-symbols-rounded" data-icon="brightness_auto" aria-hidden="true"></span>跟随系统</button><button class="appearance-opt" type="button" role="radio" aria-checked="false" data-theme-opt="light"><span class="icon material-symbols-rounded" data-icon="light_mode" aria-hidden="true"></span>浅色</button><button class="appearance-opt" type="button" role="radio" aria-checked="false" data-theme-opt="dark"><span class="icon material-symbols-rounded" data-icon="dark_mode" aria-hidden="true"></span>深色</button></div></div><span class="theme-status" id="appearance-status" role="status" aria-live="polite"></span></div></div><div class="instance-wrap"><button class="icon-btn instance-toggle" id="instance-toggle" type="button" aria-label="运行信息" aria-expanded="false" aria-controls="instance-pop" data-tip="运行信息"><span class="icon material-symbols-rounded" data-icon="info" aria-hidden="true"></span></button><div class="instance-pop" id="instance-pop" hidden role="dialog" aria-label="运行信息"><div class="instance-head"><span class="instance-head-icon"><span class="icon material-symbols-rounded" data-icon="info" aria-hidden="true"></span></span><div class="instance-heading"><span class="instance-title">运行信息</span></div></div><div class="instance-rows"><div class="instance-row"><span class="instance-key">运行单元</span><span class="instance-value instance-profile">proto2</span></div><div class="instance-row"><span class="instance-key">目录</span><span class="instance-value instance-root">资料库</span></div></div></div></div></div></header><div class="gap-crumb"><nav class="crumbs" aria-label="面包屑"><span class="icon material-symbols-rounded" data-icon="folder" aria-hidden="true"></span><a href="/" data-loading-scene="generic">资料库</a><span class="icon material-symbols-rounded" data-icon="chevron_right" aria-hidden="true"></span><a href="/%E9%A1%B9%E7%9B%AE%E8%B5%84%E6%96%99/" data-loading-scene="generic">项目资料</a><span class="icon material-symbols-rounded" data-icon="chevron_right" aria-hidden="true"></span><a href="/%E9%A1%B9%E7%9B%AE%E8%B5%84%E6%96%99/src/" data-loading-scene="generic">src</a><span class="icon material-symbols-rounded" data-icon="chevron_right" aria-hidden="true"></span><span class="current">demo.rs</span></nav></div><aside class="nav-panel" id="nav-panel" data-root="资料库" aria-label="全站导航" aria-hidden="true"></aside><div class="nav-scrim" id="nav-scrim"></div><div class="shell" id="shell"><main class="main"><div class="content-card"><div class="island-head" data-has-meta="1"><div class="island-actions"><button class="action" type="button" id="find-open" data-tip="搜索" aria-label="在文件中搜索"><span class="icon material-symbols-rounded" data-icon="search" aria-hidden="true"></span><span>搜索</span></button><button class="action" type="button" id="format-toggle" data-tip="格式化" aria-label="临时格式化代码"><span class="icon material-symbols-rounded" data-icon="format_align_left" aria-hidden="true"></span><span>格式化</span></button><button class="action" type="button" id="copy-file" data-tip="复制" data-charset="UTF-8" aria-label="复制全文"><span class="icon material-symbols-rounded" data-icon="content_copy" aria-hidden="true"></span><span>复制</span></button></div><div class="more-menu island-more"><button class="icon-btn more-btn" type="button" aria-label="更多" data-tip="更多" aria-expanded="false"><span class="icon material-symbols-rounded" data-icon="more_horiz" aria-hidden="true"></span><span class="more-label">更多</span></button><div class="more-panel" hidden><div class="page-actions"></div></div></div><div class="island-meta"><span class="island-meta-item source-kind meta-chip meta-chip--primary" data-icon="code">Rust</span><span class="island-meta-item meta-chip" data-icon="database">&lt;1 KB</span><span class="island-meta-item source-encoding meta-chip" data-icon="translate" title="检测编码：UTF-8">UTF-8</span><span class="island-meta-item meta-chip" data-icon="format_list_numbered">9 行</span><span class="island-meta-item meta-chip" data-icon="schedule">2027-01-02 17:21</span></div><div class="more-menu island-meta-menu"><button class="icon-btn more-btn meta-btn" type="button" aria-label="文件信息" data-tip="信息" aria-expanded="false"><span class="icon material-symbols-rounded" data-icon="info" aria-hidden="true"></span><span class="more-label">信息</span></button><div class="more-panel meta-panel" hidden><div class="meta-panel-body"></div></div></div><div class="find-panel" id="find-panel" role="search" aria-label="在文件中查找" hidden><input id="find-input" class="find-input" type="search" placeholder="在文件中查找" aria-label="在文件中查找" autocomplete="off"><span class="find-count" id="find-count" role="status" aria-live="polite">0/0</span><button class="icon-btn find-prev" type="button" aria-label="上一个匹配" data-tip="上一个"><span class="icon material-symbols-rounded" data-icon="chevron_right" aria-hidden="true"></span></button><button class="icon-btn find-next" type="button" aria-label="下一个匹配" data-tip="下一个"><span class="icon material-symbols-rounded" data-icon="chevron_right" aria-hidden="true"></span></button><button class="icon-btn find-close" type="button" aria-label="关闭查找" data-tip="关闭"><span class="icon material-symbols-rounded" data-icon="close" aria-hidden="true"></span></button></div></div><div class="source-wrap" data-format-provider="system-rustfmt" data-format-engine="system" data-format-worker="system" data-format-language="rs" data-format-family="rust" data-format-filename="demo.rs" data-format-candidates="[{&quot;engine&quot;:&quot;system&quot;,&quot;family&quot;:&quot;rust&quot;,&quot;filename&quot;:&quot;demo.rs&quot;,&quot;language&quot;:&quot;rs&quot;,&quot;provider&quot;:&quot;system-rustfmt&quot;,&quot;worker&quot;:&quot;system&quot;}]"><div class="source"><pre class="gutter"><a id="L1" href="#L1">1</a><a id="L2" href="#L2">2</a><a id="L3" href="#L3">3</a><a id="L4" href="#L4">4</a><a id="L5" href="#L5">5</a><a id="L6" href="#L6">6</a><a id="L7" href="#L7">7</a><a id="L8" href="#L8">8</a><a id="L9" href="#L9">9</a></pre><pre class="code"><code class="language-rust">fn main() {
+    let lines = 8;
+    println!(&quot;hello mirador&quot;);
+    // 点击行号定位
+    let target = 4;
+    println!(&quot;{target}&quot;);
+    // 再次点击当前行号取消
+    let selected = true;
+}
+</code></pre></div></div></div></main></div></div><div class="proto-url" id="protoUrl">
+  <div class="proto-url-bar"><span class="icon material-symbols-rounded" data-icon="lock" aria-hidden="true"></span><span class="proto-url-label">地址栏</span><span class="proto-url-text" id="protoUrlText"></span></div>
+  <div class="proto-url-note" id="protoUrlNote"></div>
+</div>
+<div class="review-bar" role="group" aria-label="原型审阅控制">
+  <a href="index.html">← 总览</a>
+  <span class="review-sep" aria-hidden="true"></span>
+  <span class="review-label">状态</span>
+  <button type="button" data-proto-state="selected">已选中</button><button type="button" data-proto-state="deselected">反选后</button>
+  
+  <span class="review-sep" aria-hidden="true"></span>
+  <button type="button" id="themeToggle">深色</button>
+</div>
+<script>
+
+Proto.whenReady(function () {
+  function clear() {
+    Array.prototype.forEach.call(document.querySelectorAll('.gutter a.target, .gutter a.target-start'), function (a) {
+      a.classList.remove('target'); a.classList.remove('target-start');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.source-target-line'), function (el) { el.remove(); });
+  }
+  function paint(state) {
+    clear();
+    var url = document.getElementById('protoUrlText');
+    var note = document.getElementById('protoUrlNote');
+    if (state === 'selected') {
+      var anchor = document.getElementById('L4');
+      if (anchor) {
+        anchor.classList.add('target');
+        var source = document.querySelector('.source');
+        var gutter = document.querySelector('.source .gutter');
+        var box = anchor.getBoundingClientRect();
+        var sourceBox = source.getBoundingClientRect();
+        var overlay = document.createElement('div');
+        overlay.className = 'source-target-line';
+        overlay.style.top = (box.top - sourceBox.top) + 'px';
+        overlay.style.height = box.height + 'px';
+        overlay.style.left = (gutter ? gutter.offsetWidth : 0) + 'px';
+        overlay.style.right = '0';
+        source.appendChild(overlay);
+      }
+      url.textContent = '/项目资料/src/demo.rs#L4';
+      note.textContent = '① 点击第 4 行行号后：整行蓝条 + 行号高亮，地址栏带 #L4（现有行为）';
+    } else {
+      url.textContent = '/项目资料/src/demo.rs';
+      note.textContent = '② 再次点击当前第 4 行行号：蓝条与行号高亮消失，地址栏 hash 清空；不刷新、不新增历史、滚动与焦点保持';
+    }
+  }
+  Proto.wireReview(Proto.get('state', 'selected'), paint);
+  window.addEventListener('proto:theme', function () { paint(Proto.get('state', 'selected')); });
+});
+
+</script>
+</body>
+</html>

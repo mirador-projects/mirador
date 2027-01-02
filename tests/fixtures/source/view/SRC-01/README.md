@@ -15,6 +15,7 @@
 - 固定内置：源码页与高亮始终启用（无关闭/回退分支）；HTML/XHTML 直开仍是主 origin 原字节文档。
 - 文件类型登记表：标签、高亮、图标与文本判定均由 `src/file_types.rs` 单一登记表提供；`.env` 不再是无标签/无高亮的行为边界。
 - 搜索内容行（未超 `--max-preview`）复用 `#L<n>C<a>-<b>` 范围定位与 21px 行盒（BRW-10/SRC-02）；超过 `--max-preview` 的搜索内容行由搜索端给普通文件页、不定位（SRC-03），源码页侧规则不变。搜索内容行的范围目标是一次性定位：落地后立即去地址栏 hash（不刷新/不跳滚动/不新增历史）、蓝带+命中黄底 2.4 秒后自动清除、刷新不重播，2.4 秒内软换行/格式化/缩放按活跃目标重算；普通 `#L<n>` 行号链接保持 hash、持久高亮与刷新定位。浏览器覆盖见 SRC-02 `_view-src02.mjs` 与 BRW-10/12、PLG-06。
+- 行号反选（2027-01-02）：源码页当前普通 `#L<n>` 目标再次点击或键盘 Enter 当前行号时清 hash 与高亮（`replaceState`，保留 `?raw=1` 等查询与 `history.state`；不刷新、不新增历史、滚动与焦点保持；`.target`/`.target-start`/`.source-target-line`/`.source-target-match`/`a:target` 全清）；范围目标保持一次性，Markdown 渲染页与轻量源码不参与。普通源码（文本、Markdown/HTML `?raw=1`、归档、多根）、超高行/软换行/分块/小大格式化视图由 SRC-02 `_view-src02.mjs`、SRC-04 `_view-src04.mjs`、PLG-06 `_format-06-large.mjs` 覆盖；本夹具不新增文件。
 
 ## 动态生成
 

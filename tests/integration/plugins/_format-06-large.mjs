@@ -20,6 +20,21 @@ import {
   writeText,
 } from './_support.mjs';
 
+/** Real pointer click on a selector (move, press, release). */
+async function realClick(page, selector) {
+  const point = await page.evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + Math.min(r.height / 2, 10)) };
+  })()`);
+  if (!point) throw new Error(`realClick: missing ${selector}`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y, button: 'none' });
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: point.x, y: point.y, button: 'left', buttons: 1, clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: point.x, y: point.y, button: 'left', buttons: 0, clickCount: 1 });
+  return point;
+}
+
 // The large result is not a committed fixture and is not padded with blank
 // lines: this scenario generates real Rust source at runtime in a temp root
 // and formats it with the real rustfmt from the Rust toolchain (PATH). The
@@ -327,6 +342,31 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
           originalTargets: document.querySelectorAll('.source-wrap:not(.source-format-view) .gutter a.target').length,
         }))()`);
         t.eq('large formatted target lands in the 2700 chunk', [targetInfo.hash, targetInfo.target, targetInfo.overlayChunk, targetInfo.originalTargets], ['#L2700', 'L2700', '2501', 0]);
+
+        // Clicking the current formatted line number again clears the persistent
+        // target; the formatted view is not left and scroll/history stay put.
+        await page.mustWaitFor(`(() => { const a = document.querySelector('.source-format-view .gutter a#L2700'); const c = document.querySelector('.content-card').getBoundingClientRect(); if (!a) return false; const r = a.getBoundingClientRect(); return r.top >= c.top && r.bottom <= c.bottom; })()`, 4000, 'large formatted L2700 visible');
+        await page.evaluate(`window.__largeToggleMarker = 'kept'`);
+        const largeToggleBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length }; })()`);
+        await realClick(page, '.source-format-view .gutter a#L2700');
+        t.eq('large formatted line number toggles off hash, target, overlay and :target', await page.waitFor(`location.hash === '' && document.querySelectorAll('.source-format-view .gutter a.target, .source-format-view .gutter a.target-start, .source-format-view .source-target-line, .source-format-view .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
+        const largeToggleAfter = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); const view = document.querySelector('.source-format-view'); return { hash: location.hash, path: location.pathname, scrollTop: Math.round(card.scrollTop), historyLength: history.length, marker: window.__largeToggleMarker || '', focus: document.activeElement?.id || document.activeElement?.tagName || '', formatted: document.body.dataset.sourceFormatted || '', originalHidden: document.querySelector('.source-wrap:not(.source-format-view)')?.hidden === true, viewPresent: view !== null, target: view?.querySelector('.gutter a.target')?.id || '', overlay: view?.querySelectorAll('.source-target-line').length ?? -1, chunks: document.querySelectorAll('.source-format-view .source-chunk').length, anchors: document.querySelectorAll('.source-format-view .gutter a[id^="L"]').length }; })()`);
+        t.eq('large formatted toggle keeps scroll, history, focus, formatted mode, hidden original and no-reload marker', {
+          hash: largeToggleAfter.hash,
+          path: largeToggleAfter.path,
+          scroll: largeToggleAfter.scrollTop === largeToggleBefore.scrollTop,
+          history: largeToggleAfter.historyLength === largeToggleBefore.historyLength,
+          focus: largeToggleAfter.focus,
+          formatted: largeToggleAfter.formatted,
+          originalHidden: largeToggleAfter.originalHidden,
+          viewPresent: largeToggleAfter.viewPresent,
+          target: largeToggleAfter.target,
+          overlay: largeToggleAfter.overlay,
+          marker: largeToggleAfter.marker,
+        }, { hash: '', path: '/large.rs', scroll: true, history: true, focus: 'L2700', formatted: '1', originalHidden: true, viewPresent: true, target: '', overlay: 0, marker: 'kept' });
+        t.eq('large formatted toggle leaves the view in place with its chunks and anchors', [largeToggleAfter.chunks === expectedChunks, largeToggleAfter.anchors], [true, formattedLines.length]);
+        await page.evaluate("location.hash = '#L2700'");
+        await page.waitFor("document.querySelector('.source-format-view .gutter a.target')?.id === 'L2700'", 4000);
 
         // One-shot search range targets on the large formatted view: the range hash is
         // stripped, band + match land in the target chunk and clear after 2.4s.

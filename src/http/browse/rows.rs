@@ -80,7 +80,7 @@ fn file_row_html(
     } else {
         String::new()
     };
-    let media = media_plugin::media_kind(Path::new(name));
+    let media = media_plugin::media_open_kind(Path::new(name));
     let media_attrs = media
         .map(|kind| {
             format!(

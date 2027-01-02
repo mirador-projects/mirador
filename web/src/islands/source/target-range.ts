@@ -94,6 +94,15 @@ export function clearActiveRangeTarget(): void {
 }
 
 /**
+ * Drop a persistent plain `#L<n>` target: forget any one-shot range state and
+ * strip the fragment with replaceState (no reload, scroll or new history entry).
+ */
+export function clearPlainLineTargetHash(): void {
+  clearActiveRangeTarget();
+  stripTargetHash();
+}
+
+/**
  * Consume a search/jump range `#L<n>C<start>-<end>` hash once: strip it from
  * the URL with replaceState and remember it for the highlight window. Plain
  * `#L<n>` targets keep their current persistent hash behaviour.

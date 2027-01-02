@@ -1,4 +1,6 @@
 // UI-07: unified loading overlay, scenes, lifecycle and navigation loading.
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { withServer, withPage, installLoadingRecorder, readLoadingEvents, setNetworkLatency, sleep } from '../../support/harness.mjs';
 import { click, press, inject, startSlowExternal } from './_interaction-common.mjs';
 import { waitUntil } from './_shell-helpers.mjs';
@@ -453,41 +455,61 @@ async function operationScenes(t, page, server) {
 async function folderZipLoading(t, page, server) {
   await page.goto(`${server.url}/`);
   await page.waitFor(`window.__miradorIslands?.mounted.includes('dirzip')`, 3000);
-  // Observe the AbortSignal passed to the prepare request without changing the
-  // request or the zip flow (browser boundary probe).
+  // Observe the AbortSignals passed to check/prepare and the token download
+  // anchor without changing the request or the zip flow (browser boundary probe).
   await page.evaluate(`(() => {
+    window.__checkSignals = [];
     window.__prepareSignals = [];
+    window.__zipTokenAnchors = [];
     const real = window.fetch.bind(window);
-    window.__origFetchForPrepare = window.fetch;
+    window.__origFetchForZip = window.fetch;
     window.fetch = (input, init = {}) => {
       const url = typeof input === 'string' ? input : input?.url || '';
-      if (url.includes('prepare=1') && init.signal) {
+      const record = (list) => {
         const entry = { url, aborted: false };
         init.signal.addEventListener('abort', () => { entry.aborted = true; });
-        window.__prepareSignals.push(entry);
-      }
+        list.push(entry);
+      };
+      if (url.includes('check=1') && init.signal) record(window.__checkSignals);
+      if (url.includes('prepare=1') && init.signal) record(window.__prepareSignals);
       return real(input, init);
     };
+    const realClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (String(this.href).includes('token=')) window.__zipTokenAnchors.push(this.href);
+      return realClick.apply(this, arguments);
+    };
   })()`);
-  await setNetworkLatency(page, 2000);
+  await setNetworkLatency(page, 900);
+
+  // Check phase: a cancellable compress-scene card; cancel aborts only the check.
   await click(page, 'a[data-zip]');
-  const cancelable = await page.waitFor(`document.querySelector('.loading-cancel') !== null`, 2000);
-  const zipLive = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); const stage = o?.querySelector('.loading-stage'); const doc = stage?.querySelector('.zip-doc'); return { message: o?.querySelector('.loading-message')?.textContent, scene: stage?.dataset.scene, cancel: o?.querySelector('.loading-cancel')?.textContent, role: o?.querySelector('.loading-card')?.getAttribute('role'), expanded: o?.dataset.dock || '', cancelFocused: document.activeElement?.classList.contains('loading-cancel') || false, doc: !!doc, pull: !!stage?.querySelector('[class*="pull"]'), animations: [...new Set((doc?.getAnimations() || []).map((animation) => animation.animationName))] }; })()`);
-  t.eq('folder zip shows a cancellable compress loading card without focusing 取消', [cancelable, zipLive.message, zipLive.scene, zipLive.cancel, zipLive.role, zipLive.expanded, zipLive.cancelFocused, zipLive.doc, zipLive.pull], [true, '正在压缩文件夹…', 'compress', '取消', 'status', '', false, true, false]);
-  t.eq('folder zip compress scene animates the document and has no zipper pull', zipLive.animations.includes('zip-doc'), true);
+  const checkable = await page.waitFor(`document.querySelector('.loading-overlay .loading-cancel') !== null`, 2000);
+  const checkLive = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); const stage = o?.querySelector('.loading-stage'); const doc = stage?.querySelector('.zip-doc'); return { message: o?.querySelector('.loading-message')?.textContent, scene: stage?.dataset.scene, cancel: o?.querySelector('.loading-cancel')?.textContent, role: o?.querySelector('.loading-card')?.getAttribute('role'), expanded: o?.dataset.dock || '', cancelFocused: document.activeElement?.classList.contains('loading-cancel') || false, doc: !!doc, pull: !!stage?.querySelector('[class*="pull"]'), animations: [...new Set((doc?.getAnimations() || []).map((animation) => animation.animationName))] }; })()`);
+  t.eq('folder zip shows a cancellable check loading card without focusing 取消', [checkable, checkLive.message, checkLive.scene, checkLive.cancel, checkLive.role, checkLive.expanded, checkLive.cancelFocused, checkLive.doc, checkLive.pull], [true, '正在检查文件夹…', 'compress', '取消', 'status', '', false, true, false]);
+  t.eq('folder zip check phase keeps the compress scene animation', checkLive.animations.includes('zip-doc'), true);
   await click(page, '.loading-cancel');
-  t.eq('cancel button aborts folder zip preparation and removes the overlay', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
-  const firstAborted = await waitUntil(page, `window.__prepareSignals.length === 1 && window.__prepareSignals[0].aborted === true`, { timeout: 2000 });
-  t.eq('cancel button aborts the in-flight prepare request', firstAborted, true, JSON.stringify(await page.evaluate(`window.__prepareSignals`)));
+  t.eq('cancel button aborts the folder zip check phase and removes the overlay', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+  const checkAborted = await waitUntil(page, `window.__checkSignals.length === 1 && window.__checkSignals[0].aborted === true`, { timeout: 2000 });
+  t.eq('cancel button aborts the in-flight check request', checkAborted, true, JSON.stringify(await page.evaluate(`window.__checkSignals`)));
+  await sleep(1100);
+  const lateCheck = await page.evaluate(`({ overlay: document.querySelector('.loading-overlay') !== null, dialog: document.querySelector('.zip-confirm-overlay') !== null, prepares: window.__prepareSignals.length, anchors: window.__zipTokenAnchors.length, errorTone: document.querySelector('.loading-overlay[data-tone="error"]') !== null })`);
+  t.eq('a cancelled check response never continues to prepare, download, dialog or error', [lateCheck.overlay, lateCheck.dialog, lateCheck.prepares, lateCheck.anchors, lateCheck.errorTone], [false, false, 0, 0, false]);
 
+  // Check -> compress transition: the card copy switches and stays cancellable;
+  // Escape during compression aborts the in-flight prepare request.
   await click(page, 'a[data-zip]');
-  await page.waitFor(`document.querySelector('.loading-cancel') !== null`, 2000);
+  await page.mustWaitFor(`document.querySelector('.loading-overlay .loading-message')?.textContent === '正在检查文件夹…'`, 2000, 'check loading message');
+  await page.mustWaitFor(`document.querySelector('.loading-overlay .loading-message')?.textContent === '正在压缩文件夹…'`, 4000, 'compress loading message');
+  const compressLive = await page.evaluate(`({ message: document.querySelector('.loading-overlay .loading-message')?.textContent, tone: document.querySelector('.loading-overlay')?.dataset.tone, cancel: document.querySelector('.loading-overlay .loading-cancel')?.textContent, checks: window.__checkSignals.length, prepares: window.__prepareSignals.length })`);
+  t.eq('folder zip switches the same card from check to compress with 取消 available', compressLive, { message: '正在压缩文件夹…', tone: 'busy', cancel: '取消', checks: 2, prepares: 1 });
   await press(page, 'Escape');
-  t.eq('Escape cancels folder zip preparation through the dismiss stack', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
-  const secondAborted = await waitUntil(page, `window.__prepareSignals.length === 2 && window.__prepareSignals[1].aborted === true`, { timeout: 2000 });
-  t.eq('Escape also aborts the in-flight prepare request', secondAborted, true, JSON.stringify(await page.evaluate(`window.__prepareSignals`)));
+  t.eq('Escape cancels folder zip compression through the dismiss stack', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+  const prepareAborted = await waitUntil(page, `window.__prepareSignals.length === 1 && window.__prepareSignals[0].aborted === true`, { timeout: 2000 });
+  const completedCheckNotAborted = await page.evaluate(`window.__checkSignals[1].aborted === false`);
+  t.eq('Escape aborts the in-flight prepare request without aborting the completed check', prepareAborted && completedCheckNotAborted, true, JSON.stringify(await page.evaluate(`({ checks: window.__checkSignals, prepares: window.__prepareSignals })`)));
 
-  // Keyboard activation keeps focus on the trigger; cancelling the overlay
+  // Keyboard activation keeps focus on the trigger; cancelling the check card
   // restores focus to that trigger.
   await page.evaluate(`document.querySelector('a[data-zip]').focus()`);
   await press(page, 'Enter');
@@ -497,21 +519,60 @@ async function folderZipLoading(t, page, server) {
   await page.mustWaitFor(`document.querySelector('.loading-overlay') === null`, 3000, 'keyboard zip overlay closed');
   const focusRestored = await page.waitFor(`document.activeElement?.matches('a[data-zip]') === true`, 2000);
   t.eq('closing the folder zip loading returns focus to the triggering link', focusRestored, true);
-  const thirdAborted = await waitUntil(page, `window.__prepareSignals.length === 3 && window.__prepareSignals[2].aborted === true`, { timeout: 2000 });
-  t.eq('all cancelled prepare requests are aborted', thirdAborted, true, JSON.stringify(await page.evaluate(`window.__prepareSignals`)));
-  await page.evaluate(`window.fetch = window.__origFetchForPrepare; window.__origFetchForPrepare = undefined;`);
+  const thirdAborted = await waitUntil(page, `window.__checkSignals.length === 3 && window.__checkSignals[2].aborted === true && window.__prepareSignals.length === 1`, { timeout: 2000 });
+  t.eq('cancelling the check phase aborts the check request and never starts prepare', thirdAborted, true, JSON.stringify(await page.evaluate(`({ checks: window.__checkSignals, prepares: window.__prepareSignals })`)));
+
+  // Compress-phase cancel button: prepare is aborted, nothing downloads.
+  await click(page, 'a[data-zip]');
+  await page.mustWaitFor(`document.querySelector('.loading-overlay .loading-message')?.textContent === '正在压缩文件夹…'`, 4000, 'compress loading for cancel');
+  await click(page, '.loading-cancel');
+  t.eq('cancel button aborts folder zip preparation and removes the overlay', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+  const prepareCancelAborted = await waitUntil(page, `window.__prepareSignals.length === 2 && window.__prepareSignals[1].aborted === true`, { timeout: 2000 });
+  t.eq('cancel button aborts the in-flight prepare request', prepareCancelAborted, true, JSON.stringify(await page.evaluate(`window.__prepareSignals`)));
+  t.eq('cancelled check/compress runs never trigger a token download', await page.evaluate(`window.__zipTokenAnchors.length`), 0);
   await setNetworkLatency(page, 0);
 
-  // Real network interception turns prepare into a server error response.
+  // Preflight failure (non-2xx JSON): same error card, body error copy, no prepare.
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*check=1*', requestStage: 'Request' }] });
+  page.cdp.on('Fetch.requestPaused', (params) => {
+    const body = Buffer.from(JSON.stringify({ error: '无法压缩这个文件夹，请稍后重试' })).toString('base64');
+    page.send('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 500, responseHeaders: [{ name: 'content-type', value: 'application/json; charset=utf-8' }], body }).catch(() => {});
+  });
+  const prepareBeforeCheckFailure = await page.evaluate(`window.__prepareSignals.length`);
+  await click(page, 'a[data-zip]');
+  const checkErrorShown = await page.waitFor(`document.querySelector('.loading-overlay')?.dataset.tone === 'error'`, 3000);
+  const checkErrorState = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); const stage = o?.querySelector('.loading-stage'); return { message: o?.querySelector('.loading-message')?.textContent, cancel: o?.querySelector('.loading-cancel')?.textContent, scene: stage?.dataset.scene, icon: !!stage?.querySelector('.icon[data-icon="error"]'), focus: document.activeElement?.classList.contains('loading-cancel'), dialog: document.querySelector('.zip-confirm-overlay') !== null, prepares: window.__prepareSignals.length }; })()`);
+  t.eq('failed check keeps the error card with the body error copy and no confirm dialog', [checkErrorShown, checkErrorState.message, checkErrorState.cancel, checkErrorState.scene, checkErrorState.icon, checkErrorState.focus, checkErrorState.dialog, checkErrorState.prepares], [true, '无法压缩这个文件夹，请稍后重试', '关闭', 'error', true, false, false, prepareBeforeCheckFailure]);
+  await sleep(320);
+  t.eq('preflight error-tone card stays until dismissed', await page.evaluate(`document.querySelector('.loading-overlay')?.dataset.tone === 'error'`), true);
+  await press(page, 'Escape');
+  t.eq('Escape dismisses the preflight error card through the layer stack', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2000), true);
+  await page.send('Fetch.disable');
+
+  // Preflight failure (2xx JSON without a skipped array): fallback copy.
+  await page.send('Fetch.enable', { patterns: [{ urlPattern: '*check=1*', requestStage: 'Request' }] });
+  page.cdp.on('Fetch.requestPaused', (params) => {
+    const body = Buffer.from(JSON.stringify({ ok: true })).toString('base64');
+    page.send('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 200, responseHeaders: [{ name: 'content-type', value: 'application/json; charset=utf-8' }], body }).catch(() => {});
+  });
+  await click(page, 'a[data-zip]');
+  const fallbackShown = await page.waitFor(`document.querySelector('.loading-overlay')?.dataset.tone === 'error' && document.querySelector('.loading-overlay .loading-message')?.textContent === '压缩失败，请稍后重试'`, 3000);
+  t.eq('check JSON without a skipped array falls back to 压缩失败，请稍后重试', fallbackShown, true);
+  await click(page, '.loading-cancel');
+  await page.waitFor(`document.querySelector('.loading-overlay') === null`, 2000);
+  await page.send('Fetch.disable');
+
+  // Prepare failure after a successful check: existing error card and copy.
   await page.send('Fetch.enable', { patterns: [{ urlPattern: '*prepare=1*', requestStage: 'Request' }] });
   page.cdp.on('Fetch.requestPaused', (params) => {
     const body = Buffer.from(JSON.stringify({ error: '压缩失败，请稍后重试' })).toString('base64');
     page.send('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 500, responseHeaders: [{ name: 'content-type', value: 'application/json; charset=utf-8' }], body }).catch(() => {});
   });
+  const checksBeforePrepareFailure = await page.evaluate(`window.__checkSignals.length`);
   await click(page, 'a[data-zip]');
   const errorShown = await page.waitFor(`document.querySelector('.loading-overlay')?.dataset.tone === 'error'`, 3000);
-  const errorState = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); const stage = o?.querySelector('.loading-stage'); return { message: o?.querySelector('.loading-message')?.textContent, cancel: o?.querySelector('.loading-cancel')?.textContent, scene: stage?.dataset.scene, icon: !!stage?.querySelector('.icon[data-icon="error"]'), animation: !!stage?.querySelector('.scene'), focus: document.activeElement?.classList.contains('loading-cancel') }; })()`);
-  t.eq('failed zip prepare keeps the same card in error tone with an error icon and 关闭 action without focusing it', [errorShown, errorState.message, errorState.cancel, errorState.scene, errorState.icon, errorState.animation, errorState.focus], [true, '压缩失败，请稍后重试', '关闭', 'error', true, false, false]);
+  const errorState = await page.evaluate(`(() => { const o = document.querySelector('.loading-overlay'); const stage = o?.querySelector('.loading-stage'); return { message: o?.querySelector('.loading-message')?.textContent, cancel: o?.querySelector('.loading-cancel')?.textContent, scene: stage?.dataset.scene, icon: !!stage?.querySelector('.icon[data-icon="error"]'), animation: !!stage?.querySelector('.scene'), focus: document.activeElement?.classList.contains('loading-cancel'), dialog: document.querySelector('.zip-confirm-overlay') !== null, checks: window.__checkSignals.length }; })()`);
+  t.eq('failed zip prepare keeps the same card in error tone with an error icon and 关闭 action without focusing it', [errorShown, errorState.message, errorState.cancel, errorState.scene, errorState.icon, errorState.animation, errorState.focus, errorState.dialog, errorState.checks], [true, '压缩失败，请稍后重试', '关闭', 'error', true, false, false, false, checksBeforePrepareFailure + 1]);
   await sleep(320);
   t.eq('error-tone card stays until dismissed', await page.evaluate(`document.querySelector('.loading-overlay')?.dataset.tone === 'error'`), true);
   await press(page, 'Escape');
@@ -533,11 +594,14 @@ async function folderZipNoTimeout(t, page, server) {
     };
   })()`);
   await click(page, 'a[data-zip]');
-  await page.mustWaitFor(`document.querySelector('.loading-overlay .loading-cancel') !== null`, 2500, 'zip overlay');
+  await page.mustWaitFor(`document.querySelector('.loading-overlay .loading-cancel') !== null`, 2500, 'zip check overlay');
   await sleep(350);
-  const state = await page.evaluate(`({ requests: window.__zipTimerRequests || [], message: document.querySelector('.loading-message')?.textContent || '', tone: document.querySelector('.loading-overlay')?.dataset.tone || '' })`);
-  t.eq('folder zip no longer schedules the removed 120000ms timeout', state.requests, []);
-  t.eq('pending folder zip stays cancellable in busy tone', [state.message, state.tone], ['正在压缩文件夹…', 'busy']);
+  const checking = await page.evaluate(`({ requests: window.__zipTimerRequests || [], message: document.querySelector('.loading-message')?.textContent || '', tone: document.querySelector('.loading-overlay')?.dataset.tone || '' })`);
+  t.eq('folder zip no longer schedules the removed 120000ms timeout', checking.requests, []);
+  t.eq('pending folder zip check stays cancellable in busy tone', [checking.message, checking.tone], ['正在检查文件夹…', 'busy']);
+  await page.mustWaitFor(`document.querySelector('.loading-overlay .loading-message')?.textContent === '正在压缩文件夹…'`, 4000, 'zip compress overlay');
+  const compressing = await page.evaluate(`({ requests: window.__zipTimerRequests || [], message: document.querySelector('.loading-message')?.textContent || '', tone: document.querySelector('.loading-overlay')?.dataset.tone || '', cancel: document.querySelector('.loading-cancel')?.textContent || '', timeoutCopy: document.body.textContent.includes('压缩超时，请重试') })`);
+  t.eq('pending folder zip compression still waits without a fixed timeout or timeout copy', [compressing.requests, compressing.message, compressing.tone, compressing.cancel, compressing.timeoutCopy], [[], '正在压缩文件夹…', 'busy', '取消', false]);
   await click(page, '.loading-cancel');
   t.eq('cancelling pending folder zip still removes the overlay', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
   await setNetworkLatency(page, 0);
@@ -592,6 +656,108 @@ async function legacyNavigationGuards(t, ctx) {
   });
 }
 
+// A check-phase cancel must reach the server, not only the browser: a folder
+// with 20k subdirectories (40k entries) keeps the server walk busy long enough to abort
+// mid-traversal and assert the --verbose cancellation log.
+async function createManyEntriesRoot(parent) {
+  const root = join(parent, 'check-cancel-root');
+  const big = join(root, 'big');
+  await mkdir(big, { recursive: true });
+  const pending = [];
+  for (let d = 0; d < 20000; d += 1) {
+    const dir = join(big, `d${String(d).padStart(5, '0')}`);
+    await mkdir(dir);
+    pending.push(writeFile(join(dir, 'f.txt'), 'x'));
+    if (pending.length >= 500) await Promise.all(pending.splice(0));
+  }
+  await Promise.all(pending);
+  return root;
+}
+
+async function waitForServerLog(server, from, needle, timeoutMs = 8000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (server.log().slice(from).includes(needle)) return true;
+    await sleep(20);
+  }
+  return false;
+}
+
+async function folderZipCheckCancel(t, ctx) {
+  const work = join(ctx.fixtureTempDir, 'folder-zip-check-cancel');
+  const root = await createManyEntriesRoot(work);
+  const tmpDir = join(work, 'tmp');
+  await mkdir(tmpDir, { recursive: true });
+  try {
+    await withServer(
+      { root, noSettings: true, extraArgs: ['--verbose'], env: { TMPDIR: tmpDir } },
+      async (server) => {
+        // Measure a full preflight first so the cancel lands while the server is still walking.
+        const started = performance.now();
+        const full = await fetch(`${server.url}/big/?download=zip&check=1`);
+        const fullJson = await full.json();
+        const fullMs = Math.round(performance.now() - started);
+        t.eq('UI-07 big folder preflight is slow enough to cancel mid-walk', [full.status, Array.isArray(fullJson.skipped), fullMs > 20], [200, true, true], `fullMs=${fullMs}`);
+        await ctx.withPage(async (page) => {
+          await page.goto(`${server.url}/`);
+          await page.waitFor(`window.__miradorIslands?.mounted.includes('dirzip')`, 4000);
+          await page.evaluate(`(() => {
+            window.__checkSignals = [];
+            window.__prepareSignals = [];
+            window.__tokenAnchors = [];
+            const real = window.fetch.bind(window);
+            window.fetch = (input, init = {}) => {
+              const url = typeof input === 'string' ? input : input?.url || '';
+              const record = (list) => {
+                const entry = { url, aborted: false };
+                init.signal?.addEventListener('abort', () => { entry.aborted = true; });
+                list.push(entry);
+              };
+              if (url.includes('check=1') && init.signal) record(window.__checkSignals);
+              if (url.includes('prepare=1') && init.signal) record(window.__prepareSignals);
+              return real(input, init);
+            };
+            const realClick = HTMLAnchorElement.prototype.click;
+            HTMLAnchorElement.prototype.click = function () {
+              if (String(this.href).includes('token=')) window.__tokenAnchors.push(this.href);
+              return realClick.apply(this, arguments);
+            };
+          })()`);
+          const logFrom = server.log().length;
+          const cancelDelay = Math.min(30, Math.max(4, Math.floor(fullMs / 6)));
+          const cancelStarted = performance.now();
+          const clicked = await page.evaluate(`(() => {
+            const link = document.querySelector('.dir-row[data-name="big"] a[data-zip]');
+            if (!link) return false;
+            link.click();
+            setTimeout(() => document.querySelector('.loading-cancel')?.click(), ${cancelDelay});
+            return true;
+          })()`);
+          t.eq('UI-07 the big folder zip action starts the check loading', clicked, true);
+          t.eq('UI-07 cancelling the check phase removes the loading overlay immediately', await page.waitFor(`document.querySelector('.loading-overlay') === null`, 3000), true);
+          const checkAborted = await waitUntil(page, `window.__checkSignals.length === 1 && window.__checkSignals[0].aborted === true`, { timeout: 2000 });
+          t.eq('UI-07 cancelling the check phase aborts the in-flight check request', checkAborted, true, JSON.stringify(await page.evaluate(`window.__checkSignals`)));
+          const cancelledLog = await waitForServerLog(server, logFrom, 'directory_zip_check: 请求已取消（客户端断开）');
+          t.eq('UI-07 cancelling the check phase stops the server-side preflight walk (verbose log)', cancelledLog, true, server.log().slice(logFrom));
+          // Ignoring the token would log near fullMs; an entry-boundary stop returns much sooner.
+          const cancelMs = Math.round(performance.now() - cancelStarted);
+          t.eq('UI-07 cancelling the check phase stops the walk before a full preflight completes', cancelledLog && cancelMs < Math.floor(fullMs * 0.75), true, `fullMs=${fullMs} cancelMs=${cancelMs} delay=${cancelDelay}`);
+          await sleep(350);
+          const afterCancel = await page.evaluate(`({ overlay: document.querySelector('.loading-overlay') !== null, dialog: document.querySelector('.zip-confirm-overlay') !== null, prepares: window.__prepareSignals.length, tokenAnchors: window.__tokenAnchors.length, errorTone: document.querySelector('.loading-overlay[data-tone="error"]') !== null })`);
+          t.eq('UI-07 cancelling the check phase sends no prepare request, token download, dialog or error', [afterCancel.overlay, afterCancel.dialog, afterCancel.prepares, afterCancel.tokenAnchors, afterCancel.errorTone], [false, false, 0, 0, false]);
+          const healthy = await fetch(`${server.url}/`);
+          await healthy.arrayBuffer().catch(() => {});
+          t.eq('UI-07 server stays healthy after the cancelled check walk', healthy.status, 200);
+          const leftovers = (await readdir(tmpDir).catch(() => [])).filter((name) => name.startsWith('mirador-zip-'));
+          t.eq('UI-07 cancelled check walk creates no temp zip archive', leftovers, []);
+        });
+      },
+    );
+  } finally {
+    await rm(work, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 export async function run(t, ctx) {
   await scenesContract(t);
   await withServer({ root: ctx.fixtureRoot }, async (server) => {
@@ -607,4 +773,5 @@ export async function run(t, ctx) {
     });
   });
   await legacyNavigationGuards(t, ctx);
+  await folderZipCheckCancel(t, ctx);
 }

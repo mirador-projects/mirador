@@ -16,6 +16,16 @@ import {
 } from "./media-hooks";
 import { DATA_ATTRS, DOM_SELECTORS } from "../contracts/dom";
 import type { MediaItem } from "../contracts/media-contract";
+import {
+  MediaNotice,
+  useMediaNotice,
+  type MediaNoticeKind,
+} from "./media/notice";
+
+function dialogSupportsModal(dialogRef: { current: HTMLDialogElement | null }): boolean {
+  const dialog = dialogRef.current;
+  return Boolean(dialog && typeof dialog.showModal === "function");
+}
 
 function MediaImageControls({
   percent,
@@ -206,6 +216,7 @@ function MediaToolbar({
 
 function MediaStage({
   item,
+  notice,
   scale,
   rotation,
   offset,
@@ -217,8 +228,10 @@ function MediaStage({
   onPointerUp,
   onDoubleClick,
   onLoad,
+  onMediaError,
 }: {
   item: MediaItem;
+  notice: MediaNoticeKind | null;
   scale: number;
   rotation: number;
   offset: { x: number; y: number };
@@ -230,10 +243,11 @@ function MediaStage({
   onPointerUp: () => void;
   onDoubleClick: () => void;
   onLoad: () => void;
+  onMediaError: (event: Event) => void;
 }) {
   return (
     <div
-      class={`media-stage media-kind-${item.kind}`}
+      class={`media-stage media-kind-${item.kind}${notice ? " has-notice" : ""}`}
       ref={stageRef}
       onWheel={onWheel}
       onPointerDown={onPointerDown}
@@ -251,6 +265,7 @@ function MediaStage({
           alt={item.name}
           draggable={false}
           onLoad={onLoad}
+          onError={onMediaError}
           style={{
             transform: `translate(-50%, -50%) translate(${offset.x}px, ${offset.y}px) scale(${scale}) rotate(${rotation}deg)`,
           }}
@@ -263,8 +278,9 @@ function MediaStage({
           playsinline
           preload="metadata"
           onLoadedMetadata={() => undefined}
+          onError={onMediaError}
         />
-      ) : (
+      ) : item.kind === "audio" ? (
         <div class="media-audio-card">
           <Icon name="audio" />
           <div class="media-audio-name">{item.name}</div>
@@ -273,9 +289,11 @@ function MediaStage({
             src={item.src}
             controls
             preload="metadata"
+            onError={onMediaError}
           />
         </div>
-      )}
+      ) : null}
+      {notice ? <MediaNotice notice={notice} /> : null}
     </div>
   );
 }
@@ -290,10 +308,7 @@ function MediaViewer() {
   const imageRef = useRef<HTMLImageElement>(null);
   const [webFull, setWebFull] = useState(false);
 
-  function canShowModal(): boolean {
-    const dialog = dialogRef.current;
-    return Boolean(dialog && typeof dialog.showModal === "function");
-  }
+  const canShowModal = (): boolean => dialogSupportsModal(dialogRef);
 
   const {
     scale,
@@ -319,6 +334,7 @@ function MediaViewer() {
     open,
     go,
   } = useMediaPlaylist(dialogRef, panelRef, canShowModal, reset);
+  const { notice, onMediaError } = useMediaNotice(item, stageRef);
   const close = useMediaClose({
     dialogRef,
     panelRef,
@@ -408,6 +424,7 @@ function MediaViewer() {
             />
             <MediaStage
               item={item}
+              notice={notice}
               scale={scale}
               rotation={rotation}
               offset={offset}
@@ -423,6 +440,7 @@ function MediaViewer() {
                 setOffset({ x: 0, y: 0 });
               }}
               onLoad={resetAuto}
+              onMediaError={onMediaError}
             />
           </div>
         </div>

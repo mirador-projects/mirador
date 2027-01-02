@@ -1,6 +1,6 @@
 // ARC-06: archive-entry previews, nav boundaries and folder packaging.
 import { withServer } from '../../support/harness.mjs';
-import { assertFolderZipServerCancel } from '../_server-cancel.mjs';
+import { assertFolderZipCheckServerCancel, assertFolderZipServerCancel } from '../_server-cancel.mjs';
 import {
   browserDownload,
   docRequest,
@@ -320,4 +320,6 @@ export async function arc06(t, ctx) {
   // A client cancel during prepare must also stop the server-side blocking zip
   // build and clean up its partial temp archive.
   await assertFolderZipServerCancel(t, ctx);
+  // The same applies to the preflight walk behind the confirmation dialog.
+  await assertFolderZipCheckServerCancel(t, ctx);
 }

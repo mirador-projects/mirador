@@ -290,3 +290,73 @@ async fn media_rows_mark_source_less_and_keep_download_action_only() {
         assert!(tag.contains(&format!("href=\"{source}\"")), "{file}: {tag}");
     }
 }
+
+#[tokio::test]
+async fn unsupported_media_rows_keep_the_playlist_protocol_and_download_only_actions() {
+    let fixture = gallery_fixture();
+    fixture.write_bytes("scan.tif", b"\0tif placeholder");
+    fixture.write_bytes("clip.avi", b"\0avi placeholder");
+    fixture.write_bytes("tone.wma", b"\0wma placeholder");
+    fixture.write("notes.txt", "notes\n");
+    let router = router(state(fixture.root()));
+    let html = page(&router, "/").await.text();
+    let rows = media_rows(&html);
+    // DOM order is the playlist order: unsupported rows sit among the
+    // supported media rows exactly where the directory sort places them.
+    let files: Vec<&str> = rows.iter().map(|row| row.file.as_str()).collect();
+    assert_eq!(
+        files,
+        vec![
+            "a-pixel.png",
+            "b-wide.png",
+            "c-clip.mp4",
+            "clip.avi",
+            "d-tone.wav",
+            "e-photo.jpg",
+            "scan.tif",
+            "tone.wma",
+        ]
+    );
+    let kinds: Vec<&str> = rows.iter().map(|row| row.kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        vec![
+            "image",
+            "image",
+            "video",
+            "unsupported",
+            "audio",
+            "image",
+            "unsupported",
+            "unsupported",
+        ]
+    );
+    let chunks = row_chunks(&html);
+    for (file, src, icon) in [
+        ("scan.tif", "/scan.tif", "image"),
+        ("clip.avi", "/clip.avi", "video"),
+        ("tone.wma", "/tone.wma", "audio"),
+    ] {
+        let row = row_for(&chunks, file).unwrap_or_else(|| panic!("missing row {file}"));
+        assert!(
+            row.contains(&format!("data-media-src=\"{src}\"")),
+            "{file}: {row}"
+        );
+        assert!(
+            row.contains(&format!("data-media-name=\"{file}\"")),
+            "{file}: {row}"
+        );
+        assert!(
+            row.contains(&format!("file-type-icon-{icon}")),
+            "{file}: icon unchanged"
+        );
+        assert!(!row.contains("?raw=1"), "{file}: no source entry");
+        assert!(row.contains("?download=1"), "{file}: download action");
+        assert_eq!(attr(row, "data-kind").as_deref(), Some("file"), "{file}");
+    }
+    // Non-media rows keep their ordinary markup.
+    for file in ["gallery.md", "notes.txt"] {
+        let row = row_for(&chunks, file).unwrap_or_else(|| panic!("missing row {file}"));
+        assert!(attr(row, "data-media").is_none(), "{file}: no data-media");
+    }
+}

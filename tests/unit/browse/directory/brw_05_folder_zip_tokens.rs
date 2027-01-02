@@ -626,3 +626,350 @@ async fn archive_virtual_folders_zip_and_bind_tokens_to_the_virtual_path() {
         assert!(listing.text().contains("data-file=\"a.md\""), "{uri}");
     }
 }
+
+type SkippedPair = (String, String);
+type SkippedPairList = Vec<SkippedPair>;
+
+fn skipped_pairs(reply: &Reply) -> SkippedPairList {
+    let json = reply.json();
+    let skipped = json["skipped"]
+        .as_array()
+        .unwrap_or_else(|| panic!("missing skipped array: {}", reply.text()));
+    skipped
+        .iter()
+        .map(|entry| {
+            (
+                entry["path"].as_str().expect("path").to_string(),
+                entry["reason"].as_str().expect("reason").to_string(),
+            )
+        })
+        .collect()
+}
+
+fn strings(pairs: &[(&str, &str)]) -> SkippedPairList {
+    pairs
+        .iter()
+        .map(|(path, reason)| ((*path).to_string(), (*reason).to_string()))
+        .collect()
+}
+
+/// Entries `build_dir_zip` skips in the shared fixture, relative to each folder.
+fn fixture_skips() -> (SkippedPairList, SkippedPairList) {
+    if cfg!(unix) {
+        (
+            strings(&[
+                ("link-dir", "链接文件"),
+                ("link-file", "链接文件"),
+                ("pipe.fifo", "特殊文件"),
+            ]),
+            strings(&[
+                ("docs/link-dir", "链接文件"),
+                ("docs/link-file", "链接文件"),
+                ("docs/pipe.fifo", "特殊文件"),
+            ]),
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    }
+}
+
+#[tokio::test]
+async fn check_lists_skipped_paths_reasons_and_sorts_them_relative_to_the_folder() {
+    let fixture = zip_fixture();
+    let app = router(app_state(fixture.root()));
+    let (docs_expected, root_expected) = fixture_skips();
+
+    // Folder-level check: paths are relative to docs/, have no top-level
+    // prefix, directory links have no trailing slash and no link is followed.
+    let docs = call(&app, Method::GET, "/docs/?download=zip&check=1").await;
+    assert_eq!(docs.status, StatusCode::OK);
+    assert_eq!(docs.content_type(), "application/json; charset=utf-8");
+    assert_eq!(docs.header("cache-control"), "no-store");
+    assert_eq!(docs.header("x-content-type-options"), "nosniff");
+    assert_eq!(skipped_pairs(&docs), docs_expected, "{}", docs.text());
+    let mut sorted = docs_expected.clone();
+    sorted.sort();
+    assert_eq!(
+        skipped_pairs(&docs),
+        sorted,
+        "skipped list must be sorted by path"
+    );
+    let docs_text = docs.text();
+    assert!(!docs_text.contains("docs/"), "{docs_text}");
+    assert!(!docs_text.contains("link-dir/"), "{docs_text}");
+    assert!(!docs_text.contains("b.md"), "{docs_text}");
+    assert!(
+        docs_text.contains("\"reason\":\"链接文件\"") || !cfg!(unix),
+        "{docs_text}"
+    );
+    assert!(
+        docs_text.contains("\"reason\":\"特殊文件\"") || !cfg!(unix),
+        "{docs_text}"
+    );
+    assert!(
+        !docs_text.contains(&fixture.root().display().to_string()),
+        "skipped list must not expose the host path: {docs_text}"
+    );
+
+    // Root-level check keeps the docs/ segment of the relative path.
+    let root = call(&app, Method::GET, "/?download=zip&check=1").await;
+    assert_eq!(root.status, StatusCode::OK);
+    assert_eq!(skipped_pairs(&root), root_expected, "{}", root.text());
+    assert!(
+        root.text().starts_with("{\"skipped\":[") || !cfg!(unix),
+        "{}",
+        root.text()
+    );
+}
+
+#[tokio::test]
+async fn check_returns_empty_array_for_clean_folders_and_ignores_zip_limits() {
+    let fixture = zip_fixture();
+    let app = router(app_state(fixture.root()));
+
+    // Clean folders (including an empty folder) report an empty array.
+    for uri in [
+        "/docs/sub/?download=zip&check=1",
+        "/void/?download=zip&check=1",
+    ] {
+        let clean = call(&app, Method::GET, uri).await;
+        assert_eq!(clean.status, StatusCode::OK, "{uri}");
+        assert_eq!(
+            clean.content_type(),
+            "application/json; charset=utf-8",
+            "{uri}"
+        );
+        assert_eq!(clean.text(), "{\"skipped\":[]}", "{uri}");
+    }
+
+    // Preflight never builds a zip, so the zip byte cap does not reject it.
+    let tight = router(with_limits(fixture.root(), limits_with(1)));
+    let (docs_expected, _) = fixture_skips();
+    let check = call(&tight, Method::GET, "/docs/?download=zip&check=1").await;
+    assert_eq!(check.status, StatusCode::OK);
+    assert_eq!(skipped_pairs(&check), docs_expected);
+    // The direct download and prepare paths still enforce the cap.
+    assert_eq!(
+        call(&tight, Method::GET, "/docs/?download=zip")
+            .await
+            .status,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    let prepared = call(&tight, Method::GET, "/docs/?download=zip&prepare=1").await;
+    assert_eq!(prepared.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(prepared.json()["error"], "文件夹过大，无法打包下载");
+}
+
+#[tokio::test]
+async fn check_wins_over_prepare_and_token_and_head_check_is_405() {
+    let fixture = zip_fixture();
+    let app = router(app_state(fixture.root()));
+    let (docs_expected, _) = fixture_skips();
+
+    // check > prepare: a check response never mints a token.
+    let both = call(&app, Method::GET, "/docs/?download=zip&check=1&prepare=1").await;
+    assert_eq!(both.status, StatusCode::OK);
+    assert_eq!(skipped_pairs(&both), docs_expected);
+    assert!(both.json().get("token").is_none(), "{}", both.text());
+    assert!(both.json().get("name").is_none(), "{}", both.text());
+
+    // check > token: the key presence (even check=0) triggers the preflight
+    // and a token passed alongside is ignored without being consumed.
+    let prepared = call(&app, Method::GET, "/docs/?download=zip&prepare=1").await;
+    let prepared_json = prepared.json();
+    assert_eq!(prepared_json["name"], "docs.zip");
+    assert!(prepared_json["token"].is_string());
+    assert!(
+        prepared_json.get("skipped").is_none(),
+        "prepare must keep {{token,name}}: {}",
+        prepared.text()
+    );
+    let token = prepared_json["token"].as_str().unwrap().to_string();
+    let with_token = call(
+        &app,
+        Method::GET,
+        &format!("/docs/?download=zip&check=0&token={token}"),
+    )
+    .await;
+    assert_eq!(with_token.status, StatusCode::OK);
+    assert_eq!(skipped_pairs(&with_token), docs_expected);
+    let download = call(
+        &app,
+        Method::GET,
+        &format!("/docs/?download=zip&token={token}"),
+    )
+    .await;
+    assert_eq!(
+        download.status,
+        StatusCode::OK,
+        "check must not consume the token"
+    );
+    assert!(download.body.starts_with(b"PK"));
+
+    // HEAD + check is 405 with an empty body, like HEAD + prepare, even when a
+    // prepare or token key is present; the token stays usable afterwards.
+    let prepared = call(&app, Method::GET, "/docs/?download=zip&prepare=1").await;
+    let token = prepared.json()["token"].as_str().unwrap().to_string();
+    for uri in [
+        "/docs/?download=zip&check=1".to_string(),
+        "/docs/?download=zip&check=1&prepare=1".to_string(),
+        format!("/docs/?download=zip&check=1&token={token}"),
+    ] {
+        let head = call(&app, Method::HEAD, &uri).await;
+        assert_eq!(head.status, StatusCode::METHOD_NOT_ALLOWED, "{uri}");
+        assert_eq!(head.content_type(), "text/plain; charset=utf-8", "{uri}");
+        assert_eq!(head.header("content-length"), "18", "{uri}");
+        assert!(head.body.is_empty(), "{uri}");
+    }
+    let after_head = call(
+        &app,
+        Method::GET,
+        &format!("/docs/?download=zip&token={token}"),
+    )
+    .await;
+    assert_eq!(after_head.status, StatusCode::OK);
+    assert!(after_head.body.starts_with(b"PK"));
+
+    // Direct download and direct HEAD keep their existing behaviour.
+    let direct_head = call(&app, Method::HEAD, "/docs/?download=zip").await;
+    assert_eq!(direct_head.status, StatusCode::OK);
+    assert_eq!(direct_head.content_type(), "application/zip");
+    assert!(direct_head.body.is_empty());
+}
+
+fn write_zip_with_links(
+    path: &std::path::Path,
+    dirs: &[&str],
+    files: &[(&str, &[u8])],
+    links: &[(&str, &str)],
+) {
+    let file = std::fs::File::create(path).expect("create zip");
+    let mut writer = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Stored)
+        .unix_permissions(0o644);
+    let dir_options = options.unix_permissions(0o755);
+    for dir in dirs {
+        writer.add_directory(*dir, dir_options).expect("zip dir");
+    }
+    for (name, data) in files {
+        writer.start_file(*name, options).expect("zip file");
+        std::io::Write::write_all(&mut writer, data).expect("zip write");
+    }
+    for (name, target) in links {
+        writer
+            .add_symlink(*name, *target, zip::write::SimpleFileOptions::default())
+            .expect("zip symlink");
+    }
+    writer.finish().expect("zip finish");
+}
+
+#[tokio::test]
+async fn check_lists_only_materialized_links_in_archive_virtual_folders() {
+    let fixture = Fixture::new("root");
+    // In-root links materialize in the extraction cache on Unix; the escaping
+    // link is rejected during extraction and never reaches the folder scan.
+    write_zip_with_links(
+        &fixture.path("bundle.zip"),
+        &["docs/", "docs/sub/"],
+        &[("docs/a.md", b"# A\n"), ("docs/sub/b.md", b"# B\n")],
+        &[
+            ("docs/link-file", "a.md"),
+            ("docs/link-dir", "sub"),
+            ("docs/escape-link", "../../outside-secret"),
+        ],
+    );
+    let app = router(app_state(fixture.root()));
+    let expected_docs = if cfg!(unix) {
+        strings(&[("link-dir", "链接文件"), ("link-file", "链接文件")])
+    } else {
+        Vec::new()
+    };
+    let expected_root = if cfg!(unix) {
+        strings(&[
+            ("docs/link-dir", "链接文件"),
+            ("docs/link-file", "链接文件"),
+        ])
+    } else {
+        Vec::new()
+    };
+
+    let docs = call(&app, Method::GET, "/bundle.zip/docs/?download=zip&check=1").await;
+    assert_eq!(docs.status, StatusCode::OK);
+    assert_eq!(docs.content_type(), "application/json; charset=utf-8");
+    assert_eq!(skipped_pairs(&docs), expected_docs, "{}", docs.text());
+    assert!(!docs.text().contains("bundle.zip"), "{}", docs.text());
+    assert!(!docs.text().contains("docs/"), "{}", docs.text());
+    assert!(!docs.text().contains("escape-link"), "{}", docs.text());
+
+    let root = call(&app, Method::GET, "/bundle.zip/?download=zip&check=1").await;
+    assert_eq!(root.status, StatusCode::OK);
+    assert_eq!(skipped_pairs(&root), expected_root, "{}", root.text());
+    assert!(!root.text().contains("bundle.zip/"), "{}", root.text());
+    assert!(!root.text().contains("escape-link"), "{}", root.text());
+
+    // A clean virtual folder reports no skipped entries on every platform.
+    let sub = call(
+        &app,
+        Method::GET,
+        "/bundle.zip/docs/sub/?download=zip&check=1",
+    )
+    .await;
+    assert_eq!(sub.status, StatusCode::OK);
+    assert_eq!(sub.text(), "{\"skipped\":[]}");
+
+    // HEAD + check on a virtual folder is 405 as well.
+    let head = call(&app, Method::HEAD, "/bundle.zip/docs/?download=zip&check=1").await;
+    assert_eq!(head.status, StatusCode::METHOD_NOT_ALLOWED);
+    assert!(head.body.is_empty());
+
+    // The direct virtual folder zip still skips the same materialized links.
+    let zip = call(&app, Method::GET, "/bundle.zip/docs/?download=zip").await;
+    assert_eq!(zip.status, StatusCode::OK);
+    let names = zip_names(&zip.body);
+    assert!(names.iter().any(|name| name == "docs/a.md"), "{names:?}");
+    for absent in ["docs/link-file", "docs/link-dir", "docs/escape-link"] {
+        assert!(
+            !names.iter().any(|name| name == absent),
+            "unexpected {absent}: {names:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn check_returns_500_json_on_traversal_error_without_leaking_paths() {
+    use std::os::unix::fs::PermissionsExt;
+    // Root bypasses directory permissions; the non-Unix branch cannot create
+    // this read failure portably, so only non-root Unix exercises it here.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let fixture = zip_fixture();
+    let locked = fixture.mkdir("docs/locked");
+    fixture.write("docs/locked/inside.md", "# hidden\n");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let app = router(app_state(fixture.root()));
+    let reply = call(&app, Method::GET, "/docs/?download=zip&check=1").await;
+    let _ = std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
+    assert_eq!(reply.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(reply.content_type(), "application/json; charset=utf-8");
+    assert_eq!(reply.header("cache-control"), "no-store");
+    let json = reply.json();
+    assert_eq!(json["error"], "无法压缩这个文件夹，请稍后重试");
+    assert!(json.get("skipped").is_none(), "{}", reply.text());
+    assert!(
+        !reply.text().contains(&locked.display().to_string()),
+        "traversal error must not expose the host path: {}",
+        reply.text()
+    );
+    // The error is not disguised as a skipped entry; a later retry still works.
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let retry = call(&app, Method::GET, "/docs/?download=zip&check=1").await;
+    assert_eq!(retry.status, StatusCode::OK);
+    assert!(
+        !skipped_pairs(&retry)
+            .iter()
+            .any(|(path, _)| path == "locked")
+    );
+}
