@@ -31,13 +31,13 @@ jobs:
             exit 0
           fi
           merge_base="$(git merge-base "$base" "$head" 2>/dev/null || echo "$base")"
-          changed="$(git diff --name-only "$merge_base" "$head")"
+          changed="$(git -c core.quotepath=false diff --name-only "$merge_base" "$head")"
           echo "changed files:"
           printf '%s\n' "$changed"
-          # Only docs/ and root-level Markdown are documentation-only; tests,
-          # fixtures and workflow files must still run CI.
-          code="$(printf '%s\n' "$changed" | grep -vE '^(docs/|[^/]+\.md$)' | grep -v '^$' || true)"
-          if [ -z "$code" ]; then
+          # Documentation-only = any Markdown file, docs/, or fixture data under
+          # tests/fixtures/; code, tests, scripts, workflow and config files must
+          # still run the full CI.
+          if printf '%s\n' "$changed" | bash scripts/ci-docs-only.sh; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
           else
             echo "docs_only=false" >> "$GITHUB_OUTPUT"
