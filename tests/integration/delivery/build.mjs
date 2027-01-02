@@ -127,6 +127,37 @@ export const features = [
       t.includes('CI tests Windows', ci, 'windows-latest');
       t.includes('CI has baseline job', ci, 'baseline (chromium 111/109/105)');
       t.includes('CI has audit job', ci, 'dependency audit');
+      const classify = (files) => run('bash', ['scripts/ci-docs-only.sh'], { input: files.join('\n') + '\n' });
+      const docsOnlyCases = [
+        ['AGENTS.md'],
+        ['docs/README.md', 'AGENTS.md'],
+        ['tools/graph/README.md'],
+        ['tests/fixtures/delivery/build/DLV-02/README.md'],
+        ['tests/fixtures/markdown/render/MD-04/root/index.md'],
+        ['tests/fixtures/archives/browse/ARC-01/root/notes.txt'],
+        ['docs/diagram.svg'],
+        ['.github/pull_request_template.md'],
+      ];
+      for (const files of docsOnlyCases) {
+        const result = classify(files);
+        t.eq(`docs-only classifier accepts ${files.join(', ')}`, result.status, 0, `${result.stderr || ''}${result.stdout || ''}`.slice(-400));
+      }
+      const fullCiCases = [
+        ['src/main.rs'],
+        ['tests/unit/delivery/build.rs'],
+        ['scripts/ci-docs-only.sh'],
+        ['.github/workflows/ci.yml'],
+        ['Cargo.toml'],
+        ['AGENTS.md', 'src/main.rs'],
+        ['docs/README.md', 'tests/run-feature.mjs'],
+      ];
+      for (const files of fullCiCases) {
+        const result = classify(files);
+        t.eq(`full CI classifier rejects ${files.join(', ')}`, result.status, 1);
+      }
+      const emptyChanged = classify([]);
+      t.eq('empty changed list keeps full CI', emptyChanged.status, 1);
+      t.includes('CI uses the shared docs-only classifier', ci, 'scripts/ci-docs-only.sh');
       const release = await readFile(join(REPO, '.github/workflows/release.yml'), 'utf8');
       for (const target of ['aarch64-apple-darwin', 'x86_64-unknown-linux-musl', 'aarch64-unknown-linux-musl', 'x86_64-pc-windows-msvc']) {
         t.includes(`release builds ${target}`, release, target);

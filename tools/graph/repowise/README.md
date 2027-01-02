@@ -24,6 +24,7 @@ repowise hook install                           # --no-editor-setup 会跳过 ho
   1. 不写本机绝对路径：优先 `$HOME/.local/bin/repowise`，其次 `command -v repowise`。
   2. `post-merge` 的 Mirador 清理逻辑已函数化，避免提前 `exit 0` 跳过末尾的 Repowise 更新块。
 - 提交、合并/拉取、rebase 后 hooks 尝试后台自动更新（仅本地存在 `.repowise/state.json` 且 repowise 可执行时生效；GitHub 合并/拉取后可能未触发，按 `repowise status`/`doctor` 检查并手动 `repowise update`）；未提交改动期间 `doc-drift --check` 直接读工作树，其余查询若提示索引过期，按需运行 `repowise update`。
+- Repowise 会索引文档：`AGENTS.md`、`docs/`、`tools/graph/` 等 Markdown 以可检索的**文档 section** 进入索引（`file_page` 只给代码且并非所有代码文件都生成 file page，Markdown 不是 file page）。**已知覆盖缺口**：目录名属于 `build`/`coverage`/`dist`/`target` 且无手写源码的目录会被 Repowise 视为输出目录剪枝；当前 `docs/features/delivery/build/` 下的 DLV-01/02/03 规范未入索引（2027-01-02 实测 `docs/features` 94/97、全部文档 109/112 入索引，`repowise status` 的 `Stale pages 0` 不覆盖该缺口，`repowise context` 对未入索引文件显示 `live_file_without_index_record`）。文档改动仍需要更新索引；每次需求完成后的索引更新范围、时机（全量测试后、PR 合并前；无 PR 的本地任务验收前）与 stale 处理见 [`AGENTS.md`](../../../AGENTS.md)「图谱索引更新」；是否处理该目录命名或上游限制另行向用户汇报决定。**注意**：`Stale pages 0` 以 HEAD 为基准，不代表未提交文档改动已同步；未提交时运行增量 `repowise update --working-tree` 并核对 `wiki_pages` 中文档 section 的新文案已刷新（2027-01-02 实测仅跑 `--full` 可能只重建页面而不刷新 document section）。
 
 ## DSH 接入（直连，不需要本地插件或配置包）
 

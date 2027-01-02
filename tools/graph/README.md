@@ -11,6 +11,8 @@
 
 ## 在开发流程中的位置
 
+动手改文件前按 [`AGENTS.md`](../../AGENTS.md)「分支先行」从最新 `main` 新建分支。
+
 ```text
 主流程（AGENTS.md）                          图谱工具在这里（可选辅助）
 1 需求分析              ── 可用 overview / context / risk + source + css-map 找关联与影响面
@@ -22,6 +24,7 @@
 按需：全量验收、发布与 GitHub ── 按需触发；图谱不参与发布动作
 ```
 
+**图谱索引更新（每次完成需求后）**：在 PR 合并到主分支之前（无 PR 的本地任务在验收前）按 AGENTS.md「图谱索引更新」判断并更新涉及的索引——Repowise（`.repowise/`，索引代码（代码图/符号索引，部分 file page）与文档 section；有 stale pages 时 `repowise update --full`；已知覆盖缺口见 [`repowise/README.md`](repowise/README.md)）与 arch-index（`.arch-index/`，仅功能映射/规范/夹具布局/模块导出等映射输入变化时 `node tools/graph/arch-index/build.mjs`）；生成物不入库。
 图谱自身还有维护回路：本地索引重建、健康规则/排除项、映射自检。
 
 ## 组件地图
@@ -40,7 +43,7 @@
 ## 使用建议
 
 - **改前**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价）看全局、复用与影响面；涉及界面查 `node tools/graph/arch-index/css-map.mjs` + `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 找关联四件套；读规范/夹具/测试后写架构 brief。
-- **改后**：hooks 已更新（或 `repowise update`）→ MCP `get_change_risk` / `get_risk(changed_files)`（CLI `risk --full --format json` 只是变更排序载荷，不等价）→ `node tests/check-doc-drift.mjs` 必须通过（只查可解析的 path/link/anchor/command 引用，不查符号与散文真伪）→ `query.mjs source` 找四件套/测试 → 更新规范/文档或说明不涉及 → 跑受影响的测试。
+- **改后**：hooks 已更新（或 `repowise update`）→ MCP `get_change_risk` / `get_risk(changed_files)`（CLI `risk --full --format json` 只是变更排序载荷，不等价）→ `node tests/check-doc-drift.mjs` 必须通过（只查可解析的 path/link/anchor/command 引用，不查符号与散文真伪）→ `query.mjs source` 找四件套/测试 → 更新规范/文档或说明不涉及 → 跑受影响的测试。每次需求完成后的索引更新范围与时机见 AGENTS.md「图谱索引更新」。
 - **两条查法**：
   1. 健康分固定 `scope: "production"`（CLI `repowise health --scope production`）；`get_health` 默认是 `all`，非法 scope 会静默回退到 `all` 并返回 `ignored_arguments`，不能靠默认值或拼错 scope。并跳过十几行薄门面文件（`web/src/islands/export.ts`、`src/http/settings_ui/mod.rs`、`src/http/settings_ui/global/mod.rs`、`src/http/media_files.rs`、`tests/support/harness.mjs`）：它们是转发/再导出/薄封装，churn 与健康分被行数放大。
   2. `query.mjs source <path>` 查不到时，先用 `get_context` 看 callers 找上一层调用它的入口文件/入口集成测试，再对入口反查四件套。例如 `web/src/islands/source-highlight.ts` → `web/src/islands/source.ts` → `node tools/graph/arch-index/query.mjs source web/src/islands/source.ts`。
@@ -68,7 +71,7 @@ repowise update
 node tools/graph/arch-index/build.mjs
 ```
 
-- **索引刷新耗时（本机实测）**：`repowise update --index-only --defer-docs --working-tree` 约 **76 秒**（734 个文件变更；12,682 节点 / 36,592 边；索引约 188MB），只刷新代码图/死代码/文档漂移并保留文档页 stale；`repowise update --full` 约 5–6 分钟（刷新 165 页，含 health 阶段）。`node tools/graph/arch-index/build.mjs` 约 **0.14 秒**（97 功能、485 产物映射、1351 条提及）。日常增量可在提交后由 hooks 自动更新，或手动 `repowise update`（约 9–45 秒）。
+- **索引刷新耗时（本机实测）**：`repowise update --index-only --defer-docs --working-tree` 约 **76 秒**（734 个文件变更；12,682 节点 / 36,592 边；索引约 188MB），只刷新代码图/死代码/文档漂移并保留文档页 stale；`repowise update --full` 约 5–6 分钟（刷新 165 页，含 health 阶段）。`node tools/graph/arch-index/build.mjs` 约 **0.14 秒**（97 功能、485 产物映射、1359 条提及）。日常增量可在提交后由 hooks 自动更新，或手动 `repowise update`（约 9–45 秒）。
 - Repowise MCP：在 DSH **Plugins → 连接器 → 添加 MCP 服务器** 按 [`repowise/README.md`](repowise/README.md) 填写，或参考 [`mcp-server-repowise.example.yml`](repowise/mcp-server-repowise.example.yml)。MCP 工具在新会话生效。
 - 索引重建前若 `.repowise/.commit_health.lock` 残留且 pid 已退出，先删锁再重建。
 - 换机只需要 Repowise（可选）+ arch-index 脚本，无需安装任何本地 DSH 插件。

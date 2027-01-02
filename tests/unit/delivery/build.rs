@@ -194,13 +194,17 @@ mod dlv_02_toolchain_and_ci {
     }
 
     #[test]
-    fn ci_docs_only_filter_recognizes_docs_and_root_markdown_only() {
+    fn ci_docs_only_filter_uses_shared_classifier_for_docs_and_fixtures() {
         let ci = text(".github/workflows/ci.yml");
-        assert!(ci.contains("grep -vE '^(docs/|[^/]+\\.md$)'"));
+        assert!(ci.contains("bash scripts/ci-docs-only.sh"));
+        assert!(ci.contains("git -c core.quotepath=false diff --name-only"));
         assert!(ci.contains("docs_only=true"));
         assert!(ci.contains("if [ \"$DOCS_ONLY\" = \"true\" ]"));
         assert!(ci.contains("if: needs.changes.outputs.docs_only != 'true'"));
         assert!(ci.contains("if: needs.changes.outputs.docs_only == 'true'"));
+        let script = text("scripts/ci-docs-only.sh");
+        assert!(script.contains("docs/*|tests/fixtures/*|*.md"));
+        assert!(script.contains("*) exit 1"));
     }
 
     #[test]

@@ -72,6 +72,8 @@ node tools/graph/arch-index/query.mjs source tests/integration/source/view.mjs  
 
 生成物：`.arch-index/features.json`（完整索引与警告）、`.arch-index/features.jsonl`（每行一个功能点，适合 `rg`）、`.arch-index/ARCHITECTURE_INDEX.md`（短入口）。每次 `build.mjs` 覆盖并需被 gitignore。
 
+每次完成需求后的图谱索引更新口径见 [`AGENTS.md`](../../../AGENTS.md)「图谱索引更新」：本索引只在上表映射输入变化时重建；普通文档/代码改动不涉及本索引（Repowise 会索引文档 section，需按该节更新；其覆盖缺口见 [`repowise/README.md`](../repowise/README.md)）。
+
 ### 功能映射边界
 
 - 规范正文提及只做路径正则，属于提示性线索：代码中未写进规范的依赖、动态注册、宏展开都看不到，不保证完备。
