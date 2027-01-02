@@ -12,12 +12,18 @@
 ## 运行
 
 ```bash
+# 先构建 release 二进制：run-feature 优先使用 target/release/mirador，不先构建会测到旧二进制
+cargo build --release --locked
+
 # 单个功能 / 小类 / 大类 / 全部
 node tests/run-feature.mjs RUN-10
 node tests/run-feature.mjs runtime/ops
 node tests/run-feature.mjs runtime
 node tests/run-feature.mjs
 node tests/run-feature.mjs --list
+
+# 一条命令：静态门禁 + 局部单测 + release 构建 + 功能集成（<ID> 可换功能点/小类/大类；不带 --build 时只使用已有的 target/release/mirador）
+bash scripts/dev-fast.sh <ID> --build
 
 # 只跑某个功能大类的 Rust 测试
 cargo test --test unit_runtime --locked --features test-support
@@ -35,6 +41,8 @@ node tests/check-source-contracts.mjs
 # 架构门禁（分层/依赖/环/共享词汇；零违规）
 node tests/check-architecture.mjs
 ```
+
+改完代码后跑集成测试前先执行 `cargo build --release --locked`：`node tests/run-feature.mjs` 与 [tests/support/runtime-contract.mjs](support/runtime-contract.mjs) 都优先使用 `target/release/mirador`（其次 `target/debug/mirador`），二进制已存在时不会重新构建，直接运行会静默测到旧二进制。`bash scripts/dev-fast.sh <ID> --build` 会先做 release 构建再跑局部验证；不带 `--build` 时只检查 `target/release/mirador` 是否存在。
 
 Rust 单测/契约测试、clippy 与 msrv check 统一带 `--features test-support`；生产 `cargo build --release --locked` 不带该 feature。
 
