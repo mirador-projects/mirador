@@ -1,6 +1,6 @@
 # Repowise（代码图/影响面/文档漂移）
 
-本仓库用 Repowise 作为**开发辅助工具**：代码图、符号/调用、历史、影响面、风险、死代码与文档引用漂移（替代 CocoIndex / SCIP / preflight）。它**不是架构门禁或验收依据**，也不替代功能四件套、测试、源码契约与确定性门禁；架构是否合格由 `tests/check-architecture.mjs`、严格静态门禁与测试回答。字面检索继续用 `rg`，CSS/HTML 使用表与功能反查在 [`tools/graph/arch-index/README.md`](../arch-index/README.md)。写前查图的强制门禁已取消，按需使用。
+本仓库用 Repowise 作为**开发辅助工具**：代码图、符号/调用、历史、影响面、风险、死代码与文档引用漂移。它**不是架构门禁或验收依据**，也不替代功能四件套、测试、源码契约与确定性门禁；架构是否合格由 `tests/check-architecture.mjs`、严格静态门禁与测试回答。字面检索继续用 `rg`，CSS/HTML 使用表与功能反查在 [`tools/graph/arch-index/README.md`](../arch-index/README.md)。图谱工具按需使用。
 
 ## 安装与初始化（本机）
 
@@ -24,7 +24,7 @@ repowise hook install                           # --no-editor-setup 会跳过 ho
   1. 不写本机绝对路径：优先 `$HOME/.local/bin/repowise`，其次 `command -v repowise`。
   2. `post-merge` 的 Mirador 清理逻辑已函数化，避免提前 `exit 0` 跳过末尾的 Repowise 更新块。
 - 提交、合并/拉取、rebase 后 hooks 尝试后台自动更新（仅本地存在 `.repowise/state.json` 且 repowise 可执行时生效；GitHub 合并/拉取后可能未触发，按 `repowise status`/`doctor` 检查并手动 `repowise update`）；未提交改动期间 `doc-drift --check` 直接读工作树，其余查询若提示索引过期，按需运行 `repowise update`。
-- Repowise 会索引文档：`AGENTS.md`、`docs/`、`tools/graph/` 等 Markdown 以可检索的**文档 section** 进入索引（`file_page` 只给代码且并非所有代码文件都生成 file page，Markdown 不是 file page）。**已知覆盖缺口**：目录名属于 `build`/`coverage`/`dist`/`target` 且无手写源码的目录会被 Repowise 视为输出目录剪枝；当前 `docs/features/delivery/build/` 下的 DLV-01/02/03 规范未入索引（2027-01-02 实测 `docs/features` 94/97、全部文档 109/112 入索引，`repowise status` 的 `Stale pages 0` 不覆盖该缺口，`repowise context` 对未入索引文件显示 `live_file_without_index_record`）。文档改动仍需要更新索引；每次需求完成后的索引更新范围、时机（全量测试后、PR 合并前；无 PR 的本地任务在提交前后）与 stale 处理见 [`AGENTS.md`](../../../AGENTS.md)「图谱索引更新」；是否处理该目录命名或上游限制另行向用户汇报决定。**注意**：`Stale pages 0` 以 HEAD 为基准，不代表未提交文档改动已同步；未提交时运行增量 `repowise update --working-tree` 并核对 `wiki_pages` 中文档 section 的新文案已刷新（2027-01-02 实测仅跑 `--full` 可能只重建页面而不刷新 document section）。
+- Repowise 会索引文档：`AGENTS.md`、`docs/`、`tools/graph/` 等 Markdown 以可检索的**文档 section** 进入索引（`file_page` 只给代码且并非所有代码文件都生成 file page，Markdown 不是 file page）。**已知覆盖缺口**：目录名属于 `build`/`coverage`/`dist`/`target` 且无手写源码的目录会被 Repowise 视为输出目录剪枝；当前 `docs/features/delivery/build/` 下的 DLV-01/02/03 规范未入索引（2027-01-02 实测 `docs/features` 94/97、全部文档 109/112 入索引，`repowise status` 的 `Stale pages 0` 不覆盖该缺口，`repowise context` 对未入索引文件显示 `live_file_without_index_record`）。文档改动仍需要更新索引；每次需求完成后的索引更新范围、时机（全量测试通过后；文档修改在文档检查通过后、提交/合并前；无 PR 的本地任务在提交前后）与 stale 处理见 [tools/graph/README.md](../README.md)「图谱索引更新」；是否处理该目录命名或上游限制另行向用户汇报决定。**注意**：`Stale pages 0` 以 HEAD 为基准，不代表未提交文档改动已同步；未提交时运行增量 `repowise update --working-tree` 并核对 `wiki_pages` 中文档 section 的新文案已刷新（2027-01-02 实测仅跑 `--full` 可能只重建页面而不刷新 document section）。
 
 ## DSH 接入（直连，不需要本地插件或配置包）
 
@@ -37,8 +37,7 @@ repowise hook install                           # --no-editor-setup 会跳过 ho
 - 环境变量：`REPOWISE_TELEMETRY_DISABLED=1`、`REPOWISE_OFFLINE=1`（可选；关闭遥测/联网）
 - 工作目录留空；保存时确认“运行本地命令”，可用页面上的“测试连接”确认（当前返回 10 个工具）。profile 行模板见本目录 [`mcp-server-repowise.example.yml`](mcp-server-repowise.example.yml)（占位路径，不含本机绝对路径）
 
-`--tools standard` 才有 `get_overview`/`get_risk`/`get_health`/`get_change_risk`/`get_dead_code`；`get_context`/`get_risk` 是最常用的定位与影响面工具。MCP 工具在**新会话**中生效；刚切换后当前会话没有 `mcp__repowise__*` 时重开新会话即可。
-- **MCP 工具没出现时**：先看连接器页面“测试连接”是否成功、以及 Host 是否有常驻 `repowise mcp` 子进程（如 `pgrep -fl 'repowise mcp'`）。测试连接成功但无常驻子进程，说明活实例已退出或重连预算耗尽（旧插件移除、索引更新/超时等都可能触发）。在连接器页关闭再启用 `repowise`（或 `plugin_manager` 对 `include:mcp-server-repowise` 先 `set_plugin enabled:false` 再 `true`）重建该行；子进程恢复后新会话即拿到工具。
+`--tools standard` 才有 `get_overview`/`get_risk`/`get_health`/`get_change_risk`/`get_dead_code`；`get_context`/`get_risk` 是最常用的定位与影响面工具。MCP 工具在**新会话**中生效；刚切换后当前会话没有 `mcp__repowise__*` 时重开新会话即可。连接器、健康规则、索引滞后等排障见 [docs/graph/troubleshooting.md](../../../docs/graph/troubleshooting.md)。
 
 ## 日常用法（AI）
 

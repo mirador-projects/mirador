@@ -152,7 +152,7 @@ integration: tests/integration/runtime/ops.mjs
 - `npm --prefix web run typecheck`、`cargo fmt --check`、`cargo clippy --all-targets --locked --features test-support -- -D warnings`
 - `tests/check-doc-links.mjs`（跳过本地 `.logs` 台账与 `format-tools` 子模块，与 CI 干净检出计数一致）、`tests/check-doc-drift.mjs`（调用 Repowise `doc-drift --check`，只检查可解析的路径/链接/锚点/命令漂移且置信度 ≥0.70；不查反引号符号名与散文真伪；需本机或 CI 安装固定版本 Repowise，Linux `test` 与 `docs` job 运行，示例/历史引用用忽略标记）、`tests/check-css-baseline.mjs`、`tests/check-js-baseline.mjs`
 - `tests/check-doc-consistency.mjs`（全局入口文档的计数/版本/契约示例/命令引用/遗留措辞；事实来自 feature-map、`web/src/contracts/*.json` 与实际脚本/文件；不依赖 Repowise；已接入 `run-all.sh`、`scripts/dev-fast.sh` 与 CI 的 `test`/`docs` job）
-- 图谱工具自检：`node tools/graph/arch-index/selftest.mjs`（功能映射 + 18 个 authored CSS 表）；已接入 `run-all.sh` 与 CI。Repowise 与 arch-index 是开发辅助工具（代码定位、影响面、风险、文档引用漂移、功能/CSS 映射），不是架构门禁或验收依据；架构合格由 `tests/check-architecture.mjs`、严格静态门禁与测试判定；写前查图的强制门禁已取消。
+- 图谱工具自检：`node tools/graph/arch-index/selftest.mjs`（功能映射 + 18 个 authored CSS 表）；已接入 `run-all.sh` 与 CI。Repowise 与 arch-index 是开发辅助工具（代码定位、影响面、风险、文档引用漂移、功能/CSS 映射），不是架构门禁或验收依据；架构合格由 `tests/check-architecture.mjs`、严格静态门禁与测试判定。
 - `tests/check-architecture.mjs`（确定性架构门禁：Rust 五层分层与模块树/兄弟环/glob/重导出/状态访问、TS 分层/严格零环/构建入口可达/CSS 所有权、共享契约词汇；零违规、无基线/无例外/无警告放行；已接入 `run-all.sh`、`scripts/dev-fast.sh` 与 CI `test` job）
 - `tests/check-code-standards.mjs`（生产/测试文件与生产函数超限直接失败；无基线、无更新/增长开关）
 - `tests/check-feature-map.mjs`（功能、规范、夹具、单元、集成追踪；并校验分支矩阵 4 列结构、自动化列受控词表与 `单元`/`集成`/`浏览器`/`跨层契约脚本` 的可验证映射）
