@@ -2,7 +2,7 @@
 
 本目录归档**开发辅助工具**，用于代码定位、影响面、风险、死代码、文档引用漂移与功能/CSS 映射。它们**不是架构门禁或验收依据**：架构是否合格由 [`tests/check-architecture.mjs`](../../tests/check-architecture.mjs) 的 18 条规则、严格静态门禁（CSS 级联/声明所有权、源码契约、代码规模、文档一致性）与行为测试（Rust 单测 + 97 个功能集成）回答；Repowise 的健康分/概览与映射结果不进入验收结论。写前查图的强制门禁已取消，工具按需使用，索引不可用时用 `rg`、功能映射与阅读代码替代。
 
-- **改前（建议）**：查图谱定位代码/规范/测试、复用与影响面，写架构 brief。
+- **方案确认前（只读）**：查图谱定位代码/规范/测试、复用与影响面，在方案中写清架构 brief。
 - **开发中**：字面检索用 `rg`；功能/CSS 用 `arch-index`；Repowise 可选。
 - **改后（建议）**：用图谱复核风险与文档漂移；确定性门禁与测试照常运行。
 - **提交后**：Repowise hooks 自动增量更新索引。
@@ -11,15 +11,15 @@
 
 ## 在开发流程中的位置
 
-动手改文件前按 [`AGENTS.md`](../../AGENTS.md)「分支先行」从最新 `main` 新建分支。
+方案确认后，动手改文件前按 [`AGENTS.md`](../../AGENTS.md)「分支先行」从最新 `main` 新建分支；方案未确认前只做只读分析。
 
 ```text
 主流程（AGENTS.md）                          图谱工具在这里（可选辅助）
-1 需求分析              ── 可用 overview / context / risk + source + css-map 找关联与影响面
-2 方案确认（含界面/文案审核） ── 可写架构 brief（影响面、复用、需要同步的文档）
-3 开发与局部验证        ── rg + 功能/CSS 映射 + Repowise；改后 get_change_risk / doc-drift / 四件套反查
+1 需求分析（只读）        ── 可用 overview / context / risk + source + css-map 找关联与影响面
+2 方案确认（给方案并等用户确认；含界面/文案审核；用户明确授权直接实施/同一方案续做除外） ── 写清架构 brief（影响面、复用、需要同步的文档/明确不做）
+3 开发与局部验证（方案确认后）── rg + 功能/CSS 映射 + Repowise；改后 get_change_risk / doc-drift / 四件套反查
 4 收尾审计              ── 按「代码与文档规范（审计基准）」核对；用图谱辅助复核影响面与文档漂移；审计结论写入提交信息与验收说明（见 AGENTS.md）
-5 提交（开发阶段可随时）── commit 后 hooks 尝试自动更新图谱（若索引滞后可手动复核）
+5 提交（方案确认后可本地提交）── commit 后 hooks 尝试自动更新图谱（若索引滞后可手动复核）
 6 验收准备              ── 按「验收准备」准备测试夹具与用户验收步骤；可用图谱反查受影响功能点、规范与夹具
 验收 → 测试 → PR 前全量审计 → 提 PR → 发布前全量审计 → 发布阶段 ── 等用户验收 → 全量测试 → 最高级别 PR 前审计 → 按用户要求 push/提 PR → 发布前审计 → 按需发布；图谱不参与审计结论与发布动作
 ```
@@ -42,7 +42,7 @@
 
 ## 使用建议
 
-- **改前**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价）看全局、复用与影响面；涉及界面查 `node tools/graph/arch-index/css-map.mjs` + `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 找关联四件套；读规范/夹具/测试后写架构 brief。
+- **方案确认前**：`get_overview` → `search_codebase`/`get_context`/`get_risk`（或 CLI 等价）看全局、复用与影响面；涉及界面查 `node tools/graph/arch-index/css-map.mjs` + `rg`；用 `node tools/graph/arch-index/query.mjs source <path>` 找关联四件套；读规范/夹具/测试后，在方案中写清架构 brief。
 - **改后**：hooks 已更新（或 `repowise update`）→ MCP `get_change_risk` / `get_risk(changed_files)`（CLI `risk --full --format json` 只是变更排序载荷，不等价）→ `node tests/check-doc-drift.mjs` 必须通过（只查可解析的 path/link/anchor/command 引用，不查符号与散文真伪）→ `query.mjs source` 找四件套/测试 → 更新规范/文档或说明不涉及 → 跑受影响的测试。每次需求完成后的索引更新范围与时机见 AGENTS.md「图谱索引更新」。
 - **两条查法**：
   1. 健康分固定 `scope: "production"`（CLI `repowise health --scope production`）；`get_health` 默认是 `all`，非法 scope 会静默回退到 `all` 并返回 `ignored_arguments`，不能靠默认值或拼错 scope。并跳过十几行薄门面文件（`web/src/islands/export.ts`、`src/http/settings_ui/mod.rs`、`src/http/settings_ui/global/mod.rs`、`src/http/media_files.rs`、`tests/support/harness.mjs`）：它们是转发/再导出/薄封装，churn 与健康分被行数放大。
