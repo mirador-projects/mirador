@@ -7,8 +7,6 @@
 
 精确字面检索继续用本机 `rg`。工具**不依赖外部服务、网络、语义 embedding、符号索引、cargo 或第三方 npm 包**；生成物在 `.arch-index/`（`.gitignore` 已忽略 `/.arch-index/`，不入库）。
 
-> 历史已退役并删除：CocoIndex（`ccc` 语义召回）、SCIP/rust-analyzer/scip-typescript 符号图与 refs/rdeps/symbol/health、CBM 安装、preflight/health/setup 脚本。旧 `.cocoindex_code/` 目录可手动清理。
-
 ## 文件
 
 | 文件 | 作用 |
@@ -16,7 +14,7 @@
 | `build.mjs` | 重建 `.arch-index/{features.json,features.jsonl,ARCHITECTURE_INDEX.md}` |
 | `query.mjs` | 查询功能映射：`feature` / `source`（`impact` 别名）/ `fixture` / `artifact` / `stats` / `refresh` |
 | `css-map.mjs` | 类选择器与 `--*` 变量的定义/使用查询：`files` / `search` / `usages` |
-| `selftest.mjs` | 快速自检（重建 + 目标查询 + CSS 示例 + 退役项检查；已接入 `tests/run-all.sh` 与 CI，仍不替代正式门禁） |
+| `selftest.mjs` | 快速自检（重建 + 目标查询 + CSS 示例；已接入 `tests/run-all.sh` 与 CI，仍不替代正式门禁） |
 | `README.md` | 本说明 |
 
 前置：Node.js 22+、本机 `rg`（ripgrep；`css-map.mjs` 在 `rg` 缺失时回退到 JS 字面扫描，`files`/`usages`/`search` 的输出都会明确提示已回退；`usages` 的 JSON 输出 `matcher` 为 `fallback`）。
@@ -72,7 +70,7 @@ node tools/graph/arch-index/query.mjs source tests/integration/source/view.mjs  
 
 生成物：`.arch-index/features.json`（完整索引与警告）、`.arch-index/features.jsonl`（每行一个功能点，适合 `rg`）、`.arch-index/ARCHITECTURE_INDEX.md`（短入口）。每次 `build.mjs` 覆盖并需被 gitignore。
 
-每次完成需求后的图谱索引更新口径见 [`AGENTS.md`](../../../AGENTS.md)「图谱索引更新」：本索引只在上表映射输入变化时重建；普通文档/代码改动不涉及本索引（Repowise 会索引文档 section，需按该节更新；其覆盖缺口见 [`repowise/README.md`](../repowise/README.md)）。
+每次完成需求后的图谱索引更新口径见 [tools/graph/README.md](../README.md)「图谱索引更新」：本索引只在上表映射输入变化时重建；普通文档/代码改动不涉及本索引（Repowise 会索引文档 section，需按该节更新；其覆盖缺口见 [`repowise/README.md`](../repowise/README.md)）。
 
 ### 功能映射边界
 
@@ -134,9 +132,9 @@ rg -n "字面量" src -g '*.rs'
 rg -l "类名" web/src src -g '!*.css'
 ```
 
-`rg` 未安装时用 `grep -rn`。不再有强制预检或 `.logs/workflow-usage.log` 记录。
+`rg` 未安装时用 `grep -rn`。
 
-## 给 AGENTS.md 的简短命令清单
+## 常用命令
 
 ```bash
 node tools/graph/arch-index/build.mjs                      # 重建功能映射（taxonomy/规范/夹具/集成变化后）
@@ -147,11 +145,9 @@ rg -n "<字面量>" src web/src tests docs              # 精确字面检索
 node tools/graph/arch-index/selftest.mjs                   # 快速自检
 ```
 
-不再有 `preflight.mjs`、`setup.sh`、`health.mjs`、`ccc`、SCIP、CBM；索引流程不再强制预检或写 `.logs/workflow-usage.log`。
-
 ## 与仓库规则的关系
 
 - 遵循 `AGENTS.md`：功能变化仍更新四件套并运行相应门禁；本工具不替代 `node tests/check-feature-map.mjs`、`tests/run-all.sh`、源码契约与 CSS/JS 基线检查。
 - 健康分与风险用 Repowise：`get_health` 固定 `scope: "production"`（CLI `repowise health --scope production`）并跳过薄门面文件，见 [`tools/graph/repowise/README.md`](../repowise/README.md)。
 - 工具只做本地只读查询与 `.arch-index/` 生成，不改产品代码、规范或测试。
-- `.arch-index/` 由 `.gitignore` 的 `/.arch-index/` 忽略；旧 `/.cocoindex_code/` 条目已随退役移除。
+- `.arch-index/` 由 `.gitignore` 的 `/.arch-index/` 忽略。

@@ -104,8 +104,10 @@
 - 运行期页面零外部请求；Web 资产全部编译/嵌入。
 - 旧配置不兼容：顶层 `root` 启动失败并提示改为 `[roots]` 表，不提供自动迁移脚本。
 
-## 测试与文档
+## 相关文档
 
-- 功能台账：[`docs/features/README.md`](features/README.md)（由 `tests/check-feature-map.mjs --write` 生成）；功能树：[`tests/feature-taxonomy.json`](../tests/feature-taxonomy.json)。
-- 每个功能点：`docs/features/<category>/<subcategory>/<ID>.md`、`tests/fixtures/<category>/<subcategory>/<ID>/`、`tests/unit_<category>.rs` → `tests/unit/<category>/<subcategory>.rs`、`tests/integration/<category>/<subcategory>.mjs`。
-- 门禁：`tests/run-all.sh`、CI（`.github/workflows/ci.yml`）与 `scripts/dev-fast.sh` 运行类型检查、Rust fmt/clippy/测试、功能追踪、文档一致性、源码契约、架构规则、harness 自检、arch-index 自检、文档链接与引用漂移、CSS 基线（级联顺序/声明所有权/死 token/死规则）与 JS 基线、代码规模、依赖审计、release 构建与功能集成。测试组织、夹具规则与协议边界见 [`tests/README.md`](../tests/README.md)；代码图谱工具用法见 [`tools/graph/README.md`](../tools/graph/README.md)；验收与压测说明见 [`docs/testing/README.md`](testing/README.md)。
+- 功能台账与功能点四份产物：[`docs/features/README.md`](features/README.md)、[`tests/README.md`](../tests/README.md)。
+- 测试、验收与压测：[`docs/testing/README.md`](testing/README.md)。
+- 代码/文档规范与审计：[`docs/audit/README.md`](audit/README.md)；发版与发布前审计：[`docs/release/README.md`](release/README.md)。
+- 图谱工具与排障：[`tools/graph/README.md`](../tools/graph/README.md)、[`docs/graph/troubleshooting.md`](graph/troubleshooting.md)。
+- 主流程与人工确认：[`AGENTS.md`](../AGENTS.md)。
