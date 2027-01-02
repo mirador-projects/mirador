@@ -1,4 +1,4 @@
-// SRC-01: source page entry, page head, actions and line anchors.
+// SRC-01: source page entry, page head, actions and line numbers.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fetchText, withServer } from '../../support/harness.mjs';
@@ -23,7 +23,7 @@ export async function runSrc01(t, ctx) {
   const pageHtmlBytes = await readFile(join(root, 'page.html'));
   const notesMdBytes = await readFile(join(root, 'notes.md'));
 
-  // ---------- main origin: static markup, line anchors, language labels ----------
+  // ---------- main origin: static markup, line numbers, language labels ----------
   await withServer({ root, noSettings: true, env: { PATH: '' } }, async (server) => {
     const { status, headers, text: html } = await fetchText(`${server.url}/demo.rs`);
     t.eq('SRC-01 demo.rs status', status, 200);
@@ -37,9 +37,11 @@ export async function runSrc01(t, ctx) {
     t.eq('SRC-01 source islands mount filetools/source/minimap without doc, directory or media islands', normalSourceIslands(html), true);
     t.excludes('SRC-01 no TOC rail on source pages', html, 'toc-rail');
     t.excludes('SRC-01 no export actions on source pages', html, 'export-png');
-    t.eq('SRC-01 gutter marks every physical line', (html.match(/<a id="L/g) || []).length, demoLines);
-    t.includes('SRC-01 L1 anchor exact', html, '<a id="L1" href="#L1">1</a>');
-    t.includes('SRC-01 last line anchor exact', html, `<a id="L${demoLines}" href="#L${demoLines}">${demoLines}</a>`);
+    t.eq('SRC-01 gutter marks every physical line', (html.match(/<span id="L/g) || []).length, demoLines);
+    t.includes('SRC-01 L1 line number exact', html, '<span id="L1">1</span>');
+    t.includes('SRC-01 last line number exact', html, `<span id="L${demoLines}">${demoLines}</span>`);
+    t.excludes('SRC-01 gutter line numbers are not links', html, '<a id="L');
+    t.excludes('SRC-01 page has no line-number links', html, 'href="#L');
     t.includes('SRC-01 code language class', codeOf(html), '<code class="language-rust">');
     t.includes('SRC-01 code is escaped, not highlighted', codeOf(html), 'println!(&quot;{}&quot;, add(1, 2));');
     t.excludes('SRC-01 server emits no hljs markup', html, 'class="hljs"');

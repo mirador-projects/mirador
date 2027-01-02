@@ -108,12 +108,12 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
     assert!(big.contains("1200 行）"));
     assert_eq!(meta_labels(&big)[3], "1200 行");
     // 500 lines x 8 digits plus two newlines per chunk boundary; the server
-    // never emits line anchors in chunked mode.
+    // never emits line positioning points in chunked mode.
     assert!(
-        !big.contains("<a id=\"L"),
-        "chunked server markup must not carry line anchors"
+        !big.contains("<span id=\"L"),
+        "chunked server markup must not carry line positioning points"
     );
-    assert!(!big.contains("href=\"#L"));
+    assert!(!big.contains("<a id=\"L") && !big.contains("href=\"#L"));
     assert!(big.contains("class=\"source-wrap source-chunked\""));
 
     // Chunked source keeps the language class from the file extension.
@@ -130,7 +130,7 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
 
     // Exactly 500 lines + trailing newline: physical line count is 500 (no
     // phantom trailing empty line), so the chunk threshold (>500 lines) is not
-    // reached and the page stays un-chunked with 500 anchors.
+    // reached and the page stays un-chunked with 500 line numbers.
     let exact500 = std::fs::read_to_string(root.join("exact500.txt")).unwrap();
     assert_eq!(exact500.lines().count(), 500);
     let (_, _, exact) = page(&app, "/exact500.txt").await;
@@ -140,10 +140,10 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
     );
     assert!(!exact.contains("data-source-lines="));
     assert_eq!(meta_labels(&exact)[3], "500 行");
-    assert_eq!(count_occurrences(&exact, "<a id=\"L"), 500);
+    assert_eq!(count_occurrences(&exact, "<span id=\"L"), 500);
     assert_eq!(
-        count_occurrences(&exact, "<a id=\"L"),
-        exact.matches("<a id=\"L").count()
+        count_occurrences(&exact, "<span id=\"L"),
+        exact.matches("<span id=\"L").count()
     );
 
     // 499 lines + trailing newline, 500 lines without trailing newline, a large
@@ -163,8 +163,8 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
         assert!(!html.contains("source-chunk"), "{name}");
         assert!(!html.contains("文件较大"), "{name}");
         assert!(
-            html.contains("<a id=\"L1\" href=\"#L1\">1</a>"),
-            "{name} keeps anchors"
+            html.contains("<span id=\"L1\">1</span>"),
+            "{name} keeps line numbers"
         );
         assert_eq!(
             meta_labels(&html)[3],
@@ -172,7 +172,7 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
             "{name}"
         );
         assert_eq!(
-            count_occurrences(&html, "<a id=\"L"),
+            count_occurrences(&html, "<span id=\"L"),
             expected_lines,
             "{name}"
         );
@@ -185,7 +185,7 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
         !at_limit.contains("source-chunked"),
         "256 KiB exactly is not chunked"
     );
-    assert!(at_limit.contains("<a id=\"L1\" href=\"#L1\">1</a>"));
+    assert!(at_limit.contains("<span id=\"L1\">1</span>"));
     assert_eq!(meta_labels(&at_limit)[3], "512 行");
 
     let (_, _, over_limit) = page(&app, "/exact256k-plus.txt").await;
@@ -195,7 +195,7 @@ async fn chunking_threshold_matrix_and_off_by_one_boundaries() {
         [(1, 500), (501, 12)]
     );
     assert!(over_limit.contains("data-source-lines=\"512\""));
-    assert!(!over_limit.contains("<a id=\"L"));
+    assert!(!over_limit.contains("<span id=\"L") && !over_limit.contains("<a id=\"L"));
 }
 
 #[tokio::test]

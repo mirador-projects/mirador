@@ -458,11 +458,11 @@ esac`,
           // views) still targets the original line after reload.
           await clickFormat(page);
           t.eq('demo.rs formats again for the reload check', await waitFormatted(page), true);
-          await page.evaluate(`document.querySelector('.source-format-view .gutter a#L3').click()`);
-          t.eq('formatted demo.rs L3 selects the formatted view', await page.waitFor(`location.hash === '#L3' && document.querySelector('.source-format-view .gutter a.target')?.id === 'L3' && document.querySelectorAll('.source-format-view .source-target-line').length === 1`, 4000), true);
+          await page.evaluate(`location.hash = '#L3'`);
+          t.eq('setting #L3 targets the formatted demo.rs view', await page.waitFor(`location.hash === '#L3' && document.querySelector('.source-format-view .gutter span.target')?.id === 'L3' && document.querySelectorAll('.source-format-view .source-target-line').length === 1`, 4000), true);
           await page.evaluate(`window.__formatReloadMarker = 'kept'`);
           await page.reload();
-          t.eq('demo.rs reload returns to the original view and keeps the original L3 target', await page.waitFor(`typeof window.__formatReloadMarker === 'undefined' && document.body.dataset.sourceFormatted === undefined && document.querySelector('.source-format-view') === null && location.hash === '#L3' && document.querySelector('.source-wrap:not([hidden]) .gutter a.target')?.id === 'L3' && document.querySelectorAll('.source-wrap:not([hidden]) .source-target-line').length === 1`, 6000), true);
+          t.eq('demo.rs reload returns to the original view and keeps the original L3 target', await page.waitFor(`typeof window.__formatReloadMarker === 'undefined' && document.body.dataset.sourceFormatted === undefined && document.querySelector('.source-format-view') === null && location.hash === '#L3' && document.querySelector('.source-wrap:not([hidden]) .gutter span.target')?.id === 'L3' && document.querySelectorAll('.source-wrap:not([hidden]) .source-target-line').length === 1`, 6000), true);
 
           // Slow formatter: delayed overlay, busy button, no duplicate request.
           await page.goto(`${server.url}/slow.rs`);

@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
-import { withServer } from '../../support/harness.mjs';
+import { sleep, withServer } from '../../support/harness.mjs';
 import {
   clickFormat,
   formatFetchLog,
@@ -241,19 +241,19 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
             rows: chunks.slice(0, 3).map((chunk) => chunk.dataset.rows),
             lastStart: chunks[chunks.length - 1]?.dataset.start,
             lastRows: chunks[chunks.length - 1]?.dataset.rows,
-            firstGutterAnchors: chunks[0].querySelectorAll('.gutter a[id^="L"]').length,
+            firstGutterAnchors: chunks[0].querySelectorAll('.gutter span[id^="L"]').length,
             firstAnchor: (() => {
-              const anchor = chunks[0].querySelector('.gutter a[id]');
+              const anchor = chunks[0].querySelector('.gutter span[id]');
               return anchor ? [anchor.id, anchor.textContent, anchor.getAttribute('href')] : null;
             })(),
             firstChunkLastAnchor: (() => {
-              const list = chunks[0].querySelectorAll('.gutter a[id]');
+              const list = chunks[0].querySelectorAll('.gutter span[id]');
               const anchor = list[list.length - 1];
               return anchor ? [anchor.id, anchor.textContent] : null;
             })(),
-            firstAnchorGlobal: view.querySelector('.gutter a[id]')?.id || '',
+            firstAnchorGlobal: view.querySelector('.gutter span[id]')?.id || '',
             lastAnchorGlobal: (() => {
-              const list = view.querySelectorAll('.gutter a[id]');
+              const list = view.querySelectorAll('.gutter span[id]');
               const anchor = list[list.length - 1];
               return anchor ? [anchor.id, anchor.textContent] : null;
             })(),
@@ -261,7 +261,7 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
             fullText,
             chars: fullText.length,
             lines: fullText.split('\\n').length,
-            anchors: view.querySelectorAll('.gutter a[id^="L"]').length,
+            anchors: view.querySelectorAll('.gutter span[id^="L"]').length,
             sourceFormatted: document.body.dataset.sourceFormatted || '',
             originalHidden: original?.hidden === true,
             originalChunks: original?.querySelectorAll('.source-chunk').length ?? -1,
@@ -285,8 +285,8 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
             String(formattedLines.length - (expectedChunks - 1) * LARGE_RESULT_CHUNK_LINES),
           ],
         );
-        t.eq('first formatted chunk gutter anchors 500 line numbers', [largeInfo.firstGutterAnchors, largeInfo.firstAnchor, largeInfo.firstChunkLastAnchor], [500, ['L1', '1', '#L1'], ['L500', '500']]);
-        t.eq('formatted view pre-generates an anchor for every formatted line', [largeInfo.anchors, largeInfo.firstAnchorGlobal, largeInfo.lastAnchorGlobal], [formattedLines.length, 'L1', [`L${formattedLines.length}`, String(formattedLines.length)]]);
+        t.eq('first formatted chunk gutter line numbers 500 rows', [largeInfo.firstGutterAnchors, largeInfo.firstAnchor, largeInfo.firstChunkLastAnchor], [500, ['L1', '1', null], ['L500', '500']]);
+        t.eq('formatted view pre-generates a line-number position for every formatted line', [largeInfo.anchors, largeInfo.firstAnchorGlobal, largeInfo.lastAnchorGlobal], [formattedLines.length, 'L1', [`L${formattedLines.length}`, String(formattedLines.length)]]);
         t.eq('formatted chunk gutters are marked ready', largeInfo.gutterReady, true);
         t.eq('real formatted DOM exceeds 256 KiB and 5000 lines', [largeInfo.chars > LARGE_RESULT_MIN_CHARS, largeInfo.lines > LARGE_RESULT_MIN_LINES], [true, true]);
         t.eq('real formatted DOM matches the /_format rustfmt result completely', largeInfo.fullText, formattedBody);
@@ -331,56 +331,50 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
         );
         t.eq('large formatted view refreshes the minimap', await page.waitFor(`(document.querySelector('.minimap canvas')?.toDataURL() || '') !== ${JSON.stringify(beforeMini)}`, 5000), true);
 
-        // Large formatted view resolves #L hashes through its pre-built anchors.
+        // Large formatted view resolves #L hashes through its pre-built line positions.
         await page.evaluate("location.hash = '#L2700'");
-        t.eq('large formatted view resolves a #L hash to its target anchor', await page.waitFor("document.querySelector('.source-format-view .gutter a.target')?.id === 'L2700'", 4000), true);
+        t.eq('large formatted view resolves a #L hash to its target anchor', await page.waitFor("document.querySelector('.source-format-view .gutter span.target')?.id === 'L2700'", 4000), true);
         t.eq('large formatted view draws the target line overlay', await page.waitFor("document.querySelector('.source-format-view .source-target-line') !== null", 4000), true);
         const targetInfo = await page.evaluate(`(() => ({
           hash: window.location.hash,
-          target: document.querySelector('.source-format-view .gutter a.target')?.id || '',
+          target: document.querySelector('.source-format-view .gutter span.target')?.id || '',
           overlayChunk: document.querySelector('.source-format-view .source-target-line')?.closest('.source-chunk')?.dataset.start || '',
-          originalTargets: document.querySelectorAll('.source-wrap:not(.source-format-view) .gutter a.target').length,
+          originalTargets: document.querySelectorAll('.source-wrap:not(.source-format-view) .gutter span.target').length,
         }))()`);
         t.eq('large formatted target lands in the 2700 chunk', [targetInfo.hash, targetInfo.target, targetInfo.overlayChunk, targetInfo.originalTargets], ['#L2700', 'L2700', '2501', 0]);
 
-        // Clicking the current formatted line number again clears the persistent
-        // target; the formatted view is not left and scroll/history stay put.
-        // Native hash navigation scrolls the target into view first; the
-        // product's rAF then centers it. Wait for the settled centered state
-        // (and aligned overlay) before computing the click point, otherwise a
-        // click issued in between hits a neighbouring line after the re-center.
-        await page.mustWaitFor(`(() => { const a = document.querySelector('.source-format-view .gutter a#L2700'); const c = document.querySelector('.content-card'); if (!a || !c) return false; const r = a.getBoundingClientRect(); const box = c.getBoundingClientRect(); const o = document.querySelector('.source-format-view .source-target-line')?.getBoundingClientRect(); return r.top >= box.top && r.bottom <= box.bottom && Math.abs((r.top + r.height / 2) - (box.top + box.height / 2)) <= 90 && !!o && Math.abs(o.top - r.top) <= 1; })()`, 4000, 'large formatted L2700 centered');
-        await page.evaluate(`window.__largeToggleMarker = 'kept'`);
-        const largeToggleBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length }; })()`);
-        await realClick(page, '.source-format-view .gutter a#L2700');
-        t.eq('large formatted line number toggles off hash, target, overlay and :target', await page.waitFor(`location.hash === '' && document.querySelectorAll('.source-format-view .gutter a.target, .source-format-view .gutter a.target-start, .source-format-view .source-target-line, .source-format-view .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
-        const largeToggleAfter = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); const view = document.querySelector('.source-format-view'); return { hash: location.hash, path: location.pathname, scrollTop: Math.round(card.scrollTop), historyLength: history.length, marker: window.__largeToggleMarker || '', focus: document.activeElement?.id || document.activeElement?.tagName || '', formatted: document.body.dataset.sourceFormatted || '', originalHidden: document.querySelector('.source-wrap:not(.source-format-view)')?.hidden === true, viewPresent: view !== null, target: view?.querySelector('.gutter a.target')?.id || '', overlay: view?.querySelectorAll('.source-target-line').length ?? -1, chunks: document.querySelectorAll('.source-format-view .source-chunk').length, anchors: document.querySelectorAll('.source-format-view .gutter a[id^="L"]').length }; })()`);
-        t.eq('large formatted toggle keeps scroll, history, focus, formatted mode, hidden original and no-reload marker', {
-          hash: largeToggleAfter.hash,
-          path: largeToggleAfter.path,
-          scroll: largeToggleAfter.scrollTop === largeToggleBefore.scrollTop,
-          history: largeToggleAfter.historyLength === largeToggleBefore.historyLength,
-          focus: largeToggleAfter.focus,
-          formatted: largeToggleAfter.formatted,
-          originalHidden: largeToggleAfter.originalHidden,
-          viewPresent: largeToggleAfter.viewPresent,
-          target: largeToggleAfter.target,
-          overlay: largeToggleAfter.overlay,
-          marker: largeToggleAfter.marker,
-        }, { hash: '', path: '/large.rs', scroll: true, history: true, focus: 'L2700', formatted: '1', originalHidden: true, viewPresent: true, target: '', overlay: 0, marker: 'kept' });
-        t.eq('large formatted toggle leaves the view in place with its chunks and anchors', [largeToggleAfter.chunks === expectedChunks, largeToggleAfter.anchors], [true, formattedLines.length]);
-        await page.evaluate("location.hash = '#L2700'");
-        await page.waitFor("document.querySelector('.source-format-view .gutter a.target')?.id === 'L2700'", 4000);
-
+        const largeShape = await page.evaluate(`(() => { const n = document.querySelector('.source-format-view .gutter span#L2700'); const focused = (() => { n?.focus({ preventScroll: true }); return document.activeElement === n; })(); return { tag: n?.tagName || '', href: n?.getAttribute('href'), tabIndex: n?.tabIndex ?? null, links: document.querySelectorAll('.source-format-view .gutter a').length, focused }; })()`);
+        t.eq('large formatted line numbers are plain unfocusable spans', largeShape, { tag: 'SPAN', href: null, tabIndex: -1, links: 0, focused: false });
+        // Clicking the current formatted line number is a no-op: the persistent
+        // target, overlay, scroll, history and formatted view stay put.
+        await page.mustWaitFor(`(() => { const a = document.querySelector('.source-format-view .gutter span#L2700'); const c = document.querySelector('.content-card'); if (!a || !c) return false; const r = a.getBoundingClientRect(); const box = c.getBoundingClientRect(); const o = document.querySelector('.source-format-view .source-target-line')?.getBoundingClientRect(); return r.top >= box.top && r.bottom <= box.bottom && Math.abs((r.top + r.height / 2) - (box.top + box.height / 2)) <= 90 && !!o && Math.abs(o.top - r.top) <= 1; })()`, 4000, 'large formatted L2700 centered');
+        const largeClickBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length }; })()`);
+        await realClick(page, '.source-format-view .gutter span#L2700');
+        await sleep(150);
+        const largeClickAfter = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); const view = document.querySelector('.source-format-view'); return { hash: location.hash, path: location.pathname, scrollTop: Math.round(card.scrollTop), historyLength: history.length, formatted: document.body.dataset.sourceFormatted || '', originalHidden: document.querySelector('.source-wrap:not(.source-format-view)')?.hidden === true, viewPresent: view !== null, target: view?.querySelector('.gutter span.target')?.id || '', overlay: view?.querySelectorAll('.source-target-line').length ?? -1, chunks: document.querySelectorAll('.source-format-view .source-chunk').length, numbers: document.querySelectorAll('.source-format-view .gutter span[id^="L"]').length, links: view?.querySelectorAll('.gutter a').length ?? -1, focusedLine: document.activeElement?.id || '' }; })()`);
+        t.eq('large formatted line number click is a no-op keeping hash, target, overlay, scroll, history and formatted mode', {
+          hash: largeClickAfter.hash,
+          path: largeClickAfter.path,
+          scroll: largeClickAfter.scrollTop === largeClickBefore.scrollTop,
+          history: largeClickAfter.historyLength === largeClickBefore.historyLength,
+          formatted: largeClickAfter.formatted,
+          originalHidden: largeClickAfter.originalHidden,
+          viewPresent: largeClickAfter.viewPresent,
+          target: largeClickAfter.target,
+          overlay: largeClickAfter.overlay,
+          focusedLine: largeClickAfter.focusedLine,
+          links: largeClickAfter.links,
+        }, { hash: '#L2700', path: '/large.rs', scroll: true, history: true, formatted: '1', originalHidden: true, viewPresent: true, target: 'L2700', overlay: 1, focusedLine: '', links: 0 });
+        t.eq('large formatted line-number click leaves the view in place with its chunks and line numbers', [largeClickAfter.chunks === expectedChunks, largeClickAfter.numbers], [true, formattedLines.length]);
         // One-shot search range targets on the large formatted view: the range hash is
         // stripped, band + match land in the target chunk and clear after 2.4s.
         await page.evaluate("location.hash = '#L2700C1-2'");
         t.eq('large formatted view resolves a range hash once, strips it and paints band + match', await page.waitFor("location.hash === '' && document.querySelectorAll('.source-format-view .source-target-line').length === 1 && document.querySelectorAll('.source-format-view .source-target-match').length === 1", 4000), true);
-        const rangeInfo = await page.evaluate(`(() => ({ hash: location.hash, bands: document.querySelectorAll('.source-format-view .source-target-line').length, matches: document.querySelectorAll('.source-format-view .source-target-match').length, gutterTargets: document.querySelectorAll('.source-format-view .gutter a.target').length, overlayChunk: document.querySelector('.source-format-view .source-target-line')?.closest('.source-chunk')?.dataset.start || '' }))()`);
+        const rangeInfo = await page.evaluate(`(() => ({ hash: location.hash, bands: document.querySelectorAll('.source-format-view .source-target-line').length, matches: document.querySelectorAll('.source-format-view .source-target-match').length, gutterTargets: document.querySelectorAll('.source-format-view .gutter span.target').length, overlayChunk: document.querySelector('.source-format-view .source-target-line')?.closest('.source-chunk')?.dataset.start || '' }))()`);
         t.eq('large formatted range target lands in the 2700 chunk without a plain gutter target', [rangeInfo.hash, rangeInfo.bands, rangeInfo.matches, rangeInfo.gutterTargets, rangeInfo.overlayChunk], ['', 1, 1, 0, '2501']);
         t.eq('large formatted range highlight auto-clears after 2.4s', await page.waitFor("document.querySelectorAll('.source-format-view .source-target-line, .source-format-view .source-target-match').length === 0", 4000), true);
         await page.evaluate("location.hash = '#L2700'");
-        await page.waitFor("document.querySelector('.source-format-view .gutter a.target')?.id === 'L2700'", 4000);
+        await page.waitFor("document.querySelector('.source-format-view .gutter span.target')?.id === 'L2700'", 4000);
 
         await clickFormat(page);
         t.eq(
@@ -400,7 +394,7 @@ export async function runLargeFormatScenario(t, ctx, { bin, configDir }) {
             label: button?.querySelector('span:not(.icon)')?.textContent || '',
             pressed: button?.getAttribute('aria-pressed') || '',
             events: window.__formatEvents,
-            target: original.querySelector('.gutter a.target')?.id || '',
+            target: original.querySelector('.gutter span.target')?.id || '',
             overlay: !!original.querySelector('.source-target-line'),
           };
         })()`);

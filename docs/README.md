@@ -12,7 +12,7 @@
 | [`graph/troubleshooting.md`](graph/troubleshooting.md) | 图谱排障 |
 | [`../tools/graph/README.md`](../tools/graph/README.md) | 代码图谱工具：Repowise 与轻量功能映射/CSS 表的用法、初始化与索引更新 |
 | [`../tests/README.md`](../tests/README.md) | 功能测试目录约定、集成脚本/夹具/单元测试规则、工程门禁 |
-| [`research/2027-01-02-feedback-prototypes/index.html`](research/2027-01-02-feedback-prototypes/index.html) | 2027-01-02 反馈批次已验收原型（不参与产品运行与测试） |
+| [`research/2027-01-02-feedback-prototypes/index.html`](research/2027-01-02-feedback-prototypes/index.html) | 2027-01-02 反馈批次已验收原型（打包预检、媒体提示与 Markdown 行定位参考；源码页行号反选原型已随功能移除；不参与产品运行与测试） |
 | [`../README.md`](../README.md) | 产品说明、安装运行、设置页与运行单元、交叉编译 |
 | [`../AGENTS.md`](../AGENTS.md) | 主流程（方案确认、分支与提交、开发与验收、测试/PR/发布、界面审核、人工确认）与文档入口 |
 

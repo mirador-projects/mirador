@@ -53,11 +53,10 @@ export function buildLargeFormattedView(
     const gutterFragment = document.createDocumentFragment();
     for (let i = 0; i < chunk.length; i += 1) {
       const line = start + i + 1;
-      const anchor = document.createElement("a");
-      anchor.id = `L${line}`;
-      anchor.href = `#L${line}`;
-      anchor.textContent = String(line);
-      gutterFragment.appendChild(anchor);
+      const marker = document.createElement("span");
+      marker.id = `L${line}`;
+      marker.textContent = String(line);
+      gutterFragment.appendChild(marker);
     }
     gutter.appendChild(gutterFragment);
     section.setAttribute(DATA_ATTRS.gutterReady, "1");
@@ -79,7 +78,7 @@ export function buildLargeFormattedView(
     chunkMargin,
     maxHighlightChars,
   );
-  // The large formatted view owns line anchors for every formatted line; the
+  // The large formatted view owns line-number positions for every formatted line; the
   // shared chunked-line target resolves #L / #L..C.. hashes and scrolls to it.
   const cleanupTarget = mountChunkedLineTarget(view);
   const cleanup = (): void => {
@@ -116,11 +115,10 @@ export function buildFormattedView(
   const fragment = document.createDocumentFragment();
   for (let i = 0; i < lines.length; i += 1) {
     const line = i + 1;
-    const anchor = document.createElement("a");
-    anchor.id = `L${line}`;
-    anchor.href = `#L${line}`;
-    anchor.textContent = String(line);
-    fragment.appendChild(anchor);
+    const marker = document.createElement("span");
+    marker.id = `L${line}`;
+    marker.textContent = String(line);
+    fragment.appendChild(marker);
   }
   gutter.appendChild(fragment);
   const pre = document.createElement("pre");

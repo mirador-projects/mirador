@@ -2,7 +2,6 @@ import { whenHljsReady } from "../utils";
 import { initSoftWrap } from "./source-softwrap";
 import {
   highlightSmallSource,
-  installSourceLineToggle,
   mountChunkedSource,
   mountSmallLineTarget,
 } from "./source-highlight";
@@ -18,7 +17,6 @@ export function mountSource(): IslandCleanup {
   const source = queryDom<HTMLElement>(document, DOM_SELECTORS.sourceWrap);
   if (!source || source.hasAttribute(DATA_ATTRS.sourceLite)) return () => {};
   const cleanups: IslandCleanup[] = [];
-  cleanups.push(installSourceLineToggle());
   cleanups.push(
     setupFormat(source, {
       chunkMargin: CHUNK_MARGIN,

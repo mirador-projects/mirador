@@ -165,12 +165,12 @@ async fn line_anchors_and_filetools_island_follow_chunk_and_lite_mode() {
     let root = root_of(&dir);
     let app = router(state(&root));
 
-    // Chunked non-lite source: no server anchors, but find/filetools and the
+    // Chunked non-lite source: no server line positions, but find/filetools and the
     // source/minimap islands are still mounted and target lines are generated
     // client-side.
     let (_, _, chunk) = page(&app, "/chunk.txt").await;
     assert!(chunk.contains("source-chunked"));
-    assert!(!chunk.contains("<a id=\"L"));
+    assert!(!chunk.contains("<span id=\"L") && !chunk.contains("<a id=\"L"));
     assert!(chunk.contains("id=\"find-panel\""));
     assert!(chunk.contains("id=\"find-open\""));
     let islands = data_islands(&chunk);
@@ -178,17 +178,21 @@ async fn line_anchors_and_filetools_island_follow_chunk_and_lite_mode() {
     assert!(islands.contains(&"source".to_string()));
     assert!(islands.contains(&"minimap".to_string()));
 
-    // Non-chunked source exposes gutter anchors with matching ids and hrefs.
+    // Non-chunked source exposes non-clickable gutter line numbers with ids.
     let (_, _, small) = page(&app, "/small.rs").await;
-    assert_eq!(count_occurrences(&small, "<a id=\"L"), 3);
-    assert!(small.contains("<a id=\"L3\" href=\"#L3\">3</a>"));
+    assert_eq!(count_occurrences(&small, "<span id=\"L"), 3);
+    assert!(small.contains("<span id=\"L3\">3</span>"));
+    assert!(
+        !small.contains("<a id=\"L") && !small.contains("href=\"#L"),
+        "line numbers must not be clickable links"
+    );
 
-    // Lightweight source: no anchors and no find panel; toolbar keeps copy and
+    // Lightweight source: no line positions and no find panel; toolbar keeps copy and
     // the dedicated download action.
     let lite = router(state_with(&root, 10));
     let (_, _, lite_page) = page(&lite, "/small.rs").await;
     assert!(lite_page.contains("data-source-lite=\"1\""));
-    assert!(!lite_page.contains("<a id=\"L"));
+    assert!(!lite_page.contains("<span id=\"L") && !lite_page.contains("<a id=\"L"));
     assert!(!lite_page.contains("id=\"find-panel\""));
     assert!(!lite_page.contains("id=\"find-open\""));
     assert!(!lite_has_source_island(&lite_page));

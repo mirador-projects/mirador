@@ -1,7 +1,7 @@
 // SRC-04: find, copy, download, minimap/scrollbar and line targeting.
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fetchText, withServer } from '../../support/harness.mjs';
+import { fetchText, sleep, withServer } from '../../support/harness.mjs';
 import {
   actionsOf,
   addInitScript,
@@ -574,19 +574,19 @@ export async function runSrc04(t, ctx) {
       await ctx.withPage(async (page) => {
         await page.setViewport(1440, 900);
         await page.goto(`${server.url}/long.rs#L350`);
-        t.eq('SRC-04 ordinary target activates', await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L350' && document.querySelector('.source-target-line') !== null`, 5000), true);
+        t.eq('SRC-04 ordinary target activates', await page.waitFor(`document.querySelector('.gutter span.target')?.id === 'L350' && document.querySelector('.source-target-line') !== null`, 5000), true);
         await page.evaluate(`location.hash = '#L500'`);
-        t.eq('SRC-04 hashchange moves the target', await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L500' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
+        t.eq('SRC-04 hashchange moves the target', await page.waitFor(`document.querySelector('.gutter span.target')?.id === 'L500' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
         await page.evaluate(`location.hash = '#L99999'`);
-        t.eq('SRC-04 out-of-range hash clears target/overlay', await page.waitFor(`document.querySelector('.gutter a.target') === null && document.querySelectorAll('.source-target-line').length === 0`, 3000), true);
+        t.eq('SRC-04 out-of-range hash clears target/overlay', await page.waitFor(`document.querySelector('.gutter span.target') === null && document.querySelectorAll('.source-target-line').length === 0`, 3000), true);
         await page.evaluate(`location.hash = '#L1'`);
-        await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L1'`, 3000);
+        await page.waitFor(`document.querySelector('.gutter span.target')?.id === 'L1'`, 3000);
         await page.evaluate(`location.hash = '#Lfoo'`);
-        t.eq('SRC-04 non-numeric hash clears target/overlay', await page.waitFor(`document.querySelector('.gutter a.target') === null && document.querySelectorAll('.source-target-line').length === 0`, 3000), true);
+        t.eq('SRC-04 non-numeric hash clears target/overlay', await page.waitFor(`document.querySelector('.gutter span.target') === null && document.querySelectorAll('.source-target-line').length === 0`, 3000), true);
 
         // Return to the ordinary target and verify centering/overlay.
         await page.evaluate(`location.hash = '#L350'`);
-        t.eq('SRC-04 ordinary target re-activates after hash tests', await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L350' && document.querySelector('.source-target-line') !== null`, 4000), true);
+        t.eq('SRC-04 ordinary target re-activates after hash tests', await page.waitFor(`document.querySelector('.gutter span.target')?.id === 'L350' && document.querySelector('.source-target-line') !== null`, 4000), true);
         // Target centering can settle a frame after target activation; wait for
         // the observable centered/aligned state, then assert it (no fixed sleep).
         t.eq('SRC-04 ordinary target reaches a centered observable state', await page.waitFor(`(() => {
@@ -639,10 +639,10 @@ export async function runSrc04(t, ctx) {
       await ctx.withPage(async (page) => {
         await page.setViewport(1440, 900);
         await page.goto(`${server.url}/tall.txt#L1`);
-        t.eq('SRC-04 tall wrapped target falls back to the line-number mark', await page.waitFor(`document.querySelector('.gutter a.target-start')?.id === 'L1' && document.querySelectorAll('.source-target-line').length === 0`, 7000), true);
+        t.eq('SRC-04 tall wrapped target falls back to the line-number mark', await page.waitFor(`document.querySelector('.gutter span.target-start')?.id === 'L1' && document.querySelectorAll('.source-target-line').length === 0`, 7000), true);
         await page.waitFor(`document.querySelectorAll('.source-text-line').length >= 3`, 5000);
         await page.waitFor(`(() => { const a = document.getElementById('L1').getBoundingClientRect(); const c = document.querySelector('.content-card').getBoundingClientRect(); return a.top >= c.top && a.top <= c.top + 140; })()`, 4000);
-        const tall = await page.evaluate(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L1').getBoundingClientRect(); const line = document.querySelector('.source-text-line').getBoundingClientRect(); const mark = document.querySelector('.gutter a.target-start'); return { anchorHeight: Math.round(a.height), lineHeight: Math.round(line.height), cardHeight: card.height, overlay: document.querySelectorAll('.source-target-line').length, target: document.querySelectorAll('.gutter a.target').length, markBg: mark ? getComputedStyle(mark).backgroundSize : '', offset: a.top - card.top, scrollTop: document.querySelector('.content-card').scrollTop }; })()`);
+        const tall = await page.evaluate(`(() => { const card = document.querySelector('.content-card').getBoundingClientRect(); const a = document.getElementById('L1').getBoundingClientRect(); const line = document.querySelector('.source-text-line').getBoundingClientRect(); const mark = document.querySelector('.gutter span.target-start'); return { anchorHeight: Math.round(a.height), lineHeight: Math.round(line.height), cardHeight: card.height, overlay: document.querySelectorAll('.source-target-line').length, target: document.querySelectorAll('.gutter span.target').length, markBg: mark ? getComputedStyle(mark).backgroundSize : '', offset: a.top - card.top, scrollTop: document.querySelector('.content-card').scrollTop }; })()`);
         t.eq('SRC-04 a tall target skips the full overlay and marks only the gutter row', [tall.anchorHeight > tall.cardHeight * 2, tall.anchorHeight === tall.lineHeight, tall.overlay, tall.target, tall.markBg, tall.offset >= 40 && tall.offset <= 140, tall.scrollTop === 0], [true, true, 0, 0, '100% 21px', true, true]);
       });
 
@@ -658,7 +658,7 @@ export async function runSrc04(t, ctx) {
           const card = document.querySelector('.content-card').getBoundingClientRect();
           return {
             start: section.dataset.start,
-            anchors: Array.from(document.querySelectorAll('.source-chunk')).map((item) => item.querySelectorAll('.gutter a').length),
+            anchors: Array.from(document.querySelectorAll('.source-chunk')).map((item) => item.querySelectorAll('.gutter span').length),
             overlay: Math.abs(overlay.top - box.top) <= 1 && Math.abs(overlay.height - box.height) <= 1,
             visible: box.top >= card.top && box.bottom <= card.bottom,
             scrollTop: document.querySelector('.content-card').scrollTop,
@@ -666,21 +666,22 @@ export async function runSrc04(t, ctx) {
         })()`);
         t.eq('SRC-04 chunked target scrolls into its chunk with overlay', [chunk.start, chunk.overlay, chunk.visible, chunk.scrollTop > 0], ['501', true, true, true]);
         t.eq('SRC-04 chunked target only generates nearby gutters', chunk.anchors, [500, 500, 0]);
-        // Clicking the current chunked line number again clears hash/target/overlay
-        // without moving scroll or adding history.
-        const chunkToggleBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length }; })()`);
-        await page.evaluate(`window.__lineToggleMarker = 'chunk'`);
-        await realClick(page, '.gutter a.target#L750');
-        t.eq('SRC-04 chunked line number toggles off with hash, target and overlay cleared', await page.waitFor(`location.hash === '' && document.querySelectorAll('.gutter a.target, .gutter a.target-start, .source-target-line, .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
-        const chunkToggleAfter = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length, marker: window.__lineToggleMarker || '', focus: document.activeElement?.id || document.activeElement?.tagName || '', path: location.pathname }; })()`);
-        t.eq('SRC-04 chunked toggle keeps scroll, history, focus, path and no-reload marker', {
-          hash: chunkToggleAfter.hash,
-          scroll: chunkToggleAfter.scrollTop === chunkToggleBefore.scrollTop,
-          history: chunkToggleAfter.historyLength === chunkToggleBefore.historyLength,
-          focus: chunkToggleAfter.focus,
-          path: chunkToggleAfter.path,
-          marker: chunkToggleAfter.marker,
-        }, { hash: '', scroll: true, history: true, focus: 'L750', path: '/chunk.txt', marker: 'chunk' });
+        // Clicking the current chunked line number is a no-op: hash, target,
+        // overlay, scroll and history stay unchanged.
+        const chunkBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length }; })()`);
+        await realClick(page, '.gutter span.target#L750');
+        await sleep(150);
+        const chunkAfter = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length, focusedLine: document.activeElement?.id || '', path: location.pathname, targets: document.querySelectorAll('.gutter span.target').length, overlays: document.querySelectorAll('.source-target-line').length, links: document.querySelectorAll('.gutter a').length }; })()`);
+        t.eq('SRC-04 chunked line number click is a no-op keeping hash, target, overlay, scroll and history', {
+          hash: chunkAfter.hash,
+          scroll: chunkAfter.scrollTop === chunkBefore.scrollTop,
+          history: chunkAfter.historyLength === chunkBefore.historyLength,
+          focusedLine: chunkAfter.focusedLine,
+          path: chunkAfter.path,
+          targets: chunkAfter.targets,
+          overlays: chunkAfter.overlays,
+          links: chunkAfter.links,
+        }, { hash: '#L750', scroll: true, history: true, focusedLine: '', path: '/chunk.txt', targets: 1, overlays: 1, links: 0 });
       });
 
       // Formatting swaps the active view: minimap lines, target overlay and find
@@ -690,16 +691,16 @@ export async function runSrc04(t, ctx) {
         await page.goto(`${server.url}/format.json#L1`);
         await waitIsland(page, 'minimap');
         await page.waitFor(`document.querySelector('.minimap')?.dataset.lines`, 5000);
-        t.eq('SRC-04 format fixture target L1 active', await page.waitFor(`document.querySelector('.gutter a.target')?.id === 'L1' && document.querySelector('.source-target-line') !== null`, 4000), true);
-        const before = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source .gutter a').length })`);
+        t.eq('SRC-04 format fixture target L1 active', await page.waitFor(`document.querySelector('.gutter span.target')?.id === 'L1' && document.querySelector('.source-target-line') !== null`, 4000), true);
+        const before = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source .gutter span').length })`);
         await openFind(page, 'name');
         t.eq('SRC-04 find marks original formatted fixture', await page.waitFor(`document.querySelectorAll('mark.find-hit').length === 1`, 3000), true);
         await realClick(page, '#format-toggle');
         t.eq('SRC-04 formatting switches the active view', await page.waitFor(`document.body.dataset.sourceFormatted === '1' && document.querySelector('.source-format-view') !== null`, 8000), true);
         t.eq('SRC-04 formatted view carries target, find and minimap model', await page.waitFor(`(() => {
           const view = document.querySelector('.source-format-view');
-          const anchors = view?.querySelectorAll('.gutter a') || [];
-          const target = view?.querySelector('.gutter a.target');
+          const anchors = view?.querySelectorAll('.gutter span') || [];
+          const target = view?.querySelector('.gutter span.target');
           const overlay = view?.querySelector('.source-target-line');
           const anchor = target?.getBoundingClientRect();
           const overlayBox = overlay?.getBoundingClientRect();
@@ -707,38 +708,40 @@ export async function runSrc04(t, ctx) {
             && anchors.length > 1 && document.querySelector('.minimap')?.dataset.lines === String(anchors.length)
             && view.querySelectorAll('mark.find-hit').length === 1;
         })()`, 8000), true);
-        const formatted = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source-format-view .gutter a').length, originalAnchors: document.querySelectorAll('.source-wrap[hidden] [id^="L"]').length, marksInHidden: document.querySelectorAll('.source-wrap[hidden] mark.find-hit').length, marksInView: document.querySelectorAll('.source-format-view mark.find-hit').length, count: document.getElementById('find-count')?.textContent })`);
+        const formatted = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source-format-view .gutter span').length, originalAnchors: document.querySelectorAll('.source-wrap[hidden] [id^="L"]').length, marksInHidden: document.querySelectorAll('.source-wrap[hidden] mark.find-hit').length, marksInView: document.querySelectorAll('.source-format-view mark.find-hit').length, count: document.getElementById('find-count')?.textContent })`);
         t.eq('SRC-04 formatted view rebinds minimap, find and hides original anchors', [formatted.lines, formatted.lines === String(formatted.anchors), formatted.originalAnchors, formatted.marksInHidden, formatted.marksInView, formatted.count], [String(formatted.anchors), true, 0, 0, 1, '1/1']);
         t.eq('SRC-04 formatted view leaves the original view hidden', await page.evaluate(`document.querySelector('.source-wrap[hidden]') !== null`), true);
-        // Clicking the current line number in the small formatted view clears the
-        // persistent target; re-setting #L1 targets the view again before toggling back.
+        const formattedShape = await page.evaluate(`(() => { const n = document.querySelector('.source-format-view .gutter span#L1'); const focused = (() => { n?.focus({ preventScroll: true }); return document.activeElement === n; })(); return { tag: n?.tagName || '', href: n?.getAttribute('href'), tabIndex: n?.tabIndex ?? null, links: document.querySelectorAll('.source-format-view .gutter a').length, focused }; })()`);
+        t.eq('SRC-04 small formatted view line numbers are plain unfocusable spans', formattedShape, { tag: 'SPAN', href: null, tabIndex: -1, links: 0, focused: false });
+        // Clicking the line number in the small formatted view is a no-op: the
+        // persistent target, find marks, scroll and formatted mode stay.
         const styledBefore = await page.evaluate(`(() => { const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length }; })()`);
-        await page.evaluate(`window.__lineToggleMarker = 'formatted'`);
-        await realClick(page, '.source-format-view .gutter a#L1');
-        t.eq('SRC-04 small formatted view line number toggles off hash, target and overlay', await page.waitFor(`location.hash === '' && document.querySelectorAll('.source-format-view .gutter a.target, .source-format-view .source-target-line, .source-format-view .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 4000), true);
-        const styledAfter = await page.evaluate(`(() => { const view = document.querySelector('.source-format-view'); const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length, marker: window.__lineToggleMarker || '', focus: document.activeElement?.id || document.activeElement?.tagName || '', formatted: document.body.dataset.sourceFormatted || '', marks: view?.querySelectorAll('mark.find-hit').length ?? -1, target: view?.querySelector('.gutter a.target')?.id || '', overlay: view?.querySelectorAll('.source-target-line').length ?? -1 }; })()`);
-        t.eq('SRC-04 small formatted view toggle keeps scroll, history, find marks, focus and formatted mode', {
+        await realClick(page, '.source-format-view .gutter span#L1');
+        await sleep(150);
+        const styledAfter = await page.evaluate(`(() => { const view = document.querySelector('.source-format-view'); const card = document.querySelector('.content-card'); return { hash: location.hash, scrollTop: Math.round(card.scrollTop), historyLength: history.length, formatted: document.body.dataset.sourceFormatted || '', marks: view?.querySelectorAll('mark.find-hit').length ?? -1, target: view?.querySelector('.gutter span.target')?.id || '', overlay: view?.querySelectorAll('.source-target-line').length ?? -1, overlayAligned: (() => { const t = view?.querySelector('.gutter span.target')?.getBoundingClientRect(); const o = view?.querySelector('.source-target-line')?.getBoundingClientRect(); return Boolean(t && o) && Math.abs(o.top - t.top) <= 1 && Math.abs(o.height - t.height) <= 1; })(), focusedLine: document.activeElement?.id || '', links: view?.querySelectorAll('.gutter a').length ?? -1 }; })()`);
+        t.eq('SRC-04 small formatted view line number click is a no-op keeping hash, target, overlay, find marks and formatted mode', {
           hash: styledAfter.hash,
           scroll: styledAfter.scrollTop === styledBefore.scrollTop,
           history: styledAfter.historyLength === styledBefore.historyLength,
           target: styledAfter.target,
           overlay: styledAfter.overlay,
-          focus: styledAfter.focus,
+          overlayAligned: styledAfter.overlayAligned,
           formatted: styledAfter.formatted,
           marks: styledAfter.marks,
-          marker: styledAfter.marker,
-        }, { hash: '', scroll: true, history: true, target: '', overlay: 0, focus: 'L1', formatted: '1', marks: 1, marker: 'formatted' });
+          focusedLine: styledAfter.focusedLine,
+          links: styledAfter.links,
+        }, { hash: '#L1', scroll: true, history: true, target: 'L1', overlay: 1, overlayAligned: true, formatted: '1', marks: 1, focusedLine: '', links: 0 });
+
+        // Toggling format off restores the original view with the same #L1 target.
         await realClick(page, '#format-toggle');
-        t.eq('SRC-04 toggling format off after a line-number toggle leaves no target on the original', await page.waitFor(`document.querySelector('.source-format-view') === null && document.body.dataset.sourceFormatted === undefined && location.hash === '' && document.querySelectorAll('.source-wrap:not([hidden]) .gutter a.target, .source-wrap:not([hidden]) .gutter a.target-start, .source-wrap:not([hidden]) .source-target-line, .source-wrap:not([hidden]) .source-target-match').length === 0 && document.querySelector('.gutter a:target') === null`, 5000), true);
+        t.eq('SRC-04 toggling format off restores the original view with the persistent #L1 target', await page.waitFor(`document.querySelector('.source-format-view') === null && document.body.dataset.sourceFormatted === undefined && location.hash === '#L1' && document.querySelector('.source-wrap:not([hidden]) .gutter span.target')?.id === 'L1' && document.querySelectorAll('.source-wrap:not([hidden]) .source-target-line').length === 1`, 5000), true);
         await realClick(page, '#format-toggle');
-        t.eq('SRC-04 formatting again after the empty-hash toggle restores the formatted view', await page.waitFor(`document.body.dataset.sourceFormatted === '1' && document.querySelector('.source-format-view') !== null && location.hash === ''`, 8000), true);
-        await page.evaluate(`location.hash = '#L1'`);
-        t.eq('SRC-04 re-setting #L1 re-targets the small formatted view', await page.waitFor(`location.hash === '#L1' && document.querySelector('.source-format-view .gutter a.target')?.id === 'L1' && document.querySelectorAll('.source-format-view .source-target-line').length === 1`, 4000), true);
+        t.eq('SRC-04 formatting again re-targets the small formatted view with #L1', await page.waitFor(`document.body.dataset.sourceFormatted === '1' && document.querySelector('.source-format-view') !== null && location.hash === '#L1' && document.querySelector('.source-format-view .gutter span.target')?.id === 'L1' && document.querySelectorAll('.source-format-view .source-target-line').length === 1`, 8000), true);
         await realClick(page, '#format-toggle');
         t.eq('SRC-04 toggling format off restores original view', await page.waitFor(`document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap[hidden]') === null`, 5000), true);
         t.eq('SRC-04 original view gets minimap, target and find marks back', await page.waitFor(`(() => {
-          const anchors = document.querySelectorAll('.source .gutter a');
-          const target = document.querySelector('.gutter a.target');
+          const anchors = document.querySelectorAll('.source .gutter span');
+          const target = document.querySelector('.gutter span.target');
           const overlay = document.querySelector('.source-target-line');
           const anchor = target?.getBoundingClientRect();
           const overlayBox = overlay?.getBoundingClientRect();
@@ -746,25 +749,24 @@ export async function runSrc04(t, ctx) {
             && target?.id === 'L1' && !!overlay && Math.abs(overlayBox.top - anchor.top) <= 1
             && document.querySelectorAll('mark.find-hit').length === 1;
         })()`, 6000), true);
-        const restored = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source .gutter a').length })`);
-        t.eq('SRC-04 restored minimap lines match the original anchors', restored, before);
-
+        const restored = await page.evaluate(`({ lines: document.querySelector('.minimap').dataset.lines, anchors: document.querySelectorAll('.source .gutter span').length })`);
+        t.eq('SRC-04 restored minimap lines match the original line numbers', restored, before);
         // Formatting is temporary: reloading returns to the original source.
         // Formatted anchors index the formatted text, so a formatted-only line
         // (the one-line format.json becomes 11 lines; L4 has no original line)
         // has no target after reload, while original #L1 still targets.
         await realClick(page, '#format-toggle');
         t.eq('SRC-04 formatting again creates the small formatted view', await page.waitFor(`document.body.dataset.sourceFormatted === '1' && document.querySelector('.source-format-view') !== null`, 8000), true);
-        await page.evaluate(`document.querySelector('.source-format-view .gutter a#L4').click()`);
-        t.eq('SRC-04 formatted-only line L4 selects the formatted view', await page.waitFor(`location.hash === '#L4' && document.querySelector('.source-format-view .gutter a.target')?.id === 'L4' && document.querySelectorAll('.source-format-view .source-target-line').length === 1`, 4000), true);
+        await page.evaluate(`location.hash = '#L4'`);
+        t.eq('SRC-04 setting #L4 targets the small formatted view', await page.waitFor(`location.hash === '#L4' && document.querySelector('.source-format-view .gutter span.target')?.id === 'L4' && document.querySelectorAll('.source-format-view .source-target-line').length === 1`, 4000), true);
         await page.evaluate(`window.__formatReloadMarker = 'kept'`);
         await page.reload();
         await waitIsland(page, 'source');
-        t.eq('SRC-04 reload leaves the formatted view and returns to the original source', await page.waitFor(`typeof window.__formatReloadMarker === 'undefined' && document.body.dataset.sourceFormatted === undefined && document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap:not([hidden]) .gutter a')?.id === 'L1'`, 6000), true);
-        const afterFormatReload = await page.evaluate(`({ hash: location.hash, lines: document.querySelectorAll('.source-wrap:not([hidden]) .gutter a[id]').length, target: document.querySelector('.gutter a.target')?.id || null, overlay: document.querySelectorAll('.source-target-line').length })`);
+        t.eq('SRC-04 reload leaves the formatted view and returns to the original source', await page.waitFor(`typeof window.__formatReloadMarker === 'undefined' && document.body.dataset.sourceFormatted === undefined && document.querySelector('.source-format-view') === null && document.querySelector('.source-wrap:not([hidden]) .gutter span')?.id === 'L1'`, 6000), true);
+        const afterFormatReload = await page.evaluate(`({ hash: location.hash, lines: document.querySelectorAll('.source-wrap:not([hidden]) .gutter span[id]').length, target: document.querySelector('.gutter span.target')?.id || null, overlay: document.querySelectorAll('.source-target-line').length })`);
         t.eq('SRC-04 formatted-only #L4 does not target the shorter original after reload', afterFormatReload, { hash: '#L4', lines: 1, target: null, overlay: 0 });
         await page.evaluate(`location.hash = '#L1'`);
-        t.eq('SRC-04 original line anchors still work after a formatted reload', await page.waitFor(`location.hash === '#L1' && document.querySelector('.gutter a.target')?.id === 'L1' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
+        t.eq('SRC-04 original line numbers still work after a formatted reload', await page.waitFor(`location.hash === '#L1' && document.querySelector('.gutter span.target')?.id === 'L1' && document.querySelectorAll('.source-target-line').length === 1`, 4000), true);
       });
     },
   );

@@ -203,11 +203,13 @@ async fn text_source_page_has_head_escaped_lines_and_language_classes() {
     );
 
     assert_eq!(source_wrap_tag(&html), "<div class=\"source-wrap\">");
-    assert_eq!(count_occurrences(&html, "<a id=\"L"), demo_lines);
-    assert!(html.contains("<a id=\"L1\" href=\"#L1\">1</a>"));
-    assert!(html.contains(&format!(
-        "<a id=\"L{demo_lines}\" href=\"#L{demo_lines}\">{demo_lines}</a>"
-    )));
+    assert_eq!(count_occurrences(&html, "<span id=\"L"), demo_lines);
+    assert!(html.contains("<span id=\"L1\">1</span>"));
+    assert!(html.contains(&format!("<span id=\"L{demo_lines}\">{demo_lines}</span>")));
+    assert!(
+        !html.contains("<a id=\"L") && !html.contains("href=\"#L"),
+        "gutter line numbers are non-clickable positioning points"
+    );
     assert!(code_inner(&html).starts_with("<code class=\"language-rust\">"));
     assert!(code_body(&html).contains("// demo source file\n"));
     assert!(code_body(&html).contains("&quot;{}&quot;"));
@@ -217,14 +219,14 @@ async fn text_source_page_has_head_escaped_lines_and_language_classes() {
     );
     assert!(!code_body(&html).contains("<span"));
 
-    // Plain text: no language class, anchors per split line, exact escaped body.
+    // Plain text: no language class, line numbers per split line, exact escaped body.
     let (status, _, plain) = page(&app, "/plain.txt").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(meta_labels(&plain)[0], "文本");
     assert_eq!(action_labels(&plain), ["搜索", "复制"]);
     assert!(source_wrap_tag(&plain) == "<div class=\"source-wrap\">");
     assert!(!code_inner(&plain).contains("language-"));
-    assert_eq!(count_occurrences(&plain, "<a id=\"L"), 3);
+    assert_eq!(count_occurrences(&plain, "<span id=\"L"), 3);
     assert_eq!(code_body(&plain), "first line\nsecond line\nthird line\n");
 
     // HTML escaping happens per line and never leaks raw tags into the code.
@@ -234,18 +236,18 @@ async fn text_source_page_has_head_escaped_lines_and_language_classes() {
         "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &lt;b&gt;bold&lt;/b&gt;\nline2\n"
     );
     assert!(!code_body(&escaped).contains("<script"));
-    assert_eq!(count_occurrences(&escaped, "<a id=\"L"), 2);
+    assert_eq!(count_occurrences(&escaped, "<span id=\"L"), 2);
 
     // Empty file, no trailing newline, and long line markers.
     let (_, _, empty) = page(&app, "/empty.txt").await;
     assert_eq!(meta_labels(&empty)[3], "1 行");
     assert_eq!(meta_labels(&empty)[1], "0 KB");
-    assert_eq!(count_occurrences(&empty, "<a id=\"L"), 1);
+    assert_eq!(count_occurrences(&empty, "<span id=\"L"), 1);
     assert_eq!(code_body(&empty), "\n");
 
     let (_, _, nonl) = page(&app, "/nonl.txt").await;
     assert_eq!(meta_labels(&nonl)[3], "1 行");
-    assert_eq!(count_occurrences(&nonl, "<a id=\"L"), 1);
+    assert_eq!(count_occurrences(&nonl, "<span id=\"L"), 1);
     assert_eq!(code_body(&nonl), "no trailing newline\n");
 
     let (_, _, longline) = page(&app, "/longline.txt").await;
@@ -456,7 +458,7 @@ async fn raw_download_view_and_head_precedence() {
     for query in ["", "?raw=1", "?view=1", "?raw=1&view=1"] {
         let (_, _, html) = page(&app, &format!("/plain.txt{query}")).await;
         assert!(html.contains("class=\"source-wrap\""), "plain{query}");
-        assert!(html.contains("<a id=\"L1\" href=\"#L1\">1</a>"));
+        assert!(html.contains("<span id=\"L1\">1</span>"));
     }
 
     // ?download=1 wins over ?raw=1 and returns original bytes as an attachment.
@@ -641,11 +643,11 @@ async fn formatter_switches_leave_source_markdown_html_and_highlight_pages_intac
     assert_eq!(header(&headers, "content-type"), Some("text/html"));
     assert_eq!(body, html_bytes);
 
-    // Highlight stays on: assets, language class, anchors and islands render.
+    // Highlight stays on: assets, language class, line numbers and islands render.
     let (status, _, html) = page(&app, "/demo.rs").await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("class=\"source-wrap\""), "{html}");
-    assert!(html.contains("<a id=\"L1\" href=\"#L1\">1</a>"), "{html}");
+    assert!(html.contains("<span id=\"L1\">1</span>"), "{html}");
     assert!(html.contains("println!"), "{html}");
     assert!(html.contains("language-rust"), "{html}");
     assert!(html.contains("/_assets/highlight.js"), "{html}");

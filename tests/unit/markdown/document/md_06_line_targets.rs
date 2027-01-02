@@ -291,16 +291,16 @@ async fn rendered_markdown_and_source_pages_expose_line_targets() {
         markdown.contains("<span class=\"src-line\" id=\"L3\"></span>target markdown line"),
         "{markdown}"
     );
-    // The `.mdx` source page has a gutter anchor for line 5 and no markdown shell.
+    // The `.mdx` source page has a non-clickable gutter line position for line 5 and no markdown shell.
     let (_, _, mdx) = get(&app, "/comp.mdx#L5").await;
     assert!(mdx.contains("id=\"L5\""), "{mdx}");
     assert!(mdx.contains("class=\"source-wrap\""), "{mdx}");
     assert!(!mdx.contains("class=\"markdown-body\""), "{mdx}");
-    // `.mf`, `.txt` and `?raw=1` HTML source pages also expose gutter anchors.
+    // `.mf`, `.txt` and `?raw=1` HTML source pages also expose gutter line positions.
     for (path, marker) in [
-        ("/manifest.mf", "<a id=\"L2\" href=\"#L2\">2</a>"),
-        ("/notes.txt", "<a id=\"L1\" href=\"#L1\">1</a>"),
-        ("/page.html?raw=1", "<a id=\"L1\" href=\"#L1\">1</a>"),
+        ("/manifest.mf", "<span id=\"L2\">2</span>"),
+        ("/notes.txt", "<span id=\"L1\">1</span>"),
+        ("/page.html?raw=1", "<span id=\"L1\">1</span>"),
     ] {
         let (status, _, source) = get(&app, path).await;
         assert_eq!(status, 200, "{path}");
